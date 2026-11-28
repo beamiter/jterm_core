@@ -428,6 +428,13 @@ struct PaintTags {
     styles: HashMap<Style, Rc<StyleTag>>,
 }
 
+#[derive(Default)]
+struct RowPaintScratch {
+    text: String,
+    run_lengths: Vec<i32>,
+    targets: HashMap<HyperlinkId, Option<Rc<str>>>,
+}
+
 struct PaintTheme<'a> {
     configured: &'a Theme,
     dynamic: Option<&'a ColorState>,
@@ -2175,11 +2182,7 @@ impl Presentation {
                 if index != 0 {
                     end.forward_char();
                 }
-                for style in &row.tags {
-                    let start = end;
-                    end.forward_chars(run_lengths.next().expect("length of the styled run"));
-                    buffer.apply_tag(&style.tag, &start, &end);
-                }
+                apply_style_runs(&buffer, &mut end, &row.tags, run_lengths.by_ref());
             }
             debug_assert!(run_lengths.next().is_none());
             debug_assert!(end.is_end());
@@ -2258,7 +2261,7 @@ impl Presentation {
         theme: &PaintTheme<'_>,
         retained: &[(usize, usize)],
     ) -> bool {
-        let mut targets = HashMap::new();
+        let mut scratch = RowPaintScratch::default();
         let mut old_end = self.rows.len();
         let height = viewport.frame.rows().len();
         let mut new_end = height;
@@ -2270,7 +2273,7 @@ impl Presentation {
                     theme,
                     source + 1..old_end,
                     target + 1..new_end,
-                    &mut targets,
+                    &mut scratch,
                 )
                 .is_none()
             {
@@ -2280,7 +2283,7 @@ impl Presentation {
             new_end = target;
         }
         if self
-            .replace_scroll_gap(viewport, theme, 0..old_end, 0..new_end, &mut targets)
+            .replace_scroll_gap(viewport, theme, 0..old_end, 0..new_end, &mut scratch)
             .is_none()
             || self.buffer.line_count() as usize != height
         {
@@ -2297,7 +2300,7 @@ impl Presentation {
         theme: &PaintTheme<'_>,
         old: Range<usize>,
         new: Range<usize>,
-        targets: &mut HashMap<HyperlinkId, Option<Rc<str>>>,
+        scratch: &mut RowPaintScratch,
     ) -> Option<()> {
         if old.is_empty() && new.is_empty() {
             return Some(());
@@ -2333,7 +2336,7 @@ impl Presentation {
                 theme,
                 &mut self.tags,
                 viewport.caret(index),
-                targets,
+                scratch,
             ));
             if !tail {
                 self.buffer
@@ -2353,7 +2356,7 @@ impl Presentation {
         theme: &PaintTheme<'_>,
         indices: Vec<usize>,
     ) -> bool {
-        let mut targets = HashMap::new();
+        let mut scratch = RowPaintScratch::default();
         for index in indices {
             let Some(mut start) = self.buffer.iter_at_line(index as i32) else {
                 return false;
@@ -2368,7 +2371,7 @@ impl Presentation {
                 theme,
                 &mut self.tags,
                 viewport.caret(index),
-                &mut targets,
+                &mut scratch,
             );
             let replaced = std::mem::replace(&mut self.rows[index], painted);
             self.tags.retire(&self.buffer, replaced.tags.into_iter());
@@ -2385,20 +2388,44 @@ fn paint_row(
     theme: &PaintTheme<'_>,
     tags: &mut PaintTags,
     cursor: Option<Cursor>,
-    targets: &mut HashMap<HyperlinkId, Option<Rc<str>>>,
+    scratch: &mut RowPaintScratch,
 ) -> PresentedRow {
-    format_row(
-        source,
-        theme,
-        cursor,
+    let RowPaintScratch {
+        text,
+        run_lengths,
         targets,
-        &mut String::new(),
-        |text, _, style| {
-            let tag = tags.insert_run(buffer, end, text, style);
-            text.clear();
-            tag
-        },
-    )
+    } = scratch;
+    text.clear();
+    run_lengths.clear();
+    let row = format_row(source, theme, cursor, targets, text, |_, length, style| {
+        run_lengths.push(length);
+        tags.style_tag(buffer, style)
+    });
+    match row.tags.as_slice() {
+        [] => {}
+        [tag] => buffer.insert_with_tags(end, text, &[&tags.font, &tag.tag]),
+        runs => {
+            let offset = end.offset();
+            buffer.insert_with_tags(end, text, &[&tags.font]);
+            let mut start = buffer.iter_at_offset(offset);
+            apply_style_runs(buffer, &mut start, runs, run_lengths.iter().copied());
+            debug_assert_eq!(start, *end);
+        }
+    }
+    row
+}
+
+fn apply_style_runs(
+    buffer: &gtk4::TextBuffer,
+    end: &mut gtk4::TextIter,
+    tags: &[Rc<StyleTag>],
+    mut run_lengths: impl Iterator<Item = i32>,
+) {
+    for style in tags {
+        let start = *end;
+        end.forward_chars(run_lengths.next().expect("length of the styled run"));
+        buffer.apply_tag(&style.tag, &start, end);
+    }
 }
 
 fn format_row(
@@ -2680,18 +2707,6 @@ pub(crate) fn concealed_ink() -> gdk::RGBA {
 }
 
 impl PaintTags {
-    fn insert_run(
-        &mut self,
-        buffer: &gtk4::TextBuffer,
-        end: &mut gtk4::TextIter,
-        text: &str,
-        style: Style,
-    ) -> Rc<StyleTag> {
-        let tag = self.style_tag(buffer, style);
-        buffer.insert_with_tags(end, text, &[&self.font, &tag.tag]);
-        tag
-    }
-
     fn style_tag(&mut self, buffer: &gtk4::TextBuffer, style: Style) -> Rc<StyleTag> {
         let entry = self.styles.entry(style).or_insert_with(|| {
             let tag = gtk4::TextTag::builder()
