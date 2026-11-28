@@ -1,4 +1,5 @@
 use futures_channel::mpsc::{self, Receiver};
+use futures_util::future::{AbortHandle, Abortable};
 use futures_util::StreamExt;
 use gtk4::glib;
 use jterm_runtime::child_lifecycle::{ChildLifecycle, EscalationPolicy};
@@ -7,6 +8,7 @@ use jterm_runtime::pty_session::PreparedPty;
 use jterm_runtime::runtime_wake::WakeSink;
 pub use jterm_runtime::session_actor::WriteError;
 use jterm_runtime::session_actor::{SessionEvent, SplitWriteLimits};
+use std::future::{ready, Future};
 use std::io;
 use std::os::fd::{OwnedFd, RawFd};
 use std::sync::{Arc, Mutex};
@@ -20,6 +22,7 @@ const REPLY_ENTRIES: usize = 16;
 pub struct PreparedPtySession {
     actor: Arc<Mutex<Option<Arc<PreparedPty>>>>,
     wakeups: Mutex<Option<Receiver<()>>>,
+    attachment_abort: Mutex<Option<AbortHandle>>,
     wake: WakeSink,
 }
 
@@ -58,6 +61,7 @@ impl PreparedPtySession {
         Ok(Self {
             actor: Arc::new(Mutex::new(Some(Arc::new(actor)))),
             wakeups: Mutex::new(Some(wakeups)),
+            attachment_abort: Mutex::new(None),
             wake,
         })
     }
@@ -87,7 +91,8 @@ impl PreparedPtySession {
     }
 
     pub fn foreground_is_codex(&self) -> bool {
-        self.actor().is_some_and(|actor| actor.foreground_is_codex())
+        self.actor()
+            .is_some_and(|actor| actor.foreground_is_codex())
     }
 
     pub fn input_stamp(&self) -> Option<u64> {
@@ -104,6 +109,38 @@ impl PreparedPtySession {
         mut output: impl FnMut(Vec<u8>, Option<Instant>) + 'static,
         exited: impl FnOnce(PtyExit) + 'static,
     ) -> io::Result<()> {
+        self.attach_ordered(
+            move |bytes, at| {
+                output(bytes, at);
+                ready(())
+            },
+            exited,
+        )
+        .map(|_| ())
+    }
+
+    /// Allow one GTK consumer to yield during a batch. Subsequent output and
+    /// EOF remain on the bounded PTY actor queue until that batch completes.
+    ///
+    /// The callback runs on the owning thread of the default GTK main context.
+    /// `stop()` cancels a suspended callback and discards pending delivery.
+    /// A callback already executing can finish. Dropping the returned handle
+    /// leaves delivery running. Aborting it stops delivery, while PTY
+    /// ownership remains with the session until it is stopped or dropped.
+    pub fn attach_ordered<F>(
+        &self,
+        mut output: impl FnMut(Vec<u8>, Option<Instant>) -> F + 'static,
+        exited: impl FnOnce(PtyExit) + 'static,
+    ) -> io::Result<glib::JoinHandle<()>>
+    where
+        F: Future<Output = ()> + 'static,
+    {
+        // Serialize registration with stop(), which releases the actor lock
+        // before cancelling delivery.
+        let mut attachment_abort = self
+            .attachment_abort
+            .lock()
+            .map_err(|_| io::Error::other("PTY output attachment is unavailable"))?;
         if self.actor().is_none() {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
@@ -116,57 +153,84 @@ impl PreparedPtySession {
             .ok_or_else(|| {
                 io::Error::new(io::ErrorKind::AlreadyExists, "PTY output already attached")
             })?;
-        glib::MainContext::default().spawn_local_with_priority(
-            glib::Priority::DEFAULT_IDLE,
-            async move {
-                let mut tail = ExitTail::Complete;
-                while wakeups.next().await.is_some() {
-                    loop {
-                        let Some(slot) = actor.upgrade() else {
-                            return;
-                        };
-                        let Some(owner) = slot.lock().ok().and_then(|actor| actor.clone()) else {
-                            return;
-                        };
-                        let event = owner.next_event();
-                        match event {
-                            Some(SessionEvent::Exit(code)) => {
-                                owner.freeze_after_exit();
-                                if let Ok(mut actor) = slot.lock() {
-                                    actor.take();
-                                }
-                                drop(owner);
-                                exited(PtyExit { code, tail });
+        let (abort, registration) = AbortHandle::new_pair();
+        *attachment_abort = Some(abort);
+        drop(attachment_abort);
+
+        let deliver = async move {
+            let mut tail = ExitTail::Complete;
+            while wakeups.next().await.is_some() {
+                loop {
+                    let Some(slot) = actor.upgrade() else {
+                        return;
+                    };
+                    let Some(owner) = slot.lock().ok().and_then(|actor| actor.clone()) else {
+                        return;
+                    };
+                    let completion = match owner.next_event() {
+                        Some(SessionEvent::Exit(code)) => {
+                            // Stop and natural exit each take the same actor slot.
+                            if slot
+                                .lock()
+                                .ok()
+                                .and_then(|mut actor| actor.take())
+                                .is_none()
+                            {
                                 return;
                             }
-                            Some(SessionEvent::Output(batch)) => {
-                                let read_at = batch
-                                    .fragments()
-                                    .find_map(|part| part.origin.map(|origin| origin.read_at));
-                                output(batch.into_bytes(), read_at);
-                            }
-                            Some(SessionEvent::ExitTail(status)) => tail = status,
-                            Some(SessionEvent::Error(error)) => {
-                                glib::g_warning!("jterm-runtime", "{error}");
-                            }
-                            None => break,
+                            owner.freeze_after_exit();
+                            drop(owner);
+                            exited(PtyExit { code, tail });
+                            return;
                         }
-                        drop(owner);
-                        // Long output bursts yield to GTK input and repaint.
-                        glib::timeout_future_with_priority(
-                            glib::Priority::DEFAULT_IDLE,
-                            Duration::ZERO,
-                        )
-                        .await;
+                        Some(SessionEvent::Output(batch)) => {
+                            let read_at = batch
+                                .fragments()
+                                .find_map(|part| part.origin.map(|origin| origin.read_at));
+                            Some(output(batch.into_bytes(), read_at))
+                        }
+                        Some(SessionEvent::ExitTail(status)) => {
+                            tail = status;
+                            None
+                        }
+                        Some(SessionEvent::Error(error)) => {
+                            glib::g_warning!("jterm-runtime", "{error}");
+                            None
+                        }
+                        None => break,
+                    };
+                    drop(owner);
+                    if let Some(completion) = completion {
+                        completion.await;
                     }
+                    // Long output bursts yield to GTK input and repaint.
+                    glib::timeout_future_with_priority(
+                        glib::Priority::DEFAULT_IDLE,
+                        Duration::ZERO,
+                    )
+                    .await;
                 }
+            }
+        };
+        let dispatch = glib::MainContext::default().spawn_local_with_priority(
+            glib::Priority::DEFAULT_IDLE,
+            async move {
+                let _ = Abortable::new(deliver, registration).await;
             },
         );
-        Ok(())
+        Ok(dispatch)
     }
 
     pub fn stop(&self) {
         let actor = self.actor.lock().ok().and_then(|mut actor| actor.take());
+        if let Some(abort) = self
+            .attachment_abort
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take())
+        {
+            abort.abort();
+        }
         if let Some(actor) = actor {
             actor.stop();
             drop(actor);
