@@ -639,11 +639,18 @@ impl CellFrame {
             && Arc::ptr_eq(&before.cells, &after.cells)
             && same_underline_runs(self.underline_row(index), other.underline_row(target))
             && self.row_annotations(index) == other.row_annotations(target)
-            && (same_shared_table(&self.hyperlinks, &other.hyperlinks)
-                || before.cells.iter().all(|cell| {
+            && (same_shared_table(&self.hyperlinks, &other.hyperlinks) || {
+                let mut checked_link = HyperlinkId::NONE;
+                before.cells.iter().all(|cell| {
                     let id = cell.hyperlink_id;
-                    id.is_none() || self.hyperlink_target(id) == other.hyperlink_target(id)
-                }))
+                    if id.is_none() || id == checked_link {
+                        return true;
+                    }
+                    // A link typically spans several cells of an immutable row.
+                    checked_link = id;
+                    self.hyperlink_target(id) == other.hyperlink_target(id)
+                })
+            })
     }
 
     fn validate_delta_frame(&self, next: &Self) -> Result<(), Error> {
@@ -883,13 +890,28 @@ fn shared_cells_require_the_same_row_decoration_and_link_targets() {
     terminal.enable_underline_colors();
     terminal.enable_grapheme_clusters();
     terminal
-        .feed(b"\x1b]8;;https://example.test/one\x07\x1b[4;58;5;33mX")
+        .feed(
+            concat!(
+                "\x1b]8;;https://example.test/one\x07\x1b[4;58;5;33mXYZ\x1b]8;;\x07 ",
+                "\x1b]8;;https://example.test/two\x07QRST\x1b]8;;\x07",
+            )
+            .as_bytes(),
+        )
         .unwrap();
     let base = terminal.frame().unwrap();
     assert!(base.shares_row_paint_with(0, &base, 0));
     assert!(!base.shares_row_paint_with(0, &base, base.rows().len()));
 
     let link = base.rows()[0].cells[0].hyperlink_id;
+    let mut targets = base.shared_hyperlinks().unwrap().to_vec();
+    assert_eq!(targets.len(), 2);
+    let copied_targets = base.clone().with_hyperlinks(Some(targets.clone().into()));
+    assert!(base.shares_row_paint_with(0, &copied_targets, 0));
+
+    targets[1].1 = Arc::from("https://example.test/changed");
+    let changed_later_target = base.clone().with_hyperlinks(Some(targets.into()));
+    assert!(!base.shares_row_paint_with(0, &changed_later_target, 0));
+
     let changed_target = base.clone().with_hyperlinks(Some(Arc::from([(
         link,
         Arc::from("https://example.test/two"),
