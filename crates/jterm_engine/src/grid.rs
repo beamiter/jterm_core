@@ -2206,6 +2206,7 @@ const ARCHIVE_EXTENDED_RENDITION: u8 = 1 << 3;
 const ARCHIVE_PLAIN_ASCII: u8 = 1 << 4;
 const ARCHIVE_CELL_OVERLINE: u8 = 1 << 5;
 const ARCHIVE_CELL_CONCEALED: u8 = 1 << 6;
+const ARCHIVE_PLAIN_DRAWN_SPACES: u8 = 1 << 7;
 const ARCHIVE_SCRATCH_LIMIT: usize = 8 * 1024;
 // Fit short text in the space already required by the String variant.
 const INLINE_PLAIN_BYTES: usize = size_of::<String>();
@@ -2425,7 +2426,38 @@ impl ScrollbackLine {
             SmallVec::new()
         };
         let reflow_wide_count = reflow_wide_continuations.len() as u16;
-        let last_drawn = if row_flags.0 & TAB_PADDING_BIT != 0 {
+        // A plain row can infer literal space metadata when every stored
+        // space is printed and all remaining cells have default attributes.
+        let plain_printed_spaces =
+            row_flags.0 == PRINTED_SPACE_BIT && cells.len() <= usize::from(u16::MAX);
+        let mut ascii_bits = 0;
+        let mut remaining = active.iter();
+        let mut plain = !needs_encoded_flags(row_flags) || plain_printed_spaces;
+        let mut infer_drawn_spaces = false;
+        let has_space_markers = row_flags.0 & TAB_PADDING_BIT != 0;
+        // The tail scan includes the last stored cell. On an untracked
+        // plain row that cell is not a space, so a marker anywhere in
+        // the scanned portion requires explicit occupancy.
+        if plain && has_space_markers && scanned_flags & TAB_PADDING_BIT == 0 {
+            let first_exception = remaining.find(|cell| {
+                ascii_bits |= cell.character as u32;
+                !default_colors_and_no_link(cell)
+                    || (cell.character == ' ') != cell.flags.untracked_drawn_space()
+            });
+            infer_drawn_spaces = first_exception.is_none();
+            // If only the occupancy differed, continue the plain check
+            // at the next cell without rechecking the retained prefix.
+            plain = first_exception.is_none_or(default_colors_and_no_link);
+        }
+        let stores_plain = plain
+            && remaining.all(|cell| {
+                ascii_bits |= cell.character as u32;
+                default_colors_and_no_link(cell)
+                    && (!plain_printed_spaces
+                        || (cell.character == ' ') == cell.flags.printed_space())
+            });
+        let ascii_only = ascii_bits <= 0x7f;
+        let last_drawn = if has_space_markers && !infer_drawn_spaces {
             cells
                 .iter()
                 .rposition(|cell| cell.flags.untracked_drawn_space())
@@ -2444,37 +2476,13 @@ impl ScrollbackLine {
                 });
             }
         }
-        // A plain row can infer literal space metadata when every stored
-        // space is printed and all remaining cells have default attributes.
-        let plain_printed_spaces =
-            row_flags.0 == PRINTED_SPACE_BIT && cells.len() <= usize::from(u16::MAX);
-        let matches_plain = |cell: &TerminalCell| {
-            default_colors_and_no_link(cell)
-                && (!plain_printed_spaces || (cell.character == ' ') == cell.flags.printed_space())
-        };
-        let mut ascii_only = false;
-        let stores_plain = (!needs_encoded_flags(row_flags) || plain_printed_spaces)
-            && if active
-                .first()
-                .is_some_and(|cell| !cell.character.is_ascii())
-            {
-                active.iter().all(matches_plain)
-            } else {
-                // Detect ASCII in the same pass as plain-row eligibility.
-                let mut character_bits = 0;
-                let eligible = active.iter().all(|cell| {
-                    character_bits |= cell.character as u32;
-                    matches_plain(cell)
-                });
-                ascii_only = character_bits <= 0x7f;
-                eligible
-            };
         let (data, archive_flags) = if stores_plain {
             (
                 CompressedLineData::plain(active, (cells.len() - active_len) as u16, ascii_only),
                 (u8::from(cells.len() > usize::from(u16::MAX)) << 2)
                     | (u8::from(ascii_only) * ARCHIVE_PLAIN_ASCII)
-                    | (u8::from(plain_printed_spaces) * ARCHIVE_PRINTED_SPACES),
+                    | (u8::from(plain_printed_spaces) * ARCHIVE_PRINTED_SPACES)
+                    | (u8::from(infer_drawn_spaces) * ARCHIVE_PLAIN_DRAWN_SPACES),
             )
         } else {
             let bytes = if let Some(scratch) = scratch {
@@ -2593,14 +2601,15 @@ impl ScrollbackLine {
 
     #[inline]
     fn plain_cell(&self, character: char) -> TerminalCell {
-        let flags = StyleFlags(if character == ' ' && self.has_printed_spaces() {
-            PRINTED_SPACE_BIT
-        } else {
-            0
-        });
+        let space_flags = PRINTED_SPACE_BIT * u16::from(self.has_printed_spaces());
+        Self::plain_cell_with_space(character, space_flags)
+    }
+
+    #[inline]
+    fn plain_cell_with_space(character: char, space_flags: u16) -> TerminalCell {
         TerminalCell {
             character,
-            flags,
+            flags: StyleFlags(space_flags * u16::from(character == ' ')),
             ..TerminalCell::default()
         }
     }
@@ -2608,10 +2617,16 @@ impl ScrollbackLine {
     fn decode_plain_into(&self, text: &str, trailing: u16, cells: &mut Vec<TerminalCell>) {
         let ascii = self.archive_flags & ARCHIVE_PLAIN_ASCII != 0;
         debug_assert_eq!(ascii, text.is_ascii());
-        if ascii {
-            cells.extend(text.bytes().map(|byte| self.plain_cell(char::from(byte))));
+        let space_flags = if self.archive_flags & ARCHIVE_PLAIN_DRAWN_SPACES != 0 {
+            TAB_PADDING_BIT
         } else {
-            cells.extend(text.chars().map(|character| self.plain_cell(character)));
+            PRINTED_SPACE_BIT * u16::from(self.has_printed_spaces())
+        };
+        let cell = |character| Self::plain_cell_with_space(character, space_flags);
+        if ascii {
+            cells.extend(text.bytes().map(|byte| cell(char::from(byte))));
+        } else {
+            cells.extend(text.chars().map(cell));
         }
         cells.resize(cells.len() + usize::from(trailing), TerminalCell::default());
     }
@@ -4424,6 +4439,50 @@ mod retained_drawn_space_tests {
 
         assert!(size_of::<CompressedLineData>() <= size_of::<HeapLineData>());
         assert!(size_of::<SmallVec<[u16; 4]>>() <= size_of::<SmallVec<[u16; 2]>>());
+    }
+
+    #[test]
+    fn plain_archive_infers_drawn_spaces_only_when_the_text_matches() {
+        let text = "word ".repeat(19) + "end";
+        let mut cells: Vec<_> = text
+            .chars()
+            .map(|character| {
+                let mut cell = TerminalCell {
+                    character,
+                    ..TerminalCell::default()
+                };
+                if character == ' ' {
+                    cell.flags.mark_untracked_drawn_space();
+                }
+                cell
+            })
+            .collect();
+        cells.extend([TerminalCell::default(); 2]);
+
+        let mut gap = cells.clone();
+        gap[4].flags = StyleFlags::new();
+        let mut tail = cells.clone();
+        tail[text.len()].flags.mark_untracked_drawn_space();
+        let mut marked_glyph = cells.clone();
+        marked_glyph[0].flags.mark_untracked_drawn_space();
+        let mut scratch = Vec::new();
+        for (cells, inferred) in [
+            (cells, true),
+            (gap, false),
+            (tail, false),
+            (marked_glyph, false),
+        ] {
+            let line = ScrollbackLine::compress(&cells, false);
+            assert!(matches!(
+                line.content(),
+                ScrollbackContent::Plain(stored, 2) if stored == text
+            ));
+            assert_eq!(line.reflow_content_len(), text.len());
+            assert_eq!(line.reflow_wide_continuations.is_empty(), inferred);
+            assert_eq!(line.decompress(), cells);
+            line.decompress_into(&mut scratch);
+            assert_eq!(scratch, cells);
+        }
     }
 
     #[test]

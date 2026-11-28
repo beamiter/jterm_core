@@ -2404,8 +2404,9 @@ mod charset_bank_tests {
                     for pending in [false, true] {
                         for count in 1..=20 {
                             let mut screen = ScreenState::new(3, 4);
-                            for row in 0..3 {
-                                screen.grid.row_wrapped[row] = wrapped & (1 << row) != 0;
+                            for (row, row_wrapped) in screen.grid.row_wrapped.iter_mut().enumerate()
+                            {
+                                *row_wrapped = wrapped & (1 << row) != 0;
                             }
                             screen.cursor_row = start_row;
                             screen.cursor_col = start_col;
