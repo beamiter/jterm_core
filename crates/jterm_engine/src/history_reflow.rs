@@ -154,7 +154,12 @@ impl HistoryLayout {
         if history.len() > MAX_PROJECTED_ROWS {
             return None;
         }
-        let mut rows = Vec::with_capacity(history.len());
+        let capacity = if columns == 1 {
+            Self::single_column_rows(history)?
+        } else {
+            history.len()
+        };
+        let mut rows = Vec::with_capacity(capacity);
         let mut start = None;
         let mut used = 0;
         let mut wrapped_tail = false;
@@ -168,30 +173,82 @@ impl HistoryLayout {
                 continue;
             }
             let continuations = line.reflow_wide_continuations();
-            let mut column = 0;
             start.get_or_insert(HistoryAnchor { row, column: 0 });
-            while column < length {
-                let continuation_at =
-                    |column| continuations.binary_search(&(column as u16)).is_ok();
-                if columns == 1 && continuation_at(column) {
-                    column += 1;
-                    continue;
+            if continuations.is_empty() {
+                let room = columns - used;
+                if length <= room {
+                    used += length;
+                } else {
+                    // The last row stays open until its logical line ends.
+                    let complete_rows = (length - room - 1) / columns;
+                    if complete_rows + 1 > MAX_PROJECTED_ROWS - rows.len() {
+                        return None;
+                    }
+                    rows.push(ProjectedHistoryRow {
+                        anchor: start.take()?,
+                        cells: columns as u16,
+                        wrapped: true,
+                    });
+                    rows.extend((0..complete_rows).map(|index| ProjectedHistoryRow {
+                        anchor: HistoryAnchor {
+                            row,
+                            column: (room + index * columns) as u16,
+                        },
+                        cells: columns as u16,
+                        wrapped: true,
+                    }));
+                    let tail = room + complete_rows * columns;
+                    start = Some(HistoryAnchor {
+                        row,
+                        column: tail as u16,
+                    });
+                    used = length - tail;
                 }
-                let mut take = (columns - used).min(length - column);
-                if columns > 1 && take > 0 && continuation_at(column + take) {
-                    take -= 1;
+            } else if columns == 1 {
+                // Continuation cells are omitted at this width. Their
+                // columns and the scan advance together in source order.
+                let mut continuations = continuations.iter().copied().peekable();
+                for column in 0..length {
+                    if continuations.next_if_eq(&(column as u16)).is_some() {
+                        continue;
+                    }
+                    if used != 0 {
+                        rows.push(ProjectedHistoryRow {
+                            anchor: start.take()?,
+                            cells: 1,
+                            wrapped: true,
+                        });
+                        start = Some(HistoryAnchor {
+                            row,
+                            column: column as u16,
+                        });
+                    }
+                    used = 1;
                 }
-                if take == 0 {
-                    push_projected(&mut rows, start.take()?, used, true)?;
-                    used = 0;
-                    continue;
+            } else {
+                let mut column = 0;
+                while column < length {
+                    let mut take = (columns - used).min(length - column);
+                    if take != 0
+                        && continuations
+                            .binary_search(&((column + take) as u16))
+                            .is_ok()
+                    {
+                        take -= 1;
+                    }
+                    used += take;
+                    column += take;
+                    // Keep the last fragment pending for a soft wrap. With
+                    // cells left in this source row, the boundary is known.
+                    if column < length {
+                        push_projected(&mut rows, start.take()?, used, true)?;
+                        start = Some(HistoryAnchor {
+                            row,
+                            column: column as u16,
+                        });
+                        used = 0;
+                    }
                 }
-                start.get_or_insert(HistoryAnchor {
-                    row,
-                    column: column as u16,
-                });
-                used += take;
-                column += take;
             }
             if !line.is_wrapped {
                 push_projected(&mut rows, start.take()?, used, false)?;
@@ -202,8 +259,123 @@ impl HistoryLayout {
         if let Some(anchor) = start {
             push_projected(&mut rows, anchor, used, wrapped_tail)?;
         }
+        debug_assert!(columns != 1 || rows.len() == capacity);
         Some(rows)
     }
+
+    fn single_column_rows(history: &VecDeque<ScrollbackLine>) -> Option<usize> {
+        // Count the cells that can occupy a row alone. An empty logical line
+        // still occupies one row, including an unfinished soft-wrapped tail.
+        let mut rows = 0;
+        let mut has_cells = false;
+        for line in history {
+            let length = source_columns(line);
+            let omitted = line
+                .reflow_wide_continuations()
+                .partition_point(|&column| usize::from(column) < length);
+            let visible = length - omitted;
+            rows += visible;
+            has_cells |= visible != 0;
+            if !line.is_wrapped {
+                rows += usize::from(!has_cells);
+                has_cells = false;
+            }
+            if rows > MAX_PROJECTED_ROWS {
+                return None;
+            }
+        }
+        if !has_cells && history.back().is_some_and(|line| line.is_wrapped) {
+            rows += 1;
+        }
+        (rows <= MAX_PROJECTED_ROWS).then_some(rows)
+    }
+}
+
+#[test]
+fn projected_rows_keep_anchors_at_wide_and_empty_wrap_boundaries() {
+    let wide_line = |first, wide, last, wrapped| {
+        let mut cells = [
+            TerminalCell {
+                character: first,
+                ..TerminalCell::default()
+            },
+            TerminalCell {
+                character: wide,
+                ..TerminalCell::default()
+            },
+            TerminalCell::default(),
+            TerminalCell {
+                character: last,
+                ..TerminalCell::default()
+            },
+        ];
+        cells[1].flags.set_wide(true);
+        cells[2].flags.set_wide_continuation(true);
+        ScrollbackLine::compress(&cells, wrapped)
+    };
+    let history = VecDeque::from([
+        wide_line('a', '界', 'b', true),
+        ScrollbackLine::compress(&[], true),
+        wide_line('c', '字', 'd', false),
+        ScrollbackLine::compress(&[], false),
+        ScrollbackLine::compress(&[], true),
+    ]);
+    let single_column = [
+        (50, 0, 1, true),
+        (50, 1, 1, true),
+        (50, 3, 1, true),
+        (52, 0, 1, true),
+        (52, 1, 1, true),
+        (52, 3, 1, false),
+        (53, 0, 0, false),
+        (54, 0, 0, true),
+    ];
+    let two_columns = [
+        (50, 0, 1, true),
+        (50, 1, 2, true),
+        (50, 3, 2, true),
+        (52, 1, 2, true),
+        (52, 3, 1, false),
+        (53, 0, 0, false),
+        (54, 0, 0, true),
+    ];
+    for (columns, expected) in [(1, &single_column[..]), (2, &two_columns[..])] {
+        let rows = HistoryLayout::project(&history, 50, columns).unwrap();
+        let actual: Vec<_> = rows
+            .iter()
+            .map(|row| (row.anchor.row, row.anchor.column, row.cells, row.wrapped))
+            .collect();
+        assert_eq!(actual, expected);
+    }
+}
+
+#[test]
+fn single_column_projection_counts_cells_and_empty_tails_at_the_cap() {
+    let mut wide = TerminalCell {
+        character: '界',
+        ..TerminalCell::default()
+    };
+    wide.flags.set_wide(true);
+    let mut continuation = TerminalCell::default();
+    continuation.flags.set_wide_continuation(true);
+    let line = ScrollbackLine::compress(&[wide, continuation].repeat(128), false);
+    let count = MAX_PROJECTED_ROWS / 128;
+    let mut history: VecDeque<_> = std::iter::repeat_n(line, count).collect();
+    let projected = HistoryLayout::project(&history, 0, 1).unwrap();
+    assert_eq!(projected.len(), MAX_PROJECTED_ROWS);
+    assert_eq!(
+        projected.last().unwrap().anchor,
+        HistoryAnchor {
+            row: count as u64 - 1,
+            column: 254
+        }
+    );
+
+    // Even an unfinished empty logical line needs a row.
+    history.push_back(ScrollbackLine::compress(&[], true));
+    let layout = HistoryLayout::new(&history, 0..history.len() as u64, 1);
+    assert!(layout.projected.is_none());
+    assert_eq!(layout.len(), history.len());
 }
 
 #[derive(Clone)]
