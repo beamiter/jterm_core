@@ -424,6 +424,7 @@ struct StyleTag {
 
 struct PaintTags {
     font: gtk4::TextTag,
+    opaque_paper: Option<gdk::RGBA>,
     styles: HashMap<Style, Rc<StyleTag>>,
 }
 
@@ -1513,6 +1514,51 @@ fn live_styles_share_tags_and_release_unused_colors() {
 #[cfg(test)]
 #[test]
 #[ignore = "requires a GTK display"]
+fn opaque_terminal_paper_supplies_matching_cell_backgrounds() {
+    gtk4::init().expect("GTK display");
+    let theme = Theme {
+        font: pango::FontDescription::from_string("Monospace 12"),
+        foreground: gdk::RGBA::WHITE,
+        background: gdk::RGBA::BLACK,
+        palette: default_ansi_palette(),
+        cursor: None,
+    };
+    let view = TerminalView::new(theme.clone());
+    let mut terminal = jterm_engine::terminal::Terminal::new(2, 8).unwrap();
+    terminal
+        .feed(b"\x1b[?25la\x1b[48;2;18;22;22mb\x1b[0;7mc\x1b[0;48;2;0;0;0md")
+        .unwrap();
+    let frame = terminal.frame().unwrap();
+    let paint = || view.present(&frame, terminal.live_margin_gaps(), None, None);
+    let backgrounds = || {
+        std::array::from_fn(|offset| {
+            view.widget
+                .buffer()
+                .iter_at_offset(offset as i32)
+                .tags()
+                .iter()
+                .find(|tag| tag.is_background_set())
+                .and_then(TextTagExt::background_rgba)
+        })
+    };
+
+    let styled = Some(rgba(18, 22, 22));
+    let inverse = Some(gdk::RGBA::WHITE);
+    let black = Some(gdk::RGBA::BLACK);
+    paint();
+    assert_eq!(backgrounds(), [None, styled, inverse, None]);
+
+    let mut theme = theme;
+    theme.background.set_alpha(0.5);
+    let translucent = Some(theme.background);
+    view.set_theme(theme);
+    paint();
+    assert_eq!(backgrounds(), [translucent, styled, inverse, black]);
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a GTK display"]
 fn scrolling_keeps_existing_text_tags_and_moves_copy_and_caret_metadata() {
     gtk4::init().expect("GTK display");
     let mut terminal = jterm_engine::terminal::Terminal::new(7, 12).unwrap();
@@ -2087,8 +2133,10 @@ impl Presentation {
             .font_desc(&theme.configured.font)
             .build();
         buffer.tag_table().add(&font);
+        let paper = theme.background();
         let mut tags = PaintTags {
             font,
+            opaque_paper: (paper.alpha() == 1.0).then_some(paper),
             styles: HashMap::new(),
         };
         let height = viewport.frame.rows().len();
@@ -2646,7 +2694,6 @@ impl PaintTags {
         let entry = self.styles.entry(style).or_insert_with(|| {
             let tag = gtk4::TextTag::builder()
                 .foreground_rgba(&style.foreground)
-                .background_rgba(&style.background)
                 .weight(if style.bold { 700 } else { 400 })
                 .style(if style.italic {
                     pango::Style::Italic
@@ -2661,6 +2708,11 @@ impl PaintTags {
                     pango::Overline::None
                 })
                 .build();
+            // The view already supplies opaque paper. Painting it again in a
+            // following run can cover the antialiased edge of a decoration.
+            if self.opaque_paper != Some(style.background) {
+                tag.set_background_rgba(Some(&style.background));
+            }
             if let Some(color) = style.underline_color {
                 tag.set_underline_rgba(Some(&color));
             }
