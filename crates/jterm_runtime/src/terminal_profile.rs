@@ -122,8 +122,9 @@ mod tests {
 
         let mut graphics = Terminal::new(2, 80).unwrap();
         let mapped = cap(&["acsc"]);
-        assert_eq!(mapped.len() % 2, 0);
-        let codes: Vec<_> = mapped.chunks_exact(2).map(|pair| pair[1]).collect();
+        let (pairs, remainder) = mapped.as_chunks::<2>();
+        assert!(remainder.is_empty());
+        let codes: Vec<_> = pairs.iter().map(|pair| pair[1]).collect();
         graphics.feed(&cap(&["enacs"])).unwrap();
         graphics.feed(&cap(&["smacs"])).unwrap();
         graphics.feed(&codes).unwrap();
