@@ -2883,6 +2883,18 @@ fn bounded_history_text_counts_committed_bytes_and_defers_soft_wrap_padding() {
     assert_eq!(copy(&padded, 6).as_deref(), Some("🐍  "));
     assert_eq!(boundaries(&padded), [vec![0, 2, 3, 4, 4], vec![4; 4]]);
 
+    let mut ascii_tail = [
+        row("🐍", true),
+        row("abcdefghijklmnop    ", true),
+        row("  ", false),
+    ];
+    Arc::make_mut(&mut ascii_tail[1].row.cells)[16] = terminal.frame().unwrap().rows()[0].cells[0];
+    assert_eq!(copy(&ascii_tail, 20), None);
+    assert_eq!(
+        copy(&ascii_tail, 21).as_deref(),
+        Some("🐍abcdefghijklmnop ")
+    );
+
     let separated = [row("🐍", false), row("", false)];
     assert_eq!(copy(&separated, 4), None);
     assert_eq!(copy(&separated, 5).as_deref(), Some("🐍\n"));
@@ -2932,6 +2944,23 @@ fn immutable_history_copy_boundaries_use_utf16_and_never_select_padding() {
     terminal.feed(b"\x1b[3J").unwrap();
     assert!(!terminal.retains_history_anchor(HistoryAnchor { row: 0, column: 2 }));
     assert_eq!(page.copy_offsets_utf16().unwrap(), offsets);
+}
+
+#[test]
+fn partial_history_copy_skips_earlier_clusters_and_wide_continuations() {
+    let mut terminal = Terminal::new(2, 12).unwrap();
+    terminal.enable_grapheme_clusters();
+    terminal
+        .feed("e\u{301}|界u\u{308}z\r\nnext\r\nlast\r\n".as_bytes())
+        .unwrap();
+    let mut page = terminal.history_page(0, 8).unwrap();
+    assert_eq!(page.selection_text(0, 1, 0, 6).unwrap(), "|界u\u{308}z");
+    assert_eq!(page.selection_text(0, 3, 0, 5).unwrap(), "u\u{308}");
+
+    let mut annotations = RowAnnotations::default();
+    annotations.set(0, Arc::from(""));
+    Arc::make_mut(&mut page.rows)[0].annotations = Some(Arc::new(annotations));
+    assert_eq!(page.selection_text(0, 0, 0, 1).unwrap(), "");
 }
 
 #[test]

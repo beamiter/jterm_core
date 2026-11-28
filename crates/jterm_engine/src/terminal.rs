@@ -432,6 +432,93 @@ fn extract_selection<const MATERIALIZE: bool, const CHECK_COPY_BYTES: bool>(
     .map(|text| text.expect("unbounded copy returns text"))
 }
 
+/// Append an ASCII prefix and report its length and last printed column.
+fn append_ascii_copy_prefix(text: &mut String, cells: &[crate::TerminalCell]) -> (usize, usize) {
+    let mut bytes = [0u8; crate::MAX_TERMINAL_COLS];
+    let mut count = 0;
+    let mut printed = 0;
+    for (byte, cell) in bytes.iter_mut().zip(cells) {
+        if !cell.character.is_ascii() || cell.flags.wide_continuation() {
+            break;
+        }
+        *byte = cell.character as u8;
+        count += 1;
+        if cell.flags.printed_space() {
+            printed = count;
+        }
+    }
+    // Keep the page buffer in the same growth buckets as scalar appends.
+    let required = text.len() + count;
+    if required > text.capacity() {
+        text.reserve_exact(required.max(8).next_power_of_two() - text.len());
+    }
+    text.push_str(std::str::from_utf8(&bytes[..count]).expect("ASCII copy text"));
+    (count, printed)
+}
+
+fn append_materialized_copy_row(
+    text: &mut String,
+    source: &HistoryCopyRow,
+    first_col: usize,
+    last_col: usize,
+) -> Option<usize> {
+    let cells = &source.row.cells[first_col..last_col];
+    let gap = source.synthetic_gap;
+    let mut printed_end = None;
+    if let Some(row) = source.annotations.as_deref() {
+        // Visit each annotation once in physical column order.
+        let mut clusters = row.texts().skip_while(|&(column, _)| column < first_col);
+        let mut next = clusters.next().unwrap_or((usize::MAX, ""));
+        for (index, cell) in cells.iter().enumerate() {
+            let column = first_col + index;
+            let cluster = if column == next.0 {
+                let cluster = next.1;
+                next = clusters.next().unwrap_or((usize::MAX, ""));
+                Some(cluster)
+            } else {
+                None
+            };
+            if cell.flags.wide_continuation() || gap == Some(column) {
+                continue;
+            }
+            if let Some(cluster) = cluster {
+                text.push_str(cluster);
+            } else {
+                text.push(cell.character);
+            }
+            if cell.flags.printed_space() {
+                printed_end = Some(text.len());
+            }
+        }
+    } else {
+        // A short ASCII prefix favors the scalar loop.
+        let mut copied = 0;
+        if gap.is_none()
+            && cells
+                .get(..16)
+                .is_some_and(|prefix| prefix.iter().all(|cell| cell.character.is_ascii()))
+        {
+            let start = text.len();
+            let (count, printed) = append_ascii_copy_prefix(text, cells);
+            copied = count;
+            if printed != 0 {
+                printed_end = Some(start + printed);
+            }
+        }
+        for (offset, cell) in cells[copied..].iter().enumerate() {
+            let column = first_col + copied + offset;
+            if cell.flags.wide_continuation() || gap == Some(column) {
+                continue;
+            }
+            text.push(cell.character);
+            if cell.flags.printed_space() {
+                printed_end = Some(text.len());
+            }
+        }
+    }
+    printed_end
+}
+
 fn extract_selection_bounded<
     const MATERIALIZE: bool,
     const CHECK_COPY_BYTES: bool,
@@ -483,59 +570,67 @@ fn extract_selection_bounded<
         let mut boundaries = offsets
             .as_ref()
             .map(|_| Vec::with_capacity(last_col - first_col + 1));
-        for (offset, cell) in cells[first_col..copy_end].iter().enumerate() {
-            if let Some(boundaries) = &mut boundaries {
-                boundaries.push(units);
+        if MATERIALIZE && !require_literal && boundaries.is_none() {
+            if let Some(printed) =
+                append_materialized_copy_row(&mut text, source, first_col, copy_end)
+            {
+                printed_space_end = printed;
             }
-            let col = first_col + offset;
-            if cell.flags.wide_continuation() || source.synthetic_gap == Some(col) {
-                continue;
-            }
-            if require_literal && cell.flags.tab_padding() {
-                return Err("terminal range has tab expansion".into());
-            }
-            if let Some(cluster) = source.annotations.as_ref().and_then(|row| row.text(col)) {
-                if MATERIALIZE {
-                    text.push_str(cluster);
-                } else {
-                    if CHECK_COPY_BYTES {
-                        text_bytes += cluster.len();
-                    }
-                    let trailing = cluster.len() - cluster.trim_end_matches(' ').len();
-                    trailing_spaces = if trailing == cluster.len() {
-                        trailing_spaces + trailing
+        } else {
+            for (offset, cell) in cells[first_col..copy_end].iter().enumerate() {
+                if let Some(boundaries) = &mut boundaries {
+                    boundaries.push(units);
+                }
+                let col = first_col + offset;
+                if cell.flags.wide_continuation() || source.synthetic_gap == Some(col) {
+                    continue;
+                }
+                if require_literal && cell.flags.tab_padding() {
+                    return Err("terminal range has tab expansion".into());
+                }
+                if let Some(cluster) = source.annotations.as_ref().and_then(|row| row.text(col)) {
+                    if MATERIALIZE {
+                        text.push_str(cluster);
                     } else {
-                        trailing
+                        if CHECK_COPY_BYTES {
+                            text_bytes += cluster.len();
+                        }
+                        let trailing = cluster.len() - cluster.trim_end_matches(' ').len();
+                        trailing_spaces = if trailing == cluster.len() {
+                            trailing_spaces + trailing
+                        } else {
+                            trailing
+                        };
+                    }
+                    if boundaries.is_some() {
+                        units += cluster.encode_utf16().count() as u32;
+                    }
+                } else {
+                    if MATERIALIZE {
+                        text.push(cell.character);
+                    } else {
+                        if CHECK_COPY_BYTES {
+                            text_bytes += cell.character.len_utf8();
+                        }
+                        trailing_spaces = if cell.character == ' ' {
+                            trailing_spaces + 1
+                        } else {
+                            0
+                        };
+                    }
+                    if boundaries.is_some() {
+                        units += cell.character.len_utf16() as u32;
+                    }
+                }
+                if cell.flags.printed_space() {
+                    printed_space_end = if MATERIALIZE {
+                        text.len()
+                    } else if CHECK_COPY_BYTES {
+                        text_bytes
+                    } else {
+                        units as usize
                     };
                 }
-                if boundaries.is_some() {
-                    units += cluster.encode_utf16().count() as u32;
-                }
-            } else {
-                if MATERIALIZE {
-                    text.push(cell.character);
-                } else {
-                    if CHECK_COPY_BYTES {
-                        text_bytes += cell.character.len_utf8();
-                    }
-                    trailing_spaces = if cell.character == ' ' {
-                        trailing_spaces + 1
-                    } else {
-                        0
-                    };
-                }
-                if boundaries.is_some() {
-                    units += cell.character.len_utf16() as u32;
-                }
-            }
-            if cell.flags.printed_space() {
-                printed_space_end = if MATERIALIZE {
-                    text.len()
-                } else if CHECK_COPY_BYTES {
-                    text_bytes
-                } else {
-                    units as usize
-                };
             }
         }
         if let (Some(offsets), Some(mut boundaries)) = (offsets.as_deref_mut(), boundaries) {
