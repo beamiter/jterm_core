@@ -482,6 +482,17 @@ fn serialize_kitty_event(
     event: KittyEventType,
     text: Option<&str>,
 ) -> Vec<u8> {
+    if code == 1
+        && parameter == 1
+        && final_byte != b'u'
+        && event == KittyEventType::Press
+        && shifted.is_none()
+        && base_layout.is_none()
+        && text.is_none()
+    {
+        return vec![0x1b, b'[', final_byte];
+    }
+
     let mut characters = text
         .into_iter()
         .flat_map(str::chars)
@@ -685,10 +696,9 @@ pub fn kitty_modifier_value(modifiers: Modifiers) -> u8 {
         + 8 * u8::from(modifiers.super_key)
 }
 
-/// Encode navigation, editing, F1–F12 and named control keys when Kitty
-/// disambiguation or all-key reporting has been negotiated.
+/// Encode a named key press using the active Kitty enhancements.
 pub fn encode_kitty_named_press(key: Key, modifiers: Modifiers, flags: u16) -> Option<Vec<u8>> {
-    kitty_named_report(key, modifiers, flags & !KITTY_REPORT_EVENT_TYPES)?.encode(
+    kitty_named_report(key, modifiers, flags)?.encode(
         KittyEventType::Press,
         modifiers,
         KeyboardLocks::default(),
@@ -881,7 +891,7 @@ fn kitty_named_press_uses_unambiguous_function_keys_and_negotiated_controls() {
     ] {
         assert_eq!(encode_kitty_named_press(key, plain, 0), None);
         assert_eq!(encode_kitty_named_press(key, plain, 4), None);
-        for flags in [1, 8, 9] {
+        for flags in [1, 2, 3, 8, 9, 10] {
             assert_eq!(
                 encode_kitty_named_press(key, plain, flags).as_deref(),
                 Some(expected)
@@ -900,6 +910,10 @@ fn kitty_named_press_uses_unambiguous_function_keys_and_negotiated_controls() {
         encode_kitty_named_press(Key::Escape, plain, 1).unwrap(),
         b"\x1b[27u"
     );
+    assert_eq!(
+        encode_kitty_named_press(Key::Escape, plain, 2).as_deref(),
+        Some(b"\x1b".as_slice())
+    );
     for (key, expected, modified) in [
         (Key::Enter, b"\x1b[13u".as_slice(), b"\x1b[13;5u".as_slice()),
         (Key::Tab, b"\x1b[9u".as_slice(), b"\x1b[9;5u".as_slice()),
@@ -910,6 +924,7 @@ fn kitty_named_press_uses_unambiguous_function_keys_and_negotiated_controls() {
         ),
     ] {
         assert_eq!(encode_kitty_named_press(key, plain, 1), None);
+        assert_eq!(encode_kitty_named_press(key, plain, 2), None);
         assert_eq!(
             encode_kitty_named_press(key, ctrl, 1).as_deref(),
             Some(modified)

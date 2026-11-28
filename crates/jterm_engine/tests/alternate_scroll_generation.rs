@@ -32,6 +32,50 @@ fn eligibility_and_current_arrow_encoding_follow_screen_modes_and_tracking() {
     terminal.feed(b"\x1b[?1007h\x1b[?1049l").unwrap();
     assert!(!terminal.alternate_scroll_active());
 }
+
+#[test]
+fn alternate_wheel_and_named_arrows_follow_kitty_event_reporting() {
+    let mut terminal = Terminal::new(3, 8).unwrap();
+    terminal.enable_native_keyboard_reporting();
+    terminal.feed(b"\x1b[?1049;1007;1h").unwrap();
+
+    for (flags, enhanced) in [
+        (0, false),
+        (1, true),
+        (2, true),
+        (4, false),
+        (6, true),
+        (8, true),
+        (16, false),
+        (18, true),
+        (0, false),
+    ] {
+        let request = format!("\x1b[={flags}u\x1b[?u");
+        assert_eq!(
+            terminal.feed(request.as_bytes()).unwrap(),
+            format!("\x1b[?{flags}u").as_bytes()
+        );
+        for (name, up, legacy, reported) in [
+            ("ArrowUp", true, b"\x1bOA", b"\x1b[A"),
+            ("ArrowDown", false, b"\x1bOB", b"\x1b[B"),
+        ] {
+            let expected = if enhanced { reported } else { legacy };
+            assert_eq!(wheel(&terminal, up).as_deref(), Some(expected.as_slice()));
+            assert_eq!(
+                terminal.encode_key(name, false, false, false).unwrap(),
+                expected.as_slice()
+            );
+        }
+    }
+
+    terminal.feed(b"\x1b[=2u\x1b[?1002;1006h").unwrap();
+    assert_eq!(wheel(&terminal, true), Some(b"\x1b[<64;1;1M".to_vec()));
+    assert_eq!(wheel(&terminal, false), Some(b"\x1b[<65;1;1M".to_vec()));
+    terminal.feed(b"\x1b[?1002l").unwrap();
+    assert_eq!(wheel(&terminal, true), Some(b"\x1b[A".to_vec()));
+    terminal.feed(b"\x1b[?1049l").unwrap();
+    assert_eq!(wheel(&terminal, true), None);
+}
 #[test]
 fn eligible_mode_round_trips_retire_each_step_without_paint_or_unrelated_churn() {
     let packet = b"\x1b[?1007l\x1b[?1007h\x1b[?1h\x1b[?1l";
