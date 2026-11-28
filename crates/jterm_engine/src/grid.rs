@@ -2410,22 +2410,6 @@ impl ScrollbackLine {
                 .iter()
                 .fold(scanned_flags, |bits, cell| bits | cell.flags.0),
         );
-        let mut reflow_wide_continuations: SmallVec<[u16; 4]> = if row_flags.wide_continuation() {
-            cells[..reflow_content_len]
-                .iter()
-                .enumerate()
-                .filter_map(|(column, cell)| {
-                    if cell.flags.wide_continuation() {
-                        u16::try_from(column).ok()
-                    } else {
-                        None
-                    }
-                })
-                .collect()
-        } else {
-            SmallVec::new()
-        };
-        let reflow_wide_count = reflow_wide_continuations.len() as u16;
         // A plain row can infer literal space metadata when every stored
         // space is printed and all remaining cells have default attributes.
         let plain_printed_spaces =
@@ -2464,10 +2448,30 @@ impl ScrollbackLine {
         } else {
             None
         };
+        let wide_cells = if row_flags.wide_continuation() {
+            // The original column index has to fit in the archived geometry.
+            &cells[..reflow_content_len.min(usize::from(u16::MAX) + 1)]
+        } else {
+            &[]
+        };
+        let wide_count = wide_cells
+            .iter()
+            .filter(|cell| cell.flags.wide_continuation())
+            .count();
+        let space_words = last_drawn.map_or(0, |last| last / 16 + 1);
+        // Both streams share one allocation. Dense wide rows previously grew
+        // the coordinate list several times before appending the space bitmap.
+        let mut reflow_wide_continuations: SmallVec<[u16; 4]> =
+            SmallVec::with_capacity(wide_count + space_words);
+        if wide_count != 0 {
+            reflow_wide_continuations.extend(wide_cells.iter().enumerate().filter_map(
+                |(column, cell)| cell.flags.wide_continuation().then_some(column as u16),
+            ));
+        }
+        let reflow_wide_count = wide_count as u16;
         if let Some(last) = last_drawn {
-            let start = reflow_wide_continuations.len();
-            reflow_wide_continuations.resize(start + last / 16 + 1, 0);
-            for (word, block) in reflow_wide_continuations[start..]
+            reflow_wide_continuations.resize(wide_count + space_words, 0);
+            for (word, block) in reflow_wide_continuations[wide_count..]
                 .iter_mut()
                 .zip(cells[..=last].chunks(16))
             {
@@ -4526,6 +4530,38 @@ mod retained_drawn_space_tests {
             } else {
                 assert_eq!(line.retained_bytes(), size_of::<ScrollbackLine>());
             }
+        }
+    }
+
+    #[test]
+    fn wide_archive_coordinates_share_the_reservation_with_trailing_spaces() {
+        let mut scratch = Vec::new();
+        for wide_count in [0usize, 1, 4, 5, 30, 63, 96] {
+            let wide_end = wide_count * 2;
+            let columns = wide_end + 23;
+            let mut cells = vec![TerminalCell::default(); columns];
+            for pair in cells[..wide_end].chunks_exact_mut(2) {
+                pair[0].character = '界';
+                pair[0].flags.set_wide(true);
+                pair[1].flags.set_wide_continuation(true);
+            }
+            // This space is outside the reflow prefix but is still restored
+            // in the physical row by the bitmap after the coordinates.
+            cells[columns - 1].flags.mark_untracked_drawn_space();
+
+            let line = ScrollbackLine::compress(&cells, true);
+            let expected: Vec<_> = (1..wide_end as u16).step_by(2).collect();
+            assert_eq!(line.reflow_wide_continuations(), expected);
+            assert_eq!(line.reflow_content_len(), wide_end);
+            let geometry_len = wide_count + columns.div_ceil(16);
+            assert_eq!(line.reflow_wide_continuations.len(), geometry_len);
+            assert_eq!(
+                line.reflow_wide_continuations.capacity(),
+                geometry_len.max(4)
+            );
+            assert_eq!(line.decompress(), cells);
+            line.decompress_into(&mut scratch);
+            assert_eq!(scratch, cells);
         }
     }
 
