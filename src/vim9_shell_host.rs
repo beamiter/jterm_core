@@ -1,6 +1,7 @@
 //! Exact-argv handoff to the GUI that owns the invoking shell. This private
 //! local socket is separate from terminal output and from Vim's bridge.
 use super::{shell_vim_request, Vim9EntryRequest};
+use crate::runtime_wake::WakeSink;
 use std::ffi::OsString;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::fs::DirBuilderExt;
@@ -8,7 +9,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 const MAX_REQUEST: u64 = 1024 * 1024;
@@ -72,13 +73,55 @@ impl Vim9ShellInvocation {
 struct Host {
     environment: Vec<(String, String)>,
     pending: Mutex<crossbeam_channel::Receiver<Vim9ShellInvocation>>,
+    wake: Arc<Mutex<Option<WakeSink>>>,
 }
 static HOST: OnceLock<io::Result<Host>> = OnceLock::new();
 
 pub(super) fn host_environment() -> io::Result<Vec<(String, String)>> {
+    Ok(shell_host()?.environment.clone())
+}
+
+fn shell_host() -> io::Result<&'static Host> {
     match HOST.get_or_init(start_host) {
-        Ok(host) => Ok(host.environment.clone()),
+        Ok(host) => Ok(host),
         Err(error) => Err(io::Error::new(error.kind(), error.to_string())),
+    }
+}
+
+/// Schedule the GUI when a shell request arrives independently of PTY output.
+/// Replacing the wake also schedules any requests already pending.
+pub fn set_shell_vim_wake(wake: WakeSink) -> io::Result<()> {
+    shell_host()?.set_wake(wake);
+    Ok(())
+}
+
+impl Host {
+    fn set_wake(&self, wake: WakeSink) {
+        let pending = {
+            let mut current = self.wake.lock().unwrap_or_else(|e| e.into_inner());
+            *current = Some(wake.clone());
+            !self
+                .pending
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_empty()
+        };
+        if pending {
+            wake.wake();
+        }
+    }
+}
+
+fn enqueue_launch(
+    sender: &crossbeam_channel::Sender<Vim9ShellInvocation>,
+    wake: &Mutex<Option<WakeSink>>,
+    invocation: Vim9ShellInvocation,
+) {
+    if sender.try_send(invocation).is_ok() {
+        let wake = wake.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(wake) = wake {
+            wake.wake();
+        }
     }
 }
 
@@ -90,6 +133,8 @@ fn start_host() -> io::Result<Host> {
     let token = uuid::Uuid::new_v4().to_string();
     let credential = token.clone();
     let (sender, receiver) = crossbeam_channel::bounded(16);
+    let wake = Arc::new(Mutex::new(None));
+    let worker_wake = Arc::clone(&wake);
     std::thread::Builder::new()
         .name("vim9-shell-host".into())
         .spawn(move || {
@@ -105,7 +150,7 @@ fn start_host() -> io::Result<Host> {
                         tty,
                         completion: Vim9ShellCompletion(Some(stream)),
                     };
-                    let _ = sender.try_send(invocation);
+                    enqueue_launch(&sender, &worker_wake, invocation);
                 }
             }
         })?;
@@ -118,6 +163,7 @@ fn start_host() -> io::Result<Host> {
             ("JTERM_VIM9_HOST_TOKEN".into(), token),
         ],
         pending: Mutex::new(receiver),
+        wake,
     })
 }
 
@@ -210,6 +256,46 @@ pub fn forward_shell_vim(args: &[OsString]) -> Option<Result<i32, String>> {
 mod tests {
     use super::*;
     use std::os::fd::AsRawFd;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn pending_shell_launches_wake_the_gui_after_enqueue() {
+        let (sender, receiver) = crossbeam_channel::bounded(1);
+        let host = Host {
+            environment: Vec::new(),
+            pending: Mutex::new(receiver),
+            wake: Arc::new(Mutex::new(None)),
+        };
+        let invocation = || Vim9ShellInvocation {
+            request: Vim9EntryRequest::command_line(std::env::temp_dir()),
+            completion: Vim9ShellCompletion(None),
+            tty: "/dev/pts/1".into(),
+        };
+        let count = Arc::new(AtomicUsize::new(0));
+        let wake = {
+            let count = Arc::clone(&count);
+            WakeSink::new(move || {
+                count.fetch_add(1, Ordering::SeqCst);
+            })
+        };
+
+        host.set_wake(wake.clone());
+        assert_eq!(count.load(Ordering::SeqCst), 0);
+        enqueue_launch(&sender, &host.wake, invocation());
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+        enqueue_launch(&sender, &host.wake, invocation());
+        assert_eq!(count.load(Ordering::SeqCst), 1, "full queue cannot wake");
+
+        host.set_wake(wake);
+        assert_eq!(
+            count.load(Ordering::SeqCst),
+            2,
+            "pending work wakes replacement"
+        );
+        assert_eq!(host.pending.lock().unwrap().try_iter().count(), 1);
+        enqueue_launch(&sender, &host.wake, invocation());
+        assert_eq!(count.load(Ordering::SeqCst), 3);
+    }
 
     #[test]
     fn lost_host_runs_original_argv_and_preserves_exit_status() {

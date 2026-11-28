@@ -78,7 +78,8 @@ pub use shell::{shell_argv_eligible, Vim9ShellIntegration, VIM9_SHELL_EXEC};
 #[path = "vim9_shell_host.rs"]
 mod shell_host;
 pub use shell_host::{
-    forward_shell_vim, take_shell_vim_requests, Vim9ShellCompletion, Vim9ShellInvocation,
+    forward_shell_vim, set_shell_vim_wake, take_shell_vim_requests, Vim9ShellCompletion,
+    Vim9ShellInvocation,
 };
 
 #[path = "vim9_scroll.rs"]

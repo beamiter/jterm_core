@@ -5,6 +5,7 @@ use crate::{
     runtime_observer::{ObserverFrame, RuntimeObserver},
     view::TerminalView,
 };
+use futures_util::StreamExt;
 use gtk4::{glib, prelude::*};
 use std::{
     cell::{Cell, RefCell},
@@ -20,12 +21,13 @@ struct ObserverView {
     image_source: ImageSource,
     status: gtk4::Label,
     painted: RefCell<Option<Arc<ObserverFrame>>>,
+    paint_queued: Cell<bool>,
     detached: Cell<bool>,
     missing_images: Cell<bool>,
 }
 
 pub(crate) fn open(
-    capability: RuntimeObserver,
+    mut capability: RuntimeObserver,
     theme: Theme,
     parent: &gtk4::Window,
     images: impl Fn(&mut InlineImages) + 'static,
@@ -61,6 +63,7 @@ pub(crate) fn open(
         .default_height(450)
         .child(&content)
         .build();
+    let mut updates = capability.subscribe_updates();
     let observer = Rc::new(ObserverView {
         capability: RefCell::new(Some(capability)),
         view,
@@ -68,20 +71,30 @@ pub(crate) fn open(
         image_source: Box::new(images),
         status,
         painted: RefCell::new(None),
+        paint_queued: Cell::new(false),
         detached: Cell::new(false),
         missing_images: Cell::new(false),
     });
     let weak = Rc::downgrade(&observer);
-    observer.view.widget.add_tick_callback(move |_, _| {
-        let Some(observer) = weak.upgrade() else {
-            return glib::ControlFlow::Break;
-        };
-        if observer.detached.get() {
-            return glib::ControlFlow::Break;
+    glib::MainContext::default().spawn_local(async move {
+        while updates.next().await.is_some() {
+            let Some(observer) = weak.upgrade() else {
+                break;
+            };
+            observer.queue_paint();
         }
-        observer.paint();
-        glib::ControlFlow::Continue
     });
+    let weak = Rc::downgrade(&observer);
+    observer
+        .view
+        .widget
+        .buffer()
+        .connect_has_selection_notify(move |_| {
+            if let Some(observer) = weak.upgrade() {
+                observer.queue_paint();
+            }
+        });
+    observer.queue_paint();
     // The window retains the view, which retains no Window or RuntimeShell.
     // Disconnect the capability at destruction even if a caller keeps a GTK
     // object reference after closing the native window.
@@ -104,25 +117,64 @@ pub(crate) fn open(
 }
 
 impl ObserverView {
+    fn queue_paint(self: &Rc<Self>) {
+        if self.detached.get() || self.paint_queued.replace(true) {
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        glib::idle_add_local_once(move || {
+            if let Some(observer) = weak.upgrade() {
+                observer.paint_queued.set(false);
+                observer.paint();
+            }
+        });
+    }
+
     fn detach(&self) {
-        self.detached.set(true);
+        if self.detached.replace(true) {
+            return;
+        }
         self.capability.borrow_mut().take();
         self.painted.borrow_mut().take();
         self.images.borrow_mut().clear();
         self.view.clear();
     }
     fn paint(&self) {
-        let capability = self.capability.borrow();
-        let Some(capability) = capability.as_ref() else {
+        let Some((closed, failure, frame)) = self
+            .capability
+            .borrow()
+            .as_ref()
+            .map(RuntimeObserver::paint_state)
+        else {
             return;
         };
-        let closed = capability.is_closed();
-        if let Some(error) = capability.failure() {
+        if let Some(error) = failure {
             self.status
                 .set_text(&format!("Read only · cannot display owner frame: {error}"));
             return;
         }
         let selected = self.view.widget.buffer().has_selection();
+        if !selected {
+            if let Some(frame) = frame.filter(|frame| {
+                self.painted
+                    .borrow()
+                    .as_ref()
+                    .is_none_or(|last| !Arc::ptr_eq(last, frame))
+            }) {
+                self.view.present(
+                    &frame.frame,
+                    frame.live_margin_gaps,
+                    None,
+                    frame.colors.as_ref(),
+                );
+                let mut images = self.images.borrow_mut();
+                (self.image_source)(&mut images);
+                images.present(&frame.frame, None, || self.view.cell_metrics());
+                self.missing_images
+                    .set(images.missing_backing(&frame.frame));
+                *self.painted.borrow_mut() = Some(frame);
+            }
+        }
         self.status.set_text(if closed {
             "Read only · owner closed"
         } else if selected {
@@ -132,32 +184,6 @@ impl ObserverView {
         } else {
             "Read only · owner controls input and size"
         });
-        if selected {
-            return;
-        }
-        let Some(frame) = capability.latest() else {
-            return;
-        };
-        if self
-            .painted
-            .borrow()
-            .as_ref()
-            .is_some_and(|last| Arc::ptr_eq(last, &frame))
-        {
-            return;
-        }
-        self.view.present(
-            &frame.frame,
-            frame.live_margin_gaps,
-            None,
-            frame.colors.as_ref(),
-        );
-        let mut images = self.images.borrow_mut();
-        (self.image_source)(&mut images);
-        self.missing_images
-            .set(images.missing_backing(&frame.frame));
-        images.present(&frame.frame, None, || self.view.cell_metrics());
-        *self.painted.borrow_mut() = Some(frame);
     }
 }
 
@@ -306,6 +332,15 @@ mod tests {
                 .success());
         }
         wait(|| observer.width() < 500);
+        let clock = screen.frame_clock().unwrap();
+        let until = Instant::now() + Duration::from_millis(250);
+        wait(|| Instant::now() >= until);
+        let before_idle = clock.frame_counter();
+        let until = Instant::now() + Duration::from_millis(300);
+        wait(|| Instant::now() >= until);
+        let idle_frames = clock.frame_counter() - before_idle;
+        assert!(idle_frames <= 4, "observer drove {idle_frames} idle frames");
+        println!("observer_idle_frames={idle_frames} over 300ms");
         assert_eq!((owner.width(), owner.height()), owner_bounds);
         assert_eq!(
             kernel_size(pid),
@@ -400,6 +435,15 @@ mod tests {
         let observer = pane.open_observer().unwrap();
         let screen = find_text(observer.upcast_ref()).unwrap();
         wait(|| text(&screen).contains("OWNER:after-detach"));
+        let buffer = screen.buffer();
+        buffer.select_range(&buffer.start_iter(), &buffer.end_iter());
+        pane.write_input(b"while-observer-selected\n".to_vec())
+            .unwrap();
+        wait(|| text(pane.screen()).contains("OWNER:while-observer-selected"));
+        assert!(buffer.has_selection());
+        assert!(!text(&screen).contains("OWNER:while-observer-selected"));
+        buffer.place_cursor(&buffer.start_iter());
+        wait(|| text(&screen).contains("OWNER:while-observer-selected"));
         pane.write_input(b"while-owner-selected\n".to_vec())
             .unwrap();
         let buffer = pane.screen().buffer();

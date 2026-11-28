@@ -1,5 +1,6 @@
 //! Read-only, bounded publication from the existing PTY owner.
 use crate::viewport::ViewportFrame;
+use futures_channel::mpsc;
 use jterm_engine::{
     colors::ColorState,
     frame_retention::{process_frame_budget, RetainedCellFrame, PROCESS_PUBLISHED_FRAME_BYTES},
@@ -24,6 +25,7 @@ pub struct ObserverFrame {
 
 pub(crate) struct ObserverHub {
     readers: AtomicUsize,
+    listeners: Mutex<[Option<mpsc::Sender<()>>; MAX_OBSERVERS]>,
     requested: AtomicBool,
     latest: Mutex<Option<Arc<ObserverFrame>>>,
     closed: AtomicBool,
@@ -45,6 +47,7 @@ impl Default for ObserverHub {
 /// stop, resize, retain, or send input to the owner's PTY.
 pub struct RuntimeObserver {
     hub: Arc<ObserverHub>,
+    listener: Option<usize>,
 }
 impl RuntimeObserver {
     /// Nonblocking latest-value read; a slow view never queues output.
@@ -57,9 +60,33 @@ impl RuntimeObserver {
     pub fn latest(&self) -> Option<Arc<ObserverFrame>> {
         self.hub.latest.try_lock().ok()?.clone()
     }
+
+    pub(crate) fn subscribe_updates(&mut self) -> mpsc::Receiver<()> {
+        assert!(self.listener.is_none());
+        let (sender, receiver) = mpsc::channel(0);
+        let mut listeners = self.hub.listeners.lock().unwrap_or_else(|e| e.into_inner());
+        let slot = listeners
+            .iter_mut()
+            .position(|sender| sender.is_none())
+            .expect("a listener belongs to a reserved observer");
+        listeners[slot] = Some(sender);
+        self.listener = Some(slot);
+        receiver
+    }
+
+    /// A push consumer must see state even if an owner publication overlaps
+    /// its last wake. Only the immutable frame reference is copied here.
+    pub(crate) fn paint_state(&self) -> (bool, Option<String>, Option<Arc<ObserverFrame>>) {
+        let latest = self.hub.latest.lock().ok().and_then(|frame| frame.clone());
+        let failure = self.hub.failure.lock().ok().and_then(|error| error.clone());
+        (self.hub.is_closed(), failure, latest)
+    }
 }
 impl Drop for RuntimeObserver {
     fn drop(&mut self) {
+        if let Some(slot) = self.listener {
+            self.hub.listeners.lock().unwrap_or_else(|e| e.into_inner())[slot] = None;
+        }
         if self.hub.readers.fetch_sub(1, Ordering::Relaxed) == 1 {
             if let Ok(mut latest) = self.hub.latest.lock() {
                 if !self.hub.active() {
@@ -73,6 +100,7 @@ impl ObserverHub {
     fn with_budget(budget: Arc<RetainedBytesBudget>, ceiling: usize) -> Self {
         Self {
             readers: AtomicUsize::new(0),
+            listeners: Mutex::new(std::array::from_fn(|_| None)),
             requested: AtomicBool::new(false),
             latest: Mutex::new(None),
             closed: AtomicBool::new(false),
@@ -93,7 +121,18 @@ impl ObserverHub {
             })
             .map_err(|_| "At most eight read-only terminal observers can be open".to_owned())?;
         self.requested.store(true, Ordering::Relaxed);
-        Ok(RuntimeObserver { hub: self.clone() })
+        Ok(RuntimeObserver {
+            hub: self.clone(),
+            listener: None,
+        })
+    }
+
+    fn notify(&self) {
+        let mut listeners = self.listeners.lock().unwrap_or_else(|e| e.into_inner());
+        for sender in listeners.iter_mut().flatten() {
+            // A full slot already represents a wake for the latest state.
+            let _ = sender.try_send(());
+        }
     }
     pub(crate) fn request_refresh(&self) {
         self.requested.store(true, Ordering::Relaxed);
@@ -112,6 +151,9 @@ impl ObserverHub {
         closed: bool,
         exit_code: Option<i32>,
     ) -> bool {
+        // Consume the request before checking for readers. A subscription
+        // arriving after that check may still need to publish its first frame.
+        self.requested.store(false, Ordering::Relaxed);
         let published = self.latest.lock().ok().is_some_and(|mut latest| {
             if !self.active() {
                 return true;
@@ -153,28 +195,38 @@ impl ObserverHub {
         if let Ok(mut failure) = self.failure.lock() {
             *failure = None;
         }
-        self.requested.store(false, Ordering::Relaxed);
+        self.notify();
         true
     }
     pub(crate) fn report_failure(&self, error: &str) {
+        self.requested.store(false, Ordering::Relaxed);
         if let Ok(mut failure) = self.failure.lock() {
             *failure = Some(error.chars().take(1024).collect());
         }
-        self.requested.store(false, Ordering::Relaxed);
+        self.notify();
     }
     pub(crate) fn close(&self, exit_code: Option<i32>) {
-        if let Ok(mut latest) = self.latest.lock() {
-            if let Some(previous) = latest.take() {
-                *latest = Some(Arc::new(ObserverFrame {
-                    frame: previous.frame.clone(),
-                    live_margin_gaps: previous.live_margin_gaps,
-                    colors: previous.colors.clone(),
-                    closed: true,
-                    exit_code: exit_code.or(previous.exit_code),
-                }));
+        let changed_frame = self.latest.lock().ok().is_some_and(|mut latest| {
+            let Some(previous) = latest.as_ref() else {
+                return false;
+            };
+            let exit_code = exit_code.or(previous.exit_code);
+            if previous.closed && previous.exit_code == exit_code {
+                return false;
             }
+            *latest = Some(Arc::new(ObserverFrame {
+                frame: previous.frame.clone(),
+                live_margin_gaps: previous.live_margin_gaps,
+                colors: previous.colors.clone(),
+                closed: true,
+                exit_code,
+            }));
+            true
+        });
+        let was_closed = self.closed.swap(true, Ordering::AcqRel);
+        if changed_frame || !was_closed {
+            self.notify();
         }
-        self.closed.store(true, Ordering::Release);
     }
 }
 
@@ -184,8 +236,10 @@ mod tests {
     #[test]
     fn publication_is_latest_only_shared_and_close_is_observable_without_a_frame() {
         let hub = Arc::new(ObserverHub::default());
-        let first = hub.subscribe().unwrap();
-        let second = hub.subscribe().unwrap();
+        let mut first = hub.subscribe().unwrap();
+        let mut second = hub.subscribe().unwrap();
+        let mut first_updates = first.subscribe_updates();
+        let mut second_updates = second.subscribe_updates();
         let terminal = jterm_engine::terminal::Terminal::new(2, 8).unwrap();
         let request = crate::viewport::ViewportRequest {
             top: None,
@@ -204,21 +258,36 @@ mod tests {
             None,
         );
         assert!(!Arc::ptr_eq(&old, &first.latest().unwrap()));
+        // A slow observer receives a single wake for both publications.
+        assert_eq!(first_updates.try_recv(), Ok(()));
+        assert!(first_updates.try_recv().is_err());
         drop(old);
         assert_eq!(Arc::strong_count(&first.latest().unwrap()), 2);
+        hub.report_failure("capture failed");
+        assert_eq!(first_updates.try_recv(), Ok(()));
+        assert_eq!(first.paint_state().1.as_deref(), Some("capture failed"));
         hub.close(Some(7));
+        assert_eq!(first_updates.try_recv(), Ok(()));
+        assert_eq!(second_updates.try_recv(), Ok(()));
         assert!(first.is_closed() && second.latest().unwrap().closed);
         assert_eq!(first.latest().unwrap().exit_code, Some(7));
+        let closed = first.latest().unwrap();
         hub.close(None);
+        assert!(first_updates.try_recv().is_err());
+        assert!(Arc::ptr_eq(&closed, &first.latest().unwrap()));
         assert_eq!(
             first.latest().unwrap().exit_code,
             Some(7),
             "disconnect must preserve observed exit status"
         );
         let empty = Arc::new(ObserverHub::default());
-        let observer = empty.subscribe().unwrap();
+        let mut observer = empty.subscribe().unwrap();
+        let mut updates = observer.subscribe_updates();
         empty.close(None);
+        assert_eq!(updates.try_recv(), Ok(()));
         assert!(observer.is_closed() && observer.latest().is_none());
+        drop(observer);
+        assert!(updates.try_recv().unwrap_err().is_closed());
     }
 
     #[test]
