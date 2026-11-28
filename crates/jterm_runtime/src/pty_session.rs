@@ -2195,6 +2195,9 @@ check LOCKED '\r77' || exit 33
 printf '\033[>1u'
 check KITTY '\033[57414u\033[57423u7' || exit 35
 check KITTY_LOCKED '\033[57414;129u77' || exit 36
+printf '\033[<u\033[>2u'
+check EVENTS '\r\033[H7\033[42;5u' || exit 38
+check EVENTS_LOCKED '\r77\033[42;133u' || exit 39
 printf '\033[<u'
 check RESTORED '\033OM\033Ow7' || exit 37
 printf '\033[?66l'
@@ -2203,16 +2206,18 @@ printf DONE
 "#;
         let argv = ["/bin/sh", "-c", script].map(OsString::from);
         let mut session = Session::spawn_command(8, 32, &argv, None, &[]).unwrap();
-        session.enable_keyboard_disambiguation();
+        session.enable_native_keyboard_reporting();
         let deadline = Instant::now() + Duration::from_secs(5);
-        for (mark, num_locked) in [
-            ("KEYPAD_NORMAL", false),
-            ("KEYPAD_APPLICATION", false),
-            ("KEYPAD_LOCKED", true),
-            ("KEYPAD_KITTY", false),
-            ("KEYPAD_KITTY_LOCKED", true),
-            ("KEYPAD_RESTORED", false),
-            ("KEYPAD_RESET", false),
+        for (mark, num_locked, event_only) in [
+            ("KEYPAD_NORMAL", false, false),
+            ("KEYPAD_APPLICATION", false, false),
+            ("KEYPAD_LOCKED", true, false),
+            ("KEYPAD_KITTY", false, false),
+            ("KEYPAD_KITTY_LOCKED", true, false),
+            ("KEYPAD_EVENTS", false, true),
+            ("KEYPAD_EVENTS_LOCKED", true, true),
+            ("KEYPAD_RESTORED", false, false),
+            ("KEYPAD_RESET", false, false),
         ] {
             while !session.terminal().visible_text().contains(mark) {
                 assert!(Instant::now() < deadline && !session.is_drained(), "{mark}");
@@ -2241,6 +2246,17 @@ printf DONE
                     .unwrap(),
             );
             input.extend(terminal.encode_key("7", false, false, false).unwrap());
+            if event_only {
+                let ctrl = Modifiers {
+                    ctrl: true,
+                    ..Modifiers::default()
+                };
+                input.extend(
+                    terminal
+                        .encode_key_with_keypad("*", None, ctrl, KeypadKey::Multiply, num_locked)
+                        .unwrap(),
+                );
+            }
             session.submit_input(input).unwrap();
         }
         while !session.is_drained() {

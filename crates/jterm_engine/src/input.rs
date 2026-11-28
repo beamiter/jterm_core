@@ -377,13 +377,7 @@ pub fn encode_kitty_keypad_press(
     flags: u16,
     text: Option<&str>,
 ) -> Option<Vec<u8>> {
-    kitty_keypad_report(
-        position,
-        logical,
-        modifiers,
-        flags & !KITTY_REPORT_EVENT_TYPES,
-    )?
-    .encode(
+    kitty_keypad_report(position, logical, modifiers, flags)?.encode(
         KittyEventType::Press,
         modifiers,
         KeyboardLocks {
@@ -594,6 +588,79 @@ fn kitty_keypad_reports_navigation_and_keeps_plain_text_in_disambiguation_mode()
         )
         .unwrap(),
         b"\x1b[57413;5u",
+    );
+}
+
+#[cfg(test)]
+#[test]
+fn event_only_keypad_press_matches_the_native_report() {
+    let plain = Modifiers::default();
+    let ctrl = Modifiers {
+        ctrl: true,
+        ..plain
+    };
+    for (keypad, logical, modifiers, num_lock, expected) in [
+        (
+            KeypadKey::Multiply,
+            Key::Character('*'),
+            ctrl,
+            false,
+            b"\x1b[42;5u".as_slice(),
+        ),
+        (
+            KeypadKey::Multiply,
+            Key::Character('*'),
+            ctrl,
+            true,
+            b"\x1b[42;133u".as_slice(),
+        ),
+        (
+            KeypadKey::Digit(8),
+            Key::ArrowUp,
+            plain,
+            false,
+            b"\x1b[A".as_slice(),
+        ),
+        (
+            KeypadKey::Digit(5),
+            Key::Unidentified,
+            plain,
+            false,
+            b"\x1b[E".as_slice(),
+        ),
+    ] {
+        let flags = KITTY_REPORT_EVENT_TYPES;
+        let report = kitty_keypad_report(keypad, logical, modifiers, flags).unwrap();
+        assert_eq!(
+            report
+                .encode(
+                    KittyEventType::Press,
+                    modifiers,
+                    KeyboardLocks {
+                        num_lock,
+                        caps_lock: false,
+                    },
+                    flags,
+                    None,
+                )
+                .as_deref(),
+            Some(expected)
+        );
+        assert_eq!(
+            encode_kitty_keypad_press(keypad, logical, modifiers, num_lock, flags, None).as_deref(),
+            Some(expected)
+        );
+    }
+    assert_eq!(
+        encode_kitty_keypad_press(
+            KeypadKey::Digit(7),
+            Key::Character('7'),
+            plain,
+            true,
+            KITTY_REPORT_EVENT_TYPES,
+            Some("7"),
+        ),
+        None
     );
 }
 
