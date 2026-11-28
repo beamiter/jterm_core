@@ -1995,16 +1995,11 @@ fn retained_scroll_rows(
     }
     let old_cursor = before.cursor().paint_position().0;
     let new_cursor = after.cursor().paint_position().0;
-    let mut sources: Vec<_> = before
-        .rows()
-        .iter()
-        .enumerate()
-        .filter(|(row, _)| *row != old_cursor)
-        .map(|(index, row)| (row.cells.as_ptr(), index))
-        .collect();
-    sources.sort_unstable();
-    // Structural edits preserve the order of surviving rows. Keep that
-    // order so the buffer can edit gaps without copying the retained text.
+    let old_rows = before.rows();
+    let mut sources = None;
+    // Structural edits preserve the order of surviving rows. Consecutive
+    // matches usually need only the next row or the row after it.
+    let mut last_retained = true;
     let mut retained = Vec::new();
     let mut next_source = 0;
     for (target, row) in after.rows().iter().enumerate() {
@@ -2012,17 +2007,41 @@ fn retained_scroll_rows(
             continue;
         }
         let address = row.cells.as_ptr();
-        let start = sources.partition_point(|&(candidate, _)| candidate < address);
-        if let Some(source) = sources[start..]
-            .iter()
-            .take_while(|&&(candidate, _)| candidate == address)
-            .map(|&(_, index)| index)
-            .find(|&source| {
-                source >= next_source
-                    && ((before_gaps >> source) ^ (after_gaps >> target)) & 1 == 0
-                    && before.shares_row_paint_with(source, after, target)
-            })
-        {
+        let can_reuse = |source| {
+            ((before_gaps >> source) ^ (after_gaps >> target)) & 1 == 0
+                && before.shares_row_paint_with(source, after, target)
+        };
+        let nearby_end = if last_retained {
+            (next_source + 2).min(old_rows.len())
+        } else {
+            next_source
+        };
+        let nearby = (next_source..nearby_end).find(|&source| {
+            source != old_cursor && old_rows[source].cells.as_ptr() == address && can_reuse(source)
+        });
+        let source = nearby.or_else(|| {
+            if nearby_end == old_rows.len() {
+                return None;
+            }
+            let sources = sources.get_or_insert_with(|| {
+                let mut positions: Vec<_> = old_rows
+                    .iter()
+                    .enumerate()
+                    .filter(|(row, _)| *row != old_cursor)
+                    .map(|(index, row)| (row.cells.as_ptr(), index))
+                    .collect();
+                positions.sort_unstable();
+                positions
+            });
+            let start = sources.partition_point(|&(candidate, _)| candidate < address);
+            sources[start..]
+                .iter()
+                .take_while(|&&(candidate, _)| candidate == address)
+                .map(|&(_, index)| index)
+                .find(|&source| source >= nearby_end && can_reuse(source))
+        });
+        last_retained = source.is_some();
+        if let Some(source) = source {
             retained.push((source, target));
             next_source = source + 1;
         }
@@ -2030,6 +2049,26 @@ fn retained_scroll_rows(
     (after.rows().len() - retained.len() < repaint_count
         && retained.iter().any(|(source, target)| source != target))
     .then_some(retained)
+}
+
+#[cfg(test)]
+#[test]
+fn retained_scroll_rows_resume_after_a_gap_in_a_counted_scroll() {
+    let mut terminal = jterm_engine::terminal::Terminal::new(8, 6).unwrap();
+    terminal
+        .feed(b"A\r\nB\r\nC\r\nD\r\nE\r\nF\r\nG\r\nH\x1b[1;1H")
+        .unwrap();
+    let before = terminal.frame().unwrap();
+    terminal.feed(b"\x1b[3S").unwrap();
+    let after = terminal.frame().unwrap();
+    let repaint_count = before.changed_row_indices(&after).unwrap().len();
+
+    // The cursor is on row zero. A changed margin on old row five
+    // also makes its paint ineligible even though the cell storage survived.
+    assert_eq!(
+        retained_scroll_rows(&before, &after, 1 << 5, 0, repaint_count),
+        Some(vec![(4, 1), (6, 3), (7, 4)])
+    );
 }
 
 fn remove_tags<'a>(buffer: &gtk4::TextBuffer, tags: impl Iterator<Item = &'a gtk4::TextTag>) {
