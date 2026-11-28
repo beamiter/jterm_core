@@ -2795,14 +2795,52 @@ impl Terminal {
         let Some(event) = step.event else {
             return Ok(());
         };
-        if !matches!(&event, Event::Print(_) | Event::Ascii(_)) {
+        if self.command_blocks.is_none() {
+            // Unobserved text and line motion only update the grid and history.
+            match &event {
+                Event::Ascii(bytes) => {
+                    self.print_ascii(bytes);
+                    return Ok(());
+                }
+                Event::Print(ch) => {
+                    self.print(*ch);
+                    return Ok(());
+                }
+                Event::Control(byte @ 10..=13) => {
+                    self.finish_grapheme();
+                    if *byte == 13 {
+                        self.vt.screen.pending_wrap = false;
+                        self.vt.screen.begin_next_line();
+                    } else {
+                        self.motion(VerticalMotion::LineFeed);
+                    }
+                    return Ok(());
+                }
+                _ => {}
+            }
+        }
+        let result = self.dispatch_event(&event, step.end_offset, source_base, now, replies);
+        self.vt.parser.recycle_csi(event);
+        result
+    }
+
+    #[inline(always)]
+    fn dispatch_event(
+        &mut self,
+        event: &Event<'_>,
+        end_offset: usize,
+        source_base: Option<u64>,
+        now: Instant,
+        replies: &mut FeedReplies,
+    ) -> Result<(), String> {
+        if !matches!(event, Event::Print(_) | Event::Ascii(_)) {
             self.finish_grapheme();
         }
         if let Event::String {
             kind: StringKind::Apc,
             payload,
             ..
-        } = &event
+        } = event
         {
             if kitty_graphics::is_graphics_payload(payload) {
                 if let Some(mut graphics) = self.inline_graphics.take() {
@@ -2817,7 +2855,7 @@ impl Terminal {
             }
         }
         if self.command_blocks.as_mut().is_some_and(|blocks| {
-            let event_end = source_base.map(|base| base + step.end_offset as u64);
+            let event_end = source_base.map(|base| base + end_offset as u64);
             let geometry = (self.vt.screen.grid.cols(), self.vt.screen.grid.rows());
             let style = crate::archived_text::ArchiveStyle::from_rendition(
                 self.vt.screen.current_fg,
@@ -2832,7 +2870,7 @@ impl Terminal {
                 .as_ref()
                 .and_then(|(_, table)| table.resolve(self.vt.screen.current_hyperlink));
             blocks.observe(
-                &event,
+                event,
                 self.vt.screen.use_alt_buffer,
                 event_end,
                 geometry,
@@ -2846,7 +2884,7 @@ impl Terminal {
         // cannot produce control replies, window events or mode changes.
         match event {
             Event::Print(ch) => {
-                self.print(ch);
+                self.print(*ch);
                 return Ok(());
             }
             Event::Ascii(bytes) => {
@@ -2855,7 +2893,7 @@ impl Terminal {
             }
             _ => {}
         }
-        let osc = match &event {
+        let osc = match event {
             Event::String {
                 kind: StringKind::Osc,
                 payload,
@@ -2876,15 +2914,15 @@ impl Terminal {
         }
         // Unsupported SCS designations leave the selected bank intact.
         // The legacy native profiles retain their own designation policy.
-        if matches!(&event, Event::Charset { designator, .. }
+        if matches!(event, Event::Charset { designator, .. }
             if !matches!(designator, b'0' | b'A' | b'B'))
         {
             self.unsupported();
-            self.record_unsupported_event(&event);
+            self.record_unsupported_event(event);
             return Ok(());
         }
         if self.device_answers {
-            if let Some(reply) = device_answer(&event) {
+            if let Some(reply) = device_answer(event) {
                 replies.push(reply, "reply byte limit");
                 return Ok(());
             }
@@ -2896,7 +2934,7 @@ impl Terminal {
             intermediates,
             final_byte: b't',
             ..
-        } = &event
+        } = event
         {
             if (self.device_answers || self.window.is_some())
                 && intermediates.is_empty()
@@ -2934,7 +2972,7 @@ impl Terminal {
             kind: StringKind::Dcs,
             payload,
             ..
-        } = &event
+        } = event
         {
             if let Some(selector) = payload.strip_prefix(b"$q") {
                 let reply = semantics::restorable_decrqss_reply(
@@ -2953,7 +2991,7 @@ impl Terminal {
                         self.negative_query_replies = self.negative_query_replies.saturating_add(1);
                     }
                     self.unsupported();
-                    self.record_unsupported_event(&event);
+                    self.record_unsupported_event(event);
                 }
                 return Ok(());
             }
@@ -2966,7 +3004,7 @@ impl Terminal {
             intermediates,
             final_byte: b'c',
             ..
-        } = &event
+        } = event
         {
             if let Some(reply) = semantics::tertiary_device_attributes_reply(
                 *private_prefix,
@@ -2978,20 +3016,20 @@ impl Terminal {
                 let before = self.unsupported;
                 self.unsupported();
                 if self.unsupported != before {
-                    self.record_unsupported_event(&event);
+                    self.record_unsupported_event(event);
                 }
             }
             return Ok(());
         }
         // Vim sends 0%m as an unknown-sequence probe. This profile
         // preserves drawing state when SGR has a nonempty intermediate.
-        if matches!(&event, Event::Csi { intermediates, final_byte: b'm', .. } if !intermediates.is_empty())
+        if matches!(event, Event::Csi { intermediates, final_byte: b'm', .. } if !intermediates.is_empty())
         {
             self.unsupported();
-            self.record_unsupported_event(&event);
+            self.record_unsupported_event(event);
             return Ok(());
         }
-        if matches!(&event, Event::Csi {
+        if matches!(event, Event::Csi {
             params,
             private_prefix: Some(b'?'),
             intermediates,
@@ -3010,7 +3048,7 @@ impl Terminal {
         }
         // Reflect the effective hold only for the shared mode-query reducer;
         // do not sample the clock or touch the mode set on ordinary output.
-        let sync_query = matches!(&event, Event::Csi {
+        let sync_query = matches!(event, Event::Csi {
             params,
             private_prefix: Some(b'?'),
             intermediates,
@@ -3024,25 +3062,25 @@ impl Terminal {
         }
         let capture_end = self.capture_sync_end
             && self.vt.sync_output.started.is_some()
-            && matches!(&event, Event::Csi { private_prefix: Some(b'?'), intermediates, final_byte: b'l', params, .. }
+            && matches!(event, Event::Csi { private_prefix: Some(b'?'), intermediates, final_byte: b'l', params, .. }
                 if intermediates.is_empty() && params.contains(&2026));
         // Only admitted keyboard-stack edits and DECSTR can change the
         // alternate wheel route outside the ordered DEC mode executor.
-        let watch_alternate_keyboard = matches!(&event, Event::Csi { private_prefix: Some(b'=' | b'>' | b'<'), final_byte: b'u', intermediates, .. } if intermediates.is_empty())
-            || matches!(&event, Event::Csi { private_prefix: None, final_byte: b'p', intermediates, .. } if intermediates == b"!");
+        let watch_alternate_keyboard = matches!(event, Event::Csi { private_prefix: Some(b'=' | b'>' | b'<'), final_byte: b'u', intermediates, .. } if intermediates.is_empty())
+            || matches!(event, Event::Csi { private_prefix: None, final_byte: b'p', intermediates, .. } if intermediates == b"!");
         let previous_alternate_keyboard =
             watch_alternate_keyboard.then(|| self.alternate_scroll_profile());
         let dispatch = self
             .window
             .as_mut()
-            .and_then(|window| window.handle(&event, osc))
+            .and_then(|window| window.handle(event, osc))
             .or_else(|| self.color_event(osc?))
             .map_or_else(
                 || {
                     semantics::dispatch_hosted(
                         &mut self.vt.screen,
                         &mut self.vt.protocol,
-                        &event,
+                        event,
                         self.underline_pen.as_mut(),
                     )
                 },
@@ -3074,11 +3112,11 @@ impl Terminal {
                 Event::Control(0) | Event::Boundary => (),
                 _ => {
                     let before = self.unsupported;
-                    if !self.apply_profile_event(&event, now) {
+                    if !self.apply_profile_event(event, now) {
                         self.unsupported();
                     }
                     if self.unsupported != before {
-                        self.record_unsupported_event(&event);
+                        self.record_unsupported_event(event);
                     }
                 }
             },

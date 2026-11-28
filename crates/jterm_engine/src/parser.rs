@@ -263,6 +263,22 @@ enum State {
 }
 
 #[derive(Debug)]
+struct CsiBuffers {
+    raw: Vec<u8>,
+    numbers: Vec<u16>,
+    colon_flags: Vec<bool>,
+}
+
+impl CsiBuffers {
+    fn decode(&mut self, bytes: &[u8], profile: ParserProfile) -> (Vec<u16>, Vec<bool>) {
+        let mut numbers = std::mem::take(&mut self.numbers);
+        let mut colon_flags = std::mem::take(&mut self.colon_flags);
+        decode_csi_fields(bytes, profile, &mut numbers, &mut colon_flags);
+        (numbers, colon_flags)
+    }
+}
+
+#[derive(Debug)]
 pub struct Parser {
     limits: ParserLimits,
     state: State,
@@ -278,6 +294,7 @@ pub struct Parser {
     bounded: bool,
     apc_bytes: Option<usize>,
     rejected: u64,
+    csi_buffers: Option<CsiBuffers>,
 }
 
 /// Allocating diagnostic view for compatibility tests, never a second parser owner.
@@ -317,8 +334,41 @@ impl Parser {
             bounded: false,
             apc_bytes: None,
             rejected: 0,
+            csi_buffers: None,
         }
     }
+    /// A native or hosted terminal can return parser-owned buffers after
+    /// dispatch. Public scanner consumers may keep their events normally.
+    #[inline]
+    pub(crate) fn recycle_csi(&mut self, event: Event<'_>) {
+        if let Event::Csi {
+            mut raw_params,
+            mut params,
+            mut colon_flags,
+            ..
+        } = event
+        {
+            raw_params.clear();
+            params.clear();
+            colon_flags.clear();
+            self.csi_buffers = Some(CsiBuffers {
+                raw: raw_params,
+                numbers: params,
+                colon_flags,
+            });
+        }
+    }
+
+    fn start_csi(&mut self) -> State {
+        State::Csi {
+            params: self
+                .csi_buffers
+                .as_mut()
+                .map_or_else(Vec::new, |buffers| std::mem::take(&mut buffers.raw)),
+            intermediates: Vec::new(),
+        }
+    }
+
     /// Opt-in hard bounds, independent of legacy feed-partition behavior.
     /// `pending_bytes` bounds string payload (1..=16 MiB). ESC intermediates
     /// have a separate cap of min(pending_bytes, 8). Rejections emit Boundary,
@@ -679,17 +729,16 @@ impl Parser {
                                     Some(b'[') => {
                                         at += 1;
                                         if at < input.len() {
-                                            if let Some((consumed, event)) =
-                                                complete_short_csi(&input[at..], self.profile)
-                                            {
+                                            if let Some((consumed, event)) = complete_short_csi(
+                                                &input[at..],
+                                                self.profile,
+                                                self.csi_buffers.as_mut(),
+                                            ) {
                                                 at += consumed;
                                                 emit!(event);
                                             }
                                         }
-                                        self.state = State::Csi {
-                                            params: Vec::new(),
-                                            intermediates: Vec::new(),
-                                        };
+                                        self.state = self.start_csi();
                                         continue;
                                     }
                                     Some(b']') => Some(StringKind::Osc),
@@ -1199,17 +1248,16 @@ impl Parser {
                             b'[' => {
                                 at += 1;
                                 if at < input.len() {
-                                    if let Some((consumed, event)) =
-                                        complete_short_csi(&input[at..], self.profile)
-                                    {
+                                    if let Some((consumed, event)) = complete_short_csi(
+                                        &input[at..],
+                                        self.profile,
+                                        self.csi_buffers.as_mut(),
+                                    ) {
                                         at += consumed;
                                         emit!(event);
                                     }
                                 }
-                                self.state = State::Csi {
-                                    params: Vec::new(),
-                                    intermediates: Vec::new(),
-                                };
+                                self.state = self.start_csi();
                                 continue;
                             }
                             b']' | b'P' | b'X' | b'^' | b'_' => {
@@ -1332,8 +1380,10 @@ impl Parser {
                                 params.remove(0);
                             }
                             let raw_params = params;
-                            let (params, colon_flags) =
-                                parse_profiled_csi_params(&raw_params, self.profile);
+                            let (params, colon_flags) = match &mut self.csi_buffers {
+                                Some(buffers) => buffers.decode(&raw_params, self.profile),
+                                None => parse_profiled_csi_params(&raw_params, self.profile),
+                            };
                             emit!(Event::Csi {
                                 raw_params,
                                 params,
@@ -1397,11 +1447,16 @@ impl Parser {
     }
 }
 
-// Complete short CSI commands without building parser carry. The state machine
-// handles split input, intermediates and parameter lists beyond the lookahead.
+// Complete contiguous CSI commands without building parser carry. Include a
+// paired RGB foreground/background and other ordinary rendition fields. Split
+// input, intermediates and longer lists still enter the state machine.
 #[inline(never)]
-fn complete_short_csi(input: &[u8], profile: ParserProfile) -> Option<(usize, Event<'_>)> {
-    const MAX_SHORT_PARAMS: usize = 16;
+fn complete_short_csi<'a>(
+    input: &'a [u8],
+    profile: ParserProfile,
+    buffers: Option<&mut CsiBuffers>,
+) -> Option<(usize, Event<'a>)> {
+    const MAX_SHORT_PARAMS: usize = 64;
     let (private_prefix, body) = match input {
         [first @ (b'<' | b'=' | b'>' | b'?'), rest @ ..] => (Some(*first), rest),
         _ => (None, input),
@@ -1415,12 +1470,23 @@ fn complete_short_csi(input: &[u8], profile: ParserProfile) -> Option<(usize, Ev
         return None;
     }
     let consumed = end + 1 + usize::from(private_prefix.is_some());
-    let raw_params = &body[..end];
-    let (params, colon_flags) = parse_profiled_csi_params(raw_params, profile);
+    let raw = &body[..end];
+    let (raw_params, params, colon_flags) = match buffers {
+        Some(buffers) => {
+            let mut raw_params = std::mem::take(&mut buffers.raw);
+            raw_params.extend_from_slice(raw);
+            let (params, colon_flags) = buffers.decode(raw, profile);
+            (raw_params, params, colon_flags)
+        }
+        None => {
+            let (params, colon_flags) = parse_profiled_csi_params(raw, profile);
+            (raw.to_vec(), params, colon_flags)
+        }
+    };
     Some((
         consumed,
         Event::Csi {
-            raw_params: raw_params.to_vec(),
+            raw_params,
             params,
             colon_flags,
             private_prefix,
@@ -1525,12 +1591,9 @@ fn parse_profiled_csi_params(bytes: &[u8], profile: ParserProfile) -> (Vec<u16>,
             return (vec![left, right], vec![false, false]);
         }
     }
-    // Long lists can otherwise grow both output buffers several times. Keep
-    // the common short sequences single-pass.
+    // Long lists can otherwise grow both output buffers several times.
     let mut params = Vec::new();
     let mut flags = Vec::new();
-    // Five-field RGB lists can fit in 16 bytes but exceed Vec's initial
-    // four-parameter allocation; reserve before the first growth there too.
     if bytes.len() > 8 {
         let capacity = 1 + bytes
             .iter()
@@ -1538,6 +1601,19 @@ fn parse_profiled_csi_params(bytes: &[u8], profile: ParserProfile) -> (Vec<u16>,
             .count();
         params.reserve_exact(capacity);
         flags.reserve_exact(capacity);
+    }
+    decode_csi_fields(bytes, profile, &mut params, &mut flags);
+    (params, flags)
+}
+
+fn decode_csi_fields(
+    bytes: &[u8],
+    profile: ParserProfile,
+    params: &mut Vec<u16>,
+    flags: &mut Vec<bool>,
+) {
+    if bytes.is_empty() {
+        return;
     }
     let mut current: u16 = 0;
     let mut colon = false;
@@ -1567,7 +1643,6 @@ fn parse_profiled_csi_params(bytes: &[u8], profile: ParserProfile) -> (Vec<u16>,
         params.push(current);
         flags.push(colon);
     }
-    (params, flags)
 }
 
 #[cfg(test)]
@@ -1582,6 +1657,41 @@ mod frozen_f243_framing;
 #[cfg(test)]
 mod hot_path_parity {
     use super::*;
+
+    #[test]
+    fn csi_storage_reuse_preserves_fields_and_capture_across_feed_partitions() {
+        let bytes = b"\x1b[38;2;215;38;122;48;2;9;16;23mA\x1b[4:3m\x1b[?2026$p\
+            \x1b[31\n;48:5:10mB\x1b[1;>3m\x1b[0m\x1b[m\x1b[6n";
+        let limits = ParserLimits {
+            pending_bytes: 4096,
+            kitty_recovery_bytes: 4096,
+        };
+        for profile in [ParserProfile::EmberV1, ParserProfile::FrostLegacyV1] {
+            for split in 0..=bytes.len() {
+                let mut ordinary = Parser::with_bounded_profile(limits, profile).unwrap();
+                let mut reused = Parser::with_bounded_profile(limits, profile).unwrap();
+                for input in [&bytes[..split], &bytes[split..]] {
+                    ordinary.begin_feed();
+                    reused.begin_feed();
+                    let mut at = 0;
+                    loop {
+                        let expected = ordinary.next(&input[at..]);
+                        let actual = reused.next(&input[at..]);
+                        assert_eq!(actual.consumed, expected.consumed, "{profile:?}, {split}");
+                        assert_eq!(actual.capture, expected.capture, "{profile:?}, {split}");
+                        assert_eq!(actual.event, expected.event, "{profile:?}, {split}");
+                        assert_eq!(actual.abandoned_apc, expected.abandoned_apc);
+                        at += actual.consumed;
+                        let Some(event) = actual.event else { break };
+                        reused.recycle_csi(event);
+                    }
+                    assert_eq!(at, input.len());
+                }
+                assert_eq!(reused.pending_kind(), ordinary.pending_kind());
+                assert_eq!(reused.rejected_count(), ordinary.rejected_count());
+            }
+        }
+    }
 
     #[test]
     fn complete_utf8_scalar_matches_standard_validation() {

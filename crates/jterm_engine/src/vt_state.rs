@@ -146,9 +146,10 @@ impl VtState {
                 if let Some(event) = step.event {
                     Self::dispatch_ember(
                         h,
-                        event,
+                        &event,
                         stream_start.map(|start| start + step.end_offset as u64),
                     );
+                    h.native_terminal().parser.recycle_csi(event);
                 }
                 Ok::<_, std::convert::Infallible>(())
             },
@@ -157,12 +158,12 @@ impl VtState {
     }
     fn dispatch_ember<H: NativeTerminalHost + EmberCsiHost>(
         h: &mut H,
-        event: Event<'_>,
+        event: &Event<'_>,
         packet_end: Option<u64>,
     ) {
         let watch_wheel_profile = h.track_alternate_scroll_changes()
-            && (matches!(&event, Event::Csi { private_prefix: Some(b'=' | b'>' | b'<'), final_byte: b'u', intermediates, .. } if intermediates.is_empty())
-                || matches!(&event, Event::Csi { private_prefix: None, final_byte: b'p', intermediates, .. } if intermediates == b"!"));
+            && (matches!(event, Event::Csi { private_prefix: Some(b'=' | b'>' | b'<'), final_byte: b'u', intermediates, .. } if intermediates.is_empty())
+                || matches!(event, Event::Csi { private_prefix: None, final_byte: b'p', intermediates, .. } if intermediates == b"!"));
         let terminal = h.native_terminal();
         let previous_wheel_profile = watch_wheel_profile.then(|| {
             crate::mode_mutation::native_alternate_scroll_profile(
@@ -171,7 +172,7 @@ impl VtState {
             )
         });
         if let Dispatch::Handled(effects) =
-            semantics::dispatch_local(&mut terminal.screen, &mut terminal.protocol, &event)
+            semantics::dispatch_local(&mut terminal.screen, &mut terminal.protocol, event)
         {
             if previous_wheel_profile.is_some_and(|old| {
                 let terminal = h.native_terminal();
@@ -191,12 +192,12 @@ impl VtState {
             return;
         }
         match event {
-            Event::Print(ch) => Self::write_ember(h, ch),
+            Event::Print(ch) => Self::write_ember(h, *ch),
             Event::Ascii(bytes) => {
                 if h.native_terminal().screen.ascii_graphics() {
                     Self::ascii_ember(h, bytes);
                 } else {
-                    for &byte in bytes {
+                    for &byte in *bytes {
                         Self::write_ember(h, byte as char);
                         h.native_effect(NativeEffect::ObserveTakeover);
                     }
@@ -212,7 +213,7 @@ impl VtState {
                 final_byte,
             } => {
                 if intermediates.is_empty() {
-                    match final_byte {
+                    match *final_byte {
                         b'6' | b'9' => {
                             let terminal = h.native_terminal();
                             let screen = &mut terminal.screen;
@@ -220,7 +221,7 @@ impl VtState {
                                 (screen.cursor_row, screen.cursor_col, screen.pending_wrap);
                             if let Some(mut columns) = crate::column_edit::prepare_column_index(
                                 screen,
-                                final_byte == b'6',
+                                *final_byte == b'6',
                                 &terminal.protocol,
                             ) {
                                 while let Some(mutation) =
@@ -264,7 +265,7 @@ impl VtState {
                         }
                         _ => {}
                     }
-                } else if intermediates == b"#" && final_byte == b'8' {
+                } else if intermediates == b"#" && *final_byte == b'8' {
                     h.native_effect(NativeEffect::Alignment);
                 }
             }
@@ -276,7 +277,7 @@ impl VtState {
                 final_byte,
                 ..
             } => {
-                let strict_parameters = (private_prefix == Some(b'?')
+                let strict_parameters = (*private_prefix == Some(b'?')
                     && matches!(final_byte, b's' | b'r'))
                     || (private_prefix.is_none()
                         && intermediates == b"$"
@@ -290,10 +291,10 @@ impl VtState {
                 if !strict_parameters || !raw_params.contains(&b':') {
                     crate::ember_csi::execute(
                         h,
-                        &params,
-                        final_byte as char,
-                        private_prefix,
-                        &intermediates,
+                        params,
+                        *final_byte as char,
+                        *private_prefix,
+                        intermediates,
                     );
                 }
             }
@@ -303,16 +304,16 @@ impl VtState {
                 bel_terminated,
             } => match kind {
                 StringKind::Osc => h.native_effect(NativeEffect::Osc {
-                    payload: &payload,
-                    bel_terminated,
+                    payload,
+                    bel_terminated: *bel_terminated,
                     packet_end,
                 }),
-                StringKind::Apc => h.native_effect(NativeEffect::KittyApc(&payload)),
+                StringKind::Apc => h.native_effect(NativeEffect::KittyApc(payload)),
                 StringKind::Dcs | StringKind::Sos | StringKind::Pm => {}
             },
             Event::RejectApc { recovery, reason } => h.native_effect(NativeEffect::RejectApc {
-                recovery: &recovery,
-                reason,
+                recovery,
+                reason: *reason,
             }),
         }
         h.native_effect(NativeEffect::ObserveTakeover);
@@ -344,9 +345,10 @@ impl VtState {
                 if let Some(event) = step.event {
                     Self::dispatch_frost(
                         h,
-                        event,
+                        &event,
                         stream_start.map(|start| start + step.end_offset as u64),
                     );
+                    h.native_terminal().parser.recycle_csi(event);
                 }
                 if let Some(end) = step.capture.and_then(|c| c.end) {
                     if let CaptureEnd::Complete { token, escape } = end {
@@ -375,23 +377,23 @@ impl VtState {
     }
     fn dispatch_frost<H: NativeTerminalHost + FrostCsiHost>(
         h: &mut H,
-        event: Event<'_>,
+        event: &Event<'_>,
         packet_end: Option<u64>,
     ) {
         match event {
             Event::Boundary => {}
-            Event::Print(ch) => Self::write_frost(h, ch, true),
+            Event::Print(ch) => Self::write_frost(h, *ch, true),
             Event::Ascii(bytes) => {
                 let t = h.native_terminal();
                 if t.screen.ascii_graphics() && !t.screen.insert_mode {
                     Self::ascii_frost(h, bytes);
                 } else {
-                    for &byte in bytes {
+                    for &byte in *bytes {
                         Self::write_frost(h, byte as char, true);
                     }
                 }
             }
-            Event::Control(byte) => Self::frost_control(h, FrostStateCommand::control(byte)),
+            Event::Control(byte) => Self::frost_control(h, FrostStateCommand::control(*byte)),
             Event::Escape {
                 intermediates,
                 final_byte: b'Z',
@@ -407,7 +409,7 @@ impl VtState {
                 let screen = &mut terminal.screen;
                 if let Some(mut columns) = crate::column_edit::prepare_column_index(
                     screen,
-                    final_byte == b'6',
+                    *final_byte == b'6',
                     &terminal.protocol,
                 ) {
                     while let Some(mutation) = columns.step(&mut h.native_terminal().screen) {
@@ -422,7 +424,7 @@ impl VtState {
             Event::Escape {
                 intermediates,
                 final_byte,
-            } => Self::frost_control(h, FrostStateCommand::escape(&intermediates, final_byte)),
+            } => Self::frost_control(h, FrostStateCommand::escape(intermediates, *final_byte)),
             Event::Charset { .. } => unreachable!("Frost uses the nF charset scanner"),
             Event::Csi {
                 raw_params,
@@ -433,11 +435,11 @@ impl VtState {
                 ..
             } => crate::frost_csi::execute(
                 h,
-                &params,
-                &raw_params,
-                final_byte as char,
-                private_prefix,
-                &intermediates,
+                params,
+                raw_params,
+                *final_byte as char,
+                *private_prefix,
+                intermediates,
             ),
             Event::String {
                 kind,
@@ -445,15 +447,15 @@ impl VtState {
                 bel_terminated,
             } => match kind {
                 StringKind::Osc => h.native_effect(NativeEffect::Osc {
-                    payload: &payload,
-                    bel_terminated,
+                    payload,
+                    bel_terminated: *bel_terminated,
                     packet_end,
                 }),
-                StringKind::Apc if crate::kitty_graphics::is_graphics_payload(&payload) => {
-                    h.native_effect(NativeEffect::KittyApc(&payload))
+                StringKind::Apc if crate::kitty_graphics::is_graphics_payload(payload) => {
+                    h.native_effect(NativeEffect::KittyApc(payload))
                 }
                 StringKind::Dcs if payload.starts_with(b"2$t") => {
-                    crate::semantics::restore_tab_stops(h.csi_state().0, &payload);
+                    crate::semantics::restore_tab_stops(h.csi_state().0, payload);
                 }
                 StringKind::Dcs if payload.starts_with(b"1$t") => {
                     crate::cursor_report::restore_cursor_information(
@@ -473,7 +475,7 @@ impl VtState {
                 }
                 StringKind::Dcs if payload.starts_with(b"+q") => {
                     if let Some(reply) =
-                        crate::termcap_query::termcap_query(&payload, h.csi_state().1)
+                        crate::termcap_query::termcap_query(payload, h.csi_state().1)
                     {
                         h.csi_effect(crate::frost_csi::FrostCsiEffect::Reply(reply.into_owned()));
                     }
@@ -481,8 +483,8 @@ impl VtState {
                 StringKind::Apc | StringKind::Dcs | StringKind::Sos | StringKind::Pm => {}
             },
             Event::RejectApc { recovery, reason } => h.native_effect(NativeEffect::RejectApc {
-                recovery: &recovery,
-                reason,
+                recovery,
+                reason: *reason,
             }),
         }
     }

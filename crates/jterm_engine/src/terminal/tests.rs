@@ -897,7 +897,11 @@ fn native_key_reports_follow_mode_and_screen_generation() {
 
     terminal.feed(b"\x1b=\x1b[=4u").unwrap();
     assert_eq!(
-        terminal.encode_application_keypad(crate::input::KeypadKey::Digit(7), Default::default(), false),
+        terminal.encode_application_keypad(
+            crate::input::KeypadKey::Digit(7),
+            Default::default(),
+            false
+        ),
         Some(*b"\x1bOw")
     );
 }
