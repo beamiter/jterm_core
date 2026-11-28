@@ -21,6 +21,9 @@ use std::{
 
 use crate::pane::{PlainLinkFinder, Theme};
 
+mod dense_rows;
+use dense_rows::DenseRow;
+
 const MARGIN: i32 = 6;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -50,6 +53,16 @@ mod imp {
 
     impl TextViewImpl for CursorTextView {
         fn snapshot_layer(&self, layer: gtk4::TextViewLayer, snapshot: gtk4::Snapshot) {
+            if layer == gtk4::TextViewLayer::BelowText {
+                self.parent_snapshot_layer(layer, snapshot.clone());
+                let view = self.obj();
+                if let Some(shown) = live_selection(view.upcast_ref()) {
+                    if let Some(presentation) = shown.borrow().as_ref() {
+                        presentation.snapshot_dense_rows(&view, &snapshot);
+                    }
+                }
+                return;
+            }
             let Some(stroke) = self
                 .stroke
                 .get()
@@ -95,6 +108,7 @@ impl CursorTextView {
 /// and clipboard state; the session owns the grid and every terminal mode.
 pub(crate) struct TerminalView {
     pub(crate) widget: CursorTextView,
+    screen_buffer: gtk4::TextBuffer,
     preedit: gtk4::Label,
     cursor_offset: Cell<Option<i32>>,
     presentation: Rc<RefCell<Option<Presentation>>>,
@@ -120,7 +134,8 @@ struct FontGeometry {
 
 impl FontGeometry {
     fn text_height(self, cell_height: i32) -> i32 {
-        self.text_height.saturating_add(cell_height - self.cell_height)
+        self.text_height
+            .saturating_add(cell_height - self.cell_height)
     }
 }
 
@@ -311,6 +326,7 @@ impl Drop for TerminalView {
 
 struct PresentedRow {
     tags: Vec<Rc<StyleTag>>,
+    dense: Option<DenseRow>,
     links: Vec<PresentedLink>,
     column_spans: Vec<ColumnSpan>,
     copy: CopyRow,
@@ -424,6 +440,7 @@ struct StyleTag {
 
 struct PaintTags {
     font: gtk4::TextTag,
+    hidden_ink: Option<gtk4::TextTag>,
     opaque_paper: Option<gdk::RGBA>,
     styles: HashMap<Style, Rc<StyleTag>>,
 }
@@ -511,6 +528,7 @@ impl TerminalView {
         let background = theme.background;
         let view = Self {
             widget,
+            screen_buffer: buffer,
             preedit,
             cursor_offset: Cell::new(None),
             presentation: Rc::default(),
@@ -531,8 +549,45 @@ impl TerminalView {
                 Rc::downgrade(&view.presentation),
             );
         });
+        view.watch_native_styles();
         view.paint_background(background);
         view
+    }
+
+    fn watch_native_styles(&self) {
+        let presentation = Rc::downgrade(&self.presentation);
+        self.screen_buffer.connect_mark_set(move |buffer, _, mark| {
+            if mark != &buffer.get_insert() && mark != &buffer.selection_bound() {
+                return;
+            }
+            if let Some((first, last)) = buffer.selection_bounds() {
+                restore_dense_styles(
+                    &presentation,
+                    first.line() as usize..last.line() as usize + 1,
+                );
+            }
+        });
+
+        // Host-applied tags share the buffer's priority and geometry.
+        let presentation = Rc::downgrade(&self.presentation);
+        self.screen_buffer
+            .tag_table()
+            .connect_tag_added(move |_, _| {
+                restore_dense_styles(&presentation, 0..usize::MAX);
+            });
+
+        let presentation = Rc::downgrade(&self.presentation);
+        self.widget.connect_wrap_mode_notify(move |_| {
+            restore_dense_styles(&presentation, 0..usize::MAX);
+        });
+        let presentation = Rc::downgrade(&self.presentation);
+        self.widget.connect_justification_notify(move |_| {
+            restore_dense_styles(&presentation, 0..usize::MAX);
+        });
+        let presentation = Rc::downgrade(&self.presentation);
+        self.widget.connect_direction_changed(move |_, _| {
+            restore_dense_styles(&presentation, 0..usize::MAX);
+        });
     }
 
     fn paint_background(&self, background: gdk::RGBA) {
@@ -693,7 +748,9 @@ impl TerminalView {
                 } else {
                     f64::from(cell_width)
                 },
-                (f64::from(height) / f64::from(pango::SCALE)).round().max(1.0) as i32,
+                (f64::from(height) / f64::from(pango::SCALE))
+                    .round()
+                    .max(1.0) as i32,
             )
         };
         let dimensions = FontGeometry {
@@ -850,6 +907,7 @@ impl TerminalView {
             margin_gaps,
             history,
         };
+        let had_find = self.find_tags.borrow().is_some();
         self.clear_find();
         let revision = colors.map_or(0, |(revision, _)| *revision);
         let same_palette = self.palette_revision.replace(revision) == revision;
@@ -862,12 +920,14 @@ impl TerminalView {
         let mut previous = self.presentation.take();
         let same_appearance = !self.appearance_changed.replace(false) && same_palette;
         let buffer = self.widget.buffer();
+        let dense_view = (!had_find && buffer == self.screen_buffer && !buffer.has_selection())
+            .then_some(&self.widget);
         let current = previous
             .take_if(|previous| {
                 same_appearance
                     && previous.buffer == buffer
                     && buffer.line_count() as usize == frame.rows().len()
-                    && previous.update(viewport, &theme)
+                    && previous.update(viewport, &theme, dense_view)
             })
             .unwrap_or_else(|| {
                 // GTK's input-method callback can retain line layout across a
@@ -2124,6 +2184,18 @@ fn retained_scroll_rows_resume_after_a_gap_in_a_counted_scroll() {
     );
 }
 
+fn restore_dense_styles(presentation: &LiveSelection, rows: Range<usize>) {
+    let Some(presentation) = presentation.upgrade() else {
+        return;
+    };
+    // Applying tags emits buffer signals. The callback may inspect the view.
+    let mut current = presentation.take();
+    if let Some(current) = &mut current {
+        current.restore_dense_styles(rows);
+    }
+    presentation.replace(current);
+}
+
 fn remove_tags<'a>(buffer: &gtk4::TextBuffer, tags: impl Iterator<Item = &'a gtk4::TextTag>) {
     let table = buffer.tag_table();
     let mut tags: Vec<_> = tags.collect();
@@ -2143,6 +2215,7 @@ impl Presentation {
         let paper = theme.background();
         let mut tags = PaintTags {
             font,
+            hidden_ink: None,
             opaque_paper: (paper.alpha() == 1.0).then_some(paper),
             styles: HashMap::new(),
         };
@@ -2203,11 +2276,66 @@ impl Presentation {
                 .styles
                 .values()
                 .map(|style| &style.tag)
-                .chain(std::iter::once(&self.tags.font)),
+                .chain(std::iter::once(&self.tags.font))
+                .chain(self.tags.hidden_ink.iter()),
         );
     }
 
-    fn update(&mut self, viewport: ViewportRows<'_>, theme: &PaintTheme<'_>) -> bool {
+    fn snapshot_dense_rows(&self, view: &CursorTextView, snapshot: &gtk4::Snapshot) {
+        if self.tags.hidden_ink.is_none() || self.buffer != view.buffer() {
+            return;
+        }
+        let visible = view.visible_rect();
+        let left = view.left_margin() as f32;
+        let padding = view.pixels_above_lines();
+        for (row, painted) in self.rows.iter().enumerate() {
+            let Some(dense) = &painted.dense else {
+                continue;
+            };
+            let Some(iter) = self.buffer.iter_at_line(row as i32) else {
+                continue;
+            };
+            let (y, height) = view.line_yrange(&iter);
+            if y + height <= visible.y() || y >= visible.y() + visible.height() {
+                continue;
+            }
+            snapshot.save();
+            snapshot.translate(&graphene::Point::new(left, (y + padding) as f32));
+            dense.snapshot(snapshot);
+            snapshot.restore();
+        }
+    }
+
+    fn restore_dense_styles(&mut self, rows: Range<usize>) {
+        let Some(hidden) = &self.tags.hidden_ink else {
+            return;
+        };
+        for index in rows.start..rows.end.min(self.rows.len()) {
+            let row = &mut self.rows[index];
+            let Some(dense) = row.dense.take() else {
+                continue;
+            };
+            let Some(mut start) = self.buffer.iter_at_line(index as i32) else {
+                continue;
+            };
+            let mut end = start;
+            end.forward_to_line_end();
+            self.buffer.remove_tag(hidden, &start, &end);
+            apply_style_runs(
+                &self.buffer,
+                &mut start,
+                &row.tags,
+                dense.run_lengths.iter().copied(),
+            );
+        }
+    }
+
+    fn update(
+        &mut self,
+        viewport: ViewportRows<'_>,
+        theme: &PaintTheme<'_>,
+        dense_view: Option<&CursorTextView>,
+    ) -> bool {
         if viewport.history.is_some() {
             if let Some(retained) = self.retained_history_rows(viewport) {
                 return self.update_scroll(viewport, theme, &retained);
@@ -2222,7 +2350,7 @@ impl Presentation {
                 {
                     return self.update_scroll(viewport, theme, &retained);
                 }
-                return self.update_live(viewport, theme, indices);
+                return self.update_live(viewport, theme, indices, dense_view);
             }
         }
         false
@@ -2337,6 +2465,7 @@ impl Presentation {
                 &mut self.tags,
                 viewport.caret(index),
                 scratch,
+                None,
             ));
             if !tail {
                 self.buffer
@@ -2355,7 +2484,17 @@ impl Presentation {
         viewport: ViewportRows<'_>,
         theme: &PaintTheme<'_>,
         indices: Vec<usize>,
+        dense_view: Option<&CursorTextView>,
     ) -> bool {
+        let dense_context = dense_view
+            .filter(|view| {
+                self.tags.opaque_paper.is_some()
+                    && self.buffer.tag_table().size() as usize == self.tags.owned_count()
+                    && view.wrap_mode() == gtk4::WrapMode::None
+                    && view.justification() == gtk4::Justification::Left
+                    && view.direction() == gtk4::TextDirection::Ltr
+            })
+            .map(WidgetExt::pango_context);
         let mut scratch = RowPaintScratch::default();
         for index in indices {
             let Some(mut start) = self.buffer.iter_at_line(index as i32) else {
@@ -2372,6 +2511,7 @@ impl Presentation {
                 &mut self.tags,
                 viewport.caret(index),
                 &mut scratch,
+                dense_context.as_ref(),
             );
             let replaced = std::mem::replace(&mut self.rows[index], painted);
             self.tags.retire(&self.buffer, replaced.tags.into_iter());
@@ -2389,6 +2529,7 @@ fn paint_row(
     tags: &mut PaintTags,
     cursor: Option<Cursor>,
     scratch: &mut RowPaintScratch,
+    dense_context: Option<&pango::Context>,
 ) -> PresentedRow {
     let RowPaintScratch {
         text,
@@ -2397,10 +2538,17 @@ fn paint_row(
     } = scratch;
     text.clear();
     run_lengths.clear();
-    let row = format_row(source, theme, cursor, targets, text, |_, length, style| {
+    let mut row = format_row(source, theme, cursor, targets, text, |_, length, style| {
         run_lengths.push(length);
         tags.style_tag(buffer, style)
     });
+    row.dense = dense_context
+        .and_then(|context| DenseRow::new(context, theme, source, text, &row.tags, run_lengths));
+    if row.dense.is_some() {
+        let hidden = tags.hidden_ink(buffer);
+        buffer.insert_with_tags(end, text, &[&tags.font, &hidden]);
+        return row;
+    }
     match row.tags.as_slice() {
         [] => {}
         [tag] => buffer.insert_with_tags(end, text, &[&tags.font, &tag.tag]),
@@ -2441,6 +2589,7 @@ fn format_row(
         .expect("frame and history indices are admitted");
     let mut result = PresentedRow {
         tags: Vec::new(),
+        dense: None,
         links: Vec::new(),
         column_spans: Vec::new(),
         copy: CopyRow {
@@ -2707,6 +2856,22 @@ pub(crate) fn concealed_ink() -> gdk::RGBA {
 }
 
 impl PaintTags {
+    fn owned_count(&self) -> usize {
+        self.styles.len() + 1 + usize::from(self.hidden_ink.is_some())
+    }
+
+    fn hidden_ink(&mut self, buffer: &gtk4::TextBuffer) -> gtk4::TextTag {
+        self.hidden_ink
+            .get_or_insert_with(|| {
+                let tag = gtk4::TextTag::builder()
+                    .foreground_rgba(&concealed_ink())
+                    .build();
+                buffer.tag_table().add(&tag);
+                tag
+            })
+            .clone()
+    }
+
     fn style_tag(&mut self, buffer: &gtk4::TextBuffer, style: Style) -> Rc<StyleTag> {
         let entry = self.styles.entry(style).or_insert_with(|| {
             let tag = gtk4::TextTag::builder()
@@ -2754,5 +2919,201 @@ impl PaintTags {
         if !unused.is_empty() {
             remove_tags(buffer, unused.iter().map(|entry| &entry.tag));
         }
+    }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a GTK display"]
+fn dense_rows_match_native_selection_find_and_scroll() {
+    use crate::find::{FindFrame, FindPoint, FindSource};
+    use std::time::{Duration, Instant};
+
+    gtk4::init().expect("GTK display");
+    let theme = Theme {
+        font: pango::FontDescription::from_string("Monospace 12px"),
+        foreground: gdk::RGBA::WHITE,
+        background: gdk::RGBA::BLACK,
+        palette: default_ansi_palette(),
+        cursor: None,
+    };
+    let rows = 8;
+    let columns = 56;
+    let payload = |phase: bool| {
+        let mut output = String::new();
+        for row in 0..rows {
+            use std::fmt::Write;
+            write!(output, "\x1b[{};1H\x1b[0m", row + 1).unwrap();
+            for col in 0..columns {
+                output.push_str(match (col % 2 == 0, phase) {
+                    (true, false) => "\x1b[37;44mA",
+                    (false, false) => "\x1b[33;45mM",
+                    (true, true) => "\x1b[37;44mB",
+                    (false, true) => "\x1b[33;45mN",
+                });
+            }
+        }
+        output.into_bytes()
+    };
+    let run = |native: bool| {
+        let view = TerminalView::new(theme.clone());
+        let buffer = view.widget.buffer();
+        if native {
+            let tag = gtk4::TextTag::builder().name("host-tag").build();
+            buffer.tag_table().add(&tag);
+        }
+        let window = gtk4::Window::builder()
+            .decorated(false)
+            .default_width(640)
+            .default_height(224)
+            .child(&view.widget)
+            .build();
+        let clock = std::rc::Rc::new(Cell::new(0));
+        window.present();
+        let frame_clock = view.widget.frame_clock().unwrap();
+        let tick = frame_clock.connect_after_paint({
+            let clock = clock.clone();
+            move |_| clock.set(clock.get() + 1)
+        });
+        let context = glib::MainContext::default();
+        let draw = || {
+            let before = clock.get();
+            view.widget.queue_draw();
+            let deadline = Instant::now() + Duration::from_secs(4);
+            while clock.get() == before {
+                assert!(Instant::now() < deadline, "GTK draw exceeded timeout");
+                if !context.iteration(false) {
+                    std::thread::sleep(Duration::from_micros(250));
+                }
+            }
+            let snapshot = gtk4::Snapshot::new();
+            window.snapshot_child(&view.widget, &snapshot);
+            let node = snapshot.to_node().expect("terminal scene");
+            let clip = graphene::Rect::new(
+                0.0,
+                0.0,
+                view.widget.width() as f32,
+                view.widget.height() as f32,
+            );
+            let texture = window
+                .renderer()
+                .unwrap()
+                .render_texture(&node, Some(&clip));
+            gdk::TextureDownloader::new(&texture)
+                .download_bytes()
+                .0
+                .to_vec()
+        };
+        let mut snapshots = Vec::new();
+        let mut terminal = jterm_engine::terminal::Terminal::new(rows, columns).unwrap();
+        let present = |terminal: &jterm_engine::terminal::Terminal| {
+            view.present(
+                &terminal.frame().unwrap(),
+                terminal.live_margin_gaps(),
+                None,
+                None,
+            );
+        };
+        let dense_rows = || {
+            let shown = view.presentation.borrow();
+            shown
+                .as_ref()
+                .unwrap()
+                .rows
+                .iter()
+                .filter(|row| row.dense.is_some())
+                .count()
+        };
+        terminal.feed(b"\x1b[?25l").unwrap();
+        terminal.feed(&payload(false)).unwrap();
+        present(&terminal);
+        assert_eq!(dense_rows(), 0);
+        let _ = draw();
+        terminal.feed(&payload(true)).unwrap();
+        present(&terminal);
+        assert_eq!(dense_rows(), if native { 0 } else { rows });
+        snapshots.push(draw());
+
+        let first = buffer.iter_at_line_offset(1, 13).unwrap();
+        let second = buffer.iter_at_line_offset(2, 38).unwrap();
+        assert!(view.widget.grab_focus());
+        buffer.select_range(&second, &first);
+        assert_eq!(
+            view.selected_text().as_deref(),
+            Some(buffer.text(&first, &second, true).as_str())
+        );
+        assert_eq!(dense_rows(), if native { 0 } else { rows - 2 });
+        snapshots.push(draw());
+
+        let expanded = buffer.iter_at_line_offset(3, 3).unwrap();
+        buffer.select_range(&expanded, &first);
+        assert_eq!(dense_rows(), if native { 0 } else { rows - 3 });
+        snapshots.push(draw());
+
+        buffer.place_cursor(&buffer.start_iter());
+        let stamp = terminal.frame().unwrap().stamp();
+        let frame = FindFrame(Rc::new(FindSource {
+            owner: Weak::new(),
+            stamp,
+            history_rows: 0,
+            history_start: 0,
+            history_end: 0,
+        }));
+        view.paint_find(
+            0,
+            &[crate::FindMatch {
+                frame,
+                start: FindPoint { row: 4, offset: 5 },
+                end: FindPoint { row: 5, offset: 31 },
+            }],
+            Some(0),
+        );
+        assert_eq!(dense_rows(), 0);
+        snapshots.push(draw());
+
+        view.clear_find();
+        terminal.feed(&payload(false)).unwrap();
+        present(&terminal);
+        assert_eq!(dense_rows(), if native { 0 } else { rows });
+        terminal
+            .feed(b"\x1b[8;1H\x1b[0m\r\nplain terminal line")
+            .unwrap();
+        present(&terminal);
+        assert_eq!(dense_rows(), if native { 0 } else { rows - 1 });
+        snapshots.push(draw());
+
+        terminal.enable_grapheme_clusters();
+        terminal.enable_underline_colors();
+        terminal
+            .feed(
+                concat!(
+                    "\x1b[2;1H\x1b[3;4:3;58:2::200:100:50;53;44m字 z\u{301} 👩\u{200d}💻",
+                    "\x1b[3;1H\x1b[0mאבג \x1b[31mdef\x1b[0m",
+                    "\x1b[5;3H\x1b[5 q\x1b[?25h",
+                )
+                .as_bytes(),
+            )
+            .unwrap();
+        present(&terminal);
+        assert_eq!(dense_rows(), if native { 0 } else { rows - 3 });
+        snapshots.push(draw());
+
+        view.widget.set_justification(gtk4::Justification::Right);
+        assert_eq!(dense_rows(), 0);
+        snapshots.push(draw());
+        frame_clock.disconnect(tick);
+        window.close();
+        while context.pending() {
+            context.iteration(false);
+        }
+        snapshots
+    };
+
+    let expected = run(true);
+    let actual = run(false);
+    for (index, (expected, actual)) in expected.into_iter().zip(actual).enumerate() {
+        assert_eq!(expected.len(), actual.len(), "terminal texture allocation");
+        let first_difference = expected.iter().zip(&actual).position(|(a, b)| a != b);
+        assert_eq!(first_difference, None, "terminal texture in stage {index}");
     }
 }
