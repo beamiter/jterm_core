@@ -3181,20 +3181,20 @@ impl ScrollbackLine {
             .unwrap_or(' ')
     }
 
+    #[inline]
     fn decode_cell_flags(style: u8, extra: u8, archive_flags: u8) -> StyleFlags {
-        let mut flags = Self::decode_flags(style);
-        flags.set_wide(extra & 1 != 0);
-        flags.set_wide_continuation(extra & 2 != 0);
-        flags.set_blink(extra & 4 != 0);
+        // The extra byte starts at the wide-cell bit in the live flags.
+        // Its blink bit occupies the slot reserved for protection in live cells.
+        let mut mask = WIDE_BIT | WIDE_CONT_BIT;
         if archive_flags & ARCHIVE_PRINTED_SPACES != 0 {
-            flags.set_printed_space(extra & 8 != 0);
-            flags.set_tab_padding(extra & 16 != 0);
+            mask |= PRINTED_SPACE_BIT | TAB_PADDING_BIT;
         }
         if archive_flags & ARCHIVE_EXTENDED_RENDITION != 0 {
-            flags.set_overline(extra & ARCHIVE_CELL_OVERLINE != 0);
-            flags.set_concealed(extra & ARCHIVE_CELL_CONCEALED != 0);
+            mask |= OVERLINE_BIT | CONCEALED_BIT;
         }
-        flags
+        let high = (u16::from(extra) << WIDE_BIT.trailing_zeros()) & mask;
+        let blink = u16::from(extra & 4 != 0) * BLINK_BIT;
+        StyleFlags(Self::decode_flags(style).0 | high | blink)
     }
 
     #[inline]
@@ -3252,6 +3252,7 @@ impl ScrollbackLine {
         (extra, run)
     }
 
+    #[inline(always)]
     fn decode_run(
         data: &[u8],
         pos: &mut usize,
@@ -4012,6 +4013,38 @@ mod decoder_parity {
             expected.set_dim(byte & 64 != 0);
             expected.set_strikethrough(byte & 128 != 0);
             assert_eq!(ScrollbackLine::decode_flags(byte), expected, "{byte}");
+        }
+    }
+
+    #[test]
+    fn packed_archive_extra_flags_match_scalar_reference_for_all_bytes() {
+        for archive_flags in [
+            0,
+            ARCHIVE_PRINTED_SPACES,
+            ARCHIVE_EXTENDED_RENDITION,
+            ARCHIVE_PRINTED_SPACES | ARCHIVE_EXTENDED_RENDITION,
+        ] {
+            for style in [0, 0b1111_0111, u8::MAX] {
+                for extra in 0..=u8::MAX {
+                    let mut expected = ScrollbackLine::decode_flags(style);
+                    expected.set_wide(extra & 1 != 0);
+                    expected.set_wide_continuation(extra & 2 != 0);
+                    expected.set_blink(extra & 4 != 0);
+                    if archive_flags & ARCHIVE_PRINTED_SPACES != 0 {
+                        expected.set_printed_space(extra & 8 != 0);
+                        expected.set_tab_padding(extra & 16 != 0);
+                    }
+                    if archive_flags & ARCHIVE_EXTENDED_RENDITION != 0 {
+                        expected.set_overline(extra & ARCHIVE_CELL_OVERLINE != 0);
+                        expected.set_concealed(extra & ARCHIVE_CELL_CONCEALED != 0);
+                    }
+                    assert_eq!(
+                        ScrollbackLine::decode_cell_flags(style, extra, archive_flags),
+                        expected,
+                        "{style:#04x} {extra:#04x} {archive_flags:#04x}"
+                    );
+                }
+            }
         }
     }
 
