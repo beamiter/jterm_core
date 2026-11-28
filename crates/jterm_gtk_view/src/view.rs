@@ -22,7 +22,7 @@ use std::{
 use crate::pane::{PlainLinkFinder, Theme};
 
 mod dense_rows;
-use dense_rows::DenseRow;
+use dense_rows::{DenseRow, DenseRowPart};
 
 const MARGIN: i32 = 6;
 
@@ -53,26 +53,20 @@ mod imp {
 
     impl TextViewImpl for CursorTextView {
         fn snapshot_layer(&self, layer: gtk4::TextViewLayer, snapshot: gtk4::Snapshot) {
-            if layer == gtk4::TextViewLayer::BelowText {
-                self.parent_snapshot_layer(layer, snapshot.clone());
-                let view = self.obj();
-                if let Some(shown) = live_selection(view.upcast_ref()) {
-                    if let Some(presentation) = shown.borrow().as_ref() {
-                        presentation.snapshot_dense_rows(&view, &snapshot);
-                    }
+            self.parent_snapshot_layer(layer, snapshot.clone());
+            let view = self.obj();
+            if let Some(shown) = live_selection(view.upcast_ref()) {
+                if let Some(presentation) = shown.borrow().as_ref() {
+                    presentation.snapshot_dense_rows(&view, &snapshot, layer);
                 }
-                return;
             }
             let Some(stroke) = self
                 .stroke
                 .get()
                 .filter(|_| layer == gtk4::TextViewLayer::AboveText)
             else {
-                self.parent_snapshot_layer(layer, snapshot);
                 return;
             };
-            self.parent_snapshot_layer(layer, snapshot.clone());
-            let view = self.obj();
             let iter = view.buffer().iter_at_offset(stroke.offset);
             let area = view.iter_location(&iter);
             let (x, y) = (area.x() as f32, area.y() as f32);
@@ -2281,7 +2275,12 @@ impl Presentation {
         );
     }
 
-    fn snapshot_dense_rows(&self, view: &CursorTextView, snapshot: &gtk4::Snapshot) {
+    fn snapshot_dense_rows(
+        &self,
+        view: &CursorTextView,
+        snapshot: &gtk4::Snapshot,
+        layer: gtk4::TextViewLayer,
+    ) {
         if self.tags.hidden_ink.is_none() || self.buffer != view.buffer() {
             return;
         }
@@ -2292,6 +2291,15 @@ impl Presentation {
             let Some(dense) = &painted.dense else {
                 continue;
             };
+            // GTK draws its rows in order. When the preceding row uses
+            // GTK's renderer, match that order at the fractional line edge.
+            let follows_native = row > 0 && self.rows[row - 1].dense.is_none();
+            let part = match (layer, follows_native) {
+                (gtk4::TextViewLayer::BelowText, false) => DenseRowPart::Whole,
+                (gtk4::TextViewLayer::BelowText, true) => DenseRowPart::Rest,
+                (gtk4::TextViewLayer::AboveText, true) => DenseRowPart::Top,
+                _ => continue,
+            };
             let Some(iter) = self.buffer.iter_at_line(row as i32) else {
                 continue;
             };
@@ -2301,7 +2309,7 @@ impl Presentation {
             }
             snapshot.save();
             snapshot.translate(&graphene::Point::new(left, (y + padding) as f32));
-            dense.snapshot(snapshot);
+            dense.snapshot(snapshot, part);
             snapshot.restore();
         }
     }
@@ -2926,10 +2934,58 @@ impl PaintTags {
 #[test]
 #[ignore = "requires a GTK display"]
 fn dense_rows_match_native_selection_find_and_scroll() {
+    gtk4::init().expect("GTK display");
+    check_dense_row_parity("ASCII", 56, 28, [&["A", "M"], &["B", "N"]], true);
+    check_dense_row_parity("CJK", 96, 24, [&["字", "猫"], &["黑", "明"]], true);
+    check_dense_row_parity(
+        "Latin combining marks",
+        64,
+        16,
+        [
+            &["a", "e\u{301}", "n", "o\u{308}"],
+            &["c", "i\u{301}", "m", "u\u{308}"],
+        ],
+        true,
+    );
+    check_dense_row_parity(
+        "combining marks with mixed scripts",
+        96,
+        16,
+        [
+            &["字", "e\u{301}", "猫", "o\u{308}"],
+            &["黑", "i\u{301}", "明", "u\u{308}"],
+        ],
+        false,
+    );
+    check_dense_row_parity(
+        "single and joined emoji",
+        96,
+        12,
+        [
+            &["字", "👩\u{200d}💻", "🙂", "猫"],
+            &["黑", "👨\u{200d}💻", "🚀", "明"],
+        ],
+        false,
+    );
+    check_dense_row_parity(
+        "left-to-right base with mixed scripts",
+        96,
+        16,
+        [&["字", "ב", "猫", "ك"], &["黑", "ג", "明", "ب"]],
+        false,
+    );
+}
+
+#[cfg(test)]
+fn check_dense_row_parity(
+    scenario: &str,
+    columns: usize,
+    repeat: usize,
+    phases: [&[&str]; 2],
+    supports_dense: bool,
+) {
     use crate::find::{FindFrame, FindPoint, FindSource};
     use std::time::{Duration, Instant};
-
-    gtk4::init().expect("GTK display");
     let theme = Theme {
         font: pango::FontDescription::from_string("Monospace 12px"),
         foreground: gdk::RGBA::WHITE,
@@ -2938,24 +2994,30 @@ fn dense_rows_match_native_selection_find_and_scroll() {
         cursor: None,
     };
     let rows = 8;
-    let columns = 56;
-    let payload = |phase: bool| {
+    let payload = |phase: bool, partial: bool| {
         let mut output = String::new();
         for row in 0..rows {
+            if partial && row % 2 == 0 {
+                continue;
+            }
             use std::fmt::Write;
             write!(output, "\x1b[{};1H\x1b[0m", row + 1).unwrap();
-            for col in 0..columns {
-                output.push_str(match (col % 2 == 0, phase) {
-                    (true, false) => "\x1b[37;44mA",
-                    (false, false) => "\x1b[33;45mM",
-                    (true, true) => "\x1b[37;44mB",
-                    (false, true) => "\x1b[33;45mN",
-                });
+            let cells = phases[usize::from(phase)];
+            for _ in 0..repeat {
+                for (col, cell) in cells.iter().enumerate() {
+                    output.push_str(if (col + row + usize::from(phase)) % 2 == 0 {
+                        "\x1b[37;44m"
+                    } else {
+                        "\x1b[33;45m"
+                    });
+                    output.push_str(cell);
+                }
             }
         }
         output.into_bytes()
     };
     let run = |native: bool| {
+        let dense = !native && supports_dense;
         let view = TerminalView::new(theme.clone());
         let buffer = view.widget.buffer();
         if native {
@@ -2964,8 +3026,8 @@ fn dense_rows_match_native_selection_find_and_scroll() {
         }
         let window = gtk4::Window::builder()
             .decorated(false)
-            .default_width(640)
-            .default_height(224)
+            .default_width(880)
+            .default_height(256)
             .child(&view.widget)
             .build();
         let clock = std::rc::Rc::new(Cell::new(0));
@@ -3006,6 +3068,7 @@ fn dense_rows_match_native_selection_find_and_scroll() {
         };
         let mut snapshots = Vec::new();
         let mut terminal = jterm_engine::terminal::Terminal::new(rows, columns).unwrap();
+        terminal.enable_grapheme_clusters();
         let present = |terminal: &jterm_engine::terminal::Terminal| {
             view.present(
                 &terminal.frame().unwrap(),
@@ -3025,14 +3088,28 @@ fn dense_rows_match_native_selection_find_and_scroll() {
                 .count()
         };
         terminal.feed(b"\x1b[?25l").unwrap();
-        terminal.feed(&payload(false)).unwrap();
+        terminal.feed(&payload(false, false)).unwrap();
         present(&terminal);
         assert_eq!(dense_rows(), 0);
         let _ = draw();
-        terminal.feed(&payload(true)).unwrap();
+        terminal.feed(&payload(true, true)).unwrap();
         present(&terminal);
-        assert_eq!(dense_rows(), if native { 0 } else { rows });
+        assert_eq!(dense_rows(), if dense { rows / 2 } else { 0 });
         snapshots.push(draw());
+        terminal.feed(&payload(true, false)).unwrap();
+        present(&terminal);
+        assert_eq!(dense_rows(), if dense { rows } else { 0 });
+        snapshots.push(draw());
+        let begin = buffer.iter_at_line(0).unwrap();
+        let row_y = view.widget.iter_location(&begin).y() + 7;
+        let positions = (0..view.widget.width())
+            .map(|x| view.text_cell_at(x, row_y))
+            .collect::<Vec<_>>();
+        let chars = (0..begin.chars_in_line())
+            .filter_map(|offset| buffer.iter_at_line_offset(0, offset))
+            .map(|iter| view.widget.iter_location(&iter))
+            .map(|r| (r.x(), r.y(), r.width(), r.height()))
+            .collect::<Vec<_>>();
 
         let first = buffer.iter_at_line_offset(1, 13).unwrap();
         let second = buffer.iter_at_line_offset(2, 38).unwrap();
@@ -3042,12 +3119,12 @@ fn dense_rows_match_native_selection_find_and_scroll() {
             view.selected_text().as_deref(),
             Some(buffer.text(&first, &second, true).as_str())
         );
-        assert_eq!(dense_rows(), if native { 0 } else { rows - 2 });
+        assert_eq!(dense_rows(), if dense { rows - 2 } else { 0 });
         snapshots.push(draw());
 
         let expanded = buffer.iter_at_line_offset(3, 3).unwrap();
         buffer.select_range(&expanded, &first);
-        assert_eq!(dense_rows(), if native { 0 } else { rows - 3 });
+        assert_eq!(dense_rows(), if dense { rows - 3 } else { 0 });
         snapshots.push(draw());
 
         buffer.place_cursor(&buffer.start_iter());
@@ -3072,14 +3149,14 @@ fn dense_rows_match_native_selection_find_and_scroll() {
         snapshots.push(draw());
 
         view.clear_find();
-        terminal.feed(&payload(false)).unwrap();
+        terminal.feed(&payload(false, false)).unwrap();
         present(&terminal);
-        assert_eq!(dense_rows(), if native { 0 } else { rows });
+        assert_eq!(dense_rows(), if dense { rows } else { 0 });
         terminal
             .feed(b"\x1b[8;1H\x1b[0m\r\nplain terminal line")
             .unwrap();
         present(&terminal);
-        assert_eq!(dense_rows(), if native { 0 } else { rows - 1 });
+        assert_eq!(dense_rows() != 0, dense, "retained rows after scroll");
         snapshots.push(draw());
 
         terminal.enable_grapheme_clusters();
@@ -3095,7 +3172,13 @@ fn dense_rows_match_native_selection_find_and_scroll() {
             )
             .unwrap();
         present(&terminal);
-        assert_eq!(dense_rows(), if native { 0 } else { rows - 3 });
+        assert_eq!(dense_rows() != 0, dense, "dense rows after mixed update");
+        {
+            let shown = view.presentation.borrow();
+            assert!(shown.as_ref().unwrap().rows[1..3]
+                .iter()
+                .all(|row| row.dense.is_none()));
+        }
         snapshots.push(draw());
 
         view.widget.set_justification(gtk4::Justification::Right);
@@ -3106,14 +3189,25 @@ fn dense_rows_match_native_selection_find_and_scroll() {
         while context.pending() {
             context.iteration(false);
         }
-        snapshots
+        (snapshots, positions, chars)
     };
 
-    let expected = run(true);
-    let actual = run(false);
+    let (expected, expected_positions, expected_chars) = run(true);
+    let (actual, actual_positions, actual_chars) = run(false);
+    assert_eq!(
+        expected_positions, actual_positions,
+        "pixel hit test {scenario}"
+    );
+    assert_eq!(
+        expected_chars, actual_chars,
+        "character geometry {scenario}"
+    );
     for (index, (expected, actual)) in expected.into_iter().zip(actual).enumerate() {
         assert_eq!(expected.len(), actual.len(), "terminal texture allocation");
         let first_difference = expected.iter().zip(&actual).position(|(a, b)| a != b);
-        assert_eq!(first_difference, None, "terminal texture in stage {index}");
+        assert_eq!(
+            first_difference, None,
+            "terminal texture for {scenario} in stage {index}"
+        );
     }
 }
