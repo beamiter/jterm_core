@@ -2445,10 +2445,8 @@ fn format_row(
         .cells
         .first()
         .zip(row.cells.get(1))
-        .is_some_and(|(a, b)| {
-            a.foreground == b.foreground && a.background == b.background && a.flags == b.flags
-        });
-    let mut style_cache = None;
+        .is_some_and(|(a, b)| a.foreground == b.foreground && a.background == b.background);
+    let mut previous_key = None;
     let mut style_misses = 0u8;
     let mut underline_colors = source.underline_colors().iter().peekable();
     let margin_gap = source.margin_gap();
@@ -2478,7 +2476,7 @@ fn format_row(
             .map(|color| color.color);
         let block_cursor =
             caret.is_some_and(|cursor| cursor.visible && cursor.shape == CursorShape::Block);
-        let style = if cache_styles {
+        let same_key = if cache_styles {
             let key = (
                 cell.foreground,
                 cell.background,
@@ -2486,30 +2484,35 @@ fn format_row(
                 underline_color,
                 block_cursor,
             );
-            if let Some((_, style)) = style_cache.filter(|(previous, _)| *previous == key) {
+            if previous_key == Some(key) {
                 style_misses = 0;
-                style
+                true
             } else {
-                if style_cache.is_some() {
+                if previous_key.is_some() {
                     style_misses += 1;
                     // Two misses can surround an isolated cursor or underline
                     // change. Three indicate that caching is no longer useful.
                     cache_styles = style_misses < 3;
                 }
-                let style = TerminalView::style(theme, cell, underline_color, block_cursor);
                 if cache_styles {
-                    style_cache = Some((key, style));
+                    previous_key = Some(key);
                 }
-                style
+                false
             }
         } else {
-            TerminalView::style(theme, cell, underline_color, block_cursor)
+            false
         };
-        if let Some(old_style) = previous.filter(|old| *old != style) {
-            result
-                .tags
-                .push(style_run(text, offset - run_offset, old_style));
-            run_offset = offset;
+        // Matching inputs continue the current run without comparing RGBA
+        // values and decorations again.
+        if !same_key {
+            let style = TerminalView::style(theme, cell, underline_color, block_cursor);
+            if let Some(old_style) = previous.filter(|old| *old != style) {
+                result
+                    .tags
+                    .push(style_run(text, offset - run_offset, old_style));
+                run_offset = offset;
+            }
+            previous = Some(style);
         }
         let length = if let Some(cluster) = source.cluster(column) {
             let mut length = 0;
@@ -2559,7 +2562,6 @@ fn format_row(
             }
         }
         offset = end_offset;
-        previous = Some(style);
     }
     if let Some(style) = previous {
         result
