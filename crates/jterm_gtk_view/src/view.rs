@@ -2947,6 +2947,20 @@ fn dense_rows_match_native_selection_find_and_scroll() {
         ],
         true,
     );
+    let grouped_mixed = |wide: [&'static str; 2], latin: [&'static str; 2]| {
+        let pair: Vec<_> = wide
+            .into_iter()
+            .cycle()
+            .take(10)
+            .chain(latin.into_iter().cycle().take(10))
+            .collect();
+        let mut cells = pair.repeat(4);
+        cells.extend(wide);
+        cells
+    };
+    let first = grouped_mixed(["字", "猫"], ["e\u{301}", "o\u{308}"]);
+    let second = grouped_mixed(["黑", "明"], ["i\u{301}", "u\u{308}"]);
+    check_dense_row_parity("eight script changes", 124, 1, [&first, &second], true);
     check_dense_row_parity(
         "combining marks with mixed scripts",
         96,

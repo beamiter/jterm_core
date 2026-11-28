@@ -5,6 +5,8 @@ use unicode_properties::{EmojiStatus, UnicodeEmoji};
 // Each alternate GTK attribute costs a buffer mutation and a layout
 // invalidation. Sparse rows stay in the text view's normal renderer.
 const MIN_STYLE_RUNS: usize = 32;
+const STYLE_RUNS_PER_SCRIPT_CHANGE: usize = 10;
+const MAX_SCRIPT_CHANGES: usize = 8;
 
 pub(super) enum DenseRowPart {
     Whole,
@@ -43,7 +45,7 @@ impl DenseRow {
         }
         let ascii = text.is_ascii();
         let paper = theme.background();
-        if !supports_dense_text(text, ascii)
+        if !supports_dense_text(text, ascii, styles.len())
             || !opaque_rgb(paper)
             || styles.iter().any(|run| !color_only(run.style))
         {
@@ -173,11 +175,14 @@ fn append_split(node: &gsk::RenderNode, top: &gtk4::Snapshot, rest: &gtk4::Snaps
     }
 }
 
-fn supports_dense_text(text: &str, ascii: bool) -> bool {
+fn supports_dense_text(text: &str, ascii: bool, style_runs: usize) -> bool {
     if ascii {
         return text.bytes().all(|byte| (b' '..=b'~').contains(&byte))
             && text.bytes().any(|byte| byte.is_ascii_alphabetic());
     }
+    // GTK still shapes the buffer for hit testing. Require more saved
+    // style runs to justify a second layout with more script changes.
+    let mut remaining_changes = (style_runs / STYLE_RUNS_PER_SCRIPT_CHANGE).min(MAX_SCRIPT_CHANGES);
     let mut script = None;
     for ch in text.chars() {
         if ch.is_control()
@@ -186,8 +191,6 @@ fn supports_dense_text(text: &str, ascii: bool) -> bool {
         {
             return false;
         }
-        // GTK also shapes the buffer for pointer geometry. Keep mixed
-        // scripts in that single layout, including frequent font fallback.
         let next = ch.script();
         if !matches!(
             next,
@@ -196,10 +199,33 @@ fn supports_dense_text(text: &str, ascii: bool) -> bool {
             .replace(next)
             .is_some_and(|previous| previous != next)
         {
-            return false;
+            if remaining_changes == 0 {
+                return false;
+            }
+            remaining_changes -= 1;
         }
     }
     pango::find_base_dir(text) == pango::Direction::Ltr
+}
+
+#[cfg(test)]
+#[test]
+fn dense_text_requires_more_style_runs_for_script_changes() {
+    let three_changes = "字 1 e\u{301} 猫 o\u{308}";
+    assert!(supports_dense_text(three_changes, false, MIN_STYLE_RUNS));
+
+    let four_changes = three_changes.to_owned() + " 字";
+    assert!(!supports_dense_text(&four_changes, false, 39));
+    assert!(supports_dense_text(&four_changes, false, 40));
+
+    let eight_changes = "字 e\u{301} ".repeat(4) + "猫";
+    assert!(!supports_dense_text(&eight_changes, false, 79));
+    assert!(supports_dense_text(&eight_changes, false, 80));
+
+    let nine_changes = eight_changes + " e\u{301}";
+    assert!(!supports_dense_text(&nine_changes, false, 120));
+    assert!(!supports_dense_text("אa", false, 80));
+    assert!(!supports_dense_text("猫❤\u{fe0f}", false, 80));
 }
 
 fn uses_emoji_presentation(ch: char) -> bool {
