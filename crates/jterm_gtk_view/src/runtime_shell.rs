@@ -60,6 +60,12 @@ struct CapturedViewport {
 
 type ViewportDelivery = (ViewportFrame, bool, RetainedBytes);
 
+pub(crate) enum ViewportPoll {
+    Busy,
+    Pending,
+    Ready(ViewportDelivery),
+}
+
 const LIVE_VIEWPORT: ViewportRequest = ViewportRequest {
     top: None,
     painted_history: None,
@@ -68,6 +74,7 @@ const LIVE_VIEWPORT: ViewportRequest = ViewportRequest {
 #[derive(Default)]
 pub(crate) struct Update {
     pub output_changed: bool,
+    viewport_ready: bool,
     pub exit_status: Option<PtyExit>,
     pub failure: Option<String>,
     pub stopped: bool,
@@ -77,6 +84,7 @@ pub(crate) struct Update {
 impl Update {
     fn has_activity(&self) -> bool {
         self.output_changed
+            || self.viewport_ready
             || self.exit_status.is_some()
             || self.failure.is_some()
             || self.stopped
@@ -86,6 +94,7 @@ impl Update {
 
     fn merge(&mut self, update: Self) {
         self.output_changed |= update.output_changed;
+        self.viewport_ready |= update.viewport_ready;
         self.exit_status = update.exit_status.or(self.exit_status);
         if let Some(failure) = update.failure {
             self.failure = Some(failure);
@@ -664,19 +673,16 @@ impl RuntimeShell {
         Ok(())
     }
 
-    /// Tick callbacks never wait for parsing or history decompression. Keep
+    /// The frame clock never waits for parsing or history decompression. Keep
     /// only the latest request and one immutable, coalesced response.
-    pub(crate) fn poll_viewport(
-        &self,
-        request: ViewportRequest,
-    ) -> Result<Option<ViewportDelivery>, String> {
+    pub(crate) fn poll_viewport(&self, request: ViewportRequest) -> Result<ViewportPoll, String> {
         let mut state = match self.state.try_lock() {
             Ok(state) => state,
-            Err(TryLockError::WouldBlock) => return Ok(None),
+            Err(TryLockError::WouldBlock) => return Ok(ViewportPoll::Busy),
             Err(TryLockError::Poisoned(_)) => return Err("terminal runtime lost its owner".into()),
         };
         if state.shutdown {
-            return Ok(None);
+            return Ok(ViewportPoll::Pending);
         }
         if let Some(captured) = state
             .captured_viewport
@@ -689,10 +695,10 @@ impl RuntimeShell {
             }
             return captured
                 .frame
-                .map(|(frame, delivery)| Some((frame, newer_output, delivery)));
+                .map(|(frame, delivery)| ViewportPoll::Ready((frame, newer_output, delivery)));
         }
         self.queue_viewport(&mut state, request);
-        Ok(None)
+        Ok(ViewportPoll::Pending)
     }
 
     pub(crate) fn prepare_viewport(&self, request: ViewportRequest) {
@@ -780,27 +786,27 @@ impl State {
         (read, update)
     }
 
-    fn capture_viewport(&mut self, prefetch_live: bool) {
+    fn capture_viewport(&mut self, prefetch_live: bool) -> bool {
         let request = self.viewport_request.or_else(|| {
             (prefetch_live && self.captured_viewport.is_none()).then_some(LIVE_VIEWPORT)
         });
         let Some(request) = request else {
-            return;
+            return false;
         };
         let now = Instant::now();
         if self.viewport_retry_at.is_some_and(|retry| now < retry) {
-            return;
+            return false;
         }
         let frame = match request.capture(self.session.terminal(), self.closed) {
             Ok(Some(frame)) => {
                 let Some(delivery) = frame.reserve_delivery(&self.viewport_budget) else {
                     // The PTY can keep advancing while this request waits for space.
                     self.viewport_retry_at = Some(Instant::now() + Duration::from_millis(64));
-                    return;
+                    return false;
                 };
                 Ok((frame, delivery))
             }
-            Ok(None) => return,
+            Ok(None) => return false,
             Err(error) => Err(error),
         };
         self.captured_viewport = Some(CapturedViewport {
@@ -810,6 +816,7 @@ impl State {
         });
         self.viewport_request = None;
         self.viewport_retry_at = None;
+        true
     }
 }
 
@@ -843,10 +850,10 @@ fn drive(
             if state.shutdown {
                 return;
             }
-            let (read, update) = state.poll_session();
+            let (read, mut update) = state.poll_session();
             let prefetch_live = live_viewport.load(Ordering::Relaxed)
                 && (update.output_changed || update.exit_status.is_some() || update.stopped);
-            state.capture_viewport(prefetch_live);
+            update.viewport_ready = state.capture_viewport(prefetch_live);
             observer_dirty |=
                 update.output_changed || update.exit_status.is_some() || update.stopped;
             if observers.active()
@@ -1171,7 +1178,7 @@ exit 17"#;
             painted_history: None,
         };
         let (viewport, newer_output, _delivery) = loop {
-            if let Some(captured) = owner.poll_viewport(request).unwrap() {
+            if let ViewportPoll::Ready(captured) = owner.poll_viewport(request).unwrap() {
                 break captured;
             }
             assert!(
@@ -1217,7 +1224,10 @@ exit 17"#;
         };
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
-            assert!(owner.poll_viewport(LIVE_VIEWPORT).unwrap().is_none());
+            assert!(!matches!(
+                owner.poll_viewport(LIVE_VIEWPORT).unwrap(),
+                ViewportPoll::Ready(_)
+            ));
             let state = owner.lock().unwrap();
             if state.viewport_retry_at.is_some()
                 && has_marker(&state.session.terminal().frame().unwrap())
@@ -1233,7 +1243,7 @@ exit 17"#;
         }
         drop(busy);
         let (viewport, stale, delivery) = loop {
-            if let Some(captured) = owner.poll_viewport(LIVE_VIEWPORT).unwrap() {
+            if let ViewportPoll::Ready(captured) = owner.poll_viewport(LIVE_VIEWPORT).unwrap() {
                 break captured;
             }
             assert!(Instant::now() < deadline, "viewport did not recover");
@@ -1296,7 +1306,7 @@ exit 17"#;
         let receive = || {
             let deadline = std::time::Instant::now() + Duration::from_secs(5);
             loop {
-                if let Some(snapshot) = owner.poll_viewport(LIVE_VIEWPORT).unwrap() {
+                if let ViewportPoll::Ready(snapshot) = owner.poll_viewport(LIVE_VIEWPORT).unwrap() {
                     break snapshot;
                 }
                 assert!(std::time::Instant::now() < deadline, "viewport unavailable");

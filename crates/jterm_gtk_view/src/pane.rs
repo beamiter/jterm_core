@@ -30,7 +30,7 @@ use crate::history_search::HistorySearchView;
 use crate::inline_images::{InlineImageRequest, InlineImages, PendingInlineImage};
 use crate::keyboard::{self, key_modifiers, keypad_key, logical_key, NativeKeyboard, ReportState};
 #[cfg(target_os = "linux")]
-use crate::runtime_shell::RuntimeShell;
+use crate::runtime_shell::{RuntimeShell, ViewportPoll};
 use crate::text_link::{connect_links, link_modifier};
 use crate::view::{PixelViewport, TerminalView};
 use crate::viewport::{
@@ -706,7 +706,7 @@ impl<P: Pty> EmbeddedTerminal<P> {
         {
             return false;
         }
-        self.pane.dirty.set(true);
+        self.pane.invalidate();
         true
     }
 
@@ -840,6 +840,7 @@ pub struct TerminalPane<P: Pty> {
     pointer_wheel: Cell<f64>,
     painted_history: Cell<Option<HistoricalWindow>>,
     dirty: Cell<bool>,
+    frame_clock: RefCell<Option<(gdk::FrameClock, [glib::SignalHandlerId; 2])>>,
     exited: Cell<bool>,
     input_focused: Cell<bool>,
     view_attached: Cell<bool>,
@@ -1064,6 +1065,7 @@ impl<P: Pty> TerminalPane<P> {
             pointer_wheel: Cell::new(0.0),
             painted_history: Cell::new(None),
             dirty: Cell::new(true),
+            frame_clock: RefCell::new(None),
             exited: Cell::new(false),
             input_focused: Cell::new(false),
             view_attached: Cell::new(true),
@@ -1086,7 +1088,7 @@ impl<P: Pty> TerminalPane<P> {
         if automatic_grid && session.pty().is_some() {
             session.resize(rows, columns, None);
         }
-        session.connect_input(&page);
+        session.connect_input(&page, automatic_grid);
         let open_link = (links.attach_opener)(session.view.widget.upcast_ref());
         let weak = Rc::downgrade(&session);
         connect_links(
@@ -1102,45 +1104,18 @@ impl<P: Pty> TerminalPane<P> {
         if automatic_grid && matches!(input_style, InputStyle::Terminal) {
             session.install_history_search_menu();
         }
-        #[cfg(target_os = "linux")]
-        if session.runtime().is_some() {
-            let weak = Rc::downgrade(&session);
-            session
-                .view
-                .widget
-                .buffer()
-                .connect_has_selection_notify(move |_| {
-                    if let Some(pane) = weak.upgrade() {
-                        pane.update_live_viewport();
-                    }
-                });
-        }
         let weak = Rc::downgrade(&session);
-        let scroll = scroll.downgrade();
-        session.view.widget.add_tick_callback(move |_, _| {
-            let Some(session) = weak.upgrade() else {
-                return glib::ControlFlow::Break;
-            };
-            let Some(scroll) = scroll.upgrade() else {
-                return glib::ControlFlow::Break;
-            };
-            if automatic_grid
-                && session.view_attached.get()
-                && !session.exited.get()
-                && scroll.width() > 0
-                && scroll.height() > 0
-            {
-                let (grid, pixels) = session.allocated_grid(scroll.width(), scroll.height());
-                if session.dimensions.get() != grid
-                    || pixels.is_some_and(|size| session.window_pixels.get() != Some(size))
-                {
-                    session.resize(grid.0, grid.1, pixels);
+        session
+            .view
+            .widget
+            .buffer()
+            .connect_has_selection_notify(move |_| {
+                if let Some(pane) = weak.upgrade() {
+                    #[cfg(target_os = "linux")]
+                    pane.update_live_viewport();
+                    pane.queue_paint();
                 }
-            }
-            session.paint();
-            session.sync_input_cursor();
-            glib::ControlFlow::Continue
-        });
+            });
         match &session.backend {
             Backend::Host {
                 terminal,
@@ -1231,7 +1206,7 @@ impl<P: Pty> TerminalPane<P> {
     }
 
     fn observe_host(&self, update: TerminalUpdate) {
-        self.dirty.set(true);
+        self.invalidate();
         match update {
             TerminalUpdate::Output(window) => {
                 self.notify(PaneEvent::Output);
@@ -1270,11 +1245,7 @@ impl<P: Pty> TerminalPane<P> {
         if update.stopped && !self.exited.replace(true) {
             self.set_input_focus(false);
         }
-        if self.view_attached.get()
-            && self.dirty.get()
-            && self.view.widget.is_mapped()
-            && !self.view.widget.buffer().has_selection()
-        {
+        if self.can_paint() && self.view.widget.is_mapped() {
             owner.prepare_viewport(self.viewport_request());
             // Apply the first available update following local input before
             // GTK's next layout pass. Sustained output remains frame paced.
@@ -1291,6 +1262,7 @@ impl<P: Pty> TerminalPane<P> {
                     }
                 }
             }
+            self.queue_paint();
         }
     }
 
@@ -1361,18 +1333,18 @@ impl<P: Pty> TerminalPane<P> {
         self.view.set_theme(theme);
         // A fully historical viewport can otherwise suppress the repaint.
         self.painted_history.set(None);
-        self.dirty.set(true);
+        self.invalidate();
     }
 
     pub fn set_font(&self, font: &pango::FontDescription) {
         self.view.set_font(font);
         self.painted_history.set(None);
-        self.dirty.set(true);
+        self.invalidate();
     }
 
     pub fn set_line_height_scale(&self, scale: f64) {
         self.view.set_line_height_scale(scale);
-        self.dirty.set(true);
+        self.invalidate();
     }
 
     pub fn set_history_row_limit(&self, rows: usize) {
@@ -1386,7 +1358,7 @@ impl<P: Pty> TerminalPane<P> {
                 }
             }
         }
-        self.dirty.set(true);
+        self.invalidate();
     }
 
     /// Local screen origin and cell size in GTK logical pixels.
@@ -1465,7 +1437,7 @@ impl<P: Pty> TerminalPane<P> {
         self.advance_paste_revision();
         self.view.clear_preedit();
         self.set_composition_active(false);
-        self.dirty.set(true);
+        self.invalidate();
         if attach {
             self.paint();
         }
@@ -1774,17 +1746,81 @@ impl<P: Pty> TerminalPane<P> {
             Backend::Runtime(owner) => owner.resize(rows, columns, pixels),
         }?;
         if self.dimensions.replace((rows, columns)) != (rows, columns) || pixels.is_none() {
-            self.dirty.set(true);
+            self.invalidate();
         }
         self.window_pixels.set(pixels);
         Ok(())
     }
 
-    fn paint(&self) {
-        if !self.view_attached.get()
-            || !self.dirty.get()
-            || self.view.widget.buffer().has_selection()
+    fn connect_frame_clock(self: &Rc<Self>, automatic_grid: bool) {
+        let Some(clock) = self.view.widget.frame_clock() else {
+            return;
+        };
+        let pane = Rc::downgrade(self);
+        let update = clock.connect_update(move |_| {
+            if let Some(pane) = pane.upgrade() {
+                pane.paint();
+            }
+        });
+        // Read the allocation and cursor after GTK has laid out a frame.
+        // Listening to the clock does not keep it running while the pane is idle.
+        let pane = Rc::downgrade(self);
+        let after_paint = clock.connect_after_paint(move |_| {
+            if let Some(pane) = pane.upgrade() {
+                if automatic_grid && pane.view_attached.get() && !pane.exited.get() {
+                    pane.resize_to_viewport();
+                }
+                pane.sync_input_cursor();
+            }
+        });
+        self.frame_clock
+            .replace(Some((clock, [update, after_paint])));
+        self.queue_paint();
+    }
+
+    fn disconnect_frame_clock(&self) {
+        if let Some((clock, handlers)) = self.frame_clock.take() {
+            for handler in handlers {
+                clock.disconnect(handler);
+            }
+        }
+    }
+
+    fn resize_to_viewport(&self) {
+        let Some(viewport) = self.viewport.upgrade() else {
+            return;
+        };
+        let (width, height) = (viewport.width(), viewport.height());
+        if width <= 0 || height <= 0 {
+            return;
+        }
+        let (grid, pixels) = self.allocated_grid(width, height);
+        if self.dimensions.get() != grid
+            || pixels.is_some_and(|size| self.window_pixels.get() != Some(size))
         {
+            self.resize(grid.0, grid.1, pixels);
+        }
+    }
+
+    fn invalidate(&self) {
+        self.dirty.set(true);
+        self.queue_paint();
+    }
+
+    fn queue_paint(&self) {
+        if self.can_paint() {
+            if let Some((clock, _)) = self.frame_clock.borrow().as_ref() {
+                clock.request_phase(gdk::FrameClockPhase::UPDATE);
+            }
+        }
+    }
+
+    fn can_paint(&self) -> bool {
+        self.view_attached.get() && self.dirty.get() && !self.view.widget.buffer().has_selection()
+    }
+
+    fn paint(&self) {
+        if !self.can_paint() {
             return;
         }
         let exited = self.exited.get();
@@ -1800,9 +1836,19 @@ impl<P: Pty> TerminalPane<P> {
                 })
             }),
             #[cfg(target_os = "linux")]
-            Backend::Runtime(owner) => owner.poll_viewport(request).map(|result| {
-                result.map(|(frame, newer, delivery)| (frame, newer, Some(delivery)))
-            }),
+            Backend::Runtime(owner) => match owner.poll_viewport(request) {
+                Ok(ViewportPoll::Ready((frame, newer, delivery))) => {
+                    Ok(Some((frame, newer, Some(delivery))))
+                }
+                Ok(ViewportPoll::Pending) => Ok(None),
+                Ok(ViewportPoll::Busy) => {
+                    // We could not inspect or submit a request. A viewport
+                    // notification may already have been consumed.
+                    self.queue_paint();
+                    Ok(None)
+                }
+                Err(error) => Err(error),
+            },
         };
         let (
             ViewportFrame {
@@ -1947,7 +1993,7 @@ impl<P: Pty> TerminalPane<P> {
                 self.reset_preedit();
             }
             self.clear_selection();
-            self.dirty.set(true);
+            self.invalidate();
             #[cfg(target_os = "linux")]
             self.update_live_viewport();
         }
@@ -2750,7 +2796,7 @@ impl<P: Pty> TerminalPane<P> {
         }
     }
 
-    fn connect_input(self: &Rc<Self>, page: &gtk4::Widget) {
+    fn connect_input(self: &Rc<Self>, page: &gtk4::Widget, automatic_grid: bool) {
         let keys = &self.keys;
         keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
         let im = &self.input_method;
@@ -2815,11 +2861,13 @@ impl<P: Pty> TerminalPane<P> {
                 session.set_input_focus(session.accepts_ime());
                 #[cfg(target_os = "linux")]
                 session.update_live_viewport();
+                session.connect_frame_clock(automatic_grid);
             }
         });
         let weak = Rc::downgrade(self);
         self.view.widget.connect_unmap(move |_| {
             if let Some(session) = weak.upgrade() {
+                session.disconnect_frame_clock();
                 session.set_input_focus(false);
                 #[cfg(target_os = "linux")]
                 if let Some(owner) = session.runtime() {
@@ -2900,6 +2948,7 @@ impl<P: Pty> TerminalPane<P> {
 
 impl<P: Pty> Drop for TerminalPane<P> {
     fn drop(&mut self) {
+        self.disconnect_frame_clock();
         if let Some(search) = self.history_search.get() {
             search.hide();
         }
@@ -3024,6 +3073,102 @@ mod transcript_tests {
         let (widget, terminal) =
             EmbeddedTerminal::attach(output.handle(), theme, |s, _| s.to_owned(), links).unwrap();
         (widget, terminal, output)
+    }
+
+    #[test]
+    #[ignore = "requires a GTK display"]
+    fn terminal_frames_follow_output_and_resize_then_go_idle() {
+        use std::time::{Duration, Instant};
+
+        gtk4::init().unwrap();
+        let theme = Theme {
+            font: pango::FontDescription::from_string("Monospace 12"),
+            foreground: gdk::RGBA::WHITE,
+            background: gdk::RGBA::BLACK,
+            palette: crate::default_ansi_palette(),
+            cursor: None,
+        };
+        let links = LinkActions {
+            admit: |_, _| false,
+            find_plain: None,
+            attach_opener: |_| Box::new(|_| {}),
+        };
+        let output = TerminalOutput::new(
+            TestPty,
+            INITIAL_COLUMNS as u16,
+            INITIAL_ROWS as u16,
+            TerminalProfile::Standalone,
+            links.admit,
+        )
+        .unwrap();
+        let (page, pane) = TerminalPane::attach(
+            Backend::Host {
+                terminal: output.handle(),
+                local_reader: None,
+            },
+            theme,
+            |text, _| text.to_owned(),
+            links,
+            None,
+            InputStyle::Terminal,
+            GridSize::Allocation,
+        )
+        .unwrap();
+        let window = gtk4::Window::builder()
+            .default_width(700)
+            .default_height(400)
+            .child(&page)
+            .build();
+        let buffer = pane.screen().buffer();
+        let visible_text = || buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
+        let run_for = |duration| {
+            let loop_ = glib::MainLoop::new(None, false);
+            let quit = loop_.clone();
+            glib::timeout_add_local_once(duration, move || quit.quit());
+            loop_.run();
+        };
+        let wait_for = |reason, ready: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while !ready() {
+                assert!(Instant::now() < deadline, "{reason}");
+                run_for(Duration::from_millis(20));
+            }
+        };
+
+        output.apply(b"before map").unwrap();
+        window.present();
+        wait_for("initial frame", &|| {
+            visible_text().contains("before map") && pane.grid_matches_allocation()
+        });
+
+        let original_grid = pane.dimensions.get();
+        window.set_default_size(870, 510);
+        wait_for("PTY grid after resize", &|| {
+            pane.dimensions.get() != original_grid && pane.grid_matches_allocation()
+        });
+
+        run_for(Duration::from_millis(250));
+        let clock = pane.screen().frame_clock().unwrap();
+        let idle_frame = clock.frame_counter();
+        run_for(Duration::from_millis(300));
+        assert!(clock.frame_counter() - idle_frame <= 2, "idle frames");
+
+        buffer.select_range(&buffer.start_iter(), &buffer.iter_at_offset(4));
+        output.apply(b"\r\nafter idle").unwrap();
+        run_for(Duration::from_millis(100));
+        assert!(!visible_text().contains("after idle"));
+        buffer.place_cursor(&buffer.start_iter());
+        wait_for("output after selection ends", &|| {
+            visible_text().contains("after idle")
+        });
+
+        window.set_visible(false);
+        assert!(pane.frame_clock.borrow().is_none());
+        output.apply(b"\r\nafter unmap").unwrap();
+        assert!(!visible_text().contains("after unmap"));
+        window.present();
+        wait_for("output after remap", &|| visible_text().contains("after unmap"));
+        window.close();
     }
 
     #[test]
