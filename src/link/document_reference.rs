@@ -1,5 +1,5 @@
 //! Hit testing on the exact logical text of a read-only terminal document.
-use super::{detect_delimited_references, plain_url_at, DelimitedReference};
+use super::{detect_delimited_references, plain_url_at, DelimitedReference, SourceLocation};
 use std::ops::Range;
 
 /// Find an unambiguous HTTP(S) target at a byte in a document.
@@ -15,14 +15,31 @@ pub fn document_url_at(text: &str, byte: usize) -> Option<Range<usize>> {
 /// Find the exact path candidate under a click. The caller applies its path
 /// policy and asks the user to confirm the local read.
 pub fn document_local_reference_at(text: &str, byte: usize) -> Option<String> {
+    document_local_source_at(text, byte).map(|reference| reference.target)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DocumentLocalReference {
+    pub target: String,
+    pub location: Option<SourceLocation>,
+    pub delimited: bool,
+}
+
+/// Resolve a path and any source coordinates explicitly written outside its
+/// quotes. Keep the coordinates separate from the exact filename.
+pub fn document_local_source_at(text: &str, byte: usize) -> Option<DocumentLocalReference> {
     let line = Line::at(text, byte)?;
     if let Some(reference) = line.delimited(text) {
-        return (!reference.blocked && !reference.web).then_some(reference.target);
+        return (!reference.blocked && !reference.web).then_some(DocumentLocalReference {
+            target: reference.target,
+            location: reference.location,
+            delimited: true,
+        });
     }
     if plain_url_at(line.text, line.offset).is_some() {
         return None;
     }
-    let delimiter = |ch: char| ch.is_whitespace() || "<>\"'`()[]{}".contains(ch);
+    let delimiter = |ch: char| ch.is_whitespace() || "<>\"'`()[]{}「」“”".contains(ch);
     let (before, after) = line.text.split_at(line.offset);
     if after.starts_with(delimiter) {
         return None;
@@ -34,7 +51,11 @@ pub fn document_local_reference_at(text: &str, byte: usize) -> Option<String> {
     let end = after
         .find(delimiter)
         .map_or(line.text.len(), |i| line.offset + i);
-    Some(line.text[start..end].to_owned())
+    Some(DocumentLocalReference {
+        target: line.text[start..end].to_owned(),
+        location: None,
+        delimited: false,
+    })
 }
 
 struct Line<'a> {
@@ -213,5 +234,69 @@ mod tests {
             let offset = document.find("File.md").unwrap();
             assert!(document_local_reference_at(document, offset).is_none());
         }
+    }
+
+    #[test]
+    fn outside_coordinates_follow_the_exposed_path_and_suffix_cells() {
+        for (document, path) in [
+            ("from \"Read Me.md\":3:2: error", "Read Me.md"),
+            ("from `Read Me.md:7`:3:2", "Read Me.md:7"),
+            ("打开「目录/名称.md」:3:2。", "目录/名称.md"),
+        ] {
+            let expected = DocumentLocalReference {
+                target: path.into(),
+                location: Some(SourceLocation {
+                    line: 3,
+                    column: Some(2),
+                }),
+                delimited: true,
+            };
+            let start = document.find(path).unwrap();
+            let suffix = document.find(":3:2").unwrap();
+            for byte in path
+                .char_indices()
+                .map(|(offset, _)| start + offset)
+                .chain(suffix..suffix + ":3:2".len())
+            {
+                assert_eq!(
+                    document_local_source_at(document, byte),
+                    Some(expected.clone())
+                );
+                assert!(document_url_at(document, byte).is_none());
+            }
+            assert!(document_local_source_at(document, start + path.len()).is_none());
+        }
+    }
+
+    #[test]
+    fn inside_or_malformed_coordinates_preserve_existing_resolution() {
+        let inside = "\"Read Me.md:3:2\"";
+        let expected_inside = document_local_source_at(inside, 2).unwrap();
+        assert_eq!(expected_inside.target, "Read Me.md:3:2");
+        assert_eq!(expected_inside.location, None);
+
+        for suffix in [
+            ":0:2",
+            ":3:0",
+            ":3::2",
+            ":3:2:1",
+            ":3.14",
+            ":3x",
+            ":9999999999999999999999999",
+        ] {
+            let document = format!("\"Read Me.md\"{suffix}");
+            let result = document_local_source_at(&document, 2).unwrap();
+            assert_eq!(result.target, "Read Me.md");
+            assert_eq!(result.location, None, "{document}");
+        }
+        assert_eq!(
+            document_local_source_at("\"Read Me.md\":12.", 2)
+                .unwrap()
+                .location,
+            Some(SourceLocation {
+                line: 12,
+                column: None
+            })
+        );
     }
 }

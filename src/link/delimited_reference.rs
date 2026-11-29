@@ -11,12 +11,51 @@ static FILE_END: LazyLock<regex::Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
+/// One-based source coordinates written after an explicit path delimiter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SourceLocation {
+    pub line: usize,
+    pub column: Option<usize>,
+}
+
 pub struct DelimitedReference {
     pub target: String,
+    pub location: Option<SourceLocation>,
     pub web: bool,
     /// Reserve the visible region without authorizing a guessed target.
     pub blocked: bool,
     pub spans: Vec<(usize, Range<usize>)>,
+}
+
+fn source_suffix(text: &str) -> Option<(SourceLocation, usize)> {
+    let numbers = text.strip_prefix(':')?;
+    let length = numbers
+        .bytes()
+        .take_while(|byte| byte.is_ascii_digit() || *byte == b':')
+        .count();
+    let (numbers, after) = numbers.split_at(length);
+    let numbers = numbers.strip_suffix(':').unwrap_or(numbers);
+    let positive = |digits: &str| {
+        digits
+            .parse::<usize>()
+            .ok()
+            .filter(|&coordinate| coordinate > 0)
+    };
+    let (line, column) = match numbers.split_once(':') {
+        Some((line, column)) => (positive(line)?, Some(positive(column)?)),
+        None => (positive(numbers)?, None),
+    };
+    if after
+        .chars()
+        .next()
+        .is_some_and(|ch| !ch.is_whitespace() && !",.;!?)]}，。；！？）】".contains(ch))
+        || after
+            .strip_prefix('.')
+            .is_some_and(|rest| rest.starts_with(|ch: char| ch.is_ascii_digit()))
+    {
+        return None;
+    }
+    Some((SourceLocation { line, column }, 1 + numbers.len()))
 }
 
 fn safe_local_text(text: &str) -> bool {
@@ -69,7 +108,8 @@ pub fn detect_quoted_file_references(rows: &[&str]) -> Vec<DelimitedReference> {
             }
 
             let oversized = text.len() > MAX_BYTES;
-            let after = &line[matched.get(0).unwrap().end()..];
+            let wrapper_end = matched.get(0).unwrap().end();
+            let after = &line[wrapper_end..];
             let ascii_wrapper = matched.get(4).is_none() && matched.get(5).is_none();
             let blocked = oversized
                 || text.trim() != text
@@ -78,17 +118,85 @@ pub fn detect_quoted_file_references(rows: &[&str]) -> Vec<DelimitedReference> {
                     && after
                         .starts_with(|ch: char| ch.is_alphanumeric() || matches!(ch, '/' | '\\')))
                 || !safe_local_text(text);
+            let mut spans = vec![(row, raw.range())];
+            let location = source_suffix(after).map(|(location, length)| {
+                spans.push((row, wrapper_end..wrapper_end + length));
+                location
+            });
             references.push(DelimitedReference {
                 target: if oversized {
                     String::new()
                 } else {
                     text.to_owned()
                 },
+                location,
                 web: false,
                 blocked,
-                spans: vec![(row, raw.range())],
+                spans,
             });
         }
+    }
+    references
+}
+
+/// Scan quotes across terminal rows that the caller knows were soft-wrapped.
+/// Returned byte ranges are relative to the original physical rows.
+pub fn detect_quoted_file_references_with_wrapping(
+    rows: &[&str],
+    soft_wraps: &[bool],
+) -> Vec<DelimitedReference> {
+    if soft_wraps.len() != rows.len() || !soft_wraps.contains(&true) {
+        return detect_quoted_file_references(rows);
+    }
+
+    let mut references = Vec::new();
+    let mut first = 0;
+    while first < rows.len() {
+        let mut end = first + 1;
+        while end < rows.len() && soft_wraps[end - 1] {
+            end += 1;
+        }
+        let group = &rows[first..end];
+        if group.len() == 1 {
+            references.extend(detect_quoted_file_references(group).into_iter().map(
+                |mut reference| {
+                    for (row, _) in &mut reference.spans {
+                        *row = first;
+                    }
+                    reference
+                },
+            ));
+        } else if group
+            .iter()
+            .any(|row| row.contains(['"', '\'', '`', '「', '“']))
+        {
+            let mut offsets = Vec::with_capacity(group.len() + 1);
+            let mut logical = String::new();
+            for row in group {
+                offsets.push(logical.len());
+                logical.push_str(row);
+            }
+            offsets.push(logical.len());
+            for mut reference in detect_quoted_file_references(&[&logical]) {
+                let mut spans = Vec::new();
+                for (_, range) in reference.spans {
+                    let start_row = offsets.partition_point(|&offset| offset <= range.start) - 1;
+                    for row in start_row..group.len() {
+                        if offsets[row] >= range.end {
+                            break;
+                        }
+                        let start = range.start.max(offsets[row]);
+                        let end = range.end.min(offsets[row + 1]);
+                        if start < end {
+                            spans.push((first + row, start - offsets[row]..end - offsets[row]));
+                        }
+                    }
+                }
+                reference.spans = spans;
+                references.push(reference);
+            }
+        }
+        first = end;
     }
     references
 }
@@ -152,6 +260,7 @@ pub fn detect_delimited_references(rows: &[&str]) -> Vec<DelimitedReference> {
         {
             references.push(DelimitedReference {
                 target: target.to_owned(),
+                location: None,
                 web: is_web,
                 blocked,
                 spans,
@@ -159,4 +268,32 @@ pub fn detect_delimited_references(rows: &[&str]) -> Vec<DelimitedReference> {
         }
     }
     references
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quoted_soft_wrap_joins_exact_bytes_and_maps_location_to_original_rows() {
+        let rows = ["see \"./docs/中 ", "文.md\":3", ":2"];
+        let references = detect_quoted_file_references_with_wrapping(&rows, &[true, true, false]);
+        assert_eq!(references.len(), 1);
+        let reference = &references[0];
+        assert_eq!(reference.target, "./docs/中 文.md");
+        assert_eq!(
+            reference.location,
+            Some(SourceLocation {
+                line: 3,
+                column: Some(2)
+            })
+        );
+        assert!(!reference.blocked);
+        assert_eq!(
+            reference.spans,
+            [(0, 5..16), (1, 0..6), (1, 7..9), (2, 0..2)]
+        );
+        assert!(detect_quoted_file_references_with_wrapping(&rows, &[false; 3]).is_empty());
+        assert!(detect_quoted_file_references_with_wrapping(&rows, &[true]).is_empty());
+    }
 }

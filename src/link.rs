@@ -14,9 +14,12 @@ mod delimited_reference;
 mod document_reference;
 
 pub use delimited_reference::{
-    detect_delimited_references, detect_quoted_file_references, DelimitedReference,
+    detect_delimited_references, detect_quoted_file_references,
+    detect_quoted_file_references_with_wrapping, DelimitedReference, SourceLocation,
 };
-pub use document_reference::{document_local_reference_at, document_url_at};
+pub use document_reference::{
+    document_local_reference_at, document_local_source_at, document_url_at, DocumentLocalReference,
+};
 
 /// Clickable-target text is terminal-controlled data, not a bulk payload;
 /// this ceiling also bounds the allocation a frontend makes per candidate.
