@@ -653,7 +653,7 @@ struct WorkerShutdown {
 
 impl<T: SessionTransport> SessionActor<T> {
     pub fn start(transport: T, wake: WakeSink) -> Result<Self, String> {
-        Self::start_with_limits(transport, wake, None, 0, false, std::convert::identity)
+        Self::start_with_limits(transport, wake, None, 0, None, std::convert::identity)
     }
 
     pub fn start_with_split_writes(
@@ -687,7 +687,7 @@ impl<T: SessionTransport> SessionActor<T> {
             wake,
             Some(limits),
             reply_entries,
-            false,
+            None,
             std::convert::identity,
         )
     }
@@ -696,8 +696,19 @@ impl<T: SessionTransport> SessionActor<T> {
     /// the exact prefix accepted by the kernel. All syscalls remain fenced by
     /// the actor, and the dedicated reader works independently of the owner.
     #[cfg(all(target_os = "linux", feature = "linux-pty"))]
-    pub(crate) fn start_with_owner_writes(transport: T, wake: WakeSink) -> Result<Self, String> {
-        Self::start_with_limits(transport, wake, None, 0, true, std::convert::identity)
+    pub(crate) fn start_with_owner_writes(
+        transport: T,
+        wake: WakeSink,
+        returned_output: Receiver<Vec<u8>>,
+    ) -> Result<Self, String> {
+        Self::start_with_limits(
+            transport,
+            wake,
+            None,
+            0,
+            Some(returned_output),
+            std::convert::identity,
+        )
     }
 
     pub fn events(&self) -> &Receiver<SessionEvent> {
@@ -717,7 +728,7 @@ impl<T: SessionTransport> SessionActor<T> {
 
 impl<T: SessionTransport> SessionHandle<T> {
     pub fn start_ordered(transport: T, wake: WakeSink) -> Result<Self, String> {
-        Self::start_with_limits(transport, wake, None, 0, false, OrderedOutput::new)
+        Self::start_with_limits(transport, wake, None, 0, None, OrderedOutput::new)
     }
 
     /// Apply a bounded amount of output to its sole terminal owner. The gate
@@ -757,7 +768,7 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
         wake: WakeSink,
         limits: Option<SplitWriteLimits>,
         reply_entries: usize,
-        owner_writes: bool,
+        returned_output: Option<Receiver<Vec<u8>>>,
         make_output: impl FnOnce(Receiver<SessionEvent>) -> Output,
     ) -> Result<Self, String> {
         let child_pid = transport.observe_before_reap_pid();
@@ -769,6 +780,7 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
         };
         let (event_tx, event_rx) = bounded(event_capacity);
         let (stop_tx, stop_rx) = bounded::<()>(0);
+        let owner_writes = returned_output.is_some();
         let events = WorkerEvents {
             tx: event_tx,
             stop: stop_rx,
@@ -840,6 +852,7 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
                     source,
                     pid,
                     reader_exited,
+                    returned_output,
                 ),
                 None => Self::io_loop(
                     reader_pty,
@@ -930,6 +943,7 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
         mut source: OutputSource,
         child_pid: i32,
         leader_exited: Arc<AtomicBool>,
+        returned_output: Option<Receiver<Vec<u8>>>,
     ) {
         let retire_input = |exiting| {
             // Serialize retirement against the native writer's last syscall.
@@ -978,6 +992,12 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
             child_pid,
             limits,
             || retire_input(true),
+            || {
+                returned_output
+                    .as_ref()
+                    .and_then(|buffers| buffers.try_recv().ok())
+                    .unwrap_or_default()
+            },
             |event| match event {
                 PtyReadEvent::Output { bytes, read_at } => {
                     events.send(SessionEvent::Output(source.batch(bytes, read_at)))

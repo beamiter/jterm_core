@@ -295,6 +295,7 @@ pub fn run(
         child_pid,
         ReadLimits::default(),
         || {},
+        Vec::new,
         send,
     );
 }
@@ -311,6 +312,7 @@ pub(crate) fn run_observed(
     child_pid: i32,
     limits: ReadLimits,
     mut retire_input: impl FnMut(),
+    mut take_output: impl FnMut() -> Vec<u8>,
     mut send: impl FnMut(PtyReadEvent) -> bool,
 ) {
     let batch_bytes = limits.batch_bytes.unwrap_or(BATCH_CAP).clamp(1, BATCH_CAP);
@@ -390,7 +392,13 @@ pub(crate) fn run_observed(
             }
         }
 
-        match publish_ready(master, &mut buffer, batch_bytes, &mut send) {
+        match publish_ready(
+            master,
+            &mut buffer,
+            batch_bytes,
+            &mut take_output,
+            &mut send,
+        ) {
             Some(true) => {
                 hangup_started.get_or_insert_with(Instant::now);
                 hangup_delay = Some(hangup_delay.map_or(50, |delay| (delay * 2).min(250)));
@@ -410,6 +418,7 @@ fn publish_ready(
     master: BorrowedFd<'_>,
     buffer: &mut [u8],
     batch_bytes: usize,
+    take_output: &mut impl FnMut() -> Vec<u8>,
     send: &mut impl FnMut(PtyReadEvent) -> bool,
 ) -> Option<bool> {
     let mut bytes = Vec::new();
@@ -420,7 +429,11 @@ fn publish_ready(
         let available = buffer.len().min(batch_bytes - bytes.len());
         match read_master(master, &mut buffer[..available]) {
             Ok(ReadOutcome::Data(count)) => {
-                read_at.get_or_insert_with(Instant::now);
+                if read_at.is_none() {
+                    read_at = Some(Instant::now());
+                    bytes = take_output();
+                    debug_assert!(bytes.is_empty());
+                }
                 bytes.extend_from_slice(&buffer[..count]);
             }
             Ok(ReadOutcome::WouldBlock) => break,
@@ -452,6 +465,61 @@ mod reader_poll_tests {
     use std::cell::Cell;
     use std::io::Write;
     use std::os::fd::AsFd;
+
+    #[test]
+    fn ready_batches_reuse_checked_out_storage_and_skip_empty_reads() {
+        let (read, write) = shutdown_pipe().unwrap();
+        // SAFETY: read owns the pipe descriptor throughout this test.
+        let flags = unsafe { libc::fcntl(read.as_raw_fd(), libc::F_GETFL) };
+        assert!(flags >= 0);
+        assert_eq!(
+            unsafe { libc::fcntl(read.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) },
+            0
+        );
+        let mut writer = std::fs::File::from(write);
+        writer.write_all(b"abcdefgh").unwrap();
+        let mut original = vec![b'X'; 64];
+        let address = original.as_ptr();
+        let capacity = original.capacity();
+        original.clear();
+        let available = std::cell::RefCell::new(Some(original));
+        let checkouts = Cell::new(0);
+        let mut checkout = || {
+            checkouts.set(checkouts.get() + 1);
+            available.borrow_mut().take().unwrap()
+        };
+        let started = Instant::now();
+        let mut received = Vec::new();
+        let mut receive = |event| {
+            let PtyReadEvent::Output { mut bytes, read_at } = event else {
+                panic!("unexpected event while pipe writer remains open");
+            };
+            assert_eq!(bytes.as_ptr(), address);
+            assert_eq!(bytes.capacity(), capacity);
+            assert!(read_at >= started && read_at <= Instant::now());
+            received.push(bytes.clone());
+            bytes.clear();
+            assert!(available.borrow_mut().replace(bytes).is_none());
+            true
+        };
+        let mut scratch = [0; 2];
+        assert_eq!(
+            publish_ready(read.as_fd(), &mut scratch, 5, &mut checkout, &mut receive),
+            Some(false)
+        );
+        assert_eq!(checkouts.get(), 1);
+        assert_eq!(
+            publish_ready(read.as_fd(), &mut scratch, 5, &mut checkout, &mut receive),
+            Some(false)
+        );
+        assert_eq!(checkouts.get(), 2);
+        assert_eq!(
+            publish_ready(read.as_fd(), &mut scratch, 5, &mut checkout, &mut receive),
+            Some(false)
+        );
+        assert_eq!(checkouts.get(), 2, "empty reads must not acquire storage");
+        assert_eq!(received, [b"abcde".to_vec(), b"fgh".to_vec()]);
+    }
 
     #[test]
     fn blocking_exit_tail_drains_only_bytes_already_ready() {

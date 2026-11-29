@@ -18,7 +18,7 @@ use crate::runtime_wake::WakeSink;
 use crate::session_actor::{SessionActor, SessionEvent};
 use crate::supervised::require_waitable_sigchld;
 use crate::terminal::Emulator;
-use crossbeam_channel::TryRecvError;
+use crossbeam_channel::{bounded, Sender, TryRecvError};
 use jterm_engine::frame::CellFrame;
 use jterm_engine::terminal::{
     Terminal, MAX_FEED_BYTES as READ_BUDGET, MAX_INPUT_BYTES as MAX_INPUT, MAX_STREAMED_PASTE_BYTES,
@@ -490,6 +490,7 @@ fn find_installed_jsh(path: &std::ffi::OsStr) -> Option<std::path::PathBuf> {
 struct SessionIo {
     actor: SessionActor<Transport>,
     output: Cursor<Vec<u8>>,
+    return_output: Sender<Vec<u8>>,
     #[cfg(test)]
     reader: Option<Box<dyn Read + Send>>,
     #[cfg(test)]
@@ -523,7 +524,14 @@ impl SessionIo {
             return Ok(&buffer[..read]);
         }
         if self.output.position() as usize == self.output.get_ref().len() {
-            self.output = Cursor::default();
+            let mut consumed = std::mem::take(&mut self.output).into_inner();
+            // Reuse at most one moderate buffer. Neither a full slot nor a
+            // stopped reader may block delivery or shutdown.
+            const MAX_RETURNED_BYTES: usize = 128 * 1024;
+            if (1..=MAX_RETURNED_BYTES).contains(&consumed.capacity()) {
+                consumed.clear();
+                let _ = self.return_output.try_send(consumed);
+            }
             loop {
                 match self.actor.events().try_recv() {
                     Ok(SessionEvent::Output(batch)) => {
@@ -809,6 +817,7 @@ impl Session {
     ) -> Result<Self, String> {
         let output_wake = Arc::new(std::sync::OnceLock::<WakeSink>::new());
         let ready = output_wake.clone();
+        let (return_output, returned_output) = bounded(1);
         let actor = SessionActor::start_with_owner_writes(
             transport,
             WakeSink::new(move || {
@@ -816,11 +825,13 @@ impl Session {
                     wake.wake();
                 }
             }),
+            returned_output,
         )?;
         Ok(Self {
             io: Some(SessionIo {
                 actor,
                 output: Cursor::default(),
+                return_output,
                 #[cfg(test)]
                 reader: None,
                 #[cfg(test)]
