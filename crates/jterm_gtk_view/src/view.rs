@@ -1686,6 +1686,94 @@ fn live_update_preserves_unchanged_buffer_rows_and_moves_the_caret() {
     view.present(&frame, terminal.live_margin_gaps(), None, None);
     assert_eq!(scratch_storage(), warmed);
 
+    terminal
+        .feed(b"\x1b[6 q\x1b[4;1Habcdefghijklmnopqr\x1b[4;1H")
+        .unwrap();
+    view.present(
+        &terminal.frame().unwrap(),
+        terminal.live_margin_gaps(),
+        None,
+        None,
+    );
+    let inserted_chars = Rc::new(Cell::new(0));
+    let deleted_chars = Rc::new(Cell::new(0));
+    first.connect_insert_text({
+        let count = inserted_chars.clone();
+        move |_, _, text| count.set(count.get() + text.chars().count())
+    });
+    first.connect_delete_range({
+        let count = deleted_chars.clone();
+        move |_, start, end| count.set(count.get() + (end.offset() - start.offset()) as usize)
+    });
+    let edits = || (inserted_chars.get(), deleted_chars.get());
+    let reset_edits = || {
+        inserted_chars.set(0);
+        deleted_chars.set(0);
+    };
+    terminal.feed(b"\x1b[4;10HX").unwrap();
+    view.present(
+        &terminal.frame().unwrap(),
+        terminal.live_margin_gaps(),
+        None,
+        None,
+    );
+    assert_eq!(edits(), (1, 1));
+    assert_eq!(view.blank_tail(3), Some(18));
+    let caret = first.iter_at_mark(&first.get_insert());
+    assert_eq!((caret.line(), caret.line_offset()), (3, 10));
+    reset_edits();
+    terminal.feed(b"\x1b[4;11H\x1b[31mY\x1b[0m").unwrap();
+    view.present(
+        &terminal.frame().unwrap(),
+        terminal.live_margin_gaps(),
+        None,
+        None,
+    );
+    assert_eq!(edits(), (18, 18), "a style edit repaints the complete row");
+    reset_edits();
+    terminal.feed("\x1b[4;12He\u{301}".as_bytes()).unwrap();
+    view.present(
+        &terminal.frame().unwrap(),
+        terminal.live_margin_gaps(),
+        None,
+        None,
+    );
+    assert_eq!(
+        edits(),
+        (19, 18),
+        "a grapheme edit repaints the complete row"
+    );
+    terminal
+        .feed(b"\x1b[4;1Habcdefghijklmnopqr\x1b[4;1H")
+        .unwrap();
+    view.present(
+        &terminal.frame().unwrap(),
+        terminal.live_margin_gaps(),
+        None,
+        None,
+    );
+    let mut changed = first.iter_at_line(3).unwrap();
+    let mut changed_end = changed;
+    changed_end.forward_char();
+    first.delete(&mut changed, &mut changed_end);
+    first.insert(&mut changed, "Z");
+    reset_edits();
+    terminal.feed(b"\x1b[4;10HW").unwrap();
+    view.present(
+        &terminal.frame().unwrap(),
+        terminal.live_margin_gaps(),
+        None,
+        None,
+    );
+    assert_eq!(
+        edits(),
+        (18, 18),
+        "host-edited text needs a full-row repair"
+    );
+    assert!(first
+        .text(&first.iter_at_line(3).unwrap(), &first.end_iter(), true)
+        .starts_with("abcdefghiWklmnopqr"));
+
     terminal.feed(b"\x1b[?1049hother").unwrap();
     view.present(
         &terminal.frame().unwrap(),
@@ -3195,6 +3283,9 @@ impl Presentation {
                 painted.blank_tail = viewport.row(index).blank_tail(cursor);
                 continue;
             }
+            if dense_view.is_some() && self.replace_ascii_span(viewport, index) {
+                continue;
+            }
             let scratch = scratch.get_or_insert_with(|| std::mem::take(&mut self.scratch));
             let Some(mut start) = self.buffer.iter_at_line(index as i32) else {
                 return false;
@@ -3227,6 +3318,110 @@ impl Presentation {
             scratch.targets.clear();
             self.scratch = scratch;
         }
+        true
+    }
+
+    fn replace_ascii_span(&mut self, viewport: ViewportRows<'_>, index: usize) -> bool {
+        let painted = &self.rows[index];
+        if painted.dense.is_some()
+            || painted.tags.len() != 1
+            || !painted.links.is_empty()
+            || !painted.column_spans.is_empty()
+            || !painted.line_separators.is_empty()
+            || painted.blank_tail.is_none()
+        {
+            return false;
+        }
+        let Some((before, gaps)) = &self.live else {
+            return false;
+        };
+        let frame = viewport.frame;
+        let block_on_row = |cursor: Cursor| {
+            cursor.visible
+                && cursor.shape == CursorShape::Block
+                && cursor.paint_position().0 == index
+        };
+        if (gaps ^ viewport.margin_gaps) & (1 << index) != 0
+            || block_on_row(before.cursor())
+            || block_on_row(frame.cursor())
+            || before.rows()[index].wrapped != frame.rows()[index].wrapped
+            || before.underline_color_runs(index) != frame.underline_color_runs(index)
+        {
+            return false;
+        }
+        let old = &before.rows()[index].cells;
+        let new = &frame.rows()[index].cells;
+        let Some(first) = old.iter().zip(new.iter()).position(|(a, b)| a != b) else {
+            return false;
+        };
+        let end = new.len()
+            - old[first..]
+                .iter()
+                .zip(new[first..].iter())
+                .rev()
+                .take_while(|(a, b)| a == b)
+                .count();
+        if first == 0 && end == new.len() {
+            return false;
+        }
+        if old.len() != new.len()
+            || before.row_clusters(index).next().is_some()
+            || frame.row_clusters(index).next().is_some()
+            || frame.inline_image_rows(index).next().is_some()
+            || old.iter().zip(new.iter()).any(|(a, b)| {
+                !matches!(a.character, ' '..='~')
+                    || !matches!(b.character, ' '..='~')
+                    || a.foreground != b.foreground
+                    || a.background != b.background
+                    || a.flags != b.flags
+                    || !a.hyperlink_id.is_none()
+                    || !b.hyperlink_id.is_none()
+            })
+            || self.buffer.tag_table().size() as usize != self.tags.owned_count()
+        {
+            return false;
+        }
+        let Some(tag) = painted.tags[0].tag.get() else {
+            return false;
+        };
+        let Some(mut start) = self.buffer.iter_at_line(index as i32) else {
+            return false;
+        };
+        let mut line_end = start;
+        line_end.forward_to_line_end();
+        let tags = start.tags();
+        let mut toggle = start;
+        if tags.len() != 2
+            || !tags.contains(&self.tags.font)
+            || !tags.contains(tag)
+            || (toggle.forward_to_tag_toggle(None::<&gtk4::TextTag>) && toggle < line_end)
+        {
+            return false;
+        }
+        // Hosts can edit the mounted TextBuffer directly. Retain the full-row
+        // repair path when its text no longer matches the published row.
+        let text = self.buffer.text(&start, &line_end, true);
+        if text.len() != old.len()
+            || text
+                .bytes()
+                .zip(old.iter())
+                .any(|(byte, cell)| byte != cell.character as u8)
+        {
+            return false;
+        }
+        start.forward_chars(first as i32);
+        let mut stop = start;
+        stop.forward_chars((end - first) as i32);
+        self.scratch.text.clear();
+        self.scratch
+            .text
+            .extend(new[first..end].iter().map(|cell| cell.character));
+        self.buffer.delete(&mut start, &mut stop);
+        self.buffer
+            .insert_with_tags(&mut start, &self.scratch.text, &[&self.tags.font, tag]);
+        let cursor = viewport.caret(index);
+        self.rows[index].cursor = cursor.map(|cursor| cursor.paint_position().1 as i32);
+        self.rows[index].blank_tail = viewport.row(index).blank_tail(cursor);
         true
     }
 }
