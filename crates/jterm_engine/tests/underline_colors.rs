@@ -150,13 +150,13 @@ fn alternate_and_saved_cursor_restore_their_color_states() {
         .feed(b"\x1b[4;58;5;1mA\x1b7\x1b[58;5;2mB\x1b8C")
         .unwrap();
     assert_eq!(&line(&terminal, 0)[..3], &[primary, primary, None]);
-    terminal
-        .feed(b"\x1b[?1049h\x1b[58;5;2mX\x1b[?1049h")
-        .unwrap();
+    terminal.feed(b"\x1b[?1049h\x1b[H\x1b[58;5;2mX").unwrap();
     let alternate = terminal.frame().unwrap();
     assert_eq!(alternate.stamp().screen, Screen::Alternate);
     assert_eq!(alternate.underline_color(0, 0), altered);
-    terminal.feed(b"\x1b[?1049lD").unwrap();
+    terminal.feed(b"\x1b[?1049h").unwrap();
+    assert!(terminal.frame().unwrap().underline_color_runs(0).is_empty());
+    terminal.feed(b"\x1b[HY\x1b[?1049lD").unwrap();
     assert_eq!(&line(&terminal, 0)[..4], &[primary, primary, primary, None]);
 
     terminal.feed(b"\x1b[?47h").unwrap();
@@ -168,9 +168,11 @@ fn alternate_and_saved_cursor_restore_their_color_states() {
     );
 
     terminal.feed(b"\x1b[?1047h").unwrap();
+    assert_eq!(terminal.frame().unwrap().underline_color(0, 0), altered);
+    terminal.feed(b"\x1b[?1047l\x1b[?47h").unwrap();
     assert!(terminal.frame().unwrap().underline_color_runs(0).is_empty());
     terminal
-        .feed(b"\x1b[?1047l\x1b[1;5H\x1b[58;5;1m\x1b[?1048h\x1b[58;5;2mF\x1b[?1048lG")
+        .feed(b"\x1b[?47l\x1b[1;5H\x1b[58;5;1m\x1b[?1048h\x1b[58;5;2mF\x1b[?1048lG")
         .unwrap();
     assert_eq!(terminal.frame().unwrap().underline_color(0, 4), primary);
 }

@@ -203,7 +203,9 @@ fn history_keeps_soft_wrap_physical_selection_and_archived_clusters() {
     assert_eq!(before.cluster_text(1, 1), None);
     assert_eq!(before.selection_text(0, 1, 1, 2).unwrap(), "BC界\u{301}");
     assert_eq!(terminal.history_extent(), 0..2);
-    terminal.feed("\x1b[?1049hA\u{308}".as_bytes()).unwrap();
+    terminal
+        .feed("\x1b[?1049h\x1b[HA\u{308}".as_bytes())
+        .unwrap();
     let alternate = terminal.frame().unwrap();
     assert_eq!(alternate.stamp().screen, Screen::Alternate);
     assert_eq!(alternate.cluster_text(0, 0), Some("A\u{308}"));

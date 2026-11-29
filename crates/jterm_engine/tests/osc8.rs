@@ -140,7 +140,7 @@ fn primary_history_owns_referenced_targets_after_alternate_and_reset() {
     assert_eq!(terminal.frame().unwrap().hyperlink_target(first), None);
 
     terminal
-        .feed(format!("\x1b[?1049h{}A", open("", SECOND)).as_bytes())
+        .feed(format!("\x1b[?1049h\x1b[H{}A", open("", SECOND)).as_bytes())
         .unwrap();
     let alternate = terminal.frame().unwrap();
     let second = id(&alternate, 0, 0);

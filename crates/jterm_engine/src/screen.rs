@@ -1338,6 +1338,39 @@ impl ScreenState {
         Some(AlternateEntry { cleared_rows })
     }
 
+    /// Hosted 1047/1049 keep the global scrolling region and physical cursor.
+    /// The caller owns each mode's distinct entry/exit clear timing.
+    pub(crate) fn enter_hosted_alternate_screen(
+        &mut self,
+        save_cursor: bool,
+        protocol: &ProtocolState,
+    ) -> Option<AlternateEntry> {
+        let margins = (self.scroll_region_top, self.scroll_region_bottom);
+        let entry = self.enter_alternate_screen(save_cursor, false, protocol)?;
+        (self.scroll_region_top, self.scroll_region_bottom) = margins;
+        Some(entry)
+    }
+
+    pub(crate) fn clear_hosted_alternate_screen(&mut self) {
+        if self.use_alt_buffer {
+            self.erase_screen();
+            self.grid.row_wrapped.fill(false);
+        }
+    }
+
+    pub(crate) fn leave_hosted_alternate_screen(
+        &mut self,
+        restore_cursor: bool,
+    ) -> Option<AlternateExit> {
+        let margins = (self.scroll_region_top, self.scroll_region_bottom);
+        let exit = self.leave_alternate_screen(restore_cursor)?;
+        (self.scroll_region_top, self.scroll_region_bottom) = margins;
+        if restore_cursor && self.origin_mode {
+            self.cursor_row = self.cursor_row.min(self.scroll_region_bottom);
+        }
+        Some(exit)
+    }
+
     /// Swap the actual grids back to primary. DECRST 1049 restores separately
     /// saved cursor coordinates; 47/1047 do not. Any saved primary drawing state
     /// is restored independently of that flag, including saved autowrap via an

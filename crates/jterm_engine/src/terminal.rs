@@ -2579,14 +2579,16 @@ impl Terminal {
                     self.cancel_inline_upload();
                 }
                 if set {
-                    if let Some(entry) = self.vt.screen.enter_alternate_screen(
-                        mode == 1049,
-                        mode != 47,
-                        &self.vt.protocol,
-                    ) {
-                        if let Some(rows) = entry.cleared_rows {
-                            self.vt.screen.grid.row_wrapped[rows].fill(false);
-                        }
+                    let entry = if mode == 47 {
+                        self.vt
+                            .screen
+                            .enter_alternate_screen(false, false, &self.vt.protocol)
+                    } else {
+                        self.vt
+                            .screen
+                            .enter_hosted_alternate_screen(mode == 1049, &self.vt.protocol)
+                    };
+                    if entry.is_some() {
                         if mode == 1049 {
                             if let Some(underline) = &mut self.underline_pen {
                                 underline.primary = Some(underline.current);
@@ -2595,20 +2597,35 @@ impl Terminal {
                         self.vt.protocol.save_primary_cursor_blink();
                         self.vt.protocol.switch_screen();
                     }
-                } else if let Some(effect) = self.vt.screen.leave_alternate_screen(mode == 1049) {
-                    if self.vt.protocol.keyboard_enhancement_limit().is_some() {
-                        self.vt.protocol.reset_keyboard_enhancement();
+                    // XTerm clears on every 1049 set, including an already
+                    // active alternate buffer, without replacing the primary save.
+                    if mode == 1049 {
+                        self.vt.screen.clear_hosted_alternate_screen();
                     }
-                    self.vt.protocol.switch_screen();
-                    self.vt.protocol.restore_primary_cursor_blink();
-                    if let Some(underline) = &mut self.underline_pen {
-                        underline.current = underline.primary.take().unwrap_or(Color::Default);
+                } else {
+                    if mode == 1047 {
+                        self.vt.screen.clear_hosted_alternate_screen();
                     }
-                    if let Some(wrap) = effect.restore_autowrap {
-                        if wrap {
-                            self.vt.protocol.modes_mut().insert(7);
-                        } else {
-                            self.vt.protocol.modes_mut().remove(&7);
+                    let exit = if mode == 47 {
+                        self.vt.screen.leave_alternate_screen(false)
+                    } else {
+                        self.vt.screen.leave_hosted_alternate_screen(mode == 1049)
+                    };
+                    if let Some(effect) = exit {
+                        if self.vt.protocol.keyboard_enhancement_limit().is_some() {
+                            self.vt.protocol.reset_keyboard_enhancement();
+                        }
+                        self.vt.protocol.switch_screen();
+                        self.vt.protocol.restore_primary_cursor_blink();
+                        if let Some(underline) = &mut self.underline_pen {
+                            underline.current = underline.primary.take().unwrap_or(Color::Default);
+                        }
+                        if let Some(wrap) = effect.restore_autowrap {
+                            if wrap {
+                                self.vt.protocol.modes_mut().insert(7);
+                            } else {
+                                self.vt.protocol.modes_mut().remove(&7);
+                            }
                         }
                     }
                 }

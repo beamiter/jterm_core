@@ -386,7 +386,8 @@ fn alternate_saved_slots_repeated_entry_and_resize() {
     t.feed(b"PRIMARY\x1b[31m\x1b[?1049hALT\x1b[?1048hX\x1b[?1048lY\x1b[?1049h")
         .unwrap();
     assert!(t.vt.screen.use_alt_buffer);
-    assert!(t.visible_text().starts_with("ALTY"));
+    assert!(t.visible_text().trim().is_empty());
+    assert_eq!(t.vt.screen.cursor_col, 11);
     assert_eq!(t.frame().unwrap().stamp().screen, Screen::Alternate);
     t.resize(5, 14).unwrap();
     t.feed(b"\x1b[?7l\x1b[?1049lZ").unwrap();
@@ -398,7 +399,7 @@ fn alternate_saved_slots_repeated_entry_and_resize() {
 }
 
 #[test]
-fn mode47_retains_alternate_1047_clears_and_keyboard_slots_swap_once() {
+fn mode47_and_1047_retain_on_entry_1047_clears_on_exit_and_slots_swap_once() {
     let mut t = Terminal::new(4, 12).unwrap();
     t.feed(b"\x1b[=2u\x1b[?47hA\x1b[=4u\x1b[?47h").unwrap();
     assert_eq!(t.vt.protocol.keyboard_enhancement_flags(), 4);
@@ -407,8 +408,11 @@ fn mode47_retains_alternate_1047_clears_and_keyboard_slots_swap_once() {
     t.feed(b"\x1b[?47h").unwrap();
     assert!(t.visible_text().starts_with('A'));
     t.feed(b"\x1b[?47l\x1b[?1047h").unwrap();
+    assert!(t.visible_text().starts_with('A'));
+    assert_eq!(t.vt.screen.cursor_col, 1);
+    t.feed(b"\x1b[?1047l\x1b[?47h").unwrap();
     assert!(t.visible_text().trim().is_empty());
-    assert_eq!(t.vt.screen.cursor_col, 0);
+    assert_eq!(t.vt.screen.cursor_col, 1);
 }
 
 #[test]
@@ -457,10 +461,10 @@ fn cleared_screens_do_not_join_new_text_using_erased_soft_wraps() {
     assert!(!terminal.frame().unwrap().rows()[0].wrapped);
 
     terminal
-        .feed(b"\x1b[?1049h12345\x1b[?1049l\x1b[?47h")
+        .feed(b"\x1b[?1049h\x1b[H12345\x1b[?1049l\x1b[?47h")
         .unwrap();
     assert!(terminal.frame().unwrap().rows()[0].wrapped);
-    terminal.feed(b"\x1b[?47l\x1b[?1049h\r\nalt").unwrap();
+    terminal.feed(b"\x1b[?47l\x1b[?1049h\x1b[H\r\nalt").unwrap();
     assert!(!terminal.frame().unwrap().rows()[0].wrapped);
 }
 
@@ -2293,7 +2297,7 @@ fn primary_reflow_remaps_saved_cursor_and_preserves_the_hidden_primary_screen() 
     assert!(expected.starts_with("abcdef!hij\n"));
 
     terminal.resize(8, 20).unwrap();
-    terminal.feed(b"\x1b[?1049hNORMALGRID").unwrap();
+    terminal.feed(b"\x1b[?1049h\x1b[HNORMALGRID").unwrap();
     terminal.resize(8, 5).unwrap();
     let alt = terminal.frame().unwrap();
     assert_eq!(
@@ -2528,7 +2532,7 @@ fn retained_text_copies_archived_and_live_rows_with_exact_logical_boundaries() {
     );
     assert_eq!(&bounded, b"archive-000\na");
 
-    terminal.feed(b"\x1b[?1049hfullscreen").unwrap();
+    terminal.feed(b"\x1b[?1049h\x1b[Hfullscreen").unwrap();
     assert_eq!(copied(&terminal), "fullscreen");
     terminal.feed(b"\x1b[?1049l").unwrap();
     assert_eq!(copied(&terminal), primary);
@@ -3625,4 +3629,30 @@ fn display_erase_redraw_copy_keeps_the_hard_boundary_without_replacing_source_ro
             .unwrap(),
         "A\nZ"
     );
+}
+
+#[test]
+fn hosted_alternate_clear_preserves_both_grid_identity_domains() {
+    let mut terminal = Terminal::new(4, 8).unwrap();
+    for (index, id) in terminal.vt.screen.grid.row_ids_mut().iter_mut().enumerate() {
+        *id = crate::grid::RawRowId::new(10 + index as u64);
+    }
+    for (index, id) in terminal
+        .vt
+        .screen
+        .alt_grid
+        .row_ids_mut()
+        .iter_mut()
+        .enumerate()
+    {
+        *id = crate::grid::RawRowId::new(20 + index as u64);
+    }
+    let primary = terminal.vt.screen.grid.row_ids().to_vec();
+    let alternate = terminal.vt.screen.alt_grid.row_ids().to_vec();
+    terminal.feed(b"\x1b[?1047hA\x1b[?1047l").unwrap();
+    assert_eq!(terminal.vt.screen.grid.row_ids(), primary);
+    assert_eq!(terminal.vt.screen.alt_grid.row_ids(), alternate);
+    terminal.feed(b"\x1b[?1049hB\x1b[?1049h").unwrap();
+    assert_eq!(terminal.vt.screen.grid.row_ids(), alternate);
+    assert_eq!(terminal.vt.screen.alt_grid.row_ids(), primary);
 }
