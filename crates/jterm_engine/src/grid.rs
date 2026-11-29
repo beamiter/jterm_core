@@ -646,14 +646,29 @@ impl TerminalGrid {
         blank: TerminalCell,
         policy: AsciiOverwritePolicy,
     ) {
+        self.overwrite_ascii_changed(row, col, bytes, rendition, blank, policy);
+    }
+
+    #[inline]
+    pub(crate) fn overwrite_ascii_changed(
+        &mut self,
+        row: usize,
+        col: usize,
+        bytes: &[u8],
+        rendition: TerminalCell,
+        blank: TerminalCell,
+        policy: AsciiOverwritePolicy,
+    ) -> Range<usize> {
         if bytes.is_empty() {
-            return;
+            return col..col;
         }
         assert!(row < self.rows && bytes.len() <= self.cols.saturating_sub(col));
         let track_spaces = self.track_printed_spaces;
         debug_assert!(bytes.iter().all(|byte| (0x20..=0x7e).contains(byte)));
-        let target = self.narrow_overwrite_cells(row, col..col + bytes.len(), blank, policy);
+        let (target, changed) =
+            self.narrow_overwrite_cells(row, col..col + bytes.len(), blank, policy);
         Self::write_ascii_cells::<false>(target, bytes, rendition, track_spaces, char::from);
+        changed
     }
 
     /// Write printable bytes mapped to single-column graphics. The supported
@@ -666,15 +681,16 @@ impl TerminalGrid {
         rendition: TerminalCell,
         blank: TerminalCell,
         map: impl Fn(u8) -> char,
-    ) {
+    ) -> Range<usize> {
         let track_spaces = self.track_printed_spaces;
-        let target = self.narrow_overwrite_cells(
+        let (target, changed) = self.narrow_overwrite_cells(
             row,
             col..col + bytes.len(),
             blank,
             AsciiOverwritePolicy::SharedScreen,
         );
         Self::write_ascii_cells::<true>(target, bytes, rendition, track_spaces, map);
+        changed
     }
 
     #[inline]
@@ -684,10 +700,16 @@ impl TerminalGrid {
         columns: Range<usize>,
         blank: TerminalCell,
         policy: AsciiOverwritePolicy,
-    ) -> &mut [TerminalCell] {
-        match policy {
+    ) -> (&mut [TerminalCell], Range<usize>) {
+        let changed = self.expanded_wide_span(row, columns.clone());
+        let target = match policy {
             AsciiOverwritePolicy::SharedScreen => {
-                self.repair_wide_edges(row, columns.clone(), blank);
+                if changed.start < columns.start {
+                    *self.get_mut(row, changed.start) = blank;
+                }
+                if changed.end > columns.end {
+                    *self.get_mut(row, columns.end) = blank;
+                }
                 self.erase_annotations(row, columns.clone());
                 self.row_cells_mut(row, columns)
             }
@@ -701,7 +723,8 @@ impl TerminalGrid {
                 }
                 &mut self[row][col..end]
             }
-        }
+        };
+        (target, changed)
     }
 
     #[inline]
@@ -771,12 +794,14 @@ impl TerminalGrid {
         columns: Range<usize>,
         mut rendition: TerminalCell,
         blank: TerminalCell,
-    ) {
+    ) -> Range<usize> {
         self.mark_drawn_space(&mut rendition);
         rendition.flags.set_wide(false);
         rendition.flags.set_wide_continuation(false);
-        self.narrow_overwrite_cells(row, columns, blank, AsciiOverwritePolicy::SharedScreen)
-            .fill(rendition);
+        let (target, changed) =
+            self.narrow_overwrite_cells(row, columns, blank, AsciiOverwritePolicy::SharedScreen);
+        target.fill(rendition);
+        changed
     }
 
     #[inline]

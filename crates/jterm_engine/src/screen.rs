@@ -1930,7 +1930,7 @@ impl ScreenState {
             bytes.len(),
             autowrap,
             |grid, row, columns, rendition, blank| {
-                grid.overwrite_ascii(
+                grid.overwrite_ascii_changed(
                     row,
                     columns.start,
                     &bytes[..columns.len()],
@@ -1940,7 +1940,7 @@ impl ScreenState {
                         WriteProfile::Ember => AsciiOverwritePolicy::SharedScreen,
                         WriteProfile::FrostLegacy => AsciiOverwritePolicy::FrostLegacy,
                     },
-                );
+                )
             },
         )?;
         if profile == WriteProfile::Ember {
@@ -1974,7 +1974,7 @@ impl ScreenState {
                     rendition,
                     blank,
                     map,
-                );
+                )
             },
         )?;
         self.last_printed_char = Some(map(bytes[written.0 - 1]));
@@ -1992,7 +1992,7 @@ impl ScreenState {
             autowrap,
             |grid, row, columns, mut rendition, blank| {
                 rendition.character = character;
-                grid.overwrite_repeated_narrow(row, columns, rendition, blank);
+                grid.overwrite_repeated_narrow(row, columns, rendition, blank)
             },
         )?;
         self.last_printed_char = Some(character);
@@ -2003,7 +2003,13 @@ impl ScreenState {
         &mut self,
         requested: usize,
         autowrap: bool,
-        overwrite: impl FnOnce(&mut TerminalGrid, usize, Range<usize>, TerminalCell, TerminalCell),
+        overwrite: impl FnOnce(
+            &mut TerminalGrid,
+            usize,
+            Range<usize>,
+            TerminalCell,
+            TerminalCell,
+        ) -> Range<usize>,
     ) -> Option<(usize, RowMutation)> {
         assert!(!self.insert_mode);
         let cols = self.write_column_limit();
@@ -2013,9 +2019,8 @@ impl ScreenState {
         if count == 0 {
             return None;
         }
-        let effect = self.row_mutation(row, col, col + count, Some(col..col + count));
         let blank = self.create_blank_cell();
-        overwrite(
+        let changed = overwrite(
             &mut self.grid,
             row,
             col..col + count,
@@ -2028,6 +2033,12 @@ impl ScreenState {
             },
             blank,
         );
+        let effect = RowMutation {
+            row,
+            row_id: self.grid.row_id(row),
+            changed,
+            printed: Some(col..col + count),
+        };
         self.cursor_col += count;
         if self.cursor_col >= cols {
             self.cursor_col = cols - 1;
