@@ -2590,6 +2590,9 @@ pub struct ScrollbackLine {
 const ARCHIVE_PRINTED_SPACES: u8 = 1 << 1;
 const ARCHIVE_EXTENDED_RENDITION: u8 = 1 << 3;
 const ARCHIVE_PLAIN_ASCII: u8 = 1 << 4;
+// Unlike the per-cell rendition bits below, these are in the row header.
+const ARCHIVE_UNPROVEN_WRAP_EDGE: u8 = 1 << 5;
+const ARCHIVE_UNCERTAIN_REFERENCE: u8 = 1 << 6;
 const ARCHIVE_CELL_OVERLINE: u8 = 1 << 5;
 const ARCHIVE_CELL_CONCEALED: u8 = 1 << 6;
 const ARCHIVE_PLAIN_DRAWN_SPACES: u8 = 1 << 7;
@@ -2981,10 +2984,15 @@ impl ScrollbackLine {
                         * ARCHIVE_EXTENDED_RENDITION),
             )
         };
+        let unproven_wrap_edge = is_wrapped
+            && cells.last().is_some_and(|cell| {
+                cell.character == ' ' && !cell.flags.wide_continuation() && !cell.is_written_space()
+            });
         ScrollbackLine {
             data,
             is_wrapped,
-            archive_flags,
+            archive_flags: archive_flags
+                | (u8::from(unproven_wrap_edge) * ARCHIVE_UNPROVEN_WRAP_EDGE),
             cols: cells.len() as u16,
             reflow_content_len: u16::try_from(reflow_content_len).unwrap_or(u16::MAX),
             reflow_wide_continuations,
@@ -3001,6 +3009,36 @@ impl ScrollbackLine {
         } else {
             None
         }
+    }
+
+    /// Source columns that can contribute to a retained file reference.
+    /// The native drawn-space bitmap keeps literal spaces past the paint extent.
+    pub fn reference_content_len(&self) -> usize {
+        let paint_end = self.reflow_content_len();
+        if !self.is_wrapped {
+            return paint_end;
+        }
+        let words = &self.reflow_wide_continuations[usize::from(self.reflow_wide_count)..];
+        let drawn_end = words.split_last().map_or(0, |(last, preceding)| {
+            preceding.len() * u16::BITS as usize + (u16::BITS - last.leading_zeros()) as usize
+        });
+        paint_end.max(drawn_end).min(
+            self.synthetic_margin_gap()
+                .unwrap_or_else(|| self.columns()),
+        )
+    }
+
+    /// A file reference may cross this unresolved margin, including one
+    /// moved into the interior of a physical row by an earlier resize.
+    pub fn has_uncertain_reference_boundary(&self) -> bool {
+        self.archive_flags & ARCHIVE_UNCERTAIN_REFERENCE != 0
+            || (self.is_wrapped
+                && self.archive_flags & ARCHIVE_UNPROVEN_WRAP_EDGE != 0
+                && self.synthetic_margin_gap().is_none())
+    }
+
+    pub(crate) fn mark_uncertain_reference_boundary(&mut self) {
+        self.archive_flags |= ARCHIVE_UNCERTAIN_REFERENCE;
     }
 
     #[inline]

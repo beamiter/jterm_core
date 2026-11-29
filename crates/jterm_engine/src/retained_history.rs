@@ -9,7 +9,10 @@ use std::{
 pub use crate::retained_bytes::{
     RetainedBytesBudget as HistoryBudget, RetainedBytesUsage as HistoryUsage,
 };
-use crate::{history_reflow::reflow_cell_rows, ScrollbackLine, TerminalCell};
+use crate::{
+    history_reflow::{reflow_reference_rows, ReferenceReflowEvent, ReferenceReflowSource},
+    ScrollbackLine, TerminalCell,
+};
 
 pub const RETAINED_HISTORY_BYTES: usize = 8 * 1024 * 1024;
 pub const PROCESS_RETAINED_HISTORY_BYTES: usize = 16 * RETAINED_HISTORY_BYTES;
@@ -305,16 +308,39 @@ impl RetainedHistory<ScrollbackLine> {
                 let (source, row, retained) = peak.get();
                 peak.set((source.max(cells.len()), row, retained));
             });
-            (cells, line.is_wrapped)
+            ReferenceReflowSource {
+                cells,
+                content: line.reference_content_len(),
+                wrapped: line.is_wrapped,
+                uncertain: line.has_uncertain_reference_boundary(),
+            }
         });
-        reflow_cell_rows(source, columns, blank, |cells, wrapped| {
-            let line = ScrollbackLine::compress_frost_legacy(cells, wrapped);
-            result.retain_latest_line(line, row_limit);
-            #[cfg(test)]
-            FROST_REFLOW_PEAK.with(|peak| {
-                let (source, row, retained) = peak.get();
-                peak.set((source, row.max(cells.len()), retained.max(result.len())));
-            });
+        let mut group_rows = 0usize;
+        reflow_reference_rows(source, columns, blank, |event| match event {
+            ReferenceReflowEvent::Row {
+                cells,
+                wrapped,
+                synthetic_gap,
+            } => {
+                let mut line = ScrollbackLine::compress_frost_legacy(cells, wrapped);
+                line.set_synthetic_margin_gap(synthetic_gap);
+                group_rows += usize::from(result.retain_latest_line(line, row_limit));
+                #[cfg(test)]
+                FROST_REFLOW_PEAK.with(|peak| {
+                    let (source, row, retained) = peak.get();
+                    peak.set((source, row.max(cells.len()), retained.max(result.len())));
+                });
+            }
+            ReferenceReflowEvent::EndGroup { uncertain } => {
+                if uncertain {
+                    // Only the surviving part of this group is at the tail.
+                    // The marker does not allocate or change its byte charge.
+                    for line in result.rows.iter_mut().rev().take(group_rows) {
+                        line.mark_uncertain_reference_boundary();
+                    }
+                }
+                group_rows = 0;
+            }
         });
         result
     }

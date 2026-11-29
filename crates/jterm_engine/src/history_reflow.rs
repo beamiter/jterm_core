@@ -744,34 +744,89 @@ pub fn reflow_cell_rows(
     blank: TerminalCell,
     mut emit: impl FnMut(&[TerminalCell], bool),
 ) {
+    reflow_reference_rows(
+        source.into_iter().map(|(cells, wrapped)| {
+            let content = cells
+                .iter()
+                .rposition(|cell| !cell.is_reflow_trimmable_blank())
+                .map_or(0, |last| last + 1);
+            ReferenceReflowSource {
+                cells,
+                content,
+                wrapped,
+                uncertain: false,
+            }
+        }),
+        columns,
+        blank,
+        |event| {
+            if let ReferenceReflowEvent::Row { cells, wrapped, .. } = event {
+                emit(cells, wrapped);
+            }
+        },
+    );
+}
+
+pub(crate) struct ReferenceReflowSource {
+    pub cells: Vec<TerminalCell>,
+    pub content: usize,
+    pub wrapped: bool,
+    pub uncertain: bool,
+}
+
+pub(crate) enum ReferenceReflowEvent<'a> {
+    Row {
+        cells: &'a [TerminalCell],
+        wrapped: bool,
+        synthetic_gap: bool,
+    },
+    EndGroup {
+        uncertain: bool,
+    },
+}
+
+/// Reflow exact source extents in one pass; the caller can apply final group
+/// uncertainty to its retained output after each logical line has arrived.
+pub(crate) fn reflow_reference_rows(
+    source: impl IntoIterator<Item = ReferenceReflowSource>,
+    columns: usize,
+    blank: TerminalCell,
+    mut emit: impl FnMut(ReferenceReflowEvent<'_>),
+) {
     assert!(columns > 0);
     let mut row = Vec::with_capacity(columns);
     let mut group_open = false;
     let mut group_has_cells = false;
+    let mut group_uncertain = false;
     for source in source.into_iter().map(Some).chain(std::iter::once(None)) {
         let mut wrapped = false;
-        if let Some((cells, continues)) = source {
+        if let Some(source) = source {
             group_open = true;
-            wrapped = continues;
-            let active_len = cells
-                .iter()
-                .rposition(|cell| !cell.is_reflow_trimmable_blank())
-                .map_or(0, |last| last + 1);
-            group_has_cells |= active_len != 0;
-            for mut cell in cells.into_iter().take(active_len) {
+            wrapped = source.wrapped;
+            group_uncertain |= source.uncertain;
+            group_has_cells |= source.content != 0;
+            for mut cell in source.cells.into_iter().take(source.content) {
                 if columns == 1 && cell.flags.wide_continuation() {
                     continue;
                 }
                 if row.len() == columns {
                     if columns > 1 && cell.flags.wide_continuation() {
-                        // Put the body in the next row with its continuation.
+                        // Move the wide body and certify the new unused cell.
                         let body = row.pop().expect("full reflow row");
                         row.resize(columns, blank);
-                        emit(&row, true);
+                        emit(ReferenceReflowEvent::Row {
+                            cells: &row,
+                            wrapped: true,
+                            synthetic_gap: true,
+                        });
                         row.clear();
                         row.push(body);
                     } else {
-                        emit(&row, true);
+                        emit(ReferenceReflowEvent::Row {
+                            cells: &row,
+                            wrapped: true,
+                            synthetic_gap: false,
+                        });
                         row.clear();
                     }
                 }
@@ -780,15 +835,26 @@ pub fn reflow_cell_rows(
                 }
                 row.push(cell);
             }
+        } else if group_open {
+            // The source ended before supplying the continuation.
+            group_uncertain = true;
         }
         if group_open && !wrapped {
             if !row.is_empty() || !group_has_cells {
                 row.resize(columns, blank);
-                emit(&row, false);
+                emit(ReferenceReflowEvent::Row {
+                    cells: &row,
+                    wrapped: false,
+                    synthetic_gap: false,
+                });
                 row.clear();
             }
+            emit(ReferenceReflowEvent::EndGroup {
+                uncertain: group_uncertain,
+            });
             group_open = false;
             group_has_cells = false;
+            group_uncertain = false;
         }
     }
 }
