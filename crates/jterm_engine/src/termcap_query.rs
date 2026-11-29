@@ -3,7 +3,7 @@
 //! Replies use the shared color model and keep the order of admitted names.
 
 use crate::{
-    input::{legacy_function_key_sequence, Key, Modifiers},
+    input::{legacy_backspace_sequence, legacy_function_key_sequence, Key, Modifiers},
     protocol_state::ProtocolState,
 };
 use std::borrow::Cow;
@@ -25,10 +25,15 @@ fn color_value(hex_name: &[u8]) -> Option<&'static [u8]> {
 }
 
 // XTerm's unmodified termcap and terminfo names. Host shortcut, keypad,
-// text, Backspace and enhanced-key profiles are deliberately not advertised.
-fn keyboard_key(hex_name: &[u8], protocol: &ProtocolState) -> Option<Key> {
+// text and non-common enhanced-key profiles are deliberately not advertised.
+fn keyboard_key(hex_name: &[u8], protocol: &ProtocolState, hosted: bool) -> Option<Key> {
     if protocol.keyboard_enhancement_flags() & !1 != 0 {
         return None;
+    }
+    if hosted
+        && (hex_name.eq_ignore_ascii_case(b"6B62") || hex_name.eq_ignore_ascii_case(b"6B6273"))
+    {
+        return Some(Key::Backspace); // kb / kbs
     }
     const KEYS: &[(&[u8], Key)] = &[
         (b"6B75", Key::ArrowUp),          // ku
@@ -95,6 +100,21 @@ pub(crate) fn termcap_query(
     payload: &[u8],
     protocol: &ProtocolState,
 ) -> Option<Cow<'static, [u8]>> {
+    query_with_key_profile(payload, protocol, false)
+}
+
+pub(crate) fn hosted_termcap_query(
+    payload: &[u8],
+    protocol: &ProtocolState,
+) -> Option<Cow<'static, [u8]>> {
+    query_with_key_profile(payload, protocol, true)
+}
+
+fn query_with_key_profile(
+    payload: &[u8],
+    protocol: &ProtocolState,
+    hosted: bool,
+) -> Option<Cow<'static, [u8]>> {
     let names = payload.strip_prefix(b"+q")?;
     if names.len() > MAX_QUERY_BYTES {
         return Some(Cow::Borrowed(NEGATIVE_TERMCAP_REPLY));
@@ -107,7 +127,7 @@ pub(crate) fn termcap_query(
     let mut reply = Vec::new();
     for name in names.split(|&byte| byte == b';') {
         let color = color_value(name);
-        let key = keyboard_key(name, protocol);
+        let key = keyboard_key(name, protocol, hosted);
         if color.is_none() && key.is_none() {
             break;
         }
@@ -121,6 +141,9 @@ pub(crate) fn termcap_query(
         reply.push(b'=');
         if let Some(value) = color {
             reply.extend_from_slice(value);
+        } else if key == Some(Key::Backspace) {
+            let sequence = legacy_backspace_sequence(protocol.modes().contains(&67), false);
+            append_hex(&mut reply, sequence.as_bytes());
         } else if let Some(key) = key {
             let sequence = legacy_function_key_sequence(
                 key,

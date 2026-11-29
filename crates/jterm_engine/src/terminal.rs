@@ -3466,7 +3466,9 @@ impl Terminal {
                 replies.push_owned(reply, "reply limit");
                 return Ok(());
             }
-            if let Some(reply) = crate::termcap_query::termcap_query(payload, &self.vt.protocol) {
+            if let Some(reply) =
+                crate::termcap_query::hosted_termcap_query(payload, &self.vt.protocol)
+            {
                 replies.push(&reply, "reply limit");
                 if reply.as_ref() == crate::termcap_query::NEGATIVE_TERMCAP_REPLY {
                     if replies.limit_error.is_none() {
