@@ -834,7 +834,21 @@ fn paste_controls_markers_normalization_and_wire_bound() {
     assert!(t.encode_paste(&"x".repeat(4096)).is_ok());
     assert!(t.encode_paste(&"x".repeat(4097)).is_err());
     assert_eq!(t.encode_native_paste("first\r\nsecond").unwrap(), b"first");
+    assert_eq!(
+        t.encode_native_paste("界\tfirst\nsecond\rthird").unwrap(),
+        "界\tfirst".as_bytes()
+    );
+    assert_eq!(t.encode_native_paste("\r\nsecond").unwrap(), b"");
+    assert_eq!(
+        t.encode_native_paste("first\nsecond\u{0085}").unwrap_err(),
+        "paste contains control characters"
+    );
     assert!(t.encode_native_paste(&"x".repeat(4097)).is_err());
+    assert_eq!(
+        t.encode_native_paste(&format!("first\n{}", "x".repeat(4091)))
+            .unwrap_err(),
+        "paste byte limit"
+    );
     t.feed(b"\x1b[?2004h").unwrap();
     assert_eq!(t.encode_paste("a\nb").unwrap(), b"\x1b[200~a\rb\x1b[201~");
     assert_eq!(t.encode_paste(&"x".repeat(4084)).unwrap().len(), 4096);

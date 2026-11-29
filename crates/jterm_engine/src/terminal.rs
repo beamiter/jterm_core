@@ -1881,16 +1881,31 @@ impl Terminal {
     /// that does not request bracketed paste.
     pub fn encode_native_paste(&self, text: &str) -> Result<Vec<u8>, String> {
         if self.bracketed_paste_active() {
-            self.encode_paste_bounded(text, true, MAX_STREAMED_PASTE_BYTES)
-        } else {
-            let mut bytes = self.encode_paste_bounded(text, false, MAX_INPUT_BYTES)?;
-            if let Some(first_line_end) = bytes.iter().position(|byte| *byte == b'\r') {
-                bytes.truncate(first_line_end);
-            }
-            Ok(bytes)
+            return self.encode_paste_bounded(text, true, MAX_STREAMED_PASTE_BYTES);
         }
+        Self::encode_native_paste_first_line(text)
     }
 
+    #[inline(never)]
+    fn encode_native_paste_first_line(text: &str) -> Result<Vec<u8>, String> {
+        if text.len() > MAX_INPUT_BYTES {
+            return Err("paste byte limit".into());
+        }
+        let mut first_line_end = text.len();
+        for (offset, character) in text.char_indices() {
+            match character {
+                '\r' | '\n' => first_line_end = first_line_end.min(offset),
+                character if character != '\t' && character.is_control() => {
+                    return Err("paste contains control characters".into());
+                }
+                _ => {}
+            }
+        }
+        // The later lines still need validation but are never sent.
+        Ok(text.as_bytes()[..first_line_end].to_vec())
+    }
+
+    #[inline(always)]
     fn encode_paste_bounded(
         &self,
         text: &str,
