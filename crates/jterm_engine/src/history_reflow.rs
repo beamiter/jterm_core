@@ -35,6 +35,7 @@ pub(crate) struct StoredProjectedRow {
     column: u16,
     cells: u16,
     wrapped: bool,
+    uncertain_reference: bool,
 }
 
 const _: () = assert!(size_of::<StoredProjectedRow>() == 8);
@@ -48,6 +49,7 @@ impl StoredProjectedRow {
             column: anchor.column,
             cells: cells as u16,
             wrapped,
+            uncertain_reference: false,
         }
     }
 
@@ -261,6 +263,13 @@ impl HistoryLayout {
             .map(|row| row.absolute(self.extent.start))
     }
 
+    pub(crate) fn has_uncertain_reference_boundary(&self, index: usize) -> Option<bool> {
+        self.projected
+            .as_ref()?
+            .get(index)
+            .map(|row| row.uncertain_reference)
+    }
+
     fn project(
         history: &VecDeque<ScrollbackLine>,
         first: u64,
@@ -278,9 +287,12 @@ impl HistoryLayout {
         let mut start = None;
         let mut used = 0;
         let mut wrapped_tail = false;
+        let mut group_start = 0;
+        let mut group_uncertain = false;
         for (index, line) in history.iter().enumerate() {
             let row = first + index as u64;
             let length = source_columns(line);
+            group_uncertain |= line.has_uncertain_reference_boundary();
             if columns > 1 && start.is_none() && !line.is_wrapped && length <= columns {
                 // A complete logical line needs no wrapping or continuation checks.
                 push_projected(
@@ -290,6 +302,9 @@ impl HistoryLayout {
                     length,
                     false,
                 )?;
+                rows[group_start].uncertain_reference = group_uncertain;
+                group_start = rows.len();
+                group_uncertain = false;
                 wrapped_tail = false;
                 continue;
             }
@@ -369,11 +384,23 @@ impl HistoryLayout {
             if !line.is_wrapped {
                 push_projected(&mut rows, first, start.take()?, used, false)?;
                 used = 0;
+                if group_uncertain {
+                    for row in &mut rows[group_start..] {
+                        row.uncertain_reference = true;
+                    }
+                }
+                group_start = rows.len();
+                group_uncertain = false;
             }
             wrapped_tail = line.is_wrapped;
         }
         if let Some(anchor) = start {
             push_projected(&mut rows, first, anchor, used, wrapped_tail)?;
+            if group_uncertain {
+                for row in &mut rows[group_start..] {
+                    row.uncertain_reference = true;
+                }
+            }
         }
         debug_assert!(columns != 1 || rows.len() == capacity);
         Some(rows)
@@ -466,6 +493,33 @@ fn projected_rows_keep_anchors_at_wide_and_empty_wrap_boundaries() {
             .collect();
         assert_eq!(actual, expected);
     }
+}
+
+#[test]
+fn projected_reference_uncertainty_follows_the_full_source_line() {
+    let row = |text: &str, wrapped| {
+        let cells: Vec<_> = text
+            .chars()
+            .map(|character| TerminalCell {
+                character,
+                ..TerminalCell::default()
+            })
+            .collect();
+        ScrollbackLine::compress(&cells, wrapped)
+    };
+    let mut unknown = row("ghi", false);
+    unknown.mark_uncertain_reference_boundary();
+    let raw = VecDeque::from([
+        row("a", false),
+        row("abcdef", true),
+        unknown,
+        row("b", false),
+    ]);
+    let layout = HistoryLayout::new(&raw, 20..24, 4);
+    let uncertainty: Vec<_> = (0..layout.len())
+        .map(|index| layout.has_uncertain_reference_boundary(index).unwrap())
+        .collect();
+    assert_eq!(uncertainty, [false, true, true, true, false]);
 }
 
 #[test]

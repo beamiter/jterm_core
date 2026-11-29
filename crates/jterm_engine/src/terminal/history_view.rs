@@ -487,6 +487,22 @@ impl Terminal {
             return Err("history layout is stale".into());
         }
         let end = (first + limit).min(layout.len());
+        let uncertain_reference_rows = (first..end)
+            .enumerate()
+            .filter(|&(_, index)| {
+                layout
+                    .has_uncertain_reference_boundary(index)
+                    .unwrap_or_else(|| self.history[index].has_uncertain_reference_boundary())
+            })
+            .fold(0, |rows, (offset, _)| rows | (1 << offset));
+        let reference_start_complete =
+            first
+                .checked_sub(1)
+                .map_or(layout.extent.start == 0, |previous| {
+                    !layout
+                        .projected_row(previous)
+                        .map_or_else(|| self.history[previous].is_wrapped, |row| row.wrapped)
+                });
         let mut reader = HistoryReader::new(&self.history, layout);
         let materialize = |index: usize| match layout.projected_row(index) {
             Some(projected) => reader.read_visible(projected),
@@ -507,13 +523,18 @@ impl Terminal {
         } else {
             ((first..end).map(materialize).collect(), false)
         };
-        self.make_history_page::<false>(
+        let mut page = self.make_history_page::<false>(
             layout.len() - end,
             layout.len(),
             rows,
             cached_links,
             text_limit,
-        )
+        )?;
+        if let Some(page) = &mut page {
+            page.uncertain_reference_rows = uncertain_reference_rows;
+            page.reference_start_complete = reference_start_complete;
+        }
+        Ok(page)
     }
 }
 

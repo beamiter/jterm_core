@@ -1328,7 +1328,6 @@ impl<P: Pty> TerminalPane<P> {
     pub fn local_reference_text_at(&self, x: f64, y: f64) -> Option<(String, usize)> {
         let (stamp, history_top) = self.painted_source.get()?;
         if stamp.screen != Screen::Primary
-            || history_top.is_some()
             || self.dirty.get()
             || !self.screen().is_mapped()
             || self.has_selection()
@@ -1336,10 +1335,14 @@ impl<P: Pty> TerminalPane<P> {
         {
             return None;
         }
+        let history_extent = history_top.map(|_| self.history_rail.borrow().extent.clone());
         let current = self
             .inspect(|terminal| {
                 terminal.mouse_report_profile().is_none()
                     && !terminal.publication_held()
+                    && history_extent
+                        .as_ref()
+                        .is_none_or(|extent| *extent == terminal.history_extent())
                     && terminal.frame().is_ok_and(|frame| frame.stamp() == stamp)
             })
             .ok()?;

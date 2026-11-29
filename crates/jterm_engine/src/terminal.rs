@@ -151,6 +151,8 @@ pub struct HistoryPage {
     pub text: String,
     rows: Arc<[HistoryCopyRow]>,
     raw_rows: bool,
+    uncertain_reference_rows: u128,
+    reference_start_complete: bool,
     paint_colors: Option<Arc<ColorState>>,
     hyperlinks: Option<HyperlinkResources>,
 }
@@ -191,6 +193,19 @@ impl HistoryPage {
     /// Physical column skipped when extracting a logical line from this row.
     pub fn synthetic_margin_gap(&self, index: usize) -> Option<usize> {
         self.rows.get(index)?.synthetic_gap
+    }
+
+    /// The projected row contains text from an unproven wrap boundary.
+    /// Pages without projected provenance and missing rows cannot authorize a hit.
+    pub fn has_uncertain_reference_boundary(&self, index: usize) -> bool {
+        index >= self.rows.len()
+            || index >= u128::BITS as usize
+            || self.uncertain_reference_rows & (1 << index) != 0
+    }
+
+    /// The page starts at a known logical line boundary, with no clipped prefix.
+    pub fn reference_start_complete(&self) -> bool {
+        self.reference_start_complete
     }
 
     /// Resolve a validated target referenced by this immutable history page.
@@ -2235,6 +2250,8 @@ impl Terminal {
             row_count: rows.len(),
             text,
             raw_rows: RAW_ROWS,
+            uncertain_reference_rows: u128::MAX,
+            reference_start_complete: false,
             hyperlinks,
             paint_colors: self.colors.clone(),
             rows,

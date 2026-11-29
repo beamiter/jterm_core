@@ -329,6 +329,7 @@ struct Presentation {
 struct HistoryPosition {
     layout: std::sync::Weak<HistoryLayout>,
     first: usize,
+    reference_start_complete: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -362,9 +363,10 @@ impl<'a> ViewportRows<'a> {
     }
 
     fn history_position(self) -> Option<HistoryPosition> {
-        self.history.map(|(history, _)| HistoryPosition {
+        self.history.map(|(history, page)| HistoryPosition {
             layout: Arc::downgrade(&history.layout),
             first: history.first,
+            reference_start_complete: page.reference_start_complete(),
         })
     }
 }
@@ -428,6 +430,8 @@ struct PresentedRow {
     links: Vec<PresentedLink>,
     column_spans: Vec<ColumnSpan>,
     copy: CopyRow,
+    uncertain_reference_boundary: bool,
+    unproven_reference_margin: bool,
     line_separators: Vec<(usize, char)>,
     cursor: Option<i32>,
     blank_tail: Option<usize>,
@@ -1348,11 +1352,21 @@ impl TerminalView {
         let click = text_at_point(widget, x, y)?;
         let shown = self.presentation.borrow();
         let buffer = widget.buffer();
-        let shown = shown
-            .as_ref()
-            .filter(|shown| shown.buffer == buffer && shown.history.is_none())?;
-        let (frame, _) = shown.live.as_ref()?;
-        reference_text(&buffer, &click, &shown.rows, frame)
+        let shown = shown.as_ref().filter(|shown| shown.buffer == buffer)?;
+        let line = usize::try_from(click.line()).ok()?;
+        if let Some(history) = &shown.history {
+            if !retained_reference_line_allowed(&shown.rows, line, history.reference_start_complete)
+            {
+                return None;
+            }
+        } else {
+            let (frame, _) = shown.live.as_ref()?;
+            frame.rows().get(line)?;
+            if ambiguous_file_wrap(frame, line) {
+                return None;
+            }
+        }
+        reference_text(&buffer, &click, &shown.rows)
     }
 
     pub(crate) fn blank_tail(&self, row: usize) -> Option<usize> {
@@ -1656,11 +1670,87 @@ fn ambiguous_file_wrap(frame: &CellFrame, line: usize) -> bool {
         })
 }
 
+fn retained_reference_line_allowed(
+    rows: &[PresentedRow],
+    line: usize,
+    reference_start_complete: bool,
+) -> bool {
+    let first = rows
+        .iter()
+        .take(line)
+        .rposition(|row| !row.copy.wrapped)
+        .map_or(0, |row| row + 1);
+    if first == 0 && !reference_start_complete {
+        return false;
+    }
+    let Some(tail) = rows
+        .get(line..)
+        .and_then(|rows| rows.iter().position(|row| !row.copy.wrapped))
+    else {
+        return false;
+    };
+    let group = &rows[first..=line + tail];
+    !group.iter().any(|row| row.uncertain_reference_boundary)
+        && !group.windows(2).any(|pair| {
+            pair[0].unproven_reference_margin
+                && pair[1]
+                    .column_spans
+                    .first()
+                    .is_some_and(|span| span.column == 0 && span.width == 2)
+        })
+}
+
+#[cfg(test)]
+#[test]
+fn retained_file_reference_needs_a_complete_certain_logical_line() {
+    let row =
+        |wrapped, uncertain_reference_boundary, unproven_reference_margin, wide| PresentedRow {
+            tags: Vec::new(),
+            dense: None,
+            links: Vec::new(),
+            column_spans: if wide {
+                vec![ColumnSpan {
+                    start: 0,
+                    end: 1,
+                    column: 0,
+                    width: 2,
+                }]
+            } else {
+                Vec::new()
+            },
+            copy: CopyRow {
+                wrapped,
+                margin_gap: None,
+            },
+            uncertain_reference_boundary,
+            unproven_reference_margin,
+            line_separators: Vec::new(),
+            cursor: None,
+            blank_tail: None,
+        };
+    let rows = [
+        row(true, false, false, false),
+        row(false, false, false, true),
+        row(false, false, false, false),
+    ];
+    assert!(retained_reference_line_allowed(&rows, 0, true));
+    assert!(retained_reference_line_allowed(&rows, 1, true));
+    assert!(!retained_reference_line_allowed(&rows, 0, false));
+    assert!(!retained_reference_line_allowed(&rows, 1, false));
+    assert!(retained_reference_line_allowed(&rows, 2, false));
+    assert!(!retained_reference_line_allowed(&rows[..1], 0, true));
+
+    for left in [row(true, true, false, false), row(true, false, true, false)] {
+        let group = [left, row(false, false, false, true)];
+        assert!(!retained_reference_line_allowed(&group, 0, true));
+        assert!(!retained_reference_line_allowed(&group, 1, true));
+    }
+}
+
 fn reference_text(
     buffer: &gtk4::TextBuffer,
     click: &gtk4::TextIter,
     rows: &[PresentedRow],
-    frame: &CellFrame,
 ) -> Option<(String, usize)> {
     // The document reference parser uses up to eight logical lines for a
     // delimited target. Include that context on both sides of the click.
@@ -1668,11 +1758,9 @@ fn reference_text(
     const MAX_CONTEXT_CHARS: i32 = 8192;
     let line = usize::try_from(click.line()).ok()?;
     let row = rows.get(line)?;
-    frame.rows().get(line)?;
     if link_for_offset(&row.links, click.line_offset()).is_some()
         || row.copy.margin_gap == Some(click.line_offset() as usize)
         || click.ends_line()
-        || ambiguous_file_wrap(frame, line)
     {
         return None;
     }
@@ -4190,6 +4278,7 @@ fn format_row(
     let row = source
         .row()
         .expect("frame and history indices are admitted");
+    let margin_gap = source.margin_gap();
     let mut result = PresentedRow {
         tags: Vec::new(),
         dense: None,
@@ -4199,6 +4288,18 @@ fn format_row(
             wrapped: row.wrapped,
             margin_gap: None,
         },
+        uncertain_reference_boundary: match source {
+            RowSource::History(page, index) => page.has_uncertain_reference_boundary(index),
+            RowSource::Live(..) => false,
+        },
+        unproven_reference_margin: row.wrapped
+            && margin_gap.is_none()
+            && row.cells.last().is_some_and(|cell| {
+                cell.character == ' '
+                    && !cell.flags.wide_continuation()
+                    && !cell.is_written_space()
+                    && source.cluster(row.cells.len() - 1).is_none()
+            }),
         line_separators: Vec::new(),
         cursor: None,
         blank_tail: source.blank_tail(cursor),
@@ -4218,7 +4319,6 @@ fn format_row(
     let mut underline_colors = source.underline_colors().iter().peekable();
     let mut clusters = source.clusters();
     let mut next_cluster = clusters.next();
-    let margin_gap = source.margin_gap();
     for (column, cell) in row.cells.iter().enumerate() {
         if cell.flags.wide_continuation() {
             continue;
