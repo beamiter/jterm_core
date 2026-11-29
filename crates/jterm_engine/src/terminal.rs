@@ -2954,6 +2954,11 @@ impl Terminal {
                     self.print(*ch);
                     return Ok(());
                 }
+                Event::Control(9) => {
+                    self.finish_grapheme();
+                    self.vt.screen.horizontal_tab();
+                    return Ok(());
+                }
                 Event::Control(byte @ 10..=13) => {
                     self.finish_grapheme();
                     if *byte == 13 {

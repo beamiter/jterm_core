@@ -1660,6 +1660,15 @@ impl ScreenState {
         next_tab_stop(&self.tab_stops, self.horizontal_margins().end, col)
     }
 
+    #[inline]
+    pub(crate) fn horizontal_tab(&mut self) {
+        self.pending_wrap = false;
+        let first = self.cursor_col;
+        self.cursor_col = self.next_tab_stop(first);
+        self.grid
+            .mark_tab_spaces(self.cursor_row, first..self.cursor_col);
+    }
+
     pub fn prev_tab_stop(&self, col: usize) -> usize {
         previous_tab_stop(&self.tab_stops, self.grid.cols(), col)
     }
