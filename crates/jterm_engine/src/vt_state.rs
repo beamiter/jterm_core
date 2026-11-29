@@ -1287,8 +1287,12 @@ mod tests {
 
     #[test]
     fn native_dec_status_reports_are_independent_of_mouse_modes_at_every_split() {
-        let packet =
-            b"\x1b[?1000;1006h\x1b[?55n\x1b[?56n\x1b[?0075n\x1b[?85n\x1b[?75:0n\x1b[?85;0n";
+        let packet = concat!(
+            "\x1b[?1000;1006h\x1b[?55n\x1b[?56n\x1b[?62n\x1b[?0062n\x1b[?0075n\x1b[?85n",
+            "\x1b[62n\x1b[>62n\x1b[=62n\x1b[?62$n\x1b[?62:0n\x1b[?62;0n",
+            "\x1b[?75:0n\x1b[?85;0n"
+        )
+        .as_bytes();
         for profile in [NativeProfile::Ember, NativeProfile::FrostLegacy] {
             let feed = match profile {
                 NativeProfile::Ember => VtState::feed_ember::<Host>,
@@ -1304,7 +1308,7 @@ mod tests {
                 feed(&mut host, &packet[..split], None);
                 feed(&mut host, &packet[split..], None);
                 assert_eq!(
-                    host.replies, b"\x1b[?53n\x1b[?57;0n\x1b[?70n\x1b[?83n",
+                    host.replies, b"\x1b[?53n\x1b[?57;0n\x1b[0*{\x1b[0*{\x1b[?70n\x1b[?83n",
                     "{profile:?} {split}"
                 );
                 for (row, cells) in before.iter().enumerate() {

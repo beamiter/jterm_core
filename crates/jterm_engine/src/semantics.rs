@@ -187,6 +187,7 @@ fn device_capability_status_reply(
         [15] => Some(b"\x1b[?13n"),
         [55] => Some(b"\x1b[?53n"),
         [56] => Some(b"\x1b[?57;0n"),
+        [62] => Some(b"\x1b[0*{"),
         [75] => Some(b"\x1b[?70n"),
         [85] => Some(b"\x1b[?83n"),
         _ => None,

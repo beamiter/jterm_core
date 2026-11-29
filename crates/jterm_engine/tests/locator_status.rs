@@ -6,6 +6,8 @@ fn dec_status_reports_are_read_only_and_survive_every_partition() {
         (b"\x1b[?55n".as_slice(), b"\x1b[?53n".as_slice()),
         (b"\x1b[?56n".as_slice(), b"\x1b[?57;0n".as_slice()),
         (b"\x1b[?0055n".as_slice(), b"\x1b[?53n".as_slice()),
+        (b"\x1b[?62n".as_slice(), b"\x1b[0*{".as_slice()),
+        (b"\x1b[?0062n".as_slice(), b"\x1b[0*{".as_slice()),
         (b"\x1b[?75n".as_slice(), b"\x1b[?70n".as_slice()),
         (b"\x1b[?0075n".as_slice(), b"\x1b[?70n".as_slice()),
         (b"\x1b[?85n".as_slice(), b"\x1b[?83n".as_slice()),
@@ -77,8 +79,8 @@ fn printer_status_rejects_other_namespaces_and_parameter_lists() {
 }
 
 #[test]
-fn integrity_and_session_status_reject_malformed_queries_at_every_split() {
-    for query in [75, 85] {
+fn macro_integrity_and_session_status_reject_malformed_queries_at_every_split() {
+    for query in [62, 75, 85] {
         for packet in [
             format!("\x1b[{query}n"),
             format!("\x1b[>{query}n"),
