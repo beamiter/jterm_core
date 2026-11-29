@@ -229,7 +229,7 @@ fn device_capability_status_reply(
 fn control_character_tabs(screen: &mut ScreenState, params: &[u16]) {
     for parameter in if params.is_empty() { &[0] } else { params } {
         match parameter {
-            0 => screen.cursor_controls().set_tab_stop(true),
+            0 => screen.set_tab_stop(),
             2 => screen.clear_tab_stop(),
             5 => screen.clear_all_tab_stops(),
             _ => {}
@@ -955,11 +955,7 @@ fn dispatch_local_with_rendition(
                 b'7' => save_cursor_state(screen, protocol, underline),
                 b'8' if hosted => restore_hosted_cursor_state(screen, protocol, underline),
                 b'8' => restore_cursor_state(screen, protocol, underline),
-                b'H' => {
-                    if let Some(stop) = screen.tab_stops.get_mut(screen.cursor_col) {
-                        *stop = true;
-                    }
-                }
+                b'H' => screen.set_tab_stop(),
                 b'>' => {
                     protocol.modes_mut().remove(&66);
                 }

@@ -2667,10 +2667,22 @@ impl ScreenState {
         }
     }
     pub fn set_tab_stop(&mut self) {
-        self.cursor_controls().set_tab_stop(true);
+        self.update_tab_stop(true);
     }
     pub fn clear_tab_stop(&mut self) {
-        self.cursor_controls().set_tab_stop(false);
+        self.update_tab_stop(false);
+    }
+    fn update_tab_stop(&mut self, enabled: bool) {
+        if self.is_hosted {
+            // Editing the map uses the physical cursor without consuming the
+            // latch or moving a wide graphic's retained paint head.
+            let column = crate::cursor_report::hosted_cursor_column(self);
+            if let Some(stop) = self.tab_stops.get_mut(column) {
+                *stop = enabled;
+            }
+        } else {
+            self.cursor_controls().set_tab_stop(enabled);
+        }
     }
     pub fn clear_all_tab_stops(&mut self) {
         self.cursor_controls().clear_all_tab_stops();

@@ -150,3 +150,59 @@ fn counted_tabs_are_bounded_and_nonpending_motion_still_prints_at_the_stop() {
     assert!(!terminal.frame().unwrap().cursor().pending_wrap);
     assert_eq!(terminal.frame().unwrap().rows()[0].cells[8].character, 'B');
 }
+
+#[test]
+fn editing_stops_uses_the_latched_physical_column_without_moving_the_paint_head() {
+    for (setup, physical, paint) in [
+        ("\x1b[3gABCDEF界", 8, 6),
+        ("\x1b[3g\x1b[?69h\x1b[3;6s\x1b[1;3HAB界", 6, 4),
+        ("\x1b[3g\x1b[1;4H\x1bH\x1b[1;1HABCDEF界\x1b[Z", 4, 3),
+    ] {
+        // CSI W/2W remain admitted CTC extensions, sharing HTS/TBC's map.
+        for (set, clear) in [("\x1bH", "\x1b[g"), ("\x1b[W", "\x1b[2W")] {
+            for observed in [false, true] {
+                for fragmented in [false, true] {
+                    let mut terminal = Terminal::new(4, 8).unwrap();
+                    terminal.enable_grapheme_clusters();
+                    if observed {
+                        terminal.observe_command_blocks();
+                    }
+                    terminal.feed(setup.as_bytes()).unwrap();
+                    let before = terminal.frame().unwrap();
+                    assert_eq!(before.cursor().col, paint);
+                    for (command, stop) in [(set, physical.to_string()), (clear, String::new())] {
+                        let packet = format!("{command}\x1b[6n\x1b[1$w\x1b[2$w");
+                        let mut replies = Vec::new();
+                        if fragmented {
+                            for byte in packet.bytes() {
+                                replies.extend(terminal.feed(&[byte]).unwrap());
+                            }
+                        } else {
+                            replies = terminal.feed(packet.as_bytes()).unwrap();
+                        }
+                        let mut expected = reports(physical, physical, 'H');
+                        expected.extend(format!("\x1bP2$u{stop}\x1b\\").bytes());
+                        assert_eq!(replies, expected, "{setup:?} {command:?}");
+                        assert_eq!(terminal.frame().unwrap().cursor(), before.cursor());
+                        assert_eq!(terminal.frame().unwrap().rows(), before.rows());
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn native_tab_map_edits_keep_using_the_stored_column() {
+    let mut screen = jterm_engine::screen::ScreenState::new(4, 8);
+    screen.clear_all_tab_stops();
+    screen.cursor_col = 6;
+    screen.pending_wrap = true;
+    screen.set_tab_stop();
+    assert!(screen.tab_stops[6]);
+    assert!(!screen.tab_stops[7]);
+    screen.clear_tab_stop();
+    assert!(screen.tab_stops.iter().all(|stop| !stop));
+    assert_eq!(screen.cursor_col, 6);
+    assert!(screen.pending_wrap);
+}
