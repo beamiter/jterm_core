@@ -190,6 +190,15 @@ def color_bounds(path, colors):
     return [bounds[color] for color in colors]
 
 
+def image_placements(wire):
+    for match in UPLOAD.finditer(wire):
+        yield tuple(map(int, match.groups()))
+    for match in MOVE.finditer(wire):
+        row, col, image_id, cols, rows = map(int, match.groups())
+        yield row, col, cols, rows, image_id
+
+
+
 def cell_grid(boxes):
     (x0, y0), (x1, y1) = [((l + r) / 2, (t + b) / 2) for l, t, r, b, _ in boxes]
     (row0, col0), (row1, col1) = MARK_CELLS
@@ -435,12 +444,7 @@ def exercise(app, app_name, env, output, switch_image=False):
     command("xdotool", "windowsize", "--sync", window, "1080", "850")
 
     def moved():
-        wire = read_wire()[offset:]
-        if match := UPLOAD.search(wire):
-            return tuple(map(int, match.groups()))
-        if match := MOVE.search(wire):
-            row, col, image_id, cols, rows = map(int, match.groups())
-            return row, col, cols, rows, image_id
+        return next(image_placements(read_wire()[offset:]), None)
 
     row, col, cols, rows, image_id = wait_for(moved, "sidebar placement after resize", app)
     limits = (left + (col - 1) * cw, top + (row - 1) * ch,
@@ -516,10 +520,21 @@ def exercise_sessions(desktop, app_name, first, second, profiles):
     app = desktop.app
     all_colors = COLORS + SECOND_COLORS
 
-    def capture(name, active, inactive=()):
+    def capture(name, active, inactive=(), *, bounds=None, size=None):
         def sample():
-            boxes = color_bounds(desktop.screenshot(name), active + inactive)
-            if all(box[4] >= 100 for box in boxes[:len(active)]) and not any(
+            path = desktop.screenshot(name)
+            if size:
+                with Image.open(path) as image:
+                    if image.size != size:
+                        return None
+            boxes = color_bounds(path, active + inactive)
+            painted = boxes[:len(active)]
+            if bounds:
+                left, top, right, bottom = bounds
+                if not all(x0 >= left - 10 and y0 >= top - 10 and x1 <= right + 10
+                           and y1 <= bottom + 10 for x0, y0, x1, y1, _ in painted):
+                    return None
+            if all(box[4] >= 100 for box in painted) and not any(
                 box[4] for box in boxes[len(active):]
             ):
                 return boxes
@@ -556,8 +571,14 @@ def exercise_sessions(desktop, app_name, first, second, profiles):
         preview = capture(f"{label}-preview", active, inactive)
         if min(box[0] for box in preview[:len(active)]) <= 1356 / 2:
             raise RuntimeError(f"{label} preview outside the right sidebar: {preview!r}")
+        row, col, cols, rows, image_id = map(int, match.groups())
+        _, _, cell_width, cell_height = grid
+        left = min(box[0] for box in preview[:len(active)]) - (col - 1) * cell_width
+        top = min(box[1] for box in preview[:len(active)]) - (row - 1) * cell_height
         return {"terminal": terminal, "pty": (directory / "pty-device.txt").read_text(),
-                "preview": preview, "uploaded_image_id": int(match[5])}
+                "preview": preview, "uploaded_image_id": image_id,
+                "original_placement": (row, col, cols, rows),
+                "paint_grid": (left, top, cell_width, cell_height)}
 
     def open_aether_tab(profile):
         desktop.key("ctrl+shift+t")
@@ -582,7 +603,32 @@ def exercise_sessions(desktop, app_name, first, second, profiles):
     desktop.key("ctrl+Page_Down")
     switches["second_returned"] = capture("second-returned", SECOND_COLORS, COLORS)
     desktop.key("ctrl+Page_Up")
-    capture("first-before-close", COLORS, SECOND_COLORS)
+    capture("first-before-resize", COLORS, SECOND_COLORS)
+    resize_offsets = len(read_capture(first)), len(read_capture(second))
+    size = (1180, 850)
+    desktop.command("xdotool", "windowsize", "--sync", desktop.window, *map(str, size))
+
+    def resized(directory, label, session, offset, active, inactive):
+        def moved():
+            return next((
+                placement[:4] for placement in image_placements(read_capture(directory)[offset:])
+                if placement[-1] == session["uploaded_image_id"]
+                and placement[:4] != session["original_placement"]
+            ), None)
+
+        row, col, cols, rows = wait_for(moved, f"{label} updated Codex image placement", app)
+        left, top, cell_width, cell_height = session["paint_grid"]
+        bounds = (left + (col - 1) * cell_width, top + (row - 1) * cell_height,
+                  left + (col - 1 + cols) * cell_width, top + (row - 1 + rows) * cell_height)
+        pixels = capture(f"{label}-resized", active, inactive, bounds=bounds, size=size)
+        return {"placement": (row, col, cols, rows), "bounds": bounds, "pixels": pixels}
+
+    resized_a = resized(first, "first", a, resize_offsets[0], COLORS, SECOND_COLORS)
+    # A hidden terminal may defer resizing or repainting until it is selected.
+    desktop.key("ctrl+Page_Down")
+    resized_b = resized(second, "second", b, resize_offsets[1], SECOND_COLORS, COLORS)
+    desktop.key("ctrl+Page_Up")
+    capture("first-before-close", COLORS, SECOND_COLORS, bounds=resized_a["bounds"], size=size)
 
     def close_preview(directory, inactive, label):
         offset, inactive_offset = len(read_capture(directory)), len(read_capture(inactive))
@@ -615,13 +661,16 @@ def exercise_sessions(desktop, app_name, first, second, profiles):
 
     a["deleted_image_id"] = close_preview(first, second, "first")
     desktop.key("ctrl+Page_Down")
-    switches["second_after_first_closed"] = capture("second-after-first-closed", SECOND_COLORS, COLORS)
+    switches["second_after_first_closed"] = capture(
+        "second-after-first-closed", SECOND_COLORS, COLORS, bounds=resized_b["bounds"], size=size
+    )
     b["deleted_image_id"] = close_preview(second, first, "second")
     b["primary_restored"] = return_to_primary(second, first, "second")
     desktop.key("ctrl+Page_Up")
     capture("first-after-second-exit", (), all_colors + (PRIMARY_COLOR,))
     a["primary_restored"] = return_to_primary(first, second, "first")
     return {"native_tabs": {"first": a, "second": b, "switches": switches,
+                            "resize": {"window_size": size, "first": resized_a, "second": resized_b},
                             "primary_input_isolated": True}}
 
 
@@ -635,7 +684,7 @@ def main():
     cases = parser.add_mutually_exclusive_group()
     cases.add_argument("--switch-image", action="store_true", help="switch between two Codex image tabs")
     cases.add_argument("--switch-terminal", action="store_true",
-                       help="switch between two native terminal tabs running independent Codex sessions")
+                       help="switch and resize two native terminal tabs running independent Codex sessions")
     parser.add_argument("--ember-renderer", default="wgpu", choices=("wgpu", "glow"))
     parser.add_argument("frontends", nargs="+", metavar="NAME=PATH")
     args = parser.parse_args()

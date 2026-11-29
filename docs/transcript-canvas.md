@@ -171,8 +171,10 @@ switches tabs with the arrow keys, resizes the active image, and closes each
 tab with Escape. Each capture checks that only the active image contributes
 pixels. With `--switch-terminal`, it opens two independent Codex sessions in
 native terminal tabs, switches with Ctrl+Page Up and Ctrl+Page Down, and
-checks that only the selected terminal's image is visible. It confirms that
-Escape closes the selected sidebar while the other tab retains its image.
+checks that only the selected terminal's image is visible. It resizes the
+window while one terminal is active and checks that each image follows its
+own updated placement when its terminal is selected. Escape closes the
+selected sidebar while the other tab retains its image.
 Each mode verifies that exiting Codex restores the original primary screen
 and returns keyboard input to the originating PTY. The fixture was verified
 with Codex CLI 0.172.0. It uses Python with
