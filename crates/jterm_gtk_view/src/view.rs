@@ -12,7 +12,7 @@ use jterm_engine::{
 };
 use jterm_runtime::viewport::HistoryViewport;
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     collections::HashMap,
     ops::Range,
     rc::{Rc, Weak},
@@ -429,13 +429,14 @@ struct Style {
 
 struct StyleTag {
     style: Style,
-    tag: gtk4::TextTag,
+    tag: OnceCell<gtk4::TextTag>,
 }
 
 struct PaintTags {
     font: gtk4::TextTag,
     hidden_ink: Option<gtk4::TextTag>,
     opaque_paper: Option<gdk::RGBA>,
+    native_style_count: usize,
     styles: HashMap<Style, Rc<StyleTag>>,
 }
 
@@ -2211,6 +2212,7 @@ impl Presentation {
             font,
             hidden_ink: None,
             opaque_paper: (paper.alpha() == 1.0).then_some(paper),
+            native_style_count: 0,
             styles: HashMap::new(),
         };
         let height = viewport.frame.rows().len();
@@ -2233,9 +2235,9 @@ impl Presentation {
                 viewport.caret(index),
                 &mut targets,
                 &mut text,
-                |_, length, style| {
+                |length, style| {
                     run_lengths.push(length);
-                    tags.style_tag(&buffer, style)
+                    tags.style_entry(style)
                 },
             ));
         }
@@ -2249,7 +2251,7 @@ impl Presentation {
                 if index != 0 {
                     end.forward_char();
                 }
-                apply_style_runs(&buffer, &mut end, &row.tags, run_lengths.by_ref());
+                tags.apply_style_runs(&buffer, &mut end, &row.tags, run_lengths.by_ref());
             }
             debug_assert!(run_lengths.next().is_none());
             debug_assert!(end.is_end());
@@ -2269,7 +2271,7 @@ impl Presentation {
             self.tags
                 .styles
                 .values()
-                .map(|style| &style.tag)
+                .filter_map(|style| style.tag.get())
                 .chain(std::iter::once(&self.tags.font))
                 .chain(self.tags.hidden_ink.iter()),
         );
@@ -2315,7 +2317,7 @@ impl Presentation {
     }
 
     fn restore_dense_styles(&mut self, rows: Range<usize>) {
-        let Some(hidden) = &self.tags.hidden_ink else {
+        let Some(hidden) = self.tags.hidden_ink.clone() else {
             return;
         };
         for index in rows.start..rows.end.min(self.rows.len()) {
@@ -2328,8 +2330,8 @@ impl Presentation {
             };
             let mut end = start;
             end.forward_to_line_end();
-            self.buffer.remove_tag(hidden, &start, &end);
-            apply_style_runs(
+            self.buffer.remove_tag(&hidden, &start, &end);
+            self.tags.apply_style_runs(
                 &self.buffer,
                 &mut start,
                 &row.tags,
@@ -2546,9 +2548,9 @@ fn paint_row(
     } = scratch;
     text.clear();
     run_lengths.clear();
-    let mut row = format_row(source, theme, cursor, targets, text, |_, length, style| {
+    let mut row = format_row(source, theme, cursor, targets, text, |length, style| {
         run_lengths.push(length);
-        tags.style_tag(buffer, style)
+        tags.style_entry(style)
     });
     row.dense = dense_context
         .and_then(|context| DenseRow::new(context, theme, source, text, &row.tags, run_lengths));
@@ -2559,29 +2561,19 @@ fn paint_row(
     }
     match row.tags.as_slice() {
         [] => {}
-        [tag] => buffer.insert_with_tags(end, text, &[&tags.font, &tag.tag]),
+        [entry] => {
+            let tag = tags.materialize(buffer, entry);
+            buffer.insert_with_tags(end, text, &[&tags.font, tag]);
+        }
         runs => {
             let offset = end.offset();
             buffer.insert_with_tags(end, text, &[&tags.font]);
             let mut start = buffer.iter_at_offset(offset);
-            apply_style_runs(buffer, &mut start, runs, run_lengths.iter().copied());
+            tags.apply_style_runs(buffer, &mut start, runs, run_lengths.iter().copied());
             debug_assert_eq!(start, *end);
         }
     }
     row
-}
-
-fn apply_style_runs(
-    buffer: &gtk4::TextBuffer,
-    end: &mut gtk4::TextIter,
-    tags: &[Rc<StyleTag>],
-    mut run_lengths: impl Iterator<Item = i32>,
-) {
-    for style in tags {
-        let start = *end;
-        end.forward_chars(run_lengths.next().expect("length of the styled run"));
-        buffer.apply_tag(&style.tag, &start, end);
-    }
 }
 
 fn format_row(
@@ -2590,7 +2582,7 @@ fn format_row(
     cursor: Option<Cursor>,
     targets: &mut HashMap<HyperlinkId, Option<Rc<str>>>,
     text: &mut String,
-    mut style_run: impl FnMut(&mut String, i32, Style) -> Rc<StyleTag>,
+    mut style_run: impl FnMut(i32, Style) -> Rc<StyleTag>,
 ) -> PresentedRow {
     let row = source
         .row()
@@ -2691,9 +2683,7 @@ fn format_row(
         if !same_key {
             let style = TerminalView::style(theme, cell, underline_color, block_cursor);
             if let Some(old_style) = previous.filter(|old| *old != style) {
-                result
-                    .tags
-                    .push(style_run(text, offset - run_offset, old_style));
+                result.tags.push(style_run(offset - run_offset, old_style));
                 run_offset = offset;
             }
             previous = Some(style);
@@ -2748,9 +2738,7 @@ fn format_row(
         offset = end_offset;
     }
     if let Some(style) = previous {
-        result
-            .tags
-            .push(style_run(text, offset - run_offset, style));
+        result.tags.push(style_run(offset - run_offset, style));
     }
     result
 }
@@ -2865,7 +2853,7 @@ pub(crate) fn concealed_ink() -> gdk::RGBA {
 
 impl PaintTags {
     fn owned_count(&self) -> usize {
-        self.styles.len() + 1 + usize::from(self.hidden_ink.is_some())
+        self.native_style_count + 1 + usize::from(self.hidden_ink.is_some())
     }
 
     fn hidden_ink(&mut self, buffer: &gtk4::TextBuffer) -> gtk4::TextTag {
@@ -2880,8 +2868,25 @@ impl PaintTags {
             .clone()
     }
 
-    fn style_tag(&mut self, buffer: &gtk4::TextBuffer, style: Style) -> Rc<StyleTag> {
+    fn style_entry(&mut self, style: Style) -> Rc<StyleTag> {
         let entry = self.styles.entry(style).or_insert_with(|| {
+            // Dense rows use the style to build Pango attributes. GTK only
+            // needs a tag if the style is also painted into the text buffer.
+            Rc::new(StyleTag {
+                style,
+                tag: OnceCell::new(),
+            })
+        });
+        Rc::clone(entry)
+    }
+
+    fn materialize<'a>(
+        &mut self,
+        buffer: &gtk4::TextBuffer,
+        entry: &'a StyleTag,
+    ) -> &'a gtk4::TextTag {
+        entry.tag.get_or_init(|| {
+            let style = entry.style;
             let tag = gtk4::TextTag::builder()
                 .foreground_rgba(&style.foreground)
                 .weight(if style.bold { 700 } else { 400 })
@@ -2907,9 +2912,23 @@ impl PaintTags {
                 tag.set_underline_rgba(Some(&color));
             }
             buffer.tag_table().add(&tag);
-            Rc::new(StyleTag { style, tag })
-        });
-        Rc::clone(entry)
+            self.native_style_count += 1;
+            tag
+        })
+    }
+
+    fn apply_style_runs(
+        &mut self,
+        buffer: &gtk4::TextBuffer,
+        end: &mut gtk4::TextIter,
+        styles: &[Rc<StyleTag>],
+        mut run_lengths: impl Iterator<Item = i32>,
+    ) {
+        for style in styles {
+            let start = *end;
+            end.forward_chars(run_lengths.next().expect("length of the styled run"));
+            buffer.apply_tag(self.materialize(buffer, style), &start, end);
+        }
     }
 
     fn retire(&mut self, buffer: &gtk4::TextBuffer, runs: impl Iterator<Item = Rc<StyleTag>>) {
@@ -2921,11 +2940,14 @@ impl PaintTags {
                 let Some(entry) = self.styles.remove(&run.style) else {
                     continue;
                 };
-                unused.push(entry);
+                if entry.tag.get().is_some() {
+                    unused.push(entry);
+                }
             }
         }
         if !unused.is_empty() {
-            remove_tags(buffer, unused.iter().map(|entry| &entry.tag));
+            self.native_style_count -= unused.len();
+            remove_tags(buffer, unused.iter().filter_map(|entry| entry.tag.get()));
         }
     }
 }
@@ -3010,6 +3032,14 @@ fn check_dense_row_parity(
     let rows = 8;
     let payload = |phase: bool, partial: bool| {
         let mut output = String::new();
+        let inks = if phase {
+            [
+                "\x1b[38;2;245;234;224;48;2;16;28;82m",
+                "\x1b[38;2;250;222;90;48;2;64;12;70m",
+            ]
+        } else {
+            ["\x1b[37;44m", "\x1b[33;45m"]
+        };
         for row in 0..rows {
             if partial && row % 2 == 0 {
                 continue;
@@ -3019,11 +3049,7 @@ fn check_dense_row_parity(
             let cells = phases[usize::from(phase)];
             for _ in 0..repeat {
                 for (col, cell) in cells.iter().enumerate() {
-                    output.push_str(if (col + row + usize::from(phase)) % 2 == 0 {
-                        "\x1b[37;44m"
-                    } else {
-                        "\x1b[33;45m"
-                    });
+                    output.push_str(inks[(col + row) % 2]);
                     output.push_str(cell);
                 }
             }
@@ -3113,6 +3139,9 @@ fn check_dense_row_parity(
         terminal.feed(&payload(true, false)).unwrap();
         present(&terminal);
         assert_eq!(dense_rows(), if dense { rows } else { 0 });
+        if dense {
+            assert_eq!(buffer.tag_table().size(), 2, "font and hidden ink");
+        }
         snapshots.push(draw());
         let begin = buffer.iter_at_line(0).unwrap();
         let row_y = view.widget.iter_location(&begin).y() + 7;
@@ -3134,6 +3163,13 @@ fn check_dense_row_parity(
             Some(buffer.text(&first, &second, true).as_str())
         );
         assert_eq!(dense_rows(), if dense { rows - 2 } else { 0 });
+        if dense {
+            assert_eq!(
+                buffer.tag_table().size(),
+                4,
+                "selected rows materialize styles"
+            );
+        }
         snapshots.push(draw());
 
         let expanded = buffer.iter_at_line_offset(3, 3).unwrap();
