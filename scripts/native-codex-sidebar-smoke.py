@@ -28,15 +28,18 @@ from PIL import Image, ImageDraw
 APPS = {"aether", "anvil", "ember", "forge", "frost"}
 GTK_APPS = {"anvil", "forge"}
 COLORS = ((233, 19, 93), (24, 207, 87), (20, 98, 232), (249, 196, 18))
+SECOND_COLORS = ((111, 222, 41), (43, 211, 198), (228, 73, 19), (103, 35, 223))
 MARKS = ((67, 233, 143), (232, 113, 28))
 MARK_CELLS = ((2, 2), (20, 30))
 PRIMARY_COLOR = (186, 80, 166)
 PRIMARY_INPUT = "primary-handoff-73961"
 LINK = "OPEN-TEST-PREVIEW"
+SECOND_LINK = "OPEN-SECOND-PREVIEW"
 CUP = rb"\x1b\[(\d+);(\d+)H"
 ALT_SCREEN = b"\x1b[?1049h"
 LEAVE_ALT_SCREEN = b"\x1b[?1049l"
 LINK_POSITION = re.compile(CUP + rb"[^H\n]{0,90}" + LINK.encode())
+SECOND_POSITION = re.compile(CUP + rb"[^H\n]{0,90}" + SECOND_LINK.encode())
 KITTY_UPLOAD = rb"\x1b_Ga=T,t=d,f=100,c=(\d+),r=(\d+),q=2,i=(\d+),m=1,C=1;"
 UPLOAD = re.compile(CUP + KITTY_UPLOAD)
 MOVE = re.compile(
@@ -62,7 +65,7 @@ def load_fixture(path):
     return module
 
 
-def preview_response(base, image):
+def preview_response(base, image, second=None):
     class SidebarHandler(base.Handler):
         def stream(self, fixture):
             def emit(kind, **fields):
@@ -70,6 +73,11 @@ def preview_response(base, image):
                 self.wfile.flush()
 
             body = f"[{LINK}]({image})"
+            if second is not None:
+                body += ("\n\nThe first image shows the original palette."
+                         "\n\nThe next image uses a shorter layout."
+                         "\n\nClick its link to open it in another tab."
+                         f"\n\n[{SECOND_LINK}]({second})")
             emit("response.created", response={"id": "resp-sidebar"})
             emit("response.output_item.added", item=base.message(""))
             emit("response.output_text.delta", delta=body)
@@ -195,7 +203,20 @@ def link_position(grid, row, col, path):
     return x, underline - 3 if count > 28 else y
 
 
-def prepare(base, fixture, output, codex):
+def write_fixture_image(path, size, colors, seed):
+    image = Image.new("RGB", size)
+    half_width, half_height = (dimension // 2 for dimension in size)
+    draw = ImageDraw.Draw(image)
+    for index, color in enumerate(colors):
+        x, y = index % 2 * half_width, index // 2 * half_height
+        draw.rectangle((x, y, x + half_width - 1, y + half_height - 1), color)
+    # Force a multi-packet PNG without losing the four measurable color blocks.
+    noise = random.Random(seed).randbytes(40 * 40 * 3)
+    image.paste(Image.frombytes("RGB", (40, 40), noise), (half_width - 20, half_height - 20))
+    image.save(path)
+
+
+def prepare(base, fixture, output, codex, switch_image=False):
     env, work = fixture.write_profile(output, mode="fullscreen")
     config = output / "codex-home/config.toml"
     # Exercise Codex's default screen selection. The transcript fixture sets
@@ -210,16 +231,11 @@ def prepare(base, fixture, output, codex):
         (bin_dir / "node").symlink_to(Path(node).resolve())
     env["PATH"] = os.pathsep.join((str(bin_dir), env["PATH"]))
     image_path = work / "sidebar-colors.png"
-    fixture.server.RequestHandlerClass = preview_response(base, image_path)
-    image = Image.new("RGB", (300, 200))
-    draw = ImageDraw.Draw(image)
-    for index, color in enumerate(COLORS):
-        x, y = index % 2 * 150, index // 2 * 100
-        draw.rectangle((x, y, x + 149, y + 99), color)
-    # Force a multi-packet PNG without losing the four measurable color blocks.
-    noise = random.Random(74603).randbytes(40 * 40 * 3)
-    image.paste(Image.frombytes("RGB", (40, 40), noise), (130, 80))
-    image.save(image_path)
+    write_fixture_image(image_path, (300, 200), COLORS, 74603)
+    second = work / "other-colors.png" if switch_image else None
+    if second is not None:
+        write_fixture_image(second, (300, 124), SECOND_COLORS, 75923)
+    fixture.server.RequestHandlerClass = preview_response(base, image_path, second)
     cli = ["codex", "--no-daemon", base.PROMPT]
     launcher = output / "fixture-shell"
     command = [sys.executable, str(Path(__file__).resolve()), "--fixture-shell", str(output),
@@ -230,9 +246,9 @@ def prepare(base, fixture, output, codex):
     return env, work
 
 
-def check_frontend(base, app_name, binary, output, codex, mode, ember_renderer):
+def check_frontend(base, app_name, binary, output, codex, mode, ember_renderer, switch_image=False):
     with base.LoopbackResponses() as fixture:
-        env, work = prepare(base, fixture, output, codex)
+        env, work = prepare(base, fixture, output, codex, switch_image)
         env.update({key: os.environ[key] for key in ("DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS")
                     if key in os.environ})
         env.update(JTERM_WORKSPACE_STATE_DIR=str(output / "workspace"), USER="Test",
@@ -261,12 +277,12 @@ def check_frontend(base, app_name, binary, output, codex, mode, ember_renderer):
             app = subprocess.Popen(argv, cwd=work, env=env, stdout=log, stderr=log,
                                    start_new_session=True)
             try:
-                return exercise(app, app_name, env, output)
+                return exercise(app, app_name, env, output, switch_image)
             finally:
                 cleanup(app)
 
 
-def exercise(app, app_name, env, output):
+def exercise(app, app_name, env, output, switch_image=False):
     def command(*argv, check=True):
         return subprocess.run(argv, env=env, check=check, text=True, capture_output=True, timeout=6)
 
@@ -287,6 +303,19 @@ def exercise(app, app_name, env, output):
         boxes = color_bounds(screenshot(name), colors)
         if (all(box[4] >= 100 for box in boxes) if present else not any(box[4] for box in boxes)):
             return boxes
+
+    def active_preview(name, colors, inactive=()):
+        boxes = color_bounds(screenshot(name), colors + inactive)
+        active = boxes[:len(colors)]
+        if all(box[4] >= 100 for box in active) and not any(box[4] for box in boxes[len(colors):]):
+            return active
+
+    def click_preview(match, name):
+        row, col = map(int, match.groups())
+        x, y = link_position(grid, row, col + 5, screenshot(name))
+        command("xdotool", "mousemove", "--sync", "--window", window, str(x), str(y))
+        time.sleep(.12)
+        command("xdotool", "click", "1")
 
     window = wait_for(visible_window, "native app window", app)
     command("xdotool", "windowfocus", "--sync", window)
@@ -323,11 +352,7 @@ def exercise(app, app_name, env, output):
     wait_for(lambda: visible_colors("primary-covered", primary_color, False),
              "primary screen hidden by Codex", app)
     time.sleep(.4)
-    row, col = map(int, link.groups())
-    x, y = link_position(grid, row, col + 5, screenshot("link"))
-    command("xdotool", "mousemove", "--sync", "--window", window, str(x), str(y))
-    time.sleep(.12)
-    command("xdotool", "click", "1")
+    click_preview(link, "link")
 
     def upload():
         wire = read_wire()
@@ -346,6 +371,23 @@ def exercise(app, app_name, env, output):
     _, _, cw, ch = grid
     left = min(box[0] for box in before) - (col - 1) * cw
     top = min(box[1] for box in before) - (row - 1) * ch
+    active_colors = COLORS
+    inactive_colors = ()
+    switches = {}
+    if switch_image:
+        link = wait_for(lambda: next(
+            reversed(list(SECOND_POSITION.finditer(read_wire()))), None),
+            "second Codex preview link", app)
+        click_preview(link, "second-link")
+        switches["second"] = wait_for(lambda: active_preview("second-open", SECOND_COLORS, COLORS),
+                                      "only the second image visible after its click", app)
+        command("xdotool", "key", "Left")
+        switches["first_again"] = wait_for(lambda: active_preview("first-again", COLORS, SECOND_COLORS),
+                                           "first image selected again", app)
+        command("xdotool", "key", "Right")
+        switches["second_again"] = wait_for(lambda: active_preview("second-again", SECOND_COLORS, COLORS),
+                                            "second image selected again", app)
+        active_colors, inactive_colors = SECOND_COLORS, COLORS
     offset = len(read_wire())
     command("xdotool", "windowsize", "--sync", window, "1080", "850")
 
@@ -362,7 +404,7 @@ def exercise(app, app_name, env, output):
               left + (col - 1 + cols) * cw, top + (row - 1 + rows) * ch)
 
     def resized():
-        if boxes := visible_colors("resized", COLORS, True):
+        if boxes := active_preview("resized", active_colors, inactive_colors):
             l, t, r, b = limits
             if all(x0 >= l - 10 and y0 >= t - 10 and x1 <= r + 10 and y1 <= b + 10
                    for x0, y0, x1, y1, _ in boxes):
@@ -373,7 +415,14 @@ def exercise(app, app_name, env, output):
     command("xdotool", "key", "Escape")
     delete = f"\x1b_Ga=d,d=I,i={image_id},q=2;".encode()
     wait_for(lambda: delete in read_wire()[offset:], "Codex image deletion", app)
-    closed = wait_for(lambda: visible_colors("closed", COLORS, False), "all sidebar pixels removed", app)
+    if switch_image:
+        switches["remaining"] = wait_for(lambda: active_preview("remaining", COLORS, SECOND_COLORS),
+                                         "only the first tab visible after closing the second", app)
+        offset = len(read_wire())
+        command("xdotool", "key", "Escape")
+        wait_for(lambda: delete in read_wire()[offset:], "remaining Codex image deletion", app)
+    closed = wait_for(lambda: visible_colors("closed", active_colors + inactive_colors, False),
+                      "all sidebar pixels removed", app)
 
     offset = len(read_wire())
     # Leave the sidebar chooser, then exit from the empty composer. Ctrl+D
@@ -393,6 +442,7 @@ def exercise(app, app_name, env, output):
     (output / "checked-primary-input").touch()
     return {"terminal": identity, "alternate_screen": True,
             "preview": before, "resized": after, "closed": closed,
+            **({"switches": switches} if switches else {}),
             "primary_restored": primary, "primary_input_received": True}
 
 
@@ -403,6 +453,7 @@ def main():
     parser.add_argument("--codex", type=Path, default=shutil.which("codex"))
     parser.add_argument("--responses-fixture", type=Path, default=default_fixture)
     parser.add_argument("--mode", default="block", choices=("block", "chat", "unified", "vte"))
+    parser.add_argument("--switch-image", action="store_true", help="switch between two Codex image tabs")
     parser.add_argument("--ember-renderer", default="wgpu", choices=("wgpu", "glow"))
     parser.add_argument("frontends", nargs="+", metavar="NAME=PATH")
     args = parser.parse_args()
@@ -431,7 +482,7 @@ def main():
         result = {"binary": str(binary), "sha256": digest}
         try:
             result.update(check_frontend(base, name, binary, output / name, cli,
-                                         args.mode, args.ember_renderer))
+                                         args.mode, args.ember_renderer, args.switch_image))
             result["status"] = "pass"
         except (RuntimeError, OSError, subprocess.SubprocessError) as error:
             result.update(status="fail", error=str(error))

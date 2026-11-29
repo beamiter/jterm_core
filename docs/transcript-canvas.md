@@ -166,7 +166,10 @@ The workspace host's API-to-CLI continuation can use its own trusted launcher.
 `scripts/native-codex-sidebar-smoke.py` checks regular `codex` launches with
 the frontend's PTY identity and a loopback Responses fixture. It verifies
 that a sidebar image appears, follows a window resize, and disappears when
-closed. It also checks that exiting Codex restores the original primary
+closed. With `--switch-image`, it opens two images of different heights,
+switches tabs with the arrow keys, resizes the active image, and closes each
+tab with Escape. Each capture checks that only the active image contributes
+pixels. Both modes verify that exiting Codex restores the original primary
 screen and returns keyboard input to the originating terminal. The fixture
 was verified with Codex CLI 0.172.0. It uses Python with
 Pillow, Xvfb, `dbus-run-session`, `xdotool`, ImageMagick `import`, and
@@ -174,7 +177,7 @@ util-linux `script`. Run it with binaries from the five checkouts:
 
 ```sh
 xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- \
-  scripts/native-codex-sidebar-smoke.py --output /tmp/sidebar-evidence \
+  scripts/native-codex-sidebar-smoke.py --switch-image --output /tmp/sidebar-evidence \
   aether=../aether/target/release/tauri-terminal-lab \
   anvil=../anvil/target/release/anvil ember=../ember/target/release/ember \
   forge=../forge/target/release/forge frost=../frost/target/release/frost
