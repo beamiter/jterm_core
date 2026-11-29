@@ -3609,7 +3609,7 @@ impl Terminal {
                         (index, Row { cells, wrapped })
                     })
                 });
-                previous.update_rows(changes)
+                previous.update_rows(changes, updated.count_ones() as usize)
             } else {
                 (0..grid.rows()).map(capture_row).collect()
             };

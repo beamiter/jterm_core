@@ -446,19 +446,48 @@ impl CellFrame {
     pub fn shared_rows(&self) -> Arc<[Row]> {
         Arc::clone(&self.rows)
     }
+    /// Updates must have strictly increasing, in-bounds row indices.
+    /// `dirty_rows` estimates update density; an upper bound is sufficient.
     pub(crate) fn update_rows(
         &self,
         mut updates: impl Iterator<Item = (usize, Row)>,
+        dirty_rows: usize,
     ) -> Arc<[Row]> {
         let Some((index, row)) = updates.next() else {
             return self.shared_rows();
         };
-        let mut rows: Arc<[Row]> = Arc::from(self.rows.as_ref());
-        let target = Arc::get_mut(&mut rows).expect("new row table is unique");
-        target[index] = row;
-        for (index, row) in updates {
+        if dirty_rows < (self.rows.len() / 4).max(2) {
+            let mut rows: Arc<[Row]> = Arc::from(self.rows.as_ref());
+            let target = Arc::get_mut(&mut rows).expect("new row table is unique");
             target[index] = row;
+            for (index, row) in updates {
+                target[index] = row;
+            }
+            return rows;
         }
+        debug_assert!(index < self.rows.len());
+        let mut pending = Some((index, row));
+        // Mapping the existing slice retains its exact length, allowing Arc
+        // collection to fill the final allocation directly. Only retained
+        // rows clone their cell Arc; replacements move into their slots.
+        let rows = self
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(index, before)| {
+                if pending.as_ref().is_some_and(|(next, _)| *next == index) {
+                    let (_, row) = pending.take().expect("matching pending row");
+                    pending = updates.next();
+                    debug_assert!(pending
+                        .as_ref()
+                        .is_none_or(|(next, _)| *next > index && *next < self.rows.len()));
+                    row
+                } else {
+                    before.clone()
+                }
+            })
+            .collect();
+        debug_assert!(pending.is_none());
         rows
     }
     pub fn cols(&self) -> usize {
