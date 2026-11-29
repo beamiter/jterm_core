@@ -1508,17 +1508,27 @@ impl Terminal {
         {
             return Ok(sequence.as_bytes().to_vec());
         }
-        // Return uses xterm's named-control policy at both modifyOtherKeys
-        // levels, including Shift alone. Printable committed text keeps its
-        // existing modifier heuristic below.
-        if key == Key::Enter && self.vt.protocol.xterm_modify_other_keys() != 0 {
+        // Named controls have xterm-specific policies. Return includes Shift
+        // at both levels; Tab keeps literal backtab except Ctrl+Shift at level 2.
+        // Other modifiers retain the committed-text policy below.
+        let modify_other_keys = self.vt.protocol.xterm_modify_other_keys();
+        let named_control = match key {
+            Key::Enter => Some('\r'),
+            Key::Tab
+                if !alt && !modifiers.super_key && ctrl && (!shift || modify_other_keys >= 2) =>
+            {
+                Some('\t')
+            }
+            _ => None,
+        };
+        if modify_other_keys != 0 && named_control.is_some() {
             if let Some(sequence) = xterm_encode_modify_other_keys(
                 key,
                 modifiers,
                 2,
                 self.vt.protocol.xterm_format_other_keys(),
                 false,
-                Some('\r'),
+                named_control,
             ) {
                 return Ok(sequence.into_bytes());
             }
@@ -1561,7 +1571,7 @@ impl Terminal {
                     .as_bytes()
                     .to_vec()
             }
-            Key::Tab if !ctrl => {
+            Key::Tab if !ctrl || (!alt && !modifiers.super_key) => {
                 if shift {
                     b"\x1b[Z".to_vec()
                 } else {

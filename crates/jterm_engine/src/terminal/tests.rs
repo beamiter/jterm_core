@@ -3187,3 +3187,64 @@ fn modified_return_preserves_kitty_and_literal_application_keypad_precedence() {
         b"\x1b[27;2;13~"
     );
 }
+
+#[test]
+fn modified_tab_matches_xterm_named_control_matrix_without_changing_alt_policy() {
+    for level in 0..=2 {
+        for format in 0..=1 {
+            let mut terminal = Terminal::new(3, 8).unwrap();
+            terminal
+                .feed(format!("\x1b[>4;{level}m\x1b[>4;{format}f").as_bytes())
+                .unwrap();
+            for (shift, ctrl) in [(false, false), (true, false), (false, true), (true, true)] {
+                let parameter = 1 + usize::from(shift) + 4 * usize::from(ctrl);
+                let expected = if ctrl && level != 0 && (!shift || level == 2) {
+                    if format == 1 {
+                        format!("\x1b[9;{parameter}u").into_bytes()
+                    } else {
+                        format!("\x1b[27;{parameter};9~").into_bytes()
+                    }
+                } else if shift {
+                    b"\x1b[Z".to_vec()
+                } else {
+                    b"\t".to_vec()
+                };
+                assert_eq!(
+                    terminal.encode_key("Tab", shift, false, ctrl).unwrap(),
+                    expected,
+                    "level{level} format{format} shift{shift} ctrl{ctrl}"
+                );
+            }
+            // Existing Alt negotiation remains unchanged, including its Shift bit.
+            let alt_expected = if level == 0 {
+                b"\x1b\t".to_vec()
+            } else if format == 1 {
+                b"\x1b[9;3u".to_vec()
+            } else {
+                b"\x1b[27;3;9~".to_vec()
+            };
+            assert_eq!(
+                terminal.encode_key("Tab", false, true, false).unwrap(),
+                alt_expected
+            );
+            terminal.enable_keyboard_disambiguation();
+            terminal.feed(b"\x1b[>1u").unwrap();
+            assert_eq!(
+                terminal.encode_key("Tab", false, false, true).unwrap(),
+                b"\x1b[9;5u"
+            );
+            assert_eq!(
+                terminal.encode_key("Tab", true, false, true).unwrap(),
+                b"\x1b[9;6u"
+            );
+            assert_eq!(
+                terminal.encode_key("Tab", true, false, false).unwrap(),
+                b"\x1b[9;2u"
+            );
+            assert_eq!(
+                terminal.encode_key("Tab", false, false, false).unwrap(),
+                b"\t"
+            );
+        }
+    }
+}
