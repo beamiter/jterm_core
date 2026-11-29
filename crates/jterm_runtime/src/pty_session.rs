@@ -893,6 +893,18 @@ impl Session {
                     && (!self.input_idle() || !self.replies.is_empty())))
     }
 
+    /// Already queued reader work can advance without another PTY wake.
+    /// Reply-budget pressure still needs a timed retry rather than a busy loop.
+    pub fn needs_immediate_read_retry(&self) -> bool {
+        !self.closed
+            && !self.read_eof
+            && !self.read_budget_blocked
+            && self.io.as_ref().is_some_and(|io| {
+                (io.output.position() as usize) < io.output.get_ref().len()
+                    || !io.actor.events().is_empty()
+            })
+    }
+
     pub fn child_pid(&self) -> Option<i32> {
         if self.closed || self.is_exited() {
             return None;
@@ -2577,6 +2589,52 @@ printf DONE
         let tail = &frame.rows()[frame.cursor().paint_position().0];
         assert_eq!(tail.cells[0].character, 'T');
         assert_eq!(tail.cells[0].foreground, jterm_engine::grid::Color::Red);
+    }
+
+    #[test]
+    fn immediate_read_retry_observes_real_actor_output_before_driving() {
+        let argv = ["/bin/sh", "-c", "printf queued; read -r ignored"].map(OsString::from);
+        let mut session = Session::spawn_command(2, 80, &argv, None, &[]).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !session.needs_immediate_read_retry() {
+            assert!(Instant::now() < deadline, "reader did not queue output");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(session.drive().unwrap(), 6);
+        assert!(!session.needs_immediate_read_retry());
+        assert!(!session.read_eof);
+        session.close().unwrap();
+        await_cleanup(&session);
+    }
+
+    #[test]
+    fn immediate_read_retry_tracks_prequeued_tail_and_budget_backpressure() {
+        let mut session =
+            Session::spawn_command(2, 80, &["/bin/sleep".into(), "30".into()], None, &[]).unwrap();
+        session.terminal.engine.set_history_row_limit(0);
+        assert!(!session.needs_immediate_read_retry());
+        // A single actor buffer can exceed the owner's per-drive allowance.
+        session.test_io().output = Cursor::new(vec![b'X'; 2 * READ_BUDGET + 17]);
+        assert!(session.needs_immediate_read_retry());
+        session.read_budget_blocked = true;
+        assert!(!session.needs_immediate_read_retry());
+        assert!(session.needs_write_retry());
+        session.read_budget_blocked = false;
+        assert_eq!(session.drive().unwrap(), READ_BUDGET);
+        assert!(session.needs_immediate_read_retry());
+        assert_eq!(session.drive().unwrap(), READ_BUDGET);
+        assert!(session.needs_immediate_read_retry());
+        assert_eq!(session.drive().unwrap(), 17);
+        assert!(!session.needs_immediate_read_retry());
+        assert!(!session.read_eof);
+        session.test_io().output = Cursor::new(vec![b'Y']);
+        session.read_eof = true;
+        assert!(!session.needs_immediate_read_retry());
+        session.read_eof = false;
+        assert!(session.needs_immediate_read_retry());
+        session.close().unwrap();
+        assert!(!session.needs_immediate_read_retry());
+        await_cleanup(&session);
     }
 
     #[test]
