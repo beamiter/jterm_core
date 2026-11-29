@@ -16,21 +16,56 @@ fn nul_prefix(input: &[u8]) -> usize {
 }
 
 #[inline]
-fn printable_ascii_prefix(input: &[u8]) -> usize {
+fn rejected_ascii_bits(word: u64) -> u64 {
     const HIGH_BITS: u64 = 0x8080_8080_8080_8080;
     const PRINTABLE_START: u64 = 0x2020_2020_2020_2020;
     const FIRST_REJECTED: u64 = 0x7f7f_7f7f_7f7f_7f7f;
-    let mut words = input.chunks_exact(8);
-    for (index, bytes) in words.by_ref().enumerate() {
-        // Set each byte's high bit before subtraction so neighboring bytes
-        // never borrow from one another. Retain the original high bits too.
-        let word = u64::from_le_bytes(bytes.try_into().unwrap());
-        let lanes = word | HIGH_BITS;
-        let below = !lanes.wrapping_sub(PRINTABLE_START);
-        let above = lanes.wrapping_sub(FIRST_REJECTED);
-        let rejected = (word | below | above) & HIGH_BITS;
+    // Set each byte's high bit before subtraction so neighboring bytes
+    // never borrow from one another. Retain the original high bits too.
+    let lanes = word | HIGH_BITS;
+    let below = !lanes.wrapping_sub(PRINTABLE_START);
+    let above = lanes.wrapping_sub(FIRST_REJECTED);
+    (word | below | above) & HIGH_BITS
+}
+
+#[inline]
+fn printable_ascii_prefix(input: &[u8]) -> usize {
+    let mut remainder = input;
+    let mut base = 0;
+    // Check common short spans before loading the rest of a long block.
+    for _ in 0..2 {
+        let Some((bytes, tail)) = remainder.split_first_chunk::<8>() else {
+            break;
+        };
+        let rejected = rejected_ascii_bits(u64::from_le_bytes(*bytes));
         if rejected != 0 {
-            return index * 8 + rejected.trailing_zeros() as usize / 8;
+            return base + rejected.trailing_zeros() as usize / 8;
+        }
+        remainder = tail;
+        base += 8;
+    }
+    while let Some((bytes, tail)) = remainder.split_first_chunk::<32>() {
+        let rejected = [
+            rejected_ascii_bits(u64::from_le_bytes(bytes[..8].try_into().unwrap())),
+            rejected_ascii_bits(u64::from_le_bytes(bytes[8..16].try_into().unwrap())),
+            rejected_ascii_bits(u64::from_le_bytes(bytes[16..24].try_into().unwrap())),
+            rejected_ascii_bits(u64::from_le_bytes(bytes[24..32].try_into().unwrap())),
+        ];
+        if rejected[0] | rejected[1] | rejected[2] | rejected[3] != 0 {
+            for (word, bits) in rejected.into_iter().enumerate() {
+                if bits != 0 {
+                    return base + word * 8 + bits.trailing_zeros() as usize / 8;
+                }
+            }
+        }
+        remainder = tail;
+        base += 32;
+    }
+    let mut words = remainder.chunks_exact(8);
+    for (index, bytes) in words.by_ref().enumerate() {
+        let rejected = rejected_ascii_bits(u64::from_le_bytes(bytes.try_into().unwrap()));
+        if rejected != 0 {
+            return base + index * 8 + rejected.trailing_zeros() as usize / 8;
         }
     }
     let tail = words.remainder();
@@ -1787,8 +1822,8 @@ mod hot_path_parity {
     #[test]
     fn printable_prefix_matches_a_byte_scan_at_every_word_and_tail_offset() {
         for offset in 0..8 {
-            for length in 0..=27 {
-                let mut storage = [b'x'; 40];
+            for length in (0..=35).chain([47, 48, 49, 63, 64, 65, 79, 80, 81, 95, 96, 97]) {
+                let mut storage = [b'x'; 112];
                 let bytes = &mut storage[offset..offset + length];
                 assert_eq!(printable_ascii_prefix(bytes), length);
                 for index in 0..length {
