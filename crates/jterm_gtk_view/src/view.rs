@@ -1660,13 +1660,16 @@ fn ambiguous_file_wrap(frame: &CellFrame, line: usize) -> bool {
         .any(|(offset, pair)| {
             let previous = &pair[0];
             let row = first + offset;
-            previous
-                .cells
-                .last()
-                .is_some_and(|cell| cell.character == ' ' && !cell.flags.wide_continuation())
-                && pair[1].cells.first().is_some_and(|cell| cell.flags.wide())
-                && frame.wrap_margin(row) == WrapMargin::Unknown
-                && frame.cluster_text(row, previous.cells.len() - 1).is_none()
+            match frame.wrap_margin(row) {
+                WrapMargin::Resized => true,
+                WrapMargin::Unknown => previous
+                    .cells
+                    .last()
+                    .is_some_and(|cell| cell.character == ' ' && !cell.flags.wide_continuation())
+                    && pair[1].cells.first().is_some_and(|cell| cell.flags.wide())
+                    && frame.cluster_text(row, previous.cells.len() - 1).is_none(),
+                WrapMargin::SyntheticGap | WrapMargin::WrittenSpace => false,
+            }
         })
 }
 
@@ -1818,6 +1821,27 @@ fn file_reference_rejects_a_wrap_with_unknown_margin_provenance() {
         assert_eq!(ambiguous_file_wrap(&frame, 0), expected, "{reference:?}");
         assert_eq!(ambiguous_file_wrap(&frame, 1), expected, "{reference:?}");
         assert!(!ambiguous_file_wrap(&frame, 2), "{reference:?}");
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn file_reference_requires_a_verified_wrap_after_physical_resize() {
+    use jterm_engine::terminal::Terminal;
+
+    for columns in [14, 10] {
+        let mut terminal = Terminal::new(4, 12).unwrap();
+        terminal.feed(b"`./docs/ABCDef.md`\r\nokay.md").unwrap();
+        let original = terminal.frame().unwrap();
+        assert!(!ambiguous_file_wrap(&original, 0));
+        assert!(!ambiguous_file_wrap(&original, 1));
+
+        terminal.resize(4, columns).unwrap();
+        let resized = terminal.frame().unwrap();
+        assert_eq!(resized.wrap_margin(0), WrapMargin::Resized);
+        assert!(ambiguous_file_wrap(&resized, 0));
+        assert!(ambiguous_file_wrap(&resized, 1));
+        assert!(!ambiguous_file_wrap(&resized, 2));
     }
 }
 

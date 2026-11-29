@@ -26,6 +26,31 @@ pub use document_reference::{
 /// this ceiling also bounds the allocation a frontend makes per candidate.
 pub const MAX_OPENABLE_URL_BYTES: usize = 2 * 1024;
 
+/// Return the logical character lengths of the bare file tokens at a resized
+/// wrap seam, including unwritten padding at the end of the preceding row.
+/// Widening can separate two fragments into independently clickable tokens.
+pub fn resized_file_token_lengths(
+    before: &[jterm_engine::grid::TerminalCell],
+    after: &[jterm_engine::grid::TerminalCell],
+) -> (usize, usize) {
+    let trailing = before
+        .iter()
+        .rev()
+        .filter(|cell| !cell.flags.wide_continuation())
+        .enumerate()
+        .skip_while(|(_, cell)| cell.character == ' ' && !cell.is_written_space())
+        .take_while(|(_, cell)| !cell.character.is_whitespace())
+        .map(|(offset, _)| offset + 1)
+        .last()
+        .unwrap_or(0);
+    let leading = after
+        .iter()
+        .filter(|cell| !cell.flags.wide_continuation())
+        .take_while(|cell| !cell.character.is_whitespace())
+        .count();
+    (trailing, leading)
+}
+
 /// Validate the metadata of an OSC 8 link before storing its target for a user click.
 pub fn is_openable_osc8(params: &str, uri: &str) -> bool {
     params.len() <= jterm_engine::hyperlink::MAX_OSC8_PARAMS_BYTES
