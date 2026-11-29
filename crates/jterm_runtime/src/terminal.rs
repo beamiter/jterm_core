@@ -4,8 +4,10 @@ use crate::exit_status::PtyExit;
 use crate::viewport::{ViewportFrame, ViewportRequest};
 use jterm_engine::colors::TerminalDefaultColors;
 use jterm_engine::hyperlink::HyperlinkPolicy;
+use jterm_engine::native_window_ops::NativeWindowPixels;
 use jterm_engine::terminal::{
-    FeedReplies, PlacedInlineImage, PreparedInlineImage, Terminal, WindowUpdates, MAX_FEED_BYTES,
+    FeedReplies, PlacedInlineImage, PngDecoder, PreparedInlineImage, Terminal, WindowUpdates,
+    MAX_FEED_BYTES,
 };
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
@@ -28,6 +30,16 @@ pub trait Pty: 'static {
     }
 
     fn resize(&self, cols: u16, rows: u16) -> Result<(), String>;
+
+    fn resize_with_pixels(
+        &self,
+        cols: u16,
+        rows: u16,
+        _pixels: Option<(u16, u16)>,
+    ) -> Result<(), String> {
+        self.resize(cols, rows)
+    }
+
     fn stop(&self);
 
     fn start_reader(
@@ -202,6 +214,15 @@ impl<P: Pty> TerminalHandle<P> {
     }
 
     pub fn resize(&self, rows: usize, cols: usize) -> Result<(), String> {
+        self.resize_with_pixels(rows, cols, None)
+    }
+
+    pub fn resize_with_pixels(
+        &self,
+        rows: usize,
+        cols: usize,
+        pixels: Option<(u16, u16)>,
+    ) -> Result<(), String> {
         if self.state.closed.get() {
             return Err("terminal session is closed".into());
         }
@@ -209,7 +230,18 @@ impl<P: Pty> TerminalHandle<P> {
             .emulator
             .borrow_mut()
             .engine
-            .resize_with(rows, cols, || self.pty().resize(cols as u16, rows as u16))
+            .resize_with_window_pixels(
+                rows,
+                cols,
+                pixels.map(|(width, height)| NativeWindowPixels::Viewport {
+                    width: u32::from(width),
+                    height: u32::from(height),
+                }),
+                || {
+                    self.pty()
+                        .resize_with_pixels(cols as u16, rows as u16, pixels)
+                },
+            )
     }
 
     pub fn set_color_defaults(&self, colors: TerminalDefaultColors) {
@@ -226,6 +258,14 @@ impl<P: Pty> TerminalHandle<P> {
             .borrow_mut()
             .engine
             .enable_native_keyboard_reporting();
+    }
+
+    pub fn enable_inline_graphics(&self, cell_pixels: (u16, u16), decode_png: PngDecoder) {
+        self.state
+            .emulator
+            .borrow_mut()
+            .engine
+            .enable_inline_graphics(cell_pixels, decode_png);
     }
 
     pub fn set_history_row_limit(&self, rows: usize) {

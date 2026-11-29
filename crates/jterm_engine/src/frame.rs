@@ -624,6 +624,11 @@ impl CellFrame {
             .map_or_else(RowClusters::default, |row| row.texts())
     }
 
+    /// Whether the publication has any per-cell resource annotations.
+    pub fn has_annotations(&self) -> bool {
+        self.annotations.is_some()
+    }
+
     /// Inline image references published with exactly this cell row.
     pub fn inline_image_rows(
         &self,

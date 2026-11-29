@@ -1,7 +1,7 @@
 //! A session whose native host prepared the child and PTY master.
 
 use crate::child_lifecycle::{observe_child_exit, ChildLifecycle, EscalationPolicy};
-use crate::pty_io::{resize_master, resize_master_with_pixels, write_master};
+use crate::pty_io::{resize_master_with_pixels, write_master};
 use crate::pty_reader::read_master;
 use crate::runtime_wake::WakeSink;
 use crate::session_actor::{
@@ -61,12 +61,16 @@ impl PreparedPty {
     }
 
     pub fn resize(&self, cols: u16, rows: u16) -> io::Result<()> {
+        self.resize_with_pixels(cols, rows, (0, 0))
+    }
+
+    pub fn resize_with_pixels(&self, cols: u16, rows: u16, pixels: (u16, u16)) -> io::Result<()> {
         self.actor
             .try_inspect_transport(|transport| {
                 if self.actor.is_stopped() || transport.child.exit_code().is_some() {
                     return Err(io::ErrorKind::BrokenPipe.into());
                 }
-                resize_master(transport.as_fd(), cols, rows)
+                resize_master_with_pixels(transport.as_fd(), cols, rows, pixels)
             })
             .unwrap_or_else(|| Err(io::ErrorKind::WouldBlock.into()))
     }

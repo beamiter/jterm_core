@@ -63,7 +63,7 @@ pub struct InlineImage {
     id: InlineImageId,
     columns: u16,
     rows: u16,
-    raster: Option<InlineRaster>,
+    raster: Option<Arc<InlineRaster>>,
 }
 
 impl InlineImage {
@@ -80,7 +80,12 @@ impl InlineImage {
     }
 
     pub fn raster(&self) -> Option<&InlineRaster> {
-        self.raster.as_ref()
+        self.raster.as_deref()
+    }
+
+    /// Borrow backing independently for a view-native texture.
+    pub fn shared_raster(&self) -> Option<Arc<InlineRaster>> {
+        self.raster.clone()
     }
 }
 
@@ -121,6 +126,7 @@ pub struct PreparedInlineImage {
     columns: u16,
     rows: u16,
     moves_cursor: bool,
+    graphics: bool,
 }
 
 /// Stable engine references that let a renderer retire its raster backing.
@@ -152,14 +158,35 @@ impl Terminal {
         rows: u16,
         moves_cursor: bool,
     ) -> Option<PreparedInlineImage> {
-        if self.alternate_screen_active()
+        self.prepare_image(cursor, columns, rows, moves_cursor, false)
+    }
+
+    pub(crate) fn prepare_graphics_placement(
+        &self,
+        cursor: (usize, usize),
+        columns: u16,
+        rows: u16,
+        moves_cursor: bool,
+    ) -> Option<PreparedInlineImage> {
+        self.prepare_image(cursor, columns, rows, moves_cursor, true)
+    }
+
+    fn prepare_image(
+        &self,
+        cursor: (usize, usize),
+        columns: u16,
+        rows: u16,
+        moves_cursor: bool,
+        graphics: bool,
+    ) -> Option<PreparedInlineImage> {
+        if (!graphics && self.alternate_screen_active())
             || self.vt.screen.pending_wrap
             || cursor != (self.vt.screen.cursor_col, self.vt.screen.cursor_row)
             || columns == 0
             || rows == 0
             || cursor.0.checked_add(usize::from(columns))? > self.vt.screen.grid.cols()
             || usize::from(rows) > self.vt.screen.grid.rows()
-            || (cursor.1 > self.vt.screen.scroll_region_bottom
+            || ((graphics && !moves_cursor || cursor.1 > self.vt.screen.scroll_region_bottom)
                 && cursor.1.checked_add(usize::from(rows))? > self.vt.screen.grid.rows())
         {
             return None;
@@ -174,6 +201,7 @@ impl Terminal {
             columns,
             rows,
             moves_cursor,
+            graphics,
         })
     }
 
@@ -189,7 +217,7 @@ impl Terminal {
     pub(crate) fn place_inline_raster(
         &mut self,
         prepared: PreparedInlineImage,
-        raster: InlineRaster,
+        raster: Arc<InlineRaster>,
     ) -> Option<PlacedInlineImage> {
         self.commit_inline_image(prepared, Some(raster))
     }
@@ -197,17 +225,18 @@ impl Terminal {
     fn commit_inline_image(
         &mut self,
         prepared: PreparedInlineImage,
-        raster: Option<InlineRaster>,
+        raster: Option<Arc<InlineRaster>>,
     ) -> Option<PlacedInlineImage> {
         if prepared.epoch != self.epoch.get() || prepared.revision != self.revision {
             return None;
         }
         let cursor = (prepared.column, prepared.row);
-        self.prepare_inline_image(
+        self.prepare_image(
             cursor,
             prepared.columns,
             prepared.rows,
             prepared.moves_cursor,
+            prepared.graphics,
         )?;
         self.finish_grapheme();
         // Parser-driven placements run inside a feed, whose one revision
@@ -224,8 +253,13 @@ impl Terminal {
             rows: prepared.rows,
             raster,
         });
+        let stationary = prepared.graphics && !prepared.moves_cursor;
         for slice in 0..prepared.rows {
-            let row = self.vt.screen.cursor_row;
+            let row = if stationary {
+                prepared.row + usize::from(slice)
+            } else {
+                self.vt.screen.cursor_row
+            };
             let column = prepared.column;
             let grid = &mut self.vt.screen.grid;
             grid.overwrite_graphic(
@@ -244,7 +278,7 @@ impl Terminal {
                     slice,
                 },
             );
-            if slice + 1 < prepared.rows {
+            if !stationary && slice + 1 < prepared.rows {
                 self.motion(VerticalMotion::LineFeed);
             }
         }
@@ -259,6 +293,10 @@ impl Terminal {
             image,
             lease: Arc::downgrade(&lease),
         })
+    }
+
+    pub(crate) fn remove_graphics_placement(&mut self, placement: &PlacedInlineImage) {
+        self.vt.screen.grid.remove_image(placement.id());
     }
 }
 

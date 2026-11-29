@@ -145,6 +145,11 @@ impl RowAnnotations {
         self.set_value(column, Value::Image(row));
     }
 
+    pub(crate) fn remove_image(&mut self, id: crate::terminal::InlineImageId) {
+        self.cells
+            .retain(|cell| !matches!(&cell.value, Value::Image(image) if image.row().image == id));
+    }
+
     fn set_value(&mut self, column: usize, value: Value) {
         let index = self.position(column);
         let cell = Annotation {

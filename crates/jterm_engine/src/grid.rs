@@ -443,6 +443,17 @@ impl TerminalGrid {
         Arc::make_mut(line).set_image(column, image);
     }
 
+    pub(crate) fn remove_image(&mut self, id: crate::terminal::InlineImageId) {
+        for row in 0..self.annotations.len() {
+            if self
+                .row_annotations(row)
+                .is_some_and(|line| line.image_rows().any(|(_, image)| image.image == id))
+            {
+                self.edit_annotations(row, |line| line.remove_image(id));
+            }
+        }
+    }
+
     fn edit_annotations(&mut self, row: usize, edit: impl FnOnce(&mut RowAnnotations)) {
         self.mark_row_changed(row);
         let Some(slot) = self.annotations.get_mut(row) else {

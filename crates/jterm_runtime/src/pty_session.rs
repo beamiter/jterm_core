@@ -720,6 +720,18 @@ impl Session {
         integrated: bool,
         pixels: Option<jterm_engine::native_window_ops::NativeWindowPixels>,
     ) -> Result<Self, String> {
+        Self::spawn_family_with_environment(rows, cols, epoch, integrated, pixels, &[])
+    }
+
+    /// Start a family shell with additional environment from the renderer.
+    pub fn spawn_family_with_environment(
+        rows: usize,
+        cols: usize,
+        epoch: NonZeroU64,
+        integrated: bool,
+        pixels: Option<jterm_engine::native_window_ops::NativeWindowPixels>,
+        extra_env: &[(&str, &str)],
+    ) -> Result<Self, String> {
         let mut terminal = Terminal::with_epoch(rows, cols, epoch)?;
         terminal.enable_device_answers();
         if let Some(pixels) = pixels {
@@ -733,6 +745,7 @@ impl Session {
             environment.extend([("PS1", "$ "), ("ENV", "/dev/null")]);
             "/bin/sh".into()
         };
+        environment.extend_from_slice(extra_env);
         let command = Program::interactive(program, &environment)?;
         Self::spawn_program(terminal, command.spec(rows as u16, cols as u16), None)
     }

@@ -839,7 +839,6 @@ impl TerminalView {
         fitted_grid(width, height, f64::from(cell_width), cell_height)
     }
 
-    #[cfg(target_os = "linux")]
     pub(crate) fn measured_allocation(
         &self,
         width: i32,
@@ -854,13 +853,18 @@ impl TerminalView {
             font.space_advance.max(f64::from(font.cell_width)),
             text_height.max(cell_height),
         );
-        let pixels = self
-            .physical_viewport(
-                columns as f64 * font.space_advance,
-                rows as f64 * f64::from(text_height),
-            )
-            .map(|viewport| viewport.size);
+        let pixels = self.grid_pixels(rows, columns);
         ((rows, columns), pixels)
+    }
+
+    pub(crate) fn grid_pixels(&self, rows: usize, columns: usize) -> Option<(u16, u16)> {
+        let font = self.font_geometry();
+        let cell_height = self.scaled_cell_height(font.cell_height);
+        self.physical_viewport(
+            columns as f64 * font.space_advance,
+            rows as f64 * f64::from(font.text_height(cell_height)),
+        )
+        .map(|viewport| viewport.size)
     }
 
     fn physical_viewport(&self, width: f64, height: f64) -> Option<PixelViewport> {

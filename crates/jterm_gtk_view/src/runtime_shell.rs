@@ -505,6 +505,13 @@ impl RuntimeShell {
         Ok(())
     }
 
+    pub(crate) fn enable_inline_graphics(&self, cell_pixels: (u16, u16)) -> Result<(), String> {
+        self.lock()?
+            .session
+            .enable_inline_graphics(cell_pixels, crate::inline_images::decode_png);
+        Ok(())
+    }
+
     pub(crate) fn configure_view(
         &self,
         hyperlinks: HyperlinkPolicy,

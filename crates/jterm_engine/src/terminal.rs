@@ -2688,10 +2688,16 @@ impl Terminal {
                     // active alternate buffer, without replacing the primary save.
                     if mode == 1049 {
                         self.vt.screen.clear_hosted_alternate_screen();
+                        if let Some(graphics) = &mut self.inline_graphics {
+                            graphics.forget_uploads(true);
+                        }
                     }
                 } else {
                     if mode == 1047 {
                         self.vt.screen.clear_hosted_alternate_screen();
+                        if let Some(graphics) = &mut self.inline_graphics {
+                            graphics.forget_uploads(true);
+                        }
                     }
                     let exit = if mode == 47 {
                         self.vt.screen.leave_alternate_screen(false)
@@ -2834,7 +2840,9 @@ impl Terminal {
         self.protected_display_wraps = false;
         let was_reversed = self.vt.protocol.modes().contains(&5);
         self.retire_mouse_reports();
-        self.cancel_inline_upload();
+        if let Some(graphics) = &mut self.inline_graphics {
+            graphics.forget_uploads(false);
+        }
         let track_printed_spaces = self.vt.screen.grid.track_printed_spaces;
         self.vt.screen = ScreenState::new_hosted(
             self.vt.screen.grid.rows(),

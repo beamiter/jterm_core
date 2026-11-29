@@ -3,13 +3,14 @@ use jterm_engine::{
     frame::{CellFrame, Screen},
     retained_bytes::{RetainedBytes, RetainedBytesBudget},
     terminal::{
-        HistoryPage, InlineImageId, InlineImageRow, PlacedInlineImage, PreparedInlineImage,
-        Terminal,
+        HistoryPage, InlineImage, InlineImageId, InlineImageRow, PlacedInlineImage,
+        PreparedInlineImage, Terminal,
     },
 };
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::HashMap,
+    io::Cursor,
     rc::Rc,
     sync::{Arc, OnceLock},
 };
@@ -18,6 +19,78 @@ const MAX_RETAINED_BYTES: usize = 16 * 1024 * 1024;
 const PROCESS_IMAGE_BYTES: usize = 8 * MAX_RETAINED_BYTES;
 const MAX_IMAGES: usize = 64;
 const IMAGE_BOOKKEEPING_BYTES: usize = 64 * 1024;
+
+pub(crate) fn decode_png(bytes: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
+    let mut reader = image::ImageReader::with_format(Cursor::new(bytes), image::ImageFormat::Png);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(width);
+    limits.max_image_height = Some(height);
+    // Allow transient decode buffers as well as the engine's retained RGBA8.
+    limits.max_alloc = Some(16 * 1024 * 1024);
+    reader.limits(limits);
+    let pixels = reader.decode().ok()?.into_rgba8();
+    (pixels.dimensions() == (width, height)).then(|| pixels.into_raw())
+}
+
+/// Keep application-owned graphics on the live screen while an embedding
+/// host continues to archive ordinary command-output images.
+#[derive(Default)]
+pub struct KittyScreenRouting {
+    screen_transfer: Cell<bool>,
+}
+
+impl KittyScreenRouting {
+    /// Forward an admitted APC when it addresses live cursor placement.
+    /// Continuations belong to the same consumer as their first packet.
+    pub fn forward(&self, payload: &[u8], alternate: bool, apply: impl FnOnce(&[u8])) -> bool {
+        let Some(rest) = payload.strip_prefix(b"G") else {
+            return false;
+        };
+        let header = rest.split(|&byte| byte == b';').next().unwrap_or_default();
+        let mut more = false;
+        let mut continuation = false;
+        let mut metadata = false;
+        let mut placement_action = false;
+        let mut image_id = false;
+        let mut stays_at_cursor = false;
+        let mut quiet = false;
+        for field in header.split(|&byte| byte == b',') {
+            match field {
+                b"m=1" => {
+                    more = true;
+                    continuation = true;
+                }
+                b"m=0" => continuation = true,
+                b"q=2" => quiet = true,
+                b"" | b"q=0" | b"q=1" => {}
+                _ => {
+                    metadata = true;
+                    placement_action |= matches!(field, b"a=p" | b"a=d");
+                    image_id |= field.starts_with(b"i=");
+                    stays_at_cursor |= field == b"C=1";
+                }
+            }
+        }
+        let screen = if continuation && !metadata {
+            self.screen_transfer.get()
+        } else {
+            alternate || placement_action || (image_id && stays_at_cursor && quiet)
+        };
+        self.screen_transfer.set(screen && more);
+        if screen {
+            let mut sequence = Vec::with_capacity(payload.len() + 4);
+            sequence.extend_from_slice(b"\x1b_");
+            sequence.extend_from_slice(payload);
+            sequence.extend_from_slice(b"\x1b\\");
+            apply(&sequence);
+        }
+        screen
+    }
+
+    pub fn reset(&self) {
+        self.screen_transfer.set(false);
+    }
+}
 
 /// Static primary-screen image geometry. Height is authoritative and a
 /// missing width uses the texture's aspect ratio at the actual cell size.
@@ -50,16 +123,39 @@ struct Image {
 
 #[derive(Clone)]
 struct PaintSlice {
-    image: Rc<Image>,
+    backing: PaintTexture,
     bounds: graphene::Rect,
     strip: graphene::Rect,
 }
 
+#[derive(Clone)]
+enum PaintTexture {
+    Archive(Rc<Image>),
+    Raster(gdk::Texture),
+}
+
+impl PaintTexture {
+    fn texture(&self) -> &gdk::Texture {
+        match self {
+            Self::Archive(image) => &image.texture,
+            Self::Raster(texture) => texture,
+        }
+    }
+}
+
+impl PartialEq for PaintTexture {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Archive(a), Self::Archive(b)) => Rc::ptr_eq(a, b),
+            (Self::Raster(a), Self::Raster(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
 impl PartialEq for PaintSlice {
     fn eq(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.image, &other.image)
-            && self.bounds == other.bounds
-            && self.strip == other.strip
+        self.backing == other.backing && self.bounds == other.bounds && self.strip == other.strip
     }
 }
 
@@ -89,7 +185,7 @@ mod imp {
         fn snapshot(&self, snapshot: &gtk4::Snapshot) {
             for slice in self.slices.borrow().iter() {
                 snapshot.push_clip(&slice.strip);
-                snapshot.append_texture(&slice.image.texture, &slice.bounds);
+                snapshot.append_texture(slice.backing.texture(), &slice.bounds);
                 snapshot.pop();
             }
         }
@@ -107,7 +203,41 @@ pub(crate) struct InlineImages {
     retained: HashMap<InlineImageId, Rc<Image>>,
     retained_bytes: usize,
     archived: Vec<(usize, usize, InlineImageRow)>,
+    raster_textures: HashMap<InlineImageId, RasterTexture>,
     process: Arc<RetainedBytesBudget>,
+}
+
+struct RasterTexture {
+    texture: gdk::Texture,
+    size: (u16, u16),
+}
+
+impl RasterTexture {
+    fn new(image: &InlineImage) -> Option<Self> {
+        let raster = image.shared_raster()?;
+        let width = i32::try_from(raster.width()).ok()?;
+        let height = i32::try_from(raster.height()).ok()?;
+        let pixels = glib::Bytes::from_owned(SharedPixels(raster));
+        let texture = gdk::MemoryTexture::new(
+            width,
+            height,
+            gdk::MemoryFormat::R8g8b8a8,
+            &pixels,
+            usize::try_from(width).ok()?.checked_mul(4)?,
+        );
+        Some(Self {
+            texture: texture.upcast(),
+            size: (image.columns(), image.rows()),
+        })
+    }
+}
+
+struct SharedPixels(Arc<jterm_engine::terminal::InlineRaster>);
+
+impl AsRef<[u8]> for SharedPixels {
+    fn as_ref(&self) -> &[u8] {
+        self.0.rgba()
+    }
 }
 
 impl InlineImages {
@@ -132,6 +262,7 @@ impl InlineImages {
             retained: HashMap::new(),
             retained_bytes: 0,
             archived: Vec::new(),
+            raster_textures: HashMap::new(),
             process,
         }
     }
@@ -229,9 +360,9 @@ impl InlineImages {
 
     pub(crate) fn missing_backing(&self, frame: &CellFrame) -> bool {
         (0..frame.rows().len()).any(|row| {
-            frame
-                .inline_image_rows(row)
-                .any(|(_, image)| !self.retained.contains_key(&image.image))
+            frame.inline_images(row).any(|(_, image, _)| {
+                image.raster().is_none() && !self.retained.contains_key(&image.id())
+            })
         })
     }
 
@@ -239,6 +370,7 @@ impl InlineImages {
         self.retained.clear();
         self.retained_bytes = 0;
         self.archived.clear();
+        self.raster_textures.clear();
         self.canvas.imp().slices.borrow_mut().clear();
         self.canvas.set_visible(false);
     }
@@ -255,7 +387,12 @@ impl InlineImages {
         history: Option<(usize, Option<&HistoryPage>)>,
         metrics: impl FnOnce() -> (i32, i32, i32, i32),
     ) {
-        if self.retained.is_empty() {
+        if self.retained.is_empty()
+            && self.raster_textures.is_empty()
+            && self.archived.is_empty()
+            && history.is_none()
+            && !frame.has_annotations()
+        {
             return;
         }
         // Leave the old textures charged through a synchronized update or
@@ -271,21 +408,43 @@ impl InlineImages {
         self.retained_bytes -= removed_bytes;
 
         let mut slices = Vec::new();
-        if frame.stamp().screen == Screen::Primary {
-            let mut metrics = Some(metrics);
-            let mut resolved_metrics = None;
-            if let Some((_, Some(page))) = history {
-                self.archived = (0..page.row_count)
-                    .flat_map(|row| {
-                        page.inline_image_rows(row)
-                            .map(move |(column, image)| (row, column, image))
-                    })
-                    .collect();
-            } else if history.is_none() {
-                self.archived.clear();
+        let mut textures = HashMap::new();
+        let history = history.filter(|_| frame.stamp().screen == Screen::Primary);
+        if let Some((_, Some(page))) = history {
+            self.archived.clear();
+            for row in 0..page.row_count {
+                for (column, image, slice) in page.inline_images(row) {
+                    Self::raster_texture(image, &mut self.raster_textures, &mut textures);
+                    self.archived.push((
+                        row,
+                        column,
+                        InlineImageRow {
+                            image: image.id(),
+                            slice,
+                        },
+                    ));
+                }
             }
-            let archived_rows = history.map_or(0, |(rows, _)| rows);
-            let live_rows = frame.rows().len().saturating_sub(archived_rows);
+        } else if history.is_some() {
+            for (_, _, source) in &self.archived {
+                if let Some(texture) = self.raster_textures.remove(&source.image) {
+                    textures.insert(source.image, texture);
+                }
+            }
+        } else {
+            self.archived.clear();
+        }
+        let archived_rows = history.map_or(0, |(rows, _)| rows);
+        let live_rows = frame.rows().len().saturating_sub(archived_rows);
+        for row in 0..live_rows {
+            for (_, image, _) in frame.inline_images(row) {
+                Self::raster_texture(image, &mut self.raster_textures, &mut textures);
+            }
+        }
+        self.raster_textures = textures;
+        if !self.retained.is_empty() || !self.raster_textures.is_empty() {
+            let mut resolved_metrics = None;
+            let mut metrics = Some(metrics);
             let visible = self
                 .archived
                 .iter()
@@ -296,9 +455,19 @@ impl InlineImages {
                         .map(move |(column, image)| (archived_rows + row, column, image))
                 }));
             slices.extend(visible.filter_map(|(row, column, source)| {
-                self.retained.get(&source.image)?.slice(
-                    row,
-                    column,
+                let (backing, size) = if let Some(image) = self.retained.get(&source.image) {
+                    (
+                        PaintTexture::Archive(Rc::clone(image)),
+                        (image.columns, image.rows),
+                    )
+                } else {
+                    let image = self.raster_textures.get(&source.image)?;
+                    (PaintTexture::Raster(image.texture.clone()), image.size)
+                };
+                PaintSlice::for_row(
+                    backing,
+                    size,
+                    (row, column),
                     source.slice,
                     frame.cols(),
                     || {
@@ -317,18 +486,35 @@ impl InlineImages {
             self.canvas.queue_draw();
         }
     }
+
+    fn raster_texture(
+        image: &InlineImage,
+        previous: &mut HashMap<InlineImageId, RasterTexture>,
+        visible: &mut HashMap<InlineImageId, RasterTexture>,
+    ) {
+        if image.raster().is_some() {
+            if let std::collections::hash_map::Entry::Vacant(entry) = visible.entry(image.id()) {
+                if let Some(texture) = previous
+                    .remove(&image.id())
+                    .or_else(|| RasterTexture::new(image))
+                {
+                    entry.insert(texture);
+                }
+            }
+        }
+    }
 }
 
-impl Image {
-    fn slice(
-        self: &Rc<Self>,
-        row: usize,
-        column: usize,
+impl PaintSlice {
+    fn for_row(
+        backing: PaintTexture,
+        (columns, rows): (u16, u16),
+        (row, column): (usize, usize),
         slice: u16,
         viewport_columns: usize,
         metrics: impl FnOnce() -> (i32, i32, i32, i32),
     ) -> Option<PaintSlice> {
-        if slice >= self.rows || column.checked_add(usize::from(self.columns))? > viewport_columns {
+        if slice >= rows || column.checked_add(usize::from(columns))? > viewport_columns {
             return None;
         }
         let (left, top, cell_width, cell_height) = metrics();
@@ -337,10 +523,10 @@ impl Image {
         }
         let x = (left + column as i32 * cell_width) as f32;
         let y = (top + row as i32 * cell_height) as f32;
-        let width = (i32::from(self.columns) * cell_width) as f32;
-        let height = (i32::from(self.rows) * cell_height) as f32;
-        Some(PaintSlice {
-            image: Rc::clone(self),
+        let width = (i32::from(columns) * cell_width) as f32;
+        let height = (i32::from(rows) * cell_height) as f32;
+        Some(Self {
+            backing,
             bounds: graphene::Rect::new(
                 x,
                 y - f32::from(slice) * cell_height as f32,
@@ -372,6 +558,25 @@ fn infer_columns(
 #[cfg(test)]
 mod observer_tests {
     use super::*;
+
+    #[test]
+    fn screen_graphics_keep_continuations_and_leave_flow_images_with_the_host() {
+        let routing = KittyScreenRouting::default();
+        let mut forwarded = Vec::new();
+        let mut apply = |bytes: &[u8]| forwarded.push(bytes.to_vec());
+        assert!(!routing.forward(b"Ga=T,f=100,i=2,q=2,m=1;aa", false, &mut apply));
+        assert!(!routing.forward(b"Gm=0;aa", false, &mut apply));
+        assert!(!routing.forward(b"Ga=T,f=100,i=2,C=1;aaaa", false, &mut apply));
+        assert!(routing.forward(b"Ga=T,f=100,i=2,C=1,q=2,m=1;aa", false, &mut apply));
+        assert!(routing.forward(b"Gm=0;aa", false, &mut apply));
+        assert!(!routing.forward(b"Gm=0;aa", false, &mut apply));
+        assert!(routing.forward(b"Ga=d,d=i,i=2,q=2;", false, &mut apply));
+        assert!(routing.forward(b"Ga=p,i=2,r=1,c=1,C=1,q=2;", false, &mut apply));
+        assert!(routing.forward(b"Ga=T,f=100;aaaa", true, &mut apply));
+        assert_eq!(forwarded[1], b"\x1b_Gm=0;aa\x1b\\");
+        assert_eq!(forwarded.len(), 5);
+    }
+
     #[test]
     #[ignore = "requires a GTK display and a fresh process"]
     fn observer_shares_admitted_image_backing_and_releases_it_on_detach() {

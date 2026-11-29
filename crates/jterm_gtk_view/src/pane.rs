@@ -403,8 +403,9 @@ impl<P: Pty> EmbeddedTerminal<P> {
         if self.pane.exited.get() {
             return Err("terminal session is closed".into());
         }
+        let (rows, cols) = (usize::from(rows), usize::from(cols));
         self.pane
-            .resize_grid(usize::from(rows), usize::from(cols), None)
+            .resize_grid(rows, cols, self.pane.view.grid_pixels(rows, cols))
     }
 
     pub fn enable_transcript_sources(&self) {
@@ -1125,6 +1126,11 @@ impl<P: Pty> TerminalPane<P> {
                 terminal,
                 local_reader,
             } => {
+                let (_, _, width, height) = session.view.cell_metrics();
+                terminal.enable_inline_graphics(
+                    (width as u16, height as u16),
+                    crate::inline_images::decode_png,
+                );
                 terminal.enable_native_keyboard_reporting();
                 terminal.set_color_defaults(colors);
                 let pane = Rc::downgrade(&session);
@@ -1162,6 +1168,8 @@ impl<P: Pty> TerminalPane<P> {
                     .update_property(&[gtk4::accessible::Property::Description(
                         "Shared runtime session",
                     )]);
+                let (_, _, width, height) = session.view.cell_metrics();
+                owner.enable_inline_graphics((width as u16, height as u16))?;
                 let mut updates = owner.configure_view(links.admit, colors, automatic_grid)?;
                 let pane = Rc::downgrade(&session);
                 glib::MainContext::default().spawn_local(async move {
@@ -1726,7 +1734,10 @@ impl<P: Pty> TerminalPane<P> {
 
     fn allocated_grid(&self, width: i32, height: i32) -> ((usize, usize), Option<(u16, u16)>) {
         match &self.backend {
-            Backend::Host { .. } => (self.view.dimensions(width, height), None),
+            Backend::Host { .. } => {
+                let (rows, cols) = self.view.dimensions(width, height);
+                ((rows, cols), self.view.grid_pixels(rows, cols))
+            }
             #[cfg(target_os = "linux")]
             Backend::Runtime(_) => self.view.measured_allocation(width, height),
         }
@@ -1748,7 +1759,7 @@ impl<P: Pty> TerminalPane<P> {
             return Err("terminal view is detached".into());
         }
         match &self.backend {
-            Backend::Host { terminal, .. } => terminal.resize(rows, columns),
+            Backend::Host { terminal, .. } => terminal.resize_with_pixels(rows, columns, pixels),
             #[cfg(target_os = "linux")]
             Backend::Runtime(owner) => owner.resize(rows, columns, pixels),
         }?;

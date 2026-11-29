@@ -81,9 +81,13 @@ impl PreparedPtySession {
     }
 
     pub fn resize(&self, cols: u16, rows: u16) -> io::Result<()> {
+        self.resize_with_pixels(cols, rows, (0, 0))
+    }
+
+    pub fn resize_with_pixels(&self, cols: u16, rows: u16, pixels: (u16, u16)) -> io::Result<()> {
         self.actor()
             .ok_or(io::ErrorKind::BrokenPipe)?
-            .resize(cols, rows)
+            .resize_with_pixels(cols, rows, pixels)
     }
 
     pub fn inspect_fd<R>(&self, inspect: impl FnOnce(RawFd) -> R) -> Option<R> {

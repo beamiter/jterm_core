@@ -1,9 +1,10 @@
-//! Bounded direct Kitty images at the terminal's primary-screen cursor.
+//! Bounded direct Kitty images at the active screen's cursor.
 
 use super::{parse_command, Action, Assembled, Assembler, Caps, Command, Error, Format, Step};
-use crate::terminal::{InlineRaster, PlacedInlineImage, Terminal};
+use crate::terminal::{InlineRaster, PlacedInlineImage, PreparedInlineImage, Terminal};
+use std::sync::{Arc, Weak};
 
-const RETAINED_BYTES: usize = 2 * 1024 * 1024;
+const RETAINED_BYTES: usize = 4 * 1024 * 1024;
 const ENCODED_BYTES: usize = 4 * RETAINED_BYTES.div_ceil(3);
 const MAX_RESOURCES: usize = 32;
 const CAPS: Caps = Caps {
@@ -26,7 +27,10 @@ pub(crate) struct InlineGraphics {
 
 struct RetainedImage {
     client_id: Option<u32>,
-    resource: PlacedInlineImage,
+    alternate: bool,
+    placement: Option<PlacedInlineImage>,
+    raster: Weak<InlineRaster>,
+    uploaded: Option<Arc<InlineRaster>>,
     bytes: usize,
 }
 
@@ -83,6 +87,7 @@ impl Reply {
 
 struct Transfer {
     reply: Reply,
+    action: Action,
     placement: Option<Placement>,
 }
 
@@ -160,6 +165,18 @@ impl InlineGraphics {
         self.pending = None;
     }
 
+    pub(crate) fn forget_uploads(&mut self, alternate_only: bool) {
+        self.cancel();
+        for image in &mut self.retained {
+            if !alternate_only || image.alternate {
+                image.client_id = None;
+                image.uploaded = None;
+            }
+        }
+        self.retained
+            .retain(|image| image.raster.strong_count() != 0);
+    }
+
     pub(crate) fn apply(
         &mut self,
         terminal: &mut Terminal,
@@ -192,11 +209,19 @@ impl InlineGraphics {
                     Err(error) => return reply.send(Err(error)),
                 },
                 Action::Query if !command.more => None,
+                Action::Transmit if command.id.is_some_and(|id| id != 0) => None,
+                Action::Placement | Action::Delete => {
+                    return reply.send(self.edit_placement(terminal, cursor, &command));
+                }
                 _ => return reply.send(Err(Error::NotSupported("action"))),
             };
             (
                 self.assembler.begin_transfer(&command),
-                Transfer { reply, placement },
+                Transfer {
+                    reply,
+                    action: command.action,
+                    placement,
+                },
             )
         };
         match chunk {
@@ -204,13 +229,9 @@ impl InlineGraphics {
                 self.pending = Some(transfer);
                 None
             }
-            Ok(Step::Ready(assembled)) => transfer.reply.send(self.complete(
-                terminal,
-                cursor,
-                transfer.reply.id.filter(|&id| id != 0),
-                transfer.placement,
-                assembled,
-            )),
+            Ok(Step::Ready(assembled)) => transfer
+                .reply
+                .send(self.complete(terminal, cursor, transfer, assembled)),
             Err(error) => transfer.reply.send(Err(error)),
             Ok(_) => unreachable!("the transfer either buffers or completes"),
         }
@@ -220,51 +241,150 @@ impl InlineGraphics {
         &mut self,
         terminal: &mut Terminal,
         cursor: (usize, usize),
-        client_id: Option<u32>,
-        placement: Option<Placement>,
+        transfer: Transfer,
         assembled: Assembled,
     ) -> Result<(), Error> {
         let (width, height) = assembled.declared.ok_or(Error::Invalid("dimensions"))?;
         let bytes = width as usize * height as usize * 4;
-        let reservation = if let Some(placement) = placement {
-            self.retained.retain(|image| image.resource.is_retained());
-            let retained_bytes = self.retained.iter().map(|image| image.bytes).sum::<usize>();
-            if self.retained.len() == MAX_RESOURCES || bytes > RETAINED_BYTES - retained_bytes {
-                return Err(Error::TooLarge);
-            }
-            if client_id.is_some()
-                && self
-                    .retained
-                    .iter()
-                    .any(|image| image.client_id == client_id)
-            {
+        let client_id = transfer.reply.id.filter(|&id| id != 0);
+        let alternate = terminal.alternate_screen_active();
+        let reservation = transfer
+            .placement
+            .map(|placement| self.reserve(terminal, cursor, (width, height), &placement))
+            .transpose()?;
+        if transfer.action != Action::Query {
+            self.admit(bytes)?;
+            if client_id.is_some_and(|id| self.find(id, alternate).is_some()) {
                 return Err(Error::NotSupported("replacement of a retained image"));
             }
-            let cell_pixels = terminal.measured_cell_pixels().unwrap_or(self.cell_pixels);
-            let (columns, rows) = placement.dimension((width, height), cell_pixels)?;
-            Some(
-                terminal
-                    .prepare_inline_image(cursor, columns, rows, placement.moves_cursor)
-                    .ok_or(Error::NotSupported("viewport placement"))?,
-            )
-        } else {
-            None
-        };
+        }
         let rgba = match assembled.format {
             Format::Png => (self.decode_png)(&assembled.bytes, width, height)
                 .ok_or(Error::Invalid("PNG data"))?,
             _ => assembled.into_rgba8()?.0,
         };
         let raster = InlineRaster::new(width, height, rgba).ok_or(Error::Invalid("RGBA size"))?;
-        if let Some(reservation) = reservation {
-            let resource = terminal
-                .place_inline_raster(reservation, raster)
-                .ok_or(Error::NotSupported("viewport placement"))?;
-            self.retained.push(RetainedImage {
-                client_id,
-                resource,
-                bytes,
-            });
+        if transfer.action == Action::Query {
+            return Ok(());
+        }
+        let raster = Arc::new(raster);
+        let placement = reservation
+            .map(|reservation| Self::place(terminal, reservation, Arc::clone(&raster)))
+            .transpose()?;
+        self.retained.push(RetainedImage {
+            client_id,
+            alternate,
+            placement,
+            raster: Arc::downgrade(&raster),
+            uploaded: client_id.map(|_| raster),
+            bytes,
+        });
+        Ok(())
+    }
+
+    fn reserve(
+        &self,
+        terminal: &Terminal,
+        cursor: (usize, usize),
+        pixels: (u32, u32),
+        placement: &Placement,
+    ) -> Result<PreparedInlineImage, Error> {
+        let cell_pixels = terminal.measured_cell_pixels().unwrap_or(self.cell_pixels);
+        let (columns, rows) = placement.dimension(pixels, cell_pixels)?;
+        terminal
+            .prepare_graphics_placement(cursor, columns, rows, placement.moves_cursor)
+            .ok_or(Error::NotSupported("viewport placement"))
+    }
+
+    fn place(
+        terminal: &mut Terminal,
+        reservation: PreparedInlineImage,
+        raster: Arc<InlineRaster>,
+    ) -> Result<PlacedInlineImage, Error> {
+        terminal
+            .place_inline_raster(reservation, raster)
+            .ok_or(Error::NotSupported("viewport placement"))
+    }
+
+    fn find(&self, id: u32, alternate: bool) -> Option<usize> {
+        self.retained
+            .iter()
+            .position(|image| image.client_id == Some(id) && image.alternate == alternate)
+    }
+
+    fn admit(&mut self, bytes: usize) -> Result<(), Error> {
+        self.retained
+            .retain(|image| image.raster.strong_count() != 0);
+        let mut retained_bytes = self.retained.iter().map(|image| image.bytes).sum::<usize>();
+        // A client can keep uploaded pixels for a later placement. Reclaim
+        // unplaced uploads under pressure; frames that still own pixels
+        // continue to count against the budget.
+        while self.retained.len() >= MAX_RESOURCES || bytes > RETAINED_BYTES - retained_bytes {
+            let Some(index) = self
+                .retained
+                .iter()
+                .position(|image| image.uploaded.is_some() && image.raster.strong_count() == 1)
+            else {
+                return Err(Error::TooLarge);
+            };
+            retained_bytes -= self.retained.remove(index).bytes;
+        }
+        Ok(())
+    }
+
+    fn edit_placement(
+        &mut self,
+        terminal: &mut Terminal,
+        cursor: (usize, usize),
+        command: &Command<'_>,
+    ) -> Result<(), Error> {
+        command.require_direct_transport()?;
+        if command.more || !command.payload_b64.is_empty() {
+            return Err(Error::Invalid("placement data"));
+        }
+        let id = command
+            .id
+            .filter(|&id| id != 0)
+            .ok_or(Error::NotSupported("placement without an image ID"))?;
+        let index = self.find(id, terminal.alternate_screen_active());
+        match command.action {
+            Action::Delete => {
+                let delete_pixels = match command.get("d") {
+                    Some("i") => false,
+                    Some("I") => true,
+                    _ => return Err(Error::NotSupported("delete selector")),
+                };
+                if let Some(index) = index {
+                    let image = &mut self.retained[index];
+                    if let Some(placement) = image.placement.take() {
+                        terminal.remove_graphics_placement(&placement);
+                    }
+                    if delete_pixels {
+                        image.client_id = None;
+                        image.uploaded = None;
+                    }
+                }
+            }
+            Action::Placement => {
+                let index = index.ok_or(Error::Invalid("unknown image ID"))?;
+                let placement = Placement::parse(command)?;
+                let raster = self.retained[index]
+                    .raster
+                    .upgrade()
+                    .ok_or(Error::Invalid("unknown image ID"))?;
+                let reservation = self.reserve(
+                    terminal,
+                    cursor,
+                    (raster.width(), raster.height()),
+                    &placement,
+                )?;
+                let image = &mut self.retained[index];
+                if let Some(previous) = image.placement.take() {
+                    terminal.remove_graphics_placement(&previous);
+                }
+                image.placement = Some(Self::place(terminal, reservation, raster)?);
+            }
+            _ => unreachable!("only placement and deletion edit an existing image"),
         }
         Ok(())
     }
@@ -384,7 +504,7 @@ mod tests {
     }
 
     #[test]
-    fn cancellation_and_alternate_screen_do_not_commit_pending_graphics() {
+    fn cancellation_does_not_commit_pending_graphics() {
         let mut terminal = terminal();
         for cancel in [
             b"\x1b_Gm=0;\x18".as_slice(),
@@ -400,14 +520,50 @@ mod tests {
         }
         let query = b"\x1b_Ga=q,i=31,s=1,v=1,f=24;AAAA\x1b\\";
         assert_eq!(terminal.feed(query).unwrap(), b"\x1b_Gi=31;OK\x1b\\");
-        let display = b"\x1b_Ga=T,i=2,s=1,v=1,f=24;AAAA\x1b\\";
+    }
+
+    #[test]
+    fn a_positioned_preview_can_move_and_close_in_either_screen() {
+        let mut terminal = terminal();
+        let display =
+            b"\x1b_Ga=T,t=d,f=32,s=1,v=1,c=3,r=2,q=2,i=49408,m=1,C=1;/wAA\x1b\\\x1b_Gm=0;/w==\x1b\\";
+        let remove_placement = b"\x1b_Ga=d,d=i,i=49408,q=2;\x1b\\";
+        let place = b"\x1b_Ga=p,i=49408,c=3,r=2,C=1,q=2;\x1b\\";
+        let delete = b"\x1b_Ga=d,d=I,i=49408,q=2;\x1b\\";
+        terminal.feed(b"\x1b[2;40H").unwrap();
+        assert!(terminal.feed(display).unwrap().is_empty());
+        let primary = terminal.frame().unwrap();
+        assert_eq!(primary.inline_images(1).next().unwrap().0, 39);
+
         terminal.feed(b"\x1b[?1049h").unwrap();
-        assert!(terminal
-            .feed(display)
-            .unwrap()
-            .starts_with(b"\x1b_Gi=2;ENOTSUP:"));
+        terminal.feed(b"\x1b[2;55H").unwrap();
+        assert!(terminal.feed(display).unwrap().is_empty());
+        let placed = terminal.frame().unwrap();
+        let (column, image, _) = placed.inline_images(1).next().unwrap();
+        assert_eq!(column, 54);
+        assert_eq!(image.raster().unwrap().rgba(), &[255, 0, 0, 255]);
+        assert_eq!(terminal.feed(b"\x1b[6n").unwrap(), b"\x1b[2;55R");
+
+        terminal.feed(remove_placement).unwrap();
+        assert!(terminal.frame().unwrap().inline_images(1).next().is_none());
+        terminal.feed(b"\x1b[3;62H").unwrap();
+        assert!(terminal.feed(place).unwrap().is_empty());
+        let moved = terminal.frame().unwrap();
+        let (column, image, _) = moved.inline_images(2).next().unwrap();
+        assert_eq!(column, 61);
+        assert_eq!(image.raster().unwrap().rgba(), &[255, 0, 0, 255]);
+        assert!(moved.inline_images(1).next().is_none());
+
+        terminal.feed(delete).unwrap();
+        assert!(terminal.feed(place).unwrap().is_empty());
+        assert!(terminal.frame().unwrap().inline_images(2).next().is_none());
         terminal.feed(b"\x1b[?1049l").unwrap();
-        assert_eq!(terminal.feed(display).unwrap(), b"\x1b_Gi=2;OK\x1b\\");
+        assert_eq!(
+            terminal.frame().unwrap().inline_images(1).next().unwrap().0,
+            39
+        );
+        terminal.feed(delete).unwrap();
+        assert!(terminal.frame().unwrap().inline_images(1).next().is_none());
     }
 
     #[test]

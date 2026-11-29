@@ -38,7 +38,7 @@ pub use find::{FindFrame, FindMatch, FindRegion, FindSnapshot, FindWindow};
 pub use terminal_find::{TerminalFind, TerminalFindStatus};
 pub use finished_output::{scroll_finished_output, FinishedOutputView};
 pub use history_checkpoint::HistoryCheckpoint;
-pub use inline_images::{InlineImageRequest, PendingInlineImage};
+pub use inline_images::{InlineImageRequest, KittyScreenRouting, PendingInlineImage};
 pub use jterm_engine::authenticated_boundaries;
 pub use jterm_engine::frame::CellFrame;
 pub use jterm_engine::grid::Color;
