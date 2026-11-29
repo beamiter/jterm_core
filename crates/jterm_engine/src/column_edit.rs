@@ -50,14 +50,7 @@ pub(crate) fn prepare_column_edit(
         end_column: margins.end,
         count: 0,
         insert: matches!(command, '}' | 'A'),
-        blank: if horizontal_scroll {
-            TerminalCell {
-                background: screen.current_bg,
-                ..TerminalCell::default()
-            }
-        } else {
-            TerminalCell::default()
-        },
+        blank: screen.column_edit_blank(horizontal_scroll),
         latched_column: (cursor_column != screen.cursor_col).then_some(cursor_column),
     };
     let (top, bottom) = (screen.scroll_region_top, screen.scroll_region_bottom);

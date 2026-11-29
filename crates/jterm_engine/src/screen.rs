@@ -2027,6 +2027,14 @@ impl ScreenState {
         }
     }
 
+    pub(crate) fn column_edit_blank(&self, horizontal_scroll: bool) -> TerminalCell {
+        if horizontal_scroll || self.is_hosted {
+            self.create_blank_cell()
+        } else {
+            TerminalCell::default()
+        }
+    }
+
     pub fn translate_char(&self, ch: char) -> char {
         if self.uses_british_charset() && ch == '#' {
             '£'

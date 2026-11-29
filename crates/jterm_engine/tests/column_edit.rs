@@ -22,7 +22,11 @@ fn column_edits_shift_every_scrolling_row_and_its_style_without_moving_the_curso
         assert_eq!(inserted.cursor(), before.cursor());
         assert_eq!(row_text(&inserted, 1), "ab  cd");
         assert_eq!(row_text(&inserted, 2), "12  34");
-        assert_eq!(inserted.rows()[1].cells[2], TerminalCell::default());
+        let blank = TerminalCell {
+            background: Color::Blue,
+            ..TerminalCell::default()
+        };
+        assert_eq!(inserted.rows()[1].cells[2], blank);
         assert_eq!(inserted.rows()[1].cells[4].foreground, Color::Red);
         assert_eq!(inserted.underline_color(1, 4), Some(Color::Rgb(8, 9, 10)));
         assert_eq!(inserted.rows()[0], before.rows()[0]);
@@ -33,9 +37,41 @@ fn column_edits_shift_every_scrolling_row_and_its_style_without_moving_the_curso
         assert_eq!(deleted.cursor(), before.cursor());
         assert_eq!(row_text(&deleted, 1), "ab cd ");
         assert_eq!(row_text(&deleted, 2), "12 34 ");
-        assert_eq!(deleted.rows()[1].cells[5], TerminalCell::default());
+        assert_eq!(deleted.rows()[1].cells[5], blank);
         assert_eq!(deleted.underline_color(1, 3), Some(Color::Rgb(8, 9, 10)));
         assert_eq!(terminal.feed(b"\x1b[6n").unwrap(), b"\x1b[2;3R");
+    }
+}
+
+#[test]
+fn hosted_column_edits_apply_both_pen_colors_to_vacated_cells() {
+    for (edit, full, partial) in [
+        ("\x1b[1 @", 8, 6),
+        ("\x1b[1 A", 1, 2),
+        ("\x1b[1'}", 3, 3),
+        ("\x1b[1'~", 8, 6),
+    ] {
+        for (margins, column) in [("", full), ("\x1b[?69h\x1b[2;6s", partial)] {
+            let packet = format!(
+                "ABCDEFGH\x1b[2;1Habcdefgh{margins}\x1b[1;3H\x1b[31;44m{edit}\x1b[1;{column};1;{column}#|"
+            );
+            for split in 0..=packet.len() {
+                let mut terminal = Terminal::new(4, 8).unwrap();
+                let mut reply = terminal.feed(&packet.as_bytes()[..split]).unwrap();
+                reply.extend(terminal.feed(&packet.as_bytes()[split..]).unwrap());
+                assert_eq!(reply, b"\x1b[0;31;44m", "{edit:?} {margins:?} {split}");
+                let frame = terminal.frame().unwrap();
+                for row in &frame.rows()[..2] {
+                    let cell = row.cells[column - 1];
+                    assert_eq!(
+                        (cell.character, cell.foreground, cell.background),
+                        (' ', Color::Red, Color::Blue),
+                    );
+                    assert!(!cell.flags.wide() && !cell.flags.wide_continuation());
+                }
+                assert_eq!((frame.cursor().row, frame.cursor().col), (0, 2));
+            }
+        }
     }
 }
 
