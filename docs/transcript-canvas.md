@@ -178,14 +178,14 @@ selected sidebar while the other tab retains its image.
 With `--split-terminal`, it opens two Codex sessions in a side-by-side native
 split. It checks both palettes in the same frame before and after a window
 resize, then clicks each image and checks that only that pane's PTY receives
-Escape. Run this mode on an Xvfb screen of at least 2560 by 1200 pixels.
+Escape. Run this mode on an output of at least 2560 by 1200 pixels.
 `--split-stacked` exercises the same checks with one native pane above the
-other. Run it on an Xvfb screen of at least 1800 by 1900 pixels.
+other. Run it on an output of at least 1800 by 1900 pixels.
 Each mode verifies that exiting Codex restores the original primary screen
 and returns keyboard input to the originating PTY. The fixture was verified
-with Codex CLI 0.172.0. It uses Python with
-Pillow, Xvfb, `dbus-run-session`, `xdotool`, ImageMagick `import`, and
-util-linux `script`. Run it with binaries from the five checkouts:
+with Codex CLI 0.172.0. It uses Python with Pillow and util-linux `script`.
+The X11 backend uses Xvfb, `dbus-run-session`, `xdotool`, and ImageMagick
+`import`.
 
 ```sh
 xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- \
@@ -193,6 +193,19 @@ xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- \
   aether=../aether/target/release/tauri-terminal-lab \
   anvil=../anvil/target/release/anvil ember=../ember/target/release/ember \
   forge=../forge/target/release/forge frost=../frost/target/release/frost
+```
+
+For native Wayland, run the same probe inside a private Sway session with one
+headless scale-1 output, `xwayland disable`, and `DISPLAY` unset. The probe
+requires `swaymsg`, `grim`, and `wtype`. Build the virtual pointer client with
+`crates/jterm_gtk_view/tests/build-wayland-fixtures.sh` using the wlroots
+protocol XML directory.
+
+```sh
+scripts/native-codex-sidebar-smoke.py --backend wayland \
+  --pointer-client /tmp/wayland-fixtures/native-pointer \
+  --split-stacked --output /tmp/wayland-sidebar-evidence \
+  frost=../frost/target/release/frost
 ```
 
 `scripts/native-cli-reading-smoke.py` tests that running-session path on a

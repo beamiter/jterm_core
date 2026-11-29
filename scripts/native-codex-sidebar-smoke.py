@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Check real Codex CLI sidebar pixels in five native terminal frontends.
 
-Run with xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session --
-and pass frontend binaries as NAME=PATH. The Responses fixture uses loopback
-and a throwaway Codex profile. The frontend supplies its normal PTY identity.
+Run inside a private Xvfb session, or use --backend wayland on a private
+Sway compositor without Xwayland. Pass frontend binaries as NAME=PATH. The
+Responses fixture uses loopback and a throwaway Codex profile. The frontend
+supplies its normal PTY identity.
 """
 
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import ctypes
 import hashlib
 import importlib.util
@@ -16,6 +17,7 @@ import os
 from pathlib import Path
 import random
 import re
+import select
 import shlex
 import shutil
 import signal
@@ -35,6 +37,7 @@ MARK_CELLS = ((2, 2), (20, 30))
 PRIMARY_COLOR = (186, 80, 166)
 SECOND_PRIMARY_COLOR = (201, 72, 130)
 PRIMARY_INPUT = "primary-handoff-73961"
+WINDOW_SIZE = (1356, 850)
 SPLIT_SIZE = (2400, 1000)
 SPLIT_RESIZED = (2200, 1000)
 STACKED_SIZE = (1550, 1680)
@@ -281,12 +284,35 @@ def prepare(base, fixture, output, codex, switch_image=False, colors=COLORS, pri
 
 
 @contextmanager
-def native_app(app_name, binary, output, env, work, mode, ember_renderer):
+def wayland_keyboard(output):
+    def input_devices():
+        return json.loads(subprocess.check_output(
+            ["swaymsg", "-r", "-t", "get_inputs"], text=True, timeout=6
+        ))
+
+    before = {device["identifier"] for device in input_devices()}
+    with (output / "virtual-keyboard.log").open("w") as log:
+        # Keep a keyboard attached between the short-lived wtype keymaps.
+        keyboard = subprocess.Popen(["wtype", "-s", "600000", "-k", "F24"], stdout=log, stderr=log)
+        try:
+            wait_for(lambda: any(device["type"] == "keyboard" and device["identifier"] not in before
+                                 for device in input_devices()), "Wayland virtual keyboard", keyboard)
+            yield
+        finally:
+            if keyboard.poll() is None:
+                keyboard.terminate()
+                keyboard.wait(timeout=5)
+
+
+@contextmanager
+def native_app(app_name, binary, output, env, work, mode, ember_renderer, backend="x11",
+               initial_size=WINDOW_SIZE):
     env = env.copy()
-    env.update({key: os.environ[key] for key in ("DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS")
+    display_keys = ("WAYLAND_DISPLAY", "SWAYSOCK") if backend == "wayland" else ("DISPLAY", "XAUTHORITY")
+    env.update({key: os.environ[key] for key in (*display_keys, "DBUS_SESSION_BUS_ADDRESS")
                 if key in os.environ})
     env.update(JTERM_WORKSPACE_STATE_DIR=str(output / "workspace"), USER="Test",
-               XDG_SESSION_TYPE="x11", GDK_BACKEND="x11", GTK_A11Y="none",
+               XDG_SESSION_TYPE=backend, GDK_BACKEND=backend, GTK_A11Y="none",
                NO_AT_BRIDGE="1", GTK_USE_PORTAL="0", GSETTINGS_BACKEND="memory",
                GTK_IM_MODULE="simple", WINIT_X11_SCALE_FACTOR="1", LIBGL_ALWAYS_SOFTWARE="1",
                LP_NUM_THREADS="2", WGPU_BACKEND="vulkan", GSK_RENDERER="cairo", RUST_LOG="warn")
@@ -294,8 +320,9 @@ def native_app(app_name, binary, output, env, work, mode, ember_renderer):
     config_dir = Path(env["XDG_CONFIG_HOME"]) / app_name
     config_dir.mkdir(mode=0o700)
     dimension_type = ".0" if app_name == "ember" else ""
+    width, height = initial_size
     config = (f'shell = {json.dumps(env["SHELL"])}\nterminal_mode = "{mode}"\n'
-              f"initial_width = 1356{dimension_type}\ninitial_height = 850{dimension_type}\n"
+              f"initial_width = {width}{dimension_type}\ninitial_height = {height}{dimension_type}\n"
               'restore_session = false\njsh_update_check = "never"\nui_scale = 1.0\n'
               'agent_workspace_enabled = false\nascii_organism_enabled = false\n'
               'eva_companion_enabled = false\nfont = "DejaVu Sans Mono 11"\nfont_scale = 1.0\n')
@@ -307,7 +334,8 @@ def native_app(app_name, binary, output, env, work, mode, ember_renderer):
     settings.write_text(config)
 
     argv = [str(binary), "--no-restore"] if app_name in GTK_APPS else [str(binary)]
-    with (output / "app.log").open("w") as log:
+    seat = wayland_keyboard(output) if backend == "wayland" else nullcontext()
+    with seat, (output / "app.log").open("w") as log:
         app = subprocess.Popen(argv, cwd=work, env=env, stdout=log, stderr=log,
                                start_new_session=True)
         try:
@@ -316,15 +344,16 @@ def native_app(app_name, binary, output, env, work, mode, ember_renderer):
             cleanup(app)
 
 
-def check_frontend(base, app_name, binary, output, codex, mode, ember_renderer, switch_image=False):
+def check_frontend(base, app_name, binary, output, codex, mode, ember_renderer,
+                   switch_image=False, backend="x11", pointer_client=None):
     with base.LoopbackResponses() as fixture:
         env, work = prepare(base, fixture, output, codex, switch_image)
-        with native_app(app_name, binary, output, env, work, mode, ember_renderer) as (app, env):
-            return exercise(app, app_name, env, output, switch_image)
+        with native_app(app_name, binary, output, env, work, mode, ember_renderer, backend) as (app, env):
+            return exercise(app, app_name, env, output, switch_image, backend, pointer_client)
 
 
 class NativeWindow:
-    def __init__(self, app, env, output, size=(1356, 850)):
+    def __init__(self, app, env, output, size=WINDOW_SIZE):
         self.app = app
         self.env = env
         self.output = output
@@ -365,14 +394,119 @@ class NativeWindow:
         self.command("xdotool", "type", "--clearmodifiers", "--delay", delay, text)
 
 
+class WaylandWindow(NativeWindow):
+    def __init__(self, app, env, output, size, pointer_client):
+        self.app = app
+        self.env = env | {key: os.environ[key] for key in ("PATH", "LD_LIBRARY_PATH") if key in os.environ}
+        self.output = output
+        displays = json.loads(self.command("swaymsg", "-r", "-t", "get_outputs").stdout)
+        active = [display for display in displays if display["active"]]
+        if len(active) != 1 or active[0]["scale"] != 1 or not active[0]["name"].startswith("HEADLESS-"):
+            raise RuntimeError("Wayland smoke tests require one headless scale-1 output")
+        self.display = active[0]["rect"]
+        with (output / "virtual-pointer.log").open("w") as log:
+            self.pointer = subprocess.Popen([pointer_client], env=self.env, stdin=subprocess.PIPE,
+                                            stdout=subprocess.PIPE, stderr=log, text=True)
+        self.pointer_reply("ready")
+        node = wait_for(self.window_node, "native Wayland window", app)
+        self.window = node["id"]
+        (output / "wayland-surface.json").write_text(json.dumps(node, indent=2) + "\n")
+        # Initial toolkit configure requests can supersede the first floating size.
+        self.sway(f"[con_id={self.window}] fullscreen disable, floating enable, border none, focus")
+        time.sleep(.9)
+        self.resize(size)
+
+    def window_node(self):
+        tree = json.loads(self.command("swaymsg", "-r", "-t", "get_tree").stdout)
+        stack = [tree]
+        while stack:
+            node = stack.pop()
+            if node.get("pid") == self.app.pid and node.get("shell") == "xdg_shell":
+                return node
+            stack.extend(node.get("nodes", ()))
+            stack.extend(node.get("floating_nodes", ()))
+
+    def sway(self, operation):
+        replies = json.loads(self.command("swaymsg", "-r", operation).stdout)
+        for reply in replies:
+            if not reply.get("success"):
+                raise RuntimeError(f"Sway could not {operation!r}: {reply.get('error', '')}")
+
+    def rectangle(self):
+        node = self.window_node()
+        if node is None:
+            raise RuntimeError("Native Wayland window is gone")
+        return node["rect"]
+
+    def resize(self, size):
+        width, height = size
+        x, y = self.display["x"] + 8, self.display["y"] + 8
+        if width + 8 > self.display["width"] or height + 8 > self.display["height"]:
+            raise RuntimeError(f"Wayland output is too small for the requested {width}x{height} window")
+        scope = f"[con_id={self.window}]"
+        self.sway(f"{scope} resize set width {width} px height {height} px")
+        self.sway(f"{scope} move absolute position {x} px {y} px")
+        wait_for(lambda: self.rectangle() == dict(x=x, y=y, width=width, height=height),
+                 f"Wayland window geometry {size}", self.app)
+        time.sleep(.5)
+
+    def screenshot(self, name):
+        path = self.output / f"{name}.png"
+        rect = self.rectangle()
+        crop = f'{rect["x"]},{rect["y"]} {rect["width"]}x{rect["height"]}'
+        self.command("grim", "-g", crop, str(path))
+        return path
+
+    def pointer_reply(self, expected):
+        ready, _, _ = select.select([self.pointer.stdout], [], [], 5)
+        if not ready or self.pointer.stdout.readline().strip() != expected:
+            raise RuntimeError(f"Wayland virtual pointer did not acknowledge {expected!r}")
+
+    def pointer_action(self, action, x, y):
+        rect = self.rectangle()
+        display = self.display
+        x += rect["x"] - display["x"]
+        y += rect["y"] - display["y"]
+        self.pointer.stdin.write(f'{action} {x} {y} {display["width"]} {display["height"]}\n')
+        self.pointer.stdin.flush()
+        self.pointer_reply("done")
+
+    def click(self, x, y):
+        self.pointer_action("move", x, y)
+        time.sleep(.12)
+        self.pointer_action("down", x, y)
+        time.sleep(.08)
+        self.pointer_action("up", x, y)
+
+    def key(self, key):
+        *modifiers, name = key.split("+")
+        # Wait for the active client to receive this invocation's keymap.
+        chord = ["wtype", "-s", "250"]
+        for modifier in modifiers:
+            chord.extend(("-M", modifier))
+        chord.extend(("-k", name))
+        for modifier in reversed(modifiers):
+            chord.extend(("-m", modifier))
+        self.command(*chord, "-s", "50")
+
+    def type(self, text, delay="15"):
+        self.command("wtype", "-s", "250", "-d", delay, "--", text)
+
+
+def native_window(app, env, output, backend, size=WINDOW_SIZE, pointer_client=None):
+    if backend == "wayland":
+        return WaylandWindow(app, env, output, size, pointer_client)
+    return NativeWindow(app, env, output, size)
+
+
 def read_capture(output, name="wire.log"):
     path = output / name
     return path.read_bytes() if path.exists() else b""
 
 
-def exercise(app, app_name, env, output, switch_image=False):
-    desktop = NativeWindow(app, env, output)
-    command, window, screenshot = desktop.command, desktop.window, desktop.screenshot
+def exercise(app, app_name, env, output, switch_image=False, backend="x11", pointer_client=None):
+    desktop = native_window(app, env, output, backend, pointer_client=pointer_client)
+    screenshot = desktop.screenshot
 
     def read_wire():
         return read_capture(output)
@@ -390,12 +524,12 @@ def exercise(app, app_name, env, output, switch_image=False):
 
     if app_name == "aether":
         # Open an ordinary local terminal and launch the fixture shell through it.
-        command("xdotool", "key", "--clearmodifiers", "ctrl+shift+t")
+        desktop.key("ctrl+shift+t")
         time.sleep(1.25)
         launch = ["env", *(f"{key}={env[key]}" for key in ("CODEX_HOME", "NO_PROXY", "no_proxy")),
                   env["SHELL"]]
-        command("xdotool", "type", "--clearmodifiers", "--delay", "2", shlex.join(launch))
-        command("xdotool", "key", "Return")
+        desktop.type(shlex.join(launch), delay="2")
+        desktop.key("Return")
     (output / "calibrate").touch()
     wait_for((output / "calibrated").is_file, "PTY calibration", app)
     markers = wait_for(lambda: visible_colors("calibration", MARKS, True), "calibration pixels", app)
@@ -448,15 +582,15 @@ def exercise(app, app_name, env, output, switch_image=False):
         desktop.click_preview(grid, link, "second-link")
         switches["second"] = wait_for(lambda: active_preview("second-open", SECOND_COLORS, COLORS),
                                       "only the second image visible after its click", app)
-        command("xdotool", "key", "Left")
+        desktop.key("Left")
         switches["first_again"] = wait_for(lambda: active_preview("first-again", COLORS, SECOND_COLORS),
                                            "first image selected again", app)
-        command("xdotool", "key", "Right")
+        desktop.key("Right")
         switches["second_again"] = wait_for(lambda: active_preview("second-again", SECOND_COLORS, COLORS),
                                             "second image selected again", app)
         active_colors, inactive_colors = SECOND_COLORS, COLORS
     offset = len(read_wire())
-    command("xdotool", "windowsize", "--sync", window, "1080", "850")
+    desktop.resize((1080, 850))
 
     def moved():
         return next(image_placements(read_wire()[offset:]), None)
@@ -474,14 +608,14 @@ def exercise(app, app_name, env, output, switch_image=False):
 
     after = wait_for(resized, f"resized sidebar pixels inside {limits!r}", app)
     offset = len(read_wire())
-    command("xdotool", "key", "Escape")
+    desktop.key("Escape")
     delete = f"\x1b_Ga=d,d=I,i={image_id},q=2;".encode()
     wait_for(lambda: delete in read_wire()[offset:], "Codex image deletion", app)
     if switch_image:
         switches["remaining"] = wait_for(lambda: active_preview("remaining", COLORS, SECOND_COLORS),
                                          "only the first tab visible after closing the second", app)
         offset = len(read_wire())
-        command("xdotool", "key", "Escape")
+        desktop.key("Escape")
         wait_for(lambda: delete in read_wire()[offset:], "remaining Codex image deletion", app)
     closed = wait_for(lambda: visible_colors("closed", active_colors + inactive_colors, False),
                       "all sidebar pixels removed", app)
@@ -489,15 +623,15 @@ def exercise(app, app_name, env, output, switch_image=False):
     offset = len(read_wire())
     # Leave the sidebar chooser, then exit from the empty composer. Ctrl+D
     # avoids racing its asynchronously filtered slash-command list.
-    command("xdotool", "key", "Escape")
+    desktop.key("Escape")
     time.sleep(.2)
-    command("xdotool", "key", "--clearmodifiers", "ctrl+d")
+    desktop.key("ctrl+d")
     wait_for(lambda: (output / "codex-exited").is_file() and LEAVE_ALT_SCREEN in read_wire()[offset:],
              "Codex exit and alternate-screen release", app)
     primary = wait_for(lambda: visible_colors("primary-returned", primary_color, True),
                        "restored primary screen pixels", app)
-    command("xdotool", "type", "--clearmodifiers", "--delay", "15", PRIMARY_INPUT)
-    command("xdotool", "key", "Return")
+    desktop.type(PRIMARY_INPUT)
+    desktop.key("Return")
     received = output / "primary-input.txt"
     wait_for(lambda: received.is_file() and received.read_text() == PRIMARY_INPUT + "\n",
              "keyboard input received by the originating PTY", app)
@@ -508,7 +642,8 @@ def exercise(app, app_name, env, output, switch_image=False):
             "primary_restored": primary, "primary_input_received": True}
 
 
-def check_sessions(base, app_name, binary, output, codex, mode, ember_renderer, split=None):
+def check_sessions(base, app_name, binary, output, codex, mode, ember_renderer,
+                   split=None, backend="x11", pointer_client=None):
     output.mkdir(mode=0o700)
     with base.LoopbackResponses() as first_server, base.LoopbackResponses() as second_server:
         first, second = output / "first", output / "second"
@@ -527,14 +662,19 @@ def check_sessions(base, app_name, binary, output, codex, mode, ember_renderer, 
             launcher.write_text("#!/bin/sh\nexec " + shlex.join(command) + "\n")
             launcher.chmod(0o700)
             app_env["SHELL"] = str(launcher)
-        with native_app(app_name, binary, output, app_env, work, mode, ember_renderer) as (app, env):
+        if split == "stacked":
+            initial, resized = STACKED_SIZE, STACKED_RESIZED
+        elif split:
+            initial, resized = SPLIT_SIZE, SPLIT_RESIZED
+        else:
+            initial = WINDOW_SIZE
+        initial_config = initial if backend == "wayland" else WINDOW_SIZE
+        with native_app(app_name, binary, output, app_env, work, mode, ember_renderer,
+                        backend, initial_config) as (app, env):
             if split:
-                initial, resized = (
-                    (STACKED_SIZE, STACKED_RESIZED) if split == "stacked" else (SPLIT_SIZE, SPLIT_RESIZED)
-                )
-                desktop = NativeWindow(app, env, output, initial)
+                desktop = native_window(app, env, output, backend, initial, pointer_client)
                 return exercise_panes(desktop, app_name, first, second, profiles, split, initial, resized)
-            desktop = NativeWindow(app, env, output)
+            desktop = native_window(app, env, output, backend, pointer_client=pointer_client)
             return exercise_sessions(desktop, app_name, first, second, profiles)
 
 
@@ -581,7 +721,11 @@ def open_session_preview(desktop, app_name, directory, label, active, inactive, 
             return link_position(grid, row, col + 5, desktop.screenshot(f"{label}-link"),
                                  require_underline=True)
 
-    point = wait_for(painted_preview_link, f"{label} painted Codex preview link", app)
+    wait_for(painted_preview_link, f"{label} painted Codex preview link", app)
+    # A just-painted Codex link can be replaced by a fuller frame on startup.
+    # Sample the link again after the first underline is visible.
+    time.sleep(.4)
+    point = wait_for(painted_preview_link, f"{label} settled Codex preview link", app)
     terminal = json.loads((directory / "terminal.json").read_text())
     if terminal["program"] != f"{app_name}-kitty":
         raise RuntimeError(f"Unexpected {label} frontend PTY identity {terminal!r}")
@@ -648,7 +792,7 @@ def exercise_sessions(desktop, app_name, first, second, profiles):
     capture("first-before-resize", COLORS, SECOND_COLORS)
     resize_offsets = len(read_capture(first)), len(read_capture(second))
     size = (1180, 850)
-    desktop.command("xdotool", "windowsize", "--sync", desktop.window, *map(str, size))
+    desktop.resize(size)
 
     def resized(directory, label, session, offset, active, inactive):
         def moved():
@@ -843,19 +987,27 @@ def main():
     parser.add_argument("--output", required=True, type=Path, help="new evidence directory")
     parser.add_argument("--codex", type=Path, default=shutil.which("codex"))
     parser.add_argument("--responses-fixture", type=Path, default=default_fixture)
+    parser.add_argument("--backend", choices=("x11", "wayland"), default="x11")
+    parser.add_argument("--pointer-client", type=Path, help="native-pointer executable for the Wayland backend")
     parser.add_argument("--mode", default="block", choices=("block", "chat", "unified", "vte"))
     cases = parser.add_mutually_exclusive_group()
     cases.add_argument("--switch-image", action="store_true", help="switch between two Codex image tabs")
     cases.add_argument("--switch-terminal", action="store_true",
                        help="switch and resize two native terminal tabs running independent Codex sessions")
     cases.add_argument("--split-terminal", dest="split", action="store_const", const="side-by-side",
-                       help="focus and resize two simultaneously visible native Codex sessions (Xvfb 2560x1200)")
+                       help="focus and resize two simultaneously visible native Codex sessions (2560x1200 output)")
     cases.add_argument("--split-stacked", dest="split", action="store_const", const="stacked",
-                       help="focus and resize two vertically stacked native Codex sessions (Xvfb 1800x1900)")
+                       help="focus and resize two vertically stacked native Codex sessions (1800x1900 output)")
     parser.add_argument("--ember-renderer", default="wgpu", choices=("wgpu", "glow"))
     parser.add_argument("frontends", nargs="+", metavar="NAME=PATH")
     args = parser.parse_args()
-    if os.environ.get("DISPLAY", "").split(":")[-1].split(".")[0] in {"", "0"}:
+    if args.backend == "wayland":
+        if os.environ.get("DISPLAY") or not all(os.environ.get(key) for key in ("WAYLAND_DISPLAY", "SWAYSOCK")):
+            parser.error("launch inside a private native Sway session with Xwayland disabled")
+        if not args.pointer_client or not os.access(args.pointer_client, os.X_OK):
+            parser.error("provide the executable Wayland fixture with --pointer-client")
+        args.pointer_client = args.pointer_client.resolve()
+    elif os.environ.get("DISPLAY", "").split(":")[-1].split(".")[0] in {"", "0"}:
         parser.error("launch inside a private Xvfb session")
     if not args.codex or not os.access(args.codex, os.X_OK):
         parser.error("provide an executable Codex CLI with --codex")
@@ -881,16 +1033,18 @@ def main():
         try:
             if args.switch_terminal or args.split:
                 result.update(check_sessions(base, name, binary, output / name, cli,
-                                             args.mode, args.ember_renderer, split=args.split))
+                                             args.mode, args.ember_renderer, split=args.split,
+                                             backend=args.backend, pointer_client=args.pointer_client))
             else:
                 result.update(check_frontend(base, name, binary, output / name, cli,
-                                             args.mode, args.ember_renderer, args.switch_image))
+                                             args.mode, args.ember_renderer, args.switch_image, args.backend,
+                                             args.pointer_client))
             result["status"] = "pass"
         except (RuntimeError, OSError, subprocess.SubprocessError) as error:
             result.update(status="fail", error=str(error))
         print(name, result["status"], result.get("error", ""), flush=True)
         results[name] = result
-    summary = {"codex": version, "mode": args.mode, "frontends": results}
+    summary = {"codex": version, "mode": args.mode, "backend": args.backend, "frontends": results}
     if "ember" in targets:
         summary["ember_renderer"] = args.ember_renderer
     (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
