@@ -72,13 +72,16 @@ enum MarginOrigin {
     WideGap,
 }
 
-/// Provenance of the final physical cell at a soft-wrap boundary.
+/// Provenance at a physical soft-wrap boundary.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WrapMargin {
     #[default]
     Unknown,
     WrittenSpace,
     SyntheticGap,
+    /// A width change physically padded or clipped this source row. The
+    /// resulting soft wrap is valid for display but cannot join file paths.
+    Resized,
 }
 
 /// Reversible footprint of a glyph whose presentation can change as bytes arrive.
@@ -88,6 +91,7 @@ pub(crate) struct PrintCheckpoint {
     colors: SmallVec<[Color; 4]>,
     annotations: Option<Arc<RowAnnotations>>,
     margin_origin: MarginOrigin,
+    resized_wrap: Option<usize>,
 }
 
 pub(crate) struct WrapCheckpoint {
@@ -241,6 +245,8 @@ pub struct TerminalGrid {
     row_ids: Vec<RawRowId>,
     identity_revision: u64,
     margin_origin: Vec<MarginOrigin>,
+    // Some(n) records a resized wrap source with n fully rewritten prefix cells.
+    resized_wrap_boundaries: Vec<Option<usize>>,
     // Allocate the row table on first colored output, and allocate cells only
     // for rows with explicit decoration. The base cell stays 16 bytes.
     underline_colors: Vec<Option<Vec<Color>>>,
@@ -264,6 +270,7 @@ impl TerminalGrid {
             row_ids: vec![RawRowId::UNTRACKED; rows],
             identity_revision: 1,
             margin_origin: vec![MarginOrigin::VirginDefault; rows],
+            resized_wrap_boundaries: Vec::new(),
             underline_colors: Vec::new(),
             annotations: Vec::new(),
             capture_revision: 0,
@@ -362,6 +369,9 @@ impl TerminalGrid {
         self.row_changes.fill(self.capture_revision);
         self.last_row_change = self.capture_revision;
         self.margin_origin.fill(MarginOrigin::Unknown);
+        for rewritten in self.resized_wrap_boundaries.iter_mut().flatten() {
+            *rewritten = 0;
+        }
         self.underline_colors = Vec::new();
         self.annotations = Vec::new();
         &mut self.cells
@@ -511,6 +521,7 @@ impl TerminalGrid {
             colors,
             annotations: self.row_annotations(row).cloned(),
             margin_origin: self.margin_origin[row],
+            resized_wrap: self.resized_wrap_boundaries.get(row).copied().flatten(),
         }
     }
 
@@ -530,6 +541,9 @@ impl TerminalGrid {
             *slot = checkpoint.annotations;
         }
         self.margin_origin[row] = checkpoint.margin_origin;
+        if let Some(resized) = self.resized_wrap_boundaries.get_mut(row) {
+            *resized = checkpoint.resized_wrap;
+        }
     }
 
     pub(crate) fn checkpoint_wrap(&self, row: usize) -> WrapCheckpoint {
@@ -619,17 +633,62 @@ impl TerminalGrid {
         self.raw_row_id(row).unwrap_or(RawRowId::UNTRACKED)
     }
 
-    /// Report a printed space or the gap left by an early double-width wrap.
+    /// Report a printed space, an early double-width gap, or a resized edge.
     pub fn wrap_margin(&self, row: usize) -> WrapMargin {
         if self.row_wrapped.get(row) != Some(&true) {
             return WrapMargin::Unknown;
         }
-        if self.synthetic_margin_gap(row).is_some() {
+        if self
+            .resized_wrap_boundaries
+            .get(row)
+            .is_some_and(Option::is_some)
+        {
+            WrapMargin::Resized
+        } else if self.synthetic_margin_gap(row).is_some() {
             WrapMargin::SyntheticGap
         } else if self[row].last().is_some_and(TerminalCell::is_written_space) {
             WrapMargin::WrittenSpace
         } else {
             WrapMargin::Unknown
+        }
+    }
+
+    pub(crate) fn mark_resized_wrap_boundary(&mut self, row: usize) {
+        self.resized_wrap_boundaries.resize(self.rows, None);
+        self.resized_wrap_boundaries[row] = Some(0);
+    }
+
+    fn mark_resized_wrapped_boundaries(&mut self) {
+        if self.resized_wrap_boundaries.is_empty() && !self.row_wrapped.contains(&true) {
+            return;
+        }
+        self.resized_wrap_boundaries.resize(self.rows, None);
+        for (resized, wrapped) in self
+            .resized_wrap_boundaries
+            .iter_mut()
+            .zip(&self.row_wrapped)
+        {
+            if *wrapped || resized.is_some() {
+                *resized = Some(0);
+            }
+        }
+    }
+
+    fn record_resized_wrap_rewrite(&mut self, row: usize, columns: Range<usize>) {
+        let Some(resized) = self.resized_wrap_boundaries.get_mut(row) else {
+            return;
+        };
+        if let Some(prefix) = *resized {
+            if columns.start <= prefix {
+                let end = columns.end.max(prefix);
+                *resized = (end < self.cols).then_some(end);
+            }
+        }
+    }
+
+    fn invalidate_resized_wrap_rewrite(&mut self, row: usize) {
+        if let Some(Some(prefix)) = self.resized_wrap_boundaries.get_mut(row) {
+            *prefix = 0;
         }
     }
 
@@ -749,6 +808,7 @@ impl TerminalGrid {
         blank: TerminalCell,
         policy: AsciiOverwritePolicy,
     ) -> (&mut [TerminalCell], Range<usize>) {
+        self.record_resized_wrap_rewrite(row, columns.clone());
         let changed = self.expanded_wide_span(row, columns.clone());
         let target = match policy {
             AsciiOverwritePolicy::SharedScreen => {
@@ -913,6 +973,8 @@ impl TerminalGrid {
             }
             *self.get_mut(row, col + 1) = continuation;
         }
+        let painted = 1 + usize::from(width == 2 && col + 1 < self.cols);
+        self.record_resized_wrap_rewrite(row, col..col + painted);
     }
 
     pub(crate) fn archive_row(
@@ -953,8 +1015,10 @@ impl TerminalGrid {
             self.row_annotations(row).cloned(),
         );
         line.set_raw_row_id(self.row_id(row));
-        if allow_margin && self.synthetic_margin_gap(row).is_some() {
-            line.set_synthetic_margin_gap(true);
+        match self.wrap_margin(row) {
+            WrapMargin::SyntheticGap if allow_margin => line.set_synthetic_margin_gap(true),
+            WrapMargin::Resized => line.mark_uncertain_reference_boundary(),
+            _ => {}
         }
         line
     }
@@ -972,7 +1036,11 @@ impl TerminalGrid {
         let mut line =
             ScrollbackLine::compress_with_style(&self[row], self.row_wrapped[row], true, scratch);
         line.set_raw_row_id(self.row_id(row));
-        line.set_synthetic_margin_gap(self.synthetic_margin_gap(row).is_some());
+        match self.wrap_margin(row) {
+            WrapMargin::SyntheticGap => line.set_synthetic_margin_gap(true),
+            WrapMargin::Resized => line.mark_uncertain_reference_boundary(),
+            _ => {}
+        }
         line
     }
 
@@ -1012,6 +1080,9 @@ impl TerminalGrid {
         mut cell: TerminalCell,
         underline: Color,
     ) {
+        if columns == (0..self.cols) {
+            self.record_resized_wrap_rewrite(row, columns.clone());
+        }
         cell.flags.clear_cell_contents();
         if cell.character == ' ' {
             if self.track_printed_spaces {
@@ -1148,6 +1219,7 @@ impl TerminalGrid {
                 || self.rectangular_copy_fits(source_row, source.clone(), target_row, target_col)
         );
         let target = target_col..target_col + source.len();
+        self.invalidate_resized_wrap_rewrite(target_row);
         let affected = self.expanded_wide_span(target_row, target.clone());
         let text_columns = self.rectangular_text_columns(source_row, source.clone());
         let source_annotations = self.row_annotations(source_row).cloned();
@@ -1377,6 +1449,9 @@ impl TerminalGrid {
         if !self.annotations.is_empty() {
             self.annotations[rows.clone()].fill(None);
         }
+        if !self.resized_wrap_boundaries.is_empty() {
+            self.resized_wrap_boundaries[rows.clone()].fill(None);
+        }
         self.margin_origin[rows].fill(Self::new_margin_origin(blank));
     }
 
@@ -1484,6 +1559,10 @@ impl TerminalGrid {
             if move_wraps {
                 self.row_wrapped.copy_within(source.clone(), target);
             }
+            if !self.resized_wrap_boundaries.is_empty() {
+                self.resized_wrap_boundaries
+                    .copy_within(source.clone(), target);
+            }
             self.row_ids.copy_within(source, target);
         }
         if !slid {
@@ -1524,6 +1603,7 @@ impl TerminalGrid {
         if row >= self.rows || col >= self.cols {
             return;
         }
+        self.invalidate_resized_wrap_rewrite(row);
         self.mark_row_changed(row);
         self.margin_origin[row] = MarginOrigin::Unknown;
         let start = row * self.cols;
@@ -1540,6 +1620,7 @@ impl TerminalGrid {
         if row >= self.rows || col >= self.cols {
             return;
         }
+        self.invalidate_resized_wrap_rewrite(row);
         self.mark_row_changed(row);
         self.margin_origin[row] = MarginOrigin::Unknown;
         let start = row * self.cols;
@@ -1641,6 +1722,7 @@ impl TerminalGrid {
                 self.erase_wide_pair_touching(row, col, blank);
             }
         }
+        self.invalidate_resized_wrap_rewrite(row);
         let line = self.row_cells_mut(row, col..self.cols);
         line.copy_within(..line.len() - count, count);
         line[..count].fill(blank);
@@ -1673,6 +1755,7 @@ impl TerminalGrid {
                 self.erase_wide_pair_touching(row, col + count, blank);
             }
         }
+        self.invalidate_resized_wrap_rewrite(row);
         let line = self.row_cells_mut(row, col..self.cols);
         line.copy_within(count.., 0);
         let retained = line.len() - count;
@@ -1687,6 +1770,9 @@ impl TerminalGrid {
         let end = cols.end.min(self.cols);
         if row >= self.rows || cols.start >= end {
             return;
+        }
+        if cols.start == 0 && end == self.cols {
+            self.record_resized_wrap_rewrite(row, 0..end);
         }
         let right_partner = end < self.cols && self.get(row, end - 1).flags.wide();
         // Adjacent malformed leads and wide blanks can change the flags that
@@ -1721,6 +1807,7 @@ impl TerminalGrid {
     pub fn fill_cells(&mut self, cell: TerminalCell) {
         self.cells_mut().fill(cell);
         self.margin_origin.fill(Self::new_margin_origin(cell));
+        self.resized_wrap_boundaries.clear();
     }
 
     /// 是否为空
@@ -1737,6 +1824,7 @@ impl TerminalGrid {
             self.last_row_change = self.capture_revision;
             self.scroll_origins_revision = 0;
         }
+        let width_changed = self.cols != new_cols;
         let mut new_cells = vec![default_cell; new_rows * new_cols];
         let copy_rows = self.rows.min(new_rows);
         let copy_cols = self.cols.min(new_cols);
@@ -1746,7 +1834,7 @@ impl TerminalGrid {
             new_cells[dst_start..dst_start + copy_cols]
                 .copy_from_slice(&self.cells[src_start..src_start + copy_cols]);
         }
-        if self.cols != new_cols {
+        if width_changed {
             let blank_origin = Self::new_margin_origin(default_cell);
             let mut origins = vec![blank_origin; new_rows];
             if new_cols < self.cols {
@@ -1775,6 +1863,9 @@ impl TerminalGrid {
         let mut new_wrapped = vec![false; new_rows];
         new_wrapped[..copy_rows].copy_from_slice(&self.row_wrapped[..copy_rows]);
         self.row_wrapped = new_wrapped;
+        if !self.resized_wrap_boundaries.is_empty() {
+            self.resized_wrap_boundaries.resize(new_rows, None);
+        }
         let mut new_row_ids = vec![RawRowId::UNTRACKED; new_rows];
         new_row_ids[..copy_rows].copy_from_slice(&self.row_ids[..copy_rows]);
         self.row_ids = new_row_ids;
@@ -1794,6 +1885,9 @@ impl TerminalGrid {
         }
         self.rows = new_rows;
         self.cols = new_cols;
+        if width_changed {
+            self.mark_resized_wrapped_boundaries();
+        }
         self.bump_identity_revision();
     }
 
@@ -1877,6 +1971,7 @@ impl std::ops::Index<usize> for TerminalGrid {
 impl std::ops::IndexMut<usize> for TerminalGrid {
     fn index_mut(&mut self, row: usize) -> &mut [TerminalCell] {
         self.mark_row_changed(row);
+        self.invalidate_resized_wrap_rewrite(row);
         self.margin_origin[row] = MarginOrigin::Unknown;
         if let Some(colors) = self.underline_colors.get_mut(row) {
             *colors = None;

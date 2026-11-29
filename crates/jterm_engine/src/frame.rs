@@ -93,6 +93,13 @@ pub struct Row {
     pub cells: Arc<[TerminalCell]>,
     pub wrapped: bool,
 }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct WrapProvenance {
+    pub(crate) synthetic_gaps: u128,
+    pub(crate) resized_boundaries: u128,
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub struct CellFrame {
     stamp: AdmittedStamp,
@@ -101,7 +108,7 @@ pub struct CellFrame {
     cursor: Cursor,
     cursor_blink: bool,
     reverse_video: bool,
-    synthetic_margin_gaps: u128,
+    wrap_provenance: WrapProvenance,
     underline_colors: Option<UnderlineRows>,
     hyperlinks: Option<HyperlinkResources>,
     annotations: Option<AnnotationRows>,
@@ -328,7 +335,7 @@ pub struct Delta {
     pub rows: Vec<(usize, Row)>,
     cursor_blink: Option<bool>,
     reverse_video: Option<bool>,
-    synthetic_margin_gaps: Option<u128>,
+    wrap_provenance: Option<WrapProvenance>,
     underline_colors: Vec<(usize, Arc<[UnderlineColorRun]>)>,
     hyperlinks: HyperlinkDelta,
     paint_colors: Option<Option<Arc<ColorState>>>,
@@ -351,7 +358,7 @@ impl Delta {
             rows,
             cursor_blink: None,
             reverse_video: None,
-            synthetic_margin_gaps: None,
+            wrap_provenance: None,
             underline_colors: Vec::new(),
             hyperlinks: HyperlinkDelta::Inherit,
             paint_colors: None,
@@ -431,28 +438,35 @@ impl CellFrame {
             cursor,
             cursor_blink: false,
             reverse_video: false,
-            synthetic_margin_gaps: 0,
+            wrap_provenance: WrapProvenance::default(),
             underline_colors,
             hyperlinks: None,
             paint_colors: None,
             annotations: None,
         })
     }
-    pub(crate) fn with_synthetic_margin_gaps(mut self, gaps: u128) -> Self {
-        self.synthetic_margin_gaps = gaps;
+    pub(crate) fn with_wrap_provenance(mut self, provenance: WrapProvenance) -> Self {
+        self.wrap_provenance = provenance;
         self
     }
 
-    pub(crate) fn synthetic_margin_gaps(&self) -> u128 {
-        self.synthetic_margin_gaps
+    pub(crate) fn wrap_provenance(&self) -> WrapProvenance {
+        self.wrap_provenance
     }
 
-    /// Provenance stamped with the captured row; raw frame constructors carry no synthetic proof.
+    /// Provenance stamped with the captured row. Raw constructors carry no wrap proof.
     pub fn wrap_margin(&self, row: usize) -> WrapMargin {
         let Some(line) = self.rows.get(row).filter(|line| line.wrapped) else {
             return WrapMargin::Unknown;
         };
-        if row < u128::BITS as usize && self.synthetic_margin_gaps & (1 << row) != 0 {
+        let bit = if row < u128::BITS as usize {
+            1 << row
+        } else {
+            0
+        };
+        if self.wrap_provenance.resized_boundaries & bit != 0 {
+            WrapMargin::Resized
+        } else if self.wrap_provenance.synthetic_gaps & bit != 0 {
             WrapMargin::SyntheticGap
         } else if line
             .cells
@@ -568,7 +582,7 @@ impl CellFrame {
             cursor,
             cursor_blink: self.cursor_blink,
             reverse_video: self.reverse_video,
-            synthetic_margin_gaps: self.synthetic_margin_gaps,
+            wrap_provenance: self.wrap_provenance,
             underline_colors: self.shared_underline_rows(),
             hyperlinks: self.shared_hyperlinks(),
             annotations: self.shared_annotations(),
@@ -726,7 +740,7 @@ impl CellFrame {
         delta.paint_colors = Some(next.paint_colors.clone());
         delta.cursor_blink = Some(next.cursor_blink);
         delta.reverse_video = Some(next.reverse_video);
-        delta.synthetic_margin_gaps = Some(next.synthetic_margin_gaps);
+        delta.wrap_provenance = Some(next.wrap_provenance);
         if self.shares_paint_rows(next) {
             return Ok(delta);
         }
@@ -797,7 +811,7 @@ impl CellFrame {
 
     fn shares_paint_rows(&self, next: &Self) -> bool {
         Arc::ptr_eq(&self.rows, &next.rows)
-            && self.synthetic_margin_gaps == next.synthetic_margin_gaps
+            && self.wrap_provenance == next.wrap_provenance
             && same_shared_table(&self.underline_colors, &next.underline_colors)
             && same_shared_table(&self.annotations, &next.annotations)
     }
@@ -805,14 +819,16 @@ impl CellFrame {
     fn changed_rows<'a>(&'a self, next: &'a Self) -> impl Iterator<Item = (usize, &'a Row)> + 'a {
         let same_underlines = same_shared_table(&self.underline_colors, &next.underline_colors);
         let same_annotations = same_shared_table(&self.annotations, &next.annotations);
-        let changed_gaps = self.synthetic_margin_gaps ^ next.synthetic_margin_gaps;
+        let changed_margins = (self.wrap_provenance.synthetic_gaps
+            ^ next.wrap_provenance.synthetic_gaps)
+            | (self.wrap_provenance.resized_boundaries ^ next.wrap_provenance.resized_boundaries);
         self.rows
             .iter()
             .zip(next.rows.iter())
             .enumerate()
             .filter(move |(index, (before, after))| {
                 before != after
-                    || (*index < u128::BITS as usize && changed_gaps & (1 << index) != 0)
+                    || (*index < u128::BITS as usize && changed_margins & (1 << index) != 0)
                     || (!same_underlines
                         && !same_underline_runs(
                             self.underline_row(*index),
@@ -888,7 +904,7 @@ impl CellFrame {
         }) {
             return Err(Error::Bounds);
         }
-        let synthetic_margin_gaps = delta.synthetic_margin_gaps.unwrap_or_else(|| {
+        let wrap_provenance = delta.wrap_provenance.unwrap_or_else(|| {
             let replaced = delta.rows.iter().fold(0, |mask, (row, _)| {
                 if *row < u128::BITS as usize {
                     mask | (1 << row)
@@ -896,7 +912,12 @@ impl CellFrame {
                     mask
                 }
             });
-            self.synthetic_margin_gaps & !replaced
+            // A raw delta supplies neither evidence of a gap nor proof that a
+            // previously resized boundary became safe to join.
+            WrapProvenance {
+                synthetic_gaps: self.wrap_provenance.synthetic_gaps & !replaced,
+                resized_boundaries: self.wrap_provenance.resized_boundaries,
+            }
         });
         let rows: Arc<[Row]> = if edited.is_empty() {
             self.shared_rows()
@@ -975,7 +996,7 @@ impl CellFrame {
             cursor: delta.cursor,
             cursor_blink: delta.cursor_blink.unwrap_or(self.cursor_blink),
             reverse_video: delta.reverse_video.unwrap_or(self.reverse_video),
-            synthetic_margin_gaps,
+            wrap_provenance,
             paint_colors: delta
                 .paint_colors
                 .as_ref()

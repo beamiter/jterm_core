@@ -4,7 +4,7 @@ use jterm_engine::{
     protocol_state::ProtocolState,
     screen::{ScreenState, VerticalMotion},
     terminal::Terminal,
-    RawRowId, WrapMargin,
+    RawRowId, TerminalCell, WrapMargin,
 };
 
 const MARKERS: [&str; 4] = ["AAAA1111", "BBBB2222", "CCCC3333", "DDDD4444"];
@@ -62,9 +62,9 @@ fn frost_opt_in_reports_discard_and_preserves_only_rows_that_survive() {
 fn frost_opt_in_keeps_other_resize_policies() {
     for (alternate, rows, cols) in [
         (false, 2, 8),
+        (false, 2, 7),
+        (false, 4, 7),
         (false, 5, 8),
-        (true, 2, 7),
-        (true, 4, 7),
         (true, 4, 8),
     ] {
         let make_screen = || {
@@ -157,11 +157,21 @@ fn frost_opt_in_moves_wrap_provenance_with_its_original_rows() {
 
 #[test]
 fn frost_opt_in_continues_native_narrow_and_wide_deferred_wraps() {
-    for (cursor, rows, expected_source, expected_continuation) in
-        [(0, 2, 0, 1), (3, 2, 0, 1), (3, 5, 3, 4)]
-    {
+    for (cursor, rows, cols, expected_source, expected_continuation) in [
+        (0, 2, 8, 0, 1),
+        (3, 2, 8, 0, 1),
+        (3, 5, 8, 3, 4),
+        (0, 4, 6, 0, 1),
+        (0, 4, 10, 0, 1),
+        (3, 2, 7, 0, 1),
+        (3, 2, 10, 0, 1),
+        (3, 5, 10, 3, 4),
+    ] {
         for wide in [false, true] {
             let mut screen = ScreenState::new_frost_legacy(4, 8);
+            screen.grid[0][0].character = 'P';
+            screen.grid[1][0].character = 'Q';
+            let primary = screen.grid.row_ids().to_vec();
             screen.enter_alternate_screen(true, true, &ProtocolState::default());
             screen.cursor_row = cursor;
             let printed = if wide {
@@ -187,13 +197,20 @@ fn frost_opt_in_continues_native_narrow_and_wide_deferred_wraps() {
                 ));
             }
             let source_id = screen.grid.row_ids()[cursor];
-            let source = screen.grid[cursor].to_vec();
+            let mut source = screen.grid[cursor].to_vec();
+            source.resize(cols, TerminalCell::default());
+            if wide && cols == 7 {
+                source[6] = TerminalCell::default();
+            }
             assert!(screen.pending_wrap);
             let cursor_col = screen.cursor_col;
 
-            let effect = screen.resize_frost_legacy_with_alternate_cursor_gravity(rows, 8);
+            let effect = screen.resize_frost_legacy_with_alternate_cursor_gravity(rows, cols);
+            let discard = cursor.saturating_sub(rows - 1);
+            assert_eq!(effect.discarded_alternate_top, discard);
             assert!(effect.geometry.transferred.is_empty());
-            assert_eq!(screen.cursor_col, cursor_col);
+            assert_eq!(screen.cursor_col, cursor_col.min(cols - 1));
+            assert_eq!(screen.grid.row_ids()[cursor - discard], source_id);
             let mut next = GraphicWrite::new(
                 GraphicProfile::FrostLegacy,
                 &screen,
@@ -224,9 +241,69 @@ fn frost_opt_in_continues_native_narrow_and_wide_deferred_wraps() {
             ));
             assert_eq!(screen.grid.row_ids()[expected_source], source_id);
             assert_eq!(&screen.grid[expected_source], &source);
+            if cols != 8 {
+                assert_eq!(
+                    screen.grid.wrap_margin(expected_source),
+                    WrapMargin::Resized
+                );
+                let archived = screen.grid.archive_frost_legacy_row(expected_source);
+                assert_eq!(archived.raw_row_id(), source_id);
+                assert!(archived.has_uncertain_reference_boundary());
+            }
             assert_eq!(screen.grid[expected_continuation][0].character, 'X');
             assert!(!screen.pending_wrap);
+            screen.leave_alternate_screen(true);
+            assert_eq!(screen.grid.row_ids()[..2], primary[..2]);
+            assert_eq!(screen.grid[0][0].character, 'P');
+            assert_eq!(screen.grid[1][0].character, 'Q');
         }
+    }
+}
+
+#[test]
+fn frost_marks_existing_wrapped_rows_until_their_contents_are_replaced() {
+    for cols in [6, 10] {
+        let mut screen = ScreenState::new_frost_legacy(5, 8);
+        screen.enter_alternate_screen(true, true, &ProtocolState::default());
+        screen.cursor_row = 2;
+        screen
+            .write_frost_legacy_ascii_in_row(b"ABCDEFGH", true)
+            .unwrap();
+        assert!(screen.take_pending_wrap(true));
+        assert_eq!(
+            screen.frost_legacy_vertical_cursor_motion(VerticalMotion::Wrap),
+            None
+        );
+        screen.write_frost_legacy_ascii_in_row(b"X", true).unwrap();
+        let source = screen.grid.row_ids()[2];
+        assert_eq!(screen.grid.wrap_margin(2), WrapMargin::Unknown);
+        assert!(!screen.pending_wrap);
+
+        let change = screen.resize_frost_legacy_with_alternate_cursor_gravity(3, cols);
+        assert_eq!(change.discarded_alternate_top, 1);
+        assert_eq!(screen.grid.row_ids()[1], source);
+        assert_eq!(screen.grid.wrap_margin(1), WrapMargin::Resized);
+        screen.resize_frost_legacy_with_alternate_cursor_gravity(4, cols);
+        assert_eq!(screen.grid.wrap_margin(1), WrapMargin::Resized);
+
+        screen.cursor_row = 1;
+        screen.cursor_col = cols - 1;
+        screen.write_frost_legacy_ascii_in_row(b"Z", true).unwrap();
+        assert_eq!(screen.grid.wrap_margin(1), WrapMargin::Resized);
+
+        screen.set_cursor_position(2, 1);
+        screen
+            .write_frost_legacy_ascii_in_row(&b"freshprint"[..cols], true)
+            .unwrap();
+        assert!(screen.take_pending_wrap(true));
+        assert_eq!(
+            screen.frost_legacy_vertical_cursor_motion(VerticalMotion::Wrap),
+            None
+        );
+        assert_eq!(screen.grid.row_ids()[1], source);
+        assert_eq!(screen.grid.wrap_margin(1), WrapMargin::Unknown);
+        let fresh = screen.grid.archive_frost_legacy_row(1);
+        assert!(!fresh.has_uncertain_reference_boundary());
     }
 }
 

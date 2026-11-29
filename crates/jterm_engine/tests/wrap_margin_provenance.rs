@@ -7,6 +7,83 @@ use jterm_engine::{
 };
 
 #[test]
+fn hosted_physical_resize_publishes_unresolved_wraps_until_the_row_is_rewritten() {
+    for cols in [6, 10] {
+        let mut terminal = Terminal::new(4, 8).unwrap();
+        terminal.feed(b"ABCDEFGHX").unwrap();
+        assert_eq!(
+            terminal.frame().unwrap().wrap_margin(0),
+            WrapMargin::Unknown
+        );
+        terminal.resize(4, cols).unwrap();
+        let resized = terminal.frame().unwrap();
+        assert_eq!(resized.wrap_margin(0), WrapMargin::Resized);
+        assert_eq!(resized.wrap_margin(1), WrapMargin::Unknown);
+
+        let raw = Delta::new(
+            resized.stamp(),
+            Stamp {
+                revision: resized.stamp().revision + 1,
+                ..resized.stamp()
+            },
+            resized.cursor(),
+            vec![(0, resized.rows()[0].clone())],
+        );
+        let limits = Limits {
+            max_rows: 4,
+            max_cols: cols,
+            max_cells: 4 * cols,
+        };
+        assert_eq!(
+            resized.apply(&raw, limits).unwrap().wrap_margin(0),
+            WrapMargin::Resized
+        );
+
+        terminal.feed(b"\x1b[2;1H").unwrap();
+        let moved = terminal.frame().unwrap();
+        assert_eq!(moved.wrap_margin(0), WrapMargin::Resized);
+        assert_eq!(
+            resized.apply(&resized.delta_to(&moved).unwrap(), limits),
+            Ok(moved.clone())
+        );
+
+        terminal.feed(b"\x1b[H").unwrap();
+        terminal.feed(&b"freshprintX"[..cols + 1]).unwrap();
+        let fresh = terminal.frame().unwrap();
+        assert_eq!(fresh.wrap_margin(0), WrapMargin::Unknown);
+        assert_eq!(
+            moved.apply(&moved.delta_to(&fresh).unwrap(), limits),
+            Ok(fresh)
+        );
+    }
+}
+
+#[test]
+fn hosted_reflow_keeps_known_seams_and_marks_actual_old_width_wraps() {
+    let mut terminal = Terminal::new(4, 8).unwrap();
+    terminal.enable_primary_reflow();
+    terminal.feed(b"ABCDEFGHIJK").unwrap();
+    terminal.resize(4, 6).unwrap();
+    assert!(terminal.frame().unwrap().rows()[0].wrapped);
+    assert_eq!(
+        terminal.frame().unwrap().wrap_margin(0),
+        WrapMargin::Unknown
+    );
+
+    let mut terminal = Terminal::new(4, 8).unwrap();
+    terminal.feed(b"\x1b[?1049hABCDEFGH").unwrap();
+    terminal.resize(4, 10).unwrap();
+    assert_eq!(
+        terminal.frame().unwrap().wrap_margin(0),
+        WrapMargin::Unknown
+    );
+    terminal.feed(b"X").unwrap();
+    let alt = terminal.frame().unwrap();
+    assert_eq!(alt.rows()[1].cells[0].character, 'X');
+    assert_eq!(alt.wrap_margin(0), WrapMargin::Resized);
+}
+
+#[test]
 fn hosted_margin_proof_survives_published_delta_and_cursor_reuse() {
     let mut terminal = Terminal::new(3, 8).unwrap();
     terminal.resize(3, 6).unwrap();

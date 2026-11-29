@@ -414,6 +414,36 @@ mod tests {
         assert_eq!(h.replies, b"\x1b[I\x1b[I");
     }
     #[test]
+    fn alternate_width_resize_keeps_the_native_wide_lead_in_cursor_reports() {
+        for (rows, cols, row, col) in [(4, 10, 4, 7), (2, 10, 2, 7), (2, 6, 2, 6)] {
+            let mut host = Host::new();
+            host.screen = ScreenState::new_frost_legacy(4, 8);
+            host.screen
+                .enter_alternate_screen(true, true, &host.protocol);
+            host.screen.cursor_row = 3;
+            host.screen.cursor_col = 6;
+            host.screen.write_frost_legacy_char_in_row('界', 2, true);
+            assert!(host.screen.pending_wrap);
+
+            host.screen
+                .resize_frost_legacy_with_alternate_cursor_gravity(rows, cols);
+            execute(&mut host, &[1], b"1", 'w', None, b"$");
+            assert_eq!(
+                crate::semantics::frost_legacy_cursor_position_reply(
+                    host.screen.cursor_row,
+                    host.screen.cursor_col,
+                    false,
+                ),
+                format!("\x1b[{row};{col}R").as_bytes()
+            );
+            assert_eq!(
+                host.replies,
+                format!("\x1bP1$u{row};{col};1;@;@;H;0;2;@;BBBB\x1b\\").as_bytes()
+            );
+        }
+    }
+
+    #[test]
     fn actual_row_mutations_and_rep_steps_are_executed_before_each_callback() {
         let mut h = Host::new();
         h.screen.cursor_row = 0;

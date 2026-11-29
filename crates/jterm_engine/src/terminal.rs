@@ -3,7 +3,10 @@
 use crate::{
     colors::{ColorState, TerminalDefaultColors},
     command_blocks::{CommandBlock, CommandBlocks},
-    frame::{underline_color_at, CellFrame, Cursor, Limits, Row, Screen, Stamp, UnderlineRows},
+    frame::{
+        underline_color_at, CellFrame, Cursor, Limits, Row, Screen, Stamp, UnderlineRows,
+        WrapProvenance,
+    },
     graphemes::{self, MAX_CLUSTER_BYTES},
     grid::{PrintCheckpoint, TerminalGrid, WrapCheckpoint},
     history_reflow::{
@@ -26,7 +29,7 @@ use crate::{
     },
     semantics::{self, Dispatch, Effect, Effects, UnderlinePen},
     titles::TitleState,
-    Color, HyperlinkId, RawRowId, RowClusters, ScrollbackLine, UnderlineColorRun,
+    Color, HyperlinkId, RawRowId, RowClusters, ScrollbackLine, UnderlineColorRun, WrapMargin,
 };
 #[cfg(test)]
 use std::time::Duration;
@@ -2159,10 +2162,20 @@ impl Terminal {
     /// Bits identify live rows whose final physical cell was skipped when a
     /// wide glyph wrapped early. Read alongside the matching paint frame.
     pub fn live_margin_gaps(&self) -> u128 {
+        self.live_wrap_provenance().synthetic_gaps
+    }
+
+    fn live_wrap_provenance(&self) -> WrapProvenance {
         let grid = &self.vt.screen.grid;
-        (0..grid.rows())
-            .filter(|&row| grid.synthetic_margin_gap(row).is_some())
-            .fold(0, |gaps, row| gaps | (1 << row))
+        let mut provenance = WrapProvenance::default();
+        for row in 0..grid.rows() {
+            match grid.wrap_margin(row) {
+                WrapMargin::SyntheticGap => provenance.synthetic_gaps |= 1 << row,
+                WrapMargin::Resized => provenance.resized_boundaries |= 1 << row,
+                WrapMargin::Unknown | WrapMargin::WrittenSpace => {}
+            }
+        }
+        provenance
     }
 
     /// Newest-relative history pagination, oldest-to-newest within each page.
@@ -3830,7 +3843,7 @@ impl Terminal {
             Screen::Primary
         };
         let grid = &self.vt.screen.grid;
-        let synthetic_margin_gaps = self.live_margin_gaps();
+        let wrap_provenance = self.live_wrap_provenance();
         let capture_row = |index| Row {
             cells: Arc::from(&grid[index][..]),
             wrapped: grid.row_wrapped[index],
@@ -3863,7 +3876,7 @@ impl Terminal {
                 && frame.rows().len() == grid.row_wrapped.len()
                 && grid.captured_rows_unchanged_after(last_observation)
                 && same_wraps
-                && frame.synthetic_margin_gaps() == synthetic_margin_gaps
+                && frame.wrap_provenance() == wrap_provenance
         });
         if let Some(previous) = unchanged_paint {
             debug_assert!(previous.rows().iter().enumerate().all(|(row, old)| {
@@ -4021,7 +4034,7 @@ impl Terminal {
         )
         .map_err(|e| format!("{e:?}"))?
         .with_annotations(annotations)
-        .with_synthetic_margin_gaps(synthetic_margin_gaps);
+        .with_wrap_provenance(wrap_provenance);
         let hyperlinks = self
             .hyperlinks
             .as_ref()
