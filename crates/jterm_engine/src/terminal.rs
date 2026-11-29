@@ -3802,6 +3802,7 @@ impl Terminal {
             Screen::Primary
         };
         let grid = &self.vt.screen.grid;
+        let synthetic_margin_gaps = self.live_margin_gaps();
         let capture_row = |index| Row {
             cells: Arc::from(&grid[index][..]),
             wrapped: grid.row_wrapped[index],
@@ -3834,6 +3835,7 @@ impl Terminal {
                 && frame.rows().len() == grid.row_wrapped.len()
                 && grid.captured_rows_unchanged_after(last_observation)
                 && same_wraps
+                && frame.synthetic_margin_gaps() == synthetic_margin_gaps
         });
         if let Some(previous) = unchanged_paint {
             debug_assert!(previous.rows().iter().enumerate().all(|(row, old)| {
@@ -3990,7 +3992,8 @@ impl Terminal {
             previous,
         )
         .map_err(|e| format!("{e:?}"))?
-        .with_annotations(annotations);
+        .with_annotations(annotations)
+        .with_synthetic_margin_gaps(synthetic_margin_gaps);
         let hyperlinks = self
             .hyperlinks
             .as_ref()

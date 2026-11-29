@@ -98,6 +98,9 @@ impl GraphicWrite {
                 1 => {
                     self.phase = 2;
                     if screen.prepare_character_width(self.width, self.autowrap) {
+                        if self.width == 2 {
+                            screen.grid.prepare_native_wrap_margin(screen.cursor_row);
+                        }
                         return Some(GraphicStep::Wrap);
                     }
                 }

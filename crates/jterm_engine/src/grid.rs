@@ -67,8 +67,18 @@ pub struct UnderlineColorRun {
 enum MarginOrigin {
     /// A newly allocated right cell with exact default attributes.
     VirginDefault,
+    PendingWideGap,
     Unknown,
     WideGap,
+}
+
+/// Provenance of the final physical cell at a soft-wrap boundary.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WrapMargin {
+    #[default]
+    Unknown,
+    WrittenSpace,
+    SyntheticGap,
 }
 
 /// Reversible footprint of a glyph whose presentation can change as bytes arrive.
@@ -609,6 +619,30 @@ impl TerminalGrid {
         self.raw_row_id(row).unwrap_or(RawRowId::UNTRACKED)
     }
 
+    /// Report a printed space or the gap left by an early double-width wrap.
+    pub fn wrap_margin(&self, row: usize) -> WrapMargin {
+        if self.row_wrapped.get(row) != Some(&true) {
+            return WrapMargin::Unknown;
+        }
+        if self.synthetic_margin_gap(row).is_some() {
+            WrapMargin::SyntheticGap
+        } else if self[row].last().is_some_and(TerminalCell::is_written_space) {
+            WrapMargin::WrittenSpace
+        } else {
+            WrapMargin::Unknown
+        }
+    }
+
+    pub(crate) fn prepare_native_wrap_margin(&mut self, row: usize) {
+        if matches!(self.margin_origin[row], MarginOrigin::VirginDefault) {
+            self.margin_origin[row] = MarginOrigin::PendingWideGap;
+        }
+    }
+
+    pub(crate) fn native_wrap_margin_pending(&self, row: usize) -> bool {
+        matches!(self.margin_origin[row], MarginOrigin::PendingWideGap)
+    }
+
     /// Record exactly one wrap departure. An ordinary or ambiguous wrap must
     /// not carry an earlier proof through a new logical row relationship.
     pub(crate) fn record_wrap_margin(&mut self, row: usize, col: usize, early_wide: bool) {
@@ -616,7 +650,10 @@ impl TerminalGrid {
             && self.cols >= 2
             && u16::try_from(self.cols).is_ok()
             && col == self.cols - 1
-            && matches!(self.margin_origin[row], MarginOrigin::VirginDefault)
+            && matches!(
+                self.margin_origin[row],
+                MarginOrigin::VirginDefault | MarginOrigin::PendingWideGap
+            )
             && *self.get(row, col) == TerminalCell::default()
         {
             MarginOrigin::WideGap
@@ -732,7 +769,25 @@ impl TerminalGrid {
                 if end < self.cols && self.get(row, end - 1).flags.wide() {
                     *self.get_mut(row, end) = blank;
                 }
-                &mut self[row][col..end]
+                // Preserve a virgin edge before the next wrap when this
+                // legacy prefix write has no row decoration to discard.
+                let dropped_underline = self
+                    .underline_colors
+                    .get_mut(row)
+                    .and_then(Option::take)
+                    .is_some();
+                let dropped_annotations = self
+                    .annotations
+                    .get_mut(row)
+                    .and_then(Option::take)
+                    .is_some();
+                if dropped_underline
+                    || dropped_annotations
+                    || !matches!(self.margin_origin[row], MarginOrigin::VirginDefault)
+                {
+                    self.margin_origin[row] = MarginOrigin::Unknown;
+                }
+                self.row_cells_mut(row, col..end)
             }
         };
         (target, changed)
@@ -917,6 +972,7 @@ impl TerminalGrid {
         let mut line =
             ScrollbackLine::compress_with_style(&self[row], self.row_wrapped[row], true, scratch);
         line.set_raw_row_id(self.row_id(row));
+        line.set_synthetic_margin_gap(self.synthetic_margin_gap(row).is_some());
         line
     }
 
@@ -1664,6 +1720,7 @@ impl TerminalGrid {
     /// Fill the physical grid while preserving row IDs and wrap flags.
     pub fn fill_cells(&mut self, cell: TerminalCell) {
         self.cells_mut().fill(cell);
+        self.margin_origin.fill(Self::new_margin_origin(cell));
     }
 
     /// 是否为空
@@ -1689,6 +1746,31 @@ impl TerminalGrid {
             new_cells[dst_start..dst_start + copy_cols]
                 .copy_from_slice(&self.cells[src_start..src_start + copy_cols]);
         }
+        if self.cols != new_cols {
+            let blank_origin = Self::new_margin_origin(default_cell);
+            let mut origins = vec![blank_origin; new_rows];
+            if new_cols < self.cols {
+                for (row, origin) in origins.iter_mut().take(copy_rows).enumerate() {
+                    // Narrowing changes which old cell is the margin. Only
+                    // a still-virgin blank row proves that new edge unused.
+                    if self.row_wrapped[row]
+                        || !matches!(self.margin_origin[row], MarginOrigin::VirginDefault)
+                        || self[row]
+                            .iter()
+                            .any(|cell| *cell != TerminalCell::default())
+                    {
+                        *origin = MarginOrigin::Unknown;
+                    }
+                }
+            }
+            self.margin_origin = origins;
+        } else {
+            self.margin_origin
+                .resize(new_rows, Self::new_margin_origin(default_cell));
+            if new_rows < self.rows && new_rows > 0 {
+                self.margin_origin[new_rows - 1] = MarginOrigin::Unknown;
+            }
+        }
         self.cells = GridCells::new(new_cells);
         let mut new_wrapped = vec![false; new_rows];
         new_wrapped[..copy_rows].copy_from_slice(&self.row_wrapped[..copy_rows]);
@@ -1708,17 +1790,6 @@ impl TerminalGrid {
                 for row in 0..copy_rows {
                     self.erase_annotations(row, new_cols..self.cols);
                 }
-            }
-        }
-        if self.cols != new_cols {
-            // Width changes invalidate both the old margin coordinate and proof
-            // for the new last cell; do not infer provenance from its value.
-            self.margin_origin = vec![MarginOrigin::Unknown; new_rows];
-        } else {
-            self.margin_origin
-                .resize(new_rows, Self::new_margin_origin(default_cell));
-            if new_rows < self.rows && new_rows > 0 {
-                self.margin_origin[new_rows - 1] = MarginOrigin::Unknown;
             }
         }
         self.rows = new_rows;
@@ -3984,6 +4055,14 @@ impl Default for TerminalCell {
 }
 
 impl TerminalCell {
+    /// A space explicitly drawn into this cell, rather than tab or erase padding.
+    pub fn is_written_space(&self) -> bool {
+        self.character == ' '
+            && !self.flags.wide_continuation()
+            && (self.flags.untracked_drawn_space()
+                || (self.flags.printed_space() && !self.flags.tab_padding()))
+    }
+
     /// Omit trailing padding from a joined logical line. An overline marks
     /// even a space visibly, giving the projected row a cell to paint.
     #[inline]

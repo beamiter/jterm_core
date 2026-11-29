@@ -1232,6 +1232,7 @@ impl ScreenState {
         motion: VerticalMotion,
     ) -> Option<RegionDirection> {
         if motion == VerticalMotion::Wrap {
+            self.record_wrap_margin(false);
             self.grid.row_wrapped[self.cursor_row] = true;
             self.cursor_col = 0;
         } else {
@@ -1301,6 +1302,19 @@ impl ScreenState {
             (column != limit.saturating_sub(1)).then_some((self.cursor_row, column, limit, column));
     }
 
+    fn record_wrap_margin(&mut self, early_wide: bool) {
+        let row = self.cursor_row;
+        let next_row_exists = row + 1 < self.grid.rows();
+        let full_region = self.scroll_region_top == 0
+            && self.scroll_region_bottom == self.grid.rows().saturating_sub(1);
+        let candidate = (early_wide || self.grid.native_wrap_margin_pending(row))
+            && !self.has_partial_horizontal_margins()
+            && full_region
+            && (next_row_exists || self.wrap_scrolls_region());
+        self.grid
+            .record_wrap_margin(row, self.cursor_col, candidate);
+    }
+
     fn vertical_motion_impl(
         &mut self,
         motion: VerticalMotion,
@@ -1318,17 +1332,8 @@ impl ScreenState {
             width: self.grid.row_len(),
         });
         if motion == VerticalMotion::Wrap {
-            let next_row_exists = self.cursor_row + 1 < self.grid.rows();
-            let scrolls = self.wrap_scrolls_region();
-            let full_width = !self.has_partial_horizontal_margins();
-            let full_region = self.scroll_region_top == 0
-                && self.scroll_region_bottom == self.grid.rows().saturating_sub(1);
-            self.grid.record_wrap_margin(
-                self.cursor_row,
-                self.cursor_col,
-                margin_candidate && full_width && full_region && (next_row_exists || scrolls),
-            );
-            self.grid.row_wrapped[self.cursor_row] = full_width;
+            self.record_wrap_margin(margin_candidate);
+            self.grid.row_wrapped[self.cursor_row] = !self.has_partial_horizontal_margins();
         }
         let direction = self.advance_vertical_cursor(motion);
         if motion == VerticalMotion::Wrap {
@@ -1439,7 +1444,7 @@ impl ScreenState {
         self.current_hyperlink = HyperlinkId::NONE;
         let cleared_rows = clear.then(|| {
             let blank = self.create_blank_cell();
-            self.grid.cells_mut().fill(blank);
+            self.grid.fill_cells(blank);
             self.cursor_row = 0;
             self.cursor_col = 0;
             0..self.grid.rows()

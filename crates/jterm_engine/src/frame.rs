@@ -1,7 +1,7 @@
 //! Immutable raw-cell paint values and their referenced style metadata.
 use crate::{
     colors::ColorState,
-    grid::{Color, CursorShape, TerminalCell, UnderlineColorRun},
+    grid::{Color, CursorShape, TerminalCell, UnderlineColorRun, WrapMargin},
     hyperlink::{resolve_resource, retain_resources, HyperlinkResources},
     row_annotations::RowAnnotations,
     HyperlinkId, RowClusters,
@@ -101,6 +101,7 @@ pub struct CellFrame {
     cursor: Cursor,
     cursor_blink: bool,
     reverse_video: bool,
+    synthetic_margin_gaps: u128,
     underline_colors: Option<UnderlineRows>,
     hyperlinks: Option<HyperlinkResources>,
     annotations: Option<AnnotationRows>,
@@ -327,6 +328,7 @@ pub struct Delta {
     pub rows: Vec<(usize, Row)>,
     cursor_blink: Option<bool>,
     reverse_video: Option<bool>,
+    synthetic_margin_gaps: Option<u128>,
     underline_colors: Vec<(usize, Arc<[UnderlineColorRun]>)>,
     hyperlinks: HyperlinkDelta,
     paint_colors: Option<Option<Arc<ColorState>>>,
@@ -349,6 +351,7 @@ impl Delta {
             rows,
             cursor_blink: None,
             reverse_video: None,
+            synthetic_margin_gaps: None,
             underline_colors: Vec::new(),
             hyperlinks: HyperlinkDelta::Inherit,
             paint_colors: None,
@@ -428,12 +431,40 @@ impl CellFrame {
             cursor,
             cursor_blink: false,
             reverse_video: false,
+            synthetic_margin_gaps: 0,
             underline_colors,
             hyperlinks: None,
             paint_colors: None,
             annotations: None,
         })
     }
+    pub(crate) fn with_synthetic_margin_gaps(mut self, gaps: u128) -> Self {
+        self.synthetic_margin_gaps = gaps;
+        self
+    }
+
+    pub(crate) fn synthetic_margin_gaps(&self) -> u128 {
+        self.synthetic_margin_gaps
+    }
+
+    /// Provenance stamped with the captured row; raw frame constructors carry no synthetic proof.
+    pub fn wrap_margin(&self, row: usize) -> WrapMargin {
+        let Some(line) = self.rows.get(row).filter(|line| line.wrapped) else {
+            return WrapMargin::Unknown;
+        };
+        if row < u128::BITS as usize && self.synthetic_margin_gaps & (1 << row) != 0 {
+            WrapMargin::SyntheticGap
+        } else if line
+            .cells
+            .last()
+            .is_some_and(TerminalCell::is_written_space)
+        {
+            WrapMargin::WrittenSpace
+        } else {
+            WrapMargin::Unknown
+        }
+    }
+
     pub fn stamp(&self) -> Stamp {
         self.stamp.into()
     }
@@ -537,6 +568,7 @@ impl CellFrame {
             cursor,
             cursor_blink: self.cursor_blink,
             reverse_video: self.reverse_video,
+            synthetic_margin_gaps: self.synthetic_margin_gaps,
             underline_colors: self.shared_underline_rows(),
             hyperlinks: self.shared_hyperlinks(),
             annotations: self.shared_annotations(),
@@ -694,6 +726,7 @@ impl CellFrame {
         delta.paint_colors = Some(next.paint_colors.clone());
         delta.cursor_blink = Some(next.cursor_blink);
         delta.reverse_video = Some(next.reverse_video);
+        delta.synthetic_margin_gaps = Some(next.synthetic_margin_gaps);
         if self.shares_paint_rows(next) {
             return Ok(delta);
         }
@@ -718,7 +751,7 @@ impl CellFrame {
         Ok(delta)
     }
 
-    /// Indices of rows whose cells, wrapping, underline colors, or annotations
+    /// Indices of rows whose cells, wrapping, margin provenance or decorations
     /// changed. Uses the same stream/revision/layout checks as `delta_to`,
     /// without constructing a delta or cloning row/resource metadata.
     #[inline]
@@ -764,6 +797,7 @@ impl CellFrame {
 
     fn shares_paint_rows(&self, next: &Self) -> bool {
         Arc::ptr_eq(&self.rows, &next.rows)
+            && self.synthetic_margin_gaps == next.synthetic_margin_gaps
             && same_shared_table(&self.underline_colors, &next.underline_colors)
             && same_shared_table(&self.annotations, &next.annotations)
     }
@@ -771,12 +805,14 @@ impl CellFrame {
     fn changed_rows<'a>(&'a self, next: &'a Self) -> impl Iterator<Item = (usize, &'a Row)> + 'a {
         let same_underlines = same_shared_table(&self.underline_colors, &next.underline_colors);
         let same_annotations = same_shared_table(&self.annotations, &next.annotations);
+        let changed_gaps = self.synthetic_margin_gaps ^ next.synthetic_margin_gaps;
         self.rows
             .iter()
             .zip(next.rows.iter())
             .enumerate()
             .filter(move |(index, (before, after))| {
                 before != after
+                    || (*index < u128::BITS as usize && changed_gaps & (1 << index) != 0)
                     || (!same_underlines
                         && !same_underline_runs(
                             self.underline_row(*index),
@@ -852,6 +888,16 @@ impl CellFrame {
         }) {
             return Err(Error::Bounds);
         }
+        let synthetic_margin_gaps = delta.synthetic_margin_gaps.unwrap_or_else(|| {
+            let replaced = delta.rows.iter().fold(0, |mask, (row, _)| {
+                if *row < u128::BITS as usize {
+                    mask | (1 << row)
+                } else {
+                    mask
+                }
+            });
+            self.synthetic_margin_gaps & !replaced
+        });
         let rows: Arc<[Row]> = if edited.is_empty() {
             self.shared_rows()
         } else {
@@ -929,6 +975,7 @@ impl CellFrame {
             cursor: delta.cursor,
             cursor_blink: delta.cursor_blink.unwrap_or(self.cursor_blink),
             reverse_video: delta.reverse_video.unwrap_or(self.reverse_video),
+            synthetic_margin_gaps,
             paint_colors: delta
                 .paint_colors
                 .as_ref()
