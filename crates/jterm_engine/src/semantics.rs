@@ -1393,6 +1393,42 @@ fn handle_sgr(
     underline_color: Option<&mut Color>,
     extended: bool,
 ) {
+    handle_sgr_background(
+        screen,
+        params,
+        colon_flags,
+        |color| effects.push(Effect::GlobalBackground(color)),
+        underline_color,
+        extended,
+    );
+}
+
+/// The hosted owner keeps background rendition in its immutable frame and
+/// does not consume the native GlobalBackground notification.
+pub(crate) fn apply_hosted_sgr(
+    screen: &mut ScreenState,
+    params: &[u16],
+    colon_flags: &[bool],
+    underline: Option<&mut UnderlinePen>,
+) {
+    handle_sgr_background(
+        screen,
+        params,
+        colon_flags,
+        |_| {},
+        underline.map(|pen| &mut pen.current),
+        true,
+    );
+}
+
+fn handle_sgr_background(
+    screen: &mut ScreenState,
+    params: &[u16],
+    colon_flags: &[bool],
+    mut background_changed: impl FnMut(Color),
+    underline_color: Option<&mut Color>,
+    extended: bool,
+) {
     // DECSCA is independent of Ember's visual rendition reset by SGR 0.
     let preserve_protection = screen.current_flags.protected();
     let mut rendition = Rendition {
@@ -1440,7 +1476,7 @@ fn handle_sgr(
             _ => rendition.apply(param, extended),
         };
         if let Some(color) = background {
-            effects.push(Effect::GlobalBackground(color));
+            background_changed(color);
         }
         i = next;
     }

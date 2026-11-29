@@ -3056,6 +3056,22 @@ impl Terminal {
                 self.print_ascii(bytes);
                 return Ok(());
             }
+            Event::Csi {
+                params,
+                colon_flags,
+                private_prefix: None,
+                intermediates,
+                final_byte: b'm',
+                ..
+            } if intermediates.is_empty() => {
+                semantics::apply_hosted_sgr(
+                    &mut self.vt.screen,
+                    params,
+                    colon_flags,
+                    self.underline_pen.as_mut(),
+                );
+                return Ok(());
+            }
             _ => {}
         }
         let osc = match event {
