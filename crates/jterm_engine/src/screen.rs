@@ -2252,6 +2252,55 @@ impl ScreenState {
         count: usize,
         protocol: &ProtocolState,
     ) {
+        if protocol.modes().contains(&1045) && protocol.modes().contains(&7) {
+            let mut remaining = count.saturating_sub(usize::from(self.pending_wrap));
+            self.pending_wrap = false;
+            let margins = self.horizontal_margins();
+            let left = if self.cursor_col < margins.start {
+                0
+            } else {
+                margins.start
+            };
+            let right = margins.end - 1;
+            let before_wrap = self.cursor_col - left;
+            if remaining <= before_wrap {
+                self.cursor_col -= remaining;
+                return;
+            }
+            remaining -= before_wrap + 1;
+            let top = self.scroll_region_top;
+            let bottom = self.scroll_region_bottom;
+            let started_above = self.cursor_row < top;
+            if self.cursor_row == top {
+                self.cursor_row = bottom;
+            } else if self.cursor_row != 0 {
+                self.cursor_row -= 1;
+            } else {
+                // Upstream steps to a negative row here. Keep the physical corner.
+                self.cursor_col = left;
+                return;
+            }
+            let width = right - left + 1;
+            if started_above {
+                let position = self.cursor_row * width + width - 1;
+                let position = position.saturating_sub(remaining);
+                self.cursor_row = position / width;
+                self.cursor_col = left + position % width;
+            } else {
+                // A start below the region first traverses into it. Once the
+                // top is crossed, every whole rectangle is an identical cycle.
+                let position = (self.cursor_row - top) * width + width - 1;
+                let position = if remaining <= position {
+                    position - remaining
+                } else {
+                    let cycle = (bottom - top + 1) * width;
+                    cycle - 1 - (remaining - position - 1) % cycle
+                };
+                self.cursor_row = top + position / width;
+                self.cursor_col = left + position % width;
+            }
+            return;
+        }
         if !protocol.modes().contains(&45) || !protocol.modes().contains(&7) {
             self.move_cursor_backward(count);
             return;

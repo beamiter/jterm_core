@@ -2563,7 +2563,7 @@ impl Terminal {
                 return;
             }
             42 => self.vt.screen.national_replacement_mode = set,
-            1 | 9 | 12 | 25 | 45 | 66 | 67 | 1000 | 1002..=1007 | 1015 | 2004 => (),
+            1 | 9 | 12 | 25 | 45 | 66 | 67 | 1000 | 1002..=1007 | 1015 | 1045 | 2004 => (),
             1016 if self.vt.protocol.modes().supports_pixel_mouse() => (),
             _ => {
                 self.unsupported();

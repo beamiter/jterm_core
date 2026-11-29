@@ -768,6 +768,14 @@ fn dispatch_local_with_rendition(
                     };
                     format!("\x1b[?69;{state}$y")
                 }
+                Some(b'?') if hosted && mode == 1045 => {
+                    let state = if protocol.modes().contains(&1045) {
+                        1
+                    } else {
+                        2
+                    };
+                    format!("\x1b[?1045;{state}$y")
+                }
                 Some(b'?') => format!(
                     "\x1b[?{};{}$y",
                     mode,
@@ -1717,6 +1725,7 @@ fn reset_local_attributes(screen: &mut ScreenState, protocol: &mut ProtocolState
     protocol.modes_mut().insert(25);
     protocol.modes_mut().insert(7);
     protocol.modes_mut().remove(&45);
+    protocol.modes_mut().remove(&1045);
     set_cursor_style(screen, protocol, 7);
     screen.pending_wrap = false;
 }
