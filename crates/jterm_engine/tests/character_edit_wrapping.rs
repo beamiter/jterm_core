@@ -108,7 +108,7 @@ fn insert_mode_preserves_partial_continuations_and_other_rows_on_print() {
 }
 
 #[test]
-fn rejected_character_edits_outside_horizontal_margins_are_true_noops() {
+fn rejected_character_edits_outside_horizontal_margins_leave_the_grid_unchanged() {
     for position in [b"\x1b[1;1H".as_slice(), b"\x1b[1;8H", b"\x1b[1;8HZ"] {
         for command in [
             b"\x1b[@".as_slice(),
@@ -120,7 +120,15 @@ fn rejected_character_edits_outside_horizontal_margins_are_true_noops() {
             terminal.feed(position).unwrap();
             let before = terminal.frame().unwrap();
             terminal.feed(command).unwrap();
-            assert_eq!(terminal.frame().unwrap(), before);
+            let after = terminal.frame().unwrap();
+            if before.cursor().pending_wrap && command.ends_with(b"@") {
+                let mut cursor = before.cursor();
+                cursor.pending_wrap = false;
+                assert_eq!(after.rows(), before.rows());
+                assert_eq!(after.cursor(), cursor);
+            } else {
+                assert_eq!(after, before);
+            }
         }
     }
 }

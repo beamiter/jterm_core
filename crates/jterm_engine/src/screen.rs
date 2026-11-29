@@ -2498,6 +2498,12 @@ impl ScreenState {
     }
 
     fn edit_characters(&mut self, count: usize, insert: bool, hosted: bool) -> Option<RowMutation> {
+        if hosted && insert && self.pending_wrap {
+            // XTerm ICH consumes the latch even when the margin guard rejects
+            // the cell edit. DCH retains its no-op cursor policy.
+            self.materialize_hosted_cursor_column();
+            self.pending_wrap = false;
+        }
         let row = self.cursor_row;
         let col = if hosted {
             crate::cursor_report::hosted_cursor_column(self)
@@ -3293,4 +3299,17 @@ mod native_wide_cursor_handoff_tests {
             (1, 5, false)
         );
     }
+}
+
+#[cfg(test)]
+#[test]
+fn native_ich_margin_noop_retains_its_original_cursor_latch() {
+    let mut screen = ScreenState::new(4, 8);
+    screen.set_horizontal_margin_mode(true);
+    assert!(screen.set_horizontal_margins(3, 6));
+    screen.cursor_col = 7;
+    screen.pending_wrap = true;
+    assert!(screen.insert_characters(1).is_none());
+    assert_eq!(screen.cursor_col, 7);
+    assert!(screen.pending_wrap);
 }
