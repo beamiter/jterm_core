@@ -78,21 +78,22 @@ pub(crate) fn prepare_column_index(
     protocol: &crate::protocol_state::ProtocolState,
 ) -> Option<ColumnEdit> {
     let cols = screen.grid.cols();
-    if cols == 0 || screen.cursor_col >= cols {
+    let column = screen.physical_cursor_column();
+    if column >= cols {
         return None;
     }
     let margins = screen.horizontal_margins();
     let left = margins.start;
     let right = margins.end - 1;
-    if backward && screen.cursor_col != left {
-        if screen.cursor_col == 0 {
+    if backward && column != left {
+        if column == 0 {
             return None;
         }
         screen.move_cursor_backward_with_wrap(1, protocol);
         return None;
     }
-    if !backward && screen.cursor_col != right {
-        if screen.cursor_col + 1 >= cols {
+    if !backward && column != right {
+        if column + 1 >= cols {
             return None;
         }
         screen.move_cursor_forward(1);
@@ -105,6 +106,10 @@ pub(crate) fn prepare_column_index(
         || screen.cursor_row > bottom
     {
         return None;
+    }
+    if !backward && column != screen.cursor_col {
+        // The shift moves the wide lead away from the latched physical edge.
+        screen.materialize_hosted_cursor_column();
     }
     Some(ColumnEdit {
         next_row: top,

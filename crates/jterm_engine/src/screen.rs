@@ -1278,6 +1278,14 @@ impl ScreenState {
         }
     }
 
+    pub(crate) fn physical_cursor_column(&self) -> usize {
+        if self.is_hosted {
+            crate::cursor_report::hosted_cursor_column(self)
+        } else {
+            self.cursor_col
+        }
+    }
+
     fn vertical_motion_impl(
         &mut self,
         motion: VerticalMotion,
