@@ -3322,17 +3322,18 @@ impl Terminal {
                 return Ok(());
             }
             Event::Csi {
+                raw_params,
                 params,
                 colon_flags,
                 private_prefix: None,
                 intermediates,
                 final_byte: b'm',
-                ..
             } if intermediates.is_empty() => {
                 semantics::apply_hosted_sgr(
                     &mut self.vt.screen,
                     params,
                     colon_flags,
+                    raw_params,
                     self.underline_pen.as_mut(),
                 );
                 return Ok(());

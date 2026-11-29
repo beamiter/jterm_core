@@ -1390,6 +1390,44 @@ fn parse_sgr_semicolon_color(params: &[u16], i: usize) -> Option<(Color, usize)>
     }
 }
 
+fn hosted_semicolon_color(params: &[u16], raw: &[u8], i: usize) -> (Option<Color>, usize) {
+    let Some(&mode) = params.get(i + 1) else {
+        return (None, i + 1);
+    };
+    let count = match mode {
+        2 => 3,
+        5 => 1,
+        // Unknown modes own their selector, leaving later SGR commands alone.
+        _ => return (None, i + 2),
+    };
+    let start = i + 2;
+    let end = (start + count).min(params.len());
+    let operands = &params[start..end];
+    // Numeric zero and absent trailing operands are valid. An explicit
+    // empty field normalizes to zero in the parser, but rejects this color.
+    if operands.iter().any(|&value| value > 255)
+        || (operands.contains(&0)
+            && raw
+                .split(|&byte| matches!(byte, b';' | b':'))
+                .skip(start)
+                .take(operands.len())
+                .any(<[u8]>::is_empty))
+    {
+        return (None, end);
+    }
+    let value = |index| operands.get(index).copied().unwrap_or(0) as u8;
+    let color = match mode {
+        2 => Color::Rgb(value(0), value(1), value(2)),
+        _ => Color::Indexed(value(0)),
+    };
+    (Some(color), end)
+}
+
+enum SemicolonColorPolicy<'a> {
+    Native { reject_range: bool },
+    Hosted(&'a [u8]),
+}
+
 const ANSI_COLORS: [Color; 8] = [
     Color::Black,
     Color::Red,
@@ -1511,7 +1549,9 @@ fn handle_sgr(
         |color| effects.push(Effect::GlobalBackground(color)),
         underline_color,
         extended,
-        reject_semicolon_color_range,
+        SemicolonColorPolicy::Native {
+            reject_range: reject_semicolon_color_range,
+        },
     );
 }
 
@@ -1521,6 +1561,7 @@ pub(crate) fn apply_hosted_sgr(
     screen: &mut ScreenState,
     params: &[u16],
     colon_flags: &[bool],
+    raw_params: &[u8],
     underline: Option<&mut UnderlinePen>,
 ) {
     handle_sgr_background(
@@ -1530,7 +1571,7 @@ pub(crate) fn apply_hosted_sgr(
         |_| {},
         underline.map(|pen| &mut pen.current),
         true,
-        true,
+        SemicolonColorPolicy::Hosted(raw_params),
     );
 }
 
@@ -1541,11 +1582,15 @@ fn handle_sgr_background(
     mut background_changed: impl FnMut(Color),
     underline_color: Option<&mut Color>,
     extended: bool,
-    reject_semicolon_color_range: bool,
+    semicolon_colors: SemicolonColorPolicy<'_>,
 ) {
     // DECSCA is independent of Ember's visual rendition reset by SGR 0.
     let preserve_protection = screen.current_flags.protected();
     let ignore_basic_subparameters = screen.is_hosted();
+    let (hosted_bytes, reject_semicolon_color_range) = match semicolon_colors {
+        SemicolonColorPolicy::Hosted(raw) => (Some(raw), true),
+        SemicolonColorPolicy::Native { reject_range } => (None, reject_range),
+    };
     let mut rendition = Rendition {
         foreground: &mut screen.current_fg,
         background: &mut screen.current_bg,
@@ -1584,21 +1629,29 @@ fn handle_sgr_background(
                 sgr_colon_color(&params[i + 1..next])
                     .and_then(|color| rendition.color(param, color))
             }
-            38 | 48 | 58 => parse_sgr_semicolon_color(params, i).and_then(|(color, last)| {
-                // Complete invalid colors still consume their operands so
-                // later SGR parameters keep their ordinary interpretation.
-                next = last + 1;
-                if reject_semicolon_color_range
-                    && matches!(param, 38 | 48)
-                    && params[i + 2..=last]
-                        .iter()
-                        .any(|component| *component > 255)
-                {
-                    None
+            38 | 48 | 58 => {
+                if let (38 | 48, Some(raw)) = (param, hosted_bytes) {
+                    let (color, end) = hosted_semicolon_color(params, raw, i);
+                    next = end;
+                    color.and_then(|color| rendition.color(param, color))
                 } else {
-                    rendition.color(param, color)
+                    parse_sgr_semicolon_color(params, i).and_then(|(color, last)| {
+                        // Complete invalid colors still consume their operands so
+                        // later SGR parameters keep their ordinary interpretation.
+                        next = last + 1;
+                        if reject_semicolon_color_range
+                            && matches!(param, 38 | 48)
+                            && params[i + 2..=last]
+                                .iter()
+                                .any(|component| *component > 255)
+                        {
+                            None
+                        } else {
+                            rendition.color(param, color)
+                        }
+                    })
                 }
-            }),
+            }
             // In Hosted mode the unsupported group owns its parent too.
             // A later semicolon still starts a new rendition command.
             _ if ignore_basic_subparameters && group_end > i + 1 => None,

@@ -219,6 +219,46 @@ fn hosted_ignores_unsupported_basic_colon_groups_without_consuming_the_next_comm
 }
 
 #[test]
+fn hosted_distinguishes_absent_color_operands_from_empty_fields() {
+    use Color::{Blue, Green, Indexed, Rgb, Yellow};
+    for (sgr, foreground, background) in [
+        ("38;2", Rgb(0, 0, 0), Yellow),
+        ("38;2;31", Rgb(31, 0, 0), Yellow),
+        ("38;2;31;44", Rgb(31, 44, 0), Yellow),
+        ("38;2;0;0;0", Rgb(0, 0, 0), Yellow),
+        ("38;5", Indexed(0), Yellow),
+        ("48;2;9", Blue, Rgb(9, 0, 0)),
+        ("48;5", Blue, Indexed(0)),
+        ("38;2;", Blue, Yellow),
+        ("38;2;1;;32", Blue, Yellow),
+        ("38;2;1;2;;32", Green, Yellow),
+        ("38;5;", Blue, Yellow),
+        ("48;2;1;", Blue, Yellow),
+        ("38", Blue, Yellow),
+        ("38;", Blue, Yellow),
+        ("38;0;32", Green, Yellow),
+        ("38;7;32", Green, Yellow),
+        ("38;9", Blue, Yellow),
+    ] {
+        let sequence = format!("\x1b[3;34;43m\x1b[{sgr}mX");
+        for split in 0..=sequence.len() {
+            let mut terminal = Terminal::new(2, 8).unwrap();
+            terminal.feed(&sequence.as_bytes()[..split]).unwrap();
+            terminal.feed(&sequence.as_bytes()[split..]).unwrap();
+            let frame = terminal.frame().unwrap();
+            let cell = frame.rows()[0].cells[0];
+            let mut flags = StyleFlags::default();
+            flags.set_italic(true);
+            assert_eq!(
+                (cell.foreground, cell.background, cell.flags),
+                (foreground, background, flags),
+                "{sgr} split {split}",
+            );
+        }
+    }
+}
+
+#[test]
 fn malformed_colon_groups_cannot_change_existing_style_through_namespaces() {
     for prefix in [b"?".as_slice(), b">", b"=", b"<"] {
         let mut terminal = Terminal::new(2, 8).unwrap();
