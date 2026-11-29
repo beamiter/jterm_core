@@ -339,6 +339,9 @@ pub struct Parser {
     string_carried: bool,
     capture: Option<OpenCapture>,
     ascii_batching: bool,
+    // The hosted terminal admits a REP source after displaying a graphic.
+    // The scanner can retire it when a control does not emit an event.
+    repeat_source: bool,
     bounded: bool,
     apc_bytes: Option<usize>,
     rejected: u64,
@@ -379,12 +382,26 @@ impl Parser {
             string_carried: false,
             capture: None,
             ascii_batching: true,
+            repeat_source: false,
             bounded: false,
             apc_bytes: None,
             rejected: 0,
             csi_buffers: None,
         }
     }
+    pub(crate) fn set_repeat_source(&mut self, available: bool) {
+        self.repeat_source = available;
+    }
+
+    pub(crate) fn has_repeat_source(&self) -> bool {
+        self.repeat_source
+    }
+
+    pub(crate) fn clear_repeat_source_at_ground(&mut self) {
+        // Embedded C0 controls can execute before the CSI itself completes.
+        self.repeat_source &= !matches!(self.state, State::Ground);
+    }
+
     /// A native or hosted terminal can return parser-owned buffers after
     /// dispatch. Public scanner consumers may keep their events normally.
     #[inline]
@@ -608,6 +625,7 @@ impl Parser {
 
     pub fn reset(&mut self) {
         self.state = State::Ground;
+        self.repeat_source = false;
         self.utf8.clear();
         self.replacements = 0;
         self.utf8_expected = 0;
@@ -860,6 +878,7 @@ impl Parser {
                             if self.frost() {
                                 emit!(Event::Boundary);
                             }
+                            self.repeat_source = false;
                             if byte == 0 {
                                 // The ground-state Ember scanner ignores NUL.
                                 at += nul_prefix(&input[at..]);
@@ -1384,6 +1403,7 @@ impl Parser {
                             if self.frost() {
                                 emit!(Event::Boundary);
                             }
+                            self.repeat_source = false;
                             at += 1;
                         }
                         _ => {
@@ -1457,6 +1477,7 @@ impl Parser {
                             if self.frost() {
                                 abandon!(Some(Event::Boundary));
                             }
+                            self.repeat_source = false;
                             continue;
                         }
                         0x1b => {

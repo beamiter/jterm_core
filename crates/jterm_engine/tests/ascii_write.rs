@@ -299,3 +299,53 @@ fn legacy_and_shared_overwrites_read_different_edges_of_existing_split_pairs() {
         assert_eq!(grid[0][3].character, 'B');
     }
 }
+
+#[test]
+fn hosted_rep_requires_an_adjacent_input_graphic() {
+    let cases = [
+        (b"A\x1b[3b".as_slice(), "AAAA    ", 4),
+        (b"A\x1b[2b\x1b[2b", "AAA     ", 3),
+        (b"A\x1b[2bB\x1b[2b", "AAABBB  ", 6),
+        (b"A\x07\x1b[3b", "A       ", 1),
+        (b"A\r\x1b[3b", "A       ", 0),
+        (b"A\x1b[31m\x1b[3b", "A       ", 1),
+        (b"A\x1b]0;title\x1b\\\x1b[3b", "A       ", 1),
+        (b"A\x00\x1b[3b", "A       ", 1),
+        (b"A\x7f\x1b[3b", "A       ", 1),
+        (b"A\x1b[1\x18\x1b[3b", "A       ", 1),
+        (b"A\x1b\x1a\x1b[3b", "A       ", 1),
+        (b"A\x1b[2?m\x1b[3b", "A       ", 1),
+        (b"A\x1b[3\x07b", "AAAA    ", 4),
+        (b"A\x1b[3\rb", "AAA     ", 3),
+        (b"A\x1b[3\x00b", "AAAA    ", 4),
+        (b"A\x1b[1\x1b[3b", "AAAA    ", 4),
+        (b"A\x1b(\x1b[3b", "AAAA    ", 4),
+        (b"A\x1b]0;x\x1b[3b", "AAAA    ", 4),
+        (b"A\x1bP\x1b[3b", "AAAA    ", 4),
+        (b"A\x1b[3;2b", "AAAA    ", 4),
+        (b"A\x1b[3:2b", "AA      ", 2),
+        (b"A\x1b[3;2:4b", "AA      ", 2),
+        (b"A\x1b[?3b\x1b[3b", "A       ", 1),
+        (b"A\x1b[3 b\x1b[3b", "A       ", 1),
+    ];
+    for (input, expected, cursor) in cases {
+        for split in 0..=input.len() {
+            for observe_blocks in [false, true] {
+                let mut terminal = Terminal::new(4, 8).unwrap();
+                if observe_blocks {
+                    terminal.observe_command_blocks();
+                }
+                terminal.feed(&input[..split]).unwrap();
+                terminal.feed(&input[split..]).unwrap();
+                let frame = terminal.frame().unwrap();
+                let line: String = frame.rows()[0]
+                    .cells
+                    .iter()
+                    .map(|cell| cell.character)
+                    .collect();
+                assert_eq!(line, expected, "{input:?} at split {split}");
+                assert_eq!(frame.cursor().col, cursor, "{input:?} at split {split}");
+            }
+        }
+    }
+}

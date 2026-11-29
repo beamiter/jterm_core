@@ -147,6 +147,19 @@ fn controls_end_continuation_and_rep_repeats_the_complete_graphic() {
 }
 
 #[test]
+fn repeated_graphic_accepts_combining_text_without_becoming_a_new_repeat_source() {
+    let packet = "a\x1b[2b\u{301}\x1b[2b";
+    for split in 0..=packet.len() {
+        let mut terminal = terminal(3, 8);
+        terminal.feed(&packet.as_bytes()[..split]).unwrap();
+        terminal.feed(&packet.as_bytes()[split..]).unwrap();
+        let frame = terminal.frame().unwrap();
+        assert_eq!(frame.cursor().col, 3, "split {split}");
+        assert_eq!(frame.cluster_text(0, 2), Some("a\u{301}"), "split {split}");
+    }
+}
+
+#[test]
 fn horizontal_edits_and_resize_move_or_erase_the_matching_cluster() {
     let mut terminal = terminal(4, 8);
     terminal

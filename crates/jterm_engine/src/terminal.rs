@@ -2324,7 +2324,9 @@ impl Terminal {
         if self.extend_grapheme(ch, translated) {
             return false;
         }
-        self.print_cell(ch, translated)
+        let printed = self.print_cell(ch, translated);
+        self.vt.parser.set_repeat_source(printed);
+        printed
     }
 
     fn print_ascii(&mut self, bytes: &[u8]) {
@@ -2457,6 +2459,9 @@ impl Terminal {
     }
 
     fn repeat_print(&mut self, mut count: usize) {
+        if !self.vt.parser.has_repeat_source() {
+            return;
+        }
         let Some(ch) = self.vt.screen.last_printed_char else {
             return;
         };
@@ -2953,6 +2958,12 @@ impl Terminal {
                         self.scroll_rows(direction, count);
                     }
                     (None, b'b') => {
+                        // XTerm uses the default count for REP with subparameters.
+                        let count = if colon_flags.iter().any(|flag| *flag) {
+                            1
+                        } else {
+                            count
+                        };
                         self.repeat_print(count);
                     }
                     _ => return false,
@@ -3027,6 +3038,7 @@ impl Terminal {
             self.cancel_inline_upload();
         }
         if step.rejected_resource {
+            self.vt.parser.set_repeat_source(false);
             if self.hyperlinks.is_some() {
                 self.vt.screen.current_hyperlink = HyperlinkId::NONE;
             }
@@ -3046,17 +3058,13 @@ impl Terminal {
                     self.print(*ch);
                     return Ok(());
                 }
-                Event::Control(9) => {
+                Event::Control(byte @ 9..=13) => {
                     self.finish_grapheme();
-                    self.vt.screen.horizontal_tab();
-                    return Ok(());
-                }
-                Event::Control(byte @ 10..=13) => {
-                    self.finish_grapheme();
-                    if *byte == 13 {
-                        self.vt.screen.carriage_return();
-                    } else {
-                        self.line_feed();
+                    self.vt.parser.clear_repeat_source_at_ground();
+                    match byte {
+                        9 => self.vt.screen.horizontal_tab(),
+                        13 => self.vt.screen.carriage_return(),
+                        _ => self.line_feed(),
                     }
                     return Ok(());
                 }
@@ -3064,6 +3072,13 @@ impl Terminal {
             }
         }
         let result = self.dispatch_event(&event, step.end_offset, source_base, now, replies);
+        // REP consumes the input graphic even though it displays more copies.
+        // Keep the displayed cell available to grapheme continuation.
+        match event {
+            Event::Print(_) | Event::Ascii(_) => {}
+            Event::Control(_) | Event::Boundary => self.vt.parser.clear_repeat_source_at_ground(),
+            _ => self.vt.parser.set_repeat_source(false),
+        }
         self.vt.parser.recycle_csi(event);
         result
     }
