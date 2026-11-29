@@ -74,12 +74,7 @@ fn saved_mouse_groups_and_alternate_aliases_restore_using_live_transitions() {
         b"\x1b[<32;3;2M"
     );
     terminal.feed(b"\x1b[?1002l").unwrap();
-    assert_eq!(
-        terminal
-            .encode_mouse(MouseInput::Release(0), 2, 1, 0)
-            .unwrap(),
-        b"\x1b[<0;3;2m"
-    );
+    assert_eq!(terminal.encode_mouse(MouseInput::Release(0), 2, 1, 0), None);
 }
 
 #[test]
@@ -98,8 +93,5 @@ fn x10_and_vt200_tracking_have_independent_save_slots() {
         MouseTracking::Drag
     );
     terminal.feed(b"\x1b[?1002l").unwrap();
-    assert_eq!(
-        terminal.mouse_report_profile().unwrap().tracking,
-        MouseTracking::PressOnly
-    );
+    assert_eq!(terminal.mouse_report_profile(), None);
 }

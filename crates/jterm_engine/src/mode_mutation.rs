@@ -89,6 +89,25 @@ pub(crate) fn restore_dec_private_modes(
         let Some(bits) = protocol.saved_dec_private_modes[slot] else {
             continue;
         };
+        if profile == SavedDecModeProfile::Hosted
+            && matches!(mode, 9 | 1000 | 1002 | 1003 | 1005 | 1006 | 1015 | 1016)
+        {
+            if let Some((_, &selected)) = modes
+                .iter()
+                .enumerate()
+                .find(|(index, _)| bits & (1u8 << *index) != 0)
+            {
+                // Reapply one effective choice, without a transient off state.
+                result.push((selected, true));
+            } else if matches!(mode, 9 | 1000 | 1002 | 1003) {
+                result.push((mode, false));
+            } else {
+                for &encoding in modes {
+                    result.push((encoding, false));
+                }
+            }
+            continue;
+        }
         for (index, &mode) in modes.iter().enumerate() {
             result.push((mode, bits & (1 << index) != 0));
         }

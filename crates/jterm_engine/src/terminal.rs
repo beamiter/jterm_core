@@ -2556,16 +2556,20 @@ impl Terminal {
         let previous_alternate_scroll = matches!(mode, 1 | 1007 | 9 | 1000 | 1002 | 1003)
             .then(|| self.alternate_scroll_profile());
         let modes = self.vt.protocol.modes_mut();
+        if matches!(mode, 9 | 1000 | 1002 | 1003) {
+            // Tracking is one selection. XTerm resets that selection even
+            // when the reset names a different tracking mode.
+            for tracking in [9, 1000, 1002, 1003] {
+                modes.remove(&tracking);
+            }
+        }
         if set {
-            // Pixel and cell coordinate formats cannot be active together.
-            match mode {
-                1016 => {
-                    for encoding in [1005, 1006, 1015] {
-                        modes.remove(&encoding);
-                    }
+            if matches!(mode, 1005 | 1006 | 1015 | 1016) {
+                // Coordinate encodings are exclusive. A reset below affects
+                // only its matching selection, preserving any newer choice.
+                for encoding in [1005, 1006, 1015, 1016] {
+                    modes.remove(&encoding);
                 }
-                1005 | 1006 | 1015 => modes.remove(&1016),
-                _ => {}
             }
             modes.insert(mode);
         } else {
