@@ -728,6 +728,14 @@ pub fn legacy_backspace_sequence(backarrow_mode: bool, ctrl: bool) -> &'static s
     }
 }
 
+pub(crate) fn legacy_tab_sequence(shift: bool) -> &'static [u8] {
+    if shift {
+        b"\x1b[Z"
+    } else {
+        b"\t"
+    }
+}
+
 /// Toolkit-independent keys in the disambiguation profile.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KittyKey {

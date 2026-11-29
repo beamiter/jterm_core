@@ -1520,7 +1520,8 @@ impl Terminal {
     ) -> Result<Vec<u8>, String> {
         use crate::input::{
             encode_kitty_disambiguated_key, encode_kitty_named_press, legacy_backspace_sequence,
-            legacy_function_key_sequence, xterm_encode_modify_other_keys, Key, KittyKey, Modifiers,
+            legacy_function_key_sequence, legacy_tab_sequence, xterm_encode_modify_other_keys, Key,
+            KittyKey, Modifiers,
         };
         let flags = self.vt.protocol.keyboard_enhancement_flags();
         if flags != 0 && self.vt.protocol.keyboard_enhancement_limit().is_none() {
@@ -1639,11 +1640,7 @@ impl Terminal {
                     .to_vec()
             }
             Key::Tab if !ctrl || (!alt && !modifiers.super_key) => {
-                if shift {
-                    b"\x1b[Z".to_vec()
-                } else {
-                    vec![b'\t']
-                }
+                legacy_tab_sequence(shift).to_vec()
             }
             Key::Character(c) if ctrl => {
                 let c = c.to_ascii_uppercase();

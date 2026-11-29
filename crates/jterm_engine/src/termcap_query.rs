@@ -3,7 +3,10 @@
 //! Replies use the shared color model and keep the order of admitted names.
 
 use crate::{
-    input::{legacy_backspace_sequence, legacy_function_key_sequence, Key, Modifiers},
+    input::{
+        legacy_backspace_sequence, legacy_function_key_sequence, legacy_tab_sequence, Key,
+        Modifiers,
+    },
     protocol_state::ProtocolState,
 };
 use std::borrow::Cow;
@@ -24,16 +27,23 @@ fn color_value(hex_name: &[u8]) -> Option<&'static [u8]> {
     }
 }
 
-// XTerm's unmodified termcap and terminfo names. Host shortcut, keypad,
-// text and non-common enhanced-key profiles are deliberately not advertised.
+// Common XTerm cursor and functional key names. Hosted can also advertise
+// the exact legacy Backspace and Shift+Tab bytes it emits.
 fn keyboard_key(hex_name: &[u8], protocol: &ProtocolState, hosted: bool) -> Option<Key> {
-    if protocol.keyboard_enhancement_flags() & !1 != 0 {
+    let enhancements = protocol.keyboard_enhancement_flags();
+    if enhancements & !1 != 0 {
         return None;
     }
     if hosted
         && (hex_name.eq_ignore_ascii_case(b"6B62") || hex_name.eq_ignore_ascii_case(b"6B6273"))
     {
         return Some(Key::Backspace); // kb / kbs
+    }
+    if hosted
+        && enhancements == 0
+        && (hex_name.eq_ignore_ascii_case(b"6B42") || hex_name.eq_ignore_ascii_case(b"6B636274"))
+    {
+        return Some(Key::Tab); // kB / kcbt are Shift+Tab
     }
     const KEYS: &[(&[u8], Key)] = &[
         (b"6B75", Key::ArrowUp),          // ku
@@ -141,17 +151,23 @@ fn query_with_key_profile(
         reply.push(b'=');
         if let Some(value) = color {
             reply.extend_from_slice(value);
-        } else if key == Some(Key::Backspace) {
-            let sequence = legacy_backspace_sequence(protocol.modes().contains(&67), false);
-            append_hex(&mut reply, sequence.as_bytes());
         } else if let Some(key) = key {
-            let sequence = legacy_function_key_sequence(
-                key,
-                Modifiers::default(),
-                protocol.modes().contains(&1),
-            )
-            .expect("admitted functional key");
-            append_hex(&mut reply, sequence.as_bytes());
+            match key {
+                Key::Backspace => append_hex(
+                    &mut reply,
+                    legacy_backspace_sequence(protocol.modes().contains(&67), false).as_bytes(),
+                ),
+                Key::Tab => append_hex(&mut reply, legacy_tab_sequence(true)),
+                _ => {
+                    let sequence = legacy_function_key_sequence(
+                        key,
+                        Modifiers::default(),
+                        protocol.modes().contains(&1),
+                    )
+                    .expect("admitted functional key");
+                    append_hex(&mut reply, sequence.as_bytes());
+                }
+            }
         }
     }
     if reply.is_empty() {
@@ -181,6 +197,7 @@ mod tests {
         assert_eq!(reply(b"+q636f"), NEGATIVE_TERMCAP_REPLY);
         assert_eq!(reply(b"+q5463"), NEGATIVE_TERMCAP_REPLY); // Tc is not advertised.
         assert_eq!(reply(b"+q544e"), NEGATIVE_TERMCAP_REPLY); // No invented terminal name.
+        assert_eq!(reply(b"+q6B42;6B636274"), NEGATIVE_TERMCAP_REPLY); // Hosted-only Shift+Tab.
     }
     #[test]
     fn unknown_and_malformed_names_stop_after_the_admitted_prefix() {

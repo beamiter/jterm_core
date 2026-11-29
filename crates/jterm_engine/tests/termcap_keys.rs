@@ -58,13 +58,44 @@ fn hosted_key_capabilities_match_actual_unmodified_input_and_preserve_modes() {
 #[test]
 fn unknown_key_names_and_modified_aliases_keep_fixed_negative_policy() {
     let mut terminal = Terminal::new(2, 8).unwrap();
-    for name in ["TN", "name", "kent", "kcbt", "kUP", "kLFT", "kf13"] {
+    for name in ["TN", "name", "kent", "kUP", "kLFT", "kf13"] {
         let query = format!("\x1bP+q{}\x1b\\", hex(name.as_bytes()));
         assert_eq!(
             terminal.feed(query.as_bytes()).unwrap(),
             b"\x1bP0+r\x1b\\",
             "{name}"
         );
+    }
+}
+
+#[test]
+fn hosted_shift_tab_capabilities_follow_the_legacy_keyboard_path() {
+    let query = b"\x1bP+q6b42;6B636274\x1b\\";
+    let answer = b"\x1bP1+r6b42=1B5B5A;6B636274=1B5B5A\x1b\\";
+    for mode in [
+        b"".as_slice(),
+        b"\x1b[?1h",
+        b"\x1b[?66h",
+        b"\x1b[>4;2m\x1b[>4;1f",
+    ] {
+        for split in 0..=query.len() {
+            let mut terminal = Terminal::new(2, 8).unwrap();
+            terminal.enable_native_keyboard_reporting();
+            terminal.feed(mode).unwrap();
+            assert_eq!(
+                terminal.encode_key("Tab", true, false, false).unwrap(),
+                b"\x1b[Z"
+            );
+            let mut reply = terminal.feed(&query[..split]).unwrap();
+            reply.extend(terminal.feed(&query[split..]).unwrap());
+            assert_eq!(reply, answer, "mode={mode:?} split={split}");
+            terminal.feed(b"\x1b[=1u").unwrap();
+            assert_eq!(
+                terminal.encode_key("Tab", true, false, false).unwrap(),
+                b"\x1b[9;2u"
+            );
+            assert_eq!(terminal.feed(query).unwrap(), b"\x1bP0+r\x1b\\");
+        }
     }
 }
 
