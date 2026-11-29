@@ -1535,6 +1535,30 @@ impl ScreenState {
         rows: usize,
         cols: usize,
         transfer_top: usize,
+        allocate_id: impl FnMut() -> RawRowId,
+    ) -> Option<ResizeMutation> {
+        self.resize_geometry_with_transfer(rows, cols, transfer_top, true, allocate_id)
+    }
+
+    /// Retire alternate rows above a clipped cursor without admitting them to
+    /// history. Saved cursor coordinates keep the existing physical clipping.
+    pub(crate) fn resize_alternate_discarding_top(
+        &mut self,
+        rows: usize,
+        cols: usize,
+        discard_top: usize,
+        allocate_id: impl FnMut() -> RawRowId,
+    ) -> Option<ResizeMutation> {
+        debug_assert!(self.is_hosted && self.use_alt_buffer);
+        self.resize_geometry_with_transfer(rows, cols, discard_top, false, allocate_id)
+    }
+
+    fn resize_geometry_with_transfer(
+        &mut self,
+        rows: usize,
+        cols: usize,
+        transfer_top: usize,
+        archive_top: bool,
         mut allocate_id: impl FnMut() -> RawRowId,
     ) -> Option<ResizeMutation> {
         let old_rows = self.grid.rows();
@@ -1559,9 +1583,13 @@ impl ScreenState {
         let hidden_blank = TerminalCell::default();
         let preserve_margin =
             self.scroll_region_top == 0 && self.scroll_region_bottom == old_rows - 1;
-        let transferred = (0..transfer_top)
-            .map(|row| self.capture_archive_row(row, preserve_margin))
-            .collect();
+        let transferred = if archive_top {
+            (0..transfer_top)
+                .map(|row| self.capture_archive_row(row, preserve_margin))
+                .collect()
+        } else {
+            SmallVec::new()
+        };
         self.grid.scroll_up_by(transfer_top, blank);
         self.cursor_row -= transfer_top;
         self.grid.resize(rows, cols, blank);
@@ -1584,7 +1612,8 @@ impl ScreenState {
                 .clear_dangling_wide_at_row_end(row, hidden_blank);
         }
         if let Some(saved) = self.saved_state.as_mut() {
-            saved.row = saved.row.saturating_sub(transfer_top).min(rows - 1);
+            let saved_offset = if archive_top { transfer_top } else { 0 };
+            saved.row = saved.row.saturating_sub(saved_offset).min(rows - 1);
             saved.col = saved.col.min(cols - 1);
         }
         if let Some(saved) = self.inactive_hosted_cursor_save.state.as_mut() {
@@ -3339,5 +3368,43 @@ fn native_ich_margin_noop_retains_its_original_cursor_latch() {
     screen.pending_wrap = true;
     assert!(screen.insert_characters(1).is_none());
     assert_eq!(screen.cursor_col, 7);
+    assert!(screen.pending_wrap);
+}
+
+#[cfg(test)]
+#[test]
+fn alternate_resize_discards_rows_without_compression_or_identity_replacement() {
+    let mut screen = ScreenState::new_hosted(4, 8, 8);
+    screen.use_alt_buffer = true;
+    for index in 0..4 {
+        screen.grid.row_ids_mut()[index] = RawRowId::new(index as u64 + 1);
+        screen.alt_grid.row_ids_mut()[index] = RawRowId::new(index as u64 + 101);
+        for cell in screen.grid[index].iter_mut() {
+            cell.character = char::from(b'A' + index as u8);
+        }
+    }
+    screen.cursor_row = 1;
+    screen.save_cursor(true);
+    screen.cursor_row = 3;
+    screen.cursor_col = 7;
+    screen.pending_wrap = true;
+    let mut allocations = 0;
+    let change = screen
+        .resize_alternate_discarding_top(2, 8, 2, || {
+            allocations += 1;
+            RawRowId::UNTRACKED
+        })
+        .unwrap();
+    assert!(change.transferred.is_empty());
+    assert_eq!(allocations, 0);
+    assert_eq!(screen.grid.row_ids(), &[RawRowId::new(3), RawRowId::new(4)]);
+    assert_eq!(
+        screen.alt_grid.row_ids(),
+        &[RawRowId::new(101), RawRowId::new(102)]
+    );
+    assert_eq!(screen.grid[0][0].character, 'C');
+    assert_eq!(screen.grid[1][0].character, 'D');
+    assert_eq!(screen.saved_state.as_ref().unwrap().row, 1);
+    assert_eq!(screen.cursor_row, 1);
     assert!(screen.pending_wrap);
 }

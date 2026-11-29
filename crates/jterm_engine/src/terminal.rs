@@ -3784,10 +3784,28 @@ impl Terminal {
         } else {
             0
         };
+        let discard_alternate_top = if self.vt.screen.use_alt_buffer
+            && cols == self.vt.screen.grid.cols()
+            && rows < self.vt.screen.grid.rows()
+        {
+            self.vt.screen.cursor_row.saturating_sub(rows - 1)
+        } else {
+            0
+        };
         self.invalidate_clipped_sources(cols, transferred);
-        if let Some(change) = self.vt.screen.resize_geometry(rows, cols, transferred, || {
-            RowSources::allocate(&mut self.row_sources)
-        }) {
+        let change = if discard_alternate_top != 0 {
+            self.vt.screen.resize_alternate_discarding_top(
+                rows,
+                cols,
+                discard_alternate_top,
+                || RowSources::allocate(&mut self.row_sources),
+            )
+        } else {
+            self.vt.screen.resize_geometry(rows, cols, transferred, || {
+                RowSources::allocate(&mut self.row_sources)
+            })
+        };
+        if let Some(change) = change {
             for line in change.transferred {
                 self.append_history(line);
             }
