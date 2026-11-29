@@ -1510,7 +1510,8 @@ impl Terminal {
         }
         // Named controls have xterm-specific policies. Return includes Shift
         // at both levels; Tab keeps literal backtab except Ctrl+Shift at level 2.
-        // Other modifiers retain the committed-text policy below.
+        // Backspace keeps Ctrl-only byte toggling; Escape and shifted Backspace
+        // report modifiers at level 2. Alt retains its existing policy below.
         let modify_other_keys = self.vt.protocol.xterm_modify_other_keys();
         let named_control = match key {
             Key::Enter => Some('\r'),
@@ -1518,6 +1519,12 @@ impl Terminal {
                 if !alt && !modifiers.super_key && ctrl && (!shift || modify_other_keys >= 2) =>
             {
                 Some('\t')
+            }
+            Key::Escape if !alt && !modifiers.super_key && modify_other_keys >= 2 => Some('\x1b'),
+            Key::Backspace if !alt && !modifiers.super_key && shift && modify_other_keys >= 2 => {
+                legacy_backspace_sequence(self.vt.protocol.modes().contains(&67), ctrl)
+                    .chars()
+                    .next()
             }
             _ => None,
         };
@@ -1537,7 +1544,9 @@ impl Terminal {
         // layout-resolved text, so follow Frost's committed-text policy: Shift
         // alone does not re-encode uppercase/punctuation. Ctrl/Alt retain Shift
         // in the modifier parameter. Function keys already used legacy CSI above.
-        if ctrl || alt {
+        let legacy_named_control =
+            !alt && !modifiers.super_key && matches!(key, Key::Backspace | Key::Escape);
+        if (ctrl || alt) && !legacy_named_control {
             let text_character = match key {
                 Key::Character(c) => Some(c),
                 Key::Enter => Some('\r'),
@@ -1565,8 +1574,8 @@ impl Terminal {
                     vec![b'\r']
                 }
             }
-            Key::Escape if !ctrl && !shift => vec![0x1b],
-            Key::Backspace if !shift => {
+            Key::Escape if (!ctrl && !shift) || (!alt && !modifiers.super_key) => vec![0x1b],
+            Key::Backspace if !shift || (!alt && !modifiers.super_key) => {
                 legacy_backspace_sequence(self.vt.protocol.modes().contains(&67), ctrl)
                     .as_bytes()
                     .to_vec()

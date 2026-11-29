@@ -769,7 +769,7 @@ fn backarrow_keys_follow_the_queried_mode_and_keyboard_negotiation() {
             terminal
                 .encode_key("Backspace", false, false, true)
                 .unwrap(),
-            b"\x1b[27;5;127~"
+            [127]
         );
         assert_eq!(
             terminal
@@ -3245,6 +3245,91 @@ fn modified_tab_matches_xterm_named_control_matrix_without_changing_alt_policy()
                 terminal.encode_key("Tab", false, false, false).unwrap(),
                 b"\t"
             );
+        }
+    }
+}
+
+#[test]
+fn backspace_and_escape_match_xterm_named_control_modifier_matrix() {
+    for backarrow in [false, true] {
+        for level in 0..=2 {
+            for format in 0..=1 {
+                let mut terminal = Terminal::new(3, 8).unwrap();
+                terminal
+                    .feed(format!("\x1b[>4;{level}m\x1b[>4;{format}f").as_bytes())
+                    .unwrap();
+                if backarrow {
+                    terminal.feed(b"\x1b[?67h").unwrap();
+                }
+                for shift in [false, true] {
+                    for ctrl in [false, true] {
+                        let modifier = 1 + usize::from(shift) + 4 * usize::from(ctrl);
+                        let backspace = if backarrow ^ ctrl { 8 } else { 127 };
+                        for (name, code, encoded) in [
+                            ("Backspace", backspace, level == 2 && shift),
+                            ("Escape", 27, level == 2 && (shift || ctrl)),
+                        ] {
+                            let expected = if encoded {
+                                if format == 1 {
+                                    format!("\x1b[{code};{modifier}u").into_bytes()
+                                } else {
+                                    format!("\x1b[27;{modifier};{code}~").into_bytes()
+                                }
+                            } else {
+                                vec![code as u8]
+                            };
+                            assert_eq!(terminal.encode_key(name, shift, false, ctrl).unwrap(), expected,
+                                "{name} backarrow{backarrow} level{level} format{format} shift{shift} ctrl{ctrl}");
+                        }
+                    }
+                }
+                // Preserve the existing Alt modifier branch rather than changing
+                // Meta key policy while correcting the observed named controls.
+                let alt_backspace = if level == 0 {
+                    vec![27, if backarrow { 8 } else { 127 }]
+                } else if format == 1 {
+                    b"\x1b[127;3u".to_vec()
+                } else {
+                    b"\x1b[27;3;127~".to_vec()
+                };
+                assert_eq!(
+                    terminal
+                        .encode_key("Backspace", false, true, false)
+                        .unwrap(),
+                    alt_backspace
+                );
+                let alt_escape = if level == 0 {
+                    b"\x1b\x1b".to_vec()
+                } else if format == 1 {
+                    b"\x1b[27;3u".to_vec()
+                } else {
+                    b"\x1b[27;3;27~".to_vec()
+                };
+                assert_eq!(
+                    terminal.encode_key("Escape", false, true, false).unwrap(),
+                    alt_escape
+                );
+                terminal.enable_keyboard_disambiguation();
+                terminal.feed(b"\x1b[>1u").unwrap();
+                for shift in [false, true] {
+                    for ctrl in [false, true] {
+                        if !shift && !ctrl {
+                            continue;
+                        }
+                        let modifier = 1 + usize::from(shift) + 4 * usize::from(ctrl);
+                        assert_eq!(
+                            terminal
+                                .encode_key("Backspace", shift, false, ctrl)
+                                .unwrap(),
+                            format!("\x1b[127;{modifier}u").as_bytes()
+                        );
+                        assert_eq!(
+                            terminal.encode_key("Escape", shift, false, ctrl).unwrap(),
+                            format!("\x1b[27;{modifier}u").as_bytes()
+                        );
+                    }
+                }
+            }
         }
     }
 }
