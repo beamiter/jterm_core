@@ -7,15 +7,35 @@
 use std::sync::Arc;
 
 #[derive(Clone)]
-pub struct WakeSink(Arc<dyn Fn() + Send + Sync + 'static>);
+pub struct WakeSink {
+    wake: Arc<dyn Fn() + Send + Sync + 'static>,
+    published_output: Option<Arc<dyn Fn() + Send + Sync + 'static>>,
+}
 
 impl WakeSink {
     pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Self {
-        Self(Arc::new(wake))
+        Self {
+            wake: Arc::new(wake),
+            published_output: None,
+        }
     }
 
     pub fn wake(&self) {
-        (self.0)();
+        (self.wake)();
+    }
+
+    /// Add an optional continuation to a successfully enqueued data batch.
+    /// Exit and error notices continue to use the general scheduling wake.
+    pub fn with_published_output(mut self, notify: impl Fn() + Send + Sync + 'static) -> Self {
+        self.published_output = Some(Arc::new(notify));
+        self
+    }
+
+    pub(crate) fn output_published(&self) {
+        self.wake();
+        if let Some(notify) = &self.published_output {
+            notify();
+        }
     }
 }
 
@@ -37,6 +57,18 @@ mod tests {
             .unwrap();
         sink.wake();
         assert_eq!(count.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn continuation_is_only_called_for_output_after_the_general_wake() {
+        let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let wake_calls = calls.clone();
+        let output_calls = calls.clone();
+        let sink = WakeSink::new(move || wake_calls.lock().unwrap().push("wake"))
+            .with_published_output(move || output_calls.lock().unwrap().push("output"));
+        sink.wake();
+        sink.output_published();
+        assert_eq!(*calls.lock().unwrap(), ["wake", "wake", "output"]);
     }
 
     #[test]

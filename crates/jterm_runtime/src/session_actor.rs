@@ -130,13 +130,18 @@ struct WorkerEvents {
 
 impl WorkerEvents {
     fn send(&self, event: SessionEvent) -> bool {
+        let output = matches!(&event, SessionEvent::Output(_));
         select_biased! {
             recv(self.stop) -> _ => false,
             send(self.tx, event) -> result => {
                 if result.is_err() {
                     return false;
                 }
-                self.wake.wake();
+                if output {
+                    self.wake.output_published();
+                } else {
+                    self.wake.wake();
+                }
                 true
             }
         }
