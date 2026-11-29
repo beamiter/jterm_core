@@ -4,6 +4,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 pub(crate) const MAX_CLUSTER_BYTES: usize = 64;
 
 const CACHE_SLOTS: usize = 64;
+const BREAK_CACHE_SLOTS: usize = 128;
 
 #[derive(Clone, Copy)]
 struct PresentationEntry {
@@ -16,14 +17,14 @@ struct PresentationEntry {
 /// and its layout state stay with the terminal.
 pub(crate) struct ScalarCache {
     presentations: [Option<PresentationEntry>; CACHE_SLOTS],
-    breaks: [Option<[char; 2]>; CACHE_SLOTS],
+    breaks: [Option<[char; 2]>; BREAK_CACHE_SLOTS],
 }
 
 impl Default for ScalarCache {
     fn default() -> Self {
         Self {
             presentations: [None; CACHE_SLOTS],
-            breaks: [None; CACHE_SLOTS],
+            breaks: [None; BREAK_CACHE_SLOTS],
         }
     }
 }
@@ -64,7 +65,7 @@ impl ScalarCache {
         let pair = [base, next];
         let left = base as usize;
         let right = next as usize;
-        let slot = (left.wrapping_mul(17) ^ (left >> 6) ^ right ^ (right >> 6)) % CACHE_SLOTS;
+        let slot = (left.wrapping_mul(17) ^ (left >> 6) ^ right ^ (right >> 6)) % BREAK_CACHE_SLOTS;
         let cached = &mut self.breaks[slot];
         if *cached == Some(pair) {
             return None;
