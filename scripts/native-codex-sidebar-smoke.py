@@ -30,9 +30,12 @@ GTK_APPS = {"anvil", "forge"}
 COLORS = ((233, 19, 93), (24, 207, 87), (20, 98, 232), (249, 196, 18))
 MARKS = ((67, 233, 143), (232, 113, 28))
 MARK_CELLS = ((2, 2), (20, 30))
+PRIMARY_COLOR = (186, 80, 166)
+PRIMARY_INPUT = "primary-handoff-73961"
 LINK = "OPEN-TEST-PREVIEW"
 CUP = rb"\x1b\[(\d+);(\d+)H"
 ALT_SCREEN = b"\x1b[?1049h"
+LEAVE_ALT_SCREEN = b"\x1b[?1049l"
 LINK_POSITION = re.compile(CUP + rb"[^H\n]{0,90}" + LINK.encode())
 KITTY_UPLOAD = rb"\x1b_Ga=T,t=d,f=100,c=(\d+),r=(\d+),q=2,i=(\d+),m=1,C=1;"
 UPLOAD = re.compile(CUP + KITTY_UPLOAD)
@@ -99,16 +102,30 @@ def shell(output, cli):
         sys.stdout.write(f"\033[{row};{col}H\033[48;2;{r};{g};{b}m \033[0m")
     sys.stdout.flush()
     (output / "calibrated").touch()
+    wait_for((output / "calibration-seen").is_file, "primary screen fixture request")
+    r, g, b = PRIMARY_COLOR
+    # Paint this once, before Codex enters its alternate screen. A primary
+    # marker repainted after exit would mask a lost-screen regression.
+    sys.stdout.write(f"\033[?1049l\033[2J\033[5;3H\033[48;2;{r};{g};{b}m./sidebar-colors.png\033[0m\033[8;1H")
+    sys.stdout.flush()
     wait_for((output / "go").is_file, "Codex launch request")
     size = os.get_terminal_size()
     identity = dict(term=os.environ.get("TERM"), program=os.environ.get("TERM_PROGRAM"),
                     columns=size.columns, rows=size.lines)
     (output / "terminal.json").write_text(json.dumps(identity))
-    sys.stdout.write("\033[?1049l\033[2J\033[H")
-    sys.stdout.flush()
     os.chdir(output / "work")
     os.environ["SHELL"] = "/bin/sh"
-    os.execvp("script", ["script", "-qefO", str(output / "wire.log"), "-c", cli])
+    follow = shlex.join([sys.executable, str(Path(__file__).resolve()), "--primary-input", str(output)])
+    # Keep the terminal-facing foreground executable in place so the smoke
+    # uses the same mouse and keyboard routing for Codex and the postlude.
+    os.execvp("script", ["script", "-qef", "-I", str(output / "wire-input.log"),
+                         "-O", str(output / "wire.log"), "-c", f"{cli} && exec {follow}"])
+
+
+def primary_input(output):
+    (output / "codex-exited").touch()
+    (output / "primary-input.txt").write_text(sys.stdin.readline())
+    wait_for((output / "checked-primary-input").is_file, "primary screen input check")
 
 
 def cleanup(app):
@@ -287,6 +304,10 @@ def exercise(app, app_name, env, output):
     wait_for((output / "calibrated").is_file, "PTY calibration", app)
     markers = wait_for(lambda: visible_colors("calibration", MARKS, True), "calibration pixels", app)
     grid = cell_grid(markers)
+    (output / "calibration-seen").touch()
+    primary_color = (PRIMARY_COLOR,)
+    wait_for(lambda: visible_colors("primary-before", primary_color, True),
+             "primary screen pixels before Codex", app)
     (output / "go").touch()
 
     def preview_link():
@@ -299,10 +320,14 @@ def exercise(app, app_name, env, output):
     identity = json.loads((output / "terminal.json").read_text())
     if identity["program"] != f"{app_name}-kitty":
         raise RuntimeError(f"Unexpected frontend PTY identity {identity!r}")
+    wait_for(lambda: visible_colors("primary-covered", primary_color, False),
+             "primary screen hidden by Codex", app)
     time.sleep(.4)
     row, col = map(int, link.groups())
     x, y = link_position(grid, row, col + 5, screenshot("link"))
-    command("xdotool", "mousemove", "--window", window, str(x), str(y), "click", "1")
+    command("xdotool", "mousemove", "--sync", "--window", window, str(x), str(y))
+    time.sleep(.12)
+    command("xdotool", "click", "1")
 
     def upload():
         wire = read_wire()
@@ -349,8 +374,27 @@ def exercise(app, app_name, env, output):
     delete = f"\x1b_Ga=d,d=I,i={image_id},q=2;".encode()
     wait_for(lambda: delete in read_wire()[offset:], "Codex image deletion", app)
     closed = wait_for(lambda: visible_colors("closed", COLORS, False), "all sidebar pixels removed", app)
+
+    offset = len(read_wire())
+    # A file preview can return to Codex's sidebar chooser. Leave that
+    # chooser before typing into the composer.
+    command("xdotool", "key", "Escape")
+    time.sleep(.2)
+    command("xdotool", "type", "--clearmodifiers", "--delay", "35", "/exit")
+    command("xdotool", "key", "Return")
+    wait_for(lambda: (output / "codex-exited").is_file() and LEAVE_ALT_SCREEN in read_wire()[offset:],
+             "Codex exit and alternate-screen release", app)
+    primary = wait_for(lambda: visible_colors("primary-returned", primary_color, True),
+                       "restored primary screen pixels", app)
+    command("xdotool", "type", "--clearmodifiers", "--delay", "15", PRIMARY_INPUT)
+    command("xdotool", "key", "Return")
+    received = output / "primary-input.txt"
+    wait_for(lambda: received.is_file() and received.read_text() == PRIMARY_INPUT + "\n",
+             "keyboard input received by the originating PTY", app)
+    (output / "checked-primary-input").touch()
     return {"terminal": identity, "alternate_screen": True,
-            "preview": before, "resized": after, "closed": closed}
+            "preview": before, "resized": after, "closed": closed,
+            "primary_restored": primary, "primary_input_received": True}
 
 
 def main():
@@ -404,5 +448,7 @@ def main():
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--fixture-shell"]:
         shell(Path(sys.argv[2]), sys.argv[3])
+    elif sys.argv[1:2] == ["--primary-input"]:
+        primary_input(Path(sys.argv[2]))
     else:
         sys.exit(main())
