@@ -209,7 +209,7 @@ fn collect_file_reference_blockers(
         let end = start + line.len();
         if blocked(index, line) && start < end {
             if result.len() == MAX_ARCHIVE_FILE_REFERENCE_BLOCKERS {
-                return vec![0..text.len()];
+                return std::iter::once(0..text.len()).collect();
             }
             result.push(start..end);
         }
@@ -594,7 +594,9 @@ mod tests {
             assert_eq!(archive.text, text);
             assert_eq!(
                 archive.file_reference_blockers,
-                [good.len() + written.len() + 2..text.len() - "\n./README.md".len()]
+                std::slice::from_ref(
+                    &(good.len() + written.len() + 2..text.len() - "\n./README.md".len())
+                )
             );
             let filtered = filter_archived_output(&archive, "中文 手册", false, true, false, 0)
                 .unwrap()
@@ -602,7 +604,7 @@ mod tests {
             assert_eq!(filtered.text, format!("{written}\n{written}"));
             assert_eq!(
                 filtered.file_reference_blockers,
-                [written.len() + 1..filtered.text.len()]
+                std::slice::from_ref(&(written.len() + 1..filtered.text.len()))
             );
         }
     }

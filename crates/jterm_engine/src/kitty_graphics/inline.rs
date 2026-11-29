@@ -329,17 +329,13 @@ impl InlineGraphics {
         // unplaced uploads under pressure; frames that still own pixels
         // continue to count against the budget.
         while self.retained.len() >= MAX_RESOURCES || bytes > RETAINED_BYTES - retained_bytes {
-            let Some(index) = self
-                .retained
-                .iter()
-                .position(|image| {
-                    image.uploaded.is_some()
-                        && image.raster.strong_count() == 1
-                        && replacing.is_none_or(|(id, alternate)| {
-                            image.client_id != Some(id) || image.alternate != alternate
-                        })
-                })
-            else {
+            let Some(index) = self.retained.iter().position(|image| {
+                image.uploaded.is_some()
+                    && image.raster.strong_count() == 1
+                    && replacing.is_none_or(|(id, alternate)| {
+                        image.client_id != Some(id) || image.alternate != alternate
+                    })
+            }) else {
                 return Err(Error::TooLarge);
             };
             retained_bytes -= self.retained.remove(index).bytes;
@@ -531,7 +527,14 @@ mod tests {
         let invalid = b"\x1b[3;6H\x1b_Ga=T,f=24,i=41,s=1,v=1,c=2,r=2,C=1;!!!\x1b\\";
         assert_ne!(terminal.feed(invalid).unwrap(), b"\x1b_Gi=41;OK\x1b\\");
         assert_eq!(
-            terminal.frame().unwrap().inline_images(1).next().unwrap().1.id(),
+            terminal
+                .frame()
+                .unwrap()
+                .inline_images(1)
+                .next()
+                .unwrap()
+                .1
+                .id(),
             old_image.id()
         );
 
@@ -547,16 +550,23 @@ mod tests {
         let (column, new_image, slice) = frame.inline_images(2).next().unwrap();
         assert_eq!((column, slice), (5, 0));
         assert_ne!(new_image.id(), old_image.id());
-        assert_eq!(new_image.raster().unwrap().rgba(), &[0, 0, 255, 255, 0, 0, 255, 255]);
+        assert_eq!(
+            new_image.raster().unwrap().rgba(),
+            &[0, 0, 255, 255, 0, 0, 255, 255]
+        );
         assert_eq!(old_image.raster().unwrap().rgba(), &[255, 0, 0, 255]);
 
         assert_eq!(
-            terminal.feed(b"\x1b_Ga=t,f=24,i=41,s=1,v=1;AP8A\x1b\\").unwrap(),
+            terminal
+                .feed(b"\x1b_Ga=t,f=24,i=41,s=1,v=1;AP8A\x1b\\")
+                .unwrap(),
             b"\x1b_Gi=41;OK\x1b\\"
         );
         assert!(terminal.frame().unwrap().inline_images(2).next().is_none());
         assert_eq!(
-            terminal.feed(b"\x1b[1;2H\x1b_Ga=p,i=41,C=1;\x1b\\").unwrap(),
+            terminal
+                .feed(b"\x1b[1;2H\x1b_Ga=p,i=41,C=1;\x1b\\")
+                .unwrap(),
             b"\x1b_Gi=41;OK\x1b\\"
         );
         let placed = terminal.frame().unwrap();

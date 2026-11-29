@@ -591,7 +591,7 @@ mod tests {
         assert_eq!(restored, document);
         assert_eq!(
             document.archive.file_reference_blockers,
-            ["./README.md\n".len()..text.len()]
+            std::slice::from_ref(&("./README.md\n".len()..text.len()))
         );
 
         let mut metadata: serde_json::Value =
