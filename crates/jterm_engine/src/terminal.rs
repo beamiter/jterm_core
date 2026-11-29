@@ -1046,7 +1046,7 @@ impl Terminal {
     ) -> Result<Self, String> {
         dimensions(rows, cols, max_cols)?;
         let revision = 1;
-        let mut screen = ScreenState::new(rows, cols);
+        let mut screen = ScreenState::new_hosted(rows, cols, max_cols);
         screen.enable_compact_archives();
         screen.grid.begin_capture_revision(revision);
         screen.alt_grid.begin_capture_revision(revision);
@@ -2770,7 +2770,11 @@ impl Terminal {
         self.retire_mouse_reports();
         self.cancel_inline_upload();
         let track_printed_spaces = self.vt.screen.grid.track_printed_spaces;
-        self.vt.screen = ScreenState::new(self.vt.screen.grid.rows(), self.vt.screen.grid.cols());
+        self.vt.screen = ScreenState::new_hosted(
+            self.vt.screen.grid.rows(),
+            self.vt.screen.grid.cols(),
+            self.max_cols,
+        );
         self.vt.screen.enable_compact_archives();
         if track_printed_spaces {
             self.track_printed_spaces();

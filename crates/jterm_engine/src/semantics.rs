@@ -72,7 +72,7 @@ pub(crate) fn restore_tab_stops(screen: &mut ScreenState, payload: &[u8]) {
     let Some(data) = payload.strip_prefix(b"2$t") else {
         return;
     };
-    let mut stops = vec![false; screen.grid.cols()];
+    let mut stops = vec![false; screen.tab_stop_restore_columns()];
     if !data.is_empty() {
         for field in data.split(|byte| *byte == b'/') {
             if field.is_empty() {

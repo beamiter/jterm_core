@@ -643,6 +643,7 @@ pub struct ScreenState<Grid = TerminalGrid> {
     pub last_printed_char: Option<char>,
     pub origin_mode: bool,
     pub tab_stops: Vec<bool>,
+    retain_hidden_tab_stops: bool,
     pub pending_wrap: bool,
     // Explicit Hosted DECRSPS physical column, keyed by row, paint column,
     // and right limit. Kept separate from the public saved-cursor contract.
@@ -704,6 +705,7 @@ impl<Grid: AsRef<TerminalGrid>> ScreenState<Grid> {
             last_printed_char: None,
             origin_mode: false,
             tab_stops: default_tab_stops(cols, tab_stop_origin),
+            retain_hidden_tab_stops: false,
             pending_wrap: false,
             hosted_cir_column: None,
             saved_hosted_cir_column_offset: None,
@@ -1588,7 +1590,9 @@ impl ScreenState {
         self.saved_cursor_col = self.saved_cursor_col.min(cols - 1);
         self.alt_cursor_row = self.alt_cursor_row.min(rows - 1);
         self.alt_cursor_col = self.alt_cursor_col.min(cols - 1);
-        resize_tab_stops(&mut self.tab_stops, cols, tab_stop_origin);
+        if !self.retain_hidden_tab_stops {
+            resize_tab_stops(&mut self.tab_stops, cols, tab_stop_origin);
+        }
         if had_full_screen_region {
             self.scroll_region_top = 0;
             self.scroll_region_bottom = rows - 1;
@@ -1813,6 +1817,26 @@ impl ScreenState {
     /// Panics for zero dimensions, as does `with_grids`.
     pub fn new(rows: usize, cols: usize) -> Self {
         Self::with_grids(TerminalGrid::new(rows, cols), TerminalGrid::new(rows, cols))
+    }
+
+    pub(crate) fn new_hosted(rows: usize, cols: usize, max_cols: usize) -> Self {
+        let mut screen = Self::with_grid_pair(
+            TerminalGrid::new(rows, cols),
+            TerminalGrid::new(rows, cols),
+            TabStopOrigin::Clear,
+        );
+        // Tab positions are physical columns, independent of the current window width.
+        resize_tab_stops(&mut screen.tab_stops, max_cols, TabStopOrigin::Clear);
+        screen.retain_hidden_tab_stops = true;
+        screen
+    }
+
+    pub(crate) fn tab_stop_restore_columns(&self) -> usize {
+        if self.retain_hidden_tab_stops {
+            self.tab_stops.len()
+        } else {
+            self.grid.cols()
+        }
     }
 
     /// Adopt FrostLegacyV1's process-wide row identities and tab stops.
@@ -2570,8 +2594,13 @@ impl ScreenState {
         self.cursor_controls().clear_all_tab_stops();
     }
     pub fn reset_eight_column_tab_stops(&mut self) {
+        let columns = if self.retain_hidden_tab_stops {
+            self.grid.cols()
+        } else {
+            self.tab_stops.len()
+        };
         for (column, stop) in self.tab_stops.iter_mut().enumerate() {
-            *stop = column != 0 && column % 8 == 0;
+            *stop = column < columns && column != 0 && column % 8 == 0;
         }
     }
     pub fn set_scroll_region(&mut self, top: usize, bottom: usize) {
