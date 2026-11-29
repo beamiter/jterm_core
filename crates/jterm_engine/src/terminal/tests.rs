@@ -1876,7 +1876,7 @@ fn modify_other_keys_query_tracks_the_encoder_without_painting() {
             terminal.feed(b"\x1b[31;44;1mX").unwrap();
             let before = terminal.frame().unwrap();
             let rendition = terminal.vt.screen.current_flags;
-            for (level, effective) in [(0, 0), (1, 1), (2, 2), (65535, 2), (0, 0)] {
+            for (level, effective) in [(0, 0), (1, 1), (2, 2), (65534, 2), (65535, 65535), (0, 0)] {
                 let stream = format!("\x1b[>4;{level}m\x1b[?04m");
                 let mut reply = Vec::new();
                 for bytes in stream.as_bytes().chunks(chunk) {
@@ -3332,4 +3332,92 @@ fn backspace_and_escape_match_xterm_named_control_modifier_matrix() {
             }
         }
     }
+}
+
+#[test]
+fn hosted_modify_other_keys_disable_status_and_input_survive_every_split() {
+    for disable in [b"\x1b[>4n".as_slice(), b"\x1b[>0004n", b"\x1b[>4;65535m"] {
+        let packet = [b"\x1b[>4;2m".as_slice(), disable, b"\x1b[?4m"].concat();
+        for split in 0..=packet.len() {
+            let mut terminal = Terminal::new(3, 8).unwrap();
+            terminal.feed(b"A").unwrap();
+            let before = terminal.frame().unwrap();
+            let mut replies = terminal.feed(&packet[..split]).unwrap();
+            replies.extend(terminal.feed(&packet[split..]).unwrap());
+            assert_eq!(replies, b"\x1b[>4;65535m", "split{split}");
+            assert_eq!(
+                terminal.feed(b"\x1bP$q>4m\x1b\\").unwrap(),
+                b"\x1bP1$r>4;65535m\x1b\\"
+            );
+            assert_eq!(terminal.frame().unwrap(), before);
+            assert_eq!(
+                terminal.encode_key("Enter", true, false, false).unwrap(),
+                b"\r"
+            );
+            assert_eq!(
+                terminal.encode_key("Enter", false, false, true).unwrap(),
+                b"\r"
+            );
+            assert_eq!(terminal.encode_key("c", false, false, true).unwrap(), [3]);
+            terminal.feed(b"\x1b[20h").unwrap();
+            assert_eq!(
+                terminal.encode_key("Enter", true, false, true).unwrap(),
+                b"\r\n"
+            );
+            terminal.feed(b"\x1b[>4;2m").unwrap();
+            assert_eq!(terminal.feed(b"\x1b[?4m").unwrap(), b"\x1b[>4;2m");
+            assert_eq!(
+                terminal.encode_key("Enter", false, false, true).unwrap(),
+                b"\x1b[27;5;13~"
+            );
+        }
+    }
+}
+
+#[test]
+fn hosted_modify_other_keys_disable_lifetimes_namespaces_and_raw_setters() {
+    let mut terminal = Terminal::new(3, 8).unwrap();
+    terminal.feed(b"\x1b[>4;2m\x1b[!p").unwrap();
+    assert_eq!(terminal.feed(b"\x1b[?4m").unwrap(), b"\x1b[>4;0m");
+    for reset in [b"\x1b[!p".as_slice(), b"\x1bc"] {
+        terminal.feed(b"\x1b[>4;2m\x1b[>4n").unwrap();
+        terminal.feed(reset).unwrap();
+        assert_eq!(terminal.feed(b"\x1b[?4m").unwrap(), b"\x1b[>4;0m");
+    }
+    terminal.feed(b"\x1b[>4n\x1b[?1049h\x1b[?1049l").unwrap();
+    assert_eq!(terminal.feed(b"\x1b[?4m").unwrap(), b"\x1b[>4;65535m");
+    for invalid in [
+        b"\x1b[4n".as_slice(),
+        b"\x1b[?4n",
+        b"\x1b[>4;0n",
+        b"\x1b[>4:0n",
+        b"\x1b[>4$n",
+        b"\x1b[>n",
+    ] {
+        terminal.feed(b"\x1b[>4;2m").unwrap();
+        for byte in invalid {
+            terminal.feed(&[*byte]).unwrap();
+        }
+        assert_eq!(
+            terminal.feed(b"\x1b[?4m").unwrap(),
+            b"\x1b[>4;2m",
+            "{invalid:?}"
+        );
+    }
+    terminal.feed(b"\x1b[>4n").unwrap();
+    terminal.enable_keyboard_disambiguation();
+    terminal.feed(b"\x1b[>1u").unwrap();
+    assert_eq!(
+        terminal.encode_key("Enter", false, false, true).unwrap(),
+        b"\x1b[13;5u"
+    );
+    let mut protocol = crate::protocol_state::ProtocolState::default();
+    protocol.set_xterm_modify_other_keys(65535);
+    assert_eq!(protocol.xterm_modify_other_keys(), 65535);
+    assert_eq!(protocol.hosted_modify_other_keys(), 65535);
+    protocol.disable_hosted_modify_other_keys();
+    assert_eq!(protocol.xterm_modify_other_keys(), 65535);
+    assert_eq!(protocol.hosted_modify_other_keys(), 0);
+    protocol.set_xterm_modify_other_keys(65535);
+    assert_eq!(protocol.hosted_modify_other_keys(), 65535);
 }

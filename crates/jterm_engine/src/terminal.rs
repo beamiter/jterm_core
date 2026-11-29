@@ -1512,7 +1512,7 @@ impl Terminal {
         // at both levels; Tab keeps literal backtab except Ctrl+Shift at level 2.
         // Backspace keeps Ctrl-only byte toggling; Escape and shifted Backspace
         // report modifiers at level 2. Alt retains its existing policy below.
-        let modify_other_keys = self.vt.protocol.xterm_modify_other_keys();
+        let modify_other_keys = self.vt.protocol.hosted_modify_other_keys();
         let named_control = match key {
             Key::Enter => Some('\r'),
             Key::Tab
@@ -1558,7 +1558,7 @@ impl Terminal {
             if let Some(sequence) = xterm_encode_modify_other_keys(
                 key,
                 modifiers,
-                self.vt.protocol.xterm_modify_other_keys(),
+                modify_other_keys,
                 self.vt.protocol.xterm_format_other_keys(),
                 false,
                 text_character,

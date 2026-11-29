@@ -127,6 +127,7 @@ pub struct ProtocolState {
     keyboard_feature_mask: Option<u16>,
     keyboard_report_generation: u64,
     xterm_modify_other_keys: u16,
+    hosted_modify_other_keys_disabled: bool,
     xterm_format_other_keys: u16,
 }
 
@@ -278,6 +279,20 @@ impl ProtocolState {
     }
     pub fn set_xterm_modify_other_keys(&mut self, value: u16) {
         self.xterm_modify_other_keys = value;
+        self.hosted_modify_other_keys_disabled = false;
+    }
+    pub(crate) fn disable_hosted_modify_other_keys(&mut self) {
+        self.hosted_modify_other_keys_disabled = true;
+    }
+    pub(crate) fn hosted_modify_other_keys_disabled(&self) -> bool {
+        self.hosted_modify_other_keys_disabled
+    }
+    pub(crate) fn hosted_modify_other_keys(&self) -> u16 {
+        if self.hosted_modify_other_keys_disabled {
+            0
+        } else {
+            self.xterm_modify_other_keys
+        }
     }
     pub fn set_xterm_format_other_keys(&mut self, value: u16) {
         self.xterm_format_other_keys = value;

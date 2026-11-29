@@ -26,6 +26,9 @@ pub enum Dispatch {
 }
 
 fn modify_other_keys_status(protocol: &ProtocolState) -> u16 {
+    if protocol.hosted_modify_other_keys_disabled() {
+        return u16::MAX;
+    }
     // The encoder treats all nonzero levels above one as level two.
     protocol.xterm_modify_other_keys().min(2)
 }
@@ -582,6 +585,21 @@ fn dispatch_local_with_rendition(
     }
     match event {
         Event::Csi {
+            raw_params,
+            params,
+            private_prefix: Some(b'>'),
+            intermediates,
+            final_byte: b'n',
+            ..
+        } if hosted
+            && intermediates.is_empty()
+            && params.as_slice() == [4]
+            && !raw_params.is_empty()
+            && raw_params.iter().all(u8::is_ascii_digit) =>
+        {
+            protocol.disable_hosted_modify_other_keys();
+        }
+        Event::Csi {
             params,
             colon_flags,
             private_prefix: None,
@@ -798,6 +816,7 @@ fn dispatch_local_with_rendition(
         } if intermediates == b"!" => {
             soft_reset(screen, protocol);
             if hosted {
+                protocol.set_xterm_modify_other_keys(0);
                 protocol.modes_mut().remove(&1045);
             }
             if let Some(underline) = underline {
@@ -992,7 +1011,14 @@ fn dispatch_local_with_rendition(
             match cmd {
                 b'm' => {
                     if *private_prefix == Some(b'>') && intermediates.is_empty() {
-                        set_xterm_modify_other_keys(protocol, params);
+                        if hosted
+                            && params.as_slice() == [4, u16::MAX]
+                            && !colon_flags.iter().any(|colon| *colon)
+                        {
+                            protocol.disable_hosted_modify_other_keys();
+                        } else {
+                            set_xterm_modify_other_keys(protocol, params);
+                        }
                     } else {
                         handle_sgr(
                             screen,
