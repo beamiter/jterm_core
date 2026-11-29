@@ -1451,6 +1451,26 @@ fn plain_link_at(
         return None;
     }
     let raw = buffer.text(&start, &end, false);
+    if first == last
+        && copy_row(first as usize).margin_gap.is_none()
+        && raw.is_ascii()
+        && raw.len() == (end.offset() - start.offset()) as usize
+    {
+        let click = usize::try_from(click.offset() - start.offset()).ok()?;
+        if click >= raw.len() {
+            return None;
+        }
+        let target = find_plain(&raw, click)?;
+        if !target.contains(&click) {
+            return None;
+        }
+        let text = raw.get(target.clone())?;
+        return Some(PresentedLink::text_span(
+            start.offset() + target.start as i32,
+            start.offset() + target.end as i32,
+            text,
+        ));
+    }
     let mut text = String::with_capacity(raw.len());
     let mut positions = Vec::new();
     let mut logical_click = None;
@@ -2048,6 +2068,9 @@ fn scrolling_keeps_existing_text_tags_and_moves_copy_and_caret_metadata() {
     assert_eq!(moved.links[0].target.as_ref(), "https://example.test/moved");
     drop(retained);
     while glib::MainContext::default().iteration(false) {}
+    fn explicit_link_precedes_detector(_: &str, _: usize) -> Option<Range<usize>> {
+        panic!("OSC 8 labels must not invoke the plain-text detector");
+    }
     let link = view.widget.iter_location(&buffer.iter_at_line(2).unwrap());
     let (x, y) = view.widget.buffer_to_window_coords(
         gtk4::TextWindowType::Widget,
@@ -2055,10 +2078,14 @@ fn scrolling_keeps_existing_text_tags_and_moves_copy_and_caret_metadata() {
         link.y() + link.height() / 2,
     );
     assert_eq!(
-        view.link_at(f64::from(x), f64::from(y), None)
-            .unwrap()
-            .target
-            .as_ref(),
+        view.link_at(
+            f64::from(x),
+            f64::from(y),
+            Some(explicit_link_precedes_detector)
+        )
+        .unwrap()
+        .target
+        .as_ref(),
         "https://example.test/moved"
     );
 
@@ -2239,6 +2266,81 @@ fn scrolling_keeps_existing_text_tags_and_moves_copy_and_caret_metadata() {
     assert_eq!(table.lookup("host-owned-tag"), Some(foreign));
     assert_eq!(table.size(), 1);
     window.close();
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a GTK display"]
+fn plain_link_lookup_preserves_ascii_ranges_and_wrapped_unicode_offsets() {
+    gtk4::init().expect("GTK display");
+    fn detect_url(text: &str, _: usize) -> Option<Range<usize>> {
+        let start = text.find("https://")?;
+        let end = text[start..]
+            .find(char::is_whitespace)
+            .map_or(text.len(), |end| start + end);
+        Some(start..end)
+    }
+    fn detect_exact_ascii(text: &str, click: usize) -> Option<Range<usize>> {
+        assert_eq!(text, "prefix https://example.test/path suffix\n");
+        assert_eq!(click, 10);
+        detect_url(text, click)
+    }
+    let plain = gtk4::TextView::new();
+    let plain_buffer = plain.buffer();
+    plain_buffer.set_text("before\nprefix https://example.test/path suffix\nafter");
+    let click = plain_buffer.iter_at_line_offset(1, 10).unwrap();
+    let matched =
+        plain_link_at(&plain, &click, detect_exact_ascii, |_| CopyRow::default()).unwrap();
+    assert_eq!(matched.target.as_ref(), "https://example.test/path");
+    assert_eq!(matched.start, "before\nprefix ".len() as i32);
+    assert_eq!(matched.end, matched.start + matched.target.len() as i32);
+    assert!(plain_link_at(
+        &plain,
+        &plain_buffer.iter_at_line(1).unwrap(),
+        detect_url,
+        |_| CopyRow::default()
+    )
+    .is_none());
+    assert!(plain_link_at(
+        &plain,
+        &click,
+        |_, _| Some(0..usize::MAX),
+        |_| CopyRow::default()
+    )
+    .is_none());
+    assert!(
+        plain_link_at(&plain, &plain_buffer.end_iter(), detect_url, |_| {
+            CopyRow::default()
+        })
+        .is_none()
+    );
+    plain_buffer.set_text("字 https://example.test/path suffix");
+    let click = plain_buffer.iter_at_offset(5);
+    let matched = plain_link_at(&plain, &click, detect_url, |_| CopyRow::default()).unwrap();
+    assert_eq!(
+        (matched.start, matched.end),
+        (2, 2 + matched.target.len() as i32)
+    );
+    for gap in [false, true] {
+        plain_buffer.set_text(if gap {
+            "https://example. \ntest/path"
+        } else {
+            "https://example.\ntest/path"
+        });
+        let matched = plain_link_at(
+            &plain,
+            &plain_buffer.iter_at_line_offset(1, 3).unwrap(),
+            detect_url,
+            |row| CopyRow {
+                wrapped: row == 0,
+                margin_gap: (gap && row == 0).then_some("https://example.".len()),
+            },
+        )
+        .unwrap();
+        assert_eq!(matched.target.as_ref(), "https://example.test/path");
+        assert_eq!(matched.start, 0);
+        assert_eq!(matched.end, plain_buffer.char_count());
+    }
 }
 
 #[cfg(test)]
