@@ -500,6 +500,22 @@ struct SessionIo {
 }
 
 impl SessionIo {
+    fn recycle_exhausted_output(&mut self) {
+        if self.output.position() as usize != self.output.get_ref().len()
+            || self.output.get_ref().capacity() == 0
+        {
+            return;
+        }
+        let mut consumed = std::mem::take(&mut self.output).into_inner();
+        // Reuse at most one moderate buffer. Neither a full slot nor a
+        // stopped reader may block delivery or shutdown.
+        const MAX_RETURNED_BYTES: usize = 128 * 1024;
+        if (1..=MAX_RETURNED_BYTES).contains(&consumed.capacity()) {
+            consumed.clear();
+            let _ = self.return_output.try_send(consumed);
+        }
+    }
+
     fn write(&mut self, bytes: &[u8]) -> Result<usize, String> {
         #[cfg(test)]
         if let Some(writer) = &mut self.writer {
@@ -524,14 +540,7 @@ impl SessionIo {
             return Ok(&buffer[..read]);
         }
         if self.output.position() as usize == self.output.get_ref().len() {
-            let mut consumed = std::mem::take(&mut self.output).into_inner();
-            // Reuse at most one moderate buffer. Neither a full slot nor a
-            // stopped reader may block delivery or shutdown.
-            const MAX_RETURNED_BYTES: usize = 128 * 1024;
-            if (1..=MAX_RETURNED_BYTES).contains(&consumed.capacity()) {
-                consumed.clear();
-                let _ = self.return_output.try_send(consumed);
-            }
+            self.recycle_exhausted_output();
             loop {
                 match self.actor.events().try_recv() {
                     Ok(SessionEvent::Output(batch)) => {
@@ -1450,6 +1459,9 @@ impl Session {
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                 Err(e) => return Err(e.to_string()),
             }
+        }
+        if let Some(io) = &mut self.io {
+            io.recycle_exhausted_output();
         }
         if self.read_eof && !self.replies.is_empty() {
             self.fail_writer("PTY ended before replies were delivered".into());
@@ -2589,6 +2601,30 @@ printf DONE
         let tail = &frame.rows()[frame.cursor().paint_position().0];
         assert_eq!(tail.cells[0].character, 'T');
         assert_eq!(tail.cells[0].foreground, jterm_engine::grid::Color::Red);
+    }
+
+    #[test]
+    fn exact_read_budget_recycles_the_exhausted_buffer_without_another_poll() {
+        let mut session =
+            Session::spawn_command(2, 80, &["/bin/sleep".into(), "30".into()], None, &[]).unwrap();
+        session.terminal.engine.set_history_row_limit(0);
+        let bytes = vec![b'X'; READ_BUDGET];
+        let allocation = bytes.as_ptr();
+        let (returned, recycled) = bounded(1);
+        session.test_io().return_output = returned;
+        session.test_io().output = Cursor::new(bytes);
+        assert_eq!(session.drive().unwrap(), READ_BUDGET);
+        assert!(!session.needs_immediate_read_retry());
+        assert_eq!(session.test_io().output.get_ref().capacity(), 0);
+        let buffer = recycled
+            .try_recv()
+            .expect("return the buffer at the read boundary");
+        assert!(buffer.is_empty());
+        assert_eq!(buffer.as_ptr(), allocation);
+        assert_eq!(buffer.capacity(), READ_BUDGET);
+        assert!(recycled.try_recv().is_err());
+        session.close().unwrap();
+        await_cleanup(&session);
     }
 
     #[test]
