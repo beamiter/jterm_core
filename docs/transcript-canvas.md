@@ -169,9 +169,13 @@ that a sidebar image appears, follows a window resize, and disappears when
 closed. With `--switch-image`, it opens two images of different heights,
 switches tabs with the arrow keys, resizes the active image, and closes each
 tab with Escape. Each capture checks that only the active image contributes
-pixels. Both modes verify that exiting Codex restores the original primary
-screen and returns keyboard input to the originating terminal. The fixture
-was verified with Codex CLI 0.172.0. It uses Python with
+pixels. With `--switch-terminal`, it opens two independent Codex sessions in
+native terminal tabs, switches with Ctrl+Page Up and Ctrl+Page Down, and
+checks that only the selected terminal's image is visible. It confirms that
+Escape closes the selected sidebar while the other tab retains its image.
+Each mode verifies that exiting Codex restores the original primary screen
+and returns keyboard input to the originating PTY. The fixture was verified
+with Codex CLI 0.172.0. It uses Python with
 Pillow, Xvfb, `dbus-run-session`, `xdotool`, ImageMagick `import`, and
 util-linux `script`. Run it with binaries from the five checkouts:
 

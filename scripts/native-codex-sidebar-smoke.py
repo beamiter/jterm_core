@@ -7,6 +7,7 @@ and a throwaway Codex profile. The frontend supplies its normal PTY identity.
 """
 
 import argparse
+from contextlib import contextmanager
 import ctypes
 import hashlib
 import importlib.util
@@ -33,6 +34,7 @@ MARKS = ((67, 233, 143), (232, 113, 28))
 MARK_CELLS = ((2, 2), (20, 30))
 PRIMARY_COLOR = (186, 80, 166)
 PRIMARY_INPUT = "primary-handoff-73961"
+SESSION_ENV = ("CODEX_HOME", "HOME", "PATH", "NO_PROXY", "no_proxy")
 LINK = "OPEN-TEST-PREVIEW"
 SECOND_LINK = "OPEN-SECOND-PREVIEW"
 CUP = rb"\x1b\[(\d+);(\d+)H"
@@ -47,6 +49,7 @@ MOVE = re.compile(
     rb"\x1b_Ga=p,i=\3,c=(\d+),r=(\d+),C=1,q=2;"
 )
 CONTINUATION = re.compile(rb"\x1b_Gm=0;[^\x1b]*\x1b\\")
+DELETE_IMAGE = re.compile(rb"\x1b_Ga=d,d=I,i=(\d+),q=2;")
 UNAVAILABLE = re.compile(
     rb"Image(?: |\x1b\[\d+;\d+H)preview(?: |\x1b\[\d+;\d+H)unavailable"
 )
@@ -120,6 +123,7 @@ def shell(output, cli):
     size = os.get_terminal_size()
     identity = dict(term=os.environ.get("TERM"), program=os.environ.get("TERM_PROGRAM"),
                     columns=size.columns, rows=size.lines)
+    (output / "pty-device.txt").write_text(os.ttyname(sys.stdin.fileno()))
     (output / "terminal.json").write_text(json.dumps(identity))
     os.chdir(output / "work")
     os.environ["SHELL"] = "/bin/sh"
@@ -134,6 +138,17 @@ def primary_input(output):
     (output / "codex-exited").touch()
     (output / "primary-input.txt").write_text(sys.stdin.readline())
     wait_for((output / "checked-primary-input").is_file, "primary screen input check")
+
+
+def launch_next_session(manifest):
+    for index, profile in enumerate(json.loads(manifest.read_text())):
+        try:
+            (manifest.parent / f"session-{index + 1}-claimed").mkdir()
+        except FileExistsError:
+            continue
+        launcher = profile["SHELL"]
+        os.execve(launcher, [launcher], os.environ | profile)
+    raise RuntimeError("Native frontend started more sessions than requested")
 
 
 def cleanup(app):
@@ -216,7 +231,7 @@ def write_fixture_image(path, size, colors, seed):
     image.save(path)
 
 
-def prepare(base, fixture, output, codex, switch_image=False):
+def prepare(base, fixture, output, codex, switch_image=False, colors=COLORS):
     env, work = fixture.write_profile(output, mode="fullscreen")
     config = output / "codex-home/config.toml"
     # Exercise Codex's default screen selection. The transcript fixture sets
@@ -231,7 +246,7 @@ def prepare(base, fixture, output, codex, switch_image=False):
         (bin_dir / "node").symlink_to(Path(node).resolve())
     env["PATH"] = os.pathsep.join((str(bin_dir), env["PATH"]))
     image_path = work / "sidebar-colors.png"
-    write_fixture_image(image_path, (300, 200), COLORS, 74603)
+    write_fixture_image(image_path, (300, 200), colors, 74603)
     second = work / "other-colors.png" if switch_image else None
     if second is not None:
         write_fixture_image(second, (300, 124), SECOND_COLORS, 75923)
@@ -246,58 +261,97 @@ def prepare(base, fixture, output, codex, switch_image=False):
     return env, work
 
 
+@contextmanager
+def native_app(app_name, binary, output, env, work, mode, ember_renderer):
+    env = env.copy()
+    env.update({key: os.environ[key] for key in ("DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS")
+                if key in os.environ})
+    env.update(JTERM_WORKSPACE_STATE_DIR=str(output / "workspace"), USER="Test",
+               XDG_SESSION_TYPE="x11", GDK_BACKEND="x11", GTK_A11Y="none",
+               NO_AT_BRIDGE="1", GTK_USE_PORTAL="0", GSETTINGS_BACKEND="memory",
+               GTK_IM_MODULE="simple", WINIT_X11_SCALE_FACTOR="1", LIBGL_ALWAYS_SOFTWARE="1",
+               LP_NUM_THREADS="2", WGPU_BACKEND="vulkan", GSK_RENDERER="cairo", RUST_LOG="warn")
+    env[f"{app_name.upper()}_SHELL"] = env["SHELL"]
+    config_dir = Path(env["XDG_CONFIG_HOME"]) / app_name
+    config_dir.mkdir(mode=0o700)
+    dimension_type = ".0" if app_name == "ember" else ""
+    config = (f'shell = {json.dumps(env["SHELL"])}\nterminal_mode = "{mode}"\n'
+              f"initial_width = 1356{dimension_type}\ninitial_height = 850{dimension_type}\n"
+              'restore_session = false\njsh_update_check = "never"\nui_scale = 1.0\n'
+              'agent_workspace_enabled = false\nascii_organism_enabled = false\n'
+              'eva_companion_enabled = false\nfont = "DejaVu Sans Mono 11"\nfont_scale = 1.0\n')
+    if app_name == "ember":
+        gpu = str(ember_renderer == "wgpu").lower()
+        config += f'app_renderer = "{ember_renderer}"\ngpu_rendering = {gpu}\n'
+    settings = config_dir / "config.toml"
+    settings.touch(mode=0o600)
+    settings.write_text(config)
+
+    argv = [str(binary), "--no-restore"] if app_name in GTK_APPS else [str(binary)]
+    with (output / "app.log").open("w") as log:
+        app = subprocess.Popen(argv, cwd=work, env=env, stdout=log, stderr=log,
+                               start_new_session=True)
+        try:
+            yield app, env
+        finally:
+            cleanup(app)
+
+
 def check_frontend(base, app_name, binary, output, codex, mode, ember_renderer, switch_image=False):
     with base.LoopbackResponses() as fixture:
         env, work = prepare(base, fixture, output, codex, switch_image)
-        env.update({key: os.environ[key] for key in ("DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS")
-                    if key in os.environ})
-        env.update(JTERM_WORKSPACE_STATE_DIR=str(output / "workspace"), USER="Test",
-                   XDG_SESSION_TYPE="x11", GDK_BACKEND="x11", GTK_A11Y="none",
-                   NO_AT_BRIDGE="1", GTK_USE_PORTAL="0", GSETTINGS_BACKEND="memory",
-                   GTK_IM_MODULE="simple", WINIT_X11_SCALE_FACTOR="1", LIBGL_ALWAYS_SOFTWARE="1",
-                   LP_NUM_THREADS="2", WGPU_BACKEND="vulkan", GSK_RENDERER="cairo", RUST_LOG="warn")
-        env[f"{app_name.upper()}_SHELL"] = env["SHELL"]
-        config_dir = Path(env["XDG_CONFIG_HOME"]) / app_name
-        config_dir.mkdir(mode=0o700)
-        dimension_type = ".0" if app_name == "ember" else ""
-        config = (f'shell = {json.dumps(env["SHELL"])}\nterminal_mode = "{mode}"\n'
-                  f"initial_width = 1356{dimension_type}\ninitial_height = 850{dimension_type}\n"
-                  'restore_session = false\njsh_update_check = "never"\nui_scale = 1.0\n'
-                  'agent_workspace_enabled = false\nascii_organism_enabled = false\n'
-                  'eva_companion_enabled = false\nfont = "DejaVu Sans Mono 11"\nfont_scale = 1.0\n')
-        if app_name == "ember":
-            gpu = str(ember_renderer == "wgpu").lower()
-            config += f'app_renderer = "{ember_renderer}"\ngpu_rendering = {gpu}\n'
-        settings = config_dir / "config.toml"
-        settings.touch(mode=0o600)
-        settings.write_text(config)
+        with native_app(app_name, binary, output, env, work, mode, ember_renderer) as (app, env):
+            return exercise(app, app_name, env, output, switch_image)
 
-        argv = [str(binary), "--no-restore"] if app_name in GTK_APPS else [str(binary)]
-        with (output / "app.log").open("w") as log:
-            app = subprocess.Popen(argv, cwd=work, env=env, stdout=log, stderr=log,
-                                   start_new_session=True)
-            try:
-                return exercise(app, app_name, env, output, switch_image)
-            finally:
-                cleanup(app)
+
+class NativeWindow:
+    def __init__(self, app, env, output):
+        self.app = app
+        self.env = env
+        self.output = output
+        self.window = wait_for(self.visible_window, "native app window", app)
+        self.command("xdotool", "windowfocus", "--sync", self.window)
+        self.command("xdotool", "windowsize", "--sync", self.window, "1356", "850")
+        time.sleep(.65)
+
+    def command(self, *argv, check=True):
+        return subprocess.run(argv, env=self.env, check=check, text=True, capture_output=True, timeout=6)
+
+    def visible_window(self):
+        result = self.command("xdotool", "search", "--onlyvisible", "--pid", str(self.app.pid), check=False)
+        return (result.stdout.split() or [None])[-1]
+
+    def screenshot(self, name):
+        path = self.output / f"{name}.png"
+        self.command("import", "-window", self.window, str(path))
+        return path
+
+    def click_preview(self, grid, match, name):
+        row, col = map(int, match.groups())
+        x, y = link_position(grid, row, col + 5, self.screenshot(name))
+        # Another tab can put its link under the cursor, so there may be no motion event to wait for.
+        self.command("xdotool", "mousemove", "--window", self.window, str(x), str(y))
+        time.sleep(.12)
+        self.command("xdotool", "click", "1")
+
+    def key(self, key):
+        self.command("xdotool", "key", "--clearmodifiers", key)
+
+    def type(self, text, delay="15"):
+        self.command("xdotool", "type", "--clearmodifiers", "--delay", delay, text)
+
+
+def read_capture(output, name="wire.log"):
+    path = output / name
+    return path.read_bytes() if path.exists() else b""
 
 
 def exercise(app, app_name, env, output, switch_image=False):
-    def command(*argv, check=True):
-        return subprocess.run(argv, env=env, check=check, text=True, capture_output=True, timeout=6)
-
-    def visible_window():
-        result = command("xdotool", "search", "--onlyvisible", "--pid", str(app.pid), check=False)
-        return (result.stdout.split() or [None])[-1]
-
-    def screenshot(name):
-        path = output / f"{name}.png"
-        command("import", "-window", window, str(path))
-        return path
+    desktop = NativeWindow(app, env, output)
+    command, window, screenshot = desktop.command, desktop.window, desktop.screenshot
 
     def read_wire():
-        path = output / "wire.log"
-        return path.read_bytes() if path.exists() else b""
+        return read_capture(output)
 
     def visible_colors(name, colors, present):
         boxes = color_bounds(screenshot(name), colors)
@@ -310,17 +364,6 @@ def exercise(app, app_name, env, output, switch_image=False):
         if all(box[4] >= 100 for box in active) and not any(box[4] for box in boxes[len(colors):]):
             return active
 
-    def click_preview(match, name):
-        row, col = map(int, match.groups())
-        x, y = link_position(grid, row, col + 5, screenshot(name))
-        command("xdotool", "mousemove", "--sync", "--window", window, str(x), str(y))
-        time.sleep(.12)
-        command("xdotool", "click", "1")
-
-    window = wait_for(visible_window, "native app window", app)
-    command("xdotool", "windowfocus", "--sync", window)
-    command("xdotool", "windowsize", "--sync", window, "1356", "850")
-    time.sleep(.65)
     if app_name == "aether":
         # Open an ordinary local terminal and launch the fixture shell through it.
         command("xdotool", "key", "--clearmodifiers", "ctrl+shift+t")
@@ -352,7 +395,7 @@ def exercise(app, app_name, env, output, switch_image=False):
     wait_for(lambda: visible_colors("primary-covered", primary_color, False),
              "primary screen hidden by Codex", app)
     time.sleep(.4)
-    click_preview(link, "link")
+    desktop.click_preview(grid, link, "link")
 
     def upload():
         wire = read_wire()
@@ -378,7 +421,7 @@ def exercise(app, app_name, env, output, switch_image=False):
         link = wait_for(lambda: next(
             reversed(list(SECOND_POSITION.finditer(read_wire()))), None),
             "second Codex preview link", app)
-        click_preview(link, "second-link")
+        desktop.click_preview(grid, link, "second-link")
         switches["second"] = wait_for(lambda: active_preview("second-open", SECOND_COLORS, COLORS),
                                       "only the second image visible after its click", app)
         command("xdotool", "key", "Left")
@@ -446,6 +489,142 @@ def exercise(app, app_name, env, output, switch_image=False):
             "primary_restored": primary, "primary_input_received": True}
 
 
+def check_sessions(base, app_name, binary, output, codex, mode, ember_renderer):
+    output.mkdir(mode=0o700)
+    with base.LoopbackResponses() as first_server, base.LoopbackResponses() as second_server:
+        first, second = output / "first", output / "second"
+        first_env, work = prepare(base, first_server, first, codex)
+        second_env, _ = prepare(base, second_server, second, codex, colors=SECOND_COLORS)
+        profiles = [{key: env[key] for key in (*SESSION_ENV, "SHELL")} for env in (first_env, second_env)]
+        app_env = first_env.copy()
+        if app_name != "aether":
+            # Both tabs use the configured shell, with a different fixture profile
+            # claimed by each actual PTY. The app still supplies its PTY identity.
+            manifest = output / "sessions.json"
+            manifest.write_text(json.dumps(profiles))
+            launcher = output / "session-shell"
+            command = [sys.executable, str(Path(__file__).resolve()), "--next-session", str(manifest)]
+            launcher.write_text("#!/bin/sh\nexec " + shlex.join(command) + "\n")
+            launcher.chmod(0o700)
+            app_env["SHELL"] = str(launcher)
+        with native_app(app_name, binary, output, app_env, work, mode, ember_renderer) as (app, env):
+            desktop = NativeWindow(app, env, output)
+            return exercise_sessions(desktop, app_name, first, second, profiles)
+
+
+def exercise_sessions(desktop, app_name, first, second, profiles):
+    app = desktop.app
+    all_colors = COLORS + SECOND_COLORS
+
+    def capture(name, active, inactive=()):
+        def sample():
+            boxes = color_bounds(desktop.screenshot(name), active + inactive)
+            if all(box[4] >= 100 for box in boxes[:len(active)]) and not any(
+                box[4] for box in boxes[len(active):]
+            ):
+                return boxes
+
+        return wait_for(sample, name, app)
+
+    def open_preview(directory, label, active, inactive):
+        (directory / "calibrate").touch()
+        wait_for((directory / "calibrated").is_file, f"{label} PTY calibration", app)
+        grid = cell_grid(capture(f"{label}-calibration", MARKS, all_colors)[:len(MARKS)])
+        (directory / "calibration-seen").touch()
+        capture(f"{label}-primary-before", (PRIMARY_COLOR,), all_colors)
+        (directory / "go").touch()
+
+        def preview_link():
+            wire = read_capture(directory)
+            if LINK.encode() in wire and ALT_SCREEN not in wire:
+                raise RuntimeError(f"{label} Codex did not enter the alternate screen")
+            return LINK_POSITION.search(wire)
+
+        link = wait_for(preview_link, f"{label} Codex preview link", app)
+        terminal = json.loads((directory / "terminal.json").read_text())
+        if terminal["program"] != f"{app_name}-kitty":
+            raise RuntimeError(f"Unexpected {label} frontend PTY identity {terminal!r}")
+        desktop.click_preview(grid, link, f"{label}-link")
+
+        def uploaded():
+            wire = read_capture(directory)
+            if UNAVAILABLE.search(wire):
+                raise RuntimeError(f"{label} Codex reported that the terminal cannot preview images")
+            return UPLOAD.search(wire) if CONTINUATION.search(wire) else None
+
+        match = wait_for(uploaded, f"{label} chunked Codex preview upload", app)
+        preview = capture(f"{label}-preview", active, inactive)
+        if min(box[0] for box in preview[:len(active)]) <= 1356 / 2:
+            raise RuntimeError(f"{label} preview outside the right sidebar: {preview!r}")
+        return {"terminal": terminal, "pty": (directory / "pty-device.txt").read_text(),
+                "preview": preview, "uploaded_image_id": int(match[5])}
+
+    def open_aether_tab(profile):
+        desktop.key("ctrl+shift+t")
+        time.sleep(1.25)
+        command = ["env", *(f"{key}={profile[key]}" for key in SESSION_ENV), profile["SHELL"]]
+        desktop.type(shlex.join(command), delay="2")
+        desktop.key("Return")
+
+    if app_name == "aether":
+        open_aether_tab(profiles[0])
+    a = open_preview(first, "first", COLORS, SECOND_COLORS)
+    if app_name == "aether":
+        open_aether_tab(profiles[1])
+    else:
+        desktop.key("ctrl+shift+t")
+    b = open_preview(second, "second", SECOND_COLORS, COLORS)
+    if a["pty"] == b["pty"]:
+        raise RuntimeError(f"Both tabs used the same PTY {a['pty']}")
+
+    desktop.key("ctrl+Page_Up")
+    switches = {"first_returned": capture("first-returned", COLORS, SECOND_COLORS)}
+    desktop.key("ctrl+Page_Down")
+    switches["second_returned"] = capture("second-returned", SECOND_COLORS, COLORS)
+    desktop.key("ctrl+Page_Up")
+    capture("first-before-close", COLORS, SECOND_COLORS)
+
+    def close_preview(directory, inactive, label):
+        offset, inactive_offset = len(read_capture(directory)), len(read_capture(inactive))
+        desktop.key("Escape")
+        deletion = wait_for(lambda: DELETE_IMAGE.search(read_capture(directory)[offset:]),
+                            f"{label} image deletion from its focused Codex PTY", app)
+        capture(f"{label}-closed", (), all_colors)
+        if DELETE_IMAGE.search(read_capture(inactive)[inactive_offset:]):
+            raise RuntimeError(f"{label} Escape also closed the other session's Codex preview")
+        return int(deletion[1])
+
+    def return_to_primary(directory, inactive, label):
+        offset = len(read_capture(directory))
+        desktop.key("Escape")
+        time.sleep(.2)
+        desktop.key("ctrl+d")
+        wait_for(lambda: (directory / "codex-exited").is_file()
+                 and LEAVE_ALT_SCREEN in read_capture(directory)[offset:], f"{label} Codex exit", app)
+        primary = capture(f"{label}-primary-restored", (PRIMARY_COLOR,), all_colors)
+        token = f"{PRIMARY_INPUT}-{label}"
+        desktop.type(token)
+        desktop.key("Return")
+        received = directory / "primary-input.txt"
+        wait_for(lambda: received.is_file() and received.read_text() == token + "\n",
+                 f"{label} primary input from its focused native tab", app)
+        if token.encode() in read_capture(inactive, "wire-input.log"):
+            raise RuntimeError(f"{label} token leaked to the other native tab")
+        (directory / "checked-primary-input").touch()
+        return primary
+
+    a["deleted_image_id"] = close_preview(first, second, "first")
+    desktop.key("ctrl+Page_Down")
+    switches["second_after_first_closed"] = capture("second-after-first-closed", SECOND_COLORS, COLORS)
+    b["deleted_image_id"] = close_preview(second, first, "second")
+    b["primary_restored"] = return_to_primary(second, first, "second")
+    desktop.key("ctrl+Page_Up")
+    capture("first-after-second-exit", (), all_colors + (PRIMARY_COLOR,))
+    a["primary_restored"] = return_to_primary(first, second, "first")
+    return {"native_tabs": {"first": a, "second": b, "switches": switches,
+                            "primary_input_isolated": True}}
+
+
 def main():
     default_fixture = Path(__file__).resolve().parents[2] / "frost/scripts/native_codex_responses_fixture.py"
     parser = argparse.ArgumentParser(description=__doc__)
@@ -453,7 +632,10 @@ def main():
     parser.add_argument("--codex", type=Path, default=shutil.which("codex"))
     parser.add_argument("--responses-fixture", type=Path, default=default_fixture)
     parser.add_argument("--mode", default="block", choices=("block", "chat", "unified", "vte"))
-    parser.add_argument("--switch-image", action="store_true", help="switch between two Codex image tabs")
+    cases = parser.add_mutually_exclusive_group()
+    cases.add_argument("--switch-image", action="store_true", help="switch between two Codex image tabs")
+    cases.add_argument("--switch-terminal", action="store_true",
+                       help="switch between two native terminal tabs running independent Codex sessions")
     parser.add_argument("--ember-renderer", default="wgpu", choices=("wgpu", "glow"))
     parser.add_argument("frontends", nargs="+", metavar="NAME=PATH")
     args = parser.parse_args()
@@ -481,8 +663,12 @@ def main():
             digest = hashlib.file_digest(executable, "sha256").hexdigest()
         result = {"binary": str(binary), "sha256": digest}
         try:
-            result.update(check_frontend(base, name, binary, output / name, cli,
-                                         args.mode, args.ember_renderer, args.switch_image))
+            if args.switch_terminal:
+                result.update(check_sessions(base, name, binary, output / name, cli,
+                                             args.mode, args.ember_renderer))
+            else:
+                result.update(check_frontend(base, name, binary, output / name, cli,
+                                             args.mode, args.ember_renderer, args.switch_image))
             result["status"] = "pass"
         except (RuntimeError, OSError, subprocess.SubprocessError) as error:
             result.update(status="fail", error=str(error))
@@ -500,5 +686,7 @@ if __name__ == "__main__":
         shell(Path(sys.argv[2]), sys.argv[3])
     elif sys.argv[1:2] == ["--primary-input"]:
         primary_input(Path(sys.argv[2]))
+    elif sys.argv[1:2] == ["--next-session"]:
+        launch_next_session(Path(sys.argv[2]))
     else:
         sys.exit(main())
