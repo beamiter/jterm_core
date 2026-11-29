@@ -961,6 +961,20 @@ impl Session {
                     && (!self.input_idle() || !self.replies.is_empty())))
     }
 
+    /// A caller-owned raw suffix cannot advance until its next write arrives.
+    /// Owners may wait for this deadline instead of polling the held writer.
+    /// Shared reply-budget pressure still requires the ordinary timed retry.
+    pub fn raw_input_deadline(&self) -> Option<Instant> {
+        if self.closed || self.is_exited() || self.write_error.is_some() || self.read_budget_blocked
+        {
+            return None;
+        }
+        match self.input_boundary {
+            Some(InputBoundary::Raw { start, .. }) => start.checked_add(INPUT_BOUNDARY_TIMEOUT),
+            _ => None,
+        }
+    }
+
     /// Already queued reader work can advance without another PTY wake.
     /// Reply-budget pressure still needs a timed retry rather than a busy loop.
     pub fn needs_immediate_read_retry(&self) -> bool {
@@ -1991,6 +2005,92 @@ mod tests {
         expected.extend(b"AFTER");
         assert_eq!(*wire.lock().unwrap(), expected);
         session.close().unwrap();
+        await_cleanup(&session);
+    }
+
+    #[test]
+    fn raw_input_deadline_keeps_held_replies_ordered_and_expires_late_suffixes() {
+        use std::sync::{
+            atomic::{AtomicBool, Ordering},
+            Mutex,
+        };
+        struct PrefixWriter {
+            first: bool,
+            ready: Arc<AtomicBool>,
+            wire: Arc<Mutex<Vec<u8>>>,
+        }
+        impl Write for PrefixWriter {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                let count = if self.first {
+                    self.first = false;
+                    1.min(bytes.len())
+                } else if self.ready.load(Ordering::Relaxed) {
+                    bytes.len()
+                } else {
+                    return Err(io::ErrorKind::WouldBlock.into());
+                };
+                self.wire.lock().unwrap().extend_from_slice(&bytes[..count]);
+                Ok(count)
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let mut session =
+            Session::spawn_command(2, 80, &["/bin/sleep".into(), "30".into()], None, &[]).unwrap();
+        let ready = Arc::new(AtomicBool::new(false));
+        let wire = Arc::new(Mutex::new(Vec::new()));
+        session.test_io().writer = Some(Box::new(PrefixWriter {
+            first: true,
+            ready: ready.clone(),
+            wire: wire.clone(),
+        }));
+        assert!(session.raw_input_deadline().is_none());
+        assert_eq!(session.write_transaction_chunk(b"raw\n").unwrap(), 1);
+        let Some(InputBoundary::Raw { start, .. }) = session.input_boundary else {
+            panic!("raw prefix")
+        };
+        let deadline = start + INPUT_BOUNDARY_TIMEOUT;
+        assert_eq!(session.raw_input_deadline(), Some(deadline));
+        let reply = session.terminal.apply(b"\x1b[6n").unwrap().bytes;
+        queue_test_replies(&mut session, reply);
+        assert_eq!(session.drive().unwrap(), 0);
+        assert_eq!(*wire.lock().unwrap(), b"r");
+        assert_eq!(session.replies.len(), 6);
+        assert_eq!(session.write_transaction_chunk(b"aw\n").unwrap(), 0);
+        assert_eq!(session.raw_input_deadline(), Some(deadline));
+        session.terminal().frame().unwrap();
+        assert_eq!(session.raw_input_deadline(), Some(deadline));
+        session.read_budget_blocked = true;
+        assert!(session.raw_input_deadline().is_none());
+        assert!(session.needs_write_retry());
+        session.read_budget_blocked = false;
+        ready.store(true, Ordering::Relaxed);
+        assert_eq!(session.write_transaction_chunk(b"aw\n").unwrap(), 3);
+        assert_eq!(*wire.lock().unwrap(), b"raw\n\x1b[1;1R");
+        assert!(session.raw_input_deadline().is_none());
+        assert!(session.input_idle());
+
+        session.test_io().writer = Some(Box::new(PrefixWriter {
+            first: true,
+            ready,
+            wire: wire.clone(),
+        }));
+        assert_eq!(session.write_transaction_chunk(b"late\n").unwrap(), 1);
+        let reply = session.terminal.apply(b"\x1b[6n").unwrap().bytes;
+        queue_test_replies(&mut session, reply);
+        session.input_boundary = Some(InputBoundary::Raw {
+            start: Instant::now() - INPUT_BOUNDARY_TIMEOUT - Duration::from_millis(1),
+            remaining: 4,
+        });
+        assert!(session.raw_input_deadline().unwrap() <= Instant::now());
+        assert!(session.write_transaction_chunk(b"ate\n").is_err());
+        assert_eq!(session.write_error(), Some(BOUNDARY_STALLED));
+        assert_eq!(*wire.lock().unwrap(), b"raw\n\x1b[1;1Rl");
+        assert!(session.replies.is_empty());
+        assert!(session.raw_input_deadline().is_none());
+        session.close().unwrap();
+        assert!(session.raw_input_deadline().is_none());
         await_cleanup(&session);
     }
 
