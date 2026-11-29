@@ -4,7 +4,7 @@ use gtk4::{gdk, glib, graphene, pango, prelude::*, subclass::prelude::*};
 use jterm_engine::{
     colors::ColorState,
     frame::{CellFrame, Cursor, Row},
-    grid::{Color, CursorShape, TerminalCell, UnderlineStyle},
+    grid::{Color, CursorShape, TerminalCell, UnderlineStyle, WrapMargin},
     history_reflow::HistoryLayout,
     hyperlink::HyperlinkId,
     terminal::HistoryPage,
@@ -1348,8 +1348,11 @@ impl TerminalView {
         let click = text_at_point(widget, x, y)?;
         let shown = self.presentation.borrow();
         let buffer = widget.buffer();
-        let shown = shown.as_ref().filter(|shown| shown.buffer == buffer)?;
-        reference_text(&buffer, &click, &shown.rows)
+        let shown = shown
+            .as_ref()
+            .filter(|shown| shown.buffer == buffer && shown.history.is_none())?;
+        let (frame, _) = shown.live.as_ref()?;
+        reference_text(&buffer, &click, &shown.rows, frame)
     }
 
     pub(crate) fn blank_tail(&self, row: usize) -> Option<usize> {
@@ -1627,10 +1630,37 @@ pub(crate) fn link_for_offset(links: &[PresentedLink], offset: i32) -> Option<Pr
         .cloned()
 }
 
+fn ambiguous_file_wrap(frame: &CellFrame, line: usize) -> bool {
+    let rows = frame.rows();
+    let first = rows
+        .iter()
+        .take(line)
+        .rposition(|row| !row.wrapped)
+        .map_or(0, |row| row + 1);
+    // The file parser must not treat either side of an uncertain wrap as a
+    // separate candidate. Copying and ordinary link handling keep their own policy.
+    rows[first..]
+        .windows(2)
+        .take_while(|pair| pair[0].wrapped)
+        .enumerate()
+        .any(|(offset, pair)| {
+            let previous = &pair[0];
+            let row = first + offset;
+            previous
+                .cells
+                .last()
+                .is_some_and(|cell| cell.character == ' ' && !cell.flags.wide_continuation())
+                && pair[1].cells.first().is_some_and(|cell| cell.flags.wide())
+                && frame.wrap_margin(row) == WrapMargin::Unknown
+                && frame.cluster_text(row, previous.cells.len() - 1).is_none()
+        })
+}
+
 fn reference_text(
     buffer: &gtk4::TextBuffer,
     click: &gtk4::TextIter,
     rows: &[PresentedRow],
+    frame: &CellFrame,
 ) -> Option<(String, usize)> {
     // The document reference parser uses up to eight logical lines for a
     // delimited target. Include that context on both sides of the click.
@@ -1638,9 +1668,11 @@ fn reference_text(
     const MAX_CONTEXT_CHARS: i32 = 8192;
     let line = usize::try_from(click.line()).ok()?;
     let row = rows.get(line)?;
+    frame.rows().get(line)?;
     if link_for_offset(&row.links, click.line_offset()).is_some()
         || row.copy.margin_gap == Some(click.line_offset() as usize)
         || click.ends_line()
+        || ambiguous_file_wrap(frame, line)
     {
         return None;
     }
@@ -1669,6 +1701,36 @@ fn reference_text(
     let offset = logical(&buffer.text(&start, click, false)).len();
     let text = logical(&buffer.text(&start, &end, false));
     (offset < text.len()).then_some((text, offset))
+}
+
+#[cfg(test)]
+#[test]
+fn file_reference_rejects_a_wrap_with_unknown_margin_provenance() {
+    use jterm_engine::terminal::Terminal;
+
+    for (setup, reference, expected) in [
+        ("", "   [x](<./docs/中文手册.md>)", false),
+        ("", "   [x](<./docs/中文 手册.md>)", false),
+        ("", "  [x](<./docs/中文手册.md>)", false),
+        (
+            "\x1b[1;20H\x1b[X\x1b[H",
+            "   [x](<./docs/中文手册.md>)",
+            true,
+        ),
+        (
+            "\x1b[1;20H\x1b[X\x1b[H",
+            "   [x](<./docs/中文\r\n手册.md>)",
+            false,
+        ),
+    ] {
+        let mut terminal = Terminal::new(4, 20).unwrap();
+        terminal.feed(setup.as_bytes()).unwrap();
+        terminal.feed(reference.as_bytes()).unwrap();
+        let frame = terminal.frame().unwrap();
+        assert_eq!(ambiguous_file_wrap(&frame, 0), expected, "{reference:?}");
+        assert_eq!(ambiguous_file_wrap(&frame, 1), expected, "{reference:?}");
+        assert!(!ambiguous_file_wrap(&frame, 2), "{reference:?}");
+    }
 }
 
 fn find_iters(
