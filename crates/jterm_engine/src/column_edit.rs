@@ -13,6 +13,7 @@ pub(crate) struct ColumnEdit {
     count: usize,
     insert: bool,
     blank: TerminalCell,
+    latched_column: Option<usize>,
 }
 
 /// Admit only exact DEC column-edit sequences. A matched but invalid request
@@ -32,10 +33,15 @@ pub(crate) fn prepare_column_edit(
         return None;
     }
     let margins = screen.horizontal_margins();
+    let cursor_column = if horizontal_scroll {
+        screen.cursor_col
+    } else {
+        screen.physical_cursor_column()
+    };
     let column = if horizontal_scroll {
         margins.start
     } else {
-        screen.cursor_col
+        cursor_column
     };
     let mut edit = ColumnEdit {
         next_row: 0,
@@ -52,6 +58,7 @@ pub(crate) fn prepare_column_edit(
         } else {
             TerminalCell::default()
         },
+        latched_column: (cursor_column != screen.cursor_col).then_some(cursor_column),
     };
     let (top, bottom) = (screen.scroll_region_top, screen.scroll_region_bottom);
     if params.len() > 1
@@ -59,8 +66,8 @@ pub(crate) fn prepare_column_edit(
         || bottom >= screen.grid.rows()
         || screen.cursor_row < top
         || screen.cursor_row > bottom
-        || screen.cursor_col >= screen.grid.cols()
-        || !screen.in_horizontal_margins()
+        || cursor_column >= screen.grid.cols()
+        || !margins.contains(&cursor_column)
     {
         return Some(edit);
     }
@@ -123,6 +130,7 @@ pub(crate) fn prepare_column_index(
             background: screen.current_bg,
             ..TerminalCell::default()
         },
+        latched_column: None,
     })
 }
 
@@ -135,55 +143,55 @@ impl ColumnEdit {
         }
         let row = self.next_row;
         self.next_row += 1;
-        if screen.has_partial_horizontal_margins() {
-            let changed = screen.grid.shift_rectangular_cells(
+        let changed = if screen.has_partial_horizontal_margins() {
+            screen.grid.shift_rectangular_cells(
                 row,
                 self.column..self.end_column,
                 self.count,
                 self.insert,
                 self.blank,
-            )?;
-            if !self.insert {
-                screen.grid.row_wrapped[row] = false;
-            }
-            return Some(RowMutation {
-                row,
-                row_id: screen.grid.row_id(row),
-                changed,
-                printed: None,
-            });
-        }
-        let mut start = self.column;
-        if start > 0
-            && (screen.grid.get(row, start).flags.wide_continuation()
-                || (!self.insert && screen.grid.get(row, start - 1).flags.wide()))
-        {
-            start -= 1;
-        }
-        if self.insert {
-            screen.grid.insert_blank_cells(
-                row,
-                self.column,
-                self.count,
-                self.blank,
-                WideCellEditPolicy::RepairSplitPairs,
-            );
+            )?
         } else {
-            screen.grid.delete_cells(
-                row,
-                self.column,
-                self.count,
-                self.blank,
-                WideCellEditPolicy::RepairSplitPairs,
-            );
+            let mut start = self.column;
+            if start > 0
+                && (screen.grid.get(row, start).flags.wide_continuation()
+                    || (!self.insert && screen.grid.get(row, start - 1).flags.wide()))
+            {
+                start -= 1;
+            }
+            if self.insert {
+                screen.grid.insert_blank_cells(
+                    row,
+                    self.column,
+                    self.count,
+                    self.blank,
+                    WideCellEditPolicy::RepairSplitPairs,
+                );
+            } else {
+                screen.grid.delete_cells(
+                    row,
+                    self.column,
+                    self.count,
+                    self.blank,
+                    WideCellEditPolicy::RepairSplitPairs,
+                );
+            }
+            start..screen.grid.cols()
+        };
+        if !self.insert {
             // XTerm's raw column deletion invalidates the soft-wrap relation;
             // insertion preserves the destination row's existing line flag.
             screen.grid.row_wrapped[row] = false;
         }
+        if let Some(column) = self.latched_column {
+            if row == screen.cursor_row && changed.contains(&screen.cursor_col) {
+                screen.pin_hosted_latched_cursor_column(column);
+            }
+        }
         Some(RowMutation {
             row,
             row_id: screen.grid.row_id(row),
-            changed: start..screen.grid.cols(),
+            changed,
             printed: None,
         })
     }

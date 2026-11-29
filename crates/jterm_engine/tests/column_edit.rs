@@ -60,3 +60,52 @@ fn column_edits_are_no_ops_outside_the_region_or_with_malformed_parameters() {
         assert_eq!(terminal.frame().unwrap(), inside);
     }
 }
+
+#[test]
+fn column_edits_on_a_pending_wide_glyph_start_at_the_physical_cursor() {
+    let markers = b"\x1b[2;1Habcdefgh\x1b[3;1H12345678\x1b[4;1HUVWXYZ!?";
+    for (setup, right, expected) in [
+        (
+            "\x1b[1;1HABCDEF界",
+            8,
+            ["ABCDEF  ", "abcdefg ", "1234567 ", "UVWXYZ! "],
+        ),
+        (
+            "\x1b[?69h\x1b[3;6s\x1b[1;3HAB界",
+            6,
+            ["  AB    ", "abcde gh", "12345 78", "UVWXY !?"],
+        ),
+        (
+            "\x1b[2;4r\x1b[1;1HABCDEF界",
+            8,
+            ["ABCDEF界 ", "abcdefgh", "12345678", "UVWXYZ!?"],
+        ),
+    ] {
+        for operation in ["\x1b[1'}", "\x1b[1'~"] {
+            let packet = format!("{setup}{operation}\x1b[6n\x1b[1$w");
+            for split in 0..=packet.len() {
+                let mut terminal = Terminal::new(4, 8).unwrap();
+                terminal.feed(markers).unwrap();
+                let mut reply = terminal.feed(&packet.as_bytes()[..split]).unwrap();
+                reply.extend(terminal.feed(&packet.as_bytes()[split..]).unwrap());
+                assert_eq!(
+                    reply,
+                    format!("\x1b[1;{right}R\x1bP1$u1;{right};1;@;@;H;0;2;@;BBBB\x1b\\").as_bytes(),
+                    "{setup:?} {operation:?} {split}",
+                );
+                let frame = terminal.frame().unwrap();
+                for (row, text) in expected.iter().enumerate() {
+                    assert_eq!(row_text(&frame, row), *text, "{operation:?} {row}");
+                }
+                let unchanged = expected[0].contains('界');
+                assert_eq!(frame.cursor().col, right - if unchanged { 2 } else { 1 });
+                assert!(frame.cursor().pending_wrap);
+                assert_eq!(frame.rows()[0].cells[right - 2].flags.wide(), unchanged);
+                assert_eq!(
+                    frame.rows()[0].cells[right - 1].flags.wide_continuation(),
+                    unchanged,
+                );
+            }
+        }
+    }
+}

@@ -1286,6 +1286,16 @@ impl ScreenState {
         }
     }
 
+    /// A cell edit can remove a wide paint head while leaving the terminal's
+    /// physical cursor and deferred-wrap latch in place.
+    pub(crate) fn pin_hosted_latched_cursor_column(&mut self, column: usize) {
+        debug_assert!(self.is_hosted && self.pending_wrap);
+        self.cursor_col = column;
+        let limit = self.write_column_limit();
+        self.hosted_cir_column =
+            (column != limit.saturating_sub(1)).then_some((self.cursor_row, column, limit, column));
+    }
+
     fn vertical_motion_impl(
         &mut self,
         motion: VerticalMotion,
