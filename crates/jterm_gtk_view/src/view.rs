@@ -33,12 +33,25 @@ struct CursorStroke {
     color: gdk::RGBA,
 }
 
+struct CursorAnimation {
+    buffer: gtk4::TextBuffer,
+    offset: i32,
+    characters: i32,
+    normal: Option<gtk4::TextTag>,
+}
+
 mod imp {
     use super::*;
 
     #[derive(Default)]
     pub struct CursorTextView {
         pub(super) stroke: Cell<Option<CursorStroke>>,
+        pub(super) animation: RefCell<Option<CursorAnimation>>,
+        pub(super) timer: RefCell<Option<glib::SourceId>>,
+        pub(super) dark: Cell<bool>,
+        pub(super) input_focused: Cell<bool>,
+        pub(super) suspended: Cell<bool>,
+        pub(super) find_highlight: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -63,7 +76,7 @@ mod imp {
             let Some(stroke) = self
                 .stroke
                 .get()
-                .filter(|_| layer == gtk4::TextViewLayer::AboveText)
+                .filter(|_| layer == gtk4::TextViewLayer::AboveText && !view.imp().dark.get())
             else {
                 return;
             };
@@ -91,6 +104,85 @@ glib::wrapper! {
 }
 
 impl CursorTextView {
+    fn blink_allowed(&self) -> bool {
+        self.imp().input_focused.get()
+            && !self.imp().suspended.get()
+            && !self.imp().find_highlight.get()
+            && self
+                .imp()
+                .animation
+                .borrow()
+                .as_ref()
+                .is_some_and(|cursor| {
+                    self.is_mapped()
+                        && self.has_focus()
+                        && cursor.buffer == self.buffer()
+                        && !cursor.buffer.has_selection()
+                })
+    }
+
+    fn set_blink_dark(&self, dark: bool) {
+        if self.imp().dark.replace(dark) == dark {
+            return;
+        }
+        if let Some(cursor) = self.imp().animation.borrow().as_ref() {
+            if let Some(tag) = &cursor.normal {
+                let start = cursor.buffer.iter_at_offset(cursor.offset);
+                let mut end = start;
+                end.forward_chars(cursor.characters);
+                if dark {
+                    cursor.buffer.apply_tag(tag, &start, &end);
+                } else {
+                    cursor.buffer.remove_tag(tag, &start, &end);
+                }
+            }
+        }
+        self.queue_draw();
+    }
+
+    fn cancel_cursor_blink(&self) {
+        if let Some(timer) = self.imp().timer.take() {
+            timer.remove();
+        }
+        self.set_blink_dark(false);
+    }
+
+    fn sync_cursor_blink(&self) {
+        self.cancel_cursor_blink();
+        if !self.blink_allowed() {
+            return;
+        }
+        let weak = self.downgrade();
+        let timer = glib::timeout_add_local(std::time::Duration::from_millis(500), move || {
+            let Some(view) = weak.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            if !view.blink_allowed() {
+                view.imp().timer.take();
+                view.set_blink_dark(false);
+                return glib::ControlFlow::Break;
+            }
+            view.set_blink_dark(!view.imp().dark.get());
+            glib::ControlFlow::Continue
+        });
+        self.imp().timer.replace(Some(timer));
+    }
+
+    fn clear_cursor_animation(&self) {
+        self.cancel_cursor_blink();
+        if let Some(cursor) = self.imp().animation.take() {
+            if let Some(tag) = cursor.normal {
+                cursor.buffer.tag_table().remove(&tag);
+            }
+        }
+    }
+
+    fn set_blink_find_active(&self, active: bool) {
+        if self.imp().find_highlight.replace(active) != active {
+            self.sync_cursor_blink();
+        }
+    }
+
     fn set_cursor_stroke(&self, stroke: Option<CursorStroke>) {
         if self.imp().stroke.replace(stroke) != stroke {
             self.queue_draw();
@@ -310,6 +402,7 @@ pub fn terminal_view_selection(widget: &gtk4::Widget) -> Option<String> {
 
 impl Drop for TerminalView {
     fn drop(&mut self) {
+        self.widget.clear_cursor_animation();
         let _ = LIVE_SELECTIONS.try_with(|entries| {
             entries
                 .borrow_mut()
@@ -375,6 +468,11 @@ impl<'a> RowSource<'a> {
             Self::Live(frame, index, _) => frame.cluster_text(index, column),
             Self::History(page, index) => page.cluster_text(index, column),
         }
+    }
+
+    fn blinking_block(self, cursor: Option<Cursor>) -> bool {
+        cursor.is_some_and(|cursor| cursor.visible && cursor.shape == CursorShape::Block)
+            && matches!(self, Self::Live(frame, _, _) if frame.cursor_blink())
     }
 
     fn clusters(self) -> jterm_engine::RowClusters<'a> {
@@ -557,6 +655,16 @@ impl TerminalView {
     }
 
     fn watch_native_styles(&self) {
+        self.widget.connect_map(|view| view.sync_cursor_blink());
+        self.widget.connect_unmap(|view| view.cancel_cursor_blink());
+        self.widget
+            .connect_has_focus_notify(|view| view.sync_cursor_blink());
+        let weak = self.widget.downgrade();
+        self.screen_buffer.connect_has_selection_notify(move |_| {
+            if let Some(view) = weak.upgrade() {
+                view.sync_cursor_blink();
+            }
+        });
         let presentation = Rc::downgrade(&self.presentation);
         self.screen_buffer.connect_mark_set(move |buffer, _, mark| {
             if mark != &buffer.get_insert() && mark != &buffer.selection_bound() {
@@ -603,6 +711,7 @@ impl TerminalView {
     }
 
     pub(crate) fn clear(&self) {
+        self.widget.clear_cursor_animation();
         let previous = self.presentation.take();
         self.cursor_offset.set(None);
         self.widget.set_cursor_stroke(None);
@@ -897,6 +1006,7 @@ impl TerminalView {
         history: Option<&HistoryViewport>,
         colors: Option<&(u64, Arc<ColorState>)>,
     ) {
+        self.widget.clear_cursor_animation();
         let history = match history {
             Some(history) => {
                 let Some(page) = &history.page else { return };
@@ -971,7 +1081,36 @@ impl TerminalView {
                 current.buffer.place_cursor(&caret);
             }
         }
+        if history.is_none() && cursor.visible && frame.cursor_blink() {
+            if let Some(iter) = caret {
+                let (row, column) = cursor.paint_position();
+                let cells = &frame.rows()[row].cells;
+                let column = column - usize::from(cells[column].flags.wide_continuation());
+                let normal = (cursor.shape == CursorShape::Block).then(|| {
+                    let underline = frame
+                        .underline_color_runs(row)
+                        .iter()
+                        .find(|run| {
+                            usize::from(run.start) <= column && column < usize::from(run.end)
+                        })
+                        .map(|run| run.color);
+                    let style = Self::style(&theme, &cells[column], underline, false);
+                    let tag = native_style_tag(style, None);
+                    current.buffer.tag_table().add(&tag);
+                    tag
+                });
+                self.widget.imp().animation.replace(Some(CursorAnimation {
+                    buffer: current.buffer.clone(),
+                    offset: iter.offset(),
+                    characters: frame
+                        .cluster_text(row, column)
+                        .map_or(1, |text| text.chars().count() as i32),
+                    normal,
+                }));
+            }
+        }
         self.presentation.replace(Some(current));
+        self.widget.sync_cursor_blink();
     }
 
     pub(crate) fn painted_frame(&self) -> Option<CellFrame> {
@@ -1015,6 +1154,11 @@ impl TerminalView {
     }
 
     pub(crate) fn clear_find(&self) {
+        self.clear_find_tags();
+        self.widget.set_blink_find_active(false);
+    }
+
+    fn clear_find_tags(&self) {
         if let Some(tags) = self.find_tags.take() {
             let table = self.widget.buffer().tag_table();
             for tag in tags.iter().rev() {
@@ -1024,7 +1168,7 @@ impl TerminalView {
     }
 
     pub(crate) fn paint_find(&self, top: usize, hits: &[crate::FindMatch], current: Option<usize>) {
-        self.clear_find();
+        self.clear_find_tags();
         let buffer = self.widget.buffer();
         let bottom = top + buffer.line_count() as usize;
         let mut visible = hits
@@ -1034,8 +1178,10 @@ impl TerminalView {
             .peekable();
         // Adding the highlight tags restores native styles on dense rows.
         if visible.peek().is_none() {
+            self.widget.set_blink_find_active(false);
             return;
         }
+        self.widget.set_blink_find_active(true);
         let table = buffer.tag_table();
         let tags = [
             gtk4::TextTag::builder()
@@ -1078,6 +1224,9 @@ impl TerminalView {
     }
 
     pub(crate) fn show_preedit(&self, text: &str, attributes: pango::AttrList) {
+        if !self.widget.imp().suspended.replace(true) {
+            self.widget.sync_cursor_blink();
+        }
         let theme = self.theme.borrow();
         attributes.insert_before(pango::AttrFontDesc::new(&theme.font));
         attributes.insert_before(pango::AttrInt::new_underline(pango::Underline::Single));
@@ -1093,6 +1242,19 @@ impl TerminalView {
     pub(crate) fn clear_preedit(&self) {
         self.preedit.set_visible(false);
         self.preedit.set_text("");
+        if self.widget.imp().suspended.replace(false) {
+            self.widget.sync_cursor_blink();
+        }
+    }
+
+    pub(crate) fn set_cursor_input_focus(&self, focused: bool) {
+        if self.widget.imp().input_focused.replace(focused) != focused {
+            self.widget.sync_cursor_blink();
+        }
+    }
+
+    pub(crate) fn reset_cursor_blink(&self) {
+        self.widget.sync_cursor_blink();
     }
 
     pub(crate) fn input_cursor(&self) -> Option<gdk::Rectangle> {
@@ -1940,6 +2102,215 @@ fn conceal_keeps_terminal_text_and_suppresses_glyphs_and_decorations() {
 #[cfg(test)]
 #[test]
 #[ignore = "requires a GTK display"]
+fn cursor_animation_repaints_three_shapes_and_stops_at_view_boundaries() {
+    use std::time::{Duration, Instant};
+
+    gtk4::init().expect("GTK display");
+    let view = TerminalView::new(Theme {
+        font: pango::FontDescription::from_string("Monospace 12px"),
+        foreground: gdk::RGBA::WHITE,
+        background: gdk::RGBA::BLACK,
+        palette: default_ansi_palette(),
+        cursor: None,
+    });
+    let window = gtk4::Window::builder()
+        .decorated(false)
+        .default_width(560)
+        .default_height(100)
+        .child(&view.widget)
+        .build();
+    window.present();
+    let context = glib::MainContext::default();
+    let wait = |ready: &dyn Fn() -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !ready() {
+            assert!(
+                Instant::now() < deadline,
+                "cursor animation did not reach its phase: mapped={} focus={} input={} suspended={} dark={} timer={} animation={}",
+                view.widget.is_mapped(), view.widget.has_focus(),
+                view.widget.imp().input_focused.get(), view.widget.imp().suspended.get(),
+                view.widget.imp().dark.get(), view.widget.imp().timer.borrow().is_some(),
+                view.widget.imp().animation.borrow().is_some(),
+            );
+            context.iteration(false);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    wait(&|| view.widget.is_mapped());
+    assert!(view.widget.grab_focus());
+    wait(&|| view.widget.has_focus());
+    view.set_cursor_input_focus(true);
+    let paint = || {
+        let clock = view.widget.frame_clock().unwrap();
+        let counter = clock.frame_counter();
+        view.widget.queue_draw();
+        wait(&|| clock.frame_counter() > counter);
+        let snapshot = gtk4::Snapshot::new();
+        window.snapshot_child(&view.widget, &snapshot);
+        let node = snapshot.to_node().unwrap();
+        let clip = graphene::Rect::new(
+            0.0,
+            0.0,
+            view.widget.width() as f32,
+            view.widget.height() as f32,
+        );
+        let texture = window
+            .renderer()
+            .unwrap()
+            .render_texture(&node, Some(&clip));
+        gdk::TextureDownloader::new(&texture)
+            .download_bytes()
+            .0
+            .to_vec()
+    };
+    let mut terminal = jterm_engine::terminal::Terminal::new(2, 64).unwrap();
+    terminal.enable_grapheme_clusters();
+    terminal.feed(b"\x1b[?25h").unwrap();
+    let mut colors = String::new();
+    for column in 0..48 {
+        colors.push_str(match column {
+            1 => "\x1b[33;45me\u{301}",
+            even if even % 2 == 0 => "\x1b[37;44mM",
+            _ => "\x1b[33;45mN",
+        });
+    }
+    terminal.feed(colors.as_bytes()).unwrap();
+    terminal.feed(b"\x1b[1;2H").unwrap();
+    for parameter in [1, 3, 5] {
+        terminal
+            .feed(format!("\x1b[?25h\x1b[{parameter} q").as_bytes())
+            .unwrap();
+        view.present(
+            &terminal.frame().unwrap(),
+            terminal.live_margin_gaps(),
+            None,
+            None,
+        );
+        assert!(
+            view.widget.imp().timer.borrow().is_some(),
+            "style {parameter}: mapped={} focus={} input={} frame_blink={} animation={}",
+            view.widget.is_mapped(),
+            view.widget.has_focus(),
+            view.widget.imp().input_focused.get(),
+            terminal.frame().unwrap().cursor_blink(),
+            view.widget.imp().animation.borrow().is_some()
+        );
+        assert!(!view.widget.imp().dark.get());
+        if parameter == 1 {
+            assert!(view.presentation.borrow().as_ref().unwrap().rows[0]
+                .dense
+                .is_none());
+        }
+        let text = view.widget.buffer().text(
+            &view.widget.buffer().start_iter(),
+            &view.widget.buffer().end_iter(),
+            true,
+        );
+        let bright = paint();
+        wait(&|| view.widget.imp().dark.get());
+        let dark = paint();
+        assert!(bright != dark, "cursor style {parameter} must disappear");
+        wait(&|| !view.widget.imp().dark.get());
+        assert!(
+            bright == paint(),
+            "cursor style {parameter} must restore its original pixels"
+        );
+        assert_eq!(
+            text,
+            view.widget.buffer().text(
+                &view.widget.buffer().start_iter(),
+                &view.widget.buffer().end_iter(),
+                true
+            )
+        );
+        // A dark phase must reproduce the same terminal with a steady, hidden cursor.
+        terminal
+            .feed(format!("\x1b[{} q\x1b[?25l", parameter + 1).as_bytes())
+            .unwrap();
+        view.present(
+            &terminal.frame().unwrap(),
+            terminal.live_margin_gaps(),
+            None,
+            None,
+        );
+        assert!(view.widget.imp().timer.borrow().is_none());
+        assert!(
+            dark == paint(),
+            "style {parameter}: dark pixels must match the hidden steady cursor"
+        );
+    }
+    terminal.feed(b"\x1b[?25h\x1b[5 q").unwrap();
+    view.present(
+        &terminal.frame().unwrap(),
+        terminal.live_margin_gaps(),
+        None,
+        None,
+    );
+    wait(&|| view.widget.imp().dark.get());
+    terminal.feed(b"\x1b[6 q").unwrap();
+    view.present(
+        &terminal.frame().unwrap(),
+        terminal.live_margin_gaps(),
+        None,
+        None,
+    );
+    assert!(view.widget.imp().animation.borrow().is_none());
+    assert!(view.widget.imp().timer.borrow().is_none());
+    assert!(!view.widget.imp().dark.get());
+
+    terminal.feed(b"\x1b[1 q").unwrap();
+    view.present(
+        &terminal.frame().unwrap(),
+        terminal.live_margin_gaps(),
+        None,
+        None,
+    );
+    wait(&|| view.widget.imp().dark.get());
+    let buffer = view.widget.buffer();
+    buffer.select_range(&buffer.start_iter(), &buffer.iter_at_offset(3));
+    assert!(!view.widget.imp().dark.get());
+    assert!(view.widget.imp().timer.borrow().is_none());
+    buffer.place_cursor(&buffer.start_iter());
+    assert!(view.widget.imp().timer.borrow().is_some());
+    wait(&|| view.widget.imp().dark.get());
+    view.reset_cursor_blink();
+    assert!(!view.widget.imp().dark.get());
+    assert!(view.widget.imp().timer.borrow().is_some());
+    let frame = crate::FindFrame(Rc::new(crate::find::FindSource {
+        owner: Weak::new(),
+        stamp: terminal.frame().unwrap().stamp(),
+        history_rows: 0,
+        history_start: 0,
+        history_end: 0,
+    }));
+    let hits = [crate::FindMatch {
+        frame,
+        start: crate::find::FindPoint { row: 0, offset: 1 },
+        end: crate::find::FindPoint { row: 0, offset: 3 },
+    }];
+    view.paint_find(12, &hits, Some(0));
+    assert!(view.widget.imp().timer.borrow().is_some());
+    view.paint_find(0, &hits, Some(0));
+    assert!(view.widget.imp().timer.borrow().is_none());
+    view.show_preedit("ni", pango::AttrList::new());
+    assert!(view.widget.imp().timer.borrow().is_none());
+    view.clear_find();
+    assert!(view.widget.imp().timer.borrow().is_none());
+    view.clear_preedit();
+    assert!(view.widget.imp().timer.borrow().is_some());
+    view.set_cursor_input_focus(false);
+    assert!(view.widget.imp().timer.borrow().is_none());
+    assert!(!view.widget.imp().dark.get());
+    view.set_cursor_input_focus(true);
+    assert!(view.widget.imp().timer.borrow().is_some());
+    window.set_visible(false);
+    assert!(view.widget.imp().timer.borrow().is_none());
+    window.close();
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a GTK display"]
 fn cursor_strokes_use_text_geometry_and_leave_the_caret_available() {
     gtk4::init().expect("GTK display");
     let mut terminal = jterm_engine::terminal::Terminal::new(3, 8).unwrap();
@@ -2095,7 +2466,10 @@ fn live_updates(before: &CellFrame, after: &CellFrame, changed_gaps: u128) -> Op
     if changed_gaps != 0 {
         rows.extend((0..after.rows().len()).filter(|row| changed_gaps & (1 << row) != 0));
     }
-    if before.cursor() != after.cursor() {
+    if before.cursor() != after.cursor()
+        || (after.cursor().shape == CursorShape::Block
+            && before.cursor_blink() != after.cursor_blink())
+    {
         rows.push(before.cursor().paint_position().0);
         rows.push(after.cursor().paint_position().0);
     }
@@ -2261,16 +2635,19 @@ impl Presentation {
                     tags.style_entry(style)
                 },
             );
-            row.dense = dense_context.as_ref().and_then(|context| {
-                DenseRow::new(
-                    context,
-                    theme,
-                    source,
-                    &text[text_start..],
-                    &row.tags,
-                    &run_lengths[first_run..],
-                )
-            });
+            row.dense = dense_context
+                .as_ref()
+                .filter(|_| !source.blinking_block(viewport.caret(index)))
+                .and_then(|context| {
+                    DenseRow::new(
+                        context,
+                        theme,
+                        source,
+                        &text[text_start..],
+                        &row.tags,
+                        &run_lengths[first_run..],
+                    )
+                });
             rows.push(row);
         }
         if !text.is_empty() {
@@ -2608,6 +2985,7 @@ fn paint_row(
         tags.style_entry(style)
     });
     row.dense = dense_context
+        .filter(|_| !source.blinking_block(cursor))
         .and_then(|context| DenseRow::new(context, theme, source, text, &row.tags, run_lengths));
     if row.dense.is_some() {
         let hidden = tags.hidden_ink(buffer);
@@ -2915,6 +3293,34 @@ pub(crate) fn concealed_ink() -> gdk::RGBA {
     gdk::RGBA::new(0., 0., 0., 1. / f32::from(u16::MAX))
 }
 
+fn native_style_tag(style: Style, opaque_paper: Option<gdk::RGBA>) -> gtk4::TextTag {
+    let tag = gtk4::TextTag::builder()
+        .foreground_rgba(&style.foreground)
+        .weight(if style.bold { 700 } else { 400 })
+        .style(if style.italic {
+            pango::Style::Italic
+        } else {
+            pango::Style::Normal
+        })
+        .underline(style.underline)
+        .strikethrough(style.strikethrough)
+        .overline(if style.overline {
+            pango::Overline::Single
+        } else {
+            pango::Overline::None
+        })
+        .build();
+    // The view already supplies opaque paper. Painting it again in a
+    // following run can cover the antialiased edge of a decoration.
+    if opaque_paper != Some(style.background) {
+        tag.set_background_rgba(Some(&style.background));
+    }
+    if let Some(color) = style.underline_color {
+        tag.set_underline_rgba(Some(&color));
+    }
+    tag
+}
+
 impl PaintTags {
     fn dense_context(
         &self,
@@ -2965,31 +3371,7 @@ impl PaintTags {
         entry: &'a StyleTag,
     ) -> &'a gtk4::TextTag {
         entry.tag.get_or_init(|| {
-            let style = entry.style;
-            let tag = gtk4::TextTag::builder()
-                .foreground_rgba(&style.foreground)
-                .weight(if style.bold { 700 } else { 400 })
-                .style(if style.italic {
-                    pango::Style::Italic
-                } else {
-                    pango::Style::Normal
-                })
-                .underline(style.underline)
-                .strikethrough(style.strikethrough)
-                .overline(if style.overline {
-                    pango::Overline::Single
-                } else {
-                    pango::Overline::None
-                })
-                .build();
-            // The view already supplies opaque paper. Painting it again in a
-            // following run can cover the antialiased edge of a decoration.
-            if self.opaque_paper != Some(style.background) {
-                tag.set_background_rgba(Some(&style.background));
-            }
-            if let Some(color) = style.underline_color {
-                tag.set_underline_rgba(Some(&color));
-            }
+            let tag = native_style_tag(entry.style, self.opaque_paper);
             buffer.tag_table().add(&tag);
             self.native_style_count += 1;
             tag

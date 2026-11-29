@@ -2191,6 +2191,7 @@ impl<P: Pty> TerminalPane<P> {
     }
 
     fn input_admitted(&self) {
+        self.view.reset_cursor_blink();
         self.input_revision
             .set(self.input_revision.get().wrapping_add(1));
         self.clear_selection();
@@ -2575,6 +2576,7 @@ impl<P: Pty> TerminalPane<P> {
 
     fn set_input_focus(&self, focused: bool) {
         let focused = focused && self.view_attached.get();
+        self.view.set_cursor_input_focus(focused);
         if self.input_focused.replace(focused) == focused {
             return;
         }
