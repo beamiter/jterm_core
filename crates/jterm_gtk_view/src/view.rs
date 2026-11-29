@@ -2220,11 +2220,7 @@ impl Presentation {
             native_style_count: 0,
             styles: HashMap::new(),
         };
-        let dense_context = if viewport.history.is_none() {
-            tags.dense_context(&buffer, dense_view)
-        } else {
-            None
-        };
+        let dense_context = tags.dense_context(&buffer, dense_view);
         let height = viewport.frame.rows().len();
         let archived = viewport.history.into_iter().flat_map(|(_, page)| {
             (0..page.row_count).map(move |index| RowSource::History(page, index))
@@ -2385,7 +2381,7 @@ impl Presentation {
     ) -> bool {
         if viewport.history.is_some() {
             if let Some(retained) = self.retained_history_rows(viewport) {
-                return self.update_scroll(viewport, theme, &retained, None);
+                return self.update_scroll(viewport, theme, &retained, dense_view);
             }
         } else if self.history.is_none() {
             let (before, old_gaps) = self.live.as_ref().expect("presented live frame");
@@ -2474,7 +2470,9 @@ impl Presentation {
         {
             return false;
         }
-        if let Some(view) = dense_view.filter(|_| self.rows.iter().any(|row| row.dense.is_some())) {
+        if let Some(view) = dense_view
+            .filter(|_| retained.len() < height && self.rows.iter().any(|row| row.dense.is_some()))
+        {
             // The below-text layer needs the new row positions after the splice.
             view.queue_allocate();
         }
@@ -3328,6 +3326,40 @@ fn check_dense_row_parity(
                 .all(|row| row.dense.is_none()));
         }
         snapshots.push(draw(true));
+
+        terminal.feed(b"\x1b[?25l").unwrap();
+        for phase in [false, true, false] {
+            terminal.feed(&payload(phase, false, 0)).unwrap();
+            terminal.feed(b"\x1b[8;1H\x1b[0m").unwrap();
+            terminal.feed(&b"\r\n".repeat(rows)).unwrap();
+        }
+        let first_page = capture_scrollback(&terminal, (rows * 2) as u64);
+        let next_page = capture_scrollback(&terminal, (rows * 2 - 3) as u64);
+        let first_history = first_page.history.as_ref().unwrap();
+        let next_history = next_page.history.as_ref().unwrap();
+        assert!(Arc::ptr_eq(&first_history.layout, &next_history.layout));
+        assert_eq!(next_history.first, first_history.first + 3);
+        for viewport in [&first_page, &next_page] {
+            assert_eq!(viewport.history.as_ref().unwrap().window.history_rows, rows);
+            view.present(
+                &viewport.frame,
+                viewport.live_margin_gaps,
+                viewport.history.as_ref(),
+                viewport.colors.as_ref(),
+            );
+            assert_eq!(dense_rows(), if dense { rows } else { 0 });
+            snapshots.push(draw(false));
+        }
+        let start = buffer.iter_at_line_offset(0, 3).unwrap();
+        let end = buffer.iter_at_line_offset(0, 7).unwrap();
+        buffer.select_range(&end, &start);
+        assert_eq!(
+            view.selected_text().as_deref(),
+            Some(buffer.text(&start, &end, true).as_str())
+        );
+        assert_eq!(dense_rows(), if dense { rows - 1 } else { 0 });
+        snapshots.push(draw(true));
+        buffer.place_cursor(&buffer.start_iter());
 
         view.widget.set_justification(gtk4::Justification::Right);
         assert_eq!(dense_rows(), 0);
