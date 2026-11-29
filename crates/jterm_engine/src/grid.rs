@@ -2575,25 +2575,39 @@ struct CompactAscii<'a> {
 }
 
 impl CompactAscii<'_> {
+    fn text_cells(&self) -> impl Iterator<Item = TerminalCell> + '_ {
+        self.text.iter().map(|&byte| TerminalCell {
+            character: char::from(byte),
+            flags: if byte == b' ' {
+                self.space
+            } else {
+                self.pen.flags
+            },
+            ..self.pen
+        })
+    }
+
+    fn erased_cell(&self) -> TerminalCell {
+        TerminalCell {
+            foreground: self.pen.foreground,
+            ..TerminalCell::default()
+        }
+    }
+
     fn cells(&self) -> impl Iterator<Item = TerminalCell> + '_ {
-        self.text
-            .iter()
-            .map(|&byte| TerminalCell {
-                character: char::from(byte),
-                flags: if byte == b' ' {
-                    self.space
-                } else {
-                    self.pen.flags
-                },
-                ..self.pen
-            })
-            .chain(std::iter::repeat_n(
-                TerminalCell {
-                    foreground: self.pen.foreground,
-                    ..TerminalCell::default()
-                },
-                self.erased,
-            ))
+        self.text_cells()
+            .chain(std::iter::repeat_n(self.erased_cell(), self.erased))
+    }
+
+    fn decode_into(&self, cells: &mut Vec<TerminalCell>, cols: usize) {
+        cells.extend(self.text_cells());
+        // Version two keeps the erased foreground through the whole suffix.
+        let fill = if self.erased != 0 {
+            self.erased_cell()
+        } else {
+            TerminalCell::default()
+        };
+        cells.resize(cols, fill);
     }
 }
 
@@ -3167,8 +3181,7 @@ impl ScrollbackLine {
             }
             ScrollbackContent::Encoded(data) => {
                 if let Some(compact) = Self::compact_ascii(data, cols, self.archive_flags) {
-                    cells.extend(compact.cells());
-                    cells.resize(cols, TerminalCell::default());
+                    compact.decode_into(&mut cells, cols);
                     return Some(cells);
                 }
                 let mut pos = 0;
@@ -3653,8 +3666,7 @@ impl ScrollbackLine {
         cells: &mut Vec<TerminalCell>,
     ) {
         if let Some(compact) = Self::compact_ascii(data, cols, archive_flags) {
-            cells.extend(compact.cells());
-            cells.resize(cols, TerminalCell::default());
+            compact.decode_into(cells, cols);
             return;
         }
         let mut pos = 0;
