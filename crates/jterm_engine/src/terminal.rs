@@ -1803,7 +1803,7 @@ impl Terminal {
             }
         };
         let modifiers = modifiers & 0x1c;
-        match input {
+        let mut report = match input {
             MouseInput::Press(button) => modes.get_mouse_report(button | modifiers, column, row),
             MouseInput::Release(button) => {
                 modes.get_mouse_release_report(button | modifiers, column, row)
@@ -1829,7 +1829,22 @@ impl Terminal {
                 }
                 modes.get_mouse_report((if up { 64 } else { 65 }) | modifiers, column, row)
             }
+        }?;
+        if (column >= 223 || row >= 223)
+            && modes
+                .mouse_report_profile()
+                .is_some_and(|profile| profile.encoding == crate::mouse::MouseEncoding::Legacy)
+        {
+            // Classic xterm uses a NUL per unrepresentable axis, rather than
+            // aliasing an outlying click to its last representable cell.
+            if column >= 223 {
+                report[4] = 0;
+            }
+            if row >= 223 {
+                report[5] = 0;
+            }
         }
+        Some(report)
     }
 
     /// Preserve a complete IME commit as UTF-8. The host pairs key and IME
