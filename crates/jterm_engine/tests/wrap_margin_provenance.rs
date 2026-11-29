@@ -107,3 +107,36 @@ fn hard_line_does_not_acquire_soft_wrap_proof() {
         WrapMargin::Unknown
     );
 }
+
+#[test]
+fn frost_resize_preserves_proven_margin_on_unedited_rows() {
+    let mut screen = ScreenState::new_frost_legacy(3, 8);
+    screen.resize_frost_legacy(3, 6);
+    screen
+        .write_frost_legacy_ascii_in_row(b"abcde", true)
+        .unwrap();
+    let mut glyph = GraphicWrite::new(
+        GraphicProfile::FrostLegacy,
+        &screen,
+        '界',
+        true,
+        false,
+        |_| 2,
+    );
+    assert!(matches!(glyph.step(&mut screen), Some(GraphicStep::Wrap)));
+    assert_eq!(
+        screen.frost_legacy_vertical_cursor_motion(VerticalMotion::Wrap),
+        None
+    );
+    assert!(matches!(
+        glyph.step(&mut screen),
+        Some(GraphicStep::Written { .. })
+    ));
+    assert_eq!(screen.grid.wrap_margin(0), WrapMargin::SyntheticGap);
+
+    screen.resize_frost_legacy(4, 6);
+    assert_eq!(screen.grid.wrap_margin(0), WrapMargin::SyntheticGap);
+    screen.erase_span(0, 5, 6, false);
+    screen.resize_frost_legacy(5, 6);
+    assert_eq!(screen.grid.wrap_margin(0), WrapMargin::Unknown);
+}

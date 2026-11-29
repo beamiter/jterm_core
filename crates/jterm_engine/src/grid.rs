@@ -1804,6 +1804,7 @@ impl TerminalGrid {
         let retained = self.rows.min(rows);
         self.resize(rows, cols, blank);
         for row in 0..retained {
+            let margin = self.margin_origin[row];
             let line = &mut self[row];
             for col in 0..cols {
                 if line[col].flags.wide()
@@ -1817,6 +1818,13 @@ impl TerminalGrid {
                 {
                     line[col] = blank;
                 }
+            }
+            // Taking the mutable row clears the previous proof. Restore it
+            // only when resize and wide-pair repair left the exact edge intact.
+            if matches!(margin, MarginOrigin::VirginDefault | MarginOrigin::WideGap)
+                && line.last() == Some(&TerminalCell::default())
+            {
+                self.margin_origin[row] = margin;
             }
         }
         for (row, id) in self.row_ids.iter_mut().enumerate() {
