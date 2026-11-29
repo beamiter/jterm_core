@@ -1094,13 +1094,16 @@ fn dispatch_local_with_rendition(
                         );
                     }
                 }
-                b'@' => {
-                    if let Some(effect) = screen.insert_characters(count) {
-                        effects.push(Effect::Row(effect));
-                    }
-                }
-                b'P' => {
-                    if let Some(effect) = screen.delete_characters(count) {
+                b'@' | b'P' => {
+                    let insert = cmd == b'@';
+                    let effect = if hosted {
+                        screen.edit_hosted_characters(count, insert)
+                    } else if insert {
+                        screen.insert_characters(count)
+                    } else {
+                        screen.delete_characters(count)
+                    };
+                    if let Some(effect) = effect {
                         effects.push(Effect::Row(effect));
                     }
                 }

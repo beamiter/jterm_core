@@ -2435,7 +2435,10 @@ impl Terminal {
                     departure,
                 }
             });
-        let written = self.vt.screen.write_char_in_row(translated, width, wrap);
+        let written = self
+            .vt
+            .screen
+            .write_hosted_char_in_row(translated, width, wrap);
         if let Some(input) = &mut self.graphemes {
             input.active = written.printed.as_ref().map(|cols| GraphicPosition {
                 row: written.row,

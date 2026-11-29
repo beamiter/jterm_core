@@ -1864,7 +1864,7 @@ impl ScreenState {
     /// # Panics
     /// A zero/invalid width or an out-of-bounds host cursor violates this contract.
     pub fn write_char_in_row(&mut self, ch: char, width: usize, autowrap: bool) -> RowMutation {
-        self.write_char_profile(ch, width, autowrap, WriteProfile::Ember)
+        self.write_char_profile(ch, width, autowrap, WriteProfile::Ember, false)
     }
 
     /// Frost's translated REP source, IRM edge repair and continuation style.
@@ -1875,7 +1875,17 @@ impl ScreenState {
         width: usize,
         autowrap: bool,
     ) -> RowMutation {
-        self.write_char_profile(ch, width, autowrap, WriteProfile::FrostLegacy)
+        self.write_char_profile(ch, width, autowrap, WriteProfile::FrostLegacy, false)
+    }
+
+    /// Hosted IRM retains a logical continuation through rectangular insertion.
+    pub(crate) fn write_hosted_char_in_row(
+        &mut self,
+        ch: char,
+        width: usize,
+        autowrap: bool,
+    ) -> RowMutation {
+        self.write_char_profile(ch, width, autowrap, WriteProfile::Ember, true)
     }
 
     fn write_char_profile(
@@ -1884,6 +1894,7 @@ impl ScreenState {
         width: usize,
         autowrap: bool,
         profile: WriteProfile,
+        hosted: bool,
     ) -> RowMutation {
         assert!(width > 0 && (profile == WriteProfile::FrostLegacy || width <= 2));
         let row = self.cursor_row;
@@ -1902,8 +1913,14 @@ impl ScreenState {
             match profile {
                 WriteProfile::Ember => {
                     if cols < self.grid.cols() {
-                        self.grid
-                            .shift_rectangular_cells(row, col..cols, width, true, blank);
+                        self.grid.shift_rectangular_cells_with_wrap_policy(
+                            row,
+                            col..cols,
+                            width,
+                            true,
+                            blank,
+                            hosted,
+                        );
                     } else {
                         for _ in 0..width {
                             self.grid.insert_cell_in_row(row, col, blank);
@@ -2210,14 +2227,22 @@ impl ScreenState {
     }
 
     pub fn insert_characters(&mut self, count: usize) -> Option<RowMutation> {
-        self.edit_characters(count, true)
+        self.edit_characters(count, true, false)
     }
 
     pub fn delete_characters(&mut self, count: usize) -> Option<RowMutation> {
-        self.edit_characters(count, false)
+        self.edit_characters(count, false, false)
     }
 
-    fn edit_characters(&mut self, count: usize, insert: bool) -> Option<RowMutation> {
+    pub(crate) fn edit_hosted_characters(
+        &mut self,
+        count: usize,
+        insert: bool,
+    ) -> Option<RowMutation> {
+        self.edit_characters(count, insert, true)
+    }
+
+    fn edit_characters(&mut self, count: usize, insert: bool, hosted: bool) -> Option<RowMutation> {
         let row = self.cursor_row;
         let col = self.cursor_col;
         let columns = self.horizontal_margins();
@@ -2233,8 +2258,14 @@ impl ScreenState {
         self.pending_wrap = false;
         let blank = self.create_blank_cell();
         if cols < self.grid.cols() {
-            self.grid
-                .shift_rectangular_cells(row, col..cols, count, insert, blank)?;
+            self.grid.shift_rectangular_cells_with_wrap_policy(
+                row,
+                col..cols,
+                count,
+                insert,
+                blank,
+                hosted && insert,
+            )?;
         } else if insert {
             self.grid.insert_blank_cells(
                 row,
@@ -2246,6 +2277,9 @@ impl ScreenState {
         } else {
             self.grid
                 .delete_cells(row, col, count, blank, WideCellEditPolicy::RepairSplitPairs);
+        }
+        if hosted && !insert {
+            self.grid.row_wrapped[row] = false;
         }
         Some(effect)
     }
