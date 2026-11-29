@@ -76,6 +76,11 @@ pub trait SessionTransport: AsFd + Send + 'static {
     fn observe_before_reap_pid(&self) -> Option<i32> {
         None
     }
+    /// Optional readiness descriptor for the same leader whose status is
+    /// retained above. The reader takes ownership before releasing the lock.
+    fn observe_before_reap_fd(&self) -> Option<OwnedFd> {
+        None
+    }
     /// Hosts that must stop surviving group members before the last read can
     /// complete their owned cleanup when the reader observes the leader exit.
     fn prepare_exit_tail(&mut self) {}
@@ -984,17 +989,23 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
             }
             false
         };
-        let limits = {
+        let (limits, exit_notification) = {
             let transport = transport.lock();
-            crate::pty_reader::ReadLimits {
+            let limits = crate::pty_reader::ReadLimits {
                 hangup_timeout: transport.hangup_timeout(),
                 batch_bytes: transport.read_batch_bytes(),
-            }
+            };
+            let exit_notification = transport.observe_before_reap_fd();
+            #[cfg(target_os = "linux")]
+            let exit_notification = exit_notification
+                .or_else(|| crate::child_lifecycle::open_waitable_child_pidfd(child_pid));
+            (limits, exit_notification)
         };
         run_observed(
             descriptor.as_fd(),
             shutdown_read.as_fd(),
             child_pid,
+            exit_notification.as_ref().map(AsFd::as_fd),
             limits,
             || retire_input(true),
             || {

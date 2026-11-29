@@ -103,6 +103,14 @@ impl SessionTransport for Transport {
         Some(self.child.as_ref()?.pid())
     }
 
+    fn observe_before_reap_fd(&self) -> Option<OwnedFd> {
+        self.child
+            .as_ref()?
+            .exit_notification()?
+            .try_clone_to_owned()
+            .ok()
+    }
+
     fn handoff_cleanup(&mut self) -> bool {
         if let (Some(child), Some(lease)) = (self.child.take(), self.lease.take()) {
             lease.handoff(reaper::Job::Bound(child));

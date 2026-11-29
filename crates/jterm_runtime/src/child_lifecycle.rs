@@ -137,7 +137,7 @@ pub fn observe_child_exit(pid: i32, nonblocking: bool) -> io::Result<Option<Chil
 }
 
 #[cfg(target_os = "linux")]
-fn open_pidfd(pid: i32) -> io::Result<OwnedFd> {
+pub(crate) fn open_pidfd(pid: i32) -> io::Result<OwnedFd> {
     // SAFETY: pidfd_open takes a pid and a flags word by value.
     let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
     if fd < 0 {
@@ -146,6 +146,23 @@ fn open_pidfd(pid: i32) -> io::Result<OwnedFd> {
         // SAFETY: pidfd_open returns a new owned descriptor on success.
         Ok(unsafe { OwnedFd::from_raw_fd(fd as i32) })
     }
+}
+
+#[cfg(all(target_os = "linux", feature = "session-actor"))]
+pub(crate) fn open_waitable_child_pidfd(pid: i32) -> Option<OwnedFd> {
+    let fd = open_pidfd(pid).ok()?;
+    let mut info = unsafe { std::mem::zeroed::<libc::siginfo_t>() };
+    // Verify this exact process is still our child without consuming its
+    // status. Older kernels support pidfd_open before waitid(P_PIDFD).
+    let result = unsafe {
+        libc::waitid(
+            libc::P_PIDFD,
+            fd.as_raw_fd() as libc::id_t,
+            &mut info,
+            libc::WEXITED | libc::WNOWAIT | libc::WNOHANG,
+        )
+    };
+    (result == 0).then_some(fd)
 }
 
 #[cfg(target_os = "linux")]
@@ -689,6 +706,13 @@ impl ChildLifecycle {
     /// Whether signals to this child are immune to pid reuse.
     pub fn is_kernel_bound(&self) -> bool {
         self.process.is_kernel_bound()
+    }
+
+    /// Readiness only wakes the observer. The lifecycle retains reaping.
+    #[cfg(all(target_os = "linux", feature = "linux-pty"))]
+    pub(crate) fn exit_notification(&self) -> Option<std::os::fd::BorrowedFd<'_>> {
+        use std::os::fd::AsFd;
+        self.process.pidfd.as_ref().map(AsFd::as_fd)
     }
 
     /// The cached exit code, if the status has already been observed. Never
@@ -1251,6 +1275,33 @@ mod lifecycle_tests {
         }
         let status = child.wait().expect("reap pidfd target");
         assert_eq!(status.signal(), Some(libc::SIGKILL));
+    }
+
+    #[cfg(all(target_os = "linux", feature = "session-actor"))]
+    #[test]
+    fn pidfd_for_waitable_child_preserves_exit_status() {
+        assert!(open_waitable_child_pidfd(std::process::id() as i32).is_none());
+        let mut child = std::process::Command::new("/bin/sh")
+            .args(["-c", "exit 23"])
+            .spawn()
+            .expect("spawn test child");
+        let pid = child.id() as i32;
+        let notification = open_waitable_child_pidfd(pid);
+        assert_eq!(
+            observe_child_exit(pid, false).unwrap(),
+            Some(ChildExitOutcome::Exited(23))
+        );
+        if let Some(fd) = notification {
+            let mut readiness = libc::pollfd {
+                fd: fd.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            // SAFETY: poll receives one writable descriptor record.
+            assert_eq!(unsafe { libc::poll(&mut readiness, 1, 0) }, 1);
+            assert_ne!(readiness.revents & libc::POLLIN, 0);
+        }
+        assert_eq!(child.wait().unwrap().code(), Some(23));
     }
 
     #[cfg(target_os = "linux")]

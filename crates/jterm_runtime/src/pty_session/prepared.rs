@@ -174,6 +174,10 @@ impl SessionTransport for Transport {
         Some(self.child.pid())
     }
 
+    fn observe_before_reap_fd(&self) -> Option<OwnedFd> {
+        self.child.exit_notification()?.try_clone_to_owned().ok()
+    }
+
     fn hangup_timeout(&self) -> Option<Duration> {
         Some(Duration::from_secs(5))
     }

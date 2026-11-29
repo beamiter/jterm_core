@@ -201,6 +201,21 @@ impl SupervisedChild {
         self.child.as_mut()?.command()?.stderr.take()
     }
 
+    /// Open a notification for the owned root's exit on supported kernels.
+    /// Readiness does not reap the child or replace the ordinary status check.
+    #[cfg(unix)]
+    pub fn root_exit_notification(&self) -> Option<std::os::fd::OwnedFd> {
+        #[cfg(target_os = "linux")]
+        {
+            self.child.as_ref()?;
+            crate::child_lifecycle::open_pidfd(self.process_group).ok()
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            None
+        }
+    }
+
     /// Observe a terminal root status without consuming it.
     ///
     /// A `true` result means the root remains a waitable zombie.  The caller
@@ -442,6 +457,41 @@ mod tests {
     use std::time::{Duration, Instant};
 
     const AUTO_REAP_PROBE_ENV: &str = "JTERM_CORE_SUPERVISED_AUTO_REAP_PROBE";
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn exit_notification_wakes_without_reaping_the_root() {
+        use std::os::fd::AsRawFd;
+
+        let mut child = SupervisedChild::spawn(
+            Command::new("/bin/sh")
+                .args(["-c", "read ignored; exit 23"])
+                .stdin(Stdio::piped()),
+        )
+        .unwrap();
+        let Some(notification) = child.root_exit_notification() else {
+            return;
+        };
+        let mut descriptor = libc::pollfd {
+            fd: notification.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: descriptor and its owned fd stay live throughout both calls.
+        assert_eq!(unsafe { libc::poll(&mut descriptor, 1, 0) }, 0);
+        drop(child.take_stdin().unwrap());
+        loop {
+            let ready = unsafe { libc::poll(&mut descriptor, 1, 2000) };
+            if ready >= 0 || io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
+                assert_eq!(ready, 1);
+                break;
+            }
+        }
+        assert_ne!(descriptor.revents & libc::POLLIN, 0);
+        assert!(child.root_has_exited().unwrap());
+        assert_eq!(child.reap_after_group_kill().unwrap().code(), Some(23));
+        assert!(child.root_exit_notification().is_none());
+    }
 
     extern "C" fn non_reaping_sigchld_handler(_signal: libc::c_int) {}
 

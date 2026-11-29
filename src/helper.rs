@@ -258,6 +258,7 @@ pub fn bounded_command_output(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = crate::supervised::SupervisedChild::spawn(command)?;
+    let exit_notification = child.root_exit_notification();
 
     let mut stdout = match child.take_stdout() {
         Some(stdout) => stdout,
@@ -332,22 +333,43 @@ pub fn bounded_command_output(
         }
 
         let remaining = deadline.saturating_duration_since(Instant::now());
-        let timeout_ms = remaining.as_millis().min(100).try_into().unwrap_or(100);
-        let mut descriptors = Vec::with_capacity(2);
-        if !stdout_closed {
-            descriptors.push(libc::pollfd {
-                fd: stdout.as_raw_fd(),
+        let wait = if exit_notification.is_none() && !exited {
+            remaining.min(Duration::from_millis(100))
+        } else {
+            remaining
+        };
+        let timeout_ms = wait.as_millis().try_into().unwrap_or(i32::MAX);
+        // The kernel ignores negative descriptors. Stop watching the root
+        // after observing exit, while descendants may still hold the pipes.
+        let mut descriptors = [
+            libc::pollfd {
+                fd: if stdout_closed {
+                    -1
+                } else {
+                    stdout.as_raw_fd()
+                },
                 events: libc::POLLIN | libc::POLLHUP | libc::POLLERR,
                 revents: 0,
-            });
-        }
-        if !stderr_closed {
-            descriptors.push(libc::pollfd {
-                fd: stderr.as_raw_fd(),
+            },
+            libc::pollfd {
+                fd: if stderr_closed {
+                    -1
+                } else {
+                    stderr.as_raw_fd()
+                },
                 events: libc::POLLIN | libc::POLLHUP | libc::POLLERR,
                 revents: 0,
-            });
-        }
+            },
+            libc::pollfd {
+                fd: if exited {
+                    -1
+                } else {
+                    exit_notification.as_ref().map_or(-1, AsRawFd::as_raw_fd)
+                },
+                events: libc::POLLIN,
+                revents: 0,
+            },
+        ];
         // SAFETY: descriptors is live for the call, its length fits nfds_t,
         // and every fd it names is owned by this function.
         let polled = unsafe {
@@ -535,6 +557,21 @@ mod tests {
 
         let output = bounded_command_output(&mut command, 64, 64, Duration::from_secs(2))
             .expect("observe and reap an immediately exiting helper");
+        assert_eq!(output.status.code(), Some(23));
+    }
+
+    #[test]
+    fn closed_pipes_do_not_lose_output_or_the_later_exit_status() {
+        let mut command = Command::new("/bin/sh");
+        command.args([
+            "-c",
+            "printf out; printf err >&2; exec 1>&- 2>&-; sleep 0.03; exit 23",
+        ]);
+
+        let output = bounded_command_output(&mut command, 64, 64, Duration::from_secs(2))
+            .expect("observe the root after both output pipes close");
+        assert_eq!(output.stdout, b"out");
+        assert_eq!(output.stderr, b"err");
         assert_eq!(output.status.code(), Some(23));
     }
 

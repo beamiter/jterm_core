@@ -148,7 +148,7 @@ mod reaper {
     use super::*;
     use std::sync::{
         atomic::{AtomicBool, Ordering},
-        Mutex, OnceLock,
+        Condvar, Mutex, MutexGuard, OnceLock,
     };
     pub(super) const CAPACITY: usize = 32;
     #[derive(Default)]
@@ -202,6 +202,7 @@ mod reaper {
     }
     pub(super) struct Reaper {
         slots: Mutex<Vec<Slot>>,
+        work_ready: Condvar,
         healthy: AtomicBool,
     }
     pub(super) struct Lease {
@@ -214,6 +215,7 @@ mod reaper {
         fn table() -> Arc<Self> {
             Arc::new(Self {
                 slots: Mutex::new((0..CAPACITY).map(|_| Slot::Free).collect()),
+                work_ready: Condvar::new(),
                 healthy: AtomicBool::new(true),
             })
         }
@@ -237,6 +239,35 @@ mod reaper {
                 ticket: Arc::new(Ticket::default()),
             })
         }
+
+        fn wait_for_work(&self, slots: MutexGuard<'_, Vec<Slot>>) -> bool {
+            // A reservation remains owned by its session until handoff.
+            match self.work_ready.wait_while(slots, |slots| {
+                self.healthy.load(Ordering::Acquire)
+                    && !slots.iter().any(|slot| matches!(slot, Slot::Pending(_)))
+            }) {
+                Ok(_) => self.healthy.load(Ordering::Acquire),
+                Err(_) => {
+                    self.healthy.store(false, Ordering::Release);
+                    false
+                }
+            }
+        }
+
+        fn run(&self) {
+            loop {
+                let Ok(slots) = self.slots.lock() else {
+                    self.healthy.store(false, Ordering::Release);
+                    return;
+                };
+                if !self.wait_for_work(slots) {
+                    return;
+                }
+                self.tick();
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+
         fn tick(&self) {
             if !self.healthy.load(Ordering::Acquire) {
                 return;
@@ -300,6 +331,7 @@ mod reaper {
                 }
             }
             self.active = false;
+            self.owner.work_ready.notify_one();
         }
     }
     impl Drop for Lease {
@@ -333,10 +365,7 @@ mod reaper {
                 initialize(|worker| {
                     std::thread::Builder::new()
                         .name("jterm-child-reaper".into())
-                        .spawn(move || loop {
-                            worker.tick();
-                            std::thread::sleep(std::time::Duration::from_millis(10));
-                        })
+                        .spawn(move || worker.run())
                         .map_err(|e| format!("reaper startup: {e}"))?;
                     Ok(())
                 })
@@ -346,7 +375,7 @@ mod reaper {
     #[cfg(test)]
     mod tests {
         use super::*;
-        use std::sync::atomic::AtomicUsize;
+        use std::sync::{atomic::AtomicUsize, mpsc};
         fn probe(state: &Arc<AtomicUsize>) -> Job {
             let state = Arc::clone(state);
             Job::Probe(Box::new(move || match state.load(Ordering::Acquire) {
@@ -361,6 +390,36 @@ mod reaper {
         fn startup_failure_publishes_no_reaper_or_child() {
             assert!(initialize(|_| Err("injected worker startup failure".into())).is_err());
         }
+
+        #[test]
+        fn waiting_reaper_handles_successive_handoffs() {
+            let owner = Reaper::table();
+            let leases = [owner.reserve().unwrap(), owner.reserve().unwrap()];
+            let (waiting, wait_started) = mpsc::channel();
+            let (completed, reaped) = mpsc::channel();
+            let worker = Arc::clone(&owner);
+            let thread = std::thread::spawn(move || {
+                for _ in 0..2 {
+                    let slots = worker.slots.lock().unwrap();
+                    // Signal with the mutex held so the handoff follows the wait.
+                    waiting.send(()).unwrap();
+                    assert!(worker.wait_for_work(slots));
+                    worker.tick();
+                    completed.send(()).unwrap();
+                }
+            });
+            let state = Arc::new(AtomicUsize::new(2));
+            for lease in leases {
+                wait_started.recv_timeout(Duration::from_secs(5)).unwrap();
+                let ticket = Arc::clone(&lease.ticket);
+                lease.handoff(probe(&state));
+                reaped.recv_timeout(Duration::from_secs(5)).unwrap();
+                assert!(ticket.reaped.load(Ordering::Acquire));
+                assert!(!ticket.pending.load(Ordering::Acquire));
+            }
+            thread.join().unwrap();
+        }
+
         #[test]
         fn poisoned_worker_table_retains_handoff_and_capacity() {
             let owner = Reaper::table();

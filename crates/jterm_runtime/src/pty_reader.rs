@@ -137,41 +137,70 @@ pub(crate) enum ReaderPoll {
     Timeout,
 }
 
+const READY: i16 = libc::POLLIN | libc::POLLHUP | libc::POLLERR;
+
 pub(crate) fn poll_reader(fd: RawFd, shutdown: RawFd, timeout: i32) -> io::Result<ReaderPoll> {
-    poll_with(fd, shutdown, timeout, Instant::now, |fds, timeout| {
-        // SAFETY: poll receives a live array of two initialized records.
-        let ready = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, timeout) };
-        if ready < 0 {
-            Err(io::Error::last_os_error())
-        } else {
-            Ok(ready)
-        }
-    })
+    let fds = poll_with([fd, shutdown], timeout, Instant::now, |fds, timeout| {
+        poll_kernel(fds, timeout)
+    })?;
+    Ok(fds.map_or(ReaderPoll::Timeout, |fds| reader_ready(&fds)))
 }
 
-fn poll_with(
+fn poll_kernel(fds: &mut [libc::pollfd], timeout: i32) -> io::Result<i32> {
+    // SAFETY: poll receives a live slice of initialized records.
+    let ready = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, timeout) };
+    if ready < 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(ready)
+    }
+}
+
+fn poll_reader_and_child(
     fd: RawFd,
     shutdown: RawFd,
+    exit_notification: Option<BorrowedFd<'_>>,
+    timeout: i32,
+) -> io::Result<(ReaderPoll, bool)> {
+    let Some(exit_notification) = exit_notification else {
+        return poll_reader(fd, shutdown, timeout).map(|reader| (reader, false));
+    };
+    let fds = poll_with(
+        [fd, shutdown, exit_notification.as_raw_fd()],
+        timeout,
+        Instant::now,
+        |fds, timeout| poll_kernel(fds, timeout),
+    )?;
+    Ok(fds.map_or((ReaderPoll::Timeout, false), |fds| {
+        let reader = reader_ready(&fds);
+        let child_ready =
+            reader != ReaderPoll::Shutdown && fds[2].revents & (READY | libc::POLLNVAL) != 0;
+        (reader, child_ready)
+    }))
+}
+
+fn poll_with<const N: usize>(
+    descriptors: [RawFd; N],
     timeout: i32,
     mut now: impl FnMut() -> Instant,
-    mut poll: impl FnMut(&mut [libc::pollfd; 2], i32) -> io::Result<i32>,
-) -> io::Result<ReaderPoll> {
+    mut poll: impl FnMut(&mut [libc::pollfd; N], i32) -> io::Result<i32>,
+) -> io::Result<Option<[libc::pollfd; N]>> {
     let budget = (timeout >= 0).then(|| (now(), Duration::from_millis(timeout as u64)));
     let mut remaining = timeout;
-    let mut fds = [fd, shutdown].map(|fd| libc::pollfd {
+    let mut fds = descriptors.map(|fd| libc::pollfd {
         fd,
         events: libc::POLLIN,
         revents: 0,
     });
     loop {
         match poll(&mut fds, remaining) {
-            Ok(0) => return Ok(ReaderPoll::Timeout),
-            Ok(_) => break,
+            Ok(0) => return Ok(None),
+            Ok(_) => return Ok(Some(fds)),
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {
                 if let Some((start, budget)) = budget {
                     let elapsed = now().duration_since(start);
                     if elapsed >= budget {
-                        return Ok(ReaderPoll::Timeout);
+                        return Ok(None);
                     }
                     remaining = (budget - elapsed)
                         .as_nanos()
@@ -182,15 +211,17 @@ fn poll_with(
             Err(error) => return Err(error),
         }
     }
-    const READY: i16 = libc::POLLIN | libc::POLLHUP | libc::POLLERR;
+}
+
+fn reader_ready(fds: &[libc::pollfd]) -> ReaderPoll {
     if fds[1].revents & (READY | libc::POLLNVAL) != 0 || fds[0].revents & libc::POLLNVAL != 0 {
-        return Ok(ReaderPoll::Shutdown);
+        return ReaderPoll::Shutdown;
     }
-    Ok(if fds[0].revents & READY != 0 {
+    if fds[0].revents & READY != 0 {
         ReaderPoll::Data
     } else {
         ReaderPoll::Timeout
-    })
+    }
 }
 
 #[derive(Debug)]
@@ -293,6 +324,7 @@ pub fn run(
         master,
         shutdown,
         child_pid,
+        None,
         ReadLimits::default(),
         || {},
         Vec::new,
@@ -310,6 +342,7 @@ pub(crate) fn run_observed(
     master: BorrowedFd<'_>,
     shutdown: BorrowedFd<'_>,
     child_pid: i32,
+    mut exit_notification: Option<BorrowedFd<'_>>,
     limits: ReadLimits,
     mut retire_input: impl FnMut(),
     mut take_output: impl FnMut() -> Vec<u8>,
@@ -318,10 +351,14 @@ pub(crate) fn run_observed(
     let batch_bytes = limits.batch_bytes.unwrap_or(BATCH_CAP).clamp(1, BATCH_CAP);
     let mut buffer = vec![0; batch_bytes.min(65536)];
     let mut probe_at = Instant::now();
+    let mut child_ready = false;
     let mut hangup_delay = None;
     let mut hangup_started = None;
     loop {
-        if Instant::now() >= probe_at || hangup_delay.is_some() {
+        if child_ready
+            || hangup_delay.is_some()
+            || (exit_notification.is_none() && Instant::now() >= probe_at)
+        {
             match poll_reader(-1, shutdown.as_raw_fd(), 0) {
                 Ok(ReaderPoll::Shutdown) => return,
                 Ok(_) => {}
@@ -356,10 +393,16 @@ pub(crate) fn run_observed(
                 }
                 return;
             }
+            if child_ready {
+                // A ready pidfd should have an exit status. Use the periodic
+                // probe if waitid could not confirm it, avoiding a ready loop.
+                exit_notification = None;
+                child_ready = false;
+            }
             probe_at = Instant::now() + Duration::from_millis(PROBE_MS as u64);
         }
 
-        if let Some(delay) = hangup_delay {
+        let (fd, timeout) = if let Some(delay) = hangup_delay {
             if hangup_started
                 .zip(limits.hangup_timeout)
                 .is_some_and(|(started, limit): (Instant, Duration)| started.elapsed() >= limit)
@@ -370,25 +413,30 @@ pub(crate) fn run_observed(
                 )));
                 return;
             }
-            // A hung-up master remains readable. Wait only on cancellation
-            // before trying the slave again, so the worker cannot busy-spin.
-            match poll_reader(-1, shutdown.as_raw_fd(), delay) {
-                Ok(ReaderPoll::Shutdown) => return,
-                Ok(_) => {}
-                Err(error) => {
-                    send(PtyReadEvent::Error(error));
-                    return;
-                }
-            }
+            // A hung-up master remains readable. Exclude it until the next
+            // retry while keeping both cancellation and leader exit active.
+            (-1, delay)
         } else {
-            match poll_reader(master.as_raw_fd(), shutdown.as_raw_fd(), PROBE_MS) {
-                Ok(ReaderPoll::Shutdown) => return,
-                Ok(ReaderPoll::Timeout) => continue,
-                Ok(ReaderPoll::Data) => {}
-                Err(error) => {
-                    send(PtyReadEvent::Error(error));
-                    return;
-                }
+            (
+                master.as_raw_fd(),
+                if exit_notification.is_some() {
+                    -1
+                } else {
+                    PROBE_MS
+                },
+            )
+        };
+        match poll_reader_and_child(fd, shutdown.as_raw_fd(), exit_notification, timeout) {
+            Ok((ReaderPoll::Shutdown, _)) => return,
+            Ok((_, true)) => {
+                child_ready = true;
+                continue;
+            }
+            Ok((ReaderPoll::Timeout, false)) if hangup_delay.is_none() => continue,
+            Ok(_) => {}
+            Err(error) => {
+                send(PtyReadEvent::Error(error));
+                return;
             }
         }
 
@@ -550,8 +598,7 @@ mod reader_poll_tests {
         let ticks = Cell::new(0);
         let mut waits = Vec::new();
         let result = poll_with(
-            -1,
-            -1,
+            [-1, -1],
             50,
             || start + Duration::from_micros(ticks.get() * 500),
             |_, ms| {
@@ -562,7 +609,7 @@ mod reader_poll_tests {
             },
         )
         .unwrap();
-        assert!(matches!(result, ReaderPoll::Timeout));
+        assert!(result.is_none());
         assert_eq!(waits.len(), 100);
         assert_eq!(&waits[..4], &[50, 50, 49, 49]);
         assert_eq!(waits.last(), Some(&1));
@@ -572,14 +619,14 @@ mod reader_poll_tests {
     #[test]
     fn reader_poll_zero_still_polls_once_and_does_not_spin_on_eintr() {
         let mut calls = 0;
-        let result = poll_with(-1, -1, 0, Instant::now, |_, ms| {
+        let result = poll_with([-1, -1], 0, Instant::now, |_, ms| {
             calls += 1;
             assert_eq!(calls, 1);
             assert_eq!(ms, 0);
             interrupted()
         })
         .unwrap();
-        assert!(matches!(result, ReaderPoll::Timeout));
+        assert!(result.is_none());
     }
 
     #[test]
@@ -587,8 +634,7 @@ mod reader_poll_tests {
         for timeout in [-1, -17, i32::MIN] {
             let mut calls = 0;
             let result = poll_with(
-                -1,
-                -1,
+                [-1, -1],
                 timeout,
                 || panic!("infinite wait must not read the clock"),
                 |fds, ms| {
@@ -603,7 +649,7 @@ mod reader_poll_tests {
                 },
             )
             .unwrap();
-            assert!(matches!(result, ReaderPoll::Shutdown));
+            assert_eq!(reader_ready(&result.unwrap()), ReaderPoll::Shutdown);
             assert_eq!(calls, 101);
         }
     }
@@ -614,8 +660,7 @@ mod reader_poll_tests {
         let elapsed = Cell::new(Duration::ZERO);
         let mut waits = Vec::new();
         let result = poll_with(
-            -1,
-            -1,
+            [-1, -1],
             50,
             || start + elapsed.get(),
             |fds, ms| {
@@ -634,12 +679,12 @@ mod reader_poll_tests {
         )
         .unwrap();
         assert_eq!(waits, [50, 1]);
-        assert!(matches!(result, ReaderPoll::Shutdown));
+        assert_eq!(reader_ready(&result.unwrap()), ReaderPoll::Shutdown);
     }
 
     #[test]
     fn reader_poll_non_eintr_errors_are_not_timeout_or_eof() {
-        let error = match poll_with(-1, -1, 50, Instant::now, |_, _| {
+        let error = match poll_with([-1, -1], 50, Instant::now, |_, _| {
             Err(std::io::Error::from_raw_os_error(libc::EINVAL))
         }) {
             Err(error) => error,
@@ -709,16 +754,23 @@ mod reader_poll_tests {
         for timeout in [5000, -1] {
             let (data, _writer) = pipe();
             let (shutdown, close_to_cancel) = pipe();
+            let (child, _still_running) = pipe();
             std::thread::scope(|scope| {
                 let cancel = scope.spawn(move || {
                     std::thread::sleep(Duration::from_millis(20));
                     drop(close_to_cancel);
                 });
                 let start = Instant::now();
-                assert!(matches!(
-                    poll_reader(data.as_raw_fd(), shutdown.as_raw_fd(), timeout).unwrap(),
-                    ReaderPoll::Shutdown
-                ));
+                assert_eq!(
+                    poll_reader_and_child(
+                        data.as_raw_fd(),
+                        shutdown.as_raw_fd(),
+                        Some(child.as_fd()),
+                        timeout,
+                    )
+                    .unwrap(),
+                    (ReaderPoll::Shutdown, false)
+                );
                 assert!(start.elapsed() < Duration::from_secs(2));
                 cancel.join().unwrap();
             });
@@ -729,17 +781,98 @@ mod reader_poll_tests {
     fn reader_poll_kernel_shutdown_wins_simultaneous_readiness() {
         let (data, writer) = pipe();
         let (shutdown, cancel) = pipe();
+        let (child, signal) = pipe();
         write_byte(&writer);
+        write_byte(&signal);
         write_byte(&cancel);
         assert!(matches!(
             poll_reader(data.as_raw_fd(), shutdown.as_raw_fd(), 0).unwrap(),
             ReaderPoll::Shutdown
         ));
+        assert_eq!(
+            poll_reader_and_child(
+                data.as_raw_fd(),
+                shutdown.as_raw_fd(),
+                Some(child.as_fd()),
+                0
+            )
+            .unwrap(),
+            (ReaderPoll::Shutdown, false)
+        );
         drop(cancel);
         assert!(matches!(
             poll_reader(data.as_raw_fd(), shutdown.as_raw_fd(), 0).unwrap(),
             ReaderPoll::Shutdown
         ));
+    }
+
+    #[cfg(all(target_os = "linux", feature = "linux-pty"))]
+    #[test]
+    fn pidfd_delivers_the_exit_tail_while_the_stream_is_still_open() {
+        use crate::child_lifecycle::{ChildLifecycle, ReapOwner};
+        use std::{process::Command, sync::mpsc};
+
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", "exit 37"])
+            .spawn()
+            .unwrap();
+        let pid = child.id() as i32;
+        let lifecycle = ChildLifecycle::new(pid, ReapOwner::Foreign).unwrap();
+        let Some(exit_notification) = lifecycle.exit_notification() else {
+            child.wait().unwrap();
+            return;
+        };
+        let (master, keep_open) = pipe();
+        let (shutdown, cancel) = pipe();
+        let (send, events) = mpsc::channel();
+        // The retained writer prevents EOF/HUP after the leader exits.
+        // SAFETY: the test owns the pipe master and changes only its file status.
+        assert_eq!(
+            unsafe { libc::fcntl(master.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) },
+            0
+        );
+        assert_eq!(
+            poll_reader_and_child(
+                master.as_raw_fd(),
+                shutdown.as_raw_fd(),
+                Some(exit_notification),
+                1_000,
+            )
+            .unwrap(),
+            (ReaderPoll::Timeout, true)
+        );
+        write_byte(&keep_open);
+        let (first, second) = std::thread::scope(|scope| {
+            scope.spawn(move || {
+                let retired = Cell::new(false);
+                run_observed(
+                    master.as_fd(),
+                    shutdown.as_fd(),
+                    pid,
+                    Some(exit_notification),
+                    ReadLimits::default(),
+                    || assert!(!retired.replace(true)),
+                    Vec::new,
+                    |event| {
+                        assert!(retired.get(), "exit must retire input before the tail");
+                        send.send(event).is_ok()
+                    },
+                );
+            });
+            let first = events.recv_timeout(Duration::from_secs(2));
+            let second = events.recv_timeout(Duration::from_secs(2));
+            drop(cancel);
+            (first, second)
+        });
+        assert!(matches!(first.unwrap(), PtyReadEvent::Output { bytes, .. } if bytes == b"x"));
+        assert!(matches!(
+            second.unwrap(),
+            PtyReadEvent::Exit {
+                outcome: ChildExitOutcome::Exited(37),
+                tail: ExitTail::Complete
+            }
+        ));
+        assert_eq!(child.wait().unwrap().code(), Some(37));
     }
 
     #[test]

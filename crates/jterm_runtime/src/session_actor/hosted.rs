@@ -161,6 +161,10 @@ impl SessionTransport for HostedPty {
         Some(self.child.process_group_id())
     }
 
+    fn observe_before_reap_fd(&self) -> Option<OwnedFd> {
+        self.child.root_exit_notification()
+    }
+
     fn read_batch_bytes(&self) -> Option<usize> {
         Some(self.output_chunk_bytes)
     }

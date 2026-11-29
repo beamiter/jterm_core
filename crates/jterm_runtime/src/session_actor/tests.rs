@@ -714,6 +714,7 @@ exit 23"#,
         &(PASTE_BYTES + REPLY.len() - READ_PREFIX).to_string(),
     ]);
     let (master, child) = launch_hosted_pty(&command, None, 24, 80, &[gate.as_fd()]).unwrap();
+    let has_exit_notification = child.root_exit_notification().is_some();
     let actor = SessionActor::start_hosted(
         master,
         child,
@@ -728,6 +729,10 @@ exit 23"#,
         WakeSink::new(|| {}),
     )
     .unwrap();
+    assert_eq!(
+        actor.inspect_transport(|transport| transport.observe_before_reap_fd().is_some()),
+        has_exit_notification
+    );
 
     let mut output = Vec::new();
     read_until(&actor, &mut output, b"READY");
