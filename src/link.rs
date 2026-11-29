@@ -14,8 +14,9 @@ mod delimited_reference;
 mod document_reference;
 
 pub use delimited_reference::{
-    detect_delimited_references, detect_quoted_file_references,
-    detect_quoted_file_references_with_wrapping, DelimitedReference, SourceLocation,
+    detect_delimited_references, detect_explicit_file_references_with_wrapping,
+    detect_quoted_file_references, detect_quoted_file_references_with_wrapping, DelimitedReference,
+    SourceLocation,
 };
 pub use document_reference::{
     document_local_reference_at, document_local_source_at, document_url_at, DocumentLocalReference,

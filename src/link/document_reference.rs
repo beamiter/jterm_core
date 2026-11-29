@@ -192,6 +192,22 @@ mod tests {
     }
 
     #[test]
+    fn markdown_angle_destination_never_exposes_the_bare_suffix() {
+        let path = "./docs/中文 手册.md";
+        let document = format!("open [手册](<{path}>)");
+        let start = document.find(path).unwrap();
+        for (offset, _) in path.char_indices() {
+            let reference = document_local_source_at(&document, start + offset).unwrap();
+            assert_eq!(reference.target, path);
+            assert!(reference.delimited);
+            assert_eq!(reference.location, None);
+        }
+        let document = "[read](<./docs/Read Me.md:3:2>)";
+        let suffix = document.find("Me.md").unwrap();
+        assert!(document_local_source_at(document, suffix).is_none());
+    }
+
+    #[test]
     fn rejected_quoted_paths_do_not_expose_a_valid_suffix_or_prefix() {
         let cases = [
             ("use `./docs/one\\ two.md` here", "two.md"),

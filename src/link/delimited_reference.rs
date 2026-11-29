@@ -73,6 +73,80 @@ fn legacy_local_uri_token(text: &str) -> bool {
         && !crate::review_input::contains_visual_spoofing(text)
 }
 
+fn looks_like_local_path(text: &str) -> bool {
+    let rooted = ["/", "./", "../", "~/"]
+        .iter()
+        .any(|prefix| text.starts_with(prefix) && text.len() > prefix.len())
+        && !text.starts_with("//");
+    let named_file = text.starts_with(|ch: char| ch.is_alphanumeric() || matches!(ch, '_' | '.'))
+        && FILE_END.is_match(text);
+    rooted || named_file
+}
+
+fn detect_explicit_file_references(rows: &[&str]) -> Vec<DelimitedReference> {
+    static ANGLE_DESTINATION: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"\]\(<([^<>\r\n]+)>\)").unwrap());
+
+    let mut references = Vec::new();
+    for (row, line) in rows.iter().enumerate() {
+        if !line.contains("](<") {
+            continue;
+        }
+        for raw in ANGLE_DESTINATION
+            .captures_iter(line)
+            .filter_map(|captures| captures.get(1))
+        {
+            let text = raw.as_str();
+            // Leave supported web and local URI tokens to existing matchers.
+            if super::is_openable_url(text) || legacy_local_uri_token(text) {
+                continue;
+            }
+            let oversized = text.len() > MAX_BYTES;
+            // Angle destinations are literal. Legacy coordinate fallback must
+            // not turn a missing `file.md:3` into a read of `file.md`.
+            let coordinate_like = text.rsplit_once(':').is_some_and(|(_, suffix)| {
+                !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit())
+            });
+            references.push(DelimitedReference {
+                target: if oversized {
+                    String::new()
+                } else {
+                    text.to_owned()
+                },
+                location: None,
+                web: false,
+                blocked: oversized
+                    || !looks_like_local_path(text)
+                    || text.trim() != text
+                    || text.ends_with('/')
+                    || coordinate_like
+                    || !safe_local_text(text),
+                spans: vec![(row, raw.range())],
+            });
+        }
+    }
+    if references.is_empty() {
+        return detect_quoted_file_references(rows);
+    }
+    references.extend(detect_quoted_file_references(rows));
+    references.sort_by_key(|reference| {
+        let (row, span) = &reference.spans[0];
+        (*row, span.start)
+    });
+    // A wider explicit reference owns its contents, even when it is blocked.
+    let mut covered_until = (0, 0);
+    references.retain(|reference| {
+        let (row, start) = &reference.spans[0];
+        if (*row, start.start) < covered_until {
+            return false;
+        }
+        let (row, end) = reference.spans.last().unwrap();
+        covered_until = (*row, end.end);
+        true
+    });
+    references
+}
+
 /// Match literal single-line paths in quotes and Markdown backticks. Byte
 /// ranges exclude the wrappers and keep whitespace inside the displayed path.
 pub fn detect_quoted_file_references(rows: &[&str]) -> Vec<DelimitedReference> {
@@ -91,16 +165,7 @@ pub fn detect_quoted_file_references(rows: &[&str]) -> Vec<DelimitedReference> {
         for matched in QUOTED.captures_iter(line) {
             let raw = matched.iter().skip(1).flatten().next().unwrap();
             let text = raw.as_str();
-            let explicit_path = ["/", "./", "../", "~/"]
-                .iter()
-                .any(|prefix| text.starts_with(prefix) && text.len() > prefix.len())
-                && !text.starts_with("//");
-            let named_file = text
-                .starts_with(|ch: char| ch.is_alphanumeric() || matches!(ch, '_' | '.'))
-                && FILE_END.is_match(text);
-            // Some frontends already decode explicit local file URI tokens
-            // under their own preview policy, without opening them as URLs.
-            if !(explicit_path || named_file)
+            if !looks_like_local_path(text)
                 || super::is_openable_url(text)
                 || legacy_local_uri_token(text)
             {
@@ -145,8 +210,24 @@ pub fn detect_quoted_file_references_with_wrapping(
     rows: &[&str],
     soft_wraps: &[bool],
 ) -> Vec<DelimitedReference> {
+    detect_wrapped_file_references(rows, soft_wraps, detect_quoted_file_references)
+}
+
+/// Match quoted paths and complete Markdown angle destinations across proven soft wraps.
+pub fn detect_explicit_file_references_with_wrapping(
+    rows: &[&str],
+    soft_wraps: &[bool],
+) -> Vec<DelimitedReference> {
+    detect_wrapped_file_references(rows, soft_wraps, detect_explicit_file_references)
+}
+
+fn detect_wrapped_file_references(
+    rows: &[&str],
+    soft_wraps: &[bool],
+    detect: fn(&[&str]) -> Vec<DelimitedReference>,
+) -> Vec<DelimitedReference> {
     if soft_wraps.len() != rows.len() || !soft_wraps.contains(&true) {
-        return detect_quoted_file_references(rows);
+        return detect(rows);
     }
 
     let mut references = Vec::new();
@@ -158,17 +239,15 @@ pub fn detect_quoted_file_references_with_wrapping(
         }
         let group = &rows[first..end];
         if group.len() == 1 {
-            references.extend(detect_quoted_file_references(group).into_iter().map(
-                |mut reference| {
-                    for (row, _) in &mut reference.spans {
-                        *row = first;
-                    }
-                    reference
-                },
-            ));
+            references.extend(detect(group).into_iter().map(|mut reference| {
+                for (row, _) in &mut reference.spans {
+                    *row = first;
+                }
+                reference
+            }));
         } else if group
             .iter()
-            .any(|row| row.contains(['"', '\'', '`', '「', '“']))
+            .any(|row| row.contains(['"', '\'', '`', '「', '“', '<']))
         {
             let mut offsets = Vec::with_capacity(group.len() + 1);
             let mut logical = String::new();
@@ -177,7 +256,7 @@ pub fn detect_quoted_file_references_with_wrapping(
                 logical.push_str(row);
             }
             offsets.push(logical.len());
-            for mut reference in detect_quoted_file_references(&[&logical]) {
+            for mut reference in detect(&[&logical]) {
                 let mut spans = Vec::new();
                 for (_, range) in reference.spans {
                     let start_row = offsets.partition_point(|&offset| offset <= range.start) - 1;
@@ -208,7 +287,7 @@ pub fn detect_delimited_references(rows: &[&str]) -> Vec<DelimitedReference> {
         )
         .unwrap()
     });
-    let mut references = detect_quoted_file_references(rows);
+    let mut references = detect_explicit_file_references(rows);
     if !rows.iter().any(|text| text.contains('(')) {
         return references;
     }
@@ -273,6 +352,67 @@ pub fn detect_delimited_references(rows: &[&str]) -> Vec<DelimitedReference> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn markdown_angle_destination_owns_the_entire_literal_target() {
+        let line = "see [手册](<./docs/中文 手册 (简体).md>) and [read](<Read Me.md>)";
+        let references = detect_delimited_references(&[line]);
+        assert_eq!(references.len(), 2);
+        for (reference, expected) in references
+            .iter()
+            .zip(["./docs/中文 手册 (简体).md", "Read Me.md"])
+        {
+            assert_eq!(reference.target, expected);
+            assert_eq!(reference.location, None);
+            assert!(!reference.blocked);
+            assert_eq!(&line[reference.spans[0].1.clone()], expected);
+        }
+    }
+
+    #[test]
+    fn markdown_angle_destination_joins_only_proven_soft_wraps() {
+        let rows = ["[手册](<./docs/中文 ", "手册.md>)"];
+        let references = detect_explicit_file_references_with_wrapping(&rows, &[true, false]);
+        assert_eq!(references.len(), 1);
+        assert_eq!(references[0].target, "./docs/中文 手册.md");
+        assert_eq!(
+            references[0].spans,
+            [
+                (0, "[手册](<".len()..rows[0].len()),
+                (1, 0.."手册.md".len())
+            ]
+        );
+        assert!(detect_explicit_file_references_with_wrapping(&rows, &[false, false]).is_empty());
+        assert!(detect_quoted_file_references_with_wrapping(&rows, &[true, false]).is_empty());
+    }
+
+    #[test]
+    fn markdown_angle_destination_rejects_ambiguous_fragments() {
+        for target in [
+            "./docs/x \u{200b}Me.md",
+            "./docs/Read Me.md:3:2",
+            " ./docs/Read Me.md",
+            "https://example.test/long Me.md other",
+            "ordinary text with Me.md in it",
+        ] {
+            let line = format!("[read](<{target}>)");
+            let references = detect_delimited_references(&[&line]);
+            assert_eq!(references.len(), 1);
+            assert!(references[0].blocked);
+            assert_eq!(&line[references[0].spans[0].1.clone()], target);
+        }
+        let line = r#""./docs/[read](<Read Me.md>)""#;
+        let references = detect_delimited_references(&[line]);
+        assert_eq!(references.len(), 1);
+        assert!(references[0].blocked);
+        assert_eq!(references[0].target, "./docs/[read](<Read Me.md>)");
+        for unrelated in [
+            "(</docs/Read Me.md>)",
+            "[site](<https://example.test/read>)",
+        ] {
+            assert!(detect_delimited_references(&[unrelated]).is_empty());
+        }
+    }
 
     #[test]
     fn quoted_soft_wrap_joins_exact_bytes_and_maps_location_to_original_rows() {
