@@ -1232,8 +1232,8 @@ mod tests {
     }
 
     #[test]
-    fn native_unsupported_cursor_styles_preserve_shape_at_every_split() {
-        let packet = b"\x1b[6 q\x1b[260 q\x1b[8 q\x1b[65535 q\x1bP$q q\x1b\\";
+    fn native_unsupported_cursor_styles_preserve_shape_and_blink_at_every_split() {
+        let packet = b"\x1b[5 q\x1b[260 q\x1b[8 q\x1b[65535 q\x1bP$q q\x1b\\";
         for profile in [NativeProfile::Ember, NativeProfile::FrostLegacy] {
             let feed = match profile {
                 NativeProfile::Ember => VtState::feed_ember::<Host>,
@@ -1243,10 +1243,12 @@ mod tests {
                 let mut host = Host::new(profile);
                 feed(&mut host, &packet[..split], None);
                 feed(&mut host, &packet[split..], None);
-                assert_eq!(host.replies, b"\x1bP1$r6 q\x1b\\", "{profile:?} {split}");
+                assert_eq!(host.replies, b"\x1bP1$r5 q\x1b\\", "{profile:?} {split}");
                 assert_eq!(host.vt.screen.cursor_shape, crate::CursorShape::Beam);
+                assert!(host.vt.protocol.modes().contains(&12));
                 feed(&mut host, b"\x1b[4 q", None);
                 assert_eq!(host.vt.screen.cursor_shape, crate::CursorShape::Underline);
+                assert!(!host.vt.protocol.modes().contains(&12));
             }
         }
     }

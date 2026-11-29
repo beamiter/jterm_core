@@ -39,7 +39,9 @@ fn saved_mode_slot(
         67 => (17, &[67][..]),
         _ => return None,
     };
-    if profile != SavedDecModeProfile::Ember && matches!(mode, 12 | 1034 | 1036) {
+    if (mode == 12 && profile == SavedDecModeProfile::FrostLegacy)
+        || (matches!(mode, 1034 | 1036) && profile != SavedDecModeProfile::Ember)
+    {
         return None;
     }
     Some(result)

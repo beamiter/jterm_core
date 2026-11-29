@@ -2457,6 +2457,7 @@ impl Terminal {
                                 underline.primary = Some(underline.current);
                             }
                         }
+                        self.vt.protocol.save_primary_cursor_blink();
                         self.vt.protocol.switch_screen();
                     }
                 } else if let Some(effect) = self.vt.screen.leave_alternate_screen(mode == 1049) {
@@ -2464,6 +2465,7 @@ impl Terminal {
                         self.vt.protocol.reset_keyboard_enhancement();
                     }
                     self.vt.protocol.switch_screen();
+                    self.vt.protocol.restore_primary_cursor_blink();
                     if let Some(underline) = &mut self.underline_pen {
                         underline.current = underline.primary.take().unwrap_or(Color::Default);
                     }
@@ -2523,7 +2525,7 @@ impl Terminal {
                 return;
             }
             42 => self.vt.screen.national_replacement_mode = set,
-            1 | 9 | 25 | 45 | 66 | 67 | 1000 | 1002..=1007 | 1015 | 2004 => (),
+            1 | 9 | 12 | 25 | 45 | 66 | 67 | 1000 | 1002..=1007 | 1015 | 2004 => (),
             1016 if self.vt.protocol.modes().supports_pixel_mouse() => (),
             _ => {
                 self.unsupported();
@@ -3368,6 +3370,7 @@ impl Terminal {
             visible: self.vt.protocol.modes().contains(&25),
             shape: self.vt.screen.cursor_shape,
         };
+        let cursor_blink = self.vt.protocol.modes().contains(&12);
         let extent = self.history_extent();
         let identity = grid.identity_revision();
         let last_observation = *observed_revision;
@@ -3390,14 +3393,18 @@ impl Terminal {
                         .eq(previous.underline_color_runs(row).iter().copied())
                     && grid.row_annotations(row) == previous.row_annotations(row)
             }));
-            if previous.cursor() == cursor && *color_revision == self.color_revision {
+            if previous.cursor() == cursor
+                && previous.cursor_blink() == cursor_blink
+                && *color_revision == self.color_revision
+            {
                 // Queries and parser carry do not advance the acknowledgement base.
                 *observed_revision = self.revision;
                 return Ok(previous.clone());
             }
             let frame = previous
                 .recapture_cursor(self.revision, cursor, self.colors.clone())
-                .map_err(|e| format!("{e:?}"))?;
+                .map_err(|e| format!("{e:?}"))?
+                .with_cursor_blink(cursor_blink);
             *last = Some(frame.clone());
             *observed_revision = self.revision;
             *color_revision = self.color_revision;
@@ -3539,7 +3546,8 @@ impl Terminal {
             .and_then(|(_, table)| links.capture(table, previous, frame.rows(), scroll_origins));
         let frame = frame
             .with_hyperlinks(hyperlinks)
-            .with_paint_colors(self.colors.clone());
+            .with_paint_colors(self.colors.clone())
+            .with_cursor_blink(cursor_blink);
         *last = Some(frame.clone());
         *observed_revision = self.revision;
         *color_revision = self.color_revision;

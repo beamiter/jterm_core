@@ -68,8 +68,7 @@ impl TerminalModes {
             // Alternate Scroll: wheel on the alt screen becomes cursor keys
             // when mouse reporting is off (xterm 1007 / alternateScroll).
             1007 => Some(20),
-            // ATT610 / DECSET 12: cursor blink. Ember stores the request so
-            // DECRQM answers truthfully even though the renderer is steady.
+            // ATT610 / DECSET 12 and DECSCUSR share the application blink bit.
             12 => Some(21),
             // 1036 metaSendsEscape: Alt/Meta prefixes ESC. Default on, as in xterm.
             1036 => Some(22),
@@ -118,6 +117,7 @@ pub struct ProtocolState {
     pub(crate) sgr_stack: crate::sgr_stack::SgrStack,
     attribute_change_extent: u8,
     pub(crate) saved_dec_private_modes: [Option<u8>; 18],
+    saved_primary_cursor_blink: Option<bool>,
     keyboard_enhancement_flags: u16,
     keyboard_enhancement_stack: Vec<u16>,
     alt_keyboard_enhancement_flags: u16,
@@ -198,6 +198,25 @@ impl ProtocolState {
     pub fn modes_mut(&mut self) -> &mut TerminalModes {
         &mut self.modes
     }
+
+    pub(crate) fn set_cursor_blink(&mut self, blinking: bool) {
+        if blinking {
+            self.modes.insert(12);
+        } else {
+            self.modes.remove(&12);
+        }
+    }
+
+    pub(crate) fn save_primary_cursor_blink(&mut self) {
+        self.saved_primary_cursor_blink = Some(self.modes.contains(&12));
+    }
+
+    pub(crate) fn restore_primary_cursor_blink(&mut self) {
+        if let Some(blinking) = self.saved_primary_cursor_blink.take() {
+            self.set_cursor_blink(blinking);
+        }
+    }
+
     pub fn keyboard_enhancement_flags(&self) -> u16 {
         self.keyboard_enhancement_flags
     }

@@ -61,6 +61,7 @@ pub fn enter_ember(host: &mut impl NativeAlternateHost, save_cursor: bool, clear
     host.alternate_hook(NativeAlternateHook::PrepareEntry);
     let entry = {
         let state = host.alternate_state();
+        state.protocol.save_primary_cursor_blink();
         state
             .screen
             .enter_alternate_screen(save_cursor, clear, state.protocol)
@@ -81,11 +82,15 @@ pub fn leave_ember(host: &mut impl NativeAlternateHost, restore_cursor: bool) ->
         return false;
     }
     host.alternate_hook(NativeAlternateHook::PrepareExit);
-    let exit = host
-        .alternate_state()
-        .screen
-        .leave_alternate_screen(restore_cursor)
-        .expect("active alternate screen");
+    let exit = {
+        let state = host.alternate_state();
+        let exit = state
+            .screen
+            .leave_alternate_screen(restore_cursor)
+            .expect("active alternate screen");
+        state.protocol.restore_primary_cursor_blink();
+        exit
+    };
     host.alternate_hook(NativeAlternateHook::GridSwapped);
     host.alternate_state().protocol.switch_screen();
     host.alternate_hook(NativeAlternateHook::OwnershipChanged { entering: false });
@@ -117,6 +122,7 @@ pub fn enter_frost(host: &mut impl FrostAlternateHost, mode: u16) -> bool {
         }
         *state.saved_background = *state.native.global_background;
         state.native.screen.saved_primary_cursor_shape = Some(state.native.screen.cursor_shape);
+        state.native.protocol.save_primary_cursor_blink();
         *state.saved_colors = state.colors.clone();
     }
     host.alternate_hook(NativeAlternateHook::PrepareEntry);
@@ -163,6 +169,7 @@ pub fn leave_frost(host: &mut impl FrostAlternateHost, mode: u16) -> bool {
         if let Some(shape) = state.native.screen.saved_primary_cursor_shape {
             state.native.screen.cursor_shape = shape;
         }
+        state.native.protocol.restore_primary_cursor_blink();
         *state.colors = state.saved_colors.clone();
         state.saved_colors.reset_dynamic();
     }

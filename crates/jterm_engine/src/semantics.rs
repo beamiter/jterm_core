@@ -476,9 +476,7 @@ pub fn dispatch_frost_legacy_csi(
         }
         (b'u', Some(prefix), b"", _) => kitty_keyboard_csi(protocol, params, prefix),
         (b'q', None, b" ", _) => {
-            if let Some(shape) = cursor_shape(first.unwrap_or(0)) {
-                screen.cursor_shape = shape;
-            }
+            set_cursor_style(screen, protocol, first.unwrap_or(0));
             None
         }
         (b'q', None, b"\"", _) if params.len() <= 1 && !raw_params.contains(&b':') => {
@@ -505,13 +503,19 @@ fn set_xterm_format_other_keys(protocol: &mut ProtocolState, params: &[u16]) {
     }
 }
 
-fn cursor_shape(param: u16) -> Option<CursorShape> {
-    match param {
-        0..=2 | 7 => Some(CursorShape::Block),
-        3 | 4 => Some(CursorShape::Underline),
-        5 | 6 => Some(CursorShape::Beam),
-        _ => None,
-    }
+fn set_cursor_style(screen: &mut ScreenState, protocol: &mut ProtocolState, param: u16) {
+    let (shape, blinking) = match param {
+        0 | 1 => (CursorShape::Block, true),
+        2 => (CursorShape::Block, false),
+        3 => (CursorShape::Underline, true),
+        4 => (CursorShape::Underline, false),
+        5 => (CursorShape::Beam, true),
+        6 => (CursorShape::Beam, false),
+        7 => (CursorShape::default(), false),
+        _ => return,
+    };
+    screen.cursor_shape = shape;
+    protocol.set_cursor_blink(blinking);
 }
 
 fn set_character_protection(screen: &mut ScreenState, parameter: u16) {
@@ -1041,9 +1045,7 @@ fn dispatch_local_with_rendition(
                 }
                 b'q' => {
                     if intermediates == b" " {
-                        if let Some(shape) = cursor_shape(first.unwrap_or(0)) {
-                            screen.cursor_shape = shape;
-                        }
+                        set_cursor_style(screen, protocol, first.unwrap_or(0));
                     } else {
                         set_character_protection(screen, first.unwrap_or(0));
                     }
@@ -1651,6 +1653,7 @@ fn reset_local_attributes(screen: &mut ScreenState, protocol: &mut ProtocolState
     protocol.modes_mut().insert(25);
     protocol.modes_mut().insert(7);
     protocol.modes_mut().remove(&45);
+    set_cursor_style(screen, protocol, 7);
     screen.pending_wrap = false;
 }
 
@@ -1672,11 +1675,12 @@ fn decrqss_reply(
             format!("\x1bP1$r>4;{status}{}\x1b\\", char::from(*final_byte))
         }
         b" q" => {
-            let n = match screen.cursor_shape {
+            let steady = match screen.cursor_shape {
+                CursorShape::Block => 2,
                 CursorShape::Underline => 4,
                 CursorShape::Beam => 6,
-                _ => 2,
             };
+            let n = steady - u8::from(protocol.modes().contains(&12));
             format!("\x1bP1$r{n} q\x1b\\")
         }
         b"*x" => format!("\x1bP1$r{}*x\x1b\\", protocol.attribute_change_extent()),

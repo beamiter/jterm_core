@@ -99,6 +99,7 @@ pub struct CellFrame {
     cols: usize,
     rows: Arc<[Row]>,
     cursor: Cursor,
+    cursor_blink: bool,
     underline_colors: Option<UnderlineRows>,
     hyperlinks: Option<HyperlinkResources>,
     annotations: Option<AnnotationRows>,
@@ -112,7 +113,8 @@ impl fmt::Debug for CellFrame {
             .field("stamp", &self.stamp)
             .field("cols", &self.cols)
             .field("rows", &self.rows)
-            .field("cursor", &self.cursor);
+            .field("cursor", &self.cursor)
+            .field("cursor_blink", &self.cursor_blink);
         if let Some(underline_colors) = &self.underline_colors {
             debug.field("underline_colors", underline_colors);
         }
@@ -272,6 +274,33 @@ fn recapture_validates_changed_metadata_geometry_and_current_limits() {
         capture(4, rows, Cursor { col: 4, ..cursor }, limits, Some(colors)),
         Err(Error::Cursor)
     );
+    assert!(!base.cursor_blink());
+    let blinking = base
+        .recapture_cursor(2, cursor, None)
+        .unwrap()
+        .with_cursor_blink(true);
+    let delta = base.delta_to(&blinking).unwrap();
+    assert!(delta.rows.is_empty());
+    assert_eq!(base.apply(&delta, limits), Ok(blinking.clone()));
+    let inherited = Delta::new(
+        blinking.stamp(),
+        Stamp {
+            revision: 3,
+            ..blinking.stamp()
+        },
+        cursor,
+        Vec::new(),
+    );
+    let inherited = blinking.apply(&inherited, limits).unwrap();
+    assert!(inherited.cursor_blink());
+    let steady = inherited
+        .recapture_cursor(4, cursor, None)
+        .unwrap()
+        .with_cursor_blink(false);
+    assert_eq!(
+        inherited.apply(&inherited.delta_to(&steady).unwrap(), limits),
+        Ok(steady)
+    );
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
@@ -294,6 +323,7 @@ pub struct Delta {
     pub next: Stamp,
     pub cursor: Cursor,
     pub rows: Vec<(usize, Row)>,
+    cursor_blink: Option<bool>,
     underline_colors: Vec<(usize, Arc<[UnderlineColorRun]>)>,
     hyperlinks: HyperlinkDelta,
     paint_colors: Option<Option<Arc<ColorState>>>,
@@ -314,6 +344,7 @@ impl Delta {
             next,
             cursor,
             rows,
+            cursor_blink: None,
             underline_colors: Vec::new(),
             hyperlinks: HyperlinkDelta::Inherit,
             paint_colors: None,
@@ -391,6 +422,7 @@ impl CellFrame {
             cols,
             rows,
             cursor,
+            cursor_blink: false,
             underline_colors,
             hyperlinks: None,
             paint_colors: None,
@@ -431,6 +463,16 @@ impl CellFrame {
         self.cursor
     }
 
+    /// The publication's requested cursor blinking mode, independent of UI phase.
+    pub fn cursor_blink(&self) -> bool {
+        self.cursor_blink
+    }
+
+    pub(crate) fn with_cursor_blink(mut self, blink: bool) -> Self {
+        self.cursor_blink = blink;
+        self
+    }
+
     pub(crate) fn recapture_cursor(
         &self,
         revision: u64,
@@ -449,6 +491,7 @@ impl CellFrame {
             cols: self.cols,
             rows: self.shared_rows(),
             cursor,
+            cursor_blink: self.cursor_blink,
             underline_colors: self.shared_underline_rows(),
             hyperlinks: self.shared_hyperlinks(),
             annotations: self.shared_annotations(),
@@ -599,6 +642,7 @@ impl CellFrame {
         let mut delta = Delta::new(self.stamp(), next_stamp, next.cursor, Vec::new());
         delta.hyperlinks = HyperlinkDelta::Snapshot(next.shared_hyperlinks());
         delta.paint_colors = Some(next.paint_colors.clone());
+        delta.cursor_blink = Some(next.cursor_blink);
         if self.shares_paint_rows(next) {
             return Ok(delta);
         }
@@ -832,6 +876,7 @@ impl CellFrame {
             cols: self.cols,
             rows,
             cursor: delta.cursor,
+            cursor_blink: delta.cursor_blink.unwrap_or(self.cursor_blink),
             paint_colors: delta
                 .paint_colors
                 .as_ref()

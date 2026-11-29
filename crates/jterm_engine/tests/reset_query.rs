@@ -297,6 +297,8 @@ fn decstr_matches_frozen_host_and_retains_all_unrelated_state() {
             // Reverse-wrap45 is newly supported and DECSTR restores its
             // default off setting; the frozen pre-support oracle has no rule.
             expected.protocol.modes_mut().remove(&45);
+            expected.protocol.modes_mut().remove(&12);
+            expected.screen.cursor_shape = CursorShape::default();
             assert_eq!(
                 run(&mut actual, &csi(None, b"!", &params)),
                 [Effect::GlobalBackground(Color::Default)]
@@ -337,6 +339,12 @@ fn decrqss_all_selectors_reply_exactly_without_state_mutation() {
             for bel in [false, true] {
                 let mut actual = seeded(seed);
                 let mut expected = seeded(seed);
+                if selector == b" q" {
+                    // The frozen cursor reporter describes the steady variants.
+                    // cursor_style.rs exercises the blinking variants.
+                    actual.protocol.modes_mut().remove(&12);
+                    expected.protocol.modes_mut().remove(&12);
+                }
                 expected.frozen_handle_decrqss(selector);
                 let payload = [b"$q".as_slice(), selector].concat();
                 let effects = run(&mut actual, &string(StringKind::Dcs, &payload, bel));
