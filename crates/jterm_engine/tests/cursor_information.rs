@@ -167,7 +167,9 @@ fn hosted_manual_last_column_reports_retain_literal_physical_columns_and_saved_s
             terminal.feed(b"\x1b[2;8HZ").unwrap();
             assert_eq!(terminal.feed(b"\x1b[6n").unwrap(), b"\x1b[2;8R");
             terminal.feed(b"\x1b[!p").unwrap();
-            assert!(!terminal.frame().unwrap().cursor().pending_wrap);
+            assert!(terminal.frame().unwrap().cursor().pending_wrap);
+            assert_eq!(terminal.feed(b"\x1b[6n").unwrap(), b"\x1b[2;8R");
+            assert_eq!(terminal.feed(b"Y\x1b[6n").unwrap(), b"\x1b[3;2R");
         }
     }
 }

@@ -850,7 +850,20 @@ fn dispatch_local_with_rendition(
             final_byte: b'p',
             ..
         } if intermediates == b"!" => {
+            let pending_column = (hosted && screen.pending_wrap)
+                .then(|| crate::cursor_report::hosted_cursor_column(screen));
             soft_reset(screen, protocol);
+            if let Some(column) = pending_column {
+                // DECSTR resets the bounds and drawing state, but xterm keeps
+                // the latch, its physical column and the retained paint head.
+                screen.pending_wrap = true;
+                screen.hosted_cir_column = Some((
+                    screen.cursor_row,
+                    screen.cursor_col,
+                    screen.write_column_limit(),
+                    column,
+                ));
+            }
             if hosted {
                 protocol.set_xterm_modify_other_keys(0);
                 protocol.modes_mut().remove(&1045);

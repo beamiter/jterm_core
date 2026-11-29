@@ -569,7 +569,7 @@ fn hosted_declrmm_reset_preserves_the_latch_physical_column_and_paint_head() {
 }
 
 #[test]
-fn declrmm_enable_and_internal_soft_reset_keep_their_existing_contracts() {
+fn declrmm_enable_and_soft_reset_preserve_the_last_column_flag() {
     for setup in ["ABCDEF界", "\x1b[?69h\x1b[3;6s\x1b[1;3HAB界"] {
         let mut terminal = Terminal::new(4, 8).unwrap();
         terminal.feed(setup.as_bytes()).unwrap();
@@ -577,7 +577,7 @@ fn declrmm_enable_and_internal_soft_reset_keep_their_existing_contracts() {
         terminal.feed(b"\x1b[?69h").unwrap();
         assert_eq!(terminal.frame().unwrap().cursor(), before.cursor());
         terminal.feed(b"\x1b[!p").unwrap();
-        assert!(!terminal.frame().unwrap().cursor().pending_wrap);
+        assert!(terminal.frame().unwrap().cursor().pending_wrap);
         assert_eq!(terminal.feed(b"\x1b[?69$p").unwrap(), b"\x1b[?69;2$y");
     }
 }

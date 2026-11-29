@@ -484,3 +484,54 @@ fn default_and_protected_only_sgr_reply_remains_zero_m() {
         assert_eq!(snapshot(&actual), snapshot(&expected));
     }
 }
+
+#[test]
+fn hosted_decstr_keeps_the_physical_latch_across_reset_bounds() {
+    use jterm_engine::terminal::Terminal;
+
+    for (setup, physical, paint) in [
+        ("ABCDEFGH", 8, 7),
+        ("ABCDEF界", 8, 6),
+        ("\x1b[?7lABCDEFGH", 8, 7),
+        ("\x1b[?69h\x1b[3;6s\x1b[1;3HAB界", 6, 4),
+        ("\x1b[3g\x1b[1;4H\x1bH\x1b[1;1HABCDEF界\x1b[Z", 4, 3),
+    ] {
+        for observed in [false, true] {
+            for fragmented in [false, true] {
+                let mut terminal = Terminal::new(4, 8).unwrap();
+                terminal.enable_grapheme_clusters();
+                if observed {
+                    terminal.observe_command_blocks();
+                }
+                terminal.feed(setup.as_bytes()).unwrap();
+                let before = terminal.frame().unwrap();
+                assert_eq!(before.cursor().col, paint);
+                let packet = b"\x1b[!p\x1b[6n\x1b[1$w\x1b[?69$p\x1b[?7$p";
+                let mut replies = Vec::new();
+                if fragmented {
+                    for byte in packet {
+                        replies.extend(terminal.feed(&[*byte]).unwrap());
+                    }
+                } else {
+                    replies = terminal.feed(packet).unwrap();
+                }
+                assert_eq!(replies, format!("\x1b[1;{physical}R\x1bP1$u1;{physical};1;@;@;H;0;2;@;BBBB\x1b\\\x1b[?69;2$y\x1b[?7;1$y").as_bytes(), "{setup:?} observed{observed} fragmented{fragmented}");
+                let after = terminal.frame().unwrap();
+                assert_eq!(after.cursor().col, paint);
+                assert!(after.cursor().pending_wrap);
+                assert_eq!(after.rows(), before.rows());
+                // Repeating the reset preserves the rebound physical sidecar.
+                terminal.feed(b"\x1b[!p").unwrap();
+                assert_eq!(
+                    terminal.feed(b"\x1b[6n").unwrap(),
+                    format!("\x1b[1;{physical}R").as_bytes()
+                );
+                terminal.feed(b"Z").unwrap();
+                let after = terminal.frame().unwrap();
+                assert_eq!(after.rows()[1].cells[0].character, 'Z');
+                assert_eq!(after.rows()[0].cells, before.rows()[0].cells);
+                assert_eq!(terminal.feed(b"\x1b[6n").unwrap(), b"\x1b[2;2R");
+            }
+        }
+    }
+}
