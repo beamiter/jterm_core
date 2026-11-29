@@ -127,16 +127,12 @@ impl Terminal {
                 autowrap: self.vt.protocol.modes().contains(&7),
             }
         };
-        let saved = screen
-            .saved_state
-            .as_ref()
-            .filter(|_| !hidden)
-            .map(|saved| Cursor {
-                row: saved.row,
-                column: saved.col,
-                pending_wrap: saved.pending_wrap,
-                autowrap: saved.autowrap,
-            });
+        let saved = screen.primary_hosted_cursor_save().map(|saved| Cursor {
+            row: saved.row,
+            column: saved.col,
+            pending_wrap: saved.pending_wrap,
+            autowrap: saved.autowrap,
+        });
         let track_printed_spaces = primary.track_printed_spaces;
         let raw = primary_rows(primary, current, saved, columns);
         let layout = HistoryLayout::new(&raw, 0..raw.len() as u64, columns);
@@ -210,11 +206,12 @@ impl Terminal {
             self.vt.screen.cursor_row = current.row;
             self.vt.screen.cursor_col = current.column;
             self.vt.screen.pending_wrap = current.pending_wrap;
-            if let (Some(state), Some(saved)) = (&mut self.vt.screen.saved_state, saved) {
-                state.row = saved.row;
-                state.col = saved.column;
-                state.pending_wrap = saved.pending_wrap;
-            }
+        }
+        if let (Some(state), Some(saved)) = (self.vt.screen.primary_hosted_cursor_save_mut(), saved)
+        {
+            state.row = saved.row;
+            state.col = saved.column;
+            state.pending_wrap = saved.pending_wrap;
         }
         true
     }

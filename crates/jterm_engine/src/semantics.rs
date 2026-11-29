@@ -108,6 +108,12 @@ pub(crate) struct UnderlinePen {
     saved_cursor: Option<Color>,
 }
 
+impl UnderlinePen {
+    pub(crate) fn switch_saved_cursor(&mut self, inactive: &mut Option<Color>) {
+        std::mem::swap(&mut self.saved_cursor, inactive);
+    }
+}
+
 impl Default for UnderlinePen {
     fn default() -> Self {
         Self {
@@ -134,8 +140,29 @@ pub(crate) fn restore_cursor_state(
     protocol: &mut ProtocolState,
     underline: Option<&mut UnderlinePen>,
 ) {
+    restore_cursor_state_for_profile(screen, protocol, underline, false);
+}
+
+pub(crate) fn restore_hosted_cursor_state(
+    screen: &mut ScreenState,
+    protocol: &mut ProtocolState,
+    underline: Option<&mut UnderlinePen>,
+) {
+    restore_cursor_state_for_profile(screen, protocol, underline, true);
+}
+
+fn restore_cursor_state_for_profile(
+    screen: &mut ScreenState,
+    protocol: &mut ProtocolState,
+    underline: Option<&mut UnderlinePen>,
+    hosted: bool,
+) {
     let had_saved_cursor = screen.saved_state.is_some();
-    screen.restore_cursor_state(protocol);
+    if hosted {
+        screen.restore_hosted_cursor_state(protocol);
+    } else {
+        screen.restore_cursor_state(protocol);
+    }
     if let Some(underline) = underline {
         if !had_saved_cursor {
             underline.current = Color::Default;
@@ -926,6 +953,7 @@ fn dispatch_local_with_rendition(
         {
             match final_byte {
                 b'7' => save_cursor_state(screen, protocol, underline),
+                b'8' if hosted => restore_hosted_cursor_state(screen, protocol, underline),
                 b'8' => restore_cursor_state(screen, protocol, underline),
                 b'H' => {
                     if let Some(stop) = screen.tab_stops.get_mut(screen.cursor_col) {
@@ -1059,6 +1087,9 @@ fn dispatch_local_with_rendition(
                 b'u' => {
                     if intermediates.is_empty() {
                         match private_prefix {
+                            None if hosted => {
+                                restore_hosted_cursor_state(screen, protocol, underline)
+                            }
                             None => restore_cursor_state(screen, protocol, underline),
                             Some(prefix) => {
                                 if let Some(reply) = kitty_keyboard_csi(protocol, params, *prefix) {

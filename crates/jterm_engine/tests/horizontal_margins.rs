@@ -380,7 +380,7 @@ fn restored_last_column_flag_uses_the_new_margin_when_the_next_character_wraps()
 }
 
 #[test]
-fn alternate_position_restore_uses_current_shared_horizontal_margins_without_wrap() {
+fn alternate_position_restore_uses_current_shared_horizontal_margins_and_retains_saved_wrap() {
     let packet = b"\x1b[?69h\x1b[2;7s\x1b[?6h\x1b[4;6HX\x1b[?1049h\x1b[3;5s\x1b[?1049l\x1b[6n";
     for split in 0..=packet.len() {
         let mut terminal = Terminal::new(4, 8).unwrap();
@@ -389,7 +389,7 @@ fn alternate_position_restore_uses_current_shared_horizontal_margins_without_wra
         assert_eq!(reply, b"\x1b[4;3R", "split {split}");
         let cursor = terminal.frame().unwrap().cursor();
         assert_eq!((cursor.row, cursor.col), (3, 4));
-        assert!(!cursor.pending_wrap);
+        assert!(cursor.pending_wrap);
     }
 }
 

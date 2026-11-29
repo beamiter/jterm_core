@@ -760,6 +760,7 @@ pub struct Terminal {
     max_cols: usize,
     vt: crate::vt_state::VtState,
     underline_pen: Option<UnderlinePen>,
+    inactive_saved_underline: Option<Color>,
     hyperlinks: Option<(HyperlinkPolicy, HyperlinkTable)>,
     graphemes: Option<GraphemeInput>,
     window: Option<WindowState>,
@@ -1065,6 +1066,7 @@ impl Terminal {
                 )?,
             ),
             underline_pen: None,
+            inactive_saved_underline: None,
             hyperlinks: None,
             graphemes: None,
             window: None,
@@ -2555,6 +2557,13 @@ impl Terminal {
         }
     }
 
+    fn switch_hosted_cursor_save_slot(&mut self) {
+        self.vt.screen.switch_hosted_cursor_save_slot();
+        if let Some(underline) = &mut self.underline_pen {
+            underline.switch_saved_cursor(&mut self.inactive_saved_underline);
+        }
+    }
+
     fn apply_dec_private_mode(&mut self, mode: u16, set: bool, now: Instant) {
         match mode {
             5 => {
@@ -2579,6 +2588,13 @@ impl Terminal {
                     self.cancel_inline_upload();
                 }
                 if set {
+                    if mode == 1049 {
+                        semantics::save_cursor_state(
+                            &mut self.vt.screen,
+                            &self.vt.protocol,
+                            self.underline_pen.as_mut(),
+                        );
+                    }
                     let entry = if mode == 47 {
                         self.vt
                             .screen
@@ -2589,6 +2605,7 @@ impl Terminal {
                             .enter_hosted_alternate_screen(mode == 1049, &self.vt.protocol)
                     };
                     if entry.is_some() {
+                        self.switch_hosted_cursor_save_slot();
                         if mode == 1049 {
                             if let Some(underline) = &mut self.underline_pen {
                                 underline.primary = Some(underline.current);
@@ -2612,6 +2629,7 @@ impl Terminal {
                         self.vt.screen.leave_hosted_alternate_screen(mode == 1049)
                     };
                     if let Some(effect) = exit {
+                        self.switch_hosted_cursor_save_slot();
                         if self.vt.protocol.keyboard_enhancement_limit().is_some() {
                             self.vt.protocol.reset_keyboard_enhancement();
                         }
@@ -2628,6 +2646,13 @@ impl Terminal {
                             }
                         }
                     }
+                }
+                if !set && mode == 1049 {
+                    semantics::restore_hosted_cursor_state(
+                        &mut self.vt.screen,
+                        &mut self.vt.protocol,
+                        self.underline_pen.as_mut(),
+                    );
                 }
                 // These DEC modes report the same active buffer.
                 let alternate = self.vt.screen.use_alt_buffer;
@@ -2652,7 +2677,7 @@ impl Terminal {
                         self.underline_pen.as_mut(),
                     );
                 } else {
-                    semantics::restore_cursor_state(
+                    semantics::restore_hosted_cursor_state(
                         &mut self.vt.screen,
                         &mut self.vt.protocol,
                         self.underline_pen.as_mut(),
@@ -2739,6 +2764,7 @@ impl Terminal {
 
     // Apply profile-specific screen operations after shared local dispatch.
     fn reset_terminal(&mut self) {
+        self.inactive_saved_underline = None;
         self.protected_display_wraps = false;
         let was_reversed = self.vt.protocol.modes().contains(&5);
         self.retire_mouse_reports();

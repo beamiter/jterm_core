@@ -607,6 +607,13 @@ impl CursorControls<'_> {
     }
 }
 
+#[derive(Default)]
+struct HostedCursorSave {
+    state: Option<SavedCursorState>,
+    banks: CharsetBanks,
+    cir_offset: Option<usize>,
+}
+
 /// Sole live owner of the active and inactive grids and their drawing state.
 /// Autowrap is deliberately absent: ProtocolState mode 7 is authoritative.
 ///
@@ -660,6 +667,7 @@ pub struct ScreenState<Grid = TerminalGrid> {
     pub(crate) national_replacement_mode: bool,
     charset_banks: CharsetBanks,
     saved_cursor_banks: CharsetBanks,
+    inactive_hosted_cursor_save: HostedCursorSave,
     saved_primary_banks: CharsetBanks,
 }
 
@@ -713,6 +721,7 @@ impl<Grid: AsRef<TerminalGrid>> ScreenState<Grid> {
             national_replacement_mode: false,
             charset_banks: CharsetBanks::default(),
             saved_cursor_banks: CharsetBanks::default(),
+            inactive_hosted_cursor_save: HostedCursorSave::default(),
             saved_primary_banks: CharsetBanks::default(),
         }
     }
@@ -826,6 +835,39 @@ impl<Grid: AsRef<TerminalGrid>> ScreenState<Grid> {
         match self.horizontal_margins {
             Some((_, right)) if self.cursor_col < right => right,
             _ => self.grid.as_ref().cols(),
+        }
+    }
+
+    /// Hosted DECSC aliases address a separate retained slot in each buffer.
+    /// Native entry points never swap these private inactive fields.
+    pub(crate) fn switch_hosted_cursor_save_slot(&mut self) {
+        std::mem::swap(
+            &mut self.saved_state,
+            &mut self.inactive_hosted_cursor_save.state,
+        );
+        std::mem::swap(
+            &mut self.saved_cursor_banks,
+            &mut self.inactive_hosted_cursor_save.banks,
+        );
+        std::mem::swap(
+            &mut self.saved_hosted_cir_column_offset,
+            &mut self.inactive_hosted_cursor_save.cir_offset,
+        );
+    }
+
+    pub(crate) fn primary_hosted_cursor_save(&self) -> Option<&SavedCursorState> {
+        if self.use_alt_buffer {
+            self.inactive_hosted_cursor_save.state.as_ref()
+        } else {
+            self.saved_state.as_ref()
+        }
+    }
+
+    pub(crate) fn primary_hosted_cursor_save_mut(&mut self) -> Option<&mut SavedCursorState> {
+        if self.use_alt_buffer {
+            self.inactive_hosted_cursor_save.state.as_mut()
+        } else {
+            self.saved_state.as_mut()
         }
     }
 
@@ -1460,6 +1502,10 @@ impl ScreenState {
             saved.row = saved.row.saturating_sub(transfer_top).min(rows - 1);
             saved.col = saved.col.min(cols - 1);
         }
+        if let Some(saved) = self.inactive_hosted_cursor_save.state.as_mut() {
+            saved.row = saved.row.min(rows - 1);
+            saved.col = saved.col.min(cols - 1);
+        }
         self.finish_physical_resize(rows, cols, had_full_screen_region, TabStopOrigin::Set);
         Some(ResizeMutation {
             old_rows,
@@ -1809,6 +1855,16 @@ impl ScreenState {
 
     pub fn save_cursor_state(&mut self, protocol: &ProtocolState) {
         self.save_cursor(protocol.modes().contains(&7));
+    }
+
+    pub(crate) fn restore_hosted_cursor_state(&mut self, protocol: &mut ProtocolState) {
+        self.restore_cursor_state(protocol);
+        if self.origin_mode {
+            self.cursor_row = self.cursor_row.min(self.scroll_region_bottom);
+            if let Some((row, _, _, _)) = &mut self.hosted_cir_column {
+                *row = self.cursor_row;
+            }
+        }
     }
 
     pub fn restore_cursor_state(&mut self, protocol: &mut ProtocolState) {
