@@ -643,9 +643,9 @@ pub struct ScreenState<Grid = TerminalGrid> {
     pub last_printed_char: Option<char>,
     pub origin_mode: bool,
     pub tab_stops: Vec<bool>,
-    retain_hidden_tab_stops: bool,
+    is_hosted: bool,
     pub pending_wrap: bool,
-    // Explicit Hosted DECRSPS physical column, keyed by row, paint column,
+    // Hosted DECRSPS or tab-motion physical column, keyed by row, paint column,
     // and right limit. Kept separate from the public saved-cursor contract.
     pub(crate) hosted_cir_column: Option<(usize, usize, usize, usize)>,
     // Preserve the displacement from the saved paint head when resize moves
@@ -705,7 +705,7 @@ impl<Grid: AsRef<TerminalGrid>> ScreenState<Grid> {
             last_printed_char: None,
             origin_mode: false,
             tab_stops: default_tab_stops(cols, tab_stop_origin),
-            retain_hidden_tab_stops: false,
+            is_hosted: false,
             pending_wrap: false,
             hosted_cir_column: None,
             saved_hosted_cir_column_offset: None,
@@ -1590,7 +1590,7 @@ impl ScreenState {
         self.saved_cursor_col = self.saved_cursor_col.min(cols - 1);
         self.alt_cursor_row = self.alt_cursor_row.min(rows - 1);
         self.alt_cursor_col = self.alt_cursor_col.min(cols - 1);
-        if !self.retain_hidden_tab_stops {
+        if !self.is_hosted {
             resize_tab_stops(&mut self.tab_stops, cols, tab_stop_origin);
         }
         if had_full_screen_region {
@@ -1827,12 +1827,12 @@ impl ScreenState {
         );
         // Tab positions are physical columns, independent of the current window width.
         resize_tab_stops(&mut screen.tab_stops, max_cols, TabStopOrigin::Clear);
-        screen.retain_hidden_tab_stops = true;
+        screen.is_hosted = true;
         screen
     }
 
     pub(crate) fn tab_stop_restore_columns(&self) -> usize {
-        if self.retain_hidden_tab_stops {
+        if self.is_hosted {
             self.tab_stops.len()
         } else {
             self.grid.cols()
@@ -1864,8 +1864,51 @@ impl ScreenState {
         next_tab_stop(&self.tab_stops, self.horizontal_margins().end, col)
     }
 
+    /// Default xterm tab motion leaves the Last Column Flag set. Resolve
+    /// from the physical cell, retaining a wide paint head on a physical no-op.
+    fn pending_hosted_tab(&mut self, count: usize, forward: bool, mark_spaces: bool) -> bool {
+        if !self.is_hosted || !self.pending_wrap || count == 0 {
+            return false;
+        }
+        let row = self.cursor_row;
+        let paint_column = self.cursor_col;
+        let first = crate::cursor_report::hosted_cursor_column(self);
+        self.cursor_col = first;
+        if forward {
+            self.cursor_controls().tab_forward(count);
+        } else {
+            self.cursor_controls().tab_backward(count);
+        }
+        let target = self.cursor_col;
+        if target == first {
+            self.cursor_col = paint_column;
+        } else if target > 0 {
+            let tail = self.grid.get(row, target).flags;
+            let head = self.grid.get(row, target - 1).flags;
+            let columns = self.horizontal_margins();
+            // Keep physical wrap/scroll admission at a margin boundary.
+            if tail.wide_continuation()
+                && !tail.wide()
+                && head.wide()
+                && !head.wide_continuation()
+                && columns.contains(&target) == columns.contains(&(target - 1))
+            {
+                self.cursor_col = target - 1;
+            }
+        }
+        self.pending_wrap = true;
+        self.hosted_cir_column = Some((row, self.cursor_col, self.write_column_limit(), target));
+        if mark_spaces && target > first {
+            self.grid.mark_tab_spaces(row, first..target);
+        }
+        true
+    }
+
     #[inline]
     pub(crate) fn horizontal_tab(&mut self) {
+        if self.pending_hosted_tab(1, true, true) {
+            return;
+        }
         self.pending_wrap = false;
         let first = self.cursor_col;
         self.cursor_col = self.next_tab_stop(first);
@@ -2579,10 +2622,14 @@ impl ScreenState {
         self.cursor_controls().set_row(row);
     }
     pub fn tab_forward(&mut self, count: usize) {
-        self.cursor_controls().tab_forward(count);
+        if !self.pending_hosted_tab(count, true, false) {
+            self.cursor_controls().tab_forward(count);
+        }
     }
     pub fn tab_backward(&mut self, count: usize) {
-        self.cursor_controls().tab_backward(count);
+        if !self.pending_hosted_tab(count, false, false) {
+            self.cursor_controls().tab_backward(count);
+        }
     }
     pub fn set_tab_stop(&mut self) {
         self.cursor_controls().set_tab_stop(true);
@@ -2594,7 +2641,7 @@ impl ScreenState {
         self.cursor_controls().clear_all_tab_stops();
     }
     pub fn reset_eight_column_tab_stops(&mut self) {
-        let columns = if self.retain_hidden_tab_stops {
+        let columns = if self.is_hosted {
             self.grid.cols()
         } else {
             self.tab_stops.len()
@@ -3044,5 +3091,47 @@ mod compact_archive_policy_tests {
         assert_eq!(hosted.raw_row_id(), native.raw_row_id());
         assert_eq!(hosted.is_wrapped, native.is_wrapped);
         assert!(hosted.search_encoded_bytes() < native.search_encoded_bytes());
+    }
+}
+
+#[cfg(test)]
+mod hosted_pending_tab_tests {
+    use super::*;
+
+    #[test]
+    fn ht_marks_only_skipped_spaces_preserving_inverse_and_native_motion_policy() {
+        let mut hosted = ScreenState::new_hosted(3, 8, 256);
+        hosted.grid.track_printed_spaces = true;
+        hosted.current_flags.set_inverse(true);
+        for ch in "A      H".chars() {
+            hosted.write_hosted_char_in_row(ch, 1, true);
+        }
+        hosted.tab_backward(1);
+        hosted.tab_forward(1);
+        assert!(hosted.pending_wrap);
+        assert!(hosted.grid[0].iter().all(|cell| !cell.flags.tab_padding()));
+        hosted.tab_backward(1);
+        hosted.horizontal_tab();
+        assert!(hosted.pending_wrap);
+        for (column, cell) in hosted.grid[0].iter().enumerate() {
+            assert!(cell.flags.inverse());
+            assert_eq!(cell.flags.tab_padding(), (1..7).contains(&column));
+        }
+        for backward in [false, true] {
+            let mut native = ScreenState::new(3, 8);
+            native.cursor_col = 7;
+            native.pending_wrap = true;
+            if backward {
+                native.tab_backward(1);
+            } else {
+                native.tab_forward(1);
+            }
+            assert!(!native.pending_wrap);
+        }
+        let mut native = ScreenState::new(3, 8);
+        native.cursor_col = 7;
+        native.pending_wrap = true;
+        native.horizontal_tab();
+        assert!(!native.pending_wrap);
     }
 }
