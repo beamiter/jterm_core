@@ -15,15 +15,9 @@ pub struct TerminalDefaultColors {
 impl TerminalDefaultColors {
     /// Screen reversal swaps default ink/paper and the black/white palette pairs.
     pub const fn reversed_screen(mut self) -> Self {
-        let foreground = self.foreground;
-        self.foreground = self.background;
-        self.background = foreground;
-        let black = self.ansi[0];
-        self.ansi[0] = self.ansi[7];
-        self.ansi[7] = black;
-        let bright_black = self.ansi[8];
-        self.ansi[8] = self.ansi[15];
-        self.ansi[15] = bright_black;
+        std::mem::swap(&mut self.foreground, &mut self.background);
+        self.ansi.swap(0, 7);
+        self.ansi.swap(8, 15);
         self
     }
 }
