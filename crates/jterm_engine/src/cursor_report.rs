@@ -6,7 +6,7 @@ use crate::{
 
 /// DECCIR uses absolute page coordinates even when origin mode is enabled.
 pub(crate) fn cursor_information_report(screen: &ScreenState) -> Vec<u8> {
-    cursor_information_report_at_column(screen, screen.cursor_col)
+    cursor_information_report_at_column(screen, screen.cursor_col, false)
 }
 
 /// Hosted paint keeps a wide graphic's lead cell while xterm reports the
@@ -28,14 +28,27 @@ pub(crate) fn hosted_cursor_column<Grid: AsRef<TerminalGrid>>(screen: &ScreenSta
 }
 
 pub(crate) fn hosted_cursor_information_report(screen: &ScreenState) -> Vec<u8> {
-    cursor_information_report_at_column(screen, hosted_cursor_column(screen))
+    cursor_information_report_at_column(screen, hosted_cursor_column(screen), true)
 }
 
-fn cursor_information_report_at_column(screen: &ScreenState, column: usize) -> Vec<u8> {
+fn cursor_information_report_at_column(
+    screen: &ScreenState,
+    column: usize,
+    hosted: bool,
+) -> Vec<u8> {
     let flags = screen.current_flags;
+    let underline = if hosted {
+        flags.single_underline()
+            || matches!(
+                flags.underline(),
+                UnderlineStyle::Curly | UnderlineStyle::Dotted | UnderlineStyle::Dashed
+            )
+    } else {
+        flags.underline() != UnderlineStyle::None
+    };
     let rendition = 0x40
         | u8::from(flags.bold())
-        | (u8::from(flags.underline() != UnderlineStyle::None) << 1)
+        | (u8::from(underline) << 1)
         | (u8::from(flags.blink()) << 2)
         | (u8::from(flags.inverse()) << 3);
     let protection = 0x40 | u8::from(flags.protected());
@@ -185,8 +198,16 @@ fn parse_report(screen: &ScreenState, payload: &[u8]) -> Option<RestoredCursor> 
 /// Normalize a Hosted physical last-cell report back to its wide paint head.
 /// The legacy restore path retains its original literal column semantics.
 pub(crate) fn restore_hosted_cursor_information(screen: &mut ScreenState, payload: &[u8]) -> bool {
+    let double_underline = screen.current_flags.double_underline();
     if !restore_cursor_information(screen, payload) {
         return false;
+    }
+    // DECCIR represents the basic single-underline bit only. Keep the
+    // independent double bit that was not carried by the restored report.
+    if double_underline {
+        screen
+            .current_flags
+            .set_basic_underline_component(true, true);
     }
     let column = screen.cursor_col;
     if screen.pending_wrap && column > 0 && column + 1 == screen.write_column_limit() {
@@ -500,4 +521,20 @@ mod tests {
         ));
         assert!(screen.charset_is_latin1(0)); // DECCIR defines G0 size even without an ESC designation route.
     }
+}
+
+#[cfg(test)]
+#[test]
+fn native_double_underline_presentation_retains_its_historical_projection() {
+    let mut screen = ScreenState::new(4, 8);
+    screen.current_flags.set_underline(UnderlineStyle::Double);
+    assert_eq!(
+        cursor_information_report(&screen),
+        b"\x1bP1$u1;1;1;B;@;@;0;2;@;BBBB\x1b\\"
+    );
+    assert!(restore_cursor_information(
+        &mut screen,
+        b"1;1;1;@;@;@;0;2;@;BBBB"
+    ));
+    assert_eq!(screen.current_flags.underline(), UnderlineStyle::None);
 }

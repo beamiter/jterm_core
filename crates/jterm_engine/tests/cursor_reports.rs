@@ -278,3 +278,113 @@ fn hosted_cpr_after_decsc_restore_preserves_ascii_and_wide_pending_wrap() {
         assert_eq!(terminal.feed(b"\x1b[6n").unwrap(), b"\x1b[3;2R");
     }
 }
+
+#[test]
+fn hosted_cursor_presentation_restores_only_the_represented_single_underline_bit() {
+    use jterm_engine::{terminal::Terminal, UnderlineStyle};
+    let cases = [
+        ("0", '@', "0m"),
+        ("0", 'B', "0;4m"),
+        ("0", 'C', "0;1;4m"),
+        ("0", 'O', "0;1;4;5;7m"),
+        ("4", '@', "0m"),
+        ("4", 'B', "0;4m"),
+        ("4", 'C', "0;1;4m"),
+        ("4", 'O', "0;1;4;5;7m"),
+        ("21", '@', "0;21m"),
+        ("21", 'B', "0;4;21m"),
+        ("21", 'C', "0;1;4;21m"),
+        ("21", 'O', "0;1;4;5;7;21m"),
+        ("4;21", '@', "0;21m"),
+        ("4;21", 'B', "0;4;21m"),
+        ("4;21", 'C', "0;1;4;21m"),
+        ("4;21", 'O', "0;1;4;5;7;21m"),
+    ];
+    for (initial, rendition, sgr) in cases {
+        let packet = format!(
+            "\x1b[{initial}m\x1bP1$t1;1;1;{rendition};@;@;0;2;@;BBBB\x1b\\\x1b[1$wA\x1b[1;1;1;1#|"
+        );
+        let expected = format!("\x1bP1$u1;1;1;{rendition};@;@;0;2;@;BBBB\x1b\\\x1b[{sgr}");
+        for observed in [false, true] {
+            for split in 0..=packet.len() {
+                let mut terminal = Terminal::new(4, 8).unwrap();
+                if observed {
+                    terminal.observe_command_blocks();
+                }
+                let mut replies = terminal.feed(&packet.as_bytes()[..split]).unwrap();
+                replies.extend(terminal.feed(&packet.as_bytes()[split..]).unwrap());
+                assert_eq!(
+                    replies,
+                    expected.as_bytes(),
+                    "{initial} {rendition} split{split} observed{observed}"
+                );
+                if initial.contains("21") {
+                    assert_eq!(
+                        terminal.frame().unwrap().rows()[0].cells[0]
+                            .flags
+                            .underline(),
+                        UnderlineStyle::Double
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn hosted_cursor_presentation_keeps_unrepresented_local_rendition_and_underline_color() {
+    use jterm_engine::{terminal::Terminal, Color, UnderlineStyle};
+    let mut terminal = Terminal::new(4, 8).unwrap();
+    terminal.enable_underline_colors();
+    terminal
+        .feed(b"\x1b[1;2;3;5;7;8;9;53;4;21;31;44;58:5:42m\x1b[1\"q")
+        .unwrap();
+    terminal
+        .feed(b"\x1bP1$t1;1;1;@;@;@;0;2;@;BBBB\x1b\\A")
+        .unwrap();
+    let frame = terminal.frame().unwrap();
+    let cell = frame.rows()[0].cells[0];
+    assert_eq!(cell.flags.underline(), UnderlineStyle::Double);
+    assert!(
+        cell.flags.dim()
+            && cell.flags.italic()
+            && cell.flags.concealed()
+            && cell.flags.strikethrough()
+            && cell.flags.overline()
+    );
+    assert!(
+        !cell.flags.bold()
+            && !cell.flags.blink()
+            && !cell.flags.inverse()
+            && !cell.flags.protected()
+    );
+    assert_eq!(
+        (cell.foreground, cell.background),
+        (Color::Red, Color::Blue)
+    );
+    assert_eq!(frame.underline_color(0, 0), Some(Color::Indexed(42)));
+}
+
+#[test]
+fn hosted_cursor_information_reports_single_and_double_underline_separately() {
+    use jterm_engine::terminal::Terminal;
+    for (sgr, rendition) in [
+        ("0", '@'),
+        ("4", 'B'),
+        ("21", '@'),
+        ("4;21", 'B'),
+        ("1;21", 'A'),
+        ("5;21", 'D'),
+        ("4:3", 'B'),
+        ("4:4", 'B'),
+        ("4:5", 'B'),
+    ] {
+        let mut terminal = Terminal::new(4, 8).unwrap();
+        assert_eq!(
+            terminal
+                .feed(format!("\x1b[{sgr}m\x1b[1$w").as_bytes())
+                .unwrap(),
+            format!("\x1bP1$u1;1;1;{rendition};@;@;0;2;@;BBBB\x1b\\").as_bytes()
+        );
+    }
+}
