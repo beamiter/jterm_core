@@ -1023,6 +1023,7 @@ impl Terminal {
         dimensions(rows, cols, max_cols)?;
         let revision = 1;
         let mut screen = ScreenState::new(rows, cols);
+        screen.enable_compact_archives();
         screen.grid.begin_capture_revision(revision);
         screen.alt_grid.begin_capture_revision(revision);
         Ok(Self {
@@ -2687,6 +2688,7 @@ impl Terminal {
         self.cancel_inline_upload();
         let track_printed_spaces = self.vt.screen.grid.track_printed_spaces;
         self.vt.screen = ScreenState::new(self.vt.screen.grid.rows(), self.vt.screen.grid.cols());
+        self.vt.screen.enable_compact_archives();
         if track_printed_spaces {
             self.track_printed_spaces();
         }
@@ -3992,5 +3994,100 @@ mod frame_certificate_regressions {
 
         terminal.feed(b"\x1b[6n").unwrap();
         assert_eq!(terminal.frame().unwrap(), updated);
+    }
+}
+
+#[cfg(test)]
+mod compact_archive_owner_tests {
+    use super::*;
+
+    fn body() -> String {
+        (0..80)
+            .map(|col| char::from(b'a' + (col % 26) as u8))
+            .collect()
+    }
+
+    fn assert_compact_history(terminal: &Terminal) {
+        let line = terminal.history.iter().next().expect("captured styled row");
+        let cells = line.decompress();
+        let legacy = ScrollbackLine::compress(&cells, line.is_wrapped);
+        assert_eq!(
+            cells.iter().map(|c| c.character).collect::<String>(),
+            body()
+        );
+        assert!(cells.iter().all(|cell| !cell.flags.blink()));
+        assert!(line.search_encoded_bytes() < legacy.search_encoded_bytes());
+    }
+
+    #[test]
+    fn every_hosted_constructor_and_ris_use_compact_vertical_capture() {
+        let constructors: [fn() -> Terminal; 3] = [
+            || Terminal::new(2, 80).unwrap(),
+            || Terminal::new_host_viewport(2, 80).unwrap(),
+            || Terminal::with_epoch(2, 80, NonZeroU64::new(9).unwrap()).unwrap(),
+        ];
+        for make in constructors {
+            let mut terminal = make();
+            for reset in [false, true] {
+                if reset {
+                    terminal.feed(b"\x1bc").unwrap();
+                }
+                terminal
+                    .feed(format!("\x1b[31;5m{}\r\n\r\n", body()).as_bytes())
+                    .unwrap();
+                assert_compact_history(&terminal);
+            }
+        }
+    }
+
+    #[test]
+    fn hosted_physical_height_transfer_uses_the_same_compact_capture_policy() {
+        let mut terminal = Terminal::new(4, 80).unwrap();
+        terminal.enable_history_preserving_resize();
+        let row = body();
+        terminal
+            .feed(format!("\x1b[31;5m{row}\r\n{row}\r\n{row}\r\n{row}").as_bytes())
+            .unwrap();
+        terminal.resize(2, 80).unwrap();
+        assert_eq!(terminal.history_rows(), 2);
+        assert_compact_history(&terminal);
+    }
+    #[test]
+    fn persistent_primary_reflow_rows_are_compact_without_changing_live_paint() {
+        let mut terminal = Terminal::new(2, 80).unwrap();
+        terminal.enable_primary_reflow();
+        let row = body();
+        terminal
+            .feed(format!("\x1b[31;5m{row}\r\n{row}").as_bytes())
+            .unwrap();
+        terminal.resize(2, 40).unwrap();
+        assert_eq!(terminal.history_rows(), 2);
+        for (index, line) in terminal.history.iter().enumerate() {
+            let cells = line.decompress();
+            assert_eq!(
+                cells.iter().map(|cell| cell.character).collect::<String>(),
+                row[index * 40..(index + 1) * 40]
+            );
+            assert!(cells.iter().all(|cell| cell.flags.blink()));
+            let legacy = ScrollbackLine::compress_preserving_blink(&cells, line.is_wrapped);
+            assert!(line.search_encoded_bytes() < legacy.search_encoded_bytes());
+        }
+        let frame = terminal.frame().unwrap();
+        assert_eq!(
+            frame.rows()[0]
+                .cells
+                .iter()
+                .map(|cell| cell.character)
+                .collect::<String>(),
+            row[..40]
+        );
+        assert_eq!(
+            frame.rows()[1]
+                .cells
+                .iter()
+                .map(|cell| cell.character)
+                .collect::<String>(),
+            row[40..]
+        );
     }
 }

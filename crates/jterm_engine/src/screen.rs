@@ -618,6 +618,7 @@ pub struct ScreenState<Grid = TerminalGrid> {
     pub grid: Grid,
     pub alt_grid: Grid,
     archive_scratch: Vec<u8>,
+    compact_archives: bool,
     pub use_alt_buffer: bool,
     pub cursor_row: usize,
     pub cursor_col: usize,
@@ -678,6 +679,7 @@ impl<Grid: AsRef<TerminalGrid>> ScreenState<Grid> {
             grid,
             alt_grid,
             archive_scratch: Vec::new(),
+            compact_archives: false,
             use_alt_buffer: false,
             cursor_row: 0,
             cursor_col: 0,
@@ -1067,6 +1069,21 @@ impl<Grid: AsRef<TerminalGrid>> ScreenState<Grid> {
 }
 
 impl ScreenState {
+    /// Only the Hosted owner opts into the internal compact archive encoding.
+    pub(crate) fn enable_compact_archives(&mut self) {
+        self.compact_archives = true;
+    }
+
+    fn capture_archive_row(&mut self, row: usize, allow_margin: bool) -> ScrollbackLine {
+        if self.compact_archives {
+            self.grid
+                .archive_row_compact(row, allow_margin, &mut self.archive_scratch)
+        } else {
+            self.grid
+                .archive_row(row, allow_margin, &mut self.archive_scratch)
+        }
+    }
+
     /// Archive a Frost legacy row with its identity and blink bit.
     pub fn archive_frost_legacy_row(&mut self, row: usize) -> ScrollbackLine {
         self.grid
@@ -1383,10 +1400,7 @@ impl ScreenState {
         let preserve_margin =
             self.scroll_region_top == 0 && self.scroll_region_bottom == old_rows - 1;
         let transferred = (0..transfer_top)
-            .map(|row| {
-                self.grid
-                    .archive_row(row, preserve_margin, &mut self.archive_scratch)
-            })
+            .map(|row| self.capture_archive_row(row, preserve_margin))
             .collect();
         self.grid.scroll_up_by(transfer_top, blank);
         self.cursor_row -= transfer_top;
@@ -1652,10 +1666,8 @@ impl ScreenState {
         let removed = removed_rows
             .map(|row| {
                 let row_id = self.grid.row_id(row);
-                let captured = capture_outgoing.then(|| {
-                    self.grid
-                        .archive_row(row, preserve_margin, &mut self.archive_scratch)
-                });
+                let captured =
+                    capture_outgoing.then(|| self.capture_archive_row(row, preserve_margin));
                 RemovedRow {
                     original_row: row,
                     row_id,
@@ -2883,5 +2895,36 @@ mod charset_bank_tests {
                 assert_eq!(screen.grid.get(0, 1).character, ' ');
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod compact_archive_policy_tests {
+    use super::*;
+
+    #[test]
+    fn native_screen_capture_stays_byte_identical_while_hosted_capture_compacts_style() {
+        let mut screen = ScreenState::new(2, 80);
+        for col in 0..80 {
+            let cell = screen.grid.get_mut(0, col);
+            cell.character = char::from(b'a' + (col % 26) as u8);
+            cell.foreground = Color::Indexed(47);
+            cell.flags.set_blink(true);
+        }
+        let expected = screen.grid.archive_row(0, false, &mut Vec::new());
+        let native = screen.capture_archive_row(0, false);
+        match (native.content(), expected.content()) {
+            (
+                crate::grid::ScrollbackContent::Encoded(actual),
+                crate::grid::ScrollbackContent::Encoded(expected),
+            ) => assert_eq!(actual, expected),
+            _ => panic!("styled native row must retain the encoded byte path"),
+        }
+        screen.enable_compact_archives();
+        let hosted = screen.capture_archive_row(0, false);
+        assert_eq!(hosted.decompress(), native.decompress());
+        assert_eq!(hosted.raw_row_id(), native.raw_row_id());
+        assert_eq!(hosted.is_wrapped, native.is_wrapped);
+        assert!(hosted.search_encoded_bytes() < native.search_encoded_bytes());
     }
 }

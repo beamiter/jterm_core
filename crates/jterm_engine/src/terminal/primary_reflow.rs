@@ -169,7 +169,7 @@ impl Terminal {
                 padded[..rendered.row.cells.len()].copy_from_slice(&rendered.row.cells);
                 padded[rendered.row.cells.len()..].fill(TerminalCell::default());
                 let mut line =
-                    ScrollbackLine::compress_preserving_blink(&padded, rendered.row.wrapped);
+                    ScrollbackLine::compress_hosted_preserving_blink(&padded, rendered.row.wrapped);
                 line.set_synthetic_margin_gap(wide_gap);
                 line.attach_decorations(underline.to_vec(), rendered.annotations);
                 line.set_raw_row_id(RowSources::allocate(&mut self.row_sources));

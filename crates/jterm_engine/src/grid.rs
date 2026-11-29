@@ -855,9 +855,33 @@ impl TerminalGrid {
         allow_margin: bool,
         scratch: &mut Vec<u8>,
     ) -> ScrollbackLine {
+        self.archive_row_with_policy(row, allow_margin, scratch, false)
+    }
+
+    pub(crate) fn archive_row_compact(
+        &self,
+        row: usize,
+        allow_margin: bool,
+        scratch: &mut Vec<u8>,
+    ) -> ScrollbackLine {
+        self.archive_row_with_policy(row, allow_margin, scratch, true)
+    }
+
+    fn archive_row_with_policy(
+        &self,
+        row: usize,
+        allow_margin: bool,
+        scratch: &mut Vec<u8>,
+        compact: bool,
+    ) -> ScrollbackLine {
         let wrapped = self.row_wrapped[row];
-        let mut line =
-            ScrollbackLine::compress_with_style(&self[row], wrapped, false, Some(scratch));
+        let mut line = ScrollbackLine::compress_with_policy(
+            &self[row],
+            wrapped,
+            false,
+            Some(scratch),
+            compact,
+        );
         line.attach_decorations(
             self.underline_color_runs(row).collect(),
             self.row_annotations(row).cloned(),
@@ -2527,7 +2551,29 @@ mod inline_plain {
 #[derive(Clone, Copy, Debug)]
 pub enum ScrollbackContent<'a> {
     Plain(&'a str, u16),
+    /// Internal row codec bytes. Hosted compact rows carry a format tag;
+    /// use the row's decoding methods to read cell values.
     Encoded(&'a [u8]),
+}
+
+struct CompactAscii<'a> {
+    text: &'a [u8],
+    pen: TerminalCell,
+    space: StyleFlags,
+}
+
+impl CompactAscii<'_> {
+    fn cells(&self) -> impl Iterator<Item = TerminalCell> + '_ {
+        self.text.iter().map(|&byte| TerminalCell {
+            character: char::from(byte),
+            flags: if byte == b' ' {
+                self.space
+            } else {
+                self.pen.flags
+            },
+            ..self.pen
+        })
+    }
 }
 
 pub(crate) struct ArchiveTextRun {
@@ -2575,6 +2621,13 @@ impl ScrollbackLine {
         Self::compress_with_style(cells, is_wrapped, true, None)
     }
 
+    pub(crate) fn compress_hosted_preserving_blink(
+        cells: &[TerminalCell],
+        is_wrapped: bool,
+    ) -> Self {
+        Self::compress_with_policy(cells, is_wrapped, true, None, true)
+    }
+
     /// Archive an independent Frost row, preserving blink and assigning a fresh
     /// identity even when the archived cells came from another tracked row.
     pub fn compress_frost_legacy(cells: &[TerminalCell], is_wrapped: bool) -> Self {
@@ -2589,6 +2642,16 @@ impl ScrollbackLine {
         is_wrapped: bool,
         preserve_blink: bool,
         scratch: Option<&mut Vec<u8>>,
+    ) -> Self {
+        Self::compress_with_policy(cells, is_wrapped, preserve_blink, scratch, false)
+    }
+
+    fn compress_with_policy(
+        cells: &[TerminalCell],
+        is_wrapped: bool,
+        preserve_blink: bool,
+        scratch: Option<&mut Vec<u8>>,
+        compact: bool,
     ) -> Self {
         let needs_encoded_flags =
             |flags: StyleFlags| flags.0 & !(PROTECTED_BIT | TAB_PADDING_BIT) != 0;
@@ -2698,7 +2761,12 @@ impl ScrollbackLine {
                     | (u8::from(infer_drawn_spaces) * ARCHIVE_PLAIN_DRAWN_SPACES),
             )
         } else {
-            let bytes = if let Some(scratch) = scratch {
+            let compact_bytes = (compact && cells.len() <= usize::from(u16::MAX))
+                .then(|| Self::encode_compact_ascii(active, preserve_blink))
+                .flatten();
+            let bytes = if let Some(bytes) = compact_bytes {
+                bytes
+            } else if let Some(scratch) = scratch {
                 Self::encode_cells_into(active, preserve_blink, scratch);
                 if scratch.capacity() > ARCHIVE_SCRATCH_LIMIT {
                     // Keep this allocation with the row and release the large scratch.
@@ -2923,6 +2991,18 @@ impl ScrollbackLine {
             }
             ScrollbackContent::Encoded(data) => {
                 let cols = self.columns();
+                if let Some(compact) = Self::compact_ascii(data, cols, self.archive_flags) {
+                    for (column, cell) in compact.cells().enumerate() {
+                        visit(ArchiveTextRun {
+                            column,
+                            count: 1,
+                            character: cell.character,
+                            wide_continuation: false,
+                            printed_space: cell.flags.printed_space(),
+                        });
+                    }
+                    return;
+                }
                 let mut column = 0;
                 let mut pos = 0;
                 while column < cols {
@@ -2950,6 +3030,12 @@ impl ScrollbackLine {
         archive_flags: u8,
         mut visit: impl FnMut(usize, TerminalCell),
     ) {
+        if let Some(compact) = Self::compact_ascii(data, cols, archive_flags) {
+            for (column, cell) in compact.cells().enumerate() {
+                visit(column, cell);
+            }
+            return;
+        }
         let mut column = 0;
         let mut pos = 0;
         while column < cols {
@@ -3010,6 +3096,11 @@ impl ScrollbackLine {
                 }
             }
             ScrollbackContent::Encoded(data) => {
+                if let Some(compact) = Self::compact_ascii(data, cols, self.archive_flags) {
+                    cells.extend(compact.cells());
+                    cells.resize(cols, TerminalCell::default());
+                    return Some(cells);
+                }
                 let mut pos = 0;
                 while pos < data.len() {
                     let ch_len = *data.get(pos)? as usize;
@@ -3084,6 +3175,114 @@ impl ScrollbackLine {
                 (std::borrow::Cow::Owned(text), Some(col_map), total_cols)
             }
         }
+    }
+
+    fn archive_extra(flags: StyleFlags, preserve_blink: bool) -> u8 {
+        ((flags.0 & (WIDE_BIT | WIDE_CONT_BIT | PRINTED_SPACE_BIT | OVERLINE_BIT | CONCEALED_BIT))
+            >> 9) as u8
+            | (u8::from(preserve_blink && flags.blink()) * 4)
+            | (u8::from(flags.tab_padding()) * 16)
+    }
+
+    fn encode_compact_ascii(cells: &[TerminalCell], preserve_blink: bool) -> Option<Box<[u8]>> {
+        let first = cells.first()?;
+        let length = u16::try_from(cells.len()).ok()?;
+        let base = StyleFlags(first.flags.0 & !(PRINTED_SPACE_BIT | TAB_PADDING_BIT));
+        if base.wide() || base.wide_continuation() {
+            return None;
+        }
+        let mut space = None;
+        let mut transitions = 1usize;
+        let mut previous = first.character;
+        for cell in cells {
+            if !matches!(cell.character, ' '..='~')
+                || cell.foreground != first.foreground
+                || cell.background != first.background
+                || cell.hyperlink_id != first.hyperlink_id
+                || cell.flags.0 & !(PRINTED_SPACE_BIT | TAB_PADDING_BIT) != base.0
+            {
+                return None;
+            }
+            if cell.character == ' ' {
+                if space.is_some_and(|flags| flags != cell.flags) {
+                    return None;
+                }
+                space = Some(cell.flags);
+            } else if cell.flags != base {
+                return None;
+            }
+            transitions += usize::from(cell.character != previous);
+            previous = cell.character;
+        }
+        let mut header = [0u8; 19];
+        header[..3].copy_from_slice(&[0, b'S', 1]);
+        header[3..5].copy_from_slice(&length.to_le_bytes());
+        let mut end = 5;
+        end += Self::encode_color(first.foreground, &mut header[end..]);
+        end += Self::encode_color(first.background, &mut header[end..]);
+        let color_bytes = end - 5;
+        let space = space.unwrap_or(base);
+        header[end..end + 4].copy_from_slice(&[
+            Self::encode_flags(&base),
+            Self::archive_extra(base, preserve_blink),
+            Self::encode_flags(&space),
+            Self::archive_extra(space, preserve_blink),
+        ]);
+        end += 4;
+        header[end..end + 2].copy_from_slice(&first.hyperlink_id.as_raw().to_le_bytes());
+        end += 2;
+        // Every adjacent character transition requires another legacy RLE record.
+        if end + cells.len() >= transitions * (7 + color_bytes) {
+            return None;
+        }
+        let mut bytes = Vec::with_capacity(end + cells.len());
+        bytes.extend_from_slice(&header[..end]);
+        bytes.extend(cells.iter().map(|cell| cell.character as u8));
+        Some(bytes.into_boxed_slice())
+    }
+
+    fn compact_ascii(data: &[u8], cols: usize, archive_flags: u8) -> Option<CompactAscii<'_>> {
+        if !data.starts_with(&[0, b'S', 1]) {
+            return None;
+        }
+        let length = usize::from(u16::from_le_bytes(data.get(3..5)?.try_into().ok()?));
+        if length > cols {
+            return None;
+        }
+        let mut pos = 5;
+        for _ in 0..2 {
+            let tag = *data.get(pos)?;
+            if tag > 18 {
+                return None;
+            }
+            data.get(pos..pos + 1 + Self::color_payload_len(tag))?;
+            pos += 1 + Self::color_payload_len(tag);
+        }
+        let mut color_pos = 5;
+        let foreground = Self::decode_color(data, &mut color_pos);
+        let background = Self::decode_color(data, &mut color_pos);
+        let tail = data.get(pos..pos + 6)?;
+        let normal = Self::decode_cell_flags(tail[0], tail[1], archive_flags);
+        let space = Self::decode_cell_flags(tail[2], tail[3], archive_flags);
+        if normal.wide() || normal.wide_continuation() || space.wide() || space.wide_continuation()
+        {
+            return None;
+        }
+        let text = data.get(pos + 6..)?;
+        if text.len() != length || !text.iter().all(|byte| (b' '..=b'~').contains(byte)) {
+            return None;
+        }
+        Some(CompactAscii {
+            text,
+            pen: TerminalCell {
+                character: ' ',
+                foreground,
+                background,
+                flags: normal,
+                hyperlink_id: HyperlinkId::from_raw(u16::from_le_bytes([tail[4], tail[5]])),
+            },
+            space,
+        })
     }
 
     fn encode_color(color: Color, bytes: &mut [u8]) -> usize {
@@ -3352,6 +3551,11 @@ impl ScrollbackLine {
         archive_flags: u8,
         cells: &mut Vec<TerminalCell>,
     ) {
+        if let Some(compact) = Self::compact_ascii(data, cols, archive_flags) {
+            cells.extend(compact.cells());
+            cells.resize(cols, TerminalCell::default());
+            return;
+        }
         let mut pos = 0;
         while cells.len() < cols {
             let Some((cell, run)) = Self::decode_run(data, &mut pos, archive_flags) else {
@@ -4046,6 +4250,93 @@ impl ScrollbackLine {
 #[cfg(test)]
 mod decoder_parity {
     use super::*;
+
+    #[test]
+    fn compact_styled_ascii_matches_legacy_cells_search_and_text() {
+        for color in [Color::Red, Color::Indexed(47), Color::Rgb(1, 2, 3)] {
+            for marked in [false, true] {
+                for blink in [false, true] {
+                    let cells: Vec<_> = "colored archive text with spaces "
+                        .repeat(3)
+                        .chars()
+                        .map(|character| {
+                            let mut cell = TerminalCell {
+                                character,
+                                foreground: color,
+                                background: Color::Rgb(4, 5, 6),
+                                hyperlink_id: HyperlinkId::from_raw(300),
+                                ..TerminalCell::default()
+                            };
+                            cell.flags.set_bold(true);
+                            cell.flags.set_blink(true);
+                            cell.flags.set_overline(true);
+                            if character == ' ' {
+                                if marked {
+                                    cell.flags.set_printed_space(true);
+                                    cell.flags.set_tab_padding(true);
+                                } else {
+                                    cell.flags.mark_untracked_drawn_space();
+                                }
+                            }
+                            cell
+                        })
+                        .collect();
+                    let old =
+                        ScrollbackLine::compress_with_policy(&cells, false, blink, None, false);
+                    let new =
+                        ScrollbackLine::compress_with_policy(&cells, false, blink, None, true);
+                    let ScrollbackContent::Encoded(bytes) = new.content() else {
+                        panic!("styled row")
+                    };
+                    assert!(bytes.starts_with(&[0, b'S', 1]));
+                    assert!(new.search_encoded_bytes() < old.search_encoded_bytes());
+                    assert_eq!(new.decompress(), old.decompress());
+                    assert_eq!(
+                        new.decode_search_row(256, 4096),
+                        old.decode_search_row(256, 4096)
+                    );
+                    assert_eq!(new.search_text(), old.search_text());
+                    let visit = |line: &ScrollbackLine| {
+                        let mut result = Vec::new();
+                        line.visit_search_cells(|column, cell| result.push((column, cell)));
+                        result
+                    };
+                    assert_eq!(visit(&new), visit(&old));
+                    let text = |line: &ScrollbackLine| {
+                        let mut result = Vec::new();
+                        line.visit_text_runs(|run| {
+                            for column in run.column..run.column + run.count {
+                                result.push((
+                                    column,
+                                    run.character,
+                                    run.wide_continuation,
+                                    run.printed_space,
+                                ));
+                            }
+                        });
+                        result
+                    };
+                    assert_eq!(text(&new), text(&old));
+                    for end in 0..bytes.len() {
+                        assert!(ScrollbackLine::compact_ascii(
+                            &bytes[..end],
+                            cells.len(),
+                            new.archive_flags
+                        )
+                        .is_none());
+                    }
+                }
+            }
+        }
+        let mut repeated = TerminalCell {
+            character: 'x',
+            foreground: Color::Red,
+            ..TerminalCell::default()
+        };
+        assert!(ScrollbackLine::encode_compact_ascii(&[repeated; 80], false).is_none());
+        repeated.character = '界';
+        assert!(ScrollbackLine::encode_compact_ascii(&[repeated; 80], false).is_none());
+    }
 
     #[test]
     fn archived_bytes_leave_the_reusable_encoder_buffer() {
