@@ -2998,18 +2998,16 @@ impl Terminal {
                         let cursor = self.vt.screen.cursor_row;
                         match first {
                             0..=2 => {
+                                let column =
+                                    crate::cursor_report::hosted_cursor_column(&self.vt.screen);
                                 let wraps = self.display_erase_wrap_policy(first, selective);
                                 let mut fully_erased_display = wraps.full_display;
                                 for row in 0..rows {
                                     let span = match first {
                                         0 if row > cursor => Some((0, cols)),
-                                        0 if row == cursor => {
-                                            Some((self.vt.screen.cursor_col, cols))
-                                        }
+                                        0 if row == cursor => Some((column, cols)),
                                         1 if row < cursor => Some((0, cols)),
-                                        1 if row == cursor => {
-                                            Some((0, self.vt.screen.cursor_col + 1))
-                                        }
+                                        1 if row == cursor => Some((0, column + 1)),
                                         2 => Some((0, cols)),
                                         _ => None,
                                     };
@@ -3024,7 +3022,10 @@ impl Terminal {
                                         // Erasing in place retains the physical source row.
                                     }
                                 }
-                                self.vt.screen.pending_wrap = false;
+                                if !selective || first != 1 {
+                                    self.vt.screen.materialize_hosted_cursor_column();
+                                    self.vt.screen.pending_wrap = false;
+                                }
                                 if selective && fully_erased_display {
                                     self.protected_display_wraps = false;
                                 }

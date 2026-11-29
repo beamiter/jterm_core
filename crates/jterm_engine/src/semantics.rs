@@ -1102,6 +1102,9 @@ fn dispatch_local_with_rendition(
                 b'K' => {
                     let mode = first.unwrap_or(0);
                     if mode == 0 {
+                        if hosted {
+                            screen.materialize_hosted_cursor_column();
+                        }
                         screen.pending_wrap = false;
                         if hosted {
                             // XTerm EL0 breaks the logical continuation even
@@ -1109,9 +1112,12 @@ fn dispatch_local_with_rendition(
                             screen.grid.row_wrapped[screen.cursor_row] = false;
                         }
                     }
-                    if let Some(span) =
-                        erase_line_span(mode, screen.cursor_col, screen.grid.row_len())
-                    {
+                    let column = if hosted {
+                        crate::cursor_report::hosted_cursor_column(screen)
+                    } else {
+                        screen.cursor_col
+                    };
+                    if let Some(span) = erase_line_span(mode, column, screen.grid.row_len()) {
                         effects.extend(
                             screen
                                 .erase_span(
@@ -1140,6 +1146,7 @@ fn dispatch_local_with_rendition(
                 }
                 b'X' => {
                     if hosted {
+                        screen.materialize_hosted_cursor_column();
                         // ECH shares xterm's ClearRight wrap-mark policy.
                         screen.grid.row_wrapped[screen.cursor_row] = false;
                     }

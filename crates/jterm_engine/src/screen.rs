@@ -1244,8 +1244,8 @@ impl ScreenState {
     }
 
     /// Resolve the Hosted wide paint head or explicit latched column before
-    /// a motion hands the cursor back to ordinary physical-cell positioning.
-    fn materialize_hosted_cursor_column(&mut self) {
+    /// a motion or edit hands the cursor back to physical-cell positioning.
+    pub(crate) fn materialize_hosted_cursor_column(&mut self) {
         if self.is_hosted && self.pending_wrap {
             self.cursor_col = crate::cursor_report::hosted_cursor_column(self);
             self.hosted_cir_column = None;
@@ -1303,6 +1303,7 @@ impl ScreenState {
     /// grid are retained. Host provenance must be invalidated before this call;
     /// dirty bookkeeping, history policy and graphics remain with the host.
     pub fn erase_screen(&mut self) {
+        self.materialize_hosted_cursor_column();
         self.pending_wrap = false;
         let blank = self.create_blank_cell();
         self.grid.fill_cells(blank);
@@ -2433,7 +2434,11 @@ impl ScreenState {
 
     fn edit_characters(&mut self, count: usize, insert: bool, hosted: bool) -> Option<RowMutation> {
         let row = self.cursor_row;
-        let col = self.cursor_col;
+        let col = if hosted {
+            crate::cursor_report::hosted_cursor_column(self)
+        } else {
+            self.cursor_col
+        };
         let columns = self.horizontal_margins();
         if !columns.contains(&col) {
             return None;
@@ -2442,6 +2447,9 @@ impl ScreenState {
         let count = count.min(cols.saturating_sub(col));
         if count == 0 {
             return None;
+        }
+        if hosted {
+            self.materialize_hosted_cursor_column();
         }
         let effect = self.row_mutation(row, col, cols, None);
         self.pending_wrap = false;
@@ -2532,6 +2540,7 @@ impl ScreenState {
                 col += 1;
             }
             effects.push(self.row_mutation(row, start, col, None));
+            self.materialize_hosted_cursor_column();
             self.pending_wrap = false;
             let blank = self.create_blank_cell();
             self.grid.erase_cells(row, start..col, blank);
