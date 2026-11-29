@@ -858,7 +858,7 @@ fn drive(
     let mut observer_dirty = false;
     let mut observer_deadline = Instant::now();
     loop {
-        let (read, retry, update) = {
+        let (read, retry_at, update) = {
             let Some(owner) = owner.upgrade() else { return };
             let Ok(mut state) = owner.lock() else { return };
             if state.shutdown {
@@ -889,13 +889,17 @@ fn drive(
                     }
                 }
             }
-            (
-                read,
-                state.session.needs_write_retry()
-                    || state.viewport_request.is_some()
-                    || (observers.active() && (observer_dirty || observers.requested())),
-                update,
-            )
+            let now = Instant::now();
+            let retry_at = runtime_retry_at(
+                now,
+                state.session.needs_write_retry(),
+                state
+                    .viewport_request
+                    .map(|_| state.viewport_retry_at.unwrap_or(now)),
+                (observers.active() && (observer_dirty || observers.requested()))
+                    .then_some(observer_deadline),
+            );
+            (read, retry_at, update)
         };
         if update.has_activity() {
             let Ok(mut pending) = pending.lock() else {
@@ -908,12 +912,63 @@ fn drive(
         if read != 0 {
             // One reader message can exceed a bounded drive call.
             thread::yield_now();
-        } else if retry {
-            thread::park_timeout(Duration::from_millis(8));
+        } else if let Some(deadline) = retry_at {
+            thread::park_timeout(deadline.saturating_duration_since(Instant::now()));
         } else {
             thread::park();
         }
     }
+}
+
+fn runtime_retry_at(
+    now: Instant,
+    write_retry: bool,
+    viewport_retry: Option<Instant>,
+    observer_retry: Option<Instant>,
+) -> Option<Instant> {
+    let fallback = now + Duration::from_millis(8);
+    // Capture can be held by synchronized output or observer contention.
+    // Preserve the bounded retry in those cases without polling future
+    // budget/publication deadlines every eight milliseconds.
+    [
+        write_retry.then_some(fallback),
+        viewport_retry,
+        observer_retry,
+    ]
+    .into_iter()
+    .flatten()
+    .map(|deadline| if deadline <= now { fallback } else { deadline })
+    .min()
+}
+
+#[cfg(test)]
+#[test]
+fn runtime_wait_uses_pending_deadlines_and_keeps_write_and_held_capture_retries() {
+    let now = Instant::now();
+    let short = now + Duration::from_millis(16);
+    let budget = now + Duration::from_millis(64);
+    let fallback = now + Duration::from_millis(8);
+    assert_eq!(runtime_retry_at(now, false, None, None), None);
+    assert_eq!(
+        runtime_retry_at(now, false, Some(budget), None),
+        Some(budget)
+    );
+    assert_eq!(
+        runtime_retry_at(now, false, Some(budget), Some(short)),
+        Some(short)
+    );
+    assert_eq!(
+        runtime_retry_at(now, true, Some(budget), Some(short)),
+        Some(fallback)
+    );
+    assert_eq!(
+        runtime_retry_at(now, false, None, Some(now)),
+        Some(fallback)
+    );
+    assert_eq!(
+        runtime_retry_at(now, false, Some(now), None),
+        Some(fallback)
+    );
 }
 
 fn local_directory(cwd: Option<&str>, available: fn(&str) -> bool) -> Result<PathBuf, String> {
