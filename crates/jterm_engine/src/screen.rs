@@ -2715,10 +2715,19 @@ impl ScreenState {
         self.cursor_controls().move_backward(count);
     }
     pub fn set_cursor_column(&mut self, column: usize) {
+        if self.is_hosted && self.origin_mode {
+            self.cursor_row = self
+                .cursor_row
+                .clamp(self.scroll_region_top, self.scroll_region_bottom);
+        }
         self.cursor_controls().set_column(column);
     }
     pub fn set_cursor_row(&mut self, row: usize) {
         self.materialize_hosted_cursor_column();
+        if self.is_hosted && self.origin_mode {
+            let columns = self.horizontal_margins();
+            self.cursor_col = self.cursor_col.clamp(columns.start, columns.end - 1);
+        }
         self.cursor_controls().set_row(row);
     }
     pub fn tab_forward(&mut self, count: usize) {
