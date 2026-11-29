@@ -26,7 +26,7 @@ fn hosted_save_restore_preserves_independent_modes_at_every_input_split() {
 }
 
 #[test]
-fn saved_values_survive_soft_reset_but_not_ris_or_overwriting_a_slot() {
+fn saved_application_cursor_values_survive_soft_and_hard_reset_until_overwritten() {
     let mut terminal = Terminal::new(4, 12).unwrap();
     terminal.feed(b"\x1b[?1h\x1b[?1r").unwrap();
     assert_eq!(up(&terminal), b"\x1bOA");
@@ -37,7 +37,7 @@ fn saved_values_survive_soft_reset_but_not_ris_or_overwriting_a_slot() {
     terminal.feed(b"\x1b[?1l\x1b[?1s\x1b[?1h\x1b[?1r").unwrap();
     assert_eq!(up(&terminal), b"\x1b[A");
     terminal.feed(b"\x1b[?1h\x1b[?1s\x1bc\x1b[?1r").unwrap();
-    assert_eq!(up(&terminal), b"\x1b[A");
+    assert_eq!(up(&terminal), b"\x1bOA");
 }
 
 #[test]
@@ -94,4 +94,93 @@ fn x10_and_vt200_tracking_have_independent_save_slots() {
     );
     terminal.feed(b"\x1b[?1002l").unwrap();
     assert_eq!(terminal.mouse_report_profile(), None);
+}
+
+#[test]
+fn hosted_ris_resets_live_modes_before_restoring_only_durable_saved_groups() {
+    // The expected state pairs are direct xterm398 DECRQM receipts with
+    // cursorBlink=false and alternateScroll=false, matching Hosted defaults.
+    for (mode, saved, before, after) in [
+        (1, true, 2, 1),
+        (6, true, 2, 1),
+        (7, false, 1, 2),
+        (12, true, 2, 1),
+        (25, false, 1, 2),
+        (1004, true, 2, 1),
+        (1007, true, 2, 1),
+        (9, true, 2, 1),
+        (1000, true, 2, 1),
+        (1002, true, 2, 1),
+        (1003, true, 2, 1),
+        (47, true, 2, 1),
+        (1047, true, 2, 1),
+        (1049, true, 2, 1),
+        (45, true, 2, 1),
+        (42, true, 2, 1),
+        (69, true, 2, 1),
+        (1045, true, 2, 1),
+        (5, true, 2, 1),
+        // These groups keep the established Hosted hard-reset policy.
+        (66, true, 2, 2),
+        (67, true, 2, 2),
+        (2004, true, 2, 2),
+        (1005, true, 2, 2),
+        (1006, true, 2, 2),
+        (1015, true, 2, 2),
+    ] {
+        let enable = if saved { 'h' } else { 'l' };
+        let disable = if saved { 'l' } else { 'h' };
+        let packet = format!("\x1b[?{mode}{enable}\x1b[?{mode}s\x1b[?{mode}{disable}\x1b]2;cache-witness\x07\x1bc\x1b[?{mode}$p\x1b[?{mode}r\x1b[?{mode}$p");
+        let expected = format!("\x1b[?{mode};{before}$y\x1b[?{mode};{after}$y");
+        for observed in [false, true] {
+            for fragmented in [false, true] {
+                let mut terminal = Terminal::new(4, 8).unwrap();
+                if observed {
+                    terminal.observe_command_blocks();
+                }
+                let mut replies = Vec::new();
+                if fragmented {
+                    for byte in packet.bytes() {
+                        replies.extend(terminal.feed(&[byte]).unwrap());
+                    }
+                } else {
+                    replies = terminal.feed(packet.as_bytes()).unwrap();
+                }
+                assert_eq!(
+                    replies,
+                    expected.as_bytes(),
+                    "mode{mode} observed{observed} fragmented{fragmented}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn durable_mode_saves_do_not_retain_live_mouse_alternate_or_cursor_state() {
+    let mut terminal = Terminal::new(4, 8).unwrap();
+    terminal
+        .feed(b"primary\x1b[2;3H\x1b7\x1b[?1004;1000;1006;1049h\x1b[?1004;1000;1049s\x1bc")
+        .unwrap();
+    assert!(!terminal.alternate_screen_active());
+    assert_eq!(terminal.frame().unwrap().cursor().row, 0);
+    assert_eq!(terminal.frame().unwrap().cursor().col, 0);
+    assert_eq!(
+        terminal
+            .feed(b"\x1b[?1004$p\x1b[?1000$p\x1b[?1006$p\x1b[?1049$p")
+            .unwrap(),
+        b"\x1b[?1004;2$y\x1b[?1000;2$y\x1b[?1006;2$y\x1b[?1049;2$y"
+    );
+    terminal.feed(b"\x1b8").unwrap();
+    assert_eq!(terminal.frame().unwrap().cursor().col, 0);
+    assert_eq!(terminal.frame().unwrap().cursor().row, 0);
+    terminal.feed(b"\x1b[?1004;1000;1049r").unwrap();
+    assert!(terminal.alternate_screen_active());
+    assert!(!terminal.visible_text().contains("primary"));
+    assert_eq!(
+        terminal
+            .feed(b"\x1b[?1004$p\x1b[?1000$p\x1b[?1006$p")
+            .unwrap(),
+        b"\x1b[?1004;1$y\x1b[?1000;1$y\x1b[?1006;2$y"
+    );
 }

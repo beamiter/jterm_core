@@ -16,8 +16,10 @@ fn reverse_wrap_mode_negotiation_saved_cache_and_resets_are_observable() {
         b"\x1b[?45;2$y\x1b[?45;1$y"
     );
     assert_eq!(
-        terminal.feed(b"\x1bc\x1b[?45r\x1b[?45$p").unwrap(),
-        b"\x1b[?45;2$y"
+        terminal
+            .feed(b"\x1bc\x1b[?45$p\x1b[?45r\x1b[?45$p")
+            .unwrap(),
+        b"\x1b[?45;2$y\x1b[?45;1$y"
     );
 }
 #[test]
@@ -140,8 +142,12 @@ fn extended_reverse_wrap_reports_saves_and_resets_independently() {
     assert_eq!(terminal.feed(b"\x1b[?1045$p").unwrap(), b"\x1b[?1045;2$y");
     terminal.feed(b"\x1b[?1045r").unwrap();
     assert_eq!(terminal.feed(b"\x1b[?1045$p").unwrap(), b"\x1b[?1045;1$y");
-    terminal.feed(b"\x1bc\x1b[?1045r").unwrap();
-    assert_eq!(terminal.feed(b"\x1b[?1045$p").unwrap(), b"\x1b[?1045;2$y");
+    assert_eq!(
+        terminal
+            .feed(b"\x1bc\x1b[?1045$p\x1b[?1045r\x1b[?1045$p")
+            .unwrap(),
+        b"\x1b[?1045;2$y\x1b[?1045;1$y"
+    );
 }
 
 #[test]

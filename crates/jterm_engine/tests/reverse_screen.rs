@@ -126,12 +126,19 @@ fn cursor_reset_theme_updates_and_mode_reset_lifetimes() {
     );
     terminal.set_color_defaults(next);
     assert_eq!(terminal.frame().unwrap(), reversed);
-    terminal.feed(b"\x1bc\x1b[?5r").unwrap();
+    terminal.feed(b"\x1bc").unwrap();
     let reset = terminal.frame().unwrap();
     assert!(!reset.reverse_video());
     assert_eq!(reset.paint_colors().unwrap().defaults(), next);
     assert_eq!(reset.paint_colors().unwrap().foreground_override(), None);
     assert_eq!(terminal.feed(b"\x1b[?5$p").unwrap(), b"\x1b[?5;2$y");
+    assert_eq!(terminal.feed(b"\x1b[?5r\x1b[?5$p").unwrap(), b"\x1b[?5;1$y");
+    let restored = terminal.frame().unwrap();
+    assert!(restored.reverse_video());
+    assert_eq!(
+        restored.paint_colors().unwrap().defaults(),
+        next.reversed_screen()
+    );
 }
 
 #[test]

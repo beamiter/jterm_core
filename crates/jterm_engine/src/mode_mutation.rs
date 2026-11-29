@@ -49,6 +49,26 @@ fn saved_mode_slot(
     }
     Some(result)
 }
+/// XTerm retains its traditional private-mode save slots across RIS. Keep
+/// only the Hosted groups measured to survive; keypad/backarrow, paste and
+/// coordinate encodings retain this profile's existing reset behavior.
+pub(crate) fn retain_hosted_mode_saves_after_ris(
+    previous: &ProtocolState,
+    next: &mut ProtocolState,
+) {
+    for mode in [
+        1, 6, 7, 12, 25, 1004, 1007, 9, 1000, 47, 45, 42, 69, 1045, 5,
+    ] {
+        if let Some((slot, _)) = saved_mode_slot(
+            SavedDecModeProfile::Hosted,
+            mode,
+            previous.modes().supports_pixel_mouse(),
+        ) {
+            next.saved_dec_private_modes[slot] = previous.saved_dec_private_modes[slot];
+        }
+    }
+}
+
 /// Save requested one-level slots, preserving independent mouse bits.
 pub(crate) fn save_dec_private_modes(
     screen: &ScreenState,

@@ -2870,6 +2870,7 @@ impl Terminal {
             protocol.modes_mut().enable_pixel_mouse();
         }
         protocol.take_rendition_stack_from(&mut self.vt.protocol);
+        crate::mode_mutation::retain_hosted_mode_saves_after_ris(&self.vt.protocol, &mut protocol);
         self.vt.protocol = protocol;
         if let Some(limit) = keyboard_limit {
             self.vt.protocol.limit_keyboard_enhancements(limit);
