@@ -2110,6 +2110,128 @@ fn scrolling_keeps_existing_text_tags_and_moves_copy_and_caret_metadata() {
         );
     }
 
+    let insertions = Rc::new(Cell::new(0));
+    buffer.connect_insert_text({
+        let count = insertions.clone();
+        move |_, _, _| count.set(count.get() + 1)
+    });
+    for (direction, expected_insertions, first_new) in [(b'S', 3, 5), (b'T', 1, 0)] {
+        let mut seed = String::from("\x1b[r\x1b[?25h\x1b[2 q");
+        for row in 0..7 {
+            use std::fmt::Write;
+            write!(seed, "\x1b[{};1H\x1b[0m\x1b[2Kretained-{row}", row + 1).unwrap();
+        }
+        seed.push_str("\x1b[1;1H");
+        terminal.feed(seed.as_bytes()).unwrap();
+        present(&view, &terminal);
+        insertions.set(0);
+        let mut scroll = format!("\x1b[2{}", char::from(direction));
+        for row in first_new..first_new + 2 {
+            use std::fmt::Write;
+            write!(scroll, "\x1b[{};1H\x1b[0;35m\x1b[2K猫e\u{301}", row + 1).unwrap();
+        }
+        scroll.push_str("\x1b[0m\x1b[1;1H");
+        terminal.feed(scroll.as_bytes()).unwrap();
+        present(&view, &terminal);
+        assert_eq!(
+            insertions.get(),
+            expected_insertions,
+            "multirow direction {}",
+            char::from(direction)
+        );
+        let rebuilt = TerminalView::new(reference.theme());
+        present(&rebuilt, &terminal);
+        let expected = rebuilt.widget.buffer();
+        assert_eq!(buffer.line_count(), 7);
+        assert_eq!(
+            buffer.text(&buffer.start_iter(), &buffer.end_iter(), true),
+            expected.text(&expected.start_iter(), &expected.end_iter(), true)
+        );
+        for offset in 0..buffer.char_count() {
+            if buffer.iter_at_offset(offset).char() == '\n' {
+                continue;
+            }
+            assert_eq!(
+                styles(buffer.iter_at_offset(offset).tags()),
+                styles(expected.iter_at_offset(offset).tags()),
+                "batched character {offset}"
+            );
+        }
+        let rebuilt_window = gtk4::Window::builder()
+            .decorated(false)
+            .default_width(view.widget.width())
+            .default_height(view.widget.height())
+            .child(&rebuilt.widget)
+            .build();
+        rebuilt_window.present();
+        let left_painted = Rc::new(Cell::new(false));
+        let right_painted = Rc::new(Cell::new(false));
+        let left_clock = view.widget.frame_clock().unwrap();
+        let right_clock = rebuilt.widget.frame_clock().unwrap();
+        let left_tick = left_clock.connect_after_paint({
+            let done = left_painted.clone();
+            move |_| done.set(true)
+        });
+        let right_tick = right_clock.connect_after_paint({
+            let done = right_painted.clone();
+            move |_| done.set(true)
+        });
+        view.widget.queue_draw();
+        rebuilt.widget.queue_draw();
+        let context = glib::MainContext::default();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while !left_painted.get() || !right_painted.get() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "scroll paint did not finish"
+            );
+            context.iteration(false);
+            std::thread::sleep(std::time::Duration::from_micros(250));
+        }
+        left_clock.disconnect(left_tick);
+        right_clock.disconnect(right_tick);
+        assert_eq!(
+            (view.widget.width(), view.widget.height()),
+            (rebuilt.widget.width(), rebuilt.widget.height())
+        );
+        let pixels = |window: &gtk4::Window, widget: &CursorTextView| {
+            let snapshot = gtk4::Snapshot::new();
+            window.snapshot_child(widget, &snapshot);
+            let node = snapshot.to_node().unwrap();
+            let clip = graphene::Rect::new(0.0, 0.0, widget.width() as f32, widget.height() as f32);
+            let texture = window
+                .renderer()
+                .unwrap()
+                .render_texture(&node, Some(&clip));
+            gdk::TextureDownloader::new(&texture)
+                .download_bytes()
+                .0
+                .to_vec()
+        };
+        assert!(
+            pixels(&window, &view.widget) == pixels(&rebuilt_window, &rebuilt.widget),
+            "scroll direction {} must match the full GTK render",
+            char::from(direction)
+        );
+        rebuilt_window.close();
+        let caret = buffer.iter_at_mark(&buffer.get_insert());
+        assert_eq!((caret.line(), caret.line_offset()), (0, 0));
+        buffer.select_range(
+            &buffer.iter_at_line(first_new).unwrap(),
+            &buffer.iter_at_line_offset(first_new + 1, 3).unwrap(),
+        );
+        expected.select_range(
+            &expected.iter_at_line(first_new).unwrap(),
+            &expected.iter_at_line_offset(first_new + 1, 3).unwrap(),
+        );
+        assert_eq!(view.selected_text(), rebuilt.selected_text());
+        assert_eq!(
+            view.selected_text().as_deref(),
+            Some("猫e\u{301}         \n猫e\u{301}")
+        );
+        buffer.place_cursor(&buffer.start_iter());
+    }
+
     let table = buffer.tag_table();
     let foreign = gtk4::TextTag::builder().name("host-owned-tag").build();
     table.add(&foreign);
@@ -2966,29 +3088,20 @@ impl Presentation {
                 });
             rows.push(row);
         }
-        if !text.is_empty() {
-            // Publish the complete text and its shared font before applying
-            // the per-run attributes at GTK character offsets.
-            buffer.insert_with_tags(&mut buffer.end_iter(), &text, &[&tags.font]);
-            let mut end = buffer.start_iter();
-            let mut run_lengths = run_lengths.as_slice();
-            for (index, row) in rows.iter().enumerate() {
-                if index != 0 {
-                    end.forward_char();
-                }
-                let (lengths, remaining) = run_lengths.split_at(row.tags.len());
-                run_lengths = remaining;
-                if row.dense.is_some() {
-                    let start = end;
-                    end.forward_to_line_end();
-                    buffer.apply_tag(&tags.hidden_ink(&buffer), &start, &end);
-                } else {
-                    tags.apply_style_runs(&buffer, &mut end, &row.tags, lengths.iter().copied());
-                }
-            }
-            debug_assert!(run_lengths.is_empty());
-            debug_assert!(end.is_end());
-        }
+        let scratch = RowPaintScratch {
+            text,
+            run_lengths,
+            targets,
+        };
+        insert_formatted_rows(
+            &buffer,
+            &mut buffer.end_iter(),
+            &rows,
+            &scratch,
+            &mut tags,
+            false,
+            false,
+        );
         if let Some(view) = dense_view.filter(|_| tags.hidden_ink.is_some()) {
             // GTK can validate the new buffer's line positions while painting
             // its text, after the layer that draws our dense row backgrounds.
@@ -3221,24 +3334,73 @@ impl Presentation {
             self.buffer.delete(&mut start, &mut end);
         }
         let mut painted = Vec::with_capacity(new.len());
-        for index in new {
-            if tail {
-                self.buffer
-                    .insert_with_tags(&mut start, "\n", &[&self.tags.font]);
+        if new.len() > 1 {
+            scratch.text.clear();
+            scratch.run_lengths.clear();
+            for index in new {
+                if tail || !painted.is_empty() {
+                    scratch.text.push('\n');
+                }
+                let source = viewport.row(index);
+                let text_start = scratch.text.len();
+                let first_run = scratch.run_lengths.len();
+                let mut row = format_row(
+                    source,
+                    theme,
+                    viewport.caret(index),
+                    &mut scratch.targets,
+                    &mut scratch.text,
+                    |length, style| {
+                        scratch.run_lengths.push(length);
+                        self.tags.style_entry(style)
+                    },
+                );
+                row.dense = dense_context
+                    .filter(|_| !source.blinking_block(viewport.caret(index)))
+                    .and_then(|context| {
+                        DenseRow::new(
+                            context,
+                            theme,
+                            source,
+                            &scratch.text[text_start..],
+                            &row.tags,
+                            &scratch.run_lengths[first_run..],
+                        )
+                    });
+                painted.push(row);
             }
-            painted.push(paint_row(
+            if !tail {
+                scratch.text.push('\n');
+            }
+            insert_formatted_rows(
                 &self.buffer,
                 &mut start,
-                viewport.row(index),
-                theme,
-                &mut self.tags,
-                viewport.caret(index),
+                &painted,
                 scratch,
-                dense_context,
-            ));
-            if !tail {
-                self.buffer
-                    .insert_with_tags(&mut start, "\n", &[&self.tags.font]);
+                &mut self.tags,
+                tail,
+                !tail,
+            );
+        } else {
+            for index in new {
+                if tail {
+                    self.buffer
+                        .insert_with_tags(&mut start, "\n", &[&self.tags.font]);
+                }
+                painted.push(paint_row(
+                    &self.buffer,
+                    &mut start,
+                    viewport.row(index),
+                    theme,
+                    &mut self.tags,
+                    viewport.caret(index),
+                    scratch,
+                    dense_context,
+                ));
+                if !tail {
+                    self.buffer
+                        .insert_with_tags(&mut start, "\n", &[&self.tags.font]);
+                }
             }
         }
         self.tags.retire(
@@ -3424,6 +3586,43 @@ impl Presentation {
         self.rows[index].blank_tail = viewport.row(index).blank_tail(cursor);
         true
     }
+}
+
+fn insert_formatted_rows(
+    buffer: &gtk4::TextBuffer,
+    end: &mut gtk4::TextIter,
+    rows: &[PresentedRow],
+    scratch: &RowPaintScratch,
+    tags: &mut PaintTags,
+    leading_newline: bool,
+    trailing_newline: bool,
+) {
+    if scratch.text.is_empty() {
+        return;
+    }
+    let offset = end.offset();
+    buffer.insert_with_tags(end, &scratch.text, &[&tags.font]);
+    let mut position = buffer.iter_at_offset(offset);
+    let mut run_lengths = scratch.run_lengths.as_slice();
+    for (index, row) in rows.iter().enumerate() {
+        if index != 0 || leading_newline {
+            position.forward_char();
+        }
+        let (lengths, remaining) = run_lengths.split_at(row.tags.len());
+        run_lengths = remaining;
+        if row.dense.is_some() {
+            let start = position;
+            position.forward_to_line_end();
+            buffer.apply_tag(&tags.hidden_ink(buffer), &start, &position);
+        } else {
+            tags.apply_style_runs(buffer, &mut position, &row.tags, lengths.iter().copied());
+        }
+    }
+    if trailing_newline {
+        position.forward_char();
+    }
+    debug_assert!(run_lengths.is_empty());
+    debug_assert_eq!(position, *end);
 }
 
 fn paint_row(
