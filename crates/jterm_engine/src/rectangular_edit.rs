@@ -5,6 +5,7 @@ use crate::{
     Color, HyperlinkId, TerminalCell,
 };
 use smallvec::SmallVec;
+use unicode_width::UnicodeWidthChar;
 
 pub(crate) struct RectangularEdit {
     next_row: usize,
@@ -70,12 +71,21 @@ pub(crate) fn prepare_rectangular_edit(
             return Some(result);
         }
         let value = params.first().copied().filter(|&v| v != 0).unwrap_or(32);
-        if !matches!(value, 32..=126 | 160..=255) {
+        let character = match value {
+            32..=126 | 160..=255 => Some(screen.translate_fill_character(value as u8)),
+            // Hosted Unicode fills can paint a single cell without changing
+            // the geometry of the rectangle. The parser saturates at 0xffff.
+            256..=0xfffd => {
+                char::from_u32(u32::from(value)).filter(|character| character.width() == Some(1))
+            }
+            _ => None,
+        };
+        let Some(character) = character else {
             return Some(result);
-        }
+        };
         result.operation = Operation::Fill {
             cell: TerminalCell {
-                character: screen.translate_fill_character(value as u8),
+                character,
                 foreground: screen.current_fg,
                 background: screen.current_bg,
                 flags: screen.current_flags,
@@ -600,7 +610,7 @@ mod tests {
             erase(&mut screen, params, 'x');
             assert_eq!(screen.grid.get(1, 4).character, ' ');
         }
-        for value in [1, 31, 127, 128, 159, 256, u16::MAX] {
+        for value in [1, 31, 127, 128, 159, 769, 30028, 55296, 65534, u16::MAX] {
             screen.grid.fill_cells(TerminalCell {
                 character: 'X',
                 ..TerminalCell::default()

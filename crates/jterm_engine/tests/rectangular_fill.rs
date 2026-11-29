@@ -79,7 +79,12 @@ fn decfra_checks_parameter_namespace_and_clamps_relative_origin() {
         b"\x1b[31;1;1;1;1$x",
         b"\x1b[127;1;1;1;1$x",
         b"\x1b[159;1;1;1;1$x",
-        b"\x1b[256;1;1;1;1$x",
+        b"\x1b[769;1;1;1;1$x",
+        b"\x1b[30028;1;1;1;1$x",
+        b"\x1b[55296;1;1;1;1$x",
+        b"\x1b[65534;1;1;1;1$x",
+        b"\x1b[65535;1;1;1;1$x",
+        b"\x1b[128512;1;1;1;1$x",
     ] {
         terminal.feed(invalid).unwrap();
         assert_eq!(terminal.frame().unwrap(), before);
@@ -92,6 +97,27 @@ fn decfra_checks_parameter_namespace_and_clamps_relative_origin() {
     assert_eq!(row_text(&after, 3), "4  444");
     assert_eq!(row_text(&after, 4), "555555");
     assert_eq!(after.cursor(), before.cursor());
+}
+
+#[test]
+fn decfra_stamps_single_column_unicode_without_moving_the_cursor() {
+    let packet = b"ABCDEFGH\x1b[2;4H\x1b(0\x1b[256;1;2;1;3$x\x1b[937;1;8;1;8$x\x1b[6n";
+    for split in 0..=packet.len() {
+        let mut terminal = Terminal::new(2, 8).unwrap();
+        terminal.enable_primary_reflow();
+        let mut response = terminal.feed(&packet[..split]).unwrap();
+        response.extend(terminal.feed(&packet[split..]).unwrap());
+        assert_eq!(response, b"\x1b[2;4R", "{split}");
+        let frame = terminal.frame().unwrap();
+        assert_eq!(row_text(&frame, 0), "AĀĀDEFGΩ");
+        assert!(frame.rows()[0]
+            .cells
+            .iter()
+            .all(|cell| !cell.flags.wide() && !cell.flags.wide_continuation()));
+
+        terminal.feed(b"\x1b[2;1H\n").unwrap();
+        assert_eq!(terminal.history_page(0, 1).unwrap().text, "AĀĀDEFGΩ");
+    }
 }
 
 #[test]
