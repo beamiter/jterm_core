@@ -196,8 +196,10 @@ xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- \
 ```
 
 For native Wayland, run the same probe inside a private Sway session with one
-headless scale-1 output, `xwayland disable`, and `DISPLAY` unset. The probe
-requires `swaymsg`, `grim`, and `wtype`. Build the virtual pointer client with
+headless scale-1 output with `DISPLAY` unset. Set `xwayland disable` and
+`for_window [all] floating enable` in the private compositor configuration so
+test windows map with a single floating size. The probe requires `swaymsg`,
+`grim`, and `wtype`. Build the virtual pointer client with
 `crates/jterm_gtk_view/tests/build-wayland-fixtures.sh` using the wlroots
 protocol XML directory.
 

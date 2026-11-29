@@ -415,6 +415,8 @@ class WaylandWindow(NativeWindow):
         self.sway(f"[con_id={self.window}] fullscreen disable, floating enable, border none, focus")
         time.sleep(.9)
         self.resize(size)
+        # A default cursor over the app can open a tooltip that masks the probe pixels.
+        self.send_pointer("move", self.display["width"] - 1, self.display["height"] - 1)
 
     def window_node(self):
         tree = json.loads(self.command("swaymsg", "-r", "-t", "get_tree").stdout)
@@ -467,6 +469,10 @@ class WaylandWindow(NativeWindow):
         display = self.display
         x += rect["x"] - display["x"]
         y += rect["y"] - display["y"]
+        self.send_pointer(action, x, y)
+
+    def send_pointer(self, action, x, y):
+        display = self.display
         self.pointer.stdin.write(f'{action} {x} {y} {display["width"]} {display["height"]}\n')
         self.pointer.stdin.flush()
         self.pointer_reply("done")
