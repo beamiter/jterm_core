@@ -1007,6 +1007,39 @@ impl TerminalView {
         history: Option<&HistoryViewport>,
         colors: Option<&(u64, Arc<ColorState>)>,
     ) {
+        if history.is_none()
+            && self.presentation.borrow().as_ref().is_some_and(|shown| {
+                shown.history.is_none()
+                    && shown.buffer == self.screen_buffer
+                    && shown.live.as_ref().is_some_and(|(before, gaps)| {
+                        before.stamp() == frame.stamp()
+                            && before.cursor() == frame.cursor()
+                            && before.cursor_blink() == frame.cursor_blink()
+                            && *gaps == margin_gaps
+                    })
+            })
+            && !self.appearance_changed.get()
+            && self.palette_revision.get() == colors.map_or(0, |(revision, _)| *revision)
+            && self.find_tags.borrow().is_none()
+            && !self.widget.imp().find_highlight.get()
+            && self.widget.imp().animation.borrow().is_some()
+                == (frame.cursor().visible
+                    && frame.cursor_blink()
+                    && self.cursor_offset.get().is_some())
+        {
+            let buffer = self.widget.buffer();
+            if buffer == self.screen_buffer
+                && buffer.line_count() as usize == frame.rows().len()
+                && !buffer.has_selection()
+                && self
+                    .cursor_offset
+                    .get()
+                    .is_none_or(|offset| buffer.cursor_position() == offset)
+            {
+                // An identical publication does not restart the cursor's phase.
+                return;
+            }
+        }
         self.widget.clear_cursor_animation();
         let history = match history {
             Some(history) => {
@@ -2261,6 +2294,35 @@ fn cursor_animation_repaints_three_shapes_and_stops_at_view_boundaries() {
         let bright = paint();
         wait(&|| view.widget.imp().dark.get());
         let dark = paint();
+        let timer = view.widget.imp().timer.borrow().as_ref().unwrap().as_raw();
+        let normal = view
+            .widget
+            .imp()
+            .animation
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .normal
+            .clone();
+        let frame = terminal.frame().unwrap();
+        for _ in 0..8 {
+            view.present(&frame, terminal.live_margin_gaps(), None, None);
+        }
+        assert!(view.widget.imp().dark.get());
+        assert_eq!(
+            view.widget.imp().timer.borrow().as_ref().unwrap().as_raw(),
+            timer
+        );
+        assert_eq!(
+            view.widget
+                .imp()
+                .animation
+                .borrow()
+                .as_ref()
+                .unwrap()
+                .normal,
+            normal
+        );
         assert!(bright != dark, "cursor style {parameter} must disappear");
         wait(&|| !view.widget.imp().dark.get());
         assert!(
@@ -2354,6 +2416,44 @@ fn cursor_animation_repaints_three_shapes_and_stops_at_view_boundaries() {
     assert!(view.widget.imp().timer.borrow().is_none());
     assert!(!view.widget.imp().dark.get());
     view.set_cursor_input_focus(true);
+    assert!(view.widget.imp().timer.borrow().is_some());
+    let frame = terminal.frame().unwrap();
+    let buffer = view.widget.buffer();
+    let expected_offset = view.cursor_offset.get().unwrap();
+    buffer.place_cursor(&buffer.start_iter());
+    assert_ne!(buffer.cursor_position(), expected_offset);
+    view.present(&frame, terminal.live_margin_gaps(), None, None);
+    assert_eq!(buffer.cursor_position(), expected_offset);
+    wait(&|| view.widget.imp().dark.get());
+    view.set_font(&pango::FontDescription::from_string("Monospace 13px"));
+    view.present(&frame, terminal.live_margin_gaps(), None, None);
+    assert!(!view.widget.imp().dark.get());
+    wait(&|| view.widget.imp().dark.get());
+    let colors = (1, Arc::new(ColorState::default()));
+    view.present(&frame, terminal.live_margin_gaps(), None, Some(&colors));
+    assert_eq!(view.palette_revision.get(), 1);
+    assert!(!view.widget.imp().dark.get());
+    view.paint_find(0, &hits, Some(0));
+    assert!(view.find_tags.borrow().is_some());
+    view.present(&frame, terminal.live_margin_gaps(), None, Some(&colors));
+    assert!(view.find_tags.borrow().is_none());
+    assert!(view.widget.imp().timer.borrow().is_some());
+
+    // A pending history page clears the live cursor animation before returning.
+    // Returning to that same live frame must restore its animation.
+    let mut history_terminal = jterm_engine::terminal::Terminal::new(2, 64).unwrap();
+    history_terminal.feed(b"one\r\ntwo\r\nthree").unwrap();
+    let mut history = capture_scrollback(&history_terminal, 1).history.unwrap();
+    history.page = None;
+    view.present(
+        &frame,
+        terminal.live_margin_gaps(),
+        Some(&history),
+        Some(&colors),
+    );
+    assert!(view.widget.imp().animation.borrow().is_none());
+    view.present(&frame, terminal.live_margin_gaps(), None, Some(&colors));
+    assert!(view.widget.imp().animation.borrow().is_some());
     assert!(view.widget.imp().timer.borrow().is_some());
     window.set_visible(false);
     assert!(view.widget.imp().timer.borrow().is_none());
