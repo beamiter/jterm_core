@@ -671,7 +671,11 @@ fn dispatch_local_with_rendition(
             && raw_params.iter().all(u8::is_ascii_digit) =>
         {
             let reply = if params.as_slice() == [1] {
-                crate::cursor_report::cursor_information_report(screen)
+                if hosted {
+                    crate::cursor_report::hosted_cursor_information_report(screen)
+                } else {
+                    crate::cursor_report::cursor_information_report(screen)
+                }
             } else {
                 tab_stop_report(screen)
             };
@@ -682,7 +686,12 @@ fn dispatch_local_with_rendition(
             payload,
             ..
         } if payload.starts_with(b"1$t") => {
-            if crate::cursor_report::restore_cursor_information(screen, &payload[3..]) {
+            let restored = if hosted {
+                crate::cursor_report::restore_hosted_cursor_information(screen, &payload[3..])
+            } else {
+                crate::cursor_report::restore_cursor_information(screen, &payload[3..])
+            };
+            if restored {
                 effects.push(Effect::CursorReposition { non_linear: true });
             }
         }
@@ -1122,7 +1131,11 @@ fn dispatch_local_with_rendition(
                     if first == Some(5) {
                         effects.push(Effect::Reply(b"\x1b[0n".to_vec()));
                     } else {
-                        let (row, col) = reported_cursor_position(screen);
+                        let (row, col) = if hosted {
+                            hosted_cursor_position(screen)
+                        } else {
+                            reported_cursor_position(screen)
+                        };
                         effects.push(Effect::Reply(cursor_position_wire(
                             row,
                             col,
@@ -1715,8 +1728,21 @@ pub fn frost_legacy_cursor_position_reply(
     cursor_position_wire(row, col, private)
 }
 
-/// Cursor position reported on the wire, including the Last Column Flag.
+fn hosted_cursor_position(screen: &ScreenState) -> (usize, usize) {
+    cursor_position_at_column(screen, crate::cursor_report::hosted_cursor_column(screen))
+}
+
+/// Historical native Ember cursor report, including its deferred-wrap extra column.
 pub fn reported_cursor_position(screen: &ScreenState) -> (usize, usize) {
+    let column = if screen.pending_wrap {
+        screen.write_column_limit()
+    } else {
+        screen.cursor_col
+    };
+    cursor_position_at_column(screen, column)
+}
+
+fn cursor_position_at_column(screen: &ScreenState, column: usize) -> (usize, usize) {
     let row = if screen.origin_mode {
         screen
             .cursor_row
@@ -1724,11 +1750,6 @@ pub fn reported_cursor_position(screen: &ScreenState) -> (usize, usize) {
             .saturating_add(1)
     } else {
         screen.cursor_row.saturating_add(1)
-    };
-    let column = if screen.pending_wrap {
-        screen.write_column_limit()
-    } else {
-        screen.cursor_col
     };
     let left = if screen.origin_mode {
         screen.horizontal_margins().start
@@ -1758,6 +1779,8 @@ fn reset_local_attributes(screen: &mut ScreenState, protocol: &mut ProtocolState
     screen.scroll_region_bottom = screen.grid.rows().saturating_sub(1);
     screen.set_horizontal_margin_mode(false);
     screen.saved_state = None;
+    screen.hosted_cir_column = None;
+    screen.saved_hosted_cir_column_offset = None;
     screen.origin_mode = false;
     screen.insert_mode = false;
     protocol.modes_mut().insert(25);

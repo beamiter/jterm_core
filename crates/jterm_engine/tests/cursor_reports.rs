@@ -115,7 +115,7 @@ fn fragmented_nonempty_dsr_intermediates_emit_no_reply_or_grid_change() {
 
     let setup = b"\x1b[?2004h\x1b[2;4r\x1b[?6h\x1b[2;10HX";
     let valid = b"\x1b[5n\x1b[6n\x1b[?6n\x1b[?2004$p";
-    let valid_replies = b"\x1b[0n\x1b[2;11R\x1b[?2;11R\x1b[?2004;1$y";
+    let valid_replies = b"\x1b[0n\x1b[2;10R\x1b[?2;10R\x1b[?2004;1$y";
     for introduction in [b"5".as_slice(), b"6", b"?6"] {
         for intermediate in 0x20..=0x2f {
             let mut query = b"\x1b[".to_vec();
@@ -142,7 +142,7 @@ fn fragmented_nonempty_dsr_intermediates_emit_no_reply_or_grid_change() {
                 // original no-intermediate request family.
                 assert_eq!(
                     terminal.feed(b"\x1b[6;0n\x1b[?6;0n").unwrap(),
-                    b"\x1b[2;11R\x1b[?2;11R"
+                    b"\x1b[2;10R\x1b[?2;10R"
                 );
             }
         }
@@ -186,5 +186,95 @@ fn hosted_csi_del_preserves_cursor_parameters_and_following_query_at_every_split
         let frame = terminal.frame().unwrap();
         assert_eq!((frame.cursor().row, frame.cursor().col), (1, 2));
         assert_eq!(terminal.unsupported_count(), 0);
+    }
+}
+
+#[test]
+fn hosted_cpr_reports_occupied_last_cell_without_consuming_wrap_at_every_query_split() {
+    use jterm_engine::terminal::Terminal;
+    type CprCase<'a> = (&'a [u8], &'a str, &'a str, &'a str, &'a str, (usize, usize));
+    let cases: &[CprCase<'_>] = &[
+        (b"\x1b[2;8H", "A", "2;8", "2;8", "3;2", (2, 0)),
+        (b"\x1b[2;7H", "界", "2;7", "2;8", "3;2", (2, 0)),
+        (
+            b"\x1b[?69h\x1b[3;6s\x1b[2;6H",
+            "A",
+            "2;6",
+            "2;6",
+            "3;4",
+            (2, 2),
+        ),
+        (
+            b"\x1b[?69h\x1b[3;6s\x1b[2;8H",
+            "A",
+            "2;8",
+            "2;8",
+            "3;4",
+            (2, 2),
+        ),
+        (
+            b"\x1b[?69h\x1b[3;6s\x1b[2;5H",
+            "界",
+            "2;5",
+            "2;6",
+            "3;4",
+            (2, 2),
+        ),
+        (
+            b"\x1b[?69h\x1b[3;6s\x1b[2;3r\x1b[?6h\x1b[1;4H",
+            "A",
+            "1;4",
+            "1;4",
+            "2;2",
+            (2, 2),
+        ),
+        (
+            b"\x1b[?69h\x1b[3;6s\x1b[2;3r\x1b[?6h\x1b[1;3H",
+            "界",
+            "1;3",
+            "1;4",
+            "2;2",
+            (2, 2),
+        ),
+    ];
+    let query = b"\x1b[6n\x1b[?6n\x1b[6n\x1b[?6n";
+    let replies = |position: &str| format!("\x1b[{position}R\x1b[?{position}R").into_bytes();
+    for &(setup, graphic, initial, pending, after, (row, col)) in cases {
+        for split in 0..=query.len() {
+            let mut terminal = Terminal::new(4, 8).unwrap();
+            terminal.feed(setup).unwrap();
+            assert_eq!(terminal.feed(b"\x1b[6n\x1b[?6n").unwrap(), replies(initial));
+            terminal.feed(graphic.as_bytes()).unwrap();
+            let before = terminal.frame().unwrap();
+            assert!(before.cursor().pending_wrap);
+            let mut reply = terminal.feed(&query[..split]).unwrap();
+            reply.extend(terminal.feed(&query[split..]).unwrap());
+            assert_eq!(reply, replies(pending).repeat(2), "{setup:?} split{split}");
+            assert_eq!(terminal.frame().unwrap(), before);
+            terminal.feed(b"B").unwrap();
+            assert_eq!(terminal.feed(b"\x1b[6n\x1b[?6n").unwrap(), replies(after));
+            assert_eq!(
+                terminal.frame().unwrap().rows()[row].cells[col].character,
+                'B'
+            );
+        }
+    }
+}
+
+#[test]
+fn hosted_cpr_after_decsc_restore_preserves_ascii_and_wide_pending_wrap() {
+    use jterm_engine::terminal::Terminal;
+    for setup in ["\x1b[2;8HA", "\x1b[2;7H界"] {
+        let mut terminal = Terminal::new(4, 8).unwrap();
+        terminal.feed(setup.as_bytes()).unwrap();
+        let before = terminal.frame().unwrap().cursor();
+        terminal.feed(b"\x1b7\x1b[1;1H\x1b8").unwrap();
+        assert_eq!(terminal.frame().unwrap().cursor(), before);
+        assert_eq!(
+            terminal.feed(b"\x1b[6n\x1b[?6n").unwrap(),
+            b"\x1b[2;8R\x1b[?2;8R"
+        );
+        terminal.feed(b"B").unwrap();
+        assert_eq!(terminal.feed(b"\x1b[6n").unwrap(), b"\x1b[3;2R");
     }
 }

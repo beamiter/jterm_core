@@ -6,6 +6,32 @@ use crate::{
 
 /// DECCIR uses absolute page coordinates even when origin mode is enabled.
 pub(crate) fn cursor_information_report(screen: &ScreenState) -> Vec<u8> {
+    cursor_information_report_at_column(screen, screen.cursor_col)
+}
+
+/// Hosted paint keeps a wide graphic's lead cell while xterm reports the
+/// occupied rightmost cell when the Last Column Flag is set.
+pub(crate) fn hosted_cursor_column(screen: &ScreenState) -> usize {
+    if screen.pending_wrap {
+        if let Some((row, paint_column, limit, physical_column)) = screen.hosted_cir_column {
+            if row == screen.cursor_row
+                && paint_column == screen.cursor_col
+                && limit == screen.write_column_limit()
+            {
+                return physical_column;
+            }
+        }
+        screen.write_column_limit().saturating_sub(1)
+    } else {
+        screen.cursor_col
+    }
+}
+
+pub(crate) fn hosted_cursor_information_report(screen: &ScreenState) -> Vec<u8> {
+    cursor_information_report_at_column(screen, hosted_cursor_column(screen))
+}
+
+fn cursor_information_report_at_column(screen: &ScreenState, column: usize) -> Vec<u8> {
     let flags = screen.current_flags;
     let rendition = 0x40
         | u8::from(flags.bold())
@@ -37,7 +63,7 @@ pub(crate) fn cursor_information_report(screen: &ScreenState) -> Vec<u8> {
     format!(
         "\x1bP1$u{};{};1;{};{};{};{};{};{};{}{}{}{}\x1b\\",
         screen.cursor_row + 1,
-        screen.cursor_col + 1,
+        column + 1,
         char::from(rendition),
         char::from(protection),
         char::from(state),
@@ -154,6 +180,29 @@ fn parse_report(screen: &ScreenState, payload: &[u8]) -> Option<RestoredCursor> 
             None
         },
     })
+}
+
+/// Normalize a Hosted physical last-cell report back to its wide paint head.
+/// The legacy restore path retains its original literal column semantics.
+pub(crate) fn restore_hosted_cursor_information(screen: &mut ScreenState, payload: &[u8]) -> bool {
+    if !restore_cursor_information(screen, payload) {
+        return false;
+    }
+    let column = screen.cursor_col;
+    if screen.pending_wrap && column > 0 && column + 1 == screen.write_column_limit() {
+        let tail = screen.grid.get(screen.cursor_row, column).flags;
+        let head = screen.grid.get(screen.cursor_row, column - 1).flags;
+        if tail.wide_continuation() && !tail.wide() && head.wide() && !head.wide_continuation() {
+            screen.cursor_col -= 1;
+        }
+    }
+    screen.hosted_cir_column = screen.pending_wrap.then_some((
+        screen.cursor_row,
+        screen.cursor_col,
+        screen.write_column_limit(),
+        column,
+    ));
+    true
 }
 
 /// Restore the DECCIR data body after DCS `1$t`. Unsupported or malformed

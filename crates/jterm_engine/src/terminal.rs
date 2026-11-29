@@ -2386,6 +2386,7 @@ impl Terminal {
     }
 
     fn write_graphic(&mut self, translated: char, width: usize) {
+        self.vt.screen.hosted_cir_column = None;
         let wrap = self.vt.protocol.modes().contains(&7);
         if self.vt.screen.take_pending_wrap(wrap) {
             self.motion(VerticalMotion::Wrap);

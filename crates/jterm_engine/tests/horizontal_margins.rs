@@ -182,14 +182,14 @@ fn ascii_pending_wrap_stops_at_right_margin_and_wraps_to_left_margin() {
     let mut terminal = Terminal::new(4, 8).unwrap();
     terminal.feed(b"\x1b[?69h\x1b[3;6s\x1b[1;6HX").unwrap();
     assert!(terminal.frame().unwrap().cursor().pending_wrap);
-    assert_eq!(terminal.feed(b"\x1b[6n").unwrap(), b"\x1b[1;7R");
+    assert_eq!(terminal.feed(b"\x1b[6n").unwrap(), b"\x1b[1;6R");
     terminal.feed(b"Y").unwrap();
     let frame = terminal.frame().unwrap();
     assert_eq!(row(&frame, 0), "     X  ");
     assert_eq!(row(&frame, 1), "  Y     ");
     assert_eq!((frame.cursor().row, frame.cursor().col), (1, 3));
     terminal.feed(b"\x1b[?6h\x1b[1;4HZ").unwrap();
-    assert_eq!(terminal.feed(b"\x1b[6n").unwrap(), b"\x1b[1;5R");
+    assert_eq!(terminal.feed(b"\x1b[6n").unwrap(), b"\x1b[1;4R");
 }
 
 #[test]
@@ -367,7 +367,7 @@ fn restored_last_column_flag_uses_the_new_margin_when_the_next_character_wraps()
         let mut terminal = Terminal::new(4, 8).unwrap();
         let mut reply = terminal.feed(&packet[..split]).unwrap();
         reply.extend(terminal.feed(&packet[split..]).unwrap());
-        assert_eq!(reply, b"\x1b[1;4R", "split {split}");
+        assert_eq!(reply, b"\x1b[1;3R", "split {split}");
         let cursor = terminal.frame().unwrap().cursor();
         assert_eq!((cursor.row, cursor.col), (0, 4));
         assert!(cursor.pending_wrap);

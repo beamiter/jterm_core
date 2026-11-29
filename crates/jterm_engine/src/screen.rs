@@ -636,6 +636,12 @@ pub struct ScreenState<Grid = TerminalGrid> {
     pub origin_mode: bool,
     pub tab_stops: Vec<bool>,
     pub pending_wrap: bool,
+    // Explicit Hosted DECRSPS physical column, keyed by row, paint column,
+    // and right limit. Kept separate from the public saved-cursor contract.
+    pub(crate) hosted_cir_column: Option<(usize, usize, usize, usize)>,
+    // Preserve the displacement from the saved paint head when resize moves
+    // or clamps the saved position.
+    pub(crate) saved_hosted_cir_column_offset: Option<usize>,
     pub current_fg: Color,
     pub current_bg: Color,
     pub current_flags: StyleFlags,
@@ -689,6 +695,8 @@ impl<Grid: AsRef<TerminalGrid>> ScreenState<Grid> {
             origin_mode: false,
             tab_stops: default_tab_stops(cols, tab_stop_origin),
             pending_wrap: false,
+            hosted_cir_column: None,
+            saved_hosted_cir_column_offset: None,
             current_fg: Color::Default,
             current_bg: Color::Default,
             current_flags: StyleFlags::default(),
@@ -811,7 +819,24 @@ impl<Grid: AsRef<TerminalGrid>> ScreenState<Grid> {
         }
     }
 
+    #[inline]
+    pub(crate) fn write_column_limit(&self) -> usize {
+        match self.horizontal_margins {
+            Some((_, right)) if self.cursor_col < right => right,
+            _ => self.grid.as_ref().cols(),
+        }
+    }
+
     pub fn save_cursor(&mut self, autowrap: bool) {
+        self.saved_hosted_cir_column_offset =
+            self.hosted_cir_column
+                .and_then(|(row, paint_column, limit, physical_column)| {
+                    (self.pending_wrap
+                        && row == self.cursor_row
+                        && paint_column == self.cursor_col
+                        && limit == self.write_column_limit())
+                    .then(|| physical_column.saturating_sub(paint_column))
+                });
         self.charset_banks.invoked = self.invoked_charset_bank();
         self.saved_cursor_banks = self.charset_banks;
         self.saved_state = Some(self.alternate_screen_controls().cursor.snapshot(autowrap));
@@ -831,6 +856,17 @@ impl<Grid: AsRef<TerminalGrid>> ScreenState<Grid> {
             self.cursor_col = self.cursor_col.min(self.horizontal_margins().end - 1);
             self.cursor_row = self.cursor_row.min(self.scroll_region_bottom);
         }
+        self.hosted_cir_column = self
+            .saved_hosted_cir_column_offset
+            .filter(|_| self.pending_wrap)
+            .map(|offset| {
+                let limit = self.write_column_limit();
+                let column = self
+                    .cursor_col
+                    .saturating_add(offset)
+                    .min(limit.saturating_sub(1));
+                (self.cursor_row, self.cursor_col, limit, column)
+            });
         if saved.is_some() {
             self.charset_banks = self.saved_cursor_banks;
         } else {
@@ -1802,14 +1838,6 @@ impl ScreenState {
             }
             Some((_, right)) if right < cols => right..cols,
             _ => 0..cols,
-        }
-    }
-
-    #[inline]
-    pub(crate) fn write_column_limit(&self) -> usize {
-        match self.horizontal_margins {
-            Some((_, right)) if self.cursor_col < right => right,
-            _ => self.grid.cols(),
         }
     }
 
