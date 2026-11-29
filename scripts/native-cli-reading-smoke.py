@@ -11,6 +11,8 @@ import json
 import os
 from pathlib import Path
 import select
+import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -204,7 +206,17 @@ def main():
     runtime.mkdir(mode=0o700)
     (out / 'bin').mkdir()
     fixture = out / ('bin/' + args.provider)
-    fixture.write_text(FIXTURE.replace('#!PYTHON', '#!' + sys.executable, 1))
+    if args.provider == 'codex':
+        # The terminal recognizes Codex by the foreground /proc executable on
+        # Linux. A Python shebang alone would identify the child as Python.
+        interpreter = runtime / 'codex'
+        shutil.copyfile(Path(sys.executable).resolve(), interpreter)
+        interpreter.chmod(0o700)
+        source = out / 'codex-fixture.py'
+        source.write_text(FIXTURE)
+        fixture.write_text(f'#!/bin/sh\nexec {shlex.join([str(interpreter), str(source)])} "$@"\n')
+    else:
+        fixture.write_text(FIXTURE.replace('#!PYTHON', '#!' + sys.executable, 1))
     fixture.chmod(0o700)
     prelude = out / 'bin/session-prelude'
     prelude.write_text(PRELUDE.replace('#!PYTHON', '#!' + sys.executable, 1))
@@ -213,6 +225,8 @@ def main():
     for name in ['.bashrc', '.bash_profile']:
         (task_home / name).write_text(PROFILE)
     env = os.environ.copy()
+    if args.provider == 'codex':
+        env['JTERM_AGENT_SCROLLBACK'] = '1'
     for key in ['DISPLAY', 'WAYLAND_DISPLAY', 'SWAYSOCK', 'DBUS_SESSION_BUS_ADDRESS']:
         env.pop(key, None)
     env.update(HOME=str(task_home), XDG_CONFIG_HOME=str(task_home / '.config'),

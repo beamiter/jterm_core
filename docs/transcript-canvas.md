@@ -155,13 +155,28 @@ the live edge holds a stable raw-row anchor during new output; returning the
 scrollbar to the bottom restores following. Dragging uses fractional positions
 and immediately replaces any pending wheel or page destination.
 
-This requires a CLI that emits its transcript to the primary screen. The
-frontend's child-local defaults select Codex's `--no-alt-screen` and Claude's
-classic renderer for ordinary terminal launches. The pinned workspace host's
-trusted absolute launcher for API-to-CLI continuation bypasses the PATH shim;
-its renderer defaults have not been changed or certified by this frontend
-work. An already-running provider's alternate-screen renderer is not converted
-into a primary-screen history by a viewport change.
+This requires a CLI that emits its transcript to the primary screen. Codex
+uses its own screen configuration by default, so it can open its interactive
+sidebar and display inline image previews. In Anvil, Ember, Forge and Frost,
+`JTERM_AGENT_SCROLLBACK=1` opts in to adding `--no-alt-screen` on launch.
+You can also pass `codex --no-alt-screen` directly for a single session.
+Claude defaults to its classic renderer for ordinary terminal launches.
+The workspace host's API-to-CLI continuation can use its own trusted launcher.
+
+`scripts/native-codex-sidebar-smoke.py` checks regular `codex` launches with
+the frontend's PTY identity and a loopback Responses fixture. It verifies
+that a sidebar image appears, follows a window resize, and disappears when
+closed. The fixture was verified with Codex CLI 0.172.0. It uses Python with
+Pillow, Xvfb, `dbus-run-session`, `xdotool`, ImageMagick `import`, and
+util-linux `script`. Run it with binaries from the five checkouts:
+
+```sh
+xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- \
+  scripts/native-codex-sidebar-smoke.py --output /tmp/sidebar-evidence \
+  aether=../aether/target/release/tauri-terminal-lab \
+  anvil=../anvil/target/release/anvil ember=../ember/target/release/ember \
+  forge=../forge/target/release/forge frost=../frost/target/release/frost
+```
 
 `scripts/native-cli-reading-smoke.py` tests that running-session path on a
 private Xvfb display. A synthetic raw-TTY executable named `codex` or `claude`
