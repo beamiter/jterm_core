@@ -1139,6 +1139,11 @@ impl ScreenState {
     /// retained until that second stage; no action can span protocol events.
     pub fn begin_next_line(&mut self) {
         self.cursor_col = 0;
+        if self.is_hosted && self.pending_wrap {
+            // NEL homes before its index stage. Keep that explicit physical
+            // column while the second stage still owns clearing the latch.
+            self.hosted_cir_column = Some((self.cursor_row, 0, self.write_column_limit(), 0));
+        }
     }
 
     #[inline]
@@ -1238,6 +1243,15 @@ impl ScreenState {
         None
     }
 
+    /// Resolve the Hosted wide paint head or explicit latched column before
+    /// a motion hands the cursor back to ordinary physical-cell positioning.
+    fn materialize_hosted_cursor_column(&mut self) {
+        if self.is_hosted && self.pending_wrap {
+            self.cursor_col = crate::cursor_report::hosted_cursor_column(self);
+            self.hosted_cir_column = None;
+        }
+    }
+
     fn vertical_motion_impl(
         &mut self,
         motion: VerticalMotion,
@@ -1246,6 +1260,7 @@ impl ScreenState {
         margin_candidate: bool,
     ) -> VerticalMutation {
         if motion != VerticalMotion::Wrap {
+            self.materialize_hosted_cursor_column();
             self.pending_wrap = false;
         }
         let departure = (motion != VerticalMotion::ReverseIndex).then(|| VerticalDeparture {
@@ -2519,12 +2534,15 @@ impl ScreenState {
     }
 
     pub fn move_cursor_up(&mut self, count: usize) {
+        self.materialize_hosted_cursor_column();
         self.cursor_controls().move_up(count);
     }
     pub fn move_cursor_down(&mut self, count: usize) {
+        self.materialize_hosted_cursor_column();
         self.cursor_controls().move_down(count);
     }
     pub fn move_cursor_forward(&mut self, count: usize) {
+        self.materialize_hosted_cursor_column();
         self.cursor_controls().move_forward(count);
     }
     /// XTerm mode45 reverses only across physical rows joined by autowrap.
@@ -2535,6 +2553,7 @@ impl ScreenState {
         count: usize,
         protocol: &ProtocolState,
     ) {
+        self.materialize_hosted_cursor_column();
         if protocol.modes().contains(&1045) && protocol.modes().contains(&7) {
             let mut remaining = count.saturating_sub(usize::from(self.pending_wrap));
             self.pending_wrap = false;
@@ -2619,6 +2638,7 @@ impl ScreenState {
         self.cursor_controls().set_column(column);
     }
     pub fn set_cursor_row(&mut self, row: usize) {
+        self.materialize_hosted_cursor_column();
         self.cursor_controls().set_row(row);
     }
     pub fn tab_forward(&mut self, count: usize) {
@@ -3133,5 +3153,43 @@ mod hosted_pending_tab_tests {
         native.pending_wrap = true;
         native.horizontal_tab();
         assert!(!native.pending_wrap);
+    }
+}
+
+#[cfg(test)]
+mod native_wide_cursor_handoff_tests {
+    use super::*;
+
+    #[test]
+    fn native_motion_paths_keep_their_original_wide_lead_coordinates() {
+        let make = || {
+            let mut screen = ScreenState::new(4, 8);
+            screen.set_cursor_position(2, 7);
+            screen.write_char_in_row('界', 2, true);
+            screen
+        };
+        let mut down = make();
+        down.move_cursor_down(1);
+        assert_eq!(
+            (down.cursor_row, down.cursor_col, down.pending_wrap),
+            (2, 6, false)
+        );
+        let mut linefeed = make();
+        linefeed.vertical_motion(VerticalMotion::LineFeed, false, || RawRowId::UNTRACKED);
+        assert_eq!(
+            (
+                linefeed.cursor_row,
+                linefeed.cursor_col,
+                linefeed.pending_wrap
+            ),
+            (2, 6, false)
+        );
+        let mut back = make();
+        let protocol = ProtocolState::default();
+        back.move_cursor_backward_with_wrap(1, &protocol);
+        assert_eq!(
+            (back.cursor_row, back.cursor_col, back.pending_wrap),
+            (1, 5, false)
+        );
     }
 }
