@@ -376,12 +376,11 @@ def exercise(app, app_name, env, output):
     closed = wait_for(lambda: visible_colors("closed", COLORS, False), "all sidebar pixels removed", app)
 
     offset = len(read_wire())
-    # A file preview can return to Codex's sidebar chooser. Leave that
-    # chooser before typing into the composer.
+    # Leave the sidebar chooser, then exit from the empty composer. Ctrl+D
+    # avoids racing its asynchronously filtered slash-command list.
     command("xdotool", "key", "Escape")
     time.sleep(.2)
-    command("xdotool", "type", "--clearmodifiers", "--delay", "35", "/exit")
-    command("xdotool", "key", "Return")
+    command("xdotool", "key", "--clearmodifiers", "ctrl+d")
     wait_for(lambda: (output / "codex-exited").is_file() and LEAVE_ALT_SCREEN in read_wire()[offset:],
              "Codex exit and alternate-screen release", app)
     primary = wait_for(lambda: visible_colors("primary-returned", primary_color, True),
