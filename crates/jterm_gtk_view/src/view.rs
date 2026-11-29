@@ -458,6 +458,13 @@ impl PresentedRow {
 struct CopyRow {
     wrapped: bool,
     margin_gap: Option<usize>,
+    suffix_start: Option<usize>,
+}
+
+impl CopyRow {
+    fn omits(self, offset: usize) -> bool {
+        self.suffix_start.is_some_and(|start| offset >= start) || self.margin_gap == Some(offset)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -503,6 +510,13 @@ impl<'a> RowSource<'a> {
         match self {
             Self::Live(frame, index, gaps) => (gaps & (1 << index) != 0).then(|| frame.cols() - 1),
             Self::History(page, index) => page.synthetic_margin_gap(index),
+        }
+    }
+
+    pub(crate) fn synthetic_copy_suffix_start(self) -> Option<usize> {
+        match self {
+            Self::Live(frame, index, _) => frame.synthetic_copy_suffix_start(index),
+            Self::History(page, index) => page.synthetic_copy_suffix_start(index),
         }
     }
 
@@ -1153,6 +1167,8 @@ impl TerminalView {
                             && before.cursor_blink() == frame.cursor_blink()
                             && (0..=row).all(|index| {
                                 (gaps ^ margin_gaps) & (1 << index) == 0
+                                    && before.synthetic_copy_suffix_start(index)
+                                        == frame.synthetic_copy_suffix_start(index)
                                     && before.shares_row_paint_with(index, frame, index)
                             })
                     })
@@ -1662,12 +1678,12 @@ fn ambiguous_file_wrap(frame: &CellFrame, line: usize) -> bool {
             let row = first + offset;
             match frame.wrap_margin(row) {
                 WrapMargin::Resized => true,
-                WrapMargin::Unknown => previous
-                    .cells
-                    .last()
-                    .is_some_and(|cell| cell.character == ' ' && !cell.flags.wide_continuation())
-                    && pair[1].cells.first().is_some_and(|cell| cell.flags.wide())
-                    && frame.cluster_text(row, previous.cells.len() - 1).is_none(),
+                WrapMargin::Unknown => {
+                    previous.cells.last().is_some_and(|cell| {
+                        cell.character == ' ' && !cell.flags.wide_continuation()
+                    }) && pair[1].cells.first().is_some_and(|cell| cell.flags.wide())
+                        && frame.cluster_text(row, previous.cells.len() - 1).is_none()
+                }
                 WrapMargin::SyntheticGap | WrapMargin::WrittenSpace => false,
             }
         })
@@ -1724,6 +1740,7 @@ fn retained_file_reference_needs_a_complete_certain_logical_line() {
             copy: CopyRow {
                 wrapped,
                 margin_gap: None,
+                suffix_start: None,
             },
             uncertain_reference_boundary,
             unproven_reference_margin,
@@ -1762,7 +1779,7 @@ fn reference_text(
     let line = usize::try_from(click.line()).ok()?;
     let row = rows.get(line)?;
     if link_for_offset(&row.links, click.line_offset()).is_some()
-        || row.copy.margin_gap == Some(click.line_offset() as usize)
+        || row.copy.omits(click.line_offset() as usize)
         || click.ends_line()
     {
         return None;
@@ -1893,6 +1910,7 @@ fn plain_link_at(
     let raw = buffer.text(&start, &end, false);
     if first == last
         && copy_row(first as usize).margin_gap.is_none()
+        && copy_row(first as usize).suffix_start.is_none()
         && raw.is_ascii()
         && raw.len() == (end.offset() - start.offset()) as usize
     {
@@ -1926,7 +1944,7 @@ fn plain_link_at(
             offset = 0;
             wrapped
         } else {
-            let gap = metadata.margin_gap == Some(offset);
+            let gap = metadata.omits(offset);
             offset += 1;
             gap
         };
@@ -1993,7 +2011,7 @@ fn logical_selection<'a>(
             physical_row
         };
         let start = if index == 0 { first_offset } else { 0 };
-        if !separators.is_empty() {
+        if !separators.is_empty() || row.suffix_start.is_some() {
             let first = separators.partition_point(|&(column, _)| column < start);
             let mut separators = separators[first..].iter().peekable();
             for (index, displayed) in physical_row.chars().enumerate() {
@@ -2001,7 +2019,7 @@ fn logical_selection<'a>(
                 let character = separators
                     .next_if(|&&(offset, _)| offset == column)
                     .map_or(displayed, |&(_, character)| character);
-                if row.margin_gap != Some(column) || character != ' ' {
+                if !row.omits(column) || character != ' ' {
                     text.push(character);
                 }
             }
@@ -2024,6 +2042,54 @@ fn logical_selection<'a>(
 
 #[cfg(test)]
 #[test]
+fn copy_omits_only_proven_resized_suffix_with_display_offsets() {
+    let metadata = |row| {
+        (
+            CopyRow {
+                wrapped: row == 0,
+                margin_gap: None,
+                suffix_start: (row == 0).then_some(4),
+            },
+            &[][..],
+        )
+    };
+    assert_eq!(
+        logical_selection("中abc     \nde", 0, 0, metadata),
+        "中abcde"
+    );
+    assert_eq!(logical_selection("c     \nde", 0, 3, metadata), "cde");
+    assert_eq!(logical_selection("    ", 0, 5, metadata), "");
+    assert_eq!(
+        logical_selection("中abc     \nde", 0, 0, |_| (
+            CopyRow {
+                wrapped: true,
+                ..CopyRow::default()
+            },
+            &[]
+        )),
+        "中abc     de"
+    );
+    // GTK substitutes these two separators with spaces for physical layout.
+    // Their restored characters are retained before the known padding suffix.
+    assert_eq!(
+        logical_selection("x      \ny", 0, 0, |row| (
+            CopyRow {
+                wrapped: row == 0,
+                margin_gap: None,
+                suffix_start: (row == 0).then_some(2)
+            },
+            if row == 0 {
+                &[(1, '\u{2028}')][..]
+            } else {
+                &[][..]
+            },
+        )),
+        "x\u{2028}y"
+    );
+}
+
+#[cfg(test)]
+#[test]
 fn copy_joins_soft_wraps_and_keeps_explicit_newlines_and_spaces() {
     let selected = "👩‍💻- \n  continuation\nnext";
     assert_eq!(
@@ -2032,6 +2098,7 @@ fn copy_joins_soft_wraps_and_keeps_explicit_newlines_and_spaces() {
                 CopyRow {
                     wrapped: row == 1,
                     margin_gap: None,
+                    suffix_start: None,
                 },
                 &[],
             )
@@ -2044,6 +2111,7 @@ fn copy_joins_soft_wraps_and_keeps_explicit_newlines_and_spaces() {
                 CopyRow {
                     wrapped: row == 1,
                     margin_gap: (row == 1).then_some(8),
+                    suffix_start: None,
                 },
                 &[],
             )
@@ -2775,6 +2843,7 @@ fn plain_link_lookup_preserves_ascii_ranges_and_wrapped_unicode_offsets() {
             |row| CopyRow {
                 wrapped: row == 0,
                 margin_gap: (gap && row == 0).then_some("https://example.".len()),
+                suffix_start: None,
             },
         )
         .unwrap();
@@ -3556,6 +3625,8 @@ fn retained_scroll_rows(
         let address = row.cells.as_ptr();
         let can_reuse = |source| {
             ((before_gaps >> source) ^ (after_gaps >> target)) & 1 == 0
+                && before.synthetic_copy_suffix_start(source)
+                    == after.synthetic_copy_suffix_start(target)
                 && before.shares_row_paint_with(source, after, target)
         };
         let nearby_end = if last_retained {
@@ -3851,6 +3922,8 @@ impl Presentation {
                 || self.live.as_ref().is_some_and(|(frame, gaps)| {
                     let row = line - live_top;
                     (gaps ^ viewport.margin_gaps) & (1 << row) == 0
+                        && frame.synthetic_copy_suffix_start(row)
+                            == viewport.frame.synthetic_copy_suffix_start(row)
                         && frame.shares_row_paint_with(row, viewport.frame, row)
                 });
             if unchanged {
@@ -4049,6 +4122,8 @@ impl Presentation {
                     (gaps ^ viewport.margin_gaps) & (1 << index) == 0
                         && !paints_block(before.cursor())
                         && !paints_block(viewport.frame.cursor())
+                        && before.synthetic_copy_suffix_start(index)
+                            == viewport.frame.synthetic_copy_suffix_start(index)
                         && before.shares_row_paint_with(index, viewport.frame, index)
                 });
             if cursor_only {
@@ -4125,6 +4200,7 @@ impl Presentation {
         if (gaps ^ viewport.margin_gaps) & (1 << index) != 0
             || block_on_row(before.cursor())
             || block_on_row(frame.cursor())
+            || before.synthetic_copy_suffix_start(index) != frame.synthetic_copy_suffix_start(index)
             || before.rows()[index].wrapped != frame.rows()[index].wrapped
             || before.underline_color_runs(index) != frame.underline_color_runs(index)
         {
@@ -4311,6 +4387,7 @@ fn format_row(
         copy: CopyRow {
             wrapped: row.wrapped,
             margin_gap: None,
+            suffix_start: None,
         },
         uncertain_reference_boundary: match source {
             RowSource::History(page, index) => page.has_uncertain_reference_boundary(index),
@@ -4464,6 +4541,9 @@ fn format_row(
     if let Some(style) = previous {
         result.tags.push(style_run(offset - run_offset, style));
     }
+    result.copy.suffix_start = source
+        .synthetic_copy_suffix_start()
+        .map(|column| result.character_offset(column) as usize);
     result
 }
 

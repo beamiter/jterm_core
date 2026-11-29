@@ -17,7 +17,9 @@ fn format_cell_text(
     cells: &[TerminalCell],
     annotations: Option<&RowAnnotations>,
     margin_gap: Option<usize>,
+    copy_suffix: Option<usize>,
 ) -> usize {
+    let cells = &cells[..copy_suffix.unwrap_or(cells.len())];
     text.clear();
     let mut written_space_end = 0;
     for (column, cell) in cells.iter().enumerate() {
@@ -43,16 +45,17 @@ fn format_streamed_archive_row<'a>(
     let mut physical_end = 0;
     let mut written_space_end = 0;
     let gap = line.synthetic_margin_gap();
+    let copy_end = line.synthetic_copy_suffix_start().unwrap_or(line.columns());
     let mut annotations = annotations.peekable();
     line.visit_text_runs(|run| {
-        let columns = run.column..run.column + run.count;
+        let columns = run.column.min(copy_end)..(run.column + run.count).min(copy_end);
         physical_end = columns.end;
         if annotations
             .peek()
             .is_none_or(|&(column, _)| column >= columns.end)
         {
             let count =
-                run.count - usize::from(gap.is_some_and(|column| columns.contains(&column)));
+                columns.len() - usize::from(gap.is_some_and(|column| columns.contains(&column)));
             if !run.wide_continuation && count > 0 {
                 if count == 1 {
                     text.push(run.character);
@@ -80,7 +83,7 @@ fn format_streamed_archive_row<'a>(
             }
         }
     });
-    let content_columns = line.columns() - usize::from(gap.is_some());
+    let content_columns = copy_end - usize::from(gap.is_some_and(|gap| gap < copy_end));
     // Compression may omit a trailing blank cell with a combining mark.
     for (column, cluster) in annotations.take_while(|&(at, _)| at < content_columns) {
         text.extend(std::iter::repeat_n(' ', column - physical_end));
@@ -96,12 +99,16 @@ fn format_archive_row<'a>(line: &'a ScrollbackLine, text: &'a mut String) -> (&'
     let annotations = line.row_annotations().filter(|row| row.has_text());
     let (end, trailing) = match (line.content(), annotations) {
         (ScrollbackContent::Plain(text, trailing), None)
-            if line.synthetic_margin_gap().is_none() =>
+            if line.synthetic_margin_gap().is_none()
+                && line.synthetic_copy_suffix_start().is_none() =>
         {
             // Plain compression puts unprinted terminal padding in trailing.
             return (text, usize::from(trailing));
         }
-        (ScrollbackContent::Encoded(bytes), None) if line.synthetic_margin_gap().is_none() => {
+        (ScrollbackContent::Encoded(bytes), None)
+            if line.synthetic_margin_gap().is_none()
+                && line.synthetic_copy_suffix_start().is_none() =>
+        {
             if let Some(copy) = line.compact_copy_text(bytes) {
                 return copy;
             }
@@ -201,6 +208,7 @@ impl Terminal {
                         annotations: line.row_annotations().cloned(),
                         hyperlink_ids: None,
                         synthetic_gap: line.synthetic_margin_gap(),
+                        synthetic_copy_suffix: line.synthetic_copy_suffix_start(),
                     }
                 } else {
                     let index = (row - history.end) as usize;
@@ -213,6 +221,7 @@ impl Terminal {
                         annotations: grid.row_annotations(index).cloned(),
                         hyperlink_ids: None,
                         synthetic_gap: grid.synthetic_margin_gap(index),
+                        synthetic_copy_suffix: grid.synthetic_copy_suffix_start(index),
                     }
                 }
             })
@@ -274,6 +283,7 @@ impl Terminal {
                 &grid[row],
                 grid.row_annotations(row).map(Arc::as_ref),
                 grid.synthetic_margin_gap(row),
+                grid.synthetic_copy_suffix_start(row),
             );
             finish_row(
                 &row_text[..end],
@@ -591,6 +601,7 @@ impl<'a> HistoryReader<'a> {
                     annotations: None,
                     hyperlink_ids: None,
                     synthetic_gap: None,
+                    synthetic_copy_suffix: None,
                 };
             }
         }
@@ -609,6 +620,7 @@ impl<'a> HistoryReader<'a> {
                 annotations: None,
                 hyperlink_ids: None,
                 synthetic_gap: None,
+                synthetic_copy_suffix: None,
             };
         }
         let cells = &mut self.projected;
@@ -646,6 +658,7 @@ impl<'a> HistoryReader<'a> {
                         annotations: None,
                         hyperlink_ids: None,
                         synthetic_gap: None,
+                        synthetic_copy_suffix: None,
                     };
                 }
                 if target_start == 0 {
@@ -735,6 +748,7 @@ impl<'a> HistoryReader<'a> {
             annotations: (!annotations.is_empty()).then(|| Arc::new(annotations)),
             hyperlink_ids: None,
             synthetic_gap: None,
+            synthetic_copy_suffix: None,
         }
     }
 }

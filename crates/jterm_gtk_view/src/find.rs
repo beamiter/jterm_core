@@ -140,7 +140,11 @@ impl FindWindow {
         let mut gap = None;
         let mut content_end = start;
         let margin_gap = source.margin_gap();
+        let suffix_start = source.synthetic_copy_suffix_start();
         for (column, cell) in row.cells.iter().enumerate() {
+            if suffix_start.is_some_and(|start| column >= start) {
+                break;
+            }
             if cell.flags.wide_continuation() {
                 continue;
             }
@@ -423,4 +427,32 @@ fn transcript_find_keeps_a_wrapped_match_across_the_viewport_boundary() {
             .sum::<usize>(),
         1
     );
+}
+
+#[cfg(test)]
+#[test]
+fn screen_find_omits_known_resize_padding_and_keeps_visual_offsets() {
+    let mut terminal = Terminal::new(2, 5).unwrap();
+    terminal.enable_grapheme_clusters();
+    terminal.feed("\x1b[?1049h中abc".as_bytes()).unwrap();
+    terminal.resize(2, 10).unwrap();
+    terminal.feed(b"de").unwrap();
+    let frame = terminal.frame().unwrap();
+    assert_eq!(frame.synthetic_copy_suffix_start(0), Some(5));
+    let snapshot = capture(
+        &terminal,
+        Weak::new(),
+        FindRegion::Screen,
+        None,
+        4096,
+        &mut || false,
+    )
+    .unwrap();
+    let window = &snapshot.windows[0];
+    assert!(window.text().starts_with("中abcde"));
+    let prefix = window.match_at(0.."中abc".len()).unwrap();
+    assert_eq!(prefix.start, FindPoint { row: 0, offset: 0 });
+    assert_eq!(prefix.end, FindPoint { row: 0, offset: 4 });
+    let joined = window.match_at(0.."中abcde".len()).unwrap();
+    assert_eq!(joined.end, FindPoint { row: 1, offset: 2 });
 }

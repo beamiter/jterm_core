@@ -84,6 +84,14 @@ pub enum WrapMargin {
     Resized,
 }
 
+// Certified blanks allocated by physical alternate width growth. Kept apart
+// from cell flags: identical real spaces must retain their copy meaning.
+#[derive(Clone, Debug)]
+struct CopyPadding {
+    growth_start: usize,
+    cells: Vec<bool>,
+}
+
 /// Reversible footprint of a glyph whose presentation can change as bytes arrive.
 pub(crate) struct PrintCheckpoint {
     cols: Range<usize>,
@@ -92,6 +100,7 @@ pub(crate) struct PrintCheckpoint {
     annotations: Option<Arc<RowAnnotations>>,
     margin_origin: MarginOrigin,
     resized_wrap: Option<usize>,
+    copy_padding: Option<Arc<CopyPadding>>,
 }
 
 pub(crate) struct WrapCheckpoint {
@@ -247,6 +256,7 @@ pub struct TerminalGrid {
     margin_origin: Vec<MarginOrigin>,
     // Some(n) records a resized wrap source with n fully rewritten prefix cells.
     resized_wrap_boundaries: Vec<Option<usize>>,
+    copy_padding: Vec<Option<Arc<CopyPadding>>>,
     // Allocate the row table on first colored output, and allocate cells only
     // for rows with explicit decoration. The base cell stays 16 bytes.
     underline_colors: Vec<Option<Vec<Color>>>,
@@ -271,6 +281,7 @@ impl TerminalGrid {
             identity_revision: 1,
             margin_origin: vec![MarginOrigin::VirginDefault; rows],
             resized_wrap_boundaries: Vec::new(),
+            copy_padding: Vec::new(),
             underline_colors: Vec::new(),
             annotations: Vec::new(),
             capture_revision: 0,
@@ -369,6 +380,7 @@ impl TerminalGrid {
         self.row_changes.fill(self.capture_revision);
         self.last_row_change = self.capture_revision;
         self.margin_origin.fill(MarginOrigin::Unknown);
+        self.copy_padding.clear();
         for rewritten in self.resized_wrap_boundaries.iter_mut().flatten() {
             *rewritten = 0;
         }
@@ -414,6 +426,7 @@ impl TerminalGrid {
     #[inline]
     pub fn get_mut(&mut self, row: usize, col: usize) -> &mut TerminalCell {
         self.mark_row_changed(row);
+        self.clear_copy_padding(row, col..col + 1);
         if col == self.cols.saturating_sub(1) {
             self.margin_origin[row] = MarginOrigin::Unknown;
         }
@@ -522,6 +535,7 @@ impl TerminalGrid {
             annotations: self.row_annotations(row).cloned(),
             margin_origin: self.margin_origin[row],
             resized_wrap: self.resized_wrap_boundaries.get(row).copied().flatten(),
+            copy_padding: self.copy_padding.get(row).cloned().flatten(),
         }
     }
 
@@ -541,6 +555,9 @@ impl TerminalGrid {
             *slot = checkpoint.annotations;
         }
         self.margin_origin[row] = checkpoint.margin_origin;
+        if let Some(slot) = self.copy_padding.get_mut(row) {
+            *slot = checkpoint.copy_padding;
+        }
         if let Some(resized) = self.resized_wrap_boundaries.get_mut(row) {
             *resized = checkpoint.resized_wrap;
         }
@@ -721,6 +738,112 @@ impl TerminalGrid {
         };
     }
 
+    /// Exclusive copy endpoint of a certified, newly allocated blank suffix.
+    pub(crate) fn synthetic_copy_suffix_start(&self, row: usize) -> Option<usize> {
+        if self.row_wrapped.get(row) != Some(&true) {
+            return None;
+        }
+        let padding = self.copy_padding.get(row)?.as_deref()?;
+        let end = padding
+            .cells
+            .iter()
+            .rposition(|&synthetic| !synthetic)
+            .map_or(0, |col| col + 1);
+        if end >= self.cols {
+            return None;
+        }
+        // Certification never hides text, hyperlinks, rendition decoration or
+        // annotations, including image slices revealed by later width growth.
+        if self[row][end..].iter().any(|cell| {
+            cell.character != ' '
+                || cell.flags.wide()
+                || cell.flags.wide_continuation()
+                || cell.flags.underline() != UnderlineStyle::None
+                || cell.flags.strikethrough()
+                || cell.flags.overline()
+                || !cell.hyperlink_id.is_none()
+        }) || self
+            .underline_colors(row)
+            .get(end..)
+            .is_some_and(|colors| colors.iter().any(|color| *color != Color::Default))
+            || self.row_annotations(row).is_some_and(|annotations| {
+                annotations.texts().any(|(col, _)| col >= end)
+                    || annotations.images().any(|(col, image, _)| {
+                        col < self.cols && col + usize::from(image.columns()) > end
+                    })
+            })
+        {
+            return None;
+        }
+        Some(end)
+    }
+
+    pub(crate) fn copy_suffixes(&self) -> Option<Arc<[Option<usize>]>> {
+        if self.copy_padding.is_empty() {
+            return None;
+        }
+        let suffixes: Vec<_> = (0..self.rows)
+            .map(|row| self.synthetic_copy_suffix_start(row))
+            .collect();
+        suffixes
+            .iter()
+            .any(Option::is_some)
+            .then(|| suffixes.into())
+    }
+
+    fn clear_copy_padding(&mut self, row: usize, columns: Range<usize>) {
+        if let Some(Some(padding)) = self.copy_padding.get_mut(row) {
+            Arc::make_mut(padding).cells[columns].fill(false);
+        }
+    }
+
+    fn shifted_copy_padding(
+        &self,
+        row: usize,
+        columns: Range<usize>,
+        count: usize,
+        insert: bool,
+    ) -> Option<Arc<CopyPadding>> {
+        let mut padding = self.copy_padding.get(row)?.as_deref()?.clone();
+        let count = count.min(columns.len());
+        let (start, end) = (columns.start, columns.end);
+        if insert {
+            padding.cells.copy_within(start..end - count, start + count);
+            padding.cells[start..start + count].fill(false);
+        } else {
+            padding.cells.copy_within(start + count..end, start);
+            for col in end - count..end {
+                padding.cells[col] = col >= padding.growth_start;
+            }
+        }
+        Some(Arc::new(padding))
+    }
+
+    fn restore_copy_padding(&mut self, row: usize, padding: Option<Arc<CopyPadding>>) {
+        if let Some(slot) = self.copy_padding.get_mut(row) {
+            *slot = padding;
+        }
+    }
+
+    // Called only for retained Hosted alternate rows after physical resize.
+    pub(crate) fn certify_width_growth_padding(&mut self, old_cols: usize, retained_rows: usize) {
+        if old_cols >= self.cols {
+            return;
+        }
+        self.copy_padding.resize(self.rows, None);
+        for row in 0..retained_rows.min(self.rows) {
+            let slot = self.copy_padding[row].get_or_insert_with(|| {
+                Arc::new(CopyPadding {
+                    growth_start: old_cols,
+                    cells: vec![false; self.cols],
+                })
+            });
+            let padding = Arc::make_mut(slot);
+            padding.growth_start = padding.growth_start.min(old_cols);
+            padding.cells[old_cols..].fill(true);
+        }
+    }
+
     pub(crate) fn synthetic_margin_gap(&self, row: usize) -> Option<usize> {
         (self.row_wrapped[row] && matches!(self.margin_origin[row], MarginOrigin::WideGap))
             .then(|| self.cols - 1)
@@ -732,6 +855,7 @@ impl TerminalGrid {
         cols: std::ops::Range<usize>,
     ) -> &mut [TerminalCell] {
         self.mark_row_changed(row);
+        self.clear_copy_padding(row, cols.clone());
         if cols.end == self.cols && !cols.is_empty() {
             self.margin_origin[row] = MarginOrigin::Unknown;
         }
@@ -1015,6 +1139,12 @@ impl TerminalGrid {
             self.row_annotations(row).cloned(),
         );
         line.set_raw_row_id(self.row_id(row));
+        if let Some(start) = self
+            .synthetic_copy_suffix_start(row)
+            .and_then(|col| u16::try_from(col).ok())
+        {
+            line.data.set_copy_suffix(start);
+        }
         match self.wrap_margin(row) {
             WrapMargin::SyntheticGap if allow_margin => line.set_synthetic_margin_gap(true),
             WrapMargin::Resized => line.mark_uncertain_reference_boundary(),
@@ -1335,6 +1465,7 @@ impl TerminalGrid {
         }
         let mut scratch = RectangularCopyScratch::default();
         let copy = |grid: &mut Self, source, target, scratch: &mut RectangularCopyScratch| {
+            let copy_padding = grid.copy_padding.get(source).cloned().flatten();
             grid.copy_rectangular_row_impl(
                 source,
                 columns.clone(),
@@ -1343,6 +1474,18 @@ impl TerminalGrid {
                 scratch,
                 RectangularCopyMode::Cells(None),
             );
+            if let Some(source) = copy_padding {
+                grid.copy_padding.resize(grid.rows, None);
+                let destination = grid.copy_padding[target].get_or_insert_with(|| {
+                    Arc::new(CopyPadding {
+                        growth_start: source.growth_start,
+                        cells: vec![false; grid.cols],
+                    })
+                });
+                let destination = Arc::make_mut(destination);
+                destination.growth_start = destination.growth_start.min(source.growth_start);
+                destination.cells[columns.clone()].copy_from_slice(&source.cells[columns.clone()]);
+            }
         };
         match direction {
             RegionDirection::Up => {
@@ -1392,6 +1535,7 @@ impl TerminalGrid {
             return None;
         }
         let count = count.min(columns.len());
+        let copy_padding = self.shifted_copy_padding(row, columns.clone(), count, insert);
         let affected = self.expanded_wide_span(row, columns.clone());
         let (source, target, blanks) = if insert {
             (
@@ -1426,6 +1570,7 @@ impl TerminalGrid {
         if !preserve_wrap {
             self.row_wrapped[row] = false;
         }
+        self.restore_copy_padding(row, copy_padding);
         self.margin_origin[row] = MarginOrigin::Unknown;
         Some(affected)
     }
@@ -1451,6 +1596,9 @@ impl TerminalGrid {
         }
         if !self.resized_wrap_boundaries.is_empty() {
             self.resized_wrap_boundaries[rows.clone()].fill(None);
+        }
+        if !self.copy_padding.is_empty() {
+            self.copy_padding[rows.clone()].fill(None);
         }
         self.margin_origin[rows].fill(Self::new_margin_origin(blank));
     }
@@ -1521,6 +1669,13 @@ impl TerminalGrid {
         }
         if count < height && !self.annotations.is_empty() {
             let rows = &mut self.annotations[top..end];
+            match direction {
+                RegionDirection::Up => rows.rotate_left(count),
+                RegionDirection::Down => rows.rotate_right(count),
+            }
+        }
+        if count < height && !self.copy_padding.is_empty() {
+            let rows = &mut self.copy_padding[top..end];
             match direction {
                 RegionDirection::Up => rows.rotate_left(count),
                 RegionDirection::Down => rows.rotate_right(count),
@@ -1603,6 +1758,7 @@ impl TerminalGrid {
         if row >= self.rows || col >= self.cols {
             return;
         }
+        let copy_padding = self.shifted_copy_padding(row, col..self.cols, 1, true);
         self.invalidate_resized_wrap_rewrite(row);
         self.mark_row_changed(row);
         self.margin_origin[row] = MarginOrigin::Unknown;
@@ -1613,6 +1769,7 @@ impl TerminalGrid {
         self.shift_underline_colors(row, col, 1, true);
         let cols = self.cols;
         self.edit_annotations(row, |line| line.insert_columns(col, 1, cols));
+        self.restore_copy_padding(row, copy_padding);
     }
 
     /// 删除行内指定列的cell，右侧cell左移，末尾补blank
@@ -1620,6 +1777,7 @@ impl TerminalGrid {
         if row >= self.rows || col >= self.cols {
             return;
         }
+        let copy_padding = self.shifted_copy_padding(row, col..self.cols, 1, false);
         self.invalidate_resized_wrap_rewrite(row);
         self.mark_row_changed(row);
         self.margin_origin[row] = MarginOrigin::Unknown;
@@ -1630,6 +1788,7 @@ impl TerminalGrid {
         self.cells[start + self.cols - 1] = TerminalCell::default();
         self.shift_underline_colors(row, col, 1, false);
         self.edit_annotations(row, |line| line.delete_columns(col, 1));
+        self.restore_copy_padding(row, copy_padding);
     }
 
     /// Clear a double-width character left holding only its lead half at the
@@ -1722,6 +1881,7 @@ impl TerminalGrid {
                 self.erase_wide_pair_touching(row, col, blank);
             }
         }
+        let copy_padding = self.shifted_copy_padding(row, col..self.cols, count, true);
         self.invalidate_resized_wrap_rewrite(row);
         let line = self.row_cells_mut(row, col..self.cols);
         line.copy_within(..line.len() - count, count);
@@ -1730,6 +1890,7 @@ impl TerminalGrid {
         let cols = self.cols;
         self.edit_annotations(row, |line| line.insert_columns(col, count, cols));
         self.clear_dangling_wide_at_row_end(row, blank);
+        self.restore_copy_padding(row, copy_padding);
         true
     }
 
@@ -1755,6 +1916,7 @@ impl TerminalGrid {
                 self.erase_wide_pair_touching(row, col + count, blank);
             }
         }
+        let copy_padding = self.shifted_copy_padding(row, col..self.cols, count, false);
         self.invalidate_resized_wrap_rewrite(row);
         let line = self.row_cells_mut(row, col..self.cols);
         line.copy_within(count.., 0);
@@ -1762,6 +1924,7 @@ impl TerminalGrid {
         line[retained..].fill(blank);
         self.shift_underline_colors(row, col, count, false);
         self.edit_annotations(row, |line| line.delete_columns(col, count));
+        self.restore_copy_padding(row, copy_padding);
         true
     }
 
@@ -1825,6 +1988,12 @@ impl TerminalGrid {
             self.scroll_origins_revision = 0;
         }
         let width_changed = self.cols != new_cols;
+        if !self.copy_padding.is_empty() {
+            self.copy_padding.resize(new_rows, None);
+            for padding in self.copy_padding.iter_mut().flatten() {
+                Arc::make_mut(padding).cells.resize(new_cols, false);
+            }
+        }
         let mut new_cells = vec![default_cell; new_rows * new_cols];
         let copy_rows = self.rows.min(new_rows);
         let copy_cols = self.cols.min(new_cols);
@@ -1972,6 +2141,7 @@ impl std::ops::IndexMut<usize> for TerminalGrid {
     fn index_mut(&mut self, row: usize) -> &mut [TerminalCell] {
         self.mark_row_changed(row);
         self.invalidate_resized_wrap_rewrite(row);
+        self.clear_copy_padding(row, 0..self.cols);
         self.margin_origin[row] = MarginOrigin::Unknown;
         if let Some(colors) = self.underline_colors.get_mut(row) {
             *colors = None;
@@ -2701,6 +2871,14 @@ enum CompressedLineData {
     InlinePlain(inline_plain::Text, u16),
     Encoded(Box<[u8]>),
     Decorated(Box<DecoratedLineData>),
+    CopySuffix(Box<CopySuffixLineData>),
+}
+
+// Rare physical-growth copy metadata must not enlarge every archived row.
+#[derive(Clone, Debug)]
+struct CopySuffixLineData {
+    base: CompressedLineData,
+    start: u16,
 }
 
 #[derive(Clone, Debug)]
@@ -2711,6 +2889,25 @@ struct DecoratedLineData {
 }
 
 impl CompressedLineData {
+    fn set_copy_suffix(&mut self, start: u16) {
+        match self {
+            Self::Decorated(data) => data.base.set_copy_suffix(start),
+            Self::CopySuffix(data) => data.start = start,
+            _ => {
+                let base = std::mem::replace(self, Self::Encoded(Box::default()));
+                *self = Self::CopySuffix(Box::new(CopySuffixLineData { base, start }));
+            }
+        }
+    }
+
+    fn copy_suffix_start(&self) -> Option<usize> {
+        match self {
+            Self::Decorated(data) => data.base.copy_suffix_start(),
+            Self::CopySuffix(data) => Some(usize::from(data.start)),
+            _ => None,
+        }
+    }
+
     fn plain(cells: &[TerminalCell], trailing: u16, ascii: bool) -> Self {
         if let Some(inline) = inline_plain::Text::from_cells(cells, ascii) {
             return Self::InlinePlain(inline, trailing);
@@ -2732,6 +2929,7 @@ impl CompressedLineData {
             Self::InlinePlain(text, trailing) => ScrollbackContent::Plain(text.as_str(), *trailing),
             Self::Encoded(bytes) => ScrollbackContent::Encoded(bytes),
             Self::Decorated(data) => data.base.content(),
+            Self::CopySuffix(data) => data.base.content(),
         }
     }
 
@@ -2740,6 +2938,7 @@ impl CompressedLineData {
             Self::Plain(text, _) => text.capacity(),
             Self::InlinePlain(..) => 0,
             Self::Encoded(bytes) => bytes.len(),
+            Self::CopySuffix(data) => size_of::<CopySuffixLineData>() + data.base.heap_bytes(),
             Self::Decorated(data) => {
                 size_of::<DecoratedLineData>()
                     + data.base.heap_bytes()
@@ -3096,6 +3295,12 @@ impl ScrollbackLine {
         }
     }
 
+    pub(crate) fn synthetic_copy_suffix_start(&self) -> Option<usize> {
+        self.is_wrapped
+            .then(|| self.data.copy_suffix_start())
+            .flatten()
+    }
+
     /// Physical column certified as a synthetic early-wide-wrap gap.
     /// Unlike the projection reflow estimate, no visible-cell heuristic is used.
     pub fn synthetic_margin_gap(&self) -> Option<usize> {
@@ -3117,10 +3322,12 @@ impl ScrollbackLine {
         let drawn_end = words.split_last().map_or(0, |(last, preceding)| {
             preceding.len() * u16::BITS as usize + (u16::BITS - last.leading_zeros()) as usize
         });
-        paint_end.max(drawn_end).min(
-            self.synthetic_margin_gap()
-                .unwrap_or_else(|| self.columns()),
-        )
+        paint_end
+            .max(drawn_end)
+            .min(self.synthetic_copy_suffix_start().unwrap_or_else(|| {
+                self.synthetic_margin_gap()
+                    .unwrap_or_else(|| self.columns())
+            }))
     }
 
     /// A file reference may cross this unresolved margin, including one
@@ -6057,4 +6264,101 @@ fn combined_basic_underline_round_trips_archives_without_margin_gap_aliasing() {
         ScrollbackLine::decode_flags(7 << 2).underline(),
         UnderlineStyle::None
     );
+}
+
+#[cfg(test)]
+mod growth_copy_padding_tests {
+    use super::*;
+
+    fn padded() -> TerminalGrid {
+        let mut grid = TerminalGrid::new(3, 8);
+        grid.resize(3, 10, TerminalCell::default());
+        grid.certify_width_growth_padding(8, 3);
+        grid.row_wrapped[0] = true;
+        grid
+    }
+
+    #[test]
+    fn certified_padding_rolls_back_and_archives_without_cell_changes() {
+        let mut grid = padded();
+        let before = grid[0].to_vec();
+        let checkpoint = grid.checkpoint_print(0, 8, 1, false);
+        *grid.get_mut(0, 8) = TerminalCell::default();
+        assert_eq!(grid.synthetic_copy_suffix_start(0), Some(9));
+        grid.restore_print(0, checkpoint);
+        assert_eq!(grid.synthetic_copy_suffix_start(0), Some(8));
+        assert_eq!(grid[0].to_vec(), before);
+        for compact in [false, true] {
+            let mut scratch = Vec::new();
+            let line = if compact {
+                grid.archive_row_compact(0, true, &mut scratch)
+            } else {
+                grid.archive_row(0, true, &mut scratch)
+            };
+            assert_eq!(line.synthetic_copy_suffix_start(), Some(8));
+            assert_eq!(line.decompress(), before);
+            assert_eq!(crate::history_reflow::source_columns(&line), 8);
+        }
+    }
+
+    #[test]
+    fn rare_archive_suffix_preserves_existing_decoration_payloads() {
+        let mut grid = padded();
+        grid.set_underline_color(0, 1..3, Color::Red);
+        grid.set_cluster_text(0, 1, " \u{301}");
+        for compact in [false, true] {
+            let mut scratch = Vec::new();
+            let line = if compact {
+                grid.archive_row_compact(0, true, &mut scratch)
+            } else {
+                grid.archive_row(0, true, &mut scratch)
+            };
+            assert_eq!(line.synthetic_copy_suffix_start(), Some(8));
+            assert_eq!(line.row_annotations().unwrap().text(1), Some(" \u{301}"));
+            assert_eq!(
+                line.underline_color_runs(),
+                &[UnderlineColorRun {
+                    start: 1,
+                    end: 3,
+                    color: Color::Red,
+                }]
+            );
+            assert!(matches!(&line.data, CompressedLineData::Decorated(data)
+                if matches!(data.base, CompressedLineData::CopySuffix(_))));
+            assert!(
+                line.retained_bytes()
+                    >= size_of::<ScrollbackLine>() + size_of::<CopySuffixLineData>()
+            );
+        }
+    }
+
+    #[test]
+    fn row_moves_preserve_source_identity_and_padding_but_new_rows_do_not_inherit_it() {
+        let mut grid = padded();
+        grid.row_ids_mut()[0] = RawRowId::new(901);
+        let source_id = grid.row_id(0);
+        grid.shift_rows(
+            RegionDirection::Down,
+            0..=2,
+            1,
+            TerminalCell::default(),
+            RegionWrapPolicy::MoveWithRows,
+            || RawRowId::UNTRACKED,
+        );
+        assert_eq!(grid.row_id(1), source_id);
+        assert_eq!(grid.synthetic_copy_suffix_start(1), Some(8));
+        grid.row_wrapped[0] = true;
+        assert_eq!(grid.synthetic_copy_suffix_start(0), None);
+    }
+
+    #[test]
+    fn decorations_and_annotation_overlap_cannot_authorize_a_hidden_suffix() {
+        let mut grid = padded();
+        grid.set_underline_color(0, 9..10, Color::Indexed(2));
+        assert_eq!(grid.synthetic_copy_suffix_start(0), None);
+        grid.set_underline_color(0, 9..10, Color::Default);
+        assert_eq!(grid.synthetic_copy_suffix_start(0), Some(8));
+        grid.set_cluster_text(0, 8, " \u{301}");
+        assert_eq!(grid.synthetic_copy_suffix_start(0), None);
+    }
 }

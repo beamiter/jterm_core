@@ -132,7 +132,7 @@ fn width_growth_keeps_saved_alternate_coordinates_and_hidden_primary_document() 
 }
 
 #[test]
-fn old_edge_wrap_after_growth_keeps_the_existing_physical_transcript_geometry() {
+fn old_edge_wrap_after_growth_omits_certified_new_padding_from_transcript() {
     let mut terminal = Terminal::new(4, 8).unwrap();
     terminal.enable_primary_reflow();
     terminal.feed(b"\x1b[?1049hABCDEFGH").unwrap();
@@ -140,8 +140,7 @@ fn old_edge_wrap_after_growth_keeps_the_existing_physical_transcript_geometry() 
     terminal.feed(b"X").unwrap();
     let mut text = Vec::new();
     terminal.write_retained_text(&mut text).unwrap();
-    // Xterm copies ABCDEFGHX here. Core retains the new physical columns
-    // before a soft seam; its single-cell wide-gap proof cannot encode this
-    // two-column resized suffix. This patch fixes cursor/latch, not copy policy.
-    assert_eq!(text, b"ABCDEFGH  X");
+    // Only text projection omits the certified allocation. The frame retains
+    // all ten physical columns for painting and cursor addressing.
+    assert_eq!(text, b"ABCDEFGHX");
 }

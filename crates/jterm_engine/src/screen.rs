@@ -1617,6 +1617,10 @@ impl ScreenState {
         self.grid.scroll_up_by(transfer_top, blank);
         self.cursor_row -= transfer_top;
         self.grid.resize(rows, cols, blank);
+        if self.is_hosted && self.use_alt_buffer && cols > old_cols {
+            self.grid
+                .certify_width_growth_padding(old_cols, old_rows - transfer_top);
+        }
         self.alt_grid.resize(rows, cols, hidden_blank);
         for id in self
             .grid

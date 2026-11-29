@@ -2895,6 +2895,7 @@ fn bounded_history_text_counts_committed_bytes_and_defers_soft_wrap_padding() {
         annotations: None,
         hyperlink_ids: None,
         synthetic_gap: None,
+        synthetic_copy_suffix: None,
     };
     let copy = |rows: &[HistoryCopyRow], limit| {
         let reference = extract_selection_bounded::<true, true, false>(
@@ -3730,4 +3731,30 @@ fn alternate_width_growth_keeps_retained_source_row_identities() {
             assert_eq!(terminal.vt.screen.grid.row_ids(), &old[first..]);
         }
     }
+}
+
+#[test]
+fn certified_growth_suffix_survives_history_copy_projection_and_offsets() {
+    let mut terminal = Terminal::new(4, 8).unwrap();
+    terminal.feed(b"\x1b[?1049hABCDEFGH").unwrap();
+    terminal.resize(4, 10).unwrap();
+    terminal.feed(b"X").unwrap();
+    let line = terminal
+        .vt
+        .screen
+        .grid
+        .archive_row_compact(0, true, &mut Vec::new());
+    let source = HistoryCopyRow::from_line(&line, &mut Vec::new());
+    // Exercise immutable history delivery without admitting alternate content
+    // to the terminal's primary history store.
+    let page = terminal
+        .make_history_page::<true>(0, 1, Arc::from([source]), false, None)
+        .unwrap()
+        .unwrap();
+    assert_eq!(page.synthetic_copy_suffix_start(0), Some(8));
+    assert_eq!(page.row(0).unwrap().cells.len(), 10);
+    assert_eq!(page.selection_text(0, 0, 1, 0).unwrap(), "ABCDEFGH");
+    let offsets = page.copy_offsets_utf16().unwrap();
+    assert_eq!(&offsets[0][8..], &[8, 8, 8]);
+    assert_eq!(terminal.history_rows(), 0);
 }

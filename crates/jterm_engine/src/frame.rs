@@ -109,6 +109,7 @@ pub struct CellFrame {
     cursor_blink: bool,
     reverse_video: bool,
     wrap_provenance: WrapProvenance,
+    copy_suffixes: Option<Arc<[Option<usize>]>>,
     underline_colors: Option<UnderlineRows>,
     hyperlinks: Option<HyperlinkResources>,
     annotations: Option<AnnotationRows>,
@@ -336,6 +337,7 @@ pub struct Delta {
     cursor_blink: Option<bool>,
     reverse_video: Option<bool>,
     wrap_provenance: Option<WrapProvenance>,
+    copy_suffixes: Option<Option<Arc<[Option<usize>]>>>,
     underline_colors: Vec<(usize, Arc<[UnderlineColorRun]>)>,
     hyperlinks: HyperlinkDelta,
     paint_colors: Option<Option<Arc<ColorState>>>,
@@ -359,6 +361,7 @@ impl Delta {
             cursor_blink: None,
             reverse_video: None,
             wrap_provenance: None,
+            copy_suffixes: None,
             underline_colors: Vec::new(),
             hyperlinks: HyperlinkDelta::Inherit,
             paint_colors: None,
@@ -439,12 +442,29 @@ impl CellFrame {
             cursor_blink: false,
             reverse_video: false,
             wrap_provenance: WrapProvenance::default(),
+            copy_suffixes: None,
             underline_colors,
             hyperlinks: None,
             paint_colors: None,
             annotations: None,
         })
     }
+    /// Exclusive physical copy endpoint of a certified synthetic blank suffix.
+    /// Pixels and physical column addressing remain unchanged.
+    pub fn synthetic_copy_suffix_start(&self, row: usize) -> Option<usize> {
+        self.rows.get(row).filter(|line| line.wrapped)?;
+        self.copy_suffixes.as_ref()?.get(row).copied().flatten()
+    }
+
+    pub(crate) fn with_copy_suffixes(mut self, suffixes: Option<Arc<[Option<usize>]>>) -> Self {
+        self.copy_suffixes = suffixes;
+        self
+    }
+
+    pub(crate) fn copy_suffixes(&self) -> Option<&[Option<usize>]> {
+        self.copy_suffixes.as_deref()
+    }
+
     pub(crate) fn with_wrap_provenance(mut self, provenance: WrapProvenance) -> Self {
         self.wrap_provenance = provenance;
         self
@@ -583,6 +603,7 @@ impl CellFrame {
             cursor_blink: self.cursor_blink,
             reverse_video: self.reverse_video,
             wrap_provenance: self.wrap_provenance,
+            copy_suffixes: self.copy_suffixes.clone(),
             underline_colors: self.shared_underline_rows(),
             hyperlinks: self.shared_hyperlinks(),
             annotations: self.shared_annotations(),
@@ -741,6 +762,7 @@ impl CellFrame {
         delta.cursor_blink = Some(next.cursor_blink);
         delta.reverse_video = Some(next.reverse_video);
         delta.wrap_provenance = Some(next.wrap_provenance);
+        delta.copy_suffixes = Some(next.copy_suffixes.clone());
         if self.shares_paint_rows(next) {
             return Ok(delta);
         }
@@ -812,6 +834,7 @@ impl CellFrame {
     fn shares_paint_rows(&self, next: &Self) -> bool {
         Arc::ptr_eq(&self.rows, &next.rows)
             && self.wrap_provenance == next.wrap_provenance
+            && self.copy_suffixes == next.copy_suffixes
             && same_shared_table(&self.underline_colors, &next.underline_colors)
             && same_shared_table(&self.annotations, &next.annotations)
     }
@@ -828,6 +851,8 @@ impl CellFrame {
             .enumerate()
             .filter(move |(index, (before, after))| {
                 before != after
+                    || self.synthetic_copy_suffix_start(*index)
+                        != next.synthetic_copy_suffix_start(*index)
                     || (*index < u128::BITS as usize && changed_margins & (1 << index) != 0)
                     || (!same_underlines
                         && !same_underline_runs(
@@ -904,6 +929,18 @@ impl CellFrame {
         }) {
             return Err(Error::Bounds);
         }
+        let copy_suffixes = delta.copy_suffixes.clone().unwrap_or_else(|| {
+            self.copy_suffixes.as_ref().and_then(|suffixes| {
+                let mut suffixes = suffixes.to_vec();
+                for (row, _) in &delta.rows {
+                    suffixes[*row] = None;
+                }
+                suffixes
+                    .iter()
+                    .any(Option::is_some)
+                    .then(|| suffixes.into())
+            })
+        });
         let wrap_provenance = delta.wrap_provenance.unwrap_or_else(|| {
             let replaced = delta.rows.iter().fold(0, |mask, (row, _)| {
                 if *row < u128::BITS as usize {
@@ -997,6 +1034,7 @@ impl CellFrame {
             cursor_blink: delta.cursor_blink.unwrap_or(self.cursor_blink),
             reverse_video: delta.reverse_video.unwrap_or(self.reverse_video),
             wrap_provenance,
+            copy_suffixes,
             paint_colors: delta
                 .paint_colors
                 .as_ref()
@@ -1282,4 +1320,33 @@ fn dense_delta_prefix_keeps_later_gaps_and_mixed_row_metadata() {
         max_cells: 384,
     };
     assert_eq!(before.apply(&delta, limits).unwrap(), after);
+}
+
+#[cfg(test)]
+#[test]
+fn copy_endpoint_only_changes_are_published_without_mutating_base_pixels() {
+    let mut terminal = crate::terminal::Terminal::new(3, 8).unwrap();
+    terminal.feed(b"\x1b[?1049hABCDEFGH").unwrap();
+    terminal.resize(3, 10).unwrap();
+    terminal.feed(b"X").unwrap();
+    let before = terminal.frame().unwrap();
+    terminal.feed(b"\x1b[3;1H").unwrap();
+    let after = terminal
+        .frame()
+        .unwrap()
+        .with_copy_suffixes(Some(Arc::from([Some(9), None, None])));
+    assert_eq!(before.rows(), after.rows());
+    assert_eq!(before.changed_row_indices(&after).unwrap(), [0]);
+    let applied = before
+        .apply(
+            &before.delta_to(&after).unwrap(),
+            Limits {
+                max_rows: 3,
+                max_cols: 10,
+                max_cells: 30,
+            },
+        )
+        .unwrap();
+    assert_eq!(applied.synthetic_copy_suffix_start(0), Some(9));
+    assert_eq!(before.synthetic_copy_suffix_start(0), Some(8));
 }

@@ -559,6 +559,7 @@ pub(crate) struct HistoryCopyRow {
     pub(crate) hyperlink_ids: Option<Arc<[HyperlinkId]>>,
     // Physical addressing retains this slot. Only text extraction omits it.
     pub(crate) synthetic_gap: Option<usize>,
+    pub(crate) synthetic_copy_suffix: Option<usize>,
 }
 
 impl HistoryCopyRow {
@@ -574,6 +575,7 @@ impl HistoryCopyRow {
             annotations: line.row_annotations().cloned(),
             hyperlink_ids: None,
             synthetic_gap: line.synthetic_margin_gap(),
+            synthetic_copy_suffix: line.synthetic_copy_suffix_start(),
         }
     }
 
@@ -735,6 +737,7 @@ fn viewport_cache_serves_larger_windows_when_the_retention_budget_is_full() {
             annotations: None,
             hyperlink_ids: None,
             synthetic_gap: None,
+            synthetic_copy_suffix: None,
         }
     }
 
@@ -777,9 +780,10 @@ fn push_projected(
 
 pub(crate) fn source_columns(line: &ScrollbackLine) -> usize {
     if line.is_wrapped {
-        return line
-            .synthetic_margin_gap()
-            .unwrap_or_else(|| line.columns());
+        return line.synthetic_copy_suffix_start().unwrap_or_else(|| {
+            line.synthetic_margin_gap()
+                .unwrap_or_else(|| line.columns())
+        });
     }
     let underline_end = line
         .underline_color_runs()

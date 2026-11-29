@@ -198,6 +198,16 @@ impl HistoryPage {
         self.rows.get(index)?.synthetic_gap
     }
 
+    /// Exclusive physical copy endpoint of a certified synthetic blank suffix.
+    pub fn synthetic_copy_suffix_start(&self, row: usize) -> Option<usize> {
+        let source = self.rows.get(row)?;
+        source
+            .row
+            .wrapped
+            .then_some(source.synthetic_copy_suffix)
+            .flatten()
+    }
+
     /// The projected row contains text from an unproven wrap boundary.
     /// Pages without projected provenance and missing rows cannot authorize a hit.
     pub fn has_uncertain_reference_boundary(&self, index: usize) -> bool {
@@ -347,7 +357,12 @@ fn copy_page_offsets<const TRIM_PADDING: bool>(rows: &[HistoryCopyRow]) -> Vec<V
             } else {
                 None
             };
-            if cell.flags.wide_continuation() || source.synthetic_gap == Some(column) {
+            if cell.flags.wide_continuation()
+                || source.synthetic_gap == Some(column)
+                || source
+                    .synthetic_copy_suffix
+                    .is_some_and(|end| column >= end)
+            {
                 continue;
             }
             if let Some(cluster) = cluster {
@@ -507,6 +522,9 @@ fn append_materialized_copy_row(
     first_col: usize,
     last_col: usize,
 ) -> Option<usize> {
+    let last_col = source
+        .synthetic_copy_suffix
+        .map_or(last_col, |end| last_col.min(end).max(first_col));
     let cells = &source.row.cells[first_col..last_col];
     let gap = source.synthetic_gap;
     let mut printed_end = None;
@@ -627,7 +645,10 @@ fn extract_selection_bounded<
                     boundaries.push(units);
                 }
                 let col = first_col + offset;
-                if cell.flags.wide_continuation() || source.synthetic_gap == Some(col) {
+                if cell.flags.wide_continuation()
+                    || source.synthetic_gap == Some(col)
+                    || source.synthetic_copy_suffix.is_some_and(|end| col >= end)
+                {
                     continue;
                 }
                 if require_literal && cell.flags.tab_padding() {
@@ -3844,6 +3865,7 @@ impl Terminal {
         };
         let grid = &self.vt.screen.grid;
         let wrap_provenance = self.live_wrap_provenance();
+        let copy_suffixes = grid.copy_suffixes();
         let capture_row = |index| Row {
             cells: Arc::from(&grid[index][..]),
             wrapped: grid.row_wrapped[index],
@@ -3877,6 +3899,7 @@ impl Terminal {
                 && grid.captured_rows_unchanged_after(last_observation)
                 && same_wraps
                 && frame.wrap_provenance() == wrap_provenance
+                && frame.copy_suffixes() == copy_suffixes.as_deref()
         });
         if let Some(previous) = unchanged_paint {
             debug_assert!(previous.rows().iter().enumerate().all(|(row, old)| {
@@ -4034,7 +4057,8 @@ impl Terminal {
         )
         .map_err(|e| format!("{e:?}"))?
         .with_annotations(annotations)
-        .with_wrap_provenance(wrap_provenance);
+        .with_wrap_provenance(wrap_provenance)
+        .with_copy_suffixes(copy_suffixes);
         let hyperlinks = self
             .hyperlinks
             .as_ref()
@@ -4113,6 +4137,7 @@ mod offset_specialization_tests {
                         annotations: Some(Arc::new(annotations)),
                         hyperlink_ids: None,
                         synthetic_gap: (row % 2 == 0).then_some(10),
+                        synthetic_copy_suffix: None,
                     }
                 })
                 .collect();
@@ -4165,6 +4190,7 @@ mod offset_specialization_tests {
                 annotations: None,
                 hyperlink_ids: None,
                 synthetic_gap: None,
+                synthetic_copy_suffix: None,
             }];
             let expected = extract_selection::<true, true>(&rows, (0, 0), (1, 0), false, None);
             let actual = extract_selection::<false, true>(&rows, (0, 0), (1, 0), false, None);

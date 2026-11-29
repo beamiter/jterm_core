@@ -1,0 +1,148 @@
+use jterm_engine::terminal::Terminal;
+
+fn retained_text(terminal: &Terminal) -> String {
+    let mut text = Vec::new();
+    terminal.write_retained_text(&mut text).unwrap();
+    String::from_utf8(text).unwrap()
+}
+
+#[test]
+fn newly_allocated_suffix_has_exact_copy_occupancy_after_edits() {
+    // Independent xterm398 receipts: jterm-growth-padding/oracle.json. Explicit
+    // spaces and erased/inserted blanks are distinct from allocated padding.
+    let cases = [
+        ("ABCDEFGH", "", "ABCDEFGHX", Some(8)),
+        ("ABCDEF  ", "", "ABCDEF  X", Some(8)),
+        ("ABCDEF界", "", "ABCDEF界X", Some(8)),
+        ("ABCDEFGH", "\x1b[32;1;9;1;9$x", "ABCDEFGH X", Some(9)),
+        ("ABCDEFGH", "\x1b[90;1;9;1;9$x", "ABCDEFGHZX", Some(9)),
+        ("ABCDEFGH", "\x1b[90;1;8;1;8$x", "ABCDEFGZX", Some(8)),
+        ("ABCDEFGH", "\x1b[1;9;1;10$z", "ABCDEFGH  X", None),
+        ("ABCDEFGH", "\x1b7\x1b[X\x1b8", "ABCDEFG X", Some(8)),
+        ("ABCDEFGH", "\x1b7\x1b[9G\x1b[X\x1b8", "ABCDEFGH X", Some(9)),
+        ("ABCDEFGH", "\x1b7\x1b[9G\x1b[@\x1b8", "ABCDEFGH X", Some(9)),
+        ("ABCDEFGH", "\x1b7\x1b[9G\x1b[P\x1b8", "ABCDEFGHX", Some(8)),
+    ];
+    for (graphic, edit, expected, suffix) in cases {
+        for reflow in [false, true] {
+            for fragmented in [false, true] {
+                let mut terminal = Terminal::new(4, 8).unwrap();
+                terminal.enable_grapheme_clusters();
+                terminal.track_printed_spaces();
+                if reflow {
+                    terminal.enable_primary_reflow();
+                }
+                let setup = format!("\x1b[?1049h{graphic}");
+                feed(&mut terminal, setup.as_bytes(), fragmented);
+                let original = terminal.frame().unwrap();
+                terminal.resize(4, 10).unwrap();
+                // A suffix is a copy seam proof, never a pending cursor proof.
+                assert_eq!(
+                    terminal.frame().unwrap().synthetic_copy_suffix_start(0),
+                    None
+                );
+                feed(&mut terminal, edit.as_bytes(), fragmented);
+                feed(&mut terminal, b"X", fragmented);
+                let frame = terminal.frame().unwrap();
+                assert_eq!(
+                    frame.synthetic_copy_suffix_start(0),
+                    suffix,
+                    "{graphic:?} {edit:?}"
+                );
+                assert_eq!(retained_text(&terminal), expected, "{graphic:?} {edit:?}");
+                assert!(frame.rows()[0].wrapped);
+                assert_eq!(frame.rows()[0].cells.len(), 10);
+                assert_eq!(frame.rows()[1].cells[0].character, 'X');
+                assert_eq!(original.rows()[0].cells.len(), 8);
+                assert_eq!(original.synthetic_copy_suffix_start(0), None);
+                terminal.feed(b"\x1b[?1049l").unwrap();
+                assert_eq!(terminal.history_rows(), 0);
+            }
+        }
+    }
+}
+
+fn feed(terminal: &mut Terminal, bytes: &[u8], fragmented: bool) {
+    if fragmented {
+        for byte in bytes {
+            terminal.feed(&[*byte]).unwrap();
+        }
+    } else {
+        terminal.feed(bytes).unwrap();
+    }
+}
+
+#[test]
+fn growth_proof_moves_with_rows_and_survives_saved_cursor_without_undoing_edits() {
+    let mut terminal = Terminal::new(4, 8).unwrap();
+    terminal.feed(b"\x1b[?1049hABCDEFGH\x1b7").unwrap();
+    terminal.resize(4, 10).unwrap();
+    terminal.feed(b"\x1b[10GZ\x1b[10G\x1b[P\x1b8X").unwrap();
+    // Deleting the explicit last-column glyph exposes the earlier allocated
+    // blank again. A single monotonically advanced suffix cannot retain this.
+    assert_eq!(retained_text(&terminal), "ABCDEFGHX");
+    let before = terminal.frame().unwrap();
+    assert_eq!(before.synthetic_copy_suffix_start(0), Some(8));
+    terminal.feed(b"\x1b[T").unwrap();
+    let after = terminal.frame().unwrap();
+    assert_eq!(after.synthetic_copy_suffix_start(0), None);
+    assert_eq!(after.synthetic_copy_suffix_start(1), Some(8));
+    assert_eq!(before.synthetic_copy_suffix_start(0), Some(8));
+}
+
+#[test]
+fn pre_growth_unknown_lr_tail_keeps_its_existing_copy_contract() {
+    let mut terminal = Terminal::new(4, 8).unwrap();
+    terminal.enable_grapheme_clusters();
+    terminal
+        .feed("\x1b[?1049h\x1b[?69h\x1b[3;6s\x1b[1;3HAB界".as_bytes())
+        .unwrap();
+    terminal.resize(4, 10).unwrap();
+    terminal.feed(b"X").unwrap();
+    assert_eq!(
+        terminal.frame().unwrap().synthetic_copy_suffix_start(0),
+        Some(8)
+    );
+    // This stage certifies only new cols9–10. It does not infer whether old
+    // cols7–8 were undrawn or genuine spaces (xterm omits undrawn old tails).
+    assert_eq!(retained_text(&terminal), "  AB界  X");
+}
+
+#[test]
+fn primary_physical_growth_does_not_acquire_alternate_padding_proof() {
+    let mut terminal = Terminal::new(4, 8).unwrap();
+    terminal.feed(b"ABCDEFGHX").unwrap();
+    terminal.resize(4, 10).unwrap();
+    assert_eq!(
+        terminal.frame().unwrap().synthetic_copy_suffix_start(0),
+        None
+    );
+}
+
+#[test]
+fn metadata_only_edit_publishes_an_immutable_delta() {
+    let mut terminal = Terminal::new(4, 8).unwrap();
+    terminal.track_printed_spaces();
+    terminal.feed(b"\x1b[?1049hABCDEFGH").unwrap();
+    terminal.resize(4, 10).unwrap();
+    terminal.feed(b"X").unwrap();
+    let before = terminal.frame().unwrap();
+    terminal.feed(b"\x1b[32;1;9;1;9$x").unwrap();
+    let after = terminal.frame().unwrap();
+    assert_eq!(before.synthetic_copy_suffix_start(0), Some(8));
+    assert_eq!(after.synthetic_copy_suffix_start(0), Some(9));
+    assert!(before.changed_row_indices(&after).unwrap().contains(&0));
+    let delta = before.delta_to(&after).unwrap();
+    let receiver = before
+        .apply(
+            &delta,
+            jterm_engine::frame::Limits {
+                max_rows: 4,
+                max_cols: 10,
+                max_cells: 40,
+            },
+        )
+        .unwrap();
+    assert_eq!(receiver.synthetic_copy_suffix_start(0), Some(9));
+    assert_eq!(before.synthetic_copy_suffix_start(0), Some(8));
+}
