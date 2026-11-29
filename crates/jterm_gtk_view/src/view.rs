@@ -423,6 +423,23 @@ struct PresentedRow {
     blank_tail: Option<usize>,
 }
 
+impl PresentedRow {
+    fn character_offset(&self, column: usize) -> i32 {
+        let column = column as i32;
+        let mut adjustment = 0;
+        for span in &self.column_spans {
+            if column < span.column {
+                break;
+            }
+            if column < span.column + span.width {
+                return span.start;
+            }
+            adjustment = span.end - span.column - span.width;
+        }
+        column + adjustment
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 struct CopyRow {
     wrapped: bool,
@@ -448,6 +465,24 @@ impl<'a> RowSource<'a> {
             Self::Live(frame, index, _) => frame.inline_image_rows(index).next().is_some(),
             Self::History(page, index) => page.inline_image_rows(index).next().is_some(),
         }
+    }
+
+    fn blank_tail(self, cursor: Option<Cursor>) -> Option<usize> {
+        (!self.has_image()).then(|| {
+            let trailing = self
+                .row()
+                .expect("admitted row")
+                .cells
+                .iter()
+                .rposition(|cell| {
+                    !cell.is_reflow_trimmable_blank() || !cell.flags.is_default_style()
+                })
+                .map_or(0, |column| column + 1);
+            let caret = cursor
+                .filter(|cursor| cursor.visible)
+                .map_or(0, |cursor| cursor.paint_position().1 + 1);
+            trailing.max(caret)
+        })
     }
 
     pub(crate) fn margin_gap(self) -> Option<usize> {
@@ -2466,6 +2501,7 @@ fn cursor_animation_repaints_three_shapes_and_stops_at_view_boundaries() {
 fn cursor_strokes_use_text_geometry_and_leave_the_caret_available() {
     gtk4::init().expect("GTK display");
     let mut terminal = jterm_engine::terminal::Terminal::new(3, 8).unwrap();
+    terminal.enable_grapheme_clusters();
     let color = gdk::RGBA::new(0.1, 0.9, 0.4, 1.0);
     let view = TerminalView::new(Theme {
         font: pango::FontDescription::from_string("Monospace 12"),
@@ -2501,7 +2537,7 @@ fn cursor_strokes_use_text_geometry_and_leave_the_caret_available() {
     };
 
     terminal
-        .feed("\x1b[4:3m界\x1b[1;2H\x1b[6 q".as_bytes())
+        .feed("\x1b[4:3m界e\u{301}z\x1b[1;2H\x1b[6 q".as_bytes())
         .unwrap();
     present(&terminal, None);
     let buffer = view.widget.buffer();
@@ -2513,6 +2549,16 @@ fn cursor_strokes_use_text_geometry_and_leave_the_caret_available() {
     assert_eq!(beam.bounds().width(), 2.0);
     assert_eq!(beam.bounds().height(), area.height() as f32);
 
+    let inserted = Rc::new(Cell::new(0));
+    let deleted = Rc::new(Cell::new(0));
+    buffer.connect_insert_text({
+        let count = inserted.clone();
+        move |_, _, _| count.set(count.get() + 1)
+    });
+    buffer.connect_delete_range({
+        let count = deleted.clone();
+        move |_, _, _| count.set(count.get() + 1)
+    });
     terminal.feed(b"\x1b[4 q").unwrap();
     present(&terminal, None);
     let underline = stroke().unwrap();
@@ -2524,10 +2570,40 @@ fn cursor_strokes_use_text_geometry_and_leave_the_caret_available() {
         (area.y() + area.height()) as f32
     );
 
+    for (packet, line, offset) in [
+        (b"\x1b[1;3H".as_slice(), 0, 1),
+        (b"\x1b[1;4H\x1b[6 q", 0, 3),
+        (b"\x1b[2;7H", 1, 6),
+        (b"\x1b[1;2H\x1b[4 q", 0, 0),
+    ] {
+        terminal.feed(packet).unwrap();
+        present(&terminal, None);
+        let caret = buffer.iter_at_mark(&buffer.get_insert());
+        assert_eq!((caret.line(), caret.line_offset()), (line, offset));
+        assert_eq!((inserted.get(), deleted.get()), (0, 0));
+        if line == 1 {
+            assert_eq!(view.blank_tail(1), Some(7));
+        }
+    }
+    assert_eq!(view.blank_tail(1), Some(0));
     terminal.feed(b"\x1b[?25l").unwrap();
     present(&terminal, None);
     assert!(stroke().is_none());
     assert_eq!(view.cursor_offset.get(), Some(0));
+    assert_eq!((inserted.get(), deleted.get()), (0, 0));
+    terminal.feed(b"\x1b[?25h\x1b[2 q").unwrap();
+    present(&terminal, None);
+    assert!(
+        inserted.get() > 0 && deleted.get() > 0,
+        "Block changes must repaint"
+    );
+    let before_edit = (inserted.get(), deleted.get());
+    terminal.feed(b"\x1b[6 q\x1b[1;5HA").unwrap();
+    present(&terminal, None);
+    assert!(
+        inserted.get() > before_edit.0 && deleted.get() > before_edit.1,
+        "cell edits must repaint"
+    );
     terminal.feed(b"\x1b[?25h\r\nX\r\nX\r\nX").unwrap();
     let viewport = capture_scrollback(&terminal, 1);
     assert!(viewport.history.is_some());
@@ -2637,7 +2713,7 @@ fn retained_scroll_rows(
     after_gaps: u128,
     repaint_count: usize,
 ) -> Option<Vec<(usize, usize)>> {
-    if repaint_count < 2 {
+    if repaint_count < 2 || std::ptr::eq(before.rows(), after.rows()) {
         return None;
     }
     let old_cursor = before.cursor().paint_position().0;
@@ -3096,9 +3172,30 @@ impl Presentation {
             return true;
         }
         let dense_context = self.tags.dense_context(&self.buffer, dense_view);
-        let mut scratch = std::mem::take(&mut self.scratch);
+        let mut scratch = None;
         let mut retired = Vec::new();
         for index in indices {
+            let cursor_only = dense_view.is_some()
+                && self.live.as_ref().is_some_and(|(before, gaps)| {
+                    let paints_block = |cursor: Cursor| {
+                        cursor.visible
+                            && cursor.shape == CursorShape::Block
+                            && cursor.paint_position().0 == index
+                    };
+                    (gaps ^ viewport.margin_gaps) & (1 << index) == 0
+                        && !paints_block(before.cursor())
+                        && !paints_block(viewport.frame.cursor())
+                        && before.shares_row_paint_with(index, viewport.frame, index)
+                });
+            if cursor_only {
+                let cursor = viewport.caret(index);
+                let painted = &mut self.rows[index];
+                painted.cursor =
+                    cursor.map(|cursor| painted.character_offset(cursor.paint_position().1));
+                painted.blank_tail = viewport.row(index).blank_tail(cursor);
+                continue;
+            }
+            let scratch = scratch.get_or_insert_with(|| std::mem::take(&mut self.scratch));
             let Some(mut start) = self.buffer.iter_at_line(index as i32) else {
                 return false;
             };
@@ -3112,7 +3209,7 @@ impl Presentation {
                 theme,
                 &mut self.tags,
                 viewport.caret(index),
-                &mut scratch,
+                scratch,
                 dense_context.as_ref(),
             );
             let replaced = std::mem::replace(&mut self.rows[index], painted);
@@ -3126,8 +3223,10 @@ impl Presentation {
         // Keep the old references until all replacement rows have reused them.
         self.tags.retire(&self.buffer, retired.into_iter());
         self.live = viewport.live_snapshot();
-        scratch.targets.clear();
-        self.scratch = scratch;
+        if let Some(mut scratch) = scratch {
+            scratch.targets.clear();
+            self.scratch = scratch;
+        }
         true
     }
 }
@@ -3200,19 +3299,7 @@ fn format_row(
         },
         line_separators: Vec::new(),
         cursor: None,
-        blank_tail: (!source.has_image()).then(|| {
-            let trailing = row
-                .cells
-                .iter()
-                .rposition(|cell| {
-                    !cell.is_reflow_trimmable_blank() || !cell.flags.is_default_style()
-                })
-                .map_or(0, |column| column + 1);
-            let caret = cursor
-                .filter(|cursor| cursor.visible)
-                .map_or(0, |cursor| cursor.paint_position().1 + 1);
-            trailing.max(caret)
-        }),
+        blank_tail: source.blank_tail(cursor),
     };
     let mut offset = 0;
     let mut run_offset = 0;
