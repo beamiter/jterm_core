@@ -1658,6 +1658,11 @@ impl ScreenState {
             self.reset_horizontal_margins();
             self.origin_mode = false;
         }
+        // A physical Hosted resize resets active DEC origin and margins;
+        // saved cursor/mode slots and native resize policy remain separate.
+        if self.is_hosted {
+            self.origin_mode = false;
+        }
         self.cursor_row = self.cursor_row.min(rows - 1);
         self.cursor_col = self.cursor_col.min(cols - 1);
         self.saved_cursor_row = self.saved_cursor_row.min(rows - 1);
@@ -1667,7 +1672,7 @@ impl ScreenState {
         if !self.is_hosted {
             resize_tab_stops(&mut self.tab_stops, cols, tab_stop_origin);
         }
-        if had_full_screen_region {
+        if self.is_hosted || had_full_screen_region {
             self.scroll_region_top = 0;
             self.scroll_region_bottom = rows - 1;
         } else {
