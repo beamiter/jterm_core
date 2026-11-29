@@ -1073,6 +1073,7 @@ fn dispatch_local_with_rendition(
                             &mut effects,
                             underline.as_deref_mut().map(|pen| &mut pen.current),
                             extended_sgr,
+                            hosted,
                         );
                     }
                 }
@@ -1501,6 +1502,7 @@ fn handle_sgr(
     effects: &mut Effects,
     underline_color: Option<&mut Color>,
     extended: bool,
+    reject_semicolon_color_range: bool,
 ) {
     handle_sgr_background(
         screen,
@@ -1509,6 +1511,7 @@ fn handle_sgr(
         |color| effects.push(Effect::GlobalBackground(color)),
         underline_color,
         extended,
+        reject_semicolon_color_range,
     );
 }
 
@@ -1527,6 +1530,7 @@ pub(crate) fn apply_hosted_sgr(
         |_| {},
         underline.map(|pen| &mut pen.current),
         true,
+        true,
     );
 }
 
@@ -1537,6 +1541,7 @@ fn handle_sgr_background(
     mut background_changed: impl FnMut(Color),
     underline_color: Option<&mut Color>,
     extended: bool,
+    reject_semicolon_color_range: bool,
 ) {
     // DECSCA is independent of Ember's visual rendition reset by SGR 0.
     let preserve_protection = screen.current_flags.protected();
@@ -1579,8 +1584,19 @@ fn handle_sgr_background(
                     .and_then(|color| rendition.color(param, color))
             }
             38 | 48 | 58 => parse_sgr_semicolon_color(params, i).and_then(|(color, last)| {
+                // Complete invalid colors still consume their operands so
+                // later SGR parameters keep their ordinary interpretation.
                 next = last + 1;
-                rendition.color(param, color)
+                if reject_semicolon_color_range
+                    && matches!(param, 38 | 48)
+                    && params[i + 2..=last]
+                        .iter()
+                        .any(|component| *component > 255)
+                {
+                    None
+                } else {
+                    rendition.color(param, color)
+                }
             }),
             _ => rendition.apply(param, extended),
         };

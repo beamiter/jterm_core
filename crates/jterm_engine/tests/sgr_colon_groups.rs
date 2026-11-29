@@ -130,7 +130,7 @@ fn atomic_colon_groups_reach_hosted_paint_and_actual_ember_parser_at_every_split
             flags: [false, false, false, false, true, false],
             underline: None,
         },
-        // Pure semicolon conversion intentionally retains legacy byte wrapping.
+        // Native semicolon conversion retains legacy byte wrapping; Hosted rejects it.
         Case {
             sequence: b"38;2;256;257;258",
             foreground: Rgb(0, 1, 2),
@@ -146,7 +146,14 @@ fn atomic_colon_groups_reach_hosted_paint_and_actual_ember_parser_at_every_split
             terminal.feed(&packet[..split]).unwrap();
             terminal.feed(&packet[split..]).unwrap();
             terminal.feed(b"X").unwrap();
-            assert_rendition(terminal.frame().unwrap().rows()[0].cells[0], case);
+            let hosted_cell = terminal.frame().unwrap().rows()[0].cells[0];
+            if case.sequence == b"38;2;256;257;258" {
+                assert_eq!(hosted_cell.foreground, Color::Default);
+                assert_eq!(hosted_cell.background, Color::Default);
+                assert_eq!(hosted_cell.flags, StyleFlags::default());
+            } else {
+                assert_rendition(hosted_cell, case);
+            }
             let mut parser = Parser::with_bounded_profile(
                 ParserLimits {
                     pending_bytes: 256,
@@ -200,5 +207,76 @@ fn malformed_colon_groups_cannot_change_existing_style_through_namespaces() {
             (cell.foreground, cell.background, cell.flags),
             (Color::Default, Color::Default, StyleFlags::default())
         );
+    }
+}
+
+#[test]
+fn hosted_rejects_complete_out_of_range_semicolon_colors_and_continues_sgr() {
+    for selector in [38, 48] {
+        for operands in [
+            "5;256",
+            "5;65535",
+            "2;256;1;2",
+            "2;1;256;2",
+            "2;1;2;256",
+            "2;65535;65535;65535",
+        ] {
+            for observed in [false, true] {
+                let packet = format!("\x1b[31;44m\x1b[{selector};{operands};1;3mX\x1bP$qm\x1b\\");
+                for split in 0..=packet.len() {
+                    let mut terminal = Terminal::new(4, 8).unwrap();
+                    if observed {
+                        terminal.observe_command_blocks();
+                    }
+                    let mut replies = terminal.feed(&packet.as_bytes()[..split]).unwrap();
+                    replies.extend(terminal.feed(&packet.as_bytes()[split..]).unwrap());
+                    assert_eq!(
+                        replies, b"\x1bP1$r0;1;3;31;44m\x1b\\",
+                        "{packet:?} split{split} observed{observed}"
+                    );
+                    let cell = terminal.frame().unwrap().rows()[0].cells[0];
+                    assert_eq!(
+                        (cell.foreground, cell.background),
+                        (Color::Red, Color::Blue)
+                    );
+                    assert!(cell.flags.bold() && cell.flags.italic());
+                    assert_eq!(terminal.unsupported_count(), 0);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn hosted_accepts_color_boundaries_and_later_valid_color_after_rejection() {
+    for (sequence, foreground, background) in [
+        (
+            "38;5;255;48;2;255;0;255",
+            Color::Indexed(255),
+            Color::Rgb(255, 0, 255),
+        ),
+        (
+            "38;5;0;48;2;0;255;0",
+            Color::Indexed(0),
+            Color::Rgb(0, 255, 0),
+        ),
+        ("38;5;256;32", Color::Green, Color::Blue),
+        ("48;2;1;256;2;45", Color::Red, Color::Magenta),
+    ] {
+        for observed in [false, true] {
+            let mut terminal = Terminal::new(4, 8).unwrap();
+            if observed {
+                terminal.observe_command_blocks();
+            }
+            terminal
+                .feed(format!("\x1b[31;44m\x1b[{sequence}mX").as_bytes())
+                .unwrap();
+            let cell = terminal.frame().unwrap().rows()[0].cells[0];
+            assert_eq!(
+                (cell.foreground, cell.background),
+                (foreground, background),
+                "{sequence}"
+            );
+        }
     }
 }
