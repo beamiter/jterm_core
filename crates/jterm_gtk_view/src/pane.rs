@@ -2011,7 +2011,16 @@ impl<P: Pty> TerminalPane<P> {
             self.clear_selection();
             self.invalidate();
             #[cfg(target_os = "linux")]
-            self.update_live_viewport();
+            {
+                self.update_live_viewport();
+                if let Some(owner) = self
+                    .runtime()
+                    .filter(|_| self.can_paint() && self.view.widget.is_mapped())
+                {
+                    // Start fetching the viewport while GTK waits for the next update.
+                    owner.prepare_viewport(self.viewport_request(), false);
+                }
+            }
         }
     }
 
