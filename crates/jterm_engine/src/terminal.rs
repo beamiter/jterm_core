@@ -109,7 +109,11 @@ fn initial_protocol() -> ProtocolState {
     protocol
 }
 
-fn device_answer(event: &Event<'_>) -> Option<&'static [u8]> {
+fn device_answer<'a>(
+    event: &Event<'_>,
+    enabled: bool,
+    terminal_version_answer: Option<&'a [u8]>,
+) -> Option<&'a [u8]> {
     let Event::Csi {
         private_prefix,
         params,
@@ -124,10 +128,12 @@ fn device_answer(event: &Event<'_>) -> Option<&'static [u8]> {
         return None;
     }
     match (*private_prefix, *final_byte, params.as_slice()) {
-        (None, b'c', [] | [0]) => Some(b"\x1b[?1;2c"),
-        (Some(b'>'), b'c', [] | [0]) => Some(b"\x1b[>0;0;0c"),
-        (Some(b'='), b'c', [] | [0]) => Some(b"\x1bP!|00000000\x1b\\"),
-        (Some(b'>'), b'q', [] | [0]) => Some(b"\x1bP>|jterm\x1b\\"),
+        (None, b'c', [] | [0]) if enabled => Some(b"\x1b[?1;2c"),
+        (Some(b'>'), b'c', [] | [0]) if enabled => Some(b"\x1b[>0;0;0c"),
+        (Some(b'='), b'c', [] | [0]) if enabled => Some(b"\x1bP!|00000000\x1b\\"),
+        (Some(b'>'), b'q', [] | [0]) => {
+            terminal_version_answer.or(enabled.then_some(b"\x1bP>|jterm\x1b\\"))
+        }
         _ => None,
     }
 }
@@ -766,6 +772,7 @@ pub struct Terminal {
     window: Option<WindowState>,
     window_pixels: Option<NativeWindowPixels>,
     device_answers: bool,
+    terminal_version_answer: Option<Box<[u8]>>,
     colors: Option<Arc<ColorState>>,
     color_revision: u64,
     // Xterm's sticky DECSCA path selection, used only for ED0/ED1 wrap marks.
@@ -1072,6 +1079,7 @@ impl Terminal {
             window: None,
             window_pixels: None,
             device_answers: false,
+            terminal_version_answer: None,
             colors: None,
             color_revision: 0,
             protected_display_wraps: false,
@@ -1194,6 +1202,23 @@ impl Terminal {
     /// frontends that advertise the shared terminal in their PTY.
     pub fn enable_device_answers(&mut self) {
         self.device_answers = true;
+    }
+
+    /// Answer XTVERSION with the owning frontend's display name and version.
+    /// This is independent of device attributes and survives terminal resets.
+    pub fn set_terminal_version(&mut self, label: &str) -> Result<(), String> {
+        if label.is_empty()
+            || label.len() > 96
+            || !label.bytes().all(|byte| (0x20..=0x7e).contains(&byte))
+        {
+            return Err("invalid terminal version label".into());
+        }
+        self.terminal_version_answer = Some(
+            format!("\x1bP>|{label}\x1b\\")
+                .into_bytes()
+                .into_boxed_slice(),
+        );
+        Ok(())
     }
 
     /// Native key controllers supply the base key in the active layout and
@@ -3368,8 +3393,12 @@ impl Terminal {
             self.record_unsupported_event(event);
             return Ok(());
         }
-        if self.device_answers {
-            if let Some(reply) = device_answer(event) {
+        if self.device_answers || self.terminal_version_answer.is_some() {
+            if let Some(reply) = device_answer(
+                event,
+                self.device_answers,
+                self.terminal_version_answer.as_deref(),
+            ) {
                 replies.push(reply, "reply byte limit");
                 return Ok(());
             }

@@ -227,3 +227,31 @@ fn tertiary_unit_id_is_anonymous_read_only_and_has_a_distinct_namespace() {
         check(query, true, false, &[]);
     }
 }
+
+#[test]
+fn hosted_terminal_version_is_explicit_and_independent_of_device_attributes() {
+    use jterm_engine::terminal::Terminal;
+    let mut terminal = Terminal::new(2, 12).unwrap();
+    assert!(terminal.feed(b"\x1b[>q\x1b[c").unwrap().is_empty());
+    terminal.enable_device_answers();
+    assert_eq!(
+        terminal.feed(b"\x1b[>q\x1b[c").unwrap(),
+        b"\x1bP>|jterm\x1b\\\x1b[?1;2c"
+    );
+
+    let queries = b"\x1b[>q\x1b[>0q\x1b[>1q\x1b[>0:0q\x1b[>0 q\x1b[c\x1bc\x1b[>q";
+    let answer = b"\x1bP>|Aether(1.2.3)\x1b\\";
+    for split in 0..=queries.len() {
+        let mut terminal = Terminal::new(2, 12).unwrap();
+        terminal.set_terminal_version("Aether(1.2.3)").unwrap();
+        for invalid in ["", "\x1b", "line\nbreak", "终端", &"N".repeat(97)] {
+            assert!(terminal.set_terminal_version(invalid).is_err());
+        }
+        let mut replies = terminal.feed(&queries[..split]).unwrap();
+        replies.extend(terminal.feed(&queries[split..]).unwrap());
+        assert_eq!(replies, answer.repeat(3), "split={split}");
+        terminal.enable_device_answers();
+        replies = terminal.feed(b"\x1b[>q\x1b[c").unwrap();
+        assert_eq!(replies, [answer.as_slice(), b"\x1b[?1;2c"].concat());
+    }
+}

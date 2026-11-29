@@ -1059,6 +1059,10 @@ impl Session {
         self.terminal.engine.set_color_defaults(defaults);
     }
 
+    pub fn set_terminal_version(&mut self, label: &str) -> Result<(), String> {
+        self.terminal.engine.set_terminal_version(label)
+    }
+
     pub fn enable_keyboard_disambiguation(&mut self) {
         self.terminal.engine.enable_keyboard_disambiguation();
     }
