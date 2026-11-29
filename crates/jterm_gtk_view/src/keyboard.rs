@@ -227,6 +227,16 @@ pub(crate) fn key_modifiers(key: gdk::Key, state: gdk::ModifierType) -> Modifier
     }
 }
 
+/// Only a direct Shift+Space press may retain its matching IME commit as a key.
+pub(crate) fn shift_space(key: gdk::Key, modifiers: Modifiers, composing: bool) -> bool {
+    key == gdk::Key::space
+        && modifiers.shift
+        && !modifiers.ctrl
+        && !modifiers.alt
+        && !modifiers.super_key
+        && !composing
+}
+
 pub(crate) fn logical_key(key: gdk::Key) -> Option<std::borrow::Cow<'static, str>> {
     if let Some((_, name)) = named_key(key) {
         return Some(name.into());
@@ -298,6 +308,42 @@ pub(crate) fn keypad_key(key: gdk::Key) -> Option<KeypadKey> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shift_space_commit_selection_excludes_composition_and_other_text() {
+        let shifted = Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        };
+        assert!(shift_space(gdk::Key::space, shifted, false));
+        assert!(!shift_space(gdk::Key::space, shifted, true));
+        assert!(!shift_space(gdk::Key::space, Modifiers::default(), false));
+        assert!(!shift_space(gdk::Key::A, shifted, false));
+        assert!(!shift_space(
+            gdk::Key::space,
+            Modifiers {
+                ctrl: true,
+                ..shifted
+            },
+            false
+        ));
+        assert!(!shift_space(
+            gdk::Key::space,
+            Modifiers {
+                alt: true,
+                ..shifted
+            },
+            false
+        ));
+        assert!(!shift_space(
+            gdk::Key::space,
+            Modifiers {
+                super_key: true,
+                ..shifted
+            },
+            false
+        ));
+    }
 
     #[test]
     fn key_reports_only_survive_in_their_admitted_context() {

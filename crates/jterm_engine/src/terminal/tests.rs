@@ -3421,3 +3421,37 @@ fn hosted_modify_other_keys_disable_lifetimes_namespaces_and_raw_setters() {
     protocol.set_xterm_modify_other_keys(65535);
     assert_eq!(protocol.hosted_modify_other_keys(), 65535);
 }
+
+#[test]
+fn shifted_space_uses_modify_other_keys_two_without_reencoding_other_shift_text() {
+    for level in 0..=2 {
+        for format in 0..=1 {
+            let mut terminal = Terminal::new(3, 8).unwrap();
+            terminal
+                .feed(format!("\x1b[>4;{level}m\x1b[>4;{format}f").as_bytes())
+                .unwrap();
+            let expected = if level == 2 {
+                if format == 1 {
+                    b"\x1b[32;2u".as_slice()
+                } else {
+                    b"\x1b[27;2;32~".as_slice()
+                }
+            } else {
+                b" ".as_slice()
+            };
+            assert_eq!(
+                terminal.encode_key(" ", true, false, false).unwrap(),
+                expected
+            );
+            assert_eq!(terminal.encode_key(" ", false, false, false).unwrap(), b" ");
+            assert_eq!(terminal.encode_key("A", true, false, false).unwrap(), b"A");
+            assert_eq!(terminal.encode_key("!", true, false, false).unwrap(), b"!");
+            assert_eq!(terminal.encode_text(" ").unwrap(), b" ");
+            terminal.enable_keyboard_disambiguation();
+            terminal.feed(b"\x1b[>1u").unwrap();
+            assert_eq!(terminal.encode_key(" ", true, false, false).unwrap(), b" ");
+            terminal.feed(b"\x1b[<u\x1b[>4n").unwrap();
+            assert_eq!(terminal.encode_key(" ", true, false, false).unwrap(), b" ");
+        }
+    }
+}

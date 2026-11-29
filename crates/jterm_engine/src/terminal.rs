@@ -1511,6 +1511,16 @@ impl Terminal {
         let modify_other_keys = self.vt.protocol.hosted_modify_other_keys();
         let named_control = match key {
             Key::Enter => Some('\r'),
+            Key::Character(' ')
+                if flags == 0
+                    && shift
+                    && !ctrl
+                    && !alt
+                    && !modifiers.super_key
+                    && modify_other_keys >= 2 =>
+            {
+                Some(' ')
+            }
             Key::Tab
                 if !alt && !modifiers.super_key && ctrl && (!shift || modify_other_keys >= 2) =>
             {

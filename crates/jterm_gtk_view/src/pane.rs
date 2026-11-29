@@ -2685,7 +2685,8 @@ impl<P: Pty> TerminalPane<P> {
             keyboard.sync(context);
             keyboard.modifiers(key, state, true)
         };
-        let direct_text = (flags & KITTY_REPORT_ALL_KEYS != 0
+        let shift_space = keyboard::shift_space(key, modifiers, self.preedit_active.get());
+        let direct_text = ((flags & KITTY_REPORT_ALL_KEYS != 0 || shift_space)
             && !self.preedit_active.get()
             && !modifiers.alt
             && !modifiers.ctrl
@@ -2742,7 +2743,13 @@ impl<P: Pty> TerminalPane<P> {
             }
         }
         if let Some(ch) = commit {
-            self.send_input(|terminal| terminal.encode_text(ch.encode_utf8(&mut [0; 4])));
+            self.send_input(|terminal| {
+                if shift_space && ch == ' ' {
+                    terminal.encode_key(" ", true, false, false)
+                } else {
+                    terminal.encode_text(ch.encode_utf8(&mut [0; 4]))
+                }
+            });
             return glib::Propagation::Stop;
         }
         if state.intersects(
