@@ -2997,6 +2997,65 @@ impl ScrollbackLine {
         cells
     }
 
+    /// Materialize just an ASCII source span into its final immutable storage.
+    /// Decorations remain owned by the caller; unsupported codecs use full decode.
+    #[inline(never)]
+    pub(crate) fn ascii_cells_in(&self, columns: Range<usize>) -> Option<Arc<[TerminalCell]>> {
+        if columns.start > columns.end || columns.end > self.columns() {
+            return None;
+        }
+        let first = columns.start;
+        let end = columns.end;
+        let ScrollbackContent::Encoded(data) = self.content() else {
+            return None;
+        };
+        let compact = Self::compact_ascii(data, self.columns(), self.archive_flags)?;
+        let erased = compact.erased_cell();
+        let mut cells: Arc<[TerminalCell]> = columns
+            .map(|column| {
+                if let Some(&byte) = compact.text.get(column) {
+                    TerminalCell {
+                        character: char::from(byte),
+                        flags: if byte == b' ' {
+                            compact.space
+                        } else {
+                            compact.pen.flags
+                        },
+                        ..compact.pen
+                    }
+                } else if compact.erased != 0 {
+                    erased
+                } else {
+                    TerminalCell::default()
+                }
+            })
+            .collect();
+        let occupancy = &self.reflow_wide_continuations[usize::from(self.reflow_wide_count)..];
+        if cells.is_empty() || occupancy.is_empty() {
+            return Some(cells);
+        }
+        let target = Arc::get_mut(&mut cells).expect("new source span is unique");
+        for (word_index, &word) in occupancy
+            .iter()
+            .enumerate()
+            .skip(first / 16)
+            .take(end.div_ceil(16) - first / 16)
+        {
+            let mut occupied = word;
+            while occupied != 0 {
+                let column = word_index * 16 + occupied.trailing_zeros() as usize;
+                if let Some(cell) = column
+                    .checked_sub(first)
+                    .and_then(|column| target.get_mut(column))
+                {
+                    cell.flags.mark_untracked_drawn_space();
+                }
+                occupied &= occupied - 1;
+            }
+        }
+        Some(cells)
+    }
+
     fn restore_drawn_spaces(&self, cells: &mut [TerminalCell]) {
         for (word_index, &word) in self.reflow_wide_continuations
             [usize::from(self.reflow_wide_count)..]
@@ -4367,6 +4426,33 @@ impl ScrollbackLine {
 }
 
 #[cfg(test)]
+fn assert_direct_ascii_spans(line: &ScrollbackLine) {
+    let expected = line.decompress();
+    let mut boundaries = vec![
+        0,
+        1,
+        15,
+        16,
+        31,
+        32,
+        line.columns().saturating_sub(1),
+        line.columns(),
+    ];
+    boundaries.retain(|&column| column <= line.columns());
+    boundaries.sort_unstable();
+    boundaries.dedup();
+    for &start in &boundaries {
+        for &end in boundaries.iter().filter(|&&end| end >= start) {
+            assert_eq!(
+                line.ascii_cells_in(start..end).unwrap().as_ref(),
+                &expected[start..end]
+            );
+        }
+    }
+    assert!(line.ascii_cells_in(0..line.columns() + 1).is_none());
+}
+
+#[cfg(test)]
 mod decoder_parity {
     use super::*;
 
@@ -4440,6 +4526,7 @@ mod decoder_parity {
                     assert!(bytes.starts_with(&[0, b'S', 1]));
                     assert!(new.search_encoded_bytes() < old.search_encoded_bytes());
                     assert_eq!(new.decompress(), old.decompress());
+                    assert_direct_ascii_spans(&new);
                     assert_eq!(
                         new.decode_search_row(256, 4096),
                         old.decode_search_row(256, 4096)
@@ -4557,6 +4644,7 @@ mod decoder_parity {
             assert!(bytes.starts_with(&[0, b'S', 2]));
             assert!(compact.search_encoded_bytes() < legacy.search_encoded_bytes());
             assert_eq!(compact.decompress(), cells);
+            assert_direct_ascii_spans(&compact);
             assert_eq!(compact.decode_search_row(160, 4096), Some(cells.clone()));
             assert_eq!(compact.search_text(), legacy.search_text());
             let mut decoded = Vec::new();
@@ -5340,6 +5428,7 @@ mod retained_drawn_space_tests {
                 if encoded { &[3][..] } else { &[][..] }
             );
             assert_eq!(line.decompress(), cells);
+            assert!(line.ascii_cells_in(0..cells.len()).is_none());
             let mut scratch = Vec::new();
             line.decompress_into(&mut scratch);
             assert_eq!(scratch, cells);

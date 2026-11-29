@@ -489,7 +489,7 @@ impl Terminal {
         let end = (first + limit).min(layout.len());
         let mut reader = HistoryReader::new(&self.history, layout);
         let materialize = |index: usize| match layout.projected_row(index) {
-            Some(projected) => reader.read(projected),
+            Some(projected) => reader.read_visible(projected),
             None => HistoryCopyRow::from_line(&self.history[index], &mut reader.decoded),
         };
         let cache = use_cache.then(|| layout.viewport.lock().ok()).flatten();
@@ -542,6 +542,38 @@ impl<'a> HistoryReader<'a> {
             first: layout.extent.start,
             single_column: layout.columns == 1,
         }
+    }
+
+    // Page materialization is cold relative to retained viewport cache hits.
+    // Keep its optional direct decoder out of the shared full-reader hot path.
+    #[inline(never)]
+    fn read_visible(&mut self, row: ProjectedHistoryRow) -> HistoryCopyRow {
+        let index = (row.anchor.row - self.first) as usize;
+        let column = usize::from(row.anchor.column);
+        let width = usize::from(row.cells);
+        let line = &self.raw[index];
+        if width != 0
+            && !self.single_column
+            && self.cached != Some(index)
+            && line.row_annotations().is_none()
+            && line.underline_color_runs().is_empty()
+            && column + width <= source_columns(line)
+            && matches!(line.content(), ScrollbackContent::Encoded(_))
+        {
+            if let Some(cells) = line.ascii_cells_in(column..column + width) {
+                return HistoryCopyRow {
+                    row: Row {
+                        cells,
+                        wrapped: row.wrapped,
+                    },
+                    underline_colors: None,
+                    annotations: None,
+                    hyperlink_ids: None,
+                    synthetic_gap: None,
+                };
+            }
+        }
+        self.read(row)
     }
 
     pub(super) fn read(&mut self, row: ProjectedHistoryRow) -> HistoryCopyRow {
@@ -833,6 +865,48 @@ mod underline_projection_tests {
                 line
             })
             .collect()
+    }
+
+    #[test]
+    fn compact_source_projection_skips_full_physical_decode() {
+        let text = "direct ASCII source text with spaces";
+        let mut cells: Vec<_> = text
+            .chars()
+            .map(|character| {
+                let mut cell = TerminalCell {
+                    character,
+                    foreground: Color::Red,
+                    ..TerminalCell::default()
+                };
+                if character == ' ' {
+                    crate::grid::set_copy_space_flags_for_test(&mut cell.flags, 2);
+                }
+                cell
+            })
+            .collect();
+        cells.resize(
+            200,
+            TerminalCell {
+                foreground: Color::Red,
+                ..TerminalCell::default()
+            },
+        );
+        let line = ScrollbackLine::compress_hosted_preserving_blink(&cells, false);
+        let raw = VecDeque::from([line]);
+        let layout = HistoryLayout::new(&raw, 10..11, 120);
+        let mut reader = HistoryReader::new(&raw, &layout);
+        let projected = reader.read_visible(ProjectedHistoryRow {
+            anchor: HistoryAnchor { row: 10, column: 3 },
+            cells: 12,
+            wrapped: false,
+        });
+        assert_eq!(projected.row.cells.as_ref(), &cells[3..15]);
+        assert_eq!(reader.decoded.capacity(), 0);
+        assert_eq!(reader.projected.capacity(), 0);
+        assert_eq!(reader.cached, None);
+        assert!(projected.annotations.is_none());
+        assert!(projected.underline_colors.is_none());
+        assert!(projected.synthetic_gap.is_none());
     }
 
     #[test]
