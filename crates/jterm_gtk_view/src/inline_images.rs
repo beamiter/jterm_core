@@ -272,7 +272,8 @@ impl InlineImages {
 
         let mut slices = Vec::new();
         if frame.stamp().screen == Screen::Primary {
-            let metrics = metrics();
+            let mut metrics = Some(metrics);
+            let mut resolved_metrics = None;
             if let Some((_, Some(page))) = history {
                 self.archived = (0..page.row_count)
                     .flat_map(|row| {
@@ -300,7 +301,10 @@ impl InlineImages {
                     column,
                     source.slice,
                     frame.cols(),
-                    metrics,
+                    || {
+                        *resolved_metrics
+                            .get_or_insert_with(|| metrics.take().expect("metrics resolve once")())
+                    },
                 )
             }));
         }
@@ -322,13 +326,13 @@ impl Image {
         column: usize,
         slice: u16,
         viewport_columns: usize,
-        (left, top, cell_width, cell_height): (i32, i32, i32, i32),
+        metrics: impl FnOnce() -> (i32, i32, i32, i32),
     ) -> Option<PaintSlice> {
-        if slice >= self.rows
-            || column.checked_add(usize::from(self.columns))? > viewport_columns
-            || cell_width <= 0
-            || cell_height <= 0
-        {
+        if slice >= self.rows || column.checked_add(usize::from(self.columns))? > viewport_columns {
+            return None;
+        }
+        let (left, top, cell_width, cell_height) = metrics();
+        if cell_width <= 0 || cell_height <= 0 {
             return None;
         }
         let x = (left + column as i32 * cell_width) as f32;
@@ -410,6 +414,32 @@ mod observer_tests {
         ));
         owner.clear();
         assert_eq!(process.usage().retained_bytes, charge);
+        let metric_calls = std::cell::Cell::new(0);
+        let metrics = || {
+            metric_calls.set(metric_calls.get() + 1);
+            (0, 0, 8, 16)
+        };
+        observer.present(&frame, None, metrics);
+        assert_eq!(observer.painted_slices(), 2);
+        assert_eq!(metric_calls.replace(0), 1);
+        terminal.feed(b"\x1b[4;1H\r\n\r\n\r\n\r\n").unwrap();
+        let offscreen = terminal.frame().unwrap();
+        for _ in 0..1000 {
+            observer.present(&offscreen, None, metrics);
+        }
+        assert_eq!(observer.painted_slices(), 0);
+        assert_eq!(metric_calls.get(), 0);
+        assert!(!observer.retained.is_empty());
+        assert_eq!(process.usage().retained_bytes, charge);
+        observer.present(&frame, None, metrics);
+        assert_eq!(observer.painted_slices(), 2);
+        assert_eq!(metric_calls.replace(0), 1);
+        observer.present(&frame, None, || {
+            metric_calls.set(metric_calls.get() + 1);
+            (0, 0, 0, 16)
+        });
+        assert_eq!(observer.painted_slices(), 0);
+        assert_eq!(metric_calls.get(), 1);
         drop(terminal);
         observer.present(&frame, None, || (0, 0, 8, 16));
         assert_eq!(observer.painted_slices(), 2);
