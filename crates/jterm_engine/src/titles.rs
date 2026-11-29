@@ -84,6 +84,36 @@ impl<const LIMIT: usize> ProfiledTitleState<LIMIT> {
         }
     }
 
+    /// Hosted title pop fills missing fields from older frames without
+    /// consuming those frames. Native owners retain their historical pop.
+    fn restore_hosted(&mut self, target: u16) {
+        let Some((icon, window)) = self.title_stack.pop() else {
+            return;
+        };
+        if target != 2 {
+            let icon = icon.or_else(|| {
+                self.title_stack
+                    .iter()
+                    .rev()
+                    .find_map(|entry| entry.0.clone())
+            });
+            if let Some(icon) = icon {
+                self.icon_title = icon;
+            }
+        }
+        if target != 1 {
+            let window = window.or_else(|| {
+                self.title_stack
+                    .iter()
+                    .rev()
+                    .find_map(|entry| entry.1.clone())
+            });
+            if let Some(window) = window {
+                self.window_title = window;
+            }
+        }
+    }
+
     pub(crate) fn apply_title_window_op(
         &mut self,
         params: &[u16],
@@ -107,6 +137,15 @@ impl<const LIMIT: usize> ProfiledTitleState<LIMIT> {
 }
 
 impl ProfiledTitleState<200> {
+    pub(crate) fn apply_hosted_window_op(&mut self, params: &[u16]) -> Effects {
+        if params.first() == Some(&23) {
+            self.restore_hosted(params.get(1).copied().unwrap_or(0));
+            Effects::new()
+        } else {
+            self.apply_window_op(params)
+        }
+    }
+
     /// Only title-related XTWINOPS are handled. Geometry remains host-owned.
     /// Reports always use ST, independent of the most recent OSC terminator.
     pub fn apply_window_op(&mut self, params: &[u16]) -> Effects {

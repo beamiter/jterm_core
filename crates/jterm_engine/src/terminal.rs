@@ -986,7 +986,7 @@ impl WindowState {
                 ..
             } if intermediates.is_empty() && matches!(params.first(), Some(20..=23)) => {
                 let previous = self.titles.window_title.clone();
-                let effects = self.titles.apply_window_op(params);
+                let effects = self.titles.apply_hosted_window_op(params);
                 self.title_changed |= previous != self.titles.window_title;
                 Some(effects)
             }
