@@ -1170,12 +1170,14 @@ fn dispatch_local_with_rendition(
                         .cursor_col
                         .saturating_add(count)
                         .min(screen.grid.row_len());
-                    effects.extend(
+                    let start = screen.cursor_col;
+                    let erased = screen.erase_span(screen.cursor_row, start, end, false);
+                    if hosted && !erased.is_empty() {
                         screen
-                            .erase_span(screen.cursor_row, screen.cursor_col, end, false)
-                            .into_iter()
-                            .map(Effect::Row),
-                    );
+                            .grid
+                            .recertify_grown_erased_suffix(screen.cursor_row, start..end);
+                    }
+                    effects.extend(erased.into_iter().map(Effect::Row));
                 }
                 b'q' => {
                     if intermediates == b" " {

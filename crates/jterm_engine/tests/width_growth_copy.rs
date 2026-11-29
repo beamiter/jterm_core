@@ -146,3 +146,59 @@ fn metadata_only_edit_publishes_an_immutable_delta() {
     assert_eq!(receiver.synthetic_copy_suffix_start(0), Some(9));
     assert_eq!(before.synthetic_copy_suffix_start(0), Some(8));
 }
+
+#[test]
+fn ech_reaching_the_physical_right_edge_recertifies_only_grown_columns() {
+    // Actual xterm398: growth-ech-edge/oracle.json. Unlike partial ECH,
+    // ClearRight through the page edge makes the cleared suffix undrawn.
+    let cases = [
+        ("ABCDEFGH", "\x1b7\x1b[9G\x1b[2X\x1b8", "ABCDEFGHX", Some(8)),
+        (
+            "ABCDEFGH",
+            "\x1b7\x1b[9G  \x1b[9G\x1b[2X\x1b8",
+            "ABCDEFGHX",
+            Some(8),
+        ),
+        (
+            "ABCDEFGH",
+            "\x1b7\x1b[9G\x1b[65535X\x1b8",
+            "ABCDEFGHX",
+            Some(8),
+        ),
+        ("ABCDEFGH", "\x1b7\x1b[9G\x1b[X\x1b8", "ABCDEFGH X", Some(9)),
+        ("ABCDEFGH", "\x1b[1;9;1;10$z", "ABCDEFGH  X", None),
+        (
+            "ABCDEFGH",
+            "\x1b7\x1b[9G  \x1b[9G\x1b[?2X\x1b8",
+            "ABCDEFGH  X",
+            None,
+        ),
+        // The erased old cols7–8 remain outside the certified domain.
+        ("ABCDEF  ", "\x1b7\x1b[7G\x1b[4X\x1b8", "ABCDEF  X", Some(8)),
+    ];
+    for (graphic, action, expected, endpoint) in cases {
+        for reflow in [false, true] {
+            for fragmented in [false, true] {
+                let mut terminal = Terminal::new(4, 8).unwrap();
+                terminal.track_printed_spaces();
+                if reflow {
+                    terminal.enable_primary_reflow();
+                }
+                terminal
+                    .feed(format!("\x1b[?1049h{graphic}").as_bytes())
+                    .unwrap();
+                terminal.resize(4, 10).unwrap();
+                feed(&mut terminal, action.as_bytes(), fragmented);
+                terminal.feed(b"X").unwrap();
+                assert_eq!(terminal.feed(b"\x1b[6n").unwrap(), b"\x1b[2;2R");
+                let frame = terminal.frame().unwrap();
+                assert_eq!(frame.synthetic_copy_suffix_start(0), endpoint, "{action:?}");
+                assert_eq!(retained_text(&terminal), expected, "{action:?}");
+                assert!(frame.rows()[0].cells[8..]
+                    .iter()
+                    .all(|cell| cell.character == ' '));
+                assert_eq!(terminal.history_rows(), 0);
+            }
+        }
+    }
+}

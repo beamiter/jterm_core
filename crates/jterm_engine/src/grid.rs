@@ -782,13 +782,15 @@ impl TerminalGrid {
         if self.copy_padding.is_empty() {
             return None;
         }
-        let suffixes: Vec<_> = (0..self.rows)
-            .map(|row| self.synthetic_copy_suffix_start(row))
-            .collect();
-        suffixes
-            .iter()
-            .any(Option::is_some)
-            .then(|| suffixes.into())
+        let (first, endpoint) = (0..self.rows)
+            .find_map(|row| self.synthetic_copy_suffix_start(row).map(|end| (row, end)))?;
+        // Allocate only after proving presence. Resume classification after
+        // the cached first hit, preserving the original Vec-to-Arc positive path.
+        let mut suffixes = Vec::with_capacity(self.rows);
+        suffixes.resize(first, None);
+        suffixes.push(Some(endpoint));
+        suffixes.extend((first + 1..self.rows).map(|row| self.synthetic_copy_suffix_start(row)));
+        Some(suffixes.into())
     }
 
     fn clear_copy_padding(&mut self, row: usize, columns: Range<usize>) {
@@ -1926,6 +1928,24 @@ impl TerminalGrid {
         self.edit_annotations(row, |line| line.delete_columns(col, count));
         self.restore_copy_padding(row, copy_padding);
         true
+    }
+
+    // ECH through the physical right edge clears xterm's drawn occupancy.
+    // Recertify only the allocation domain already established by Hosted
+    // alternate growth, never default-looking pre-growth columns.
+    pub(crate) fn recertify_grown_erased_suffix(&mut self, row: usize, columns: Range<usize>) {
+        if columns.end != self.cols || columns.is_empty() {
+            return;
+        }
+        let Some(Some(padding)) = self.copy_padding.get_mut(row) else {
+            return;
+        };
+        let start = columns.start.max(padding.growth_start).min(self.cols);
+        if padding.cells[start..].iter().all(|&synthetic| synthetic) {
+            return;
+        }
+        Arc::make_mut(padding).cells[start..].fill(true);
+        self.mark_row_changed(row);
     }
 
     /// Erase a row span and its wide partners. Callers select any protected runs.
@@ -6276,6 +6296,26 @@ mod growth_copy_padding_tests {
         grid.certify_width_growth_padding(8, 3);
         grid.row_wrapped[0] = true;
         grid
+    }
+
+    #[test]
+    fn copy_suffix_table_is_absent_until_a_wrapped_endpoint_exists() {
+        let mut grid = padded();
+        grid.row_wrapped.fill(false);
+        assert!(!grid.copy_padding.is_empty());
+        assert!(grid.copy_suffixes().is_none());
+        grid.row_wrapped[2] = true;
+        assert_eq!(
+            grid.copy_suffixes().as_deref(),
+            Some(&[None, None, Some(8)][..])
+        );
+        grid.row_wrapped[0] = true;
+        assert_eq!(
+            grid.copy_suffixes().as_deref(),
+            Some(&[Some(8), None, Some(8)][..])
+        );
+        grid.row_wrapped.fill(false);
+        assert!(grid.copy_suffixes().is_none());
     }
 
     #[test]
