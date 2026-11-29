@@ -821,13 +821,8 @@ impl FrameLinks {
                 }
             }
             std::mem::swap(&mut self.rows, &mut self.relocated);
-            let resources = table.snapshot(self.rows.iter().flatten().copied());
             let before = previous.shared_hyperlinks();
-            return if before == resources {
-                before
-            } else {
-                resources
-            };
+            return table.snapshot_reusing(self.rows.iter().flatten().copied(), before.as_ref());
         }
 
         self.rows.resize_with(rows.len(), Vec::new);
@@ -846,7 +841,8 @@ impl FrameLinks {
             // IDs belong to this append-only table and keep their targets.
             return previous.and_then(CellFrame::shared_hyperlinks);
         }
-        table.snapshot(self.rows.iter().flatten().copied())
+        let before = previous.and_then(CellFrame::shared_hyperlinks);
+        table.snapshot_reusing(self.rows.iter().flatten().copied(), before.as_ref())
     }
 }
 

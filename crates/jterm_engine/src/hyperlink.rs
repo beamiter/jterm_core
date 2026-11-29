@@ -180,6 +180,14 @@ impl HyperlinkTable {
         &self,
         ids: impl Iterator<Item = HyperlinkId>,
     ) -> Option<HyperlinkResources> {
+        self.snapshot_reusing(ids, None)
+    }
+
+    pub(crate) fn snapshot_reusing(
+        &self,
+        ids: impl Iterator<Item = HyperlinkId>,
+        previous: Option<&HyperlinkResources>,
+    ) -> Option<HyperlinkResources> {
         if self.is_empty() {
             return None;
         }
@@ -203,6 +211,19 @@ impl HyperlinkTable {
             .iter()
             .map(|word| word.count_ones() as usize)
             .sum();
+        if let Some(previous) = previous.filter(|previous| {
+            previous.len() == count
+                && previous.iter().all(|(id, target)| {
+                    let Some(index) = usize::from(id.as_raw()).checked_sub(1) else {
+                        return false;
+                    };
+                    self.targets.get(index).is_some_and(|current| {
+                        seen[index / 64] & (1 << (index % 64)) != 0 && Arc::ptr_eq(current, target)
+                    })
+                })
+        }) {
+            return Some(Arc::clone(previous));
+        }
         let mut targets = Vec::with_capacity(count);
         for (word_index, &word) in seen[..=last_word].iter().enumerate() {
             let mut bits = word;
@@ -453,6 +474,24 @@ mod snapshot_tests {
             .is_none());
         let ids = [4096, 65, 0, 64, 65, 65535, 1, 4096, 64].map(HyperlinkId::from_raw);
         let snapshot = table.snapshot(ids.into_iter()).unwrap();
+        let reused = table
+            .snapshot_reusing(ids.into_iter(), Some(&snapshot))
+            .unwrap();
+        assert!(Arc::ptr_eq(&snapshot, &reused));
+        let reduced = table
+            .snapshot_reusing([HyperlinkId::from_raw(1)].into_iter(), Some(&snapshot))
+            .unwrap();
+        assert_eq!(reduced.len(), 1);
+        assert!(!Arc::ptr_eq(&snapshot, &reduced));
+        let mut other = HyperlinkTable::default();
+        let id = other
+            .intern("", "https://other.test/", |_, _| true)
+            .unwrap();
+        let replaced = other
+            .snapshot_reusing([id].into_iter(), Some(&reduced))
+            .unwrap();
+        assert_eq!(replaced[0].1.as_ref(), "https://other.test/");
+        assert!(!Arc::ptr_eq(&reduced, &replaced));
         assert_eq!(
             snapshot
                 .iter()
