@@ -3387,31 +3387,17 @@ impl ScrollbackLine {
     }
 
     fn encode_flags(flags: &StyleFlags) -> u8 {
-        let mut f = 0u8;
-        if flags.bold() {
-            f |= 1;
-        }
-        if flags.italic() {
-            f |= 2;
-        }
-        match flags.underline() {
-            UnderlineStyle::None => {}
-            UnderlineStyle::Single => f |= 4,
-            UnderlineStyle::Double => f |= 8,
-            UnderlineStyle::Curly => f |= 12,
-            UnderlineStyle::Dotted => f |= 16,
-            UnderlineStyle::Dashed => f |= 20,
-        }
-        if flags.inverse() {
-            f |= 32;
-        }
-        if flags.dim() {
-            f |= 64;
-        }
-        if flags.strikethrough() {
-            f |= 128;
-        }
-        f
+        let bits = flags.0;
+        let underline = bits & UNDERLINE_MASK;
+        let underline = if underline <= 5 << UNDERLINE_SHIFT {
+            underline
+        } else {
+            0
+        };
+        // The archive shares the low rendition bits and stores strike in bit 7.
+        ((bits & (BOLD_BIT | ITALIC_BIT | INVERSE_BIT | DIM_BIT))
+            | underline
+            | ((bits & STRIKETHROUGH_BIT) >> 1)) as u8
     }
 
     fn decode_flags(f: u8) -> StyleFlags {
@@ -3471,15 +3457,7 @@ impl ScrollbackLine {
                 }
                 record[1] = cell.character as u8;
                 let flags = Self::encode_flags(&cell.flags);
-                let extra_flags = ((cell.flags.0
-                    & (WIDE_BIT
-                        | WIDE_CONT_BIT
-                        | PRINTED_SPACE_BIT
-                        | OVERLINE_BIT
-                        | CONCEALED_BIT))
-                    >> 9) as u8
-                    | (u8::from(preserve_blink && cell.flags.blink()) * 4)
-                    | (u8::from(cell.flags.tab_padding()) * 16);
+                let extra_flags = Self::archive_extra(cell.flags, preserve_blink);
                 let [link_low, link_high] = cell.hyperlink_id.as_raw().to_le_bytes();
                 record[tail..tail + 5].copy_from_slice(&[
                     flags,
@@ -3488,7 +3466,12 @@ impl ScrollbackLine {
                     link_high,
                     run,
                 ]);
-                buf.extend_from_slice(&record[..tail + 5]);
+                if tail == 4 {
+                    // Standard foreground and background colors use one byte each.
+                    buf.extend_from_slice(&record[..9]);
+                } else {
+                    buf.extend_from_slice(&record[..tail + 5]);
+                }
                 index += usize::from(run);
             }
         }
@@ -4273,6 +4256,36 @@ impl ScrollbackLine {
 #[cfg(test)]
 mod decoder_parity {
     use super::*;
+
+    #[test]
+    fn standard_color_archive_records_keep_their_byte_layout() {
+        let mut flags = StyleFlags::new();
+        flags.set_bold(true);
+        flags.set_underline(UnderlineStyle::Dashed);
+        flags.set_strikethrough(true);
+        flags.set_blink(true);
+        let cell = TerminalCell {
+            character: 'a',
+            foreground: Color::Red,
+            flags,
+            hyperlink_id: HyperlinkId::from_raw(0x1234),
+            ..TerminalCell::default()
+        };
+        let bytes = ScrollbackLine::encode_cells(
+            &[
+                cell,
+                TerminalCell {
+                    character: 'b',
+                    ..cell
+                },
+            ],
+            true,
+        );
+        assert_eq!(
+            bytes,
+            [1, b'a', 2, 0, 149, 4, 0x34, 0x12, 1, 1, b'b', 2, 0, 149, 4, 0x34, 0x12, 1]
+        );
+    }
 
     #[test]
     fn compact_styled_ascii_matches_legacy_cells_search_and_text() {

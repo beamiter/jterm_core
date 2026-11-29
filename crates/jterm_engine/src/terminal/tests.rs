@@ -529,11 +529,15 @@ fn ascii_row_batches_match_scalar_prints_at_wraps_and_grapheme_boundaries() {
         "\x1b]8;;https://example.com/ascii\x07ABCDE wide row\x1b]8;;\x07",
         "\x1b[?7l\rreplace-at-the-right-margin\x1b[?7h",
         "\x1b[1;1H\x1b[4hINSERT\x1b[4l\x1b(0jklmnopq\x1b(B",
+        "\x1b[1;1H\x1b[58;5;42mhello\u{301}\x1b[2b\x1b[6n",
+        "\x1b[2;1H123456789X\x1b[6n",
     ] {
-        batched.feed(text.as_bytes()).unwrap();
+        let replies = batched.feed(text.as_bytes()).unwrap();
+        let mut scalar_replies = Vec::new();
         for byte in text.bytes() {
-            scalar.feed(&[byte]).unwrap();
+            scalar_replies.extend(scalar.feed(&[byte]).unwrap());
         }
+        assert_eq!(replies, scalar_replies);
         let fast = batched.frame().unwrap();
         let slow = scalar.frame().unwrap();
         assert_eq!(fast.rows(), slow.rows());

@@ -2364,6 +2364,10 @@ impl Terminal {
             return;
         }
 
+        if self.try_print_ascii_row(bytes) {
+            return;
+        }
+
         let (&first, tail) = bytes.split_first().expect("nonempty ASCII run");
         if !self.print(char::from(first)) {
             for &byte in tail {
@@ -2398,6 +2402,48 @@ impl Terminal {
             self.print(char::from(byte));
         }
         self.print(char::from(last));
+    }
+
+    // Batch a single row when neither end of the run needs scalar handling.
+    fn try_print_ascii_row(&mut self, bytes: &[u8]) -> bool {
+        let screen = &self.vt.screen;
+        if screen.pending_wrap
+            || bytes.len()
+                > screen
+                    .write_column_limit()
+                    .saturating_sub(screen.cursor_col)
+            || !screen.ascii_graphics()
+            || screen.single_shift_pending()
+        {
+            return false;
+        }
+        let last = char::from(*bytes.last().expect("nonempty ASCII run"));
+        if self.graphemes.as_ref().is_some_and(|input| {
+            graphemes::may_grow(last)
+                || (input.active.is_some()
+                    && !screen.last_printed_char.is_some_and(|ch| ch.is_ascii()))
+        }) {
+            return false;
+        }
+
+        let autowrap = self.vt.protocol.modes().contains(&7);
+        let screen = &mut self.vt.screen;
+        screen.hosted_cir_column = None;
+        let (_, written) = screen
+            .write_ascii_in_row(bytes, autowrap)
+            .expect("nonempty ASCII run fits the current row");
+        if let Some(input) = &mut self.graphemes {
+            input.active = written.printed.as_ref().map(|columns| GraphicPosition {
+                row: written.row,
+                col: columns.end - 1,
+                width: 1,
+            });
+            input.provisional = None;
+            input.last_cluster = None;
+        }
+        self.apply_written_underline(written);
+        self.vt.parser.set_repeat_source(true);
+        true
     }
 
     fn print_cell(&mut self, ch: char, translated: char) -> bool {
