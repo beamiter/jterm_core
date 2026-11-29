@@ -1343,6 +1343,15 @@ impl TerminalView {
         })
     }
 
+    pub(crate) fn reference_text_at(&self, x: f64, y: f64) -> Option<(String, usize)> {
+        let widget = self.widget.upcast_ref();
+        let click = text_at_point(widget, x, y)?;
+        let shown = self.presentation.borrow();
+        let buffer = widget.buffer();
+        let shown = shown.as_ref().filter(|shown| shown.buffer == buffer)?;
+        reference_text(&buffer, &click, &shown.rows)
+    }
+
     pub(crate) fn blank_tail(&self, row: usize) -> Option<usize> {
         self.presentation
             .borrow()
@@ -1616,6 +1625,50 @@ pub(crate) fn link_for_offset(links: &[PresentedLink], offset: i32) -> Option<Pr
         .get(index)
         .filter(|link| link.start <= offset)
         .cloned()
+}
+
+fn reference_text(
+    buffer: &gtk4::TextBuffer,
+    click: &gtk4::TextIter,
+    rows: &[PresentedRow],
+) -> Option<(String, usize)> {
+    // The document reference parser uses up to eight logical lines for a
+    // delimited target. Include that context on both sides of the click.
+    const NEIGHBOR_LINES: usize = 7;
+    const MAX_CONTEXT_CHARS: i32 = 8192;
+    let line = usize::try_from(click.line()).ok()?;
+    let row = rows.get(line)?;
+    if link_for_offset(&row.links, click.line_offset()).is_some()
+        || row.copy.margin_gap == Some(click.line_offset() as usize)
+        || click.ends_line()
+    {
+        return None;
+    }
+    let first = (0..line)
+        .rev()
+        .filter(|&index| !rows[index].copy.wrapped)
+        .nth(NEIGHBOR_LINES)
+        .map_or(0, |boundary| boundary + 1);
+    let last = (line..rows.len())
+        .filter(|&index| !rows[index].copy.wrapped)
+        .nth(NEIGHBOR_LINES)
+        .map_or(rows.len(), |boundary| boundary + 1);
+    let start = buffer.iter_at_line(first as i32)?;
+    let end = buffer
+        .iter_at_line(last as i32)
+        .unwrap_or_else(|| buffer.end_iter());
+    if end.offset() - start.offset() > MAX_CONTEXT_CHARS {
+        return None;
+    }
+    let logical = |raw: &glib::GString| {
+        logical_selection(raw, first, 0, |index| {
+            let row = &rows[index];
+            (row.copy, row.line_separators.as_slice())
+        })
+    };
+    let offset = logical(&buffer.text(&start, click, false)).len();
+    let text = logical(&buffer.text(&start, &end, false));
+    (offset < text.len()).then_some((text, offset))
 }
 
 fn find_iters(

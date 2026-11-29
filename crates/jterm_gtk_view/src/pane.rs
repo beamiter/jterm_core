@@ -1322,6 +1322,33 @@ impl<P: Pty> TerminalPane<P> {
         self.view.widget.upcast_ref()
     }
 
+    /// Inspect the painted primary text at coordinates relative to `screen()`.
+    /// The caller resolves the path and authorizes the file read. Leave
+    /// application mouse reporting, explicit links and selections to their owners.
+    pub fn local_reference_text_at(&self, x: f64, y: f64) -> Option<(String, usize)> {
+        let (stamp, history_top) = self.painted_source.get()?;
+        if stamp.screen != Screen::Primary
+            || history_top.is_some()
+            || self.dirty.get()
+            || !self.screen().is_mapped()
+            || self.has_selection()
+            || self.pointer.get().owned_buttons & 1 != 0
+        {
+            return None;
+        }
+        let current = self
+            .inspect(|terminal| {
+                terminal.mouse_report_profile().is_none()
+                    && !terminal.publication_held()
+                    && terminal.frame().is_ok_and(|frame| frame.stamp() == stamp)
+            })
+            .ok()?;
+        if !current {
+            return None;
+        }
+        self.view.reference_text_at(x, y)
+    }
+
     pub fn window_title(&self) -> Option<String> {
         self.inspect(|terminal| terminal.window_title().map(str::to_owned))
             .ok()
@@ -3118,6 +3145,77 @@ mod transcript_tests {
         let (widget, terminal) =
             EmbeddedTerminal::attach(output.handle(), theme, |s, _| s.to_owned(), links).unwrap();
         (widget, terminal, output)
+    }
+
+    #[test]
+    #[ignore = "requires a GTK display"]
+    fn local_reference_hit_uses_painted_text_and_respects_pointer_ownership() {
+        gtk4::init().unwrap();
+        let theme = Theme {
+            font: pango::FontDescription::from_string("Monospace 12"),
+            foreground: gdk::RGBA::WHITE,
+            background: gdk::RGBA::BLACK,
+            palette: crate::default_ansi_palette(),
+            cursor: None,
+        };
+        let links = LinkActions {
+            admit: |_, _| true,
+            find_plain: None,
+            attach_opener: |_| Box::new(|_| {}),
+        };
+        let (widget, terminal, output) = attach_test(16, 5, theme, links);
+        let pane = terminal.pane();
+        let screen = pane.screen();
+        let window = gtk4::Window::builder()
+            .default_width(400)
+            .default_height(240)
+            .child(&widget)
+            .build();
+        window.present();
+        let main = glib::MainContext::default();
+        while main.pending() {
+            main.iteration(false);
+        }
+        let hit = |line, offset| {
+            let iter = screen.buffer().iter_at_line_offset(line, offset).unwrap();
+            let rect = screen.iter_location(&iter);
+            let (x, y) = screen.buffer_to_window_coords(
+                gtk4::TextWindowType::Widget,
+                rect.x() + rect.width() / 4,
+                rect.y() + rect.height() / 2,
+            );
+            pane.local_reference_text_at(x.into(), y.into())
+        };
+        let source = "files ./source/长文件.md:12:3";
+        output.apply(source.as_bytes()).unwrap();
+        assert!(
+            hit(0, 0).is_none(),
+            "unpainted output does not authorize clicks"
+        );
+        pane.paint();
+        let (text, byte) = hit(1, 0).expect("painted primary reference");
+        assert!(text.starts_with(source), "{text:?}");
+        assert!(text[byte..].starts_with("长文件.md:12:3"));
+
+        output.apply(b"\x1b[?1000h").unwrap();
+        pane.paint();
+        assert!(hit(1, 0).is_none(), "the application owns pointer reports");
+        output.apply(b"\x1b[?1000l").unwrap();
+        pane.paint();
+        assert!(hit(1, 0).is_some());
+
+        output
+            .apply(b"\x1b[3;1H\x1b]8;;https://example.test\x1b\\./readme.md\x1b]8;;\x1b\\")
+            .unwrap();
+        pane.paint();
+        assert!(
+            hit(2, 1).is_none(),
+            "the explicit OSC 8 target owns its label"
+        );
+        output.apply(b"\x1b[?1049h./other.md").unwrap();
+        pane.paint();
+        assert!(hit(0, 1).is_none(), "the alternate screen owns its UI");
+        window.close();
     }
 
     #[test]
