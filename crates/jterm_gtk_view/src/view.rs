@@ -1020,6 +1020,15 @@ impl TerminalView {
         self.clear_find();
         let buffer = self.widget.buffer();
         let bottom = top + buffer.line_count() as usize;
+        let mut visible = hits
+            .iter()
+            .enumerate()
+            .filter(|(_, hit)| hit.end.row >= top && hit.start.row < bottom)
+            .peekable();
+        // Adding the highlight tags restores native styles on dense rows.
+        if visible.peek().is_none() {
+            return;
+        }
         let table = buffer.tag_table();
         let tags = [
             gtk4::TextTag::builder()
@@ -1036,10 +1045,7 @@ impl TerminalView {
         for tag in &tags {
             table.add(tag);
         }
-        for (index, hit) in hits.iter().enumerate() {
-            if hit.end.row < top || hit.start.row >= bottom {
-                continue;
-            }
+        for (index, hit) in visible {
             let start = if hit.start.row < top {
                 Some(buffer.start_iter())
             } else {
@@ -3264,7 +3270,7 @@ fn check_dense_row_parity(
         view.paint_find(
             0,
             &[crate::FindMatch {
-                frame,
+                frame: frame.clone(),
                 start: FindPoint { row: 4, offset: 5 },
                 end: FindPoint { row: 5, offset: 31 },
             }],
@@ -3273,7 +3279,8 @@ fn check_dense_row_parity(
         assert_eq!(dense_rows(), 0);
         snapshots.push(draw(true));
 
-        view.clear_find();
+        view.paint_find(0, &[], None);
+        assert!(view.find_tags.borrow().is_none());
         terminal.feed(&payload(false, false, 0)).unwrap();
         present(&terminal);
         assert_eq!(dense_rows(), if dense { rows } else { 0 });
@@ -3350,6 +3357,26 @@ fn check_dense_row_parity(
             assert_eq!(dense_rows(), if dense { rows } else { 0 });
             snapshots.push(draw(false));
         }
+        let outside = next_history.first + rows;
+        let tag_count = buffer.tag_table().size();
+        view.paint_find(
+            next_history.first,
+            &[crate::FindMatch {
+                frame,
+                start: FindPoint {
+                    row: outside,
+                    offset: 3,
+                },
+                end: FindPoint {
+                    row: outside,
+                    offset: 7,
+                },
+            }],
+            Some(0),
+        );
+        assert!(view.find_tags.borrow().is_none());
+        assert_eq!(buffer.tag_table().size(), tag_count);
+        assert_eq!(dense_rows(), if dense { rows } else { 0 });
         let start = buffer.iter_at_line_offset(0, 3).unwrap();
         let end = buffer.iter_at_line_offset(0, 7).unwrap();
         buffer.select_range(&end, &start);
