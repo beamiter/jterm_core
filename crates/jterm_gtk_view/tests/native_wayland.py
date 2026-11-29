@@ -68,11 +68,10 @@ def exercise(args, process, root, env, ime, control, pointer_client, spawn):
         def copy_word(word):
             def double_click(x, y):
                 width, height = OUTPUT_WIDTH // args.scale, OUTPUT_HEIGHT // args.scale
-                trace = (root / f"{app}.log").read_text(errors="replace")
-                geometry = re.findall(rf"set_window_geometry\((\d+), (\d+), {width}, {height}\)", trace)
-                assert geometry, "expected mapped Sway window geometry"
-                origin_x, origin_y = map(int, geometry[-1])
-                position = f"{x - origin_x} {y - origin_y} {width} {height}\n"
+                # AT-SPI WINDOW coordinates start at the logical window origin.
+                # The borderless Sway container fills this output. Sway adds
+                # any client-side shadow offset when it delivers wl_pointer.
+                position = f"{x} {y} {width} {height}\n"
                 run = subprocess.run([pointer_client], env=env, input=("move " + position
                                      + ("click " + position) * 2).encode(), capture_output=True, timeout=5)
                 assert run.returncode == 0 and run.stdout.splitlines().count(b"done") == 3, run
