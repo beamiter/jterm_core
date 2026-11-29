@@ -248,15 +248,13 @@ impl InlineGraphics {
         let bytes = width as usize * height as usize * 4;
         let client_id = transfer.reply.id.filter(|&id| id != 0);
         let alternate = terminal.alternate_screen_active();
+        let replacing = client_id.map(|id| (id, alternate));
         let reservation = transfer
             .placement
             .map(|placement| self.reserve(terminal, cursor, (width, height), &placement))
             .transpose()?;
         if transfer.action != Action::Query {
-            self.admit(bytes)?;
-            if client_id.is_some_and(|id| self.find(id, alternate).is_some()) {
-                return Err(Error::NotSupported("replacement of a retained image"));
-            }
+            self.admit(bytes, replacing)?;
         }
         let rgba = match assembled.format {
             Format::Png => (self.decode_png)(&assembled.bytes, width, height)
@@ -271,6 +269,17 @@ impl InlineGraphics {
         let placement = reservation
             .map(|reservation| Self::place(terminal, reservation, Arc::clone(&raster)))
             .transpose()?;
+        // Clients can retransmit an ID after a repaint. Retire its old
+        // placements only once the replacement has been decoded and placed.
+        // Any published frame still holding the old raster keeps it charged.
+        if let Some(index) = replacing.and_then(|(id, plane)| self.find(id, plane)) {
+            let previous = &mut self.retained[index];
+            if let Some(placement) = previous.placement.take() {
+                terminal.remove_graphics_placement(&placement);
+            }
+            previous.client_id = None;
+            previous.uploaded = None;
+        }
         self.retained.push(RetainedImage {
             client_id,
             alternate,
@@ -312,7 +321,7 @@ impl InlineGraphics {
             .position(|image| image.client_id == Some(id) && image.alternate == alternate)
     }
 
-    fn admit(&mut self, bytes: usize) -> Result<(), Error> {
+    fn admit(&mut self, bytes: usize, replacing: Option<(u32, bool)>) -> Result<(), Error> {
         self.retained
             .retain(|image| image.raster.strong_count() != 0);
         let mut retained_bytes = self.retained.iter().map(|image| image.bytes).sum::<usize>();
@@ -323,7 +332,13 @@ impl InlineGraphics {
             let Some(index) = self
                 .retained
                 .iter()
-                .position(|image| image.uploaded.is_some() && image.raster.strong_count() == 1)
+                .position(|image| {
+                    image.uploaded.is_some()
+                        && image.raster.strong_count() == 1
+                        && replacing.is_none_or(|(id, alternate)| {
+                            image.client_id != Some(id) || image.alternate != alternate
+                        })
+                })
             else {
                 return Err(Error::TooLarge);
             };
@@ -501,6 +516,53 @@ mod tests {
             frame.apply(&frame.delta_to(&erased).unwrap(), limits),
             Ok(erased)
         );
+    }
+
+    #[test]
+    fn retransmitting_an_id_replaces_it_after_validating_new_pixels() {
+        let mut terminal = terminal();
+        let original = b"\x1b[2;3H\x1b_Ga=T,f=24,i=41,s=1,v=1,c=2,r=2,C=1;/wAA\x1b\\";
+        assert_eq!(terminal.feed(original).unwrap(), b"\x1b_Gi=41;OK\x1b\\");
+        let old_frame = terminal.frame().unwrap();
+        let (column, old_image, _) = old_frame.inline_images(1).next().unwrap();
+        assert_eq!(column, 2);
+        assert_eq!(old_image.raster().unwrap().rgba(), &[255, 0, 0, 255]);
+
+        let invalid = b"\x1b[3;6H\x1b_Ga=T,f=24,i=41,s=1,v=1,c=2,r=2,C=1;!!!\x1b\\";
+        assert_ne!(terminal.feed(invalid).unwrap(), b"\x1b_Gi=41;OK\x1b\\");
+        assert_eq!(
+            terminal.frame().unwrap().inline_images(1).next().unwrap().1.id(),
+            old_image.id()
+        );
+
+        let replacement = b"\x1b_Ga=T,f=24,i=41,s=2,v=1,c=2,r=2,C=1,m=1;AAD/\x1b\\";
+        assert!(terminal.feed(replacement).unwrap().is_empty());
+        assert!(terminal.frame().unwrap().inline_images(1).next().is_some());
+        assert_eq!(
+            terminal.feed(b"\x1b_Gm=0;AAD/\x1b\\").unwrap(),
+            b"\x1b_Gi=41;OK\x1b\\"
+        );
+        let frame = terminal.frame().unwrap();
+        assert!(frame.inline_images(1).next().is_none());
+        let (column, new_image, slice) = frame.inline_images(2).next().unwrap();
+        assert_eq!((column, slice), (5, 0));
+        assert_ne!(new_image.id(), old_image.id());
+        assert_eq!(new_image.raster().unwrap().rgba(), &[0, 0, 255, 255, 0, 0, 255, 255]);
+        assert_eq!(old_image.raster().unwrap().rgba(), &[255, 0, 0, 255]);
+
+        assert_eq!(
+            terminal.feed(b"\x1b_Ga=t,f=24,i=41,s=1,v=1;AP8A\x1b\\").unwrap(),
+            b"\x1b_Gi=41;OK\x1b\\"
+        );
+        assert!(terminal.frame().unwrap().inline_images(2).next().is_none());
+        assert_eq!(
+            terminal.feed(b"\x1b[1;2H\x1b_Ga=p,i=41,C=1;\x1b\\").unwrap(),
+            b"\x1b_Gi=41;OK\x1b\\"
+        );
+        let placed = terminal.frame().unwrap();
+        let (column, green, _) = placed.inline_images(0).next().unwrap();
+        assert_eq!(column, 1);
+        assert_eq!(green.raster().unwrap().rgba(), &[0, 255, 0, 255]);
     }
 
     #[test]
