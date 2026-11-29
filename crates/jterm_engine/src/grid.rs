@@ -1128,6 +1128,18 @@ impl TerminalGrid {
         count: usize,
         blank: TerminalCell,
     ) -> Option<Range<usize>> {
+        self.shift_rectangular_rows_with_wrap_policy(direction, rows, columns, count, blank, false)
+    }
+
+    pub(crate) fn shift_rectangular_rows_with_wrap_policy(
+        &mut self,
+        direction: RegionDirection,
+        rows: Range<usize>,
+        columns: Range<usize>,
+        count: usize,
+        blank: TerminalCell,
+        preserve_wraps: bool,
+    ) -> Option<Range<usize>> {
         if rows.start >= rows.end
             || rows.end > self.rows
             || columns.start >= columns.end
@@ -1184,7 +1196,9 @@ impl TerminalGrid {
         for row in blanks {
             self.fill_rectangular_span(row, columns.clone(), blank, Color::Default);
         }
-        self.row_wrapped[rows.clone()].fill(false);
+        if !preserve_wraps {
+            self.row_wrapped[rows.clone()].fill(false);
+        }
         self.margin_origin[rows.clone()].fill(MarginOrigin::Unknown);
         Some(rows)
     }

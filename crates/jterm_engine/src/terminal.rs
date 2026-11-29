@@ -2935,7 +2935,7 @@ impl Terminal {
                             };
                             self.vt
                                 .screen
-                                .edit_lines(direction, top, bottom, count, || {
+                                .edit_hosted_lines(direction, top, bottom, count, || {
                                     RowSources::allocate(&mut self.row_sources)
                                 });
                         }

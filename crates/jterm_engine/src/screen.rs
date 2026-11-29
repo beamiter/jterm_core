@@ -1549,6 +1549,44 @@ impl ScreenState {
         Some(mutation)
     }
 
+    /// Hosted xterm IL/DL: full rows carry wrap marks; rectangular edits
+    /// retain marks at their physical rows. Native legacy edits stay separate.
+    pub(crate) fn edit_hosted_lines(
+        &mut self,
+        direction: RegionDirection,
+        top: usize,
+        bottom: usize,
+        count: usize,
+        allocate_id: impl FnMut() -> RawRowId,
+    ) -> Option<RegionMutation> {
+        if !self.in_horizontal_margins() {
+            return None;
+        }
+        if top > bottom || bottom >= self.grid.rows() || count == 0 {
+            return None;
+        }
+        let mutation = if self.has_partial_horizontal_margins() {
+            self.shift_partial_region_with_wrap_policy(
+                direction,
+                top..bottom + 1,
+                count.min(bottom - top + 1),
+                true,
+            )?
+        } else {
+            self.shift_region(
+                direction,
+                top..=bottom,
+                count,
+                RegionWrapPolicy::MoveWithRows,
+                false,
+                allocate_id,
+            )?
+        };
+        self.cursor_col = self.horizontal_margins().start;
+        self.pending_wrap = false;
+        Some(mutation)
+    }
+
     fn shift_region(
         &mut self,
         direction: RegionDirection,
@@ -1611,13 +1649,28 @@ impl ScreenState {
         rows: Range<usize>,
         count: usize,
     ) -> Option<RegionMutation> {
+        self.shift_partial_region_with_wrap_policy(direction, rows, count, false)
+    }
+
+    fn shift_partial_region_with_wrap_policy(
+        &mut self,
+        direction: RegionDirection,
+        rows: Range<usize>,
+        count: usize,
+        preserve_wraps: bool,
+    ) -> Option<RegionMutation> {
         let columns = self.horizontal_margins();
         let blank = self.create_blank_cell();
         let top = rows.start;
         let bottom = rows.end - 1;
-        let dirty_rows = self
-            .grid
-            .shift_rectangular_rows(direction, rows, columns, count, blank)?;
+        let dirty_rows = if preserve_wraps {
+            self.grid.shift_rectangular_rows_with_wrap_policy(
+                direction, rows, columns, count, blank, true,
+            )
+        } else {
+            self.grid
+                .shift_rectangular_rows(direction, rows, columns, count, blank)
+        }?;
         Some(RegionMutation {
             direction,
             top,
