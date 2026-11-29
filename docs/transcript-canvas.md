@@ -175,6 +175,10 @@ checks that only the selected terminal's image is visible. It resizes the
 window while one terminal is active and checks that each image follows its
 own updated placement when its terminal is selected. Escape closes the
 selected sidebar while the other tab retains its image.
+With `--split-terminal`, it opens two Codex sessions in a side-by-side native
+split. It checks both palettes in the same frame before and after a window
+resize, then clicks each image and checks that only that pane's PTY receives
+Escape. Run this mode on an Xvfb screen of at least 2560 by 1200 pixels.
 Each mode verifies that exiting Codex restores the original primary screen
 and returns keyboard input to the originating PTY. The fixture was verified
 with Codex CLI 0.172.0. It uses Python with
