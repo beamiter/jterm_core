@@ -34,3 +34,31 @@ fn alias_stack_survives_same_feed_ris() {
         assert!(cell.flags.bold());
     }
 }
+
+#[test]
+fn hosted_pop_ignores_scalar_arguments_and_restores_one_entry() {
+    for (pop, first, second) in [
+        ("#}", Color::Green, Color::Red),
+        ("0#}", Color::Green, Color::Red),
+        ("12#}", Color::Green, Color::Red),
+        ("12;13#}", Color::Green, Color::Red),
+        ("1#q", Color::Green, Color::Red),
+        ("1:2#}", Color::Blue, Color::Green),
+        ("1;2:3#}", Color::Blue, Color::Green),
+        ("?0#}", Color::Blue, Color::Green),
+    ] {
+        let packet = format!("\x1b[31m\x1b[#{{\x1b[32m\x1b[#{{\x1b[34m\x1b[{pop}A\x1b[#}}B");
+        for split in 0..=packet.len() {
+            let mut terminal = Terminal::new(2, 8).unwrap();
+            terminal.feed(&packet.as_bytes()[..split]).unwrap();
+            terminal.feed(&packet.as_bytes()[split..]).unwrap();
+            let frame = terminal.frame().unwrap();
+            let cells = &frame.rows()[0].cells;
+            assert_eq!(
+                (cells[0].foreground, cells[1].foreground),
+                (first, second),
+                "{pop} split={split}",
+            );
+        }
+    }
+}

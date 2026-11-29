@@ -637,7 +637,8 @@ fn dispatch_local_with_rendition(
             if !colon_flags.iter().any(|flag| *flag) {
                 if matches!(final_byte, b'{' | b'p') {
                     protocol.sgr_stack.push(screen, params);
-                } else if params.is_empty() {
+                } else if hosted || params.is_empty() {
+                    // XTerm pops one entry regardless of scalar parameters.
                     if let Some(color) = protocol.sgr_stack.pop(screen) {
                         effects.push(Effect::GlobalBackground(color));
                     }
