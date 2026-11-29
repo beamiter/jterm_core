@@ -3037,13 +3037,27 @@ impl ScrollbackLine {
             ScrollbackContent::Encoded(data) => {
                 let cols = self.columns();
                 if let Some(compact) = Self::compact_ascii(data, cols, self.archive_flags) {
-                    for (column, cell) in compact.cells().enumerate() {
+                    for (column, &byte) in compact.text.iter().enumerate() {
+                        let flags = if byte == b' ' {
+                            compact.space
+                        } else {
+                            compact.pen.flags
+                        };
                         visit(ArchiveTextRun {
                             column,
                             count: 1,
-                            character: cell.character,
+                            character: char::from(byte),
                             wide_continuation: false,
-                            printed_space: cell.flags.printed_space(),
+                            printed_space: flags.printed_space(),
+                        });
+                    }
+                    if compact.erased != 0 {
+                        visit(ArchiveTextRun {
+                            column: compact.text.len(),
+                            count: compact.erased,
+                            character: ' ',
+                            wide_continuation: false,
+                            printed_space: false,
                         });
                     }
                     return;
@@ -4533,6 +4547,12 @@ mod decoder_parity {
             );
             let mut text = Vec::new();
             compact.visit_text_runs(|run| {
+                if run.column >= content.len() {
+                    assert_eq!(
+                        (run.column, run.count),
+                        (content.len(), 160 - content.len())
+                    );
+                }
                 text.extend(
                     (run.column..run.column + run.count)
                         .map(|column| (column, run.character, run.printed_space)),
