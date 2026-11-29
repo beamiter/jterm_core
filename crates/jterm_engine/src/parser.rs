@@ -2,6 +2,19 @@
 //! Events are delivered one at a time, before any following input is interpreted.
 use std::{borrow::Cow, ops::Range};
 
+#[cold]
+fn nul_prefix(input: &[u8]) -> usize {
+    let mut words = input.chunks_exact(8);
+    for (index, bytes) in words.by_ref().enumerate() {
+        let word = u64::from_le_bytes(bytes.try_into().unwrap());
+        if word != 0 {
+            return index * 8 + word.trailing_zeros() as usize / 8;
+        }
+    }
+    let tail = words.remainder();
+    input.len() - tail.len() + tail.iter().take_while(|&&byte| byte == 0).count()
+}
+
 #[inline]
 fn printable_ascii_prefix(input: &[u8]) -> usize {
     const HIGH_BITS: u64 = 0x8080_8080_8080_8080;
@@ -811,6 +824,10 @@ impl Parser {
                         _ => {
                             if self.frost() {
                                 emit!(Event::Boundary);
+                            }
+                            if byte == 0 {
+                                // The ground-state Ember scanner ignores NUL.
+                                at += nul_prefix(&input[at..]);
                             }
                         }
                     }
@@ -1751,6 +1768,23 @@ mod hot_path_parity {
     }
 
     #[test]
+    fn nul_prefix_matches_byte_scan_across_alignment_and_nonzero_values() {
+        for offset in 0..8 {
+            for len in [0, 1, 7, 8, 9, 15, 16, 17, 63, 64, 65] {
+                let mut data = vec![0; offset + len];
+                assert_eq!(nul_prefix(&data[offset..]), len);
+                for index in 0..len {
+                    for byte in 1..=255 {
+                        data[offset + index] = byte;
+                        assert_eq!(nul_prefix(&data[offset..]), index);
+                    }
+                    data[offset + index] = 0;
+                }
+            }
+        }
+    }
+
+    #[test]
     fn printable_prefix_matches_a_byte_scan_at_every_word_and_tail_offset() {
         for offset in 0..8 {
             for length in 0..=27 {
@@ -1886,6 +1920,9 @@ mod hot_path_parity {
     #[test]
     fn optimized_steps_match_independent_f243_parser_at_every_split() {
         let mut inputs = vec![
+            [b"e".as_slice(), &[0; 17], "\u{301}Z".as_bytes()].concat(),
+            b"\xf0\x9f\0\0X\xc2\0\0Y\xe0\x80\0\0Z".to_vec(),
+            b"\x1b[1\0\0;2H\0\0\x1bc\0\0X".to_vec(),
             b"printable ABC xyz\r\n\t\x07\x0e\x0f".to_vec(),
             b"\x1b[;:12:;65536mX\x1b[2\n;4H".to_vec(),
             b"\x1b[?25h\x1b[>4;1f\x1b[?u".to_vec(),
@@ -1904,7 +1941,7 @@ mod hot_path_parity {
         // cancelled payloads. The existing matrix also splits after ESC and
         // after the introducer, tests empty feeds, and compares capture/ownership.
         for &introducer in b"]PX^_" {
-            for suffix in [b"".as_slice(), b"x\x1b\\Z", b"x\x18Z"] {
+            for suffix in [b"".as_slice(), b"x\x1b\\Z", b"x\x18Z", b"x\0\0y\x1b\\\0Z"] {
                 inputs.push([&[0x1b, introducer], suffix].concat());
             }
         }
