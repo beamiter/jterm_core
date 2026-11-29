@@ -377,6 +377,13 @@ impl<'a> RowSource<'a> {
         }
     }
 
+    fn clusters(self) -> jterm_engine::RowClusters<'a> {
+        match self {
+            Self::Live(frame, index, _) => frame.row_clusters(index),
+            Self::History(page, index) => page.row_clusters(index),
+        }
+    }
+
     pub(crate) fn character_count(self, column: usize) -> i32 {
         self.cluster(column)
             .map_or(1, |cluster| cluster.chars().count() as i32)
@@ -2673,6 +2680,8 @@ fn format_row(
     let mut previous_key = None;
     let mut style_misses = 0u8;
     let mut underline_colors = source.underline_colors().iter().peekable();
+    let mut clusters = source.clusters();
+    let mut next_cluster = clusters.next();
     let margin_gap = source.margin_gap();
     for (column, cell) in row.cells.iter().enumerate() {
         if cell.flags.wide_continuation() {
@@ -2736,7 +2745,14 @@ fn format_row(
             }
             previous = Some(style);
         }
-        let length = if let Some(cluster) = source.cluster(column) {
+        while next_cluster.is_some_and(|(at, _)| at < column) {
+            next_cluster = clusters.next();
+        }
+        let cluster = next_cluster
+            .filter(|(at, _)| *at == column)
+            .map(|(_, text)| text);
+        let length = if let Some(cluster) = cluster {
+            next_cluster = clusters.next();
             let mut length = 0;
             for character in cluster.chars() {
                 push_painted_character(

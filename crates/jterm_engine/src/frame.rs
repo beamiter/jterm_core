@@ -4,7 +4,7 @@ use crate::{
     grid::{Color, CursorShape, TerminalCell, UnderlineColorRun},
     hyperlink::{resolve_resource, retain_resources, HyperlinkResources},
     row_annotations::RowAnnotations,
-    HyperlinkId,
+    HyperlinkId, RowClusters,
 };
 use smallvec::SmallVec;
 use std::{fmt, num::NonZeroU64, sync::Arc};
@@ -528,6 +528,12 @@ impl CellFrame {
     /// continuation cells remain represented by `rows()`.
     pub fn cluster_text(&self, row: usize, column: usize) -> Option<&str> {
         self.row_annotations(row)?.text(column)
+    }
+
+    /// Multi-scalar grapheme heads in physical column order, or an empty iterator.
+    pub fn row_clusters(&self, row: usize) -> RowClusters<'_> {
+        self.row_annotations(row)
+            .map_or_else(RowClusters::default, |row| row.texts())
     }
 
     /// Inline image references published with exactly this cell row.

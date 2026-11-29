@@ -1215,6 +1215,8 @@ fn projected_history_keeps_clusters_styles_links_and_raw_anchors_across_widths()
         .unwrap();
     assert_eq!(page.text, "ae\u{301}cde界Z");
     assert_eq!(page.cluster_text(0, 1), Some("e\u{301}"));
+    assert!(page.row_clusters(0).eq([(1, "e\u{301}")]));
+    assert!(page.row_clusters(1).next().is_none());
     assert_eq!(page.underline_color(0, 1), Some(Color::Rgb(9, 8, 7)));
     let cells = &page.row(1).unwrap().cells;
     assert!(cells[1].flags.wide());
@@ -2121,6 +2123,8 @@ fn repeated_resize_preserves_grapheme_composition_and_frame() {
             terminal.feed(suffix.as_bytes()).unwrap();
             let frame = terminal.frame().unwrap();
             assert_eq!(frame.cluster_text(0, 0), Some(cluster));
+            assert!(frame.row_clusters(0).eq([(0, cluster)]));
+            assert!(frame.row_clusters(1).next().is_none());
             assert_eq!(terminal.unsupported_count(), 0);
         }
     }

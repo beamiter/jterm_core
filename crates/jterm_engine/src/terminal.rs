@@ -26,7 +26,7 @@ use crate::{
     },
     semantics::{self, Dispatch, Effect, Effects, UnderlinePen},
     titles::TitleState,
-    Color, HyperlinkId, RawRowId, ScrollbackLine, UnderlineColorRun,
+    Color, HyperlinkId, RawRowId, RowClusters, ScrollbackLine, UnderlineColorRun,
 };
 #[cfg(test)]
 use std::time::Duration;
@@ -182,6 +182,14 @@ impl HistoryPage {
     /// Complete text at a multi-scalar grapheme's original physical column.
     pub fn cluster_text(&self, row: usize, column: usize) -> Option<&str> {
         self.rows.get(row)?.annotations.as_ref()?.text(column)
+    }
+
+    /// Multi-scalar grapheme heads in physical column order, or an empty iterator.
+    pub fn row_clusters(&self, row: usize) -> RowClusters<'_> {
+        self.rows
+            .get(row)
+            .and_then(|row| row.annotations.as_ref())
+            .map_or_else(RowClusters::default, |row| row.texts())
     }
 
     /// Retained inline image rows in this projected history row.

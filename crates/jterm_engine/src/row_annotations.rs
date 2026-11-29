@@ -28,6 +28,24 @@ struct Annotation {
     value: Value,
 }
 
+/// Multi-scalar graphemes in ascending physical column order within a row.
+#[derive(Default)]
+pub struct RowClusters<'a> {
+    cells: std::slice::Iter<'a, Annotation>,
+}
+
+impl<'a> Iterator for RowClusters<'a> {
+    type Item = (usize, &'a str);
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        self.cells.find_map(|cell| match &cell.value {
+            Value::Text(text) => Some((usize::from(cell.column), text.as_ref())),
+            Value::Image(_) => None,
+        })
+    }
+}
+
 /// Metadata that moves with a physical cell through edits and history reflow.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct RowAnnotations {
@@ -57,11 +75,10 @@ impl RowAnnotations {
         }
     }
 
-    pub(crate) fn texts(&self) -> impl Iterator<Item = (usize, &str)> + '_ {
-        self.cells.iter().filter_map(|cell| match &cell.value {
-            Value::Text(text) => Some((usize::from(cell.column), text.as_ref())),
-            Value::Image(_) => None,
-        })
+    pub(crate) fn texts(&self) -> RowClusters<'_> {
+        RowClusters {
+            cells: self.cells.iter(),
+        }
     }
 
     pub(crate) fn image_at(&self, column: usize) -> Option<&ImageAnnotation> {

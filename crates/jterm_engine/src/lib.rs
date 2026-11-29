@@ -15,6 +15,7 @@ pub use grid::*;
 pub use hyperlink::{
     FrostHyperlinkTable, HyperlinkId, MAX_FROST_OSC8_ID_BYTES, MAX_OSC8_URI_BYTES,
 };
+pub use row_annotations::RowClusters;
 /// Existing Ember admission bound; unchanged by extraction.
 pub const MAX_TERMINAL_COLS: usize = 1024;
 pub mod input;
