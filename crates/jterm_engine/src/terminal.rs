@@ -1470,6 +1470,24 @@ impl Terminal {
             .or_else(|| center.then(|| keypad_begin_sequence(modifiers).as_bytes().to_vec()))
     }
 
+    // XTerm applies the ASCII control aliases and leaves the remaining
+    // printable ASCII characters literal. Non-ASCII Ctrl policy stays separate.
+    fn legacy_ctrl_ascii(character: char) -> Option<u8> {
+        let character = character.to_ascii_uppercase();
+        Some(match character {
+            '@' | '`' | ' ' | '2' => 0,
+            'A'..='Z' => (character as u8) - b'A' + 1,
+            '[' | '{' | '3' => 27,
+            '\\' | '|' | '4' => 28,
+            ']' | '}' | '5' => 29,
+            '^' | '~' | '6' => 30,
+            '_' | '/' | '7' => 31,
+            '?' | '8' => 127,
+            _ if character.is_ascii_graphic() => character as u8,
+            _ => return None,
+        })
+    }
+
     /// Interpret the logical key names used by terminal frontends.
     pub fn key_from_name(name: &str) -> Result<crate::input::Key, &'static str> {
         use crate::input::Key;
@@ -1614,10 +1632,20 @@ impl Terminal {
                 Key::Tab => Some('\t'),
                 _ => None,
             };
+            // Level 1 reports otherwise-literal Ctrl combinations and '?';
+            // the other control aliases retain their legacy sequences.
+            let level = if modify_other_keys == 1
+                && ctrl
+                && matches!(key, Key::Character(c) if c == '?' || Self::legacy_ctrl_ascii(c).is_some_and(|byte| byte.is_ascii_graphic()))
+            {
+                2
+            } else {
+                modify_other_keys
+            };
             if let Some(sequence) = xterm_encode_modify_other_keys(
                 key,
                 modifiers,
-                modify_other_keys,
+                level,
                 self.vt.protocol.xterm_format_other_keys(),
                 false,
                 text_character,
@@ -1643,19 +1671,7 @@ impl Terminal {
                 legacy_tab_sequence(shift).to_vec()
             }
             Key::Character(c) if ctrl => {
-                let c = c.to_ascii_uppercase();
-                let byte = match c {
-                    '@' | ' ' | '2' => 0,
-                    'A'..='Z' => (c as u8) - b'A' + 1,
-                    '[' | '3' => 27,
-                    '\\' | '4' => 28,
-                    ']' | '5' => 29,
-                    '^' | '6' => 30,
-                    '_' | '7' => 31,
-                    '?' | '8' => 127,
-                    _ => return Err("unsupported Ctrl key".into()),
-                };
-                vec![byte]
+                vec![Self::legacy_ctrl_ascii(c).ok_or("unsupported Ctrl key")?]
             }
             Key::Character(c) => c.to_string().into_bytes(),
             _ => return Err("unsupported legacy modifier combination".into()),
