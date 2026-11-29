@@ -1054,10 +1054,57 @@ struct RuntimeScreen {
 impl RuntimeScreen {
     fn new(cols: u16, rows: u16) -> Result<Self, String> {
         let (cols, rows) = (usize::from(cols), usize::from(rows));
+        let mut terminal = Terminal::new_host_viewport(rows, cols)?;
+        terminal.enable_grapheme_clusters();
         Ok(Self {
-            terminal: Terminal::new_host_viewport(rows, cols)?,
+            terminal,
             legacy: ScreenReplay::with_budget(cols, rows, RUNTIME_OUTPUT_BYTES),
         })
+    }
+}
+
+#[cfg(test)]
+mod runtime_screen_tests {
+    use super::*;
+    use jterm_protocol::{engine_projection, terminal::Update};
+
+    #[test]
+    fn native_host_viewport_preserves_streamed_clusters_and_annotation_only_deltas() {
+        let packet = "e\u{301}|❤️|👩\u{200d}💻|x";
+        for split in 0..=packet.len() {
+            let mut screen = RuntimeScreen::new(32, 4).unwrap();
+            let now = Instant::now();
+            for bytes in [&packet.as_bytes()[..split], &packet.as_bytes()[split..]] {
+                screen.terminal.feed_bounded_at(bytes, now).unwrap();
+                screen.legacy.feed(bytes);
+            }
+            let base = screen.terminal.frame().unwrap();
+            let projected = engine_projection::from_engine(&base, "native-host", 1).unwrap();
+            assert_eq!(projected.rows[0][0].text, "e\u{301}", "split {split}");
+            assert_eq!(projected.rows[0][2].text, "❤️", "split {split}");
+            assert_eq!(projected.rows[0][5].text, "👩\u{200d}💻", "split {split}");
+            assert_eq!(projected.rows[0][8].text, "x", "split {split}");
+            assert_eq!(projected.rows[0][2].width, 2);
+            assert_eq!(projected.rows[0][3].width, 0);
+            assert_eq!(projected.rows[0][5].width, 2);
+            assert_eq!(projected.rows[0][6].width, 0);
+            let mut legacy = ScreenReplay::with_budget(32, 4, RUNTIME_OUTPUT_BYTES);
+            legacy.feed(packet.as_bytes());
+            assert_eq!(screen.legacy.snapshot_ansi(), legacy.snapshot_ansi());
+            screen
+                .terminal
+                .feed_bounded_at("\u{301}".as_bytes(), now)
+                .unwrap();
+            let next = screen.terminal.frame().unwrap();
+            assert_eq!(base.rows(), next.rows());
+            let Update::Delta { frame } =
+                engine_projection::update(Some(&base), &next, "native-host", 1).unwrap()
+            else {
+                panic!("cluster edit should remain a viewport delta");
+            };
+            assert_eq!(frame.rows.len(), 1);
+            assert_eq!(frame.rows[0].cells[8].text, "x\u{301}");
+        }
     }
 }
 
