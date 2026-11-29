@@ -170,7 +170,7 @@ pub(crate) fn tertiary_device_attributes_reply(
     .then_some(b"\x1bP!|00000000\x1b\\")
 }
 
-/// Unimplemented DEC devices have explicit capability responses.
+/// DEC device capabilities and status have explicit responses.
 fn device_capability_status_reply(
     private_prefix: Option<u8>,
     params: &[u16],
@@ -187,6 +187,8 @@ fn device_capability_status_reply(
         [15] => Some(b"\x1b[?13n"),
         [55] => Some(b"\x1b[?53n"),
         [56] => Some(b"\x1b[?57;0n"),
+        [75] => Some(b"\x1b[?70n"),
+        [85] => Some(b"\x1b[?83n"),
         _ => None,
     }
 }

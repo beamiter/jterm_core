@@ -1,11 +1,15 @@
 use jterm_engine::terminal::Terminal;
 
 #[test]
-fn locator_capabilities_are_read_only_and_survive_every_partition() {
+fn dec_status_reports_are_read_only_and_survive_every_partition() {
     for (query, response) in [
         (b"\x1b[?55n".as_slice(), b"\x1b[?53n".as_slice()),
         (b"\x1b[?56n".as_slice(), b"\x1b[?57;0n".as_slice()),
         (b"\x1b[?0055n".as_slice(), b"\x1b[?53n".as_slice()),
+        (b"\x1b[?75n".as_slice(), b"\x1b[?70n".as_slice()),
+        (b"\x1b[?0075n".as_slice(), b"\x1b[?70n".as_slice()),
+        (b"\x1b[?85n".as_slice(), b"\x1b[?83n".as_slice()),
+        (b"\x1b[?0085n".as_slice(), b"\x1b[?83n".as_slice()),
     ] {
         for split in 0..=query.len() {
             let mut terminal = Terminal::new(4, 16).unwrap();
@@ -69,5 +73,29 @@ fn printer_status_rejects_other_namespaces_and_parameter_lists() {
         let before = terminal.frame().unwrap();
         assert!(terminal.feed(packet).unwrap().is_empty(), "{packet:?}");
         assert_eq!(terminal.frame().unwrap(), before);
+    }
+}
+
+#[test]
+fn integrity_and_session_status_reject_malformed_queries_at_every_split() {
+    for query in [75, 85] {
+        for packet in [
+            format!("\x1b[{query}n"),
+            format!("\x1b[>{query}n"),
+            format!("\x1b[={query}n"),
+            format!("\x1b[?{query}$n"),
+            format!("\x1b[?{query};0n"),
+            format!("\x1b[?{query}:0n"),
+        ] {
+            for split in 0..=packet.len() {
+                let mut terminal = Terminal::new(4, 16).unwrap();
+                terminal.feed(b"\x1b[31;44mTEXT\x1b[2;3H").unwrap();
+                let before = terminal.frame().unwrap();
+                let mut reply = terminal.feed(&packet.as_bytes()[..split]).unwrap();
+                reply.extend(terminal.feed(&packet.as_bytes()[split..]).unwrap());
+                assert!(reply.is_empty(), "split {split}, packet {packet:?}");
+                assert_eq!(terminal.frame().unwrap(), before);
+            }
+        }
     }
 }
