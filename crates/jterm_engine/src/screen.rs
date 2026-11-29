@@ -630,6 +630,8 @@ pub struct ScreenState<Grid = TerminalGrid> {
     pub saved_state: Option<SavedCursorState>,
     pub saved_primary_screen_state: Option<SavedCursorState>,
     pub insert_mode: bool,
+    // Hosted ANSI LNM, independent of DEC private mode 20.
+    pub(crate) line_feed_new_line: bool,
     pub last_printed_char: Option<char>,
     pub origin_mode: bool,
     pub tab_stops: Vec<bool>,
@@ -682,6 +684,7 @@ impl<Grid: AsRef<TerminalGrid>> ScreenState<Grid> {
             saved_state: None,
             saved_primary_screen_state: None,
             insert_mode: false,
+            line_feed_new_line: false,
             last_printed_char: None,
             origin_mode: false,
             tab_stops: default_tab_stops(cols, tab_stop_origin),

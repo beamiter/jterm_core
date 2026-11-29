@@ -773,6 +773,10 @@ fn dispatch_local_with_rendition(
                     mode,
                     decrqm_private_mode_state(screen, protocol, mode, true)
                 ),
+                None if hosted && mode == 20 => {
+                    let state = if screen.line_feed_new_line { 1 } else { 2 };
+                    format!("\x1b[20;{state}$y")
+                }
                 None => format!("\x1b[{};{}$y", mode, decrqm_ansi_mode_state(screen, mode)),
                 _ => unreachable!(),
             };

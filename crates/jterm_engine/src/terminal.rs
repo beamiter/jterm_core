@@ -1509,7 +1509,13 @@ impl Terminal {
             }
         }
         let mut bytes = match key {
-            Key::Enter if !ctrl && !shift => vec![b'\r'],
+            Key::Enter if !ctrl && !shift => {
+                if self.vt.screen.line_feed_new_line {
+                    b"\r\n".to_vec()
+                } else {
+                    vec![b'\r']
+                }
+            }
             Key::Escape if !ctrl && !shift => vec![0x1b],
             Key::Backspace if !shift => {
                 legacy_backspace_sequence(self.vt.protocol.modes().contains(&67), ctrl)
@@ -2582,6 +2588,13 @@ impl Terminal {
         }
     }
 
+    fn line_feed(&mut self) {
+        self.motion(VerticalMotion::LineFeed);
+        if self.vt.screen.line_feed_new_line {
+            self.vt.screen.carriage_return();
+        }
+    }
+
     // Apply profile-specific screen operations after shared local dispatch.
     fn reset_terminal(&mut self) {
         self.retire_mouse_reports();
@@ -2763,6 +2776,8 @@ impl Terminal {
                         for &mode in params.iter() {
                             if mode == 4 {
                                 self.vt.screen.insert_mode = *final_byte == b'h';
+                            } else if mode == 20 && !colon_flags.iter().any(|flag| *flag) {
+                                self.vt.screen.line_feed_new_line = *final_byte == b'h';
                             } else {
                                 self.unsupported();
                             }
@@ -2944,7 +2959,7 @@ impl Terminal {
                     if *byte == 13 {
                         self.vt.screen.carriage_return();
                     } else {
-                        self.motion(VerticalMotion::LineFeed);
+                        self.line_feed();
                     }
                     return Ok(());
                 }
@@ -3246,7 +3261,7 @@ impl Terminal {
                 }
             }
             Dispatch::Unhandled => match event {
-                Event::Control(10..=12) => self.motion(VerticalMotion::LineFeed),
+                Event::Control(10..=12) => self.line_feed(),
                 Event::Control(0) | Event::Boundary => (),
                 _ => {
                     let before = self.unsupported;
