@@ -1508,6 +1508,21 @@ impl Terminal {
         {
             return Ok(sequence.as_bytes().to_vec());
         }
+        // Return uses xterm's named-control policy at both modifyOtherKeys
+        // levels, including Shift alone. Printable committed text keeps its
+        // existing modifier heuristic below.
+        if key == Key::Enter && self.vt.protocol.xterm_modify_other_keys() != 0 {
+            if let Some(sequence) = xterm_encode_modify_other_keys(
+                key,
+                modifiers,
+                2,
+                self.vt.protocol.xterm_format_other_keys(),
+                false,
+                Some('\r'),
+            ) {
+                return Ok(sequence.into_bytes());
+            }
+        }
         // Frozen core helper includes Shift at level 2. This host receives
         // layout-resolved text, so follow Frost's committed-text policy: Shift
         // alone does not re-encode uppercase/punctuation. Ctrl/Alt retain Shift
@@ -1533,7 +1548,7 @@ impl Terminal {
             }
         }
         let mut bytes = match key {
-            Key::Enter if !ctrl && !shift => {
+            Key::Enter => {
                 if self.vt.screen.line_feed_new_line {
                     b"\r\n".to_vec()
                 } else {

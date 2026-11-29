@@ -3082,3 +3082,108 @@ fn malformed_sgr_preserves_the_next_printed_cells_rendition() {
         }
     }
 }
+
+#[test]
+fn modified_return_matches_xterm_legacy_and_negotiated_named_control_policy() {
+    for level in 0..=2 {
+        for format in 0..=1 {
+            for lnm in [false, true] {
+                let mut terminal = Terminal::new(3, 8).unwrap();
+                terminal
+                    .feed(format!("\x1b[>4;{level}m\x1b[>4;{format}f").as_bytes())
+                    .unwrap();
+                if lnm {
+                    terminal.feed(b"\x1b[20h").unwrap();
+                }
+                for shift in [false, true] {
+                    for alt in [false, true] {
+                        for ctrl in [false, true] {
+                            let modifier = 1
+                                + usize::from(shift)
+                                + 2 * usize::from(alt)
+                                + 4 * usize::from(ctrl);
+                            let expected = if level != 0 && modifier != 1 {
+                                if format == 1 {
+                                    format!("\x1b[13;{modifier}u").into_bytes()
+                                } else {
+                                    format!("\x1b[27;{modifier};13~").into_bytes()
+                                }
+                            } else {
+                                let mut bytes = if alt { vec![0x1b] } else { Vec::new() };
+                                bytes.extend(if lnm {
+                                    b"\r\n".as_slice()
+                                } else {
+                                    b"\r".as_slice()
+                                });
+                                bytes
+                            };
+                            assert_eq!(
+                                terminal.encode_key("Enter", shift, alt, ctrl).unwrap(),
+                                expected,
+                                "level{level} format{format} lnm{lnm} modifier{modifier}"
+                            );
+                            for num_locked in [false, true] {
+                                let modifiers = crate::input::Modifiers {
+                                    shift,
+                                    alt,
+                                    ctrl,
+                                    super_key: false,
+                                };
+                                assert_eq!(
+                                    terminal
+                                        .encode_key_with_keypad(
+                                            "Enter",
+                                            None,
+                                            modifiers,
+                                            crate::input::KeypadKey::Enter,
+                                            num_locked
+                                        )
+                                        .unwrap(),
+                                    expected
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn modified_return_preserves_kitty_and_literal_application_keypad_precedence() {
+    use crate::input::{KeypadKey, Modifiers};
+    let mut terminal = Terminal::new(3, 8).unwrap();
+    terminal.feed(b"\x1b[20h\x1b[>4;2m\x1b=").unwrap();
+    assert_eq!(
+        terminal
+            .encode_key_with_keypad("Enter", None, Modifiers::default(), KeypadKey::Enter, false)
+            .unwrap(),
+        b"\x1bOM"
+    );
+    assert_eq!(
+        terminal
+            .encode_key_with_keypad("Enter", None, Modifiers::default(), KeypadKey::Enter, true)
+            .unwrap(),
+        b"\r\n"
+    );
+    terminal.enable_keyboard_disambiguation();
+    terminal.feed(b"\x1b[>1u").unwrap();
+    assert_eq!(
+        terminal.encode_key("Enter", true, false, false).unwrap(),
+        b"\x1b[13;2u"
+    );
+    assert_eq!(
+        terminal.encode_key("Enter", false, false, true).unwrap(),
+        b"\x1b[13;5u"
+    );
+    assert_eq!(
+        terminal.encode_key("Enter", false, false, false).unwrap(),
+        b"\r\n"
+    );
+    terminal.feed(b"\x1b[<u").unwrap();
+    assert_eq!(
+        terminal.encode_key("Enter", true, false, false).unwrap(),
+        b"\x1b[27;2;13~"
+    );
+}
