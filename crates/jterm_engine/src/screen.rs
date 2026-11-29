@@ -473,6 +473,7 @@ pub struct CursorControls<'a> {
     pub origin_mode: &'a mut bool,
     pub pending_wrap: &'a mut bool,
     pub tab_stops: &'a mut [bool],
+    horizontal: Range<usize>,
 }
 
 impl CursorControls<'_> {
@@ -494,17 +495,35 @@ impl CursorControls<'_> {
 
     pub fn move_forward(&mut self, count: usize) {
         *self.pending_wrap = false;
-        *self.col = self.col.saturating_add(count).min(self.cols - 1);
+        let end = if *self.col < self.horizontal.end {
+            self.horizontal.end
+        } else {
+            self.cols
+        };
+        *self.col = self.col.saturating_add(count).min(end - 1);
     }
 
     pub fn move_backward(&mut self, count: usize) {
         *self.pending_wrap = false;
-        *self.col = self.col.saturating_sub(count);
+        let left = if *self.col >= self.horizontal.start {
+            self.horizontal.start
+        } else {
+            0
+        };
+        *self.col = self.col.saturating_sub(count).max(left);
     }
 
     pub fn set_column(&mut self, one_based: usize) {
         *self.pending_wrap = false;
-        *self.col = one_based.saturating_sub(1).min(self.cols - 1);
+        let column = one_based.saturating_sub(1);
+        *self.col = if *self.origin_mode {
+            self.horizontal
+                .start
+                .saturating_add(column)
+                .min(self.horizontal.end - 1)
+        } else {
+            column.min(self.cols - 1)
+        };
     }
 
     pub fn set_row(&mut self, one_based: usize) {
@@ -527,14 +546,19 @@ impl CursorControls<'_> {
         if count == 0 || self.cols == 0 {
             return;
         }
-        let end = self.cols.min(self.tab_stops.len());
+        let right = if *self.col < self.horizontal.end {
+            self.horizontal.end
+        } else {
+            self.cols
+        };
+        let end = right.min(self.tab_stops.len());
         let start = self.col.saturating_add(1).min(end);
         *self.col = self.tab_stops[start..end]
             .iter()
             .enumerate()
             .filter(|(_, stop)| **stop)
             .nth(count - 1)
-            .map_or(self.cols - 1, |(index, _)| start + index);
+            .map_or(right - 1, |(index, _)| start + index);
     }
 
     pub fn tab_backward(&mut self, count: usize) {
@@ -543,13 +567,19 @@ impl CursorControls<'_> {
             return;
         }
         let end = (*self.col).min(self.cols).min(self.tab_stops.len());
-        *self.col = self.tab_stops[..end]
+        let left = if *self.col >= self.horizontal.start {
+            self.horizontal.start
+        } else {
+            0
+        };
+        let start = left.min(end);
+        *self.col = self.tab_stops[start..end]
             .iter()
             .enumerate()
             .rev()
             .filter(|(_, stop)| **stop)
             .nth(count - 1)
-            .map_or(0, |(index, _)| index);
+            .map_or(left, |(index, _)| start + index);
     }
 
     pub fn set_tab_stop(&mut self, enabled: bool) {
@@ -615,6 +645,8 @@ pub struct ScreenState<Grid = TerminalGrid> {
     pub current_hyperlink: HyperlinkId,
     pub scroll_region_top: usize,
     pub scroll_region_bottom: usize,
+    // DECLRMM and its half-open columns are owned by the live screen.
+    horizontal_margins: Option<(usize, usize)>,
     pub g0_charset: Charset,
     pub g1_charset: Charset,
     pub active_charset: Charset,
@@ -665,6 +697,7 @@ impl<Grid: AsRef<TerminalGrid>> ScreenState<Grid> {
             current_hyperlink: HyperlinkId::NONE,
             scroll_region_top: 0,
             scroll_region_bottom: rows - 1,
+            horizontal_margins: None,
             g0_charset: Charset::Ascii,
             g1_charset: Charset::Ascii,
             active_charset: Charset::Ascii,
@@ -709,6 +742,7 @@ impl<Grid: AsRef<TerminalGrid>> ScreenState<Grid> {
     }
 
     pub fn cursor_controls(&mut self) -> CursorControls<'_> {
+        let horizontal = self.horizontal_margins();
         CursorControls {
             rows: self.grid.as_ref().rows(),
             cols: self.grid.as_ref().cols(),
@@ -719,6 +753,62 @@ impl<Grid: AsRef<TerminalGrid>> ScreenState<Grid> {
             origin_mode: &mut self.origin_mode,
             pending_wrap: &mut self.pending_wrap,
             tab_stops: &mut self.tab_stops,
+            horizontal,
+        }
+    }
+
+    pub(crate) fn horizontal_margin_mode(&self) -> bool {
+        self.horizontal_margins.is_some()
+    }
+
+    #[inline]
+    pub(crate) fn horizontal_margins(&self) -> Range<usize> {
+        let (left, end) = self
+            .horizontal_margins
+            .unwrap_or((0, self.grid.as_ref().cols()));
+        left..end
+    }
+
+    #[inline]
+    pub(crate) fn has_partial_horizontal_margins(&self) -> bool {
+        self.horizontal_margins
+            .is_some_and(|(left, end)| left != 0 || end != self.grid.as_ref().cols())
+    }
+
+    #[inline]
+    pub(crate) fn in_horizontal_margins(&self) -> bool {
+        self.horizontal_margins
+            .is_none_or(|(left, right)| left <= self.cursor_col && self.cursor_col < right)
+    }
+
+    pub(crate) fn set_horizontal_margin_mode(&mut self, enabled: bool) {
+        if enabled {
+            self.horizontal_margins
+                .get_or_insert((0, self.grid.as_ref().cols()));
+        } else if self.horizontal_margins.take().is_some() {
+            self.pending_wrap = false;
+        }
+    }
+
+    pub(crate) fn set_horizontal_margins(&mut self, left: usize, right: usize) -> bool {
+        let columns = self.grid.as_ref().cols();
+        let left = left.max(1);
+        let right = if right == 0 {
+            columns
+        } else {
+            right.min(columns)
+        };
+        if !self.horizontal_margin_mode() || left >= right {
+            return false;
+        }
+        self.horizontal_margins = Some((left - 1, right));
+        self.cursor_controls().set_position(1, 1);
+        true
+    }
+
+    fn reset_horizontal_margins(&mut self) {
+        if self.horizontal_margin_mode() {
+            self.horizontal_margins = Some((0, self.grid.as_ref().cols()));
         }
     }
 
@@ -949,6 +1039,15 @@ impl ScreenState {
         self.cursor_col = 0;
     }
 
+    #[inline]
+    pub(crate) fn carriage_return(&mut self) {
+        self.cursor_col = match self.horizontal_margins {
+            Some((left, _)) if self.origin_mode || self.cursor_col >= left => left,
+            _ => 0,
+        };
+        self.pending_wrap = false;
+    }
+
     /// Apply the actual physical motion and (when needed) one region shift.
     /// `capture_outgoing` is host-selected archive eligibility, not a policy
     /// decision. The allocator contract is the same as `scroll_region_one`:
@@ -1002,6 +1101,7 @@ impl ScreenState {
         self.cursor_row == self.scroll_region_bottom
             && self.scroll_region_top <= self.scroll_region_bottom
             && self.scroll_region_bottom < self.grid.rows()
+            && self.in_horizontal_margins()
     }
 
     /// Apply Frost's physical cursor move and identify the region shift, if
@@ -1023,11 +1123,13 @@ impl ScreenState {
     fn advance_vertical_cursor(&mut self, motion: VerticalMotion) -> Option<RegionDirection> {
         if motion == VerticalMotion::ReverseIndex {
             if self.cursor_row == self.scroll_region_top {
-                return Some(RegionDirection::Down);
+                return self
+                    .in_horizontal_margins()
+                    .then_some(RegionDirection::Down);
             }
             self.cursor_row = self.cursor_row.saturating_sub(1);
         } else if self.cursor_row == self.scroll_region_bottom {
-            return Some(RegionDirection::Up);
+            return self.in_horizontal_margins().then_some(RegionDirection::Up);
         } else if self.cursor_row + 1 < self.grid.rows() {
             self.cursor_row += 1;
         }
@@ -1052,17 +1154,21 @@ impl ScreenState {
         if motion == VerticalMotion::Wrap {
             let next_row_exists = self.cursor_row + 1 < self.grid.rows();
             let scrolls = self.wrap_scrolls_region();
+            let full_width = !self.has_partial_horizontal_margins();
             let full_region = self.scroll_region_top == 0
                 && self.scroll_region_bottom == self.grid.rows().saturating_sub(1);
             self.grid.record_wrap_margin(
                 self.cursor_row,
                 self.cursor_col,
-                margin_candidate && full_region && (next_row_exists || scrolls),
+                margin_candidate && full_width && full_region && (next_row_exists || scrolls),
             );
-            self.grid.row_wrapped[self.cursor_row] = true;
-            self.cursor_col = 0;
+            self.grid.row_wrapped[self.cursor_row] = full_width;
         }
-        let region = self.advance_vertical_cursor(motion).and_then(|direction| {
+        let direction = self.advance_vertical_cursor(motion);
+        if motion == VerticalMotion::Wrap {
+            self.cursor_col = self.horizontal_margins().start;
+        }
+        let region = direction.and_then(|direction| {
             self.scroll_region_one(
                 direction,
                 self.scroll_region_top,
@@ -1135,6 +1241,7 @@ impl ScreenState {
         });
         self.scroll_region_top = 0;
         self.scroll_region_bottom = self.grid.rows().saturating_sub(1);
+        self.reset_horizontal_margins();
         self.cursor_row = 0;
         self.cursor_col = 0;
         self.pending_wrap = false;
@@ -1333,6 +1440,10 @@ impl ScreenState {
         tab_stop_origin: TabStopOrigin,
     ) {
         self.pending_wrap = false;
+        if self.horizontal_margin_mode() {
+            self.reset_horizontal_margins();
+            self.origin_mode = false;
+        }
         self.cursor_row = self.cursor_row.min(rows - 1);
         self.cursor_col = self.cursor_col.min(cols - 1);
         self.saved_cursor_row = self.saved_cursor_row.min(rows - 1);
@@ -1411,14 +1522,22 @@ impl ScreenState {
         count: usize,
         allocate_id: impl FnMut() -> RawRowId,
     ) -> Option<RegionMutation> {
-        self.shift_region(
+        if self.horizontal_margin_mode() && !self.in_horizontal_margins() {
+            return None;
+        }
+        let mutation = self.shift_region(
             direction,
             top..=bottom,
             count,
             RegionWrapPolicy::KeepPhysicalIndices,
             false,
             allocate_id,
-        )
+        )?;
+        if self.horizontal_margin_mode() {
+            self.cursor_col = self.horizontal_margins().start;
+            self.pending_wrap = false;
+        }
+        Some(mutation)
     }
 
     fn shift_region(
@@ -1437,6 +1556,9 @@ impl ScreenState {
         let height = bottom - top + 1;
         let count = count.min(height);
         let end = bottom + 1;
+        if self.has_partial_horizontal_margins() {
+            return self.shift_partial_region(direction, top..end, count);
+        }
         let removed_rows = match direction {
             RegionDirection::Up => top..top + count,
             RegionDirection::Down => end - count..end,
@@ -1473,6 +1595,30 @@ impl ScreenState {
         })
     }
 
+    #[cold]
+    fn shift_partial_region(
+        &mut self,
+        direction: RegionDirection,
+        rows: Range<usize>,
+        count: usize,
+    ) -> Option<RegionMutation> {
+        let columns = self.horizontal_margins();
+        let blank = self.create_blank_cell();
+        let top = rows.start;
+        let bottom = rows.end - 1;
+        let dirty_rows = self
+            .grid
+            .shift_rectangular_rows(direction, rows, columns, count, blank)?;
+        Some(RegionMutation {
+            direction,
+            top,
+            bottom,
+            count,
+            removed: SmallVec::new(),
+            dirty_rows,
+        })
+    }
+
     /// Dimensions must be nonzero; admission limits belong to the host.
     /// # Panics
     /// Panics for zero dimensions, as does `with_grids`.
@@ -1502,7 +1648,7 @@ impl ScreenState {
     }
 
     pub fn next_tab_stop(&self, col: usize) -> usize {
-        next_tab_stop(&self.tab_stops, self.grid.cols(), col)
+        next_tab_stop(&self.tab_stops, self.write_columns_for(col).end, col)
     }
 
     pub fn prev_tab_stop(&self, col: usize) -> usize {
@@ -1564,13 +1710,36 @@ impl ScreenState {
 
     /// Request a host wrap when a wide glyph does not fit, or clamp with DECAWM off.
     pub fn prepare_character_width(&mut self, width: usize, autowrap: bool) -> bool {
-        if self.cursor_col.saturating_add(width) > self.grid.cols() {
+        let end = self.write_column_limit();
+        if self.cursor_col.saturating_add(width) > end {
             if autowrap {
                 return true;
             }
-            self.cursor_col = self.grid.cols().saturating_sub(width);
+            let start = self.write_columns_for(self.cursor_col).start;
+            self.cursor_col = end.saturating_sub(width).max(start);
         }
         false
+    }
+
+    #[inline]
+    pub(crate) fn write_columns_for(&self, column: usize) -> Range<usize> {
+        let cols = self.grid.cols();
+        match self.horizontal_margins {
+            Some((left, right)) if column < right => {
+                let start = if column < left { 0 } else { left };
+                start..right
+            }
+            Some((_, right)) if right < cols => right..cols,
+            _ => 0..cols,
+        }
+    }
+
+    #[inline]
+    pub(crate) fn write_column_limit(&self) -> usize {
+        match self.horizontal_margins {
+            Some((_, right)) if self.cursor_col < right => right,
+            _ => self.grid.cols(),
+        }
     }
 
     fn row_mutation(
@@ -1618,24 +1787,30 @@ impl ScreenState {
         profile: WriteProfile,
     ) -> RowMutation {
         assert!(width > 0 && (profile == WriteProfile::FrostLegacy || width <= 2));
-        let cols = self.grid.cols();
         let row = self.cursor_row;
         let col = self.cursor_col;
+        let cols = self.write_column_limit();
+        let insert_mode = self.insert_mode && self.in_horizontal_margins();
         let blank = self.create_blank_cell();
         let end = col.saturating_add(width).min(cols);
         let effect = self.row_mutation(
             row,
             col,
-            if self.insert_mode { cols } else { end },
+            if insert_mode { cols } else { end },
             Some(col..end),
         );
-        if self.insert_mode {
+        if insert_mode {
             match profile {
                 WriteProfile::Ember => {
-                    for _ in 0..width {
-                        self.grid.insert_cell_in_row(row, col, blank);
+                    if cols < self.grid.cols() {
+                        self.grid
+                            .shift_rectangular_cells(row, col..cols, width, true, blank);
+                    } else {
+                        for _ in 0..width {
+                            self.grid.insert_cell_in_row(row, col, blank);
+                        }
+                        self.grid.clear_dangling_wide_at_row_end(row, blank);
                     }
-                    self.grid.clear_dangling_wide_at_row_end(row, blank);
                 }
                 WriteProfile::FrostLegacy => {
                     self.insert_frost_legacy_blanks(width);
@@ -1821,7 +1996,7 @@ impl ScreenState {
         overwrite: impl FnOnce(&mut TerminalGrid, usize, Range<usize>, TerminalCell, TerminalCell),
     ) -> Option<(usize, RowMutation)> {
         assert!(!self.insert_mode);
-        let cols = self.grid.cols();
+        let cols = self.write_column_limit();
         let col = self.cursor_col;
         let row = self.cursor_row;
         let count = requested.min(cols.saturating_sub(col));
@@ -1925,25 +2100,21 @@ impl ScreenState {
     }
 
     pub fn insert_characters(&mut self, count: usize) -> Option<RowMutation> {
-        let row = self.cursor_row;
-        let col = self.cursor_col;
-        let cols = self.grid.cols();
-        let count = count.min(cols.saturating_sub(col));
-        if count == 0 {
-            return None;
-        }
-        let effect = self.row_mutation(row, col, cols, None);
-        self.pending_wrap = false;
-        let blank = self.create_blank_cell();
-        self.grid
-            .insert_blank_cells(row, col, count, blank, WideCellEditPolicy::RepairSplitPairs);
-        Some(effect)
+        self.edit_characters(count, true)
     }
 
     pub fn delete_characters(&mut self, count: usize) -> Option<RowMutation> {
+        self.edit_characters(count, false)
+    }
+
+    fn edit_characters(&mut self, count: usize, insert: bool) -> Option<RowMutation> {
         let row = self.cursor_row;
         let col = self.cursor_col;
-        let cols = self.grid.cols();
+        let columns = self.horizontal_margins();
+        if !columns.contains(&col) {
+            return None;
+        }
+        let cols = columns.end;
         let count = count.min(cols.saturating_sub(col));
         if count == 0 {
             return None;
@@ -1951,8 +2122,21 @@ impl ScreenState {
         let effect = self.row_mutation(row, col, cols, None);
         self.pending_wrap = false;
         let blank = self.create_blank_cell();
-        self.grid
-            .delete_cells(row, col, count, blank, WideCellEditPolicy::RepairSplitPairs);
+        if cols < self.grid.cols() {
+            self.grid
+                .shift_rectangular_cells(row, col..cols, count, insert, blank)?;
+        } else if insert {
+            self.grid.insert_blank_cells(
+                row,
+                col,
+                count,
+                blank,
+                WideCellEditPolicy::RepairSplitPairs,
+            );
+        } else {
+            self.grid
+                .delete_cells(row, col, count, blank, WideCellEditPolicy::RepairSplitPairs);
+        }
         Some(effect)
     }
 
@@ -2039,7 +2223,10 @@ impl ScreenState {
         count: usize,
         protocol: &ProtocolState,
     ) {
-        if !protocol.modes().contains(&45) || !protocol.modes().contains(&7) {
+        if self.has_partial_horizontal_margins()
+            || !protocol.modes().contains(&45)
+            || !protocol.modes().contains(&7)
+        {
             self.move_cursor_backward(count);
             return;
         }

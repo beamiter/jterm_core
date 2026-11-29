@@ -1882,6 +1882,7 @@ impl Terminal {
         self.history_row_limit != 0
             && !self.vt.screen.use_alt_buffer
             && self.vt.screen.scroll_region_top == 0
+            && !self.vt.screen.has_partial_horizontal_margins()
     }
     fn motion(&mut self, m: VerticalMotion) {
         let capture = self.history_admitted();
@@ -1900,7 +1901,11 @@ impl Terminal {
             && bottom + 1 == self.vt.screen.grid.rows()
             && self.history_admitted();
         let mut incoming = Vec::new();
-        if direction == RegionDirection::Down && count > 1 && self.row_sources.is_some() {
+        if direction == RegionDirection::Down
+            && count > 1
+            && self.row_sources.is_some()
+            && !self.vt.screen.has_partial_horizontal_margins()
+        {
             // Repeated downward motion inserts at the top. The first ID
             // allocated finishes at the bottom of the new rows.
             incoming.extend((0..count).map(|_| RowSources::allocate(&mut self.row_sources)));
@@ -2193,7 +2198,11 @@ impl Terminal {
     ) -> Option<GraphicPosition> {
         let input = self.graphemes.as_mut()?;
         let checkpoint = input.provisional.as_ref()?;
-        let cols = self.vt.screen.grid.cols();
+        let columns = self.vt.screen.write_columns_for(checkpoint.col);
+        let cols = columns.end;
+        if width > columns.len() {
+            return None;
+        }
         let wrap = self.vt.protocol.modes().contains(&7);
         let (row, col, cleared) = if checkpoint.col + width <= cols {
             (checkpoint.row, checkpoint.col, false)
@@ -2202,7 +2211,7 @@ impl Terminal {
             // print, so the live row is still the original departure row.
             debug_assert_eq!(self.vt.screen.cursor_row, checkpoint.row);
             let (row, cleared) = self.vt.screen.wrap_target();
-            (row, 0, cleared)
+            (row, self.vt.screen.horizontal_margins().start, cleared)
         } else {
             (checkpoint.row, cols - width, false)
         };
@@ -2305,20 +2314,27 @@ impl Terminal {
     }
 
     fn write_graphic(&mut self, translated: char, width: usize) {
-        let width = if self.reflow_primary_on_resize && !self.vt.screen.use_alt_buffer {
-            width.min(self.vt.screen.grid.cols())
-        } else {
-            width
-        };
         let wrap = self.vt.protocol.modes().contains(&7);
         if self.vt.screen.take_pending_wrap(wrap) {
             self.motion(VerticalMotion::Wrap);
         }
+        let width = if !wrap && self.vt.screen.has_partial_horizontal_margins() {
+            width.min(
+                self.vt
+                    .screen
+                    .write_columns_for(self.vt.screen.cursor_col)
+                    .len(),
+            )
+        } else if self.reflow_primary_on_resize && !self.vt.screen.use_alt_buffer {
+            width.min(self.vt.screen.grid.cols())
+        } else {
+            width
+        };
         let origin_row = self.vt.screen.cursor_row;
         let origin_col = self.vt.screen.cursor_col;
         let presentation_can_change = self.graphemes.as_mut().is_some_and(|input| {
-            self.vt.screen.grid.cols() >= 2
-                && input.scalars.presentation_can_change(translated, width)
+            input.scalars.presentation_can_change(translated, width)
+                && self.vt.screen.write_columns_for(origin_col).len() >= 2
         });
         let early_wrap = self.vt.screen.prepare_character_width(width, wrap);
         let departure = (early_wrap && presentation_can_change && !self.vt.screen.wrap_target().1)
@@ -2408,8 +2424,7 @@ impl Terminal {
                     let remaining = self
                         .vt
                         .screen
-                        .grid
-                        .cols()
+                        .write_column_limit()
                         .saturating_sub(self.vt.screen.cursor_col)
                         .max(1);
                     count = count.min(remaining);
@@ -2438,6 +2453,10 @@ impl Terminal {
 
     fn apply_dec_private_mode(&mut self, mode: u16, set: bool, now: Instant) {
         match mode {
+            69 => {
+                self.vt.screen.set_horizontal_margin_mode(set);
+                return;
+            }
             47 | 1047 | 1049 => {
                 let was_alternate = self.vt.screen.use_alt_buffer;
                 if set != was_alternate {
@@ -2607,8 +2626,13 @@ impl Terminal {
             } if intermediates.is_empty() => match final_byte {
                 b'D' => self.motion(VerticalMotion::LineFeed),
                 b'E' => {
-                    self.vt.screen.begin_next_line();
-                    self.motion(VerticalMotion::LineFeed);
+                    if self.vt.screen.horizontal_margin_mode() {
+                        self.motion(VerticalMotion::LineFeed);
+                        self.vt.screen.carriage_return();
+                    } else {
+                        self.vt.screen.begin_next_line();
+                        self.motion(VerticalMotion::LineFeed);
+                    }
                 }
                 b'6' | b'9' => {
                     if let Some(mut columns) = crate::column_edit::prepare_column_index(
@@ -2914,8 +2938,7 @@ impl Terminal {
                 Event::Control(byte @ 10..=13) => {
                     self.finish_grapheme();
                     if *byte == 13 {
-                        self.vt.screen.pending_wrap = false;
-                        self.vt.screen.begin_next_line();
+                        self.vt.screen.carriage_return();
                     } else {
                         self.motion(VerticalMotion::LineFeed);
                     }
@@ -3080,6 +3103,12 @@ impl Terminal {
         } = event
         {
             if let Some(selector) = payload.strip_prefix(b"$q") {
+                if selector == b"s" {
+                    let columns = self.vt.screen.horizontal_margins();
+                    let reply = format!("\x1bP1$r{};{}s\x1b\\", columns.start + 1, columns.end);
+                    replies.push(reply.as_bytes(), "reply limit");
+                    return Ok(());
+                }
                 let reply = semantics::restorable_decrqss_reply(
                     &self.vt.screen,
                     &self.vt.protocol,

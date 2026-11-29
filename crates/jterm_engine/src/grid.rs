@@ -12,6 +12,11 @@ pub(crate) struct RectangularCopyScratch {
     colors: Vec<Color>,
 }
 
+enum RectangularCopyMode {
+    Text,
+    Cells(Option<Range<usize>>),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RegionDirection {
     Up,
@@ -999,12 +1004,33 @@ impl TerminalGrid {
         target_col: usize,
         scratch: &mut RectangularCopyScratch,
     ) -> Range<usize> {
-        debug_assert!(self.rectangular_copy_fits(
+        self.copy_rectangular_row_impl(
             source_row,
-            source.clone(),
+            source,
             target_row,
-            target_col
-        ));
+            target_col,
+            scratch,
+            RectangularCopyMode::Text,
+        )
+    }
+
+    fn copy_rectangular_row_impl(
+        &mut self,
+        source_row: usize,
+        source: Range<usize>,
+        target_row: usize,
+        target_col: usize,
+        scratch: &mut RectangularCopyScratch,
+        mode: RectangularCopyMode,
+    ) -> Range<usize> {
+        let (move_images, clear_annotations) = match mode {
+            RectangularCopyMode::Text => (false, None),
+            RectangularCopyMode::Cells(clear) => (true, clear),
+        };
+        debug_assert!(
+            clear_annotations.is_some()
+                || self.rectangular_copy_fits(source_row, source.clone(), target_row, target_col)
+        );
         let target = target_col..target_col + source.len();
         let affected = self.expanded_wide_span(target_row, target.clone());
         let text_columns = self.rectangular_text_columns(source_row, source.clone());
@@ -1027,6 +1053,9 @@ impl TerminalGrid {
         if !colors.is_empty() {
             scratch.colors.extend_from_slice(&colors[source.clone()]);
         }
+        if let Some(clear) = clear_annotations {
+            self.erase_annotations(target_row, clear);
+        }
         self.repair_wide_edges(target_row, target.clone(), TerminalCell::default());
         self.row_cells_mut(target_row, target.clone())
             .copy_from_slice(&scratch.cells);
@@ -1043,19 +1072,146 @@ impl TerminalGrid {
             }
             offset += run.len();
         }
-        if let Some(line) =
-            source_annotations.filter(|line| line.text_bytes_in(text_columns.clone()) != 0)
-        {
+        if let Some(line) = source_annotations.filter(|line| {
+            if move_images {
+                line.has_columns(text_columns.clone())
+            } else {
+                line.text_bytes_in(text_columns.clone()) != 0
+            }
+        }) {
             self.annotations.resize_with(self.rows, || None);
             let destination = self.annotations[target_row]
                 .get_or_insert_with(|| Arc::new(RowAnnotations::default()));
-            Arc::make_mut(destination).copy_text_from(
-                &line,
-                text_columns.clone(),
-                target_col + text_columns.start - source.start,
-            );
+            let destination = Arc::make_mut(destination);
+            let target_start = target_col + text_columns.start - source.start;
+            if move_images {
+                destination.copy_columns_from(&line, text_columns, target_start);
+            } else {
+                destination.copy_text_from(&line, text_columns, target_start);
+            }
         }
         affected
+    }
+
+    /// Move only the admitted columns vertically, preserving physical row identities.
+    /// A rejected annotation budget leaves the complete rectangle untouched.
+    pub(crate) fn shift_rectangular_rows(
+        &mut self,
+        direction: RegionDirection,
+        rows: Range<usize>,
+        columns: Range<usize>,
+        count: usize,
+        blank: TerminalCell,
+    ) -> Option<Range<usize>> {
+        if rows.start >= rows.end
+            || rows.end > self.rows
+            || columns.start >= columns.end
+            || columns.end > self.cols
+            || count == 0
+        {
+            return None;
+        }
+        let count = count.min(rows.len());
+        let (sources, targets, blanks) = match direction {
+            RegionDirection::Up => (
+                rows.start + count..rows.end,
+                rows.start..rows.end - count,
+                rows.end - count..rows.end,
+            ),
+            RegionDirection::Down => (
+                rows.start..rows.end - count,
+                rows.start + count..rows.end,
+                rows.start..rows.start + count,
+            ),
+        };
+        if sources
+            .clone()
+            .zip(targets.clone())
+            .any(|(source, target)| {
+                !self.rectangular_copy_fits(source, columns.clone(), target, columns.start)
+            })
+        {
+            return None;
+        }
+        let mut scratch = RectangularCopyScratch::default();
+        let copy = |grid: &mut Self, source, target, scratch: &mut RectangularCopyScratch| {
+            grid.copy_rectangular_row_impl(
+                source,
+                columns.clone(),
+                target,
+                columns.start,
+                scratch,
+                RectangularCopyMode::Cells(None),
+            );
+        };
+        match direction {
+            RegionDirection::Up => {
+                for (source, target) in sources.zip(targets) {
+                    copy(self, source, target, &mut scratch);
+                }
+            }
+            RegionDirection::Down => {
+                for (source, target) in sources.zip(targets).rev() {
+                    copy(self, source, target, &mut scratch);
+                }
+            }
+        }
+        for row in blanks {
+            self.fill_rectangular_span(row, columns.clone(), blank, Color::Default);
+        }
+        self.row_wrapped[rows.clone()].fill(false);
+        self.margin_origin[rows.clone()].fill(MarginOrigin::Unknown);
+        Some(rows)
+    }
+
+    /// Shift a physical row inside its right bound for ICH, DCH, and insert mode.
+    pub(crate) fn shift_rectangular_cells(
+        &mut self,
+        row: usize,
+        columns: Range<usize>,
+        count: usize,
+        insert: bool,
+        blank: TerminalCell,
+    ) -> Option<Range<usize>> {
+        if row >= self.rows || columns.start >= columns.end || columns.end > self.cols || count == 0
+        {
+            return None;
+        }
+        let count = count.min(columns.len());
+        let affected = self.expanded_wide_span(row, columns.clone());
+        let (source, target, blanks) = if insert {
+            (
+                columns.start..columns.end - count,
+                columns.start + count,
+                columns.start..columns.start + count,
+            )
+        } else {
+            (
+                columns.start + count..columns.end,
+                columns.start,
+                columns.end - count..columns.end,
+            )
+        };
+        if !source.is_empty() {
+            let text_columns = self.rectangular_text_columns(row, source.clone());
+            if self.row_annotations(row).is_some_and(|line| {
+                !line.can_store_after_displacing(affected.clone(), line.text_bytes_in(text_columns))
+            }) {
+                return None;
+            }
+            self.copy_rectangular_row_impl(
+                row,
+                source,
+                row,
+                target,
+                &mut RectangularCopyScratch::default(),
+                RectangularCopyMode::Cells(Some(affected.clone())),
+            );
+        }
+        self.fill_rectangular_span(row, blanks, blank, Color::Default);
+        self.row_wrapped[row] = false;
+        self.margin_origin[row] = MarginOrigin::Unknown;
+        Some(affected)
     }
 
     pub(crate) fn mark_tab_spaces(&mut self, row: usize, columns: std::ops::Range<usize>) {
@@ -4641,5 +4797,210 @@ fn styled_history_admission_still_preserves_later_printed_tab_spaces() {
         let mut scratch = Vec::new();
         line.decompress_into(&mut scratch);
         assert_eq!(scratch, cells);
+    }
+}
+
+#[cfg(test)]
+mod rectangular_shift_tests {
+    use super::*;
+
+    fn sample_grid() -> TerminalGrid {
+        let mut grid = TerminalGrid::new(5, 8);
+        for row in 0..5 {
+            for column in 0..8 {
+                *grid.get_mut(row, column) = TerminalCell {
+                    character: char::from(b'A' + row as u8),
+                    foreground: Color::Indexed((row * 8 + column) as u8),
+                    hyperlink_id: HyperlinkId::from_raw((row + 1) as u16),
+                    ..TerminalCell::default()
+                };
+            }
+            grid.row_ids_mut()[row] = RawRowId::new(row as u64 + 11);
+            grid.set_cluster_text(row, 3, &format!("{}\u{301}", char::from(b'A' + row as u8)))
+                .unwrap();
+            grid.set_underline_color(row, 2..6, Color::Indexed(row as u8 + 60));
+            grid.row_wrapped[row] = true;
+        }
+        grid
+    }
+
+    #[test]
+    fn vertical_rectangle_preserves_outside_cells_ids_and_decoration() {
+        for direction in [RegionDirection::Up, RegionDirection::Down] {
+            let mut grid = sample_grid();
+            let before = grid.to_vec();
+            let ids = grid.row_ids.clone();
+            let identity = grid.identity_revision();
+            grid.begin_capture_revision(7);
+            let blank = TerminalCell {
+                background: Color::Blue,
+                ..TerminalCell::default()
+            };
+            assert_eq!(
+                grid.shift_rectangular_rows(direction, 1..4, 2..6, 1, blank),
+                Some(1..4)
+            );
+            for row in 0..5 {
+                assert_eq!(&grid[row][..2], &before[row][..2]);
+                assert_eq!(&grid[row][6..], &before[row][6..]);
+                assert_eq!(grid.raw_row_id(row), Some(ids[row]));
+                if !(1..4).contains(&row) {
+                    assert_eq!(&grid[row][..], &before[row][..]);
+                    assert!(grid.row_wrapped[row]);
+                    continue;
+                }
+                assert!(!grid.row_wrapped[row]);
+                assert!(grid.row_changed_after(row, 6));
+                let source = match direction {
+                    RegionDirection::Up if row < 3 => Some(row + 1),
+                    RegionDirection::Down if row > 1 => Some(row - 1),
+                    _ => None,
+                };
+                if let Some(source) = source {
+                    assert_eq!(&grid[row][2..6], &before[source][2..6]);
+                    assert_eq!(
+                        grid.cluster_text(row, 3),
+                        Some(format!("{}\u{301}", char::from(b'A' + source as u8)).as_str())
+                    );
+                    assert!(grid.underline_colors(row)[2..6]
+                        .iter()
+                        .all(|color| *color == Color::Indexed(source as u8 + 60)));
+                } else {
+                    assert!(grid[row][2..6].iter().all(|cell| cell.character == ' '
+                        && cell.background == Color::Blue
+                        && cell.hyperlink_id.is_none()));
+                    assert!(grid.cluster_text(row, 3).is_none());
+                    assert!(grid.underline_colors(row)[2..6]
+                        .iter()
+                        .all(|color| *color == Color::Default));
+                }
+            }
+            assert_eq!(grid.identity_revision(), identity);
+        }
+    }
+
+    #[test]
+    fn horizontal_shifts_move_text_and_underline_inside_the_right_bound() {
+        for insert in [true, false] {
+            let mut grid = sample_grid();
+            let before = grid.to_vec();
+            let ids = grid.row_ids.clone();
+            let source = grid
+                .row_annotations(2)
+                .unwrap()
+                .shared_text(3)
+                .unwrap()
+                .clone();
+            assert_eq!(
+                grid.shift_rectangular_cells(2, 2..6, 1, insert, TerminalCell::default()),
+                Some(2..6)
+            );
+            assert_eq!(&grid[2][..2], &before[2][..2]);
+            assert_eq!(&grid[2][6..], &before[2][6..]);
+            let moved = if insert { 4 } else { 2 };
+            assert!(Arc::ptr_eq(
+                grid.row_annotations(2).unwrap().shared_text(moved).unwrap(),
+                &source
+            ));
+            assert_eq!(grid.underline_colors(2)[moved], Color::Indexed(62));
+            assert_eq!(grid.get(2, moved).hyperlink_id, HyperlinkId::from_raw(3));
+            assert!(!grid.row_wrapped[2]);
+            assert_eq!(grid.row_ids, ids);
+        }
+    }
+
+    #[test]
+    fn rectangular_shift_repairs_both_wide_edges() {
+        for insert in [true, false] {
+            let mut grid = TerminalGrid::new(1, 8);
+            let mut wide = TerminalCell {
+                character: '界',
+                ..TerminalCell::default()
+            };
+            wide.flags.set_wide(true);
+            let mut continuation = TerminalCell::default();
+            continuation.flags.set_wide_continuation(true);
+            for column in [0, 4] {
+                *grid.get_mut(0, column) = wide;
+                *grid.get_mut(0, column + 1) = continuation;
+                grid.set_cluster_text(0, column, "界\u{301}").unwrap();
+                grid.set_underline_color(0, column..column + 2, Color::Red);
+            }
+            assert_eq!(
+                grid.shift_rectangular_cells(0, 1..5, 1, insert, TerminalCell::default()),
+                Some(0..6)
+            );
+            for cell in &grid[0][..6] {
+                assert!(!cell.flags.wide() && !cell.flags.wide_continuation());
+            }
+            assert!(grid.cluster_text(0, 0).is_none());
+            assert!(grid.cluster_text(0, 4).is_none());
+        }
+    }
+
+    #[test]
+    fn rectangle_annotation_limit_rejection_is_atomic() {
+        let mut grid = TerminalGrid::new(2, 64);
+        let text = "a".repeat(MAX_CLUSTER_BYTES);
+        for column in 0..48 {
+            grid.set_cluster_text(0, column, &text).unwrap();
+        }
+        grid.set_cluster_text(1, 50, &text).unwrap();
+        let before = grid.to_vec();
+        assert_eq!(
+            grid.shift_rectangular_rows(
+                RegionDirection::Up,
+                0..2,
+                50..51,
+                1,
+                TerminalCell::default()
+            ),
+            None
+        );
+        assert_eq!(grid.to_vec(), before);
+        assert_eq!(grid.cluster_text(0, 0), Some(text.as_str()));
+        assert_eq!(grid.cluster_text(1, 50), Some(text.as_str()));
+        // Horizontal movement replaces the whole span. Its discarded source
+        // metadata must not consume an extra temporary row budget.
+        assert_eq!(
+            grid.shift_rectangular_cells(0, 0..64, 1, true, TerminalCell::default()),
+            Some(0..64)
+        );
+        assert!(grid.cluster_text(0, 0).is_none());
+        assert_eq!(grid.cluster_text(0, 1), Some(text.as_str()));
+        assert_eq!(grid.cluster_text(0, 48), Some(text.as_str()));
+    }
+
+    #[test]
+    fn rectangular_count_caps_and_invalid_inputs_are_noops() {
+        let mut grid = sample_grid();
+        let before = grid.to_vec();
+        assert_eq!(
+            grid.shift_rectangular_rows(
+                RegionDirection::Up,
+                1..4,
+                2..6,
+                0,
+                TerminalCell::default()
+            ),
+            None
+        );
+        assert_eq!(
+            grid.shift_rectangular_cells(2, 2..9, 1, true, TerminalCell::default()),
+            None
+        );
+        assert_eq!(grid.to_vec(), before);
+        assert_eq!(
+            grid.shift_rectangular_rows(
+                RegionDirection::Down,
+                1..4,
+                2..6,
+                usize::MAX,
+                TerminalCell::default()
+            ),
+            Some(1..4)
+        );
+        assert!(grid[1][2..6].iter().all(|cell| cell.character == ' '));
+        assert!(grid[3][2..6].iter().all(|cell| cell.character == ' '));
     }
 }

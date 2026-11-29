@@ -9,6 +9,7 @@ pub(crate) struct ColumnEdit {
     next_row: usize,
     end_row: usize,
     column: usize,
+    end_column: usize,
     count: usize,
     insert: bool,
     blank: TerminalCell,
@@ -30,8 +31,9 @@ pub(crate) fn prepare_column_edit(
     if !horizontal_scroll && !(intermediates == b"'" && matches!(command, '}' | '~')) {
         return None;
     }
+    let margins = screen.horizontal_margins();
     let column = if horizontal_scroll {
-        0
+        margins.start
     } else {
         screen.cursor_col
     };
@@ -39,6 +41,7 @@ pub(crate) fn prepare_column_edit(
         next_row: 0,
         end_row: 0,
         column,
+        end_column: margins.end,
         count: 0,
         insert: matches!(command, '}' | 'A'),
         blank: if horizontal_scroll {
@@ -57,13 +60,13 @@ pub(crate) fn prepare_column_edit(
         || screen.cursor_row < top
         || screen.cursor_row > bottom
         || screen.cursor_col >= screen.grid.cols()
+        || !screen.in_horizontal_margins()
     {
         return Some(edit);
     }
     edit.next_row = top;
     edit.end_row = bottom + 1;
-    edit.count =
-        usize::from(params.first().copied().unwrap_or(1).max(1)).min(screen.grid.cols() - column);
+    edit.count = usize::from(params.first().copied().unwrap_or(1).max(1)).min(margins.end - column);
     Some(edit)
 }
 
@@ -78,11 +81,20 @@ pub(crate) fn prepare_column_index(
     if cols == 0 || screen.cursor_col >= cols {
         return None;
     }
-    if backward && screen.cursor_col > 0 {
+    let margins = screen.horizontal_margins();
+    let left = margins.start;
+    let right = margins.end - 1;
+    if backward && screen.cursor_col != left {
+        if screen.cursor_col == 0 {
+            return None;
+        }
         screen.move_cursor_backward_with_wrap(1, protocol);
         return None;
     }
-    if !backward && screen.cursor_col + 1 < cols {
+    if !backward && screen.cursor_col != right {
+        if screen.cursor_col + 1 >= cols {
+            return None;
+        }
         screen.move_cursor_forward(1);
         return None;
     }
@@ -97,7 +109,8 @@ pub(crate) fn prepare_column_index(
     Some(ColumnEdit {
         next_row: top,
         end_row: bottom + 1,
-        column: 0,
+        column: left,
+        end_column: margins.end,
         count: 1,
         insert: backward,
         blank: TerminalCell {
@@ -117,6 +130,24 @@ impl ColumnEdit {
         }
         let row = self.next_row;
         self.next_row += 1;
+        if screen.has_partial_horizontal_margins() {
+            let changed = screen.grid.shift_rectangular_cells(
+                row,
+                self.column..self.end_column,
+                self.count,
+                self.insert,
+                self.blank,
+            )?;
+            if !self.insert {
+                screen.grid.row_wrapped[row] = false;
+            }
+            return Some(RowMutation {
+                row,
+                row_id: screen.grid.row_id(row),
+                changed,
+                printed: None,
+            });
+        }
         let mut start = self.column;
         if start > 0
             && (screen.grid.get(row, start).flags.wide_continuation()
@@ -157,6 +188,66 @@ impl ColumnEdit {
 mod tests {
     use super::*;
     use crate::{terminal::Terminal, Color, HyperlinkId, StyleFlags};
+
+    #[test]
+    fn active_horizontal_columns_shift_without_touching_outer_cells() {
+        for (command, intermediate, expected) in [
+            ('}', b"'".as_slice(), "ABC DEFHI"),
+            ('~', b"'".as_slice(), "ABCEFG HI"),
+            ('A', b" ".as_slice(), "AB CDEFHI"),
+            ('@', b" ".as_slice(), "ABDEFG HI"),
+        ] {
+            let mut screen = ScreenState::new(4, 9);
+            for row in 0..4 {
+                for (col, character) in "ABCDEFGHI".chars().enumerate() {
+                    screen.grid.get_mut(row, col).character = character;
+                }
+            }
+            screen.set_horizontal_margin_mode(true);
+            assert!(screen.set_horizontal_margins(3, 7));
+            screen.scroll_region_top = 1;
+            screen.scroll_region_bottom = 2;
+            screen.cursor_row = 1;
+            screen.cursor_col = 3;
+            let identities = screen.grid.row_ids().to_vec();
+            let mut edit = prepare_column_edit(&screen, &[1], command, None, intermediate).unwrap();
+            let mut edited = Vec::new();
+            while let Some(mutation) = edit.step(&mut screen) {
+                assert!(mutation.changed.start >= 2 && mutation.changed.end <= 7);
+                edited.push(mutation.row);
+            }
+            assert_eq!(edited, [1, 2]);
+            assert_eq!(screen.grid.row_ids(), identities.as_slice());
+            for row in 0..4 {
+                let text: String = (0..9)
+                    .map(|col| screen.grid.get(row, col).character)
+                    .collect();
+                assert_eq!(
+                    text,
+                    if (1..=2).contains(&row) {
+                        expected
+                    } else {
+                        "ABCDEFGHI"
+                    }
+                );
+            }
+            screen.cursor_col = 1;
+            assert!(
+                prepare_column_edit(&screen, &[1], command, None, intermediate)
+                    .unwrap()
+                    .step(&mut screen)
+                    .is_none()
+            );
+            screen.cursor_col = 3;
+            assert!(
+                prepare_column_edit(&screen, &[1, 2], command, None, intermediate)
+                    .unwrap()
+                    .step(&mut screen)
+                    .is_none()
+            );
+        }
+    }
+
     fn apply(screen: &mut ScreenState, params: &[u16], insert: bool) -> Vec<RowMutation> {
         let mut operation =
             prepare_column_edit(screen, params, if insert { '}' } else { '~' }, None, b"'")

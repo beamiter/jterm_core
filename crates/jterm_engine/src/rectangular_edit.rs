@@ -102,6 +102,12 @@ pub(crate) fn prepare_rectangular_edit(
     if origin > page_bottom {
         return Some(result);
     }
+    let horizontal = if screen.origin_mode {
+        screen.horizontal_margins()
+    } else {
+        0..cols
+    };
+    let page_right = horizontal.end - 1;
     let coordinate = |index: usize, default: usize, offset: usize, maximum: usize| {
         let value = params
             .get(index)
@@ -112,16 +118,16 @@ pub(crate) fn prepare_rectangular_edit(
         offset.saturating_add(value - 1).min(maximum)
     };
     let top = coordinate(0, 1, origin, page_bottom);
-    let left = coordinate(1, 1, 0, cols - 1);
+    let left = coordinate(1, 1, horizontal.start, page_right);
     let bottom = coordinate(2, page_bottom - origin + 1, origin, page_bottom);
-    let right = coordinate(3, cols, 0, cols - 1);
+    let right = coordinate(3, horizontal.len(), horizontal.start, page_right);
     if top <= bottom && left <= right {
         if cmd == 'v' {
             // The engine exposes one page; both page parameters normalize to it.
             let target_top = coordinate(5, 1, origin, page_bottom);
-            let target_left = coordinate(6, 1, 0, cols - 1);
+            let target_left = coordinate(6, 1, horizontal.start, page_right);
             let height = (bottom - top + 1).min(page_bottom - target_top + 1);
-            let width = (right - left + 1).min(cols - target_left);
+            let width = (right - left + 1).min(horizontal.end - target_left);
             // Admission is atomic even if a retained target annotation makes a
             // later row exceed its rich-text budget.
             if (0..height).any(|offset| {
@@ -436,6 +442,45 @@ impl RectangularEdit {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn origin_rectangles_offset_and_clip_both_axes_to_the_active_margins() {
+        let mut screen = ScreenState::new(5, 9);
+        screen.grid.fill_cells(TerminalCell {
+            character: '.',
+            ..TerminalCell::default()
+        });
+        screen.set_horizontal_margin_mode(true);
+        assert!(screen.set_horizontal_margins(3, 7));
+        screen.scroll_region_top = 1;
+        screen.scroll_region_bottom = 3;
+        screen.origin_mode = true;
+        let cursor = (screen.cursor_row, screen.cursor_col);
+        let identities = screen.grid.row_ids().to_vec();
+        let mut fill =
+            prepare_rectangular_edit(&screen, &[88, 1, 1, 99, 99], 'x', None, b"$").unwrap();
+        while fill.step(&mut screen).is_some() {}
+        for row in 0..5 {
+            for col in 0..9 {
+                assert_eq!(
+                    screen.grid.get(row, col).character,
+                    if (1..=3).contains(&row) && (2..7).contains(&col) {
+                        'X'
+                    } else {
+                        '.'
+                    }
+                );
+            }
+        }
+        screen.grid.get_mut(1, 2).character = 'A';
+        let mut copy =
+            prepare_rectangular_edit(&screen, &[1, 1, 1, 1, 1, 2, 3, 1], 'v', None, b"$").unwrap();
+        while copy.step(&mut screen).is_some() {}
+        assert_eq!(screen.grid.get(2, 4).character, 'A');
+        assert_eq!((screen.cursor_row, screen.cursor_col), cursor);
+        assert_eq!(screen.grid.row_ids(), identities.as_slice());
+    }
+
     use crate::{Color, StyleFlags};
     fn erase(screen: &mut ScreenState, params: &[u16], cmd: char) -> Vec<RowMutation> {
         let mut operation = prepare_rectangular_edit(screen, params, cmd, None, b"$").unwrap();

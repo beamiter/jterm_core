@@ -315,6 +315,65 @@ mod tests {
     }
 
     #[test]
+    fn image_slices_follow_rectangular_scroll_and_cell_edits() {
+        let mut terminal = Terminal::new(5, 8).unwrap();
+        terminal.feed(b"\x1b[2;1H").unwrap();
+        let prepared = terminal.prepare_inline_image((0, 1), 1, 1, false).unwrap();
+        let outside = terminal.place_inline_image(prepared).unwrap();
+        terminal.feed(b"\x1b[2;3H").unwrap();
+        let prepared = terminal.prepare_inline_image((2, 1), 3, 2, false).unwrap();
+        let inside = terminal.place_inline_image(prepared).unwrap();
+        terminal.feed(b"\x1b[?69h\x1b[3;6s\x1b[2;4r").unwrap();
+        let history = terminal.history_extent();
+        let mut readers = Vec::new();
+        for (packet, column) in [
+            (b"\x1b[S".as_slice(), Some(2)),
+            (b"\x1b[2;3H\x1b[@", Some(3)),
+            (b"\x1b[2;3H\x1b[P", Some(2)),
+            (b"\x1b[2;3H\x1b[4X", None),
+        ] {
+            let before = terminal.frame().unwrap();
+            terminal.feed(packet).unwrap();
+            let after = terminal.frame().unwrap();
+            let mut expected = vec![(
+                0,
+                InlineImageRow {
+                    image: outside.id(),
+                    slice: 0,
+                },
+            )];
+            if let Some(column) = column {
+                expected.push((
+                    column,
+                    InlineImageRow {
+                        image: inside.id(),
+                        slice: 1,
+                    },
+                ));
+            }
+            assert_eq!(after.inline_image_rows(1).collect::<Vec<_>>(), expected);
+            assert!(after.inline_image_rows(2).next().is_none());
+            assert!(after.inline_image_rows(3).next().is_none());
+            assert_eq!(terminal.history_extent(), history);
+            assert_eq!(
+                before.apply(&before.delta_to(&after).unwrap(), LIMITS),
+                Ok(after)
+            );
+            readers.push(before);
+        }
+        assert!(
+            inside.is_retained(),
+            "prior frames retain the moved image lease"
+        );
+        drop(readers);
+        assert!(!inside.is_retained());
+        assert!(
+            outside.is_retained(),
+            "the anchor outside the columns never moved"
+        );
+    }
+
+    #[test]
     fn image_rows_follow_archive_reflow_and_expire_with_history() {
         let mut terminal = Terminal::new(3, 10).unwrap();
         terminal.feed(b"abcdefghij").unwrap();

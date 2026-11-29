@@ -37,6 +37,7 @@ fn saved_mode_slot(
         45 => (15, &[45][..]),
         42 => (16, &[42][..]),
         67 => (17, &[67][..]),
+        69 if profile == SavedDecModeProfile::Hosted => (18, &[69][..]),
         _ => return None,
     };
     if (mode == 12 && profile == SavedDecModeProfile::FrostLegacy)
@@ -64,6 +65,7 @@ pub(crate) fn save_dec_private_modes(
             let enabled = match mode {
                 6 => screen.origin_mode,
                 47 => screen.use_alt_buffer,
+                69 => screen.horizontal_margin_mode(),
                 _ => protocol.modes().contains(&mode),
             };
             bits |= u8::from(enabled) << index;

@@ -180,6 +180,31 @@ impl RowAnnotations {
             .sum()
     }
 
+    pub(crate) fn has_columns(&self, columns: Range<usize>) -> bool {
+        !self.in_columns(columns).is_empty()
+    }
+
+    /// Transfer cell-owned metadata into a cleared, preflighted span.
+    pub(crate) fn copy_columns_from(
+        &mut self,
+        source: &Self,
+        source_columns: Range<usize>,
+        target_start: usize,
+    ) {
+        let target = self.position(target_start);
+        let source_start = source_columns.start;
+        let text_bytes = &mut self.text_bytes;
+        let copied = source.in_columns(source_columns).iter().map(|cell| {
+            *text_bytes += cell.value.text_bytes();
+            Annotation {
+                column: (target_start + usize::from(cell.column) - source_start) as u16,
+                value: cell.value.clone(),
+            }
+        });
+        drop(self.cells.splice(target..target, copied));
+        debug_assert!(self.text_bytes <= MAX_ROW_CLUSTER_BYTES);
+    }
+
     fn in_columns(&self, columns: Range<usize>) -> &[Annotation] {
         &self.cells[self.position(columns.start)..self.position(columns.end)]
     }

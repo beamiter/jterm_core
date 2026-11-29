@@ -1321,6 +1321,28 @@ mod tests {
     }
 
     #[test]
+    fn native_legacy_profiles_keep_their_cursor_save_with_mode_69_unrecognized() {
+        let packet = b"\x1b[2;3H\x1b[?69h\x1b[?69$p\x1b[s\x1b[1;1H\x1b[u";
+        for profile in [NativeProfile::Ember, NativeProfile::FrostLegacy] {
+            let feed = match profile {
+                NativeProfile::Ember => VtState::feed_ember::<Host>,
+                NativeProfile::FrostLegacy => VtState::feed_frost::<Host>,
+            };
+            for split in 0..=packet.len() {
+                let mut host = Host::new(profile);
+                feed(&mut host, &packet[..split], None);
+                feed(&mut host, &packet[split..], None);
+                assert_eq!(host.replies, b"\x1b[?69;0$y");
+                assert!(!host.vt.screen.horizontal_margin_mode());
+                assert_eq!(
+                    (host.vt.screen.cursor_row, host.vt.screen.cursor_col),
+                    (1, 2)
+                );
+            }
+        }
+    }
+
+    #[test]
     fn native_forward_cursor_aliases_preserve_grid_and_report_at_every_partition() {
         let packet =
             b"\x1b[3;4H\x1b[2a\x1b[6n\x1b[1e\x1b[6n\x1b[0a\x1b[0e\x1b[6n\x1b[a\x1b[e\x1b[6n";

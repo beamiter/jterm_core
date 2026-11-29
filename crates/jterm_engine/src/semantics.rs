@@ -226,11 +226,11 @@ fn dispatch_cursor_csi(
         b'D' | b'j' => screen.move_cursor_backward_with_wrap(count, protocol),
         b'E' => {
             screen.move_cursor_down(count);
-            screen.set_cursor_column(1);
+            screen.carriage_return();
         }
         b'F' => {
             screen.move_cursor_up(count);
-            screen.set_cursor_column(1);
+            screen.carriage_return();
         }
         b'G' | b'`' => screen.set_cursor_column(first.unwrap_or(1) as usize),
         b'd' => screen.set_cursor_row(first.unwrap_or(1) as usize),
@@ -542,7 +542,7 @@ pub fn dispatch_local(
     event: &Event<'_>,
 ) -> Dispatch {
     let extended = screen.extended_rendition;
-    dispatch_local_with_rendition(screen, protocol, event, None, extended)
+    dispatch_local_with_rendition(screen, protocol, event, None, extended, false)
 }
 
 pub(crate) fn dispatch_hosted(
@@ -551,7 +551,7 @@ pub(crate) fn dispatch_hosted(
     event: &Event<'_>,
     underline: Option<&mut UnderlinePen>,
 ) -> Dispatch {
-    dispatch_local_with_rendition(screen, protocol, event, underline, true)
+    dispatch_local_with_rendition(screen, protocol, event, underline, true, true)
 }
 
 fn dispatch_local_with_rendition(
@@ -560,6 +560,7 @@ fn dispatch_local_with_rendition(
     event: &Event<'_>,
     mut underline: Option<&mut UnderlinePen>,
     extended_sgr: bool,
+    hosted: bool,
 ) -> Dispatch {
     let mut effects = Effects::new();
     if let Event::Csi {
@@ -758,6 +759,14 @@ fn dispatch_local_with_rendition(
         } if intermediates == b"$" && matches!(private_prefix, None | Some(b'?')) => {
             let mode = params.first().copied().unwrap_or(0);
             let response = match private_prefix {
+                Some(b'?') if hosted && mode == 69 => {
+                    let state = if screen.horizontal_margin_mode() {
+                        1
+                    } else {
+                        2
+                    };
+                    format!("\x1b[?69;{state}$y")
+                }
                 Some(b'?') => format!(
                     "\x1b[?{};{}$y",
                     mode,
@@ -812,8 +821,7 @@ fn dispatch_local_with_rendition(
                 effects.push(Effect::CursorReposition { non_linear: false });
             }
             13 => {
-                screen.pending_wrap = false;
-                screen.cursor_col = 0;
+                screen.carriage_return();
                 effects.push(Effect::CursorReposition { non_linear: false });
             }
             14 => screen.invoke_charset(true),
@@ -987,7 +995,19 @@ fn dispatch_local_with_rendition(
                 }
                 b's' => {
                     if plain {
-                        save_cursor_state(screen, protocol, underline);
+                        if screen.horizontal_margin_mode() {
+                            if params.len() <= 2
+                                && !colon_flags.iter().any(|flag| *flag)
+                                && screen.set_horizontal_margins(
+                                    first.unwrap_or(1) as usize,
+                                    params.get(1).copied().unwrap_or(0) as usize,
+                                )
+                            {
+                                effects.push(Effect::CursorReposition { non_linear: true });
+                            }
+                        } else {
+                            save_cursor_state(screen, protocol, underline);
+                        }
                     }
                 }
                 b'u' => {
@@ -1623,12 +1643,17 @@ pub fn reported_cursor_position(screen: &ScreenState) -> (usize, usize) {
     } else {
         screen.cursor_row.saturating_add(1)
     };
-    let col = if screen.pending_wrap {
-        screen.grid.row_len().saturating_add(1)
+    let column = if screen.pending_wrap {
+        screen.write_column_limit()
     } else {
-        screen.cursor_col.saturating_add(1)
+        screen.cursor_col
     };
-    (row.max(1), col.max(1))
+    let left = if screen.origin_mode {
+        screen.horizontal_margins().start
+    } else {
+        0
+    };
+    (row.max(1), column.saturating_sub(left).saturating_add(1))
 }
 
 /// DECSTR (`CSI ! p`): soft reset of the modes and drawing state DECSTR
@@ -1649,6 +1674,7 @@ fn reset_local_attributes(screen: &mut ScreenState, protocol: &mut ProtocolState
     screen.reset_charset_banks();
     screen.scroll_region_top = 0;
     screen.scroll_region_bottom = screen.grid.rows().saturating_sub(1);
+    screen.set_horizontal_margin_mode(false);
     screen.saved_state = None;
     screen.origin_mode = false;
     screen.insert_mode = false;
