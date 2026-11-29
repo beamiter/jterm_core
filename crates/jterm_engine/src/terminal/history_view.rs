@@ -98,12 +98,8 @@ fn format_archive_row<'a>(line: &'a ScrollbackLine, text: &'a mut String) -> (&'
         (ScrollbackContent::Plain(text, trailing), None)
             if line.synthetic_margin_gap().is_none() =>
         {
-            let trimmed = if line.has_printed_spaces() {
-                text
-            } else {
-                text.trim_end_matches(' ')
-            };
-            return (trimmed, text.len() - trimmed.len() + usize::from(trailing));
+            // Plain compression puts unprinted terminal padding in trailing.
+            return (text, usize::from(trailing));
         }
         (ScrollbackContent::Encoded(bytes), None) if line.synthetic_margin_gap().is_none() => {
             if let Some(copy) = line.compact_copy_text(bytes) {
@@ -694,6 +690,43 @@ impl<'a> HistoryReader<'a> {
 mod underline_projection_tests {
     use super::*;
     use crate::{Color, TerminalCell};
+
+    #[test]
+    fn borrowed_plain_copy_preserves_printed_spaces_and_implicit_padding() {
+        for sample in [
+            "a b ",
+            "é l ",
+            "long plain text stored outside the inline row ",
+        ] {
+            for marked in [0, 1, 2] {
+                let mut grid = crate::grid::TerminalGrid::new(1, 64);
+                for (cell, character) in grid[0].iter_mut().zip(sample.chars()) {
+                    cell.character = character;
+                    if character == ' ' {
+                        crate::grid::set_copy_space_flags_for_test(&mut cell.flags, marked);
+                    }
+                }
+                let line = grid.archive_row_compact(0, false, &mut Vec::new());
+                let ScrollbackContent::Plain(text, trailing) = line.content() else {
+                    panic!("plain row");
+                };
+                let expected = if marked == 1 {
+                    sample
+                } else {
+                    sample.trim_end_matches(' ')
+                };
+                assert_eq!(text, expected);
+                assert_eq!(usize::from(trailing), 64 - expected.chars().count());
+
+                let mut scratch = String::new();
+                assert_eq!(
+                    format_archive_row(&line, &mut scratch),
+                    (text, usize::from(trailing))
+                );
+                assert_eq!(scratch.capacity(), 0);
+            }
+        }
+    }
 
     #[test]
     fn borrowed_compact_copy_matches_streamed_spaces_and_fallbacks() {

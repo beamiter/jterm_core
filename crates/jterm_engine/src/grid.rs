@@ -2878,9 +2878,13 @@ impl ScrollbackLine {
 
     /// The caller has excluded synthetic gaps and text annotations and matched
     /// these bytes from this row's Encoded content. Public search stays styled.
+    // Keep compact decoding out of the common plain-row formatting path.
+    #[inline(never)]
     pub(crate) fn compact_copy_text<'a>(&self, bytes: &'a [u8]) -> Option<(&'a str, usize)> {
         let compact = Self::compact_ascii(bytes, self.columns(), self.archive_flags)?;
-        let text = std::str::from_utf8(compact.text).ok()?;
+        // SAFETY: compact_ascii checked every byte is printable ASCII. Its
+        // borrowed payload is immutable, so it is already valid UTF-8.
+        let text = unsafe { std::str::from_utf8_unchecked(compact.text) };
         let text = if compact.space.printed_space() {
             text
         } else {
