@@ -33,11 +33,11 @@ impl HistoryRail {
     }
 
     pub fn scroll(&self, current: Option<ScrollTarget>, by: i64) -> Option<ScrollTarget> {
-        if by == i64::MAX {
-            return None;
-        }
-        if by == 0 {
-            return current;
+        match by {
+            i64::MIN => return self.target_at(0),
+            i64::MAX => return None,
+            0 => return current,
+            _ => {}
         }
         if let Some(layout) = &self.layout {
             let row = current.map_or(layout.len(), |target| target.row(layout));
@@ -65,4 +65,18 @@ impl HistoryRail {
         };
         (distance > 0).then_some(ScrollTarget::FromTail(distance))
     }
+}
+
+#[cfg(test)]
+#[test]
+fn page_down_advances_after_home_before_history_layout_arrives() {
+    let rail = HistoryRail {
+        extent: 100..300,
+        layout: None,
+    };
+    let first = rail.scroll(None, i64::MIN);
+    assert!(first == rail.target_at(0));
+    let next = rail.scroll(first, 49);
+    assert!(next == rail.target_at(49));
+    assert!(rail.scroll(next, 49) == rail.target_at(98));
 }
