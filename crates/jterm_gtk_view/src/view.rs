@@ -931,7 +931,7 @@ impl TerminalView {
                 if let Some(previous) = previous {
                     previous.remove_tags();
                 }
-                Presentation::new(buffer, viewport, &theme)
+                Presentation::new(buffer, viewport, &theme, dense_view)
             });
         let caret = current.rows.iter().enumerate().find_map(|(row, painted)| {
             current
@@ -2202,7 +2202,12 @@ fn remove_tags<'a>(buffer: &gtk4::TextBuffer, tags: impl Iterator<Item = &'a gtk
 }
 
 impl Presentation {
-    fn new(buffer: gtk4::TextBuffer, viewport: ViewportRows<'_>, theme: &PaintTheme<'_>) -> Self {
+    fn new(
+        buffer: gtk4::TextBuffer,
+        viewport: ViewportRows<'_>,
+        theme: &PaintTheme<'_>,
+        dense_view: Option<&CursorTextView>,
+    ) -> Self {
         let font = gtk4::TextTag::builder()
             .font_desc(&theme.configured.font)
             .build();
@@ -2214,6 +2219,11 @@ impl Presentation {
             opaque_paper: (paper.alpha() == 1.0).then_some(paper),
             native_style_count: 0,
             styles: HashMap::new(),
+        };
+        let dense_context = if viewport.history.is_none() {
+            tags.dense_context(&buffer, dense_view)
+        } else {
+            None
         };
         let height = viewport.frame.rows().len();
         let archived = viewport.history.into_iter().flat_map(|(_, page)| {
@@ -2229,7 +2239,9 @@ impl Presentation {
             if index != 0 {
                 text.push('\n');
             }
-            rows.push(format_row(
+            let text_start = text.len();
+            let first_run = run_lengths.len();
+            let mut row = format_row(
                 source,
                 theme,
                 viewport.caret(index),
@@ -2239,22 +2251,47 @@ impl Presentation {
                     run_lengths.push(length);
                     tags.style_entry(style)
                 },
-            ));
+            );
+            row.dense = dense_context.as_ref().and_then(|context| {
+                DenseRow::new(
+                    context,
+                    theme,
+                    source,
+                    &text[text_start..],
+                    &row.tags,
+                    &run_lengths[first_run..],
+                )
+            });
+            rows.push(row);
         }
         if !text.is_empty() {
             // Publish the complete text and its shared font before applying
             // the per-run attributes at GTK character offsets.
             buffer.insert_with_tags(&mut buffer.end_iter(), &text, &[&tags.font]);
             let mut end = buffer.start_iter();
-            let mut run_lengths = run_lengths.into_iter();
+            let mut run_lengths = run_lengths.as_slice();
             for (index, row) in rows.iter().enumerate() {
                 if index != 0 {
                     end.forward_char();
                 }
-                tags.apply_style_runs(&buffer, &mut end, &row.tags, run_lengths.by_ref());
+                let (lengths, remaining) = run_lengths.split_at(row.tags.len());
+                run_lengths = remaining;
+                if row.dense.is_some() {
+                    let start = end;
+                    end.forward_to_line_end();
+                    buffer.apply_tag(&tags.hidden_ink(&buffer), &start, &end);
+                } else {
+                    tags.apply_style_runs(&buffer, &mut end, &row.tags, lengths.iter().copied());
+                }
             }
-            debug_assert!(run_lengths.next().is_none());
+            debug_assert!(run_lengths.is_empty());
             debug_assert!(end.is_end());
+        }
+        if let Some(view) = dense_view.filter(|_| tags.hidden_ink.is_some()) {
+            // GTK can validate the new buffer's line positions while painting
+            // its text, after the layer that draws our dense row backgrounds.
+            // Request allocation first so that layer sees the rebuilt layout.
+            view.queue_allocate();
         }
         Self {
             buffer,
@@ -2496,15 +2533,7 @@ impl Presentation {
         indices: Vec<usize>,
         dense_view: Option<&CursorTextView>,
     ) -> bool {
-        let dense_context = dense_view
-            .filter(|view| {
-                self.tags.opaque_paper.is_some()
-                    && self.buffer.tag_table().size() as usize == self.tags.owned_count()
-                    && view.wrap_mode() == gtk4::WrapMode::None
-                    && view.justification() == gtk4::Justification::Left
-                    && view.direction() == gtk4::TextDirection::Ltr
-            })
-            .map(WidgetExt::pango_context);
+        let dense_context = self.tags.dense_context(&self.buffer, dense_view);
         let mut scratch = RowPaintScratch::default();
         for index in indices {
             let Some(mut start) = self.buffer.iter_at_line(index as i32) else {
@@ -2852,6 +2881,21 @@ pub(crate) fn concealed_ink() -> gdk::RGBA {
 }
 
 impl PaintTags {
+    fn dense_context(
+        &self,
+        buffer: &gtk4::TextBuffer,
+        view: Option<&CursorTextView>,
+    ) -> Option<pango::Context> {
+        view.filter(|view| {
+            self.opaque_paper.is_some()
+                && buffer.tag_table().size() as usize == self.owned_count()
+                && view.wrap_mode() == gtk4::WrapMode::None
+                && view.justification() == gtk4::Justification::Left
+                && view.direction() == gtk4::TextDirection::Ltr
+        })
+        .map(WidgetExt::pango_context)
+    }
+
     fn owned_count(&self) -> usize {
         self.native_style_count + 1 + usize::from(self.hidden_ink.is_some())
     }
@@ -3046,6 +3090,10 @@ fn check_dense_row_parity(
             }
             use std::fmt::Write;
             write!(output, "\x1b[{};1H\x1b[0m", row + 1).unwrap();
+            if partial {
+                output.push_str("\x1b[2K\x1b[36;41m          ");
+                continue;
+            }
             let cells = phases[usize::from(phase)];
             for _ in 0..repeat {
                 for (col, cell) in cells.iter().enumerate() {
@@ -3078,9 +3126,11 @@ fn check_dense_row_parity(
             move |_| clock.set(clock.get() + 1)
         });
         let context = glib::MainContext::default();
-        let draw = || {
+        let draw = |request_frame| {
             let before = clock.get();
-            view.widget.queue_draw();
+            if request_frame {
+                view.widget.queue_draw();
+            }
             let deadline = Instant::now() + Duration::from_secs(4);
             while clock.get() == before {
                 assert!(Instant::now() < deadline, "GTK draw exceeded timeout");
@@ -3106,6 +3156,7 @@ fn check_dense_row_parity(
                 .0
                 .to_vec()
         };
+        let _ = draw(true);
         let mut snapshots = Vec::new();
         let mut terminal = jterm_engine::terminal::Terminal::new(rows, columns).unwrap();
         terminal.enable_grapheme_clusters();
@@ -3130,19 +3181,30 @@ fn check_dense_row_parity(
         terminal.feed(b"\x1b[?25l").unwrap();
         terminal.feed(&payload(false, false)).unwrap();
         present(&terminal);
-        assert_eq!(dense_rows(), 0);
-        let _ = draw();
+        assert_eq!(dense_rows(), if dense { rows } else { 0 });
+        snapshots.push(draw(false));
+
+        terminal.feed(b"\x1b[?1049h\x1b[?25l").unwrap();
+        terminal.feed(&payload(true, false)).unwrap();
+        present(&terminal);
+        assert_eq!(dense_rows(), if dense { rows } else { 0 });
+        snapshots.push(draw(false));
+        terminal.feed(b"\x1b[?1049l").unwrap();
+        present(&terminal);
+        assert_eq!(dense_rows(), if dense { rows } else { 0 });
+        snapshots.push(draw(false));
+
         terminal.feed(&payload(true, true)).unwrap();
         present(&terminal);
         assert_eq!(dense_rows(), if dense { rows / 2 } else { 0 });
-        snapshots.push(draw());
+        snapshots.push(draw(true));
         terminal.feed(&payload(true, false)).unwrap();
         present(&terminal);
         assert_eq!(dense_rows(), if dense { rows } else { 0 });
         if dense {
             assert_eq!(buffer.tag_table().size(), 2, "font and hidden ink");
         }
-        snapshots.push(draw());
+        snapshots.push(draw(true));
         let begin = buffer.iter_at_line(0).unwrap();
         let row_y = view.widget.iter_location(&begin).y() + 7;
         let positions = (0..view.widget.width())
@@ -3170,12 +3232,12 @@ fn check_dense_row_parity(
                 "selected rows materialize styles"
             );
         }
-        snapshots.push(draw());
+        snapshots.push(draw(true));
 
         let expanded = buffer.iter_at_line_offset(3, 3).unwrap();
         buffer.select_range(&expanded, &first);
         assert_eq!(dense_rows(), if dense { rows - 3 } else { 0 });
-        snapshots.push(draw());
+        snapshots.push(draw(true));
 
         buffer.place_cursor(&buffer.start_iter());
         let stamp = terminal.frame().unwrap().stamp();
@@ -3196,7 +3258,7 @@ fn check_dense_row_parity(
             Some(0),
         );
         assert_eq!(dense_rows(), 0);
-        snapshots.push(draw());
+        snapshots.push(draw(true));
 
         view.clear_find();
         terminal.feed(&payload(false, false)).unwrap();
@@ -3207,7 +3269,7 @@ fn check_dense_row_parity(
             .unwrap();
         present(&terminal);
         assert_eq!(dense_rows() != 0, dense, "retained rows after scroll");
-        snapshots.push(draw());
+        snapshots.push(draw(true));
 
         terminal.enable_grapheme_clusters();
         terminal.enable_underline_colors();
@@ -3229,11 +3291,11 @@ fn check_dense_row_parity(
                 .iter()
                 .all(|row| row.dense.is_none()));
         }
-        snapshots.push(draw());
+        snapshots.push(draw(true));
 
         view.widget.set_justification(gtk4::Justification::Right);
         assert_eq!(dense_rows(), 0);
-        snapshots.push(draw());
+        snapshots.push(draw(true));
         frame_clock.disconnect(tick);
         window.close();
         while context.pending() {
