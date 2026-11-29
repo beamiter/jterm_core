@@ -2339,7 +2339,7 @@ impl Terminal {
         self.vt.screen.cursor_row = checkpoint.row;
         self.vt.screen.cursor_col = checkpoint.col;
         self.vt.screen.pending_wrap = false;
-        self.write_graphic(graphic, width);
+        self.write_graphic_with_nonfit_policy(graphic, width, true);
         let placed = self.graphemes.as_ref()?.active?;
         debug_assert_eq!((placed.row, placed.col), (row, col));
         Some(placed)
@@ -2413,9 +2413,19 @@ impl Terminal {
     }
 
     fn write_graphic(&mut self, translated: char, width: usize) {
-        self.vt.screen.hosted_cir_column = None;
+        self.write_graphic_with_nonfit_policy(translated, width, false);
+    }
+
+    fn write_graphic_with_nonfit_policy(
+        &mut self,
+        translated: char,
+        width: usize,
+        provisional_rewrite: bool,
+    ) {
         let wrap = self.vt.protocol.modes().contains(&7);
-        if self.vt.screen.take_pending_wrap(wrap) {
+        let pending_wrap = self.vt.screen.take_pending_wrap(wrap);
+        self.vt.screen.hosted_cir_column = None;
+        if pending_wrap {
             self.motion(VerticalMotion::Wrap);
         }
         let width = if !wrap && self.vt.screen.has_partial_horizontal_margins() {
@@ -2436,6 +2446,20 @@ impl Terminal {
             input.scalars.presentation_can_change(translated, width)
                 && self.vt.screen.write_columns_for(origin_col).len() >= 2
         });
+        if !wrap && !provisional_rewrite && !presentation_can_change && width > 1 {
+            let column = self.vt.screen.cursor_col;
+            let columns = self.vt.screen.write_columns_for(column);
+            if columns.len() > 1 && column.saturating_add(width) > columns.end {
+                // Xterm consumes the attempted graphic and clears LCF without
+                // shifting a non-fitting wide glyph into the preceding cells.
+                self.finish_grapheme();
+                if let Some(input) = &mut self.graphemes {
+                    input.last_cluster = None;
+                }
+                self.vt.screen.last_printed_char = Some(translated);
+                return;
+            }
+        }
         let early_wrap = self.vt.screen.prepare_character_width(width, wrap);
         let departure = (early_wrap && presentation_can_change && !self.vt.screen.wrap_target().1)
             .then(|| self.vt.screen.grid.checkpoint_wrap(origin_row));
@@ -2688,11 +2712,7 @@ impl Terminal {
                 self.vt.screen.origin_mode = set;
                 self.vt.screen.set_cursor_position(1, 1);
             }
-            7 => {
-                if !set {
-                    self.vt.screen.pending_wrap = false;
-                }
-            }
+            7 => (),
             2026 => {
                 if set {
                     self.vt.sync_output.begin_hosted(now);

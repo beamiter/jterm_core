@@ -1597,9 +1597,11 @@ fn wide_overwrite_repairs_both_halves_and_wraps() {
     t.feed("\x1b[2;4H界".as_bytes()).unwrap();
     assert_eq!(t.vt.screen.grid[2][0].character, '界');
     assert!(t.vt.screen.grid[2][1].flags.wide_continuation());
+    let before_nonfit = t.frame().unwrap();
     t.feed("\x1b[?7l\x1b[2;4H中".as_bytes()).unwrap();
-    assert_eq!(t.vt.screen.grid[1][2].character, '中');
-    assert!(t.vt.screen.grid[1][3].flags.wide_continuation());
+    assert_eq!(t.frame().unwrap().rows(), before_nonfit.rows());
+    assert_eq!((t.vt.screen.cursor_row, t.vt.screen.cursor_col), (1, 3));
+    assert!(!t.vt.screen.pending_wrap);
     t.frame().unwrap();
 }
 

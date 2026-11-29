@@ -87,7 +87,7 @@ fn insert_and_nowrap_restore_the_columns_the_unfinalized_width_displaced() {
     let frame = nowrap.frame().unwrap();
     assert_eq!(row(&frame, 0), "abc⌚");
     assert_eq!(frame.cursor().paint_position(), (0, 3));
-    assert!(!frame.cursor().pending_wrap);
+    assert!(frame.cursor().pending_wrap);
     assert_eq!(nowrap.history_extent(), 0..0);
 }
 

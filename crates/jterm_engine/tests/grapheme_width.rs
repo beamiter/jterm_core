@@ -165,7 +165,7 @@ fn nowrap_insert_and_partial_scroll_keep_physical_effects_local() {
     wide(&frame, 0, 2, "#️⃣");
     assert_eq!(base_row(&frame, 0), "ab# ");
     assert_eq!(frame.cursor().paint_position(), (0, 2));
-    assert!(!frame.cursor().pending_wrap);
+    assert!(frame.cursor().pending_wrap);
     assert_eq!(nowrap.history_extent(), 0..0);
 
     let mut insert = terminal(1, 8);

@@ -1994,7 +1994,13 @@ impl ScreenState {
     /// Consume the deferred-wrap latch. Structural wrap/scroll is host-owned.
     pub fn take_pending_wrap(&mut self, autowrap: bool) -> bool {
         let pending = self.pending_wrap;
+        if pending && !autowrap {
+            self.materialize_hosted_cursor_column();
+        }
         self.pending_wrap = false;
+        if self.is_hosted {
+            self.hosted_cir_column = None;
+        }
         pending && autowrap
     }
 
@@ -2136,7 +2142,7 @@ impl ScreenState {
         self.cursor_col += width;
         if self.cursor_col >= cols {
             self.cursor_col = cols.saturating_sub(width);
-            if autowrap {
+            if autowrap || hosted {
                 self.pending_wrap = true;
             }
         }
@@ -2331,7 +2337,7 @@ impl ScreenState {
         self.cursor_col += count;
         if self.cursor_col >= cols {
             self.cursor_col = cols - 1;
-            if autowrap {
+            if autowrap || self.is_hosted {
                 self.pending_wrap = true;
             }
         }
