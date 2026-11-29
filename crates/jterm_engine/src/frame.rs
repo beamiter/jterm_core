@@ -100,6 +100,7 @@ pub struct CellFrame {
     rows: Arc<[Row]>,
     cursor: Cursor,
     cursor_blink: bool,
+    reverse_video: bool,
     underline_colors: Option<UnderlineRows>,
     hyperlinks: Option<HyperlinkResources>,
     annotations: Option<AnnotationRows>,
@@ -114,7 +115,8 @@ impl fmt::Debug for CellFrame {
             .field("cols", &self.cols)
             .field("rows", &self.rows)
             .field("cursor", &self.cursor)
-            .field("cursor_blink", &self.cursor_blink);
+            .field("cursor_blink", &self.cursor_blink)
+            .field("reverse_video", &self.reverse_video);
         if let Some(underline_colors) = &self.underline_colors {
             debug.field("underline_colors", underline_colors);
         }
@@ -324,6 +326,7 @@ pub struct Delta {
     pub cursor: Cursor,
     pub rows: Vec<(usize, Row)>,
     cursor_blink: Option<bool>,
+    reverse_video: Option<bool>,
     underline_colors: Vec<(usize, Arc<[UnderlineColorRun]>)>,
     hyperlinks: HyperlinkDelta,
     paint_colors: Option<Option<Arc<ColorState>>>,
@@ -345,6 +348,7 @@ impl Delta {
             cursor,
             rows,
             cursor_blink: None,
+            reverse_video: None,
             underline_colors: Vec::new(),
             hyperlinks: HyperlinkDelta::Inherit,
             paint_colors: None,
@@ -423,6 +427,7 @@ impl CellFrame {
             rows,
             cursor,
             cursor_blink: false,
+            reverse_video: false,
             underline_colors,
             hyperlinks: None,
             paint_colors: None,
@@ -468,6 +473,16 @@ impl CellFrame {
         self.cursor_blink
     }
 
+    /// Global screen reversal captured independently of configured colors.
+    pub fn reverse_video(&self) -> bool {
+        self.reverse_video
+    }
+
+    pub(crate) fn with_reverse_video(mut self, reverse: bool) -> Self {
+        self.reverse_video = reverse;
+        self
+    }
+
     pub(crate) fn with_cursor_blink(mut self, blink: bool) -> Self {
         self.cursor_blink = blink;
         self
@@ -492,6 +507,7 @@ impl CellFrame {
             rows: self.shared_rows(),
             cursor,
             cursor_blink: self.cursor_blink,
+            reverse_video: self.reverse_video,
             underline_colors: self.shared_underline_rows(),
             hyperlinks: self.shared_hyperlinks(),
             annotations: self.shared_annotations(),
@@ -643,6 +659,7 @@ impl CellFrame {
         delta.hyperlinks = HyperlinkDelta::Snapshot(next.shared_hyperlinks());
         delta.paint_colors = Some(next.paint_colors.clone());
         delta.cursor_blink = Some(next.cursor_blink);
+        delta.reverse_video = Some(next.reverse_video);
         if self.shares_paint_rows(next) {
             return Ok(delta);
         }
@@ -877,6 +894,7 @@ impl CellFrame {
             rows,
             cursor: delta.cursor,
             cursor_blink: delta.cursor_blink.unwrap_or(self.cursor_blink),
+            reverse_video: delta.reverse_video.unwrap_or(self.reverse_video),
             paint_colors: delta
                 .paint_colors
                 .as_ref()

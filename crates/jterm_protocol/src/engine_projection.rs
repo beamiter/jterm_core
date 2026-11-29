@@ -15,6 +15,7 @@ pub fn from_engine(frame: &CellFrame, session: &str, epoch: u32) -> Result<WireF
     validate_grid(frame)?;
     let revision = u32::try_from(frame.stamp().revision).map_err(|_| "revision exhausted")?;
     let layout = u32::try_from(frame.stamp().layout).map_err(|_| "layout exhausted")?;
+    let colors = cell_colors(frame);
     Ok(WireFrame {
         version: protocol::VERSION,
         session: session.into(),
@@ -25,7 +26,7 @@ pub fn from_engine(frame: &CellFrame, session: &str, epoch: u32) -> Result<WireF
         rows: frame
             .rows()
             .iter()
-            .map(|row| wire_row(row, frame.cols(), frame.paint_colors()))
+            .map(|row| wire_row(row, frame.cols(), colors))
             .collect(),
         cursor_row: frame.cursor().row,
         cursor_col: frame.cursor().col,
@@ -106,6 +107,14 @@ pub const WIRE_COLOR_DEFAULTS: TerminalDefaultColors = TerminalDefaultColors {
         (0xff, 0xff, 0xff),
     ],
 };
+
+static REVERSED_WIRE_COLORS: ColorState = ColorState::new(WIRE_COLOR_DEFAULTS.reversed_screen());
+
+fn cell_colors(frame: &CellFrame) -> Option<&ColorState> {
+    frame
+        .paint_colors()
+        .or_else(|| frame.reverse_video().then_some(&REVERSED_WIRE_COLORS))
+}
 
 const fn wire_palette() -> [[u8; 7]; 256] {
     let mut palette = [[0; 7]; 256];
@@ -303,9 +312,9 @@ pub fn update(
     epoch: u32,
 ) -> Result<Update, String> {
     validate_grid(frame)?;
-    let colors = frame.paint_colors();
+    let colors = cell_colors(frame);
     if let Some((base, changed)) = previous
-        .filter(|previous| same_cell_colors(previous.paint_colors(), colors))
+        .filter(|previous| same_cell_colors(cell_colors(previous), colors))
         .and_then(|base| {
             base.changed_row_indices(frame)
                 .ok()
@@ -329,7 +338,9 @@ pub fn update(
                     cursor_col: cursor.col,
                     cursor_visible: cursor.visible,
                     cursor_shape: cursor_shape(cursor.shape),
-                    cursor_color: colors.map(|colors| colors.effective_cursor().into()),
+                    cursor_color: frame
+                        .paint_colors()
+                        .map(|colors| colors.effective_cursor().into()),
                     pending_wrap: cursor.pending_wrap,
                     rows: changed
                         .into_iter()
@@ -367,6 +378,52 @@ pub(crate) fn revision(value: u64) -> Result<u32, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reverse_screen_reprojects_wire_rows_without_changing_cell_rendition() {
+        for configured in [false, true] {
+            let mut terminal = jterm_engine::terminal::Terminal::new(2, 8).unwrap();
+            if configured {
+                terminal.set_color_defaults(WIRE_COLOR_DEFAULTS);
+            }
+            terminal
+                .feed(b"A\x1b[7mB\x1b[0;30;47mC\x1b[38;2;1;2;3;48;2;4;5;6mD")
+                .unwrap();
+            let normal = terminal.frame().unwrap();
+            let original = from_engine(&normal, "test", 1).unwrap();
+
+            terminal.feed(b"\x1b[?5h").unwrap();
+            let reversed = terminal.frame().unwrap();
+            assert_eq!(normal.rows(), reversed.rows());
+            let Update::Snapshot { frame } = update(Some(&normal), &reversed, "test", 1).unwrap()
+            else {
+                panic!("screen color changes must reproject unchanged raw rows");
+            };
+            for (cell, expected) in frame.rows[0].iter().zip([
+                ("#111820", "#d9e5ef"),
+                ("#d9e5ef", "#111820"),
+                ("#e5e5e5", "#000000"),
+                ("#010203", "#040506"),
+            ]) {
+                assert_eq!(
+                    (cell.foreground.as_str(), cell.background.as_str()),
+                    expected
+                );
+            }
+            assert_eq!(frame.rows[1][0].background, "#d9e5ef");
+            assert_eq!(frame.cursor_color, original.cursor_color);
+            assert_eq!(original.rows[0][0].foreground, "#d9e5ef");
+            assert_eq!(original.rows[0][0].background, "#111820");
+
+            terminal.feed(b"\x1b[?5l").unwrap();
+            let restored = terminal.frame().unwrap();
+            let Update::Snapshot { frame } = update(Some(&reversed), &restored, "test", 1).unwrap()
+            else {
+                panic!("restoring default colors must reproject the frame");
+            };
+            assert_eq!(frame.rows, original.rows);
+        }
+    }
 
     #[test]
     fn v3_uses_captured_palette_and_deltas_cursor_only_changes() {

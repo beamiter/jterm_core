@@ -19,6 +19,7 @@ pub struct HistoricalWindow {
     history_tail: Option<u64>,
     live_revision: Option<u64>,
     palette_revision: u64,
+    reverse_video: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -135,6 +136,7 @@ impl ViewportRequest {
             history_tail: (available <= rows).then_some(extent.end),
             live_revision: (available < rows).then(|| frame.stamp().revision),
             palette_revision,
+            reverse_video: frame.reverse_video(),
         };
         let page = (self.painted_history != Some(window))
             .then(|| terminal.projected_history_viewport_page(&layout, first, window.history_rows))
@@ -196,4 +198,36 @@ fn a_palette_change_invalidates_a_pinned_historical_page() {
         recolored.paint_colors().unwrap().background_override(),
         Some((0x10, 0x20, 0x30)),
     );
+}
+
+#[cfg(test)]
+#[test]
+fn reverse_video_invalidates_a_colorless_historical_page() {
+    let mut terminal = Terminal::new(2, 12).unwrap();
+    terminal.feed(b"one\r\ntwo\r\nthree\r\nfour\r\n").unwrap();
+    let first = ViewportRequest {
+        top: Some(ScrollTarget::FromTail(3)),
+        painted_history: None,
+    }
+    .capture(&terminal, false)
+    .unwrap()
+    .unwrap();
+    assert!(first.colors.is_none());
+    let history = first.history.unwrap();
+    let request = ViewportRequest {
+        top: Some(ScrollTarget::Source(history.anchor)),
+        painted_history: Some(history.window),
+    };
+    assert!(request
+        .capture(&terminal, false)
+        .unwrap()
+        .unwrap()
+        .history
+        .unwrap()
+        .page
+        .is_none());
+    terminal.feed(b"\x1b[?5h").unwrap();
+    let reversed = request.capture(&terminal, false).unwrap().unwrap();
+    assert!(reversed.frame.reverse_video());
+    assert!(reversed.history.unwrap().page.is_some());
 }

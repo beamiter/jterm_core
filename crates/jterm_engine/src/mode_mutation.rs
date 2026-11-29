@@ -39,6 +39,7 @@ fn saved_mode_slot(
         67 => (17, &[67][..]),
         69 if profile == SavedDecModeProfile::Hosted => (18, &[69][..]),
         1045 if profile == SavedDecModeProfile::Hosted => (19, &[1045][..]),
+        5 if profile == SavedDecModeProfile::Hosted => (20, &[5][..]),
         _ => return None,
     };
     if (mode == 12 && profile == SavedDecModeProfile::FrostLegacy)

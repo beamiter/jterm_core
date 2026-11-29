@@ -12,6 +12,21 @@ pub struct TerminalDefaultColors {
     pub cursor: Rgb,
     pub ansi: [Rgb; 16],
 }
+impl TerminalDefaultColors {
+    /// Screen reversal swaps default ink/paper and the black/white palette pairs.
+    pub const fn reversed_screen(mut self) -> Self {
+        let foreground = self.foreground;
+        self.foreground = self.background;
+        self.background = foreground;
+        let black = self.ansi[0];
+        self.ansi[0] = self.ansi[7];
+        self.ansi[7] = black;
+        let bright_black = self.ansi[8];
+        self.ansi[8] = self.ansi[15];
+        self.ansi[15] = bright_black;
+        self
+    }
+}
 impl Default for TerminalDefaultColors {
     fn default() -> Self {
         let mut ansi = [(0, 0, 0); 16];
@@ -86,7 +101,7 @@ impl<D: Default> Default for ProfiledColorState<D> {
     }
 }
 impl<D> ProfiledColorState<D> {
-    pub fn new(default_colors: D) -> Self {
+    pub const fn new(default_colors: D) -> Self {
         Self {
             default_colors,
             dynamic_fg: None,
@@ -287,6 +302,18 @@ impl<D> ProfiledColorState<D> {
 }
 
 impl ColorState {
+    pub(crate) fn reverse_screen(&mut self) {
+        let foreground = self.effective_foreground();
+        let background = self.effective_background();
+        if foreground != background && self.effective_cursor() == foreground {
+            self.dynamic_cursor_color = Some(background);
+        }
+        self.default_colors = self.default_colors.reversed_screen();
+        std::mem::swap(&mut self.dynamic_fg, &mut self.dynamic_bg);
+        self.dynamic_palette.swap(0, 7);
+        self.dynamic_palette.swap(8, 15);
+    }
+
     pub fn defaults(&self) -> TerminalDefaultColors {
         self.default_colors
     }

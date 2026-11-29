@@ -81,6 +81,7 @@ impl TerminalModes {
             // DECBKM — send BS on the backarrow key when set.
             67 => Some(28),
             1045 => Some(29),
+            5 => Some(30),
             _ => None,
         }
     }
@@ -117,7 +118,7 @@ pub struct ProtocolState {
     modes: TerminalModes,
     pub(crate) sgr_stack: crate::sgr_stack::SgrStack,
     attribute_change_extent: u8,
-    pub(crate) saved_dec_private_modes: [Option<u8>; 20],
+    pub(crate) saved_dec_private_modes: [Option<u8>; 21],
     saved_primary_cursor_blink: Option<bool>,
     keyboard_enhancement_flags: u16,
     keyboard_enhancement_stack: Vec<u16>,

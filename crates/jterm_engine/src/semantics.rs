@@ -768,13 +768,13 @@ fn dispatch_local_with_rendition(
                     };
                     format!("\x1b[?69;{state}$y")
                 }
-                Some(b'?') if hosted && mode == 1045 => {
-                    let state = if protocol.modes().contains(&1045) {
+                Some(b'?') if hosted && matches!(mode, 5 | 1045) => {
+                    let state = if protocol.modes().contains(&mode) {
                         1
                     } else {
                         2
                     };
-                    format!("\x1b[?1045;{state}$y")
+                    format!("\x1b[?{mode};{state}$y")
                 }
                 Some(b'?') => format!(
                     "\x1b[?{};{}$y",

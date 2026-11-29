@@ -1219,6 +1219,12 @@ impl Terminal {
 
     /// Supply the native theme and admit OSC palette and default-color operations.
     pub fn set_color_defaults(&mut self, defaults: TerminalDefaultColors) {
+        let reversed = self.vt.protocol.modes().contains(&5);
+        let defaults = if reversed {
+            defaults.reversed_screen()
+        } else {
+            defaults
+        };
         if self
             .colors
             .as_ref()
@@ -1229,11 +1235,16 @@ impl Terminal {
         let Some(revision) = self.revision.checked_add(1) else {
             return;
         };
-        let mut next = self
-            .colors
-            .as_deref()
-            .cloned()
-            .unwrap_or_else(|| ColorState::new(defaults));
+        let mut next = self.colors.as_deref().cloned().unwrap_or_else(|| {
+            let mut next = ColorState::new(defaults);
+            if reversed
+                && defaults.cursor == defaults.background
+                && defaults.cursor != defaults.foreground
+            {
+                next.dynamic_cursor_color = Some(defaults.foreground);
+            }
+            next
+        });
         next.default_colors = defaults;
         self.begin_revision(revision);
         self.publish_colors(next);
@@ -2472,6 +2483,18 @@ impl Terminal {
 
     fn apply_dec_private_mode(&mut self, mode: u16, set: bool, now: Instant) {
         match mode {
+            5 => {
+                if self.vt.protocol.modes().contains(&5) == set {
+                    return;
+                }
+                if let Some(colors) = self.colors.as_deref() {
+                    let mut next = colors.clone();
+                    next.reverse_screen();
+                    self.publish_colors(next);
+                } else {
+                    self.color_revision = self.color_revision.wrapping_add(1);
+                }
+            }
             69 => {
                 self.vt.screen.set_horizontal_margin_mode(set);
                 return;
@@ -2610,6 +2633,7 @@ impl Terminal {
 
     // Apply profile-specific screen operations after shared local dispatch.
     fn reset_terminal(&mut self) {
+        let was_reversed = self.vt.protocol.modes().contains(&5);
         self.retire_mouse_reports();
         self.cancel_inline_upload();
         let track_printed_spaces = self.vt.screen.grid.track_printed_spaces;
@@ -2638,7 +2662,12 @@ impl Terminal {
             graphemes.last_cluster = None;
         }
         if let Some(colors) = &self.colors {
-            self.publish_colors(ColorState::new(colors.defaults()));
+            let defaults = if was_reversed {
+                colors.defaults().reversed_screen()
+            } else {
+                colors.defaults()
+            };
+            self.publish_colors(ColorState::new(defaults));
         }
         self.clear_history();
         self.renew_live_source_rows();
@@ -3453,6 +3482,7 @@ impl Terminal {
             shape: self.vt.screen.cursor_shape,
         };
         let cursor_blink = self.vt.protocol.modes().contains(&12);
+        let reverse_video = self.vt.protocol.modes().contains(&5);
         let extent = self.history_extent();
         let identity = grid.identity_revision();
         let last_observation = *observed_revision;
@@ -3477,6 +3507,7 @@ impl Terminal {
             }));
             if previous.cursor() == cursor
                 && previous.cursor_blink() == cursor_blink
+                && previous.reverse_video() == reverse_video
                 && *color_revision == self.color_revision
             {
                 // Queries and parser carry do not advance the acknowledgement base.
@@ -3486,7 +3517,8 @@ impl Terminal {
             let frame = previous
                 .recapture_cursor(self.revision, cursor, self.colors.clone())
                 .map_err(|e| format!("{e:?}"))?
-                .with_cursor_blink(cursor_blink);
+                .with_cursor_blink(cursor_blink)
+                .with_reverse_video(reverse_video);
             *last = Some(frame.clone());
             *observed_revision = self.revision;
             *color_revision = self.color_revision;
@@ -3629,7 +3661,8 @@ impl Terminal {
         let frame = frame
             .with_hyperlinks(hyperlinks)
             .with_paint_colors(self.colors.clone())
-            .with_cursor_blink(cursor_blink);
+            .with_cursor_blink(cursor_blink)
+            .with_reverse_video(reverse_video);
         *last = Some(frame.clone());
         *observed_revision = self.revision;
         *color_revision = self.color_revision;

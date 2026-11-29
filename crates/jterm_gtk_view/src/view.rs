@@ -217,6 +217,7 @@ pub(crate) struct TerminalView {
     display_scale: RefCell<Option<DisplayScale>>,
     appearance_changed: Cell<bool>,
     palette_revision: Cell<u64>,
+    reverse_video: Cell<bool>,
 }
 
 #[derive(Clone, Copy)]
@@ -600,30 +601,59 @@ struct RowPaintScratch {
 struct PaintTheme<'a> {
     configured: &'a Theme,
     dynamic: Option<&'a ColorState>,
+    reverse_video: bool,
 }
 
 impl PaintTheme<'_> {
     fn foreground(&self) -> gdk::RGBA {
         self.dynamic
             .and_then(ColorState::foreground_override)
-            .map_or(self.configured.foreground, |(r, g, b)| rgba(r, g, b))
+            .map_or(
+                if self.reverse_video {
+                    self.configured.background
+                } else {
+                    self.configured.foreground
+                },
+                |(r, g, b)| rgba(r, g, b),
+            )
     }
 
     fn background(&self) -> gdk::RGBA {
         self.dynamic
             .and_then(ColorState::background_override)
-            .map_or(self.configured.background, |(r, g, b)| rgba(r, g, b))
+            .map_or(
+                if self.reverse_video {
+                    self.configured.foreground
+                } else {
+                    self.configured.background
+                },
+                |(r, g, b)| rgba(r, g, b),
+            )
     }
 
     fn cursor(&self) -> Option<gdk::RGBA> {
         self.dynamic
             .and_then(ColorState::cursor_override)
             .map(|(r, g, b)| rgba(r, g, b))
-            .or_else(|| self.configured.cursor.map(|cursor| cursor.background))
+            .or_else(|| {
+                self.configured.cursor.map(|cursor| {
+                    if self.reverse_video && cursor.background == self.background() {
+                        self.foreground()
+                    } else {
+                        cursor.background
+                    }
+                })
+            })
     }
 
     fn color(&self, color: Color, default: gdk::RGBA) -> gdk::RGBA {
-        resolve_terminal_color(color, default, &self.configured.palette, self.dynamic)
+        resolve_terminal_color(
+            color,
+            default,
+            &self.configured.palette,
+            self.dynamic,
+            self.reverse_video,
+        )
     }
 }
 
@@ -688,6 +718,7 @@ impl TerminalView {
             display_scale: RefCell::new(None),
             appearance_changed: Cell::new(false),
             palette_revision: Cell::new(0),
+            reverse_video: Cell::new(false),
         };
         LIVE_SELECTIONS.with(|entries| {
             entries.borrow_mut().insert(
@@ -1065,6 +1096,7 @@ impl TerminalView {
                             && *gaps == margin_gaps
                     })
             })
+            && self.reverse_video.get() == frame.reverse_video()
             && !self.appearance_changed.get()
             && self.palette_revision.get() == colors.map_or(0, |(revision, _)| *revision)
             && self.find_paint.borrow().is_none()
@@ -1093,6 +1125,7 @@ impl TerminalView {
         let mut keep_animation = history.is_none()
             && !self.find_dirty.get()
             && self.widget.imp().animation.borrow().is_some()
+            && self.reverse_video.get() == frame.reverse_video()
             && !self.appearance_changed.get()
             && self.palette_revision.get() == colors.map_or(0, |(revision, _)| *revision)
             && self.find_paint.borrow().is_none()
@@ -1149,10 +1182,14 @@ impl TerminalView {
         let theme = PaintTheme {
             configured: &configured,
             dynamic: colors.map(|(_, palette)| palette.as_ref()),
+            reverse_video: frame.reverse_video(),
         };
         self.paint_background(theme.background());
         let mut previous = self.presentation.take();
-        let same_appearance = !self.appearance_changed.replace(false) && same_palette;
+        let same_reverse =
+            self.reverse_video.replace(frame.reverse_video()) == frame.reverse_video();
+        let same_appearance =
+            !self.appearance_changed.replace(false) && same_palette && same_reverse;
         let buffer = self.widget.buffer();
         let dense_view = (!had_find && buffer == self.screen_buffer && !buffer.has_selection())
             .then_some(&self.widget);
@@ -1517,7 +1554,14 @@ impl TerminalView {
         if block_cursor {
             std::mem::swap(&mut foreground, &mut background);
             if let Some(cursor) = theme.configured.cursor {
-                foreground = cursor.foreground;
+                foreground = if theme.reverse_video
+                    && cursor.background == theme.background()
+                    && cursor.foreground == theme.foreground()
+                {
+                    theme.background()
+                } else {
+                    cursor.foreground
+                };
             } else {
                 foreground.set_alpha(1.0);
             }
@@ -3004,6 +3048,40 @@ fn cursor_animation_repaints_three_shapes_and_stops_at_view_boundaries() {
     view.present(&frame, terminal.live_margin_gaps(), None, Some(&colors));
     assert!(view.widget.imp().animation.borrow().is_some());
     assert!(view.widget.imp().timer.borrow().is_some());
+    // DECSCNM changes physical defaults/palette even without dynamic colors.
+    terminal
+        .feed(
+            b"\x1b[0m\x1b[2J\x1b[H\x1b[2 qA\x1b[7mB\x1b[0;31mC\x1b[30mD\x1b[38;2;12;34;56mE\x1b[0m",
+        )
+        .unwrap();
+    view.present(
+        &terminal.frame().unwrap(),
+        terminal.live_margin_gaps(),
+        None,
+        None,
+    );
+    let ordinary = paint();
+    terminal.feed(b"\x1b[?5h").unwrap();
+    view.present(
+        &terminal.frame().unwrap(),
+        terminal.live_margin_gaps(),
+        None,
+        None,
+    );
+    assert_eq!(view.background.get(), Some(gdk::RGBA::WHITE));
+    assert_ne!(
+        ordinary,
+        paint(),
+        "reverse screen must change rendered colors"
+    );
+    terminal.feed(b"\x1b[?5l").unwrap();
+    view.present(
+        &terminal.frame().unwrap(),
+        terminal.live_margin_gaps(),
+        None,
+        None,
+    );
+    assert_eq!(ordinary, paint(), "reverse reset must restore exact pixels");
     window.set_visible(false);
     assert!(view.widget.imp().timer.borrow().is_none());
     window.close();
@@ -4191,7 +4269,7 @@ pub(crate) fn terminal_color(
     default: gdk::RGBA,
     palette: &[gdk::RGBA; 16],
 ) -> gdk::RGBA {
-    resolve_terminal_color(color, default, palette, None)
+    resolve_terminal_color(color, default, palette, None, false)
 }
 
 fn resolve_terminal_color(
@@ -4199,6 +4277,7 @@ fn resolve_terminal_color(
     default: gdk::RGBA,
     palette: &[gdk::RGBA; 16],
     dynamic: Option<&ColorState>,
+    reverse_video: bool,
 ) -> gdk::RGBA {
     let index = match color {
         Color::Default => return default,
@@ -4226,10 +4305,24 @@ fn resolve_terminal_color(
     {
         return rgba(red, green, blue);
     }
-    palette.get(usize::from(index)).copied().unwrap_or_else(|| {
-        let (r, g, b) = ColorState::default_256_color(index);
-        rgba(r, g, b)
-    })
+    let fallback = if reverse_video {
+        match index {
+            0 => 7,
+            7 => 0,
+            8 => 15,
+            15 => 8,
+            _ => index,
+        }
+    } else {
+        index
+    };
+    palette
+        .get(usize::from(fallback))
+        .copied()
+        .unwrap_or_else(|| {
+            let (r, g, b) = ColorState::default_256_color(index);
+            rgba(r, g, b)
+        })
 }
 pub fn default_ansi_palette() -> [gdk::RGBA; 16] {
     std::array::from_fn(|index| {
@@ -4869,4 +4962,75 @@ fn check_dense_row_parity(
             "terminal texture for {scenario} in stage {index}"
         );
     }
+}
+
+#[cfg(test)]
+#[test]
+fn reverse_theme_preserves_configured_precision_and_physical_overrides() {
+    let configured = Theme {
+        font: pango::FontDescription::new(),
+        foreground: gdk::RGBA::new(0.8123, 0.7234, 0.6345, 1.0),
+        background: gdk::RGBA::new(0.1123, 0.2234, 0.3345, 0.75),
+        palette: default_ansi_palette(),
+        cursor: None,
+    };
+    let theme = PaintTheme {
+        configured: &configured,
+        dynamic: None,
+        reverse_video: true,
+    };
+    assert_eq!(theme.foreground(), configured.background);
+    assert_eq!(theme.background(), configured.foreground);
+    for (from, to) in [(0, 7), (7, 0), (8, 15), (15, 8), (1, 1)] {
+        assert_eq!(
+            theme.color(Color::Indexed(from), theme.foreground()),
+            configured.palette[to]
+        );
+    }
+    let plain = TerminalCell::default();
+    let style = TerminalView::style(&theme, &plain, None, false);
+    assert_eq!(style.foreground, configured.background);
+    assert_eq!(style.background, configured.foreground);
+    let mut follow = configured.clone();
+    follow.cursor = Some(crate::pane::CursorColors {
+        foreground: configured.background,
+        background: configured.foreground,
+    });
+    let theme = PaintTheme {
+        configured: &follow,
+        dynamic: None,
+        reverse_video: true,
+    };
+    assert_eq!(theme.cursor(), Some(configured.background));
+    let block = TerminalView::style(&theme, &plain, None, true);
+    assert_eq!(block.foreground, configured.foreground);
+    assert_eq!(block.background, configured.background);
+    follow.cursor.as_mut().unwrap().background = gdk::RGBA::RED;
+    let theme = PaintTheme {
+        configured: &follow,
+        dynamic: None,
+        reverse_video: true,
+    };
+    assert_eq!(theme.cursor(), Some(gdk::RGBA::RED));
+    let mut terminal = jterm_engine::terminal::Terminal::new(2, 8).unwrap();
+    terminal.set_color_defaults(Default::default());
+    terminal
+        .feed(b"\x1b]10;#123456\x07\x1b]11;#654321\x07\x1b]4;0;#102030\x07\x1b[?5h")
+        .unwrap();
+    let (_, dynamic) = terminal.paint_colors().unwrap();
+    let theme = PaintTheme {
+        configured: &configured,
+        dynamic: Some(&dynamic),
+        reverse_video: true,
+    };
+    assert_eq!(theme.foreground(), rgba(0x65, 0x43, 0x21));
+    assert_eq!(theme.background(), rgba(0x12, 0x34, 0x56));
+    assert_eq!(
+        theme.color(Color::Indexed(7), theme.foreground()),
+        rgba(0x10, 0x20, 0x30)
+    );
+    assert_eq!(
+        theme.color(Color::Rgb(1, 2, 3), theme.foreground()),
+        rgba(1, 2, 3)
+    );
 }
