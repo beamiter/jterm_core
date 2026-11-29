@@ -334,3 +334,61 @@ fn inserted_graphics_shift_only_inside_the_horizontal_region() {
     assert_eq!(row(&frame, 3), "UVWXYZ!?");
     assert_eq!((frame.cursor().row, frame.cursor().col), (1, 4));
 }
+
+#[test]
+fn restored_origin_cursor_is_bounded_by_the_current_right_and_bottom_margins() {
+    let packet = b"\x1b[?69h\x1b[2;7s\x1b[?6h\x1b[4;6H\x1b7\x1b[3;5s\x1b[2;3r\x1b8\x1b[6n";
+    for split in 0..=packet.len() {
+        let mut terminal = Terminal::new(4, 8).unwrap();
+        let mut reply = terminal.feed(&packet[..split]).unwrap();
+        reply.extend(terminal.feed(&packet[split..]).unwrap());
+        assert_eq!(reply, b"\x1b[2;3R", "split {split}");
+        let cursor = terminal.frame().unwrap().cursor();
+        assert_eq!((cursor.row, cursor.col), (2, 4));
+        assert!(!cursor.pending_wrap);
+    }
+}
+
+#[test]
+fn restored_origin_cursor_keeps_positions_before_the_new_left_and_top_margins() {
+    let mut terminal = Terminal::new(4, 8).unwrap();
+    terminal
+        .feed(b"\x1b[?69h\x1b[2;7s\x1b[?6h\x1b[1;1H\x1b7\x1b[3;5s\x1b[2;3r\x1b8")
+        .unwrap();
+    let cursor = terminal.frame().unwrap().cursor();
+    assert_eq!((cursor.row, cursor.col), (0, 1));
+    assert_eq!(terminal.feed(b"\x1b[6n").unwrap(), b"\x1b[1;1R");
+}
+
+#[test]
+fn restored_last_column_flag_uses_the_new_margin_when_the_next_character_wraps() {
+    let packet = b"\x1b[?69h\x1b[2;7s\x1b[?6h\x1b[1;6HX\x1b7\x1b[3;5s\x1b8\x1b[6n";
+    for split in 0..=packet.len() {
+        let mut terminal = Terminal::new(4, 8).unwrap();
+        let mut reply = terminal.feed(&packet[..split]).unwrap();
+        reply.extend(terminal.feed(&packet[split..]).unwrap());
+        assert_eq!(reply, b"\x1b[1;4R", "split {split}");
+        let cursor = terminal.frame().unwrap().cursor();
+        assert_eq!((cursor.row, cursor.col), (0, 4));
+        assert!(cursor.pending_wrap);
+        terminal.feed(b"Y").unwrap();
+        let frame = terminal.frame().unwrap();
+        assert_eq!(frame.rows()[0].cells[6].character, 'X');
+        assert_eq!(frame.rows()[1].cells[2].character, 'Y');
+        assert_eq!((frame.cursor().row, frame.cursor().col), (1, 3));
+    }
+}
+
+#[test]
+fn alternate_position_restore_uses_current_shared_horizontal_margins_without_wrap() {
+    let packet = b"\x1b[?69h\x1b[2;7s\x1b[?6h\x1b[4;6HX\x1b[?1049h\x1b[3;5s\x1b[?1049l\x1b[6n";
+    for split in 0..=packet.len() {
+        let mut terminal = Terminal::new(4, 8).unwrap();
+        let mut reply = terminal.feed(&packet[..split]).unwrap();
+        reply.extend(terminal.feed(&packet[split..]).unwrap());
+        assert_eq!(reply, b"\x1b[4;3R", "split {split}");
+        let cursor = terminal.frame().unwrap().cursor();
+        assert_eq!((cursor.row, cursor.col), (3, 4));
+        assert!(!cursor.pending_wrap);
+    }
+}

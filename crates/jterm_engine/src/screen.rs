@@ -826,6 +826,12 @@ impl<Grid: AsRef<TerminalGrid>> ScreenState<Grid> {
         self.alternate_screen_controls()
             .cursor
             .restore(saved.as_ref(), rows, cols);
+        if self.horizontal_margin_mode() && self.origin_mode {
+            // DECRC restores physical coordinates, bounded by the current
+            // right/bottom margins. The saved last-column flag stays intact.
+            self.cursor_col = self.cursor_col.min(self.horizontal_margins().end - 1);
+            self.cursor_row = self.cursor_row.min(self.scroll_region_bottom);
+        }
         if saved.is_some() {
             self.charset_banks = self.saved_cursor_banks;
         } else {
@@ -1293,6 +1299,10 @@ impl ScreenState {
             .leave(AlternateRestorePolicy::Standard {
                 restore_position: restore_cursor,
             })?;
+        if restore_cursor && self.horizontal_margin_mode() && self.origin_mode {
+            self.cursor_col = self.cursor_col.min(self.horizontal_margins().end - 1);
+            self.cursor_row = self.cursor_row.min(self.scroll_region_bottom);
+        }
         if let Some(shape) = self.saved_primary_cursor_shape.take() {
             self.cursor_shape = shape;
         }
