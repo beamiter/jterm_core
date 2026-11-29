@@ -323,8 +323,10 @@ pub fn run(
     run_observed(
         master,
         shutdown,
-        child_pid,
-        None,
+        ObservedChild {
+            pid: child_pid,
+            exit_notification: None,
+        },
         ReadLimits::default(),
         || {},
         Vec::new,
@@ -338,16 +340,25 @@ pub(crate) struct ReadLimits {
     pub batch_bytes: Option<usize>,
 }
 
+/// Readiness is borrowed; observing this child does not transfer reaping ownership.
+pub(crate) struct ObservedChild<'a> {
+    pub pid: i32,
+    pub exit_notification: Option<BorrowedFd<'a>>,
+}
+
 pub(crate) fn run_observed(
     master: BorrowedFd<'_>,
     shutdown: BorrowedFd<'_>,
-    child_pid: i32,
-    mut exit_notification: Option<BorrowedFd<'_>>,
+    child: ObservedChild<'_>,
     limits: ReadLimits,
     mut retire_input: impl FnMut(),
     mut take_output: impl FnMut() -> Vec<u8>,
     mut send: impl FnMut(PtyReadEvent) -> bool,
 ) {
+    let ObservedChild {
+        pid: child_pid,
+        mut exit_notification,
+    } = child;
     let batch_bytes = limits.batch_bytes.unwrap_or(BATCH_CAP).clamp(1, BATCH_CAP);
     let mut buffer = vec![0; batch_bytes.min(65536)];
     let mut probe_at = Instant::now();
@@ -848,8 +859,10 @@ mod reader_poll_tests {
                 run_observed(
                     master.as_fd(),
                     shutdown.as_fd(),
-                    pid,
-                    Some(exit_notification),
+                    ObservedChild {
+                        pid,
+                        exit_notification: Some(exit_notification),
+                    },
                     ReadLimits::default(),
                     || assert!(!retired.replace(true)),
                     Vec::new,

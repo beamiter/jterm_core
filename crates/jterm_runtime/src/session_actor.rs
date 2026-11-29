@@ -12,7 +12,8 @@ use crate::{
     },
     pty_io::PtyWriteAttempt,
     pty_reader::{
-        drain_exit_tail, poll_reader, run_observed, shutdown_pipe, PtyReadEvent, ReaderPoll,
+        drain_exit_tail, poll_reader, run_observed, shutdown_pipe, ObservedChild, PtyReadEvent,
+        ReaderPoll,
     },
     runtime_wake::WakeSink,
 };
@@ -1004,8 +1005,10 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
         run_observed(
             descriptor.as_fd(),
             shutdown_read.as_fd(),
-            child_pid,
-            exit_notification.as_ref().map(AsFd::as_fd),
+            ObservedChild {
+                pid: child_pid,
+                exit_notification: exit_notification.as_ref().map(AsFd::as_fd),
+            },
             limits,
             || retire_input(true),
             || {
