@@ -40,6 +40,14 @@ struct CursorAnimation {
     normal: Option<gtk4::TextTag>,
 }
 
+struct FindPaint {
+    buffer: gtk4::TextBuffer,
+    top: usize,
+    hits: Rc<[crate::FindMatch]>,
+    current: Option<Range<i32>>,
+    tags: [gtk4::TextTag; 2],
+}
+
 mod imp {
     use super::*;
 
@@ -198,7 +206,8 @@ pub(crate) struct TerminalView {
     preedit: gtk4::Label,
     cursor_offset: Cell<Option<i32>>,
     presentation: Rc<RefCell<Option<Presentation>>>,
-    find_tags: RefCell<Option<[gtk4::TextTag; 2]>>,
+    find_paint: RefCell<Option<FindPaint>>,
+    find_dirty: Rc<Cell<bool>>,
     theme: RefCell<Theme>,
     background_style: gtk4::CssProvider,
     background: Cell<Option<gdk::RGBA>>,
@@ -668,7 +677,8 @@ impl TerminalView {
             preedit,
             cursor_offset: Cell::new(None),
             presentation: Rc::default(),
-            find_tags: RefCell::default(),
+            find_paint: RefCell::default(),
+            find_dirty: Rc::default(),
             theme: RefCell::new(theme),
             background_style,
             background: Cell::new(None),
@@ -691,6 +701,8 @@ impl TerminalView {
     }
 
     fn watch_native_styles(&self) {
+        let dirty = self.find_dirty.clone();
+        self.screen_buffer.connect_changed(move |_| dirty.set(true));
         self.widget.connect_map(|view| view.sync_cursor_blink());
         self.widget.connect_unmap(|view| view.cancel_cursor_blink());
         self.widget
@@ -1055,7 +1067,7 @@ impl TerminalView {
             })
             && !self.appearance_changed.get()
             && self.palette_revision.get() == colors.map_or(0, |(revision, _)| *revision)
-            && self.find_tags.borrow().is_none()
+            && self.find_paint.borrow().is_none()
             && !self.widget.imp().find_highlight.get()
             && self.widget.imp().animation.borrow().is_some()
                 == (frame.cursor().visible
@@ -1088,7 +1100,7 @@ impl TerminalView {
             margin_gaps,
             history,
         };
-        let had_find = self.find_tags.borrow().is_some();
+        let had_find = self.find_paint.borrow().is_some();
         self.clear_find();
         let revision = colors.map_or(0, |(revision, _)| *revision);
         let same_palette = self.palette_revision.replace(revision) == revision;
@@ -1228,29 +1240,76 @@ impl TerminalView {
     }
 
     fn clear_find_tags(&self) {
-        if let Some(tags) = self.find_tags.take() {
-            let table = self.widget.buffer().tag_table();
-            for tag in tags.iter().rev() {
+        self.find_dirty.set(true);
+        if let Some(painted) = self.find_paint.take() {
+            let table = painted.buffer.tag_table();
+            for tag in painted.tags.iter().rev() {
                 table.remove(tag);
             }
         }
     }
 
-    pub(crate) fn paint_find(&self, top: usize, hits: &[crate::FindMatch], current: Option<usize>) {
-        self.clear_find_tags();
+    pub(crate) fn paint_find(
+        &self,
+        top: usize,
+        hits: &Rc<[crate::FindMatch]>,
+        current: Option<usize>,
+    ) {
         let buffer = self.widget.buffer();
         let bottom = top + buffer.line_count() as usize;
+        if let Some(mut painted) = self.find_paint.take() {
+            let table = buffer.tag_table();
+            let tags = &painted.tags;
+            if buffer == self.screen_buffer
+                && painted.buffer == buffer
+                && painted.top == top
+                && Rc::ptr_eq(&painted.hits, hits)
+                && !self.find_dirty.get()
+                && tags[0].priority() == table.size() - 2
+                && tags[1].priority() == table.size() - 1
+                && table.lookup("jterm-screen-find-match").as_ref() == Some(&tags[0])
+                && table.lookup("jterm-screen-find-current").as_ref() == Some(&tags[1])
+            {
+                let next = current
+                    .and_then(|index| hits.get(index))
+                    .and_then(|hit| find_iters(&buffer, top, bottom, hit));
+                let range = next
+                    .as_ref()
+                    .map(|(start, end)| start.offset()..end.offset());
+                if range != painted.current {
+                    if let Some(old) = painted.current.take() {
+                        buffer.remove_tag(
+                            &tags[1],
+                            &buffer.iter_at_offset(old.start),
+                            &buffer.iter_at_offset(old.end),
+                        );
+                    }
+                    // A host can edit text from a synchronous tag signal.
+                    // Such an edit invalidates the iterators and the cache.
+                    if !self.find_dirty.get() {
+                        if let Some((start, end)) = next {
+                            buffer.apply_tag(&tags[1], &start, &end);
+                        }
+                        painted.current = range;
+                    }
+                }
+                self.find_paint.replace(Some(painted));
+                return;
+            }
+            self.find_paint.replace(Some(painted));
+        }
+        self.clear_find_tags();
         let mut visible = hits
             .iter()
             .enumerate()
             .filter(|(_, hit)| hit.end.row >= top && hit.start.row < bottom)
             .peekable();
-        // Adding the highlight tags restores native styles on dense rows.
         if visible.peek().is_none() {
             self.widget.set_blink_find_active(false);
             return;
         }
         self.widget.set_blink_find_active(true);
+        self.find_dirty.set(false);
         let table = buffer.tag_table();
         let tags = [
             gtk4::TextTag::builder()
@@ -1267,22 +1326,29 @@ impl TerminalView {
         for tag in &tags {
             table.add(tag);
         }
+        // Dense-style restoration can add native tags during registration.
+        tags[0].set_priority(table.size() - 2);
+        tags[1].set_priority(table.size() - 1);
+        let mut selected = None;
         for (index, hit) in visible {
-            let start = if hit.start.row < top {
-                Some(buffer.start_iter())
-            } else {
-                buffer.iter_at_line_offset((hit.start.row - top) as i32, hit.start.offset)
-            };
-            let end = if hit.end.row >= bottom {
-                Some(buffer.end_iter())
-            } else {
-                buffer.iter_at_line_offset((hit.end.row - top) as i32, hit.end.offset)
-            };
-            if let (Some(start), Some(end)) = (start, end) {
-                buffer.apply_tag(&tags[usize::from(Some(index) == current)], &start, &end);
+            if self.find_dirty.get() {
+                break;
+            }
+            if let Some((start, end)) = find_iters(&buffer, top, bottom, hit) {
+                buffer.apply_tag(&tags[0], &start, &end);
+                if Some(index) == current && !self.find_dirty.get() {
+                    selected = Some(start.offset()..end.offset());
+                    buffer.apply_tag(&tags[1], &start, &end);
+                }
             }
         }
-        self.find_tags.replace(Some(tags));
+        self.find_paint.replace(Some(FindPaint {
+            buffer,
+            top,
+            hits: hits.clone(),
+            current: selected,
+            tags,
+        }));
     }
 
     pub(crate) fn selected_text(&self) -> Option<String> {
@@ -1425,6 +1491,28 @@ pub(crate) fn link_for_offset(links: &[PresentedLink], offset: i32) -> Option<Pr
         .get(index)
         .filter(|link| link.start <= offset)
         .cloned()
+}
+
+fn find_iters(
+    buffer: &gtk4::TextBuffer,
+    top: usize,
+    bottom: usize,
+    hit: &crate::FindMatch,
+) -> Option<(gtk4::TextIter, gtk4::TextIter)> {
+    if hit.end.row < top || hit.start.row >= bottom {
+        return None;
+    }
+    let start = if hit.start.row < top {
+        buffer.start_iter()
+    } else {
+        buffer.iter_at_line_offset((hit.start.row - top) as i32, hit.start.offset)?
+    };
+    let end = if hit.end.row >= bottom {
+        buffer.end_iter()
+    } else {
+        buffer.iter_at_line_offset((hit.end.row - top) as i32, hit.end.offset)?
+    };
+    Some((start, end))
 }
 
 fn plain_link_at(
@@ -2744,11 +2832,11 @@ fn cursor_animation_repaints_three_shapes_and_stops_at_view_boundaries() {
         history_start: 0,
         history_end: 0,
     }));
-    let hits = [crate::FindMatch {
+    let hits: Rc<[crate::FindMatch]> = Rc::from([crate::FindMatch {
         frame,
         start: crate::find::FindPoint { row: 0, offset: 1 },
         end: crate::find::FindPoint { row: 0, offset: 3 },
-    }];
+    }]);
     view.paint_find(12, &hits, Some(0));
     assert!(view.widget.imp().timer.borrow().is_some());
     view.paint_find(0, &hits, Some(0));
@@ -2781,9 +2869,9 @@ fn cursor_animation_repaints_three_shapes_and_stops_at_view_boundaries() {
     assert_eq!(view.palette_revision.get(), 1);
     assert!(!view.widget.imp().dark.get());
     view.paint_find(0, &hits, Some(0));
-    assert!(view.find_tags.borrow().is_some());
+    assert!(view.find_paint.borrow().is_some());
     view.present(&frame, terminal.live_margin_gaps(), None, Some(&colors));
-    assert!(view.find_tags.borrow().is_none());
+    assert!(view.find_paint.borrow().is_none());
     assert!(view.widget.imp().timer.borrow().is_some());
 
     // A pending history page clears the live cursor animation before returning.
@@ -4417,20 +4505,101 @@ fn check_dense_row_parity(
             history_start: 0,
             history_end: 0,
         }));
-        view.paint_find(
-            0,
-            &[crate::FindMatch {
+        let hits: Rc<[crate::FindMatch]> = Rc::from([
+            crate::FindMatch {
                 frame: frame.clone(),
                 start: FindPoint { row: 4, offset: 5 },
                 end: FindPoint { row: 5, offset: 31 },
-            }],
-            Some(0),
-        );
+            },
+            crate::FindMatch {
+                frame: frame.clone(),
+                start: FindPoint { row: 4, offset: 13 },
+                end: FindPoint { row: 5, offset: 38 },
+            },
+        ]);
+        view.paint_find(0, &hits, Some(0));
         assert_eq!(dense_rows(), 0);
         snapshots.push(draw(true));
+        let original_tags = view.find_paint.borrow().as_ref().unwrap().tags.clone();
+        let table = buffer.tag_table();
+        assert_eq!(original_tags[0].priority(), table.size() - 2);
+        assert_eq!(original_tags[1].priority(), table.size() - 1);
+        let added = Rc::new(Cell::new(0));
+        let removed = Rc::new(Cell::new(0));
+        let applied = Rc::new(Cell::new(0));
+        let cleared = Rc::new(Cell::new(0));
+        let added_handler = table.connect_tag_added({
+            let counter = added.clone();
+            move |_, _| counter.set(counter.get() + 1)
+        });
+        let removed_handler = table.connect_tag_removed({
+            let counter = removed.clone();
+            move |_, _| counter.set(counter.get() + 1)
+        });
+        let applied_handler = buffer.connect_apply_tag({
+            let counter = applied.clone();
+            let current = original_tags[1].clone();
+            move |_, tag, _, _| {
+                if tag == &current {
+                    counter.set(counter.get() + 1);
+                }
+            }
+        });
+        let cleared_handler = buffer.connect_remove_tag({
+            let counter = cleared.clone();
+            let current = original_tags[1].clone();
+            move |_, tag, _, _| {
+                if tag == &current {
+                    counter.set(counter.get() + 1);
+                }
+            }
+        });
+        view.paint_find(0, &hits, Some(1));
+        assert_eq!(
+            (added.get(), removed.get(), applied.get(), cleared.get()),
+            (0, 0, 1, 1)
+        );
+        assert_eq!(
+            &view.find_paint.borrow().as_ref().unwrap().tags,
+            &original_tags
+        );
+        assert!(buffer
+            .iter_at_line_offset(4, 7)
+            .unwrap()
+            .has_tag(&original_tags[0]));
+        assert!(!buffer
+            .iter_at_line_offset(4, 7)
+            .unwrap()
+            .has_tag(&original_tags[1]));
+        assert!(buffer
+            .iter_at_line_offset(4, 20)
+            .unwrap()
+            .has_tag(&original_tags[1]));
+        view.paint_find(0, &hits, Some(1));
+        assert_eq!(
+            (added.get(), removed.get(), applied.get(), cleared.get()),
+            (0, 0, 1, 1)
+        );
+        snapshots.push(draw(true));
+        let old_length = buffer.char_count();
+        buffer.insert(&mut buffer.end_iter(), "x");
+        buffer.delete(
+            &mut buffer.iter_at_offset(old_length),
+            &mut buffer.end_iter(),
+        );
+        view.paint_find(0, &hits, Some(1));
+        assert_eq!((added.get(), removed.get()), (2, 2));
+        assert_ne!(
+            view.find_paint.borrow().as_ref().unwrap().tags[1],
+            original_tags[1]
+        );
+        table.disconnect(added_handler);
+        table.disconnect(removed_handler);
+        buffer.disconnect(applied_handler);
+        buffer.disconnect(cleared_handler);
 
-        view.paint_find(0, &[], None);
-        assert!(view.find_tags.borrow().is_none());
+        view.paint_find(0, &Rc::from([]), None);
+        assert!(view.find_paint.borrow().is_none());
         terminal.feed(&payload(false, false, 0)).unwrap();
         present(&terminal);
         assert_eq!(dense_rows(), if dense { rows } else { 0 });
@@ -4511,7 +4680,7 @@ fn check_dense_row_parity(
         let tag_count = buffer.tag_table().size();
         view.paint_find(
             next_history.first,
-            &[crate::FindMatch {
+            &Rc::from([crate::FindMatch {
                 frame,
                 start: FindPoint {
                     row: outside,
@@ -4521,10 +4690,10 @@ fn check_dense_row_parity(
                     row: outside,
                     offset: 7,
                 },
-            }],
+            }]),
             Some(0),
         );
-        assert!(view.find_tags.borrow().is_none());
+        assert!(view.find_paint.borrow().is_none());
         assert_eq!(buffer.tag_table().size(), tag_count);
         assert_eq!(dense_rows(), if dense { rows } else { 0 });
         let start = buffer.iter_at_line_offset(0, 3).unwrap();
