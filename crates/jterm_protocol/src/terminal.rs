@@ -88,7 +88,7 @@ impl<'de> Deserialize<'de> for RgbColor {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WireCell {
     pub text: String,
     pub foreground: String,
@@ -97,8 +97,77 @@ pub struct WireCell {
     /// bold=1, italic=2, underline=4, strike=8, dim=16.
     pub style: u8,
     /// Optional display attributes for compatible version-3 readers.
-    #[serde(default, skip_serializing_if = "default_rendition")]
     pub rendition: u8,
+}
+
+// Keep v3's scalar text compatible with existing readers. New readers recover
+// the complete head through the additive grapheme field, without changing the
+// public Rust cell representation or the scalar-only JSON shape.
+#[derive(Serialize, Deserialize)]
+struct EncodedCell<T> {
+    text: T,
+    foreground: T,
+    background: T,
+    width: u8,
+    style: u8,
+    #[serde(default, skip_serializing_if = "default_rendition")]
+    rendition: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    grapheme: Option<T>,
+}
+
+fn valid_cell_text(text: &str) -> bool {
+    !text.is_empty() && text.len() <= 64 && !text.chars().any(char::is_control)
+}
+
+impl Serialize for WireCell {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let first = self.text.chars().next().map_or(0, char::len_utf8);
+        let extended =
+            first < self.text.len() && valid_cell_text(&self.text) && matches!(self.width, 1 | 2);
+        EncodedCell {
+            text: if extended {
+                &self.text[..first]
+            } else {
+                &self.text
+            },
+            foreground: self.foreground.as_str(),
+            background: self.background.as_str(),
+            width: self.width,
+            style: self.style,
+            rendition: self.rendition,
+            grapheme: extended.then_some(self.text.as_str()),
+        }
+        .serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for WireCell {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let cell = EncodedCell::<String>::deserialize(deserializer)?;
+        let text = if let Some(grapheme) = cell.grapheme {
+            if !matches!(cell.width, 1 | 2)
+                || !valid_cell_text(&cell.text)
+                || cell.text.chars().count() != 1
+                || !valid_cell_text(&grapheme)
+                || grapheme.chars().count() < 2
+                || !grapheme.starts_with(&cell.text)
+            {
+                return Err(de::Error::custom("invalid terminal cell grapheme"));
+            }
+            grapheme
+        } else {
+            cell.text
+        };
+        Ok(Self {
+            text,
+            foreground: cell.foreground,
+            background: cell.background,
+            width: cell.width,
+            style: cell.style,
+            rendition: cell.rendition,
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -237,6 +306,85 @@ pub struct Receipt {
 mod tests {
     use super::*;
     use serde_json::{json, Value};
+
+    #[test]
+    fn v3_graphemes_are_additive_and_scalar_cells_keep_their_json_shape() {
+        let mut cell = WireCell {
+            text: "A".into(),
+            foreground: "#ffffff".into(),
+            background: "#000000".into(),
+            width: 1,
+            style: 0,
+            rendition: 0,
+        };
+        assert_eq!(
+            serde_json::to_string(&cell).unwrap(),
+            r##"{"text":"A","foreground":"#ffffff","background":"#000000","width":1,"style":0}"##
+        );
+        for text in ["e\u{301}", "❤️", "👩\u{200d}💻"] {
+            cell.text = text.into();
+            let encoded = serde_json::to_value(&cell).unwrap();
+            assert_eq!(encoded["text"], text.chars().next().unwrap().to_string());
+            assert_eq!(encoded["grapheme"], text);
+            assert_eq!(serde_json::from_value::<WireCell>(encoded).unwrap(), cell);
+        }
+        cell.text = "🧪".into();
+        assert!(serde_json::to_value(&cell)
+            .unwrap()
+            .get("grapheme")
+            .is_none());
+        cell.text = " ".into();
+        cell.width = 0;
+        cell.rendition = RENDITION_CONCEALED;
+        let encoded = serde_json::to_value(&cell).unwrap();
+        assert!(encoded.get("grapheme").is_none());
+        assert_eq!(serde_json::from_value::<WireCell>(encoded).unwrap(), cell);
+    }
+
+    #[test]
+    fn v3_rejects_invalid_additive_graphemes_and_continuations() {
+        let base =
+            json!({"text":"e","foreground":"#ffffff","background":"#000000","width":1,"style":0});
+        for grapheme in [
+            "",
+            "e",
+            "x\u{301}",
+            "e\n",
+            "e\u{85}",
+            &format!("e{}", "\u{301}".repeat(32)),
+        ] {
+            let mut invalid = base.clone();
+            invalid["grapheme"] = json!(grapheme);
+            assert!(
+                serde_json::from_value::<WireCell>(invalid).is_err(),
+                "{grapheme:?}"
+            );
+        }
+        let mut invalid = base.clone();
+        invalid["width"] = json!(0);
+        invalid["text"] = json!(" ");
+        invalid["grapheme"] = json!(" \u{301}");
+        assert!(serde_json::from_value::<WireCell>(invalid).is_err());
+        for text in ["", "ab", "\n"] {
+            let mut invalid = base.clone();
+            invalid["text"] = json!(text);
+            assert_eq!(
+                serde_json::from_value::<WireCell>(invalid).unwrap().text,
+                text
+            );
+        }
+        let cell = WireCell {
+            text: "e\u{301}".into(),
+            foreground: "#ffffff".into(),
+            background: "#000000".into(),
+            width: 0,
+            style: 0,
+            rendition: 0,
+        };
+        let encoded = serde_json::to_value(cell).unwrap();
+        assert_eq!(encoded["text"], "e\u{301}");
+        assert!(encoded.get("grapheme").is_none());
+    }
 
     #[test]
     fn existing_stream_shape_round_trips_snapshot_delta_and_view_identity() {

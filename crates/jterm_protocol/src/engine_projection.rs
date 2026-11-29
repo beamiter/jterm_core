@@ -6,7 +6,7 @@ use crate::terminal::{
 };
 use jterm_engine::{
     colors::{ColorState, Rgb, TerminalDefaultColors},
-    frame::{CellFrame, Row},
+    frame::CellFrame,
     Color, CursorShape,
 };
 
@@ -23,10 +23,8 @@ pub fn from_engine(frame: &CellFrame, session: &str, epoch: u32) -> Result<WireF
         revision,
         layout,
         cols: frame.cols(),
-        rows: frame
-            .rows()
-            .iter()
-            .map(|row| wire_row(row, frame.cols(), colors))
+        rows: (0..frame.rows().len())
+            .map(|index| wire_row(frame, index, colors))
             .collect(),
         cursor_row: frame.cursor().row,
         cursor_col: frame.cursor().col,
@@ -46,8 +44,12 @@ pub fn cursor_shape(shape: CursorShape) -> WireCursorShape {
     }
 }
 
-fn wire_row(row: &Row, cols: usize, colors: Option<&ColorState>) -> Vec<WireCell> {
-    row.cells
+fn wire_row(frame: &CellFrame, index: usize, colors: Option<&ColorState>) -> Vec<WireCell> {
+    let cols = frame.cols();
+    let mut clusters = frame.row_clusters(index);
+    let mut next_cluster = clusters.next();
+    frame.rows()[index]
+        .cells
         .iter()
         .enumerate()
         .map(|(column, c)| {
@@ -56,8 +58,15 @@ fn wire_row(row: &Row, cols: usize, colors: Option<&ColorState>) -> Vec<WireCell
             if c.flags.inverse() {
                 std::mem::swap(&mut fg, &mut bg);
             }
+            let text = match next_cluster {
+                Some((at, text)) if at == column => {
+                    next_cluster = clusters.next();
+                    text.to_owned()
+                }
+                _ => c.character.to_string(),
+            };
             WireCell {
-                text: c.character.to_string(),
+                text,
                 foreground: fg,
                 background: bg,
                 width: cell_width(c.flags, column, cols),
@@ -346,7 +355,7 @@ pub fn update(
                         .into_iter()
                         .map(|index| ChangedRow {
                             index,
-                            cells: wire_row(&frame.rows()[index], frame.cols(), colors),
+                            cells: wire_row(frame, index, colors),
                         })
                         .collect(),
                 },
@@ -455,6 +464,48 @@ mod tests {
         };
         assert!(frame.rows.is_empty());
         assert_eq!(frame.cursor_color, Some(WIRE_COLOR_DEFAULTS.cursor.into()));
+    }
+
+    #[test]
+    fn v3_preserves_grapheme_heads_in_snapshots_and_cluster_only_deltas() {
+        let mut terminal = jterm_engine::terminal::Terminal::new(4, 16).unwrap();
+        terminal.enable_grapheme_clusters();
+        terminal
+            .feed("ASCII\x1b[2;1He\u{301} ❤️ 👩\u{200d}💻\x1b[3;1Hx".as_bytes())
+            .unwrap();
+        let base = terminal.frame().unwrap();
+        let snapshot = from_engine(&base, "test", 1).unwrap();
+        assert_eq!(snapshot.rows[0][0].text, "A");
+        let heads: Vec<_> = base.row_clusters(1).collect();
+        assert_eq!(
+            heads.iter().map(|(_, text)| *text).collect::<Vec<_>>(),
+            ["e\u{301}", "❤️", "👩\u{200d}💻"]
+        );
+        for (column, text) in heads {
+            assert_eq!(snapshot.rows[1][column].text, text);
+            assert_eq!(
+                snapshot.rows[1][column].width,
+                cell_width(base.rows()[1].cells[column].flags, column, base.cols())
+            );
+            if snapshot.rows[1][column].width == 2 {
+                assert_eq!(snapshot.rows[1][column + 1].width, 0);
+                assert_eq!(snapshot.rows[1][column + 1].text, " ");
+            }
+        }
+        terminal.feed("\u{301}".as_bytes()).unwrap();
+        let next = terminal.frame().unwrap();
+        assert_eq!(base.rows(), next.rows(), "only annotation text changed");
+        let Update::Delta { frame: delta } = update(Some(&base), &next, "test", 1).unwrap() else {
+            panic!("one changed cluster must remain a row delta");
+        };
+        assert_eq!(delta.rows.len(), 1);
+        assert_eq!(delta.rows[0].index, 2);
+        assert_eq!(delta.rows[0].cells[0].text, "x\u{301}");
+        assert_eq!(delta.rows[0].cells[0].width, 1);
+        assert_eq!(
+            delta.rows[0].cells,
+            from_engine(&next, "test", 1).unwrap().rows[2]
+        );
     }
 
     fn original_color(c: jterm_engine::Color, foreground: bool) -> String {
