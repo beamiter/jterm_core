@@ -2774,15 +2774,22 @@ impl ScrollbackLine {
             let compact_bytes = (compact && cells.len() <= usize::from(u16::MAX))
                 .then(|| {
                     if active_len == cells.len() && active_len - reflow_content_len > 2 {
+                        let mut shape_rejected = false;
                         if let Some(bytes) = Self::encode_compact_ascii_erased_tail(
                             active,
                             reflow_content_len,
                             preserve_blink,
+                            &mut shape_rejected,
                         ) {
                             return Some(bytes);
                         }
+                        // A prefix that breaks the compact row rules cannot
+                        // become valid by adding erased cells to its end.
+                        if shape_rejected {
+                            return None;
+                        }
                     }
-                    Self::encode_compact_ascii(active, preserve_blink)
+                    Self::encode_compact_ascii(active, preserve_blink, &mut false)
                 })
                 .flatten();
             let bytes = if let Some(bytes) = compact_bytes {
@@ -3225,11 +3232,16 @@ impl ScrollbackLine {
     // Keep the existing inlined path for ordinary archive rows when the
     // erased-tail encoder also uses this codec.
     #[inline(always)]
-    fn encode_compact_ascii(cells: &[TerminalCell], preserve_blink: bool) -> Option<Box<[u8]>> {
+    fn encode_compact_ascii(
+        cells: &[TerminalCell],
+        preserve_blink: bool,
+        shape_rejected: &mut bool,
+    ) -> Option<Box<[u8]>> {
         let first = cells.first()?;
         let length = u16::try_from(cells.len()).ok()?;
         let base = StyleFlags(first.flags.0 & !(PRINTED_SPACE_BIT | TAB_PADDING_BIT));
         if base.wide() || base.wide_continuation() {
+            *shape_rejected = true;
             return None;
         }
         let mut space = None;
@@ -3242,14 +3254,17 @@ impl ScrollbackLine {
                 || cell.hyperlink_id != first.hyperlink_id
                 || cell.flags.0 & !(PRINTED_SPACE_BIT | TAB_PADDING_BIT) != base.0
             {
+                *shape_rejected = true;
                 return None;
             }
             if cell.character == ' ' {
                 if space.is_some_and(|flags| flags != cell.flags) {
+                    *shape_rejected = true;
                     return None;
                 }
                 space = Some(cell.flags);
             } else if cell.flags != base {
+                *shape_rejected = true;
                 return None;
             }
             transitions += usize::from(cell.character != previous);
@@ -3287,6 +3302,7 @@ impl ScrollbackLine {
         cells: &[TerminalCell],
         content_len: usize,
         preserve_blink: bool,
+        shape_rejected: &mut bool,
     ) -> Option<Box<[u8]>> {
         let (content, erased) = cells.split_at(content_len);
         let foreground = content.first()?.foreground;
@@ -3300,7 +3316,7 @@ impl ScrollbackLine {
         if erased.first() != Some(&fill) || erased.last() != Some(&fill) {
             return None;
         }
-        let mut bytes = Self::encode_compact_ascii(content, preserve_blink)?;
+        let mut bytes = Self::encode_compact_ascii(content, preserve_blink, shape_rejected)?;
         if !erased.iter().all(|cell| *cell == fill) {
             return None;
         }
@@ -4429,9 +4445,28 @@ mod decoder_parity {
             foreground: Color::Red,
             ..TerminalCell::default()
         };
-        assert!(ScrollbackLine::encode_compact_ascii(&[repeated; 80], false).is_none());
+        assert!(ScrollbackLine::encode_compact_ascii(&[repeated; 80], false, &mut false).is_none());
         repeated.character = '界';
-        assert!(ScrollbackLine::encode_compact_ascii(&[repeated; 80], false).is_none());
+        assert!(ScrollbackLine::encode_compact_ascii(&[repeated; 80], false, &mut false).is_none());
+    }
+
+    #[test]
+    fn compact_tail_keeps_full_row_fallback_when_the_prefix_is_too_small() {
+        let foreground = Color::Rgb(1, 2, 3);
+        let mut cells = [TerminalCell {
+            foreground,
+            ..TerminalCell::default()
+        }; 6];
+        for cell in &mut cells[..3] {
+            cell.character = 'A';
+        }
+
+        let compact = ScrollbackLine::compress_with_policy(&cells, false, false, None, true);
+        assert!(
+            matches!(compact.content(), ScrollbackContent::Encoded(bytes)
+            if bytes.starts_with(&[0, b'S', 1]))
+        );
+        assert_eq!(compact.decompress(), cells);
     }
 
     #[test]
