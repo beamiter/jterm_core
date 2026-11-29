@@ -6,9 +6,9 @@ use jterm_engine::{
     protocol_state::ProtocolState,
     screen::ScreenState,
 };
-const KNOWN: [u16; 28] = [
+const KNOWN: [u16; 29] = [
     1, 7, 9, 25, 1000, 1001, 1002, 1003, 1004, 1006, 1049, 2004, 2026, 2031, 5522, 47, 1047, 1048,
-    1005, 1015, 66, 67, 1007, 12, 1036, 1034, 45, 42,
+    1005, 1015, 66, 67, 1007, 12, 1036, 1034, 45, 42, 1045,
 ];
 const HOST: [u16; 7] = [1004, 47, 1047, 1048, 1049, 2026, 5522];
 fn seeded(initial: bool) -> reference::Frozen {
@@ -102,7 +102,10 @@ fn mode_mutation_exhaustive_frozen_reference() {
                         );
                     }
                     if !KNOWN.contains(&mode) {
-                        assert!(!actual.protocol.modes().contains(&mode));
+                        assert!(
+                            !actual.protocol.modes().contains(&mode),
+                            "unexpected stored slot: {namespace:?} {mode} {enabled}"
+                        );
                     }
                 }
             }
