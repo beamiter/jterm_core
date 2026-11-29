@@ -1243,6 +1243,24 @@ impl ScreenState {
         None
     }
 
+    /// Hosted DECRST69 changes the wrap bounds without consuming the latch.
+    /// Keep its physical position bound to the new limits and retain the wide
+    /// paint head; internal resets continue using the original mode setter.
+    pub(crate) fn set_hosted_horizontal_margin_mode(&mut self, enabled: bool) {
+        let physical = (!enabled && self.horizontal_margin_mode() && self.pending_wrap)
+            .then(|| crate::cursor_report::hosted_cursor_column(self));
+        self.set_horizontal_margin_mode(enabled);
+        if let Some(physical) = physical {
+            self.pending_wrap = true;
+            self.hosted_cir_column = Some((
+                self.cursor_row,
+                self.cursor_col,
+                self.write_column_limit(),
+                physical,
+            ));
+        }
+    }
+
     /// Resolve the Hosted wide paint head or explicit latched column before
     /// a motion or edit hands the cursor back to physical-cell positioning.
     pub(crate) fn materialize_hosted_cursor_column(&mut self) {

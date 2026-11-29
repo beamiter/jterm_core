@@ -526,3 +526,58 @@ fn omitted_and_positive_singleton_csi_t_keep_rectangular_scroll_down() {
     assert_eq!(row(&frame, 2), "12    78");
     assert_eq!(terminal.unsupported_count(), 0);
 }
+
+#[test]
+fn hosted_declrmm_reset_preserves_the_latch_physical_column_and_paint_head() {
+    for (graphic, paint) in [("ABCD", 5), ("AB界", 4)] {
+        for observed in [false, true] {
+            for fragmented in [false, true] {
+                let mut terminal = Terminal::new(4, 8).unwrap();
+                terminal.enable_grapheme_clusters();
+                if observed {
+                    terminal.observe_command_blocks();
+                }
+                terminal
+                    .feed(format!("\x1b[?69h\x1b[3;6s\x1b[1;3H{graphic}").as_bytes())
+                    .unwrap();
+                let before = terminal.frame().unwrap();
+                assert_eq!(before.cursor().col, paint);
+                for command in [b"\x1b[?69l".as_slice(), b"\x1b[?69l"] {
+                    if fragmented {
+                        for byte in command {
+                            terminal.feed(&[*byte]).unwrap();
+                        }
+                    } else {
+                        terminal.feed(command).unwrap();
+                    }
+                    let after = terminal.frame().unwrap();
+                    assert_eq!(after.cursor(), before.cursor());
+                    assert_eq!(after.rows(), before.rows());
+                    assert_eq!(
+                        terminal.feed(b"\x1b[6n\x1b[1$w\x1b[?69$p").unwrap(),
+                        b"\x1b[1;6R\x1bP1$u1;6;1;@;@;H;0;2;@;BBBB\x1b\\\x1b[?69;2$y"
+                    );
+                }
+                terminal.feed(b"Z").unwrap();
+                let after = terminal.frame().unwrap();
+                assert_eq!(after.rows()[1].cells[0].character, 'Z');
+                assert_eq!(after.rows()[0].cells, before.rows()[0].cells);
+                assert_eq!(terminal.feed(b"\x1b[6n").unwrap(), b"\x1b[2;2R");
+            }
+        }
+    }
+}
+
+#[test]
+fn declrmm_enable_and_internal_soft_reset_keep_their_existing_contracts() {
+    for setup in ["ABCDEF界", "\x1b[?69h\x1b[3;6s\x1b[1;3HAB界"] {
+        let mut terminal = Terminal::new(4, 8).unwrap();
+        terminal.feed(setup.as_bytes()).unwrap();
+        let before = terminal.frame().unwrap();
+        terminal.feed(b"\x1b[?69h").unwrap();
+        assert_eq!(terminal.frame().unwrap().cursor(), before.cursor());
+        terminal.feed(b"\x1b[!p").unwrap();
+        assert!(!terminal.frame().unwrap().cursor().pending_wrap);
+        assert_eq!(terminal.feed(b"\x1b[?69$p").unwrap(), b"\x1b[?69;2$y");
+    }
+}

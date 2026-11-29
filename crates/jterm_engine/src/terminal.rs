@@ -2603,7 +2603,7 @@ impl Terminal {
                 }
             }
             69 => {
-                self.vt.screen.set_horizontal_margin_mode(set);
+                self.vt.screen.set_hosted_horizontal_margin_mode(set);
                 return;
             }
             47 | 1047 | 1049 => {
