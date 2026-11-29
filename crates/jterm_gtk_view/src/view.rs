@@ -2060,7 +2060,8 @@ fn live_update_preserves_unchanged_buffer_rows_and_moves_the_caret() {
         .text(&first.iter_at_line(3).unwrap(), &first.end_iter(), true)
         .starts_with("abcdefghiWklmnopqr"));
 
-    terminal.feed(b"\x1b[?1049hother").unwrap();
+    // Place the marker explicitly. The alternate-screen switch preserves the row.
+    terminal.feed(b"\x1b[?1049h\x1b[Hother").unwrap();
     view.present(
         &terminal.frame().unwrap(),
         terminal.live_margin_gaps(),
