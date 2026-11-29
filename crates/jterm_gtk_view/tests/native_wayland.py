@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise shared GTK terminals on a private Wayland compositor."""
 import argparse
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import re
@@ -18,6 +19,56 @@ from fullscreen_apps import exercise_fullscreen_apps
 
 OUTPUT_WIDTH = 1280
 OUTPUT_HEIGHT = 900
+
+
+@contextmanager
+def window_pointer(root, app, env, pointer_client, spawn, name, width, height, *, separate_buttons=False):
+    trace_file = root / f"{app}.log"
+    original = trace_file.read_text(errors="replace")
+    origins = re.findall(rf"set_window_geometry\((\d+), (\d+), {width}, {height}\)", original)
+    assert origins, "expected mapped Sway window geometry"
+    origin_x, origin_y = map(int, origins[-1])
+
+    def trace():
+        return trace_file.read_text(errors="replace")[len(original):]
+
+    pointer = spawn([pointer_client], name, env, subprocess.PIPE)
+    try:
+        wait_for("Wayland virtual pointer", lambda: "ready" in (root / f"{name}.log").read_text())
+
+        def double_click(x, y):
+            # AT-SPI WINDOW uses the logical window origin. The Sway container
+            # fills the output, but GTK receives wl_pointer in surface coordinates.
+            position = f"{x} {y} {width} {height}\n"
+
+            def send(action):
+                pointer.stdin.write((action + " " + position).encode())
+                pointer.stdin.flush()
+
+            def at_target():
+                movement = (r"(wl_pointer[@#]\d+)\.(?:enter\(\d+, wl_surface[@#]\d+|motion\(\d+), "
+                            r"([\d.]+), ([\d.]+)\)")
+                for device, px, py in re.findall(movement, trace()):
+                    if abs(float(px) - x - origin_x) <= 1 and abs(float(py) - y - origin_y) <= 1:
+                        return device
+
+            send("move")
+            device = wait_for(f"GTK pointer at surface ({x + origin_x}, {y + origin_y})", at_target)
+            button = re.compile(re.escape(device) + r"\.button\(\d+, \d+, 272, ([01])\)")
+            # Legacy pointer clients used by the original IME test expose a
+            # complete click. The bundled fullscreen fixture can split each edge.
+            single_click = (("down", "1"), ("up", "0")) if separate_buttons else (("click", "10"),)
+            expected = ""
+            for action, states in single_click * 2:
+                expected += states
+                send(action)
+                wait_for(f"GTK left-button events {expected}", lambda: "".join(button.findall(trace())) == expected)
+
+        yield double_click
+    finally:
+        # Keep the device and its seat capability through the clipboard read.
+        pointer.stdin.close()
+        pointer.wait(timeout=5)
 
 
 def exercise(args, process, root, env, ime, control, pointer_client, spawn):
@@ -66,17 +117,10 @@ def exercise(args, process, root, env, ime, control, pointer_client, spawn):
             key(*sequence)
 
         def copy_word(word):
-            def double_click(x, y):
-                width, height = OUTPUT_WIDTH // args.scale, OUTPUT_HEIGHT // args.scale
-                # AT-SPI WINDOW coordinates start at the logical window origin.
-                # The borderless Sway container fills this output. Sway adds
-                # any client-side shadow offset when it delivers wl_pointer.
-                position = f"{x} {y} {width} {height}\n"
-                run = subprocess.run([pointer_client], env=env, input=("move " + position
-                                     + ("click " + position) * 2).encode(), capture_output=True, timeout=5)
-                assert run.returncode == 0 and run.stdout.splitlines().count(b"done") == 3, run
-
-            copy_fullscreen_word(screen, word, double_click, lambda: press("ctrl+shift+c"), clipboard)
+            width, height = OUTPUT_WIDTH // args.scale, OUTPUT_HEIGHT // args.scale
+            with window_pointer(root, app, env, pointer_client, spawn, "pager-pointer", width, height,
+                                separate_buttons=True) as click:
+                copy_fullscreen_word(screen, word, click, lambda: press("ctrl+shift+c"), clipboard)
 
         exercise_fullscreen_apps(root, command, key, press, lambda: accessible_text(screen()), copy_word, wait_for)
     witness = "waylandcopywitness"
@@ -146,21 +190,11 @@ def exercise(args, process, root, env, ime, control, pointer_client, spawn):
         # witness. Convert from surface geometry to the single Sway output.
         origin_x, origin_y = map(int, origins[-1])
         x, y, _, height = rectangles[-1]
-        pointer = spawn([pointer_client], "pointer", env, subprocess.PIPE)
-        pointer_log = root / "pointer.log"
-        wait_for("Wayland virtual pointer", lambda: "ready" in pointer_log.read_text())
-        position = f"{x - origin_x + 32} {y - origin_y + height // 2} {logical_width} {logical_height}\n"
-        pointer.stdin.write(f"move {position}".encode())
-        pointer.stdin.flush()
-        wait_for("GTK surface entered by Wayland pointer", lambda: re.search(
-            r"wl_pointer[@#]\d+\.enter\(", trace_file.read_text(errors="replace")[len(trace):]
-        ))
-        pointer.stdin.write(f"click {position}".encode() * 2)
-        pointer.stdin.flush()
-        wait_for("real Wayland double-click", lambda: pointer_log.read_text().count("done") == 3)
-        key("-M", "ctrl", "-M", "shift", "-k", "c", "-m", "shift", "-m", "ctrl")
-        wait_for("Wayland clipboard contains the selected terminal word", lambda: clipboard() == witness.encode())
-        assert receipt.read_bytes() == expected, receipt.read_bytes()
+        with window_pointer(root, app, env, pointer_client, spawn, "pointer", logical_width, logical_height) as click:
+            click(x - origin_x + 32, y - origin_y + height // 2)
+            key("-M", "ctrl", "-M", "shift", "-k", "c", "-m", "shift", "-m", "ctrl")
+            wait_for("Wayland clipboard contains the selected terminal word", lambda: clipboard() == witness.encode())
+            assert receipt.read_bytes() == expected, receipt.read_bytes()
     clipboard_checks = "clipboard paste and pointer copy" if pointer_client else "clipboard paste"
     mode = args.structured_pane or "ordinary"
     print(f"{app} {mode} native Wayland passed at scale {args.scale}: GTK accessible preedit, cursor rectangle, exact UTF-8 PTY commit and {clipboard_checks}")

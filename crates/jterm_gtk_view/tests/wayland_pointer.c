@@ -45,19 +45,25 @@ int main(void) {
         char action[6];
         char extra;
         if (sscanf(line, "%5s %u %u %u %u %c", action, &x, &y, &width, &height, &extra) != 5 ||
-            (strcmp(action, "click") != 0 && strcmp(action, "move") != 0) ||
             x >= width || y >= height)
+            return 2;
+        int click = strcmp(action, "click") == 0;
+        int down = click || strcmp(action, "down") == 0;
+        int up = click || strcmp(action, "up") == 0;
+        if (!down && !up && strcmp(action, "move") != 0)
             return 2;
         struct timespec now;
         if (clock_gettime(CLOCK_MONOTONIC, &now) < 0)
             return 1;
         uint32_t time_ms = (uint32_t)((uint64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000);
         zwlr_virtual_pointer_v1_motion_absolute(pointer, time_ms, x, y, width, height);
-        if (strcmp(action, "click") == 0) {
+        if (down) {
             zwlr_virtual_pointer_v1_button(pointer, time_ms, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED);
-            zwlr_virtual_pointer_v1_frame(pointer);
-            zwlr_virtual_pointer_v1_button(pointer, time_ms, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED);
+            if (up)
+                zwlr_virtual_pointer_v1_frame(pointer);
         }
+        if (up)
+            zwlr_virtual_pointer_v1_button(pointer, time_ms, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED);
         zwlr_virtual_pointer_v1_frame(pointer);
         if (wl_display_roundtrip(display) < 0)
             return 1;
