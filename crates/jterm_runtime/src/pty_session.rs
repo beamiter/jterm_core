@@ -43,6 +43,8 @@ pub use prepared::PreparedPty;
 use program::Program;
 use transport::Transport;
 
+const OUTPUT_FEED_BYTES: usize = 4096;
+
 fn codex_executable(executable: &Path, argv: &[u8]) -> bool {
     use std::os::unix::ffi::OsStrExt;
 
@@ -508,15 +510,17 @@ impl SessionIo {
         self.actor.try_write_owner_prefix(bytes)
     }
 
-    fn read(
-        &mut self,
-        buffer: &mut [u8],
+    fn read<'a>(
+        &'a mut self,
+        limit: usize,
+        #[cfg(test)] buffer: &'a mut [u8; OUTPUT_FEED_BYTES],
         exit_code: &mut Option<i32>,
         exit_tail: &mut ExitTail,
-    ) -> io::Result<usize> {
+    ) -> io::Result<&'a [u8]> {
         #[cfg(test)]
         if let Some(reader) = &mut self.reader {
-            return reader.read(buffer);
+            let read = reader.read(&mut buffer[..limit])?;
+            return Ok(&buffer[..read]);
         }
         if self.output.position() as usize == self.output.get_ref().len() {
             self.output = Cursor::default();
@@ -529,7 +533,7 @@ impl SessionIo {
                     Ok(SessionEvent::ExitTail(tail)) => *exit_tail = tail,
                     Ok(SessionEvent::Exit(code)) => {
                         *exit_code = Some(code);
-                        return Ok(0);
+                        return Ok(&[]);
                     }
                     Ok(SessionEvent::Error(error)) => return Err(io::Error::other(error)),
                     Err(TryRecvError::Empty) => return Err(io::ErrorKind::WouldBlock.into()),
@@ -539,7 +543,12 @@ impl SessionIo {
                 }
             }
         }
-        self.output.read(buffer)
+        let start = self.output.position() as usize;
+        let end = start + limit.min(self.output.get_ref().len() - start);
+        // Consume before parsing, as the copied read did. Parsing failure
+        // must not replay the same bytes on a subsequent drive call.
+        self.output.set_position(end as u64);
+        Ok(&self.output.get_ref()[start..end])
     }
 }
 
@@ -1373,14 +1382,17 @@ impl Session {
             let Some(mut reply_reservation) = self.reserve_read_replies() else {
                 break;
             };
-            let mut bytes = [0; 4096];
-            let remaining = (READ_BUDGET - total).min(bytes.len());
+            #[cfg(test)]
+            let mut bytes = [0; OUTPUT_FEED_BYTES];
+            let remaining = (READ_BUDGET - total).min(OUTPUT_FEED_BYTES);
             match self.io.as_mut().ok_or("reader closed")?.read(
-                &mut bytes[..remaining],
+                remaining,
+                #[cfg(test)]
+                &mut bytes,
                 &mut self.exit_code,
                 &mut self.exit_tail,
             ) {
-                Ok(0) => {
+                Ok([]) => {
                     self.read_eof = true;
                     self.exited |= self.exit_code.is_some();
                     if self.child.exit_outcome() == Some(ChildExitOutcome::Unavailable) {
@@ -1390,9 +1402,9 @@ impl Session {
                     }
                     break;
                 }
-                Ok(n) => {
-                    total += n;
-                    let replies = self.terminal.apply(&bytes[..n])?;
+                Ok(bytes) => {
+                    total += bytes.len();
+                    let replies = self.terminal.apply(bytes)?;
                     if replies.refused_bytes == 0 {
                         self.queue_replies(replies.bytes, &mut reply_reservation);
                     } else {
@@ -2513,6 +2525,49 @@ printf DONE
         assert!(s.terminal().history_page(usize::MAX, 128).is_err());
         s.close().unwrap();
     }
+    fn assert_actor_output_slices(session: &mut Session) {
+        // Split UTF-8 at the first feed boundary and CSI at the second.
+        let mut payload = vec![0; OUTPUT_FEED_BYTES - 1];
+        payload.extend_from_slice("界".as_bytes());
+        payload.resize(OUTPUT_FEED_BYTES * 2 - 2, 0);
+        payload.extend_from_slice(b"\x1b[31m\r\nTAIL");
+        let length = payload.len();
+        payload.extend_from_slice(b"CAPACITY_SUFFIX");
+        payload.truncate(length);
+        let address = payload.as_ptr();
+        session.test_io().output = Cursor::new(payload);
+        let mut scratch = [0; OUTPUT_FEED_BYTES];
+        let mut exit_code = None;
+        let mut tail = ExitTail::default();
+        {
+            let io = session.test_io();
+            let bytes = io
+                .read(OUTPUT_FEED_BYTES, &mut scratch, &mut exit_code, &mut tail)
+                .unwrap();
+            assert_eq!(bytes.as_ptr(), address);
+            assert_eq!(bytes.len(), OUTPUT_FEED_BYTES);
+            let bytes = io
+                .read(OUTPUT_FEED_BYTES, &mut scratch, &mut exit_code, &mut tail)
+                .unwrap();
+            assert_eq!(bytes.as_ptr(), address.wrapping_add(OUTPUT_FEED_BYTES));
+            assert_eq!(bytes.len(), OUTPUT_FEED_BYTES);
+            assert_eq!(io.output.position() as usize, OUTPUT_FEED_BYTES * 2);
+            io.output.set_position(0);
+        }
+
+        assert_eq!(session.poll().unwrap(), length);
+        assert!(!session.read_eof);
+        let visible = session.terminal().visible_text();
+        assert!(visible.lines().any(|line| line.trim_end() == "TAIL"));
+        assert!(visible.contains('界'));
+        assert!(!visible.contains('�'));
+        assert!(!visible.contains("CAPACITY_SUFFIX"));
+        let frame = session.terminal().frame().unwrap();
+        let tail = &frame.rows()[frame.cursor().paint_position().0];
+        assert_eq!(tail.cells[0].character, 'T');
+        assert_eq!(tail.cells[0].foreground, jterm_engine::grid::Color::Red);
+    }
+
     #[test]
     fn short_reads_cannot_overshoot_poll_byte_budget() {
         struct ShortFirst {
@@ -2529,7 +2584,9 @@ printf DONE
                 }
             }
         }
-        let mut s = Session::spawn(2, 80).unwrap();
+        let mut s =
+            Session::spawn_command(2, 80, &["/bin/sleep".into(), "30".into()], None, &[]).unwrap();
+        assert_actor_output_slices(&mut s);
         s.test_io().reader = Some(Box::new(ShortFirst {
             first: true,
             bytes: std::io::Cursor::new(vec![b'x'; READ_BUDGET + 1]),
@@ -2539,6 +2596,7 @@ printf DONE
         assert_eq!(s.poll().unwrap(), 1);
         assert!(s.read_eof);
         s.close().unwrap();
+        await_cleanup(&s);
     }
     #[test]
     fn real_pty_large_exit_tail_is_drained_without_budget_overrun() {
