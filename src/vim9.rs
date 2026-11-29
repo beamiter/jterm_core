@@ -837,8 +837,11 @@ fn find_vim() -> io::Result<String> {
     }
     // A native window can itself be launched from an integrated shell. Never
     // feed its PATH shim back into the editor PTY and recursively open windows.
-    let path = shell::path_without_shim();
-    if let Some(path) = crate::host::resolve_configured_program(&configured, path.as_deref()) {
+    let path = std::env::var_os("PATH");
+    let shim = std::env::var_os("JTERM_VIM9_SHIM_DIR")
+        .map(PathBuf::from)
+        .or_else(shell::generated_shim_dir);
+    if let Some(path) = shell::resolve_vim_program(&configured, path.as_deref(), shim.as_deref())? {
         return path_text(&fs::canonicalize(path)?);
     }
     Err(io::Error::new(io::ErrorKind::NotFound,

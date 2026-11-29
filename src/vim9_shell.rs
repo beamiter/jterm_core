@@ -2,7 +2,6 @@
 //! or trust terminal output to enter an editor. A tiny PATH shim forwards the
 //! actual shell-expanded argv to the owning GUI and waits for Vim to exit.
 
-use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -22,9 +21,8 @@ pub struct Vim9ShellIntegration {
 
 impl Vim9ShellIntegration {
     pub fn prepare(frontend: &Path) -> io::Result<Self> {
-        let cache = dirs::cache_dir()
-            .ok_or_else(|| io::Error::other("no cache directory for native Vim"))?
-            .join("jterm/vim9-shell/bin");
+        let cache = generated_shim_dir()
+            .ok_or_else(|| io::Error::other("no cache directory for native Vim"))?;
         Self::materialize(frontend, &cache, std::env::var_os("PATH").as_deref())
     }
 
@@ -113,17 +111,98 @@ pub fn shell_argv_eligible(argv: &[String]) -> bool {
     })
 }
 
-pub(super) fn path_without_shim() -> Option<OsString> {
-    let path = std::env::var_os("PATH")?;
-    let Some(shim) = std::env::var_os("JTERM_VIM9_SHIM_DIR").map(PathBuf::from) else {
-        return Some(path);
+pub(super) fn generated_shim_dir() -> Option<PathBuf> {
+    dirs::cache_dir().map(|cache| cache.join("jterm/vim9-shell/bin"))
+}
+
+pub(super) fn resolve_vim_program(
+    configured: &str,
+    path: Option<&std::ffi::OsStr>,
+    shim: Option<&Path>,
+) -> io::Result<Option<PathBuf>> {
+    let owned = shim.and_then(|dir| std::fs::canonicalize(dir.join("vim")).ok());
+    let is_owned = |candidate: &Path| {
+        owned.as_ref().is_some_and(|owned| {
+            std::fs::canonicalize(candidate).is_ok_and(|candidate| candidate == *owned)
+        })
     };
-    std::env::join_paths(std::env::split_paths(&path).filter(|entry| entry != &shim)).ok()
+    let named = Path::new(configured).file_name() == Some(std::ffi::OsStr::new(configured));
+    let filtered = if !named {
+        None
+    } else {
+        path.map(|path| {
+            std::env::join_paths(
+                std::env::split_paths(path).filter(|entry| !is_owned(&entry.join(configured))),
+            )
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))
+        })
+        .transpose()?
+    };
+    let resolved = crate::host::resolve_configured_program(
+        configured,
+        if named { filtered.as_deref() } else { path },
+    );
+    if resolved.as_deref().is_some_and(is_owned) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "JTERM_VIM9_BIN resolves to JTerm's Vim shell shim; select the original Vim executable",
+        ));
+    }
+    Ok(resolved)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn editor_lookup_excludes_only_owned_shim_aliases() {
+        use std::os::unix::{fs::symlink, fs::PermissionsExt};
+
+        let root = std::env::temp_dir().join(format!("vim-lookup-{}", uuid::Uuid::new_v4()));
+        let shim = root.join("shim");
+        let alias = root.join("alias");
+        let linked = root.join("linked");
+        let custom = root.join("custom");
+        for dir in [&shim, &linked, &custom] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        for dir in [&shim, &custom] {
+            let executable = dir.join("vim");
+            std::fs::write(&executable, "#!/bin/sh\nexit 0\n").unwrap();
+            std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        symlink(&shim, &alias).unwrap();
+        symlink(shim.join("vim"), linked.join("vim")).unwrap();
+        let dotted = shim.join("../shim");
+        let path = std::env::join_paths([&shim, &alias, &dotted, &linked, &custom]).unwrap();
+        assert_eq!(
+            resolve_vim_program("vim", Some(&path), Some(&shim)).unwrap(),
+            Some(custom.join("vim"))
+        );
+        assert!(resolve_vim_program(
+            linked.join("vim").to_str().unwrap(),
+            Some(&path),
+            Some(&shim),
+        )
+        .is_err());
+        assert_eq!(
+            resolve_vim_program(custom.join("vim").to_str().unwrap(), None, Some(&shim)).unwrap(),
+            Some(custom.join("vim"))
+        );
+        assert_eq!(
+            resolve_vim_program("vim", Some(&path), None).unwrap(),
+            Some(shim.join("vim"))
+        );
+        symlink(shim.join("vim"), linked.join("custom-vim")).unwrap();
+        symlink(custom.join("vim"), shim.join("custom-vim")).unwrap();
+        let named_path = std::env::join_paths([&linked, &shim]).unwrap();
+        assert_eq!(
+            resolve_vim_program("custom-vim", Some(&named_path), Some(&shim)).unwrap(),
+            Some(shim.join("custom-vim"))
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn only_interactive_local_shell_argv_gets_a_shim() {
