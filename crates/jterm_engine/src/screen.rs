@@ -2252,15 +2252,18 @@ impl ScreenState {
         count: usize,
         protocol: &ProtocolState,
     ) {
-        if self.has_partial_horizontal_margins()
-            || !protocol.modes().contains(&45)
-            || !protocol.modes().contains(&7)
-        {
+        if !protocol.modes().contains(&45) || !protocol.modes().contains(&7) {
             self.move_cursor_backward(count);
             return;
         }
         let mut remaining = count.saturating_sub(usize::from(self.pending_wrap));
         self.pending_wrap = false;
+        if self.has_partial_horizontal_margins() {
+            // XTerm consumes the pending last-column step even with LR margins.
+            // Retain ordinary bounded motion for the remaining partial-row steps.
+            self.move_cursor_backward(remaining);
+            return;
+        }
         let (mut row, mut col) = (self.cursor_row, self.cursor_col);
         while remaining != 0 {
             let within_row = remaining.min(col);

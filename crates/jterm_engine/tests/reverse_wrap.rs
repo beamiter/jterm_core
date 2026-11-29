@@ -64,3 +64,63 @@ fn pending_wrap_hard_lines_off_modes_and_namespace_guards_keep_exact_positions()
         assert!(!cursor.pending_wrap);
     }
 }
+
+#[test]
+fn partial_horizontal_margins_consume_pending_reverse_wrap_step() {
+    for (backward, expected_col) in [
+        (b"\x08".as_slice(), 6),
+        (b"\x1b[D", 6),
+        (b"\x1b[j", 6),
+        (b"\x1b[2D", 5),
+        (b"\x1b[3D", 4),
+        (b"\x1b[4D", 3),
+    ] {
+        let packet = [
+            b"\x1b[?69h\x1b[3;6s\x1b[?45h\x1b[1;6HA".as_slice(),
+            backward,
+            b"\x1b[6n",
+        ]
+        .concat();
+        for split in 0..=packet.len() {
+            let mut terminal = Terminal::new(4, 8).unwrap();
+            let mut replies = terminal.feed(&packet[..split]).unwrap();
+            replies.extend(terminal.feed(&packet[split..]).unwrap());
+            assert_eq!(
+                replies,
+                format!("\x1b[1;{expected_col}R").as_bytes(),
+                "split {split}, {backward:?}"
+            );
+            assert!(!terminal.frame().unwrap().cursor().pending_wrap);
+            terminal.feed(b"B").unwrap();
+            let frame = terminal.frame().unwrap();
+            assert_eq!(frame.rows()[0].cells[expected_col - 1].character, 'B');
+            assert_eq!(
+                frame.rows()[0].cells[5].character,
+                if expected_col == 6 { 'B' } else { 'A' }
+            );
+            assert_eq!(frame.rows()[0].cells[1].character, ' ');
+            assert_eq!(frame.rows()[0].cells[6].character, ' ');
+            assert!(!frame.rows()[0].wrapped);
+        }
+    }
+}
+
+#[test]
+fn partial_horizontal_reverse_wrap_keeps_off_and_nonpending_policies() {
+    for (setup, backward, expected) in [
+        (
+            b"\x1b[1;6HA".as_slice(),
+            b"\x08".as_slice(),
+            b"\x1b[1;5R".as_slice(),
+        ),
+        (b"\x1b[?45h\x1b[?7l\x1b[1;6HA", b"\x08", b"\x1b[1;5R"),
+        (b"\x1b[?45h\x1b[2;3H", b"\x08", b"\x1b[2;3R"),
+        (b"\x1b[?45h\x1b[2;5H", b"\x1b[2D", b"\x1b[2;3R"),
+    ] {
+        let mut terminal = Terminal::new(4, 8).unwrap();
+        terminal.feed(b"\x1b[?69h\x1b[3;6s").unwrap();
+        terminal.feed(setup).unwrap();
+        terminal.feed(backward).unwrap();
+        assert_eq!(terminal.feed(b"\x1b[6n").unwrap(), expected);
+    }
+}
