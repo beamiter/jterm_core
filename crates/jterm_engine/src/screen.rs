@@ -1122,6 +1122,10 @@ impl<Grid: AsRef<TerminalGrid>> ScreenState<Grid> {
 }
 
 impl ScreenState {
+    pub(crate) fn is_hosted(&self) -> bool {
+        self.is_hosted
+    }
+
     /// Only the Hosted owner opts into the internal compact archive encoding.
     pub(crate) fn enable_compact_archives(&mut self) {
         self.compact_archives = true;

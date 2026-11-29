@@ -151,6 +151,12 @@ fn atomic_colon_groups_reach_hosted_paint_and_actual_ember_parser_at_every_split
                 assert_eq!(hosted_cell.foreground, Color::Default);
                 assert_eq!(hosted_cell.background, Color::Default);
                 assert_eq!(hosted_cell.flags, StyleFlags::default());
+            } else if case.sequence == b"1:4;32" {
+                assert_eq!(
+                    (hosted_cell.foreground, hosted_cell.background),
+                    (Color::Green, Color::Default)
+                );
+                assert_eq!(hosted_cell.flags, StyleFlags::default());
             } else {
                 assert_rendition(hosted_cell, case);
             }
@@ -194,6 +200,24 @@ fn atomic_colon_groups_reach_hosted_paint_and_actual_ember_parser_at_every_split
         }
     }
 }
+#[test]
+fn hosted_ignores_unsupported_basic_colon_groups_without_consuming_the_next_command() {
+    for (pen, expected) in [("1;3;4;31;44", "0;1;4;3;32;44"), ("3;31;44", "0;3;32;44")] {
+        for group in [
+            "0:1", "0:", ":1", ":", "1:4", "1:", "22:1", "22:", "39:0", "7:1",
+        ] {
+            let packet = format!("\x1b[{pen}m\x1b[{group};32mX\x1b[1;1;1;1#|");
+            let reply = format!("\x1b[{expected}m");
+            for split in 0..=packet.len() {
+                let mut terminal = Terminal::new(2, 8).unwrap();
+                let mut output = terminal.feed(&packet.as_bytes()[..split]).unwrap();
+                output.extend(terminal.feed(&packet.as_bytes()[split..]).unwrap());
+                assert_eq!(output, reply.as_bytes(), "{pen} {group} {split}");
+            }
+        }
+    }
+}
+
 #[test]
 fn malformed_colon_groups_cannot_change_existing_style_through_namespaces() {
     for prefix in [b"?".as_slice(), b">", b"=", b"<"] {

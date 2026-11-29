@@ -1545,6 +1545,7 @@ fn handle_sgr_background(
 ) {
     // DECSCA is independent of Ember's visual rendition reset by SGR 0.
     let preserve_protection = screen.current_flags.protected();
+    let ignore_basic_subparameters = screen.is_hosted();
     let mut rendition = Rendition {
         foreground: &mut screen.current_fg,
         background: &mut screen.current_bg,
@@ -1598,6 +1599,9 @@ fn handle_sgr_background(
                     rendition.color(param, color)
                 }
             }),
+            // In Hosted mode the unsupported group owns its parent too.
+            // A later semicolon still starts a new rendition command.
+            _ if ignore_basic_subparameters && group_end > i + 1 => None,
             _ => rendition.apply(param, extended),
         };
         if let Some(color) = background {
