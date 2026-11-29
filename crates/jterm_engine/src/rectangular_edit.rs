@@ -321,6 +321,29 @@ impl RectangularEdit {
         }
     }
     pub(crate) fn step(&mut self, screen: &mut ScreenState) -> Option<SmallVec<[RowMutation; 4]>> {
+        let mutations = self.apply_next_row(screen)?;
+        if screen.pending_wrap {
+            let paint = screen.cursor_col;
+            let physical = screen.physical_cursor_column();
+            let row = screen.cursor_row;
+            if physical != paint
+                && physical < screen.grid.cols()
+                && mutations.iter().any(|mutation| {
+                    mutation.row == row
+                        && (mutation.changed.contains(&paint)
+                            || mutation.changed.contains(&physical))
+                })
+                && (physical != paint + 1
+                    || !screen.grid.get(row, paint).flags.wide()
+                    || !screen.grid.get(row, physical).flags.wide_continuation())
+            {
+                screen.pin_hosted_latched_cursor_column(physical);
+            }
+        }
+        Some(mutations)
+    }
+
+    fn apply_next_row(&mut self, screen: &mut ScreenState) -> Option<SmallVec<[RowMutation; 4]>> {
         if self.next_row >= self.end_row {
             return None;
         }

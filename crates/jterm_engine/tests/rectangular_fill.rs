@@ -9,6 +9,53 @@ fn row_text(frame: &CellFrame, row: usize) -> String {
 }
 
 #[test]
+fn removing_the_pending_wide_pair_reanchors_the_caret_at_the_physical_column() {
+    let full = "ABCDEF界";
+    let nonright = "\x1b[?69h\x1b[3;6s\x1b[1;3HAB界\x1b[?69l";
+    for (start, edit, expected, physical) in [
+        (full, "\x1b[88;1;8;1;8$x", "ABCDEF X", 8),
+        (full, "\x1b[88;1;7;1;7$x", "ABCDEFX ", 8),
+        (full, "\x1b[1;8;1;8$z", "ABCDEF  ", 8),
+        (full, "\x1b[1;8;1;8${", "ABCDEF  ", 8),
+        (full, "\x1b[1;1;1;1;1;1;8;1$v", "ABCDEF A", 8),
+        (nonright, "\x1b[88;1;6;1;6$x", "  AB X  ", 6),
+    ] {
+        let packet = format!("{start}{edit}\x1b[6n\x1b[1$w");
+        let expected_report =
+            format!("\x1b[1;{physical}R\x1bP1$u1;{physical};1;@;@;H;0;2;@;BBBB\x1b\\");
+        for split in 0..=packet.len() {
+            let mut terminal = Terminal::new(4, 8).unwrap();
+            let mut reply = terminal.feed(&packet.as_bytes()[..split]).unwrap();
+            reply.extend(terminal.feed(&packet.as_bytes()[split..]).unwrap());
+            assert_eq!(reply, expected_report.as_bytes());
+            let frame = terminal.frame().unwrap();
+            assert_eq!(row_text(&frame, 0), expected);
+            assert_eq!((frame.cursor().row, frame.cursor().col), (0, physical - 1));
+            assert!(frame.cursor().pending_wrap);
+            terminal.feed(b"Y").unwrap();
+            assert_eq!(terminal.frame().unwrap().rows()[1].cells[0].character, 'Y');
+        }
+    }
+}
+
+#[test]
+fn a_preserved_wide_pair_keeps_its_paint_cursor() {
+    for packet in [
+        "ABCDEF界\x1b[1;7;1;8;1$r",
+        "ABCDEF\x1b[1\"q界\x1b[1;8;1;8${",
+        "ABCDEF界\x1b[88;2;7;2;8$x",
+    ] {
+        let mut terminal = Terminal::new(4, 8).unwrap();
+        terminal.feed(packet.as_bytes()).unwrap();
+        let frame = terminal.frame().unwrap();
+        assert_eq!(frame.cursor().col, 6);
+        assert!(frame.cursor().pending_wrap);
+        assert!(frame.rows()[0].cells[6].flags.wide());
+        assert!(frame.rows()[0].cells[7].flags.wide_continuation());
+    }
+}
+
+#[test]
 fn decfra_uses_current_rendition_and_charset_without_moving_the_cursor() {
     let packet = b"\x1b[113;1;2;2;5$x";
     for split in 0..=packet.len() {
