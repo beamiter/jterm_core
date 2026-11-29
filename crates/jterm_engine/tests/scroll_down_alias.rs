@@ -32,7 +32,7 @@ fn ecma_scroll_down_alias_obeys_margins_cursor_bce_and_count() {
             let blank = frame.rows()[1].cells[0];
             assert_eq!(
                 (blank.foreground, blank.background),
-                (Color::Default, Color::Blue)
+                (Color::Red, Color::Blue)
             );
             assert_eq!(blank.flags, StyleFlags::default());
         }

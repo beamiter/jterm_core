@@ -1985,7 +1985,11 @@ impl ScreenState {
     pub fn create_blank_cell(&self) -> TerminalCell {
         TerminalCell {
             character: ' ',
-            foreground: Color::Default,
+            foreground: if self.is_hosted {
+                self.current_fg
+            } else {
+                Color::Default
+            },
             background: self.current_bg, // Preserve current background color
             flags: StyleFlags::default(),
             hyperlink_id: HyperlinkId::NONE,
