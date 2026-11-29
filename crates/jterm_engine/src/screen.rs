@@ -1677,9 +1677,10 @@ impl ScreenState {
             .geometry
     }
 
-    /// Keep the active alternate cursor's row on a height-only shrink. Only use
-    /// this resize when the host can settle the returned alternate row discard
-    /// together with its other resize effects.
+    /// Keep the active alternate cursor's row on a height-only shrink and
+    /// preserve its pending wrap on height changes with the same write bounds.
+    /// The host settles the returned alternate row discard together with its
+    /// other resize effects.
     ///
     /// # Panics
     /// Both dimensions must be nonzero.
@@ -1702,11 +1703,15 @@ impl ScreenState {
         let old_cols = self.grid.cols();
         let had_full_screen_region =
             self.scroll_region_top == 0 && self.scroll_region_bottom >= old_rows - 1;
+        let alternate_height_change =
+            keep_alternate_cursor && self.use_alt_buffer && cols == old_cols && rows != old_rows;
+        let latched_columns = (alternate_height_change && self.pending_wrap)
+            .then(|| self.write_columns_for(self.cursor_col));
         let blank = self.create_blank_cell();
         let mut transferred = SmallVec::new();
         let mut discarded_alternate_top = 0;
         if self.use_alt_buffer {
-            if keep_alternate_cursor && cols == old_cols && rows < old_rows {
+            if alternate_height_change && rows < old_rows {
                 discarded_alternate_top = self.cursor_row.saturating_sub(rows - 1);
                 self.grid.scroll_up_by(discarded_alternate_top, blank);
                 self.cursor_row -= discarded_alternate_top;
@@ -1739,6 +1744,9 @@ impl ScreenState {
         self.grid.resize_frost_legacy(rows, cols, blank);
         self.alt_grid.resize_frost_legacy(rows, cols, hidden_blank);
         self.finish_physical_resize(rows, cols, had_full_screen_region, TabStopOrigin::Clear);
+        if let Some(columns) = latched_columns {
+            self.pending_wrap = self.write_columns_for(self.cursor_col) == columns;
+        }
         FrostLegacyResizeMutation {
             geometry: ResizeMutation {
                 old_rows,
@@ -3428,6 +3436,28 @@ fn native_ich_margin_noop_retains_its_original_cursor_latch() {
     assert!(screen.insert_characters(1).is_none());
     assert_eq!(screen.cursor_col, 7);
     assert!(screen.pending_wrap);
+}
+
+#[cfg(test)]
+#[test]
+fn frost_alternate_height_change_retires_a_wrap_from_reset_write_bounds() {
+    let mut screen = ScreenState::new_frost_legacy(4, 8);
+    screen.enter_alternate_screen(true, true, &ProtocolState::default());
+    screen.set_horizontal_margin_mode(true);
+    assert!(screen.set_horizontal_margins(3, 6));
+    screen.cursor_row = 3;
+    screen.cursor_col = 2;
+    screen
+        .write_frost_legacy_ascii_in_row(b"ABCD", true)
+        .unwrap();
+    assert!(screen.pending_wrap);
+
+    let change = screen.resize_frost_legacy_with_alternate_cursor_gravity(2, 8);
+    assert_eq!(change.discarded_alternate_top, 2);
+    assert_eq!((screen.cursor_row, screen.cursor_col), (1, 5));
+    assert_eq!(screen.grid[1][5].character, 'D');
+    assert_eq!(screen.write_columns_for(screen.cursor_col), 0..8);
+    assert!(!screen.pending_wrap);
 }
 
 #[cfg(test)]

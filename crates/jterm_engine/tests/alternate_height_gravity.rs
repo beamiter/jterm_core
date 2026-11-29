@@ -4,7 +4,7 @@ use jterm_engine::{
     protocol_state::ProtocolState,
     screen::{ScreenState, VerticalMotion},
     terminal::Terminal,
-    WrapMargin,
+    RawRowId, WrapMargin,
 };
 
 const MARKERS: [&str; 4] = ["AAAA1111", "BBBB2222", "CCCC3333", "DDDD4444"];
@@ -48,7 +48,7 @@ fn frost_opt_in_reports_discard_and_preserves_only_rows_that_survive() {
             (screen.cursor_row, screen.cursor_col),
             (cursor - discarded, 7)
         );
-        assert!(!screen.pending_wrap);
+        assert!(screen.pending_wrap);
 
         screen.leave_alternate_screen(true);
         assert_eq!(screen.grid.row_ids(), &primary_ids[..2]);
@@ -62,10 +62,10 @@ fn frost_opt_in_reports_discard_and_preserves_only_rows_that_survive() {
 fn frost_opt_in_keeps_other_resize_policies() {
     for (alternate, rows, cols) in [
         (false, 2, 8),
+        (false, 5, 8),
         (true, 2, 7),
         (true, 4, 7),
         (true, 4, 8),
-        (true, 5, 8),
     ] {
         let make_screen = || {
             let mut screen = ScreenState::new_frost_legacy(4, 8);
@@ -103,10 +103,12 @@ fn frost_opt_in_keeps_other_resize_policies() {
     previous.grid[0][0].character = 'A';
     previous.grid[3][0].character = 'D';
     previous.cursor_row = 3;
+    previous.pending_wrap = true;
     let original_ids = previous.grid.row_ids().to_vec();
     assert!(previous.resize_frost_legacy(2, 8).transferred.is_empty());
     assert_eq!(previous.grid.row_ids(), &original_ids[..2]);
     assert_eq!(previous.grid[0][0].character, 'A');
+    assert!(!previous.pending_wrap);
 }
 
 #[test]
@@ -150,6 +152,81 @@ fn frost_opt_in_moves_wrap_provenance_with_its_original_rows() {
         assert_eq!(screen.grid.wrap_margin(0), expected_margin);
         assert_eq!(&screen.grid[0], &source_rows[0]);
         assert_eq!(&screen.grid[1], &source_rows[1]);
+    }
+}
+
+#[test]
+fn frost_opt_in_continues_native_narrow_and_wide_deferred_wraps() {
+    for (cursor, rows, expected_source, expected_continuation) in
+        [(0, 2, 0, 1), (3, 2, 0, 1), (3, 5, 3, 4)]
+    {
+        for wide in [false, true] {
+            let mut screen = ScreenState::new_frost_legacy(4, 8);
+            screen.enter_alternate_screen(true, true, &ProtocolState::default());
+            screen.cursor_row = cursor;
+            let printed = if wide {
+                b"ABCDEF".as_slice()
+            } else {
+                b"ABCDEFGH"
+            };
+            screen
+                .write_frost_legacy_ascii_in_row(printed, true)
+                .unwrap();
+            if wide {
+                let mut glyph = GraphicWrite::new(
+                    GraphicProfile::FrostLegacy,
+                    &screen,
+                    '界',
+                    true,
+                    false,
+                    |_| 2,
+                );
+                assert!(matches!(
+                    glyph.step(&mut screen),
+                    Some(GraphicStep::Written { .. })
+                ));
+            }
+            let source_id = screen.grid.row_ids()[cursor];
+            let source = screen.grid[cursor].to_vec();
+            assert!(screen.pending_wrap);
+            let cursor_col = screen.cursor_col;
+
+            let effect = screen.resize_frost_legacy_with_alternate_cursor_gravity(rows, 8);
+            assert!(effect.geometry.transferred.is_empty());
+            assert_eq!(screen.cursor_col, cursor_col);
+            let mut next = GraphicWrite::new(
+                GraphicProfile::FrostLegacy,
+                &screen,
+                'X',
+                true,
+                false,
+                |_| 1,
+            );
+            assert!(matches!(next.step(&mut screen), Some(GraphicStep::Wrap)));
+            if let Some(direction) =
+                screen.frost_legacy_vertical_cursor_motion(VerticalMotion::Wrap)
+            {
+                let shift = screen
+                    .scroll_region_one(
+                        direction,
+                        0,
+                        rows - 1,
+                        false,
+                        RawRowId::allocate_process_unique,
+                    )
+                    .unwrap();
+                assert_eq!(shift.removed.len(), 1);
+                assert!(shift.removed[0].captured.is_none());
+            }
+            assert!(matches!(
+                next.step(&mut screen),
+                Some(GraphicStep::Written { .. })
+            ));
+            assert_eq!(screen.grid.row_ids()[expected_source], source_id);
+            assert_eq!(&screen.grid[expected_source], &source);
+            assert_eq!(screen.grid[expected_continuation][0].character, 'X');
+            assert!(!screen.pending_wrap);
+        }
     }
 }
 
