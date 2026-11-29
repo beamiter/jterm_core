@@ -840,6 +840,8 @@ pub struct TerminalPane<P: Pty> {
     pointer_wheel: Cell<f64>,
     painted_history: Cell<Option<HistoricalWindow>>,
     dirty: Cell<bool>,
+    #[cfg(target_os = "linux")]
+    recent_paint_cost: Cell<std::time::Duration>,
     frame_clock: RefCell<Option<(gdk::FrameClock, [glib::SignalHandlerId; 2])>>,
     exited: Cell<bool>,
     input_focused: Cell<bool>,
@@ -1065,6 +1067,8 @@ impl<P: Pty> TerminalPane<P> {
             pointer_wheel: Cell::new(0.0),
             painted_history: Cell::new(None),
             dirty: Cell::new(true),
+            #[cfg(target_os = "linux")]
+            recent_paint_cost: Cell::new(std::time::Duration::ZERO),
             frame_clock: RefCell::new(None),
             exited: Cell::new(false),
             input_focused: Cell::new(false),
@@ -1246,7 +1250,10 @@ impl<P: Pty> TerminalPane<P> {
             self.set_input_focus(false);
         }
         if self.can_paint() && self.view.widget.is_mapped() {
-            owner.prepare_viewport(self.viewport_request());
+            // A newer snapshot can require a larger GTK update. Allow
+            // replacement while recent paint cost fits roughly half a 60 Hz frame.
+            let refresh_stale = self.recent_paint_cost.get() <= std::time::Duration::from_millis(8);
+            owner.prepare_viewport(self.viewport_request(), refresh_stale);
             // Apply the first available update following local input before
             // GTK's next layout pass. Sustained output remains frame paced.
             if update.output_changed
@@ -1869,6 +1876,9 @@ impl<P: Pty> TerminalPane<P> {
                 return;
             }
         };
+        #[cfg(target_os = "linux")]
+        let paint_started =
+            matches!(&self.backend, Backend::Runtime(_)).then(std::time::Instant::now);
         let history_top = history.as_ref().map(|history| history.first);
         if frame.stamp().screen == Screen::Primary {
             let top = history
@@ -1914,6 +1924,12 @@ impl<P: Pty> TerminalPane<P> {
         }
         if let Some(observer) = self.transcript_painted.get() {
             observer();
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(started) = paint_started {
+            // Carry the cost of a recent heavy frame across short bursts.
+            self.recent_paint_cost
+                .set(started.elapsed().max(self.recent_paint_cost.get() / 2));
         }
     }
 

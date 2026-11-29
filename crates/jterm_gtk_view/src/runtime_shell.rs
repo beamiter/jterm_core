@@ -691,19 +691,19 @@ impl RuntimeShell {
         {
             let newer_output = captured.revision != state.view_revision;
             if newer_output {
-                self.queue_viewport(&mut state, request);
+                self.queue_viewport(&mut state, request, false);
             }
             return captured
                 .frame
                 .map(|(frame, delivery)| ViewportPoll::Ready((frame, newer_output, delivery)));
         }
-        self.queue_viewport(&mut state, request);
+        self.queue_viewport(&mut state, request, false);
         Ok(ViewportPoll::Pending)
     }
 
-    pub(crate) fn prepare_viewport(&self, request: ViewportRequest) {
+    pub(crate) fn prepare_viewport(&self, request: ViewportRequest, refresh_stale: bool) {
         if let Ok(mut state) = self.state.try_lock() {
-            self.queue_viewport(&mut state, request);
+            self.queue_viewport(&mut state, request, refresh_stale);
         }
     }
 
@@ -714,13 +714,15 @@ impl RuntimeShell {
         self.live_viewport.store(visible, Ordering::Relaxed);
     }
 
-    fn queue_viewport(&self, state: &mut State, request: ViewportRequest) {
+    fn queue_viewport(&self, state: &mut State, request: ViewportRequest, refresh_stale: bool) {
         if state.shutdown
             || state.viewport_request == Some(request)
-            || state
-                .captured_viewport
-                .as_ref()
-                .is_some_and(|captured| captured.request == request)
+            || state.captured_viewport.as_ref().is_some_and(|captured| {
+                captured.request == request
+                    && (!refresh_stale
+                        || request != LIVE_VIEWPORT
+                        || captured.revision == state.view_revision)
+            })
         {
             return;
         }
@@ -800,8 +802,20 @@ impl State {
         let frame = match request.capture(self.session.terminal(), self.closed) {
             Ok(Some(frame)) => {
                 let Some(delivery) = frame.reserve_delivery(&self.viewport_budget) else {
-                    // The PTY can keep advancing while this request waits for space.
-                    self.viewport_retry_at = Some(Instant::now() + Duration::from_millis(64));
+                    if request == LIVE_VIEWPORT
+                        && self
+                            .captured_viewport
+                            .as_ref()
+                            .is_some_and(|captured| captured.request == request)
+                    {
+                        // Let GTK take the admitted frame under pressure. It
+                        // can request a fresh capture once the slot is free.
+                        self.viewport_request = None;
+                        self.viewport_retry_at = None;
+                    } else {
+                        // The PTY keeps advancing while this request waits for space.
+                        self.viewport_retry_at = Some(Instant::now() + Duration::from_millis(64));
+                    }
                     return false;
                 };
                 Ok((frame, delivery))
@@ -1273,6 +1287,8 @@ exit 17"#;
         let session = Session::spawn_command(INITIAL_ROWS, INITIAL_COLUMNS, &arguments, None, &env)
             .expect("real PTY");
         let owner = RuntimeShell::new(session);
+        let budget = Arc::new(RetainedBytesBudget::new(1024 * 1024));
+        owner.lock().unwrap().viewport_budget = Arc::clone(&budget);
         let _notifications = owner
             .configure_view(|_, _| false, TerminalDefaultColors::default(), false)
             .unwrap();
@@ -1319,13 +1335,70 @@ exit 17"#;
         send("first");
         assert!(owner.lock().unwrap().captured_viewport.is_some());
         send("second");
-        let (first, stale, _delivery) = receive();
+        {
+            let mut state = owner.lock().unwrap();
+            owner.queue_viewport(&mut state, LIVE_VIEWPORT, false);
+            assert!(state.viewport_request.is_none());
+        }
+        let (first, stale, delivery) = receive();
         assert!(stale);
         assert!(contains(&first.frame, "paint-first"));
         assert!(!contains(&first.frame, "paint-second"));
-        let (second, stale, _delivery) = receive();
+        drop(delivery);
+        let (second, stale, delivery) = receive();
         assert!(!stale);
         assert!(contains(&second.frame, "paint-second"));
+        drop(delivery);
+
+        send("third");
+        send("fourth");
+        assert!({
+            let state = owner.lock().unwrap();
+            state.captured_viewport.as_ref().unwrap().revision != state.view_revision
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            owner.prepare_viewport(LIVE_VIEWPORT, true);
+            let state = owner.lock().unwrap();
+            if state
+                .captured_viewport
+                .as_ref()
+                .is_some_and(|captured| captured.revision == state.view_revision)
+            {
+                break;
+            }
+            drop(state);
+            assert!(Instant::now() < deadline, "live viewport did not refresh");
+            thread::sleep(Duration::from_millis(4));
+        }
+        let (refreshed, stale, delivery) = receive();
+        assert!(!stale && contains(&refreshed.frame, "paint-fourth"));
+        drop(delivery);
+
+        send("fifth");
+        send("sixth");
+        let blocked = {
+            let mut state = owner.lock().unwrap();
+            let admitted = state.captured_viewport.as_ref().unwrap().revision;
+            assert_ne!(admitted, state.view_revision);
+            let usage = budget.usage();
+            let blocked = budget
+                .reserve(usage.capacity_bytes - usage.retained_bytes)
+                .unwrap();
+            state.viewport_request = Some(LIVE_VIEWPORT);
+            assert!(!state.capture_viewport(false));
+            assert!(state.viewport_request.is_none() && state.viewport_retry_at.is_none());
+            assert_eq!(state.captured_viewport.as_ref().unwrap().revision, admitted);
+            blocked
+        };
+        let (fallback, stale, delivery) = receive();
+        assert!(stale && contains(&fallback.frame, "paint-fifth"));
+        assert!(!contains(&fallback.frame, "paint-sixth"));
+        drop(delivery);
+        drop(blocked);
+        let (latest, stale, delivery) = receive();
+        assert!(!stale && contains(&latest.frame, "paint-sixth"));
+        drop(delivery);
 
         owner.set_live_viewport(false);
         send("hidden");
