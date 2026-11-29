@@ -29,7 +29,7 @@ fn rejected_ascii_bits(word: u64) -> u64 {
 }
 
 #[inline]
-fn printable_ascii_prefix(input: &[u8]) -> usize {
+pub(crate) fn printable_ascii_prefix(input: &[u8]) -> usize {
     let mut remainder = input;
     let mut base = 0;
     // Check common short spans before loading the rest of a long block.

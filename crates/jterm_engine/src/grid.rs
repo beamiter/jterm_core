@@ -3391,7 +3391,7 @@ impl ScrollbackLine {
             return None;
         }
         let text = data.get(pos + 6..)?;
-        if text.len() != length || !text.iter().all(|byte| (b' '..=b'~').contains(byte)) {
+        if text.len() != length || crate::parser::printable_ascii_prefix(text) != text.len() {
             return None;
         }
         let erased = if data[2] == 2 {
@@ -4598,6 +4598,17 @@ mod decoder_parity {
                     ScrollbackLine::compact_ascii(&bytes[..end], 160, compact.archive_flags)
                         .is_none()
                 );
+            }
+            let mut damaged = bytes.to_vec();
+            for index in bytes.len() - content.len()..bytes.len() {
+                for byte in [0x1f, 0x7f, 0x80, 0xff] {
+                    damaged[index] = byte;
+                    assert!(
+                        ScrollbackLine::compact_ascii(&damaged, 160, compact.archive_flags)
+                            .is_none()
+                    );
+                }
+                damaged[index] = bytes[index];
             }
 
             // A different rendition inside the prefix must retain legacy cells.
