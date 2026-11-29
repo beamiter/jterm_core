@@ -191,4 +191,27 @@ mod tests {
         let url = document_url_at(document, offset).unwrap();
         assert_eq!(&document[url], "https://example.test/guide.md");
     }
+
+    #[test]
+    fn quoted_local_file_uri_tokens_keep_their_existing_dispatch() {
+        for uri in [
+            "file:///tmp/Link%20File.md:2:3",
+            "file://localhost/tmp/Link%20File.md:2:3",
+        ] {
+            let document = format!("`{uri}`");
+            let offset = document.find("Link").unwrap();
+            assert_eq!(
+                document_local_reference_at(&document, offset).as_deref(),
+                Some(uri)
+            );
+            assert!(document_url_at(&document, offset).is_none());
+        }
+        for document in [
+            "`file://remote/tmp/Link%20File.md`",
+            "`file:///tmp/Link File.md`",
+        ] {
+            let offset = document.find("File.md").unwrap();
+            assert!(document_local_reference_at(document, offset).is_none());
+        }
+    }
 }

@@ -26,6 +26,14 @@ fn safe_local_text(text: &str) -> bool {
         && !crate::review_input::contains_visual_spoofing(text)
 }
 
+fn legacy_local_uri_token(text: &str) -> bool {
+    (text.starts_with("file:///") || text.starts_with("file://localhost/"))
+        && text.len() <= MAX_BYTES
+        && !text.contains(['\\', '<', '>', '|'])
+        && !text.chars().any(|ch| ch.is_whitespace() || ch.is_control())
+        && !crate::review_input::contains_visual_spoofing(text)
+}
+
 /// Match literal single-line paths in quotes and Markdown backticks. Byte
 /// ranges exclude the wrappers and keep whitespace inside the displayed path.
 pub fn detect_quoted_file_references(rows: &[&str]) -> Vec<DelimitedReference> {
@@ -51,7 +59,12 @@ pub fn detect_quoted_file_references(rows: &[&str]) -> Vec<DelimitedReference> {
             let named_file = text
                 .starts_with(|ch: char| ch.is_alphanumeric() || matches!(ch, '_' | '.'))
                 && FILE_END.is_match(text);
-            if !(explicit_path || named_file) || super::is_openable_url(text) {
+            // Some frontends already decode explicit local file URI tokens
+            // under their own preview policy, without opening them as URLs.
+            if !(explicit_path || named_file)
+                || super::is_openable_url(text)
+                || legacy_local_uri_token(text)
+            {
                 continue;
             }
 
