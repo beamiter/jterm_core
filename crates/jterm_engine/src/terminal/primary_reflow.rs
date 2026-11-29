@@ -140,11 +140,7 @@ impl Terminal {
         let track_printed_spaces = primary.track_printed_spaces;
         let raw = primary_rows(primary, current, saved, columns);
         let layout = HistoryLayout::new(&raw, 0..raw.len() as u64, columns);
-        let projected = layout
-            .projected
-            .as_ref()
-            .expect("bounded primary projection");
-        let archived = projected.len().saturating_sub(rows);
+        let archived = layout.len().saturating_sub(rows);
         let current_place = current.project(&raw, &layout);
         let saved_place = saved.map(|saved| (saved, saved.project(&raw, &layout)));
         let mut reader = HistoryReader::new(&raw, &layout);
@@ -156,13 +152,16 @@ impl Terminal {
         // Keep the prior history's coordinates even when new live rows leave
         // the viewport. A cursor that scrolled out is clamped to the top.
         let mut padded = vec![TerminalCell::default(); columns];
-        for (index, &projected_row) in projected.iter().enumerate() {
+        for index in 0..layout.len() {
+            let projected_row = layout
+                .projected_row(index)
+                .expect("bounded primary projection");
             if index < archived && self.history_row_limit == 0 {
                 continue;
             }
             let wide_gap = projected_row.wrapped
                 && usize::from(projected_row.cells) + 1 == columns
-                && index + 1 < projected.len();
+                && index + 1 < layout.len();
             let rendered = reader.read(projected_row);
             let underline = rendered.underline_colors.as_deref().unwrap_or_default();
             if index < archived {

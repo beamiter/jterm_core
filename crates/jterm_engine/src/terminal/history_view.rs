@@ -387,14 +387,14 @@ impl Terminal {
             return None;
         }
         let start = layout.anchor_at(row)?;
-        let Some(rows) = &layout.projected else {
+        let Some(projected) = layout.projected_row(row) else {
             let line = &self.history[(start.row - layout.extent.start) as usize];
             return (column < line.columns()).then_some(HistoryAnchor {
                 row: start.row,
                 column: column as u16,
             });
         };
-        if column >= usize::from(rows[row].cells) {
+        if column >= usize::from(projected.cells) {
             return None;
         }
         let mut remaining = column;
@@ -492,8 +492,8 @@ impl Terminal {
         }
         let end = (first + limit).min(layout.len());
         let mut reader = HistoryReader::new(&self.history, layout);
-        let materialize = |index: usize| match &layout.projected {
-            Some(projected) => reader.read(projected[index]),
+        let materialize = |index: usize| match layout.projected_row(index) {
+            Some(projected) => reader.read(projected),
             None => HistoryCopyRow::from_line(&self.history[index], &mut reader.decoded),
         };
         let cache = use_cache.then(|| layout.viewport.lock().ok()).flatten();
@@ -834,13 +834,13 @@ mod underline_projection_tests {
     fn projected_rows_remain_immutable_when_the_reader_reuses_its_cell_buffer() {
         let raw = history();
         let layout = HistoryLayout::new(&raw, 0..2, 3);
-        let rows = layout.projected.as_ref().unwrap();
+
         let mut reader = HistoryReader::new(&raw, &layout);
-        let first = reader.read(rows[0]);
+        let first = reader.read(layout.projected_row(0).unwrap());
         let original = first.row.cells.to_vec();
         let original_underline = first.underline_colors.clone();
-        let second = reader.read(rows[1]);
-        let third = reader.read(rows[2]);
+        let second = reader.read(layout.projected_row(1).unwrap());
+        let third = reader.read(layout.projected_row(2).unwrap());
         let text = |row: &HistoryCopyRow| {
             row.row
                 .cells

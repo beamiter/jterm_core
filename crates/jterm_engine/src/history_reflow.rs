@@ -21,11 +21,112 @@ pub struct HistoryAnchor {
     pub column: u16,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ProjectedHistoryRow {
     pub anchor: HistoryAnchor,
     pub cells: u16,
     pub wrapped: bool,
+}
+
+/// Source ordinals fit because projection admits at most 65,536 source rows.
+#[derive(Clone, Copy)]
+pub(crate) struct StoredProjectedRow {
+    source_row: u16,
+    column: u16,
+    cells: u16,
+    wrapped: bool,
+}
+
+const _: () = assert!(size_of::<StoredProjectedRow>() == 8);
+
+impl StoredProjectedRow {
+    #[inline]
+    fn new(anchor: HistoryAnchor, first: u64, cells: usize, wrapped: bool) -> Self {
+        debug_assert!(anchor.row >= first && anchor.row - first <= u64::from(u16::MAX));
+        Self {
+            source_row: (anchor.row - first) as u16,
+            column: anchor.column,
+            cells: cells as u16,
+            wrapped,
+        }
+    }
+
+    #[inline]
+    fn absolute(self, first: u64) -> ProjectedHistoryRow {
+        ProjectedHistoryRow {
+            anchor: HistoryAnchor {
+                row: first + u64::from(self.source_row),
+                column: self.column,
+            },
+            cells: self.cells,
+            wrapped: self.wrapped,
+        }
+    }
+}
+
+#[test]
+fn relative_projection_preserves_maximum_ordinal_and_anchor_clamps() {
+    let first = 1u64 << 48;
+    let empty = ScrollbackLine::compress(&[], false);
+    let mut history: VecDeque<_> = std::iter::repeat_n(empty.clone(), MAX_PROJECTED_ROWS).collect();
+    let layout = HistoryLayout::new(&history, first..first + history.len() as u64, 80);
+    let stored = layout.projected.as_ref().unwrap();
+    assert_eq!(stored.last().unwrap().source_row, u16::MAX);
+    let last = HistoryAnchor {
+        row: first + u64::from(u16::MAX),
+        column: 0,
+    };
+    assert_eq!(layout.anchor_at(MAX_PROJECTED_ROWS - 1), Some(last));
+    assert_eq!(
+        layout.projected_row(MAX_PROJECTED_ROWS - 1).unwrap().anchor,
+        last
+    );
+    assert_eq!(
+        layout.row_at(HistoryAnchor {
+            row: first - 1,
+            column: u16::MAX
+        }),
+        0
+    );
+    assert_eq!(
+        layout.row_at(HistoryAnchor {
+            column: u16::MAX,
+            ..last
+        }),
+        MAX_PROJECTED_ROWS - 1
+    );
+    assert_eq!(
+        layout.row_at(HistoryAnchor {
+            row: first + MAX_PROJECTED_ROWS as u64,
+            column: 0
+        }),
+        MAX_PROJECTED_ROWS
+    );
+    assert_eq!(
+        layout.index_bytes(),
+        size_of::<HistoryLayout>() + 2 * size_of::<usize>() + stored.capacity() * 8
+    );
+    history.push_back(empty);
+    assert!(
+        HistoryLayout::new(&history, first..first + history.len() as u64, 80)
+            .projected
+            .is_none()
+    );
+
+    let mut cells = [TerminalCell::default(); 8];
+    for (cell, character) in cells.iter_mut().zip("abc".chars()) {
+        cell.character = character;
+    }
+    let raw = VecDeque::from([ScrollbackLine::compress(&cells, false)]);
+    let trimmed = HistoryLayout::new(&raw, first..first + 1, 80);
+    assert_eq!(trimmed.projected_row(0).unwrap().cells, 3);
+    assert_eq!(
+        trimmed.row_at(HistoryAnchor {
+            row: first,
+            column: 7
+        }),
+        0
+    );
 }
 
 /// Maps visual history rows to stable source coordinates at one viewport width.
@@ -34,7 +135,7 @@ pub(crate) struct ProjectedHistoryRow {
 pub struct HistoryLayout {
     pub(crate) extent: Range<u64>,
     pub(crate) columns: usize,
-    pub(crate) projected: Option<Vec<ProjectedHistoryRow>>,
+    pub(crate) projected: Option<Vec<StoredProjectedRow>>,
     pub(crate) viewport: Mutex<HistoryViewportCache>,
 }
 
@@ -115,7 +216,7 @@ impl HistoryLayout {
             + self
                 .projected
                 .as_ref()
-                .map_or(0, |rows| rows.capacity() * size_of::<ProjectedHistoryRow>())
+                .map_or(0, |rows| rows.capacity() * size_of::<StoredProjectedRow>())
     }
 
     pub fn anchor_at(&self, visual_row: usize) -> Option<HistoryAnchor> {
@@ -127,7 +228,7 @@ impl HistoryLayout {
                 row: self.extent.start + visual_row as u64,
                 column: 0,
             },
-            |rows| rows[visual_row].anchor,
+            |rows| rows[visual_row].absolute(self.extent.start).anchor,
         ))
     }
 
@@ -137,20 +238,34 @@ impl HistoryLayout {
         if anchor.row >= self.extent.end {
             return self.len();
         }
+        if anchor.row < self.extent.start {
+            return 0;
+        }
+        let relative = anchor.row - self.extent.start;
         self.projected.as_ref().map_or_else(
-            || anchor.row.saturating_sub(self.extent.start) as usize,
+            || relative as usize,
             |rows| {
-                rows.partition_point(|row| row.anchor <= anchor)
-                    .saturating_sub(1)
+                rows.partition_point(|row| {
+                    (u64::from(row.source_row), row.column) <= (relative, anchor.column)
+                })
+                .saturating_sub(1)
             },
         )
+    }
+
+    #[inline]
+    pub(crate) fn projected_row(&self, index: usize) -> Option<ProjectedHistoryRow> {
+        self.projected
+            .as_ref()?
+            .get(index)
+            .map(|row| row.absolute(self.extent.start))
     }
 
     fn project(
         history: &VecDeque<ScrollbackLine>,
         first: u64,
         columns: usize,
-    ) -> Option<Vec<ProjectedHistoryRow>> {
+    ) -> Option<Vec<StoredProjectedRow>> {
         if history.len() > MAX_PROJECTED_ROWS {
             return None;
         }
@@ -168,7 +283,13 @@ impl HistoryLayout {
             let length = source_columns(line);
             if columns > 1 && start.is_none() && !line.is_wrapped && length <= columns {
                 // A complete logical line needs no wrapping or continuation checks.
-                push_projected(&mut rows, HistoryAnchor { row, column: 0 }, length, false)?;
+                push_projected(
+                    &mut rows,
+                    first,
+                    HistoryAnchor { row, column: 0 },
+                    length,
+                    false,
+                )?;
                 wrapped_tail = false;
                 continue;
             }
@@ -184,18 +305,17 @@ impl HistoryLayout {
                     if complete_rows + 1 > MAX_PROJECTED_ROWS - rows.len() {
                         return None;
                     }
-                    rows.push(ProjectedHistoryRow {
-                        anchor: start.take()?,
-                        cells: columns as u16,
-                        wrapped: true,
-                    });
-                    rows.extend((0..complete_rows).map(|index| ProjectedHistoryRow {
-                        anchor: HistoryAnchor {
-                            row,
-                            column: (room + index * columns) as u16,
-                        },
-                        cells: columns as u16,
-                        wrapped: true,
+                    rows.push(StoredProjectedRow::new(start.take()?, first, columns, true));
+                    rows.extend((0..complete_rows).map(|index| {
+                        StoredProjectedRow::new(
+                            HistoryAnchor {
+                                row,
+                                column: (room + index * columns) as u16,
+                            },
+                            first,
+                            columns,
+                            true,
+                        )
                     }));
                     let tail = room + complete_rows * columns;
                     start = Some(HistoryAnchor {
@@ -213,11 +333,7 @@ impl HistoryLayout {
                         continue;
                     }
                     if used != 0 {
-                        rows.push(ProjectedHistoryRow {
-                            anchor: start.take()?,
-                            cells: 1,
-                            wrapped: true,
-                        });
+                        rows.push(StoredProjectedRow::new(start.take()?, first, 1, true));
                         start = Some(HistoryAnchor {
                             row,
                             column: column as u16,
@@ -241,7 +357,7 @@ impl HistoryLayout {
                     // Keep the last fragment pending for a soft wrap. With
                     // cells left in this source row, the boundary is known.
                     if column < length {
-                        push_projected(&mut rows, start.take()?, used, true)?;
+                        push_projected(&mut rows, first, start.take()?, used, true)?;
                         start = Some(HistoryAnchor {
                             row,
                             column: column as u16,
@@ -251,13 +367,13 @@ impl HistoryLayout {
                 }
             }
             if !line.is_wrapped {
-                push_projected(&mut rows, start.take()?, used, false)?;
+                push_projected(&mut rows, first, start.take()?, used, false)?;
                 used = 0;
             }
             wrapped_tail = line.is_wrapped;
         }
         if let Some(anchor) = start {
-            push_projected(&mut rows, anchor, used, wrapped_tail)?;
+            push_projected(&mut rows, first, anchor, used, wrapped_tail)?;
         }
         debug_assert!(columns != 1 || rows.len() == capacity);
         Some(rows)
@@ -343,7 +459,10 @@ fn projected_rows_keep_anchors_at_wide_and_empty_wrap_boundaries() {
         let rows = HistoryLayout::project(&history, 50, columns).unwrap();
         let actual: Vec<_> = rows
             .iter()
-            .map(|row| (row.anchor.row, row.anchor.column, row.cells, row.wrapped))
+            .map(|row| {
+                let row = row.absolute(50);
+                (row.anchor.row, row.anchor.column, row.cells, row.wrapped)
+            })
             .collect();
         assert_eq!(actual, expected);
     }
@@ -364,7 +483,7 @@ fn single_column_projection_counts_cells_and_empty_tails_at_the_cap() {
     let projected = HistoryLayout::project(&history, 0, 1).unwrap();
     assert_eq!(projected.len(), MAX_PROJECTED_ROWS);
     assert_eq!(
-        projected.last().unwrap().anchor,
+        projected.last().unwrap().absolute(0).anchor,
         HistoryAnchor {
             row: count as u64 - 1,
             column: 254
@@ -589,7 +708,8 @@ fn viewport_cache_serves_larger_windows_when_the_retention_budget_is_full() {
 }
 
 fn push_projected(
-    rows: &mut Vec<ProjectedHistoryRow>,
+    rows: &mut Vec<StoredProjectedRow>,
+    first: u64,
     anchor: HistoryAnchor,
     cells: usize,
     wrapped: bool,
@@ -597,11 +717,7 @@ fn push_projected(
     if rows.len() == MAX_PROJECTED_ROWS {
         return None;
     }
-    rows.push(ProjectedHistoryRow {
-        anchor,
-        cells: cells as u16,
-        wrapped,
-    });
+    rows.push(StoredProjectedRow::new(anchor, first, cells, wrapped));
     Some(())
 }
 
