@@ -727,6 +727,27 @@ fn extract_selection_bounded<
     Ok((!text_limit.is_some_and(|limit| text.len() > limit)).then_some(text))
 }
 
+#[derive(Clone, Copy)]
+struct DisplayEraseWrapPolicy {
+    mode: u16,
+    cursor: usize,
+    full_display: bool,
+    protected: bool,
+}
+
+impl DisplayEraseWrapPolicy {
+    fn clear_row(self, row: usize, fully_erased: bool) -> bool {
+        match self.mode {
+            // Keep the established direct DECSED2 erase-result policy.
+            2 => fully_erased,
+            _ if self.full_display => !self.protected,
+            0 => row == self.cursor || !self.protected,
+            1 => row < self.cursor && !self.protected,
+            _ => false,
+        }
+    }
+}
+
 /// Single owner of an incremental parser, screen, modes, history and frame revisions.
 ///
 /// This initial profile preserves the Aether standalone terminal contract. It
@@ -746,6 +767,8 @@ pub struct Terminal {
     device_answers: bool,
     colors: Option<Arc<ColorState>>,
     color_revision: u64,
+    // Xterm's sticky DECSCA path selection, used only for ED0/ED1 wrap marks.
+    protected_display_wraps: bool,
     revision: u64,
     layout: u64,
     unsupported: u64,
@@ -1049,6 +1072,7 @@ impl Terminal {
             device_answers: false,
             colors: None,
             color_revision: 0,
+            protected_display_wraps: false,
             revision,
             layout: 1,
             unsupported: 0,
@@ -2681,8 +2705,24 @@ impl Terminal {
         }
     }
 
+    fn display_erase_wrap_policy(&self, mode: u16, selective: bool) -> DisplayEraseWrapPolicy {
+        let screen = &self.vt.screen;
+        let column = crate::cursor_report::hosted_cursor_column(screen);
+        DisplayEraseWrapPolicy {
+            mode,
+            cursor: screen.cursor_row,
+            full_display: mode == 2
+                || (mode == 0 && screen.cursor_row == 0 && column == 0)
+                || (mode == 1
+                    && screen.cursor_row + 1 == screen.grid.rows()
+                    && column + 1 == screen.grid.cols()),
+            protected: selective && self.protected_display_wraps,
+        }
+    }
+
     // Apply profile-specific screen operations after shared local dispatch.
     fn reset_terminal(&mut self) {
+        self.protected_display_wraps = false;
         let was_reversed = self.vt.protocol.modes().contains(&5);
         self.retire_mouse_reports();
         self.cancel_inline_upload();
@@ -2891,6 +2931,8 @@ impl Terminal {
                         let cursor = self.vt.screen.cursor_row;
                         match first {
                             0..=2 => {
+                                let wraps = self.display_erase_wrap_policy(first, selective);
+                                let mut fully_erased_display = wraps.full_display;
                                 for row in 0..rows {
                                     let span = match first {
                                         0 if row > cursor => Some((0, cols)),
@@ -2907,18 +2949,18 @@ impl Terminal {
                                     if let Some((start, end)) = span {
                                         let erased =
                                             self.vt.screen.erase_span(row, start, end, selective);
-                                        // A fully cleared physical row is no longer part of
-                                        // the logical line previously wrapped at its margin.
-                                        if matches!(erased.as_slice(), [change] if change.changed == (0..cols))
-                                        {
+                                        let fully_erased = matches!(erased.as_slice(), [change] if change.changed == (0..cols));
+                                        fully_erased_display &= fully_erased;
+                                        if wraps.clear_row(row, fully_erased) {
                                             self.vt.screen.grid.row_wrapped[row] = false;
-                                            // A shell's line editor redraws from its
-                                            // prompt with ED0. Clearing cells in place
-                                            // does not replace the physical source row.
                                         }
+                                        // Erasing in place retains the physical source row.
                                     }
                                 }
                                 self.vt.screen.pending_wrap = false;
+                                if selective && fully_erased_display {
+                                    self.protected_display_wraps = false;
+                                }
                             }
                             // XTerm extends ED and DECSED with saved-line erasure.
                             // Alternate applications cannot erase primary history.
@@ -3350,6 +3392,17 @@ impl Terminal {
             replies.push(reply, "reply limit");
             return Ok(());
         }
+        if matches!(event, Event::Csi { params, colon_flags, private_prefix: None, intermediates, final_byte: b'q', .. }
+            if intermediates == b"\"" && params.len() <= 1
+                && !colon_flags.iter().any(|colon| *colon)
+                && matches!(params.first().copied().unwrap_or(0), 0..=2))
+        {
+            self.protected_display_wraps = true;
+        } else if matches!(event, Event::Csi { private_prefix: None, intermediates, final_byte: b'p', .. }
+            if intermediates == b"!")
+        {
+            self.protected_display_wraps = false;
+        }
         // Reflect the effective hold only for the shared mode-query reducer;
         // do not sample the clock or touch the mode set on ordinary output.
         let sync_query = matches!(event, Event::Csi {
@@ -3401,6 +3454,21 @@ impl Terminal {
                     match effect {
                         Effect::Reply(bytes) => {
                             replies.push_owned(bytes, "reply limit");
+                        }
+                        Effect::CursorReposition { .. } => {
+                            if let Event::String {
+                                kind: StringKind::Dcs,
+                                payload,
+                                ..
+                            } = event
+                            {
+                                if let Some(body) = payload.strip_prefix(b"1$t") {
+                                    // This effect confirms the shared CIR restore succeeded.
+                                    self.protected_display_wraps =
+                                        body.split(|byte| *byte == b';').nth(4)
+                                            == Some(b"A".as_slice());
+                                }
+                            }
                         }
                         Effect::Bell => {
                             if let Some(window) = &mut self.window {

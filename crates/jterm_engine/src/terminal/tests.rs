@@ -465,7 +465,7 @@ fn cleared_screens_do_not_join_new_text_using_erased_soft_wraps() {
 }
 
 #[test]
-fn display_erase_resets_wrap_only_on_completely_erased_rows() {
+fn display_erase_cursor_row_wrap_policy_matches_clear_right_and_clear_left() {
     let mut terminal = Terminal::new(3, 4).unwrap();
     terminal.feed(b"123456789").unwrap();
     assert!(terminal.frame().unwrap().rows()[0].wrapped);
@@ -480,9 +480,10 @@ fn display_erase_resets_wrap_only_on_completely_erased_rows() {
     assert_eq!(frame.rows()[2].cells[0].character, 'o');
 
     terminal.feed(b"\x1b[1;2H\x1b[J").unwrap();
-    assert!(terminal.frame().unwrap().rows()[0].wrapped);
-    terminal.feed(b"\x1b[1;4H\x1b[1J").unwrap();
     assert!(!terminal.frame().unwrap().rows()[0].wrapped);
+    // Re-establish a continuation before ED1: its cursor row retains the mark.
+    terminal.feed(b"\x1b[HABCDE\x1b[1;4H\x1b[1J").unwrap();
+    assert!(terminal.frame().unwrap().rows()[0].wrapped);
 
     terminal
         .feed(b"\x1b[H1\x1b[1\"q2\x1b[0\"q345\x1b[H\x1b[?2J")
@@ -3454,4 +3455,174 @@ fn shifted_space_uses_modify_other_keys_two_without_reencoding_other_shift_text(
             assert_eq!(terminal.encode_key(" ", true, false, false).unwrap(), b" ");
         }
     }
+}
+
+#[test]
+fn display_erase_wrap_matrix_is_split_independent_and_keeps_cells_and_cursor_contracts() {
+    for (prefix, position, erase, expected, protected_only) in [
+        (
+            b"".as_slice(),
+            b"\x1b[2;3H".as_slice(),
+            b"\x1b[J".as_slice(),
+            [true, false, false, false],
+            false,
+        ),
+        (
+            b"",
+            b"\x1b[2;8H",
+            b"\x1b[1J",
+            [false, true, true, false],
+            false,
+        ),
+        (
+            b"",
+            b"\x1b[2;3H",
+            b"\x1b[?J",
+            [true, false, false, false],
+            false,
+        ),
+        (
+            b"\x1b[0\"q",
+            b"\x1b[2;3H",
+            b"\x1b[?J",
+            [true, false, true, false],
+            false,
+        ),
+        (
+            b"\x1b[0\"q",
+            b"\x1b[2;8H",
+            b"\x1b[?1J",
+            [true, true, true, false],
+            false,
+        ),
+        (
+            b"\x1b[1\"q",
+            b"\x1b[2;3H",
+            b"\x1b[?J",
+            [true, false, true, false],
+            true,
+        ),
+        (
+            b"\x1b[1\"q",
+            b"\x1b[2;8H",
+            b"\x1b[?1J",
+            [true, true, true, false],
+            true,
+        ),
+        (b"", b"\x1b[H", b"\x1b[J", [false; 4], false),
+        (b"", b"\x1b[4;8H", b"\x1b[1J", [false; 4], false),
+        (
+            b"\x1b[0\"q",
+            b"\x1b[H",
+            b"\x1b[?J",
+            [true, true, true, false],
+            false,
+        ),
+        (
+            b"\x1b[0\"q",
+            b"\x1b[4;8H",
+            b"\x1b[?1J",
+            [true, true, true, false],
+            false,
+        ),
+    ] {
+        for split in 0..=erase.len() {
+            let mut terminal = Terminal::new(4, 8).unwrap();
+            terminal.feed(prefix).unwrap();
+            terminal.feed(b"ABCDEFGHIJKLMNOPQRSTUVWXY").unwrap();
+            terminal.feed(position).unwrap();
+            let before = terminal.frame().unwrap();
+            terminal.feed(&erase[..split]).unwrap();
+            terminal.feed(&erase[split..]).unwrap();
+            let after = terminal.frame().unwrap();
+            assert_eq!(
+                after
+                    .rows()
+                    .iter()
+                    .map(|row| row.wrapped)
+                    .collect::<Vec<_>>(),
+                expected,
+                "{prefix:?} {position:?} {erase:?} split{split}"
+            );
+            assert_eq!(after.cursor(), before.cursor());
+            if protected_only {
+                for (before, after) in before.rows().iter().zip(after.rows()) {
+                    assert_eq!(before.cells, after.cells);
+                }
+            }
+            assert_eq!(terminal.history_rows(), 0);
+        }
+    }
+}
+
+#[test]
+fn selective_display_wrap_tracking_resets_only_on_the_verified_events() {
+    for (prefix, protected_path) in [
+        (b"".as_slice(), false),
+        (b"\x1b[0\"q", true),
+        (b"\x1b[0\"q\x1b[!p", false),
+        (b"\x1b[0\"q\x1bc", false),
+        (b"\x1b[0\"q\x1b[2J", true),
+        (b"\x1b[0\"q\x1b[?2J", false),
+        (b"\x1bP1$t1;1;1;@;A;@;0;2;@;BBBB\x1b\\", true),
+        (b"\x1b[0\"q\x1bP1$t1;1;1;@;@;@;0;2;@;BBBB\x1b\\", false),
+        (b"\x1b[0\"q\x1bP1$t99;1;1;@;@;@;0;2;@;BBBB\x1b\\", true),
+    ] {
+        let mut terminal = Terminal::new(4, 8).unwrap();
+        terminal.feed(prefix).unwrap();
+        terminal
+            .feed(b"ABCDEFGHIJKLMNOPQRSTUVWXY\x1b[2;3H\x1b[?J")
+            .unwrap();
+        let frame = terminal.frame().unwrap();
+        assert!(frame.rows()[0].wrapped);
+        assert!(!frame.rows()[1].wrapped);
+        assert_eq!(frame.rows()[2].wrapped, protected_path, "{prefix:?}");
+    }
+}
+
+#[test]
+fn invalid_decsca_does_not_select_or_retire_the_display_wrap_path() {
+    for invalid in [
+        b"\x1b[3\"q".as_slice(),
+        b"\x1b[0;9\"q",
+        b"\x1b[0:2\"q",
+        b"\x1b[?0\"q",
+        b"\x1b[0$\"q",
+    ] {
+        for enabled in [false, true] {
+            for split in 0..=invalid.len() {
+                let mut terminal = Terminal::new(4, 8).unwrap();
+                if enabled {
+                    terminal.feed(b"\x1b[0\"q").unwrap();
+                }
+                terminal.feed(&invalid[..split]).unwrap();
+                terminal.feed(&invalid[split..]).unwrap();
+                terminal
+                    .feed(b"ABCDEFGHIJKLMNOPQRSTUVWXY\x1b[2;3H\x1b[?J")
+                    .unwrap();
+                assert_eq!(
+                    terminal.frame().unwrap().rows()[2].wrapped,
+                    enabled,
+                    "{invalid:?} enabled{enabled} split{split}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn display_erase_redraw_copy_keeps_the_hard_boundary_without_replacing_source_rows() {
+    let mut terminal = Terminal::new(4, 8).unwrap();
+    terminal
+        .feed(b"ABCDEFGHI\x1b[1;2H\x1b[J\x1b[2;1HZ")
+        .unwrap();
+    terminal.feed(b"\x1b[4;1H\n\n").unwrap();
+    assert_eq!(
+        terminal
+            .history_page(0, 2)
+            .unwrap()
+            .selection_text(0, 0, 1, 1)
+            .unwrap(),
+        "A\nZ"
+    );
 }
