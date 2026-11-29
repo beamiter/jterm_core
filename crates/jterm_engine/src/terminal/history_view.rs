@@ -558,7 +558,6 @@ impl<'a> HistoryReader<'a> {
         }
         let cells = &mut self.projected;
         cells.clear();
-        cells.reserve(width);
         let mut underline: Vec<UnderlineColorRun> = Vec::new();
         let mut annotations = RowAnnotations::default();
         let mut index = (row.anchor.row - self.first) as usize;
@@ -578,6 +577,25 @@ impl<'a> HistoryReader<'a> {
                 let count = (width - cells.len()).min(source_end - source_start);
                 let target_start = cells.len();
                 let end = source_start + count;
+                if target_start == 0
+                    && count == width
+                    && source_annotations.is_none()
+                    && source_underline.is_empty()
+                {
+                    return HistoryCopyRow {
+                        row: Row {
+                            cells: Arc::from(&source[source_start..end]),
+                            wrapped: row.wrapped,
+                        },
+                        underline_colors: None,
+                        annotations: None,
+                        hyperlink_ids: None,
+                        synthetic_gap: None,
+                    };
+                }
+                if target_start == 0 {
+                    cells.reserve(width);
+                }
                 cells.extend_from_slice(&source[source_start..end]);
                 if let Some(source) = source_annotations {
                     annotations.append_columns_from(source, source_start..end, target_start);
@@ -607,6 +625,7 @@ impl<'a> HistoryReader<'a> {
                 index += 1;
                 continue;
             }
+            cells.reserve(width - cells.len());
             for (raw_column, &cell) in source
                 .iter()
                 .enumerate()
@@ -713,6 +732,34 @@ mod underline_projection_tests {
                 line
             })
             .collect()
+    }
+
+    #[test]
+    fn single_source_projection_keeps_cells_without_staging_a_copy() {
+        let cells: Vec<_> = "ABCDE"
+            .chars()
+            .map(|character| TerminalCell {
+                character,
+                hyperlink_id: crate::HyperlinkId::from_raw(7),
+                ..TerminalCell::default()
+            })
+            .collect();
+        let raw = VecDeque::from([ScrollbackLine::compress(&cells, false)]);
+        let layout = HistoryLayout::new(&raw, 10..11, 3);
+        let mut reader = HistoryReader::new(&raw, &layout);
+        let first = reader.read(ProjectedHistoryRow {
+            anchor: HistoryAnchor { row: 10, column: 1 },
+            cells: 3,
+            wrapped: true,
+        });
+        assert_eq!(first.row.cells.as_ref(), &cells[1..4]);
+        assert!(first.row.wrapped);
+        assert!(first.annotations.is_none());
+        assert!(first.underline_colors.is_none());
+        assert!(first.synthetic_gap.is_none());
+        assert_eq!(reader.projected.capacity(), 0);
+        reader.decoded.fill(TerminalCell::default());
+        assert_eq!(first.row.cells.as_ref(), &cells[1..4]);
     }
 
     #[test]
