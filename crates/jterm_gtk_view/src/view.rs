@@ -1724,6 +1724,21 @@ fn live_styles_share_tags_and_release_unused_colors() {
     assert_eq!((added.get(), removed.get()), (0, 0));
 
     terminal
+        .feed(b"\x1b[2;1H\x1b[2K\x1b[34mblue before swap\x1b[0m")
+        .unwrap();
+    paint(&terminal);
+    let blue = foreground_tag(1);
+    added.set(0);
+    removed.set(0);
+    terminal
+        .feed(b"\x1b[1;1H\x1b[2K\x1b[34mblue after swap\x1b[0m\x1b[2;1H\x1b[2K\x1b[31mred after swap\x1b[0m")
+        .unwrap();
+    paint(&terminal);
+    assert_eq!(foreground_tag(0), blue);
+    assert_eq!(foreground_tag(1), red);
+    assert_eq!((added.get(), removed.get()), (0, 0));
+
+    terminal
         .feed(b"\x1b[1;1H\x1b[2K\x1b[34mblue\x1b[0m")
         .unwrap();
     paint(&terminal);
@@ -2938,6 +2953,7 @@ impl Presentation {
     ) -> bool {
         let dense_context = self.tags.dense_context(&self.buffer, dense_view);
         let mut scratch = RowPaintScratch::default();
+        let mut retired = Vec::new();
         for index in indices {
             let Some(mut start) = self.buffer.iter_at_line(index as i32) else {
                 return false;
@@ -2956,8 +2972,15 @@ impl Presentation {
                 dense_context.as_ref(),
             );
             let replaced = std::mem::replace(&mut self.rows[index], painted);
-            self.tags.retire(&self.buffer, replaced.tags.into_iter());
+            if retired.is_empty() {
+                retired = replaced.tags;
+            } else {
+                retired.extend(replaced.tags);
+            }
         }
+        // A style removed from one row can reappear in a later dirty row.
+        // Keep the old references until all replacement rows have reused them.
+        self.tags.retire(&self.buffer, retired.into_iter());
         self.live = viewport.live_snapshot();
         true
     }
