@@ -1063,6 +1063,11 @@ fn dispatch_local_with_rendition(
                     let mode = first.unwrap_or(0);
                     if mode == 0 {
                         screen.pending_wrap = false;
+                        if hosted {
+                            // XTerm EL0 breaks the logical continuation even
+                            // when selective erase finds only protected cells.
+                            screen.grid.row_wrapped[screen.cursor_row] = false;
+                        }
                     }
                     if let Some(span) =
                         erase_line_span(mode, screen.cursor_col, screen.grid.row_len())
@@ -1091,6 +1096,10 @@ fn dispatch_local_with_rendition(
                     }
                 }
                 b'X' => {
+                    if hosted {
+                        // ECH shares xterm's ClearRight wrap-mark policy.
+                        screen.grid.row_wrapped[screen.cursor_row] = false;
+                    }
                     let end = screen
                         .cursor_col
                         .saturating_add(count)
