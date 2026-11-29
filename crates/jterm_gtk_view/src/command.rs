@@ -22,6 +22,7 @@ use crate::{
 };
 
 const FINISHED_HYPERLINK: &str = "jterm-finished-explicit-hyperlink";
+const FINISHED_FILE_REFERENCE_BLOCKED: &str = "jterm-finished-file-reference-blocked";
 const MAX_REFERENCE_DOCUMENT_CHARS: i32 = 256 * 1024;
 
 pub(crate) fn is_finished_text_view(view: &gtk4::TextView) -> bool {
@@ -54,6 +55,7 @@ pub struct FinishedTextView {
     colors: [(gtk4::TextTag, Option<usize>); 6],
     styles: Rc<DocumentStyles>,
     hyperlink_tag: gtk4::TextTag,
+    file_reference_blocked: gtk4::TextTag,
     links: Rc<RefCell<Vec<PresentedLink>>>,
     background_style: Rc<RefCell<Option<gtk4::CssProvider>>>,
 }
@@ -243,6 +245,10 @@ impl FinishedTextView {
         buffer.tag_table().add(&font_tag);
         let hyperlink_tag = gtk4::TextTag::builder().name(FINISHED_HYPERLINK).build();
         buffer.tag_table().add(&hyperlink_tag);
+        let file_reference_blocked = gtk4::TextTag::builder()
+            .name(FINISHED_FILE_REFERENCE_BLOCKED)
+            .build();
+        buffer.tag_table().add(&file_reference_blocked);
         let colors = [None, Some(2), Some(5), Some(8), Some(6), Some(6)]
             .map(|color| (gtk4::TextTag::builder().build(), color));
         for (tag, _) in &colors {
@@ -282,6 +288,7 @@ impl FinishedTextView {
                 blink_timer: RefCell::new(None),
             }),
             hyperlink_tag,
+            file_reference_blocked,
             links: Rc::new(RefCell::new(Vec::new())),
             background_style: Rc::new(RefCell::new(None)),
         };
@@ -400,6 +407,18 @@ impl FinishedTextView {
             })
             .collect();
         self.links.replace(links);
+        let mut offsets = (0, 0);
+        for range in &document.file_reference_blockers {
+            if let Some((start, end)) =
+                ordered_character_range(&document.text, range.clone(), &mut offsets)
+            {
+                buffer.apply_tag(
+                    &self.file_reference_blocked,
+                    &buffer.iter_at_offset(start),
+                    &buffer.iter_at_offset(end),
+                );
+            }
+        }
         let mut offsets = (0, 0);
         for span in &document.spans {
             let Some((start, end)) =
@@ -531,9 +550,14 @@ impl FinishedTextView {
 /// Locate ordinary text in a finished command or output. Explicit hyperlinks
 /// belong to the link handler even when their displayed label looks like a file.
 pub fn finished_text_at(view: &gtk4::TextView, x: f64, y: f64) -> Option<(String, usize)> {
-    let tag = view.buffer().tag_table().lookup(FINISHED_HYPERLINK)?;
+    let tags = view.buffer().tag_table();
+    let tag = tags.lookup(FINISHED_HYPERLINK)?;
     let iter = text_at_point(view, x, y)?;
-    if iter.has_tag(&tag) {
+    if iter.has_tag(&tag)
+        || tags
+            .lookup(FINISHED_FILE_REFERENCE_BLOCKED)
+            .is_some_and(|tag| iter.has_tag(&tag))
+    {
         return None;
     }
     document_offset(view, &iter)
@@ -786,6 +810,7 @@ mod tests {
         let mut inverse = ArchiveStyle::default();
         inverse.flags.set_inverse(true);
         let archive = ArchivedText {
+            file_reference_blockers: Vec::new(),
             text: "selection".to_owned(),
             spans: vec![ArchiveSpan {
                 bytes: 0..9,
@@ -817,6 +842,7 @@ mod tests {
         style.flags.set_dim(true);
         style.flags.set_inverse(true);
         let archive = ArchivedText {
+            file_reference_blockers: Vec::new(),
             text: "abc".to_owned(),
             spans: [Color::Default, Color::Indexed(196), Color::Rgb(77, 88, 99)]
                 .into_iter()
@@ -908,6 +934,7 @@ mod tests {
         let mut conceal = ArchiveStyle::default();
         conceal.flags.set_concealed(true);
         let archive = ArchivedText {
+            file_reference_blockers: Vec::new(),
             text: "ab".into(),
             spans: vec![
                 ArchiveSpan {
@@ -1064,6 +1091,32 @@ mod tests {
         )
         .expect("explicit hyperlink covering a path-like label");
         assert_eq!(link.target.as_ref(), URL);
+
+        let source = "./notes.md\n[x](<./docs/中文 手册.md>)";
+        let blocked_at = "./notes.md\n".len();
+        view.present_output(&ArchivedText {
+            text: source.into(),
+            file_reference_blockers: vec![blocked_at..source.len()],
+            ..ArchivedText::default()
+        });
+        while main.pending() {
+            main.iteration(false);
+        }
+        let hit = |offset| {
+            let rect = view.widget().iter_location(&buffer.iter_at_offset(offset));
+            let (x, y) = view.widget().buffer_to_window_coords(
+                gtk4::TextWindowType::Widget,
+                rect.x() + rect.width() / 2,
+                rect.y() + rect.height() / 2,
+            );
+            finished_text_at(view.widget(), x.into(), y.into())
+        };
+        assert_eq!(hit(3), Some((source.to_owned(), 3)));
+        assert!(hit(blocked_at as i32 + 12).is_none());
+        assert_eq!(
+            buffer.text(&buffer.start_iter(), &buffer.end_iter(), true),
+            source
+        );
         window.close();
     }
 }

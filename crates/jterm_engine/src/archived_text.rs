@@ -6,6 +6,7 @@ use unicode_width::UnicodeWidthStr;
 
 pub const MAX_ARCHIVE_SPANS: usize = 512;
 pub const MAX_ARCHIVE_LINKS: usize = 128;
+pub const MAX_ARCHIVE_FILE_REFERENCE_BLOCKERS: usize = 512;
 const MAX_ARCHIVE_LINK_BYTES: usize = 32 * 1024;
 
 /// The exact logical text presented by an archive view and the byte ranges
@@ -15,6 +16,9 @@ pub struct ArchivedText {
     pub text: String,
     pub spans: Vec<ArchiveSpan>,
     pub links: Vec<ArchiveLink>,
+    /// Logical byte ranges whose rendered text cannot authorize a file read.
+    /// These ranges have no effect on display, copying, or HTTP links.
+    pub file_reference_blockers: Vec<Range<usize>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

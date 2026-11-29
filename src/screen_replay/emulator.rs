@@ -585,10 +585,14 @@ impl Emulator {
     // ---- printing ------------------------------------------------------
 
     /// VTE's autowrap branch of `insert_char`.
-    fn autowrap_newline(&mut self) {
+    fn autowrap_newline(&mut self, early_wide: bool) {
+        let cols = self.cols;
         let screen = self.scr();
         screen.col = 0;
         let row = screen.cursor_row_mut();
+        row.uncertain_reference_margin = early_wide
+            && row.cells.len() == cols
+            && row.cells.last().is_some_and(|cell| cell.is_blank());
         row.wrapped = true;
         row.touched = true;
         self.cursor_down_with_scrolling(false);
@@ -613,7 +617,7 @@ impl Emulator {
         while !rest.is_empty() {
             if self.scr().col >= cols {
                 if self.autowrap {
-                    self.autowrap_newline();
+                    self.autowrap_newline(false);
                 } else {
                     // Without DECAWM every further character overwrites
                     // the last column, so only the final one survives.
@@ -663,9 +667,10 @@ impl Emulator {
         // A wide character cannot fit a one-column screen; print it narrow so
         // the cursor never passes `cols` (and `cols - width` cannot underflow).
         let width = width.min(cols);
-        if self.scr().col + width > cols {
+        let column = self.scr().col;
+        if column + width > cols {
             if self.autowrap {
-                self.autowrap_newline();
+                self.autowrap_newline(width == 2 && column < cols);
             } else {
                 self.scr().col = cols - width;
             }

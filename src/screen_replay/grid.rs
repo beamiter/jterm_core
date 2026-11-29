@@ -72,6 +72,7 @@ pub(super) struct Row {
     pub(super) cells: Vec<Cell>,
     pub(super) wrapped: bool,
     pub(super) touched: bool,
+    pub(super) uncertain_reference_margin: bool,
 }
 
 impl Row {

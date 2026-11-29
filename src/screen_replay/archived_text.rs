@@ -8,10 +8,11 @@ use super::{
 };
 use jterm_engine::archived_text::{
     is_literal_archive_unicode, ArchiveAnnotationBuilder, ArchiveLink, ArchiveSpan, ArchiveStyle,
-    ArchivedText,
+    ArchivedText, MAX_ARCHIVE_FILE_REFERENCE_BLOCKERS,
 };
 use jterm_engine::grid::{Color as GridColor, StyleFlags, UnderlineStyle};
 use std::{borrow::Cow, ops::Range};
+use unicode_width::UnicodeWidthChar;
 
 // The view retains a text buffer plus indexing and layout for each paragraph.
 // Charge empty paragraphs too, so a small newline flood cannot build an
@@ -73,7 +74,10 @@ pub fn project_finished_output(capture: &str, columns: usize) -> Option<Archived
         if replay.head_dropped {
             return None;
         }
-        project_literal_archive(&replay.to_ansi_with_budget(MAX_COMPLETED_CAPTURE_BYTES)?)
+        let mut archive =
+            project_literal_archive(&replay.to_ansi_with_budget(MAX_COMPLETED_CAPTURE_BYTES)?)?;
+        archive.file_reference_blockers = replay_file_reference_blockers(&replay, &archive.text);
+        Some(archive)
     })
 }
 
@@ -142,14 +146,76 @@ pub(super) fn project_replayed_output(capture: &str, size: (u16, u16)) -> (Archi
         }
     }
     let annotations = annotations.finish().unwrap_or_default();
+    let file_reference_blockers = replay_file_reference_blockers(&replay, &text);
     (
         ArchivedText {
             text,
             spans: annotations.spans,
             links: annotations.links,
+            file_reference_blockers,
         },
         clipped,
     )
+}
+
+fn replay_file_reference_blockers(replay: &Replay, text: &str) -> Vec<Range<usize>> {
+    let mut uncertain = replay.uncertain_file_reference_lines().peekable();
+    collect_file_reference_blockers(text, |index, _| {
+        let blocked = uncertain.peek() == Some(&index);
+        while uncertain.peek() == Some(&index) {
+            uncertain.next();
+        }
+        blocked
+    })
+}
+
+/// Older metadata retains the capture width and logical text, but may already
+/// include an erased wrap-edge blank. Keep unrelated legacy references openable.
+pub(super) fn legacy_file_reference_blockers(text: &str, columns: usize) -> Vec<Range<usize>> {
+    if columns < 2 {
+        return Vec::new();
+    }
+    collect_file_reference_blockers(text, |_, line| {
+        let mut column = 0;
+        let mut chars = line.chars().peekable();
+        while let Some(character) = chars.next() {
+            if character == '\t' {
+                column = ((column / 8 + 1) * 8).min(columns - 1);
+                continue;
+            }
+            let width = character.width().unwrap_or(0).min(2);
+            if column + width > columns {
+                column = 0;
+            }
+            if character == ' '
+                && column + 1 == columns
+                && chars.peek().is_some_and(|next| next.width() == Some(2))
+            {
+                return true;
+            }
+            column += width;
+        }
+        false
+    })
+}
+
+fn collect_file_reference_blockers(
+    text: &str,
+    mut blocked: impl FnMut(usize, &str) -> bool,
+) -> Vec<Range<usize>> {
+    let mut result = Vec::new();
+    let mut start = 0;
+    for (index, line) in text.split('\n').enumerate() {
+        let end = start + line.len();
+        if blocked(index, line) && start < end {
+            if result.len() == MAX_ARCHIVE_FILE_REFERENCE_BLOCKERS {
+                return vec![0..text.len()];
+            }
+            result.push(start..end);
+        }
+        start = end + 1;
+    }
+    result
 }
 
 fn archive_link(fields: &str) -> Option<(Option<&str>, &str)> {
@@ -494,6 +560,15 @@ pub fn filter_archived_output(
                 });
             }
         }
+        let start = document
+            .file_reference_blockers
+            .partition_point(|range| range.end <= source.start);
+        filtered.file_reference_blockers.extend(
+            document.file_reference_blockers[start..]
+                .iter()
+                .take_while(|range| range.start < source.end)
+                .filter_map(remap),
+        );
     }
     Ok(Some(filtered))
 }
@@ -501,6 +576,36 @@ pub fn filter_archived_output(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finished_replay_blocks_only_unproven_wrap_lines() {
+        let good = "   [x](<./docs/中文手册.md>)";
+        let written = "   [x](<./docs/中文 手册.md>)";
+        let edited = "\x1b[20G\x1b[X\r";
+        for (projection, notice) in [("", false), ("\x1b[2J\x1b[H", true)] {
+            let capture = format!(
+                "{projection}stale\r\x1b[K{good}\r\n{written}\r\n{edited}{good}\r\n./README.md"
+            );
+            let document =
+                crate::screen_replay::FinishedDocument::project_for_display(&capture, (20, 8));
+            assert_eq!(document.document.projection_notice().is_some(), notice);
+            let archive = document.document.archive;
+            let text = format!("{good}\n{written}\n{written}\n./README.md");
+            assert_eq!(archive.text, text);
+            assert_eq!(
+                archive.file_reference_blockers,
+                [good.len() + written.len() + 2..text.len() - "\n./README.md".len()]
+            );
+            let filtered = filter_archived_output(&archive, "中文 手册", false, true, false, 0)
+                .unwrap()
+                .unwrap();
+            assert_eq!(filtered.text, format!("{written}\n{written}"));
+            assert_eq!(
+                filtered.file_reference_blockers,
+                [written.len() + 1..filtered.text.len()]
+            );
+        }
+    }
 
     #[test]
     fn command_archive_keeps_shell_punctuation_and_requires_exact_text() {

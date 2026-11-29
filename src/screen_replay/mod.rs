@@ -326,6 +326,32 @@ impl Replay {
         })
     }
 
+    fn uncertain_file_reference_lines(&self) -> impl Iterator<Item = usize> + '_ {
+        let mut logical_line = 0;
+        self.painted_rows()
+            .enumerate()
+            .filter_map(move |(index, (row, _, continued))| {
+                if index == 0 {
+                    return None;
+                }
+                if !continued {
+                    logical_line += 1;
+                    return None;
+                }
+                let left = &self.rows[index - 1];
+                let starts_wide = row
+                    .cells
+                    .first()
+                    .is_some_and(|cell| cell.code & grid::WIDE != 0 && !cell.is_fragment());
+                (starts_wide
+                    && left.cells.len() == self.cols
+                    && left.cells.last().is_some_and(|cell| {
+                        cell.code == 0 || (left.uncertain_reference_margin && cell.is_blank())
+                    }))
+                .then_some(logical_line)
+            })
+    }
+
     fn painted_cells(
         row: &Row,
         end: usize,

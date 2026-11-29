@@ -1,7 +1,11 @@
 //! Immutable styled history attached to a finished-block record.
 
-use super::archived_text::{is_bounded_document_text, MAX_LINKS, MAX_SPANS};
-use jterm_engine::archived_text::{ArchiveLink, ArchiveSpan, ArchiveStyle, ArchivedText};
+use super::archived_text::{
+    is_bounded_document_text, legacy_file_reference_blockers, MAX_LINKS, MAX_SPANS,
+};
+use jterm_engine::archived_text::{
+    ArchiveLink, ArchiveSpan, ArchiveStyle, ArchivedText, MAX_ARCHIVE_FILE_REFERENCE_BLOCKERS,
+};
 use jterm_engine::command_blocks::ShellMarkerPosition;
 use jterm_engine::grid::{Color, StyleFlags, UnderlineStyle};
 use serde::{Deserialize, Serialize};
@@ -218,6 +222,12 @@ impl FinishedDocument {
             .saturating_add(archive.text.capacity())
             .saturating_add(
                 archive
+                    .file_reference_blockers
+                    .capacity()
+                    .saturating_mul(size_of::<Range<usize>>()),
+            )
+            .saturating_add(
+                archive
                     .spans
                     .capacity()
                     .saturating_mul(size_of::<ArchiveSpan>()),
@@ -318,6 +328,7 @@ impl<'a> FinishedHistoryFrame<'a> {
             presentation_reduced: false,
             spans: Vec::new(),
             links: Vec::new(),
+            file_reference_blockers: None,
         };
         match serde_json::to_vec(&metadata) {
             Ok(metadata) => attach_metadata(SOURCE_ONLY_VERSION, &metadata, record),
@@ -350,6 +361,8 @@ struct MetadataV1 {
     presentation_reduced: bool,
     spans: Vec<SpanV1>,
     links: Vec<(Range<usize>, String)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    file_reference_blockers: Option<Vec<Range<usize>>>,
 }
 
 fn read_execution_source<'de, D>(
@@ -400,6 +413,7 @@ impl MetadataV1 {
                 .iter()
                 .map(|link| (link.bytes.clone(), link.target.clone()))
                 .collect(),
+            file_reference_blockers: Some(archive.file_reference_blockers.clone()),
         };
         let bytes = serde_json::to_vec(&metadata).ok()?;
         (bytes.len() <= MAX_METADATA_BYTES).then_some(bytes)
@@ -415,6 +429,7 @@ impl MetadataV1 {
             presentation_reduced,
             spans,
             links,
+            file_reference_blockers,
         } = serde_json::from_slice(metadata).ok()?;
         if capture_size.is_some_and(|(cols, rows)| cols == 0 || rows == 0)
             || spans.len() > MAX_SPANS
@@ -432,6 +447,11 @@ impl MetadataV1 {
                 .into_iter()
                 .map(|(bytes, target)| ArchiveLink { bytes, target })
                 .collect(),
+            file_reference_blockers: file_reference_blockers.unwrap_or_else(|| {
+                capture_size.map_or_else(Vec::new, |(columns, _)| {
+                    legacy_file_reference_blockers(plain, usize::from(columns))
+                })
+            }),
         };
         valid_document(&archive).then_some(FinishedDocument {
             archive,
@@ -446,8 +466,10 @@ fn valid_document(archive: &ArchivedText) -> bool {
     is_bounded_document_text(&archive.text)
         && archive.spans.len() <= MAX_SPANS
         && archive.links.len() <= MAX_LINKS
+        && archive.file_reference_blockers.len() <= MAX_ARCHIVE_FILE_REFERENCE_BLOCKERS
         && valid_ranges(&archive.text, archive.spans.iter().map(|span| &span.bytes))
         && valid_ranges(&archive.text, archive.links.iter().map(|link| &link.bytes))
+        && valid_ranges(&archive.text, archive.file_reference_blockers.iter())
         && archive
             .links
             .iter()
@@ -557,6 +579,50 @@ fn decode_color(value: u32) -> Option<Color> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_reference_proof_round_trips_and_legacy_blocks_only_visible_width_seams() {
+        let reference = "   [x](<./docs/中文手册.md>)";
+        let capture = format!("./README.md\r\n\x1b[20G\x1b[X\r{reference}");
+        let document = FinishedDocument::capture(&capture, (20, 3)).unwrap();
+        let text = &document.archive.text;
+        let frame = document.attach(text, b"legacy record");
+        let restored = FinishedHistoryFrame::read(&frame).document(text).unwrap();
+        assert_eq!(restored, document);
+        assert_eq!(
+            document.archive.file_reference_blockers,
+            ["./README.md\n".len()..text.len()]
+        );
+
+        let mut metadata: serde_json::Value =
+            serde_json::from_slice(&MetadataV1::encode(&document).unwrap()).unwrap();
+        metadata
+            .as_object_mut()
+            .unwrap()
+            .remove("file_reference_blockers");
+        let old = MetadataV1::decode(&serde_json::to_vec(&metadata).unwrap(), text).unwrap();
+        assert_eq!(
+            old.archive.file_reference_blockers,
+            document.archive.file_reference_blockers
+        );
+        assert!(!old
+            .archive
+            .file_reference_blockers
+            .iter()
+            .any(|range| range.contains(&0)));
+        assert_eq!(
+            crate::link::document_local_reference_at(&old.archive.text, 4).as_deref(),
+            Some("./README.md")
+        );
+
+        let literal = FinishedDocument::capture(text, (20, 3)).unwrap();
+        assert!(literal.archive.file_reference_blockers.is_empty());
+        let frame = literal.attach(text, b"legacy record");
+        assert_eq!(
+            FinishedHistoryFrame::read(&frame).document(text),
+            Some(literal)
+        );
+    }
 
     #[test]
     fn finished_replay_round_trips_extra_styles_and_its_notice() {
