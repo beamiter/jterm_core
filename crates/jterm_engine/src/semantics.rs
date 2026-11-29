@@ -639,7 +639,12 @@ fn dispatch_local_with_rendition(
                     protocol.sgr_stack.push(screen, params);
                 } else if hosted || params.is_empty() {
                     // XTerm pops one entry regardless of scalar parameters.
-                    if let Some(color) = protocol.sgr_stack.pop(screen) {
+                    let color = if hosted {
+                        protocol.sgr_stack.pop_hosted(screen)
+                    } else {
+                        protocol.sgr_stack.pop(screen)
+                    };
+                    if let Some(color) = color {
                         effects.push(Effect::GlobalBackground(color));
                     }
                 }
@@ -1604,12 +1609,21 @@ fn handle_sgr_background(
         return;
     }
 
+    let hosted = matches!(&semicolon_colors, SemicolonColorPolicy::Hosted(_));
     let mut i = 0;
     while i < params.len() {
         let param = params[i];
         let group_end = sgr_group_end(params, colon_flags, i);
         let mut next = group_end;
         let background = match param {
+            4 if hosted && group_end == i + 1 => {
+                rendition.flags.set_basic_underline_component(false, true);
+                None
+            }
+            21 if hosted && group_end == i + 1 => {
+                rendition.flags.set_basic_underline_component(true, true);
+                None
+            }
             4 => {
                 let style = params
                     .get(i + 1)
@@ -1993,9 +2007,11 @@ fn decrqss_sgr_payload(screen: &ScreenState, underline_color: Option<Color>) -> 
     if screen.current_flags.italic() {
         params.push("3".into());
     }
+    if screen.current_flags.single_underline() {
+        params.push("4".into());
+    }
     match screen.current_flags.underline() {
-        UnderlineStyle::None => {}
-        UnderlineStyle::Single => params.push("4".into()),
+        UnderlineStyle::None | UnderlineStyle::Single => {}
         UnderlineStyle::Double => params.push("21".into()),
         UnderlineStyle::Curly => params.push("4:3".into()),
         UnderlineStyle::Dotted => params.push("4:4".into()),

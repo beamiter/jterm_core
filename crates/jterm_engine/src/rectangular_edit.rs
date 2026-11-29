@@ -237,8 +237,11 @@ pub(crate) fn report_rectangular_sgr(
             reply.push_str(";1");
         }
         let underline = flags.underline();
+        if flags.single_underline() {
+            reply.push_str(";4");
+        }
         match underline {
-            UnderlineStyle::Single => reply.push_str(";4"),
+            UnderlineStyle::Single => {}
             UnderlineStyle::Curly => reply.push_str(";4:3"),
             UnderlineStyle::Dotted => reply.push_str(";4:4"),
             UnderlineStyle::Dashed => reply.push_str(";4:5"),

@@ -47,6 +47,12 @@ impl SgrStack {
         });
     }
     pub(crate) fn pop(&mut self, screen: &mut ScreenState) -> Option<Color> {
+        self.pop_profile(screen, false)
+    }
+    pub(crate) fn pop_hosted(&mut self, screen: &mut ScreenState) -> Option<Color> {
+        self.pop_profile(screen, true)
+    }
+    fn pop_profile(&mut self, screen: &mut ScreenState, hosted: bool) -> Option<Color> {
         if self.overflow != 0 {
             self.overflow -= 1;
             return None;
@@ -63,8 +69,30 @@ impl SgrStack {
         if has(3) {
             flags.set_italic(saved.flags.italic());
         }
-        if has(4) || has(21) {
-            flags.set_underline(saved.flags.underline());
+        if !hosted {
+            if has(4) || has(21) {
+                flags.set_underline(saved.flags.underline());
+            }
+        } else if has(4) && has(21) {
+            flags.copy_underline(saved.flags);
+        } else {
+            if has(4) {
+                use crate::grid::UnderlineStyle;
+                if matches!(
+                    saved.flags.underline(),
+                    UnderlineStyle::Curly | UnderlineStyle::Dotted | UnderlineStyle::Dashed
+                ) || matches!(
+                    flags.underline(),
+                    UnderlineStyle::Curly | UnderlineStyle::Dotted | UnderlineStyle::Dashed
+                ) {
+                    flags.copy_underline(saved.flags);
+                } else {
+                    flags.set_basic_underline_component(false, saved.flags.single_underline());
+                }
+            }
+            if has(21) {
+                flags.set_basic_underline_component(true, saved.flags.double_underline());
+            }
         }
         if has(5) {
             flags.set_blink(saved.flags.blink());
@@ -138,4 +166,23 @@ mod tests {
         }
         assert!(stack.frames.is_empty());
     }
+}
+
+#[cfg(test)]
+#[test]
+fn native_masked_underline_pop_retains_its_original_whole_style_policy() {
+    let mut screen = ScreenState::new(2, 8);
+    screen
+        .current_flags
+        .set_underline(crate::grid::UnderlineStyle::Single);
+    let mut stack = SgrStack::default();
+    stack.push(&screen, &[21]);
+    screen
+        .current_flags
+        .set_underline(crate::grid::UnderlineStyle::None);
+    stack.pop(&mut screen);
+    assert_eq!(
+        screen.current_flags.underline(),
+        crate::grid::UnderlineStyle::Single
+    );
 }

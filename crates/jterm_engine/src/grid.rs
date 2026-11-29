@@ -1856,7 +1856,7 @@ pub enum UnderlineStyle {
 /// Layout:
 ///   bit 0: bold
 ///   bit 1: italic
-///   bit 2-4: underline style (3 bits, 0-5)
+///   bit 2-4: underline style (0-5; private 6 retains both basic underline bits)
 ///   bit 5: inverse
 ///   bit 6: dim
 ///   bit 7: blink
@@ -1891,6 +1891,8 @@ const BOLD_BIT: u16 = 1 << 0;
 const ITALIC_BIT: u16 = 1 << 1;
 const UNDERLINE_SHIFT: u32 = 2;
 const UNDERLINE_MASK: u16 = 0b111 << 2;
+const COMBINED_UNDERLINE_VALUE: u16 = 6;
+const COMBINED_UNDERLINE: u16 = COMBINED_UNDERLINE_VALUE << UNDERLINE_SHIFT;
 const INVERSE_BIT: u16 = 1 << 5;
 const DIM_BIT: u16 = 1 << 6;
 const BLINK_BIT: u16 = 1 << 7;
@@ -1992,7 +1994,15 @@ impl StyleFlags {
         if (self.0 ^ other.0) & UNDERLINE_MASK == 0 {
             mask |= UNDERLINE_MASK;
         }
-        Self(self.0 & other.0 & mask)
+        let combined_common = match (self.0 & UNDERLINE_MASK, other.0 & UNDERLINE_MASK) {
+            (COMBINED_UNDERLINE, raw) | (raw, COMBINED_UNDERLINE)
+                if raw == 1 << UNDERLINE_SHIFT || raw == 2 << UNDERLINE_SHIFT =>
+            {
+                raw
+            }
+            _ => 0,
+        };
+        Self((self.0 & other.0 & mask) | combined_common)
     }
 
     /// Remove attributes that describe the contents of one cell.
@@ -2040,12 +2050,65 @@ impl StyleFlags {
     pub fn underline(&self) -> UnderlineStyle {
         match (self.0 & UNDERLINE_MASK) >> UNDERLINE_SHIFT {
             1 => UnderlineStyle::Single,
-            2 => UnderlineStyle::Double,
+            2 | COMBINED_UNDERLINE_VALUE => UnderlineStyle::Double,
             3 => UnderlineStyle::Curly,
             4 => UnderlineStyle::Dotted,
             5 => UnderlineStyle::Dashed,
             _ => UnderlineStyle::None,
         }
+    }
+    pub(crate) fn single_underline(self) -> bool {
+        matches!(
+            (self.0 & UNDERLINE_MASK) >> UNDERLINE_SHIFT,
+            1 | COMBINED_UNDERLINE_VALUE
+        )
+    }
+    pub(crate) fn double_underline(self) -> bool {
+        matches!(
+            (self.0 & UNDERLINE_MASK) >> UNDERLINE_SHIFT,
+            2 | COMBINED_UNDERLINE_VALUE
+        )
+    }
+    pub(crate) fn copy_underline(&mut self, source: Self) {
+        self.0 = (self.0 & !UNDERLINE_MASK) | (source.0 & UNDERLINE_MASK);
+    }
+    pub(crate) fn set_basic_underline_component(&mut self, double: bool, enabled: bool) {
+        let style = self.underline();
+        if matches!(
+            style,
+            UnderlineStyle::Curly | UnderlineStyle::Dotted | UnderlineStyle::Dashed
+        ) {
+            if double && !enabled {
+                return;
+            }
+            self.set_underline(if enabled {
+                if double {
+                    UnderlineStyle::Double
+                } else {
+                    UnderlineStyle::Single
+                }
+            } else {
+                UnderlineStyle::None
+            });
+            return;
+        }
+        let single = if double {
+            self.single_underline()
+        } else {
+            enabled
+        };
+        let double = if double {
+            enabled
+        } else {
+            self.double_underline()
+        };
+        let raw = match (single, double) {
+            (false, false) => 0,
+            (true, false) => 1,
+            (false, true) => 2,
+            (true, true) => COMBINED_UNDERLINE_VALUE,
+        };
+        self.0 = (self.0 & !UNDERLINE_MASK) | (raw << UNDERLINE_SHIFT);
     }
     #[inline(always)]
     pub fn inverse(&self) -> bool {
@@ -3562,7 +3625,7 @@ impl ScrollbackLine {
     fn encode_flags(flags: &StyleFlags) -> u8 {
         let bits = flags.0;
         let underline = bits & UNDERLINE_MASK;
-        let underline = if underline <= 5 << UNDERLINE_SHIFT {
+        let underline = if underline <= COMBINED_UNDERLINE {
             underline
         } else {
             0
@@ -3576,7 +3639,7 @@ impl ScrollbackLine {
     fn decode_flags(f: u8) -> StyleFlags {
         let bits = u16::from(f);
         let underline = bits & UNDERLINE_MASK;
-        let underline = if underline <= 5 << UNDERLINE_SHIFT {
+        let underline = if underline <= COMBINED_UNDERLINE {
             underline
         } else {
             0
@@ -4891,6 +4954,10 @@ mod decoder_parity {
                 5 => UnderlineStyle::Dashed,
                 _ => UnderlineStyle::None,
             });
+            if (byte >> 2) & 7 == COMBINED_UNDERLINE_VALUE as u8 {
+                expected.set_basic_underline_component(false, true);
+                expected.set_basic_underline_component(true, true);
+            }
             expected.set_inverse(byte & 32 != 0);
             expected.set_dim(byte & 64 != 0);
             expected.set_strikethrough(byte & 128 != 0);
@@ -5730,4 +5797,44 @@ mod rectangular_shift_tests {
         assert!(grid[1][2..6].iter().all(|cell| cell.character == ' '));
         assert!(grid[3][2..6].iter().all(|cell| cell.character == ' '));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn combined_basic_underline_round_trips_archives_without_margin_gap_aliasing() {
+    let mut flags = StyleFlags::default();
+    flags.set_basic_underline_component(false, true);
+    flags.set_basic_underline_component(true, true);
+    assert_eq!(flags.underline(), UnderlineStyle::Double);
+    assert!(flags.single_underline() && flags.double_underline());
+    let cells: Vec<_> = "combined underline archive"
+        .chars()
+        .map(|character| TerminalCell {
+            character,
+            flags,
+            ..TerminalCell::default()
+        })
+        .collect();
+    for compact in [false, true] {
+        let mut archive = ScrollbackLine::compress_with_policy(&cells, true, true, None, compact);
+        assert_eq!(archive.synthetic_margin_gap(), None);
+        assert_eq!(archive.decompress(), cells);
+        assert_eq!(archive.decode_search_row(80, 4096), Some(cells.clone()));
+        let mut visited = Vec::new();
+        archive.visit_search_cells(|_, cell| visited.push(cell));
+        assert_eq!(visited, cells);
+        archive.set_synthetic_margin_gap(true);
+        assert_eq!(archive.synthetic_margin_gap(), Some(cells.len() - 1));
+        assert_eq!(archive.decompress(), cells);
+        archive.set_synthetic_margin_gap(false);
+        assert_eq!(archive.synthetic_margin_gap(), None);
+    }
+    assert_eq!(
+        ScrollbackLine::decode_flags(COMBINED_UNDERLINE as u8),
+        flags
+    );
+    assert_eq!(
+        ScrollbackLine::decode_flags(7 << 2).underline(),
+        UnderlineStyle::None
+    );
 }
