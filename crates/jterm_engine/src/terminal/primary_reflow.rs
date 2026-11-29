@@ -186,10 +186,26 @@ impl Terminal {
         let current = current.in_viewport(&grid, current_place, archived);
         let saved = saved_place.map(|(saved, place)| saved.in_viewport(&grid, place, archived));
 
-        // Reuse the established margins, tabs and alternate-grid resize.
-        self.vt.screen.resize_geometry(rows, columns, 0, || {
-            RowSources::allocate(&mut self.row_sources)
-        });
+        // The visible alternate remains physical even while its hidden primary
+        // document is reflowed. Retire rows above a clipped alternate cursor.
+        let discard_top = self
+            .vt
+            .screen
+            .alternate_discard_top_for_resize(rows, columns);
+        if hidden {
+            self.invalidate_active_clipped_sources(columns, discard_top);
+        }
+        if discard_top != 0 {
+            self.vt
+                .screen
+                .resize_alternate_discarding_top(rows, columns, discard_top, || {
+                    RowSources::allocate(&mut self.row_sources)
+                });
+        } else {
+            self.vt.screen.resize_geometry(rows, columns, 0, || {
+                RowSources::allocate(&mut self.row_sources)
+            });
+        }
         if hidden {
             self.vt.screen.alt_grid = grid;
             self.vt.screen.alt_cursor_row = current.row;

@@ -130,6 +130,14 @@ impl Terminal {
     }
 
     pub(super) fn invalidate_clipped_sources(&mut self, columns: usize, transfer: usize) {
+        self.invalidate_resize_sources(columns, transfer, true);
+    }
+
+    pub(super) fn invalidate_active_clipped_sources(&mut self, columns: usize, transfer: usize) {
+        self.invalidate_resize_sources(columns, transfer, false);
+    }
+
+    fn invalidate_resize_sources(&mut self, columns: usize, transfer: usize, include_hidden: bool) {
         let sources = &mut self.row_sources;
         if sources.is_none() || columns >= self.vt.screen.grid.cols() {
             return;
@@ -137,7 +145,10 @@ impl Terminal {
         for (grid, start) in [
             (&mut self.vt.screen.grid, transfer),
             (&mut self.vt.screen.alt_grid, 0),
-        ] {
+        ]
+        .into_iter()
+        .take(if include_hidden { 2 } else { 1 })
+        {
             for row in start..grid.rows() {
                 let clipped = grid[row][columns..]
                     .iter()

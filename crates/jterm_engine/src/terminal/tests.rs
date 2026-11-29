@@ -3676,3 +3676,40 @@ fn hosted_alternate_clear_preserves_both_grid_identity_domains() {
     assert_eq!(terminal.vt.screen.grid.row_ids(), alternate);
     assert_eq!(terminal.vt.screen.alt_grid.row_ids(), primary);
 }
+
+#[test]
+fn alternate_combined_resize_preserves_uncut_sources_and_renews_clipped_sources() {
+    for reflow in [false, true] {
+        for clipped in [false, true] {
+            let mut terminal = Terminal::new(4, 8).unwrap();
+            terminal.track_transcript_rows();
+            if reflow {
+                terminal.enable_primary_reflow();
+            }
+            let (third, fourth) = if clipped {
+                ("CCCC3333", "DDDD4444")
+            } else {
+                ("C", "D")
+            };
+            terminal
+                .feed(format!("\x1b[?1049h\x1b[3;1H{third}\x1b[4;1H{fourth}\x1b[4;2H").as_bytes())
+                .unwrap();
+            let active = terminal.vt.screen.grid.row_ids().to_vec();
+            let hidden = terminal.vt.screen.alt_grid.row_ids().to_vec();
+            terminal.resize(2, 6).unwrap();
+            let next = terminal.vt.screen.grid.row_ids();
+            for index in 0..2 {
+                assert!(next[index].is_tracked());
+                if clipped {
+                    assert_ne!(next[index], active[index + 2]);
+                } else {
+                    assert_eq!(next[index], active[index + 2]);
+                }
+                assert!(!terminal.vt.screen.alt_grid.row_ids().contains(&next[index]));
+            }
+            if !reflow {
+                assert_eq!(terminal.vt.screen.alt_grid.row_ids(), &hidden[..2]);
+            }
+        }
+    }
+}
