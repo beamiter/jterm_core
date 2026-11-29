@@ -10,9 +10,11 @@ import tempfile
 import time
 
 from native import (
-    Atspi, accessible_text, first_named, live_line_visible, prepare_split_line,
+    Atspi, accessible_text, copy_fullscreen_word, first_named, live_line_visible, prepare_split_line,
     split_line_visible, start_accessibility, wait_for,
 )
+
+from fullscreen_apps import exercise_fullscreen_apps
 
 OUTPUT_WIDTH = 1280
 OUTPUT_HEIGHT = 900
@@ -52,6 +54,32 @@ def exercise(args, process, root, env, ime, control, pointer_client, spawn):
         wait_for("the widened Wayland pane shows the complete line",
                  lambda: live_line_visible(process.pid, line))
         print(f"{app} Wayland split reflow passed at scale {args.scale}", flush=True)
+    if args.fullscreen_apps:
+        def press(combo):
+            *modifiers, name = combo.split("+")
+            sequence = []
+            for modifier in modifiers:
+                sequence.extend(("-M", modifier))
+            sequence.extend(("-k", name))
+            for modifier in reversed(modifiers):
+                sequence.extend(("-m", modifier))
+            key(*sequence)
+
+        def copy_word(word):
+            def double_click(x, y):
+                width, height = OUTPUT_WIDTH // args.scale, OUTPUT_HEIGHT // args.scale
+                trace = (root / f"{app}.log").read_text(errors="replace")
+                geometry = re.findall(rf"set_window_geometry\((\d+), (\d+), {width}, {height}\)", trace)
+                assert geometry, "expected mapped Sway window geometry"
+                origin_x, origin_y = map(int, geometry[-1])
+                position = f"{x - origin_x} {y - origin_y} {width} {height}\n"
+                run = subprocess.run([pointer_client], env=env, input=("move " + position
+                                     + ("click " + position) * 2).encode(), capture_output=True, timeout=5)
+                assert run.returncode == 0 and run.stdout.splitlines().count(b"done") == 3, run
+
+            copy_fullscreen_word(screen, word, double_click, lambda: press("ctrl+shift+c"), clipboard)
+
+        exercise_fullscreen_apps(root, command, key, press, lambda: accessible_text(screen()), copy_word, wait_for)
     witness = "waylandcopywitness"
     receipt = root / "pty-receipt"
     keyboard_flags = 26 if args.keyboard_events else 1 if args.keyboard_disambiguation else 0
@@ -298,6 +326,8 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--ime-client", type=Path, required=True)
     parser.add_argument("--pointer-client", type=Path)
+    parser.add_argument("--fullscreen-apps", action="store_true",
+                        help="exercise real fullscreen programs and system clipboard in an ordinary pane")
     parser.add_argument("--shared-runtime", action="store_true")
     pane = parser.add_mutually_exclusive_group()
     pane.add_argument("--ordinary-pane", action="store_true", help="use the normal startup terminal")
@@ -313,7 +343,10 @@ def main():
     parser.add_argument("--wtype", default="wtype")
     parser.add_argument("--compositor-libraries", type=Path)
     parser.add_argument("--scale", type=int, choices=(1, 2), default=1, help="private Wayland output scale")
-    run(parser.parse_args())
+    args = parser.parse_args()
+    if args.fullscreen_apps and not (args.ordinary_pane and args.pointer_client):
+        parser.error("--fullscreen-apps requires --ordinary-pane and --pointer-client")
+    run(args)
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@ use crate::terminal::{self, Attachment, CursorShape, RgbColor, SessionStatus, Wi
 use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
 use std::{fmt, num::NonZeroU64};
 
-pub use crate::terminal::{MAX_CELLS, MAX_COLUMNS, MAX_ROWS};
+pub use crate::terminal::{Screen, MAX_CELLS, MAX_COLUMNS, MAX_ROWS};
 pub const VERSION: u8 = 4;
 pub const IMAGE_VERSION: u8 = 5;
 pub const ROW_MOVE_VERSION: u8 = 6;
@@ -211,13 +211,6 @@ impl<'de> Deserialize<'de> for Counter {
         }
         deserializer.deserialize_str(Visitor)
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Screen {
-    Primary,
-    Alternate,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]

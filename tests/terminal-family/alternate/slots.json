@@ -1,0 +1,11 @@
+[
+  {"id": "inactive-reset", "write": "\u001bc\u001b[3;6H\u001b[?1049l", "cpr": [1, 1]},
+  {"id": "restore-after-normal-return", "write": "\u001bc\u001b[1;2H\u001b7\u001b[2;5H\u001b[?1049h\u001b[?1049l\u001b[3;6H\u001b8", "cpr": [2, 5]},
+  {"id": "repeat-1049-alt-slot", "write": "\u001bc\u001b[2;5H\u001b[?1049h\u001b[3;3HA\u001b[?1049h\u001b[1;1H\u001b8", "cpr": [3, 4]},
+  {"id": "repeat-1049-primary-slot", "write": "\u001b[?1049l", "cpr": [2, 5]},
+  {"id": "47-enter-primary-later-1049-exit", "write": "\u001bc\u001b[2;3H\u001b7\u001b[?47h\u001b[3;4H\u001b[?1049h\u001b[?1049l", "cpr": [2, 3]},
+  {"id": "margins-origin-entry", "write": "\u001bc\u001b[?69h\u001b[3;6s\u001b[2;6r\u001b[?6h\u001b[2;3H\u001b[?1049h", "cpr": [2, 3]},
+  {"id": "margins-origin-exit", "write": "\u001b[1;1H\u001b[?1049l", "cpr": [2, 3]},
+  {"id": "last-column-1049-restore", "write": "\u001bc\u001b[2;39H界\u001b[?1049h\u001b[?1049l", "cpr": [2, 40]},
+  {"id": "last-column-next-write", "write": "B", "cpr": [3, 2]}
+]

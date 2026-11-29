@@ -22,6 +22,7 @@ pub fn from_engine(frame: &CellFrame, session: &str, epoch: u32) -> Result<WireF
         epoch,
         revision,
         layout,
+        screen: Some(frame.stamp().screen.into()),
         cols: frame.cols(),
         rows: (0..frame.rows().len())
             .map(|index| wire_row(frame, index, colors))
@@ -36,6 +37,15 @@ pub fn from_engine(frame: &CellFrame, session: &str, epoch: u32) -> Result<WireF
         pending_wrap: frame.cursor().pending_wrap,
     })
 }
+impl From<jterm_engine::frame::Screen> for protocol::Screen {
+    fn from(screen: jterm_engine::frame::Screen) -> Self {
+        match screen {
+            jterm_engine::frame::Screen::Primary => Self::Primary,
+            jterm_engine::frame::Screen::Alternate => Self::Alternate,
+        }
+    }
+}
+
 pub fn cursor_shape(shape: CursorShape) -> WireCursorShape {
     match shape {
         CursorShape::Block => WireCursorShape::Block,
@@ -343,6 +353,7 @@ pub fn update(
                     base_revision: revision(base.stamp().revision)?,
                     revision: revision(next.revision)?,
                     layout: u32::try_from(next.layout).map_err(|_| "layout exhausted")?,
+                    screen: Some(next.screen.into()),
                     cursor_row: cursor.row,
                     cursor_col: cursor.col,
                     cursor_visible: cursor.visible,
@@ -387,6 +398,31 @@ pub(crate) fn revision(value: u64) -> Result<u32, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn v3_marks_screen_transitions_and_reads_older_unstamped_updates() {
+        let mut term = jterm_engine::terminal::Terminal::new(3, 8).unwrap();
+        let mut previous = None;
+        for (bytes, screen, kind) in [
+            (&b"P"[..], "primary", "snapshot"),
+            (b"1", "primary", "delta"),
+            (b"\x1b[?1049hA", "alternate", "snapshot"),
+            (b"2", "alternate", "delta"),
+            (b"\x1b[?1049l", "primary", "snapshot"),
+        ] {
+            term.feed(bytes).unwrap();
+            let current = term.frame().unwrap();
+            let projected = update(previous.as_ref(), &current, "pane", 1).unwrap();
+            let mut json = serde_json::to_value(&projected).unwrap();
+            assert_eq!(json["kind"], kind);
+            assert_eq!(json["frame"]["screen"], screen);
+            assert_eq!(json["frame"]["layout"], 1);
+            json["frame"].as_object_mut().unwrap().remove("screen");
+            let legacy: Update = serde_json::from_value(json.clone()).unwrap();
+            assert_eq!(serde_json::to_value(legacy).unwrap(), json);
+            previous = Some(current);
+        }
+    }
 
     #[test]
     fn reverse_screen_reprojects_wire_rows_without_changing_cell_rendition() {

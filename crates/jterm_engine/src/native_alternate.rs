@@ -4,6 +4,7 @@
 use crate::colors::DynamicColorState;
 use crate::grid::Color;
 use crate::hyperlink::HyperlinkId;
+use crate::mode_mutation::NativeModeProfile;
 use crate::protocol_state::ProtocolState;
 use crate::screen::{AlternateRestorePolicy, ScreenState};
 use std::ops::Range;
@@ -30,6 +31,8 @@ pub enum NativeAlternateHook {
     OwnershipChanged {
         entering: bool,
     },
+    /// The active alternate grid was cleared. This also covers a repeated
+    /// 1049 set and a 1047 reset, before swapping back to primary.
     EntryCleared {
         rows: Range<usize>,
     },
@@ -177,6 +180,175 @@ pub fn leave_frost(host: &mut impl FrostAlternateHost, mode: u16) -> bool {
         rows: exit.dirty_rows,
     });
     true
+}
+
+/// Apply one Ember DEC 47/1047/1049 parameter using the shared xterm clear
+/// and cursor rules. The return value reports an actual buffer switch; a
+/// repeated 1049 set can clear and repaint the active grid without a switch.
+pub fn apply_ember_mode<H: NativeAlternateHost>(host: &mut H, mode: u16, enabled: bool) -> bool {
+    apply_xterm_mode(
+        host,
+        mode,
+        enabled,
+        NativeModeProfile::Ember,
+        |host, background| {
+            *host.alternate_state().global_background = background;
+        },
+    )
+}
+
+/// Apply one Frost parameter while retaining its palette and background around
+/// an actual alternate session. Disabling future entry never traps an active
+/// session. Protocol erases use EntryCleared, bypassing content archival.
+pub fn apply_frost_mode<H: FrostAlternateHost>(host: &mut H, mode: u16, enabled: bool) -> bool {
+    if enabled {
+        let state = host.frost_alternate_state();
+        if state.disabled || !matches!(mode, 47 | 1047 | 1049) {
+            return false;
+        }
+        if !state.native.screen.use_alt_buffer {
+            *state.saved_background = *state.native.global_background;
+            *state.saved_colors = state.colors.clone();
+        }
+    }
+    apply_xterm_mode(
+        host,
+        mode,
+        enabled,
+        NativeModeProfile::FrostLegacy,
+        |host, _| {
+            let state = host.frost_alternate_state();
+            *state.native.global_background = *state.saved_background;
+            *state.saved_background = Color::Default;
+            *state.colors = state.saved_colors.clone();
+            state.saved_colors.reset_dynamic();
+        },
+    )
+}
+
+fn apply_xterm_mode<H: NativeAlternateHost>(
+    host: &mut H,
+    mode: u16,
+    enabled: bool,
+    profile: NativeModeProfile,
+    restore_background: impl FnOnce(&mut H, Color),
+) -> bool {
+    if !matches!(mode, 47 | 1047 | 1049) {
+        return false;
+    }
+    let frost = profile == NativeModeProfile::FrostLegacy;
+    let active = host.alternate_state().screen.use_alt_buffer;
+    let switched = enabled != active;
+    // A selection names cells in the current screen. Even a repeated 1049
+    // invalidates it; a repeated 47 or 1047 set preserves its contents.
+    if (!frost && switched) || (enabled && mode == 1049 && active) {
+        host.alternate_hook(NativeAlternateHook::ClearSelection);
+    }
+    if enabled && mode == 1049 {
+        let state = host.alternate_state();
+        state.screen.save_cursor_state(state.protocol);
+    }
+
+    if enabled && switched {
+        enter_xterm_native(host, mode, frost);
+    }
+
+    // 1047 clears immediately before leaving. 1049 clears on every set,
+    // after its save. Neither operation moves the physical cursor.
+    if (enabled && mode == 1049) || (!enabled && active && mode == 1047) {
+        let state = host.alternate_state();
+        state.screen.clear_hosted_alternate_screen();
+        let rows = 0..state.screen.grid.rows();
+        host.alternate_hook(NativeAlternateHook::EntryCleared { rows });
+    }
+
+    if !enabled && switched {
+        let background = leave_xterm_native(host, mode, frost);
+        restore_background(host, background);
+    } else {
+        host.alternate_state()
+            .protocol
+            .set_alternate_aliases(enabled);
+    }
+
+    // A reset on primary addresses the primary DECSC slot as well.
+    if !enabled && mode == 1049 {
+        let state = host.alternate_state();
+        state.screen.restore_hosted_cursor_state(state.protocol);
+    }
+    // A retained alternate grid needs a full repaint on entry even when no
+    // rows were erased. 1049 entry already notified the host via EntryCleared.
+    if switched && (!enabled || mode != 1049) {
+        let rows = 0..host.alternate_state().screen.grid.rows();
+        host.alternate_hook(NativeAlternateHook::Repaint { rows });
+    }
+    switched
+}
+
+fn enter_xterm_native(host: &mut impl NativeAlternateHost, mode: u16, frost: bool) {
+    host.alternate_hook(NativeAlternateHook::PrepareEntry);
+    let state = host.alternate_state();
+    state.protocol.save_primary_cursor_blink();
+    let hyperlink = state.screen.current_hyperlink;
+    state
+        .screen
+        .enter_xterm_alternate_screen(mode, state.protocol)
+        .expect("inactive alternate screen");
+    state.screen.switch_hosted_cursor_save_slot();
+    if frost {
+        // Frost's ownership callback observes the original link.
+        state.screen.current_hyperlink = hyperlink;
+    } else {
+        host.alternate_hook(NativeAlternateHook::GridSwapped);
+    }
+    host.alternate_state().protocol.switch_screen();
+    host.alternate_hook(NativeAlternateHook::OwnershipChanged { entering: true });
+    if frost {
+        host.alternate_state().screen.current_hyperlink = HyperlinkId::NONE;
+        host.alternate_hook(NativeAlternateHook::ClearSelection);
+    }
+}
+
+fn leave_xterm_native(host: &mut impl NativeAlternateHost, mode: u16, frost: bool) -> Color {
+    if !frost {
+        host.alternate_hook(NativeAlternateHook::PrepareExit);
+    }
+    let state = host.alternate_state();
+    let hyperlink = state.screen.current_hyperlink;
+    let exit = state
+        .screen
+        .leave_xterm_alternate_screen(mode)
+        .expect("active alternate screen");
+    state.screen.switch_hosted_cursor_save_slot();
+    if frost {
+        state.screen.current_hyperlink = hyperlink;
+    } else {
+        state.protocol.restore_primary_cursor_blink();
+        host.alternate_hook(NativeAlternateHook::GridSwapped);
+    }
+    host.alternate_state().protocol.switch_screen();
+    host.alternate_hook(NativeAlternateHook::OwnershipChanged { entering: false });
+    if frost {
+        host.alternate_hook(NativeAlternateHook::FinalizeAlternate);
+    }
+    let state = host.alternate_state();
+    state.protocol.set_alternate_aliases(false);
+    if frost {
+        state.screen.current_hyperlink = HyperlinkId::NONE;
+        host.alternate_hook(NativeAlternateHook::ClearSelection);
+        host.alternate_state()
+            .protocol
+            .restore_primary_cursor_blink();
+    }
+    let state = host.alternate_state();
+    if let Some(wrap) = exit.restore_autowrap {
+        if wrap {
+            state.protocol.modes_mut().insert(7);
+        } else {
+            state.protocol.modes_mut().remove(&7);
+        }
+    }
+    exit.global_background
 }
 
 #[cfg(test)]
@@ -420,5 +592,130 @@ mod tests {
         assert!(!leave_frost(&mut host, 47));
         assert!(!leave_ember(&mut host, true));
         assert!(host.observations.is_empty());
+    }
+
+    #[test]
+    fn family_transitions_retain_47_and_clear_1047_only_before_swapping_back() {
+        for apply in [apply_ember_mode::<Host>, apply_frost_mode::<Host>] {
+            let mut host = Host::seeded();
+            host.screen.grid[0][0].character = 'P';
+            host.screen.scroll_region_top = 1;
+            let shape = host.screen.cursor_shape;
+            assert!(apply(&mut host, 47, true));
+            host.screen.grid[0][0].character = 'A';
+            assert!(apply(&mut host, 47, false));
+            assert_eq!(host.screen.grid[0][0].character, 'P');
+            host.screen.scroll_region_top = 1;
+            let position = (host.screen.cursor_row, host.screen.cursor_col);
+            assert!(apply(&mut host, 1047, true));
+            assert_eq!(host.screen.grid[0][0].character, 'A');
+            assert_eq!(host.screen.scroll_region_top, 1);
+            host.screen.grid.row_wrapped[0] = true;
+            host.observations.clear();
+            assert!(!apply(&mut host, 1047, true));
+            assert!(host.observations.is_empty());
+            assert!(apply(&mut host, 1047, false));
+            let clear = host
+                .observations
+                .iter()
+                .find(|o| matches!(o.hook, NativeAlternateHook::EntryCleared { .. }))
+                .unwrap();
+            assert!(clear.alternate);
+            assert_eq!(clear.keyboard, 8);
+            assert_eq!(clear.modes, [true; 3]);
+            assert!(!host
+                .observations
+                .iter()
+                .any(|o| o.hook == NativeAlternateHook::ClearAlternate));
+            assert_eq!(host.screen.grid[0][0].character, 'P');
+            assert_eq!(host.screen.cursor_shape, shape);
+            assert_eq!(host.screen.scroll_region_top, 1);
+            assert_eq!((host.screen.cursor_row, host.screen.cursor_col), position);
+            assert!(apply(&mut host, 47, true));
+            assert_eq!(host.screen.grid[0][0].character, ' ');
+            assert!(!host.screen.grid.row_wrapped[0]);
+            assert!(apply(&mut host, 1049, false));
+            assert!([47, 1047, 1049]
+                .iter()
+                .all(|m| !host.protocol.modes().contains(m)));
+        }
+    }
+
+    #[test]
+    fn family_repeated_1049_clears_without_reswapping_or_overwriting_primary_save() {
+        for apply in [apply_ember_mode::<Host>, apply_frost_mode::<Host>] {
+            let mut host = Host::seeded();
+            host.screen.set_cursor_position(2, 4);
+            assert!(apply(&mut host, 1049, true));
+            host.screen.grid[0][0].character = 'X';
+            host.screen.set_cursor_position(3, 3);
+            host.screen.grid.row_wrapped[0] = true;
+            host.observations.clear();
+            assert!(!apply(&mut host, 1049, true));
+            assert_eq!(
+                host.observations
+                    .iter()
+                    .map(|o| o.hook.clone())
+                    .collect::<Vec<_>>(),
+                [
+                    NativeAlternateHook::ClearSelection,
+                    NativeAlternateHook::EntryCleared { rows: 0..3 }
+                ]
+            );
+            assert_eq!(host.screen.grid[0][0].character, ' ');
+            assert!(!host.screen.grid.row_wrapped[0]);
+            assert_eq!(host.protocol.keyboard_enhancement_flags(), 8);
+            host.screen.set_cursor_position(1, 1);
+            host.screen.restore_cursor_state(&mut host.protocol);
+            assert_eq!((host.screen.cursor_row, host.screen.cursor_col), (2, 2));
+            assert!(apply(&mut host, 1049, false));
+            assert_eq!((host.screen.cursor_row, host.screen.cursor_col), (1, 3));
+            assert_eq!(host.protocol.keyboard_enhancement_flags(), 17);
+            host.screen.set_cursor_position(3, 1);
+            host.screen.save_cursor_state(&host.protocol);
+            host.screen.set_cursor_position(1, 2);
+            assert!(!apply(&mut host, 1049, false));
+            assert_eq!((host.screen.cursor_row, host.screen.cursor_col), (2, 0));
+        }
+    }
+
+    #[test]
+    fn frost_family_disabled_admission_and_palette_do_not_block_exit() {
+        let mut host = Host::seeded();
+        host.disabled = true;
+        let palette = host.colors.clone();
+        assert!(!apply_frost_mode(&mut host, 1049, true));
+        assert!(!apply_frost_mode(&mut host, 999, true));
+        assert!(host.observations.is_empty());
+        host.disabled = false;
+        assert!(apply_frost_mode(&mut host, 1049, true));
+        host.colors.dynamic_fg = Some((4, 5, 6));
+        host.background = Color::Indexed(8);
+        host.disabled = true;
+        assert!(apply_frost_mode(&mut host, 1049, false));
+        assert_eq!(host.colors, palette);
+        assert_eq!(host.background, Color::Indexed(11));
+        assert_eq!(host.saved_colors, DynamicColorState::default());
+    }
+
+    #[test]
+    fn family_mixed_47_and_1049_use_the_same_per_screen_decsc_slots() {
+        for apply in [apply_ember_mode::<Host>, apply_frost_mode::<Host>] {
+            let mut host = Host::seeded();
+            host.screen.set_cursor_position(3, 2);
+            assert!(!apply(&mut host, 1049, false));
+            assert_eq!((host.screen.cursor_row, host.screen.cursor_col), (0, 0));
+            host.screen.set_cursor_position(2, 3);
+            host.screen.save_cursor_state(&host.protocol);
+            assert!(apply(&mut host, 47, true));
+            host.screen.set_cursor_position(3, 4);
+            host.screen.save_cursor_state(&host.protocol);
+            assert!(!apply(&mut host, 1049, true));
+            assert!(apply(&mut host, 1049, false));
+            assert_eq!((host.screen.cursor_row, host.screen.cursor_col), (1, 2));
+            assert!(apply(&mut host, 47, true));
+            host.screen.restore_cursor_state(&mut host.protocol);
+            assert_eq!((host.screen.cursor_row, host.screen.cursor_col), (2, 3));
+        }
     }
 }

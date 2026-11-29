@@ -118,3 +118,43 @@ jobs:
             cat "$evidence/summary.json"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  alternate-screen:
+    name: Alternate screen reference terminals and live TUIs
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 35
+    steps:
+      - name: Install X11 references and terminal applications
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git build-essential pkg-config libgtk-4-dev libpcre2-dev python3 libvte-2.91-0 xterm xvfb xauth fonts-dejavu-core vim neovim less htop tmux ncurses-term
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - name: Compare reference grids, clipboard bytes and application lifecycle
+        shell: bash
+        run: |
+          set -euo pipefail
+          suite="$GITHUB_WORKSPACE/tests/terminal-family/alternate"
+          output="$RUNNER_TEMP/alternate-screen"
+          mkdir -p "$output"
+          cargo build --locked --manifest-path crates/jterm_engine/Cargo.toml --examples
+          engines="$GITHUB_WORKSPACE/crates/jterm_engine/target/debug/examples"
+          xvfb-run -a python3 "$suite/compare.py" "$output/reference" --engine "$engines/alternate_reference"
+          xvfb-run -a python3 "$suite/vte_clipboard.py" "$output/libvte-copy.json"
+          xvfb-run -a cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --locked --lib selection_joins_wide_wraps_in_live_and_archived_rows -- --ignored --test-threads=1 | tee "$output/gtk-selection.log"
+          grep -F '1 passed; 0 failed; 0 ignored;' "$output/gtk-selection.log"
+          python3 "$suite/probe_tui.py" "$output/raw" > "$output/producer.jsonl"
+          python3 "$suite/replay_apps.py" --engine "$engines/pty_replay" --raw "$output/raw" --index "$output/producer.jsonl" > "$output/replay.jsonl"
+          python3 "$suite/tmux_inner.py" > "$output/tmux-inner.json"
+          xvfb-run -a xterm -geometry 80x24 -u8 -e python3 "$suite/in_window.py" --host xterm --output "$output/xterm-apps.json"
+          python3 -c 'import json,sys; rows=json.load(open(sys.argv[1]))["cases"]; assert len(rows)==6 and all(r["status"]=="passed" for r in rows)' "$output/xterm-apps.json"
+      - name: Preserve individual observations
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: alternate-screen-evidence
+          path: ${{ runner.temp }}/alternate-screen
+          if-no-files-found: warn

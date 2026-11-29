@@ -16,6 +16,8 @@ import gi
 gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi, Gio, GLib
 
+from fullscreen_apps import exercise_fullscreen_apps
+
 
 def start_accessibility():
     bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
@@ -102,6 +104,36 @@ def split_line_visible(pid, witness):
                     line.rstrip(" ") for line in text.splitlines()):
                 return True
     return False
+
+
+def copy_fullscreen_word(screen, word, double_click, copy_shortcut, clipboard):
+    view = screen()
+    text = accessible_text(view)
+    offset = text.index(word) + len(word) // 2
+    iface = view.get_text_iface()
+    try:
+        bounds = Atspi.Text.get_character_extents(iface, offset, Atspi.CoordType.WINDOW)
+        if bounds.width <= 0 or bounds.height <= 0:
+            raise ValueError("missing glyph bounds")
+        x, y = bounds.x + bounds.width // 2, bounds.y + bounds.height // 2
+    except (GLib.Error, ValueError):
+        # Older GTK exposes TextView bounds but lacks character extents. The
+        # pager witness is all ASCII, on its first line in a fixed-cell grid.
+        assert text.startswith(word)
+        bounds = Atspi.Component.get_extents(view.get_component_iface(), Atspi.CoordType.WINDOW)
+        x = bounds.x + round((offset + 0.5) * bounds.width / painted_columns(text))
+        y = bounds.y + max(1, bounds.height // (2 * len(text.splitlines())))
+    double_click(x, y)
+
+    def selected_word():
+        if Atspi.Text.get_n_selections(iface) != 1:
+            return False
+        selected = Atspi.Text.get_selection(iface, 0)
+        return Atspi.Text.get_text(iface, selected.start_offset, selected.end_offset) == word
+
+    wait_for("fullscreen word selected in the actual terminal", selected_word)
+    copy_shortcut()
+    wait_for("fullscreen word in the system clipboard", lambda: clipboard() == word.encode("utf-8"))
 
 
 def run(args, root):
@@ -235,6 +267,20 @@ def exercise_ordinary(args, pid, root):
     send("exit")
     wait_text("original-owned")
     print(f"{app} X11 ordinary shared shell passed: startup, new tab, directory inheritance, split and child exit")
+    if args.fullscreen_apps:
+        def type_text(text):
+            subprocess.run(["xdotool", "type", "--clearmodifiers", "--delay", "5", text], check=True, timeout=5)
+
+        def copy_word(word):
+            def double_click(x, y):
+                subprocess.run(["xdotool", "mousemove", "--window", window, str(x), str(y),
+                                "click", "--repeat", "2", "--delay", "75", "1"], check=True, timeout=5)
+
+            copy_fullscreen_word(screen, word, double_click, lambda: key("ctrl+shift+c"),
+                                  lambda: subprocess.check_output(["xclip", "-selection", "clipboard", "-o"],
+                                                                  stderr=subprocess.DEVNULL, timeout=5))
+
+        exercise_fullscreen_apps(root, send, type_text, key, lambda: accessible_text(screen()), copy_word, wait_for)
     if args.tui:
         check_tui(app, root, window, send, key, screen, wait_text)
     if args.keyboard_disambiguation:
@@ -1128,6 +1174,8 @@ def main():
     parser.add_argument("--osc8-links", action="store_true", help="verify OSC 8 clicks through an isolated local URI handler")
     parser.add_argument("--shared-runtime", action="store_true", help="use and verify the common PTY and terminal owner")
     parser.add_argument("--ordinary-panes", action="store_true", help="exercise the normal tab and split actions")
+    parser.add_argument("--fullscreen-apps", action="store_true",
+                        help="run real editors, pagers, htop and nested tmux in an ordinary pane")
     parser.add_argument("--tui", action="store_true", help="exercise negotiated pointer and focus input and a real Vim edit")
     parser.add_argument("--keyboard-disambiguation", action="store_true",
                         help="verify supported Kitty keyboard flags and exact key bytes")
@@ -1138,7 +1186,7 @@ def main():
     parser.add_argument("--hidden-output-seconds", type=int, default=0,
                         help="verify PTY drain and replies while its tab is hidden")
     args = parser.parse_args()
-    if not args.ordinary_panes and any((args.tui, args.keyboard_disambiguation, args.streamed_paste,
+    if not args.ordinary_panes and any((args.fullscreen_apps, args.tui, args.keyboard_disambiguation, args.streamed_paste,
                                         args.scrollback_policy, args.resize_history, args.history_search,
                                         args.hidden_output_seconds)):
         parser.error("the extended keyboard, clipboard and history probes require --ordinary-panes")

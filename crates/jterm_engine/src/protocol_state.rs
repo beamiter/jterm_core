@@ -164,6 +164,18 @@ impl std::fmt::Debug for ProtocolState {
 }
 
 impl ProtocolState {
+    /// DEC 47, 1047 and 1049 expose one active buffer to mode queries.
+    pub(crate) fn set_alternate_aliases(&mut self, alternate: bool) {
+        let modes = self.modes_mut();
+        for alias in [47, 1047, 1049] {
+            if alternate {
+                modes.insert(alias);
+            } else {
+                modes.remove(&alias);
+            }
+        }
+    }
+
     pub(crate) fn attribute_change_extent(&self) -> u8 {
         self.attribute_change_extent
     }

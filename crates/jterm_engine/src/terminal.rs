@@ -2665,15 +2665,10 @@ impl Terminal {
                             self.underline_pen.as_mut(),
                         );
                     }
-                    let entry = if mode == 47 {
-                        self.vt
-                            .screen
-                            .enter_alternate_screen(false, false, &self.vt.protocol)
-                    } else {
-                        self.vt
-                            .screen
-                            .enter_hosted_alternate_screen(mode == 1049, &self.vt.protocol)
-                    };
+                    let entry = self
+                        .vt
+                        .screen
+                        .enter_xterm_alternate_screen(mode, &self.vt.protocol);
                     if entry.is_some() {
                         self.switch_hosted_cursor_save_slot();
                         if mode == 1049 {
@@ -2699,11 +2694,7 @@ impl Terminal {
                             graphics.forget_uploads(true);
                         }
                     }
-                    let exit = if mode == 47 {
-                        self.vt.screen.leave_alternate_screen(false)
-                    } else {
-                        self.vt.screen.leave_hosted_alternate_screen(mode == 1049)
-                    };
+                    let exit = self.vt.screen.leave_xterm_alternate_screen(mode);
                     if let Some(effect) = exit {
                         self.switch_hosted_cursor_save_slot();
                         if self.vt.protocol.keyboard_enhancement_limit().is_some() {
@@ -2735,14 +2726,7 @@ impl Terminal {
                 if alternate != was_alternate {
                     self.retire_mouse_reports();
                 }
-                let modes = self.vt.protocol.modes_mut();
-                for alias in [47, 1047, 1049] {
-                    if alternate {
-                        modes.insert(alias);
-                    } else {
-                        modes.remove(&alias);
-                    }
-                }
+                self.vt.protocol.set_alternate_aliases(alternate);
                 return;
             }
             1048 => {

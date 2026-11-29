@@ -61,3 +61,24 @@ digests. The driver compares actual local and remote bytes, replaces a file
 and a Workspace record while they are selected, and checks that stale
 versions cannot open as the current source. The frozen comparison revisions
 above keep their original results.
+
+### Alternate screen, history copy and live applications
+
+The `alternate/` fixtures record the original bytes, 1-based cursor reports,
+and expected reference differences. Run `alternate/compare.py OUTPUT --engine
+PATH_TO_alternate_reference` inside an isolated X server with UTF-8 xterm and
+GTK3 VTE 0.80 installed. It compares 31 sequential checkpoints in three fresh
+sessions and full text grids for the 16 mixed-mode checkpoints. The two explicit
+VTE overrides cover DECSTR with horizontal margins. NFC is used only for
+view-text comparison. Raw exports and exact clipboard bytes remain available.
+
+The engine catalog covers active-buffer copy and resizing the hidden primary.
+The CI job also runs a libvte system-clipboard test, real editor writes, a live
+Neovim terminal reply loop, tmux inner-pane inspection, and attached clients.
+Run `in_window.py --host PRODUCT --output NEW_FILE` on the shell in a disposable
+product window to collect that host's observations. This command clears the test
+pane. It runs Vim, Neovim, less, less -X, htop and tmux, forwards queries to
+the containing terminal, verifies edited files, and records cursor positions.
+The resize in this probe targets the child PTY. Compositor window resizing,
+pointer selection and clipboard ownership require the corresponding product's
+native display tests. Results identify the tested layer and executable.

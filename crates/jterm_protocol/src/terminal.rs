@@ -170,6 +170,13 @@ impl<'de> Deserialize<'de> for WireCell {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Screen {
+    Primary,
+    Alternate,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct WireFrame {
     pub version: u8,
@@ -177,6 +184,9 @@ pub struct WireFrame {
     pub epoch: u32,
     pub revision: u32,
     pub layout: u32,
+    /// Older v3 producers omit screen identity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screen: Option<Screen>,
     pub cols: usize,
     pub rows: Vec<Vec<WireCell>>,
     pub cursor_row: usize,
@@ -218,6 +228,9 @@ pub struct WireDelta {
     pub base_revision: u32,
     pub revision: u32,
     pub layout: u32,
+    /// Older v3 producers omit screen identity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screen: Option<Screen>,
     pub cursor_row: usize,
     pub cursor_col: usize,
     pub cursor_visible: bool,

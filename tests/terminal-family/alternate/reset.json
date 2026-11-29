@@ -1,0 +1,8 @@
+[
+  {"id": "wide_at_right_edge", "write": "\u001bc\u001b[2;39H界", "cpr": [2, 40]},
+  {"id": "decstr", "write": "\u001b[!p", "cpr": [2, 40]},
+  {"id": "post_decstr_write", "write": "B", "cpr": [3, 2]},
+  {"id": "wide_margin", "write": "\u001bc\u001b[?69h\u001b[3;6s\u001b[1;3HAB界", "cpr": [1, 6]},
+  {"id": "margin_decstr", "write": "\u001b[!p", "cpr": [1, 6], "libvte_cpr": [1, 7]},
+  {"id": "post_margin_write", "write": "Z", "cpr": [2, 2], "libvte_cpr": [1, 8]}
+]

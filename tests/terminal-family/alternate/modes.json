@@ -1,0 +1,18 @@
+[
+  {"id": "primary", "write": "\u001b[2J\u001b[HPRIMARY\u001b[3;6H", "cpr": [3, 6], "visible": "PRIMARY"},
+  {"id": "47_seed", "write": "\u001b[?47h\u001b[2J\u001b[HALT47\u001b[4;3H", "cpr": [4, 3], "visible": "ALT47"},
+  {"id": "47_return", "write": "\u001b[?47l", "cpr": [4, 3], "visible": "PRIMARY"},
+  {"id": "1047_revisit", "write": "\u001b[?1047h", "cpr": [4, 3], "visible": "ALT47"},
+  {"id": "1047_clear_exit", "write": "\u001b[?1047l", "cpr": [4, 3], "visible": "PRIMARY"},
+  {"id": "47_after_clear", "write": "\u001b[?47h", "cpr": [4, 3], "visible": ""},
+  {"id": "47_reseed", "write": "\u001b[HOLDALT\u001b[?47l\u001b[3;6H", "cpr": [3, 6], "visible": "PRIMARY"},
+  {"id": "1049_clear_entry", "write": "\u001b[?1049h", "cpr": [3, 6], "visible": ""},
+  {"id": "1049_wide", "write": "\u001b[H界é\u001b[4;7H", "cpr": [4, 7], "visible": "界é"},
+  {"id": "1049_repeat", "write": "\u001b[?1049h", "cpr": [4, 7], "visible": ""},
+  {"id": "1049_return", "write": "\u001b[?1049l", "cpr": [3, 6], "visible": "PRIMARY"},
+  {"id": "1048_save", "write": "\u001b[5;9H\u001b[?1048h\u001b[2;2H", "cpr": [2, 2], "visible": "PRIMARY"},
+  {"id": "1048_restore", "write": "\u001b[?1048l", "cpr": [5, 9], "visible": "PRIMARY"},
+  {"id": "1048_cross_alias", "write": "\u001b[?47h\u001b[2;4H\u001b[?1048h\u001b[?47l\u001b[?1048l", "cpr": [5, 9], "visible": "PRIMARY"},
+  {"id": "multi_set", "write": "\u001b[?1048;1049h\u001b[HMULTI", "cpr": [1, 6], "visible": "MULTI"},
+  {"id": "multi_reset", "write": "\u001b[?1049;1048l", "cpr": [5, 9], "visible": "PRIMARY"}
+]

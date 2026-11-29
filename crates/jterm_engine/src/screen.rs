@@ -849,7 +849,7 @@ impl<Grid: AsRef<TerminalGrid>> ScreenState<Grid> {
     }
 
     /// Hosted DECSC aliases address a separate retained slot in each buffer.
-    /// Native entry points never swap these private inactive fields.
+    /// Native xterm-compatible transitions and Hosted share the same bank pair.
     pub(crate) fn switch_hosted_cursor_save_slot(&mut self) {
         std::mem::swap(
             &mut self.saved_state,
@@ -1442,15 +1442,18 @@ impl ScreenState {
         Some(AlternateEntry { cleared_rows })
     }
 
-    /// Hosted 1047/1049 keep the global scrolling region and physical cursor.
-    /// The caller owns each mode's distinct entry/exit clear timing.
-    pub(crate) fn enter_hosted_alternate_screen(
+    /// Enter the shared xterm buffer without clearing its contents. Mode 47
+    /// retains its existing margin policy; 1047/1049 keep the global region.
+    pub(crate) fn enter_xterm_alternate_screen(
         &mut self,
-        save_cursor: bool,
+        mode: u16,
         protocol: &ProtocolState,
     ) -> Option<AlternateEntry> {
+        if mode == 47 {
+            return self.enter_alternate_screen(false, false, protocol);
+        }
         let margins = (self.scroll_region_top, self.scroll_region_bottom);
-        let entry = self.enter_alternate_screen(save_cursor, false, protocol)?;
+        let entry = self.enter_alternate_screen(mode == 1049, false, protocol)?;
         (self.scroll_region_top, self.scroll_region_bottom) = margins;
         Some(entry)
     }
@@ -1462,10 +1465,11 @@ impl ScreenState {
         }
     }
 
-    pub(crate) fn leave_hosted_alternate_screen(
-        &mut self,
-        restore_cursor: bool,
-    ) -> Option<AlternateExit> {
+    pub(crate) fn leave_xterm_alternate_screen(&mut self, mode: u16) -> Option<AlternateExit> {
+        if mode == 47 {
+            return self.leave_alternate_screen(false);
+        }
+        let restore_cursor = mode == 1049;
         let margins = (self.scroll_region_top, self.scroll_region_bottom);
         let exit = self.leave_alternate_screen(restore_cursor)?;
         (self.scroll_region_top, self.scroll_region_bottom) = margins;
