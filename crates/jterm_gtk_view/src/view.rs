@@ -1069,6 +1069,7 @@ impl TerminalView {
             && self.palette_revision.get() == colors.map_or(0, |(revision, _)| *revision)
             && self.find_paint.borrow().is_none()
             && !self.widget.imp().find_highlight.get()
+            && !self.find_dirty.get()
             && self.widget.imp().animation.borrow().is_some()
                 == (frame.cursor().visible
                     && frame.cursor_blink()
@@ -1087,7 +1088,47 @@ impl TerminalView {
                 return;
             }
         }
-        self.widget.clear_cursor_animation();
+        // Output below a stationary cursor does not change its buffer offset.
+        // Keep the running timeout and its elapsed phase across such updates.
+        let mut keep_animation = history.is_none()
+            && !self.find_dirty.get()
+            && self.widget.imp().animation.borrow().is_some()
+            && !self.appearance_changed.get()
+            && self.palette_revision.get() == colors.map_or(0, |(revision, _)| *revision)
+            && self.find_paint.borrow().is_none()
+            && !self.widget.imp().find_highlight.get()
+            && self.widget.blink_allowed()
+            && self.presentation.borrow().as_ref().is_some_and(|shown| {
+                let buffer = self.widget.buffer();
+                let row = frame.cursor().paint_position().0;
+                shown.history.is_none()
+                    && shown.buffer == self.screen_buffer
+                    && buffer == shown.buffer
+                    && buffer.line_count() as usize == frame.rows().len()
+                    && self.cursor_offset.get() == Some(buffer.cursor_position())
+                    && shown.live.as_ref().is_some_and(|(before, gaps)| {
+                        before.rows().len() == frame.rows().len()
+                            && before.cursor() == frame.cursor()
+                            && before.cursor_blink() == frame.cursor_blink()
+                            && (0..=row).all(|index| {
+                                (gaps ^ margin_gaps) & (1 << index) == 0
+                                    && before.shares_row_paint_with(index, frame, index)
+                            })
+                    })
+                    && buffer.tag_table().size() as usize
+                        == shown.tags.owned_count()
+                            + usize::from(
+                                self.widget
+                                    .imp()
+                                    .animation
+                                    .borrow()
+                                    .as_ref()
+                                    .is_some_and(|animation| animation.normal.is_some()),
+                            )
+            });
+        if !keep_animation {
+            self.widget.clear_cursor_animation();
+        }
         let history = match history {
             Some(history) => {
                 let Some(page) = &history.page else { return };
@@ -1125,6 +1166,10 @@ impl TerminalView {
             .unwrap_or_else(|| {
                 // GTK's input-method callback can retain line layout across a
                 // paint. Editing the mounted buffer lets GTK invalidate it.
+                if keep_animation {
+                    self.widget.clear_cursor_animation();
+                    keep_animation = false;
+                }
                 buffer.set_text("");
                 if let Some(previous) = previous {
                     previous.remove_tags();
@@ -1162,7 +1207,21 @@ impl TerminalView {
                 current.buffer.place_cursor(&caret);
             }
         }
-        if history.is_none() && cursor.visible && frame.cursor_blink() {
+        if keep_animation
+            && self
+                .widget
+                .imp()
+                .animation
+                .borrow()
+                .as_ref()
+                .is_none_or(|animation| {
+                    Some(animation.offset) != caret.as_ref().map(gtk4::TextIter::offset)
+                })
+        {
+            self.widget.clear_cursor_animation();
+            keep_animation = false;
+        }
+        if !keep_animation && history.is_none() && cursor.visible && frame.cursor_blink() {
             if let Some(iter) = caret {
                 let (row, column) = cursor.paint_position();
                 let cells = &frame.rows()[row].cells;
@@ -1191,7 +1250,25 @@ impl TerminalView {
             }
         }
         self.presentation.replace(Some(current));
-        self.widget.sync_cursor_blink();
+        // The shared changed-signal flag also rejects animation retention after
+        // host text edits between presentations. Owned painting is now complete.
+        self.find_dirty.set(false);
+        if keep_animation {
+            let normal = self
+                .widget
+                .imp()
+                .animation
+                .borrow()
+                .as_ref()
+                .and_then(|animation| animation.normal.clone());
+            if let Some(tag) = normal {
+                // Newly registered styles below the cursor must not cover its
+                // normal glyph during the existing dark phase.
+                tag.set_priority(self.screen_buffer.tag_table().size() - 1);
+            }
+        } else {
+            self.widget.sync_cursor_blink();
+        }
     }
 
     pub(crate) fn painted_frame(&self) -> Option<CellFrame> {
@@ -2758,6 +2835,43 @@ fn cursor_animation_repaints_three_shapes_and_stops_at_view_boundaries() {
                 .normal,
             normal
         );
+        // Real background output changes the publication while leaving the
+        // saved cursor and all text through its row untouched.
+        for packet in [
+            b"\x1b7\x1b[2;1H\x1b[31mX\x1b8".as_slice(),
+            b"\x1b7\x1b[2;1H\x1b[0m\x1b[2K\x1b8".as_slice(),
+        ] {
+            terminal.feed(packet).unwrap();
+            view.present(
+                &terminal.frame().unwrap(),
+                terminal.live_margin_gaps(),
+                None,
+                None,
+            );
+            assert!(
+                view.widget.imp().dark.get(),
+                "output must preserve dark phase"
+            );
+            assert_eq!(
+                view.widget.imp().timer.borrow().as_ref().unwrap().as_raw(),
+                timer
+            );
+            assert_eq!(
+                view.widget
+                    .imp()
+                    .animation
+                    .borrow()
+                    .as_ref()
+                    .unwrap()
+                    .normal,
+                normal
+            );
+        }
+        assert_eq!(
+            dark,
+            paint(),
+            "background output restored; cursor phase must remain dark"
+        );
         assert!(bright != dark, "cursor style {parameter} must disappear");
         wait(&|| !view.widget.imp().dark.get());
         assert!(
@@ -3635,7 +3749,7 @@ impl Presentation {
                 painted.blank_tail = viewport.row(index).blank_tail(cursor);
                 continue;
             }
-            if dense_view.is_some() && self.replace_ascii_span(viewport, index) {
+            if dense_view.is_some() && self.replace_ascii_span(viewport, index, dense_view) {
                 continue;
             }
             let scratch = scratch.get_or_insert_with(|| std::mem::take(&mut self.scratch));
@@ -3673,7 +3787,12 @@ impl Presentation {
         true
     }
 
-    fn replace_ascii_span(&mut self, viewport: ViewportRows<'_>, index: usize) -> bool {
+    fn replace_ascii_span(
+        &mut self,
+        viewport: ViewportRows<'_>,
+        index: usize,
+        view: Option<&CursorTextView>,
+    ) -> bool {
         let painted = &self.rows[index];
         if painted.dense.is_some()
             || painted.tags.len() != 1
@@ -3729,7 +3848,8 @@ impl Presentation {
                     || !a.hyperlink_id.is_none()
                     || !b.hyperlink_id.is_none()
             })
-            || self.buffer.tag_table().size() as usize != self.tags.owned_count()
+            || self.buffer.tag_table().size() as usize
+                != self.tags.owned_count() + cursor_animation_tag_count(&self.buffer, view)
         {
             return false;
         }
@@ -4161,6 +4281,18 @@ fn native_style_tag(style: Style, opaque_paper: Option<gdk::RGBA>) -> gtk4::Text
     tag
 }
 
+// A retained Block animation owns one additional tag. Its range stays on
+// the native cursor row; ordinary row tag/range checks still reject overlap.
+fn cursor_animation_tag_count(buffer: &gtk4::TextBuffer, view: Option<&CursorTextView>) -> usize {
+    usize::from(view.is_some_and(|view| {
+        view.imp()
+            .animation
+            .borrow()
+            .as_ref()
+            .is_some_and(|animation| animation.buffer == *buffer && animation.normal.is_some())
+    }))
+}
+
 impl PaintTags {
     fn dense_context(
         &self,
@@ -4169,7 +4301,8 @@ impl PaintTags {
     ) -> Option<pango::Context> {
         view.filter(|view| {
             self.opaque_paper.is_some()
-                && buffer.tag_table().size() as usize == self.owned_count()
+                && buffer.tag_table().size() as usize
+                    == self.owned_count() + cursor_animation_tag_count(buffer, Some(view))
                 && view.wrap_mode() == gtk4::WrapMode::None
                 && view.justification() == gtk4::Justification::Left
                 && view.direction() == gtk4::TextDirection::Ltr
