@@ -2821,6 +2821,7 @@ impl Terminal {
                 }
             }
             Event::Csi {
+                raw_params,
                 params,
                 colon_flags,
                 private_prefix,
@@ -2933,6 +2934,15 @@ impl Terminal {
                                     RowSources::allocate(&mut self.row_sources)
                                 });
                         }
+                    }
+                    // XTerm reserves explicit zero and multi-parameter CSI T
+                    // for highlight tracking; unsupported tracking must not scroll.
+                    (None, b'T')
+                        if params.len() > 1
+                            || (!raw_params.is_empty() && first == 0)
+                            || colon_flags.iter().any(|colon| *colon) =>
+                    {
+                        return false;
                     }
                     (None, b'S' | b'T' | b'^') => {
                         let direction = if *final_byte == b'S' {

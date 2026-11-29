@@ -470,3 +470,59 @@ fn counted_tabs_respect_custom_stops_and_origin_relative_reports() {
         }
     }
 }
+
+#[test]
+fn highlight_tracking_csi_t_forms_do_not_scroll_or_enable_mouse_tracking() {
+    for packet in [
+        b"\x1b[0T".as_slice(),
+        b"\x1b[000T",
+        b"\x1b[1;2;2;1;4T",
+        b"\x1b[1;0T",
+        b"\x1b[;T",
+        b"\x1b[1:0T",
+    ] {
+        for split in 0..=packet.len() {
+            for rectangular in [false, true] {
+                let mut terminal = seeded();
+                if !rectangular {
+                    terminal.feed(b"\x1b[?69l\x1b[r").unwrap();
+                }
+                let before = terminal.frame().unwrap();
+                let history = terminal.history_extent();
+                assert!(terminal.feed(&packet[..split]).unwrap().is_empty());
+                assert!(terminal.feed(&packet[split..]).unwrap().is_empty());
+                assert_eq!(
+                    terminal.frame().unwrap(),
+                    before,
+                    "{packet:?} split {split}"
+                );
+                assert_eq!(terminal.history_extent(), history);
+                assert_eq!(terminal.unsupported_count(), 1);
+                assert_eq!(terminal.feed(b"\x1b[?1001$p").unwrap(), b"\x1b[?1001;2$y");
+            }
+        }
+    }
+}
+
+#[test]
+fn omitted_and_positive_singleton_csi_t_keep_rectangular_scroll_down() {
+    for packet in [b"\x1b[T".as_slice(), b"\x1b[1T", b"\x1b[0001T", b"\x1b[0^"] {
+        for split in 0..=packet.len() {
+            let mut terminal = seeded();
+            terminal.feed(&packet[..split]).unwrap();
+            terminal.feed(&packet[split..]).unwrap();
+            let frame = terminal.frame().unwrap();
+            assert_eq!(row(&frame, 0), "ABCDEFGH");
+            assert_eq!(row(&frame, 1), "ab    gh");
+            assert_eq!(row(&frame, 2), "12cdef78");
+            assert_eq!(row(&frame, 3), "UVWXYZ!?");
+            assert_eq!(terminal.unsupported_count(), 0);
+        }
+    }
+    let mut terminal = seeded();
+    terminal.feed(b"\x1b[0S").unwrap();
+    let frame = terminal.frame().unwrap();
+    assert_eq!(row(&frame, 1), "ab3456gh");
+    assert_eq!(row(&frame, 2), "12    78");
+    assert_eq!(terminal.unsupported_count(), 0);
+}
