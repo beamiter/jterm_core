@@ -797,6 +797,9 @@ fn dispatch_local_with_rendition(
             ..
         } if intermediates == b"!" => {
             soft_reset(screen, protocol);
+            if hosted {
+                protocol.modes_mut().remove(&1045);
+            }
             if let Some(underline) = underline {
                 underline.current = Color::Default;
                 underline.saved_cursor = None;
@@ -1725,7 +1728,6 @@ fn reset_local_attributes(screen: &mut ScreenState, protocol: &mut ProtocolState
     protocol.modes_mut().insert(25);
     protocol.modes_mut().insert(7);
     protocol.modes_mut().remove(&45);
-    protocol.modes_mut().remove(&1045);
     set_cursor_style(screen, protocol, 7);
     screen.pending_wrap = false;
 }
