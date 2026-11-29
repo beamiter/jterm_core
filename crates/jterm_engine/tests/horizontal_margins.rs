@@ -392,3 +392,81 @@ fn alternate_position_restore_uses_current_shared_horizontal_margins_without_wra
         assert!(!cursor.pending_wrap);
     }
 }
+
+#[test]
+fn backward_tabs_use_the_left_margin_only_in_origin_mode() {
+    for (origin, expected) in [
+        (false, b"\x1b[1;1R".as_slice()),
+        (true, b"\x1b[1;1R".as_slice()),
+    ] {
+        let packet = format!(
+            "\x1b[?69h\x1b[3;10s\x1b[?6{}\x1b[1;{}H\x1b[Z\x1b[6n",
+            if origin { 'h' } else { 'l' },
+            if origin { 4 } else { 6 }
+        );
+        for split in 0..=packet.len() {
+            let mut terminal = Terminal::new(4, 12).unwrap();
+            let mut reply = terminal.feed(&packet.as_bytes()[..split]).unwrap();
+            reply.extend(terminal.feed(&packet.as_bytes()[split..]).unwrap());
+            assert_eq!(reply, expected, "origin {origin}, split {split}");
+            let cursor = terminal.frame().unwrap().cursor();
+            assert_eq!((cursor.row, cursor.col), (0, if origin { 2 } else { 0 }));
+        }
+    }
+}
+
+#[test]
+fn forward_tabs_from_past_the_right_margin_return_to_that_margin() {
+    for tab in [b"\t".as_slice(), b"\x1b[I", b"\x1b[2I", b"\x1b[65535I"] {
+        for split in 0..=tab.len() {
+            let mut terminal = Terminal::new(4, 12).unwrap();
+            terminal
+                .feed(b"ABCDEFGHIJKL\x1b[?69h\x1b[3;10s\x1b[1;12H")
+                .unwrap();
+            let before = terminal.frame().unwrap();
+            terminal.feed(&tab[..split]).unwrap();
+            terminal.feed(&tab[split..]).unwrap();
+            let after = terminal.frame().unwrap();
+            assert_eq!(after.rows(), before.rows(), "{tab:?}, split {split}");
+            assert_eq!((after.cursor().row, after.cursor().col), (0, 9));
+            assert!(!after.cursor().pending_wrap);
+            assert_eq!(terminal.feed(b"\x1b[6n").unwrap(), b"\x1b[1;10R");
+        }
+    }
+}
+
+#[test]
+fn counted_tabs_respect_custom_stops_and_origin_relative_reports() {
+    let stops =
+        b"\x1b[3g\x1b[1;2H\x1bH\x1b[1;5H\x1bH\x1b[1;9H\x1bH\x1b[1;12H\x1bH\x1b[?69h\x1b[3;10s";
+    for (operation, expected, column) in [
+        (b"\x1b[1;4H\x1b[2I".as_slice(), b"\x1b[1;9R".as_slice(), 8),
+        (b"\x1b[1;4H\x1b[3I".as_slice(), b"\x1b[1;10R".as_slice(), 9),
+        (b"\x1b[1;10H\x1b[2Z".as_slice(), b"\x1b[1;5R".as_slice(), 4),
+        (b"\x1b[1;10H\x1b[3Z".as_slice(), b"\x1b[1;2R".as_slice(), 1),
+        (b"\x1b[1;10H\x1b[4Z".as_slice(), b"\x1b[1;1R".as_slice(), 0),
+        (
+            b"\x1b[?6h\x1b[1;2H\x1b[2I".as_slice(),
+            b"\x1b[1;7R".as_slice(),
+            8,
+        ),
+        (
+            b"\x1b[?6h\x1b[1;8H\x1b[3Z".as_slice(),
+            b"\x1b[1;1R".as_slice(),
+            2,
+        ),
+    ] {
+        for split in 0..=operation.len() {
+            let mut terminal = Terminal::new(4, 12).unwrap();
+            terminal.feed(stops).unwrap();
+            terminal.feed(&operation[..split]).unwrap();
+            terminal.feed(&operation[split..]).unwrap();
+            assert_eq!(
+                terminal.frame().unwrap().cursor().col,
+                column,
+                "{operation:?}, split {split}"
+            );
+            assert_eq!(terminal.feed(b"\x1b[6n").unwrap(), expected);
+        }
+    }
+}

@@ -546,11 +546,7 @@ impl CursorControls<'_> {
         if count == 0 || self.cols == 0 {
             return;
         }
-        let right = if *self.col < self.horizontal.end {
-            self.horizontal.end
-        } else {
-            self.cols
-        };
+        let right = self.horizontal.end;
         let end = right.min(self.tab_stops.len());
         let start = self.col.saturating_add(1).min(end);
         *self.col = self.tab_stops[start..end]
@@ -567,7 +563,7 @@ impl CursorControls<'_> {
             return;
         }
         let end = (*self.col).min(self.cols).min(self.tab_stops.len());
-        let left = if *self.col >= self.horizontal.start {
+        let left = if *self.origin_mode {
             self.horizontal.start
         } else {
             0
@@ -1658,7 +1654,7 @@ impl ScreenState {
     }
 
     pub fn next_tab_stop(&self, col: usize) -> usize {
-        next_tab_stop(&self.tab_stops, self.write_columns_for(col).end, col)
+        next_tab_stop(&self.tab_stops, self.horizontal_margins().end, col)
     }
 
     pub fn prev_tab_stop(&self, col: usize) -> usize {
