@@ -58,18 +58,21 @@ fn native_blank_rendition_keeps_its_original_foreground_and_bce_policy() {
 
 #[test]
 fn foreground_only_padding_survives_archive_but_still_trims_from_copy_and_reflow() {
-    let mut terminal = Terminal::new(2, 8).unwrap();
-    terminal.feed(b"\x1b[31m\x1b[2JA\x1b[2;1H\n").unwrap();
-    let history = terminal.history_page(0, 1).unwrap();
-    assert_eq!(history.text, "A");
-    let row = history.row(0).unwrap();
-    assert_eq!(row.cells.len(), 8);
-    assert!(row.cells.iter().all(|cell| cell.foreground == Color::Red));
-    assert!(row.cells[1..]
-        .iter()
-        .all(|cell| cell.is_reflow_trimmable_blank()));
-    let layout = terminal.history_layout().unwrap();
-    let projected = terminal.projected_history_page(&layout, 0, 1).unwrap();
-    assert_eq!(projected.text, "A");
-    assert_eq!(projected.row(0).unwrap().cells.len(), 1);
+    for (width, content) in [(8, "A"), (120, "persistent pen scrolling output")] {
+        let mut terminal = Terminal::new(2, width).unwrap();
+        let packet = format!("\x1b[31m\x1b[2J{content}\x1b[2;1H\n");
+        terminal.feed(packet.as_bytes()).unwrap();
+        let history = terminal.history_page(0, 1).unwrap();
+        assert_eq!(history.text, content);
+        let row = history.row(0).unwrap();
+        assert_eq!(row.cells.len(), width);
+        assert!(row.cells.iter().all(|cell| cell.foreground == Color::Red));
+        assert!(row.cells[content.len()..]
+            .iter()
+            .all(|cell| cell.is_reflow_trimmable_blank()));
+        let layout = terminal.history_layout().unwrap();
+        let projected = terminal.projected_history_page(&layout, 0, 1).unwrap();
+        assert_eq!(projected.text, content);
+        assert_eq!(projected.row(0).unwrap().cells.len(), content.len());
+    }
 }

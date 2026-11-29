@@ -2560,19 +2560,29 @@ struct CompactAscii<'a> {
     text: &'a [u8],
     pen: TerminalCell,
     space: StyleFlags,
+    erased: usize,
 }
 
 impl CompactAscii<'_> {
     fn cells(&self) -> impl Iterator<Item = TerminalCell> + '_ {
-        self.text.iter().map(|&byte| TerminalCell {
-            character: char::from(byte),
-            flags: if byte == b' ' {
-                self.space
-            } else {
-                self.pen.flags
-            },
-            ..self.pen
-        })
+        self.text
+            .iter()
+            .map(|&byte| TerminalCell {
+                character: char::from(byte),
+                flags: if byte == b' ' {
+                    self.space
+                } else {
+                    self.pen.flags
+                },
+                ..self.pen
+            })
+            .chain(std::iter::repeat_n(
+                TerminalCell {
+                    foreground: self.pen.foreground,
+                    ..TerminalCell::default()
+                },
+                self.erased,
+            ))
     }
 }
 
@@ -2762,7 +2772,18 @@ impl ScrollbackLine {
             )
         } else {
             let compact_bytes = (compact && cells.len() <= usize::from(u16::MAX))
-                .then(|| Self::encode_compact_ascii(active, preserve_blink))
+                .then(|| {
+                    if active_len == cells.len() && active_len - reflow_content_len > 2 {
+                        if let Some(bytes) = Self::encode_compact_ascii_erased_tail(
+                            active,
+                            reflow_content_len,
+                            preserve_blink,
+                        ) {
+                            return Some(bytes);
+                        }
+                    }
+                    Self::encode_compact_ascii(active, preserve_blink)
+                })
                 .flatten();
             let bytes = if let Some(bytes) = compact_bytes {
                 bytes
@@ -3201,6 +3222,9 @@ impl ScrollbackLine {
             | (u8::from(flags.tab_padding()) * 16)
     }
 
+    // Keep the existing inlined path for ordinary archive rows when the
+    // erased-tail encoder also uses this codec.
+    #[inline(always)]
     fn encode_compact_ascii(cells: &[TerminalCell], preserve_blink: bool) -> Option<Box<[u8]>> {
         let first = cells.first()?;
         let length = u16::try_from(cells.len()).ok()?;
@@ -3258,8 +3282,35 @@ impl ScrollbackLine {
         Some(bytes.into_boxed_slice())
     }
 
+    #[cold]
+    fn encode_compact_ascii_erased_tail(
+        cells: &[TerminalCell],
+        content_len: usize,
+        preserve_blink: bool,
+    ) -> Option<Box<[u8]>> {
+        let (content, erased) = cells.split_at(content_len);
+        let foreground = content.first()?.foreground;
+        if foreground == Color::Default {
+            return None;
+        }
+        let fill = TerminalCell {
+            foreground,
+            ..TerminalCell::default()
+        };
+        if erased.first() != Some(&fill) || erased.last() != Some(&fill) {
+            return None;
+        }
+        let mut bytes = Self::encode_compact_ascii(content, preserve_blink)?;
+        if !erased.iter().all(|cell| *cell == fill) {
+            return None;
+        }
+        // Version 2 fills the remaining physical columns with erased cells.
+        bytes[2] = 2;
+        Some(bytes)
+    }
+
     fn compact_ascii(data: &[u8], cols: usize, archive_flags: u8) -> Option<CompactAscii<'_>> {
-        if !data.starts_with(&[0, b'S', 1]) {
+        if !matches!(data.get(..3), Some([0, b'S', 1 | 2])) {
             return None;
         }
         let length = usize::from(u16::from_le_bytes(data.get(3..5)?.try_into().ok()?));
@@ -3289,6 +3340,14 @@ impl ScrollbackLine {
         if text.len() != length || !text.iter().all(|byte| (b' '..=b'~').contains(byte)) {
             return None;
         }
+        let erased = if data[2] == 2 {
+            if length == 0 || length >= cols || foreground == Color::Default {
+                return None;
+            }
+            cols - length
+        } else {
+            0
+        };
         Some(CompactAscii {
             text,
             pen: TerminalCell {
@@ -3299,6 +3358,7 @@ impl ScrollbackLine {
                 hyperlink_id: HyperlinkId::from_raw(u16::from_le_bytes([tail[4], tail[5]])),
             },
             space,
+            erased,
         })
     }
 
@@ -4372,6 +4432,115 @@ mod decoder_parity {
         assert!(ScrollbackLine::encode_compact_ascii(&[repeated; 80], false).is_none());
         repeated.character = '界';
         assert!(ScrollbackLine::encode_compact_ascii(&[repeated; 80], false).is_none());
+    }
+
+    #[test]
+    fn compact_erase_tail_preserves_colors_and_space_occupancy() {
+        for (content, foreground, background) in [
+            (
+                "persistent-pen-scrolling-output",
+                Color::Red,
+                Color::Default,
+            ),
+            (
+                "persistent pen scrolling output",
+                Color::Indexed(42),
+                Color::Default,
+            ),
+            (
+                "persistent pen scrolling output ",
+                Color::Rgb(1, 2, 3),
+                Color::Blue,
+            ),
+        ] {
+            let mut cells: Vec<_> = content
+                .chars()
+                .map(|character| {
+                    let mut flags = StyleFlags::default();
+                    flags.set_printed_space(character == ' ');
+                    TerminalCell {
+                        character,
+                        foreground,
+                        background,
+                        flags,
+                        ..TerminalCell::default()
+                    }
+                })
+                .collect();
+            cells.resize(
+                160,
+                TerminalCell {
+                    foreground,
+                    ..TerminalCell::default()
+                },
+            );
+            let archive = |cells: &[TerminalCell], compact| {
+                ScrollbackLine::compress_with_policy(cells, false, false, None, compact)
+            };
+            let compact = archive(&cells, true);
+            let legacy = archive(&cells, false);
+            let ScrollbackContent::Encoded(bytes) = compact.content() else {
+                panic!("expected styled row");
+            };
+            assert!(bytes.starts_with(&[0, b'S', 2]));
+            assert!(compact.search_encoded_bytes() < legacy.search_encoded_bytes());
+            assert_eq!(compact.decompress(), cells);
+            assert_eq!(compact.decode_search_row(160, 4096), Some(cells.clone()));
+            assert_eq!(compact.search_text(), legacy.search_text());
+            let mut decoded = Vec::new();
+            compact.decompress_into(&mut decoded);
+            assert_eq!(decoded, cells);
+            let mut streamed = Vec::new();
+            compact.visit_search_cells(|column, cell| streamed.push((column, cell)));
+            assert_eq!(
+                streamed,
+                cells.iter().copied().enumerate().collect::<Vec<_>>()
+            );
+            let mut text = Vec::new();
+            compact.visit_text_runs(|run| {
+                text.extend(
+                    (run.column..run.column + run.count)
+                        .map(|column| (column, run.character, run.printed_space)),
+                );
+            });
+            assert_eq!(
+                text,
+                cells
+                    .iter()
+                    .enumerate()
+                    .map(|(column, cell)| (column, cell.character, cell.flags.printed_space()))
+                    .collect::<Vec<_>>()
+            );
+            assert_eq!(
+                compact.compact_copy_text(bytes),
+                Some((content, 160 - content.len()))
+            );
+            for end in 0..bytes.len() {
+                assert!(
+                    ScrollbackLine::compact_ascii(&bytes[..end], 160, compact.archive_flags)
+                        .is_none()
+                );
+            }
+
+            // A different rendition inside the prefix must retain legacy cells.
+            let mut mixed = cells.clone();
+            mixed[1].foreground = Color::Green;
+            let mixed_archive = archive(&mixed, true);
+            assert!(
+                matches!(mixed_archive.content(), ScrollbackContent::Encoded(bytes)
+                if !bytes.starts_with(&[0, b'S', 2]))
+            );
+            assert_eq!(mixed_archive.decompress(), mixed);
+
+            // A partial fill cannot implicitly paint through the row's final column.
+            cells[159] = TerminalCell::default();
+            let partial = archive(&cells, true);
+            assert!(
+                matches!(partial.content(), ScrollbackContent::Encoded(bytes)
+                if !bytes.starts_with(&[0, b'S', 2]))
+            );
+            assert_eq!(partial.decompress(), cells);
+        }
     }
 
     #[test]
