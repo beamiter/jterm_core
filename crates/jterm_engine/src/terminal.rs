@@ -71,6 +71,19 @@ pub struct FeedReplies {
 }
 
 impl FeedReplies {
+    fn push_owned(&mut self, reply: Vec<u8>, error: &'static str) {
+        // Keep the first reply's allocation when its capacity fits the budget.
+        if self.bytes.is_empty()
+            && self.limit_error.is_none()
+            && !reply.is_empty()
+            && reply.capacity() <= MAX_FEED_BYTES
+        {
+            self.bytes = reply;
+        } else {
+            self.push(&reply, error);
+        }
+    }
+
     fn push(&mut self, reply: &[u8], error: &'static str) {
         if self.limit_error.is_some() || reply.len() > MAX_FEED_BYTES - self.bytes.len() {
             self.limit_error.get_or_insert(error);
@@ -3115,7 +3128,7 @@ impl Terminal {
                     _ => {}
                 }
                 if !reply.is_empty() {
-                    replies.push(&reply, "reply byte limit");
+                    replies.push_owned(reply, "reply byte limit");
                     return Ok(());
                 }
             }
@@ -3130,7 +3143,7 @@ impl Terminal {
                 if selector == b"s" {
                     let columns = self.vt.screen.horizontal_margins();
                     let reply = format!("\x1bP1$r{};{}s\x1b\\", columns.start + 1, columns.end);
-                    replies.push(reply.as_bytes(), "reply limit");
+                    replies.push_owned(reply.into_bytes(), "reply limit");
                     return Ok(());
                 }
                 let reply = semantics::restorable_decrqss_reply(
@@ -3139,7 +3152,7 @@ impl Terminal {
                     selector,
                     self.underline_pen.as_ref().map(|pen| pen.current),
                 );
-                replies.push(&reply, "reply limit");
+                replies.push_owned(reply, "reply limit");
                 return Ok(());
             }
             if let Some(reply) = crate::termcap_query::termcap_query(payload, &self.vt.protocol) {
@@ -3254,7 +3267,7 @@ impl Terminal {
                     // captures paint rows from the resulting grid.
                     match effect {
                         Effect::Reply(bytes) => {
-                            replies.push(&bytes, "reply limit");
+                            replies.push_owned(bytes, "reply limit");
                         }
                         Effect::Bell => {
                             if let Some(window) = &mut self.window {

@@ -2655,6 +2655,32 @@ fn wrap_scroll_and_bounds() {
 }
 
 #[test]
+fn owned_replies_transfer_the_first_payload_and_preserve_whole_reply_limits() {
+    let reply = b"\x1b[0n".to_vec();
+    let address = reply.as_ptr();
+    let mut owned = FeedReplies::default();
+    owned.push_owned(reply, "reply limit");
+    assert_eq!(owned.bytes.as_ptr(), address);
+    owned.push_owned(b"next".to_vec(), "reply limit");
+    assert_eq!(owned.bytes, b"\x1b[0nnext");
+
+    let mut oversized = Vec::with_capacity(MAX_FEED_BYTES + 1);
+    oversized.extend_from_slice(b"small");
+    let mut bounded = FeedReplies::default();
+    bounded.push_owned(oversized, "reply limit");
+    assert_eq!(bounded.bytes, b"small");
+    assert!(bounded.bytes.capacity() <= MAX_FEED_BYTES);
+
+    let mut rejected = FeedReplies::default();
+    rejected.push_owned(vec![b'x'; MAX_FEED_BYTES + 1], "first refusal");
+    rejected.push_owned(Vec::new(), "later refusal");
+    rejected.push_owned(b"later".to_vec(), "later refusal");
+    assert!(rejected.bytes.is_empty());
+    assert_eq!(rejected.limit_error, Some("first refusal"));
+    assert_eq!(rejected.refused_bytes, MAX_FEED_BYTES + 1 + 5);
+}
+
+#[test]
 fn reply_budget_preserves_the_admitted_prefix_and_parses_the_rest_of_the_span() {
     let mut terminal = Terminal::new(2, 20).unwrap();
     const QUERY: &[u8] = b"\x1bP+q\x1b\\";
