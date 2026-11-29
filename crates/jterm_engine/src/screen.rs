@@ -1528,6 +1528,8 @@ impl ScreenState {
     /// and repair use default blanks. DECSC coordinates are clipped but its
     /// saved wrap flag and pen are retained. The separate saved-primary state
     /// is deliberately untouched, matching existing alternate-screen semantics.
+    /// Hosted height-only changes retain the active latch and physical column
+    /// when the cursor's source row survives the selected transfer/crop policy.
     pub fn resize_geometry(
         &mut self,
         rows: usize,
@@ -1544,6 +1546,13 @@ impl ScreenState {
         {
             return None;
         }
+        // Preserve a Hosted height-only latch only when its source row is
+        // retained by the owner's existing crop/history-transfer policy.
+        let retained_latch_column = (self.is_hosted
+            && cols == old_cols
+            && self.pending_wrap
+            && self.cursor_row - transfer_top < rows)
+            .then(|| self.physical_cursor_column());
         let had_full_screen_region =
             self.scroll_region_top == 0 && self.scroll_region_bottom >= old_rows.saturating_sub(1);
         let blank = self.create_blank_cell();
@@ -1583,6 +1592,15 @@ impl ScreenState {
             saved.col = saved.col.min(cols - 1);
         }
         self.finish_physical_resize(rows, cols, had_full_screen_region, TabStopOrigin::Set);
+        if let Some(column) = retained_latch_column {
+            self.pending_wrap = true;
+            self.hosted_cir_column = Some((
+                self.cursor_row,
+                self.cursor_col,
+                self.write_column_limit(),
+                column,
+            ));
+        }
         Some(ResizeMutation {
             old_rows,
             old_cols,
