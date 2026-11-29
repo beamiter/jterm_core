@@ -313,6 +313,7 @@ struct Presentation {
     rows: Vec<PresentedRow>,
     live: Option<(CellFrame, u128)>,
     history: Option<HistoryPosition>,
+    scratch: RowPaintScratch,
 }
 
 struct HistoryPosition {
@@ -1589,6 +1590,34 @@ fn live_update_preserves_unchanged_buffer_rows_and_moves_the_caret() {
     let caret = edited.iter_at_mark(&edited.get_insert());
     assert_eq!((caret.line(), caret.line_offset()), (1, 6));
 
+    let scratch_storage = || {
+        let shown = view.presentation.borrow();
+        let scratch = &shown.as_ref().unwrap().scratch;
+        assert!(scratch.targets.is_empty());
+        (
+            scratch.text.as_ptr(),
+            scratch.text.capacity(),
+            scratch.run_lengths.as_ptr(),
+            scratch.run_lengths.capacity(),
+        )
+    };
+    let warmed = scratch_storage();
+    assert!(warmed.1 > 0 && warmed.3 > 0);
+    terminal
+        .feed("\x1b[2;1H\x1b[2Ka\u{301} 👩‍💻".as_bytes())
+        .unwrap();
+    let frame = terminal.frame().unwrap();
+    view.present(&frame, terminal.live_margin_gaps(), None, None);
+    assert_eq!(scratch_storage(), warmed);
+    assert!(edited
+        .text(&edited.start_iter(), &edited.end_iter(), true)
+        .lines()
+        .nth(1)
+        .unwrap()
+        .starts_with("a\u{301} 👩‍💻"));
+    view.present(&frame, terminal.live_margin_gaps(), None, None);
+    assert_eq!(scratch_storage(), warmed);
+
     terminal.feed(b"\x1b[?1049hother").unwrap();
     view.present(
         &terminal.frame().unwrap(),
@@ -1984,6 +2013,14 @@ fn scrolling_history_keeps_projected_rows_and_refreshes_changed_live_rows() {
         assert_eq!(text(&buffer), text(&reference));
         assert_eq!(buffer.line_count(), 5);
         assert!(view.painted_frame().is_none());
+        assert!(view
+            .presentation
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .scratch
+            .targets
+            .is_empty());
     };
     let tags = |line| buffer.iter_at_line(line).unwrap().tags();
     show(&terminal, 8);
@@ -2700,6 +2737,7 @@ impl Presentation {
             rows,
             live: viewport.live_snapshot(),
             history: viewport.history_position(),
+            scratch: RowPaintScratch::default(),
         }
     }
 
@@ -2839,7 +2877,7 @@ impl Presentation {
         dense_view: Option<&CursorTextView>,
     ) -> bool {
         let dense_context = self.tags.dense_context(&self.buffer, dense_view);
-        let mut scratch = RowPaintScratch::default();
+        let mut scratch = std::mem::take(&mut self.scratch);
         let mut old_end = self.rows.len();
         let height = viewport.frame.rows().len();
         let mut new_end = height;
@@ -2883,6 +2921,8 @@ impl Presentation {
         }
         self.live = viewport.live_snapshot();
         self.history = viewport.history_position();
+        scratch.targets.clear();
+        self.scratch = scratch;
         true
     }
 
@@ -2951,8 +2991,12 @@ impl Presentation {
         indices: Vec<usize>,
         dense_view: Option<&CursorTextView>,
     ) -> bool {
+        if indices.is_empty() {
+            self.live = viewport.live_snapshot();
+            return true;
+        }
         let dense_context = self.tags.dense_context(&self.buffer, dense_view);
-        let mut scratch = RowPaintScratch::default();
+        let mut scratch = std::mem::take(&mut self.scratch);
         let mut retired = Vec::new();
         for index in indices {
             let Some(mut start) = self.buffer.iter_at_line(index as i32) else {
@@ -2982,6 +3026,8 @@ impl Presentation {
         // Keep the old references until all replacement rows have reused them.
         self.tags.retire(&self.buffer, retired.into_iter());
         self.live = viewport.live_snapshot();
+        scratch.targets.clear();
+        self.scratch = scratch;
         true
     }
 }
