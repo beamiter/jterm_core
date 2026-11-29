@@ -306,6 +306,15 @@ pub struct ResizeMutation {
     pub dirty_rows: Range<usize>,
 }
 
+/// Frost resize effects for a host that tracks alternate-screen row movement.
+#[derive(Clone, Debug)]
+pub struct FrostLegacyResizeMutation {
+    pub geometry: ResizeMutation,
+    /// Count of old alternate rows discarded above the retained rows. The host
+    /// must clip and rebase alternate anchors before publishing the new geometry.
+    pub discarded_alternate_top: usize,
+}
+
 /// Completed entry into the alternate screen. A clear is an in-place BCE fill,
 /// not a row replacement: identities and wraps are unchanged. The host applies
 /// its clear/provenance/dirty/graphics hooks only when this range is present.
@@ -1664,6 +1673,30 @@ impl ScreenState {
     /// Both dimensions must be nonzero. The host applies its admission limits
     /// before calling and settles history and view effects before the next feed.
     pub fn resize_frost_legacy(&mut self, rows: usize, cols: usize) -> ResizeMutation {
+        self.resize_frost_legacy_geometry(rows, cols, false)
+            .geometry
+    }
+
+    /// Keep the active alternate cursor's row on a height-only shrink. Only use
+    /// this resize when the host can settle the returned alternate row discard
+    /// together with its other resize effects.
+    ///
+    /// # Panics
+    /// Both dimensions must be nonzero.
+    pub fn resize_frost_legacy_with_alternate_cursor_gravity(
+        &mut self,
+        rows: usize,
+        cols: usize,
+    ) -> FrostLegacyResizeMutation {
+        self.resize_frost_legacy_geometry(rows, cols, true)
+    }
+
+    fn resize_frost_legacy_geometry(
+        &mut self,
+        rows: usize,
+        cols: usize,
+        keep_alternate_cursor: bool,
+    ) -> FrostLegacyResizeMutation {
         assert!(rows > 0 && cols > 0);
         let old_rows = self.grid.rows();
         let old_cols = self.grid.cols();
@@ -1671,7 +1704,14 @@ impl ScreenState {
             self.scroll_region_top == 0 && self.scroll_region_bottom >= old_rows - 1;
         let blank = self.create_blank_cell();
         let mut transferred = SmallVec::new();
-        if !self.use_alt_buffer && rows < old_rows {
+        let mut discarded_alternate_top = 0;
+        if self.use_alt_buffer {
+            if keep_alternate_cursor && cols == old_cols && rows < old_rows {
+                discarded_alternate_top = self.cursor_row.saturating_sub(rows - 1);
+                self.grid.scroll_up_by(discarded_alternate_top, blank);
+                self.cursor_row -= discarded_alternate_top;
+            }
+        } else if rows < old_rows {
             let transfer_top =
                 rows_to_archive_on_height_shrink(old_rows, rows, self.cursor_row, |row| {
                     self.grid[row]
@@ -1699,13 +1739,16 @@ impl ScreenState {
         self.grid.resize_frost_legacy(rows, cols, blank);
         self.alt_grid.resize_frost_legacy(rows, cols, hidden_blank);
         self.finish_physical_resize(rows, cols, had_full_screen_region, TabStopOrigin::Clear);
-        ResizeMutation {
-            old_rows,
-            old_cols,
-            rows,
-            cols,
-            transferred,
-            dirty_rows: 0..rows,
+        FrostLegacyResizeMutation {
+            geometry: ResizeMutation {
+                old_rows,
+                old_cols,
+                rows,
+                cols,
+                transferred,
+                dirty_rows: 0..rows,
+            },
+            discarded_alternate_top,
         }
     }
 
