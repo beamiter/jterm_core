@@ -2876,6 +2876,19 @@ impl ScrollbackLine {
         self.data.content()
     }
 
+    /// The caller has excluded synthetic gaps and text annotations and matched
+    /// these bytes from this row's Encoded content. Public search stays styled.
+    pub(crate) fn compact_copy_text<'a>(&self, bytes: &'a [u8]) -> Option<(&'a str, usize)> {
+        let compact = Self::compact_ascii(bytes, self.columns(), self.archive_flags)?;
+        let text = std::str::from_utf8(compact.text).ok()?;
+        let text = if compact.space.printed_space() {
+            text
+        } else {
+            text.trim_end_matches(' ')
+        };
+        Some((text, self.columns() - text.len()))
+    }
+
     pub(crate) fn has_printed_spaces(&self) -> bool {
         self.archive_flags & ARCHIVE_PRINTED_SPACES != 0
     }
@@ -3689,6 +3702,12 @@ impl ScrollbackLine {
             usize::from(run.max(1)),
         ))
     }
+}
+
+#[cfg(test)]
+pub(crate) fn set_copy_space_flags_for_test(flags: &mut StyleFlags, marked: u8) {
+    flags.set_printed_space(marked & 1 != 0);
+    flags.set_tab_padding(marked & 2 != 0);
 }
 
 /// 将网格行转换为字符串,并返回每个字符对应的网格列号。

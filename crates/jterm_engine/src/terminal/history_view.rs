@@ -105,6 +105,12 @@ fn format_archive_row<'a>(line: &'a ScrollbackLine, text: &'a mut String) -> (&'
             };
             return (trimmed, text.len() - trimmed.len() + usize::from(trailing));
         }
+        (ScrollbackContent::Encoded(bytes), None) if line.synthetic_margin_gap().is_none() => {
+            if let Some(copy) = line.compact_copy_text(bytes) {
+                return copy;
+            }
+            format_streamed_archive_row(line, text, std::iter::empty())
+        }
         (_, Some(row)) => format_streamed_archive_row(line, text, row.texts()),
         _ => format_streamed_archive_row(line, text, std::iter::empty()),
     };
@@ -688,6 +694,68 @@ impl<'a> HistoryReader<'a> {
 mod underline_projection_tests {
     use super::*;
     use crate::{Color, TerminalCell};
+
+    #[test]
+    fn borrowed_compact_copy_matches_streamed_spaces_and_fallbacks() {
+        for wrapped in [false, true] {
+            for marked in 0..4 {
+                let mut grid = crate::grid::TerminalGrid::new(1, 100);
+                let text = "colored copy text with spaces ".repeat(2);
+                for (cell, character) in grid[0].iter_mut().zip(text.chars()) {
+                    cell.character = character;
+                    cell.foreground = Color::Red;
+                    cell.background = Color::Blue;
+                    cell.flags.set_overline(true);
+                    cell.hyperlink_id = crate::HyperlinkId::from_raw(3);
+                    if character == ' ' {
+                        crate::grid::set_copy_space_flags_for_test(&mut cell.flags, marked);
+                    }
+                }
+                grid.row_wrapped[0] = wrapped;
+                let line = grid.archive_row_compact(0, false, &mut Vec::new());
+                let mut streamed = String::new();
+                let (end, trailing) =
+                    format_streamed_archive_row(&line, &mut streamed, std::iter::empty());
+                let mut scratch = String::new();
+                let (actual, padding) = format_archive_row(&line, &mut scratch);
+                assert_eq!((actual, padding), (&streamed[..end], trailing));
+                let ScrollbackContent::Encoded(bytes) = line.content() else {
+                    panic!("compact row")
+                };
+                assert_eq!(
+                    actual.as_ptr(),
+                    line.compact_copy_text(bytes).unwrap().0.as_ptr()
+                );
+                assert_eq!(scratch.capacity(), 0);
+
+                let mut gap = line.clone();
+                gap.is_wrapped = true;
+                gap.set_synthetic_margin_gap(true);
+                let mut gap_stream = String::new();
+                let (end, trailing) =
+                    format_streamed_archive_row(&gap, &mut gap_stream, std::iter::empty());
+                assert_eq!(
+                    format_archive_row(&gap, &mut scratch),
+                    (&gap_stream[..end], trailing)
+                );
+                assert!(!scratch.is_empty());
+                let mut annotated = line.clone();
+                let mut annotations = RowAnnotations::default();
+                annotations.set(1, Arc::from("o\u{301}"));
+                annotated.attach_decorations(Vec::new(), Some(Arc::new(annotations)));
+                let mut expected = String::new();
+                let (end, trailing) = format_streamed_archive_row(
+                    &annotated,
+                    &mut expected,
+                    annotated.row_annotations().unwrap().texts(),
+                );
+                assert_eq!(
+                    format_archive_row(&annotated, &mut scratch),
+                    (&expected[..end], trailing)
+                );
+            }
+        }
+    }
 
     fn history() -> VecDeque<ScrollbackLine> {
         ["ABCD", "EFGH"]
