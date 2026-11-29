@@ -1,7 +1,7 @@
 //! Bounded DEC cursor presentation reports and atomic supported-state restore.
 use crate::{
     screen::{Charset, ScreenState},
-    UnderlineStyle,
+    TerminalGrid, UnderlineStyle,
 };
 
 /// DECCIR uses absolute page coordinates even when origin mode is enabled.
@@ -11,7 +11,7 @@ pub(crate) fn cursor_information_report(screen: &ScreenState) -> Vec<u8> {
 
 /// Hosted paint keeps a wide graphic's lead cell while xterm reports the
 /// occupied rightmost cell when the Last Column Flag is set.
-pub(crate) fn hosted_cursor_column(screen: &ScreenState) -> usize {
+pub(crate) fn hosted_cursor_column<Grid: AsRef<TerminalGrid>>(screen: &ScreenState<Grid>) -> usize {
     if screen.pending_wrap {
         if let Some((row, paint_column, limit, physical_column)) = screen.hosted_cir_column {
             if row == screen.cursor_row

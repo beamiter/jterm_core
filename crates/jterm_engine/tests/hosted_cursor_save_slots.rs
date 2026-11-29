@@ -1,6 +1,69 @@
 use jterm_engine::{terminal::Terminal, Color, UnderlineStyle};
 
 #[test]
+fn restoring_a_latched_cursor_after_moving_the_left_margin_keeps_the_saved_column() {
+    for (text, preceding_cell) in [("AB界", ' '), ("ABCD", 'C')] {
+        let packet = format!("\x1b[?69h\x1b[1;4s\x1b[1;1H{text}\x1b7\x1b[4;8s\x1b8");
+        for split in 0..=packet.len() {
+            let mut terminal = Terminal::new(4, 8).unwrap();
+            terminal.feed(&packet.as_bytes()[..split]).unwrap();
+            terminal.feed(&packet.as_bytes()[split..]).unwrap();
+            assert_eq!(
+                terminal.feed(b"\x1b[6n\x1b[1$w").unwrap(),
+                b"\x1b[1;4R\x1bP1$u1;4;1;@;@;H;0;2;@;BBBB\x1b\\",
+            );
+            assert_eq!(
+                terminal.feed(b"\r\x1b[6nX\x1b[6n").unwrap(),
+                b"\x1b[1;4R\x1b[1;5R",
+            );
+            let frame = terminal.frame().unwrap();
+            assert_eq!(frame.rows()[0].cells[2].character, preceding_cell);
+            assert_eq!(frame.rows()[0].cells[3].character, 'X');
+            assert!(!frame.cursor().pending_wrap);
+        }
+    }
+}
+
+#[test]
+fn a_smaller_right_margin_clamps_the_saved_physical_column_only_in_origin_mode() {
+    for text in ["ABCDEF界", "ABCDEFGH"] {
+        for left in [1, 3] {
+            for origin in [false, true] {
+                let mode = if origin { "\x1b[?6h" } else { "" };
+                let packet = format!("\x1b[?69h\x1b[1;8s{mode}{text}\x1b7\x1b[{left};7s\x1b8");
+                let report_column = if origin { 8 - left } else { 8 };
+                let physical = if origin { 7 } else { 8 };
+                let state = if origin { 'I' } else { 'H' };
+                let report = format!(
+                    "\x1b[1;{report_column}R\x1bP1$u1;{physical};1;@;@;{state};0;2;@;BBBB\x1b\\"
+                );
+                for (next, row, column, cell) in [
+                    ("X", 2, if origin { 2 } else { left + 1 }, left),
+                    ("\r", 1, if origin { 1 } else { left }, 0),
+                ] {
+                    let mut terminal = Terminal::new(4, 8).unwrap();
+                    terminal.feed(packet.as_bytes()).unwrap();
+                    assert_eq!(
+                        terminal.feed(b"\x1b[6n\x1b[1$w").unwrap(),
+                        report.as_bytes()
+                    );
+                    let motion = format!("{next}\x1b[6n");
+                    assert_eq!(
+                        terminal.feed(motion.as_bytes()).unwrap(),
+                        format!("\x1b[{row};{column}R").as_bytes(),
+                    );
+                    let frame = terminal.frame().unwrap();
+                    assert!(!frame.cursor().pending_wrap);
+                    if cell != 0 {
+                        assert_eq!(frame.rows()[1].cells[cell - 1].character, 'X');
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn hosted_1049_uses_per_buffer_decsc_slots_at_every_input_split() {
     for (packet, expected) in [
         ("\x1b[3;6H\x1b[?1049l\x1b[6n", "\x1b[1;1R"),

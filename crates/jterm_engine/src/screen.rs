@@ -882,15 +882,9 @@ impl<Grid: AsRef<TerminalGrid>> ScreenState<Grid> {
     }
 
     pub fn save_cursor(&mut self, autowrap: bool) {
-        self.saved_hosted_cir_column_offset =
-            self.hosted_cir_column
-                .and_then(|(row, paint_column, limit, physical_column)| {
-                    (self.pending_wrap
-                        && row == self.cursor_row
-                        && paint_column == self.cursor_col
-                        && limit == self.write_column_limit())
-                    .then(|| physical_column.saturating_sub(paint_column))
-                });
+        self.saved_hosted_cir_column_offset = (self.is_hosted && self.pending_wrap).then(|| {
+            crate::cursor_report::hosted_cursor_column(self).saturating_sub(self.cursor_col)
+        });
         self.charset_banks.invoked = self.invoked_charset_bank();
         self.saved_cursor_banks = self.charset_banks;
         self.saved_state = Some(self.alternate_screen_controls().cursor.snapshot(autowrap));
@@ -915,10 +909,17 @@ impl<Grid: AsRef<TerminalGrid>> ScreenState<Grid> {
             .filter(|_| self.pending_wrap)
             .map(|offset| {
                 let limit = self.write_column_limit();
+                // Without origin mode, DECRC can restore a physical column
+                // outside the current horizontal margins.
+                let physical_limit = if self.origin_mode {
+                    self.horizontal_margins().end
+                } else {
+                    cols
+                };
                 let column = self
                     .cursor_col
                     .saturating_add(offset)
-                    .min(limit.saturating_sub(1));
+                    .min(physical_limit.saturating_sub(1));
                 (self.cursor_row, self.cursor_col, limit, column)
             });
         if saved.is_some() {
@@ -1157,7 +1158,7 @@ impl ScreenState {
     #[inline]
     pub(crate) fn carriage_return(&mut self) {
         self.cursor_col = match self.horizontal_margins {
-            Some((left, _)) if self.origin_mode || self.cursor_col >= left => left,
+            Some((left, _)) if self.origin_mode || self.physical_cursor_column() >= left => left,
             _ => 0,
         };
         self.pending_wrap = false;
