@@ -37,6 +37,8 @@ SECOND_PRIMARY_COLOR = (201, 72, 130)
 PRIMARY_INPUT = "primary-handoff-73961"
 SPLIT_SIZE = (2400, 1000)
 SPLIT_RESIZED = (2200, 1000)
+STACKED_SIZE = (1550, 1680)
+STACKED_RESIZED = (1370, 1460)
 SESSION_ENV = ("CODEX_HOME", "HOME", "PATH", "NO_PROXY", "no_proxy")
 LINK = "OPEN-TEST-PREVIEW"
 SECOND_LINK = "OPEN-SECOND-PREVIEW"
@@ -195,11 +197,13 @@ def color_bounds(path, colors):
 
 
 def image_placements(wire):
-    for match in UPLOAD.finditer(wire):
-        yield tuple(map(int, match.groups()))
-    for match in MOVE.finditer(wire):
-        row, col, image_id, cols, rows = map(int, match.groups())
-        yield row, col, cols, rows, image_id
+    matches = [*UPLOAD.finditer(wire), *MOVE.finditer(wire)]
+    for match in sorted(matches, key=lambda match: match.start()):
+        if match.re is UPLOAD:
+            yield tuple(map(int, match.groups()))
+        else:
+            row, col, image_id, cols, rows = map(int, match.groups())
+            yield row, col, cols, rows, image_id
 
 
 
@@ -211,7 +215,7 @@ def cell_grid(boxes):
     return x0 - (col0 - .5) * width, y0 - (row0 - .5) * height, width, height
 
 
-def link_position(grid, row, col, path):
+def link_position(grid, row, col, path, *, require_underline=False):
     left, top, width, height = grid
     x = round(left + (col - .5) * width)
     y = round(top + (row - .5) * height)
@@ -228,7 +232,9 @@ def link_position(grid, row, col, path):
     columns = range(max(0, round(x - 3 * width)), min(image.width, round(x + 11 * width)))
     rows = range(max(0, round(y - 3 * height)), min(image.height, round(y + 3 * height)))
     count, underline = max((sum(blue(c, r) for c in columns), r) for r in rows)
-    return x, underline - 3 if count > 28 else y
+    if count > 28:
+        return x, underline - 3
+    return None if require_underline else (x, y)
 
 
 def write_fixture_image(path, size, colors, seed):
@@ -502,7 +508,7 @@ def exercise(app, app_name, env, output, switch_image=False):
             "primary_restored": primary, "primary_input_received": True}
 
 
-def check_sessions(base, app_name, binary, output, codex, mode, ember_renderer, split=False):
+def check_sessions(base, app_name, binary, output, codex, mode, ember_renderer, split=None):
     output.mkdir(mode=0o700)
     with base.LoopbackResponses() as first_server, base.LoopbackResponses() as second_server:
         first, second = output / "first", output / "second"
@@ -523,8 +529,11 @@ def check_sessions(base, app_name, binary, output, codex, mode, ember_renderer, 
             app_env["SHELL"] = str(launcher)
         with native_app(app_name, binary, output, app_env, work, mode, ember_renderer) as (app, env):
             if split:
-                return exercise_panes(NativeWindow(app, env, output, SPLIT_SIZE), app_name,
-                                      first, second, profiles)
+                initial, resized = (
+                    (STACKED_SIZE, STACKED_RESIZED) if split == "stacked" else (SPLIT_SIZE, SPLIT_RESIZED)
+                )
+                desktop = NativeWindow(app, env, output, initial)
+                return exercise_panes(desktop, app_name, first, second, profiles, split, initial, resized)
             desktop = NativeWindow(app, env, output)
             return exercise_sessions(desktop, app_name, first, second, profiles)
 
@@ -561,17 +570,22 @@ def open_session_preview(desktop, app_name, directory, label, active, inactive, 
     capture_colors(desktop, f"{label}-primary-before", (primary_color,), inactive)
     (directory / "go").touch()
 
-    def preview_link():
+    def painted_preview_link():
         wire = read_capture(directory)
         if LINK.encode() in wire and ALT_SCREEN not in wire:
             raise RuntimeError(f"{label} Codex did not enter the alternate screen")
-        return LINK_POSITION.search(wire)
+        # The PTY can write a link and reflow it before the first frame is
+        # painted. Hit the latest physical underline, not an earlier CUP.
+        if match := next(reversed(list(LINK_POSITION.finditer(wire))), None):
+            row, col = map(int, match.groups())
+            return link_position(grid, row, col + 5, desktop.screenshot(f"{label}-link"),
+                                 require_underline=True)
 
-    link = wait_for(preview_link, f"{label} Codex preview link", app)
+    point = wait_for(painted_preview_link, f"{label} painted Codex preview link", app)
     terminal = json.loads((directory / "terminal.json").read_text())
     if terminal["program"] != f"{app_name}-kitty":
         raise RuntimeError(f"Unexpected {label} frontend PTY identity {terminal!r}")
-    desktop.click_preview(grid, link, f"{label}-link")
+    desktop.click(*point)
 
     def uploaded():
         wire = read_capture(directory)
@@ -702,54 +716,71 @@ def exercise_sessions(desktop, app_name, first, second, profiles):
                             "primary_input_isolated": True}}
 
 
-def exercise_panes(desktop, app_name, first, second, profiles):
+def exercise_panes(desktop, app_name, first, second, profiles, split, initial, resized):
     app = desktop.app
     all_colors = COLORS + SECOND_COLORS
+    stacked = split == "stacked"
 
-    def click_pane(left, size):
+    def click_pane(first_pane):
         # Click clear terminal content, away from the preview and native tabs.
-        width, height = size
-        desktop.click(width * (1 if left else 3) // 4, height * 3 // 4)
+        width, height = initial
+        part = 1 if first_pane else 3
+        if stacked:
+            desktop.click(width // 2, height * part // 4)
+        else:
+            desktop.click(width * part // 4, height * 3 // 4)
         time.sleep(.3)
 
     if app_name == "aether":
         desktop.key("ctrl+shift+t")
         time.sleep(1.25)
-    desktop.key("ctrl+shift+e")
+    desktop.key("ctrl+shift+d" if stacked else "ctrl+shift+e")
     time.sleep(.85)
-    click_pane(True, SPLIT_SIZE)
+    click_pane(True)
     if app_name == "aether":
         launch_aether_session(desktop, profiles[0])
     a = open_session_preview(desktop, app_name, first, "first", COLORS, SECOND_COLORS, PRIMARY_COLOR)
-    click_pane(False, SPLIT_SIZE)
+    click_pane(False)
     if app_name == "aether":
         launch_aether_session(desktop, profiles[1])
     b = open_session_preview(desktop, app_name, second, "second", SECOND_COLORS, (), SECOND_PRIMARY_COLOR)
     if a["pty"] == b["pty"]:
         raise RuntimeError(f"Both panes used the same PTY {a['pty']}")
 
-    def both_previews(name, size):
+    def both_previews(name, size, placements=None):
         def separate(boxes):
             a_boxes, b_boxes = boxes[:len(COLORS)], boxes[len(COLORS):]
-            return max(box[2] for box in a_boxes) < min(box[0] for box in b_boxes)
+            axis = 1 if stacked else 0
+            if max(box[axis + 2] for box in a_boxes) >= min(box[axis] for box in b_boxes):
+                return False
+            if stacked and placements:
+                for session, position, group in zip((a, b), placements(), (a_boxes, b_boxes)):
+                    left, _, cell_width, _ = session["paint_grid"]
+                    expected_x = left + (position[1] - 1) * cell_width
+                    if abs(min(box[0] for box in group) - expected_x) > 12:
+                        return False
+            return True
 
         return capture_colors(desktop, name, all_colors, (PRIMARY_COLOR, SECOND_PRIMARY_COLOR),
                               size=size, valid=separate)
 
-    before = both_previews("both-panes", SPLIT_SIZE)
+    before = both_previews("both-panes", initial)
     offsets = len(read_capture(first)), len(read_capture(second))
-    desktop.resize(SPLIT_RESIZED)
+    desktop.resize(resized)
 
-    def moved(directory, session, offset, label):
-        return wait_for(lambda: next((
+    def latest_move(directory, session, offset):
+        return next(reversed([
             placement for placement in image_placements(read_capture(directory)[offset:])
             if placement[-1] == session["uploaded_image_id"]
             and placement[:4] != session["original_placement"]
-        ), None), f"{label} split pane received its own resized image placement", app)
+        ]), None)
 
-    resized_a = moved(first, a, offsets[0], "first")
-    resized_b = moved(second, b, offsets[1], "second")
-    after = both_previews("both-panes-resized", SPLIT_RESIZED)
+    def updated_placements():
+        return latest_move(first, a, offsets[0]), latest_move(second, b, offsets[1])
+
+    wait_for(lambda: all(updated_placements()), "each split pane's resized image placement", app)
+    after = both_previews("both-panes-resized", resized, updated_placements)
+    resized_a, resized_b = updated_placements()
 
     def close_and_return(directory, inactive, label, image_id, remaining, closed, primary, other_primary):
         offset, inactive_offset = len(read_capture(directory)), len(read_capture(inactive))
@@ -762,7 +793,7 @@ def exercise_panes(desktop, app_name, first, second, profiles):
                  f"{label} Escape closed its own pane's image", app)
         wait_for(lambda: KITTY_ESCAPE.search(read_capture(directory, input_log)[input_offset:]),
                  f"{label} Escape reached the focused pane's PTY", app)
-        capture_colors(desktop, f"{label}-closed", remaining, closed, size=SPLIT_RESIZED)
+        capture_colors(desktop, f"{label}-closed", remaining, closed, size=resized)
         if (DELETE_IMAGE.search(read_capture(inactive)[inactive_offset:])
                 or KITTY_ESCAPE.search(read_capture(inactive, input_log)[inactive_input_offset:])):
             raise RuntimeError(f"{label} Escape reached the other pane")
@@ -773,7 +804,7 @@ def exercise_panes(desktop, app_name, first, second, profiles):
         wait_for(lambda: (directory / "codex-exited").is_file()
                  and LEAVE_ALT_SCREEN in read_capture(directory)[offset:], f"{label} Codex exit", app)
         restored = capture_colors(desktop, f"{label}-primary-restored", (primary,) + remaining + other_primary,
-                                  closed, size=SPLIT_RESIZED)
+                                  closed, size=resized)
         token = f"{PRIMARY_INPUT}-{label}"
         desktop.type(token)
         desktop.key("Return")
@@ -792,7 +823,7 @@ def exercise_panes(desktop, app_name, first, second, profiles):
         time.sleep(.3)
 
     focus_preview(after[0])
-    both_previews("both-after-focus-left", SPLIT_RESIZED)
+    both_previews("both-after-focus-first", resized, updated_placements)
     a["primary_restored"] = close_and_return(first, second, "first", resized_a[-1],
                                              SECOND_COLORS, COLORS, PRIMARY_COLOR, ())
     focus_preview(after[len(COLORS)])
@@ -800,8 +831,8 @@ def exercise_panes(desktop, app_name, first, second, profiles):
                                              (), all_colors, SECOND_PRIMARY_COLOR, (PRIMARY_COLOR,))
     for directory in (first, second):
         (directory / "checked-primary-input").touch()
-    return {"native_panes": {"first": a, "second": b, "simultaneous_pixels": before,
-                             "resize": {"window_size": SPLIT_RESIZED, "first": resized_a,
+    return {"native_panes": {"orientation": split, "first": a, "second": b, "simultaneous_pixels": before,
+                             "resize": {"window_size": resized, "first": resized_a,
                                         "second": resized_b, "simultaneous_pixels": after},
                              "primary_input_isolated": True}}
 
@@ -817,8 +848,10 @@ def main():
     cases.add_argument("--switch-image", action="store_true", help="switch between two Codex image tabs")
     cases.add_argument("--switch-terminal", action="store_true",
                        help="switch and resize two native terminal tabs running independent Codex sessions")
-    cases.add_argument("--split-terminal", action="store_true",
+    cases.add_argument("--split-terminal", dest="split", action="store_const", const="side-by-side",
                        help="focus and resize two simultaneously visible native Codex sessions (Xvfb 2560x1200)")
+    cases.add_argument("--split-stacked", dest="split", action="store_const", const="stacked",
+                       help="focus and resize two vertically stacked native Codex sessions (Xvfb 1800x1900)")
     parser.add_argument("--ember-renderer", default="wgpu", choices=("wgpu", "glow"))
     parser.add_argument("frontends", nargs="+", metavar="NAME=PATH")
     args = parser.parse_args()
@@ -846,9 +879,9 @@ def main():
             digest = hashlib.file_digest(executable, "sha256").hexdigest()
         result = {"binary": str(binary), "sha256": digest}
         try:
-            if args.switch_terminal or args.split_terminal:
+            if args.switch_terminal or args.split:
                 result.update(check_sessions(base, name, binary, output / name, cli,
-                                             args.mode, args.ember_renderer, split=args.split_terminal))
+                                             args.mode, args.ember_renderer, split=args.split))
             else:
                 result.update(check_frontend(base, name, binary, output / name, cli,
                                              args.mode, args.ember_renderer, args.switch_image))

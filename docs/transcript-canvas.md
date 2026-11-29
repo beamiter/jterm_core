@@ -179,6 +179,8 @@ With `--split-terminal`, it opens two Codex sessions in a side-by-side native
 split. It checks both palettes in the same frame before and after a window
 resize, then clicks each image and checks that only that pane's PTY receives
 Escape. Run this mode on an Xvfb screen of at least 2560 by 1200 pixels.
+`--split-stacked` exercises the same checks with one native pane above the
+other. Run it on an Xvfb screen of at least 1800 by 1900 pixels.
 Each mode verifies that exiting Codex restores the original primary screen
 and returns keyboard input to the originating PTY. The fixture was verified
 with Codex CLI 0.172.0. It uses Python with
