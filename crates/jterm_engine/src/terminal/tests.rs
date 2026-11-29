@@ -3713,3 +3713,21 @@ fn alternate_combined_resize_preserves_uncut_sources_and_renews_clipped_sources(
         }
     }
 }
+
+#[test]
+fn alternate_width_growth_keeps_retained_source_row_identities() {
+    for reflow in [false, true] {
+        for rows in [2, 4] {
+            let mut terminal = Terminal::new(4, 8).unwrap();
+            terminal.track_transcript_rows();
+            if reflow {
+                terminal.enable_primary_reflow();
+            }
+            terminal.feed(b"\x1b[?1049h\x1b[1;1HAAAA1111\x1b[2;1HBBBB2222\x1b[3;1HCCCC3333\x1b[4;1HDDDD4444\x1b[4;2H").unwrap();
+            let old = terminal.vt.screen.grid.row_ids().to_vec();
+            terminal.resize(rows, 10).unwrap();
+            let first = if rows == 2 { 2 } else { 0 };
+            assert_eq!(terminal.vt.screen.grid.row_ids(), &old[first..]);
+        }
+    }
+}

@@ -1537,8 +1537,8 @@ impl ScreenState {
     /// and repair use default blanks. DECSC coordinates are clipped but its
     /// saved wrap flag and pen are retained. The separate saved-primary state
     /// is deliberately untouched, matching existing alternate-screen semantics.
-    /// Hosted height-only changes and simultaneous alternate width/height
-    /// shrink retain the latch when its source row survives transfer or cropping.
+    /// Hosted height-only changes and physical alternate resizes retain the
+    /// latch when its source row survives transfer or cropping.
     pub fn resize_geometry(
         &mut self,
         rows: usize,
@@ -1549,7 +1549,7 @@ impl ScreenState {
         self.resize_geometry_with_transfer(rows, cols, transfer_top, true, allocate_id)
     }
 
-    /// Height shrink, alone or with width shrink, keeps the alternate cursor
+    /// Height shrink, with any new width, keeps the alternate cursor
     /// visible by discarding only the rows above its new bottom boundary.
     pub(crate) fn alternate_discard_top_for_resize(&self, rows: usize, cols: usize) -> usize {
         if self.is_hosted
@@ -1557,7 +1557,6 @@ impl ScreenState {
             && rows != 0
             && cols != 0
             && rows < self.grid.rows()
-            && cols <= self.grid.cols()
         {
             self.cursor_row.saturating_sub(rows - 1)
         } else {
@@ -1595,10 +1594,10 @@ impl ScreenState {
         {
             return None;
         }
-        // Retained physical rows keep their Hosted latch on height changes,
-        // and on simultaneous alternate shrink. Primary width reflow is separate.
+        // Retained physical rows keep their Hosted latch on height changes
+        // and alternate geometry changes. Primary width reflow is separate.
         let retained_latch_column = (self.is_hosted
-            && (cols == old_cols || (self.use_alt_buffer && rows < old_rows && cols < old_cols))
+            && (cols == old_cols || self.use_alt_buffer)
             && self.pending_wrap
             && self.cursor_row - transfer_top < rows)
             .then(|| self.physical_cursor_column().min(cols - 1));
