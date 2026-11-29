@@ -50,6 +50,14 @@ pub enum Charset {
 }
 
 impl Charset {
+    fn translate_hosted_gl(self, ch: char) -> char {
+        if self == Self::DecSpecialGraphics && ch == '_' {
+            ' '
+        } else {
+            self.translate(ch)
+        }
+    }
+
     /// Map a graphic character under the selected DEC character set.
     pub fn translate(self, ch: char) -> char {
         match self {
@@ -974,7 +982,7 @@ impl<Grid: AsRef<TerminalGrid>> ScreenState<Grid> {
             let charset = self
                 .single_shift_bank()
                 .map_or(self.active_charset, |index| self.charset_bank(index));
-            return charset.translate(char::from(value));
+            return charset.translate_hosted_gl(char::from(value));
         }
         let bank = self.invoked_gr_charset_bank();
         if self.national_replacement_mode && self.charset_is_british(bank) {
@@ -1054,7 +1062,7 @@ impl<Grid: AsRef<TerminalGrid>> ScreenState<Grid> {
     }
     pub(crate) fn translate_graphic(&mut self, ch: char) -> char {
         if !self.national_replacement_mode {
-            return self.take_graphic_charset(ch).translate(ch);
+            return self.take_graphic_charset(ch).translate_hosted_gl(ch);
         }
         let bank = if (' '..='~').contains(&ch) {
             self.charset_banks
@@ -1067,7 +1075,7 @@ impl<Grid: AsRef<TerminalGrid>> ScreenState<Grid> {
         if self.national_replacement_mode && self.charset_is_british(bank) && ch == '#' {
             '£'
         } else {
-            charset.translate(ch)
+            charset.translate_hosted_gl(ch)
         }
     }
     pub(crate) fn single_shift(&mut self, index: u8) {
