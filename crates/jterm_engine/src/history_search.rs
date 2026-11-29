@@ -1,5 +1,8 @@
 //! Bounded literal search over the retained primary-screen archive.
-use std::{ops::Range, sync::Arc};
+use std::{
+    ops::{Deref, Range},
+    sync::Arc,
+};
 
 use crate::terminal::Terminal;
 
@@ -36,12 +39,41 @@ pub struct HistoryMatch {
 }
 
 struct Window {
-    text: Arc<str>,
+    text: WindowText,
     owned_bytes: usize,
     before: usize,
     offset: usize,
     total_rows: usize,
     row_count: usize,
+}
+
+enum WindowText {
+    Owned(String),
+    Shared(Arc<str>),
+}
+
+impl Deref for WindowText {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        match self {
+            Self::Owned(text) => text,
+            Self::Shared(text) => text,
+        }
+    }
+}
+
+impl WindowText {
+    fn share(&mut self) -> Arc<str> {
+        match self {
+            Self::Shared(text) => Arc::clone(text),
+            Self::Owned(text) => {
+                let shared: Arc<str> = std::mem::take(text).into();
+                *self = Self::Shared(Arc::clone(&shared));
+                shared
+            }
+        }
+    }
 }
 
 struct SearchSource {
@@ -133,7 +165,7 @@ impl HistorySearch {
             self.newer_prefix.push_str(&text[..prefix]);
             self.window = Some(Window {
                 before: text.len(),
-                text: text.into(),
+                text: WindowText::Owned(text),
                 owned_bytes,
                 offset: self.offset,
                 total_rows,
@@ -148,10 +180,11 @@ impl HistorySearch {
             &window.text,
             (window.before + self.query.len() - 1).min(window.text.len()),
         );
-        if let Some((start, _)) = window.text[..limit]
+        let found = window.text[..limit]
             .rmatch_indices(&self.query)
             .find(|(start, _)| *start < window.before.min(window.owned_bytes))
-        {
+            .map(|(start, _)| start);
+        if let Some(start) = found {
             window.before = start;
             return Ok(HistorySearchProgress::Match(HistoryMatch {
                 revision: self
@@ -162,7 +195,7 @@ impl HistorySearch {
                 offset: window.offset + newer_rows,
                 total_rows: window.total_rows + newer_rows,
                 row_count: window.row_count,
-                text: Arc::clone(&window.text),
+                text: window.text.share(),
                 range: start..start + self.query.len(),
             }));
         }
@@ -179,6 +212,33 @@ impl HistorySearch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn overlapping_matches_share_immutable_text_after_the_first_match() {
+        let mut terminal = Terminal::new(2, 12).unwrap();
+        terminal.feed(b"aaaa\r\nBBBB\x1b[2S").unwrap();
+        let mut search = HistorySearch::new("aa".into(), 1024).unwrap();
+        let HistorySearchProgress::Match(first) = search.step(&terminal).unwrap() else {
+            panic!("first match");
+        };
+        assert_eq!(first.range, 2..4);
+        let retained = first.text.to_string();
+        terminal.feed(b"new\r\n\x1b[S").unwrap();
+        for range in [1..3, 0..2] {
+            let HistorySearchProgress::Match(next) = search.step(&terminal).unwrap() else {
+                panic!("overlapping match");
+            };
+            assert_eq!(next.range, range);
+            assert!(Arc::ptr_eq(&first.text, &next.text));
+            assert_eq!(&*next.text, retained);
+            assert_eq!(&next.text[next.range], "aa");
+        }
+        assert!(matches!(
+            search.step(&terminal).unwrap(),
+            HistorySearchProgress::End
+        ));
+        assert_eq!(&*first.text, retained);
+    }
 
     #[test]
     fn small_windows_find_a_soft_wrap_match_after_new_output() {
