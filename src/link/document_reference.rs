@@ -135,4 +135,60 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn quoted_paths_resolve_the_whole_name_at_each_visible_part() {
+        let cases = [
+            ("see `./docs/中 文.md:3:2` now", "./docs/中 文.md:3:2"),
+            (
+                "open './docs/report draft.md:7'",
+                "./docs/report draft.md:7",
+            ),
+            (
+                "read \"./docs/O'Brien notes.md:4:5\"",
+                "./docs/O'Brien notes.md:4:5",
+            ),
+            ("打开「编号 记录.md:3:4」预览", "编号 记录.md:3:4"),
+            ("打开 “编号 记录.md:3:4”", "编号 记录.md:3:4"),
+            ("see (reports/O'Brien.rs:2:3)", "reports/O'Brien.rs:2:3"),
+            ("see (reports/file`name.rs:2:3)", "reports/file`name.rs:2:3"),
+            (
+                "load \"./path with spaces/Makefile\"",
+                "./path with spaces/Makefile",
+            ),
+        ];
+        for (document, target) in cases {
+            let start = document.find(target).unwrap();
+            for (offset, _) in target.char_indices() {
+                assert_eq!(
+                    document_local_reference_at(document, start + offset).as_deref(),
+                    Some(target),
+                    "{document:?} at {offset}",
+                );
+                assert!(document_url_at(document, start + offset).is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn rejected_quoted_paths_do_not_expose_a_valid_suffix_or_prefix() {
+        let cases = [
+            ("use `./docs/one\\ two.md` here", "two.md"),
+            ("use \"./docs/a \u{200b}b.md\"", "b.md"),
+            ("use \"./docs/a.md\"tail", "a.md"),
+            ("use \"https://example.test/one two.md\"", "two.md"),
+        ];
+        for (document, token) in cases {
+            let byte = document.find(token).unwrap();
+            assert!(
+                document_local_reference_at(document, byte).is_none(),
+                "{document}"
+            );
+            assert!(document_url_at(document, byte).is_none(), "{document}");
+        }
+        let document = "\"https://example.test/guide.md\"";
+        let offset = document.find("example").unwrap();
+        let url = document_url_at(document, offset).unwrap();
+        assert_eq!(&document[url], "https://example.test/guide.md");
+    }
 }

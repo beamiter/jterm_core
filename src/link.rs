@@ -13,7 +13,9 @@ use std::ops::Range;
 mod delimited_reference;
 mod document_reference;
 
-pub use delimited_reference::{detect_delimited_references, DelimitedReference};
+pub use delimited_reference::{
+    detect_delimited_references, detect_quoted_file_references, DelimitedReference,
+};
 pub use document_reference::{document_local_reference_at, document_url_at};
 
 /// Clickable-target text is terminal-controlled data, not a bulk payload;
