@@ -2385,7 +2385,7 @@ impl Presentation {
     ) -> bool {
         if viewport.history.is_some() {
             if let Some(retained) = self.retained_history_rows(viewport) {
-                return self.update_scroll(viewport, theme, &retained);
+                return self.update_scroll(viewport, theme, &retained, None);
             }
         } else if self.history.is_none() {
             let (before, old_gaps) = self.live.as_ref().expect("presented live frame");
@@ -2395,7 +2395,7 @@ impl Presentation {
                 if let Some(retained) =
                     retained_scroll_rows(before, frame, *old_gaps, gaps, indices.len())
                 {
-                    return self.update_scroll(viewport, theme, &retained);
+                    return self.update_scroll(viewport, theme, &retained, dense_view);
                 }
                 return self.update_live(viewport, theme, indices, dense_view);
             }
@@ -2435,7 +2435,9 @@ impl Presentation {
         viewport: ViewportRows<'_>,
         theme: &PaintTheme<'_>,
         retained: &[(usize, usize)],
+        dense_view: Option<&CursorTextView>,
     ) -> bool {
+        let dense_context = self.tags.dense_context(&self.buffer, dense_view);
         let mut scratch = RowPaintScratch::default();
         let mut old_end = self.rows.len();
         let height = viewport.frame.rows().len();
@@ -2449,6 +2451,7 @@ impl Presentation {
                     source + 1..old_end,
                     target + 1..new_end,
                     &mut scratch,
+                    dense_context.as_ref(),
                 )
                 .is_none()
             {
@@ -2458,11 +2461,22 @@ impl Presentation {
             new_end = target;
         }
         if self
-            .replace_scroll_gap(viewport, theme, 0..old_end, 0..new_end, &mut scratch)
+            .replace_scroll_gap(
+                viewport,
+                theme,
+                0..old_end,
+                0..new_end,
+                &mut scratch,
+                dense_context.as_ref(),
+            )
             .is_none()
             || self.buffer.line_count() as usize != height
         {
             return false;
+        }
+        if let Some(view) = dense_view.filter(|_| self.rows.iter().any(|row| row.dense.is_some())) {
+            // The below-text layer needs the new row positions after the splice.
+            view.queue_allocate();
         }
         self.live = viewport.live_snapshot();
         self.history = viewport.history_position();
@@ -2476,6 +2490,7 @@ impl Presentation {
         old: Range<usize>,
         new: Range<usize>,
         scratch: &mut RowPaintScratch,
+        dense_context: Option<&pango::Context>,
     ) -> Option<()> {
         if old.is_empty() && new.is_empty() {
             return Some(());
@@ -2512,7 +2527,7 @@ impl Presentation {
                 &mut self.tags,
                 viewport.caret(index),
                 scratch,
-                None,
+                dense_context,
             ));
             if !tail {
                 self.buffer
@@ -3074,7 +3089,7 @@ fn check_dense_row_parity(
         cursor: None,
     };
     let rows = 8;
-    let payload = |phase: bool, partial: bool| {
+    let payload = |phase: bool, partial: bool, first_row: usize| {
         let mut output = String::new();
         let inks = if phase {
             [
@@ -3084,7 +3099,7 @@ fn check_dense_row_parity(
         } else {
             ["\x1b[37;44m", "\x1b[33;45m"]
         };
-        for row in 0..rows {
+        for row in first_row..rows {
             if partial && row % 2 == 0 {
                 continue;
             }
@@ -3179,13 +3194,13 @@ fn check_dense_row_parity(
                 .count()
         };
         terminal.feed(b"\x1b[?25l").unwrap();
-        terminal.feed(&payload(false, false)).unwrap();
+        terminal.feed(&payload(false, false, 0)).unwrap();
         present(&terminal);
         assert_eq!(dense_rows(), if dense { rows } else { 0 });
         snapshots.push(draw(false));
 
         terminal.feed(b"\x1b[?1049h\x1b[?25l").unwrap();
-        terminal.feed(&payload(true, false)).unwrap();
+        terminal.feed(&payload(true, false, 0)).unwrap();
         present(&terminal);
         assert_eq!(dense_rows(), if dense { rows } else { 0 });
         snapshots.push(draw(false));
@@ -3194,11 +3209,11 @@ fn check_dense_row_parity(
         assert_eq!(dense_rows(), if dense { rows } else { 0 });
         snapshots.push(draw(false));
 
-        terminal.feed(&payload(true, true)).unwrap();
+        terminal.feed(&payload(true, true, 0)).unwrap();
         present(&terminal);
         assert_eq!(dense_rows(), if dense { rows / 2 } else { 0 });
         snapshots.push(draw(true));
-        terminal.feed(&payload(true, false)).unwrap();
+        terminal.feed(&payload(true, false, 0)).unwrap();
         present(&terminal);
         assert_eq!(dense_rows(), if dense { rows } else { 0 });
         if dense {
@@ -3261,7 +3276,7 @@ fn check_dense_row_parity(
         snapshots.push(draw(true));
 
         view.clear_find();
-        terminal.feed(&payload(false, false)).unwrap();
+        terminal.feed(&payload(false, false, 0)).unwrap();
         present(&terminal);
         assert_eq!(dense_rows(), if dense { rows } else { 0 });
         terminal
@@ -3270,6 +3285,27 @@ fn check_dense_row_parity(
         present(&terminal);
         assert_eq!(dense_rows() != 0, dense, "retained rows after scroll");
         snapshots.push(draw(true));
+
+        let before = terminal.frame().unwrap();
+        let before_gaps = terminal.live_margin_gaps();
+        terminal.feed(b"\x1b[8;1H\x1b[0m\r\n\r\n\r\n").unwrap();
+        terminal.feed(&payload(true, false, rows - 3)).unwrap();
+        let after = terminal.frame().unwrap();
+        let after_gaps = terminal.live_margin_gaps();
+        let repaint_count = live_updates(&before, &after, before_gaps ^ after_gaps)
+            .unwrap()
+            .len();
+        assert!(
+            retained_scroll_rows(&before, &after, before_gaps, after_gaps, repaint_count).is_some()
+        );
+        present(&terminal);
+        {
+            let shown = view.presentation.borrow();
+            assert!(shown.as_ref().unwrap().rows[rows - 3..]
+                .iter()
+                .all(|row| row.dense.is_some() == dense));
+        }
+        snapshots.push(draw(false));
 
         terminal.enable_grapheme_clusters();
         terminal.enable_underline_colors();
