@@ -210,7 +210,7 @@ fn control_character_tabs(screen: &mut ScreenState, params: &[u16]) {
     }
 }
 
-fn dispatch_cursor_csi(
+pub(crate) fn dispatch_cursor_csi(
     screen: &mut ScreenState,
     protocol: &ProtocolState,
     params: &[u16],

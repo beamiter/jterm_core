@@ -3152,6 +3152,23 @@ impl Terminal {
             }
             Event::Csi {
                 params,
+                private_prefix: None,
+                intermediates,
+                final_byte: final_byte @ (b'H' | b'f'),
+                ..
+            } if intermediates.is_empty() => {
+                semantics::dispatch_cursor_csi(
+                    &mut self.vt.screen,
+                    &self.vt.protocol,
+                    params,
+                    *final_byte,
+                    None,
+                    intermediates,
+                );
+                return Ok(());
+            }
+            Event::Csi {
+                params,
                 colon_flags,
                 private_prefix: None,
                 intermediates,
