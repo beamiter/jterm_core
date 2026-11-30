@@ -760,7 +760,7 @@ impl TerminalGrid {
     fn take_fresh_copy_row(&mut self, row: usize) -> bool {
         self.fresh_copy_rows
             .get_mut(row)
-            .is_some_and(|fresh| std::mem::take(fresh))
+            .is_some_and(std::mem::take)
     }
 
     #[inline]
