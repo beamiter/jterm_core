@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "description": "File integrity and exact capture/analysis tool identities; manifests and scope are not compatibility approval",
+  "files": {
+    "acceptance.json": {
+      "sha256": "d2486e7ebd5c7b82b03a38664dd3b47b9bbe85908675a7d5daced9e80196d698",
+      "bytes": 75588
+    },
+    "checks/aether-node.log": {
+      "sha256": "46c6e617df86c4e75de147fbce1ed08009948afaf83e5d0ffe5c9b4deddf4669",
+      "bytes": 9757
+    },
+    "checks/engine-copy-tests.log": {
+      "sha256": "8bed1bb8cd893f4b5e684870c0ad61073e55e2e5080557cfba136dbb8872d992",
+      "bytes": 2126
+    },
+    "checks/harness-tests.log": {
+      "sha256": "341c87fc9a4a04f5da60af6086c8d4b47e8292043618ee0ceec30586b9473f39",
+      "bytes": 9048
+    },
+    "matrix-after.json": {
+      "sha256": "ec7f415a39227dd6b4dd8b9ea66bbeae6754c710e98166a3897baddf196826ee",
+      "bytes": 833571
+    },
+    "matrix-before.json": {
+      "sha256": "e0911c552c201c7a8c202fe590af4980cf21d61b33e04d407fdd2ca0e3f52652",
+      "bytes": 834555
+    },
+    "native-findings.json": {
+      "sha256": "6bd42e562e4f3fc5e62e26a0b92408672f7b058983cfdb6d78b74eae6da4c550",
+      "bytes": 32029
+    },
+    "native-host-evidence.tar.gz": {
+      "sha256": "583b76272e7ae320a4db7a56089007d6988d8764ab0a3ef6dd4c31589347a344",
+      "bytes": 58874
+    },
+    "oracle-ci-artifact.zip": {
+      "sha256": "b5bd22255285fe04d601b6a646c8f4771b1e6773f15eb7dcfe42171dc0618fc4",
+      "bytes": 285888
+    },
+    "provenance.json": {
+      "sha256": "31af215282cb1273318ec8454a646ff0d50323855e8dc45a18581f3381d4f172",
+      "bytes": 1707
+    },
+    "repin-validation.tar.gz": {
+      "sha256": "4b9b54957e242f79ec59c5bffd7597d68989fb9a1a5829142d4d2767e85ebf4c",
+      "bytes": 419553
+    },
+    "semantic-observations.tar.gz": {
+      "sha256": "8154a1a9ae9628f393463809319882a0640a1035f5f2da3bae1dfeb4c9a990a8",
+      "bytes": 229695
+    },
+    "tool-integrity-review.json": {
+      "sha256": "e2aeb51ab830f3131fbcdd4a6afcd55ef7bdc7563eedabfd8d8248811f6b72b5",
+      "bytes": 5746
+    },
+    "validation.md": {
+      "sha256": "f7901cbc48dc666e20383d0922d1e5c6d9b4e72dcbb2f5ada7663c89d2ff55c0",
+      "bytes": 12076
+    }
+  },
+  "tool_files_sha256": {
+    "aether_adapter.mjs": "5c515447705b760f2a0502cfec9bc8abf2c0ea1d4081aeeff5bd49687eb783ad",
+    "audit-anvil-forge.json": "e83249fbe5171642efed845cad244683fd5c7155132aa5c704729bbda9f04b81",
+    "audit-ember-frost-aether.json": "06eb380e4e37376854e6bd73b10f02d46af76a8a0c2cad6072d73e3dc78e0470",
+    "corpus.json": "e394d632612bf93231dc8b3515e0dc21388b3ed95fc89b220ad7b002cd71c319",
+    "dependency_closure.py": "696a59459d5928003a3d34f7375d1d1c59a51af531675e23312b34433ce95b14",
+    "frontends.before.lock.json": "90d834764cab41a551ddfa63d0bdb69b0a59eb26e4d95f28122e3cbe58c03066",
+    "frontends.lock.json": "b14377b4f71fbaa33672993e249a2f70d5d066cb4dfeb78abc7a97953745fc72",
+    "gtk_copy_adapter.py": "f011b778d9177bae4ac91a2455dfd84a3547e29bd0a712925463566bed475060",
+    "gtk_copy_template.rs": "359f89c4c26ba8ac514c67546ef4cb4e3ccbe78996781ce3bb0ac3e0109728d4",
+    "gtk_frontend.py": "99fc2417e1c4e4c62fe20e76b277d34280d731155145243e38a8a410cb6c6c23",
+    "hosted_probe.rs": "3caf466631009d64399e5e208485a096593e2ae72a651415eb05ea9218761abe",
+    "native_frontend.py": "c86129f519ae154a46e6e9e864ace801a761fc215663d551b300d51ddae58a6f",
+    "native_probe.rs": "90640952a5edaa93c1f731f6ad249c47b32dfe36a3cb35c2cb6e517aa5b365f1",
+    "run.py": "5406cfbed79db0f8f73bc1a44b7a729440731014b63ffe36c0f9be946914dd4d",
+    "summarize.py": "206eb7cce002dd23b50d223b18c9cd5ea3ba2e8e7db10d79d3d07dcbe49a0b45",
+    "test_dependency_closure.py": "4e26878a96a6800220edd3f33d73eae4027a9c8e7e46a1b4fb5d619dbc72dc92",
+    "test_differential.py": "1c9fe0a00040f9a48aa8844fe851a20b2a6974d08b48ff1164f9497678cf6575",
+    "test_gtk_adapters.py": "cd864cfec6d4b2190586b0657adeee42c8875d69be4b449f73298deeb54c3233",
+    "test_native_receipts.py": "76235b8488be3c62565b545eb3e49962dd393a0f8c765618bc31b7ca5ea444b7",
+    "verify_evidence.py": "667990506a1cb2959645962be9aae7b643ce9738d9f5611bcf4cea0bc6fc0687",
+    "xterm_oracle.py": "7af83cd3ffafcd27c419327ab1b4ffd079c43aa76a70da64633cfa17fd9fb9f2"
+  }
+}

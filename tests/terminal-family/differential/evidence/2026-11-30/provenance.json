@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "requested_core_baseline": "5da217bd5da6875c34ee1d262b0c6580124e125b",
+  "tested_candidate_commit": "7b6194d48e867ed112335e3e792295cb4b58018f",
+  "production_source_tree_equivalence": {
+    "crates/jterm_engine": {
+      "5da217bd5da6875c34ee1d262b0c6580124e125b": "564558b27f7d88ee3f81fb9b0515316cfbdc1e66",
+      "7b6194d48e867ed112335e3e792295cb4b58018f": "564558b27f7d88ee3f81fb9b0515316cfbdc1e66"
+    },
+    "crates/jterm_gtk_view": {
+      "5da217bd5da6875c34ee1d262b0c6580124e125b": "985d47811a0f17fe65e89404a3498f042baa72cf",
+      "7b6194d48e867ed112335e3e792295cb4b58018f": "985d47811a0f17fe65e89404a3498f042baa72cf"
+    }
+  },
+  "oracle_ci": {
+    "run_id": 46355512779,
+    "job_id": 141638558937,
+    "url": "https://github.com/beamiter/jterm_core/actions/runs/46355512779",
+    "head_sha": "7b6194d48e867ed112335e3e792295cb4b58018f",
+    "gate": "capture",
+    "conclusion": "success",
+    "artifact_id": 15347637954,
+    "artifact_sha256": "b5bd22255285fe04d601b6a646c8f4771b1e6773f15eb7dcfe42171dc0618fc4",
+    "xterm_version": "XTerm(398)",
+    "xterm_package": "398-1",
+    "observations": 98,
+    "controls": 6,
+    "query_retries": 0
+  },
+  "native_builds": {
+    "ember": 573.935,
+    "frost": 592.551
+  },
+  "published_frontends": {
+    "anvil": "660f80d9d3a60329da29e34ff3aaec986edd2ce8",
+    "forge": "79b81f2dc256e6a539f0b94f3ac14f5a3b6c8d36"
+  },
+  "verification": {
+    "harness_tests": 64,
+    "engine_copy_tests": 16,
+    "aether_existing_node_tests": 96,
+    "semantics_gate_exit_before": 1,
+    "semantics_gate_exit_after": 1
+  },
+  "scope": "real xterm XTest/PRIMARY plus exact production backend semantics; not launched frontend GUI acceptance"
+}

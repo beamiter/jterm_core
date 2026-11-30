@@ -1,0 +1,35 @@
+   Compiling tinyvec v1.13.3
+   Compiling smallvec v1.16.5
+   Compiling unicode-width v0.2.3
+   Compiling unicode-segmentation v1.13.3
+   Compiling unicode-normalization v0.1.26
+   Compiling jterm_engine v0.1.0 (/workspace/scratch/e82df665698d/repos/jterm_core/crates/jterm_engine)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.87s
+     Running tests/fresh_alternate_lr_copy.rs (crates/jterm_engine/target/debug/build/jterm_engine/3e72b2b4f46aefbc/out/fresh_alternate_lr_copy-3e72b2b4f46aefbc)
+
+running 4 tests
+test ordinary_full_width_and_unknown_alternate_keep_the_existing_copy_policy ... ok
+test first_mode47_entry_certifies_virgin_blanks_after_hidden_resizes ... ok
+test full_width_copy_and_fresh_clear_without_lr_growth_do_not_publish_old_blanks ... ok
+test fresh_alternate_old_lr_tail_matches_the_measured_occupancy_matrix ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/width_growth_copy.rs (crates/jterm_engine/target/debug/build/jterm_engine/9cb6725eb5e4ac42/out/width_growth_copy-9cb6725eb5e4ac42)
+
+running 12 tests
+test metadata_only_edit_publishes_an_immutable_delta ... ok
+test el0_does_not_infer_unerased_old_columns_or_change_selective_erase ... ok
+test growth_proof_moves_with_rows_and_survives_saved_cursor_without_undoing_edits ... ok
+test hosted_clear_display_preserves_one_blank_for_a_restored_wrap_without_resize ... ok
+test erase_to_physical_right_certifies_erased_old_columns_and_the_empty_anchor ... ok
+test pre_growth_unknown_lr_tail_keeps_its_existing_copy_contract ... ok
+test primary_physical_growth_does_not_acquire_alternate_padding_proof ... ok
+test display_end_erase_recertifies_erased_width_growth ... ok
+test ech_reaching_the_physical_right_edge_recertifies_erased_columns ... ok
+test selective_end_erases_certify_only_the_successful_trailing_run ... ok
+test newly_allocated_suffix_has_exact_copy_occupancy_after_edits ... ok
+test legacy_alternate_el0_recertifies_grown_bce_blanks_like_ech ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

@@ -82,6 +82,96 @@ def validate_corpus(corpus: dict) -> list[str]:
     return ids
 
 
+def validate_recorded_report(report: dict, corpus: dict, frontend: str, fragmentation: str) -> None:
+    """Validate portable receipt consistency before any observed rows are used.
+
+    This does not authenticate an external file or compare a checkout: callers
+    must retain their source commit, actual manifest/lock, probe and corpus hash
+    checks. Paths in receipts may refer to another machine and are not opened.
+    A non-observed diagnostic report cannot contribute acceptance observations.
+    """
+    def require(condition, message):
+        if not condition:
+            raise ValueError("invalid native receipt: " + message)
+
+    def hash_value(value):
+        return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+    expected_ids = validate_corpus(corpus)
+    require(frontend in {"ember", "frost"} and fragmentation in {"whole", "byte"}, "unknown requested identity")
+    require(isinstance(report, dict) and type(report.get("schema_version")) is int
+            and report["schema_version"] == 1, "unsupported schema")
+    require(report.get("frontend") == frontend and report.get("fragmentation") == fragmentation,
+            "frontend or delivery header mismatch")
+    require(report.get("mode") == "published-locked", "not the published dependency graph")
+    require(report.get("status") in {"observed", "blocked", "harness_error"}, "unknown report status")
+    require(isinstance(report.get("results"), list), "results must be an array")
+    if report["status"] != "observed":
+        return
+
+    require(type(report.get("exit_code")) is int and report["exit_code"] == 0,
+            "observed report has no successful process exit")
+    require(report.get("timed_out") is False, "observed process timed out or timeout status absent")
+    require(report.get("executed_exactly_one_test") is True, "exactly one executed probe is required")
+    require(report.get("private_manifest_and_lock_unchanged") is True, "private inputs changed")
+    source = report.get("source")
+    require(isinstance(source, dict), "missing source receipt")
+    require(isinstance(source.get("commit"), str) and re.fullmatch(r"[0-9a-f]{40}", source["commit"]),
+            "source requires a full commit")
+    require(source.get("dirty") is False, "source is dirty or its state is unknown")
+    files = source.get("files_sha256")
+    require(isinstance(files, dict) and set(files) == {"Cargo.toml", "Cargo.lock"},
+            "both manifest and lock hashes are required")
+    require(all(hash_value(value) for value in files.values()), "invalid manifest/lock hash")
+    for name in ("probe_sha256", "corpus_sha256", "cargo_log_sha256", "observations_sha256"):
+        require(hash_value(report.get(name)), f"missing or invalid {name}")
+    if "execution_kind" in report:
+        require(report["execution_kind"] == "reused_verified_test_binary", "unknown execution kind")
+        require(hash_value(report.get("test_binary_sha256")), "missing reused binary hash")
+        build = report.get("build_receipt")
+        require(isinstance(build, dict) and hash_value(build.get("sha256"))
+                and hash_value(build.get("execution_log_sha256"))
+                and build.get("new_cargo_build") is False, "incomplete original build receipt")
+
+    records = report["results"]
+    require(all(isinstance(record, dict) for record in records), "record must be an object")
+    require([record.get("id") for record in records] == expected_ids, "case coverage/order mismatch")
+    for record, case in zip(records, corpus["cases"], strict=True):
+        identity = case["id"]
+        require(record.get("status") == "observed", f"{identity}: non-observed row in successful report")
+        require(record.get("fragmentation") == fragmentation, f"{identity}: row delivery mismatch")
+        require(record.get("request_selection") == case["selection"], f"{identity}: requested selection mismatch")
+        rows, cols = case["rows"], case["cols"]
+        for operation in case["operations"]:
+            if "resize" in operation:
+                rows, cols = operation["resize"]
+        require(type(record.get("rows")) is int and type(record.get("cols")) is int
+                and (record["rows"], record["cols"]) == (rows, cols), f"{identity}: final geometry mismatch")
+        value = record.get("copy_hex")
+        require(isinstance(value, str) and re.fullmatch(r"(?:[0-9a-f]{2})*", value) is not None,
+                f"{identity}: missing or noncanonical copy bytes")
+        copied = bytes.fromhex(value)
+        try:
+            copied.decode("utf-8", errors="strict")
+        except UnicodeDecodeError as error:
+            raise ValueError(f"invalid native receipt: {identity}: copy bytes are not UTF-8") from error
+        require(type(record.get("copy_utf8_bytes")) is int and record["copy_utf8_bytes"] == len(copied),
+                f"{identity}: copy byte length mismatch")
+        cursor = record.get("cursor")
+        require(isinstance(cursor, list) and len(cursor) == 2
+                and all(type(value) is int and value >= 0 for value in cursor), f"{identity}: missing cursor state")
+        require(type(record.get("pending_wrap")) is bool, f"{identity}: missing pending-wrap state")
+        require(type(record.get("history_rows")) is int and record["history_rows"] >= 0,
+                f"{identity}: missing history state")
+        require(record.get("screen") in {"primary", "alternate"}, f"{identity}: missing screen state")
+        grid = record.get("grid_text")
+        require(isinstance(grid, list) and len(grid) == rows and all(isinstance(row, str) for row in grid),
+                f"{identity}: incomplete visible grid")
+        wrapped = record.get("row_wrapped")
+        require(isinstance(wrapped, list) and len(wrapped) == rows
+                and all(type(value) is bool for value in wrapped), f"{identity}: incomplete row wrap state")
+
+
 def source_receipt(checkout: Path) -> dict:
     files = {name: digest((checkout / name).read_bytes()) for name in ("Cargo.toml", "Cargo.lock")}
     locked = tomllib.loads((checkout / "Cargo.lock").read_text())

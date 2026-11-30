@@ -3,11 +3,11 @@
   "frontends": {
     "anvil": {
       "repository": "https://github.com/beamiter/anvil.git",
-      "commit": "338106efe83b745f4712b83e10ca2a1baa7175f8"
+      "commit": "660f80d9d3a60329da29e34ff3aaec986edd2ce8"
     },
     "forge": {
       "repository": "https://github.com/beamiter/forge.git",
-      "commit": "2a879eaea7894bcce1adf1a6032a4850b4a932c3"
+      "commit": "79b81f2dc256e6a539f0b94f3ac14f5a3b6c8d36"
     },
     "ember": {
       "repository": "https://github.com/beamiter/ember.git",

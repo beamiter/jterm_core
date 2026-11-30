@@ -293,10 +293,12 @@ def run(args):
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     save(output / "corpus.json", corpus)
-    lock = json.loads((HERE / "frontends.lock.json").read_bytes())
+    lock = json.loads(args.frontend_lock.read_bytes())
+    save(output / "frontends.lock.json", lock)
     inv = inventory(args.family, lock, args.allow_current_frontends)
     save(output / "inventory.json", inv)
     from dependency_closure import engine_closure
+    from native_frontend import validate_recorded_report
     closures = {}
     for app in ("anvil", "forge", "aether"):
         if inv["frontends"][app]["status"] != "verified":
@@ -388,6 +390,7 @@ def run(args):
                             require([record["id"] for record in native["results"]] == [case["id"] for case in corpus["cases"]], "native case coverage mismatch")
                             require(native.get("executed_exactly_one_test") and native.get("private_manifest_and_lock_unchanged"), "native probe or lock verification incomplete")
                             save(output / f"native-{run_id}.json", native)
+                        validate_recorded_report(native, corpus, app, fragmentation)
                         observation = {**native, "records": native["results"] if native["status"] == "observed" else []}
                         for record in observation["records"]:
                             record["geometry"] = {"rows": record["rows"], "cols": record["cols"]}
@@ -411,7 +414,7 @@ def run(args):
                 continue
             other = adapter_runs.get(key.replace("-whole", "-byte"), {})
             before, after = observation.get("records", []), other.get("records", [])
-            valid = len(before) == len(after) == len(corpus["cases"]) and all(a.get("status") == b.get("status") == "observed" and all(a.get(field) == b.get(field) for field in ("copy_hex", "cpr", "geometry", "retained_hex")) for a, b in zip(before, after, strict=False))
+            valid = len(before) == len(after) == len(corpus["cases"]) and all(a.get("status") == b.get("status") == "observed" and all(a.get(field) == b.get(field) for field in ("copy_hex", "cpr", "geometry", "retained_hex", "cursor", "pending_wrap", "grid_text", "history_rows", "row_wrapped", "screen")) for a, b in zip(before, after, strict=False))
             fragmentation_rows.append({"run": key, "status": "pass" if valid else "blocked" if not before or not after else "mismatch", "scope": "same implementation whole/byte delivery invariant; not independent oracle"})
         for key, before in frames.items():
             if not key.endswith("-whole"):
@@ -421,21 +424,24 @@ def run(args):
             fragmentation_rows.append({"run": key, "status": "pass" if valid else "mismatch", "scope": "whole/byte immutable engine frame invariant"})
     summary = dict(Counter(row["status"] for row in rows))
     complete_oracle = all(len(report["records"]) == len(corpus["cases"]) and all(r["status"] == "observed" for r in report["records"]) for report in oracle.values())
-    required_runs = [run for key, run in adapter_runs.items() if not key.startswith(("ember-", "frost-"))]
+    required_runs = [run for key, run in adapter_runs.items() if args.native != "skip" or not key.startswith(("ember-", "frost-"))]
     complete_adapters = bool(required_runs) and all(r["status"] == "observed" and all(x["status"] == "observed" for x in r["records"]) for r in required_runs)
     inventory_ok = all(row["status"] == "verified" for row in inv["frontends"].values())
     ui_layers = {app: {"status": "not_run", "scope": "launched application selection, focus, PTY delivery, native clipboard", "reason": "separate native GUI gate; neither a function adapter nor TerminalState proves this layer"} for app in APPS}
     semantic_ok = bool(rows) and all(row["status"] in ("pass", "policy_difference") for row in rows if row["phase"] == "production")
     fragmentation_ok = all(row["status"] == "pass" for row in fragmentation_rows)
+    fragmentation_complete = set(args.fragmentation) == {"whole", "byte"}
+    semantic_ok = semantic_ok and complete_oracle and complete_adapters and inventory_ok and fragmentation_ok and fragmentation_complete
     capture_fragmentation_ok = all(row["status"] == "pass" for row in fragmentation_rows if args.native != "skip" or not row["run"].startswith(("ember-", "frost-")))
     matrix = {"schema_version": 1, "created_utc": datetime.now(timezone.utc).isoformat(), "core_revision": revision,
         "corpus_sha256": digest(canonical(corpus)), "case_count": len(corpus["cases"]), "summary": summary,
         "required_categories": corpus["required_categories"], "frontends": inv["frontends"], "results": rows,
         "fragmentation_invariants": fragmentation_rows, "native_ui_layers": ui_layers,
+        "fragmentation_complete": fragmentation_complete,
         "all_frontends_accepted": False, "semantics_accepted": semantic_ok, "ci_gate": args.gate,
         "ci_gate_scope": {"capture": "complete oracle capture and executed adapters, not compatibility or GUI acceptance", "semantics": "all production semantic paths and fragmentation, not native UI", "full": "all production semantic and native UI layers"}[args.gate],
         "oracle_complete": complete_oracle, "adapters_complete": complete_adapters,
-        "provenance": {"probe_sha256": digest((HERE / "hosted_probe.rs").read_bytes()), "runner_sha256": digest(Path(__file__).read_bytes()), "python": sys.version, "rustc": subprocess.check_output([rustc, "--version"], text=True).strip() if rustc else None}}
+        "provenance": {"frontend_lock_sha256": digest(args.frontend_lock.read_bytes()), "probe_sha256": digest((HERE / "hosted_probe.rs").read_bytes()), "runner_sha256": digest(Path(__file__).read_bytes()), "python": sys.version, "rustc": subprocess.check_output([rustc, "--version"], text=True).strip() if rustc else None}}
     save(output / "matrix.json", matrix)
     print(json.dumps({key: matrix[key] for key in ("case_count", "summary", "oracle_complete", "adapters_complete", "all_frontends_accepted", "ci_gate")}), flush=True)
     if args.gate == "capture" and complete_oracle and complete_adapters and inventory_ok and capture_fragmentation_ok:
@@ -450,6 +456,7 @@ def main():
     parser.add_argument("--family", type=Path, required=True)
     parser.add_argument("--core", type=Path, default=CORE)
     parser.add_argument("--corpus", type=Path, default=HERE / "corpus.json")
+    parser.add_argument("--frontend-lock", type=Path, default=HERE / "frontends.lock.json", help="immutable frontend inputs; use an archived lock to reproduce a previous matrix")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--oracle", choices=("live", "recorded", "skip"), default="live")
     parser.add_argument("--oracle-dir", type=Path)

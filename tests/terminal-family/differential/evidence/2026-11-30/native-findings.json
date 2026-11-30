@@ -1,0 +1,1005 @@
+{
+  "schema_version": 1,
+  "analysis_stage": "corrected full oracle; all 49 cases observed in whole and byte",
+  "scope": "production native TerminalState raw selection after feed/resize; no projected GUI selection, native pointer hit testing, rendering or system clipboard delivery is certified",
+  "ci_run": {
+    "id": 46355512779,
+    "url": "https://github.com/beamiter/jterm_core/actions/runs/46355512779",
+    "oracle": {
+      "name": "xterm",
+      "version": "XTerm(398)",
+      "binary_sha256": "141372c1b48f0becdacc5649bbcbb0b26bb059c2e31f4a905c96ed0bdbad9b1d",
+      "resize_policy": "physical",
+      "selection_transport": "XTest mouse -> PRIMARY -> OSC52",
+      "font": "DejaVu Sans Mono 12",
+      "trim_selection": false,
+      "allow_paste_controls": true,
+      "provenance": "fresh native recapture; historical scratch oracle files are not committed"
+    },
+    "files": {
+      "whole": {
+        "path": "/workspace/scratch/e82df665698d/ci-copy-46355512779/extracted/suite/oracle-whole/oracle.json",
+        "sha256": "14229f6c4cc0e31338745e7e15413980c3dba12a2e7d71f0256875681f355dc7"
+      },
+      "byte": {
+        "path": "/workspace/scratch/e82df665698d/ci-copy-46355512779/extracted/suite/oracle-byte/oracle.json",
+        "sha256": "ad094c10f159541a6f0a2853da0ca4d0dc929674121702cb465dd7b2a9d0ee06"
+      }
+    }
+  },
+  "controls": {
+    "count": 6,
+    "all_independent_expected_hex_match": true,
+    "expected_hex": {
+      "forward-half-open": "424344",
+      "reverse-half-open": "424344",
+      "hard-newline": "41420a4344",
+      "literal-interior-spaces": "414220205a",
+      "wide-utf8-transport": "41e7958c42",
+      "uncomposed-marks-transport": "71cc81cc88"
+    },
+    "transport_repair_observed": "allow_paste_controls=true; still XTest -> PRIMARY -> OSC52; CJK and noncomposable multi-mark bytes intact"
+  },
+  "corpus_identity": {
+    "semantic_json_equal": true,
+    "canonical_sha256": "2d73a463cb143cf743e52290f14195e721fd6591dcf265b4ea9a1741b1286a99",
+    "native_file_sha256": "e394d632612bf93231dc8b3515e0dc21388b3ed95fc89b220ad7b002cd71c319"
+  },
+  "validation": {
+    "oracle_observations": 98,
+    "native_observations": 196,
+    "strict_utf8_and_osc52_payloads_verified": true,
+    "oracle_whole_byte_copy_cursor_geometry_equal": true,
+    "native_whole_byte_copy_and_recorded_state_equal": true,
+    "matrix_before_counts_agree": true,
+    "matrix_before_sha256": "35ab94228156d14793ad22c6f2e763c58ab3e33ec5718628d2b5f56a1b400caf"
+  },
+  "counts": {
+    "ember": {
+      "per_delivery": {
+        "cases": 49,
+        "copy_equal": 13,
+        "copy_mismatch": 36,
+        "mismatch_case_ids": [
+          "growth-untouched",
+          "growth-explicit-spaces",
+          "growth-wide",
+          "growth-ech-partial",
+          "growth-ech-edge",
+          "growth-ech-overflow",
+          "growth-erase-old",
+          "growth-erase-rectangle",
+          "growth-fill-space",
+          "growth-insert",
+          "growth-delete",
+          "growth-el0",
+          "growth-ed0",
+          "growth-clear-anchor",
+          "growth-protected-tail",
+          "growth-selective-trailing",
+          "legacy-47-colored-el0",
+          "legacy-1047-colored-el0",
+          "legacy-1049-colored-el0",
+          "lr-untouched",
+          "lr-literal-one",
+          "lr-literal-two",
+          "lr-ech-partial",
+          "lr-ech-edge",
+          "lr-erase-rectangle",
+          "lr-el0",
+          "erase-el0-hard-break",
+          "erase-ech-hard-break",
+          "alternate-height-grow",
+          "combining-multiple",
+          "combining-wide",
+          "selection-hard-newline",
+          "selection-explicit-soft-spaces",
+          "selection-suffix-only",
+          "resize-primary-roundtrip",
+          "resize-wide-roundtrip"
+        ]
+      },
+      "non_reflow_per_delivery": {
+        "cases": 46,
+        "copy_equal": 12,
+        "copy_mismatch": 34,
+        "mismatch_case_ids": [
+          "growth-untouched",
+          "growth-explicit-spaces",
+          "growth-wide",
+          "growth-ech-partial",
+          "growth-ech-edge",
+          "growth-ech-overflow",
+          "growth-erase-old",
+          "growth-erase-rectangle",
+          "growth-fill-space",
+          "growth-insert",
+          "growth-delete",
+          "growth-el0",
+          "growth-ed0",
+          "growth-clear-anchor",
+          "growth-protected-tail",
+          "growth-selective-trailing",
+          "legacy-47-colored-el0",
+          "legacy-1047-colored-el0",
+          "legacy-1049-colored-el0",
+          "lr-untouched",
+          "lr-literal-one",
+          "lr-literal-two",
+          "lr-ech-partial",
+          "lr-ech-edge",
+          "lr-erase-rectangle",
+          "lr-el0",
+          "erase-el0-hard-break",
+          "erase-ech-hard-break",
+          "alternate-height-grow",
+          "combining-multiple",
+          "combining-wide",
+          "selection-hard-newline",
+          "selection-explicit-soft-spaces",
+          "selection-suffix-only"
+        ]
+      },
+      "geometry_equal": true,
+      "note": "Same counts for whole and byte; native cursor is diagnostic, not a measured CPR response. Reflow policy requires separate assessment."
+    },
+    "frost": {
+      "per_delivery": {
+        "cases": 49,
+        "copy_equal": 14,
+        "copy_mismatch": 35,
+        "mismatch_case_ids": [
+          "growth-untouched",
+          "growth-explicit-spaces",
+          "growth-wide",
+          "growth-ech-partial",
+          "growth-ech-edge",
+          "growth-ech-overflow",
+          "growth-erase-old",
+          "growth-fill-space",
+          "growth-insert",
+          "growth-delete",
+          "growth-el0",
+          "growth-ed0",
+          "growth-clear-anchor",
+          "growth-selective-trailing",
+          "legacy-47-colored-el0",
+          "legacy-1047-colored-el0",
+          "legacy-1049-colored-el0",
+          "lr-untouched",
+          "lr-literal-one",
+          "lr-literal-two",
+          "lr-ech-partial",
+          "lr-ech-edge",
+          "lr-erase-rectangle",
+          "lr-el0",
+          "erase-el0-hard-break",
+          "erase-ech-hard-break",
+          "alternate-height-grow",
+          "wide-margin-gap",
+          "combining-multiple",
+          "combining-wide",
+          "selection-hard-newline",
+          "selection-suffix-only",
+          "resize-primary-grow",
+          "resize-primary-roundtrip",
+          "resize-wide-roundtrip"
+        ]
+      },
+      "non_reflow_per_delivery": {
+        "cases": 46,
+        "copy_equal": 14,
+        "copy_mismatch": 32,
+        "mismatch_case_ids": [
+          "growth-untouched",
+          "growth-explicit-spaces",
+          "growth-wide",
+          "growth-ech-partial",
+          "growth-ech-edge",
+          "growth-ech-overflow",
+          "growth-erase-old",
+          "growth-fill-space",
+          "growth-insert",
+          "growth-delete",
+          "growth-el0",
+          "growth-ed0",
+          "growth-clear-anchor",
+          "growth-selective-trailing",
+          "legacy-47-colored-el0",
+          "legacy-1047-colored-el0",
+          "legacy-1049-colored-el0",
+          "lr-untouched",
+          "lr-literal-one",
+          "lr-literal-two",
+          "lr-ech-partial",
+          "lr-ech-edge",
+          "lr-erase-rectangle",
+          "lr-el0",
+          "erase-el0-hard-break",
+          "erase-ech-hard-break",
+          "alternate-height-grow",
+          "wide-margin-gap",
+          "combining-multiple",
+          "combining-wide",
+          "selection-hard-newline",
+          "selection-suffix-only"
+        ]
+      },
+      "geometry_equal": true,
+      "note": "Same counts for whole and byte; native cursor is diagnostic, not a measured CPR response. Reflow policy requires separate assessment."
+    }
+  },
+  "findings": [
+    {
+      "id": "ember-alternate-growth-pending-wrap",
+      "classification": "confirmed xterm398 mismatch in native raw parser/resize/copy; existing profile behavior, not newly proven regression",
+      "affected": [
+        "ember"
+      ],
+      "examples": [
+        {
+          "case": "growth-untouched",
+          "initial_geometry": {
+            "rows": 4,
+            "cols": 8
+          },
+          "operations": [
+            {
+              "write": "\u001b[?1049hABCDEFGH"
+            },
+            {
+              "resize": [
+                4,
+                10
+              ]
+            },
+            {
+              "write": "X"
+            }
+          ],
+          "write_hex": [
+            "1b5b3f31303439684142434445464748",
+            "58"
+          ],
+          "selection": {
+            "start": [
+              0,
+              0
+            ],
+            "end": [
+              1,
+              1
+            ]
+          },
+          "coordinates": "half-open physical visible-grid cells",
+          "oracle": {
+            "copy_hex": "414243444546474858",
+            "copy_utf8": "ABCDEFGHX",
+            "cpr_1_based": [
+              2,
+              2
+            ],
+            "receipt": "000-growth-untouched/result.json"
+          },
+          "native": {
+            "ember": {
+              "copy_hex": "414243444546475820200a20",
+              "copy_utf8": "ABCDEFGX  \n ",
+              "cursor_0_based_diagnostic": [
+                0,
+                8
+              ],
+              "matches_xterm_copy": false
+            },
+            "frost": {
+              "copy_hex": "4142434445464748202058",
+              "copy_utf8": "ABCDEFGH  X",
+              "cursor_0_based_diagnostic": [
+                1,
+                1
+              ],
+              "matches_xterm_copy": false
+            }
+          },
+          "repeated_in_whole_and_byte": true
+        }
+      ],
+      "source_reasoning": "Ember on_resize calls resize_geometry. The pinned ScreenState retains the latch only for is_hosted; Ember adopts NativeProfile::Ember. The next X overwrites H in the observed grid and remains on row 0. This is more than whitespace extraction. Frost retains the alternate latch and its cursor reaches row 1, although its copy includes synthetic padding.",
+      "sources": [
+        {
+          "repository": "ember",
+          "commit": "028c65f008c07b3426ad6fd0c8bdef2767a5ab7f",
+          "path": "src/terminal/state.rs",
+          "lines": [
+            7726,
+            7731
+          ],
+          "url": "https://github.com/beamiter/ember/blob/028c65f008c07b3426ad6fd0c8bdef2767a5ab7f/src/terminal/state.rs"
+        },
+        {
+          "repository": "jterm_core",
+          "commit": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+          "path": "crates/jterm_engine/src/screen.rs",
+          "lines": [
+            1597,
+            1603
+          ],
+          "url": "https://github.com/beamiter/jterm_core/blob/cf56839b3b53c3ab507df7f7c59304076694e7d7/crates/jterm_engine/src/screen.rs"
+        },
+        {
+          "repository": "jterm_core",
+          "commit": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+          "path": "crates/jterm_engine/src/screen.rs",
+          "lines": [
+            1647,
+            1658
+          ],
+          "url": "https://github.com/beamiter/jterm_core/blob/cf56839b3b53c3ab507df7f7c59304076694e7d7/crates/jterm_engine/src/screen.rs"
+        },
+        {
+          "repository": "jterm_core",
+          "commit": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+          "path": "crates/jterm_engine/src/screen.rs",
+          "lines": [
+            1708,
+            1714
+          ],
+          "url": "https://github.com/beamiter/jterm_core/blob/cf56839b3b53c3ab507df7f7c59304076694e7d7/crates/jterm_engine/src/screen.rs"
+        }
+      ],
+      "existing_tests": [
+        {
+          "repository": "ember",
+          "commit": "028c65f008c07b3426ad6fd0c8bdef2767a5ab7f",
+          "path": "src/terminal/resize_parity_tests.rs",
+          "lines": [
+            388,
+            415
+          ],
+          "url": "https://github.com/beamiter/ember/blob/028c65f008c07b3426ad6fd0c8bdef2767a5ab7f/src/terminal/resize_parity_tests.rs"
+        }
+      ],
+      "change_assessment": "Candidate for a narrow profile-specific latch fix only after pending-wrap, saved cursor, primary/alternate, width shrink/grow and height transfer regression coverage. Do not remove is_hosted globally or rewrite the captured legacy oracle. No product patch performed."
+    },
+    {
+      "id": "frost-growth-padding-copy",
+      "classification": "confirmed xterm398 mismatch in native raw selection; synthetic-padding provenance not consumed by scalar-copy API",
+      "affected": [
+        "frost"
+      ],
+      "examples": [
+        {
+          "case": "growth-ech-edge",
+          "initial_geometry": {
+            "rows": 4,
+            "cols": 8
+          },
+          "operations": [
+            {
+              "write": "\u001b[?1049hABCDEFGH"
+            },
+            {
+              "resize": [
+                4,
+                10
+              ]
+            },
+            {
+              "write": "\u001b7\u001b[9G\u001b[2X\u001b8X"
+            }
+          ],
+          "write_hex": [
+            "1b5b3f31303439684142434445464748",
+            "1b371b5b39471b5b32581b3858"
+          ],
+          "selection": {
+            "start": [
+              0,
+              0
+            ],
+            "end": [
+              1,
+              1
+            ]
+          },
+          "coordinates": "half-open physical visible-grid cells",
+          "oracle": {
+            "copy_hex": "414243444546474858",
+            "copy_utf8": "ABCDEFGHX",
+            "cpr_1_based": [
+              2,
+              2
+            ],
+            "receipt": "004-growth-ech-edge/result.json"
+          },
+          "native": {
+            "ember": {
+              "copy_hex": "414243444546475820200a20",
+              "copy_utf8": "ABCDEFGX  \n ",
+              "cursor_0_based_diagnostic": [
+                0,
+                8
+              ],
+              "matches_xterm_copy": false
+            },
+            "frost": {
+              "copy_hex": "4142434445464748202058",
+              "copy_utf8": "ABCDEFGH  X",
+              "cursor_0_based_diagnostic": [
+                1,
+                1
+              ],
+              "matches_xterm_copy": false
+            }
+          },
+          "repeated_in_whole_and_byte": true
+        },
+        {
+          "case": "wide-margin-gap",
+          "initial_geometry": {
+            "rows": 4,
+            "cols": 8
+          },
+          "operations": [
+            {
+              "write": "ABCDEFG界Z"
+            }
+          ],
+          "write_hex": [
+            "41424344454647e7958c5a"
+          ],
+          "selection": {
+            "start": [
+              0,
+              0
+            ],
+            "end": [
+              1,
+              3
+            ]
+          },
+          "coordinates": "half-open physical visible-grid cells",
+          "oracle": {
+            "copy_hex": "41424344454647e7958c5a",
+            "copy_utf8": "ABCDEFG界Z",
+            "cpr_1_based": [
+              2,
+              4
+            ],
+            "receipt": "036-wide-margin-gap/result.json"
+          },
+          "native": {
+            "ember": {
+              "copy_hex": "41424344454647e7958c5a",
+              "copy_utf8": "ABCDEFG界Z",
+              "cursor_0_based_diagnostic": [
+                1,
+                3
+              ],
+              "matches_xterm_copy": true
+            },
+            "frost": {
+              "copy_hex": "4142434445464720e7958c5a",
+              "copy_utf8": "ABCDEFG 界Z",
+              "cursor_0_based_diagnostic": [
+                1,
+                3
+              ],
+              "matches_xterm_copy": false
+            }
+          },
+          "repeated_in_whole_and_byte": true
+        }
+      ],
+      "source_reasoning": "Frost preserves its pending wrap but SelectionCopy with SoftWrapSpaces::Preserve copies every selected scalar space across the resized row. The legacy API explicitly excludes rich cluster and synthetic-margin contracts.",
+      "sources": [
+        {
+          "repository": "frost",
+          "commit": "d41ec7567ad326ee2977efb83c0e48731a5204c2",
+          "path": "src/terminal.rs",
+          "lines": [
+            11110,
+            11132
+          ],
+          "url": "https://github.com/beamiter/frost/blob/d41ec7567ad326ee2977efb83c0e48731a5204c2/src/terminal.rs"
+        },
+        {
+          "repository": "jterm_core",
+          "commit": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+          "path": "crates/jterm_engine/src/selection.rs",
+          "lines": [
+            16,
+            19
+          ],
+          "url": "https://github.com/beamiter/jterm_core/blob/cf56839b3b53c3ab507df7f7c59304076694e7d7/crates/jterm_engine/src/selection.rs"
+        },
+        {
+          "repository": "jterm_core",
+          "commit": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+          "path": "crates/jterm_engine/src/selection.rs",
+          "lines": [
+            80,
+            100
+          ],
+          "url": "https://github.com/beamiter/jterm_core/blob/cf56839b3b53c3ab507df7f7c59304076694e7d7/crates/jterm_engine/src/selection.rs"
+        },
+        {
+          "repository": "jterm_core",
+          "commit": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+          "path": "crates/jterm_engine/src/screen.rs",
+          "lines": [
+            1749,
+            1754
+          ],
+          "url": "https://github.com/beamiter/jterm_core/blob/cf56839b3b53c3ab507df7f7c59304076694e7d7/crates/jterm_engine/src/screen.rs"
+        }
+      ],
+      "existing_tests": [
+        {
+          "repository": "frost",
+          "commit": "d41ec7567ad326ee2977efb83c0e48731a5204c2",
+          "path": "src/terminal/selection_copy_oracles.rs",
+          "lines": [
+            130,
+            165
+          ],
+          "url": "https://github.com/beamiter/frost/blob/d41ec7567ad326ee2977efb83c0e48731a5204c2/src/terminal/selection_copy_oracles.rs"
+        }
+      ],
+      "change_assessment": "Requires certified copy endpoints/margin provenance to reach native raw and projected selection paths. Unconditional trimming would destroy literal spaces and cannot distinguish partial ECH from ECH through the physical edge. Not classified as a safe one-line fix."
+    },
+    {
+      "id": "ember-literal-soft-wrap-spaces",
+      "classification": "confirmed xterm398 mismatch from existing native Trim policy for authored soft-wrap spaces",
+      "affected": [
+        "ember"
+      ],
+      "examples": [
+        {
+          "case": "selection-explicit-soft-spaces",
+          "initial_geometry": {
+            "rows": 4,
+            "cols": 8
+          },
+          "operations": [
+            {
+              "write": "ABCDEF  XY"
+            }
+          ],
+          "write_hex": [
+            "41424344454620205859"
+          ],
+          "selection": {
+            "start": [
+              0,
+              0
+            ],
+            "end": [
+              1,
+              2
+            ]
+          },
+          "coordinates": "half-open physical visible-grid cells",
+          "oracle": {
+            "copy_hex": "41424344454620205859",
+            "copy_utf8": "ABCDEF  XY",
+            "cpr_1_based": [
+              2,
+              3
+            ],
+            "receipt": "044-selection-explicit-soft-spaces/result.json"
+          },
+          "native": {
+            "ember": {
+              "copy_hex": "4142434445465859",
+              "copy_utf8": "ABCDEFXY",
+              "cursor_0_based_diagnostic": [
+                1,
+                2
+              ],
+              "matches_xterm_copy": false
+            },
+            "frost": {
+              "copy_hex": "41424344454620205859",
+              "copy_utf8": "ABCDEF  XY",
+              "cursor_0_based_diagnostic": [
+                1,
+                2
+              ],
+              "matches_xterm_copy": true
+            }
+          },
+          "repeated_in_whole_and_byte": true
+        }
+      ],
+      "source_reasoning": "Ember selects SoftWrapSpaces::Trim. SelectionCopy trims ASCII spaces on intermediate wrapped rows without distinguishing typed spaces from synthetic margin cells. Frost Preserve matches this particular case.",
+      "sources": [
+        {
+          "repository": "ember",
+          "commit": "028c65f008c07b3426ad6fd0c8bdef2767a5ab7f",
+          "path": "src/terminal/state.rs",
+          "lines": [
+            7549,
+            7564
+          ],
+          "url": "https://github.com/beamiter/ember/blob/028c65f008c07b3426ad6fd0c8bdef2767a5ab7f/src/terminal/state.rs"
+        },
+        {
+          "repository": "jterm_core",
+          "commit": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+          "path": "crates/jterm_engine/src/selection.rs",
+          "lines": [
+            80,
+            100
+          ],
+          "url": "https://github.com/beamiter/jterm_core/blob/cf56839b3b53c3ab507df7f7c59304076694e7d7/crates/jterm_engine/src/selection.rs"
+        }
+      ],
+      "existing_tests": [
+        {
+          "repository": "jterm_core",
+          "commit": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+          "path": "crates/jterm_engine/src/selection.rs",
+          "lines": [
+            233,
+            242
+          ],
+          "url": "https://github.com/beamiter/jterm_core/blob/cf56839b3b53c3ab507df7f7c59304076694e7d7/crates/jterm_engine/src/selection.rs"
+        },
+        {
+          "repository": "ember",
+          "commit": "028c65f008c07b3426ad6fd0c8bdef2767a5ab7f",
+          "path": "src/terminal/selection_copy_oracles.rs",
+          "lines": [
+            141,
+            177
+          ],
+          "url": "https://github.com/beamiter/ember/blob/028c65f008c07b3426ad6fd0c8bdef2767a5ab7f/src/terminal/selection_copy_oracles.rs"
+        }
+      ],
+      "change_assessment": "Changing Trim to Preserve alone would trade this mismatch for synthetic-gap mismatches. Use a provenance-aware copy policy with literal-space and synthetic-gap controls. Preserve the frozen legacy test as a comparison, not a normative xterm oracle."
+    },
+    {
+      "id": "native-noncomposable-grapheme-loss",
+      "classification": "confirmed xterm398 copy mismatch and mark loss within documented native single-scalar profile",
+      "affected": [
+        "ember",
+        "frost"
+      ],
+      "examples": [
+        {
+          "case": "combining-multiple",
+          "initial_geometry": {
+            "rows": 4,
+            "cols": 8
+          },
+          "operations": [
+            {
+              "write": "Ax́̈B"
+            }
+          ],
+          "write_hex": [
+            "4178cc81cc8842"
+          ],
+          "selection": {
+            "start": [
+              0,
+              1
+            ],
+            "end": [
+              0,
+              2
+            ]
+          },
+          "coordinates": "half-open physical visible-grid cells",
+          "oracle": {
+            "copy_hex": "78cc81cc88",
+            "copy_utf8": "x́̈",
+            "cpr_1_based": [
+              1,
+              4
+            ],
+            "receipt": "038-combining-multiple/result.json"
+          },
+          "native": {
+            "ember": {
+              "copy_hex": "e1ba8d",
+              "copy_utf8": "ẍ",
+              "cursor_0_based_diagnostic": [
+                0,
+                3
+              ],
+              "matches_xterm_copy": false
+            },
+            "frost": {
+              "copy_hex": "e1ba8d",
+              "copy_utf8": "ẍ",
+              "cursor_0_based_diagnostic": [
+                0,
+                3
+              ],
+              "matches_xterm_copy": false
+            }
+          },
+          "repeated_in_whole_and_byte": true
+        },
+        {
+          "case": "combining-wide",
+          "initial_geometry": {
+            "rows": 4,
+            "cols": 8
+          },
+          "operations": [
+            {
+              "write": "A界́B"
+            }
+          ],
+          "write_hex": [
+            "41e7958ccc8142"
+          ],
+          "selection": {
+            "start": [
+              0,
+              0
+            ],
+            "end": [
+              0,
+              4
+            ]
+          },
+          "coordinates": "half-open physical visible-grid cells",
+          "oracle": {
+            "copy_hex": "41e7958ccc8142",
+            "copy_utf8": "A界́B",
+            "cpr_1_based": [
+              1,
+              5
+            ],
+            "receipt": "039-combining-wide/result.json"
+          },
+          "native": {
+            "ember": {
+              "copy_hex": "41e7958c42",
+              "copy_utf8": "A界B",
+              "cursor_0_based_diagnostic": [
+                0,
+                4
+              ],
+              "matches_xterm_copy": false
+            },
+            "frost": {
+              "copy_hex": "41e7958c42",
+              "copy_utf8": "A界B",
+              "cursor_0_based_diagnostic": [
+                0,
+                4
+              ],
+              "matches_xterm_copy": false
+            }
+          },
+          "repeated_in_whole_and_byte": true
+        }
+      ],
+      "source_reasoning": "For x+acute+diaeresis xterm retains both marks. Native discards noncomposable acute then folds x+diaeresis to x-diaeresis. For wide-base+acute native drops the mark. These are not merely equivalent Unicode spellings; the positive e-acute controls still match.",
+      "sources": [
+        {
+          "repository": "ember",
+          "commit": "028c65f008c07b3426ad6fd0c8bdef2767a5ab7f",
+          "path": "src/terminal/tests.rs",
+          "lines": [
+            4512,
+            4523
+          ],
+          "url": "https://github.com/beamiter/ember/blob/028c65f008c07b3426ad6fd0c8bdef2767a5ab7f/src/terminal/tests.rs"
+        },
+        {
+          "repository": "jterm_core",
+          "commit": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+          "path": "crates/jterm_engine/src/screen.rs",
+          "lines": [
+            2566,
+            2594
+          ],
+          "url": "https://github.com/beamiter/jterm_core/blob/cf56839b3b53c3ab507df7f7c59304076694e7d7/crates/jterm_engine/src/screen.rs"
+        }
+      ],
+      "pending_cases": [],
+      "change_assessment": "Requires native grapheme/annotation support through parser, storage, rendering, retained history and raw/projected copy. Byte normalization cannot restore discarded marks. No product patch is classified as a validated safe small fix.",
+      "matching_controls": [
+        {
+          "case": "combining-basic",
+          "initial_geometry": {
+            "rows": 4,
+            "cols": 8
+          },
+          "operations": [
+            {
+              "write": "AéB"
+            }
+          ],
+          "write_hex": [
+            "4165cc8142"
+          ],
+          "selection": {
+            "start": [
+              0,
+              0
+            ],
+            "end": [
+              0,
+              3
+            ]
+          },
+          "coordinates": "half-open physical visible-grid cells",
+          "oracle": {
+            "copy_hex": "41c3a942",
+            "copy_utf8": "AéB",
+            "cpr_1_based": [
+              1,
+              4
+            ],
+            "receipt": "037-combining-basic/result.json"
+          },
+          "native": {
+            "ember": {
+              "copy_hex": "41c3a942",
+              "copy_utf8": "AéB",
+              "cursor_0_based_diagnostic": [
+                0,
+                3
+              ],
+              "matches_xterm_copy": true
+            },
+            "frost": {
+              "copy_hex": "41c3a942",
+              "copy_utf8": "AéB",
+              "cursor_0_based_diagnostic": [
+                0,
+                3
+              ],
+              "matches_xterm_copy": true
+            }
+          },
+          "repeated_in_whole_and_byte": true
+        },
+        {
+          "case": "combining-after-wrap",
+          "initial_geometry": {
+            "rows": 4,
+            "cols": 8
+          },
+          "operations": [
+            {
+              "write": "ABCDEFGHé"
+            }
+          ],
+          "write_hex": [
+            "414243444546474865cc81"
+          ],
+          "selection": {
+            "start": [
+              0,
+              6
+            ],
+            "end": [
+              1,
+              1
+            ]
+          },
+          "coordinates": "half-open physical visible-grid cells",
+          "oracle": {
+            "copy_hex": "4748c3a9",
+            "copy_utf8": "GHé",
+            "cpr_1_based": [
+              2,
+              2
+            ],
+            "receipt": "040-combining-after-wrap/result.json"
+          },
+          "native": {
+            "ember": {
+              "copy_hex": "4748c3a9",
+              "copy_utf8": "GHé",
+              "cursor_0_based_diagnostic": [
+                1,
+                1
+              ],
+              "matches_xterm_copy": true
+            },
+            "frost": {
+              "copy_hex": "4748c3a9",
+              "copy_utf8": "GHé",
+              "cursor_0_based_diagnostic": [
+                1,
+                1
+              ],
+              "matches_xterm_copy": true
+            }
+          },
+          "repeated_in_whole_and_byte": true
+        }
+      ],
+      "additional_control": {
+        "input": {
+          "id": "uncomposed-marks-transport",
+          "categories": [
+            "oracle-control"
+          ],
+          "rows": 4,
+          "cols": 8,
+          "operations": [
+            {
+              "write": "Aq́̈B"
+            }
+          ],
+          "selection": {
+            "start": [
+              0,
+              1
+            ],
+            "end": [
+              0,
+              2
+            ]
+          }
+        },
+        "oracle_copy_hex": "71cc81cc88",
+        "oracle_copy_utf8": "q́̈",
+        "native": {
+          "ember": {
+            "copy_hex": "71",
+            "copy_utf8": "q",
+            "report": "native-ember-uncomposed-control.json",
+            "report_sha256": "06f70a3a2983b229e229186e577dec22e32b020f9f0fffb8ea230f01af7dfcc7"
+          },
+          "frost": {
+            "copy_hex": "71",
+            "copy_utf8": "q",
+            "report": "native-frost-uncomposed-control.json",
+            "report_sha256": "5217a61fae636f6b10e39b72f2bf05332d08e9a90e8519752daa9994ee0e1d50"
+          }
+        },
+        "scope": "Additional exact production-binary replay of independent oracle control, excluded from the 49-case matrix counts."
+      }
+    }
+  ],
+  "fix_triage": [
+    {
+      "item": "Ember alternate pending-wrap after growth",
+      "potential_scope": "narrow profile-specific resize change",
+      "safe_small_fix_validated": false,
+      "required_gates": [
+        "live/saved wrap and DECSC/DECRC",
+        "primary/alternate 47/1047/1049",
+        "width shrink/grow and height transfer",
+        "preserve frozen legacy baseline"
+      ],
+      "action": "retain mismatch; no global Hosted-condition removal"
+    },
+    {
+      "item": "authored spaces versus synthetic gaps/padding",
+      "potential_scope": "provenance-aware native copy API and host integration",
+      "safe_small_fix_validated": false,
+      "required_gates": [
+        "literal spaces",
+        "wide synthetic gap",
+        "partial/full ECH",
+        "raw/projected/history selection"
+      ],
+      "action": "retain mismatch; no blanket Trim/Preserve switch"
+    },
+    {
+      "item": "multiple and wide-base combining marks",
+      "potential_scope": "native grapheme storage/render/history/copy integration",
+      "safe_small_fix_validated": false,
+      "required_gates": [
+        "noncomposable marks",
+        "wide cluster boundaries",
+        "byte fragmentation",
+        "erase/resize/history ownership"
+      ],
+      "action": "retain mismatch; never normalize compared bytes"
+    }
+  ],
+  "actions_taken": "evidence analysis and one additional production-binary control replay per native frontend only; no production changes"
+}

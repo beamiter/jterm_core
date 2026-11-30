@@ -1,0 +1,2400 @@
+{
+  "schema_version": 1,
+  "corpus_sha256": "2d73a463cb143cf743e52290f14195e721fd6591dcf265b4ea9a1741b1286a99",
+  "independent_case_count": 49,
+  "fragmentations": [
+    "whole",
+    "byte"
+  ],
+  "counting_scope": "per frontend unique cases; whole/byte observations are repeated executions, Anvil/Forge share one verified backend execution",
+  "category_case_counts": {
+    "erase": 30,
+    "alternate": 31,
+    "resize": 31,
+    "selection": 49,
+    "wide": 15,
+    "combining": 4,
+    "reflow": 3
+  },
+  "categories_overlap": true,
+  "before_production_unique_frontend_cases": {
+    "pass": 98,
+    "mismatch": 141,
+    "policy_difference": 6,
+    "blocked": 0
+  },
+  "after_production_unique_frontend_cases": {
+    "pass": 146,
+    "mismatch": 93,
+    "policy_difference": 6,
+    "blocked": 0
+  },
+  "after_all_matrix_observations": {
+    "pass": 530,
+    "mismatch": 230,
+    "policy_difference": 24
+  },
+  "frontends": {
+    "aether": {
+      "before_commit": "4723c08935dca85b03d0ed06a58f20cbb207b30a",
+      "after_commit": "4723c08935dca85b03d0ed06a58f20cbb207b30a",
+      "before_core_revision": "5da217bd5da6875c34ee1d262b0c6580124e125b",
+      "after_core_revision": "5da217bd5da6875c34ee1d262b0c6580124e125b",
+      "backend": "jterm_engine::terminal::Terminal + production JS pointer selection",
+      "related_versions": {
+        "unicode-normalization": [
+          "0.1.26"
+        ],
+        "unicode-segmentation": [
+          "1.13.3"
+        ],
+        "unicode-width": [
+          "0.2.3"
+        ],
+        "tauri": [
+          "2.12.5"
+        ]
+      },
+      "before_unique_cases": {
+        "pass": 39,
+        "mismatch": 10,
+        "policy_difference": 0,
+        "blocked": 0
+      },
+      "after_unique_cases": {
+        "pass": 39,
+        "mismatch": 10,
+        "policy_difference": 0,
+        "blocked": 0
+      },
+      "observations_per_phase": 98,
+      "improved_cases": 0,
+      "regressed_cases": 0,
+      "case_transitions": [],
+      "remaining_mismatches": [
+        {
+          "case": "erase-el0-hard-break",
+          "categories": [
+            "erase",
+            "selection"
+          ],
+          "oracle_copy_hex": "410a49",
+          "actual_copy_hex": "41202020202020200a49",
+          "oracle_copy_utf8": "A\nI",
+          "actual_copy_utf8": "A       \nI",
+          "checked_fields": [
+            "copy_bytes",
+            "cpr",
+            "geometry"
+          ],
+          "cpr_equal": true,
+          "geometry_equal": true,
+          "scope": "production-js-copy"
+        },
+        {
+          "case": "alternate-height-grow",
+          "categories": [
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "410a420a43",
+          "actual_copy_hex": "41202020202020200a42202020202020200a43",
+          "oracle_copy_utf8": "A\nB\nC",
+          "actual_copy_utf8": "A       \nB       \nC",
+          "checked_fields": [
+            "copy_bytes",
+            "cpr",
+            "geometry"
+          ],
+          "cpr_equal": true,
+          "geometry_equal": true,
+          "scope": "production-js-copy"
+        },
+        {
+          "case": "wide-margin-gap",
+          "categories": [
+            "wide",
+            "selection"
+          ],
+          "oracle_copy_hex": "41424344454647e7958c5a",
+          "actual_copy_hex": "4142434445464720e7958c5a",
+          "oracle_copy_utf8": "ABCDEFG界Z",
+          "actual_copy_utf8": "ABCDEFG 界Z",
+          "checked_fields": [
+            "copy_bytes",
+            "cpr",
+            "geometry"
+          ],
+          "cpr_equal": true,
+          "geometry_equal": true,
+          "scope": "production-js-copy"
+        },
+        {
+          "case": "combining-basic",
+          "categories": [
+            "combining",
+            "selection"
+          ],
+          "oracle_copy_hex": "41c3a942",
+          "actual_copy_hex": "4165cc8142",
+          "oracle_copy_utf8": "AéB",
+          "actual_copy_utf8": "AéB",
+          "checked_fields": [
+            "copy_bytes",
+            "cpr",
+            "geometry"
+          ],
+          "cpr_equal": true,
+          "geometry_equal": true,
+          "scope": "production-js-copy"
+        },
+        {
+          "case": "combining-after-wrap",
+          "categories": [
+            "combining",
+            "selection"
+          ],
+          "oracle_copy_hex": "4748c3a9",
+          "actual_copy_hex": "474865cc81",
+          "oracle_copy_utf8": "GHé",
+          "actual_copy_utf8": "GHé",
+          "checked_fields": [
+            "copy_bytes",
+            "cpr",
+            "geometry"
+          ],
+          "cpr_equal": true,
+          "geometry_equal": true,
+          "scope": "production-js-copy"
+        },
+        {
+          "case": "selection-hard-newline",
+          "categories": [
+            "selection"
+          ],
+          "oracle_copy_hex": "62630a6465",
+          "actual_copy_hex": "626320202020200a6465",
+          "oracle_copy_utf8": "bc\nde",
+          "actual_copy_utf8": "bc     \nde",
+          "checked_fields": [
+            "copy_bytes",
+            "cpr",
+            "geometry"
+          ],
+          "cpr_equal": true,
+          "geometry_equal": true,
+          "scope": "production-js-copy"
+        },
+        {
+          "case": "selection-suffix-only",
+          "categories": [
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "2058",
+          "actual_copy_hex": "58",
+          "oracle_copy_utf8": " X",
+          "actual_copy_utf8": "X",
+          "checked_fields": [
+            "copy_bytes",
+            "cpr",
+            "geometry"
+          ],
+          "cpr_equal": true,
+          "geometry_equal": true,
+          "scope": "production-js-copy"
+        },
+        {
+          "case": "resize-primary-grow",
+          "categories": [
+            "resize",
+            "reflow",
+            "selection"
+          ],
+          "oracle_copy_hex": "41424344454647485859",
+          "actual_copy_hex": "4142434445464748202020205859",
+          "oracle_copy_utf8": "ABCDEFGHXY",
+          "actual_copy_utf8": "ABCDEFGH    XY",
+          "checked_fields": [
+            "copy_bytes",
+            "cpr",
+            "geometry"
+          ],
+          "cpr_equal": true,
+          "geometry_equal": true,
+          "scope": "production-js-copy"
+        },
+        {
+          "case": "resize-primary-roundtrip",
+          "categories": [
+            "resize",
+            "reflow",
+            "selection"
+          ],
+          "oracle_copy_hex": "41424344454647485859",
+          "actual_copy_hex": "41424344452020205859",
+          "oracle_copy_utf8": "ABCDEFGHXY",
+          "actual_copy_utf8": "ABCDE   XY",
+          "checked_fields": [
+            "copy_bytes",
+            "cpr",
+            "geometry"
+          ],
+          "cpr_equal": true,
+          "geometry_equal": true,
+          "scope": "production-js-copy"
+        },
+        {
+          "case": "resize-wide-roundtrip",
+          "categories": [
+            "resize",
+            "reflow",
+            "wide",
+            "selection"
+          ],
+          "oracle_copy_hex": "414243444546e7958c5859",
+          "actual_copy_hex": "41424344454620205859",
+          "oracle_copy_utf8": "ABCDEF界XY",
+          "actual_copy_utf8": "ABCDEF  XY",
+          "checked_fields": [
+            "copy_bytes",
+            "cpr",
+            "geometry"
+          ],
+          "cpr_equal": true,
+          "geometry_equal": true,
+          "scope": "production-js-copy"
+        }
+      ],
+      "native_ui": {
+        "status": "not_run",
+        "scope": "launched application selection, focus, PTY delivery, native clipboard",
+        "reason": "separate native GUI gate; neither a function adapter nor TerminalState proves this layer"
+      }
+    },
+    "anvil": {
+      "before_commit": "338106efe83b745f4712b83e10ca2a1baa7175f8",
+      "after_commit": "660f80d9d3a60329da29e34ff3aaec986edd2ce8",
+      "before_core_revision": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+      "after_core_revision": "5da217bd5da6875c34ee1d262b0c6580124e125b",
+      "backend": "jterm_engine::terminal::Terminal + jterm_gtk_view::TerminalPane",
+      "related_versions": {
+        "gtk4": [
+          "0.11.4"
+        ],
+        "relm4": [
+          "0.11.0"
+        ],
+        "unicode-normalization": [
+          "0.1.26"
+        ],
+        "unicode-segmentation": [
+          "1.13.3"
+        ],
+        "unicode-width": [
+          "0.2.3"
+        ]
+      },
+      "before_unique_cases": {
+        "pass": 16,
+        "mismatch": 30,
+        "policy_difference": 3,
+        "blocked": 0
+      },
+      "after_unique_cases": {
+        "pass": 40,
+        "mismatch": 6,
+        "policy_difference": 3,
+        "blocked": 0
+      },
+      "observations_per_phase": 98,
+      "improved_cases": 24,
+      "regressed_cases": 0,
+      "case_transitions": [
+        {
+          "case": "growth-untouched",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "growth-explicit-spaces",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "growth-wide",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "growth-ech-partial",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "growth-ech-edge",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "growth-ech-overflow",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "growth-erase-old",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "growth-fill-space",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "growth-insert",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "growth-delete",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "growth-el0",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "growth-ed0",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "growth-clear-anchor",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "growth-selective-trailing",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "legacy-47-colored-el0",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "legacy-1047-colored-el0",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "legacy-1049-colored-el0",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "lr-untouched",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "lr-literal-one",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "lr-literal-two",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "lr-ech-partial",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "lr-ech-edge",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "lr-erase-rectangle",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "lr-el0",
+          "before": "mismatch",
+          "after": "pass"
+        }
+      ],
+      "remaining_mismatches": [
+        {
+          "case": "erase-el0-hard-break",
+          "categories": [
+            "erase",
+            "selection"
+          ],
+          "oracle_copy_hex": "410a49",
+          "actual_copy_hex": "41202020202020200a49",
+          "oracle_copy_utf8": "A\nI",
+          "actual_copy_utf8": "A       \nI",
+          "checked_fields": [
+            "copy_bytes",
+            "cpr",
+            "geometry"
+          ],
+          "cpr_equal": true,
+          "geometry_equal": true,
+          "scope": "production-gtk-copy-function"
+        },
+        {
+          "case": "alternate-height-grow",
+          "categories": [
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "410a420a43",
+          "actual_copy_hex": "41202020202020200a42202020202020200a43",
+          "oracle_copy_utf8": "A\nB\nC",
+          "actual_copy_utf8": "A       \nB       \nC",
+          "checked_fields": [
+            "copy_bytes",
+            "cpr",
+            "geometry"
+          ],
+          "cpr_equal": true,
+          "geometry_equal": true,
+          "scope": "production-gtk-copy-function"
+        },
+        {
+          "case": "combining-basic",
+          "categories": [
+            "combining",
+            "selection"
+          ],
+          "oracle_copy_hex": "41c3a942",
+          "actual_copy_hex": "4165cc8142",
+          "oracle_copy_utf8": "AéB",
+          "actual_copy_utf8": "AéB",
+          "checked_fields": [
+            "copy_bytes",
+            "cpr",
+            "geometry"
+          ],
+          "cpr_equal": true,
+          "geometry_equal": true,
+          "scope": "production-gtk-copy-function"
+        },
+        {
+          "case": "combining-after-wrap",
+          "categories": [
+            "combining",
+            "selection"
+          ],
+          "oracle_copy_hex": "4748c3a9",
+          "actual_copy_hex": "474865cc81",
+          "oracle_copy_utf8": "GHé",
+          "actual_copy_utf8": "GHé",
+          "checked_fields": [
+            "copy_bytes",
+            "cpr",
+            "geometry"
+          ],
+          "cpr_equal": true,
+          "geometry_equal": true,
+          "scope": "production-gtk-copy-function"
+        },
+        {
+          "case": "selection-hard-newline",
+          "categories": [
+            "selection"
+          ],
+          "oracle_copy_hex": "62630a6465",
+          "actual_copy_hex": "626320202020200a6465",
+          "oracle_copy_utf8": "bc\nde",
+          "actual_copy_utf8": "bc     \nde",
+          "checked_fields": [
+            "copy_bytes",
+            "cpr",
+            "geometry"
+          ],
+          "cpr_equal": true,
+          "geometry_equal": true,
+          "scope": "production-gtk-copy-function"
+        },
+        {
+          "case": "selection-suffix-only",
+          "categories": [
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "2058",
+          "actual_copy_hex": "58",
+          "oracle_copy_utf8": " X",
+          "actual_copy_utf8": "X",
+          "checked_fields": [
+            "copy_bytes",
+            "cpr",
+            "geometry"
+          ],
+          "cpr_equal": true,
+          "geometry_equal": true,
+          "scope": "production-gtk-copy-function"
+        }
+      ],
+      "native_ui": {
+        "status": "not_run",
+        "scope": "launched application selection, focus, PTY delivery, native clipboard",
+        "reason": "separate native GUI gate; neither a function adapter nor TerminalState proves this layer"
+      }
+    },
+    "ember": {
+      "before_commit": "028c65f008c07b3426ad6fd0c8bdef2767a5ab7f",
+      "after_commit": "028c65f008c07b3426ad6fd0c8bdef2767a5ab7f",
+      "before_core_revision": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+      "after_core_revision": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+      "backend": "jterm_engine::native_terminal::NativeTerminal",
+      "related_versions": {
+        "egui": [
+          "0.36.2"
+        ],
+        "unicode-normalization": [
+          "0.1.26"
+        ],
+        "unicode-segmentation": [
+          "1.13.3"
+        ],
+        "unicode-width": [
+          "0.2.3"
+        ],
+        "wgpu": [
+          "30.0.1"
+        ]
+      },
+      "before_unique_cases": {
+        "pass": 13,
+        "mismatch": 36,
+        "policy_difference": 0,
+        "blocked": 0
+      },
+      "after_unique_cases": {
+        "pass": 13,
+        "mismatch": 36,
+        "policy_difference": 0,
+        "blocked": 0
+      },
+      "observations_per_phase": 98,
+      "improved_cases": 0,
+      "regressed_cases": 0,
+      "case_transitions": [],
+      "remaining_mismatches": [
+        {
+          "case": "growth-untouched",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "414243444546474858",
+          "actual_copy_hex": "414243444546475820200a20",
+          "oracle_copy_utf8": "ABCDEFGHX",
+          "actual_copy_utf8": "ABCDEFGX  \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "growth-explicit-spaces",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "414243444546202058",
+          "actual_copy_hex": "414243444546205820200a20",
+          "oracle_copy_utf8": "ABCDEF  X",
+          "actual_copy_utf8": "ABCDEF X  \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "growth-wide",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "wide",
+            "selection"
+          ],
+          "oracle_copy_hex": "414243444546e7958c58",
+          "actual_copy_hex": "414243444546582020200a20",
+          "oracle_copy_utf8": "ABCDEF界X",
+          "actual_copy_utf8": "ABCDEFX   \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "growth-ech-partial",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "41424344454647482058",
+          "actual_copy_hex": "414243444546475820200a20",
+          "oracle_copy_utf8": "ABCDEFGH X",
+          "actual_copy_utf8": "ABCDEFGX  \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "growth-ech-edge",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "414243444546474858",
+          "actual_copy_hex": "414243444546475820200a20",
+          "oracle_copy_utf8": "ABCDEFGHX",
+          "actual_copy_utf8": "ABCDEFGX  \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "growth-ech-overflow",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "414243444546474858",
+          "actual_copy_hex": "414243444546475820200a20",
+          "oracle_copy_utf8": "ABCDEFGHX",
+          "actual_copy_utf8": "ABCDEFGX  \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "growth-erase-old",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "41424344454658",
+          "actual_copy_hex": "414243444546205820200a20",
+          "oracle_copy_utf8": "ABCDEFX",
+          "actual_copy_utf8": "ABCDEF X  \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "growth-erase-rectangle",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "4142434445464748202058",
+          "actual_copy_hex": "414243444546475820200a20",
+          "oracle_copy_utf8": "ABCDEFGH  X",
+          "actual_copy_utf8": "ABCDEFGX  \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "growth-fill-space",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "41424344454647482058",
+          "actual_copy_hex": "414243444546475820200a20",
+          "oracle_copy_utf8": "ABCDEFGH X",
+          "actual_copy_utf8": "ABCDEFGX  \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "growth-insert",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "41424344454647482058",
+          "actual_copy_hex": "414243444546475820200a20",
+          "oracle_copy_utf8": "ABCDEFGH X",
+          "actual_copy_utf8": "ABCDEFGX  \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "growth-delete",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "414243444546474858",
+          "actual_copy_hex": "414243444546475820200a20",
+          "oracle_copy_utf8": "ABCDEFGHX",
+          "actual_copy_utf8": "ABCDEFGX  \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "growth-el0",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "414243444546474858",
+          "actual_copy_hex": "414243444546475820200a20",
+          "oracle_copy_utf8": "ABCDEFGHX",
+          "actual_copy_utf8": "ABCDEFGX  \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "growth-ed0",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "414243444546474858",
+          "actual_copy_hex": "414243444546475820200a20",
+          "oracle_copy_utf8": "ABCDEFGHX",
+          "actual_copy_utf8": "ABCDEFGX  \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "growth-clear-anchor",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "2058",
+          "actual_copy_hex": "202020202020205820200a20",
+          "oracle_copy_utf8": " X",
+          "actual_copy_utf8": "       X  \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "growth-protected-tail",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "4142434445464748202058",
+          "actual_copy_hex": "414243444546475820200a20",
+          "oracle_copy_utf8": "ABCDEFGH  X",
+          "actual_copy_utf8": "ABCDEFGX  \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "growth-selective-trailing",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "41424344454647482058",
+          "actual_copy_hex": "414243444546475820200a20",
+          "oracle_copy_utf8": "ABCDEFGH X",
+          "actual_copy_utf8": "ABCDEFGX  \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "legacy-47-colored-el0",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "414243444546474858",
+          "actual_copy_hex": "414243444546475820200a20",
+          "oracle_copy_utf8": "ABCDEFGHX",
+          "actual_copy_utf8": "ABCDEFGX  \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "legacy-1047-colored-el0",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "414243444546474858",
+          "actual_copy_hex": "414243444546475820200a20",
+          "oracle_copy_utf8": "ABCDEFGHX",
+          "actual_copy_utf8": "ABCDEFGX  \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "legacy-1049-colored-el0",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "414243444546474858",
+          "actual_copy_hex": "414243444546475820200a20",
+          "oracle_copy_utf8": "ABCDEFGHX",
+          "actual_copy_utf8": "ABCDEFGX  \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "lr-untouched",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "wide",
+            "selection"
+          ],
+          "oracle_copy_hex": "20204142e7958c58",
+          "actual_copy_hex": "20204142e7958c582020200a20",
+          "oracle_copy_utf8": "  AB界X",
+          "actual_copy_utf8": "  AB界X   \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "lr-literal-one",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "wide",
+            "selection"
+          ],
+          "oracle_copy_hex": "20204142e7958c2058",
+          "actual_copy_hex": "20204142e7958c582020200a20",
+          "oracle_copy_utf8": "  AB界 X",
+          "actual_copy_utf8": "  AB界X   \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "lr-literal-two",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "wide",
+            "selection"
+          ],
+          "oracle_copy_hex": "20204142e7958c202058",
+          "actual_copy_hex": "20204142e7958c582020200a20",
+          "oracle_copy_utf8": "  AB界  X",
+          "actual_copy_utf8": "  AB界X   \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "lr-ech-partial",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "wide",
+            "selection"
+          ],
+          "oracle_copy_hex": "20204142e7958c2058",
+          "actual_copy_hex": "20204142e7958c582020200a20",
+          "oracle_copy_utf8": "  AB界 X",
+          "actual_copy_utf8": "  AB界X   \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "lr-ech-edge",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "wide",
+            "selection"
+          ],
+          "oracle_copy_hex": "20204142e7958c58",
+          "actual_copy_hex": "20204142e7958c582020200a20",
+          "oracle_copy_utf8": "  AB界X",
+          "actual_copy_utf8": "  AB界X   \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "lr-erase-rectangle",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "wide",
+            "selection"
+          ],
+          "oracle_copy_hex": "20204142e7958c202058",
+          "actual_copy_hex": "20204142e7958c582020200a20",
+          "oracle_copy_utf8": "  AB界  X",
+          "actual_copy_utf8": "  AB界X   \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "lr-el0",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "wide",
+            "selection"
+          ],
+          "oracle_copy_hex": "20204142e7958c58",
+          "actual_copy_hex": "20204142e7958c582020200a20",
+          "oracle_copy_utf8": "  AB界X",
+          "actual_copy_utf8": "  AB界X   \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "erase-el0-hard-break",
+          "categories": [
+            "erase",
+            "selection"
+          ],
+          "oracle_copy_hex": "410a49",
+          "actual_copy_hex": "4149",
+          "oracle_copy_utf8": "A\nI",
+          "actual_copy_utf8": "AI",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "erase-ech-hard-break",
+          "categories": [
+            "erase",
+            "selection"
+          ],
+          "oracle_copy_hex": "41204344454647480a49",
+          "actual_copy_hex": "412043444546474849",
+          "oracle_copy_utf8": "A CDEFGH\nI",
+          "actual_copy_utf8": "A CDEFGHI",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "alternate-height-grow",
+          "categories": [
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "410a420a43",
+          "actual_copy_hex": "41202020202020200a42202020202020200a43",
+          "oracle_copy_utf8": "A\nB\nC",
+          "actual_copy_utf8": "A       \nB       \nC",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "combining-multiple",
+          "categories": [
+            "combining",
+            "selection"
+          ],
+          "oracle_copy_hex": "78cc81cc88",
+          "actual_copy_hex": "e1ba8d",
+          "oracle_copy_utf8": "x́̈",
+          "actual_copy_utf8": "ẍ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "combining-wide",
+          "categories": [
+            "combining",
+            "wide",
+            "selection"
+          ],
+          "oracle_copy_hex": "41e7958ccc8142",
+          "actual_copy_hex": "41e7958c42",
+          "oracle_copy_utf8": "A界́B",
+          "actual_copy_utf8": "A界B",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "selection-hard-newline",
+          "categories": [
+            "selection"
+          ],
+          "oracle_copy_hex": "62630a6465",
+          "actual_copy_hex": "626320202020200a6465",
+          "oracle_copy_utf8": "bc\nde",
+          "actual_copy_utf8": "bc     \nde",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "selection-explicit-soft-spaces",
+          "categories": [
+            "selection"
+          ],
+          "oracle_copy_hex": "41424344454620205859",
+          "actual_copy_hex": "4142434445465859",
+          "oracle_copy_utf8": "ABCDEF  XY",
+          "actual_copy_utf8": "ABCDEFXY",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "selection-suffix-only",
+          "categories": [
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "2058",
+          "actual_copy_hex": "20200a20",
+          "oracle_copy_utf8": " X",
+          "actual_copy_utf8": "  \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "resize-primary-roundtrip",
+          "categories": [
+            "resize",
+            "reflow",
+            "selection"
+          ],
+          "oracle_copy_hex": "41424344454647485859",
+          "actual_copy_hex": "41424344455859",
+          "oracle_copy_utf8": "ABCDEFGHXY",
+          "actual_copy_utf8": "ABCDEXY",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "resize-wide-roundtrip",
+          "categories": [
+            "resize",
+            "reflow",
+            "wide",
+            "selection"
+          ],
+          "oracle_copy_hex": "414243444546e7958c5859",
+          "actual_copy_hex": "4142434445465859",
+          "oracle_copy_utf8": "ABCDEF界XY",
+          "actual_copy_utf8": "ABCDEFXY",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        }
+      ],
+      "native_ui": {
+        "status": "not_run",
+        "scope": "launched application selection, focus, PTY delivery, native clipboard",
+        "reason": "separate native GUI gate; neither a function adapter nor TerminalState proves this layer"
+      }
+    },
+    "forge": {
+      "before_commit": "2a879eaea7894bcce1adf1a6032a4850b4a932c3",
+      "after_commit": "79b81f2dc256e6a539f0b94f3ac14f5a3b6c8d36",
+      "before_core_revision": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+      "after_core_revision": "5da217bd5da6875c34ee1d262b0c6580124e125b",
+      "backend": "jterm_engine::terminal::Terminal + jterm_gtk_view::TerminalPane",
+      "related_versions": {
+        "gtk4": [
+          "0.11.5"
+        ],
+        "unicode-normalization": [
+          "0.1.26"
+        ],
+        "unicode-segmentation": [
+          "1.13.3"
+        ],
+        "unicode-width": [
+          "0.2.3"
+        ]
+      },
+      "before_unique_cases": {
+        "pass": 16,
+        "mismatch": 30,
+        "policy_difference": 3,
+        "blocked": 0
+      },
+      "after_unique_cases": {
+        "pass": 40,
+        "mismatch": 6,
+        "policy_difference": 3,
+        "blocked": 0
+      },
+      "observations_per_phase": 98,
+      "improved_cases": 24,
+      "regressed_cases": 0,
+      "case_transitions": [
+        {
+          "case": "growth-untouched",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "growth-explicit-spaces",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "growth-wide",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "growth-ech-partial",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "growth-ech-edge",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "growth-ech-overflow",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "growth-erase-old",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "growth-fill-space",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "growth-insert",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "growth-delete",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "growth-el0",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "growth-ed0",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "growth-clear-anchor",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "growth-selective-trailing",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "legacy-47-colored-el0",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "legacy-1047-colored-el0",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "legacy-1049-colored-el0",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "lr-untouched",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "lr-literal-one",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "lr-literal-two",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "lr-ech-partial",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "lr-ech-edge",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "lr-erase-rectangle",
+          "before": "mismatch",
+          "after": "pass"
+        },
+        {
+          "case": "lr-el0",
+          "before": "mismatch",
+          "after": "pass"
+        }
+      ],
+      "remaining_mismatches": [
+        {
+          "case": "erase-el0-hard-break",
+          "categories": [
+            "erase",
+            "selection"
+          ],
+          "oracle_copy_hex": "410a49",
+          "actual_copy_hex": "41202020202020200a49",
+          "oracle_copy_utf8": "A\nI",
+          "actual_copy_utf8": "A       \nI",
+          "checked_fields": [
+            "copy_bytes",
+            "cpr",
+            "geometry"
+          ],
+          "cpr_equal": true,
+          "geometry_equal": true,
+          "scope": "production-gtk-copy-function"
+        },
+        {
+          "case": "alternate-height-grow",
+          "categories": [
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "410a420a43",
+          "actual_copy_hex": "41202020202020200a42202020202020200a43",
+          "oracle_copy_utf8": "A\nB\nC",
+          "actual_copy_utf8": "A       \nB       \nC",
+          "checked_fields": [
+            "copy_bytes",
+            "cpr",
+            "geometry"
+          ],
+          "cpr_equal": true,
+          "geometry_equal": true,
+          "scope": "production-gtk-copy-function"
+        },
+        {
+          "case": "combining-basic",
+          "categories": [
+            "combining",
+            "selection"
+          ],
+          "oracle_copy_hex": "41c3a942",
+          "actual_copy_hex": "4165cc8142",
+          "oracle_copy_utf8": "AéB",
+          "actual_copy_utf8": "AéB",
+          "checked_fields": [
+            "copy_bytes",
+            "cpr",
+            "geometry"
+          ],
+          "cpr_equal": true,
+          "geometry_equal": true,
+          "scope": "production-gtk-copy-function"
+        },
+        {
+          "case": "combining-after-wrap",
+          "categories": [
+            "combining",
+            "selection"
+          ],
+          "oracle_copy_hex": "4748c3a9",
+          "actual_copy_hex": "474865cc81",
+          "oracle_copy_utf8": "GHé",
+          "actual_copy_utf8": "GHé",
+          "checked_fields": [
+            "copy_bytes",
+            "cpr",
+            "geometry"
+          ],
+          "cpr_equal": true,
+          "geometry_equal": true,
+          "scope": "production-gtk-copy-function"
+        },
+        {
+          "case": "selection-hard-newline",
+          "categories": [
+            "selection"
+          ],
+          "oracle_copy_hex": "62630a6465",
+          "actual_copy_hex": "626320202020200a6465",
+          "oracle_copy_utf8": "bc\nde",
+          "actual_copy_utf8": "bc     \nde",
+          "checked_fields": [
+            "copy_bytes",
+            "cpr",
+            "geometry"
+          ],
+          "cpr_equal": true,
+          "geometry_equal": true,
+          "scope": "production-gtk-copy-function"
+        },
+        {
+          "case": "selection-suffix-only",
+          "categories": [
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "2058",
+          "actual_copy_hex": "58",
+          "oracle_copy_utf8": " X",
+          "actual_copy_utf8": "X",
+          "checked_fields": [
+            "copy_bytes",
+            "cpr",
+            "geometry"
+          ],
+          "cpr_equal": true,
+          "geometry_equal": true,
+          "scope": "production-gtk-copy-function"
+        }
+      ],
+      "native_ui": {
+        "status": "not_run",
+        "scope": "launched application selection, focus, PTY delivery, native clipboard",
+        "reason": "separate native GUI gate; neither a function adapter nor TerminalState proves this layer"
+      }
+    },
+    "frost": {
+      "before_commit": "d41ec7567ad326ee2977efb83c0e48731a5204c2",
+      "after_commit": "d41ec7567ad326ee2977efb83c0e48731a5204c2",
+      "before_core_revision": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+      "after_core_revision": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+      "backend": "jterm_engine::native_terminal::NativeTerminal",
+      "related_versions": {
+        "iced": [
+          "0.14.0"
+        ],
+        "unicode-normalization": [
+          "0.1.26"
+        ],
+        "unicode-segmentation": [
+          "1.13.3"
+        ],
+        "unicode-width": [
+          "0.2.3"
+        ],
+        "wgpu": [
+          "27.0.1"
+        ]
+      },
+      "before_unique_cases": {
+        "pass": 14,
+        "mismatch": 35,
+        "policy_difference": 0,
+        "blocked": 0
+      },
+      "after_unique_cases": {
+        "pass": 14,
+        "mismatch": 35,
+        "policy_difference": 0,
+        "blocked": 0
+      },
+      "observations_per_phase": 98,
+      "improved_cases": 0,
+      "regressed_cases": 0,
+      "case_transitions": [],
+      "remaining_mismatches": [
+        {
+          "case": "growth-untouched",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "414243444546474858",
+          "actual_copy_hex": "4142434445464748202058",
+          "oracle_copy_utf8": "ABCDEFGHX",
+          "actual_copy_utf8": "ABCDEFGH  X",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "growth-explicit-spaces",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "414243444546202058",
+          "actual_copy_hex": "4142434445462020202058",
+          "oracle_copy_utf8": "ABCDEF  X",
+          "actual_copy_utf8": "ABCDEF    X",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "growth-wide",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "wide",
+            "selection"
+          ],
+          "oracle_copy_hex": "414243444546e7958c58",
+          "actual_copy_hex": "414243444546e7958c202058",
+          "oracle_copy_utf8": "ABCDEF界X",
+          "actual_copy_utf8": "ABCDEF界  X",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "growth-ech-partial",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "41424344454647482058",
+          "actual_copy_hex": "4142434445464748202058",
+          "oracle_copy_utf8": "ABCDEFGH X",
+          "actual_copy_utf8": "ABCDEFGH  X",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "growth-ech-edge",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "414243444546474858",
+          "actual_copy_hex": "4142434445464748202058",
+          "oracle_copy_utf8": "ABCDEFGHX",
+          "actual_copy_utf8": "ABCDEFGH  X",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "growth-ech-overflow",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "414243444546474858",
+          "actual_copy_hex": "4142434445464748202058",
+          "oracle_copy_utf8": "ABCDEFGHX",
+          "actual_copy_utf8": "ABCDEFGH  X",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "growth-erase-old",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "41424344454658",
+          "actual_copy_hex": "4142434445462020202058",
+          "oracle_copy_utf8": "ABCDEFX",
+          "actual_copy_utf8": "ABCDEF    X",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "growth-fill-space",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "41424344454647482058",
+          "actual_copy_hex": "4142434445464748202058",
+          "oracle_copy_utf8": "ABCDEFGH X",
+          "actual_copy_utf8": "ABCDEFGH  X",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "growth-insert",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "41424344454647482058",
+          "actual_copy_hex": "4142434445464748202058",
+          "oracle_copy_utf8": "ABCDEFGH X",
+          "actual_copy_utf8": "ABCDEFGH  X",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "growth-delete",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "414243444546474858",
+          "actual_copy_hex": "4142434445464748202058",
+          "oracle_copy_utf8": "ABCDEFGHX",
+          "actual_copy_utf8": "ABCDEFGH  X",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "growth-el0",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "414243444546474858",
+          "actual_copy_hex": "4142434445464748202058",
+          "oracle_copy_utf8": "ABCDEFGHX",
+          "actual_copy_utf8": "ABCDEFGH  X",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "growth-ed0",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "414243444546474858",
+          "actual_copy_hex": "4142434445464748202058",
+          "oracle_copy_utf8": "ABCDEFGHX",
+          "actual_copy_utf8": "ABCDEFGH  X",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "growth-clear-anchor",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "2058",
+          "actual_copy_hex": "2020202020202020202058",
+          "oracle_copy_utf8": " X",
+          "actual_copy_utf8": "          X",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "growth-selective-trailing",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "41424344454647482058",
+          "actual_copy_hex": "4142434445464748202058",
+          "oracle_copy_utf8": "ABCDEFGH X",
+          "actual_copy_utf8": "ABCDEFGH  X",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "legacy-47-colored-el0",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "414243444546474858",
+          "actual_copy_hex": "4142434445464748202058",
+          "oracle_copy_utf8": "ABCDEFGHX",
+          "actual_copy_utf8": "ABCDEFGH  X",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "legacy-1047-colored-el0",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "414243444546474858",
+          "actual_copy_hex": "4142434445464748202058",
+          "oracle_copy_utf8": "ABCDEFGHX",
+          "actual_copy_utf8": "ABCDEFGH  X",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "legacy-1049-colored-el0",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "414243444546474858",
+          "actual_copy_hex": "4142434445464748202058",
+          "oracle_copy_utf8": "ABCDEFGHX",
+          "actual_copy_utf8": "ABCDEFGH  X",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "lr-untouched",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "wide",
+            "selection"
+          ],
+          "oracle_copy_hex": "20204142e7958c58",
+          "actual_copy_hex": "20204142e7958c582020200a20",
+          "oracle_copy_utf8": "  AB界X",
+          "actual_copy_utf8": "  AB界X   \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "lr-literal-one",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "wide",
+            "selection"
+          ],
+          "oracle_copy_hex": "20204142e7958c2058",
+          "actual_copy_hex": "20204142e7958c582020200a20",
+          "oracle_copy_utf8": "  AB界 X",
+          "actual_copy_utf8": "  AB界X   \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "lr-literal-two",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "wide",
+            "selection"
+          ],
+          "oracle_copy_hex": "20204142e7958c202058",
+          "actual_copy_hex": "20204142e7958c582020200a20",
+          "oracle_copy_utf8": "  AB界  X",
+          "actual_copy_utf8": "  AB界X   \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "lr-ech-partial",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "wide",
+            "selection"
+          ],
+          "oracle_copy_hex": "20204142e7958c2058",
+          "actual_copy_hex": "20204142e7958c582020200a20",
+          "oracle_copy_utf8": "  AB界 X",
+          "actual_copy_utf8": "  AB界X   \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "lr-ech-edge",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "wide",
+            "selection"
+          ],
+          "oracle_copy_hex": "20204142e7958c58",
+          "actual_copy_hex": "20204142e7958c582020200a20",
+          "oracle_copy_utf8": "  AB界X",
+          "actual_copy_utf8": "  AB界X   \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "lr-erase-rectangle",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "wide",
+            "selection"
+          ],
+          "oracle_copy_hex": "20204142e7958c202058",
+          "actual_copy_hex": "20204142e7958c582020200a20",
+          "oracle_copy_utf8": "  AB界  X",
+          "actual_copy_utf8": "  AB界X   \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "lr-el0",
+          "categories": [
+            "erase",
+            "alternate",
+            "resize",
+            "wide",
+            "selection"
+          ],
+          "oracle_copy_hex": "20204142e7958c58",
+          "actual_copy_hex": "20204142e7958c582020200a20",
+          "oracle_copy_utf8": "  AB界X",
+          "actual_copy_utf8": "  AB界X   \n ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "erase-el0-hard-break",
+          "categories": [
+            "erase",
+            "selection"
+          ],
+          "oracle_copy_hex": "410a49",
+          "actual_copy_hex": "412020202020202049",
+          "oracle_copy_utf8": "A\nI",
+          "actual_copy_utf8": "A       I",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "erase-ech-hard-break",
+          "categories": [
+            "erase",
+            "selection"
+          ],
+          "oracle_copy_hex": "41204344454647480a49",
+          "actual_copy_hex": "412043444546474849",
+          "oracle_copy_utf8": "A CDEFGH\nI",
+          "actual_copy_utf8": "A CDEFGHI",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "alternate-height-grow",
+          "categories": [
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "410a420a43",
+          "actual_copy_hex": "41202020202020200a42202020202020200a43",
+          "oracle_copy_utf8": "A\nB\nC",
+          "actual_copy_utf8": "A       \nB       \nC",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "wide-margin-gap",
+          "categories": [
+            "wide",
+            "selection"
+          ],
+          "oracle_copy_hex": "41424344454647e7958c5a",
+          "actual_copy_hex": "4142434445464720e7958c5a",
+          "oracle_copy_utf8": "ABCDEFG界Z",
+          "actual_copy_utf8": "ABCDEFG 界Z",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "combining-multiple",
+          "categories": [
+            "combining",
+            "selection"
+          ],
+          "oracle_copy_hex": "78cc81cc88",
+          "actual_copy_hex": "e1ba8d",
+          "oracle_copy_utf8": "x́̈",
+          "actual_copy_utf8": "ẍ",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "combining-wide",
+          "categories": [
+            "combining",
+            "wide",
+            "selection"
+          ],
+          "oracle_copy_hex": "41e7958ccc8142",
+          "actual_copy_hex": "41e7958c42",
+          "oracle_copy_utf8": "A界́B",
+          "actual_copy_utf8": "A界B",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "selection-hard-newline",
+          "categories": [
+            "selection"
+          ],
+          "oracle_copy_hex": "62630a6465",
+          "actual_copy_hex": "626320202020200a6465",
+          "oracle_copy_utf8": "bc\nde",
+          "actual_copy_utf8": "bc     \nde",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "selection-suffix-only",
+          "categories": [
+            "alternate",
+            "resize",
+            "selection"
+          ],
+          "oracle_copy_hex": "2058",
+          "actual_copy_hex": "202058",
+          "oracle_copy_utf8": " X",
+          "actual_copy_utf8": "  X",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "resize-primary-grow",
+          "categories": [
+            "resize",
+            "reflow",
+            "selection"
+          ],
+          "oracle_copy_hex": "41424344454647485859",
+          "actual_copy_hex": "4142434445464748202020205859",
+          "oracle_copy_utf8": "ABCDEFGHXY",
+          "actual_copy_utf8": "ABCDEFGH    XY",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "resize-primary-roundtrip",
+          "categories": [
+            "resize",
+            "reflow",
+            "selection"
+          ],
+          "oracle_copy_hex": "41424344454647485859",
+          "actual_copy_hex": "41424344452020205859",
+          "oracle_copy_utf8": "ABCDEFGHXY",
+          "actual_copy_utf8": "ABCDE   XY",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        },
+        {
+          "case": "resize-wide-roundtrip",
+          "categories": [
+            "resize",
+            "reflow",
+            "wide",
+            "selection"
+          ],
+          "oracle_copy_hex": "414243444546e7958c5859",
+          "actual_copy_hex": "41424344454620205859",
+          "oracle_copy_utf8": "ABCDEF界XY",
+          "actual_copy_utf8": "ABCDEF  XY",
+          "checked_fields": [
+            "copy_bytes",
+            "geometry"
+          ],
+          "cpr_equal": null,
+          "geometry_equal": true,
+          "scope": "real frontend TerminalState parser, resize and raw selection copy; no native GUI, projected view or system clipboard"
+        }
+      ],
+      "native_ui": {
+        "status": "not_run",
+        "scope": "launched application selection, focus, PTY delivery, native clipboard",
+        "reason": "separate native GUI gate; neither a function adapter nor TerminalState proves this layer"
+      }
+    }
+  },
+  "oracle_complete": true,
+  "adapters_complete": true,
+  "fragmentation_invariants": [
+    {
+      "run": "5da217bd5da6875c34ee1d262b0c6580124e125b-da889624764d-reflow-whole-gtk",
+      "status": "pass",
+      "scope": "same implementation whole/byte delivery invariant; not independent oracle"
+    },
+    {
+      "run": "7b6194d48e867ed112335e3e792295cb4b58018f-da889624764d-reflow-whole-gtk",
+      "status": "pass",
+      "scope": "same implementation whole/byte delivery invariant; not independent oracle"
+    },
+    {
+      "run": "5da217bd5da6875c34ee1d262b0c6580124e125b-abfb36d19825-aether-whole-aether",
+      "status": "pass",
+      "scope": "same implementation whole/byte delivery invariant; not independent oracle"
+    },
+    {
+      "run": "7b6194d48e867ed112335e3e792295cb4b58018f-abfb36d19825-aether-whole-aether",
+      "status": "pass",
+      "scope": "same implementation whole/byte delivery invariant; not independent oracle"
+    },
+    {
+      "run": "ember-whole",
+      "status": "pass",
+      "scope": "same implementation whole/byte delivery invariant; not independent oracle"
+    },
+    {
+      "run": "frost-whole",
+      "status": "pass",
+      "scope": "same implementation whole/byte delivery invariant; not independent oracle"
+    },
+    {
+      "run": "5da217bd5da6875c34ee1d262b0c6580124e125b-da889624764d-reflow-whole",
+      "status": "pass",
+      "scope": "whole/byte immutable engine frame invariant"
+    },
+    {
+      "run": "7b6194d48e867ed112335e3e792295cb4b58018f-da889624764d-reflow-whole",
+      "status": "pass",
+      "scope": "whole/byte immutable engine frame invariant"
+    },
+    {
+      "run": "5da217bd5da6875c34ee1d262b0c6580124e125b-abfb36d19825-aether-whole",
+      "status": "pass",
+      "scope": "whole/byte immutable engine frame invariant"
+    },
+    {
+      "run": "7b6194d48e867ed112335e3e792295cb4b58018f-abfb36d19825-aether-whole",
+      "status": "pass",
+      "scope": "whole/byte immutable engine frame invariant"
+    }
+  ],
+  "semantics_accepted": false,
+  "all_frontends_accepted": false,
+  "comparison_policy": "strict bytes, no trim and no NFC equivalence; only explicit independently checked reflow contracts may be policy_difference",
+  "matrix_sha256": {
+    "before": "e0911c552c201c7a8c202fe590af4980cf21d61b33e04d407fdd2ca0e3f52652",
+    "after": "ec7f415a39227dd6b4dd8b9ea66bbeae6754c710e98166a3897baddf196826ee"
+  }
+}

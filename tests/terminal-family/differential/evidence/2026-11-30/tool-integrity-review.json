@@ -1,0 +1,132 @@
+{
+  "schema_version": 1,
+  "reviewed_at_utc": "2026-11-30T04:57:24.690033+00:00",
+  "scope": "Final harness evidence-integrity review; not frontend GUI acceptance",
+  "status": "passed_with_documented_scope_limits",
+  "files_sha256": {
+    "run.py": "5406cfbed79db0f8f73bc1a44b7a729440731014b63ffe36c0f9be946914dd4d",
+    "native_frontend.py": "c86129f519ae154a46e6e9e864ace801a761fc215663d551b300d51ddae58a6f",
+    "test_native_receipts.py": "76235b8488be3c62565b545eb3e49962dd393a0f8c765618bc31b7ca5ea444b7",
+    "test_differential.py": "1c9fe0a00040f9a48aa8844fe851a20b2a6974d08b48ff1164f9497678cf6575",
+    "xterm_oracle.py": "7af83cd3ffafcd27c419327ab1b4ffd079c43aa76a70da64633cfa17fd9fb9f2"
+  },
+  "checks": [
+    {
+      "name": "recorded_xterm",
+      "status": "passed",
+      "details": "Version XTerm(398), canonical corpus hash, case order, row fragmentation/selection identity, hex data, CPR structure and requested final geometry are checked."
+    },
+    {
+      "name": "recorded_native",
+      "status": "passed",
+      "details": "New validator is connected before observation use. Requires successful exact probe execution, schema, published mode, explicit manifest+lock hashes and original trace hashes; checks each record delivery, selection, final geometry, raw UTF-8 byte length and fragmentation state fields. Existing checkout commit/manifest/lock/corpus/probe checks remain."
+    },
+    {
+      "name": "gate_boundaries",
+      "status": "passed",
+      "details": "Capture reports diagnostic compatibility failures without claiming acceptance. Semantics gate now requires complete whole+byte delivery, oracle/adapters, verified inventory and production semantics. Full gate cannot pass while GUI layers remain unexecuted."
+    },
+    {
+      "name": "counting",
+      "status": "passed",
+      "details": "49 independent cases; 98 oracle observations for whole+byte; 784 matrix rows with production/candidate phases and five frontend labels are separate comparison records, not 784 independent cases. Anvil/Forge shared backend observations are explicitly marked."
+    },
+    {
+      "name": "native_gui_boundary",
+      "status": "passed",
+      "details": "Native TerminalState and production copy-function adapters are scoped separately from application launch, focus, rendering and system clipboard; all_frontends_accepted remains false."
+    }
+  ],
+  "resolved_findings": [
+    {
+      "id": "native-record-internal-consistency",
+      "fix": "validate_recorded_report and 15 adversarial fixture tests; connected by root in run.py"
+    },
+    {
+      "id": "single-fragment-semantics-gate",
+      "fix": "fragmentation_complete requires both whole and byte and contributes to semantics_accepted"
+    }
+  ],
+  "executed_validation": {
+    "test_native_receipts": {
+      "tests": 15,
+      "status": "passed"
+    },
+    "test_differential": {
+      "tests": 29,
+      "status": "passed"
+    },
+    "original_native_reports": {
+      "reports": 4,
+      "records": 196,
+      "status": "all_passed_validation"
+    },
+    "actual_xterm_ci": {
+      "run_id": 46355512779,
+      "calibrations": 6,
+      "oracle_records": 98,
+      "status": "all_observed",
+      "whole_byte_copy_cpr_geometry_equal": true
+    },
+    "combined_harness": {
+      "tests": 64,
+      "status": "passed",
+      "log": "/workspace/scratch/e82df665698d/harness-final-tests.log",
+      "log_sha256": "341c87fc9a4a04f5da60af6086c8d4b47e8292043618ee0ceec30586b9473f39"
+    }
+  },
+  "scope_limits": [
+    "Recorded report consistency checks do not cryptographically authenticate externally supplied receipts; retain the downloaded CI artifact hash and original logs.",
+    "Selected text comparison stays byte exact; canonical-equivalent Unicode is not silently normalized.",
+    "Hosted engine closure reproduces locked package versions/checksums but explicitly does not claim whole-application feature-unification or GUI execution."
+  ],
+  "formal_matrices": {
+    "before": {
+      "path": "/workspace/scratch/e82df665698d/evidence-before/matrix.json",
+      "sha256": "e0911c552c201c7a8c202fe590af4980cf21d61b33e04d407fdd2ca0e3f52652",
+      "case_count": 49,
+      "matrix_observation_count": 784,
+      "summary": {
+        "mismatch": 326,
+        "pass": 434,
+        "policy_difference": 24
+      },
+      "oracle_complete": true,
+      "adapters_complete": true,
+      "fragmentation_complete": true,
+      "fragmentation_modes": [
+        "byte",
+        "whole"
+      ],
+      "fragmentation_invariants_all_pass": true,
+      "semantics_accepted": false,
+      "all_frontends_accepted": false,
+      "ci_gate": "semantics",
+      "runner_sha256": "5406cfbed79db0f8f73bc1a44b7a729440731014b63ffe36c0f9be946914dd4d",
+      "frontend_lock_sha256": "90d834764cab41a551ddfa63d0bdb69b0a59eb26e4d95f28122e3cbe58c03066",
+      "note": "Final authoritative baseline after frontend-lock and native receipt validation integration; supersedes final-before/matrix.json."
+    },
+    "after": {
+      "path": "/workspace/scratch/e82df665698d/evidence-after/matrix.json",
+      "sha256": "ec7f415a39227dd6b4dd8b9ea66bbeae6754c710e98166a3897baddf196826ee",
+      "case_count": 49,
+      "matrix_observation_count": 784,
+      "summary": {
+        "pass": 530,
+        "mismatch": 230,
+        "policy_difference": 24
+      },
+      "oracle_complete": true,
+      "adapters_complete": true,
+      "fragmentation_modes": [
+        "byte",
+        "whole"
+      ],
+      "fragmentation_invariants_all_pass": true,
+      "semantics_accepted": false,
+      "all_frontends_accepted": false,
+      "ci_gate": "semantics",
+      "note": "Mismatch remains visible and correctly prevents semantic acceptance; no native GUI acceptance is inferred."
+    }
+  }
+}

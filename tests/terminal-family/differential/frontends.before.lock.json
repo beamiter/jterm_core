@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "frontends": {
+    "anvil": {
+      "repository": "https://github.com/beamiter/anvil.git",
+      "commit": "338106efe83b745f4712b83e10ca2a1baa7175f8"
+    },
+    "forge": {
+      "repository": "https://github.com/beamiter/forge.git",
+      "commit": "2a879eaea7894bcce1adf1a6032a4850b4a932c3"
+    },
+    "ember": {
+      "repository": "https://github.com/beamiter/ember.git",
+      "commit": "028c65f008c07b3426ad6fd0c8bdef2767a5ab7f"
+    },
+    "frost": {
+      "repository": "https://github.com/beamiter/frost.git",
+      "commit": "d41ec7567ad326ee2977efb83c0e48731a5204c2"
+    },
+    "aether": {
+      "repository": "https://github.com/beamiter/aether.git",
+      "commit": "4723c08935dca85b03d0ed06a58f20cbb207b30a"
+    }
+  }
+}

@@ -4,7 +4,11 @@
 
 ## 基线与边界
 
-初始审计基于 `frontends.lock.json` 中的五个完整 Git SHA。`run.py` 重新读取实际 manifest、Cargo.lock、默认 feature 和生产路由，检查逐 crate 的 Git 来源、revision 和版本，不以 README 或遗留 VTE 文件名判断当前后端。
+初始审计保存在 `frontends.before.lock.json`；`frontends.lock.json` 固定已发布修复后的五个完整 Git SHA。Anvil/Forge 已升级到 `5da217bd`，其余三个前端保持原提交。`run.py` 重新读取实际 manifest、Cargo.lock、默认 feature 和生产路由，检查逐 crate 的 Git 来源、revision 和版本，不以 README 或遗留 VTE 文件名判断当前后端。
+
+本轮真实结果和原始回执见 [2026-11-30 验证报告](evidence/2026-11-30/validation.md)。Anvil/Forge 各有 24 个独立场景改善、0 回归；五终端仍有严格字节差异，因此完整语义门禁没有通过。
+
+可执行 `python3 -B tests/terminal-family/differential/verify_evidence.py tests/terminal-family/differential/evidence/2026-11-30` 核验已提交证据、原始 CI/native 文件和矩阵汇总。
 
 | 终端 | 已核实的生产路径 | 初始 core pin | 本工具实际执行的层 |
 | --- | --- | --- | --- |
@@ -27,7 +31,7 @@ engine 的独立 Cargo.lock 与前端 Cargo.lock **并不相同**。`dependency_
 python3 -B -m unittest discover \
   -s tests/terminal-family/differential -p 'test_*.py' -v
 
-# 校准真实鼠标端点、硬换行和显式空格，再读取实际 PRIMARY 字节。
+# 校准真实鼠标端点、硬换行、显式空格、宽字和多组合符的 PRIMARY 字节。
 xvfb-run -a python3 tests/terminal-family/differential/xterm_oracle.py \
   --self-test /tmp/jterm-copy-controls
 
@@ -41,10 +45,19 @@ xvfb-run -a python3 tests/terminal-family/differential/run.py \
 
 `--oracle recorded --oracle-dir PREVIOUS_OUTPUT` 可以复用精确匹配 corpus 哈希、xterm版本、输入粒度、选区、几何和完整 case 集合的回执。`--oracle skip` 仍能采集实现观察，但全部独立差分行会保持 blocked。
 
+`--native recorded --native-dir NATIVE_OUTPUT` 可复用原应用构建回执；工具检查原仓 commit、实际 manifest/lock、probe/corpus 哈希、准确测试计数，以及每条观察的输入粒度、选区、最终几何和 UTF-8 字节。`--frontend-lock frontends.before.lock.json` 可重放旧生产依赖基线，避免修改当前输入锁。
+
+```bash
+# 机械汇总两份完整矩阵，分别统计独立场景与 whole/byte 重复观察。
+python3 tests/terminal-family/differential/summarize.py \
+  --before /tmp/before/matrix.json --after /tmp/after/matrix.json \
+  --output /tmp/acceptance.json
+```
+
 ### 门禁含义
 
 - `--gate capture`：要求独立 oracle、已启用 adapter、来源与分片不变量完整。CI 默认先运行这一诊断门禁；兼容性差异会写进矩阵，不能用该 job 的成功表示产品已兼容。
-- `--gate semantics`：要求五个生产语义路径通过全部严格字节比较或显式 reflow 合约；缺少 native host 运行也不能通过。
+- `--gate semantics`：要求五个生产语义路径通过全部严格字节比较或显式 reflow 合约，并完整运行 whole/byte 不变量；缺少 native host 运行或任一输入模式都不能通过。
 - `--gate full`：还要求真实窗口/焦点/快捷键/系统剪贴板层的验收。目前统一语料尚未接到所有 GUI 路径，该门禁会保持阻断。默认使用这个保守门禁。
 
 退出码：0 表示所选门禁通过；1 表示发现差异；2 表示证据缺失或运行受阻。始终阅读 `matrix.json` 的 `ci_gate_scope`、`semantics_accepted` 和 `all_frontends_accepted`。
