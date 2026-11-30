@@ -3143,7 +3143,7 @@ impl Terminal {
                         }
                     }
                     (None, b'J') if first == 2 => {
-                        self.vt.screen.erase_screen();
+                        self.vt.screen.erase_hosted_display();
                         self.renew_active_source_rows();
                         // Erased physical rows no longer continue the previous
                         // text in the standalone terminal's logical projection.
@@ -3172,6 +3172,14 @@ impl Terminal {
                                     if let Some((start, end)) = span {
                                         let erased =
                                             self.vt.screen.erase_span(row, start, end, selective);
+                                        if first == 0 {
+                                            if let Some(change) = erased.last() {
+                                                self.vt.screen.grid.recertify_right_erased_suffix(
+                                                    row,
+                                                    change.changed.clone(),
+                                                );
+                                            }
+                                        }
                                         let fully_erased = matches!(erased.as_slice(), [change] if change.changed == (0..cols));
                                         fully_erased_display &= fully_erased;
                                         if wraps.clear_row(row, fully_erased) {

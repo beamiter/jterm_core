@@ -95,7 +95,7 @@ fn pre_growth_unknown_lr_tail_keeps_its_existing_copy_contract() {
     let mut terminal = Terminal::new(4, 8).unwrap();
     terminal.enable_grapheme_clusters();
     terminal
-        .feed("\x1b[?47h\x1b[?69h\x1b[3;6s\x1b[1;3HAB界".as_bytes())
+        .feed("\x1b[?47h\x1b#8\x1b[2J\x1b[?47l\x1b[?47h\x1b[?69h\x1b[3;6s\x1b[1;3HAB界".as_bytes())
         .unwrap();
     terminal.resize(4, 10).unwrap();
     terminal.feed(b"X").unwrap();
@@ -103,7 +103,7 @@ fn pre_growth_unknown_lr_tail_keeps_its_existing_copy_contract() {
         terminal.frame().unwrap().synthetic_copy_suffix_start(0),
         Some(8)
     );
-    // Mode47 did not actually clear this alternate, so only new cols9–10 are certified. It does not infer whether old
+    // An alternate reentered after a full cell replacement certifies only new cols9–10. It does not infer whether old
     // cols7–8 were undrawn or genuine spaces (xterm omits undrawn old tails).
     assert_eq!(retained_text(&terminal), "  AB界  X");
 }
@@ -148,7 +148,7 @@ fn metadata_only_edit_publishes_an_immutable_delta() {
 }
 
 #[test]
-fn ech_reaching_the_physical_right_edge_recertifies_only_grown_columns() {
+fn ech_reaching_the_physical_right_edge_recertifies_erased_columns() {
     // Actual xterm398: growth-ech-edge/oracle.json. Unlike partial ECH,
     // ClearRight through the page edge makes the cleared suffix undrawn.
     let cases = [
@@ -173,8 +173,8 @@ fn ech_reaching_the_physical_right_edge_recertifies_only_grown_columns() {
             "ABCDEFGH  X",
             None,
         ),
-        // The erased old cols7–8 remain outside the certified domain.
-        ("ABCDEF  ", "\x1b7\x1b[7G\x1b[4X\x1b8", "ABCDEF  X", Some(8)),
+        // Actual xterm also drops old cols7–8 when the erase reaches them.
+        ("ABCDEF  ", "\x1b7\x1b[7G\x1b[4X\x1b8", "ABCDEFX", Some(6)),
     ];
     for (graphic, action, expected, endpoint) in cases {
         for reflow in [false, true] {
@@ -276,17 +276,17 @@ fn legacy_alternate_el0_recertifies_grown_bce_blanks_like_ech() {
 }
 
 #[test]
-fn el0_new_domain_does_not_infer_old_columns_or_change_selective_erase() {
+fn el0_does_not_infer_unerased_old_columns_or_change_selective_erase() {
     let mut terminal = Terminal::new(4, 8).unwrap();
     terminal.track_printed_spaces();
     terminal.feed(b"\x1b[?47hABCDEF  ").unwrap();
     terminal.resize(4, 10).unwrap();
-    terminal.feed(b"\x1b7\x1b[7G\x1b[K\x1b8X").unwrap();
+    terminal.feed(b"\x1b7\x1b[8G\x1b[K\x1b8X").unwrap();
     assert_eq!(
         terminal.frame().unwrap().synthetic_copy_suffix_start(0),
-        Some(8)
+        Some(7)
     );
-    assert_eq!(retained_text(&terminal), "ABCDEF  X");
+    assert_eq!(retained_text(&terminal), "ABCDEF X");
 
     let mut terminal = Terminal::new(4, 8).unwrap();
     terminal.track_printed_spaces();
@@ -309,4 +309,142 @@ fn el0_new_domain_does_not_infer_old_columns_or_change_selective_erase() {
         terminal.frame().unwrap().synthetic_copy_suffix_start(0),
         None
     );
+}
+
+#[test]
+fn display_end_erase_recertifies_erased_width_growth() {
+    // Actual xterm398 copy: ED0 retains the old text up to the saved wrap.
+    for mode in [47, 1049] {
+        for colored in [false, true] {
+            for explicit in [false, true] {
+                for command in ["\x1b[J", "\x1b[0J", "\x1b[?J"] {
+                    for fragmented in [false, true] {
+                        let mut terminal = Terminal::new(4, 8).unwrap();
+                        terminal.track_printed_spaces();
+                        let setup = format!(
+                            "\x1b[?{mode}hABCDEFGH{}",
+                            if colored { "\x1b[31;44m" } else { "" }
+                        );
+                        terminal.feed(setup.as_bytes()).unwrap();
+                        terminal.resize(4, 10).unwrap();
+                        let action = format!(
+                            "\x1b7\x1b[9G{}{command}\x1b8X",
+                            if explicit { "  \x1b[9G" } else { "" }
+                        );
+                        feed(&mut terminal, action.as_bytes(), fragmented);
+                        let frame = terminal.frame().unwrap();
+                        assert_eq!(frame.synthetic_copy_suffix_start(0), Some(8));
+                        let copy = retained_text(&terminal);
+                        let mut lines = copy.lines();
+                        assert_eq!(lines.next(), Some("ABCDEFGHX"), "{mode} {command:?}");
+                        assert!(lines.all(str::is_empty), "{copy:?}");
+                        assert_eq!(terminal.feed(b"\x1b[6n").unwrap(), b"\x1b[2;2R");
+                        assert_eq!(frame.rows()[1].cells[0].character, 'X');
+                        assert_eq!(terminal.history_rows(), 0);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn selective_end_erases_certify_only_the_successful_trailing_run() {
+    // The last protected blank still occupies its column. It can prevent the
+    // preceding erased cell from being omitted when copying across the wrap.
+    for (write_spaces, endpoint, expected) in [
+        ("\x1b[9G \x1b[0\"q\x1b[10G ", Some(9), "ABCDEFGH X"),
+        ("\x1b[10G \x1b[0\"q\x1b[9G ", None, "ABCDEFGH  X"),
+        ("\x1b[9G  ", None, "ABCDEFGH  X"),
+    ] {
+        for command in ["\x1b[?J", "\x1b[?K"] {
+            for colored in [false, true] {
+                let mut terminal = Terminal::new(4, 8).unwrap();
+                terminal.track_printed_spaces();
+                terminal.feed(b"\x1b[?47hABCDEFGH").unwrap();
+                if colored {
+                    terminal.feed(b"\x1b[31;44m").unwrap();
+                }
+                terminal.resize(4, 10).unwrap();
+                // Save the protected rendition along with the deferred wrap.
+                let action = format!("\x1b[1\"q\x1b7{write_spaces}\x1b[9G{command}\x1b8X");
+                terminal.feed(action.as_bytes()).unwrap();
+                let frame = terminal.frame().unwrap();
+                assert_eq!(frame.synthetic_copy_suffix_start(0), endpoint, "{action:?}");
+                let copy = retained_text(&terminal);
+                let mut lines = copy.lines();
+                assert_eq!(lines.next(), Some(expected), "{action:?}");
+                assert!(lines.all(str::is_empty), "{copy:?}");
+                assert_eq!(terminal.feed(b"\x1b[6n").unwrap(), b"\x1b[2;2R");
+                assert_eq!(terminal.history_rows(), 0);
+            }
+        }
+    }
+}
+
+#[test]
+fn erase_to_physical_right_certifies_erased_old_columns_and_the_empty_anchor() {
+    // Xterm398 retains the protected/untouched prefix and one anchor cell
+    // when the saved wrap is restored after erasing the entire source.
+    for (prefix, column, command, endpoint, expected) in [
+        ("ABCDEF  ", 7, "\x1b[J", 6, "ABCDEFX"),
+        ("ABCDEF  ", 7, "\x1b[K", 6, "ABCDEFX"),
+        ("ABCDEFGH", 1, "\x1b[J", 1, " X"),
+        ("ABCDEFGH", 1, "\x1b[K", 1, " X"),
+        ("ABCDEFGH", 1, "\x1b[10X", 1, " X"),
+        ("ABCDEFGH", 9, "\x1b[2J", 1, " X"),
+    ] {
+        for colored in [false, true] {
+            let mut terminal = Terminal::new(4, 8).unwrap();
+            terminal.track_printed_spaces();
+            let setup = format!(
+                "\x1b[?47h{prefix}{}",
+                if colored { "\x1b[31;44m" } else { "" }
+            );
+            terminal.feed(setup.as_bytes()).unwrap();
+            terminal.resize(4, 10).unwrap();
+            let action = format!("\x1b7\x1b[{column}G{command}\x1b8X");
+            terminal.feed(action.as_bytes()).unwrap();
+            let frame = terminal.frame().unwrap();
+            assert_eq!(
+                frame.synthetic_copy_suffix_start(0),
+                Some(endpoint),
+                "{action:?}"
+            );
+            let copy = retained_text(&terminal);
+            let mut lines = copy.lines();
+            assert_eq!(lines.next(), Some(expected), "{action:?}");
+            assert!(lines.all(str::is_empty), "{copy:?}");
+            assert_eq!(terminal.feed(b"\x1b[6n").unwrap(), b"\x1b[2;2R");
+            assert_eq!(terminal.history_rows(), 0);
+        }
+    }
+}
+
+#[test]
+fn hosted_clear_display_preserves_one_blank_for_a_restored_wrap_without_resize() {
+    for start in ["", "\x1b[?47h", "\x1b[?1049h"] {
+        for colored in [false, true] {
+            let mut terminal = Terminal::new(4, 8).unwrap();
+            terminal.track_printed_spaces();
+            let setup = format!(
+                "{start}ABCDEFGH{}\x1b7\x1b[2J",
+                if colored { "\x1b[31;44m" } else { "" }
+            );
+            terminal.feed(setup.as_bytes()).unwrap();
+            assert_eq!(
+                terminal.frame().unwrap().synthetic_copy_suffix_start(0),
+                None,
+                "a clear does not create a wrap"
+            );
+            terminal.feed(b"\x1b8X").unwrap();
+            let frame = terminal.frame().unwrap();
+            assert_eq!(frame.synthetic_copy_suffix_start(0), Some(1));
+            let copy = retained_text(&terminal);
+            let mut lines = copy.lines();
+            assert_eq!(lines.next(), Some(" X"), "{start:?} {colored}");
+            assert!(lines.all(str::is_empty), "{copy:?}");
+            assert_eq!(terminal.feed(b"\x1b[6n").unwrap(), b"\x1b[2;2R");
+        }
+    }
 }

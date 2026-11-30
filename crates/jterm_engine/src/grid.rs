@@ -2072,21 +2072,33 @@ impl TerminalGrid {
         true
     }
 
-    // Nonselective EL0 and ECH through the physical right edge clear xterm's drawn occupancy.
-    // Recertify only the allocation domain already established by Hosted
-    // alternate growth, never default-looking pre-growth columns.
-    pub(crate) fn recertify_grown_erased_suffix(&mut self, row: usize, columns: Range<usize>) {
+    // A successful erase run to the physical right edge clears drawn cells.
+    // Keep the dormant pre-resize proof on its existing publication path.
+    pub(crate) fn recertify_right_erased_suffix(&mut self, row: usize, columns: Range<usize>) {
         if columns.end != self.cols || columns.is_empty() {
             return;
         }
         let Some(Some(padding)) = self.copy_padding.get_mut(row) else {
             return;
         };
-        let start = columns.start.max(padding.growth_start).min(self.cols);
-        if padding.cells[start..].iter().all(|&synthetic| synthetic) {
+        let active = padding.copy_floor < self.cols;
+        let start = if active {
+            // A wholly blank wrapped source contributes one selection cell.
+            columns.start.max(1)
+        } else {
+            columns.start.max(padding.growth_start)
+        };
+        let floor = if active {
+            padding.copy_floor.min(start)
+        } else {
+            padding.copy_floor
+        };
+        if floor == padding.copy_floor && padding.cells[start..].iter().all(|&cell| cell) {
             return;
         }
-        Arc::make_mut(padding).cells[start..].fill(true);
+        let padding = Arc::make_mut(padding);
+        padding.copy_floor = floor;
+        padding.cells[start..].fill(true);
         self.mark_row_changed(row);
     }
 
@@ -2134,6 +2146,23 @@ impl TerminalGrid {
         self.cells_mut().fill(cell);
         self.margin_origin.fill(Self::new_margin_origin(cell));
         self.resized_wrap_boundaries.clear();
+    }
+
+    pub(crate) fn seed_erased_copy_anchor(&mut self, row: usize) {
+        if self.cols <= 1 {
+            return;
+        }
+        // A wholly erased source contributes one selection cell if the
+        // pre-erase deferred wrap is later restored.
+        let mut cells = vec![true; self.cols];
+        cells[0] = false;
+        self.copy_padding.resize(self.rows, None);
+        self.copy_padding[row] = Some(Arc::new(CopyPadding {
+            growth_start: self.cols,
+            copy_floor: 1,
+            cells,
+        }));
+        self.mark_row_changed(row);
     }
 
     /// 是否为空

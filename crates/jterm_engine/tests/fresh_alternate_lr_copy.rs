@@ -97,7 +97,7 @@ fn ordinary_full_width_and_unknown_alternate_keep_the_existing_copy_policy() {
     }
     let mut terminal = Terminal::new(4, 8).unwrap();
     terminal
-        .feed("\x1b[?47h\x1b[?69h\x1b[3;6s\x1b[1;3HAB界".as_bytes())
+        .feed("\x1b[?47h\x1b#8\x1b[2J\x1b[?47l\x1b[?47h\x1b[?69h\x1b[3;6s\x1b[1;3HAB界".as_bytes())
         .unwrap();
     terminal.resize(4, 10).unwrap();
     terminal.feed(b"X").unwrap();
@@ -128,4 +128,26 @@ fn full_width_copy_and_fresh_clear_without_lr_growth_do_not_publish_old_blanks()
         terminal.frame().unwrap().synthetic_copy_suffix_start(0),
         None
     );
+}
+
+#[test]
+fn first_mode47_entry_certifies_virgin_blanks_after_hidden_resizes() {
+    for (tail, endpoint) in [("", 6), ("\x1b[1;7H ", 7)] {
+        let mut terminal = Terminal::new(3, 7).unwrap();
+        terminal.enable_grapheme_clusters();
+        terminal.resize(4, 8).unwrap();
+        let setup = format!("\x1b[?47h{tail}\x1b[?69h\x1b[3;6s\x1b[1;3HAB界");
+        terminal.feed(setup.as_bytes()).unwrap();
+        terminal.resize(4, 10).unwrap();
+        terminal.feed(b"\x1b7\x1b[8G\x1b[J\x1b8X").unwrap();
+        assert_eq!(
+            terminal.frame().unwrap().synthetic_copy_suffix_start(0),
+            Some(endpoint),
+        );
+        assert_eq!(
+            text(&terminal),
+            format!("  AB界{}X", " ".repeat(endpoint - 6))
+        );
+        assert_eq!(terminal.history_rows(), 0);
+    }
 }

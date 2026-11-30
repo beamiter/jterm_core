@@ -1140,10 +1140,13 @@ fn dispatch_local_with_rendition(
                             span.end,
                             *private_prefix == Some(b'?'),
                         );
-                        if hosted && mode == 0 && private_prefix.is_none() && !erased.is_empty() {
-                            screen
-                                .grid
-                                .recertify_grown_erased_suffix(screen.cursor_row, span);
+                        if hosted && mode == 0 {
+                            if let Some(change) = erased.last() {
+                                screen.grid.recertify_right_erased_suffix(
+                                    screen.cursor_row,
+                                    change.changed.clone(),
+                                );
+                            }
                         }
                         effects.extend(erased.into_iter().map(Effect::Row));
                     }
@@ -1176,7 +1179,7 @@ fn dispatch_local_with_rendition(
                     if hosted && !erased.is_empty() {
                         screen
                             .grid
-                            .recertify_grown_erased_suffix(screen.cursor_row, start..end);
+                            .recertify_right_erased_suffix(screen.cursor_row, start..end);
                     }
                     effects.extend(erased.into_iter().map(Effect::Row));
                 }

@@ -661,6 +661,7 @@ pub struct ScreenState<Grid = TerminalGrid> {
     pub origin_mode: bool,
     pub tab_stops: Vec<bool>,
     is_hosted: bool,
+    virgin_inactive_alternate: bool,
     pub pending_wrap: bool,
     // Hosted DECRSPS or tab-motion physical column, keyed by row, paint column,
     // and right limit. Kept separate from the public saved-cursor contract.
@@ -723,6 +724,7 @@ impl<Grid: AsRef<TerminalGrid>> ScreenState<Grid> {
             origin_mode: false,
             tab_stops: default_tab_stops(cols, tab_stop_origin),
             is_hosted: false,
+            virgin_inactive_alternate: false,
             pending_wrap: false,
             hosted_cir_column: None,
             saved_hosted_cir_column_offset: None,
@@ -1372,6 +1374,19 @@ impl ScreenState {
         self.grid.fill_cells(blank);
     }
 
+    pub(crate) fn erase_hosted_display(&mut self) {
+        self.erase_screen();
+        if let Some(saved) = self.saved_state.as_ref().filter(|saved| saved.pending_wrap) {
+            let rows = self.grid.rows();
+            let row = if self.horizontal_margin_mode() && saved.origin_mode {
+                saved.row.min(self.scroll_region_bottom)
+            } else {
+                saved.row
+            };
+            self.grid.seed_erased_copy_anchor(row.min(rows - 1));
+        }
+    }
+
     /// FrostLegacyV1 ED0/ED1 erase physical cells using the current BCE pen.
     /// Row identities, wrap metadata, pending wrap and cursor state survive.
     /// The host handles ED2 history, ED3 retention, provenance and damage.
@@ -1448,6 +1463,11 @@ impl ScreenState {
             .enter(save_cursor, protocol.modes().contains(&7))
         {
             return None;
+        }
+        // Delay seeding until the first successful swap. Resizes of the
+        // hidden, unused grid can then keep their ordinary blank-row path.
+        if std::mem::take(&mut self.virgin_inactive_alternate) {
+            self.grid.seed_fresh_alternate_copy_rows();
         }
         self.saved_primary_cursor_shape = Some(self.cursor_shape);
         self.current_hyperlink = HyperlinkId::NONE;
@@ -2041,6 +2061,7 @@ impl ScreenState {
         // Tab positions are physical columns, independent of the current window width.
         resize_tab_stops(&mut screen.tab_stops, max_cols, TabStopOrigin::Clear);
         screen.is_hosted = true;
+        screen.virgin_inactive_alternate = true;
         screen
     }
 
