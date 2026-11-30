@@ -17,6 +17,9 @@ except ModuleNotFoundError:
 FAMILY_ROOT = Path(__file__).resolve().parents[2]
 RELEASE_SCHEMA = "jterm-family-release/v1"
 EVA_SCHEMA = "jterm-family-eva/v1"
+EVA_INPUT_REVISION = 2
+EVA_RECOVERY_FEATURE = "eva-handoff-recovery"
+EVA_RECOVERY_GRAPH = "eva_handoff_recovery_resolved_features"
 CORE_URL = "https://github.com/beamiter/jterm_core"
 SHA = re.compile(r"[0-9a-f]{40}")
 CORE_PACKAGES = {"jterm_core", "jterm_engine", "jterm_runtime", "jterm_protocol",
@@ -199,7 +202,57 @@ def vendor_sources(repository, revision, host_areas, read):
     return result
 
 
-def app_eva_inputs(root, name, revision, versions, resolve_for, offline):
+def eva_adapter_support(adapter, host, protocol, provider_card, cargo_features, versions, *, legacy=False):
+    protocol_features = re.search(r"const FEATURES: \[HostFeature; \d+\] = \[(.*?)\];", host, re.S)
+    if not protocol_features:
+        raise ValueError("companion-host feature list was not found")
+    advertised = re.findall(r"HostFeature::(\w+)", protocol_features[1])
+    native_constructor = not legacy and bool(re.search(r"\bSharedHost::from_env_delegating_with_x11\s*\(", adapter))
+    delegating = ("SharedHost::from_env_delegating(" in adapter if legacy else
+                  native_constructor or bool(re.search(r"\bSharedHost::from_env_delegating\s*\(", adapter)))
+    if not delegating:
+        advertised = [feature for feature in advertised if feature != "CognitionDelegationV1"]
+
+    # The native feature is added to the requested ceiling only for an opt-in
+    # window. A rejected handshake can still negotiate a shorter feature list.
+    native_x11 = (native_constructor and "HostFeature::X11LossV1" in host
+                  and "X11LossV1" in protocol and "Request::X11LossClaim" in host)
+    if native_x11 and "X11LossV1" not in advertised:
+        advertised.append("X11LossV1")
+
+    dialogue_request = r"\bRequest::DialogueStart(?:Routed)?\b"
+    dialogue = ("Request::DialogueStart" in adapter if legacy else
+                bool(re.search(dialogue_request, adapter))
+                or (bool(re.search(r"\bprovider_card\s*\.\s*dialogue\s*\(", adapter))
+                    and bool(re.search(dialogue_request, provider_card))))
+    handoff = "CognitionDelegationV1" in advertised and "take_handoff" in adapter
+    handoff_binding = ("handoff_binding(" in adapter
+                       or ("reserve_handoff(" in adapter and (legacy or "execute_with_eva_binding(" in adapter)))
+    wired = {
+        "dialogue": dialogue,
+        "selection": "Request::ContextAccessGranted" in adapter,
+        "memory_sources": "Request::MemoryList" in adapter and (
+            "Request::MemoryScopes" in adapter or (not legacy and "Request::MemoryUse" in adapter)),
+        "task_observation": "Request::TaskObservation" in adapter,
+        "watch": "Request::TaskObservation" in adapter and ".watch_task(" in adapter,
+        "handoff": (delegating and "take_handoff" in adapter) if legacy else handoff,
+        "presentation_receipts": "RetirementCapability::NativePresented" in adapter,
+        "continuous_context": (dialogue and versions["continuous_context"]
+                               and "ConversationContextV1" in advertised),
+        "stream": dialogue and versions["stream"],
+        "host_restart_recovery": ((legacy or handoff) and versions["host_restart_recovery"]
+                                  and EVA_RECOVERY_FEATURE in cargo_features and handoff_binding),
+    }
+    if not legacy:
+        wired["native_x11_owner_loss"] = native_x11 and versions["native_x11_owner_loss"]
+    return advertised, wired
+
+
+def desktop_lock_path(name):
+    return "src-tauri/Cargo.lock" if name == "aether" else "Cargo.lock"
+
+
+def app_eva_inputs(root, name, revision, versions, resolve_for, offline, *, legacy=False):
     repository = root / name
 
     def read(path):
@@ -208,8 +261,10 @@ def app_eva_inputs(root, name, revision, versions, resolve_for, offline):
     desktop_dir = Path("src-tauri") if name == "aether" else Path(".")
     adapter_path = str(desktop_dir / "src" / ("companion.rs" if name == "aether" else "eva_companion.rs"))
     adapter = read(adapter_path).decode()
-    module_paths = git(repository, "ls-tree", "-rz", "--name-only", revision,
-                       adapter_path.removesuffix(".rs")).split(b"\0")
+    adapter_modules = [adapter_path.removesuffix(".rs")]
+    if name == "aether" and not legacy:
+        adapter_modules.append(str(desktop_dir / "src/agent_workspace.rs"))
+    module_paths = git(repository, "ls-tree", "-rz", "--name-only", revision, *adapter_modules).split(b"\0")
     adapter += "\n".join(read(path.decode()).decode() for path in module_paths if path.endswith(b".rs"))
     manifest = tomllib.loads(read(str(desktop_dir / "Cargo.toml")).decode())
     host_deps = [definition for dependency, definition in dependency_tables(manifest)
@@ -229,7 +284,10 @@ def app_eva_inputs(root, name, revision, versions, resolve_for, offline):
         raise ValueError(f"{name}: expected vendored companion sources inside the app repository")
     if "path" in host_dep:
         host_dir = Path(os.path.normpath(desktop_dir / host_dep["path"]))
-        host = read(str(host_dir / "src/lib.rs")).decode()
+
+        def read_host(path):
+            return read(str(host_dir / path)).decode()
+
         protocol_dir = host_dir.with_name("companion-protocol")
         protocol = read(str(protocol_dir / "src/lib.rs")).decode()
         client_dir = host_dir.with_name("companion-client")
@@ -238,46 +296,34 @@ def app_eva_inputs(root, name, revision, versions, resolve_for, offline):
         vendor_areas.add(str(client_dir))
     else:
         source_revision = object_id(host_dep.get("rev"), f"{name}/companion-host")
-        host = blob(root / "jcompanion", source_revision, "crates/companion-host/src/lib.rs").decode()
+
+        def read_host(path):
+            return blob(root / "jcompanion", source_revision, f"crates/companion-host/{path}").decode()
+
         protocol = blob(root / "jcompanion", source_revision, "crates/companion-protocol/src/lib.rs").decode()
         client = blob(root / "jcompanion", source_revision, "crates/companion-client/src/lib.rs").decode()
-    protocol_features = re.search(r"const FEATURES: \[HostFeature; \d+\] = \[(.*?)\];", host, re.S)
-    if not protocol_features:
-        raise ValueError(f"{name}: companion-host feature list was not found")
-    advertised = re.findall(r"HostFeature::(\w+)", protocol_features[1])
-    delegating = "SharedHost::from_env_delegating(" in adapter
-    if not delegating:
-        advertised = [feature for feature in advertised if feature != "CognitionDelegationV1"]
+    host = read_host("src/lib.rs")
+    provider_card = (read_host("src/provider_card.rs")
+                     if not legacy and re.search(r"\bmod provider_card\s*;", host) else "")
+    cargo_features = manifest.get("features", {})
+    advertised, wired = eva_adapter_support(adapter, host, protocol, provider_card,
+                                            cargo_features, versions, legacy=legacy)
     graphs = {}
     for path in APP_LOCKS[name]:
         lock = tomllib.loads(read(path).decode())
         graphs[path] = {"packages": inspect_packages(lock, f"{name}/{path}")}
         if resolve_for:
             graphs[path]["resolved_features"] = resolved_features(repository, revision, path, resolve_for, offline)
-    desktop_lock = graphs[str(desktop_dir / "Cargo.lock")]["packages"]
+            if path == desktop_lock_path(name) and not legacy and EVA_RECOVERY_FEATURE in cargo_features:
+                graphs[path][EVA_RECOVERY_GRAPH] = resolved_features(
+                    repository, revision, path, resolve_for, offline, feature=EVA_RECOVERY_FEATURE)
+    desktop_lock = graphs[desktop_lock_path(name)]["packages"]
     expected_host = "path" if "path" in host_dep else f'git+{host_dep["git"]}?rev={source_revision}#{source_revision}'
     if not any(row["name"] == "companion-host" and row["source"] == expected_host for row in desktop_lock):
         raise ValueError(f"{name}: desktop companion-host manifest disagrees with its lock")
     for required in ("companion-client", "companion-protocol", "jagent"):
         if not any(row["name"] == required for row in desktop_lock):
             raise ValueError(f"{name}: desktop lock missing {required}")
-    wired = {
-        "dialogue": "Request::DialogueStart" in adapter,
-        "selection": "Request::ContextAccessGranted" in adapter,
-        "memory_sources": "Request::MemoryList" in adapter and "Request::MemoryScopes" in adapter,
-        "task_observation": "Request::TaskObservation" in adapter,
-        "watch": "Request::TaskObservation" in adapter and ".watch_task(" in adapter,
-        "handoff": delegating and "take_handoff" in adapter,
-        "presentation_receipts": "RetirementCapability::NativePresented" in adapter,
-    }
-    wired.update(
-        continuous_context=wired["dialogue"] and versions["continuous_context"]
-        and "ConversationContextV1" in advertised,
-        stream=wired["dialogue"] and versions["stream"],
-        host_restart_recovery=versions["host_restart_recovery"]
-        and "eva-handoff-recovery" in manifest.get("features", {})
-        and ("handoff_binding(" in adapter or "reserve_handoff(" in adapter),
-    )
     return {
         "cargo_graphs": graphs,
         "vendor_sources": vendor_sources(repository, revision, sorted(vendor_areas), read),
@@ -287,13 +333,13 @@ def app_eva_inputs(root, name, revision, versions, resolve_for, offline):
         "requested_protocol_feature_ceiling": advertised,
         "capabilities": {key: {"source_support": "supported" if value else "unsupported",
                                "acceptance": "unverified",
-                               **({"cargo_feature": "eva-handoff-recovery"}
+                               **({"cargo_feature": EVA_RECOVERY_FEATURE}
                                   if key == "host_restart_recovery" and value else {})}
                          for key, value in wired.items()},
     }
 
 
-def resolved_features(repository, revision, lock_path, target, offline):
+def resolved_features(repository, revision, lock_path, target, offline, *, feature=None):
     # Cargo should see precisely the immutable inputs captured above. Do not run
     # the resolver against uncommitted experiments or unrelated task changes.
     head = git(repository, "rev-parse", "HEAD").decode().strip()
@@ -301,11 +347,16 @@ def resolved_features(repository, revision, lock_path, target, offline):
         raise ValueError(f"{repository.name}: resolving features requires a clean checkout at {revision}")
     args = ["cargo", "metadata", "--locked", "--format-version=1", "--filter-platform", target,
             "--manifest-path", str(Path(lock_path).with_name("Cargo.toml"))]
+    if feature:
+        args += ["--features", feature]
     if offline:
         args.append("--offline")
     result = subprocess.run(args, cwd=repository, check=True, capture_output=True, timeout=240)
     metadata = json.loads(result.stdout)
     root_id = metadata["resolve"]["root"]
+    if feature and not any(node["id"] == root_id and feature in node["features"]
+                           for node in metadata["resolve"]["nodes"]):
+        raise ValueError(f"{repository.name}/{lock_path}: resolved root does not enable {feature}")
     packages = {row["id"]: row for row in metadata["packages"]}
     rows = []
     for node in metadata["resolve"]["nodes"]:
@@ -319,14 +370,14 @@ def resolved_features(repository, revision, lock_path, target, offline):
     return sorted(rows, key=lambda row: (row["name"], row["version"], row["source"]))
 
 
-def eva_snapshot(root, commits, resolve_for=None, offline=False):
+def eva_snapshot(root, commits, resolve_for=None, offline=False, *, legacy=False):
     if set(commits) != set(EVA_REPOSITORIES):
         raise ValueError("Eva record must identify all eight repositories")
-    legacy = snapshot(root, {name: commits[name] for name in REPOSITORIES})
+    record = snapshot(root, {name: commits[name] for name in REPOSITORIES})
     for name in ("jcompanion", "jagent"):
         revision = object_id(commits[name], f"{name}/commit")
         lock = blob(root / name, revision, "Cargo.lock")
-        legacy["repositories"][name] = {
+        record["repositories"][name] = {
             "commit": revision, "lock_sha256": {"Cargo.lock": hashlib.sha256(lock).hexdigest()},
         }
 
@@ -350,14 +401,18 @@ def eva_snapshot(root, commits, resolve_for=None, offline=False):
         "stream": "ResponseStream" in provider_transport and "config.stream" in provider,
         "host_restart_recovery": "handoff_recovery::apply" in daemon,
     }
+    if not legacy:
+        record["eva_input_revision"] = EVA_INPUT_REVISION
+        versions["native_x11_owner_loss"] = ("X11LossV1" in protocol and "EVA_COMPANION_X11_LOSS" in daemon
+                                             and "state.retire_x11_loss(" in daemon)
     return {
-        **legacy,
+        **record,
         "schema": EVA_SCHEMA,
         "scope": "Immutable source and locks. Capability entries report source wiring only; native and live API acceptance are unverified.",
         "cargo_feature_target": resolve_for,
         "coordinator_versions": versions,
         "applications": {
-            name: app_eva_inputs(root, name, commits[name], versions, resolve_for, offline)
+            name: app_eva_inputs(root, name, commits[name], versions, resolve_for, offline, legacy=legacy)
             for name in APP_LOCKS
         },
     }
@@ -452,6 +507,15 @@ def capture_commits(root, arguments, repositories=REPOSITORIES):
     }
 
 
+def require_eva_recovery_graphs(record):
+    if record.get("eva_input_revision") != EVA_INPUT_REVISION or not record.get("cargo_feature_target"):
+        raise ValueError("expected an Eva input record with locked recovery feature graphs")
+    missing = [name for name in APP_LOCKS
+               if not record["applications"][name]["cargo_graphs"][desktop_lock_path(name)].get(EVA_RECOVERY_GRAPH)]
+    if missing:
+        raise ValueError(f"missing locked recovery feature graph: {', '.join(missing)}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=FAMILY_ROOT, help="parent of the six Git checkouts")
@@ -461,6 +525,8 @@ def main():
                            help="capture a specific local commit instead of HEAD (repeatable)")
     parser.add_argument("--require-common-core", action="store_true",
                         help="fail if an app lock resolves to a different commit than the recorded core")
+    parser.add_argument("--require-eva-recovery-graph", action="store_true",
+                        help="require a locked graph with Eva recovery enabled for every desktop app")
     parser.add_argument("--eva", action="store_true", help="also capture the Eva dependency and capability baseline")
     parser.add_argument("--resolve-for", metavar="TARGET", help="resolve exact locked Cargo features for TARGET")
     parser.add_argument("--offline", action="store_true", help="use only cached inputs when resolving Cargo features")
@@ -470,13 +536,20 @@ def main():
     record = commits = None
     if args.verify:
         record = json.loads(args.verify.read_text())
+        if args.require_eva_recovery_graph:
+            if not isinstance(record, dict) or record.get("schema") != EVA_SCHEMA:
+                raise ValueError("expected an Eva input record with locked recovery feature graphs")
+            require_eva_recovery_graphs(record)
         if isinstance(record, dict) and record.get("schema") == RELEASE_SCHEMA:
             report = verify_published_release(args.root, record)
             print(json.dumps(report, indent=2, sort_keys=True))
             return 0
         if isinstance(record, dict) and record.get("schema") == EVA_SCHEMA:
+            legacy = "eva_input_revision" not in record
+            if not legacy and record["eva_input_revision"] != EVA_INPUT_REVISION:
+                raise ValueError("unsupported Eva input revision")
             observed = eva_snapshot(args.root, {name: row["commit"] for name, row in record["repositories"].items()},
-                                    record["cargo_feature_target"], args.offline)
+                                    record["cargo_feature_target"], args.offline, legacy=legacy)
             if observed != record:
                 raise ValueError("saved Eva record differs from the immutable inputs")
             print(json.dumps(observed, indent=2, sort_keys=True))
@@ -487,10 +560,14 @@ def main():
     elif args.eva:
         observed = eva_snapshot(args.root, capture_commits(args.root, args.rev or (), EVA_REPOSITORIES),
                                 args.resolve_for, args.offline)
+        if args.require_eva_recovery_graph:
+            require_eva_recovery_graphs(observed)
         print(json.dumps(observed, indent=2, sort_keys=True))
         return int(args.require_common_core and bool(observed["common_core_mismatches"]))
     elif args.rev:
         commits = capture_commits(args.root, args.rev)
+    if args.require_eva_recovery_graph:
+        parser.error("--require-eva-recovery-graph requires an Eva record")
     observed = snapshot(args.root, commits)
     if record is not None and record != observed:
         raise ValueError("saved record differs from the immutable Git inputs")

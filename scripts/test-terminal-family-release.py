@@ -4,6 +4,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 import runpy
+import shutil
 import subprocess
 import struct
 import sys
@@ -22,6 +23,110 @@ CORE = GATE["CORE_URL"]
 
 
 class CandidateGateTests(unittest.TestCase):
+    def test_source_capabilities_follow_provider_wrappers_and_native_host_constructor(self):
+        support = GATE["eva_adapter_support"]
+        host = """
+            const FEATURES: [HostFeature; 3] = [
+                HostFeature::WithdrawalResumeV1,
+                HostFeature::CognitionDelegationV1,
+                HostFeature::ConversationContextV1,
+            ];
+            features.push(HostFeature::X11LossV1);
+            client.send(Request::X11LossClaim { window_xid })?;
+        """
+        protocol = "enum HostFeature { X11LossV1 }"
+        provider = "fn dialogue() { Ok(Request::DialogueStart { text }) }"
+        versions = dict(continuous_context=True, stream=True, host_restart_recovery=True,
+                        native_x11_owner_loss=True)
+        native_adapter = """
+            SharedHost::from_env_delegating_with_x11(app, capability, xid, wake);
+            let request = host.provider_card.dialogue(role, text);
+            host.take_handoff();
+            host.send(Request::MemoryList { scope });
+            host.send(Request::MemoryUse { scopes });
+            let binding = work_card::reserve_handoff(&window, operation_id).await?;
+            tasks.execute_with_eva_binding(action, Some(binding));
+        """
+        cargo = {"eva-handoff-recovery": []}
+        ceiling, wired = support(native_adapter, host, protocol, provider, cargo, versions)
+        self.assertEqual(ceiling, ["WithdrawalResumeV1", "CognitionDelegationV1",
+                                   "ConversationContextV1", "X11LossV1"])
+        for capability in ("dialogue", "continuous_context", "stream", "handoff", "memory_sources",
+                           "host_restart_recovery", "native_x11_owner_loss"):
+            self.assertTrue(wired[capability], capability)
+
+        # The Work-role fallback still emits the original request. The native
+        # constructor does not change where this feature is negotiated.
+        legacy_adapter = "SharedHost::from_env(app, capability, wake); Request::DialogueStart { text }"
+        ceiling, wired = support(legacy_adapter, host, protocol, "", cargo, versions)
+        self.assertEqual(ceiling, ["WithdrawalResumeV1", "ConversationContextV1"])
+        self.assertTrue(wired["dialogue"])
+        self.assertFalse(wired["handoff"])
+        self.assertFalse(wired["native_x11_owner_loss"])
+
+        # Declaring a host feature or an adapter call isn't enough on its own.
+        unbound = native_adapter.replace("tasks.execute_with_eva_binding(action, Some(binding));", "")
+        ceiling, wired = support(unbound, host, "", "", cargo, versions)
+        self.assertNotIn("X11LossV1", ceiling)
+        self.assertFalse(wired["dialogue"])
+        self.assertFalse(wired["host_restart_recovery"])
+        self.assertFalse(wired["native_x11_owner_loss"])
+
+        ceiling, wired = support(native_adapter, host, protocol, provider, cargo, versions, legacy=True)
+        self.assertNotIn("CognitionDelegationV1", ceiling)
+        self.assertFalse(wired["dialogue"])
+        self.assertFalse(wired["memory_sources"])
+        self.assertFalse(wired["handoff"])
+        self.assertTrue(wired["host_restart_recovery"])
+        self.assertNotIn("native_x11_owner_loss", wired)
+
+    @unittest.skipUnless(shutil.which("cargo"), "Cargo is needed for locked feature resolution")
+    def test_locked_metadata_distinguishes_default_and_recovery_features(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            repo = Path(scratch)
+            (repo / "src").mkdir()
+            (repo / "src/lib.rs").touch()
+            (repo / "Cargo.toml").write_text("""
+                [package]
+                name = "release-feature-fixture"
+                version = "0.1.0"
+                edition = "2024"
+                [features]
+                default = ["baseline"]
+                baseline = []
+                eva-handoff-recovery = []
+            """)
+            subprocess.run(["cargo", "generate-lockfile", "--offline"], cwd=repo, check=True, timeout=15)
+            git = GATE["git"]
+            git(repo, "init", "-q", "--object-format=sha1")
+            git(repo, "add", ".")
+            git(repo, "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                "-c", "commit.gpgsign=false", "commit", "-qm", "test release features")
+            revision = git(repo, "rev-parse", "HEAD").decode().strip()
+            args = (repo, revision, "Cargo.lock", "x86_64-unknown-linux-gnu", True)
+            resolve = GATE["resolved_features"]
+            self.assertEqual(resolve(*args)[0]["features"], ["baseline", "default"])
+            recovery = GATE["EVA_RECOVERY_FEATURE"]
+            self.assertEqual(resolve(*args, feature=recovery)[0]["features"], ["baseline", "default", recovery])
+
+    def test_recovery_gate_rejects_legacy_or_incomplete_feature_records(self):
+        graph = GATE["EVA_RECOVERY_GRAPH"]
+        check = GATE["require_eva_recovery_graphs"]
+        record = {
+            "cargo_feature_target": "x86_64-unknown-linux-gnu",
+            "applications": {
+                name: {"cargo_graphs": {GATE["desktop_lock_path"](name): {graph: [name]}}}
+                for name in GATE["APP_LOCKS"]
+            },
+        }
+        with self.assertRaisesRegex(ValueError, "expected an Eva input record"):
+            check(record)
+        record["eva_input_revision"] = GATE["EVA_INPUT_REVISION"]
+        check(record)
+        record["applications"]["aether"]["cargo_graphs"]["src-tauri/Cargo.lock"].pop(graph)
+        with self.assertRaisesRegex(ValueError, "missing locked recovery feature graph: aether"):
+            check(record)
+
     def test_effective_core_graph_rejects_mixed_git_and_local_packages(self):
         root = Path("/candidate/jterm_core")
         paths = {"jterm_core": root, "jterm_engine": root / "crates/jterm_engine"}
