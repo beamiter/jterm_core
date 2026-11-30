@@ -1,0 +1,552 @@
+{
+  "schema_version": 1,
+  "verified_at_utc": "2026-11-30T04:20:50.879249+00:00",
+  "scope": "immutable source/lock audit plus explicitly scoped executed checks",
+  "frontends": [
+    {
+      "app": "ember",
+      "repository": "https://github.com/beamiter/ember",
+      "commit": "028c65f008c07b3426ad6fd0c8bdef2767a5ab7f",
+      "source_files": [
+        {
+          "path": "Cargo.toml",
+          "sha256": "efa8a361888328de774d1ff947792cb9b8caada9f738ce832634cbf2188447df",
+          "url": "https://github.com/beamiter/ember/blob/028c65f008c07b3426ad6fd0c8bdef2767a5ab7f/Cargo.toml"
+        },
+        {
+          "path": "Cargo.lock",
+          "sha256": "1552397ec7b578721f00c13696f391653b4772a0be5943def08c36b06d278824",
+          "url": "https://github.com/beamiter/ember/blob/028c65f008c07b3426ad6fd0c8bdef2767a5ab7f/Cargo.lock"
+        },
+        {
+          "path": "src/lib.rs",
+          "sha256": "4fd820fdbd9aab551efe0ab8271a71b6e568b6f62e2ccfd0fc509c23e609ae9b",
+          "url": "https://github.com/beamiter/ember/blob/028c65f008c07b3426ad6fd0c8bdef2767a5ab7f/src/lib.rs"
+        },
+        {
+          "path": "src/terminal/mod.rs",
+          "sha256": "1816db2ce6bd217cb3ed3f46ff667802065eaf1c9916262b2eb4b11cf7a555ca",
+          "url": "https://github.com/beamiter/ember/blob/028c65f008c07b3426ad6fd0c8bdef2767a5ab7f/src/terminal/mod.rs"
+        },
+        {
+          "path": "src/terminal/state.rs",
+          "sha256": "90c1c5b653e53a17a68205427c65fa565f77f950c411826981c39c556732f7ec",
+          "url": "https://github.com/beamiter/ember/blob/028c65f008c07b3426ad6fd0c8bdef2767a5ab7f/src/terminal/state.rs"
+        },
+        {
+          "path": "src/terminal/parser.rs",
+          "sha256": "562af502a780e6739d38b06138db7e17646d314e9c54c99abd88815a1afbac53",
+          "url": "https://github.com/beamiter/ember/blob/028c65f008c07b3426ad6fd0c8bdef2767a5ab7f/src/terminal/parser.rs"
+        },
+        {
+          "path": "src/terminal/selection_copy_oracles.rs",
+          "sha256": "02d6339c4bb4ec6e6913c9c2a0556778873ddbbf0d5caa0ace43f09083166f81",
+          "url": "https://github.com/beamiter/ember/blob/028c65f008c07b3426ad6fd0c8bdef2767a5ab7f/src/terminal/selection_copy_oracles.rs"
+        },
+        {
+          "path": "src/terminal/resize_parity_tests.rs",
+          "sha256": "4e3a3d44b375b0db645b8fc7740cc8e3ac9384143f4b0afa716fdb69c4f56b5a",
+          "url": "https://github.com/beamiter/ember/blob/028c65f008c07b3426ad6fd0c8bdef2767a5ab7f/src/terminal/resize_parity_tests.rs"
+        }
+      ],
+      "backend": {
+        "owner": "jterm_engine::native_terminal::NativeTerminal",
+        "profile": "NativeProfile::Ember",
+        "parser_profile": "ParserProfile::EmberV1",
+        "runtime_type": "ember::terminal::TerminalState",
+        "selection_owner": "frontend copy_selection -> shared SelectionCopy",
+        "default_backend": "native shared-engine owner; no runtime VTE/xterm.js switch declared in Cargo.toml",
+        "renderer": "egui/eframe (manifest egui 0.36.1, lock egui 0.36.2)"
+      },
+      "dependencies": [
+        {
+          "lockfile": "Cargo.lock",
+          "name": "eframe",
+          "version": "0.36.1"
+        },
+        {
+          "lockfile": "Cargo.lock",
+          "name": "egui",
+          "version": "0.36.2",
+          "source": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "lockfile": "Cargo.lock",
+          "name": "jterm_core",
+          "version": "0.2.0",
+          "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7"
+        },
+        {
+          "lockfile": "Cargo.lock",
+          "name": "jterm_engine",
+          "version": "0.1.0",
+          "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7"
+        },
+        {
+          "lockfile": "Cargo.lock",
+          "name": "jterm_protocol",
+          "version": "0.1.0",
+          "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7"
+        },
+        {
+          "lockfile": "Cargo.lock",
+          "name": "jterm_remote_client",
+          "version": "0.1.0",
+          "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7"
+        },
+        {
+          "lockfile": "Cargo.lock",
+          "name": "jterm_runtime",
+          "version": "0.1.0",
+          "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7"
+        },
+        {
+          "lockfile": "Cargo.lock",
+          "name": "unicode-normalization",
+          "version": "0.1.26",
+          "source": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "lockfile": "Cargo.lock",
+          "name": "unicode-width",
+          "version": "0.2.3",
+          "source": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "lockfile": "Cargo.lock",
+          "name": "wgpu",
+          "version": "30.0.1",
+          "source": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "lockfile": "Cargo.lock",
+          "name": "winit",
+          "version": "0.30.13"
+        }
+      ],
+      "copy": {
+        "entry": "src/terminal/state.rs::TerminalState::copy_selection",
+        "raw_policy": "SoftWrapSpaces::Trim",
+        "native_coordinates": "inclusive physical cells with absolute scrollback rows",
+        "other_paths": [
+          "inline_text_selection",
+          "projected_selection",
+          "selection_link_text substitution"
+        ],
+        "scope_limit": "The raw selection probe does not execute the projected GUI selection or system clipboard."
+      },
+      "resize": {
+        "entry": "TerminalState::on_resize(cols,rows)",
+        "physical_owner": "ScreenState::resize_geometry",
+        "history": "host retains history and marks projection/reflow state; raw host resize is not full GUI projected-view reflow"
+      },
+      "feed": {
+        "entry": "TerminalState::process_input(&[u8])",
+        "owner": "NativeTerminal::feed_ember"
+      },
+      "existing_tests": {
+        "selection": "terminal::selection_copy_oracles::shared_raw_copy_matches_frozen_native_bytes",
+        "meaning": "legacy native frozen copy parity, not xterm398 compatibility",
+        "resize": "src/terminal/resize_parity_tests.rs"
+      },
+      "static_checks": [
+        {
+          "command": [
+            "python3",
+            "scripts/check-shared-core-pin.py"
+          ],
+          "status": "passed",
+          "scope": "manifest, lockfile and checked-in Cargo configuration; not runtime validation",
+          "revision": "cf56839b3b53c3ab507df7f7c59304076694e7d7"
+        }
+      ]
+    },
+    {
+      "app": "frost",
+      "repository": "https://github.com/beamiter/frost",
+      "commit": "d41ec7567ad326ee2977efb83c0e48731a5204c2",
+      "source_files": [
+        {
+          "path": "Cargo.toml",
+          "sha256": "543bfddc8c28f58f27ae2aa969b1765257a5f0c9a3ea3e6cb1ff5149e9432cf5",
+          "url": "https://github.com/beamiter/frost/blob/d41ec7567ad326ee2977efb83c0e48731a5204c2/Cargo.toml"
+        },
+        {
+          "path": "Cargo.lock",
+          "sha256": "dae4da87dbc3ed42e92d89a491daf87ece411cb8a1e9efebb4252e8460963494",
+          "url": "https://github.com/beamiter/frost/blob/d41ec7567ad326ee2977efb83c0e48731a5204c2/Cargo.lock"
+        },
+        {
+          "path": "src/main.rs",
+          "sha256": "30439b4c57d0c1a92ce6a5fc7e43d25323ce9716faf890cf70ca8af2bbab6268",
+          "url": "https://github.com/beamiter/frost/blob/d41ec7567ad326ee2977efb83c0e48731a5204c2/src/main.rs"
+        },
+        {
+          "path": "src/terminal.rs",
+          "sha256": "575c5a7db62313e034b4f22aecbadf8734e47e326d266121ad5cfcdbe4c0c610",
+          "url": "https://github.com/beamiter/frost/blob/d41ec7567ad326ee2977efb83c0e48731a5204c2/src/terminal.rs"
+        },
+        {
+          "path": "src/terminal/selection_copy_oracles.rs",
+          "sha256": "787b333ba77119721779e188d5103b5d9df8318d4ecffe39f9f3aeadd84345ee",
+          "url": "https://github.com/beamiter/frost/blob/d41ec7567ad326ee2977efb83c0e48731a5204c2/src/terminal/selection_copy_oracles.rs"
+        },
+        {
+          "path": "src/terminal/bounded_reflow_tests.rs",
+          "sha256": "b6d0fc5b28d71af259869c1fef2820b41a4b05d3d24964df786579ad7f3a4e9b",
+          "url": "https://github.com/beamiter/frost/blob/d41ec7567ad326ee2977efb83c0e48731a5204c2/src/terminal/bounded_reflow_tests.rs"
+        }
+      ],
+      "backend": {
+        "owner": "jterm_engine::native_terminal::NativeTerminal",
+        "profile": "NativeProfile::FrostLegacy",
+        "parser_profile": "ParserProfile::FrostLegacyV1",
+        "runtime_type": "crate::terminal::TerminalState (binary private module)",
+        "selection_owner": "frontend copy_selection -> shared SelectionCopy",
+        "default_backend": "native shared-engine owner; no runtime VTE/xterm.js switch declared in Cargo.toml",
+        "renderer": "Iced 0.14.0"
+      },
+      "dependencies": [
+        {
+          "lockfile": "Cargo.lock",
+          "name": "iced",
+          "version": "0.14.0",
+          "source": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "lockfile": "Cargo.lock",
+          "name": "iced_winit",
+          "version": "0.14.0"
+        },
+        {
+          "lockfile": "Cargo.lock",
+          "name": "jterm_core",
+          "version": "0.2.0",
+          "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7"
+        },
+        {
+          "lockfile": "Cargo.lock",
+          "name": "jterm_engine",
+          "version": "0.1.0",
+          "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7"
+        },
+        {
+          "lockfile": "Cargo.lock",
+          "name": "jterm_protocol",
+          "version": "0.1.0",
+          "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7"
+        },
+        {
+          "lockfile": "Cargo.lock",
+          "name": "jterm_remote_client",
+          "version": "0.1.0",
+          "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7"
+        },
+        {
+          "lockfile": "Cargo.lock",
+          "name": "jterm_runtime",
+          "version": "0.1.0",
+          "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7"
+        },
+        {
+          "lockfile": "Cargo.lock",
+          "name": "unicode-normalization",
+          "version": "0.1.26",
+          "source": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "lockfile": "Cargo.lock",
+          "name": "unicode-width",
+          "version": "0.2.3",
+          "source": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "lockfile": "Cargo.lock",
+          "name": "wgpu",
+          "version": "27.0.1",
+          "source": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "lockfile": "Cargo.lock",
+          "name": "winit",
+          "version": "0.30.13"
+        }
+      ],
+      "copy": {
+        "entry": "src/terminal.rs::TerminalState::copy_selection",
+        "raw_policy": "SoftWrapSpaces::Preserve",
+        "native_coordinates": "inclusive physical cells with absolute scrollback rows",
+        "other_paths": [
+          "inline_text_selection",
+          "projected_selection",
+          "selection_link_text substitution"
+        ],
+        "scope_limit": "The raw selection probe does not execute the projected GUI selection or system clipboard."
+      },
+      "resize": {
+        "entry": "TerminalState::on_resize(cols,rows)",
+        "physical_owner": "ScreenState::resize_frost_legacy_with_alternate_cursor_gravity",
+        "history": "retained scrollback normalization can be deferred while reading; raw host resize is not full GUI projected-view reflow"
+      },
+      "feed": {
+        "entry": "TerminalState::process_input(&[u8])",
+        "owner": "NativeTerminal::feed_frost"
+      },
+      "existing_tests": {
+        "selection": "src/terminal/selection_copy_oracles.rs",
+        "meaning": "legacy native frozen copy parity, not xterm398 compatibility",
+        "reflow": "src/terminal/bounded_reflow_tests.rs"
+      },
+      "static_checks": []
+    },
+    {
+      "app": "aether",
+      "repository": "https://github.com/beamiter/aether",
+      "commit": "4723c08935dca85b03d0ed06a58f20cbb207b30a",
+      "source_files": [
+        {
+          "path": "package.json",
+          "sha256": "b2df7efdbdd0f67da2aa0efdd477b8a19afe5021d499613c57dcc93ca3365422",
+          "url": "https://github.com/beamiter/aether/blob/4723c08935dca85b03d0ed06a58f20cbb207b30a/package.json"
+        },
+        {
+          "path": "session/Cargo.toml",
+          "sha256": "8f0fe7a782a866c9bb8ff8f475914afb6f44ea2227474999bcd5e43958a07789",
+          "url": "https://github.com/beamiter/aether/blob/4723c08935dca85b03d0ed06a58f20cbb207b30a/session/Cargo.toml"
+        },
+        {
+          "path": "session/Cargo.lock",
+          "sha256": "e54390a04f6953d748aa22657331fe0555696a8712204fd27f4473584d2fab08",
+          "url": "https://github.com/beamiter/aether/blob/4723c08935dca85b03d0ed06a58f20cbb207b30a/session/Cargo.lock"
+        },
+        {
+          "path": "session/src/lib.rs",
+          "sha256": "7c96171b798ded729733c46c4498b9470d63a12657722423726674439d85c9f4",
+          "url": "https://github.com/beamiter/aether/blob/4723c08935dca85b03d0ed06a58f20cbb207b30a/session/src/lib.rs"
+        },
+        {
+          "path": "bridge/Cargo.toml",
+          "sha256": "199fd65854e2845cb4439ea72752a68b2d2050cb08a1075f6a0c33b1e766e5a7",
+          "url": "https://github.com/beamiter/aether/blob/4723c08935dca85b03d0ed06a58f20cbb207b30a/bridge/Cargo.toml"
+        },
+        {
+          "path": "bridge/Cargo.lock",
+          "sha256": "66f90a834b77cbea3cf595d08446b5f390a6bf725b4959df47aea9c2a74a53fc",
+          "url": "https://github.com/beamiter/aether/blob/4723c08935dca85b03d0ed06a58f20cbb207b30a/bridge/Cargo.lock"
+        },
+        {
+          "path": "bridge/src/lib.rs",
+          "sha256": "f667a819519ec3251ce58cb805c9195df5aa640ff707c7f08973bddb14f491de",
+          "url": "https://github.com/beamiter/aether/blob/4723c08935dca85b03d0ed06a58f20cbb207b30a/bridge/src/lib.rs"
+        },
+        {
+          "path": "bridge/src/live.rs",
+          "sha256": "4e53e9c57418f0b154cd76b2c38962f0d6bc22f2cd18dc3ca6af958ad08c72c7",
+          "url": "https://github.com/beamiter/aether/blob/4723c08935dca85b03d0ed06a58f20cbb207b30a/bridge/src/live.rs"
+        },
+        {
+          "path": "bridge/src/semantic_v4.rs",
+          "sha256": "799f327288d4915b7a81186a278c9dd2f0f10217d1b144ddc87d594a628971c8",
+          "url": "https://github.com/beamiter/aether/blob/4723c08935dca85b03d0ed06a58f20cbb207b30a/bridge/src/semantic_v4.rs"
+        },
+        {
+          "path": "src-tauri/Cargo.toml",
+          "sha256": "98bcd09f677667526fc38f7022c1812a45126ccd4c20529ecf973c5f006b9234",
+          "url": "https://github.com/beamiter/aether/blob/4723c08935dca85b03d0ed06a58f20cbb207b30a/src-tauri/Cargo.toml"
+        },
+        {
+          "path": "src-tauri/Cargo.lock",
+          "sha256": "42620e11090ea3167d2bf31748e37a139f009aabd1b8e7ac8bc96f1e7417ac2e",
+          "url": "https://github.com/beamiter/aether/blob/4723c08935dca85b03d0ed06a58f20cbb207b30a/src-tauri/Cargo.lock"
+        },
+        {
+          "path": "web/terminal-selection.js",
+          "sha256": "c1cdf6d04960f69311b15a7b6f90334a6db9c6f26c90f402b4fefa483cebcc12",
+          "url": "https://github.com/beamiter/aether/blob/4723c08935dca85b03d0ed06a58f20cbb207b30a/web/terminal-selection.js"
+        },
+        {
+          "path": "web/frames-v4.js",
+          "sha256": "24250cb848678c115ea7dcce75c2d9d603dc8c1278a01aaf693d196dea30d73e",
+          "url": "https://github.com/beamiter/aether/blob/4723c08935dca85b03d0ed06a58f20cbb207b30a/web/frames-v4.js"
+        },
+        {
+          "path": "src-tauri/src/main.rs",
+          "sha256": "a2a7f599824435016de8d80f413b8858e1513f1add972c0e7aadd89e3cbc1727",
+          "url": "https://github.com/beamiter/aether/blob/4723c08935dca85b03d0ed06a58f20cbb207b30a/src-tauri/src/main.rs"
+        }
+      ],
+      "backend": {
+        "owner": "jterm_engine::terminal::Terminal (Hosted)",
+        "session_type": "jterm_runtime::pty_session::Session",
+        "session_reexport": "session/src/lib.rs",
+        "renderer": "Tauri/WebKit Canvas; no xterm.js package dependency",
+        "wire": "production bridge dense frame version 9; selectedText consumes wrap_copy_ends",
+        "local_desktop_options": {
+          "grapheme_clusters": true,
+          "history_preserving_resize": true,
+          "primary_reflow": false,
+          "explicit_track_printed_spaces_call": false
+        },
+        "configuration_source": "bridge/src/live.rs::open_session when self.local_desktop"
+      },
+      "dependencies": [
+        {
+          "lockfile": "session/Cargo.lock",
+          "name": "jterm_engine",
+          "version": "0.1.0",
+          "source": "git+https://github.com/beamiter/jterm_core?rev=5da217bd5da6875c34ee1d262b0c6580124e125b#5da217bd5da6875c34ee1d262b0c6580124e125b"
+        },
+        {
+          "lockfile": "session/Cargo.lock",
+          "name": "jterm_runtime",
+          "version": "0.1.0",
+          "source": "git+https://github.com/beamiter/jterm_core?rev=5da217bd5da6875c34ee1d262b0c6580124e125b#5da217bd5da6875c34ee1d262b0c6580124e125b"
+        },
+        {
+          "lockfile": "session/Cargo.lock",
+          "name": "unicode-normalization",
+          "version": "0.1.26",
+          "source": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "lockfile": "session/Cargo.lock",
+          "name": "unicode-width",
+          "version": "0.2.3",
+          "source": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "lockfile": "bridge/Cargo.lock",
+          "name": "jterm_engine",
+          "version": "0.1.0",
+          "source": "git+https://github.com/beamiter/jterm_core?rev=5da217bd5da6875c34ee1d262b0c6580124e125b#5da217bd5da6875c34ee1d262b0c6580124e125b"
+        },
+        {
+          "lockfile": "bridge/Cargo.lock",
+          "name": "jterm_protocol",
+          "version": "0.1.0",
+          "source": "git+https://github.com/beamiter/jterm_core?rev=5da217bd5da6875c34ee1d262b0c6580124e125b#5da217bd5da6875c34ee1d262b0c6580124e125b"
+        },
+        {
+          "lockfile": "bridge/Cargo.lock",
+          "name": "jterm_runtime",
+          "version": "0.1.0",
+          "source": "git+https://github.com/beamiter/jterm_core?rev=5da217bd5da6875c34ee1d262b0c6580124e125b#5da217bd5da6875c34ee1d262b0c6580124e125b"
+        },
+        {
+          "lockfile": "bridge/Cargo.lock",
+          "name": "unicode-normalization",
+          "version": "0.1.26",
+          "source": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "lockfile": "bridge/Cargo.lock",
+          "name": "unicode-width",
+          "version": "0.2.3",
+          "source": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "lockfile": "src-tauri/Cargo.lock",
+          "name": "jterm_core",
+          "version": "0.2.0",
+          "source": "git+https://github.com/beamiter/jterm_core?rev=5da217bd5da6875c34ee1d262b0c6580124e125b#5da217bd5da6875c34ee1d262b0c6580124e125b"
+        },
+        {
+          "lockfile": "src-tauri/Cargo.lock",
+          "name": "jterm_engine",
+          "version": "0.1.0",
+          "source": "git+https://github.com/beamiter/jterm_core?rev=5da217bd5da6875c34ee1d262b0c6580124e125b#5da217bd5da6875c34ee1d262b0c6580124e125b"
+        },
+        {
+          "lockfile": "src-tauri/Cargo.lock",
+          "name": "jterm_protocol",
+          "version": "0.1.0",
+          "source": "git+https://github.com/beamiter/jterm_core?rev=5da217bd5da6875c34ee1d262b0c6580124e125b#5da217bd5da6875c34ee1d262b0c6580124e125b"
+        },
+        {
+          "lockfile": "src-tauri/Cargo.lock",
+          "name": "jterm_remote_client",
+          "version": "0.1.0",
+          "source": "git+https://github.com/beamiter/jterm_core?rev=5da217bd5da6875c34ee1d262b0c6580124e125b#5da217bd5da6875c34ee1d262b0c6580124e125b"
+        },
+        {
+          "lockfile": "src-tauri/Cargo.lock",
+          "name": "jterm_runtime",
+          "version": "0.1.0",
+          "source": "git+https://github.com/beamiter/jterm_core?rev=5da217bd5da6875c34ee1d262b0c6580124e125b#5da217bd5da6875c34ee1d262b0c6580124e125b"
+        },
+        {
+          "lockfile": "src-tauri/Cargo.lock",
+          "name": "tauri",
+          "version": "2.12.5",
+          "source": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "lockfile": "src-tauri/Cargo.lock",
+          "name": "tauri-runtime-wry",
+          "version": "2.12.3",
+          "source": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "lockfile": "src-tauri/Cargo.lock",
+          "name": "unicode-normalization",
+          "version": "0.1.26",
+          "source": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "lockfile": "src-tauri/Cargo.lock",
+          "name": "unicode-width",
+          "version": "0.2.3",
+          "source": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "lockfile": "src-tauri/Cargo.lock",
+          "name": "wry",
+          "version": "0.57.2",
+          "source": "registry+https://github.com/rust-lang/crates.io-index"
+        }
+      ],
+      "copy": {
+        "entry": "web/terminal-selection.js::installTerminalSelection -> selectedText",
+        "native_coordinates": "inclusive physical pointer cells; wide continuation snaps to lead",
+        "policy": "joins row_wrapped and clips only certified wrap_copy_ends for joined rows; no trim/normalization",
+        "clipboard_entry": "src-tauri/src/main.rs::copy_terminal_text",
+        "scope_limit": "JS adapter execution against supplied engine frames does not validate Rust frame encoding, WebKit drawing or native system clipboard."
+      },
+      "resize": {
+        "entry": "bridge runtime session.resize -> Terminal::resize",
+        "primary_reflow": false,
+        "history": "retains history on local desktop height shrink; distinct from enabled primary reflow"
+      },
+      "existing_tests": {
+        "session": "session/tests/archive_margin_copy.rs",
+        "web": [
+          "tests/terminal-selection.test.js",
+          "tests/history.test.js",
+          "tests/frames-v4.test.js",
+          "tests/packed-channel.test.js",
+          "tests/inline-history.test.js"
+        ]
+      },
+      "runtime_checks": [
+        {
+          "command": [
+            "node",
+            "--test",
+            "tests/terminal-selection.test.js",
+            "tests/history.test.js",
+            "tests/frames-v4.test.js",
+            "tests/packed-channel.test.js",
+            "tests/inline-history.test.js"
+          ],
+          "status": "passed",
+          "exit_code": 0,
+          "tests": 96,
+          "failures": 0,
+          "skips": 0,
+          "log_sha256": "46c6e617df86c4e75de147fbce1ed08009948afaf83e5d0ffe5c9b4deddf4669",
+          "scope": "existing production-JS fixture regression; not fresh xterm398 differential and not native clipboard"
+        }
+      ]
+    }
+  ]
+}

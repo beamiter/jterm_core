@@ -1,0 +1,589 @@
+{
+  "schema_version": 1,
+  "observed_at": "2026-11-30T04:21:02.803666+00:00",
+  "scope": "source-and-lock-audit",
+  "frontends": [
+    {
+      "frontend": "anvil",
+      "repository": "https://github.com/beamiter/anvil",
+      "commit": "338106efe83b745f4712b83e10ca2a1baa7175f8",
+      "package_version": "0.2.0",
+      "manifest_default_features": [
+        "shared-terminal"
+      ],
+      "production_backend": {
+        "engine": "jterm_engine",
+        "host": "jterm_gtk_view::RuntimeShell -> jterm_runtime::pty_session::Session",
+        "view": "jterm_gtk_view::TerminalPane",
+        "core_revision": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+        "production_vte_dependency": false,
+        "normal_no_default_features_retains_shared_backend": true
+      },
+      "production_dependencies": {
+        "jterm_core": {
+          "version": "0.2.0",
+          "git": "https://github.com/beamiter/jterm_core.git",
+          "rev": "cf56839b3b53c3ab507df7f7c59304076694e7d7"
+        },
+        "jterm_gtk_view": {
+          "version": "0.1.0",
+          "git": "https://github.com/beamiter/jterm_core.git",
+          "rev": "cf56839b3b53c3ab507df7f7c59304076694e7d7"
+        },
+        "relm4": {
+          "version": "0.11",
+          "features": [
+            "libadwaita",
+            "gnome_46"
+          ]
+        },
+        "unicode-width": "0.2"
+      },
+      "locked_dependencies": [
+        {
+          "name": "gtk4",
+          "version": "0.11.4",
+          "source": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "jterm_core",
+          "version": "0.2.0",
+          "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7"
+        },
+        {
+          "name": "jterm_engine",
+          "version": "0.1.0",
+          "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7"
+        },
+        {
+          "name": "jterm_gtk_view",
+          "version": "0.1.0",
+          "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7"
+        },
+        {
+          "name": "jterm_runtime",
+          "version": "0.1.0",
+          "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7"
+        },
+        {
+          "name": "libadwaita",
+          "version": "0.9.2",
+          "source": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "relm4",
+          "version": "0.11.0",
+          "source": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "unicode-normalization",
+          "version": "0.1.26",
+          "source": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "unicode-segmentation",
+          "version": "1.13.3",
+          "source": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "unicode-width",
+          "version": "0.2.3",
+          "source": "registry+https://github.com/rust-lang/crates.io-index"
+        }
+      ],
+      "production_receipt": {
+        "repository": "https://github.com/beamiter/jterm_core.git",
+        "revision": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+        "tree": "9d59db2e26615592f84e233651ac53082541b5a7",
+        "source_nar_sha256": "sha256-evmmkSgeDFW7KKfgTIJW+ronNtSlwkj26/Ew3u1rNh4=",
+        "source_policy": "Cargo, Nix and Flatpak resolve the published Git revision. The bundled audit archive is historical and is not a production build input.",
+        "nar_verification": "Canonical NAR of the published Git archive, checked against the preceding production revision hash.",
+        "local_verification_at": "2026-11-29T22:56:57.091779+00:00",
+        "publication_verified_at": "2026-11-29T22:59:00.910773+00:00"
+      },
+      "historical_archive": {
+        "revision": "06bbe8c45bab2a51525116f2f4dabb4efc3e9c7e",
+        "production_input": false,
+        "evidence": "packaging/jterm-core-production.json and packaging/flatpak/README.md"
+      },
+      "historical_vte_fixture": {
+        "entry": "tools/vte-oracle/run.py",
+        "production": false,
+        "vte4_version": "0.10.0",
+        "vte4_sys_version": "0.10.0",
+        "bindings_feature": "v0_76",
+        "system_libvte_version": null,
+        "system_version_status": "not observed"
+      },
+      "copy_policy": {
+        "app_path": "src/shared_terminal.rs",
+        "app_dispatch": "VteInput::Copy | VteInput::CopyOutputOnly => pane.copy()",
+        "shared_path": "crates/jterm_gtk_view/src/pane.rs::TerminalPane::copy -> selected_text -> view.rs::logical_selection",
+        "uses_legacy_selection_copy": false,
+        "soft_wrap_spaces_enum": null,
+        "focus_and_mapping_required": true,
+        "soft_wrap_newlines": "omitted",
+        "explicit_spaces": "preserved except proven margin gap",
+        "synthetic_resize_suffix_at_audited_pin": "CopyRow has no suffix_start at cf56839; must test rather than infer current-core behavior",
+        "unicode": "full TextView scalar text and cluster offsets, restoring U+2028/U+2029 placeholders"
+      },
+      "existing_native_regressions": [
+        {
+          "path": "crates/jterm_gtk_view/tests/native_selection.py",
+          "scope": "real pointer selection plus Ctrl+Shift+C and exact xclip bytes across Block/Chat",
+          "xterm398_comparison": false
+        },
+        {
+          "path": "crates/jterm_gtk_view/tests/native.py",
+          "args": [
+            "--ordinary-panes",
+            "--tui",
+            "--resize-history",
+            "--history-search"
+          ],
+          "scope": "ordinary panes, TUI, real resize/reflow and native history-copy regressions",
+          "xterm398_comparison": false
+        }
+      ],
+      "evidence": [
+        {
+          "path": "Cargo.toml",
+          "git_blob": "67a0359f20fbf32a619780d5c41375c99776c40b",
+          "sha256": "594d595a1d435225b51326017cc5559374af2b4ac9b7d48be14044492e87ccd6",
+          "url": "https://github.com/beamiter/anvil/blob/338106efe83b745f4712b83e10ca2a1baa7175f8/Cargo.toml"
+        },
+        {
+          "path": "Cargo.lock",
+          "git_blob": "c48f885ab8d9f430200aaeddd1b69acb463c1cef",
+          "sha256": "058a80b8a0d9565f8effe2fca42b0fb36d6c6702bdabb00c5532a6bdc793e3b5",
+          "url": "https://github.com/beamiter/anvil/blob/338106efe83b745f4712b83e10ca2a1baa7175f8/Cargo.lock"
+        },
+        {
+          "path": "build.rs",
+          "git_blob": "b983153a0af0b50b4e5bbab6c6d71b47407265dc",
+          "sha256": "4f39384e9cc377402223cc53d46dccfe0203bcf15d9307f7dd27d6193d230a29",
+          "url": "https://github.com/beamiter/anvil/blob/338106efe83b745f4712b83e10ca2a1baa7175f8/build.rs"
+        },
+        {
+          "path": "packaging/jterm-core-production.json",
+          "git_blob": "e1d40a404ae1357fc082cae42ca6b92509836c67",
+          "sha256": "4c16ccffe18c8497221a4f91aed28cb6392b671afdfcea3adf5d591b58770e10",
+          "url": "https://github.com/beamiter/anvil/blob/338106efe83b745f4712b83e10ca2a1baa7175f8/packaging/jterm-core-production.json"
+        },
+        {
+          "path": "packaging/jterm-core-revision",
+          "git_blob": "7ab08e19571dacd194046a8f57277c768e4b6fac",
+          "sha256": "d045bec488521d3772a2a2fbdce9c3f244e29c657cd299a7c8c26ba090da556e",
+          "url": "https://github.com/beamiter/anvil/blob/338106efe83b745f4712b83e10ca2a1baa7175f8/packaging/jterm-core-revision"
+        },
+        {
+          "path": "packaging/jterm-core-origin.json",
+          "git_blob": "3cac92c10946f80e388d73746cb785c524690315",
+          "sha256": "f27550ff44191ec4439463234b4f700ed0a2cbe0e6790d2de08549e035dcbc6e",
+          "url": "https://github.com/beamiter/anvil/blob/338106efe83b745f4712b83e10ca2a1baa7175f8/packaging/jterm-core-origin.json"
+        },
+        {
+          "path": "scripts/shared-core-path.py",
+          "git_blob": "e78cebc448411b494042c4e248bf3608405aa2f6",
+          "sha256": "e9257ccb91eb4a7112d360832a1e95a5f2c5d43d7fc6d93a692ed333514bf073",
+          "url": "https://github.com/beamiter/anvil/blob/338106efe83b745f4712b83e10ca2a1baa7175f8/scripts/shared-core-path.py"
+        },
+        {
+          "path": "tools/vte-oracle/run.py",
+          "git_blob": "bfcdd8799fcd489bb6444fa2992e572bd07077d7",
+          "sha256": "4dca47021a6c69ac536de9f93adcc7d168d98760038ea3bae6283576b0c92328",
+          "url": "https://github.com/beamiter/anvil/blob/338106efe83b745f4712b83e10ca2a1baa7175f8/tools/vte-oracle/run.py"
+        },
+        {
+          "path": "tools/vte-oracle/lock-packages.toml",
+          "git_blob": "acd116fc646b163331a283e47c2e6bdf47147ebe",
+          "sha256": "b5bf4f8afb43289d5012dac33becbdbaaaaa6d041cfe486ccbffc13540093bdc",
+          "url": "https://github.com/beamiter/anvil/blob/338106efe83b745f4712b83e10ca2a1baa7175f8/tools/vte-oracle/lock-packages.toml"
+        },
+        {
+          "path": "flake.nix",
+          "git_blob": "b5a3903e20f47c458685c5aee2addb99bed4d6f1",
+          "sha256": "cc4c67f892638d9e13aeeaf973b4734deae28cc8d5215c6dd50db41390901d9d",
+          "url": "https://github.com/beamiter/anvil/blob/338106efe83b745f4712b83e10ca2a1baa7175f8/flake.nix"
+        },
+        {
+          "path": "packaging/flatpak/cargo-sources.json",
+          "git_blob": "9892c541d309d5ea47bdedb0c1d37f01b170c67b",
+          "sha256": "dfd21ae5a4de0ebbb27c1b9649b55c8a70b85ba908f9ab7743d17b11daac11a4",
+          "url": "https://github.com/beamiter/anvil/blob/338106efe83b745f4712b83e10ca2a1baa7175f8/packaging/flatpak/cargo-sources.json"
+        },
+        {
+          "path": "src/shared_terminal.rs",
+          "git_blob": "f6dfed0710693c2229fbcc8152e72242431c07ad",
+          "sha256": "fcee630668db25f4b4f4166dcc8882234229dc881ea5e69c2089aa7414abc3f1",
+          "url": "https://github.com/beamiter/anvil/blob/338106efe83b745f4712b83e10ca2a1baa7175f8/src/shared_terminal.rs"
+        }
+      ],
+      "audit_validation": {
+        "scope": "source-and-lock-audit",
+        "status": "pass",
+        "native_application_executed": false,
+        "note": "No GUI build or launch was run for this audit."
+      },
+      "engine_registry_closure": {
+        "sha256": "da889624764d372b1810dbed64a74d2d12b26e594b4d6432c72face6b2df2865",
+        "packages": [
+          {
+            "name": "jterm_engine",
+            "version": "0.1.0",
+            "dependencies": [
+              "smallvec",
+              "unicode-normalization",
+              "unicode-segmentation",
+              "unicode-width"
+            ]
+          },
+          {
+            "name": "smallvec",
+            "version": "1.15.2",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "8ed6a63f02c8539c91a8685a86f4099661ba3da017932f6ebbea6de3f0fa7c90"
+          },
+          {
+            "name": "tinyvec",
+            "version": "1.12.0",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "bb4ebadaa0af04fab11ae01eb5f9fdb5f9c5b875506e210e71c07873528baa7f",
+            "dependencies": [
+              "tinyvec_macros"
+            ]
+          },
+          {
+            "name": "tinyvec_macros",
+            "version": "0.1.1",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "1f3ccbac311fea05f86f61904b462b55fb3df8837a366dfc601a0161d0532f20"
+          },
+          {
+            "name": "unicode-normalization",
+            "version": "0.1.26",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d",
+            "dependencies": [
+              "tinyvec"
+            ]
+          },
+          {
+            "name": "unicode-segmentation",
+            "version": "1.13.3",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "c6f5d3c3b1bf09027a88a6bc961fc00497d651009560b5463668dc81b0fa87a8"
+          },
+          {
+            "name": "unicode-width",
+            "version": "0.2.3",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
+          }
+        ],
+        "frontend_lock_sha256": "058a80b8a0d9565f8effe2fca42b0fb36d6c6702bdabb00c5532a6bdc793e3b5",
+        "source_engine_revision": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+        "scope": "locked registry versions/checksums/dependency edges; application feature unification is not reproduced",
+        "matches_engine_standalone_lock": false,
+        "standalone_difference": "standalone smallvec 1.16.5 / tinyvec 1.13.3; frontend smallvec 1.15.2 / tinyvec 1.12.0 + tinyvec_macros 0.1.1"
+      }
+    },
+    {
+      "frontend": "forge",
+      "repository": "https://github.com/beamiter/forge",
+      "commit": "2a879eaea7894bcce1adf1a6032a4850b4a932c3",
+      "package_version": "0.2.0",
+      "manifest_default_features": [
+        "shared-terminal"
+      ],
+      "production_backend": {
+        "engine": "jterm_engine",
+        "host": "jterm_gtk_view::RuntimeShell -> jterm_runtime::pty_session::Session",
+        "view": "jterm_gtk_view::TerminalPane",
+        "core_revision": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+        "production_vte_dependency": false,
+        "normal_no_default_features_retains_shared_backend": true
+      },
+      "production_dependencies": {
+        "jterm_core": {
+          "version": "0.2.0",
+          "git": "https://github.com/beamiter/jterm_core.git",
+          "rev": "cf56839b3b53c3ab507df7f7c59304076694e7d7"
+        },
+        "jterm_gtk_view": {
+          "version": "0.1.0",
+          "git": "https://github.com/beamiter/jterm_core.git",
+          "rev": "cf56839b3b53c3ab507df7f7c59304076694e7d7"
+        },
+        "unicode-width": "0.2",
+        "gtk4": {
+          "version": "0.11.4",
+          "features": [
+            "v4_14"
+          ]
+        },
+        "libadwaita": {
+          "version": "0.9.2",
+          "features": [
+            "v1_5"
+          ]
+        }
+      },
+      "locked_dependencies": [
+        {
+          "name": "gtk4",
+          "version": "0.11.5",
+          "source": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "jterm_core",
+          "version": "0.2.0",
+          "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7"
+        },
+        {
+          "name": "jterm_engine",
+          "version": "0.1.0",
+          "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7"
+        },
+        {
+          "name": "jterm_gtk_view",
+          "version": "0.1.0",
+          "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7"
+        },
+        {
+          "name": "jterm_runtime",
+          "version": "0.1.0",
+          "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7"
+        },
+        {
+          "name": "libadwaita",
+          "version": "0.9.2",
+          "source": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "unicode-normalization",
+          "version": "0.1.26",
+          "source": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "unicode-segmentation",
+          "version": "1.13.3",
+          "source": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "unicode-width",
+          "version": "0.2.3",
+          "source": "registry+https://github.com/rust-lang/crates.io-index"
+        }
+      ],
+      "production_receipt": {
+        "repository": "https://github.com/beamiter/jterm_core.git",
+        "revision": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+        "tree": "9d59db2e26615592f84e233651ac53082541b5a7",
+        "source_nar_sha256": "sha256-evmmkSgeDFW7KKfgTIJW+ronNtSlwkj26/Ew3u1rNh4=",
+        "local_verification_at": "2026-11-29T22:56:57.091779+00:00",
+        "source_policy": "Cargo, Nix and Flatpak resolve the published Git revision. The bundled audit archive is historical and is not a production build input.",
+        "nar_verification": "Canonical NAR of the published Git archive, checked against the preceding production revision hash.",
+        "publication_verified_at": "2026-11-29T22:59:00.912526+00:00"
+      },
+      "historical_archive": {
+        "revision": "06bbe8c45bab2a51525116f2f4dabb4efc3e9c7e",
+        "production_input": false,
+        "evidence": "packaging/jterm-core-production.json and packaging/flatpak/README.md"
+      },
+      "historical_vte_fixture": {
+        "entry": "tools/vte-oracle/run.py",
+        "production": false,
+        "vte4_version": "0.10.0",
+        "vte4_sys_version": "0.10.0",
+        "bindings_feature": "v0_76",
+        "system_libvte_version": null,
+        "system_version_status": "not observed"
+      },
+      "copy_policy": {
+        "app_path": "src/ui/shared_terminal.rs",
+        "app_dispatch": "Action::Copy => self.pane.copy()",
+        "shared_path": "crates/jterm_gtk_view/src/pane.rs::TerminalPane::copy -> selected_text -> view.rs::logical_selection",
+        "uses_legacy_selection_copy": false,
+        "soft_wrap_spaces_enum": null,
+        "focus_and_mapping_required": true,
+        "soft_wrap_newlines": "omitted",
+        "explicit_spaces": "preserved except proven margin gap",
+        "synthetic_resize_suffix_at_audited_pin": "CopyRow has no suffix_start at cf56839; must test rather than infer current-core behavior",
+        "unicode": "full TextView scalar text and cluster offsets, restoring U+2028/U+2029 placeholders"
+      },
+      "existing_native_regressions": [
+        {
+          "path": "crates/jterm_gtk_view/tests/native_selection.py",
+          "scope": "real pointer selection plus Ctrl+Shift+C and exact xclip bytes across Block/Chat",
+          "xterm398_comparison": false
+        },
+        {
+          "path": "crates/jterm_gtk_view/tests/native.py",
+          "args": [
+            "--ordinary-panes",
+            "--tui",
+            "--resize-history",
+            "--history-search"
+          ],
+          "scope": "ordinary panes, TUI, real resize/reflow and native history-copy regressions",
+          "xterm398_comparison": false
+        }
+      ],
+      "evidence": [
+        {
+          "path": "Cargo.toml",
+          "git_blob": "3974d3ae257923931b2b258712e42b948ee2415e",
+          "sha256": "a91c36337c5447a51cb3cc915f2e62077b867211af7fa45f2bf455ee4f165375",
+          "url": "https://github.com/beamiter/forge/blob/2a879eaea7894bcce1adf1a6032a4850b4a932c3/Cargo.toml"
+        },
+        {
+          "path": "Cargo.lock",
+          "git_blob": "4c9a93dbb6b21ec6dbafd16c40e0c1e6a6f3571f",
+          "sha256": "6480665a0c99948a06ed3d123cfb9a104d3ff73448ff83a31cdf6a94b2c9f4e1",
+          "url": "https://github.com/beamiter/forge/blob/2a879eaea7894bcce1adf1a6032a4850b4a932c3/Cargo.lock"
+        },
+        {
+          "path": "build.rs",
+          "git_blob": "e0c4ff4759da5ccdf094f812177190d78383ffd6",
+          "sha256": "adb1dfca086de7dd9cbb78ff7936ae3385fd64eb5658fc90e95c1037fe85fe64",
+          "url": "https://github.com/beamiter/forge/blob/2a879eaea7894bcce1adf1a6032a4850b4a932c3/build.rs"
+        },
+        {
+          "path": "packaging/jterm-core-production.json",
+          "git_blob": "645f2b5ddd6face91a28351901e58bf072c4f6be",
+          "sha256": "dc4859d860b2e37112057e4415234f2122d057ca6228cf12a63de80787559e46",
+          "url": "https://github.com/beamiter/forge/blob/2a879eaea7894bcce1adf1a6032a4850b4a932c3/packaging/jterm-core-production.json"
+        },
+        {
+          "path": "packaging/jterm-core-revision",
+          "git_blob": "7ab08e19571dacd194046a8f57277c768e4b6fac",
+          "sha256": "d045bec488521d3772a2a2fbdce9c3f244e29c657cd299a7c8c26ba090da556e",
+          "url": "https://github.com/beamiter/forge/blob/2a879eaea7894bcce1adf1a6032a4850b4a932c3/packaging/jterm-core-revision"
+        },
+        {
+          "path": "packaging/jterm-core-origin.json",
+          "git_blob": "3cac92c10946f80e388d73746cb785c524690315",
+          "sha256": "f27550ff44191ec4439463234b4f700ed0a2cbe0e6790d2de08549e035dcbc6e",
+          "url": "https://github.com/beamiter/forge/blob/2a879eaea7894bcce1adf1a6032a4850b4a932c3/packaging/jterm-core-origin.json"
+        },
+        {
+          "path": "scripts/shared-core-path.py",
+          "git_blob": "e78cebc448411b494042c4e248bf3608405aa2f6",
+          "sha256": "e9257ccb91eb4a7112d360832a1e95a5f2c5d43d7fc6d93a692ed333514bf073",
+          "url": "https://github.com/beamiter/forge/blob/2a879eaea7894bcce1adf1a6032a4850b4a932c3/scripts/shared-core-path.py"
+        },
+        {
+          "path": "tools/vte-oracle/run.py",
+          "git_blob": "cae1dc7792a2e7384b44cbb15158856d7fb69a9a",
+          "sha256": "271a09e9400f281a47032fd9095048e001863da9419c48ae2f7f5cf999fa3ce2",
+          "url": "https://github.com/beamiter/forge/blob/2a879eaea7894bcce1adf1a6032a4850b4a932c3/tools/vte-oracle/run.py"
+        },
+        {
+          "path": "tools/vte-oracle/lock-packages.toml",
+          "git_blob": "4673adc1735f355259dbe3d7bbcf901d61b29ffe",
+          "sha256": "aa490b82abdfaa4be64ff41830d8f63245ab0dba21f5c5fe5a6dd447f339e7df",
+          "url": "https://github.com/beamiter/forge/blob/2a879eaea7894bcce1adf1a6032a4850b4a932c3/tools/vte-oracle/lock-packages.toml"
+        },
+        {
+          "path": "flake.nix",
+          "git_blob": "207094a3b1c21b73448cb3ae0c8227f9c8e84f1b",
+          "sha256": "6d58b7c2d6551fa57711dfa0b1ef0752e0d4e660aeed0326b8b239eeb733dcf7",
+          "url": "https://github.com/beamiter/forge/blob/2a879eaea7894bcce1adf1a6032a4850b4a932c3/flake.nix"
+        },
+        {
+          "path": "packaging/flatpak/cargo-sources.json",
+          "git_blob": "a513312f2d2c7c16558d602ecec5edcdce76255d",
+          "sha256": "615858c0a2de94482c1f5b930e274e2fee36357089efb055dbef404dcfd9a6af",
+          "url": "https://github.com/beamiter/forge/blob/2a879eaea7894bcce1adf1a6032a4850b4a932c3/packaging/flatpak/cargo-sources.json"
+        },
+        {
+          "path": "src/ui/shared_terminal.rs",
+          "git_blob": "e16dc4d423de4821d1d8285a79492682fdea42ab",
+          "sha256": "dec0f36ce1c37533b03ff2b067a2b4f00778595de8ed85053c5b440474130f94",
+          "url": "https://github.com/beamiter/forge/blob/2a879eaea7894bcce1adf1a6032a4850b4a932c3/src/ui/shared_terminal.rs"
+        }
+      ],
+      "audit_validation": {
+        "scope": "source-and-lock-audit",
+        "status": "pass",
+        "native_application_executed": false,
+        "note": "No GUI build or launch was run for this audit."
+      },
+      "engine_registry_closure": {
+        "sha256": "da889624764d372b1810dbed64a74d2d12b26e594b4d6432c72face6b2df2865",
+        "packages": [
+          {
+            "name": "jterm_engine",
+            "version": "0.1.0",
+            "dependencies": [
+              "smallvec",
+              "unicode-normalization",
+              "unicode-segmentation",
+              "unicode-width"
+            ]
+          },
+          {
+            "name": "smallvec",
+            "version": "1.15.2",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "8ed6a63f02c8539c91a8685a86f4099661ba3da017932f6ebbea6de3f0fa7c90"
+          },
+          {
+            "name": "tinyvec",
+            "version": "1.12.0",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "bb4ebadaa0af04fab11ae01eb5f9fdb5f9c5b875506e210e71c07873528baa7f",
+            "dependencies": [
+              "tinyvec_macros"
+            ]
+          },
+          {
+            "name": "tinyvec_macros",
+            "version": "0.1.1",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "1f3ccbac311fea05f86f61904b462b55fb3df8837a366dfc601a0161d0532f20"
+          },
+          {
+            "name": "unicode-normalization",
+            "version": "0.1.26",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d",
+            "dependencies": [
+              "tinyvec"
+            ]
+          },
+          {
+            "name": "unicode-segmentation",
+            "version": "1.13.3",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "c6f5d3c3b1bf09027a88a6bc961fc00497d651009560b5463668dc81b0fa87a8"
+          },
+          {
+            "name": "unicode-width",
+            "version": "0.2.3",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "checksum": "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
+          }
+        ],
+        "frontend_lock_sha256": "6480665a0c99948a06ed3d123cfb9a104d3ff73448ff83a31cdf6a94b2c9f4e1",
+        "source_engine_revision": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+        "scope": "locked registry versions/checksums/dependency edges; application feature unification is not reproduced",
+        "matches_engine_standalone_lock": false,
+        "standalone_difference": "standalone smallvec 1.16.5 / tinyvec 1.13.3; frontend smallvec 1.15.2 / tinyvec 1.12.0 + tinyvec_macros 0.1.1"
+      }
+    }
+  ],
+  "native_environment_probe": {
+    "command": [
+      "pkg-config",
+      "--modversion",
+      "gtk4",
+      "libadwaita-1"
+    ],
+    "exit_code": 1,
+    "status": "blocked",
+    "observed": "gtk4.pc and libadwaita-1.pc were not found",
+    "not_an_acceptance_result": true
+  }
+}

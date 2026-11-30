@@ -1,0 +1,79 @@
+# 五终端复制语义差分验收
+
+本工具把同一份输入语料送入 **xterm398、各产品实际锁定的终端代码路径，以及当前 core 候选版本**，保留原始复制字节与来源。49 个场景覆盖字符擦除、备用屏幕、宽字符、组合字符、resize、reflow 和正反向选区；每个场景分别用整包与逐字节输入执行。
+
+## 基线与边界
+
+初始审计基于 `frontends.lock.json` 中的五个完整 Git SHA。`run.py` 重新读取实际 manifest、Cargo.lock、默认 feature 和生产路由，检查逐 crate 的 Git 来源、revision 和版本，不以 README 或遗留 VTE 文件名判断当前后端。
+
+| 终端 | 已核实的生产路径 | 初始 core pin | 本工具实际执行的层 |
+| --- | --- | --- | --- |
+| Anvil | `TerminalPane → RuntimeShell → Hosted Terminal` | `cf56839b` | 真实 engine + 原样编译的 GTK 生产复制函数 |
+| Forge | `TerminalPane → RuntimeShell → Hosted Terminal` | `cf56839b` | 同上；相同输入可复用同一次 backend 运行，矩阵明确标注 |
+| Ember | `NativeTerminal` 的 Ember profile | `cf56839b` | 原应用 `TerminalState::new/process_input/on_resize/copy_selection` |
+| Frost | `NativeTerminal` 的 FrostLegacy profile | `cf56839b` | 原应用 `TerminalState`，保留其不同的 scalar selection policy |
+| Aether | Hosted Terminal + `web/terminal-selection.js` | `5da217bd` | 真实 engine 帧 + 动态导入的生产 pointer-selection JS |
+
+Anvil/Forge 的 VTE 只存在于历史 oracle overlay，不能当作生产后端。`packaging/jterm-core-revision` 也是历史归档；当前生产来源以 Cargo/生产打包清单为准。Ember 对软换行末尾空格使用 `Trim`，Frost 使用 `Preserve`。GTK 使用 `logical_selection`，并非这两个 scalar copy profile。Aether 的本地 desktop 当前保持物理 resize；GTK 普通 terminal 开启 primary reflow。
+
+engine 的独立 Cargo.lock 与前端 Cargo.lock **并不相同**。`dependency_closure.py` 从每个前端锁文件提取 engine 的 registry 依赖闭包，保留全部精确版本、checksum 与限定依赖名，在私有快照中生成 lock，并用 `cargo --locked` 构建。生产文件不改写。该隔离构建验证生产源码与锁定依赖版本，不声称复现整个应用的 Cargo feature union。
+
+## 执行
+
+准备 Linux、Rust、Python ≥3.11、Node、xterm398、Xvfb、Xauth、libXtst 和 DejaVu 字体。把六个仓库放在同一目录，按 `frontends.lock.json` 的完整 SHA 检出五个前端；core 必须包含这些依赖提交的 Git 历史。
+
+```bash
+# 运行工具完整性测试。这些是 harness 测试，不计作终端兼容结果。
+python3 -B -m unittest discover \
+  -s tests/terminal-family/differential -p 'test_*.py' -v
+
+# 校准真实鼠标端点、硬换行和显式空格，再读取实际 PRIMARY 字节。
+xvfb-run -a python3 tests/terminal-family/differential/xterm_oracle.py \
+  --self-test /tmp/jterm-copy-controls
+
+# 运行所有生产语义路径；输出目录必须不存在。
+xvfb-run -a python3 tests/terminal-family/differential/run.py \
+  --family /path/to/family --core /path/to/family/jterm_core \
+  --output /tmp/jterm-copy-run --oracle live --native run --gate semantics
+```
+
+`--native run` 会在私有源码副本中注入一个 `cfg(test)` probe，并使用原 manifest/lock。它实际编译 Ember/Frost 的应用代码；所需系统构建依赖与各应用相同。编译失败、超时、零个匹配测试、运行期 panic、缺少观察记录均保留日志并阻断，绝不退回 Hosted 模型来代替 native profile。
+
+`--oracle recorded --oracle-dir PREVIOUS_OUTPUT` 可以复用精确匹配 corpus 哈希、xterm版本、输入粒度、选区、几何和完整 case 集合的回执。`--oracle skip` 仍能采集实现观察，但全部独立差分行会保持 blocked。
+
+### 门禁含义
+
+- `--gate capture`：要求独立 oracle、已启用 adapter、来源与分片不变量完整。CI 默认先运行这一诊断门禁；兼容性差异会写进矩阵，不能用该 job 的成功表示产品已兼容。
+- `--gate semantics`：要求五个生产语义路径通过全部严格字节比较或显式 reflow 合约；缺少 native host 运行也不能通过。
+- `--gate full`：还要求真实窗口/焦点/快捷键/系统剪贴板层的验收。目前统一语料尚未接到所有 GUI 路径，该门禁会保持阻断。默认使用这个保守门禁。
+
+退出码：0 表示所选门禁通过；1 表示发现差异；2 表示证据缺失或运行受阻。始终阅读 `matrix.json` 的 `ci_gate_scope`、`semantics_accepted` 和 `all_frontends_accepted`。
+
+## 原始 oracle 与选区协议
+
+`xterm_oracle.py` 复用既有 `alternate/reference_probe.py` 的 PTY/CPR 同步方法，每条 case 启动全新的 `XTerm(398)`，使用真实 XTest 鼠标选择，再由 OSC52 读取 PRIMARY。每条结果保存 `copy_hex`、原始 OSC52 reply、CPR、TCGETWINSZ/CSI18t、字符像素尺寸和进程状态。不会 trim、NFC 规范化或以被测 engine 输出生成期望。
+
+原 `width_growth_copy.rs`、`fresh_alternate_lr_copy.rs` 注释提到的 scratch `oracle.json` 没有提交到仓库。本语料复用这些已记录的控制序列；新采集结果明确是重新运行 xterm 得到的独立回执，不能冒称找回了历史原件。
+
+选区坐标统一为 `[row, column]`，从零开始，按物理 cell 定义半开区间。adapter 必须显式转换到应用自己的 inclusive pointer/selection 模型。宽字符 continuation、完整组合字符、正反向选择、行末 padding 与显式空格不得混为一谈。xterm 的 `byte` 模式记录 PTY 写粒度；无法宣称它内部的每次 `read()` 也恰好只有一个字节。engine/native host 的 byte 模式则实际逐字节调用生产 feed。
+
+xterm398 使用物理 resize，GTK 普通 terminal 使用 logical reflow。三个专门的 reflow case 同时给出手写的 retained-text 和 selected-text 合约；两者都通过才可标 `policy_difference`。普通 case 没有这项豁免，组合字符也没有自动 NFC 豁免。
+
+## 产物和状态
+
+| 文件 | 内容 |
+| --- | --- |
+| `inventory.json` | 五个前端精确提交、实际后端、manifest/lock版本、证据 SHA256 |
+| `matrix.json` | 每终端 × 场景 × 输入粒度 × production/candidate 的状态与原始字节差异 |
+| `oracle-whole/`、`oracle-byte/` | 每 case 的输入、xterm结果、原始回执和诊断日志 |
+| `observations-*.json`、`frames-*.jsonl` | 实际复制结果、core帧、来源版本、闭包及函数源码哈希 |
+| `dependencies-*.json` | 构建时采用的生产 engine 依赖闭包证据 |
+| `native-*.json`、`*.cargo.log` | 原应用 probe 结果、准确测试计数、构建或运行阻塞原因 |
+
+状态为 `pass`、`mismatch`、`policy_difference`、`blocked`；独立 UI 层可为 `not_run`。原始观察 `observed` 只表示程序产生了输出。相同 backend 的复用结果带 `observation_run_id` 和 `shared_backend_run`，不能计作两个独立 GUI 实测。
+
+`gtk_frontend.py` 另外封装现有真实 GTK selection/reflow/TUI 回归入口。它会运行 mapped/focus/shortcut/clipboard 路径，但现有固定 journeys 并不是这份 49-case corpus；缺少 binary、GTK 或 AT-SPI 会明确 blocked。Aether 的 JS adapter 也不涵盖 Rust wire encoder、WebKit绘制与 native clipboard 送达。Ember/Frost probe 目前覆盖原始 grid selection，不包括 inline/projected-history selection。这些范围均保留在机器矩阵中。
+
+## 已知后续覆盖项
+
+当前语料的额外扩展方向包括：end 恰好位于下一行零列、落在宽字符 continuation 上的端点、单行纯 synthetic suffix、height shrink 后的历史选择、inline/projected-history、更多 alternate/reset 往返，以及实际 GUI 的统一语料接入。添加后必须更新 corpus 哈希并重新采集 xterm；不能沿用旧结果宣称新 case 已通过。
