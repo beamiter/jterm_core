@@ -170,18 +170,27 @@ def build_hosted(core, revision, closure, build, cargo, rustc):
     save(build.parent / f"dependencies-{identity}.json", closure_receipt)
     expected_lock = digest((engine / "Cargo.lock").read_bytes())
     target = root / "target"
-    command = [cargo, "build", "--locked", "--manifest-path", str(engine / "Cargo.toml"), "--lib", "--target-dir", str(target)]
-    result = log_run(command, build.parent / f"build-{identity}.log", timeout=300)
-    require(result.returncode == 0, f"locked engine build failed for {revision}; see build log")
-    require(digest((engine / "Cargo.lock").read_bytes()) == expected_lock, "isolated locked dependency graph changed during compilation")
-    binary = root / "hosted-probe"
     source = (engine / "src/frame.rs").read_text()
     suffix = "pub fn synthetic_copy_suffix_start(" in source
-    command = [rustc, "--edition=2021", str(HERE / "hosted_probe.rs"), "--extern", f"jterm_engine={target / 'debug/libjterm_engine.rlib'}", "-L", f"dependency={target / 'debug/deps'}", "-o", str(binary)]
+    # Cargo owns transitive artifact lookup. Newer Cargo versions can place
+    # registry artifacts below debug/build/*/out instead of debug/deps; a
+    # handcrafted rustc -L silently assumes an obsolete layout (CI E0463).
+    # Add only a dev example in this private immutable-source snapshot.
+    example = engine / "examples/family_copy_probe.rs"
+    require(not example.exists(), "probe example would replace production source")
+    example.parent.mkdir(exist_ok=True)
+    shutil.copy2(HERE / "hosted_probe.rs", example)
+    command = [cargo, "rustc", "--locked", "--manifest-path", str(engine / "Cargo.toml"), "--target-dir", str(target),
+               "--example", "family_copy_probe", "--message-format=json"]
     if suffix:
-        command.extend(["--cfg", "copy_suffix"])
-    result = log_run(command, build.parent / f"probe-build-{identity}.log", timeout=120)
-    require(result.returncode == 0, f"probe compilation failed for {revision}; see probe-build log")
+        command.extend(["--", "--cfg", "copy_suffix"])
+    result = log_run(command, build.parent / f"build-{identity}.log", timeout=300, env=dict(os.environ, RUSTC=rustc))
+    require(result.returncode == 0, f"locked engine/probe compilation failed for {revision}; see build log")
+    require(digest((engine / "Cargo.lock").read_bytes()) == expected_lock, "isolated locked dependency graph changed during compilation")
+    artifacts = [json.loads(line) for line in result.stdout.splitlines()]
+    binaries = [entry["executable"] for entry in artifacts if entry.get("reason") == "compiler-artifact" and entry.get("target", {}).get("name") == "family_copy_probe" and entry.get("executable")]
+    require(len(binaries) == 1 and Path(binaries[0]).is_file(), "Cargo did not identify exactly one probe executable")
+    binary = Path(binaries[0])
     sources = {str(path.relative_to(engine)): digest(path.read_bytes()) for path in sorted((engine / "src").rglob("*.rs"))}
     return {"root": root, "binary": binary, "revision": revision, "source_sha256": digest(canonical(sources)),
             "lock_sha256": expected_lock, "dependency_closure_sha256": closure["sha256"], "dependency_scope": "frontend locked engine package versions/checksums; isolated engine features, not whole-application feature unification", "copy_suffix_capability": suffix}
@@ -302,7 +311,7 @@ def run(args):
     revision = git(args.core, "rev-parse", "HEAD")
     require(not git(args.core, "status", "--porcelain", "--untracked-files=no", "--", "crates/jterm_engine", "crates/jterm_gtk_view/src/view.rs"), "candidate production engine/view source is dirty; commit it before attributing results")
     oracle = oracle_receipts(args, corpus, output)
-    builds, frames, adapter_runs, rows = {}, {}, {}, []
+    builds, frames, adapter_runs, rows, failed_builds = {}, {}, {}, [], {}
     cargo = shutil.which(args.cargo)
     rustc = shutil.which(args.rustc)
     for app in ("anvil", "forge", "aether"):
@@ -320,8 +329,13 @@ def run(args):
                     continue
                 try:
                     require(cargo and rustc, "Cargo/rustc unavailable")
+                    require(build_id not in failed_builds, failed_builds.get(build_id))
                     if build_id not in builds:
-                        builds[build_id] = build_hosted(args.core, rev, closure, output / "build", cargo, rustc)
+                        try:
+                            builds[build_id] = build_hosted(args.core, rev, closure, output / "build", cargo, rustc)
+                        except (OSError, ValueError, subprocess.SubprocessError) as error:
+                            failed_builds[build_id] = str(error)
+                            raise
                     build = builds[build_id]
                     if key not in frames:
                         frames[key] = observed_hosted(build, corpus, profile, fragmentation, output / f"frames-{key}.jsonl")

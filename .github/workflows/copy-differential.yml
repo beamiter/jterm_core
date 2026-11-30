@@ -91,7 +91,7 @@ jobs:
                   raise SystemExit(f'{name}: fetched SHA differs from the immutable input')
           PY
       - name: Reject incomplete evidence and byte-changing comparisons
-        run: python3 tests/terminal-family/differential/test_differential.py -v
+        run: python3 -B -m unittest discover -s tests/terminal-family/differential -p 'test_*.py' -v
       - name: Verify the native oracle coordinate and clipboard controls
         run: |
           mkdir -p "$RUNNER_TEMP/copy-differential"
@@ -106,15 +106,34 @@ jobs:
             --core "$GITHUB_WORKSPACE/family/jterm_core" \
             --output "$RUNNER_TEMP/copy-differential/suite" \
             --oracle live --native skip --gate capture
+      - name: Stage portable evidence
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, shutil
+          from pathlib import Path
+          root = Path(os.environ['RUNNER_TEMP'])
+          source, destination = root / 'copy-differential', root / 'copy-differential-evidence'
+          destination.mkdir(parents=True, exist_ok=True)
+          manifest = {}
+          for directory, directories, files in os.walk(source):
+              directories[:] = [name for name in directories if name not in {'build','target','tmp','.git','__pycache__'} and not name.startswith('target-')]
+              for name in files:
+                  path = Path(directory) / name
+                  if not path.is_file() or path.is_symlink():
+                      continue
+                  relative = path.relative_to(source)
+                  target = destination / relative
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  shutil.copy2(path, target)
+                  manifest[str(relative)] = hashlib.sha256(target.read_bytes()).hexdigest()
+          (destination / 'artifact-sha256.json').write_text(json.dumps(manifest, indent=2)+'\n')
+          PY
       - name: Preserve individual byte receipts and validation failures
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: terminal-family-copy-differential
-          path: |
-            ${{ runner.temp }}/copy-differential
-            !${{ runner.temp }}/copy-differential/**/target/**
-            !${{ runner.temp }}/copy-differential/**/build/**
-            !${{ runner.temp }}/copy-differential/**/tmp/**
+          path: ${{ runner.temp }}/copy-differential-evidence
           if-no-files-found: warn
           retention-days: 30

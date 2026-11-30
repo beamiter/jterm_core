@@ -74,6 +74,19 @@ def _read_reply(fd, request, pattern, timeout=4.0):
     raise RuntimeError(f"missing reply to {request!r}; partial={bytes(output)!r}")
 
 
+def _selection_reply(fd):
+    # Selection conversion is asynchronous in Xt. Retry only the read-only
+    # query; do not rerun or change the terminal case or mouse selection.
+    failures = []
+    for _ in range(3):
+        try:
+            match, reply = _read_reply(fd, b"\x1b]52;p;?\x07", OSC52)
+            return match, reply, failures
+        except RuntimeError as error:
+            failures.append(str(error))
+    raise RuntimeError("selection query failed after three attempts: " + repr(failures))
+
+
 class MouseSelection:
     """Small Xlib/XTest binding; no dependency on xdotool or Python Xlib."""
 
@@ -186,15 +199,20 @@ def _child(case_path, result_path, fragmentation):
                         raise ValueError(f"selection outside final viewport: {point}, {rows}x{cols}")
                 mouse = MouseSelection(os.environ["WINDOWID"])
                 mouse.select(selection["start"], selection["end"], cell)
-                match, reply = _read_reply(fd, b"\x1b]52;p;?\x07", OSC52)
+                match, reply, retries = _selection_reply(fd)
                 copied = base64.b64decode(match.group(1), validate=True)
                 result.update(
-                    status="observed", copy_hex=copied.hex(), copy_utf8=copied.decode("utf-8"),
+                    copy_hex=copied.hex(),
                     cpr=cpr, geometry={"rows": rows, "cols": cols},
                     cell_pixels={"height": cell[0], "width": cell[1]},
                     resize_reports=dimensions, osc52_reply_hex=reply.hex(),
                     character_size_reply_hex=char_reply.hex(),
+                    selection_query_retries=retries,
                 )
+                # Preserve raw bytes and the response even if UTF-8 validation
+                # fails. A decoding failure is an error, never replacement text.
+                result["copy_utf8"] = copied.decode("utf-8")
+                result["status"] = "observed"
             finally:
                 if mouse:
                     mouse.close()
@@ -236,10 +254,16 @@ def capture(corpus, output_dir, *, xterm="xterm", fragmentation="whole"):
             executable, "-geometry", f"{case['cols']}x{case['rows']}+0+0",
             "-bw", "0", "-b", str(BORDER), "-fa", "DejaVu Sans Mono", "-fs", "12", "-u8",
             "-xrm", "*allowWindowOps:true", "-xrm", "*trimSelection:false",
+            # xterm398 routes OSC52 reads through SelectionReceived and
+            # removeControls (button.c). Its paste filter can remove UTF-8
+            # continuation bytes 0x80..0x9f when utf8_inparse is not set. The
+            # disposable oracle needs the original selection bytes, not this
+            # secondary paste transformation. No user terminal is changed.
+            "-xrm", "*allowPasteControls:true",
             "-xrm", "*selectToClipboard:false", "-xrm", "*titeInhibit:false",
             "-xrm", "*saveLines:0", "-xrm", "*scrollBar:false",
             "-xrm", "*multiClickTime:0",
-            "-xrm", "*translations:#override <Btn1Down>: select-start()\\n<Btn1Motion>: select-extend()\\n<Btn1Up>: select-end(PRIMARY)",
+            "-xrm", "*VT100.translations:#override <Btn1Down>: select-start()\\n<Btn1Motion>: select-extend()\\n<Btn1Up>: select-end(PRIMARY)",
             "-e", sys.executable, str(Path(__file__).resolve()), "--child",
             str(case_path), str(result_path), "--fragmentation", fragmentation,
         ]
@@ -270,6 +294,7 @@ def capture(corpus, output_dir, *, xterm="xterm", fragmentation="whole"):
             "binary_sha256": hashlib.sha256(Path(executable).read_bytes()).hexdigest(),
             "resize_policy": "physical", "selection_transport": "XTest mouse -> PRIMARY -> OSC52",
             "font": "DejaVu Sans Mono 12", "trim_selection": False,
+            "allow_paste_controls": True,
             "provenance": "fresh native recapture; historical scratch oracle files are not committed",
         },
         "fragmentation": fragmentation,
@@ -287,7 +312,7 @@ def main():
     parser.add_argument("--xterm", default="xterm")
     parser.add_argument("--fragmentation", choices=("whole", "byte"), default="whole")
     parser.add_argument("--self-test", type=Path, metavar="OUTPUT",
-                        help="validate selection coordinates using independent literal ASCII controls")
+                        help="validate coordinates and raw UTF-8 transport using independent literal controls")
     parser.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.self_test:
@@ -298,6 +323,8 @@ def main():
             ("reverse-half-open", "ABCDEFGH", [0, 4], [0, 1], "BCD"),
             ("hard-newline", "AB\r\nCD", [0, 0], [1, 2], "AB\nCD"),
             ("literal-interior-spaces", "AB  Z", [0, 0], [0, 5], "AB  Z"),
+            ("wide-utf8-transport", "A界B", [0, 0], [0, 4], "A界B"),
+            ("uncomposed-marks-transport", "Aq\u0301\u0308B", [0, 1], [0, 2], "q\u0301\u0308"),
         ]
         corpus = {"schema_version": 1, "cases": [
             {"id": name, "categories": ["oracle-control"], "rows": 4, "cols": 8,
