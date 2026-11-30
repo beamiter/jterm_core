@@ -44,6 +44,16 @@
 
 首轮 CI 暴露了采集链路的两个实际问题：OSC52 默认控制过滤破坏部分 UTF-8 continuation bytes；新版 Cargo 的产物布局使手写 `rustc -L` 链接失败。修正分别为仅在独立 oracle 进程开启 `allowPasteControls` 并增加 Unicode 校准，以及让 Cargo 编译私有 probe example、从 `compiler-artifact` 取得可执行路径。第二轮真实 CI 已验证修正。原始复制字节在 UTF-8 解码前保存，采集失败不会被判为通过。
 
+### 发布后的采集稳定性复验
+
+发布后的 [run 46357186187](https://github.com/beamiter/jterm_core/actions/runs/46357186187) 在 byte 模式的 `growth-wide`、`alternate-1049-restore` 各出现三次完全无回复的 OSC52 查询，门禁正确失败。旧回执没有 X11 owner 信息，不能断言唯一竞态根因。原失败 artifact 与两个错误均保存在 `oracle-post-publish-failure.zip`、`oracle-stability.json`。
+
+采集器随后改为同样 XTest 选区之后的直接 `XConvertSelection(UTF8_STRING)`：检查窗口映射与实际像素尺寸、PRIMARY owner 属于当前 xterm 窗口树、转换前后 owner 一致，并只接受完整 format-8 UTF8_STRING。一次 conversion，没有重选、case 重放或读取 fallback。原 PTY/CPR 输入同步方法保留。
+
+该修正已由 [最终真实 CI run 46358640468](https://github.com/beamiter/jterm_core/actions/runs/46358640468) 验证：**82 项工具测试、6 项校准、98 条原生 oracle 采集全部通过；新旧 transport 的 98 条复制字节、CPR、geometry 与 selection 全部精确相等。** 469 个 artifact 文件 hash 和 98 条 owner/property trace 已逐项核对，原两条失败场景也完整通过。此证据确认本次完整采集与语料等价性，不声称未来绝不会发生波动。
+
+最终 CI 使用 `--native skip --gate capture`，其 196 条 native 比较明确为 blocked。下文完整 before/after 矩阵另外合入原应用真实构建与回放的 196 条 native 观察，因而其中没有 blocked。采集成功与产品语义验收分别保留。
+
 ## 生产结果：每终端 49 个独立场景
 
 | 终端 | 修复前 pass / mismatch / policy | 修复后 pass / mismatch / policy | 改善 | 回归 |
@@ -98,7 +108,7 @@ Aether 还包括：宽字提前换行的 margin gap 多复制空格，primary �
 
 | 检查 | 实际结果 | 范围 |
 | --- | --- | --- |
-| harness 完整性与负向测试 | **64 通过** | 含 15 项 native 回执篡改测试 |
+| harness 完整性与负向测试 | **初次 64；最终 82 通过** | 含 15 项 native 回执篡改、12 项 X11 协议、6 项 transport 等价门禁测试 |
 | `width_growth_copy` + `fresh_alternate_lr_copy` | **12 + 4 通过** | 原 core 定向回归 |
 | Aether 现有 Node 测试 | **96 通过** | 生产 JS 相关套件 |
 | Ember 原应用 locked 构建 | **成功，573.935 秒** | 注入一个 `cfg(test)` probe，准确运行一个测试 |
@@ -107,6 +117,10 @@ Aether 还包括：宽字提前换行的 margin gap 多复制空格，primary �
 | Anvil pin 测试 | **19 通过** | 加 host/process checks、两份完整 locked metadata |
 | Forge pin / mission contract 测试 | **22 + 62 通过** | 加 host/process checks、两份完整 locked metadata |
 | 完整语义门禁 | **退出 1，未通过** | 已知差异如实保留 |
+
+发布后，Anvil 和 Forge 的 Nix package jobs 均实际成功，Forge Flatpak 的源清单校验、构建、本地安装与 X11/Wayland 启动 smoke test 也成功。它们验证打包路径，并未执行统一 49-case GUI 选区语料。
+
+仓库其他 CI 仍有既有失败：Anvil 的 ShellCheck SC1091 和 WorkflowArg 测试编译错误；Forge 的 PTY 提取测试 API 不匹配及 Clippy 诊断。已读取升级前后 job 日志并确认错误与相关源码相同，未混入无关修复。准确旧/新 run/job 身份和成功项见 `post-publish-checks.json`。
 
 该工作环境无法创建 Xvfb 所需的 socket；一次提权请求被自动审批拒绝，因此真实 X11 oracle 在 GitHub Actions 运行。没有把本地的 display 阻塞改写成通过。
 
@@ -117,10 +131,12 @@ GTK adapter 原样编译所选 revision 的私有生产复制函数；Aether 动
 - `acceptance.json`：机械生成的按终端汇总、逐项改善与剩余原始差异。
 - `matrix-before.json`、`matrix-after.json`：完整 784 行机器矩阵与来源审计。
 - `oracle-ci-artifact.zip`：原样下载的 CI artifact，含 6 项校准、98 条 per-case 输入/原始 OSC52 回执、日志和原 artifact 哈希清单。
+- `oracle-primary-artifact.zip`、`primary-ci-verification.json`、`oracle-transport-equivalence.json`：最终直接 PRIMARY 采集、469 个原始文件、98 条旧/新严格等价验证。
+- `oracle-post-publish-failure.zip`、`oracle-stability.json`：保留的中间采集失败及最终修正验证，失败没有被删除或改为 pass。
 - `native-host-evidence.tar.gz`：完整两次原生构建日志、四份主语料回放报告、二进制/输入哈希、额外控制与原始观察。
 - `semantic-observations.tar.gz`：before/after 的 engine frames、生产复制观察、closure、构建日志及矩阵；不包含可重新构建的 target 目录。
 - `repin-validation.tar.gz`：生产 pin、锁文件、NAR、bundle、mission 验证日志、patch 与发布后来源核对。
-- `checks/`、`provenance.json`、`tool-integrity-review.json`、`manifest.json`：测试日志、源码 tree 等价性、审查结论与文件完整性。
+- `checks/`、`provenance.json`、`tool-integrity-review.json`、`post-publish-checks.json`、`manifest.json`：测试日志、源码 tree 等价性、审查结论、发布后检查与文件完整性。历史工具身份固定到 `1a2d264`；PRIMARY 修正固定到 `d037d0c`。
 
 在固定输入的六个仓库旁运行完整语义验收：
 

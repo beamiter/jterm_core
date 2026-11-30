@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "status": "verified",
+  "commit": "d037d0c7052605d60099ded55f976bac86b2ac49",
+  "run_id": 46358640468,
+  "job_id": 141648504394,
+  "artifact_id": 15349067518,
+  "run_url": "https://github.com/beamiter/jterm_core/actions/runs/46358640468",
+  "artifact_sha256": "0fb2b440e4fd1a639e94acdcb429f6e698bbe7350b4e44ac1b452658136dac36",
+  "artifact_bytes": 322237,
+  "job_log_sha256": "f43deee064379f2f97ddf2dedc8b9861d9f2c219d12eeeef324c78cd24ecbc57",
+  "harness_tests": 82,
+  "controls": {
+    "count": 6,
+    "failed": []
+  },
+  "oracle_observations": {
+    "whole": 49,
+    "byte": 49
+  },
+  "oracle_report_sha256": {
+    "whole": "16964b0c7fee8e61f9bba107fa8940c289655a4e2101c362d6980323e198105c",
+    "byte": "051277f1568c275c41ff1e771a5e04966a535ea88c7b0ddf814dee8d4e8bc809"
+  },
+  "x11_checks": {
+    "manifest_files_verified": 469,
+    "current_owner_confirmed": 98,
+    "owner_unchanged_after_conversion": 98,
+    "viewable_final_geometry": 98,
+    "complete_utf8_string_format8": 98,
+    "property_raw_hex_matches_copy_hex": 98
+  },
+  "transport_equivalence": {
+    "status": "pass",
+    "summary": {
+      "pass": 98
+    },
+    "sha256": "b056ce45e1d84bff9f84554c4b6d946ef048892a363dae17e7273211be626531"
+  },
+  "matrix": {
+    "case_count": 49,
+    "summary": {
+      "pass": 476,
+      "mismatch": 88,
+      "policy_difference": 24,
+      "blocked": 196
+    },
+    "oracle_complete": true,
+    "adapters_complete": true,
+    "fragmentation_complete": true,
+    "all_frontends_accepted": false,
+    "ci_gate": "capture"
+  },
+  "scope": "One fresh native xterm398 CI execution with 98 exact matches to the retained successful OSC52 receipts. This establishes corpus transport equivalence and complete capture for this run, not a proof of absence of future flakes or GUI/product semantic acceptance.",
+  "old_failure": {
+    "run_id": 46357186187,
+    "artifact_sha256": "0ec3622c6dc49fa6483dc0da9fdae3c98283c9283eda22c7ce0e8ad59ce32db0",
+    "cases": [
+      "growth-wide",
+      "alternate-1049-restore"
+    ],
+    "fragmentation": "byte",
+    "observed_error": "Three OSC52 queries per case returned no reply bytes; precise cause unavailable in old receipts. No expected bytes or normalization changed."
+  }
+}

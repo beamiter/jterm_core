@@ -55,14 +55,29 @@
   },
   "diagnosis": "Two empty OSC52 responses exhausted all three read-only query attempts. Old receipts did not record X11 owner details, so they do not establish a unique race cause. No terminal copy expectation was changed.",
   "repair_validation": {
-    "status": "pending_live_ci",
-    "planned_check": "fresh PRIMARY UTF8_STRING bytes, CPR, geometry and selection must equal all 98 retained complete xterm398 receipts",
+    "status": "passed_live_ci",
     "unit_tests_passed": 82,
     "source_sha256": {
       "xterm_oracle.py": "62e0dd8aed6494dbb89b544ab85ca4161a30d7f42aae32add2dca39a0170e00d",
       "verify_oracle_transport.py": "755a4856adec3846de3e866d597cc937c484c699fdfacc25461a96a399315032",
       "test_xterm_transport.py": "92fb12bc3a5133cd45dba0e26ec379450471dbb44548b390684b4d8455dd70fc",
       "test_oracle_transport.py": "21b9219387d3ee2c531b42bd79b6ef426f567a3473e79a94219b1f6f38a66628"
-    }
+    },
+    "commit": "d037d0c7052605d60099ded55f976bac86b2ac49",
+    "run_id": 46358640468,
+    "job_id": 141648504394,
+    "url": "https://github.com/beamiter/jterm_core/actions/runs/46358640468",
+    "artifact_id": 15349067518,
+    "artifact_file": "oracle-primary-artifact.zip",
+    "artifact_sha256": "0fb2b440e4fd1a639e94acdcb429f6e698bbe7350b4e44ac1b452658136dac36",
+    "harness_tests_passed": 82,
+    "controls_passed": 6,
+    "complete_oracle_records": 98,
+    "exact_transport_equivalence_records": 98,
+    "selection_transport": "XTest mouse -> PRIMARY -> XConvertSelection(UTF8_STRING)",
+    "owner_and_property_traces_verified": 98,
+    "verification_file": "primary-ci-verification.json",
+    "equivalence_file": "oracle-transport-equivalence.json",
+    "scope": "This fresh complete capture matches all retained receipts; it does not claim full product semantic or GUI acceptance or absence of all future flakes"
   }
 }

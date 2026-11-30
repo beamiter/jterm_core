@@ -1,0 +1,618 @@
+{
+  "schema_version": 1,
+  "status": "pass",
+  "results": [
+    {
+      "case": "growth-untouched",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "growth-explicit-spaces",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "growth-wide",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "growth-ech-partial",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "growth-ech-edge",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "growth-ech-overflow",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "growth-erase-old",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "growth-erase-rectangle",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "growth-fill-space",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "growth-insert",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "growth-delete",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "growth-el0",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "growth-ed0",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "growth-clear-anchor",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "growth-protected-tail",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "growth-selective-trailing",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "legacy-47-colored-el0",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "legacy-1047-colored-el0",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "legacy-1049-colored-el0",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "lr-untouched",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "lr-literal-one",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "lr-literal-two",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "lr-ech-partial",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "lr-ech-edge",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "lr-erase-rectangle",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "lr-el0",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "erase-el0-hard-break",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "erase-ech-hard-break",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "erase-wide-lead",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "erase-wide-continuation",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "alternate-1049-restore",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "alternate-47-reuse",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "alternate-1049-reentry-clears",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "alternate-height-grow",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "wide-basic",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "wide-selection",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "wide-margin-gap",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "combining-basic",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "combining-multiple",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "combining-wide",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "combining-after-wrap",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "selection-forward",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "selection-reverse",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "selection-hard-newline",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "selection-explicit-soft-spaces",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "selection-suffix-only",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "resize-primary-grow",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "resize-primary-roundtrip",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "resize-wide-roundtrip",
+      "fragmentation": "whole",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "growth-untouched",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "growth-explicit-spaces",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "growth-wide",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "growth-ech-partial",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "growth-ech-edge",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "growth-ech-overflow",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "growth-erase-old",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "growth-erase-rectangle",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "growth-fill-space",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "growth-insert",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "growth-delete",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "growth-el0",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "growth-ed0",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "growth-clear-anchor",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "growth-protected-tail",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "growth-selective-trailing",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "legacy-47-colored-el0",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "legacy-1047-colored-el0",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "legacy-1049-colored-el0",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "lr-untouched",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "lr-literal-one",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "lr-literal-two",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "lr-ech-partial",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "lr-ech-edge",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "lr-erase-rectangle",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "lr-el0",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "erase-el0-hard-break",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "erase-ech-hard-break",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "erase-wide-lead",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "erase-wide-continuation",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "alternate-1049-restore",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "alternate-47-reuse",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "alternate-1049-reentry-clears",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "alternate-height-grow",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "wide-basic",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "wide-selection",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "wide-margin-gap",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "combining-basic",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "combining-multiple",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "combining-wide",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "combining-after-wrap",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "selection-forward",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "selection-reverse",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "selection-hard-newline",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "selection-explicit-soft-spaces",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "selection-suffix-only",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "resize-primary-grow",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "resize-primary-roundtrip",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    },
+    {
+      "case": "resize-wide-roundtrip",
+      "fragmentation": "byte",
+      "status": "pass",
+      "differences": {}
+    }
+  ],
+  "scope": "reference-transport equivalence only; not product compatibility",
+  "checked_fields": [
+    "copy_hex",
+    "cpr",
+    "geometry",
+    "selection"
+  ],
+  "normalization": "none",
+  "baseline_archive_sha256": "b5bd22255285fe04d601b6a646c8f4771b1e6773f15eb7dcfe42171dc0618fc4",
+  "transports": {
+    "whole": {
+      "retained": "XTest mouse -> PRIMARY -> OSC52",
+      "fresh": "XTest mouse -> PRIMARY -> XConvertSelection(UTF8_STRING)",
+      "fresh_report_sha256": "16964b0c7fee8e61f9bba107fa8940c289655a4e2101c362d6980323e198105c"
+    },
+    "byte": {
+      "retained": "XTest mouse -> PRIMARY -> OSC52",
+      "fresh": "XTest mouse -> PRIMARY -> XConvertSelection(UTF8_STRING)",
+      "fresh_report_sha256": "051277f1568c275c41ff1e771a5e04966a535ea88c7b0ddf814dee8d4e8bc809"
+    }
+  },
+  "summary": {
+    "pass": 98
+  }
+}

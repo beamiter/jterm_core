@@ -18,6 +18,14 @@
       "sha256": "341c87fc9a4a04f5da60af6086c8d4b47e8292043618ee0ceec30586b9473f39",
       "bytes": 9048
     },
+    "checks/oracle-transport-tests.log": {
+      "sha256": "d3523bd6c09c5324fedd6aca68745fe61a5907de2f9337366bd940c1d4231805",
+      "bytes": 11622
+    },
+    "checks/primary-ci-job.log": {
+      "sha256": "f43deee064379f2f97ddf2dedc8b9861d9f2c219d12eeeef324c78cd24ecbc57",
+      "bytes": 175381
+    },
     "matrix-after.json": {
       "sha256": "ec7f415a39227dd6b4dd8b9ea66bbeae6754c710e98166a3897baddf196826ee",
       "bytes": 833571
@@ -38,6 +46,30 @@
       "sha256": "b5bd22255285fe04d601b6a646c8f4771b1e6773f15eb7dcfe42171dc0618fc4",
       "bytes": 285888
     },
+    "oracle-post-publish-failure.zip": {
+      "sha256": "0ec3622c6dc49fa6483dc0da9fdae3c98283c9283eda22c7ce0e8ad59ce32db0",
+      "bytes": 287530
+    },
+    "oracle-primary-artifact.zip": {
+      "sha256": "0fb2b440e4fd1a639e94acdcb429f6e698bbe7350b4e44ac1b452658136dac36",
+      "bytes": 322237
+    },
+    "oracle-stability.json": {
+      "sha256": "e1a70e63e6cde956b1a6cf7577ae4b1ffb013d87cc0b6c1a01914404aa610f56",
+      "bytes": 3539
+    },
+    "oracle-transport-equivalence.json": {
+      "sha256": "b056ce45e1d84bff9f84554c4b6d946ef048892a363dae17e7273211be626531",
+      "bytes": 13466
+    },
+    "post-publish-checks.json": {
+      "sha256": "27219b6df1f4278dbd6a5d88a1f3b637f854ef12957e5367334adb672a9e2ac9",
+      "bytes": 3778
+    },
+    "primary-ci-verification.json": {
+      "sha256": "fc5d8e9aca0350494d67d3998bfa13fd7843a1c9a61cbad47963cf4f8f9780f3",
+      "bytes": 2242
+    },
     "provenance.json": {
       "sha256": "31af215282cb1273318ec8454a646ff0d50323855e8dc45a18581f3381d4f172",
       "bytes": 1707
@@ -55,20 +87,8 @@
       "bytes": 5746
     },
     "validation.md": {
-      "sha256": "f7901cbc48dc666e20383d0922d1e5c6d9b4e72dcbb2f5ada7663c89d2ff55c0",
-      "bytes": 12076
-    },
-    "oracle-post-publish-failure.zip": {
-      "sha256": "0ec3622c6dc49fa6483dc0da9fdae3c98283c9283eda22c7ce0e8ad59ce32db0",
-      "bytes": 287530
-    },
-    "oracle-stability.json": {
-      "sha256": "b199953baecff19f49dbdf1a289e69c26d559cc55ec46d066d890b50e2988bc8",
-      "bytes": 2757
-    },
-    "checks/oracle-transport-tests.log": {
-      "sha256": "d3523bd6c09c5324fedd6aca68745fe61a5907de2f9337366bd940c1d4231805",
-      "bytes": 11622
+      "sha256": "c2356647e3d43a053fd3078c52f7fa69a4b5b6183723cf3f91ae34ef505598c4",
+      "bytes": 14777
     }
   },
   "tool_files_sha256": {

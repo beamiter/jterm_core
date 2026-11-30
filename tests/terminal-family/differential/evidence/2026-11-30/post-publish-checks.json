@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "scope": "independent packaging and existing workflow checks; not the unified 49-case GUI selection corpus",
+  "successful_jobs": [
+    {
+      "repository": "anvil",
+      "run_id": 46356004029,
+      "job_id": 141640125325,
+      "name": "Nix package / Evaluate and build flake checks",
+      "conclusion": "success",
+      "url": "https://github.com/beamiter/anvil/actions/runs/46356004029/job/141640125325"
+    },
+    {
+      "repository": "forge",
+      "run_id": 46356009055,
+      "job_id": 141640141921,
+      "name": "Flatpak source verification, build, local install, X11 and Wayland launch smoke test",
+      "conclusion": "success",
+      "url": "https://github.com/beamiter/forge/actions/runs/46356009055"
+    },
+    {
+      "repository": "forge",
+      "run_id": 46356009088,
+      "job_id": 141640142320,
+      "name": "Nix package",
+      "conclusion": "success",
+      "url": "https://github.com/beamiter/forge/actions/runs/46356009088/job/141640142320"
+    }
+  ],
+  "unchanged_baseline_failures": [
+    {
+      "repository": "anvil",
+      "name": "Security / Dependency and shell audit",
+      "old_run": 46338185147,
+      "old_job": 141583307738,
+      "new_run": 46356003992,
+      "new_job": 141640126166,
+      "old_commit": "338106efe83b745f4712b83e10ca2a1baa7175f8",
+      "new_commit": "660f80d9d3a60329da29e34ff3aaec986edd2ce8",
+      "same_error": "ShellCheck SC1091: private-gtk-runtime.sh was not specified as input",
+      "locations": [
+        "packaging/install-release.sh:153",
+        "scripts/package-release.sh:92"
+      ],
+      "baseline_logs_checked": true,
+      "new_logs_checked": true,
+      "relevant_source_and_workflow_blobs_unchanged": true
+    },
+    {
+      "repository": "anvil",
+      "name": "Native conversation layout / Compile application tests",
+      "old_run": 46338185138,
+      "old_job": 141583307702,
+      "new_run": 46356004015,
+      "new_job": 141640125427,
+      "old_commit": "338106efe83b745f4712b83e10ca2a1baa7175f8",
+      "new_commit": "660f80d9d3a60329da29e34ff3aaec986edd2ce8",
+      "same_error": "E0422: WorkflowArg missing in crate::workflows",
+      "locations": [
+        "src/dialogs/workflow.rs:698",
+        "src/dialogs/workflow.rs:703",
+        "src/dialogs/workflow.rs:708"
+      ],
+      "baseline_logs_checked": true,
+      "new_logs_checked": true,
+      "relevant_source_and_workflow_blobs_unchanged": true
+    },
+    {
+      "repository": "forge",
+      "name": "Rustfmt job / Check PTY resize errors against native Linux PTYs",
+      "old_run": 46338187923,
+      "old_job": 141583316744,
+      "new_run": 46356009088,
+      "new_job": 141640142413,
+      "old_commit": "2a879eaea7894bcce1adf1a6032a4850b4a932c3",
+      "new_commit": "79b81f2dc256e6a539f0b94f3ac14f5a3b6c8d36",
+      "same_error": "Extracted PTY test has E0599 missing resize_with_pixels and two E0061 missing pixels argument errors. Formatting step itself was skipped.",
+      "baseline_logs_checked": true,
+      "new_logs_checked": true,
+      "relevant_source_and_workflow_blobs_unchanged": true
+    },
+    {
+      "repository": "forge",
+      "name": "Clippy",
+      "old_run": 46338187923,
+      "old_job": 141583316783,
+      "new_run": 46356009088,
+      "new_job": 141640142425,
+      "old_commit": "2a879eaea7894bcce1adf1a6032a4850b4a932c3",
+      "new_commit": "79b81f2dc256e6a539f0b94f3ac14f5a3b6c8d36",
+      "same_error": "Same 13 diagnostics: deprecated Atomic::fetch_update, needless_borrow, two single_range_in_vec_init, question_mark, eight needless_return.",
+      "baseline_logs_checked": true,
+      "new_logs_checked": true,
+      "relevant_source_and_workflow_blobs_unchanged": true
+    }
+  ],
+  "actions": "No unrelated production or workflow fixes were applied."
+}
