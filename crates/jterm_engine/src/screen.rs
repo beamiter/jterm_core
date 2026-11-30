@@ -1481,6 +1481,7 @@ impl ScreenState {
         if self.use_alt_buffer {
             self.erase_screen();
             self.grid.row_wrapped.fill(false);
+            self.grid.seed_fresh_alternate_copy_rows();
         }
     }
 
@@ -1601,6 +1602,12 @@ impl ScreenState {
             && self.pending_wrap
             && self.cursor_row - transfer_top < rows)
             .then(|| self.physical_cursor_column().min(cols - 1));
+        let retained_lr_copy_row = (self.is_hosted
+            && self.use_alt_buffer
+            && cols > old_cols
+            && self.horizontal_margins().end < old_cols
+            && retained_latch_column == Some(self.horizontal_margins().end - 1))
+        .then_some(self.cursor_row - transfer_top);
         let had_full_screen_region =
             self.scroll_region_top == 0 && self.scroll_region_bottom >= old_rows.saturating_sub(1);
         let blank = self.create_blank_cell();
@@ -1620,6 +1627,9 @@ impl ScreenState {
         if self.is_hosted && self.use_alt_buffer && cols > old_cols {
             self.grid
                 .certify_width_growth_padding(old_cols, old_rows - transfer_top);
+        }
+        if let Some(row) = retained_lr_copy_row {
+            self.grid.publish_retained_lr_copy_row(row);
         }
         self.alt_grid.resize(rows, cols, hidden_blank);
         for id in self

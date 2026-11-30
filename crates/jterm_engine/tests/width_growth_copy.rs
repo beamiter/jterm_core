@@ -95,7 +95,7 @@ fn pre_growth_unknown_lr_tail_keeps_its_existing_copy_contract() {
     let mut terminal = Terminal::new(4, 8).unwrap();
     terminal.enable_grapheme_clusters();
     terminal
-        .feed("\x1b[?1049h\x1b[?69h\x1b[3;6s\x1b[1;3HAB界".as_bytes())
+        .feed("\x1b[?47h\x1b[?69h\x1b[3;6s\x1b[1;3HAB界".as_bytes())
         .unwrap();
     terminal.resize(4, 10).unwrap();
     terminal.feed(b"X").unwrap();
@@ -103,7 +103,7 @@ fn pre_growth_unknown_lr_tail_keeps_its_existing_copy_contract() {
         terminal.frame().unwrap().synthetic_copy_suffix_start(0),
         Some(8)
     );
-    // This stage certifies only new cols9–10. It does not infer whether old
+    // Mode47 did not actually clear this alternate, so only new cols9–10 are certified. It does not infer whether old
     // cols7–8 were undrawn or genuine spaces (xterm omits undrawn old tails).
     assert_eq!(retained_text(&terminal), "  AB界  X");
 }

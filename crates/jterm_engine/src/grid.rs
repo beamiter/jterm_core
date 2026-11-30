@@ -89,6 +89,7 @@ pub enum WrapMargin {
 #[derive(Clone, Debug)]
 struct CopyPadding {
     growth_start: usize,
+    copy_floor: usize,
     cells: Vec<bool>,
 }
 
@@ -101,6 +102,7 @@ pub(crate) struct PrintCheckpoint {
     margin_origin: MarginOrigin,
     resized_wrap: Option<usize>,
     copy_padding: Option<Arc<CopyPadding>>,
+    fresh_copy: bool,
 }
 
 pub(crate) struct WrapCheckpoint {
@@ -257,6 +259,7 @@ pub struct TerminalGrid {
     // Some(n) records a resized wrap source with n fully rewritten prefix cells.
     resized_wrap_boundaries: Vec<Option<usize>>,
     copy_padding: Vec<Option<Arc<CopyPadding>>>,
+    fresh_copy_rows: Vec<bool>,
     // Allocate the row table on first colored output, and allocate cells only
     // for rows with explicit decoration. The base cell stays 16 bytes.
     underline_colors: Vec<Option<Vec<Color>>>,
@@ -282,6 +285,7 @@ impl TerminalGrid {
             margin_origin: vec![MarginOrigin::VirginDefault; rows],
             resized_wrap_boundaries: Vec::new(),
             copy_padding: Vec::new(),
+            fresh_copy_rows: Vec::new(),
             underline_colors: Vec::new(),
             annotations: Vec::new(),
             capture_revision: 0,
@@ -381,6 +385,7 @@ impl TerminalGrid {
         self.last_row_change = self.capture_revision;
         self.margin_origin.fill(MarginOrigin::Unknown);
         self.copy_padding.clear();
+        self.fresh_copy_rows.clear();
         for rewritten in self.resized_wrap_boundaries.iter_mut().flatten() {
             *rewritten = 0;
         }
@@ -426,6 +431,7 @@ impl TerminalGrid {
     #[inline]
     pub fn get_mut(&mut self, row: usize, col: usize) -> &mut TerminalCell {
         self.mark_row_changed(row);
+        self.take_fresh_copy_row(row);
         self.clear_copy_padding(row, col..col + 1);
         if col == self.cols.saturating_sub(1) {
             self.margin_origin[row] = MarginOrigin::Unknown;
@@ -456,6 +462,7 @@ impl TerminalGrid {
         {
             return None;
         }
+        self.retire_fresh_copy_origin(row);
         self.mark_row_changed(row);
         self.annotations.resize_with(self.rows, || None);
         let line = self.annotations[row].get_or_insert_with(Arc::default);
@@ -470,6 +477,7 @@ impl TerminalGrid {
         column: usize,
         image: crate::terminal::ImageAnnotation,
     ) {
+        self.retire_fresh_copy_origin(row);
         self.mark_row_changed(row);
         self.annotations.resize_with(self.rows, || None);
         let line = self.annotations[row].get_or_insert_with(Arc::default);
@@ -536,6 +544,7 @@ impl TerminalGrid {
             margin_origin: self.margin_origin[row],
             resized_wrap: self.resized_wrap_boundaries.get(row).copied().flatten(),
             copy_padding: self.copy_padding.get(row).cloned().flatten(),
+            fresh_copy: self.fresh_copy_rows.get(row) == Some(&true),
         }
     }
 
@@ -555,6 +564,7 @@ impl TerminalGrid {
             *slot = checkpoint.annotations;
         }
         self.margin_origin[row] = checkpoint.margin_origin;
+        self.restore_fresh_copy_row(row, checkpoint.fresh_copy);
         if let Some(slot) = self.copy_padding.get_mut(row) {
             *slot = checkpoint.copy_padding;
         }
@@ -738,17 +748,96 @@ impl TerminalGrid {
         };
     }
 
+    // Only an actual Hosted alternate clear starts this certificate. Ordinary
+    // graphic writes retain it through their existing drawn-space cell flags;
+    // raw mutation retires it. No per-row masks are allocated on first paint.
+    pub(crate) fn seed_fresh_alternate_copy_rows(&mut self) {
+        self.fresh_copy_rows.resize(self.rows, true);
+        self.fresh_copy_rows.fill(true);
+    }
+
+    #[inline]
+    fn take_fresh_copy_row(&mut self, row: usize) -> bool {
+        self.fresh_copy_rows
+            .get_mut(row)
+            .is_some_and(|fresh| std::mem::take(fresh))
+    }
+
+    #[inline]
+    fn restore_fresh_copy_row(&mut self, row: usize, fresh: bool) {
+        if let Some(slot) = self.fresh_copy_rows.get_mut(row) {
+            *slot = fresh;
+        }
+    }
+
+    fn retire_fresh_copy_origin(&mut self, row: usize) {
+        self.take_fresh_copy_row(row);
+        if let Some(slot) = self.copy_padding.get_mut(row) {
+            if slot
+                .as_deref()
+                .is_some_and(|padding| padding.growth_start == 0)
+            {
+                *slot = None;
+                self.mark_row_changed(row);
+            }
+        }
+    }
+
+    fn materialize_fresh_copy_row(&mut self, row: usize) {
+        if !self.take_fresh_copy_row(row) {
+            return;
+        }
+        let cells = (0..self.cols)
+            .map(|column| !self.cell_drawn(row, column))
+            .collect();
+        self.copy_padding.resize(self.rows, None);
+        self.copy_padding[row] = Some(Arc::new(CopyPadding {
+            growth_start: 0,
+            copy_floor: self.cols,
+            cells,
+        }));
+    }
+
+    #[inline]
+    fn begin_fresh_graphic(&mut self, row: usize, columns: Range<usize>) -> bool {
+        if self.fresh_copy_rows.get(row) != Some(&true) {
+            return false;
+        }
+        // Wide-partner repair is not a literal write. Preserve it using the
+        // existing mask path instead of inferring occupancy from the repair.
+        if self.expanded_wide_span(row, columns.clone()) != columns {
+            self.materialize_fresh_copy_row(row);
+        }
+        self.take_fresh_copy_row(row)
+    }
+
+    pub(crate) fn publish_retained_lr_copy_row(&mut self, row: usize) {
+        let Some(Some(padding)) = self.copy_padding.get_mut(row) else {
+            return;
+        };
+        if padding.growth_start == 0 && padding.copy_floor != 0 {
+            Arc::make_mut(padding).copy_floor = 0;
+            self.mark_row_changed(row);
+        }
+    }
+
     /// Exclusive copy endpoint of a certified, newly allocated blank suffix.
     pub(crate) fn synthetic_copy_suffix_start(&self, row: usize) -> Option<usize> {
         if self.row_wrapped.get(row) != Some(&true) {
             return None;
         }
         let padding = self.copy_padding.get(row)?.as_deref()?;
+        // Dormant fresh-clear evidence cannot publish before the retained LR
+        // guard is armed. Avoid scanning its cell mask during ordinary frames.
+        if padding.copy_floor >= self.cols {
+            return None;
+        }
         let end = padding
             .cells
             .iter()
             .rposition(|&synthetic| !synthetic)
-            .map_or(0, |col| col + 1);
+            .map_or(0, |col| col + 1)
+            .max(padding.copy_floor);
         if end >= self.cols {
             return None;
         }
@@ -837,11 +926,13 @@ impl TerminalGrid {
             let slot = self.copy_padding[row].get_or_insert_with(|| {
                 Arc::new(CopyPadding {
                     growth_start: old_cols,
+                    copy_floor: old_cols,
                     cells: vec![false; self.cols],
                 })
             });
             let padding = Arc::make_mut(slot);
             padding.growth_start = padding.growth_start.min(old_cols);
+            padding.copy_floor = padding.copy_floor.min(old_cols);
             padding.cells[old_cols..].fill(true);
         }
     }
@@ -857,6 +948,7 @@ impl TerminalGrid {
         cols: std::ops::Range<usize>,
     ) -> &mut [TerminalCell] {
         self.mark_row_changed(row);
+        self.take_fresh_copy_row(row);
         self.clear_copy_padding(row, cols.clone());
         if cols.end == self.cols && !cols.is_empty() {
             self.margin_origin[row] = MarginOrigin::Unknown;
@@ -898,9 +990,12 @@ impl TerminalGrid {
         assert!(row < self.rows && bytes.len() <= self.cols.saturating_sub(col));
         let track_spaces = self.track_printed_spaces;
         debug_assert!(bytes.iter().all(|byte| (0x20..=0x7e).contains(byte)));
-        let (target, changed) =
+        let (target, changed, fresh) =
             self.narrow_overwrite_cells(row, col..col + bytes.len(), blank, policy);
         Self::write_ascii_cells::<false>(target, bytes, rendition, track_spaces, char::from);
+        if fresh {
+            self.restore_fresh_copy_row(row, true);
+        }
         changed
     }
 
@@ -916,13 +1011,16 @@ impl TerminalGrid {
         map: impl Fn(u8) -> char,
     ) -> Range<usize> {
         let track_spaces = self.track_printed_spaces;
-        let (target, changed) = self.narrow_overwrite_cells(
+        let (target, changed, fresh) = self.narrow_overwrite_cells(
             row,
             col..col + bytes.len(),
             blank,
             AsciiOverwritePolicy::SharedScreen,
         );
         Self::write_ascii_cells::<true>(target, bytes, rendition, track_spaces, map);
+        if fresh {
+            self.restore_fresh_copy_row(row, true);
+        }
         changed
     }
 
@@ -933,9 +1031,17 @@ impl TerminalGrid {
         columns: Range<usize>,
         blank: TerminalCell,
         policy: AsciiOverwritePolicy,
-    ) -> (&mut [TerminalCell], Range<usize>) {
-        self.record_resized_wrap_rewrite(row, columns.clone());
+    ) -> (&mut [TerminalCell], Range<usize>, bool) {
         let changed = self.expanded_wide_span(row, columns.clone());
+        let fresh = if self.fresh_copy_rows.get(row) == Some(&true) {
+            if changed != columns {
+                self.materialize_fresh_copy_row(row);
+            }
+            self.take_fresh_copy_row(row)
+        } else {
+            false
+        };
+        self.record_resized_wrap_rewrite(row, columns.clone());
         let target = match policy {
             AsciiOverwritePolicy::SharedScreen => {
                 if changed.start < columns.start {
@@ -976,7 +1082,7 @@ impl TerminalGrid {
                 self.row_cells_mut(row, col..end)
             }
         };
-        (target, changed)
+        (target, changed, fresh)
     }
 
     #[inline]
@@ -1050,9 +1156,12 @@ impl TerminalGrid {
         self.mark_drawn_space(&mut rendition);
         rendition.flags.set_wide(false);
         rendition.flags.set_wide_continuation(false);
-        let (target, changed) =
+        let (target, changed, fresh) =
             self.narrow_overwrite_cells(row, columns, blank, AsciiOverwritePolicy::SharedScreen);
         target.fill(rendition);
+        if fresh {
+            self.restore_fresh_copy_row(row, true);
+        }
         changed
     }
 
@@ -1083,6 +1192,7 @@ impl TerminalGrid {
         protection: WideContinuationProtection,
     ) {
         assert!(row < self.rows && col < self.cols && width > 0);
+        let fresh = self.begin_fresh_graphic(row, col..col.saturating_add(width).min(self.cols));
         self.repair_wide_edges(row, col..col.saturating_add(width), blank);
         self.mark_drawn_space(&mut rendition);
         rendition.flags.set_wide(width == 2);
@@ -1101,6 +1211,9 @@ impl TerminalGrid {
         }
         let painted = 1 + usize::from(width == 2 && col + 1 < self.cols);
         self.record_resized_wrap_rewrite(row, col..col + painted);
+        if fresh {
+            self.restore_fresh_copy_row(row, true);
+        }
     }
 
     pub(crate) fn archive_row(
@@ -1212,6 +1325,7 @@ impl TerminalGrid {
         mut cell: TerminalCell,
         underline: Color,
     ) {
+        let fresh = self.begin_fresh_graphic(row, columns.clone());
         if columns == (0..self.cols) {
             self.record_resized_wrap_rewrite(row, columns.clone());
         }
@@ -1227,6 +1341,9 @@ impl TerminalGrid {
         self.row_cells_mut(row, columns.clone()).fill(cell);
         self.erase_annotations(row, columns.clone());
         self.set_underline_color(row, columns, underline);
+        if fresh {
+            self.restore_fresh_copy_row(row, true);
+        }
     }
 
     pub(crate) fn apply_rectangular_rendition(
@@ -1236,6 +1353,7 @@ impl TerminalGrid {
         rectangle_extent: bool,
         rendition: RectangularRendition,
     ) -> Option<Range<usize>> {
+        self.retire_fresh_copy_origin(row);
         let base = row * self.cols;
         let mut changed: Option<Range<usize>> = None;
         for column in columns {
@@ -1350,6 +1468,8 @@ impl TerminalGrid {
             clear_annotations.is_some()
                 || self.rectangular_copy_fits(source_row, source.clone(), target_row, target_col)
         );
+        self.materialize_fresh_copy_row(source_row);
+        self.materialize_fresh_copy_row(target_row);
         let target = target_col..target_col + source.len();
         self.invalidate_resized_wrap_rewrite(target_row);
         let affected = self.expanded_wide_span(target_row, target.clone());
@@ -1467,6 +1587,8 @@ impl TerminalGrid {
         }
         let mut scratch = RectangularCopyScratch::default();
         let copy = |grid: &mut Self, source, target, scratch: &mut RectangularCopyScratch| {
+            grid.materialize_fresh_copy_row(source);
+            grid.materialize_fresh_copy_row(target);
             let copy_padding = grid.copy_padding.get(source).cloned().flatten();
             grid.copy_rectangular_row_impl(
                 source,
@@ -1481,11 +1603,13 @@ impl TerminalGrid {
                 let destination = grid.copy_padding[target].get_or_insert_with(|| {
                     Arc::new(CopyPadding {
                         growth_start: source.growth_start,
+                        copy_floor: source.copy_floor,
                         cells: vec![false; grid.cols],
                     })
                 });
                 let destination = Arc::make_mut(destination);
                 destination.growth_start = destination.growth_start.min(source.growth_start);
+                destination.copy_floor = destination.copy_floor.min(source.copy_floor);
                 destination.cells[columns.clone()].copy_from_slice(&source.cells[columns.clone()]);
             }
         };
@@ -1536,6 +1660,7 @@ impl TerminalGrid {
         {
             return None;
         }
+        self.materialize_fresh_copy_row(row);
         let count = count.min(columns.len());
         let copy_padding = self.shifted_copy_padding(row, columns.clone(), count, insert);
         let affected = self.expanded_wide_span(row, columns.clone());
@@ -1578,6 +1703,9 @@ impl TerminalGrid {
     }
 
     pub(crate) fn mark_tab_spaces(&mut self, row: usize, columns: std::ops::Range<usize>) {
+        if !columns.is_empty() {
+            self.retire_fresh_copy_origin(row);
+        }
         if !self.track_printed_spaces || columns.is_empty() {
             return;
         }
@@ -1598,6 +1726,9 @@ impl TerminalGrid {
         }
         if !self.resized_wrap_boundaries.is_empty() {
             self.resized_wrap_boundaries[rows.clone()].fill(None);
+        }
+        if !self.fresh_copy_rows.is_empty() {
+            self.fresh_copy_rows[rows.clone()].fill(false);
         }
         if !self.copy_padding.is_empty() {
             self.copy_padding[rows.clone()].fill(None);
@@ -1674,6 +1805,12 @@ impl TerminalGrid {
             match direction {
                 RegionDirection::Up => rows.rotate_left(count),
                 RegionDirection::Down => rows.rotate_right(count),
+            }
+        }
+        if count < height && !self.fresh_copy_rows.is_empty() {
+            match direction {
+                RegionDirection::Up => self.fresh_copy_rows[top..end].rotate_left(count),
+                RegionDirection::Down => self.fresh_copy_rows[top..end].rotate_right(count),
             }
         }
         if count < height && !self.copy_padding.is_empty() {
@@ -1760,6 +1897,7 @@ impl TerminalGrid {
         if row >= self.rows || col >= self.cols {
             return;
         }
+        self.materialize_fresh_copy_row(row);
         let copy_padding = self.shifted_copy_padding(row, col..self.cols, 1, true);
         self.invalidate_resized_wrap_rewrite(row);
         self.mark_row_changed(row);
@@ -1779,6 +1917,7 @@ impl TerminalGrid {
         if row >= self.rows || col >= self.cols {
             return;
         }
+        self.materialize_fresh_copy_row(row);
         let copy_padding = self.shifted_copy_padding(row, col..self.cols, 1, false);
         self.invalidate_resized_wrap_rewrite(row);
         self.mark_row_changed(row);
@@ -1873,6 +2012,7 @@ impl TerminalGrid {
         if row >= self.rows || count == 0 {
             return false;
         }
+        self.materialize_fresh_copy_row(row);
         match policy {
             WideCellEditPolicy::RepairSplitPairs => {
                 if self.get(row, col).flags.wide_continuation() {
@@ -1909,6 +2049,7 @@ impl TerminalGrid {
         if row >= self.rows || count == 0 {
             return false;
         }
+        self.materialize_fresh_copy_row(row);
         match policy {
             WideCellEditPolicy::RepairSplitPairs => {
                 self.repair_wide_edges(row, col..col + count, blank);
@@ -1928,6 +2069,19 @@ impl TerminalGrid {
         self.edit_annotations(row, |line| line.delete_columns(col, count));
         self.restore_copy_padding(row, copy_padding);
         true
+    }
+
+    // EL0 is admitted here only for a row with complete fresh-clear origin.
+    // Existing growth-only rows retain their previous, narrower policy.
+    pub(crate) fn recertify_fresh_line_erase(&mut self, row: usize, columns: Range<usize>) {
+        if self
+            .copy_padding
+            .get(row)
+            .and_then(Option::as_deref)
+            .is_some_and(|padding| padding.growth_start == 0)
+        {
+            self.recertify_grown_erased_suffix(row, columns);
+        }
     }
 
     // ECH through the physical right edge clears xterm's drawn occupancy.
@@ -1954,6 +2108,7 @@ impl TerminalGrid {
         if row >= self.rows || cols.start >= end {
             return;
         }
+        self.materialize_fresh_copy_row(row);
         if cols.start == 0 && end == self.cols {
             self.record_resized_wrap_rewrite(row, 0..end);
         }
@@ -2008,6 +2163,15 @@ impl TerminalGrid {
             self.scroll_origins_revision = 0;
         }
         let width_changed = self.cols != new_cols;
+        if width_changed {
+            for row in 0..self.rows {
+                self.materialize_fresh_copy_row(row);
+            }
+        }
+        if !self.fresh_copy_rows.is_empty() {
+            self.fresh_copy_rows.resize(new_rows, false);
+        }
+
         if !self.copy_padding.is_empty() {
             self.copy_padding.resize(new_rows, None);
             for padding in self.copy_padding.iter_mut().flatten() {
@@ -2161,6 +2325,7 @@ impl std::ops::IndexMut<usize> for TerminalGrid {
     fn index_mut(&mut self, row: usize) -> &mut [TerminalCell] {
         self.mark_row_changed(row);
         self.invalidate_resized_wrap_rewrite(row);
+        self.take_fresh_copy_row(row);
         self.clear_copy_padding(row, 0..self.cols);
         self.margin_origin[row] = MarginOrigin::Unknown;
         if let Some(colors) = self.underline_colors.get_mut(row) {
@@ -6400,5 +6565,67 @@ mod growth_copy_padding_tests {
         assert_eq!(grid.synthetic_copy_suffix_start(0), Some(8));
         grid.set_cluster_text(0, 8, " \u{301}");
         assert_eq!(grid.synthetic_copy_suffix_start(0), None);
+    }
+}
+
+#[cfg(test)]
+mod fresh_alternate_copy_tests {
+    use super::*;
+
+    #[test]
+    fn ordinary_first_paint_does_not_materialize_dormant_copy_masks() {
+        let mut grid = TerminalGrid::new(24, 80);
+        grid.seed_fresh_alternate_copy_rows();
+        for row in 0..24 {
+            grid.overwrite_ascii(
+                row,
+                0,
+                b"ordinary shell text  ",
+                TerminalCell::default(),
+                TerminalCell::default(),
+                AsciiOverwritePolicy::SharedScreen,
+            );
+        }
+        assert!(grid.copy_padding.is_empty());
+        assert!(grid.copy_suffixes().is_none());
+        assert!(grid.fresh_copy_rows.iter().all(|&fresh| fresh));
+    }
+
+    #[test]
+    fn raw_access_and_annotation_ambiguity_cannot_publish_old_tail_proof() {
+        for raw in [true, false] {
+            let mut grid = TerminalGrid::new(2, 8);
+            grid.seed_fresh_alternate_copy_rows();
+            if raw {
+                grid.get_mut(0, 0).character = 'A';
+            } else {
+                grid.set_cluster_text(0, 0, "A\u{301}");
+            }
+            grid.resize(2, 10, TerminalCell::default());
+            grid.certify_width_growth_padding(8, 2);
+            grid.publish_retained_lr_copy_row(0);
+            grid.row_wrapped[0] = true;
+            assert_eq!(grid.synthetic_copy_suffix_start(0), Some(8));
+        }
+    }
+
+    #[test]
+    fn dormant_and_materialized_checkpoint_state_rolls_back_without_publishing() {
+        let mut grid = TerminalGrid::new(2, 8);
+        grid.seed_fresh_alternate_copy_rows();
+        let checkpoint = grid.checkpoint_print(0, 0, 1, false);
+        grid.get_mut(0, 0).character = 'A';
+        grid.restore_print(0, checkpoint);
+        assert!(grid.fresh_copy_rows[0]);
+        assert!(grid.copy_padding.is_empty());
+        grid.erase_cells(0, 6..7, TerminalCell::default());
+        let checkpoint = grid.checkpoint_print(0, 0, 1, false);
+        grid.get_mut(0, 0).character = 'B';
+        grid.restore_print(0, checkpoint);
+        grid.resize(2, 10, TerminalCell::default());
+        grid.certify_width_growth_padding(8, 2);
+        grid.publish_retained_lr_copy_row(0);
+        grid.row_wrapped[0] = true;
+        assert_eq!(grid.synthetic_copy_suffix_start(0), Some(7));
     }
 }

@@ -3865,7 +3865,6 @@ impl Terminal {
         };
         let grid = &self.vt.screen.grid;
         let wrap_provenance = self.live_wrap_provenance();
-        let copy_suffixes = grid.copy_suffixes();
         let capture_row = |index| Row {
             cells: Arc::from(&grid[index][..]),
             wrapped: grid.row_wrapped[index],
@@ -3899,9 +3898,12 @@ impl Terminal {
                 && grid.captured_rows_unchanged_after(last_observation)
                 && same_wraps
                 && frame.wrap_provenance() == wrap_provenance
-                && frame.copy_suffixes() == copy_suffixes.as_deref()
         });
         if let Some(previous) = unchanged_paint {
+            // Padding writes/repairs invalidate row capture revisions; moves
+            // and resize invalidate identity/layout, and wrap bits were checked
+            // separately. Cursor-only captures can retain the old suffix Arc.
+            debug_assert_eq!(previous.copy_suffixes(), grid.copy_suffixes().as_deref());
             debug_assert!(previous.rows().iter().enumerate().all(|(row, old)| {
                 old.cells.as_ref() == &grid[row][..]
                     && grid
@@ -3928,6 +3930,7 @@ impl Terminal {
             *color_revision = self.color_revision;
             return Ok(frame);
         }
+        let copy_suffixes = grid.copy_suffixes();
         // A hosted frame is at most 128 rows. Compute the candidate rows
         // once, then visit just those rows for cells and both metadata tables.
         const _: () = assert!(MAX_ROWS <= u128::BITS as usize);
@@ -4409,5 +4412,36 @@ mod compact_archive_owner_tests {
                 .collect::<String>(),
             row[40..]
         );
+    }
+}
+
+#[cfg(test)]
+mod suffix_recapture_tests {
+    use super::*;
+    #[test]
+    fn cursor_recapture_retains_suffix_proof_but_identical_rewrite_refreshes_it() {
+        let mut terminal = Terminal::new(2, 8).unwrap();
+        terminal.feed(b"\x1b[?1049habcdefghi").unwrap();
+        terminal.resize(2, 10).unwrap();
+        let before = terminal.frame().unwrap();
+        assert_eq!(before.synthetic_copy_suffix_start(0), Some(8));
+        terminal.feed(b"\x1b[2;3H").unwrap();
+        let cursor = terminal.frame().unwrap();
+        assert_ne!(before.stamp(), cursor.stamp());
+        assert_eq!(cursor.cursor().col, 2);
+        assert_eq!(
+            cursor.copy_suffixes().unwrap().as_ptr(),
+            before.copy_suffixes().unwrap().as_ptr()
+        );
+        terminal.begin_revision(terminal.revision + 1);
+        // A row rewrite must update copy provenance even if it leaves the
+        // physical blank cell and its soft-wrap state unchanged.
+        let blank = *terminal.vt.screen.grid.get(0, 8);
+        *terminal.vt.screen.grid.get_mut(0, 8) = blank;
+        let rewritten = terminal.frame().unwrap();
+        assert_eq!(cursor.rows()[0].cells, rewritten.rows()[0].cells);
+        assert!(rewritten.rows()[0].wrapped);
+        assert_eq!(rewritten.synthetic_copy_suffix_start(0), Some(9));
+        assert_eq!(before.synthetic_copy_suffix_start(0), Some(8));
     }
 }
