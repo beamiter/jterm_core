@@ -6,6 +6,7 @@ on:
     paths:
       - .github/workflows/copy-differential.yml
       - tests/terminal-family/differential/**
+      - '!tests/terminal-family/differential/evidence/**'
       - tests/terminal-family/alternate/reference_probe.py
       - crates/jterm_engine/**
       - crates/jterm_gtk_view/**
@@ -14,6 +15,7 @@ on:
     paths:
       - .github/workflows/copy-differential.yml
       - tests/terminal-family/differential/**
+      - '!tests/terminal-family/differential/evidence/**'
       - tests/terminal-family/alternate/reference_probe.py
       - crates/jterm_engine/**
       - crates/jterm_gtk_view/**
@@ -106,6 +108,12 @@ jobs:
             --core "$GITHUB_WORKSPACE/family/jterm_core" \
             --output "$RUNNER_TEMP/copy-differential/suite" \
             --oracle live --native skip --gate capture
+      - name: Compare fresh oracle bytes with retained xterm398 evidence
+        run: |
+          python3 tests/terminal-family/differential/verify_oracle_transport.py \
+            --baseline-archive tests/terminal-family/differential/evidence/2026-11-30/oracle-ci-artifact.zip \
+            --candidate-dir "$RUNNER_TEMP/copy-differential/suite" \
+            --output "$RUNNER_TEMP/copy-differential/oracle-transport-equivalence.json"
       - name: Stage portable evidence
         if: always()
         run: |

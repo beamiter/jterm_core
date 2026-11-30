@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "description": "File integrity and exact capture/analysis tool identities; manifests and scope are not compatibility approval",
+  "description": "Original evidence file integrity and historical capture/analysis tool identities; later tool fixes do not rewrite earlier source attribution",
   "files": {
     "acceptance.json": {
       "sha256": "d2486e7ebd5c7b82b03a38664dd3b47b9bbe85908675a7d5daced9e80196d698",
@@ -57,6 +57,18 @@
     "validation.md": {
       "sha256": "f7901cbc48dc666e20383d0922d1e5c6d9b4e72dcbb2f5ada7663c89d2ff55c0",
       "bytes": 12076
+    },
+    "oracle-post-publish-failure.zip": {
+      "sha256": "0ec3622c6dc49fa6483dc0da9fdae3c98283c9283eda22c7ce0e8ad59ce32db0",
+      "bytes": 287530
+    },
+    "oracle-stability.json": {
+      "sha256": "b199953baecff19f49dbdf1a289e69c26d559cc55ec46d066d890b50e2988bc8",
+      "bytes": 2757
+    },
+    "checks/oracle-transport-tests.log": {
+      "sha256": "d3523bd6c09c5324fedd6aca68745fe61a5907de2f9337366bd940c1d4231805",
+      "bytes": 11622
     }
   },
   "tool_files_sha256": {
@@ -81,5 +93,6 @@
     "test_native_receipts.py": "76235b8488be3c62565b545eb3e49962dd393a0f8c765618bc31b7ca5ea444b7",
     "verify_evidence.py": "667990506a1cb2959645962be9aae7b643ce9738d9f5611bcf4cea0bc6fc0687",
     "xterm_oracle.py": "7af83cd3ffafcd27c419327ab1b4ffd079c43aa76a70da64633cfa17fd9fb9f2"
-  }
+  },
+  "tool_source_commit": "1a2d2643b21a31a69c76f2089892dbd6c2a53c8d"
 }

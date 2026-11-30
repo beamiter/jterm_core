@@ -6,6 +6,8 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
+import subprocess
 import tarfile
 import zipfile
 
@@ -34,10 +36,15 @@ def main():
         data = path.read_bytes()
         require(len(data) == spec["bytes"] and digest(data) == spec["sha256"], f"changed evidence: {name}")
     here = Path(__file__).resolve().parent
+    source_commit = manifest.get("tool_source_commit")
+    if source_commit is not None:
+        require(isinstance(source_commit, str) and re.fullmatch(r"[0-9a-f]{40}", source_commit), "expected full historical tool commit")
+        repository = Path(subprocess.check_output(["git", "-C", str(here), "rev-parse", "--show-toplevel"], text=True).strip())
     for name, expected in manifest["tool_files_sha256"].items():
         path = (here / name).resolve()
         require(path.is_relative_to(here), "unsafe tool path")
-        require(digest(path.read_bytes()) == expected, f"changed capture/analysis tool: {name}")
+        data = subprocess.check_output(["git", "-C", str(repository), "show", f"{source_commit}:{path.relative_to(repository)}"]) if source_commit else path.read_bytes()
+        require(digest(data) == expected, f"changed capture/analysis tool: {name}")
     before = (root / "matrix-before.json").read_bytes()
     after = (root / "matrix-after.json").read_bytes()
     summary = summarize(json.loads(before), json.loads(after))
@@ -61,6 +68,7 @@ def main():
         native_files = len(files)
     print(json.dumps({"status": "verified", "evidence_files": len(manifest["files"]),
         "original_ci_files": oracle_files, "native_receipt_files": native_files,
+        "tool_source_commit": source_commit,
         "semantics_accepted": summary["semantics_accepted"],
         "all_frontends_accepted": summary["all_frontends_accepted"]}))
 

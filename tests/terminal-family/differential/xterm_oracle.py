@@ -3,9 +3,9 @@
 
 Run on a disposable X display, for example ``xvfb-run -a python3
 xterm_oracle.py corpus.json /tmp/xterm-receipts``.  This uses the existing
-terminal-family/reference_probe CPR fence, real X11 mouse selection and OSC 52
-readback.  It never derives expected text from the engine under test and never
-trims or Unicode-normalizes the returned bytes.  The historical scratch
+terminal-family/reference_probe CPR fence, real X11 mouse selection and direct
+PRIMARY UTF8_STRING readback. It never derives expected text from the engine
+under test and never trims or Unicode-normalizes the returned bytes. The historical scratch
 ``*/oracle.json`` files named by engine regression comments are not in Git;
 these files are independently recaptured receipts, not copies of those files.
 
@@ -46,7 +46,6 @@ sys.path.insert(0, str(HERE.parent / "alternate"))
 from reference_probe import query_position  # noqa: E402
 
 
-OSC52 = re.compile(rb"\x1b\]52;[pc];([A-Za-z0-9+/=]*)(?:\x07|\x1b\\)")
 CHAR_SIZE = re.compile(rb"\x1b\[6;(\d+);(\d+)t")
 WINDOW_SIZE = re.compile(rb"\x1b\[8;(\d+);(\d+)t")
 BORDER = 2
@@ -74,17 +73,43 @@ def _read_reply(fd, request, pattern, timeout=4.0):
     raise RuntimeError(f"missing reply to {request!r}; partial={bytes(output)!r}")
 
 
-def _selection_reply(fd):
-    # Selection conversion is asynchronous in Xt. Retry only the read-only
-    # query; do not rerun or change the terminal case or mouse selection.
-    failures = []
-    for _ in range(3):
-        try:
-            match, reply = _read_reply(fd, b"\x1b]52;p;?\x07", OSC52)
-            return match, reply, failures
-        except RuntimeError as error:
-            failures.append(str(error))
-    raise RuntimeError("selection query failed after three attempts: " + repr(failures))
+class XWindowAttributes(ct.Structure):
+    _fields_ = [
+        (name, ct.c_int) for name in ("x", "y", "width", "height", "border_width", "depth")
+    ] + [
+        ("visual", ct.c_void_p), ("root", ct.c_ulong), ("window_class", ct.c_int),
+        ("bit_gravity", ct.c_int), ("win_gravity", ct.c_int), ("backing_store", ct.c_int),
+        ("backing_planes", ct.c_ulong), ("backing_pixel", ct.c_ulong),
+        ("save_under", ct.c_int), ("colormap", ct.c_ulong), ("map_installed", ct.c_int),
+        ("map_state", ct.c_int), ("all_event_masks", ct.c_long),
+        ("your_event_mask", ct.c_long), ("do_not_propagate_mask", ct.c_long),
+        ("override_redirect", ct.c_int), ("screen", ct.c_void_p),
+    ]
+
+
+class XSelectionEvent(ct.Structure):
+    _fields_ = [
+        ("type", ct.c_int), ("serial", ct.c_ulong), ("send_event", ct.c_int),
+        ("display", ct.c_void_p), ("requestor", ct.c_ulong), ("selection", ct.c_ulong),
+        ("target", ct.c_ulong), ("property", ct.c_ulong), ("time", ct.c_ulong),
+    ]
+
+
+class XEvent(ct.Union):
+    _fields_ = [("selection", XSelectionEvent), ("pad", ct.c_long * 24)]
+
+
+def _selection_bytes(status, actual_type, expected_type, actual_format, remaining, data):
+    """Accept only a complete UTF8_STRING property; no conversion or trimming."""
+    if status != 0 or actual_type != expected_type or actual_format != 8 or remaining:
+        raise RuntimeError(
+            f"invalid selection property: status={status}, type={actual_type}, "
+            f"expected={expected_type}, format={actual_format}, remaining={remaining}"
+        )
+    if len(data) > 1048576:
+        raise RuntimeError("selection property exceeds the 1 MiB capture limit")
+    data.decode("utf-8", errors="strict")
+    return data
 
 
 class MouseSelection:
@@ -105,12 +130,65 @@ class MouseSelection:
         self.x.XInternAtom.restype = ct.c_ulong
         self.x.XGetSelectionOwner.argtypes = [ct.c_void_p, ct.c_ulong]
         self.x.XGetSelectionOwner.restype = ct.c_ulong
+        self.x.XGetWindowAttributes.argtypes = [ct.c_void_p, ct.c_ulong, ct.POINTER(XWindowAttributes)]
+        self.x.XQueryTree.argtypes = [ct.c_void_p, ct.c_ulong, ct.POINTER(ct.c_ulong),
+                                    ct.POINTER(ct.c_ulong), ct.POINTER(ct.POINTER(ct.c_ulong)),
+                                    ct.POINTER(ct.c_uint)]
+        self.x.XFree.argtypes = [ct.c_void_p]
+        self.x.XCreateSimpleWindow.argtypes = [ct.c_void_p, ct.c_ulong, ct.c_int, ct.c_int,
+                                             ct.c_uint, ct.c_uint, ct.c_uint, ct.c_ulong, ct.c_ulong]
+        self.x.XCreateSimpleWindow.restype = ct.c_ulong
+        self.x.XDestroyWindow.argtypes = [ct.c_void_p, ct.c_ulong]
+        self.x.XConvertSelection.argtypes = [ct.c_void_p, ct.c_ulong, ct.c_ulong,
+                                            ct.c_ulong, ct.c_ulong, ct.c_ulong]
+        self.x.XCheckTypedWindowEvent.argtypes = [ct.c_void_p, ct.c_ulong, ct.c_int, ct.POINTER(XEvent)]
+        self.x.XGetWindowProperty.argtypes = [
+            ct.c_void_p, ct.c_ulong, ct.c_ulong, ct.c_long, ct.c_long, ct.c_int, ct.c_ulong,
+            ct.POINTER(ct.c_ulong), ct.POINTER(ct.c_int), ct.POINTER(ct.c_ulong),
+            ct.POINTER(ct.c_ulong), ct.POINTER(ct.POINTER(ct.c_ubyte)),
+        ]
         self.xt.XTestFakeButtonEvent.argtypes = [ct.c_void_p, ct.c_uint, ct.c_int, ct.c_ulong]
         self.display = self.x.XOpenDisplay(None)
         if not self.display:
             raise RuntimeError("cannot open the disposable X display")
         self.window = int(window)
         self.primary = self.x.XInternAtom(self.display, b"PRIMARY", False)
+        self.trace = {"window": self.window, "transport": "PRIMARY UTF8_STRING"}
+
+    def prepare(self, rows, cols, cell):
+        # PTY resize acknowledgement does not establish that the X window is
+        # viewable at the same dimensions. Wait for the actual server state.
+        deadline = time.monotonic() + 4
+        while True:
+            attributes = XWindowAttributes()
+            if not self.x.XGetWindowAttributes(self.display, self.window, ct.byref(attributes)):
+                raise RuntimeError("cannot read xterm window attributes")
+            self.trace["window_geometry"] = {"width": attributes.width, "height": attributes.height,
+                                             "map_state": attributes.map_state}
+            if (attributes.map_state == 2 and attributes.width == cols * cell[1] + 2 * BORDER
+                    and attributes.height == rows * cell[0] + 2 * BORDER):
+                break
+            if time.monotonic() >= deadline:
+                raise RuntimeError("xterm window did not become viewable at the requested geometry")
+            time.sleep(0.005)
+        descendants, pending = set(), [self.window]
+        while pending:
+            window = pending.pop()
+            if window in descendants:
+                continue
+            descendants.add(window)
+            root, parent = ct.c_ulong(), ct.c_ulong()
+            children, count = ct.POINTER(ct.c_ulong)(), ct.c_uint()
+            if not self.x.XQueryTree(self.display, window, ct.byref(root), ct.byref(parent),
+                                     ct.byref(children), ct.byref(count)):
+                raise RuntimeError("cannot read xterm window tree")
+            try:
+                pending.extend(children[index] for index in range(count.value))
+            finally:
+                if children:
+                    self.x.XFree(children)
+        self.windows = descendants
+        self.trace["window_tree"] = sorted(descendants)
 
     def close(self):
         if self.display:
@@ -128,19 +206,92 @@ class MouseSelection:
             BORDER + row * height + height // 2,
         )
         self.x.XSync(self.display, False)
+        self.trace.setdefault("mouse_points", []).append({"cell": list(point), "pixel": [
+            BORDER + column * width + min(1, width - 1), BORDER + row * height + height // 2,
+        ]})
+
+    def _wait_owner(self):
+        deadline = time.monotonic() + 4
+        self.trace["owner_transitions"] = []
+        while True:
+            owner = self.x.XGetSelectionOwner(self.display, self.primary)
+            transitions = self.trace["owner_transitions"]
+            if not transitions or transitions[-1] != owner:
+                transitions.append(owner)
+            if owner in self.windows:
+                self.trace["selection_owner"] = owner
+                return owner
+            if time.monotonic() >= deadline:
+                raise RuntimeError("PRIMARY owner is not a window of the current xterm")
+            time.sleep(0.005)
 
     def select(self, start, end, cell):
         self.move(start, cell)
-        self.xt.XTestFakeButtonEvent(self.display, 1, True, 0)
+        if not self.xt.XTestFakeButtonEvent(self.display, 1, True, 0):
+            raise RuntimeError("XTest rejected button press")
         self.x.XSync(self.display, False)
         self.move(end, cell)
-        self.xt.XTestFakeButtonEvent(self.display, 1, False, 0)
+        if not self.xt.XTestFakeButtonEvent(self.display, 1, False, 0):
+            raise RuntimeError("XTest rejected button release")
         self.x.XSync(self.display, False)
-        deadline = time.monotonic() + 4
-        while not self.x.XGetSelectionOwner(self.display, self.primary):
-            if time.monotonic() > deadline:
-                raise RuntimeError("xterm did not acquire PRIMARY for the requested selection")
-            time.sleep(0.005)
+        self._wait_owner()
+
+    def read_selection(self):
+        # Read the selection through its native X11 protocol. OSC52 uses a
+        # separate PTY/paste path, which returned no bytes for two observations
+        # in CI run 46357186187 even after three unchanged read-only queries.
+        # This makes one conversion request, never reselects or replays a case.
+        target = self.x.XInternAtom(self.display, b"UTF8_STRING", False)
+        property_atom = self.x.XInternAtom(self.display, b"JTERM_DIFFERENTIAL_PRIMARY", False)
+        requestor = self.x.XCreateSimpleWindow(self.display, self.window, 0, 0, 1, 1, 0, 0, 0)
+        if not requestor:
+            raise RuntimeError("cannot create selection requestor")
+        try:
+            self.x.XConvertSelection(self.display, self.primary, target, property_atom, requestor, 0)
+            self.x.XSync(self.display, False)
+            deadline, event = time.monotonic() + 4, XEvent()
+            while not self.x.XCheckTypedWindowEvent(self.display, requestor, 31, ct.byref(event)):
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("missing PRIMARY SelectionNotify")
+                time.sleep(0.005)
+            notify = event.selection
+            self.trace["selection_notify"] = {key: int(getattr(notify, key))
+                for key in ("requestor", "selection", "target", "property", "time")}
+            if (notify.requestor != requestor or notify.selection != self.primary or
+                    notify.target != target or notify.property != property_atom):
+                raise RuntimeError("PRIMARY conversion was rejected or returned an unrelated notification")
+            actual_type, actual_format = ct.c_ulong(), ct.c_int()
+            size, remaining, data = ct.c_ulong(), ct.c_ulong(), ct.POINTER(ct.c_ubyte)()
+            status = self.x.XGetWindowProperty(
+                self.display, requestor, property_atom, 0, 262144, True, 0,
+                ct.byref(actual_type), ct.byref(actual_format), ct.byref(size),
+                ct.byref(remaining), ct.byref(data),
+            )
+            try:
+                self.trace["property"] = {"status": status, "type": actual_type.value,
+                                           "expected_type": target, "format": actual_format.value,
+                                           "length": size.value, "remaining": remaining.value}
+                # INCR or a partial/non-byte property cannot be interpreted as
+                # UTF-8. Reject before dereferencing its representation.
+                _selection_bytes(status, actual_type.value, target,
+                                 actual_format.value, remaining.value, b"")
+                if size.value > 1048576:
+                    raise RuntimeError("selection property exceeds the 1 MiB capture limit")
+                if size.value and not data:
+                    raise RuntimeError("selection property has length but no data")
+                copied = ct.string_at(data, size.value) if data else b""
+                self.trace["property"]["raw_hex"] = copied.hex()
+                owner = self.x.XGetSelectionOwner(self.display, self.primary)
+                self.trace["selection_owner_after_read"] = owner
+                if owner != self.trace["selection_owner"]:
+                    raise RuntimeError("PRIMARY owner changed during the selection conversion")
+                return _selection_bytes(status, actual_type.value, target,
+                                        actual_format.value, remaining.value, copied)
+            finally:
+                if data:
+                    self.x.XFree(data)
+        finally:
+            self.x.XDestroyWindow(self.display, requestor)
 
 
 def _child(case_path, result_path, fragmentation):
@@ -187,8 +338,12 @@ def _child(case_path, result_path, fragmentation):
                         raise ValueError(f"unsupported operation: {operation!r}")
                 cpr = query_position(fd)
                 cols, rows = os.get_terminal_size(fd)
+                result.update(cpr=cpr, geometry={"rows": rows, "cols": cols}, resize_reports=dimensions,
+                              capture_phase="character-size")
                 match, char_reply = _read_reply(fd, b"\x1b[16t", CHAR_SIZE)
                 cell = [int(x) for x in match.groups()]
+                result.update(cell_pixels={"height": cell[0], "width": cell[1]},
+                              character_size_reply_hex=char_reply.hex())
                 if any(n <= 0 for n in cell):
                     raise RuntimeError(f"invalid character dimensions: {cell}")
                 selection = case["selection"]
@@ -198,20 +353,22 @@ def _child(case_path, result_path, fragmentation):
                     if not (len(point) == 2 and 0 <= point[0] < rows and 0 <= point[1] <= cols):
                         raise ValueError(f"selection outside final viewport: {point}, {rows}x{cols}")
                 mouse = MouseSelection(os.environ["WINDOWID"])
+                result["x11"] = mouse.trace
+                result["capture_phase"] = "window-ready"
+                mouse.prepare(rows, cols, cell)
+                result["capture_phase"] = "mouse-selection"
                 mouse.select(selection["start"], selection["end"], cell)
-                match, reply, retries = _selection_reply(fd)
-                copied = base64.b64decode(match.group(1), validate=True)
+                result["capture_phase"] = "primary-read"
+                copied = mouse.read_selection()
                 result.update(
                     copy_hex=copied.hex(),
-                    cpr=cpr, geometry={"rows": rows, "cols": cols},
-                    cell_pixels={"height": cell[0], "width": cell[1]},
-                    resize_reports=dimensions, osc52_reply_hex=reply.hex(),
-                    character_size_reply_hex=char_reply.hex(),
-                    selection_query_retries=retries,
+                    copy_base64=base64.b64encode(copied).decode("ascii"),
+                    copy_bytes=len(copied), selection_target="UTF8_STRING",
                 )
                 # Preserve raw bytes and the response even if UTF-8 validation
                 # fails. A decoding failure is an error, never replacement text.
                 result["copy_utf8"] = copied.decode("utf-8")
+                result["capture_phase"] = "complete"
                 result["status"] = "observed"
             finally:
                 if mouse:
@@ -254,11 +411,8 @@ def capture(corpus, output_dir, *, xterm="xterm", fragmentation="whole"):
             executable, "-geometry", f"{case['cols']}x{case['rows']}+0+0",
             "-bw", "0", "-b", str(BORDER), "-fa", "DejaVu Sans Mono", "-fs", "12", "-u8",
             "-xrm", "*allowWindowOps:true", "-xrm", "*trimSelection:false",
-            # xterm398 routes OSC52 reads through SelectionReceived and
-            # removeControls (button.c). Its paste filter can remove UTF-8
-            # continuation bytes 0x80..0x9f when utf8_inparse is not set. The
-            # disposable oracle needs the original selection bytes, not this
-            # secondary paste transformation. No user terminal is changed.
+            # Retain the same isolated-window resources as the earlier OSC52
+            # receipts. Direct UTF8_STRING capture does not enter its paste filter.
             "-xrm", "*allowPasteControls:true",
             "-xrm", "*selectToClipboard:false", "-xrm", "*titeInhibit:false",
             "-xrm", "*saveLines:0", "-xrm", "*scrollBar:false",
@@ -292,7 +446,9 @@ def capture(corpus, output_dir, *, xterm="xterm", fragmentation="whole"):
         "oracle": {
             "name": "xterm", "version": version,
             "binary_sha256": hashlib.sha256(Path(executable).read_bytes()).hexdigest(),
-            "resize_policy": "physical", "selection_transport": "XTest mouse -> PRIMARY -> OSC52",
+            "resize_policy": "physical",
+            "selection_transport": "XTest mouse -> PRIMARY -> XConvertSelection(UTF8_STRING)",
+            "selection_transport_revision": 2,
             "font": "DejaVu Sans Mono 12", "trim_selection": False,
             "allow_paste_controls": True,
             "provenance": "fresh native recapture; historical scratch oracle files are not committed",

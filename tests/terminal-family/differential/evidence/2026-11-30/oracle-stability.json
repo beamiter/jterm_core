@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "scope": "reference capture stability; not a new product semantic result",
+  "failed_run": {
+    "run_id": 46357186187,
+    "job_id": 141643914782,
+    "commit": "1a2d2643b21a31a69c76f2089892dbd6c2a53c8d",
+    "url": "https://github.com/beamiter/jterm_core/actions/runs/46357186187",
+    "artifact_id": 15348906095,
+    "artifact_file": "oracle-post-publish-failure.zip",
+    "artifact_sha256": "0ec3622c6dc49fa6483dc0da9fdae3c98283c9283eda22c7ce0e8ad59ce32db0",
+    "status": "failed_closed",
+    "controls_passed": 6,
+    "harness_tests_passed": 64,
+    "oracle_observed": 96,
+    "oracle_errors": 2,
+    "errors": [
+      {
+        "fragmentation": "byte",
+        "id": "growth-wide",
+        "status": "error",
+        "selection": {
+          "start": [
+            0,
+            0
+          ],
+          "end": [
+            1,
+            1
+          ]
+        },
+        "error": "RuntimeError: selection query failed after three attempts: [\"missing reply to b'\\\\x1b]52;p;?\\\\x07'; partial=b''\", \"missing reply to b'\\\\x1b]52;p;?\\\\x07'; partial=b''\", \"missing reply to b'\\\\x1b]52;p;?\\\\x07'; partial=b''\"]",
+        "process_exit": 0,
+        "receipt_directory": "002-growth-wide"
+      },
+      {
+        "fragmentation": "byte",
+        "id": "alternate-1049-restore",
+        "status": "error",
+        "selection": {
+          "start": [
+            0,
+            0
+          ],
+          "end": [
+            0,
+            4
+          ]
+        },
+        "error": "RuntimeError: selection query failed after three attempts: [\"missing reply to b'\\\\x1b]52;p;?\\\\x07'; partial=b''\", \"missing reply to b'\\\\x1b]52;p;?\\\\x07'; partial=b''\", \"missing reply to b'\\\\x1b]52;p;?\\\\x07'; partial=b''\"]",
+        "process_exit": 0,
+        "receipt_directory": "030-alternate-1049-restore"
+      }
+    ]
+  },
+  "diagnosis": "Two empty OSC52 responses exhausted all three read-only query attempts. Old receipts did not record X11 owner details, so they do not establish a unique race cause. No terminal copy expectation was changed.",
+  "repair_validation": {
+    "status": "pending_live_ci",
+    "planned_check": "fresh PRIMARY UTF8_STRING bytes, CPR, geometry and selection must equal all 98 retained complete xterm398 receipts",
+    "unit_tests_passed": 82,
+    "source_sha256": {
+      "xterm_oracle.py": "62e0dd8aed6494dbb89b544ab85ca4161a30d7f42aae32add2dca39a0170e00d",
+      "verify_oracle_transport.py": "755a4856adec3846de3e866d597cc937c484c699fdfacc25461a96a399315032",
+      "test_xterm_transport.py": "92fb12bc3a5133cd45dba0e26ec379450471dbb44548b390684b4d8455dd70fc",
+      "test_oracle_transport.py": "21b9219387d3ee2c531b42bd79b6ef426f567a3473e79a94219b1f6f38a66628"
+    }
+  }
+}

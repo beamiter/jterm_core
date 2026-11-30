@@ -64,7 +64,11 @@ python3 tests/terminal-family/differential/summarize.py \
 
 ## 原始 oracle 与选区协议
 
-`xterm_oracle.py` 复用既有 `alternate/reference_probe.py` 的 PTY/CPR 同步方法，每条 case 启动全新的 `XTerm(398)`，使用真实 XTest 鼠标选择，再由 OSC52 读取 PRIMARY。每条结果保存 `copy_hex`、原始 OSC52 reply、CPR、TCGETWINSZ/CSI18t、字符像素尺寸和进程状态。不会 trim、NFC 规范化或以被测 engine 输出生成期望。
+`xterm_oracle.py` 复用既有 `alternate/reference_probe.py` 的 PTY/CPR 同步方法，每条 case 启动全新的 `XTerm(398)`，使用真实 XTest 鼠标选择，再以 `XConvertSelection(UTF8_STRING)` 读取 PRIMARY。选择前检查真实窗口映射与像素几何，并确认 PRIMARY owner 属于当前 xterm 窗口树。每条结果保存 `copy_hex`、原始 X11 property、selection notification、owner、CPR、TCGETWINSZ/CSI18t、字符像素尺寸和进程状态。不会 trim、NFC 规范化或以被测 engine 输出生成期望。
+
+归档的首份完整 oracle 使用 OSC52。后续一次 CI 出现两条完全无回复的查询，原失败 artifact 也保留；当前直接 PRIMARY 读取避免该额外 PTY/paste 通路，不重选、不重放 case，也不回退到其他文字。CI 的 `verify_oracle_transport.py` 将新回执与保留的 98 条完整原件逐项比较复制字节、CPR、geometry 与 selection；变更 corpus 时必须重新审查匹配的独立参考证据。
+
+归档证据的工具哈希由 `manifest.json` 的 `tool_source_commit` 固定到当时源码；后续工具修正不会覆盖历史来源身份。`verify_evidence.py` 从相应 Git 提交核验这些哈希。
 
 原 `width_growth_copy.rs`、`fresh_alternate_lr_copy.rs` 注释提到的 scratch `oracle.json` 没有提交到仓库。本语料复用这些已记录的控制序列；新采集结果明确是重新运行 xterm 得到的独立回执，不能冒称找回了历史原件。
 
