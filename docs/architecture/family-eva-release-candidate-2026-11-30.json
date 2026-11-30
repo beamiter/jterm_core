@@ -1605,7 +1605,7 @@
           "jterm_runtime": "a81ef960392d55c2d280c0d1a85e70db6710a5a3"
         }
       },
-      "commit": "4f611a80db3c6a09038c05bdb5d77a581142d5b5",
+      "commit": "d5c1904c9c80cdefaac207a2f75c29711c6e5590",
       "lock_sha256": {
         "bridge/Cargo.lock": "8395f3be24cbce4baf6fde8c7f03cb0cb4cc24d67ae4aa9b63e412e02c51dd56",
         "session/Cargo.lock": "21d546ba6975fb152ecf11cebd42360ff15d75106c5d2eaba2226872268e5a3b",
@@ -1639,7 +1639,7 @@
           "jterm_runtime": "a81ef960392d55c2d280c0d1a85e70db6710a5a3"
         }
       },
-      "commit": "c3c58f640ea9a1216c3653b3e14ec4e9d690cad8",
+      "commit": "b7bafba63013a5c50b70a2fc00bfa863ed44d791",
       "lock_sha256": {
         "Cargo.lock": "57a69bd067e3eee142b9bd47f4d21f2c9810e2d01497550e0815414b0decdafc",
         "font-group-harness/Cargo.lock": "07a5b5838cadb520d3065212ed25c42a364e0763a2f66fada02aa01cfed4cc49",
@@ -1683,7 +1683,7 @@
           "jterm_runtime": "a81ef960392d55c2d280c0d1a85e70db6710a5a3"
         }
       },
-      "commit": "44542e18abfe134562cd05bb064c2725162a3627",
+      "commit": "768ed8dc745a3fa940a462d6df710ed90bf02a06",
       "lock_sha256": {
         "Cargo.lock": "515d4dee0c52265362e1bab2b9838f66212acf61e840c0f7143ae8ca16254519",
         "scripts/provider-acceptance/Cargo.lock": "ca787fccdb384c3f8560b8c235af4849d52a2082e29af88ad15371a4b7975d22",
@@ -1706,7 +1706,7 @@
       }
     },
     "jcompanion": {
-      "commit": "600786ec15808dab62bf007a2fa6984aaa1d010f",
+      "commit": "cc5ab9ae889c0927b6382e6166d3f84453b730a9",
       "lock_sha256": {
         "Cargo.lock": "7654d8b1d37d5effeee32e8b3b16fecc54cd9f043ae90713e28855726517809d"
       }

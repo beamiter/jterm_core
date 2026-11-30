@@ -111,14 +111,16 @@ class CandidateGateTests(unittest.TestCase):
 
     def test_recovery_gate_rejects_legacy_or_incomplete_feature_records(self):
         graph = GATE["EVA_RECOVERY_GRAPH"]
+        feature = GATE["EVA_RECOVERY_FEATURE"]
         check = GATE["require_eva_recovery_graphs"]
         record = {
             "cargo_feature_target": "x86_64-unknown-linux-gnu",
-            "applications": {
-                name: {"cargo_graphs": {GATE["desktop_lock_path"](name): {graph: [name]}}}
-                for name in GATE["APP_LOCKS"]
-            },
+            "applications": {},
         }
+        for app in GATE["APP_LOCKS"]:
+            root = {"name": "tauri-terminal-lab" if app == "aether" else app,
+                    "version": "0.1.0", "source": "path", "features": [feature]}
+            record["applications"][app] = {"cargo_graphs": {GATE["desktop_lock_path"](app): {graph: [root]}}}
         with self.assertRaisesRegex(ValueError, "expected an Eva input record"):
             check(record)
         record["eva_input_revision"] = GATE["EVA_INPUT_REVISION"]
@@ -126,6 +128,32 @@ class CandidateGateTests(unittest.TestCase):
         record["applications"]["aether"]["cargo_graphs"]["src-tauri/Cargo.lock"].pop(graph)
         with self.assertRaisesRegex(ValueError, "missing locked recovery feature graph: aether"):
             check(record)
+
+    def test_recovery_graph_requires_the_exact_desktop_root_feature(self):
+        # Exercise the same --verify preflight against a released input schema.
+        manifest = SCRIPT.parents[1] / "docs/architecture/family-eva-release-candidate-2026-11-30.json"
+        record = json.loads(manifest.read_text())
+        check = GATE["require_eva_recovery_graphs"]
+        check(record)
+        feature = GATE["EVA_RECOVERY_FEATURE"]
+        graph = GATE["EVA_RECOVERY_GRAPH"]
+        for app in GATE["APP_LOCKS"]:
+            lock = GATE["desktop_lock_path"](app)
+            package = "tauri-terminal-lab" if app == "aether" else app
+            root = next(row for row in record["applications"][app]["cargo_graphs"][lock][graph]
+                        if row["name"] == package and row["source"] == "path")
+            for label, rows in (
+                ("only dependency enables feature", [{**root, "features": []}, {**root, "name": "companion-host"}]),
+                ("wrong source", [{**root, "source": "registry+test"}]),
+                ("duplicate local roots", [root, root]),
+                ("malformed feature list", [{**root, "features": feature}]),
+                ("similarly named feature", [{**root, "features": [feature + "-test"]}]),
+            ):
+                with self.subTest(app=app, mutation=label):
+                    broken = deepcopy(record)
+                    broken["applications"][app]["cargo_graphs"][lock][graph] = rows
+                    with self.assertRaisesRegex(ValueError, f"{app}/{lock}: expected one local {package} root"):
+                        check(broken)
 
     def test_effective_core_graph_rejects_mixed_git_and_local_packages(self):
         root = Path("/candidate/jterm_core")

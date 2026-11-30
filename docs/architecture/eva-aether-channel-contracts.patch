@@ -1,0 +1,70 @@
+--- a/tests/lifecycle.test.js
++++ b/tests/lifecycle.test.js
+@@ -610,2 +610,3 @@
+  const sent=[],receivers=[],painted=[],scheduled=new Map(),presentation=[];
++ const shellStreamIds=[],attentionStreamIds=[];
+  let animation=0,now=0;
+@@ -613,4 +614,15 @@
+   switch(name){
++   case 'workspace_attention_watch':
++    attentionStreamIds.push(args.stream.id);
++    return null;
+    case 'open_shell':return first;
+-   case 'subscribe_local_shell':assert.equal(args.frameVersion,CHANNEL_DENSE_VERSION);assert.equal(args.directFrames,true);assert.equal(args.binaryRasters,true);assert.equal(args.binaryCells,true);assert.equal(args.cellSpans,true);receivers.push(args.stream.onmessage);return null;
++   case 'subscribe_local_shell':
++    assert.equal(args.frameVersion,CHANNEL_DENSE_VERSION);
++    assert.equal(args.directFrames,true);
++    assert.equal(args.binaryRasters,true);
++    assert.equal(args.binaryCells,true);
++    assert.equal(args.cellSpans,true);
++    shellStreamIds.push(args.stream.id);
++    receivers.push(args.stream.onmessage);
++    return null;
+    case 'ack_local_stream':sent.push(args);presentation.push(['ack',args.revision]);return null;
+@@ -634,2 +646,6 @@
+  await h.click('#open');
++ assert.equal(attentionStreamIds.length,1);
++ assert.ok(Number.isInteger(attentionStreamIds[0]));
++ assert.ok(Number.isInteger(shellStreamIds[0]));
++ assert.notEqual(shellStreamIds[0],attentionStreamIds[0]);
+  const revision='9007199254740993';
+@@ -639,3 +655,3 @@
+  assert.equal(h.el('#health').dataset.transport,'channel');
+- assert.deepEqual(sent.map(({owner,streamId,sequence,revision})=>[owner.generation,streamId,sequence,revision]),[[1,41,'1',revision]]);
++ assert.deepEqual(sent.map(({owner,streamId,sequence,revision})=>[owner.generation,streamId,sequence,revision]),[[1,shellStreamIds[0],'1',revision]]);
+
+@@ -661,5 +677,11 @@
+  assert.equal(sent.length,3);assert.equal(painted.length,4);
++ assert.equal(shellStreamIds.length,2);
++ assert.ok(Number.isInteger(shellStreamIds[1]));
++ assert.equal(new Set([...attentionStreamIds,...shellStreamIds]).size,3);
+  await receivers[1]({owner:next,kind:'update',sequence:'1',frame:null,status:channelHealth(1)});
+  assert.deepEqual(sent.map(({owner,streamId,sequence,revision})=>[owner.generation,streamId,sequence,revision]),[
+-  [1,41,'1',revision],[1,41,'2','9007199254740994'],[1,41,'3','9007199254740995'],[3,42,'1',null],
++  [1,shellStreamIds[0],'1',revision],
++  [1,shellStreamIds[0],'2','9007199254740994'],
++  [1,shellStreamIds[0],'3','9007199254740995'],
++  [3,shellStreamIds[1],'1',null],
+  ]);
+@@ -793,2 +815,3 @@
+   switch(name){
++   case 'workspace_attention_watch':return null;
+    case 'open_shell':return first;
+@@ -809,6 +832,6 @@
+  assert.match(h.el('#status').textContent,/Recover the output snapshot/);
+- assert.deepEqual(calls,['open_shell','subscribe_local_shell']);
++ assert.deepEqual(calls,['workspace_attention_watch','open_shell','subscribe_local_shell']);
+  await h.click('#recover');
+  assert.equal(h.el('#input').disabled,false);assert.equal(h.el('#health').dataset.transport,'poll');
+- assert.deepEqual(calls,['open_shell','subscribe_local_shell','recover_shell','ack_shell','poll_shell']);
++ assert.deepEqual(calls,['workspace_attention_watch','open_shell','subscribe_local_shell','recover_shell','ack_shell','poll_shell']);
+  assert.deepEqual(painted,[frame.revision]);
+@@ -3213,2 +3236,3 @@
+     switch (name) {
++      case 'workspace_attention_watch': return null;
+       case 'open_shell': return first;
+@@ -3236,3 +3260,3 @@
+     'snapshot ACK 3', 'paint primary 4', 'stream ACK 4']);
+-  assert.deepEqual(actions, ['open_shell','subscribe_local_shell','ack_local_stream',
++  assert.deepEqual(actions, ['workspace_attention_watch','open_shell','subscribe_local_shell','ack_local_stream',
+     'recover_shell','ack_shell','subscribe_local_shell','ack_local_stream']);

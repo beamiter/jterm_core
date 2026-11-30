@@ -2334,16 +2334,36 @@ fn eva_handoff_draft_recovers_only_the_exact_persisted_association() {
         inspect(TaskId::new(), binding.clone()),
         WorkspaceReply::EvaHandoff { evidence: None }
     ));
-    assert!(matches!(
-        inspect(
-            task_id,
-            EvaTaskBinding {
-                origin_revision: binding.origin_revision + 1,
-                ..binding
-            }
-        ),
-        WorkspaceReply::EvaHandoff { evidence: None }
-    ));
+    for mismatched in [
+        EvaTaskBinding {
+            origin_host_id: "aether-other-window".into(),
+            ..binding.clone()
+        },
+        EvaTaskBinding {
+            project_id: None,
+            ..binding.clone()
+        },
+        EvaTaskBinding {
+            project_id: Some("project:other".into()),
+            ..binding.clone()
+        },
+        EvaTaskBinding {
+            operation_id: "op-22222222222222222222222222222222".into(),
+            ..binding.clone()
+        },
+        EvaTaskBinding {
+            origin_revision: binding.origin_revision + 1,
+            ..binding
+        },
+    ] {
+        assert!(
+            matches!(
+                inspect(task_id, mismatched.clone()),
+                WorkspaceReply::EvaHandoff { evidence: None }
+            ),
+            "unexpected evidence for {mismatched:?}"
+        );
+    }
     assert!(
         !trace.exists(),
         "association recovery must not start any provider"

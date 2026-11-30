@@ -4,13 +4,18 @@ use std::io::Write;
 use std::os::unix::fs::FileExt;
 
 fn monotonic_ns() -> Option<u64> {
-    let mut time = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    let mut time = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
     // The clock has no credentials or task contents. It uses the same
     // kernel clock domain as the desktop presentation measurements.
     if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut time) } != 0 {
         return None;
     }
-    u64::try_from(time.tv_sec).ok()?.checked_mul(1_000_000_000)?
+    u64::try_from(time.tv_sec)
+        .ok()?
+        .checked_mul(1_000_000_000)?
         .checked_add(u64::try_from(time.tv_nsec).ok()?)
 }
 
@@ -37,7 +42,11 @@ impl Store {
     ) -> Result<(), String> {
         self.persist_native(snapshot, self.trace_native_draft_commit)
     }
-    fn persist_native(&self, snapshot: &NativeSnapshot, observe_commit: bool) -> Result<(), String> {
+    fn persist_native(
+        &self,
+        snapshot: &NativeSnapshot,
+        observe_commit: bool,
+    ) -> Result<(), String> {
         let projection = crate::agent_workspace::native::safe_snapshot_projection(snapshot);
         let snapshot = &projection;
         let json = serde_json::to_string(snapshot).map_err(err)?;
@@ -79,7 +88,10 @@ impl Store {
                     "incarnation": snapshot.incarnation, "sequence": snapshot.sequence,
                     "before_ns": before_ns, "after_ns": after_ns,
                 });
-                let _ = writeln!(std::io::stderr().lock(), "JTERM_WORKSPACE_NATIVE_COMMIT {event}");
+                let _ = writeln!(
+                    std::io::stderr().lock(),
+                    "JTERM_WORKSPACE_NATIVE_COMMIT {event}"
+                );
             }
         } else {
             let _ = self.db.execute_batch("ROLLBACK");

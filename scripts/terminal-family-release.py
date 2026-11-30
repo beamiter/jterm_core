@@ -510,10 +510,17 @@ def capture_commits(root, arguments, repositories=REPOSITORIES):
 def require_eva_recovery_graphs(record):
     if record.get("eva_input_revision") != EVA_INPUT_REVISION or not record.get("cargo_feature_target"):
         raise ValueError("expected an Eva input record with locked recovery feature graphs")
-    missing = [name for name in APP_LOCKS
-               if not record["applications"][name]["cargo_graphs"][desktop_lock_path(name)].get(EVA_RECOVERY_GRAPH)]
-    if missing:
-        raise ValueError(f"missing locked recovery feature graph: {', '.join(missing)}")
+    for name in APP_LOCKS:
+        lock = desktop_lock_path(name)
+        graph = record["applications"][name]["cargo_graphs"][lock].get(EVA_RECOVERY_GRAPH)
+        if not isinstance(graph, list) or not graph:
+            raise ValueError(f"missing locked recovery feature graph: {name}/{lock}")
+        package = "tauri-terminal-lab" if name == "aether" else name
+        roots = [row for row in graph if isinstance(row, dict)
+                 and row.get("name") == package and row.get("source") == "path"]
+        if (len(roots) != 1 or not isinstance(roots[0].get("features"), list)
+                or EVA_RECOVERY_FEATURE not in roots[0]["features"]):
+            raise ValueError(f"{name}/{lock}: expected one local {package} root enabling {EVA_RECOVERY_FEATURE}")
 
 
 def main():

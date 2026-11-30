@@ -148,8 +148,8 @@ impl Store {
             _writer: writer,
             paths: paths.clone(),
             native_catalog_hint: private_file(&paths.native_catalog_hint()).ok(),
-            trace_native_draft_commit: std::env::var_os("JTERM_WORKSPACE_NATIVE_TIMING")
-                .as_deref() == Some(std::ffi::OsStr::new("1")),
+            trace_native_draft_commit: std::env::var_os("JTERM_WORKSPACE_NATIVE_TIMING").as_deref()
+                == Some(std::ffi::OsStr::new("1")),
         };
         store.recover_api_jobs()?;
         store.recover_native_jobs()?;

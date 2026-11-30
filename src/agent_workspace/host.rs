@@ -71,11 +71,10 @@ struct HostSender {
 }
 
 impl HostSender {
-    fn try_send(
-        &self,
-        request: HostRequest,
-    ) -> Result<(), crossbeam_channel::TrySendError<HostRequest>> {
-        self.queue.try_send(request)?;
+    fn try_send(&self, request: HostRequest) -> Result<(), String> {
+        self.queue
+            .try_send(request)
+            .map_err(|err| err.to_string())?;
         // A full nonblocking wake socket already has a readable notification.
         while self
             .wake
