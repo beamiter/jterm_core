@@ -4,7 +4,9 @@ use super::ownership::*;
 use super::protocol::*;
 use super::PROTOCOL_VERSION;
 use crate::agent_sessions::{AgentSession, SessionLaunch};
+use crate::runtime_wake::WakeSink;
 use crossbeam_channel::{bounded, Receiver, Sender};
+use parking_lot::Mutex;
 use std::io::{BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
@@ -25,6 +27,7 @@ pub struct WorkspaceClient {
     events: Receiver<WorkspaceEvent>,
     next: Arc<AtomicU64>,
     read_only: bool,
+    reply_wake: Arc<Mutex<Option<WakeSink>>>,
 }
 
 impl Default for WorkspaceClient {
@@ -84,6 +87,8 @@ impl WorkspaceClient {
         let read_only = ssh.is_some();
         let (commands, rx) = bounded::<(u64, WorkspaceCommand)>(32);
         let (tx, events) = bounded(64);
+        let reply_wake: Arc<Mutex<Option<WakeSink>>> = Arc::new(Mutex::new(None));
+        let worker_wake = Arc::clone(&reply_wake);
         std::thread::Builder::new()
             .name("jterm-workspace-client".into())
             .spawn(move || {
@@ -111,6 +116,10 @@ impl WorkspaceClient {
                     {
                         break;
                     }
+                    let wake = worker_wake.lock().clone();
+                    if let Some(wake) = wake {
+                        wake.wake();
+                    }
                 }
             })
             .expect("spawn workspace client worker");
@@ -119,7 +128,11 @@ impl WorkspaceClient {
             events,
             next: Arc::new(AtomicU64::new(1)),
             read_only,
+            reply_wake,
         }
+    }
+    pub(crate) fn set_reply_wake(&self, wake: WakeSink) {
+        *self.reply_wake.lock() = Some(wake);
     }
     pub fn send(&self, command: WorkspaceCommand) -> Result<u64, String> {
         if self.read_only && !super::ssh::is_read_only_command(&command) {

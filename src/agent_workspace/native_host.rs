@@ -6,7 +6,7 @@ use super::protocol::{WorkspaceCommand, WorkspaceReply};
 use super::store::Store;
 use crate::agent_task::{
     AgentProvider, AgentRuntimeManager, AgentRuntimePollReport, NativePromptPolicy, TaskManager,
-    TaskRuntimeKind, TaskStatus,
+    TaskRuntimeKind, TaskStatus, TaskValidationStatus,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -60,6 +60,14 @@ impl NativeManager {
             next_poll: 0,
         }
     }
+    pub fn has_work(&self) -> bool {
+        self.jobs.values().any(|job| {
+            job.runtime.has_any_activity()
+                || job.handoff.is_some()
+                || job.terminal_runtime.is_some()
+                || job.validation.is_some()
+        })
+    }
     pub fn handle(
         &mut self,
         command: WorkspaceCommand,
@@ -98,6 +106,40 @@ impl NativeManager {
                 store.native_catalog(after.as_ref(), limit)
             }
             WorkspaceCommand::InspectNative { id } => Self::inspect(&id, store, None),
+            WorkspaceCommand::InspectEvaHandoff {
+                id,
+                task_id,
+                binding,
+            } => binding
+                .validate()
+                .map_err(|error| error.to_string())
+                .and_then(|()| {
+                    let snapshot = match id {
+                        Some(id) => store.native_snapshot(&id)?,
+                        None => store.native_snapshot_by_task(task_id)?,
+                    };
+                    let evidence = snapshot.and_then(|snapshot| {
+                        if snapshot.task.id != task_id
+                            || snapshot.task.eva_handoff.as_ref() != Some(&binding)
+                        {
+                            return None;
+                        }
+                        let known = !snapshot.interrupted;
+                        Some(EvaHandoffEvidence {
+                            workspace_id: snapshot.id,
+                            task_id,
+                            incarnation: snapshot.incarnation,
+                            sequence: snapshot.sequence,
+                            status: known.then_some(snapshot.task.status),
+                            validation: known.then_some(if snapshot.validation_evidence_redacted {
+                                TaskValidationStatus::Inconclusive
+                            } else {
+                                snapshot.task.validation.status
+                            }),
+                        })
+                    });
+                    Ok(WorkspaceReply::EvaHandoff { evidence })
+                }),
             WorkspaceCommand::AttachNative {
                 id,
                 incarnation,
@@ -182,7 +224,7 @@ impl NativeManager {
             Some(baseline),
             true,
         );
-        store.save_native(&snapshot)?;
+        store.save_new_native_draft(&snapshot)?;
         Self::inspect(&id, store, None)
     }
 
@@ -1247,6 +1289,7 @@ fn same_task_identity(a: &crate::agent_task::AgentTask, b: &crate::agent_task::A
         && a.branch == b.branch
         && a.base_commit == b.base_commit
         && a.created_at_ms == b.created_at_ms
+        && a.eva_handoff == b.eva_handoff
 }
 
 /// Return true while validation owns the task, independently from any view.

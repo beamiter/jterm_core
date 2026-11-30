@@ -128,8 +128,9 @@ pub use runtime::{
 };
 #[allow(unused_imports)]
 pub use task::{
-    AgentProvider, AgentTask, NewTask, TaskError, TaskId, TaskManager, TaskRuntimeKind, TaskSource,
-    TaskStatus, TaskTerminalRole, TaskValidationState, TaskValidationStatus,
+    AgentProvider, AgentTask, EvaTaskBinding, NewTask, TaskError, TaskId, TaskManager,
+    TaskRuntimeKind, TaskSource, TaskStatus, TaskTerminalRole, TaskValidationState,
+    TaskValidationStatus,
 };
 pub use usage::{AgentUsage, AgentUsageScope, AgentUsageSource};
 #[allow(unused_imports)]

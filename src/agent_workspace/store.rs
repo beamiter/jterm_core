@@ -25,6 +25,8 @@ pub(super) struct Store {
     db: Connection,
     _writer: Lease,
     paths: Paths,
+    native_catalog_hint: Option<std::fs::File>,
+    trace_native_draft_commit: bool,
 }
 
 fn workspace_schema_version(path: &Path) -> Result<i64, String> {
@@ -123,6 +125,9 @@ impl Store {
                 id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
                 task_id TEXT NOT NULL UNIQUE, incarnation TEXT NOT NULL,
                 sequence INTEGER NOT NULL, snapshot TEXT NOT NULL);
+            CREATE UNIQUE INDEX IF NOT EXISTS native_jobs_eva_operation
+                ON native_jobs (json_extract(snapshot, '$.task.eva_handoff.operation_id'))
+                WHERE json_extract(snapshot, '$.task.eva_handoff.operation_id') IS NOT NULL;
             CREATE TABLE IF NOT EXISTS native_operations (
                 conversation_id TEXT NOT NULL REFERENCES native_jobs(id) ON DELETE CASCADE,
                 incarnation TEXT NOT NULL, operation TEXT NOT NULL,
@@ -142,6 +147,9 @@ impl Store {
             db,
             _writer: writer,
             paths: paths.clone(),
+            native_catalog_hint: private_file(&paths.native_catalog_hint()).ok(),
+            trace_native_draft_commit: std::env::var_os("JTERM_WORKSPACE_NATIVE_TIMING")
+                .as_deref() == Some(std::ffi::OsStr::new("1")),
         };
         store.recover_api_jobs()?;
         store.recover_native_jobs()?;
@@ -478,6 +486,7 @@ impl Store {
             | WorkspaceCommand::InspectMission { .. }
             | WorkspaceCommand::NativeCatalog { .. }
             | WorkspaceCommand::InspectNative { .. }
+            | WorkspaceCommand::InspectEvaHandoff { .. }
             | WorkspaceCommand::AttachNative { .. }
             | WorkspaceCommand::DetachNative { .. }
             | WorkspaceCommand::DetachNativeView { .. }

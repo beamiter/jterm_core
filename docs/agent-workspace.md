@@ -228,6 +228,31 @@ overwriting replacement credentials. Expired grants fail without new login or
 automatic operation replay. Native profile CLI rows require this task handoff
 when no matching managed PTY is already running.
 
+An Eva-authored draft can record its approved operation and origin when the
+composer creates the task or binds its exact original context. The workspace
+enforces one hosted task per Eva operation. `InspectEvaHandoff` resolves the
+stable task ID with an optional exact workspace ID, and compares the handoff
+operation, original host, project and revision against the stored binding.
+
+After the original window disconnects, `jcompaniond` can query that evidence
+from the private local workspace socket. Recovery only publishes the proved
+lifecycle. An interrupted execution, an unavailable host or a mismatched
+binding leaves the outcome unknown. Launch and control still follow ordinary
+task actions and leases.
+
+The immutable release pins currently predate the workspace evidence request.
+Check the integration using the updated sibling core sources.
+
+```sh
+python3 scripts/family-cargo.py forge check --features eva-handoff-recovery
+```
+
+Use the corresponding application name for Anvil, Aether, Ember or Frost. Run
+the updated workspace host and coordinator for end-to-end recovery. The Aether
+composer persists the binding with its saved draft. The other four persist it
+with the first explicit hosted launch. A draft or a PTY-only task outside the
+workspace host retains its last locally proved state until its window closes.
+
 Protocol source:
 [Codex rust-v0.147.0 thread protocol](https://github.com/openai/codex/blob/rust-v0.147.0/codex-rs/app-server-protocol/src/protocol/v2/thread.rs).
 

@@ -22,7 +22,7 @@ use std::fs::File;
 use std::io::{self, BufReader, Read};
 use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::net::{UnixDatagram, UnixListener, UnixStream};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -34,6 +34,8 @@ const MAX_INPUT: usize = 64 * 1024;
 const HOSTED_INPUT_ENTRIES: usize = 128;
 const HOSTED_REPLY_ENTRIES: usize = 16;
 const STOP_GRACE: Duration = Duration::from_secs(2);
+const ACTIVE_WORK_POLL: Duration = Duration::from_millis(15);
+const SEARCH_INDEX_POLL: Duration = Duration::from_millis(500);
 const RUNTIME_OUTPUT_BYTES: usize = 128 * 1024;
 const RUNTIME_SCREEN_BYTES: usize = 2 * 1024 * 1024;
 
@@ -60,6 +62,60 @@ enum HostRequest {
         Option<u32>,
         Sender<Result<RuntimeHandle, String>>,
     ),
+}
+
+#[derive(Clone)]
+struct HostSender {
+    queue: Sender<HostRequest>,
+    wake: Arc<UnixDatagram>,
+}
+
+impl HostSender {
+    fn try_send(
+        &self,
+        request: HostRequest,
+    ) -> Result<(), crossbeam_channel::TrySendError<HostRequest>> {
+        self.queue.try_send(request)?;
+        // A full nonblocking wake socket already has a readable notification.
+        while self
+            .wake
+            .send(&[1])
+            .is_err_and(|error| error.kind() == io::ErrorKind::Interrupted)
+        {}
+        Ok(())
+    }
+}
+
+fn wait_for_workspace_input(
+    listener: &UnixListener,
+    wake: &UnixDatagram,
+    timeout: Duration,
+) -> io::Result<()> {
+    let mut fds = [listener.as_raw_fd(), wake.as_raw_fd()].map(|fd| libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    });
+    let timeout_ms = timeout
+        .as_nanos()
+        .div_ceil(1_000_000)
+        .min(libc::c_int::MAX as u128) as libc::c_int;
+    // Both descriptors stay open and uniquely managed throughout the poll.
+    if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, timeout_ms) } < 0 {
+        let error = io::Error::last_os_error();
+        if error.kind() != io::ErrorKind::Interrupted {
+            return Err(error);
+        }
+    }
+    if fds
+        .iter()
+        .any(|fd| fd.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0)
+    {
+        return Err(io::Error::other(
+            "Session host wake socket or listener failed",
+        ));
+    }
+    Ok(())
 }
 
 #[derive(Clone)]
@@ -144,7 +200,16 @@ pub(super) fn run(paths: Paths) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     let mut store = Store::open(&paths)?;
-    let (tx, rx) = bounded::<HostRequest>(64);
+    let (queue, rx) = bounded::<HostRequest>(64);
+    let (send_wake, receive_wake) = UnixDatagram::pair().map_err(|e| e.to_string())?;
+    send_wake.set_nonblocking(true).map_err(|e| e.to_string())?;
+    receive_wake
+        .set_nonblocking(true)
+        .map_err(|e| e.to_string())?;
+    let tx = HostSender {
+        queue,
+        wake: Arc::new(send_wake),
+    };
     let clients = Arc::new(AtomicUsize::new(0));
     let mut runtimes: HashMap<ConversationId, RuntimeHandle> = HashMap::new();
     let mut api = super::api_host::ApiManager::new(paths.clone());
@@ -154,7 +219,7 @@ pub(super) fn run(paths: Paths) -> Result<(), String> {
     loop {
         api.poll(&mut store);
         native.poll(&mut store, &mut runtimes);
-        if last_index_batch.elapsed() >= Duration::from_millis(500) {
+        if last_index_batch.elapsed() >= SEARCH_INDEX_POLL {
             let _ = store.advance_search_index();
             last_index_batch = Instant::now();
         }
@@ -178,7 +243,21 @@ pub(super) fn run(paths: Paths) -> Result<(), String> {
                 Err(error) => return Err(error.to_string()),
             }
         }
-        match rx.recv_timeout(Duration::from_millis(15)) {
+        if rx.is_empty() {
+            let index_due = SEARCH_INDEX_POLL.saturating_sub(last_index_batch.elapsed());
+            let wait = if api.has_work() || native.has_work() {
+                index_due.min(ACTIVE_WORK_POLL)
+            } else {
+                index_due
+            };
+            wait_for_workspace_input(&listener, &receive_wake, wait).map_err(|e| e.to_string())?;
+        }
+        for _ in 0..64 {
+            if receive_wake.recv(&mut [0; 1]).is_err() {
+                break;
+            }
+        }
+        match rx.try_recv() {
             Ok(HostRequest::MissionInspected(mission, report, reply)) => {
                 let result = store.record_mission_report(mission, report);
                 let _ = reply.try_send(result);
@@ -449,8 +528,8 @@ pub(super) fn run(paths: Paths) -> Result<(), String> {
                 })();
                 let _ = reply.try_send(result);
             }
-            Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
-            Err(crossbeam_channel::RecvTimeoutError::Disconnected) => return Ok(()),
+            Err(crossbeam_channel::TryRecvError::Empty) => {}
+            Err(crossbeam_channel::TryRecvError::Disconnected) => return Ok(()),
         }
     }
 }
@@ -561,7 +640,7 @@ fn project_runtime_row(
     }
 }
 
-fn connection(mut stream: UnixStream, host: Sender<HostRequest>) -> Result<(), String> {
+fn connection(mut stream: UnixStream, host: HostSender) -> Result<(), String> {
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
         .map_err(|e| e.to_string())?;

@@ -469,6 +469,25 @@ impl AgentRuntimeManager {
     pub fn needs_host_poll(&self) -> bool {
         self.remote.is_some()
     }
+    /// Schedule a frontend drain after a typed host reply is queued.
+    pub fn set_hosted_reply_wake(&self, wake: crate::runtime_wake::WakeSink) {
+        if let Some(remote) = &self.remote {
+            remote.set_reply_wake(wake);
+        }
+    }
+    /// Refresh the host catalog on the next poll. A filesystem hint carries
+    /// no task data, control capability, or authority.
+    pub fn invalidate_hosted_catalog(&mut self) {
+        if let Some(remote) = &mut self.remote {
+            remote.invalidate_catalog();
+        }
+    }
+    /// A catalog refresh still needs a reply drain or a subsequent page.
+    pub fn hosted_catalog_refresh_pending(&self) -> bool {
+        self.remote
+            .as_ref()
+            .is_some_and(|remote| remote.catalog_refresh_pending())
+    }
     /// Latest host-owned catalog facts, without acquiring control or starting
     /// execution. Prefer this to reconstructing lifecycle from rendered text.
     pub fn workspace_row(&self, task_id: TaskId) -> Option<crate::agent_workspace::WorkspaceRow> {

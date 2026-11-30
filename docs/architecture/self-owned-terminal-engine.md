@@ -36,6 +36,250 @@ and never labels the recorded acceptance as verified. Keep the original
 acceptance record, not the verifier's source-only output, as the release
 attestation.
 
+### Eva family baseline
+
+`family-eva-baseline-2026-11-30.json` captures the five hosts, coordinator,
+core and jagent from immutable Git objects. It records every locked Eva and
+jagent source separately, hashes vendored crate trees and adapter entry
+files, and lists the features requested by each host. The capability matrix
+records source wiring. Native and live API acceptance need their own receipts.
+
+Capture a candidate from clean sibling checkouts at the intended revisions.
+The target selects Cargo's default resolved graph for that platform, including
+its test dependencies. These checks resolve packages without compiling apps.
+
+```sh
+python3 scripts/terminal-family-release.py --eva \
+  --resolve-for x86_64-unknown-linux-gnu > eva-candidate.json
+python3 scripts/terminal-family-release.py --verify eva-candidate.json
+```
+
+Use `--require-common-core` when verifying a candidate with a common core
+pin. The historical baseline contains four older Rust frontend pins, so
+verify it without this option. The **Verify Eva family release inputs**
+workflow checks out the candidate's recorded commits and compares the
+locked graph and vendor digests before a coordinated pin promotion.
+
+### Joint candidate from working trees
+
+Freeze current tracked and unignored source files in an isolated sibling
+checkout directory. The freeze records both the existing Git revisions and the
+exact working trees, including uncommitted source. Candidate Git state and
+build artifacts live inside that isolated directory. Run all seven terminal
+targets through the effective-graph check.
+
+```sh
+candidate="$PWD/../target/eva-plan-evidence/family-candidate"
+python3 scripts/terminal-family-eva-candidate.py freeze "$candidate" --root ..
+for target in anvil forge ember frost aether aether-session aether-bridge; do
+  python3 scripts/terminal-family-eva-candidate.py build "$candidate" "$target"
+done
+python3 scripts/terminal-family-eva-candidate.py verify "$candidate"
+```
+
+The Cargo runner substitutes every shared core package in each private lock
+graph. It rejects Git or duplicate core packages in the effective graph and
+runs the recorded check with that graph locked. The receipt retains the
+effective lock, resolved core features, output log and any executable hashes.
+GTK checks use the app's Nix development environment. The same command accepts
+`jcompaniond`, `jterm-sessiond` and `jwm` as support targets. Build release and
+fixture artifacts from the same frozen inputs as needed by each probe.
+
+```sh
+python3 scripts/terminal-family-eva-candidate.py build "$candidate" forge \
+  --variant production --action build
+python3 scripts/terminal-family-eva-candidate.py build "$candidate" jcompaniond \
+  --variant fixture --action build
+```
+
+Development checks have separate receipts. Production uses Cargo's release
+profile with debug assertions off. Fixture builds use the dev profile with
+debug assertions on and omit debug symbols and incremental state so identical
+runtime inputs can reproduce the same executable across checkout paths. Each
+observation still binds to the executable's original SHA-256. Native
+observations bind to the production terminal
+and WM binaries and the fixture coordinator. Local IPC observations bind to
+fixture binaries. Live API observations bind to production binaries.
+The runner preserves executables next to their receipts under `bin/`. Use
+`--target-cache` to reuse a scratch Cargo cache when freezing a later candidate.
+Use `--disposable-target` for sequential builds with limited disk space. It
+removes each build's private cache after preserving its binaries, lock and receipt.
+Keep the candidate and observation paths on persistent storage for measurements
+that outlive an interactive shell.
+
+`verify` writes `joint-release.json` and exits nonzero until every required
+scenario is accepted. It checks the frozen inputs and evidence bytes. Add
+`--live-root ..` to require the active checkouts to still match the freeze.
+Use `record-case` with a matching named structured report. The generic
+report schema is `eva-candidate-probe/v1`. It includes a `scope`, a `cases`
+map of exact IDs to `passed` or `failed`, and `binary_sha256` keyed by the
+target labels above. The verifier validates the scope for each case.
+The Aether X11 reports also support their directly observed sizing, input and
+presentation results. A report from a different executable can be retained
+for comparison and leaves the requested scenario unaccepted.
+The GTK Wayland layout probe supplies native width and primary-output scale
+cases plus the two-output round trip. The gate retains the physical output
+PNGs next to the report and checks their dimensions and hashes. Run the
+probe with `--grim` to capture them. For Sway geometry and output moves, the
+gate binds the production frontend and fixture daemon and checks the observed
+Sway process identity, executable hash and native `xdg_shell` display.
+The [graphical relogin probe](../../../jcompanion/tests/native_eva_graphical_relogin.py)
+closes Forge with a native retirement receipt and starts a new X11 server, JWM,
+session bus and coordinator with the retained private profile. It checks the
+companion identity, new authority epoch, and the saved provider mode through
+the graphical controls. JWM process re-exec has its own native probe.
+The [graphical API probe](../../../jcompanion/tests/native_eva_graphical_api.py)
+checks one native Responses dialogue with the production Forge, JWM and daemon.
+It uses an existing owner-only credential file reference and a private $0.002
+local budget. The report retains the visible reply proof and settled usage.
+
+### Aether production assets and five native hosts
+
+Aether production builds stage the frozen `package-lock.json` with `npm ci
+--offline --ignore-scripts`, then run the same `scripts/bundle-frontend.mjs`
+as Aether's `scripts/build-release.sh`. The returned `TAURI_CONFIG` is passed
+to the locked Cargo build so the official bundled `index.html` and `aether.js`
+reach the Tauri asset context. The production receipt records the Node lock
+digest, Tauri config, asset hashes and executable SHA-256. The bridge's release
+executable is built separately.
+
+```sh
+python3 scripts/terminal-family-eva-candidate.py build "$candidate" aether \
+  --variant production --action build --disposable-target
+python3 scripts/terminal-family-eva-candidate.py build "$candidate" aether-bridge \
+  --variant production --action build --disposable-target
+sha256sum "$candidate/builds/aether/production/bin/tauri-terminal-lab" \
+  "$candidate/builds/aether-bridge/production/bin/aether-terminal-host"
+```
+
+Run the five native executables in one isolated X11 session. Set `jsh` to the
+real shell executable used by the fixture. The probe uses the frozen Aether
+WebKit browser fixture to load the embedded page and open a real local shell.
+It verifies sampled native frames, distinct window bounds, the prior owner's
+exact retirement token and the same companion ID throughout the round trip.
+
+```sh
+XDG_SESSION_ID=eva-native-test python3 "$candidate/source/jcompanion/tests/native_windows.py" \
+  --family --frame-sync --shell "$jsh" \
+  --wm "$candidate/builds/jwm/production/bin/jwm" \
+  --daemon "$candidate/builds/jcompaniond/fixture/bin/jcompaniond" \
+  --host "forge=$candidate/builds/forge/production/bin/forge" \
+  --host "aether=$candidate/builds/aether/production/bin/tauri-terminal-lab" \
+  --host "anvil=$candidate/builds/anvil/production/bin/anvil" \
+  --host "ember=$candidate/builds/ember/production/bin/ember" \
+  --host "frost=$candidate/builds/frost/production/bin/frost"
+python3 scripts/terminal-family-eva-candidate.py record-case "$candidate" \
+  native.five_hosts_unique_body_and_frozen_owner /tmp/eva-native-EXACT_RUN/report.json
+```
+
+The probe prints its report path, including the Aether page URI, module entry,
+and observed local shell transport. `record-case` preserves that report and its
+sampled PNGs alongside their hashes. The binary hashes in the structured probe
+must match the selected candidate profiles before the case can be accepted.
+
+The initial freeze's Aether production receipt is at
+`/tmp/eva-family-candidate-2026-11-30-initial/builds/aether/production/receipt.json`.
+Its `tauri-terminal-lab` SHA-256 is
+`36a5bc77845a5df98b7db3118b6f898db0818681375bddc4058561c8f0ce4145`.
+A private X11 run loaded `tauri://localhost/aether.js` and opened a writable
+local PTY even with the build's frontend directory temporarily unavailable.
+The five-window evidence is `/tmp/eva-native-o3ezweun/report.json` and its
+23 PNG samples. The other four frontends and JWM in that run used historical
+binaries, so this evidence has limited candidate coverage.
+
+The staging directory for Debian packaging needs the frozen Aether checkout
+and its Node dependencies. Keep the official CLI isolated from the source
+fingerprint by creating a private copy. `test-linux-deb.py` requires Python
+3.11 or newer, `fakeroot`, and the runtime GTK/WebKit libraries.
+
+```sh
+packager=$(mktemp -d)
+cp -a "$candidate/source/aether/." "$packager/"
+(cd "$packager" && npm ci --offline --ignore-scripts --no-audit --no-fund)
+package=$(bash "$packager/scripts/package-linux-deb.sh" \
+  "$candidate/builds/aether/production/bin/tauri-terminal-lab" \
+  "$candidate/builds/aether-bridge/production/bin/aether-terminal-host" \
+  "$candidate/packages/aether/production" PACKAGE_VERSION)
+sha256sum "$package"
+python3.12 "$packager/scripts/test-linux-deb.py" "$previous_deb" "$package" > deb-rehearsal.jsonl
+tail -n 1 deb-rehearsal.jsonl > deb-rehearsal.json
+python3 scripts/terminal-family-eva-candidate.py record-case "$candidate" \
+  distribution.aether_linux_deb_install_rollback deb-rehearsal.json
+```
+
+Keep the baseline Debian archive in `$candidate/packages/aether/historical`.
+The joint verifier matches both Debian SHA values and the installed binaries
+from the private `dpkg` rehearsal to the preserved build artifacts. The
+initial freeze passed the test with local versions `0.0.1` and `0.0.2+eva.1`.
+Its `production/` package SHA-256 is
+`e46072f18fd38d2d8b4ff2bba1576e08c053724eafe7d9c2ffbec44f3abf36d2`.
+
+### Remaining measurements and release evidence
+
+| Gate | Reproducible entry and evidence needed |
+| --- | --- |
+| Terminal input P95 increment below 1 ms | Run the [X11 key-to-pixel witness and observer](../../scripts/terminal-performance/README.md#x11-key-to-pixel-companion-probe) on the same machine and fixed 120×40 grid for each production frontend with Eva enabled and disabled. Preserve raw samples and executable SHA values. The Aether ABBA experiment collected 150 samples per arm and measured +9.435 ms pooled P95. The failed observation is bound to the binaries used in that experiment. |
+| Provider latency by role | `python3 tests/live_model_timing.py --binary PRODUCTION_DAEMON --profile PRIVATE_PROFILE --samples 5 --roles fast work deep --report TIMING.json --live` in jcompanion records first non-empty SSE text and completed transport P50 and P95. Register `api.fast_latency_p50_p95`, `api.work_latency_p50_p95`, and `api.deep_latency_p50_p95` individually. Earlier builds yielded five Quick and Work samples and one successful Deep sample. Deep and the exact candidate still need complete samples. Larger inputs, warm cache and varied network conditions need their own measurements. |
+| Desktop restart | `XDG_SESSION_ID=eva-native-test python3 tests/native_jwm_startup.py --restart-only` in jcompanion exercises a private real JWM re-exec with explicit `--daemon`, `--wm`, `--shell` and one `--host`. Forge and Anvil recovered with real retirement and new epochs. `--restart` exercises the four Rust hosts and then re-execs JWM. The graphical-session restart and credential result remain separate acceptance evidence. [JWM X11 probe and observations](../../../jwm/docs/x11-frame-feedback.md#reproduce-the-native-smoke) |
+| Native feedback and static drawing | Measure click and cancellation through the first locally presented feedback frame at P95 ≤100 ms, and local fact delivery through presentation at P95 ≤150 ms both at idle and during compilation output. Count additional animation frame submissions with the body static or hidden. Full paired timing and static-frame counts remain open. |
+| Idle CPU and daemon memory | Run jcompanion's `tests/native_eva_idle.py --seconds 600` for each Rust frontend and Aether's `scripts/test-x11-companion.py --idle-sample 600` with and without Eva. The CPU target is below 0.5 percentage points of one core. Run `tests/eva_daemon_soak.py --seconds 28800` with the exact fixture daemon. The memory gate applies the 100 MiB peak increment limit and the soak probe's 1 MiB jitter tolerance between the last two quartile medians. Prior observations and their limits are in the [Eva evidence log](../../../jcompanion/docs/evidence/eva-plan-2026-11-30.md). |
+| Dependency and trust boundaries | Run `bash scripts/security-audit.sh` in jterm_core with its pinned `cargo-audit` and current advisory/index data, and check each candidate `effective.Cargo.lock`. Associate the daemon credential, strict protocol, scope, revocation and Aether WebView negative cases with the candidate SHA through the [local evaluation entry](../../../jcompanion/tests/eva_plan_evaluation.py). Static supply-chain results, simulated tests and live credential observations retain their distinct scopes. |
+| Distribution | Preserve the candidate `joint-release.json`, production artifact SHA values and package receipts. For Debian testing, Aether's `scripts/package-linux-deb.sh DESKTOP_BINARY SSH_HOST_BINARY OUTPUT_DIRECTORY` packages the two preserved binaries and `scripts/test-linux-deb.py PREVIOUS CANDIDATE` exercises private install, upgrade and rollback. Published pins, packages and deployment are separate from the working-tree gate. |
+
+The performance gate recomputes the result from observations.
+
+- Terminal input uses scope `paired_native_performance`. Place two raw witness
+  reports in `eva_off` and `eva_on`, or set `input_runs` to the ordered arms.
+  Each arm has `eva_enabled` and the original witness report in `probe`.
+  ABBA preserves four runs and pools the two runs of each mode.
+- Rust idle CPU uses the direct output of `tests/native_eva_idle.py`. For
+  Aether, use scope `paired_native_performance` with the two full X11 idle
+  results in `idle_runs`. CPU evidence includes clock ticks, exact process
+  SHA and start identity, and at least 600 seconds in each arm. The verifier
+  calculates the increase from raw counters for the measured frontend PID.
+- Daemon memory accepts the complete direct report from `tests/eva_daemon_soak.py`.
+  It checks observed timestamps, sustained synthetic dialogue and memory
+  samples on the exact fixture binary.
+- Native feedback timing uses scope `native_timing`, `clock` set to
+  `CLOCK_MONOTONIC`, `event_kind` set to `click`, `local_fact` or `cancel`,
+  and `workload.kind` set to `idle` or `compile_output`. For compiler output
+  preserve `started_ns`, `ended_ns` and `output_lines`. Each `native_samples`
+  item contains `event_id`, `event_ns` and a correlated `frame` with `event_id`,
+  `presented_ns`, `surface_id`, `serial` and the actual presentation protocol.
+  Cancellation timing uses the candidate fixture coordinator with the native
+  production frontend. First-response API timing has its own scope.
+- Animation uses scope `native_animation`, `clock` set to `CLOCK_MONOTONIC`
+  and an `animation_sample` with `mode` set to `static` or `hidden`. It carries
+  `counter` set to `eva_animation_submissions`, the observation's `started_ns`
+  and `ended_ns`, and `submissions_before` and `submissions_after`.
+
+`jcompanion/tests/native_eva_latency.py` drives the six GTK cases once the
+candidate frontends include the opt-in native latency observer. It checks
+the receipt for the exact state and frame in a private JWM X11 session.
+
+```sh
+XDG_SESSION_ID=eva-native-test python3 -B "$candidate/source/jcompanion/tests/native_eva_latency.py" \
+  --app forge --case fact-compile --samples 20 --fact-clock workspace_commit_return \
+  --binary "$candidate/builds/forge/production/bin/forge" \
+  --wm "$candidate/builds/jwm/production/bin/jwm" \
+  --daemon "$candidate/builds/jcompaniond/production/bin/jcompaniond" \
+  --workspace-binary "$candidate/builds/jterm-sessiond/production/bin/jterm-sessiond" \
+  --report fact-compile.json
+python3 scripts/terminal-family-eva-candidate.py record-case "$candidate" \
+  performance.forge.fact_visible_compile_output_p95_at_most_150ms fact-compile.json
+```
+
+The task probe sends a prepared draft to the real local workspace host and
+uses the first native frame of the changed attention badge.
+`--fact-clock workspace_commit_return` starts the measurement when the host
+returns from the successful SQLite commit and can serve the fact. The gate
+requires the matching Workspace commit trace and original task identity and
+sequence. The report retains the request time and both commit bounds. Reports
+without this selector retain the existing bounds-based decision. The stress case
+forwards real compiler diagnostics into the terminal PTY during sampling.
+Use the fixture daemon for `--case cancel`. Each run emits one independent
+case result or a diagnostic with the evidence it was able to collect.
+
 | Component | Retained responsibility |
 | --- | --- |
 | jterm_engine | Extracted pure terminal primitives; eventually incremental VT state, modes, input encoding and ordered effects |

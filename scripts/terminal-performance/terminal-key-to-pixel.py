@@ -24,34 +24,64 @@ GRID = (120, 40)
 WARMUP = 5
 
 
-def inside_terminal(directory, samples):
+def await_geometry_ready(directory):
+    deadline = time.monotonic() + 20
+    previous = None
+    while not (directory / 'pixel-begin').exists():
+        if time.monotonic() >= deadline:
+            raise TimeoutError('foreground PTY geometry was not confirmed')
+        grid = tuple(os.get_terminal_size(0))
+        if grid != previous:
+            pending = directory / 'pixel-grid.tmp'
+            pending.write_text(json.dumps(grid))
+            pending.replace(directory / 'pixel-grid')
+            previous = grid
+        time.sleep(0.02)
+
+
+def inside_terminal(directory, samples, stage_timing=False, await_geometry=False):
     def paint(index):
         red, green, blue = COLORS[index]
         output = ''.join(f'\x1b[{row};4H\x1b[48;2;{red};{green};{blue}m' + ' ' * 18
                          for row in range(3, 8)) + '\x1b[0m'
+        before_write = time.perf_counter_ns() if stage_timing else None
         sys.stdout.buffer.write(output.encode())
         sys.stdout.buffer.flush()
+        return before_write
 
     if (directory / 'pixel-ready').exists():
         raise ValueError('use a fresh witness directory for each run')
     settings = termios.tcgetattr(0)
     try:
         tty.setraw(0)
-        if tuple(os.get_terminal_size(0)) != GRID:
-            raise ValueError(f'the PTY must be {GRID[0]} columns by {GRID[1]} rows')
+        if await_geometry:
+            await_geometry_ready(directory)
+        grid = tuple(os.get_terminal_size(0))
+        if grid != GRID:
+            raise ValueError(f'the PTY must be {GRID[0]} columns by {GRID[1]} rows, got {grid[0]} by {grid[1]}')
         sys.stdout.buffer.write(b'\x1b[?25l\x1b[2J')
         paint(0)
         ready = directory / 'pixel-ready.tmp'
-        ready.write_text(json.dumps(dict(grid=GRID, samples=samples)))
+        settings_report = dict(grid=GRID, samples=samples)
+        if stage_timing:
+            settings_report['stage_timing'] = True
+        ready.write_text(json.dumps(settings_report))
         ready.replace(directory / 'pixel-ready')
+        stages = []
         for index in range(samples + WARMUP):
             if not select.select([0], [], [], 20)[0]:
                 raise TimeoutError(f'missing key event after {index} samples')
             if os.read(0, 1) != b'x':
                 raise ValueError(f'unexpected input at sample {index}')
-            paint((index + 1) % 2)
+            received = time.perf_counter_ns() if stage_timing else None
+            before_write = paint((index + 1) % 2)
+            if stage_timing:
+                stages.append(dict(pty_key_read_ns=received, pty_output_write_ns=before_write,
+                                   pty_output_flushed_ns=time.perf_counter_ns()))
         if tuple(os.get_terminal_size(0)) != GRID:
             raise ValueError('terminal geometry changed during measurement')
+        if stage_timing:
+            (directory / 'pixel-stages.json').write_text(json.dumps(stages))
         (directory / 'pixel-consumed').touch()
         # Keep the last color visible until the observer records it.
         deadline = time.monotonic() + 5
@@ -75,13 +105,30 @@ def binding(library, name, return_type, *arguments):
     return method
 
 
+def window_contains(display, tree, free, window, child):
+    for _ in range(32):
+        if child == window:
+            return True
+        if child <= 1:
+            break
+        root, parent = c_ulong(), c_ulong()
+        children, count = POINTER(c_ulong)(), c_uint()
+        found = tree(display, child, byref(root), byref(parent), byref(children), byref(count))
+        if children:
+            free(children)
+        if not found or child == root.value:
+            break
+        child = parent.value
+    return False
+
+
 def check_witness(directory):
     error = directory / 'pixel-error'
     if error.is_file():
         raise RuntimeError(error.read_text())
 
 
-def initial_coordinate(directory, samples):
+def initial_coordinate(directory, samples, stage_timing=False):
     from PIL import Image
 
     deadline = time.monotonic() + 15
@@ -89,7 +136,10 @@ def initial_coordinate(directory, samples):
         check_witness(directory)
         if (ready := directory / 'pixel-ready').is_file():
             state = json.loads(ready.read_text())
-            if state != dict(grid=list(GRID), samples=samples):
+            expected = dict(grid=list(GRID), samples=samples)
+            if stage_timing:
+                expected['stage_timing'] = True
+            if state != expected:
                 raise ValueError(f'witness settings disagree with the observer: {state}')
             data = subprocess.check_output(['import', '-window', 'root', 'png:-'], timeout=5)
             with Image.open(BytesIO(data)) as frame:
@@ -104,7 +154,7 @@ def initial_coordinate(directory, samples):
     raise TimeoutError('initial terminal color did not reach the X11 root window')
 
 
-def measure_pixels(directory, samples, window, pid):
+def measure_pixels(directory, samples, window, pid, stage_timing=False):
     owner = subprocess.check_output(['xprop', '-id', str(window), '_NET_WM_PID'], timeout=5, text=True)
     if not re.fullmatch(rf'_NET_WM_PID\(CARDINAL\) = {pid}\s*', owner):
         raise ValueError('the X11 window does not identify the expected desktop process')
@@ -124,12 +174,15 @@ def measure_pixels(directory, samples, window, pid):
         read_pixel = binding(x11, 'XGetPixel', c_ulong, c_void_p, c_int, c_int)
         destroy = binding(x11, 'XDestroyImage', c_int, c_void_p)
         focus = binding(x11, 'XGetInputFocus', c_int, c_void_p, POINTER(c_ulong), POINTER(c_int))
+        tree = binding(x11, 'XQueryTree', c_int, c_void_p, c_ulong, POINTER(c_ulong),
+                       POINTER(c_ulong), POINTER(POINTER(c_ulong)), POINTER(c_uint))
+        free = binding(x11, 'XFree', c_int, c_void_p)
         keycode = binding(x11, 'XKeysymToKeycode', c_ubyte, c_void_p, c_ulong)(display, ord('x'))
         if not keycode:
             raise RuntimeError('the X11 keyboard lacks the x key')
         sync = binding(x11, 'XSync', c_int, c_void_p, c_int)
         inject = binding(xtest, 'XTestFakeKeyEvent', c_int, c_void_p, c_uint, c_int, c_ulong)
-        x, y = initial_coordinate(directory, samples)
+        x, y = initial_coordinate(directory, samples, stage_timing)
         active = c_ulong()
         revert = c_int()
 
@@ -146,12 +199,14 @@ def measure_pixels(directory, samples, window, pid):
         if read() != rgb[0]:
             raise RuntimeError('the witness moved before measurement')
         elapsed_ns = []
+        pixels = []
         for index in range(samples + WARMUP):
             expected = rgb[(index + 1) % 2]
             sync(display, 0)
-            focus(display, byref(active), byref(revert))
-            if active.value != window:
-                raise RuntimeError('X11 focus moved away from the selected terminal window')
+            # GTK may focus its own InputOnly child instead of the verified toplevel.
+            if (not focus(display, byref(active), byref(revert))
+                    or not window_contains(display, tree, free, window, active.value)):
+                raise RuntimeError(f'X11 focus at sample {index} is {active.value:#x}; expected {window:#x} or its child')
             began = time.perf_counter_ns()
             if not inject(display, keycode, True, 0) or not inject(display, keycode, False, 0):
                 raise RuntimeError('XTEST key injection was refused')
@@ -159,23 +214,40 @@ def measure_pixels(directory, samples, window, pid):
             while True:
                 if read() == expected:
                     if index >= WARMUP:
-                        elapsed_ns.append(time.perf_counter_ns() - began)
+                        visible = time.perf_counter_ns()
+                        elapsed_ns.append(visible - began)
+                        if stage_timing:
+                            pixels.append(dict(key_injected_ns=began, pixel_seen_ns=visible))
                     break
                 if time.perf_counter_ns() - began > 2_000_000_000:
                     check_witness(directory)
                     raise TimeoutError(f'pixel did not change at sample {index}')
                 time.sleep(0.0005)
             time.sleep(0.02)
-        if not (directory / 'pixel-consumed').is_file():
+        consumed = directory / 'pixel-consumed'
+        deadline = time.monotonic() + 1
+        while not consumed.is_file() and time.monotonic() < deadline:
+            time.sleep(0.002)
+        if not consumed.is_file():
             check_witness(directory)
             raise RuntimeError('the pixel changed without a complete PTY key receipt')
         (directory / 'pixel-complete').touch()
         ordered = sorted(elapsed_ns)
-        return dict(actual_grid=list(GRID), window=window, witness_xy=[x, y], colors=COLORS,
-                    elapsed_ns=elapsed_ns, excluded_warmup=WARMUP,
-                    median_ms=statistics.median(elapsed_ns) / 1e6,
-                    p95_ms=ordered[(95 * samples + 99) // 100 - 1] / 1e6,
-                    p99_ms=ordered[(99 * samples + 99) // 100 - 1] / 1e6)
+        report = dict(actual_grid=list(GRID), window=window, witness_xy=[x, y], colors=COLORS,
+                      elapsed_ns=elapsed_ns, excluded_warmup=WARMUP,
+                      median_ms=statistics.median(elapsed_ns) / 1e6,
+                      p95_ms=ordered[(95 * samples + 99) // 100 - 1] / 1e6,
+                      p99_ms=ordered[(99 * samples + 99) // 100 - 1] / 1e6)
+        if stage_timing:
+            pty = json.loads((directory / 'pixel-stages.json').read_text())
+            if len(pty) != samples + WARMUP:
+                raise RuntimeError('PTY stage trace does not match the observed keyboard samples')
+            joined = [dict(pixel, **stage) for pixel, stage in zip(pixels, pty[WARMUP:])]
+            if any(not (row['key_injected_ns'] <= row['pty_key_read_ns'] <= row['pty_output_write_ns'] <= row['pixel_seen_ns']
+                        and row['pty_output_write_ns'] <= row['pty_output_flushed_ns']) for row in joined):
+                raise RuntimeError('PTY and native pixel stage timestamps are inconsistent')
+            report['stage_timing'] = joined
+        return report
     finally:
         close(display)
 
@@ -188,6 +260,9 @@ def main():
     for command in (witness, measure):
         command.add_argument('directory', type=Path)
         command.add_argument('--samples', type=int, default=100)
+        command.add_argument('--stage-timing', action='store_true', help='record PTY dispatch and root pixel times for diagnosis')
+    witness.add_argument('--await-geometry', action='store_true',
+                         help='report actual foreground PTY dimensions before the measuring arm begins')
     measure.add_argument('--window-id', required=True, type=lambda value: int(value, 0))
     measure.add_argument('--host-pid', required=True, type=int)
     measure.add_argument('--binary-sha256', required=True)
@@ -196,7 +271,7 @@ def main():
     if not 1 <= args.samples <= 10000:
         parser.error('samples must be 1..10000')
     if args.mode == 'witness':
-        inside_terminal(args.directory, args.samples)
+        inside_terminal(args.directory, args.samples, args.stage_timing, args.await_geometry)
         return 0
     if not re.fullmatch('[0-9a-f]{64}', args.binary_sha256):
         parser.error('binary SHA-256 must be 64 lowercase hex characters')
@@ -213,7 +288,7 @@ def main():
             report['host'] = identity
             if identity['executable_sha256'] != args.binary_sha256:
                 raise ValueError('the desktop process executable does not match the supplied SHA-256')
-            measured = measure_pixels(args.directory, args.samples, args.window_id, args.host_pid)
+            measured = measure_pixels(args.directory, args.samples, args.window_id, args.host_pid, args.stage_timing)
             if identity != process_identity(args.host_pid):
                 raise RuntimeError('desktop process identity changed')
             report.update(measured, status='ok')

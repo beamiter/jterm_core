@@ -45,6 +45,12 @@ pub enum WorkspaceCommand {
     InspectNative {
         id: ConversationId,
     },
+    /// Resolve the exact durable association without acquiring task control.
+    InspectEvaHandoff {
+        id: Option<ConversationId>,
+        task_id: crate::agent_task::TaskId,
+        binding: crate::agent_task::EvaTaskBinding,
+    },
     AttachNative {
         id: ConversationId,
         incarnation: String,
@@ -221,6 +227,9 @@ pub enum WorkspaceCommand {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum WorkspaceReply {
+    EvaHandoff {
+        evidence: Option<super::native::EvaHandoffEvidence>,
+    },
     Native {
         snapshot: Box<super::native::NativeSnapshot>,
         control: Option<super::native::NativeControlLease>,

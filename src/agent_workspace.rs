@@ -75,6 +75,8 @@ mod mission_host;
 mod mission_workbench;
 mod model;
 mod native;
+#[cfg(target_os = "linux")]
+mod native_catalog_wake;
 mod native_handoff;
 mod native_host;
 mod native_validation;
@@ -108,10 +110,12 @@ pub use mission_attention::*;
 pub use mission_workbench::MissionWorkbench;
 pub use model::*;
 pub use native::{
-    HostedValidationSnapshot, NativeAction, NativeCatalogEntry, NativeControlLease, NativeDraft,
-    NativeLaunch, NativeLaunchContext, NativeReportEvent, NativeSnapshot, NativeTaskMutation,
-    OwnedTerminalDescriptor,
+    EvaHandoffEvidence, HostedValidationSnapshot, NativeAction, NativeCatalogEntry,
+    NativeControlLease, NativeDraft, NativeLaunch, NativeLaunchContext, NativeReportEvent,
+    NativeSnapshot, NativeTaskMutation, OwnedTerminalDescriptor,
 };
+#[cfg(target_os = "linux")]
+pub use native_catalog_wake::{watch_native_catalog_hint, NativeCatalogWatch};
 pub use overview::WorkspaceOverview;
 pub use ownership::NativeSessionLease;
 pub use projection::{
@@ -140,6 +144,12 @@ pub use terminal_viewport::{
 /// Mission clients surface that capability error without restarting a host or
 /// replaying a write. SQLite schema 6 prevents an older host opening new data.
 pub const PROTOCOL_VERSION: u32 = 2;
+
+/// Private filesystem location for native catalog wake hints. A change is
+/// only a scheduling signal. Read the catalog from the authenticated host.
+pub fn native_catalog_hint_path() -> Result<std::path::PathBuf, String> {
+    Ok(ownership::Paths::discover()?.native_catalog_hint())
+}
 
 /// Worker-only location for durable, isolated native provider profiles.
 pub fn native_profiles_directory() -> Result<std::path::PathBuf, String> {

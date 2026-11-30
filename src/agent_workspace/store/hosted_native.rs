@@ -1,5 +1,19 @@
 use super::*;
 use crate::agent_workspace::native::{NativeCatalogEntry, NativeSnapshot};
+use std::io::Write;
+use std::os::unix::fs::FileExt;
+
+fn monotonic_ns() -> Option<u64> {
+    let mut time = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // The clock has no credentials or task contents. It uses the same
+    // kernel clock domain as the desktop presentation measurements.
+    if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut time) } != 0 {
+        return None;
+    }
+    u64::try_from(time.tv_sec).ok()?.checked_mul(1_000_000_000)?
+        .checked_add(u64::try_from(time.tv_nsec).ok()?)
+}
+
 impl Store {
     pub(in crate::agent_workspace) fn native_draft_count(&self) -> Result<usize, String> {
         self.db
@@ -15,6 +29,15 @@ impl Store {
         &self,
         snapshot: &NativeSnapshot,
     ) -> Result<(), String> {
+        self.persist_native(snapshot, false)
+    }
+    pub(in crate::agent_workspace) fn save_new_native_draft(
+        &self,
+        snapshot: &NativeSnapshot,
+    ) -> Result<(), String> {
+        self.persist_native(snapshot, self.trace_native_draft_commit)
+    }
+    fn persist_native(&self, snapshot: &NativeSnapshot, observe_commit: bool) -> Result<(), String> {
         let projection = crate::agent_workspace::native::safe_snapshot_projection(snapshot);
         let snapshot = &projection;
         let json = serde_json::to_string(snapshot).map_err(err)?;
@@ -42,7 +65,22 @@ impl Store {
             Ok(())
         })();
         if result.is_ok() {
+            let before = if observe_commit { monotonic_ns() } else { None };
             self.db.execute_batch("COMMIT").map_err(err)?;
+            let commit = before.and_then(|before| Some((before, monotonic_ns()?)));
+            // Clients still verify the revision and facts through the
+            // authenticated Workspace socket.
+            if let Some(hint) = &self.native_catalog_hint {
+                let _ = hint.write_at(&[0], 0);
+            }
+            if let Some((before_ns, after_ns)) = commit {
+                let event = serde_json::json!({
+                    "clock": "CLOCK_MONOTONIC", "task_id": snapshot.task.id,
+                    "incarnation": snapshot.incarnation, "sequence": snapshot.sequence,
+                    "before_ns": before_ns, "after_ns": after_ns,
+                });
+                let _ = writeln!(std::io::stderr().lock(), "JTERM_WORKSPACE_NATIVE_COMMIT {event}");
+            }
         } else {
             let _ = self.db.execute_batch("ROLLBACK");
         }
@@ -71,6 +109,25 @@ impl Store {
             .map_err(err)?;
         json.map(|json| serde_json::from_str(&json).map_err(err))
             .transpose()
+    }
+
+    pub(in crate::agent_workspace) fn native_snapshot_by_task(
+        &self,
+        task_id: crate::agent_task::TaskId,
+    ) -> Result<Option<NativeSnapshot>, String> {
+        let id: Option<String> = self
+            .db
+            .query_row(
+                "SELECT id FROM native_jobs WHERE task_id=?1",
+                [task_id.to_string()],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(err)?;
+        match id {
+            Some(id) => self.native_snapshot(&ConversationId(id)),
+            None => Ok(None),
+        }
     }
     pub(in crate::agent_workspace) fn native_catalog(
         &self,

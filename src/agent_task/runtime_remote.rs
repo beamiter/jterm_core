@@ -4,6 +4,8 @@ use crate::agent_workspace::{self as ws, WorkspaceCommand as Command, WorkspaceR
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
+const CATALOG_INSPECTIONS: usize = 8;
+
 struct Cached {
     snapshot: ws::NativeSnapshot,
     view: Option<Arc<CodexAppServerViewSnapshot>>,
@@ -37,6 +39,7 @@ pub(super) struct NativeRemote {
     last_catalog: Instant,
     cursor: Option<ws::ConversationId>,
     catalog_pending: bool,
+    catalog_dirty: bool,
     retry_after: Instant,
     last_policy: Option<NativePromptPolicy>,
     attach_blocked: HashSet<TaskId>,
@@ -63,6 +66,7 @@ impl NativeRemote {
             last_catalog: Instant::now() - Duration::from_secs(5),
             cursor: None,
             catalog_pending: false,
+            catalog_dirty: false,
             retry_after: Instant::now(),
             last_policy: None,
             attach_blocked: HashSet::new(),
@@ -70,6 +74,20 @@ impl NativeRemote {
             handoff_requests: HashSet::new(),
             ready_handoffs: Vec::new(),
         }
+    }
+    pub fn set_reply_wake(&self, wake: crate::runtime_wake::WakeSink) {
+        if let Some(client) = &self.client {
+            client.set_reply_wake(wake);
+        }
+    }
+    pub fn invalidate_catalog(&mut self) {
+        self.catalog_dirty = true;
+    }
+    pub fn catalog_refresh_pending(&self) -> bool {
+        self.catalog_dirty
+            || self.catalog_pending
+            || self.cursor.is_some()
+            || !self.inspections.is_empty()
     }
     fn send(&mut self, command: Command, pending: Pending) -> Result<(), AgentRuntimeError> {
         let id = self
@@ -316,7 +334,8 @@ impl NativeRemote {
                     self.cursor = next_after;
                     self.last_catalog = Instant::now();
                     for entry in entries {
-                        if self.inspections.len() >= 8 {
+                        if self.inspections.len() >= CATALOG_INSPECTIONS {
+                            self.catalog_dirty = true;
                             break;
                         }
                         let changed = self.versions.get(&entry.task_id).is_none_or(
@@ -592,18 +611,26 @@ impl NativeRemote {
         }
         if Instant::now() >= self.retry_after
             && !self.catalog_pending
-            && (self.cursor.is_some() || self.last_catalog.elapsed() >= Duration::from_millis(500))
+            && self.inspections.is_empty()
+            && (self.catalog_dirty
+                || self.cursor.is_some()
+                || self.last_catalog.elapsed() >= Duration::from_millis(500))
             && self
                 .send(
                     Command::NativeCatalog {
                         after: self.cursor.clone(),
-                        limit: 64,
+                        // Each accepted page can be inspected in full before
+                        // moving the cursor to the next page.
+                        limit: CATALOG_INSPECTIONS,
                     },
                     Pending::Catalog,
                 )
                 .is_ok()
         {
             self.catalog_pending = true;
+            if self.cursor.is_none() {
+                self.catalog_dirty = false;
+            }
         }
         // Consent changes are authoritative at the host even if the view is
         // subsequently detached. Send only when it changes (not every frame).
@@ -684,6 +711,8 @@ impl NativeRemote {
     }
     pub fn fast_poll(&self) -> bool {
         self.any_preparing()
+            || self.catalog_pending
+            || !self.inspections.is_empty()
             || self.cached.values().any(|c| {
                 c.snapshot.handoff_pending
                     || (c.snapshot.live

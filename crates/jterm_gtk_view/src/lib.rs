@@ -28,6 +28,11 @@ mod terminal_find;
 mod transcript;
 mod view;
 mod viewport;
+#[cfg(target_os = "linux")]
+mod workspace_wake;
+
+#[cfg(target_os = "linux")]
+pub use workspace_wake::WorkspaceChangeWatch;
 
 pub use command::{
     clear_finished_text_matches, finished_text_at, paint_finished_text_matches,

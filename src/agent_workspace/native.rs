@@ -2,7 +2,7 @@
 use super::model::{ConversationId, WorkspaceRow};
 use crate::agent_task::{
     AgentRuntimePollReport, AgentTask, ApprovalDecision, ApprovalId, CodexAppServerExitReport,
-    CodexAppServerViewSnapshot, NativePromptPolicy, TaskId,
+    CodexAppServerViewSnapshot, NativePromptPolicy, TaskId, TaskStatus, TaskValidationStatus,
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -314,6 +314,19 @@ pub struct NativeCatalogEntry {
     pub task_id: TaskId,
     pub incarnation: String,
     pub sequence: u64,
+}
+
+/// Read-only recovery evidence bound to a single hosted task revision.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EvaHandoffEvidence {
+    pub workspace_id: ConversationId,
+    pub task_id: TaskId,
+    pub incarnation: String,
+    pub sequence: u64,
+    /// Interrupted execution has no known outcome. A recovered draft remains
+    /// Created and still needs an explicit launch in the workspace.
+    pub status: Option<TaskStatus>,
+    pub validation: Option<TaskValidationStatus>,
 }
 
 /// Durable/presentation evidence is separate from the executable evidence held

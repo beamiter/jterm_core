@@ -62,6 +62,10 @@ impl Paths {
             .join("leases")
             .join(format!("{}.lock", file_key(&id.0)))
     }
+
+    pub fn native_catalog_hint(&self) -> PathBuf {
+        self.runtime.join("native-catalog.changed")
+    }
 }
 
 pub(super) fn private_dir(path: &Path) -> Result<(), String> {

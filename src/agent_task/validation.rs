@@ -432,6 +432,7 @@ mod tests {
                 finished_at: None,
             }),
             brief: None,
+            eva_handoff: None,
             runtime_kind: TaskRuntimeKind::Unassigned,
             terminal_session_id: None,
             validation: TaskValidationState::default(),

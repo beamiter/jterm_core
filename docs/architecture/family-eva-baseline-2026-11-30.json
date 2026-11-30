@@ -1,0 +1,1273 @@
+{
+  "applications": {
+    "aether": {
+      "capabilities": {
+        "continuous_context": {
+          "acceptance": "unverified",
+          "source_support": "unsupported"
+        },
+        "dialogue": {
+          "acceptance": "unverified",
+          "source_support": "unsupported"
+        },
+        "handoff": {
+          "acceptance": "unverified",
+          "source_support": "unsupported"
+        },
+        "host_restart_recovery": {
+          "acceptance": "unverified",
+          "source_support": "unsupported"
+        },
+        "memory_sources": {
+          "acceptance": "unverified",
+          "source_support": "unsupported"
+        },
+        "presentation_receipts": {
+          "acceptance": "unverified",
+          "source_support": "supported"
+        },
+        "selection": {
+          "acceptance": "unverified",
+          "source_support": "unsupported"
+        },
+        "stream": {
+          "acceptance": "unverified",
+          "source_support": "unsupported"
+        },
+        "task_observation": {
+          "acceptance": "unverified",
+          "source_support": "supported"
+        },
+        "watch": {
+          "acceptance": "unverified",
+          "source_support": "unsupported"
+        }
+      },
+      "cargo_graphs": {
+        "bridge/Cargo.lock": {
+          "packages": [],
+          "resolved_features": [
+            {
+              "features": [],
+              "name": "jterm_engine",
+              "source": "git+https://github.com/beamiter/jterm_core?rev=5da217bd5da6875c34ee1d262b0c6580124e125b#5da217bd5da6875c34ee1d262b0c6580124e125b",
+              "version": "0.1.0"
+            },
+            {
+              "features": [
+                "engine-projection"
+              ],
+              "name": "jterm_protocol",
+              "source": "git+https://github.com/beamiter/jterm_core?rev=5da217bd5da6875c34ee1d262b0c6580124e125b#5da217bd5da6875c34ee1d262b0c6580124e125b",
+              "version": "0.1.0"
+            },
+            {
+              "features": [
+                "linux-pty",
+                "session-actor",
+                "terminal"
+              ],
+              "name": "jterm_runtime",
+              "source": "git+https://github.com/beamiter/jterm_core?rev=5da217bd5da6875c34ee1d262b0c6580124e125b#5da217bd5da6875c34ee1d262b0c6580124e125b",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "tauri-terminal-frame-bridge",
+              "source": "path",
+              "version": "0.0.1"
+            }
+          ]
+        },
+        "session/Cargo.lock": {
+          "packages": [],
+          "resolved_features": [
+            {
+              "features": [],
+              "name": "jterm-headless-session-spike",
+              "source": "path",
+              "version": "0.0.1"
+            },
+            {
+              "features": [],
+              "name": "jterm_engine",
+              "source": "git+https://github.com/beamiter/jterm_core?rev=5da217bd5da6875c34ee1d262b0c6580124e125b#5da217bd5da6875c34ee1d262b0c6580124e125b",
+              "version": "0.1.0"
+            },
+            {
+              "features": [
+                "linux-pty",
+                "session-actor",
+                "terminal"
+              ],
+              "name": "jterm_runtime",
+              "source": "git+https://github.com/beamiter/jterm_core?rev=5da217bd5da6875c34ee1d262b0c6580124e125b#5da217bd5da6875c34ee1d262b0c6580124e125b",
+              "version": "0.1.0"
+            }
+          ]
+        },
+        "src-tauri/Cargo.lock": {
+          "packages": [
+            {
+              "name": "companion-client",
+              "revision": "2099481195383737633f0201bf4ce298fc4f3232",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=2099481195383737633f0201bf4ce298fc4f3232#2099481195383737633f0201bf4ce298fc4f3232",
+              "version": "0.1.0"
+            },
+            {
+              "name": "companion-client",
+              "revision": "9aa569540091524d637a7115b64c587b9177a55b",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=9aa569540091524d637a7115b64c587b9177a55b#9aa569540091524d637a7115b64c587b9177a55b",
+              "version": "0.1.0"
+            },
+            {
+              "name": "companion-core",
+              "revision": "2099481195383737633f0201bf4ce298fc4f3232",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=2099481195383737633f0201bf4ce298fc4f3232#2099481195383737633f0201bf4ce298fc4f3232",
+              "version": "0.1.0"
+            },
+            {
+              "name": "companion-core",
+              "revision": "9aa569540091524d637a7115b64c587b9177a55b",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=9aa569540091524d637a7115b64c587b9177a55b#9aa569540091524d637a7115b64c587b9177a55b",
+              "version": "0.1.0"
+            },
+            {
+              "name": "companion-host",
+              "revision": "2099481195383737633f0201bf4ce298fc4f3232",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=2099481195383737633f0201bf4ce298fc4f3232#2099481195383737633f0201bf4ce298fc4f3232",
+              "version": "0.1.0"
+            },
+            {
+              "name": "companion-protocol",
+              "revision": "2099481195383737633f0201bf4ce298fc4f3232",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=2099481195383737633f0201bf4ce298fc4f3232#2099481195383737633f0201bf4ce298fc4f3232",
+              "version": "0.1.0"
+            },
+            {
+              "name": "companion-protocol",
+              "revision": "9aa569540091524d637a7115b64c587b9177a55b",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=9aa569540091524d637a7115b64c587b9177a55b#9aa569540091524d637a7115b64c587b9177a55b",
+              "version": "0.1.0"
+            },
+            {
+              "name": "eva-character-atlas",
+              "revision": "2099481195383737633f0201bf4ce298fc4f3232",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=2099481195383737633f0201bf4ce298fc4f3232#2099481195383737633f0201bf4ce298fc4f3232",
+              "version": "0.1.0"
+            },
+            {
+              "name": "eva-character-atlas",
+              "revision": "9aa569540091524d637a7115b64c587b9177a55b",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=9aa569540091524d637a7115b64c587b9177a55b#9aa569540091524d637a7115b64c587b9177a55b",
+              "version": "0.1.0"
+            },
+            {
+              "name": "jagent",
+              "revision": "f269c3c6afafcf9b6d60b3cccd741649fdb74576",
+              "source": "git+https://github.com/beamiter/jagent.git?rev=f269c3c6afafcf9b6d60b3cccd741649fdb74576#f269c3c6afafcf9b6d60b3cccd741649fdb74576",
+              "version": "0.7.0"
+            }
+          ],
+          "resolved_features": [
+            {
+              "features": [],
+              "name": "companion-client",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=2099481195383737633f0201bf4ce298fc4f3232#2099481195383737633f0201bf4ce298fc4f3232",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "companion-client",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=9aa569540091524d637a7115b64c587b9177a55b#9aa569540091524d637a7115b64c587b9177a55b",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "companion-core",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=2099481195383737633f0201bf4ce298fc4f3232#2099481195383737633f0201bf4ce298fc4f3232",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "companion-core",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=9aa569540091524d637a7115b64c587b9177a55b#9aa569540091524d637a7115b64c587b9177a55b",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "companion-host",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=2099481195383737633f0201bf4ce298fc4f3232#2099481195383737633f0201bf4ce298fc4f3232",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "companion-protocol",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=2099481195383737633f0201bf4ce298fc4f3232#2099481195383737633f0201bf4ce298fc4f3232",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "companion-protocol",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=9aa569540091524d637a7115b64c587b9177a55b#9aa569540091524d637a7115b64c587b9177a55b",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "eva-character-atlas",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=2099481195383737633f0201bf4ce298fc4f3232#2099481195383737633f0201bf4ce298fc4f3232",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "eva-character-atlas",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=9aa569540091524d637a7115b64c587b9177a55b#9aa569540091524d637a7115b64c587b9177a55b",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "jagent",
+              "source": "git+https://github.com/beamiter/jagent.git?rev=f269c3c6afafcf9b6d60b3cccd741649fdb74576#f269c3c6afafcf9b6d60b3cccd741649fdb74576",
+              "version": "0.7.0"
+            },
+            {
+              "features": [],
+              "name": "jterm_core",
+              "source": "git+https://github.com/beamiter/jterm_core?rev=5da217bd5da6875c34ee1d262b0c6580124e125b#5da217bd5da6875c34ee1d262b0c6580124e125b",
+              "version": "0.2.0"
+            },
+            {
+              "features": [],
+              "name": "jterm_engine",
+              "source": "git+https://github.com/beamiter/jterm_core?rev=5da217bd5da6875c34ee1d262b0c6580124e125b#5da217bd5da6875c34ee1d262b0c6580124e125b",
+              "version": "0.1.0"
+            },
+            {
+              "features": [
+                "engine-projection"
+              ],
+              "name": "jterm_protocol",
+              "source": "git+https://github.com/beamiter/jterm_core?rev=5da217bd5da6875c34ee1d262b0c6580124e125b#5da217bd5da6875c34ee1d262b0c6580124e125b",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "jterm_remote_client",
+              "source": "git+https://github.com/beamiter/jterm_core?rev=5da217bd5da6875c34ee1d262b0c6580124e125b#5da217bd5da6875c34ee1d262b0c6580124e125b",
+              "version": "0.1.0"
+            },
+            {
+              "features": [
+                "linux-pty",
+                "session-actor",
+                "terminal"
+              ],
+              "name": "jterm_runtime",
+              "source": "git+https://github.com/beamiter/jterm_core?rev=5da217bd5da6875c34ee1d262b0c6580124e125b#5da217bd5da6875c34ee1d262b0c6580124e125b",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "tauri-terminal-lab",
+              "source": "path",
+              "version": "0.0.1"
+            }
+          ]
+        }
+      },
+      "host_entrypoint_sha256": {
+        "client": "7197122c55a45c5a9bd50695f3347a60b0a572bd47e64caf3d411e529114bcdf",
+        "host": "cc01e41c9e2d40083e4d9d4aeea032e4985f43505ede1637ba37b4502aedec7d",
+        "protocol": "2e8e0486bf7ca623a0efa9282ade0c5800b05a58bbc6381790878fe83212210e"
+      },
+      "protocol_version": 1,
+      "requested_protocol_feature_ceiling": [
+        "WithdrawalResumeV1",
+        "DialogueHistoryV1",
+        "VoiceTextV1",
+        "CognitionNoticeV1",
+        "CognitionProposalV1"
+      ],
+      "vendor_sources": {}
+    },
+    "anvil": {
+      "capabilities": {
+        "continuous_context": {
+          "acceptance": "unverified",
+          "source_support": "unsupported"
+        },
+        "dialogue": {
+          "acceptance": "unverified",
+          "source_support": "supported"
+        },
+        "handoff": {
+          "acceptance": "unverified",
+          "source_support": "supported"
+        },
+        "host_restart_recovery": {
+          "acceptance": "unverified",
+          "source_support": "unsupported"
+        },
+        "memory_sources": {
+          "acceptance": "unverified",
+          "source_support": "supported"
+        },
+        "presentation_receipts": {
+          "acceptance": "unverified",
+          "source_support": "supported"
+        },
+        "selection": {
+          "acceptance": "unverified",
+          "source_support": "supported"
+        },
+        "stream": {
+          "acceptance": "unverified",
+          "source_support": "unsupported"
+        },
+        "task_observation": {
+          "acceptance": "unverified",
+          "source_support": "supported"
+        },
+        "watch": {
+          "acceptance": "unverified",
+          "source_support": "supported"
+        }
+      },
+      "cargo_graphs": {
+        "Cargo.lock": {
+          "packages": [
+            {
+              "name": "companion-client",
+              "source": "path",
+              "version": "0.1.0"
+            },
+            {
+              "name": "companion-core",
+              "revision": "9aa569540091524d637a7115b64c587b9177a55b",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=9aa569540091524d637a7115b64c587b9177a55b#9aa569540091524d637a7115b64c587b9177a55b",
+              "version": "0.1.0"
+            },
+            {
+              "name": "companion-host",
+              "source": "path",
+              "version": "0.1.0"
+            },
+            {
+              "name": "companion-process",
+              "source": "path",
+              "version": "0.1.0"
+            },
+            {
+              "name": "companion-protocol",
+              "source": "path",
+              "version": "0.1.0"
+            },
+            {
+              "name": "eva-character-atlas",
+              "revision": "9aa569540091524d637a7115b64c587b9177a55b",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=9aa569540091524d637a7115b64c587b9177a55b#9aa569540091524d637a7115b64c587b9177a55b",
+              "version": "0.1.0"
+            },
+            {
+              "name": "jagent",
+              "revision": "f269c3c6afafcf9b6d60b3cccd741649fdb74576",
+              "source": "git+https://github.com/beamiter/jagent.git?rev=f269c3c6afafcf9b6d60b3cccd741649fdb74576#f269c3c6afafcf9b6d60b3cccd741649fdb74576",
+              "version": "0.7.0"
+            }
+          ],
+          "resolved_features": [
+            {
+              "features": [
+                "default",
+                "shared-terminal"
+              ],
+              "name": "anvil",
+              "source": "path",
+              "version": "0.2.0"
+            },
+            {
+              "features": [],
+              "name": "companion-client",
+              "source": "path",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "companion-core",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=9aa569540091524d637a7115b64c587b9177a55b#9aa569540091524d637a7115b64c587b9177a55b",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "companion-host",
+              "source": "path",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "companion-process",
+              "source": "path",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "companion-protocol",
+              "source": "path",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "eva-character-atlas",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=9aa569540091524d637a7115b64c587b9177a55b#9aa569540091524d637a7115b64c587b9177a55b",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "jagent",
+              "source": "git+https://github.com/beamiter/jagent.git?rev=f269c3c6afafcf9b6d60b3cccd741649fdb74576#f269c3c6afafcf9b6d60b3cccd741649fdb74576",
+              "version": "0.7.0"
+            },
+            {
+              "features": [
+                "session-parity-tests"
+              ],
+              "name": "jterm_core",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7",
+              "version": "0.2.0"
+            },
+            {
+              "features": [],
+              "name": "jterm_engine",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "jterm_gtk_view",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7",
+              "version": "0.1.0"
+            },
+            {
+              "features": [
+                "engine-projection"
+              ],
+              "name": "jterm_protocol",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "jterm_remote_client",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7",
+              "version": "0.1.0"
+            },
+            {
+              "features": [
+                "linux-pty",
+                "session-actor",
+                "terminal"
+              ],
+              "name": "jterm_runtime",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7",
+              "version": "0.1.0"
+            }
+          ]
+        }
+      },
+      "host_entrypoint_sha256": {
+        "client": "7197122c55a45c5a9bd50695f3347a60b0a572bd47e64caf3d411e529114bcdf",
+        "host": "cc01e41c9e2d40083e4d9d4aeea032e4985f43505ede1637ba37b4502aedec7d",
+        "protocol": "2e8e0486bf7ca623a0efa9282ade0c5800b05a58bbc6381790878fe83212210e"
+      },
+      "protocol_version": 1,
+      "requested_protocol_feature_ceiling": [
+        "WithdrawalResumeV1",
+        "DialogueHistoryV1",
+        "VoiceTextV1",
+        "CognitionNoticeV1",
+        "CognitionProposalV1",
+        "CognitionDelegationV1"
+      ],
+      "vendor_sources": {
+        "vendor/companion-client": {
+          "files": 4,
+          "sha256": "34a51e943c3ab35512394ae116d4b60b090660cf6cbfad25a2d2a5a91f8ce0b8"
+        },
+        "vendor/companion-host": {
+          "files": 13,
+          "sha256": "14d97041140541218204ec5119e31bd053b940ee25f61762b8278218b6fe1697"
+        },
+        "vendor/companion-process": {
+          "files": 5,
+          "sha256": "d9844d25346b630f73a50d9e456f17f6dca1909f94d2b38637b37387b6d36ea7"
+        },
+        "vendor/companion-protocol": {
+          "files": 6,
+          "sha256": "d9eb1e2c1b755b569e4945d61d9546baab105e6a63300c5d6576fcf03e4c0989"
+        }
+      }
+    },
+    "ember": {
+      "capabilities": {
+        "continuous_context": {
+          "acceptance": "unverified",
+          "source_support": "unsupported"
+        },
+        "dialogue": {
+          "acceptance": "unverified",
+          "source_support": "supported"
+        },
+        "handoff": {
+          "acceptance": "unverified",
+          "source_support": "supported"
+        },
+        "host_restart_recovery": {
+          "acceptance": "unverified",
+          "source_support": "unsupported"
+        },
+        "memory_sources": {
+          "acceptance": "unverified",
+          "source_support": "supported"
+        },
+        "presentation_receipts": {
+          "acceptance": "unverified",
+          "source_support": "supported"
+        },
+        "selection": {
+          "acceptance": "unverified",
+          "source_support": "supported"
+        },
+        "stream": {
+          "acceptance": "unverified",
+          "source_support": "unsupported"
+        },
+        "task_observation": {
+          "acceptance": "unverified",
+          "source_support": "supported"
+        },
+        "watch": {
+          "acceptance": "unverified",
+          "source_support": "supported"
+        }
+      },
+      "cargo_graphs": {
+        "Cargo.lock": {
+          "packages": [
+            {
+              "name": "companion-client",
+              "source": "path",
+              "version": "0.1.0"
+            },
+            {
+              "name": "companion-core",
+              "revision": "9aa569540091524d637a7115b64c587b9177a55b",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=9aa569540091524d637a7115b64c587b9177a55b#9aa569540091524d637a7115b64c587b9177a55b",
+              "version": "0.1.0"
+            },
+            {
+              "name": "companion-host",
+              "source": "path",
+              "version": "0.1.0"
+            },
+            {
+              "name": "companion-protocol",
+              "source": "path",
+              "version": "0.1.0"
+            },
+            {
+              "name": "eva-character-atlas",
+              "revision": "9aa569540091524d637a7115b64c587b9177a55b",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=9aa569540091524d637a7115b64c587b9177a55b#9aa569540091524d637a7115b64c587b9177a55b",
+              "version": "0.1.0"
+            },
+            {
+              "name": "jagent",
+              "revision": "f269c3c6afafcf9b6d60b3cccd741649fdb74576",
+              "source": "git+https://github.com/beamiter/jagent.git?rev=f269c3c6afafcf9b6d60b3cccd741649fdb74576#f269c3c6afafcf9b6d60b3cccd741649fdb74576",
+              "version": "0.7.0"
+            }
+          ],
+          "resolved_features": [
+            {
+              "features": [],
+              "name": "companion-client",
+              "source": "path",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "companion-core",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=9aa569540091524d637a7115b64c587b9177a55b#9aa569540091524d637a7115b64c587b9177a55b",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "companion-host",
+              "source": "path",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "companion-protocol",
+              "source": "path",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "ember",
+              "source": "path",
+              "version": "0.4.0"
+            },
+            {
+              "features": [],
+              "name": "eva-character-atlas",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=9aa569540091524d637a7115b64c587b9177a55b#9aa569540091524d637a7115b64c587b9177a55b",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "jagent",
+              "source": "git+https://github.com/beamiter/jagent.git?rev=f269c3c6afafcf9b6d60b3cccd741649fdb74576#f269c3c6afafcf9b6d60b3cccd741649fdb74576",
+              "version": "0.7.0"
+            },
+            {
+              "features": [
+                "session-parity-tests",
+                "terminal-session-actor",
+                "terminal-session-actor-test-hooks"
+              ],
+              "name": "jterm_core",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7",
+              "version": "0.2.0"
+            },
+            {
+              "features": [],
+              "name": "jterm_engine",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7",
+              "version": "0.1.0"
+            },
+            {
+              "features": [
+                "engine-projection"
+              ],
+              "name": "jterm_protocol",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "jterm_remote_client",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7",
+              "version": "0.1.0"
+            },
+            {
+              "features": [
+                "session-actor",
+                "session-actor-test-hooks"
+              ],
+              "name": "jterm_runtime",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7",
+              "version": "0.1.0"
+            }
+          ]
+        }
+      },
+      "host_entrypoint_sha256": {
+        "client": "7197122c55a45c5a9bd50695f3347a60b0a572bd47e64caf3d411e529114bcdf",
+        "host": "cc01e41c9e2d40083e4d9d4aeea032e4985f43505ede1637ba37b4502aedec7d",
+        "protocol": "2e8e0486bf7ca623a0efa9282ade0c5800b05a58bbc6381790878fe83212210e"
+      },
+      "protocol_version": 1,
+      "requested_protocol_feature_ceiling": [
+        "WithdrawalResumeV1",
+        "DialogueHistoryV1",
+        "VoiceTextV1",
+        "CognitionNoticeV1",
+        "CognitionProposalV1",
+        "CognitionDelegationV1"
+      ],
+      "vendor_sources": {
+        "vendor/companion-client": {
+          "files": 4,
+          "sha256": "34a51e943c3ab35512394ae116d4b60b090660cf6cbfad25a2d2a5a91f8ce0b8"
+        },
+        "vendor/companion-host": {
+          "files": 13,
+          "sha256": "2e746f966ce3ab474cd820ace737fa36838e9e1bcff2a7e96f597caf477729c3"
+        },
+        "vendor/companion-protocol": {
+          "files": 6,
+          "sha256": "d9eb1e2c1b755b569e4945d61d9546baab105e6a63300c5d6576fcf03e4c0989"
+        }
+      }
+    },
+    "forge": {
+      "capabilities": {
+        "continuous_context": {
+          "acceptance": "unverified",
+          "source_support": "unsupported"
+        },
+        "dialogue": {
+          "acceptance": "unverified",
+          "source_support": "supported"
+        },
+        "handoff": {
+          "acceptance": "unverified",
+          "source_support": "supported"
+        },
+        "host_restart_recovery": {
+          "acceptance": "unverified",
+          "source_support": "unsupported"
+        },
+        "memory_sources": {
+          "acceptance": "unverified",
+          "source_support": "supported"
+        },
+        "presentation_receipts": {
+          "acceptance": "unverified",
+          "source_support": "supported"
+        },
+        "selection": {
+          "acceptance": "unverified",
+          "source_support": "supported"
+        },
+        "stream": {
+          "acceptance": "unverified",
+          "source_support": "unsupported"
+        },
+        "task_observation": {
+          "acceptance": "unverified",
+          "source_support": "supported"
+        },
+        "watch": {
+          "acceptance": "unverified",
+          "source_support": "supported"
+        }
+      },
+      "cargo_graphs": {
+        "Cargo.lock": {
+          "packages": [
+            {
+              "name": "companion-client",
+              "source": "path",
+              "version": "0.1.0"
+            },
+            {
+              "name": "companion-core",
+              "revision": "9aa569540091524d637a7115b64c587b9177a55b",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=9aa569540091524d637a7115b64c587b9177a55b#9aa569540091524d637a7115b64c587b9177a55b",
+              "version": "0.1.0"
+            },
+            {
+              "name": "companion-host",
+              "source": "path",
+              "version": "0.1.0"
+            },
+            {
+              "name": "companion-process",
+              "source": "path",
+              "version": "0.1.0"
+            },
+            {
+              "name": "companion-protocol",
+              "source": "path",
+              "version": "0.1.0"
+            },
+            {
+              "name": "eva-character-atlas",
+              "revision": "9aa569540091524d637a7115b64c587b9177a55b",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=9aa569540091524d637a7115b64c587b9177a55b#9aa569540091524d637a7115b64c587b9177a55b",
+              "version": "0.1.0"
+            },
+            {
+              "name": "jagent",
+              "revision": "f269c3c6afafcf9b6d60b3cccd741649fdb74576",
+              "source": "git+https://github.com/beamiter/jagent.git?rev=f269c3c6afafcf9b6d60b3cccd741649fdb74576#f269c3c6afafcf9b6d60b3cccd741649fdb74576",
+              "version": "0.7.0"
+            }
+          ],
+          "resolved_features": [
+            {
+              "features": [],
+              "name": "companion-client",
+              "source": "path",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "companion-core",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=9aa569540091524d637a7115b64c587b9177a55b#9aa569540091524d637a7115b64c587b9177a55b",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "companion-host",
+              "source": "path",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "companion-process",
+              "source": "path",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "companion-protocol",
+              "source": "path",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "eva-character-atlas",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=9aa569540091524d637a7115b64c587b9177a55b#9aa569540091524d637a7115b64c587b9177a55b",
+              "version": "0.1.0"
+            },
+            {
+              "features": [
+                "default",
+                "shared-terminal"
+              ],
+              "name": "forge",
+              "source": "path",
+              "version": "0.2.0"
+            },
+            {
+              "features": [],
+              "name": "jagent",
+              "source": "git+https://github.com/beamiter/jagent.git?rev=f269c3c6afafcf9b6d60b3cccd741649fdb74576#f269c3c6afafcf9b6d60b3cccd741649fdb74576",
+              "version": "0.7.0"
+            },
+            {
+              "features": [
+                "session-parity-tests"
+              ],
+              "name": "jterm_core",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7",
+              "version": "0.2.0"
+            },
+            {
+              "features": [],
+              "name": "jterm_engine",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "jterm_gtk_view",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7",
+              "version": "0.1.0"
+            },
+            {
+              "features": [
+                "engine-projection"
+              ],
+              "name": "jterm_protocol",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "jterm_remote_client",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7",
+              "version": "0.1.0"
+            },
+            {
+              "features": [
+                "linux-pty",
+                "session-actor",
+                "terminal"
+              ],
+              "name": "jterm_runtime",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7",
+              "version": "0.1.0"
+            }
+          ]
+        }
+      },
+      "host_entrypoint_sha256": {
+        "client": "7197122c55a45c5a9bd50695f3347a60b0a572bd47e64caf3d411e529114bcdf",
+        "host": "cc01e41c9e2d40083e4d9d4aeea032e4985f43505ede1637ba37b4502aedec7d",
+        "protocol": "2e8e0486bf7ca623a0efa9282ade0c5800b05a58bbc6381790878fe83212210e"
+      },
+      "protocol_version": 1,
+      "requested_protocol_feature_ceiling": [
+        "WithdrawalResumeV1",
+        "DialogueHistoryV1",
+        "VoiceTextV1",
+        "CognitionNoticeV1",
+        "CognitionProposalV1",
+        "CognitionDelegationV1"
+      ],
+      "vendor_sources": {
+        "vendor/companion-client": {
+          "files": 4,
+          "sha256": "34a51e943c3ab35512394ae116d4b60b090660cf6cbfad25a2d2a5a91f8ce0b8"
+        },
+        "vendor/companion-host": {
+          "files": 13,
+          "sha256": "14d97041140541218204ec5119e31bd053b940ee25f61762b8278218b6fe1697"
+        },
+        "vendor/companion-process": {
+          "files": 5,
+          "sha256": "d9844d25346b630f73a50d9e456f17f6dca1909f94d2b38637b37387b6d36ea7"
+        },
+        "vendor/companion-protocol": {
+          "files": 6,
+          "sha256": "d9eb1e2c1b755b569e4945d61d9546baab105e6a63300c5d6576fcf03e4c0989"
+        }
+      }
+    },
+    "frost": {
+      "capabilities": {
+        "continuous_context": {
+          "acceptance": "unverified",
+          "source_support": "unsupported"
+        },
+        "dialogue": {
+          "acceptance": "unverified",
+          "source_support": "supported"
+        },
+        "handoff": {
+          "acceptance": "unverified",
+          "source_support": "supported"
+        },
+        "host_restart_recovery": {
+          "acceptance": "unverified",
+          "source_support": "unsupported"
+        },
+        "memory_sources": {
+          "acceptance": "unverified",
+          "source_support": "supported"
+        },
+        "presentation_receipts": {
+          "acceptance": "unverified",
+          "source_support": "supported"
+        },
+        "selection": {
+          "acceptance": "unverified",
+          "source_support": "supported"
+        },
+        "stream": {
+          "acceptance": "unverified",
+          "source_support": "unsupported"
+        },
+        "task_observation": {
+          "acceptance": "unverified",
+          "source_support": "supported"
+        },
+        "watch": {
+          "acceptance": "unverified",
+          "source_support": "supported"
+        }
+      },
+      "cargo_graphs": {
+        "Cargo.lock": {
+          "packages": [
+            {
+              "name": "companion-client",
+              "source": "path",
+              "version": "0.1.0"
+            },
+            {
+              "name": "companion-core",
+              "revision": "9aa569540091524d637a7115b64c587b9177a55b",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=9aa569540091524d637a7115b64c587b9177a55b#9aa569540091524d637a7115b64c587b9177a55b",
+              "version": "0.1.0"
+            },
+            {
+              "name": "companion-host",
+              "source": "path",
+              "version": "0.1.0"
+            },
+            {
+              "name": "companion-protocol",
+              "source": "path",
+              "version": "0.1.0"
+            },
+            {
+              "name": "eva-character-atlas",
+              "revision": "9aa569540091524d637a7115b64c587b9177a55b",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=9aa569540091524d637a7115b64c587b9177a55b#9aa569540091524d637a7115b64c587b9177a55b",
+              "version": "0.1.0"
+            },
+            {
+              "name": "jagent",
+              "revision": "f269c3c6afafcf9b6d60b3cccd741649fdb74576",
+              "source": "git+https://github.com/beamiter/jagent.git?rev=f269c3c6afafcf9b6d60b3cccd741649fdb74576#f269c3c6afafcf9b6d60b3cccd741649fdb74576",
+              "version": "0.7.0"
+            }
+          ],
+          "resolved_features": [
+            {
+              "features": [],
+              "name": "companion-client",
+              "source": "path",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "companion-core",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=9aa569540091524d637a7115b64c587b9177a55b#9aa569540091524d637a7115b64c587b9177a55b",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "companion-host",
+              "source": "path",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "companion-protocol",
+              "source": "path",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "eva-character-atlas",
+              "source": "git+https://github.com/beamiter/jcompanion.git?rev=9aa569540091524d637a7115b64c587b9177a55b#9aa569540091524d637a7115b64c587b9177a55b",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "frost",
+              "source": "path",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "jagent",
+              "source": "git+https://github.com/beamiter/jagent.git?rev=f269c3c6afafcf9b6d60b3cccd741649fdb74576#f269c3c6afafcf9b6d60b3cccd741649fdb74576",
+              "version": "0.7.0"
+            },
+            {
+              "features": [
+                "session-parity-tests",
+                "terminal-session-actor"
+              ],
+              "name": "jterm_core",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7",
+              "version": "0.2.0"
+            },
+            {
+              "features": [],
+              "name": "jterm_engine",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7",
+              "version": "0.1.0"
+            },
+            {
+              "features": [
+                "engine-projection"
+              ],
+              "name": "jterm_protocol",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7",
+              "version": "0.1.0"
+            },
+            {
+              "features": [],
+              "name": "jterm_remote_client",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7",
+              "version": "0.1.0"
+            },
+            {
+              "features": [
+                "session-actor"
+              ],
+              "name": "jterm_runtime",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf56839b3b53c3ab507df7f7c59304076694e7d7#cf56839b3b53c3ab507df7f7c59304076694e7d7",
+              "version": "0.1.0"
+            }
+          ]
+        }
+      },
+      "host_entrypoint_sha256": {
+        "client": "7197122c55a45c5a9bd50695f3347a60b0a572bd47e64caf3d411e529114bcdf",
+        "host": "cc01e41c9e2d40083e4d9d4aeea032e4985f43505ede1637ba37b4502aedec7d",
+        "protocol": "2e8e0486bf7ca623a0efa9282ade0c5800b05a58bbc6381790878fe83212210e"
+      },
+      "protocol_version": 1,
+      "requested_protocol_feature_ceiling": [
+        "WithdrawalResumeV1",
+        "DialogueHistoryV1",
+        "VoiceTextV1",
+        "CognitionNoticeV1",
+        "CognitionProposalV1",
+        "CognitionDelegationV1"
+      ],
+      "vendor_sources": {
+        "vendor/companion-client": {
+          "files": 4,
+          "sha256": "34a51e943c3ab35512394ae116d4b60b090660cf6cbfad25a2d2a5a91f8ce0b8"
+        },
+        "vendor/companion-host": {
+          "files": 13,
+          "sha256": "1d93681ace13a0b6c7c6ca55e8a6289e87ee59a642ad1c7f80190c7ce04bab8d"
+        },
+        "vendor/companion-protocol": {
+          "files": 6,
+          "sha256": "d9eb1e2c1b755b569e4945d61d9546baab105e6a63300c5d6576fcf03e4c0989"
+        }
+      }
+    }
+  },
+  "cargo_feature_target": "x86_64-unknown-linux-gnu",
+  "common_core_mismatches": {
+    "anvil/Cargo.lock": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+    "ember/Cargo.lock": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+    "forge/Cargo.lock": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+    "frost/Cargo.lock": "cf56839b3b53c3ab507df7f7c59304076694e7d7"
+  },
+  "coordinator_versions": {
+    "continuous_context": false,
+    "decision": "eva_decision_v2",
+    "host_restart_recovery": false,
+    "memory": 2,
+    "prices": "openai-standard-text-2026-11-03",
+    "protocol": 1,
+    "provider_config_source_sha256": "e16419013d6707d3aa72b506a4c3aa41f34359f580bc4c114b7cafca3936ec08",
+    "stream": false
+  },
+  "repositories": {
+    "aether": {
+      "app_core_pins": {
+        "bridge/Cargo.lock": {
+          "jterm_engine": "5da217bd5da6875c34ee1d262b0c6580124e125b",
+          "jterm_protocol": "5da217bd5da6875c34ee1d262b0c6580124e125b",
+          "jterm_runtime": "5da217bd5da6875c34ee1d262b0c6580124e125b"
+        },
+        "session/Cargo.lock": {
+          "jterm_engine": "5da217bd5da6875c34ee1d262b0c6580124e125b",
+          "jterm_runtime": "5da217bd5da6875c34ee1d262b0c6580124e125b"
+        },
+        "src-tauri/Cargo.lock": {
+          "jterm_core": "5da217bd5da6875c34ee1d262b0c6580124e125b",
+          "jterm_engine": "5da217bd5da6875c34ee1d262b0c6580124e125b",
+          "jterm_protocol": "5da217bd5da6875c34ee1d262b0c6580124e125b",
+          "jterm_remote_client": "5da217bd5da6875c34ee1d262b0c6580124e125b",
+          "jterm_runtime": "5da217bd5da6875c34ee1d262b0c6580124e125b"
+        }
+      },
+      "commit": "4723c08935dca85b03d0ed06a58f20cbb207b30a",
+      "lock_sha256": {
+        "bridge/Cargo.lock": "66f90a834b77cbea3cf595d08446b5f390a6bf725b4959df47aea9c2a74a53fc",
+        "session/Cargo.lock": "e54390a04f6953d748aa22657331fe0555696a8712204fd27f4473584d2fab08",
+        "src-tauri/Cargo.lock": "42620e11090ea3167d2bf31748e37a139f009aabd1b8e7ac8bc96f1e7417ac2e"
+      }
+    },
+    "anvil": {
+      "app_core_pins": {
+        "Cargo.lock": {
+          "jterm_core": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+          "jterm_engine": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+          "jterm_gtk_view": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+          "jterm_protocol": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+          "jterm_remote_client": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+          "jterm_runtime": "cf56839b3b53c3ab507df7f7c59304076694e7d7"
+        }
+      },
+      "commit": "338106efe83b745f4712b83e10ca2a1baa7175f8",
+      "lock_sha256": {
+        "Cargo.lock": "058a80b8a0d9565f8effe2fca42b0fb36d6c6702bdabb00c5532a6bdc793e3b5",
+        "scripts/link-recovery/Cargo.lock": "ec28da6cb9f705497e969bd8b806fcca98b6c73eb869eaad466917a280270518"
+      }
+    },
+    "ember": {
+      "app_core_pins": {
+        "Cargo.lock": {
+          "jterm_core": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+          "jterm_engine": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+          "jterm_protocol": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+          "jterm_remote_client": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+          "jterm_runtime": "cf56839b3b53c3ab507df7f7c59304076694e7d7"
+        }
+      },
+      "commit": "028c65f008c07b3426ad6fd0c8bdef2767a5ab7f",
+      "lock_sha256": {
+        "Cargo.lock": "1552397ec7b578721f00c13696f391653b4772a0be5943def08c36b06d278824",
+        "font-group-harness/Cargo.lock": "fdd9caf71d2d4a242370ae6e6c3b34fff0d2b69d908d917ecccd98ce4e5d17e3",
+        "tools/eva-render-harness/Cargo.lock": "df7b1b0b5a74003c4efaedc6a07474ac89f4b30cad821a5d99f49cd98a926cc1",
+        "tools/native-feedback-harness/Cargo.lock": "e015e232d6ddb3b84cbcb74008c20cf0d4cd019f172f211421656c5b2923b875",
+        "vendor/eframe/Cargo.lock": "19f7d98a0e65f84bc5ea3b95d5dac091ae5c5a460dd75af15a4e1f47758cd770",
+        "vendor/egui-wgpu/Cargo.lock": "9a36e580750555cc488a9293a651009b3721fc840a553ce862f63f44552628c7",
+        "vendor/egui-winit/Cargo.lock": "17a14f6cdadceb0f29d2af455679c5c14602cb27a2a796dffd5d135cb24ef38d",
+        "vendor/smithay-clipboard/Cargo.lock": "67e58ea42a92f2ea5e182ee7644b4ed640839a03966aae39421f8f254d52f118",
+        "vendor/wgpu-hal/Cargo.lock": "c4da0b85155fcc10a596cfc7deb55a7e5c6ae2c8cbbdb80a7e7bf083f9e7b74c",
+        "vendor/winit/Cargo.lock": "b6183ac90e9aabac21f3fd993380cd8d8f7a28c7b7b67f8ae5549e95bedc205f"
+      }
+    },
+    "forge": {
+      "app_core_pins": {
+        "Cargo.lock": {
+          "jterm_core": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+          "jterm_engine": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+          "jterm_gtk_view": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+          "jterm_protocol": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+          "jterm_remote_client": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+          "jterm_runtime": "cf56839b3b53c3ab507df7f7c59304076694e7d7"
+        }
+      },
+      "commit": "2a879eaea7894bcce1adf1a6032a4850b4a932c3",
+      "lock_sha256": {
+        "Cargo.lock": "6480665a0c99948a06ed3d123cfb9a104d3ff73448ff83a31cdf6a94b2c9f4e1",
+        "prototypes/ascii-organism/Cargo.lock": "a64ef4f10604631b0b0e7c4167802250a5de7970742832f24d377216520c73e2",
+        "scripts/mission-acceptance/harness/Cargo.lock": "27262f14f1b739bb7c48a7f00e5954c98103059f415e3b3bc0d4b60acf052432",
+        "scripts/pr19-gtk-cellframe/Cargo.lock": "d5cb45a3267e20848d82cc4f4e57f9ac22080c61bc68d887a8483ab50d898859",
+        "tools/eva-native-render/Cargo.lock": "cccb1760041331eff84208a29433b5ad3c815a5e810030632dbbafb52f768d77"
+      }
+    },
+    "frost": {
+      "app_core_pins": {
+        "Cargo.lock": {
+          "jterm_core": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+          "jterm_engine": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+          "jterm_protocol": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+          "jterm_remote_client": "cf56839b3b53c3ab507df7f7c59304076694e7d7",
+          "jterm_runtime": "cf56839b3b53c3ab507df7f7c59304076694e7d7"
+        }
+      },
+      "commit": "d41ec7567ad326ee2977efb83c0e48731a5204c2",
+      "lock_sha256": {
+        "Cargo.lock": "dae4da87dbc3ed42e92d89a491daf87ece411cb8a1e9efebb4252e8460963494",
+        "scripts/provider-acceptance/Cargo.lock": "ca787fccdb384c3f8560b8c235af4849d52a2082e29af88ad15371a4b7975d22",
+        "tools/native-feedback-harness/Cargo.lock": "e74e8a53ebb72734ae90788868b7f4109f3eac1177e9a0ebe2942f8c94c4ab15",
+        "vendor/clipboard_x11/Cargo.lock": "8bdd797e584214d7794e7462730c063303bd6f9800c4c25f5a1d2652fe4b911a",
+        "vendor/iced_futures/Cargo.lock": "8305114c4dc354e0d21e73c15435c595b78f9ddf282785aefce7602553652c9b",
+        "vendor/iced_winit/Cargo.lock": "8caf5556e7c5a03728d5a1b2930be9a3f44d5061042e7d190174684ae087cb62",
+        "vendor/smithay-clipboard/Cargo.lock": "67e58ea42a92f2ea5e182ee7644b4ed640839a03966aae39421f8f254d52f118",
+        "vendor/wasmtimer/Cargo.lock": "76c1ea0d306651336927d72385a65271ac706ae6199d73d12288fcb7b80e0821",
+        "vendor/wayland-client/Cargo.lock": "74804d2dae5953bda810645a487dc6516d0602812556c0d10fde481efbb5673f",
+        "vendor/wgpu-hal/Cargo.lock": "45fc44d45ce69fa1420d367969799c71f262dd2ed88bbd659af025ef22e89b6f",
+        "vendor/window_clipboard/Cargo.lock": "7eb91904452ec34dde8313863abeec23b42983705657e0b0c1930cc140796246",
+        "vendor/winit/Cargo.lock": "b6183ac90e9aabac21f3fd993380cd8d8f7a28c7b7b67f8ae5549e95bedc205f"
+      }
+    },
+    "jagent": {
+      "commit": "ed03819213d8253be7687500487993233d13b1a5",
+      "lock_sha256": {
+        "Cargo.lock": "07b5038ccbc1f5a35ece083060e25e8b312d8cfa5812d76a5fb62b8e2db6106c"
+      }
+    },
+    "jcompanion": {
+      "commit": "2099481195383737633f0201bf4ce298fc4f3232",
+      "lock_sha256": {
+        "Cargo.lock": "7654d8b1d37d5effeee32e8b3b16fecc54cd9f043ae90713e28855726517809d"
+      }
+    },
+    "jterm_core": {
+      "app_core_pins": {},
+      "commit": "5da217bd5da6875c34ee1d262b0c6580124e125b",
+      "lock_sha256": {
+        "Cargo.lock": "c9d760cd354c770a603242f56a16c1ced5cb6d5817096d74a1d1edb764982515",
+        "crates/jterm_engine/Cargo.lock": "a5e2bb3609e75ff05b4145c5b127b4ca38a99e5cd46cc165340804a6a3e372ec",
+        "crates/jterm_gtk_view/Cargo.lock": "e495310cca679da81ec518e34ccc8d16939e282749ea90589a732edc7d9afe3b",
+        "crates/jterm_protocol/Cargo.lock": "caeb37d1dd6a9c4dd1cc82b96bc21fa6a8d23b6754f8f9c16c88574ede0bee7f",
+        "crates/jterm_remote_client/Cargo.lock": "230a6382dfd8bb93d10675d0f0ac664f576bcec88e773640eb82ae198a6d1a26",
+        "crates/jterm_runtime/Cargo.lock": "a90c4c7d19cbe703978d15c7b42c8b69b4f4fca801e8c82b361ead7dd6716117",
+        "tools/companion-host-harness/Cargo.lock": "40191027e60cd99f8da2743610778ff6419d07ba1f67107984ab78506c8099f8"
+      }
+    }
+  },
+  "schema": "jterm-family-eva/v1",
+  "scope": "Immutable source and locks. Capability entries report source wiring only; native and live API acceptance are unverified."
+}

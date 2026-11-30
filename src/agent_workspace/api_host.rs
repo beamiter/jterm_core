@@ -52,6 +52,9 @@ impl ApiManager {
             sender,
         }
     }
+    pub fn has_work(&self) -> bool {
+        !self.jobs.is_empty()
+    }
     pub fn handle(
         &mut self,
         command: WorkspaceCommand,

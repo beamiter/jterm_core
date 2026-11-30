@@ -1727,6 +1727,7 @@ mod tests {
                 finished_at: Some(UNIX_EPOCH),
             }),
             brief: None,
+            eva_handoff: None,
             runtime_kind: TaskRuntimeKind::Unassigned,
             terminal_session_id: None,
             validation: TaskValidationState::default(),

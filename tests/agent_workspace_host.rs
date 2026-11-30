@@ -1764,8 +1764,21 @@ fn native_gui_exit_reconnect_exact_turn_and_single_writer_handoff() {
 
 #[test]
 fn native_host_crash_preserves_history_and_refuses_surviving_owner() {
+    use jterm_core::agent_task::{EvaTaskBinding, TaskBrief};
+
     let mut h = Harness::new();
-    let launch = native_fixture(&h);
+    let mut launch = native_fixture(&h);
+    let binding = EvaTaskBinding {
+        operation_id: "op-22222222222222222222222222222222".into(),
+        origin_host_id: "forge-original-window".into(),
+        project_id: None,
+        origin_revision: 5,
+    };
+    launch.task.source = None;
+    launch.task.source_context = None;
+    launch.task.brief =
+        Some(TaskBrief::new("Review the fixture after explicit launch", None).unwrap());
+    launch.task.eva_handoff = Some(binding.clone());
     let profile = launch.context.claude_home.clone();
     let id = task_id(&launch.namespace, &launch.task.id.to_string()).unwrap();
     let client = h.client();
@@ -1802,6 +1815,19 @@ fn native_host_crash_preserves_history_and_refuses_surviving_owner() {
     let recovered = wait_native(&client, &id, |s| s.interrupted);
     assert!(!recovered.live);
     assert!(!recovered.can_prompt);
+    let result = request(
+        &client,
+        WorkspaceCommand::InspectEvaHandoff {
+            id: Some(id.clone()),
+            task_id: launch.task.id,
+            binding,
+        },
+    )
+    .unwrap();
+    assert!(
+        matches!(result, WorkspaceReply::EvaHandoff { evidence: Some(evidence) }
+        if evidence.status.is_none() && evidence.validation.is_none())
+    );
     assert!(recovered
         .view
         .as_ref()
@@ -2209,6 +2235,122 @@ fn a_manual_acceptance_requires_the_current_inspected_worktree() {
 }
 
 #[test]
+fn eva_handoff_draft_recovers_only_the_exact_persisted_association() {
+    use jterm_core::agent_task::{
+        EvaTaskBinding, NewTask, TaskBrief, TaskId, TaskManager, TaskStatus,
+    };
+
+    let mut h = Harness::new();
+    let launch = native_fixture(&h);
+    let task = launch.task;
+    let new_task = NewTask {
+        title: task.title,
+        provider: task.provider,
+        repo_root: task.repo_root,
+        worktree_path: task.worktree_path,
+        branch: task.branch,
+        base_commit: task.base_commit,
+        source_context: None,
+    };
+    let binding = EvaTaskBinding {
+        operation_id: "op-11111111111111111111111111111111".into(),
+        origin_host_id: "aether-original-window".into(),
+        project_id: Some("project:fixture".into()),
+        origin_revision: 7,
+    };
+    let brief = TaskBrief::new("Investigate the fixture under manual review", None).unwrap();
+    let mut tasks = TaskManager::new();
+    let task_id = tasks
+        .create_from_eva(new_task.clone(), brief.clone(), binding.clone())
+        .unwrap();
+    assert!(tasks
+        .create_from_eva(new_task, brief, binding.clone())
+        .is_err());
+    let draft = NativeDraft {
+        namespace: launch.namespace,
+        task: tasks.get(task_id).unwrap().clone(),
+        source_profile: launch.context.claude_home,
+    };
+    let trace = draft.source_profile.join("native-invocations");
+    let client = h.client();
+    let WorkspaceReply::Native {
+        snapshot,
+        control: None,
+    } = request(
+        &client,
+        WorkspaceCommand::SaveNativeDraft {
+            draft: Box::new(draft.clone()),
+        },
+    )
+    .unwrap()
+    else {
+        panic!("saving the handoff draft must not acquire control")
+    };
+    let id = snapshot.id.clone();
+    let mut collision = draft;
+    collision.task.id = TaskId::new();
+    assert!(request(
+        &client,
+        WorkspaceCommand::SaveNativeDraft {
+            draft: Box::new(collision)
+        }
+    )
+    .is_err());
+    drop(client);
+    h.host.kill().unwrap();
+    h.host.wait().unwrap();
+    h.host = Command::new(host_executable())
+        .arg("--jterm-session-host")
+        .env("JTERM_WORKSPACE_STATE_DIR", &h.state)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let client = h.client();
+    wait_native(&client, &id, |native| native.saved_draft);
+    let inspect = |task_id, binding| {
+        request(
+            &client,
+            WorkspaceCommand::InspectEvaHandoff {
+                id: None,
+                task_id,
+                binding,
+            },
+        )
+        .unwrap()
+    };
+    let WorkspaceReply::EvaHandoff {
+        evidence: Some(evidence),
+    } = inspect(task_id, binding.clone())
+    else {
+        panic!("the original handoff must still identify its saved task")
+    };
+    assert_eq!(evidence.task_id, task_id);
+    assert_eq!(evidence.status, Some(TaskStatus::Created));
+    assert!(evidence.sequence > snapshot.sequence);
+    assert_ne!(evidence.incarnation, snapshot.incarnation);
+    assert!(matches!(
+        inspect(TaskId::new(), binding.clone()),
+        WorkspaceReply::EvaHandoff { evidence: None }
+    ));
+    assert!(matches!(
+        inspect(
+            task_id,
+            EvaTaskBinding {
+                origin_revision: binding.origin_revision + 1,
+                ..binding
+            }
+        ),
+        WorkspaceReply::EvaHandoff { evidence: None }
+    ));
+    assert!(
+        !trace.exists(),
+        "association recovery must not start any provider"
+    );
+}
+
+#[test]
 fn saved_native_draft_survives_restart_and_launches_once_after_queue_admission() {
     use jterm_core::agent_task::{NativePromptPolicy, TaskBrief, TaskId, TaskStatus};
 
@@ -2229,6 +2371,8 @@ fn saved_native_draft_survives_restart_and_launches_once_after_queue_admission()
         draft: Box::new(draft.clone()),
     };
     let client = h.client();
+    let native_catalog_hint = h.state.join("run/native-catalog.changed");
+    assert!(std::fs::read(&native_catalog_hint).unwrap().is_empty());
     let WorkspaceReply::Native {
         snapshot,
         control: None,
@@ -2236,6 +2380,7 @@ fn saved_native_draft_survives_restart_and_launches_once_after_queue_admission()
     else {
         panic!("saved draft must not claim a provider or control")
     };
+    assert_eq!(std::fs::read(&native_catalog_hint).unwrap(), [0]);
     let id = snapshot.id.clone();
     let incarnation = snapshot.incarnation.clone();
     assert!(

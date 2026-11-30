@@ -262,6 +262,40 @@ pub struct TaskSource {
     pub execution_id: String,
 }
 
+/// Durable provenance of an approved Eva handoff. This identifies the source
+/// of a task, without granting its provider, terminal or control lease.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EvaTaskBinding {
+    pub operation_id: String,
+    pub origin_host_id: String,
+    pub project_id: Option<String>,
+    pub origin_revision: u64,
+}
+
+impl EvaTaskBinding {
+    pub fn validate(&self) -> Result<(), TaskError> {
+        fn identifier(value: &str) -> bool {
+            !value.is_empty()
+                && value.len() <= 128
+                && value
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"_-.:".contains(&byte))
+        }
+        if !self.operation_id.strip_prefix("op-").is_some_and(|digest| {
+            digest.len() == 32
+                && digest
+                    .bytes()
+                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+        }) || !identifier(&self.origin_host_id)
+            || self.project_id.as_deref().is_some_and(|id| !identifier(id))
+        {
+            return Err(TaskError::InvalidEvaHandoff);
+        }
+        Ok(())
+    }
+}
+
 /// Validated input for registering an already-created task worktree.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewTask {
@@ -294,6 +328,8 @@ pub struct AgentTask {
     /// Explicit user-authored work, never fabricated terminal evidence.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brief: Option<super::TaskBrief>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eva_handoff: Option<EvaTaskBinding>,
     #[serde(default)]
     pub runtime_kind: TaskRuntimeKind,
     /// Stable jsh/PTY session ID for the opaque terminal fallback.
@@ -372,6 +408,8 @@ pub enum TaskError {
     WorktreeMatchesRepoRoot,
     InvalidSourceContext,
     InvalidBrief(String),
+    InvalidEvaHandoff,
+    EvaHandoffAlreadyBound,
     CannotCompleteAfterManualReview(TaskId),
     InvalidTerminalSessionId,
     NativeRuntimeAlreadySelected(TaskId),
@@ -446,6 +484,8 @@ impl fmt::Display for TaskError {
                 formatter.write_str("task source context has invalid stable identifiers")
             }
             Self::InvalidBrief(detail) => write!(formatter, "invalid authored task: {detail}"),
+            Self::InvalidEvaHandoff => write!(formatter, "invalid Eva handoff identity"),
+            Self::EvaHandoffAlreadyBound => write!(formatter, "Eva handoff already belongs to a task"),
             Self::CannotCompleteAfterManualReview(task_id) => write!(formatter, "task {task_id} requires an authored goal without a validation recipe, stopped execution, and ready-for-review status before manual acceptance"),
             Self::InvalidTerminalSessionId => {
                 formatter.write_str("Agent terminal session ID is invalid")
@@ -577,7 +617,7 @@ impl TaskManager {
     }
 
     pub fn create(&mut self, new_task: NewTask) -> Result<TaskId, TaskError> {
-        self.create_internal(new_task, None)
+        self.create_internal(new_task, None, None)
     }
 
     /// Register a prepared project task without starting a provider or running
@@ -587,19 +627,72 @@ impl TaskManager {
         new_task: NewTask,
         brief: super::TaskBrief,
     ) -> Result<TaskId, TaskError> {
+        self.create_authored(new_task, brief, None)
+    }
+
+    /// Register a reviewed handoff as an ordinary unsent task draft. Persist
+    /// the resulting task through the workspace host before reporting it to Eva.
+    pub fn create_from_eva(
+        &mut self,
+        new_task: NewTask,
+        brief: super::TaskBrief,
+        binding: EvaTaskBinding,
+    ) -> Result<TaskId, TaskError> {
+        binding.validate()?;
+        if self.tasks.iter().any(|task| {
+            task.eva_handoff
+                .as_ref()
+                .is_some_and(|existing| existing.operation_id == binding.operation_id)
+        }) {
+            return Err(TaskError::EvaHandoffAlreadyBound);
+        }
+        self.create_authored(new_task, brief, Some(binding))
+    }
+
+    /// Bind a freshly registered authored task before sending its initial
+    /// Eva receipt or starting the hosted runtime.
+    pub fn bind_eva_handoff(
+        &mut self,
+        id: TaskId,
+        binding: EvaTaskBinding,
+    ) -> Result<(), TaskError> {
+        binding.validate()?;
+        if self.tasks.iter().any(|task| {
+            task.eva_handoff
+                .as_ref()
+                .is_some_and(|existing| existing.operation_id == binding.operation_id)
+        }) {
+            return Err(TaskError::EvaHandoffAlreadyBound);
+        }
+        let task = self.task_mut(id)?;
+        if task.status != TaskStatus::Created || task.brief.is_none() || task.eva_handoff.is_some()
+        {
+            return Err(TaskError::InvalidEvaHandoff);
+        }
+        task.eva_handoff = Some(binding);
+        Ok(())
+    }
+
+    fn create_authored(
+        &mut self,
+        new_task: NewTask,
+        brief: super::TaskBrief,
+        binding: Option<EvaTaskBinding>,
+    ) -> Result<TaskId, TaskError> {
         if new_task.source_context.is_some() {
             return Err(TaskError::InvalidBrief(
                 "a task cannot combine an authored goal with command provenance".into(),
             ));
         }
         brief.validate().map_err(TaskError::InvalidBrief)?;
-        self.create_internal(new_task, Some(brief))
+        self.create_internal(new_task, Some(brief), binding)
     }
 
     fn create_internal(
         &mut self,
         new_task: NewTask,
         brief: Option<super::TaskBrief>,
+        eva_handoff: Option<EvaTaskBinding>,
     ) -> Result<TaskId, TaskError> {
         validate_new_task(&new_task)?;
         let id = TaskId::new();
@@ -619,6 +712,7 @@ impl TaskManager {
             }),
             source_context: new_task.source_context,
             brief,
+            eva_handoff,
             runtime_kind: TaskRuntimeKind::Unassigned,
             terminal_session_id: None,
             validation: TaskValidationState::default(),
@@ -641,6 +735,15 @@ impl TaskManager {
         live: bool,
     ) -> Result<(), String> {
         let id = incoming.id;
+        if let Some(binding) = &incoming.eva_handoff {
+            binding.validate().map_err(|error| error.to_string())?;
+            if incoming.brief.is_none()
+                || incoming.source.is_some()
+                || incoming.source_context.is_some()
+            {
+                return Err("An Eva handoff requires an authored task".into());
+            }
+        }
         if self.native_event_streams.contains_key(&id) {
             return Err(
                 "A local native event owner cannot be replaced by a host projection".into(),
@@ -654,6 +757,7 @@ impl TaskManager {
                 || current.base_commit != incoming.base_commit
                 || current.provider != incoming.provider
                 || current.created_at_ms != incoming.created_at_ms
+                || current.eva_handoff != incoming.eva_handoff
             {
                 return Err("Host task identity no longer matches the registered worktree".into());
             }

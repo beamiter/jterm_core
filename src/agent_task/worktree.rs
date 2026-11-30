@@ -1737,9 +1737,29 @@ fn read_bounded_until(
             }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                std::thread::sleep(
-                    CHILD_POLL_INTERVAL.min(deadline.saturating_duration_since(now)),
-                );
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                let delay = if cancel.is_some() {
+                    CHILD_POLL_INTERVAL.min(remaining)
+                } else {
+                    remaining
+                };
+                let timeout = delay
+                    .as_nanos()
+                    .div_ceil(1_000_000)
+                    .min(libc::c_int::MAX as u128) as libc::c_int;
+                let mut pipe = libc::pollfd {
+                    fd: descriptor,
+                    events: libc::POLLIN,
+                    revents: 0,
+                };
+                // The owned nonblocking pipe is live and poll also wakes on
+                // EOF. Keep the existing cancellation check when supplied.
+                if unsafe { libc::poll(&mut pipe, 1, timeout) } < 0 {
+                    let error = io::Error::last_os_error();
+                    if error.kind() != io::ErrorKind::Interrupted {
+                        return Err(error);
+                    }
+                }
             }
             Err(error) => return Err(error),
         }
