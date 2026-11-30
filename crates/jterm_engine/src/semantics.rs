@@ -1143,7 +1143,7 @@ fn dispatch_local_with_rendition(
                         if hosted && mode == 0 && private_prefix.is_none() && !erased.is_empty() {
                             screen
                                 .grid
-                                .recertify_fresh_line_erase(screen.cursor_row, span);
+                                .recertify_grown_erased_suffix(screen.cursor_row, span);
                         }
                         effects.extend(erased.into_iter().map(Effect::Row));
                     }

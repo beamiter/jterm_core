@@ -661,6 +661,7 @@ impl TerminalGrid {
     }
 
     /// Report a printed space, an early double-width gap, or a resized edge.
+    #[inline]
     pub fn wrap_margin(&self, row: usize) -> WrapMargin {
         if self.row_wrapped.get(row) != Some(&true) {
             return WrapMargin::Unknown;
@@ -2071,20 +2072,7 @@ impl TerminalGrid {
         true
     }
 
-    // EL0 is admitted here only for a row with complete fresh-clear origin.
-    // Existing growth-only rows retain their previous, narrower policy.
-    pub(crate) fn recertify_fresh_line_erase(&mut self, row: usize, columns: Range<usize>) {
-        if self
-            .copy_padding
-            .get(row)
-            .and_then(Option::as_deref)
-            .is_some_and(|padding| padding.growth_start == 0)
-        {
-            self.recertify_grown_erased_suffix(row, columns);
-        }
-    }
-
-    // ECH through the physical right edge clears xterm's drawn occupancy.
+    // Nonselective EL0 and ECH through the physical right edge clear xterm's drawn occupancy.
     // Recertify only the allocation domain already established by Hosted
     // alternate growth, never default-looking pre-growth columns.
     pub(crate) fn recertify_grown_erased_suffix(&mut self, row: usize, columns: Range<usize>) {

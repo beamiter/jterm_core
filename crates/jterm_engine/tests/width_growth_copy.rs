@@ -202,3 +202,111 @@ fn ech_reaching_the_physical_right_edge_recertifies_only_grown_columns() {
         }
     }
 }
+
+#[test]
+fn legacy_alternate_el0_recertifies_grown_bce_blanks_like_ech() {
+    // xterm398 next-el0/oracle.json and el0-colored/oracle.json. Mode47/1047
+    // do not clear the old alternate, but width growth still proves new cells.
+    for mode in [47, 1047, 1049] {
+        for colored in [false, true] {
+            for explicit in [false, true] {
+                for command in ["\x1b[K", "\x1b[0K", "\x1b[2X"] {
+                    for reflow in [false, true] {
+                        for fragmented in [false, true] {
+                            let mut terminal = Terminal::new(4, 8).unwrap();
+                            terminal.track_printed_spaces();
+                            if reflow {
+                                terminal.enable_primary_reflow();
+                            }
+                            let setup = format!(
+                                "\x1b[?{mode}hABCDEFGH{}",
+                                if colored { "\x1b[31;44m" } else { "" }
+                            );
+                            terminal.feed(setup.as_bytes()).unwrap();
+                            terminal.resize(4, 10).unwrap();
+                            let action = format!(
+                                "\x1b7\x1b[9G{}{command}\x1b8X",
+                                if explicit { "  \x1b[9G" } else { "" }
+                            );
+                            feed(&mut terminal, action.as_bytes(), fragmented);
+                            let frame = terminal.frame().unwrap();
+                            assert_eq!(
+                                frame.synthetic_copy_suffix_start(0),
+                                Some(8),
+                                "{mode} {command:?}"
+                            );
+                            let text = retained_text(&terminal);
+                            if colored {
+                                // Compare the copied logical line. BCE can also
+                                // retain empty lines below the selected text.
+                                let mut lines = text.lines();
+                                assert_eq!(lines.next(), Some("ABCDEFGHX"), "{mode} {command:?}");
+                                assert!(lines.all(str::is_empty), "{text:?}");
+                            } else {
+                                assert_eq!(text, "ABCDEFGHX", "{mode} {command:?}");
+                            }
+                            assert_eq!(terminal.feed(b"\x1b[6n").unwrap(), b"\x1b[2;2R");
+                            for cell in &frame.rows()[0].cells[8..] {
+                                assert_eq!(cell.character, ' ');
+                                assert_eq!(
+                                    cell.foreground,
+                                    if colored {
+                                        jterm_engine::Color::Red
+                                    } else {
+                                        jterm_engine::Color::Default
+                                    }
+                                );
+                                assert_eq!(
+                                    cell.background,
+                                    if colored {
+                                        jterm_engine::Color::Blue
+                                    } else {
+                                        jterm_engine::Color::Default
+                                    }
+                                );
+                            }
+                            assert_eq!(frame.rows()[1].cells[0].character, 'X');
+                            assert_eq!(terminal.history_rows(), 0);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn el0_new_domain_does_not_infer_old_columns_or_change_selective_erase() {
+    let mut terminal = Terminal::new(4, 8).unwrap();
+    terminal.track_printed_spaces();
+    terminal.feed(b"\x1b[?47hABCDEF  ").unwrap();
+    terminal.resize(4, 10).unwrap();
+    terminal.feed(b"\x1b7\x1b[7G\x1b[K\x1b8X").unwrap();
+    assert_eq!(
+        terminal.frame().unwrap().synthetic_copy_suffix_start(0),
+        Some(8)
+    );
+    assert_eq!(retained_text(&terminal), "ABCDEF  X");
+
+    let mut terminal = Terminal::new(4, 8).unwrap();
+    terminal.track_printed_spaces();
+    terminal.feed(b"\x1b[?47hABCDEFGH").unwrap();
+    terminal.resize(4, 10).unwrap();
+    terminal
+        .feed(b"\x1b7\x1b[9G\x1b[1\"q  \x1b[9G\x1b[?K\x1b8X")
+        .unwrap();
+    assert_eq!(
+        terminal.frame().unwrap().synthetic_copy_suffix_start(0),
+        None
+    );
+    assert_eq!(retained_text(&terminal), "ABCDEFGH  X");
+
+    let mut terminal = Terminal::new(4, 8).unwrap();
+    terminal.feed(b"ABCDEFGH").unwrap();
+    terminal.resize(4, 10).unwrap();
+    terminal.feed(b"\x1b[9G\x1b[K").unwrap();
+    assert_eq!(
+        terminal.frame().unwrap().synthetic_copy_suffix_start(0),
+        None
+    );
+}
