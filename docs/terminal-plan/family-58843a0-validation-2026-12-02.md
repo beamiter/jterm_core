@@ -58,6 +58,9 @@ A separate monolithic large-image transfer missed its expected acknowledgement b
 Follow-up Aether `f66f8001` ports the default-off diagnostics onto the `30700ab9` release source. Its three production manifests and three lockfiles are byte-identical to that frozen candidate. It passed 671 frontend checks and has its own optimized and installed test gates.
 [Shared-core Aether diagnostic port and frontend results](evidence/aether-f66f800-shared-core-cache-frontend-checks-2026-12-02.tar.gz)
 
+The exact `f66f8001` desktop then completed the locked offline optimized build on `58843a0`, including its embedded frontend bundle. The two earlier guarded stops are retained with the successful sequential build. The matching helper, installed application and native checks remain promotion gates for this follow-up.
+[Aether optimized desktop build and capacity attempts](evidence/p08-aether-f66f800-optimized-desktop-build-2026-12-02.tar.gz)
+
 ## Ember input diagnostics
 
 Ember `215ec554`, based on the frozen `21aba881` candidate, changes two opt-in input-method debug messages to report UTF-8 byte counts. The probe compiled the application macro and the exact changed logging calls. It recorded 21 bytes for each mixed-script witness when debug logging was enabled. The default debug invocation and the optimized invocation emitted no messages.
