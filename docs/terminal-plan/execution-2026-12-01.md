@@ -2283,3 +2283,30 @@ oracle. The client and server used separate network namespaces
 on the same physical machine.
 [Native Anvil and Forge](evidence/e2e003-gtk-fcitx5-ordinary-ssh-2026-12-02.tar.gz)
 [Native Ember and Frost](evidence/e2e003-winit-fcitx5-ordinary-ssh-2026-12-02.tar.gz)
+
+## Aether native Fcitx5 over ordinary OpenSSH
+
+Aether `98ee7b79` repeated all six wire controls in a local
+Terminal tab. The GTK3 compatibility frontend connected to
+Fcitx5, and the remote foreground PTY reported
+`jterm-256color`. Preedit and cancellation produced zero
+remote bytes. The candidate and physical control keys matched
+the remote oracle, and OpenSSH returned to the original
+local shell. Both endpoints ran on the same physical host.
+[Exact native Aether proof and environment details](evidence/e2e003-aether-fcitx5-ordinary-ssh-2026-12-02.tar.gz)
+
+## Ember and Frost native pressure and PTY retirement
+
+Ember `42457357` and default Frost `065890b5` each seeded
+12,001 archive rows and kept replying to status queries while
+native Find located the retained marker. A separately owned
+PTY received one exact 2,048-byte bracketed clipboard record.
+Ember's visible multiline confirmation admitted the paste
+only after a separate Enter. Each application then created and
+retired 100 distinct PTY process incarnations through its
+normal native tab entry point. Every round restored the original
+PTY master descriptors. The original PTY remained interactive
+and final retirement removed the last application-owned PTY
+master descriptors.
+[Exact Ember wires and lifecycle records](evidence/res006-ember-native-pressure-and-100-pty-lifecycles-2026-12-02.tar.gz)
+[Exact default Frost wires and lifecycle records](evidence/res006-frost-native-pressure-and-100-pty-lifecycles-2026-12-02.tar.gz)
