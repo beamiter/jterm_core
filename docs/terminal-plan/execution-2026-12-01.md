@@ -2647,3 +2647,19 @@ bytes, and the exact direct key and terminal-control sequence.
 All five products have passing software namespace journeys.
 The independent physical-host gate remains open.
 [Exact Aether remote IME receipt](evidence/jtc-e2e-003-aether-native-fcitx-ordinary-ssh-l3-receipt.json)
+
+## Ember and Frost native pressure and PTY retirement
+
+Ember `42457357` and default Frost `065890b5` each seeded
+12,001 archive rows and kept replying to status queries while
+native Find located the retained marker. A separately owned
+PTY received one exact 2,048-byte bracketed clipboard record.
+Ember's visible multiline confirmation admitted the paste
+only after a separate Enter. Each application then created and
+retired 100 distinct PTY process incarnations through its
+normal native tab entry point. Every round restored the original
+PTY master descriptors. The original PTY remained interactive
+and final retirement removed the last application-owned PTY
+master descriptors.
+[Exact Ember wires and lifecycle records](evidence/res006-ember-native-pressure-and-100-pty-lifecycles-2026-12-02.tar.gz)
+[Exact default Frost wires and lifecycle records](evidence/res006-frost-native-pressure-and-100-pty-lifecycles-2026-12-02.tar.gz)
