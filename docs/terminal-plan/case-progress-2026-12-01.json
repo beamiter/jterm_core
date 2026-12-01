@@ -169,11 +169,13 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Engine wide grapheme and reversible continuation tests. Exact Ember a7323c24 passed six opt-in native scenarios each on Glow and WGPU covering VS16 growth at the final column and bottom margin, preserving old cell text and retained history. Optional Ember 22890b99 contracted VS15 to one cell in all six CPR and geometry scenarios per renderer and copied the combined range accurately in all six. A same-cell native clipboard gesture yielded no selection in either Glow or WGPU. Exact optional Ember 1644e1c9 matched six more CPR, two-cell, displaced-neighbor and clipboard vectors on each renderer for no-wrap blank-left growth and an adjacent single-width cell.",
-      "remaining": "Complete native single-cell selection of contracted graphemes and variable-width continuation across other no-wrap geometries, alternate-screen, and other product paths.",
+      "observed": "Engine wide grapheme and reversible continuation tests. Exact Ember a7323c24 passed six opt-in native scenarios each on Glow and WGPU covering VS16 growth at the final column and bottom margin, preserving old cell text and retained history. Optional Ember 22890b99 contracted VS15 to one cell in all six CPR and geometry scenarios per renderer. Exact optional Ember 1644e1c9 matched six more no-wrap blank-left and adjacent-cell vectors. On the witnessed contraction fixture, 1644e1c9 copied neither the head nor restored combining tail in six one-cell drag attempts for each. Optional candidate dd5a46e passed all six geometry, CPR, head, tail and combined copy cases on Glow and in both witnessed WGPU runs. Mainline Ember 6840186 passed four focused selection tests.",
+      "remaining": "Complete variable-width continuation across the remaining no-wrap geometries, alternate-screen and other product paths.",
       "receipts": [
         "evidence/jtc-uni-003-ember-glow-margin-opt-in-l2-receipt.json",
-        "evidence/jtc-uni-003-ember-wgpu-margin-opt-in-l2-receipt.json"
+        "evidence/jtc-uni-003-ember-wgpu-margin-opt-in-l2-receipt.json",
+        "evidence/jtc-uni-003-ember-glow-single-cell-drag-l2-receipt.json",
+        "evidence/jtc-uni-003-ember-wgpu-single-cell-drag-l2-receipt.json"
       ]
     },
     {
@@ -474,11 +476,15 @@
         "L3"
       ],
       "completion": "open",
-      "observed": "Real Aether, Anvil and Forge TUI/application journeys, real fzf selection and native Vim9 on additional products. Exact Aether 934f8b42 saved the literal mixed UTF-8 bytes in a real Vim 9.2 process and reproduced the same shell archive marker after a real split and native history copy. Exact Frost 199c64a5 also passed the current native Vim9 buffer smoke with edit, save, undo and ordinary exit. Exact Aether 934f8b42 completed one ordinary local shell journey with real Vim9 UTF-8 save, less search, interactive fzf selection, and a top TUI resize from 23×86 to 29×89. It returned to the original PTY, cycled a native split and copied the exact archived saved-file marker.",
-      "remaining": "Complete the combined saved-file/input/pane/history journey for every required product and platform.",
+      "observed": "Five exact native X11 products now pass the combined local PTY journey. Aether 934f8b42, Anvil ff962a18, Forge 5a712644, Ember f0e6dc19 and Frost eb70e1d each saved exact mixed UTF-8 in real Vim9, searched a distant less line, selected exact interactive fzf output, resized a live top and returned input to the original shell through a native split before copying retained history exactly. GTK AT-SPI recorded the screen text and selection. Ember and Frost additionally checked original primary pixels after exiting Vim, less and fzf, then literal PTY cursor and mode replies after top.",
+      "remaining": "Verify the combined journey on the remaining supported desktop paths and in the unified release candidates.",
       "receipts": [
         "evidence/jtc-e2e-001-aether-native-vim-save-native-l2-receipt.json",
-        "evidence/e2e001-aether-native-vim-less-fzf-top-2026-12-01.tar.gz"
+        "evidence/e2e001-aether-native-vim-less-fzf-top-2026-12-01.tar.gz",
+        "evidence/jtc-e2e-001-anvil-native-combined-l2-receipt.json",
+        "evidence/jtc-e2e-001-forge-native-combined-l2-receipt.json",
+        "evidence/jtc-e2e-001-ember-native-combined-l3-receipt.json",
+        "evidence/jtc-e2e-001-frost-native-combined-l3-receipt.json"
       ]
     },
     {

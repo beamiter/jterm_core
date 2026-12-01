@@ -2062,3 +2062,43 @@ consumed approval was refused, and the provider receipt count
 stayed one. The other native product routes still require their
 own identity and replay controls.
 [Private task receipt](evidence/jtc-res-007-aether-native-private-task-identity-l2-receipt.json)
+
+## JTC-UNI-003 Ember contraction and one-cell selection
+
+Ember `6840186` tracks an admitted drag separately from its end
+cell. A plain click stayed empty and a drag that returned to its
+first cell copied that cell, including after new terminal output.
+Four focused selection tests passed.
+
+The native fixture waited for the held drag update before returning
+the pointer to the selected cell. Exact optional baseline
+`1644e1c9` copied zero of six contracted heads and zero of six
+restored combining tails. Optional candidate `dd5a46e` passed six
+of six CPR, geometry, head, tail and combined-copy checks on Glow
+and in two WGPU runs. The archive keeps the earlier WGPU runs with
+unwitnessed input timing. Other no-wrap geometries, alternate-screen
+and the other products remain open.
+[Glow receipt](evidence/jtc-uni-003-ember-glow-single-cell-drag-l2-receipt.json)
+[WGPU receipt](evidence/jtc-uni-003-ember-wgpu-single-cell-drag-l2-receipt.json)
+
+## JTC-E2E-001 five-product native X11 application journeys
+
+Anvil `ff962a18` and Forge `5a712644` passed nine controls each
+through native GTK and AT-SPI. Ember `f0e6dc19` and Frost
+`eb70e1d4` passed the same application sequence in private X11
+windows. All four saved mixed UTF-8 in real Vim9, searched to a
+distant less match, picked exact fzf output, and returned from
+resized top to the original PTY before cycling a sibling pane
+and copying exact retained history. This extends the existing
+exact Aether journey to all five X11 products.
+
+Vim, less and fzf restored the primary pixels. The observed top
+binary cleared the primary screen and restored the cursor. The
+actual Ember and Frost PTYs then returned the expected cursor,
+inactive alternate-screen mode and visible cursor mode. The
+remaining desktop paths and unified release candidates retain
+their own verification.
+[Anvil receipt](evidence/jtc-e2e-001-anvil-native-combined-l2-receipt.json)
+[Forge receipt](evidence/jtc-e2e-001-forge-native-combined-l2-receipt.json)
+[Ember receipt](evidence/jtc-e2e-001-ember-native-combined-l3-receipt.json)
+[Frost receipt](evidence/jtc-e2e-001-frost-native-combined-l3-receipt.json)

@@ -1,0 +1,69 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-UNI-003",
+  "execution_id": "JTC-UNI-003.ember.glow.same-cell-drag.dd5a46e",
+  "level": "L2",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "351ea8ab81d22ed89681b08f6a356528008662f7",
+    "frontend": "ember",
+    "frontend_commit": "dd5a46e5fa819f21097c400bd9c0c1f81bcda35a",
+    "lock_sha256": "67cc635930949cd86e4e9c1ccc41f91b2a4884fef9784d11de7fa91894a9e38a",
+    "binary_sha256": "0c080b9762d88a7fb6754ca44da1645d736839ddc3fabc4556b8d1fd5758ec04",
+    "harness_sha256": "4b8ce42a05d2bb5c922d8cd53da9d0f7aebcec46c54b352be7f6a4365f04dae3"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private X11 Xvfb 1440x1000x24",
+    "renderer": "Glow with software OpenGL",
+    "font": "DejaVu Sans Mono",
+    "scale": "1",
+    "cpu_affinity": "22-23"
+  },
+  "configuration": {
+    "build_feature": "native-rich-pango",
+    "runtime_profile": "EMBER_EXPERIMENTAL_NATIVE_GRAPHEMES=1",
+    "trace": "Existing EMBER_P06_TRACE=1 native handler instrumentation gates the held drag update",
+    "baseline_candidate": "1644e1c",
+    "main_fix": "6840186 on f0e6dc190042330e4b81b6a46c8cbd2d960f3e38 with four passing focused normal app tests",
+    "native_candidate": "dd5a46e applies matching production selection logic to the optional1644e1c lineage",
+    "verification_scope": "Six interior/end-column whole/scalar/byte WATCH+VS15 contraction vectors. Each native candidate renderer verifies CPR, adjacent one-cell geometry, and exact contracted-head, restored combining-tail and combined clipboard bytes.",
+    "remaining": [
+      "Complete other no-wrap geometries and alternate-screen cases",
+      "Complete corresponding Frost and other product paths",
+      "Full JTC-UNI-003 remains open"
+    ],
+    "earlier_attempts": "Ungated fixed-delay WGPU initially passed all copies and then copied four of six heads and tails on repetition. Ungated baseline also missed two combined gestures. Every original result is preserved. The gated baseline retained zero of six head and tail copies and six of six combined copies. Gated WGPU then passed twice and gated Glow passed. The first WGPU run retained an inherited CPU label that was corrected before subsequent runs."
+  },
+  "inputs": {
+    "scenarios": [
+      "interior contraction",
+      "ending-column contraction"
+    ],
+    "partitions": [
+      "whole",
+      "scalar",
+      "byte"
+    ],
+    "head": "WATCH followed by VS15",
+    "restored_tail": "e followed by combining acute",
+    "gesture": "Physical X11 press, witnessed excursion activating native drag, return to the same selected cell, release, native clipboard copy",
+    "native_gate": "The actual native handler logs a held drag update at an endpoint different from its press anchor before the fixture returns to the target cell. Excursions point toward the window interior.",
+    "native_reports": [
+      "candidate-glow-gated/matrix.json",
+      "baseline-glow-gated/matrix.json"
+    ]
+  },
+  "command": "taskset -c 22-23 python3 /tmp/jterm-ember-single-cell-native-20261201/harness-gated/native.py ember --renderer glow /tmp/jterm-ember-single-cell-native-20261201/build.json /tmp/jterm-ember-single-cell-native-20261201/candidate-glow-gated",
+  "expected": "Each of six vectors returns the literal expected CPR, paints adjacent one-cell head and restored neighbor backgrounds, and copies original exact WATCH+VS15 head, combining tail and combined range bytes. Plain clicks without admitted drag updates remain empty.",
+  "actual": "Gated Glow and WGPU each passed all six CPR and geometry checks, all six contracted-head copies, all six combining-tail copies and all six combined copies. Gated WGPU repeated with the same complete result. The exact pre-fix Glow candidate copied zero of six head and zero of six tail selections with the same gate. Four focused app tests passed, including same-cell drag versus plain click and retained selection after new output.",
+  "artifacts": [
+    {
+      "path": "evidence/uni003-ember-single-cell-drag-2026-12-01.tar.gz",
+      "sha256": "7411d1faa1b77ea1ebdbf3eb76a41d8775a284d6ef3f482ff69c9c0610434062"
+    }
+  ]
+}

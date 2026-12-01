@@ -1,0 +1,55 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-E2E-001",
+  "execution_id": "JTC-E2E-001.forge.X11.combined.5a712644",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "c5b4fb63adddaf21739b5d32656f8296d8b2fa5b",
+    "frontend": "forge",
+    "frontend_commit": "5a712644f3437e9f599124d84a808eb58fa51e29",
+    "lock_sha256": "7708a97ecfa3879ef786017a64c30f98d70f79054f51ee6176e3608acae2d539",
+    "harness_sha256": "97428b5b27231794b2fc73826a8016f6a710093aa0a69bc0c17311e65839d47f",
+    "binary_sha256": "1688ac4b915ae81006e8007ede47863b1ae15535923ea673055476fd7e663bbc"
+  },
+  "environment": {
+    "platform": "Linux x86_64 in Ubuntu24 container",
+    "display_backend": "Private native X11 Xvfb and AT-SPI",
+    "renderer": "GTK Cairo",
+    "font": "Product default monospace",
+    "scale": "1",
+    "image": "five-gtk-runtime:ubuntu24-2ccc048",
+    "image_id": "sha256:7fd96796181756310063478a9c9601bf62e2e5af6d936a4c55296521f5c6ec3a",
+    "tools": {
+      "vim": "03ea36971c0b5e8da2ccd8f0beebc4c3b041232a74da0889a5d2d439eb9a49c1",
+      "less": "f95851f468afe5c6e287d741153bde008ef26844916f5dfcb916e849ef3ae8bb",
+      "fzf": "260675f71e32659458d7bf550d380e5dddb4409403f6dbba788a5ae21875884d",
+      "top": "169672583c74534315c4f8319532d35fb37c2e18050f8852fa75e2718cb2f78f"
+    }
+  },
+  "configuration": {
+    "scope": "Exact frozen shared GTK binary. Existing foreground shell runs actual Vim9, less, fzf, top, then two native panes and retained history. Accessible screen and selection text provide native state evidence.",
+    "limitations": "Top deliberately clears primary under xterm-256color and primary restoration is checked for Vim, less and fzf. This journey uses native UTF-8 clipboard insertion. Other desktop backend and installed IME combinations need their own evidence.",
+    "initial_fixture_failures": "Retained initial missing-primary-marker setup and context-menu coordinate failures. Passing reruns use explicit marker and existing WINDOW-coordinate GTK menu helper."
+  },
+  "inputs": {
+    "vim_original": "original-ASCII\\n",
+    "vim_prefix": "native-\u4e2d\u6587-e\u0301-\ud83d\ude42-",
+    "less_match": "177 NATIVE-PAGER-WITNESS",
+    "fzf_selection": "FZF-AZURE\\n",
+    "history_marker": "OWNED-LOCAL-TUI-HISTORY-EXACT",
+    "archive_filler_rows": 82
+  },
+  "command": "docker run --rm --init --network none --user 1000:1000 -v /tmp:/tmp:rw five-gtk-runtime:ubuntu24-2ccc048 xvfb-run -a -s \"-screen 0 1600x1100x24\" dbus-run-session -- /usr/bin/python3 -B /tmp/jterm-e2e001-gtk-atspi-20261201/source/run.py forge /tmp/jterm-hist001-gtk-rectangle-release-prep/build-forge/receipt.json /tmp/jterm-e2e001-gtk-atspi-20261201/forge-v2",
+  "expected": "Exact Vim9 saved mixed UTF-8 bytes; less distant search and fzf selection succeed; supported alternate programs restore primary; top receives resized PTY; native sibling shell and original shell remain distinct; retained archive selection copies exact marker.",
+  "actual": "All nine combined checks passed. Vim saved exact mixed CJK, combining and emoji bytes. Native AT-SPI verified less distant match and primary restoration after Vim/less/fzf. fzf stdout was exact. Top geometry changed ['37 139', '43 158']. Original shell PID matched after split focus return. Native retained history selection and private clipboard matched exact marker.",
+  "artifacts": [
+    {
+      "path": "evidence/gtk-native-combined-vim-less-fzf-top-history-2026-12-01.tar.gz",
+      "sha256": "a9824aa61f7ed15989d8fbc3f1e4b5751ec6447284649463017ea278e78619b9"
+    }
+  ]
+}

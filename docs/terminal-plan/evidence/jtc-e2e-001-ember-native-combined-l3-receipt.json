@@ -1,0 +1,73 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-E2E-001",
+  "execution_id": "JTC-E2E-001.ember.native-x11-combination.f0e6dc19",
+  "level": "L3",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "5e8ccc642516810c90622a7f793af10a5d0a3537",
+    "frontend": "ember",
+    "frontend_commit": "f0e6dc190042330e4b81b6a46c8cbd2d960f3e38",
+    "lock_sha256": "b69755e7b69c7e2eb4ed50fb5f4a60a65dd5565d43e052cacfc78e9d8fbfd7b1",
+    "harness_sha256": "8bbb80bd43075d71f4fe95980eb2af22c380c2312eda52ad94e941162f7584e7",
+    "binary_sha256": "a9e0fc4d0742d55d88fbda8f448bc58fe1348e7f14bbc7935066da4e4a409f9a"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private X11 Xvfb 1600x1000x24",
+    "renderer": "egui WGPU GL software",
+    "font": "product monospace at 20 px",
+    "scale": "1.0, virtual X11 default DPI"
+  },
+  "configuration": {
+    "scope": "One real local PTY in each native Block workspace; native application windows, isolated shell settings and X11 clipboard.",
+    "monitor": "The traced top writes ED on the primary screen and shows the cursor on exit. Post-exit PTY probes verify position, inactive alternate screen and visible cursor.",
+    "fixture_history": "An earlier Ember capture sampled a scrolling viewport, moving the target by 17 pixels before the drag. The passing drag waits for four equal observations of the marker and uses a marker emitted from a separate file."
+  },
+  "inputs": {
+    "tools": {
+      "vim": {
+        "path": "/usr/local/bin/vim",
+        "sha256": "03ea36971c0b5e8da2ccd8f0beebc4c3b041232a74da0889a5d2d439eb9a49c1"
+      },
+      "less": {
+        "path": "/usr/bin/less",
+        "sha256": "f95851f468afe5c6e287d741153bde008ef26844916f5dfcb916e849ef3ae8bb"
+      },
+      "top": {
+        "path": "/usr/bin/top",
+        "sha256": "1a0e92b0c59a4a626e97df01012a51b2b62c83b643e7dd579f58c1eb2920d905"
+      },
+      "fzf": {
+        "path": "/tmp/jterm-local-tui-tools-20261201/payload/usr/bin/fzf",
+        "sha256": "260675f71e32659458d7bf550d380e5dddb4409403f6dbba788a5ae21875884d"
+      },
+      "strace": {
+        "path": "/usr/bin/strace",
+        "sha256": "38a5c75cb29dd85ddd7780d54f5bf595554d7a1b5c42524b23065f5dc4c4b01d"
+      }
+    },
+    "ordered_controls": [
+      "primary",
+      "vim",
+      "less",
+      "fzf",
+      "top",
+      "history"
+    ],
+    "vim_prefix_utf8": "native 中文 é ",
+    "history_marker": "JTERMARCHIVEWITNESS73"
+  },
+  "command": "xvfb-run -a -s '-screen 0 1600x1000x24 -nolisten tcp' dbus-run-session -- /usr/bin/python3 native_combined.py ember <verified-binary> <new-output-directory>",
+  "expected": "Vim9 saves exact mixed UTF-8, less searches to the known distant line, fzf emits exactly one chosen candidate, and those three restore the primary screen. Top gets resized, cursor/modes recover, and an independent split returns input to the original PTY before copying exact retained text.",
+  "actual": "All combined assertions passed. Top PTY changed from 20 59 to 24 72; the three literal cursor/mode replies, distinct sibling PTY, original PTY return and exact retained clipboard matched.",
+  "artifacts": [
+    {
+      "path": "evidence/ember-frost-native-combined-vim-less-fzf-top-history-2026-12-01.tar.gz",
+      "sha256": "0425231751f4d36453a00f51035c785570fdef942b8796d4a0f6f51fcd4030c9"
+    }
+  ]
+}
