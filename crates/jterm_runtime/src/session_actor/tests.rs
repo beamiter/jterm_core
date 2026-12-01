@@ -851,3 +851,205 @@ fn osc5522_maximum_legal_response_fits_single_message_limit() {
     let conservative_response_bytes = base64_bytes + chunks * 256 + 1024;
     assert!(conservative_response_bytes <= WRITE_MESSAGE_BYTE_CAP);
 }
+
+#[test]
+#[cfg(target_os = "linux")]
+fn host_stop_repairs_only_framing_on_a_real_pty_at_each_cut() {
+    use crate::pty_io::write_master;
+    use std::{
+        fs::File,
+        io::{self, Read},
+        mem::MaybeUninit,
+        os::fd::FromRawFd,
+        ptr,
+    };
+
+    struct CutPty {
+        master: OwnedFd,
+        queue: Arc<WriteQueue>,
+        remaining: usize,
+        reached: Sender<()>,
+        repair_blocked: bool,
+    }
+
+    impl AsFd for CutPty {
+        fn as_fd(&self) -> BorrowedFd<'_> {
+            self.master.as_fd()
+        }
+    }
+
+    impl SessionTransport for CutPty {
+        fn read(&mut self, _: &mut [u8]) -> Result<ReadOutcome, String> {
+            unreachable!("the test reads the other end of the real PTY")
+        }
+
+        fn write(&mut self, bytes: &[u8]) -> Result<WriteOutcome, String> {
+            if self.queue.is_closed() {
+                return if self.repair_blocked {
+                    Ok(WriteOutcome::WouldBlock)
+                } else {
+                    write_master(self.as_fd(), bytes).map_err(|error| error.to_string())
+                };
+            }
+            if self.remaining == 0 {
+                let _ = self.reached.try_send(());
+                thread::sleep(Duration::from_micros(200));
+                return Ok(WriteOutcome::WouldBlock);
+            }
+            let slice = &bytes[..bytes.len().min(self.remaining)];
+            let result = write_master(self.as_fd(), slice).map_err(|error| error.to_string())?;
+            if let WriteOutcome::Written(count) = result {
+                self.remaining -= count;
+            }
+            Ok(result)
+        }
+
+        fn resize(&mut self, _: usize, _: usize) -> Result<(), String> {
+            unreachable!()
+        }
+        fn is_alive(&mut self) -> bool {
+            true
+        }
+        fn try_reap(&mut self) -> Option<i32> {
+            unreachable!()
+        }
+        fn wait_timeout(&mut self, _: u64) -> Result<i32, String> {
+            unreachable!()
+        }
+        fn signal_terminate(&mut self) {}
+        fn force_kill_and_reap(&mut self) {}
+    }
+
+    fn raw_pty_pair() -> (OwnedFd, OwnedFd) {
+        let (mut master, mut slave) = (-1, -1);
+        // SAFETY: openpty writes the two descriptor outputs; optional inputs are absent.
+        assert_eq!(
+            unsafe {
+                libc::openpty(
+                    &mut master,
+                    &mut slave,
+                    ptr::null_mut(),
+                    ptr::null(),
+                    ptr::null(),
+                )
+            },
+            0
+        );
+        // SAFETY: openpty returned two new descriptors that now have unique owners.
+        let owner = unsafe { (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) };
+        let mut attributes = MaybeUninit::<libc::termios>::uninit();
+        // SAFETY: both live descriptors are owned above; tcgetattr initializes the buffer.
+        unsafe {
+            assert_eq!(libc::tcgetattr(slave, attributes.as_mut_ptr()), 0);
+            let mut attributes = attributes.assume_init();
+            libc::cfmakeraw(&mut attributes);
+            assert_eq!(libc::tcsetattr(slave, libc::TCSANOW, &attributes), 0);
+            for fd in [master, slave] {
+                let flags = libc::fcntl(fd, libc::F_GETFL);
+                assert!(flags >= 0);
+                assert_eq!(libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK), 0);
+            }
+        }
+        owner
+    }
+
+    // The Ctrl+U prefix is outside the opener. The final CR is an optional
+    // submit, so even a completed repair must never send it.
+    let paste = "\x15\x1b[200~x中y\x1b[201~\r".as_bytes();
+    let sealed = "\x15\x1b[200~x中y\x1b[201~".as_bytes();
+    let cases: &[(usize, bool, &[u8])] = &[
+        (0, false, b""),
+        (1, false, b"\x15"),
+        (4, false, b"\x15\x1b[200~\x1b[201~"),
+        (9, false, b"\x15\x1b[200~x\xe4\x1b[201~"),
+        (15, false, sealed),
+        (18, false, sealed),
+        (9, true, b"\x15\x1b[200~x\xe4"),
+    ];
+    const DSR: &[u8] = b"\x1b[0n";
+
+    for &(offset, repair_blocked, expected) in cases {
+        let (master, slave) = raw_pty_pair();
+        let polling = Arc::new(master.as_fd().try_clone_to_owned().unwrap());
+        let mut queue = WriteQueue::new(WriteQueueLimits::PRODUCTION);
+        queue.split = Some(SplitWriteLimits {
+            user_bytes: paste.len(),
+            response_bytes: DSR.len(),
+            entries: 2,
+            coalesce_bytes: 0,
+        });
+        let queue = Arc::new(queue);
+        let (at_cut, reached) = bounded(1);
+        let tty = Arc::new(Mutex::new(CutPty {
+            master,
+            queue: queue.clone(),
+            remaining: offset,
+            reached: at_cut,
+            repair_blocked,
+        }));
+        let (tx, rx) = bounded(2);
+        let (_stop, stop) = bounded(0);
+        queue
+            .try_enqueue_input(WriteOrigin::Paste, paste.into())
+            .unwrap();
+
+        let writer = {
+            let queue = queue.clone();
+            let tty = tty.clone();
+            thread::spawn(move || {
+                SessionActor::<CutPty>::writer_loop(
+                    tty,
+                    WorkerEvents {
+                        tx,
+                        stop,
+                        wake: WakeSink::new(|| {}),
+                    },
+                    polling,
+                    queue,
+                );
+            })
+        };
+        reached.recv_timeout(Duration::from_secs(3)).unwrap();
+        queue
+            .try_enqueue_input(WriteOrigin::Reply, DSR.into())
+            .unwrap();
+        assert_eq!(queue.state.lock().reply_bytes, DSR.len());
+        queue.close_for_host_stop(Duration::from_millis(75));
+        assert!(matches!(
+            queue.try_enqueue(b"q".to_vec()),
+            Err(WriteError::Closed)
+        ));
+        writer.join().unwrap();
+        assert!(queue.state.lock().pending.is_empty());
+
+        // Preserve the master owner and wait for the kernel's raw line
+        // discipline to publish the writer's last short transfer.
+        let mut slave = File::from(slave);
+        let mut readable = libc::pollfd {
+            fd: slave.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: the pollfd points at one live slave descriptor.
+        let available =
+            unsafe { libc::poll(&mut readable, 1, if expected.is_empty() { 25 } else { 250 }) };
+        assert_eq!(available, i32::from(!expected.is_empty()));
+        let mut wire = Vec::new();
+        match slave.read_to_end(&mut wire) {
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+            Err(error) => panic!("raw PTY read: {error}"),
+        }
+        assert_eq!(wire, expected, "cut={offset} blocked={repair_blocked}");
+        drop(tty);
+        if repair_blocked {
+            assert!(matches!(rx.try_recv(), Ok(SessionEvent::Error(error))
+                if error.contains("closing marker may be incomplete")));
+        }
+        println!(
+            "real-pty cut={offset} repair_blocked={repair_blocked} reserved_reply_bytes={} captured_hex={}",
+            DSR.len(),
+            wire.iter().map(|byte| format!("{byte:02x}")).collect::<String>()
+        );
+    }
+}
