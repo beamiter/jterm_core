@@ -2516,3 +2516,18 @@ The native supported paths and application owner
 callback controls close JTC-IN-003.
 [Native Wayland provider and exact old/current application wires](evidence/in003-winit-native-wayland-geometry-and-serial-2026-12-02.tar.gz)
 [Frost X11 spot point and provider scope](evidence/in003-frost-x11-xim-spot-scope-2026-12-02.tar.gz)
+
+## Shared Frost narrow continuation
+
+The explicit Frost contraction path captures the eligible
+primary-row print and its bounded owner metadata before
+writing it. Retraction checks the source and owner again,
+restores the saved tail, advances the owner state and writes
+the original narrow grapheme bytes. Later control boundaries,
+stale source and unsupported geometry retain typed outcomes.
+Rust 1.86 passed 1,172 engine tests. The private actual Frost
+adapter passed locked default and optional compilation and
+its independent component gates. Exact installed native
+selection remains the release gate.
+[Shared engine results](evidence/uni003-frost-retraction-shared-engine-msrv-2026-12-02.log.gz)
+[Actual Frost adapter and component checks](evidence/uni003-frost-retraction-owner-adapter-2026-12-02.tar.gz)

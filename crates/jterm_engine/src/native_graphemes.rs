@@ -508,13 +508,12 @@ impl NativeGraphemeInput {
     pub(crate) fn retain_contraction(&mut self, checkpoint: Option<Contraction>) {
         self.contraction = checkpoint;
     }
-    pub(crate) fn contract_in_row(
-        &mut self,
+    pub(crate) fn contraction_columns(
+        &self,
         scope: NonZeroU64,
-        screen: &mut ScreenState,
+        screen: &ScreenState,
         extension: &Extension,
-        autowrap: bool,
-    ) -> Result<Option<RowMutation>, AdmissionError> {
+    ) -> Result<Option<std::ops::Range<usize>>, AdmissionError> {
         let Some(anchor) = self.active.as_ref() else {
             return Err(AdmissionError::StaleAnchor);
         };
@@ -535,9 +534,7 @@ impl NativeGraphemeInput {
         {
             return Ok(None);
         }
-        let row = anchor.row;
         let column = anchor.column;
-        let head = anchor.cells[0].character;
         if self
             .contraction
             .as_ref()
@@ -550,12 +547,52 @@ impl NativeGraphemeInput {
         {
             return Err(AdmissionError::AnnotationBudget);
         }
+        Ok(Some(column..column + 1))
+    }
+    pub(crate) fn contract_in_row(
+        &mut self,
+        scope: NonZeroU64,
+        screen: &mut ScreenState,
+        extension: &Extension,
+        autowrap: bool,
+    ) -> Result<Option<RowMutation>, AdmissionError> {
+        self.contract_profile(scope, screen, extension, autowrap, false)
+    }
+    pub(crate) fn contract_frost_in_row(
+        &mut self,
+        scope: NonZeroU64,
+        screen: &mut ScreenState,
+        extension: &Extension,
+        autowrap: bool,
+    ) -> Result<Option<RowMutation>, AdmissionError> {
+        self.contract_profile(scope, screen, extension, autowrap, true)
+    }
+    fn contract_profile(
+        &mut self,
+        scope: NonZeroU64,
+        screen: &mut ScreenState,
+        extension: &Extension,
+        autowrap: bool,
+        frost: bool,
+    ) -> Result<Option<RowMutation>, AdmissionError> {
+        if self
+            .contraction_columns(scope, screen, extension)?
+            .is_none()
+        {
+            return Ok(None);
+        }
+        let anchor = self.active.as_ref().unwrap();
+        let (row, column, head) = (anchor.row, anchor.column, anchor.cells[0].character);
         let checkpoint = self.contraction.take().unwrap();
         screen.grid.restore_print(row, checkpoint.footprint);
         screen.cursor_row = row;
         screen.cursor_col = column;
         screen.pending_wrap = false;
-        let mutation = screen.write_char_in_row(head, 1, autowrap);
+        let mutation = if frost {
+            screen.write_frost_legacy_char_in_row(head, 1, autowrap)
+        } else {
+            screen.write_char_in_row(head, 1, autowrap)
+        };
         self.invalidate();
         let stored = screen
             .grid
