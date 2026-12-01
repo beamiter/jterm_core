@@ -97,7 +97,7 @@ Archive SHA-256 `f14431b68680ef3233b435fffd4a8abaa089d259de6413959ef4bf8e1ab4dc5
 
 ## Appendix A engine receipts
 
-The b7154e35 engine passed the implemented UTF-8 vectors and the Hosted mixed stream, reply-order and deferred-wrap vectors on Rust 1.86. The recorded receipts bind the readback to the compiled test binaries and handwritten expectations. The deployed frontend packages still identify their earlier candidate in the family manifest. [Engine receipt directory](evidence/appendix-a-l0-2026-12-01/)
+The b7154e35 engine passed the implemented UTF-8 vectors and the Hosted mixed stream, reply-order and deferred-wrap vectors on Rust 1.86. The recorded receipts bind the readback to the compiled test binaries and handwritten expectations. The latest family record verifies the packages that use this core. [Byte-stream family validation](family-byte-stream-validation-2026-12-01.md) [Engine receipt directory](evidence/appendix-a-l0-2026-12-01/)
 
 ## Aether software readback and Ember rendering
 
@@ -188,3 +188,20 @@ the owned PTY. The initial fixture's account-key installation refusal is
 retained. The full ordinary-OpenSSH frontend journey remains open.
 
 Archive SHA-256 `ad064b87fad8fdbe901b7544b00e50b63f9895396e4568f4ac0e875a75905395`. [Raw TCP and helper observations](evidence/aether-ssh-network-namespaces-2026-12-01.tar.gz) [Appendix A receipt](evidence/aether-ssh-network-namespaces-receipt.json)
+
+## Anvil 60-second window-resource observation
+
+Anvil 90e70e82 at shared core 1637f776 completed four separate 60-second
+phases under private software X11 on CPUs 30–31. The archive retains the
+normal app and container exits and 233 process-tree samples. The frontend
+held 21 FDs and 41–42 threads. Peak sampled frontend RSS was 179,212,288
+bytes. Hidden-output RSS held at 179,212,288 bytes and restored-idle RSS
+held at 177,233,920 bytes. The latest distinct frame was available after
+restore. Shared-host PSS fluctuations are retained alongside RSS.
+
+The independent XDamage positive control could not authenticate to the
+private display. The zero notifications in quiet intervals are retained as
+raw counts. GTK per-owner timing, GPU and shaping cache ledgers, and
+physical presentation still require evidence.
+
+Archive SHA-256 `b0978e94f20337d6b40d186877e173ce1558a1e6ff44d6a9d9b59d016118dffe`. [Full-duration Anvil process observations](evidence/anvil-window-resource-formal-2026-12-01.tar.gz)
