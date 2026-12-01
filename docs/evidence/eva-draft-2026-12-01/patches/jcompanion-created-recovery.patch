@@ -1,0 +1,196 @@
+diff --git a/daemon/src/handoff_recovery.rs b/daemon/src/handoff_recovery.rs
+index 3182f784dd0015580c69e29d826c8b475deb5b07..72182cf9207b1638f94cb8a36e7dc7fb989accc8 100644
+--- a/daemon/src/handoff_recovery.rs
++++ b/daemon/src/handoff_recovery.rs
+@@ -74,15 +74,28 @@ pub fn apply(
+             .map(|binding| (binding, TaskStatus::Unknown, State::Unknown));
+     };
+     // A crash after SQLite committed but before the GUI sent TaskCreated
+-    // still leaves an exact single association. Adopt only that identity.
+-    let attached = if candidate.binding.created.is_none() {
+-        operations
+-            .report(&candidate.operation_id, &candidate.binding.host_id, State::Running,
+-                None, Some(&proof.task_id), None).ok()?
+-    } else {
+-        None
+-    };
+-    let Some((task_state, validation)) = proof.status.zip(proof.validation)
++    // still leaves an exact single association. The same Created evidence
++    // also restores a known draft after the coordinator lost its live host;
++    // its previous TaskCreated receipt must not leave it Unknown forever.
++    // report() suppresses an identical already-running association.
++    let attached =
++        if candidate.binding.created.is_none() || proof.status == Some(AgentTaskState::Created) {
++            operations
++                .report(
++                    &candidate.operation_id,
++                    &candidate.binding.host_id,
++                    State::Running,
++                    None,
++                    Some(&proof.task_id),
++                    None,
++                )
++                .ok()?
++        } else {
++            None
++        };
++    let Some((task_state, validation)) = proof
++        .status
++        .zip(proof.validation)
+         .filter(|(state, _)| !matches!(state, AgentTaskState::Created | AgentTaskState::Archived))
+     else {
+         if let Some(binding) = attached {
+@@ -91,7 +104,8 @@ pub fn apply(
+         if proof.status == Some(AgentTaskState::Created) {
+             return None;
+         }
+-        return operations.recovery_unverified(candidate)
++        return operations
++            .recovery_unverified(candidate)
+             .map(|binding| (binding, TaskStatus::Unknown, State::Unknown));
+     };
+     let (fact, state) = classify(task_state, validation);
+@@ -280,7 +294,9 @@ fn inspect(socket: &std::path::Path, candidate: &RecoveryCandidate) -> Option<Ev
+         "project_id": candidate.binding.project_id, "origin_revision": candidate.binding.origin_revision?,
+     });
+     let command = match candidate.binding.created.as_ref() {
+-        Some(task_id) => json!({"InspectEvaHandoff": {"id": null, "task_id": task_id, "binding": binding}}),
++        Some(task_id) => {
++            json!({"InspectEvaHandoff": {"id": null, "task_id": task_id, "binding": binding}})
++        }
+         None => json!({"InspectEvaHandoffByOperation": {"binding": binding}}),
+     };
+     let request = json!({"Command": {"version": 2, "command": command}});
+@@ -314,11 +330,17 @@ fn inspect(socket: &std::path::Path, candidate: &RecoveryCandidate) -> Option<Ev
+     };
+     let exact_id = match candidate.binding.created.as_deref() {
+         Some(id) => evidence.task_id == id,
+-        None => evidence.task_id.len() == 36
+-            && evidence.task_id.bytes().enumerate().all(|(index, byte)| match index {
+-                8 | 13 | 18 | 23 => byte == b'-',
+-                _ => matches!(byte, b'0'..=b'9' | b'a'..=b'f'),
+-            }),
++        None => {
++            evidence.task_id.len() == 36
++                && evidence
++                    .task_id
++                    .bytes()
++                    .enumerate()
++                    .all(|(index, byte)| match index {
++                        8 | 13 | 18 | 23 => byte == b'-',
++                        _ => matches!(byte, b'0'..=b'9' | b'a'..=b'f'),
++                    })
++        }
+     };
+     (exact_id
+         && !evidence.workspace_id.is_empty()
+@@ -327,3 +349,109 @@ fn inspect(socket: &std::path::Path, candidate: &RecoveryCandidate) -> Option<Ev
+         && evidence.status.is_some() == evidence.validation.is_some())
+     .then_some(evidence)
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::operation_log::{Binding, Log};
++
++    const TASK: &str = "11111111-1111-1111-1111-111111111111";
++
++    fn lost_draft(created: bool) -> (Log, RecoveryCandidate) {
++        let mut log = Log::memory();
++        let operation = log
++            .dispatch_bound(
++                "agent.handoff",
++                "synthetic draft",
++                Binding {
++                    host_id: "fixture-origin".into(),
++                    project_id: Some("project:alpha".into()),
++                    origin_revision: Some(7),
++                    ..Binding::default()
++                },
++            )
++            .unwrap();
++        if created {
++            log.report(
++                &operation,
++                "fixture-origin",
++                State::Running,
++                None,
++                Some(TASK),
++                None,
++            )
++            .unwrap();
++        }
++        log.host_disconnected("fixture-origin");
++        let candidate = log.recovery_candidates(|_| false).remove(0);
++        assert_eq!(log.get(&operation).unwrap().state, State::Unknown);
++        (log, candidate)
++    }
++
++    fn created_proof() -> Evidence {
++        Evidence {
++            workspace_id: "fixture-workspace-task".into(),
++            task_id: TASK.into(),
++            incarnation: "fixture-incarnation".into(),
++            sequence: 2,
++            status: Some(AgentTaskState::Created),
++            validation: Some(AgentValidation::NotRun),
++        }
++    }
++
++    #[test]
++    fn created_evidence_restores_the_draft_on_either_side_of_the_receipt() {
++        for created_before_loss in [false, true] {
++            let (mut log, candidate) = lost_draft(created_before_loss);
++            let (binding, fact, state) =
++                apply(&mut log, &candidate, Some(created_proof())).unwrap();
++            assert_eq!(binding.created.as_deref(), Some(TASK));
++            assert_eq!(binding.reports, candidate.binding.reports + 1);
++            assert_eq!(fact, TaskStatus::Unknown);
++            assert_eq!(state, State::Running);
++            let operation = log.get(&candidate.operation_id).unwrap();
++            assert_eq!(operation.state, State::Running);
++            assert!(operation.receipt.is_none(), "a draft is not a success");
++
++            let replay = log.recovery_candidates(|_| false).remove(0);
++            assert!(apply(&mut log, &replay, Some(created_proof())).is_none());
++            assert_eq!(log.binding(&candidate.operation_id), Some(&binding));
++        }
++    }
++
++    #[test]
++    fn stale_workspace_probe_cannot_override_a_new_host_report() {
++        let (mut log, candidate) = lost_draft(true);
++        let binding = log
++            .report(
++                &candidate.operation_id,
++                "fixture-origin",
++                State::Running,
++                None,
++                Some(TASK),
++                None,
++            )
++            .unwrap()
++            .unwrap();
++        assert!(apply(&mut log, &candidate, Some(created_proof())).is_none());
++        assert_eq!(log.binding(&candidate.operation_id), Some(&binding));
++        assert!(log.get(&candidate.operation_id).unwrap().receipt.is_none());
++    }
++
++    #[test]
++    fn unavailable_workspace_or_replaced_task_does_not_restore_a_draft() {
++        let (mut log, candidate) = lost_draft(true);
++        assert!(apply(&mut log, &candidate, None).is_none());
++        let mut other = created_proof();
++        other.task_id = "22222222-2222-2222-2222-222222222222".into();
++        assert!(apply(&mut log, &candidate, Some(other)).is_none());
++        assert_eq!(
++            log.get(&candidate.operation_id).unwrap().state,
++            State::Unknown
++        );
++        assert_eq!(
++            log.binding(&candidate.operation_id),
++            Some(&candidate.binding)
++        );
++    }
++}

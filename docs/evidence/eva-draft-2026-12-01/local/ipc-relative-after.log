@@ -1,0 +1,6 @@
+test_ipc_relative_family_root_runs_all_five_scripts_from_coordinator (__main__.Gate.test_ipc_relative_family_root_runs_all_five_scripts_from_coordinator) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.328s
+
+OK

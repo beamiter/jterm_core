@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "scope": "local compilation and unit/gate regressions; no native process acceptance",
+  "coordinator_candidate": "cbcfec5fc7f0e32feead69976daee8e7c25a236a",
+  "coordinator_baseline": "169a4cc84ee04219d51ddaec887175b5ab53c10b",
+  "coordinator_regression_before": {
+    "passed": 2,
+    "failed": 1,
+    "expected_failure": "created_evidence_restores_the_draft_on_either_side_of_the_receipt"
+  },
+  "coordinator_regression_after": {
+    "passed": 3,
+    "failed": 0
+  },
+  "acceptance_gate_tests": {
+    "passed": 20,
+    "failed": 0
+  },
+  "unix_socket": {
+    "status": "blocked",
+    "operation": "socket(AF_UNIX)",
+    "errno": 1,
+    "error": "[Errno 1] Operation not permitted"
+  },
+  "artifacts": {
+    "coordinator-after.log": "4b0f4577369fab60e0fd647e8fcf5327799d3bbf8b671c678308cb52d85e4283",
+    "gate-tests.log": "7b5172eb4d3b95e09f16313f8824b33c72a011bc71c582f70a1c2f0c59f883f5",
+    "coordinator-before.log": "60b0b39db98302fdf93724bc7e4a05eabb3b48497ced2afd195ef6fe686574ea",
+    "socket-preflight.json": "2d8ba761a1b9aeb073bf0cc1668d3f65b773f54f05a76a7d8ee6b709594b156c",
+    "canary-tests.log": "75e2d7c39d97fd33434b407a42438719d31537288f57582f330dc58985e8a06c",
+    "ipc-relative-before.log": "965750e9ebd7f0fb5336d33c5949b32195dcc2719f94d8df1ee3857ef5e1323e",
+    "ipc-relative-after.log": "fa9b45d709d2b446a1801f0735643d7d7118d83304560dea46533ff14e03bd1e"
+  },
+  "provider_canary_tests": {
+    "passed": 2,
+    "failed": 0,
+    "environment": {},
+    "providers": [
+      "claude",
+      "codex",
+      "kimi"
+    ]
+  },
+  "ipc_relative_path_regression": {
+    "before": "failed as expected; duplicated script path",
+    "after": "passed; five real subprocesses",
+    "scope": "acceptance harness only"
+  }
+}

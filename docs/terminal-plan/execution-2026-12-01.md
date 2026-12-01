@@ -833,6 +833,15 @@ results used NFC or omitted a ZWJ or presentation selector. This leaves the
 rich grapheme path open on those two renderers.
 [Four additional native clipboard and pixel runs](evidence/uni002-native-renderer-matrix-2026-12-01.tar.gz)
 
+The isolated native Ember engine route preserves original stable-width
+graphemes across whole, scalar and byte partitions, through real screen
+scroll and retained-history copy. The tests checked wide-tail suppression,
+resize, erase, eviction and release of the retained history budget. The
+decoder and archive prototypes leave width-changing placement and the
+actual product renderer and selection routes open.
+[Independent grapheme admission](evidence/p06-native-grapheme-admission-2026-12-01.tar.gz)
+[Native Ember write, history and copy route](evidence/p06-ember-rich-history-route-2026-12-01.tar.gz)
+
 ## Native OSC 8 activation and rejection
 
 The exact packaged Aether binary sent one valid Ctrl-click to a private
@@ -853,3 +862,34 @@ fell within its producer's 60-second interval. None of the candidate
 trials in this cohort exceeded the proposed 50 ms p95 or 100 ms p99
 software targets. The second half continues on the same frozen
 comparison inputs. [Per-trial measurements and original hashes](evidence/e04-first-half-verified-2026-12-01.json.gz)
+
+## E04 complete paced collection and native interactions
+
+All 240 paced trials completed. The verifier validated the baseline capacity
+references, frozen tools, build receipts and the original 240,000 software
+samples. Every key and pixel readback fell inside its 60-second producer
+interval, and recomputation matched the reported quantiles. The highest
+candidate trial p95 was 31.430 ms and the highest p99 was 35.286 ms. The
+candidate stayed within the proposed 50 ms p95 and 100 ms p99 limits for
+these controlled trials.
+[Verified per-tier summary](evidence/e04-paced-summary-2026-12-01.json.gz)
+[Frozen sources and capacity references](evidence/e04-paced-inputs-2026-12-01.tar.gz)
+[ASCII raw samples](evidence/e04-paced-ascii-2026-12-01.tar.gz)
+[Dense SGR raw samples](evidence/e04-paced-sgr-2026-12-01.tar.gz)
+[Unicode raw samples](evidence/e04-paced-unicode-2026-12-01.tar.gz)
+
+The separate native interaction matrix passed 24 trials across three corpora
+and four rates, covering real two-PTY focus transfer, resize, retained history,
+return to live input and controlled Ctrl-C during active flood. The additional
+Unicode saturation repeats retained three baseline focus or stop failures.
+The candidate completed all ten repeats and took up to 5.740 seconds from
+synthetic Ctrl-C to stop. In that trial the producer returned within 7 µs
+of observing SIGINT. The delivery delay remains under investigation.
+[Native interactions, failures and observed signal timing](evidence/e04-native-interactions-and-stop-2026-12-01.tar.gz)
+
+The opt-in GTK runtime timing summary now samples the reader event count,
+unread bytes in the current owner chunk and reply-budget blocks. It records
+frontend input and inspection lock durations separately from the worker
+lock and drive. Rust 1.89 runtime tests and the exact GTK real-PTY fixture
+verified the sample path and recorded the actual input lock timing buckets.
+[Runtime and GTK sample-path evidence](evidence/e04-gtk-queue-and-lock-sampling-2026-12-01.tar.gz)

@@ -481,6 +481,21 @@ controlled visual witness to establish which response the frame contains.
 Each trace has an 8,192-event capacity and reports overflow. Discard a
 truncated capture when computing percentiles for a full requested cohort.
 
+GTK timing samples the output backlog after each runtime drive. The sample
+covers reader events and the unread suffix in the owner’s current chunk,
+with separate counts for drives blocked by reply reservations. It also
+reports frontend input and inspection lock timing buckets. Queue peaks in
+this summary are sampled and use their recorded units.
+
+To verify and retain a completed E04 controller run, pass its root to
+`e04-verify-series.py DIRECTORY --output NEW_DIRECTORY`. This recalculates
+the native software-pixel quantiles and preserves the original trial bytes
+and frozen tool sources. `gtk-e04-interactions.py measure --build-receipt
+RECEIPT --output NEW_DIRECTORY --workload unicode --rate 0` exercises the
+separate live two-PTY focus, resize, history and stop path in private X11.
+The recorded stop phases use the trigger timestamp, the producer's observed
+SIGINT and the producer's finish timestamp.
+
 Seven unit checks cover profile isolation, exact build identity, PID/census changes,
 the X11 close packet, memory fields, damage-event attribution and the controlled PTY witness.
 They launch no frontend measurement workload. Resource acceptance jobs should

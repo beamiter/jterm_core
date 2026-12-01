@@ -1,0 +1,7 @@
+test_clean_environment_provider_launch_is_recorded_once (__main__.ProviderCanaryTests.test_clean_environment_provider_launch_is_recorded_once) ... ok
+test_only_exact_version_probe_is_exempt (__main__.ProviderCanaryTests.test_only_exact_version_probe_is_exempt) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.265s
+
+OK

@@ -1,0 +1,175 @@
+diff --git a/src-tauri/src/agent_workspace/native_tasks.rs b/src-tauri/src/agent_workspace/native_tasks.rs
+index adbdbe477890242fd23094b4be40198c8976c42a..e431a01cfab21ce8400257e785f70affb9a15eb6 100644
+--- a/src-tauri/src/agent_workspace/native_tasks.rs
++++ b/src-tauri/src/agent_workspace/native_tasks.rs
+@@ -300,22 +300,30 @@ impl Tasks {
+                 repository,
+                 goal,
+                 verification,
+-            } => self.admit_task(
+-                Description {
+-                    #[cfg(feature = "eva-handoff-recovery")]
+-                    eva_binding: Some(
+-                        eva_binding
+-                            .filter(|binding| binding.operation_id == operation_id)
+-                            .ok_or("The daemon did not confirm this handoff's original context")?,
+-                    ),
+-                    eva_operation: Some(operation_id),
+-                    title,
+-                    repository,
+-                    goal,
+-                    verification,
+-                },
+-                Admission::Draft,
+-            ),
++            } => {
++                #[cfg(feature = "eva-handoff-recovery")]
++                let eva_binding = {
++                    let binding = eva_binding
++                        .filter(|binding| binding.operation_id == operation_id)
++                        .ok_or("The daemon did not confirm this handoff's original context")?;
++                    // Reject malformed provenance before contacting Workspace or
++                    // creating a worktree. Registration validates it again.
++                    binding.validate().map_err(|error| error.to_string())?;
++                    Some(binding)
++                };
++                self.admit_task(
++                    Description {
++                        #[cfg(feature = "eva-handoff-recovery")]
++                        eva_binding,
++                        eva_operation: Some(operation_id),
++                        title,
++                        repository,
++                        goal,
++                        verification,
++                    },
++                    Admission::Draft,
++                )
++            }
+             Action::Open { task } => self.open(task),
+             #[cfg(target_os = "linux")]
+             Action::OpenEvaAttention { .. } => {
+@@ -927,6 +935,123 @@ fn native(reply: WorkspaceReply) -> Result<(NativeSnapshot, Option<NativeControl
+ mod tests {
+     use super::*;
+ 
++    #[cfg(all(target_os = "linux", feature = "eva-handoff-recovery"))]
++    #[test]
++    fn eva_draft_rejects_invalid_origin_before_host_or_worktree() {
++        use jterm_core::agent_task::EvaTaskBinding;
++
++        let operation = "op-0123456789abcdef0123456789abcdef";
++        let origin = EvaTaskBinding {
++            operation_id: operation.into(),
++            origin_host_id: "aether-fixture".into(),
++            project_id: Some("project-a".into()),
++            origin_revision: 1,
++        };
++        let mut wrong_operation = origin.clone();
++        wrong_operation.operation_id = "op-fedcba9876543210fedcba9876543210".into();
++        let mut malformed_operation = origin.clone();
++        malformed_operation.operation_id = "not-a-durable-operation".into();
++        let mut malformed_host = origin.clone();
++        malformed_host.origin_host_id = "wrong/host".into();
++        let mut malformed_project = origin.clone();
++        malformed_project.project_id = Some("wrong/project".into());
++        let cases = [
++            (operation, None, "original context"),
++            (operation, Some(wrong_operation), "original context"),
++            (
++                "not-a-durable-operation",
++                Some(malformed_operation),
++                "invalid Eva handoff identity",
++            ),
++            (
++                operation,
++                Some(malformed_host),
++                "invalid Eva handoff identity",
++            ),
++            (
++                operation,
++                Some(malformed_project),
++                "invalid Eva handoff identity",
++            ),
++        ];
++        for (operation_id, binding, expected) in cases {
++            let mut tasks = Tasks::default();
++            let result = tasks.execute_with_eva_binding(
++                Action::SaveEvaDraft {
++                    operation_id: operation_id.into(),
++                    title: "Recover a reviewed draft".into(),
++                    repository: "/tmp/eva-recovery-fixture".into(),
++                    goal: "Keep the original project association".into(),
++                    verification: None,
++                },
++                binding,
++            );
++            assert!(matches!(result, Err(error) if error.contains(expected)));
++            assert!(
++                tasks.client.is_none(),
++                "invalid provenance contacted Workspace"
++            );
++            assert!(
++                tasks.prepared.is_none(),
++                "invalid provenance prepared a worktree"
++            );
++            assert!(tasks.active.is_none());
++        }
++    }
++
++    #[test]
++    fn ordinary_draft_without_eva_origin_reaches_native_admission() {
++        // An ordinary unsent task is valid without any Eva provenance. The
++        // existing view gate lets us prove it reaches admission without I/O.
++        let mut tasks = Tasks {
++            active: Some(View {
++                identity: Identity {
++                    task: ConversationId("jterm:task:fixture".into()),
++                    incarnation: Uuid::new_v4().to_string(),
++                    generation: 1,
++                },
++                token: "fixture".into(),
++                sequence: 1,
++                control: None,
++                reviewed: None,
++                context_preview: None,
++            }),
++            ..Tasks::default()
++        };
++        let result = tasks.execute(Action::SaveDraft {
++            title: "Ordinary draft".into(),
++            repository: "/tmp/eva-recovery-fixture".into(),
++            goal: "Do not require an unrelated Eva operation".into(),
++            verification: None,
++        });
++        assert!(matches!(result, Err(error) if error.contains("Detach the selected native task")));
++        assert!(tasks.client.is_none() && tasks.prepared.is_none());
++
++        #[cfg(all(target_os = "linux", feature = "eva-handoff-recovery"))]
++        {
++            let operation = "op-0123456789abcdef0123456789abcdef";
++            let result = tasks.execute_with_eva_binding(
++                Action::SaveEvaDraft {
++                    operation_id: operation.into(),
++                    title: "Valid Eva draft".into(),
++                    repository: "/tmp/eva-recovery-fixture".into(),
++                    goal: "Keep an exact valid origin".into(),
++                    verification: None,
++                },
++                Some(jterm_core::agent_task::EvaTaskBinding {
++                    operation_id: operation.into(),
++                    origin_host_id: "aether-fixture".into(),
++                    project_id: None,
++                    origin_revision: 1,
++                }),
++            );
++            assert!(
++                matches!(result, Err(error) if error.contains("Detach the selected native task"))
++            );
++            assert!(tasks.client.is_none() && tasks.prepared.is_none());
++        }
++    }
++
+     #[test]
+     fn consent_and_exact_view_precede_any_native_host_command() {
+         let mut tasks = Tasks::default();

@@ -1,0 +1,28 @@
+test_ipc_relative_family_root_runs_all_five_scripts_from_coordinator (__main__.Gate.test_ipc_relative_family_root_runs_all_five_scripts_from_coordinator) ... FAIL
+
+======================================================================
+FAIL: test_ipc_relative_family_root_runs_all_five_scripts_from_coordinator (__main__.Gate.test_ipc_relative_family_root_runs_all_five_scripts_from_coordinator)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/scratch/d549f976551b/family/jterm_core/tests/terminal-family/eva-draft/test_run.py", line 227, in test_ipc_relative_family_root_runs_all_five_scripts_from_coordinator
+    self.assertEqual(code, 0, logs)
+AssertionError: 1 != 0 : {"argv": ["/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3", "family with spaces/jcompanion/tests/handoff_workspace_recovery.py", "--app", "anvil", "--binary", "/tmp/eva-draft-gate-unit-24naetxr/bin/jcompaniond", "--workspace-binary", "/tmp/eva-draft-gate-unit-24naetxr/bin/jterm-sessiond", "--report", "/tmp/eva-draft-gate-unit-24naetxr/reports/relative-ipc/anvil-ipc.json"], "cwd": "family with spaces/jcompanion"}
+/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3: can't open file '/tmp/eva-draft-gate-unit-24naetxr/family with spaces/jcompanion/family with spaces/jcompanion/tests/handoff_workspace_recovery.py': [Errno 2] No such file or directory
+
+{"argv": ["/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3", "family with spaces/jcompanion/tests/handoff_workspace_recovery.py", "--app", "forge", "--binary", "/tmp/eva-draft-gate-unit-24naetxr/bin/jcompaniond", "--workspace-binary", "/tmp/eva-draft-gate-unit-24naetxr/bin/jterm-sessiond", "--report", "/tmp/eva-draft-gate-unit-24naetxr/reports/relative-ipc/forge-ipc.json"], "cwd": "family with spaces/jcompanion"}
+/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3: can't open file '/tmp/eva-draft-gate-unit-24naetxr/family with spaces/jcompanion/family with spaces/jcompanion/tests/handoff_workspace_recovery.py': [Errno 2] No such file or directory
+
+{"argv": ["/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3", "family with spaces/jcompanion/tests/handoff_workspace_recovery.py", "--app", "ember", "--binary", "/tmp/eva-draft-gate-unit-24naetxr/bin/jcompaniond", "--workspace-binary", "/tmp/eva-draft-gate-unit-24naetxr/bin/jterm-sessiond", "--report", "/tmp/eva-draft-gate-unit-24naetxr/reports/relative-ipc/ember-ipc.json"], "cwd": "family with spaces/jcompanion"}
+/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3: can't open file '/tmp/eva-draft-gate-unit-24naetxr/family with spaces/jcompanion/family with spaces/jcompanion/tests/handoff_workspace_recovery.py': [Errno 2] No such file or directory
+
+{"argv": ["/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3", "family with spaces/jcompanion/tests/handoff_workspace_recovery.py", "--app", "frost", "--binary", "/tmp/eva-draft-gate-unit-24naetxr/bin/jcompaniond", "--workspace-binary", "/tmp/eva-draft-gate-unit-24naetxr/bin/jterm-sessiond", "--report", "/tmp/eva-draft-gate-unit-24naetxr/reports/relative-ipc/frost-ipc.json"], "cwd": "family with spaces/jcompanion"}
+/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3: can't open file '/tmp/eva-draft-gate-unit-24naetxr/family with spaces/jcompanion/family with spaces/jcompanion/tests/handoff_workspace_recovery.py': [Errno 2] No such file or directory
+
+{"argv": ["/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3", "family with spaces/jcompanion/tests/handoff_workspace_recovery.py", "--app", "aether", "--binary", "/tmp/eva-draft-gate-unit-24naetxr/bin/jcompaniond", "--workspace-binary", "/tmp/eva-draft-gate-unit-24naetxr/bin/jterm-sessiond", "--report", "/tmp/eva-draft-gate-unit-24naetxr/reports/relative-ipc/aether-ipc.json"], "cwd": "family with spaces/jcompanion"}
+/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3: can't open file '/tmp/eva-draft-gate-unit-24naetxr/family with spaces/jcompanion/family with spaces/jcompanion/tests/handoff_workspace_recovery.py': [Errno 2] No such file or directory
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.136s
+
+FAILED (failures=1)

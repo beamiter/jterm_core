@@ -3,6 +3,7 @@
 
 use gtk4::gdk;
 use jterm_engine::frame::{Screen, Stamp};
+use jterm_runtime::pty_session::OutputBacklog;
 use std::collections::VecDeque;
 use std::fmt::Write;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -22,9 +23,13 @@ pub(crate) enum Stage {
     PaintPreparation,
     GdkRefreshInterval,
     GdkFrameToPresentation,
+    InputLockWait,
+    InputLockHeld,
+    InspectLockWait,
+    InspectLockHeld,
 }
 
-const STAGES: [&str; 7] = [
+const STAGES: [&str; 11] = [
     "worker_lock_wait",
     "worker_lock_held",
     "pty_drive",
@@ -32,6 +37,10 @@ const STAGES: [&str; 7] = [
     "paint_preparation",
     "gdk_refresh_interval",
     "gdk_frame_to_presentation",
+    "input_lock_wait",
+    "input_lock_held",
+    "inspect_lock_wait",
+    "inspect_lock_held",
 ];
 
 const PRESENTATION_TRACE_LIMIT: usize = 8_192;
@@ -116,6 +125,14 @@ impl PresentationTrace {
 }
 
 #[derive(Default)]
+struct OutputQueueSamples {
+    count: u64,
+    peak_queued_events: usize,
+    peak_unread_chunk_bytes: usize,
+    reply_budget_blocked_cycles: u64,
+}
+
+#[derive(Default)]
 struct Samples {
     buckets: [[u64; UPPER_US.len() + 1]; STAGES.len()],
     pty_bytes: u64,
@@ -124,6 +141,7 @@ struct Samples {
     unavailable_presentations: u64,
     last_presented: Option<(i64, Stamp)>,
     trace: Option<PresentationTrace>,
+    output_queue: OutputQueueSamples,
 }
 
 #[derive(Default)]
@@ -162,6 +180,19 @@ impl RuntimeTiming {
         self.update(|samples| samples.observe(stage, duration));
     }
 
+    pub(crate) fn observe_frontend_lock(
+        &self,
+        wait_stage: Stage,
+        held_stage: Stage,
+        waited: Duration,
+        held: Duration,
+    ) {
+        self.update(|samples| {
+            samples.observe(wait_stage, waited);
+            samples.observe(held_stage, held);
+        });
+    }
+
     pub(crate) fn worker_cycle(
         &self,
         start: Instant,
@@ -183,6 +214,20 @@ impl RuntimeTiming {
     pub(crate) fn viewport_budget_deferral(&self) {
         self.update(|samples| {
             samples.viewport_budget_deferrals = samples.viewport_budget_deferrals.saturating_add(1);
+        });
+    }
+
+    pub(crate) fn observe_output_queue(&self, backlog: OutputBacklog) {
+        self.update(|samples| {
+            let queue = &mut samples.output_queue;
+            queue.count = queue.count.saturating_add(1);
+            queue.peak_queued_events = queue.peak_queued_events.max(backlog.queued_events);
+            queue.peak_unread_chunk_bytes = queue
+                .peak_unread_chunk_bytes
+                .max(backlog.unread_chunk_bytes);
+            queue.reply_budget_blocked_cycles = queue
+                .reply_budget_blocked_cycles
+                .saturating_add(u64::from(backlog.reply_budget_blocked));
         });
     }
 
@@ -248,15 +293,21 @@ impl Drop for RuntimeTiming {
                     stamp.epoch, stamp.layout, stamp.revision,
                 ),
             );
+            let queue = &samples.output_queue;
             eprintln!(
                 "JTERM_GTK_TIMING {{\"schema\":\"jterm-gtk-timing/1\",\"bucket_upper_us\":{UPPER_US:?},\
                  \"last_bucket\":\"overflow\",\"worker_scope\":\"process_rust_monotonic\",\
                  \"presentation_scope\":\"gdk_software_feedback\",\"stages\":{{{stages}}},\"pty_bytes\":{},\
-                 \"viewport_budget_deferrals\":{},\"viewport_busy\":{},\"unavailable_presentations\":{},\"last_presented\":{last_presented}}}",
+                 \"viewport_budget_deferrals\":{},\"viewport_busy\":{},\"unavailable_presentations\":{},\"last_presented\":{last_presented},\
+                 \"output_queue\":{{\"samples\":{},\"sampled_peak_queued_events\":{},\"sampled_peak_unread_chunk_bytes\":{},\"reply_budget_blocked_cycles\":{}}}}}",
                 samples.pty_bytes,
                 samples.viewport_budget_deferrals,
                 samples.viewport_busy,
                 samples.unavailable_presentations,
+                queue.count,
+                queue.peak_queued_events,
+                queue.peak_unread_chunk_bytes,
+                queue.reply_budget_blocked_cycles,
             );
             if let Some(trace) = &samples.trace {
                 eprintln!("JTERM_GTK_PRESENTATION_TRACE {}", trace.json());
