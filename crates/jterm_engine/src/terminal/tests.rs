@@ -1306,6 +1306,34 @@ fn projected_history_preserves_exact_width_wide_pairs_blank_lines_and_wraps() {
 }
 
 #[test]
+fn projected_hard_rows_keep_drawn_spaces_and_omit_unwritten_padding() {
+    for track_spaces in [false, true] {
+        let mut terminal = Terminal::new(3, 12).unwrap();
+        if track_spaces {
+            terminal.track_printed_spaces();
+        }
+        terminal.feed(b"J  \r\nK\x1b[3S").unwrap();
+        for columns in [12, 9, 12] {
+            terminal.resize(3, columns).unwrap();
+            let layout = terminal.history_layout().unwrap();
+            let page = terminal
+                .projected_history_viewport_page(&layout, 0, 2)
+                .unwrap();
+            assert_eq!(page.text, "J  \nK", "track_spaces={track_spaces}");
+            assert_eq!(page.row(0).unwrap().cells.len(), 3);
+            assert_eq!(page.row(1).unwrap().cells.len(), 1);
+            assert!(page.row(0).unwrap().cells[1..]
+                .iter()
+                .all(crate::TerminalCell::is_written_space));
+            assert_eq!(
+                page.copy_offsets_utf16().unwrap(),
+                [vec![0, 1, 2, 3], vec![4, 5]]
+            );
+        }
+    }
+}
+
+#[test]
 fn plain_projected_history_copies_clipped_fragments_and_link_ids() {
     let mut terminal = Terminal::new(2, 6).unwrap();
     terminal.enable_hyperlinks(|_, target| target == "https://example.test/plain");

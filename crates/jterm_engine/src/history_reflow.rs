@@ -789,7 +789,9 @@ pub(crate) fn source_columns(line: &ScrollbackLine) -> usize {
         .underline_color_runs()
         .last()
         .map_or(0, |run| usize::from(run.end));
-    line.reflow_content_len().max(underline_end)
+    line.reflow_content_len()
+        .max(line.drawn_space_end())
+        .max(underline_end)
 }
 
 /// Emit reflowed physical rows from decompressed history. Soft wraps join

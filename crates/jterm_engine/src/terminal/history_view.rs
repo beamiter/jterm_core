@@ -28,7 +28,7 @@ fn format_cell_text(
             continue;
         }
         append_copy_cell(text, cell, annotations, column);
-        if cell.flags.printed_space() {
+        if super::copy_preserves_space(cell) {
             written_space_end = text.len();
         }
     }
@@ -47,6 +47,10 @@ fn format_streamed_archive_row<'a>(
     let mut written_space_end = 0;
     let gap = line.synthetic_margin_gap();
     let copy_end = line.synthetic_copy_suffix_start().unwrap_or(line.columns());
+    let drawn_column = line
+        .drawn_space_end()
+        .checked_sub(1)
+        .filter(|&column| column < copy_end && gap != Some(column));
     let mut annotations = annotations.peekable();
     line.visit_text_runs(|run| {
         let columns = run.column.min(copy_end)..(run.column + run.count).min(copy_end);
@@ -65,6 +69,11 @@ fn format_streamed_archive_row<'a>(
                 }
                 if run.printed_space {
                     written_space_end = text.len();
+                } else if let Some(column) = drawn_column.filter(|column| columns.contains(column))
+                {
+                    let remaining = column + 1..columns.end;
+                    let skip = usize::from(gap.is_some_and(|column| remaining.contains(&column)));
+                    written_space_end = text.len() - (remaining.len() - skip);
                 }
             }
         } else {
@@ -78,7 +87,7 @@ fn format_streamed_archive_row<'a>(
                 } else {
                     text.push(run.character);
                 }
-                if run.printed_space {
+                if run.printed_space || drawn_column == Some(column) {
                     written_space_end = text.len();
                 }
             }
@@ -87,8 +96,23 @@ fn format_streamed_archive_row<'a>(
     let content_columns = copy_end - usize::from(gap.is_some_and(|gap| gap < copy_end));
     // Compression may omit a trailing blank cell with a combining mark.
     for (column, cluster) in annotations.take_while(|&(at, _)| at < content_columns) {
+        if let Some(drawn) = drawn_column.filter(|drawn| (physical_end..column).contains(drawn)) {
+            written_space_end = text.len() + drawn + 1 - physical_end;
+        }
         text.extend(std::iter::repeat_n(' ', column - physical_end));
         text.push_str(cluster);
+        if drawn_column == Some(column) {
+            written_space_end = text.len();
+        }
+        physical_end = column + 1;
+    }
+    if let Some(column) = drawn_column.filter(|&column| column >= physical_end) {
+        let after_gap = usize::from(gap.is_some_and(|gap| (physical_end..column).contains(&gap)));
+        text.extend(std::iter::repeat_n(
+            ' ',
+            column + 1 - physical_end - after_gap,
+        ));
+        written_space_end = text.len();
         physical_end = column + 1;
     }
     let end = text.trim_end_matches(' ').len().max(written_space_end);
@@ -101,7 +125,8 @@ fn format_archive_row<'a>(line: &'a ScrollbackLine, text: &'a mut String) -> (&'
     let (end, trailing) = match (line.content(), annotations) {
         (ScrollbackContent::Plain(text, trailing), None)
             if line.synthetic_margin_gap().is_none()
-                && line.synthetic_copy_suffix_start().is_none() =>
+                && line.synthetic_copy_suffix_start().is_none()
+                && line.drawn_space_end() <= line.columns() - usize::from(trailing) =>
         {
             // Plain compression puts unprinted terminal padding in trailing.
             return (text, usize::from(trailing));
@@ -801,11 +826,17 @@ mod underline_projection_tests {
                 assert_eq!(usize::from(trailing), 64 - expected.chars().count());
 
                 let mut scratch = String::new();
-                assert_eq!(
-                    format_archive_row(&line, &mut scratch),
-                    (text, usize::from(trailing))
-                );
-                assert_eq!(scratch.capacity(), 0);
+                let (copy, padding) = format_archive_row(&line, &mut scratch);
+                if marked == 2 {
+                    // The plain storage omits this suffix but the draw bitmap
+                    // proves the last space was explicitly printed.
+                    assert_eq!(copy, sample);
+                    assert_eq!(padding, 64 - sample.chars().count());
+                } else {
+                    assert_eq!((copy, padding), (text, usize::from(trailing)));
+                    assert_eq!(copy.as_ptr(), text.as_ptr());
+                    assert_eq!(scratch.capacity(), 0);
+                }
             }
         }
     }
@@ -837,11 +868,10 @@ mod underline_projection_tests {
                 let ScrollbackContent::Encoded(bytes) = line.content() else {
                     panic!("compact row")
                 };
-                assert_eq!(
-                    actual.as_ptr(),
-                    line.compact_copy_text(bytes).unwrap().0.as_ptr()
-                );
-                assert_eq!(scratch.capacity(), 0);
+                if let Some((borrowed, _)) = line.compact_copy_text(bytes) {
+                    assert_eq!(actual.as_ptr(), borrowed.as_ptr());
+                    assert_eq!(scratch.capacity(), 0);
+                }
 
                 let mut gap = line.clone();
                 gap.is_wrapped = true;

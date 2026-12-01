@@ -3520,16 +3520,20 @@ impl ScrollbackLine {
         if !self.is_wrapped {
             return paint_end;
         }
-        let words = &self.reflow_wide_continuations[usize::from(self.reflow_wide_count)..];
-        let drawn_end = words.split_last().map_or(0, |(last, preceding)| {
-            preceding.len() * u16::BITS as usize + (u16::BITS - last.leading_zeros()) as usize
-        });
-        paint_end
-            .max(drawn_end)
-            .min(self.synthetic_copy_suffix_start().unwrap_or_else(|| {
+        paint_end.max(self.drawn_space_end()).min(
+            self.synthetic_copy_suffix_start().unwrap_or_else(|| {
                 self.synthetic_margin_gap()
                     .unwrap_or_else(|| self.columns())
-            }))
+            }),
+        )
+    }
+
+    /// Exclusive physical end of the separately retained drawn-space bitmap.
+    pub(crate) fn drawn_space_end(&self) -> usize {
+        let words = &self.reflow_wide_continuations[usize::from(self.reflow_wide_count)..];
+        words.split_last().map_or(0, |(last, preceding)| {
+            preceding.len() * u16::BITS as usize + (u16::BITS - last.leading_zeros()) as usize
+        })
     }
 
     /// A file reference may cross this unresolved margin, including one
@@ -3622,12 +3626,18 @@ impl ScrollbackLine {
         // SAFETY: compact_ascii checked every byte is printable ASCII. Its
         // borrowed payload is immutable, so it is already valid UTF-8.
         let text = unsafe { std::str::from_utf8_unchecked(compact.text) };
-        let text = if compact.space.printed_space() {
-            text
+        let written_end = self.drawn_space_end();
+        if written_end > text.len() {
+            // The bitmap names cells omitted from the compact text payload.
+            // The streaming reader reconstructs their bytes as needed.
+            return None;
+        }
+        let end = if compact.space.printed_space() {
+            text.len()
         } else {
-            text.trim_end_matches(' ')
+            text.trim_end_matches(' ').len().max(written_end)
         };
-        Some((text, self.columns() - text.len()))
+        Some((&text[..end], self.columns() - end))
     }
 
     pub(crate) fn has_printed_spaces(&self) -> bool {

@@ -368,14 +368,14 @@ fn copy_page_offsets<const TRIM_PADDING: bool>(rows: &[HistoryCopyRow]) -> Vec<V
             if let Some(cluster) = cluster {
                 units += cluster.encode_utf16().count() as u32;
                 let content_bytes = cluster.trim_end_matches(' ').len();
-                if cell.flags.printed_space() {
+                if copy_preserves_space(cell) {
                     committed_units = units;
                 } else if content_bytes > 0 {
                     committed_units = units - (cluster.len() - content_bytes) as u32;
                 }
             } else {
                 units += cell.character.len_utf16() as u32;
-                if cell.character != ' ' || cell.flags.printed_space() {
+                if cell.character != ' ' || copy_preserves_space(cell) {
                     committed_units = units;
                 }
             }
@@ -445,10 +445,14 @@ fn scalar_copy_offsets(rows: &[HistoryCopyRow]) -> Option<Vec<Vec<u32>>> {
     Some(result)
 }
 
+fn copy_preserves_space(cell: &crate::TerminalCell) -> bool {
+    cell.flags.printed_space() || cell.is_written_space()
+}
+
 fn copy_content_end(cells: &[crate::TerminalCell], first: usize) -> usize {
     cells[first..]
         .iter()
-        .rposition(|cell| cell.character != ' ' || cell.flags.printed_space())
+        .rposition(|cell| cell.character != ' ' || copy_preserves_space(cell))
         .map_or(first, |column| first + column + 1)
 }
 
@@ -503,7 +507,7 @@ fn append_ascii_copy_prefix(text: &mut String, cells: &[crate::TerminalCell]) ->
         }
         *byte = cell.character as u8;
         count += 1;
-        if cell.flags.printed_space() {
+        if copy_preserves_space(cell) {
             printed = count;
         }
     }
@@ -549,7 +553,7 @@ fn append_materialized_copy_row(
             } else {
                 text.push(cell.character);
             }
-            if cell.flags.printed_space() {
+            if copy_preserves_space(cell) {
                 printed_end = Some(text.len());
             }
         }
@@ -574,7 +578,7 @@ fn append_materialized_copy_row(
                 continue;
             }
             text.push(cell.character);
-            if cell.flags.printed_space() {
+            if copy_preserves_space(cell) {
                 printed_end = Some(text.len());
             }
         }
@@ -688,7 +692,7 @@ fn extract_selection_bounded<
                         units += cell.character.len_utf16() as u32;
                     }
                 }
-                if cell.flags.printed_space() {
+                if copy_preserves_space(cell) {
                     printed_space_end = if MATERIALIZE {
                         text.len()
                     } else if CHECK_COPY_BYTES {

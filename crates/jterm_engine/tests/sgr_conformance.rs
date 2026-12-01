@@ -27,7 +27,7 @@ fn hosted_conceal_and_overline_survive_archive_and_fragmented_sgr() {
         assert!(!cells[4].flags.overline() && cells[4].flags.strikethrough());
         assert!(cells[5].flags.is_plain_text());
         assert_eq!(cells[6].character, ' ');
-        assert!(cells[6].flags.overline());
+        assert!(cells[6].flags.overline() && cells[6].is_written_space());
 
         terminal.feed(b"\r\nsecond\r\nthird").unwrap();
         let physical = terminal.history_page(0, 1).unwrap();
@@ -35,7 +35,7 @@ fn hosted_conceal_and_overline_survive_archive_and_fragmented_sgr() {
         let layout = terminal.history_layout().unwrap();
         let projected = terminal.projected_history_page(&layout, 0, 1).unwrap();
         assert_eq!(projected.row(0).unwrap().cells.as_ref(), &cells[..7]);
-        assert_eq!(projected.text, "🧪界VD");
+        assert_eq!(projected.text, "🧪界VD ");
         assert_eq!(terminal.unsupported_count(), 0);
     }
 }
