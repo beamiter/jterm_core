@@ -2594,3 +2594,48 @@ checkpoint precedes the terminal's actual wrap callback. Both
 observations and the earlier geometry-only failure are retained.
 [First wrapped cell](evidence/jtc-uni-003-frost-d918-native-physical-wrap-first-l2-receipt.json)
 [Retained two-cell head](evidence/jtc-uni-003-frost-d918-native-physical-wrap-second-l2-receipt.json)
+
+## Frost in-row grapheme profile release
+
+Frost `065890b5` exposes `in-row-growth-v1` through the
+existing `native-grapheme-stable` feature. The feature-enabled
+build passed nine X11 copy, CPR and placement trials in the new
+profile and nine controls in `stable-width-v1`. Native clipboard
+checks preserved uncertified joiners and selectors as refusals
+and copied two certified emoji presentation sequences byte for
+byte. The separate default build matched all nine legacy scalar
+observations with the growth profile requested. Both packages
+reproduced independently and passed private install and rollback.
+The feature package SHA-256 is
+`6bcc1b7fff41e12649c49e61a12bfc1a520638e365b11c813afb085be32b2a80`.
+The default package SHA-256 is
+`3cd20829ef39ce6587709b1a23021fdb146a70a9443c9c812e5c002f33697277`.
+[Release source](https://github.com/beamiter/frost/commit/065890b53beb6859f5ead0d6e233a7b7148ee394)
+[Exact native and package receipts](evidence/uni003-frost-in-row-growth-native-release-2026-12-02.tar.gz)
+
+## GTK native affine pointer precision
+
+Shared core `f9594dbe` keeps the native pointer coordinates in
+double precision through the inverse affine transform. The
+view passed 57 serial non-display component tests, including
+recorded integer boundaries and actual subpixel cases. In a
+separately built Anvil candidate using the identical view source,
+all 17 native checks passed both with and without the GTK
+geometry observer. The absolute SGR Y coordinate returned 23
+before and after native resize. The precision candidate record
+tracks the corresponding local product repins.
+[Shared GTK source](https://github.com/beamiter/jterm_core/commit/f9594dbe5d34fa593c6ddc0b9c84382c0bb903b6)
+[Serial component results](evidence/in004-gtk-native-affine-pointer-components-2026-12-02.log.gz)
+[Installed native Anvil evidence](evidence/jtc-in-004-anvil-affine-f64-native-correction-l2-receipt.json)
+
+## Native Fcitx5 over ordinary OpenSSH
+
+Released Anvil, Forge, Ember and Frost each passed six native
+X11 checks through ordinary OpenSSH. The remote foreground
+PTY received zero bytes during preedit and cancellation. One
+candidate key committed the exact UTF-8 bytes for “你好” once.
+English, Return, Backspace, Up and Ctrl+C also matched the wire
+oracle. The client and server used separate network namespaces
+on the same physical machine.
+[Native Anvil and Forge](evidence/e2e003-gtk-fcitx5-ordinary-ssh-2026-12-02.tar.gz)
+[Native Ember and Frost](evidence/e2e003-winit-fcitx5-ordinary-ssh-2026-12-02.tar.gz)
