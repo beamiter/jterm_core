@@ -1070,3 +1070,15 @@ The private compositor reported no refresh duration and zero hardware
 flags. This three-input run verifies the software association method.
 The real display refresh, scaling and optical cohorts remain open.
 [Three input-driven bindings and the first keymap attempt](evidence/e03-forge-native-key-feedback-2026-12-01.tar.gz)
+
+## JTC-IN-001 on native GTK X11
+
+Anvil `99d8dbd0` and Forge `857966c5` each passed the 16 literal keyboard
+cases in their real foreground PTYs on private X11. Both held-key runs
+reported one press, 17 repeats and one release. The physical Shift case
+reported Shift press and release around the shifted key, with one associated
+text event. The first Forge fixture expected only the shifted key's events.
+Its raw input remains archived alongside the corrected X11 oracle, which
+checks all four events in order.
+[Anvil X11 receipt](evidence/jtc-in-001-anvil-x11-native-l2-receipt.json)
+[Forge X11 receipt](evidence/jtc-in-001-forge-x11-native-l2-receipt.json)

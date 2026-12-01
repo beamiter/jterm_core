@@ -496,6 +496,18 @@ archived `run` directory with `python3 scripts/terminal-performance/e03-verify-w
 The result retains the feedback flags and reported refresh duration. The
 archived run used software buffers on a private compositor.
 [Reproducible fixture, protocol records and verifier inputs](../../docs/terminal-plan/evidence/e03-forge-native-key-feedback-2026-12-01.tar.gz)
+
+## Native GTK keyboard on X11
+
+Run the keyboard oracle inside a private X11 session. It focuses the native
+terminal and sets that isolated server's autorepeat to 250 ms delay and 40 ms
+interval. The output includes the actual foreground PTY's negotiation replies
+and received bytes for all 16 cases.
+
+```sh
+xvfb-run -a dbus-run-session -- python3 scripts/terminal-performance/gtk-x11-keyboard.py \
+  --build-receipt /path/to/build.json --output /tmp/gtk-x11-keyboard
+```
 [GTK 4.14 frame callback](https://github.com/GNOME/gtk/blob/4.14.5/gdk/wayland/gdksurface-wayland.c)
 [GTK 4.14 presentation callback](https://github.com/GNOME/gtk/blob/4.14.5/gdk/wayland/gdkwaylandpresentationtime.c)
 

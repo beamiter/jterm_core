@@ -66,13 +66,17 @@ def read_until_quiet(timeout=8, quiet=.2):
     raise TimeoutError('keyboard input did not reach a quiet record boundary')
 
 
-def witness(root):
+def witness(root, physical_modifiers=False):
     original = termios.tcgetattr(0)
     state = root / 'state.json'
     records = []
     oracle_sha256 = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
     try:
         tty.setraw(0)
+        if physical_modifiers:
+            save(root / 'pty.json', {'pid': os.getpid(), 'pgrp': os.getpgrp(),
+                                     'foreground_pgrp': os.tcgetpgrp(0)})
+            os.write(1, b'keyboard-protocol-ready\r\n')
         for number, case in enumerate(CASES):
             record = {'case': number, 'id': case['id'], 'setup_hex': case['setup'].hex(),
                       'expected_query_hex': case['reply'].hex(), 'oracle_sha256': oracle_sha256, 'status': 'failed'}
@@ -105,8 +109,11 @@ def witness(root):
                     assert re.fullmatch(re.escape(press) + b'(?:' + re.escape(repeat) + b')+' + re.escape(release), actual), actual
                     record['repeat_count'] = actual.count(repeat)
                 else:
-                    record['expected_input_hex'] = case['expected'].hex()
-                    assert actual == case['expected'], (case['id'], case['expected'], actual)
+                    expected = case['expected']
+                    if physical_modifiers and case.get('physical_shift_a'):
+                        expected = b'\x1b[57441;2u' + expected + b'\x1b[57441;1:3u'
+                    record['expected_input_hex'] = expected.hex()
+                    assert actual == expected, (case['id'], expected, actual)
                 record['status'] = 'passed'
             except Exception as error:
                 record['error'] = str(error)
@@ -167,5 +174,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('mode', choices=['witness'])
     parser.add_argument('directory', type=Path)
+    parser.add_argument('--physical-modifiers', action='store_true',
+                        help='expect separate press and release reports for the physical Shift key')
     args = parser.parse_args()
-    witness(args.directory)
+    witness(args.directory, args.physical_modifiers)

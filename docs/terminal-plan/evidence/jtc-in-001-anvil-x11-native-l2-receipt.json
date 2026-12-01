@@ -1,0 +1,41 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-001",
+  "execution_id": "JTC-IN-001.anvil.x11-native.99d8dbd0.0f5d3e0f",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "e1dcf8937fc5d8c2ba8f10f13da552ab4808107d",
+    "frontend": "anvil",
+    "frontend_commit": "99d8dbd0a7ddf06b18a395683a2e8c0972a3fc4a",
+    "binary_sha256": "db628749c2195cf94fb9e26d7c753813e18e707d7cadcdbda53aa1a782c75d85",
+    "lock_sha256": "8ceb76eff772a688d7af7c04f60dcf20a4a5361fd15f9f91fe427bac06c3be71",
+    "harness_sha256": "0f5d3e0fb52edfe578da21fb437507b7842c37b107048aa08c2d0522fb8f2813"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private Xvfb X11 with XTest input",
+    "renderer": "GTK Cairo",
+    "font": "DejaVu Sans Mono 12",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "Published shared terminal binary and its actual foreground PTY; XKB autorepeat uses 250 ms delay and 40 ms interval.",
+    "oracle_sha256": "be2912af8c43e914e2f8b13f808f59c4053c62cb7ac035a4ed9162a873a09f11"
+  },
+  "inputs": {
+    "fixture": "Sixteen literal cases with mode negotiation, repeat, release, associated text, physical Shift, stack overflow, alternate-screen isolation and RIS."
+  },
+  "command": "Measure anvil with the archived run-canonical.sh and exact build receipt.",
+  "expected": "Match literal PTY bytes, with exactly one press and release around repeated input and no duplicate text.",
+  "actual": "All sixteen cases passed and the product exited cleanly. The held-key vector reported 17 repeats between one press and one release. Physical Shift contributed its own expected key events.",
+  "artifacts": [
+    {
+      "path": "evidence/jtc-in-001-gtk-x11-native-2026-12-01.tar.gz",
+      "sha256": "c69c4c0ef0aae1b10c3cfb2e2bd75653f347d7c9873c4ae5f9885145d841321e"
+    }
+  ]
+}
