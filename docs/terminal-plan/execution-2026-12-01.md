@@ -913,6 +913,21 @@ Rich mode currently uses the CPU painter. The configured WGPU path and the
 Frost port remain open.
 [Scoped route, exact build identity and 36 native clipboard records](evidence/p06-ember-rich-native-clipboard-2026-12-01.tar.gz)
 
+An isolated `native-rich-pango` build shaped the joined `👩‍💻` as one glyph
+and the unjoined reference as two. The actual Glow window matched all 177
+opaque reference pixels. The configured WGPU window matched 173, with the
+other four pixels differing by at most one channel value. Both native
+windows passed all 18 exact CPR and clipboard trials. The WGPU renderer
+draws the shaped result as a texture. Native glyph instancing and the
+cache, resource and frame-cost gates remain open for this opt-in path.
+[Actual window pixels, Pango reference and dual-renderer trials](evidence/p06-ember-complex-shaping-dual-renderer-2026-12-01.tar.gz)
+
+The shared-engine candidate passed 1,101 tests across all engine targets
+on Rust 1.86. The opt-in scanner and retained-byte APIs are available on
+the candidate branch for exact Ember packaging and runtime trials.
+[Shared-engine candidate](https://github.com/beamiter/jterm_core/commit/882cea85151d3909e829dc167d0945b97b5e4a93)
+[Rust 1.86 all-target results](evidence/p06-ember-rich-engine-msrv-2026-12-01.log.gz)
+
 ## Native OSC 8 activation and rejection
 
 The exact packaged Aether binary sent one valid Ctrl-click to a private
