@@ -338,7 +338,9 @@ fn width_changes_remain_explicit_and_ordinary_ember_stays_scalar_nfc() {
     let budget = Arc::new(HistoryBudget::new(8192));
     let mut h = Host::new(4, 4, budget);
     let mut input = NativeGraphemeInput::default();
-    h.vt.screen.grid.get_mut(0, 1).character = 'Z';
+    h.controls(&mut input, b"\x1b[1;2H");
+    NativeTerminal::write_ember(&mut h, '中');
+    h.controls(&mut input, b"\r");
     assert!(matches!(
         NativeTerminal::write_ember_grapheme(&mut h, &mut input, scope(), '✈').unwrap(),
         WriteOutcome::Scalar
@@ -760,5 +762,382 @@ fn interleaved_contraction_and_margin_growth_keep_independent_transactions() {
             h.copy_id(second, 0..3, 64).unwrap().unwrap(),
             "✈\u{fe0f}⌚\u{fe0e}"
         );
+    }
+}
+
+#[test]
+fn nowrap_last_column_hosted_and_ember_scalar_placement_oracles() {
+    for chunk in [100, 1] {
+        let mut hosted = jterm_engine::terminal::Terminal::new(2, 4).unwrap();
+        hosted.enable_grapheme_clusters();
+        for bytes in "\x1b[?7lABC✈\u{fe0f}".as_bytes().chunks(chunk) {
+            hosted.feed(bytes).unwrap();
+        }
+        let frame = hosted.frame().unwrap();
+        let chars: String = frame.rows()[0].cells.iter().map(|c| c.character).collect();
+        println!(
+            "HOSTED_NOWRAP chunk={chunk} cells={chars:?} cursor={:?} pending={} text={:?}",
+            frame.cursor().paint_position(),
+            frame.cursor().pending_wrap,
+            frame.cluster_text(0, 2)
+        );
+        assert_eq!(chars, "AB✈ ");
+        assert_eq!(frame.cluster_text(0, 2), Some("✈\u{fe0f}"));
+        assert!(frame.rows()[0].cells[2].flags.wide());
+        assert!(frame.rows()[0].cells[3].flags.wide_continuation());
+        assert_eq!(frame.cursor().paint_position(), (0, 2));
+        assert!(frame.cursor().pending_wrap);
+        assert_eq!(hosted.history_extent(), 0..0);
+    }
+    let mut h = Host::new(4, 4, Arc::new(HistoryBudget::new(8192)));
+    let mut input = NativeGraphemeInput::default();
+    h.controls(&mut input, b"\x1b[?7lABC");
+    NativeTerminal::write_ember(&mut h, '中');
+    assert_eq!(h.vt.screen.grid.get(0, 2).character, '中');
+    assert!(h.vt.screen.grid.get(0, 3).flags.wide_continuation());
+    println!(
+        "EMBER_DECLARED_NOWRAP cursor={:?} history={}",
+        (
+            h.vt.screen.cursor_row,
+            h.vt.screen.cursor_col,
+            h.vt.screen.pending_wrap
+        ),
+        h.history.len()
+    );
+}
+#[test]
+fn nowrap_nonblank_left_remains_explicit_and_unchanged() {
+    let mut h = Host::new(4, 4, Arc::new(HistoryBudget::new(8192)));
+    let mut input = NativeGraphemeInput::default();
+    h.controls(&mut input, b"\x1b[?7l");
+    h.text(&mut input, "ABC✈", 0);
+    assert!(matches!(
+        NativeTerminal::write_ember_grapheme(&mut h, &mut input, scope(), '\u{fe0f}').unwrap(),
+        WriteOutcome::NeedsPlacement(_)
+    ));
+    assert_eq!(
+        NativeRichRow::live(&h.vt.screen.grid, 0, 4)
+            .unwrap()
+            .copy_columns(0..4, 64)
+            .unwrap(),
+        "ABC✈"
+    );
+    println!("NATIVE_NOWRAP_NEGATIVE selector_not_retained=true cells=ABC_airplane history=0");
+}
+
+#[test]
+fn nowrap_blank_left_growth_matches_cells_preserving_ember_cursor_profile_and_utf8() {
+    for chunk in [100, 3, 1] {
+        let mut h = Host::new(4, 4, Arc::new(HistoryBudget::new(8192)));
+        let mut input = NativeGraphemeInput::default();
+        let mut owner = NativeGraphemeInput::fresh_scope().unwrap();
+        let row = h.vt.screen.grid.raw_row_id(0).unwrap();
+        for bytes in "\x1b[?7lAB\x1b[1;4H✈\u{fe0f}".as_bytes().chunks(chunk) {
+            assert_eq!(
+                NativeTerminal::feed_ember_graphemes(&mut h, bytes, None, &mut input, &mut owner),
+                Default::default()
+            );
+        }
+        assert_eq!(
+            (
+                h.vt.screen.cursor_row,
+                h.vt.screen.cursor_col,
+                h.vt.screen.pending_wrap
+            ),
+            (0, 2, false)
+        );
+        assert_eq!(h.vt.screen.grid.raw_row_id(0), Some(row));
+        assert!(h.history.is_empty());
+        assert!(h.vt.screen.grid.get(0, 2).flags.wide());
+        assert!(h.vt.screen.grid.get(0, 3).flags.wide_continuation());
+        assert_eq!(
+            NativeRichRow::live(&h.vt.screen.grid, 0, 4)
+                .unwrap()
+                .copy_columns(0..4, 64)
+                .unwrap(),
+            "AB✈\u{fe0f}"
+        );
+        assert_eq!(
+            NativeRichRow::live(&h.vt.screen.grid, 0, 4)
+                .unwrap()
+                .copy_columns(3..4, 64)
+                .unwrap(),
+            ""
+        );
+        h.controls(&mut input, b"\r\n\r\n");
+        assert_eq!(h.copy_id(row, 0..4, 64).unwrap().unwrap(), "AB✈\u{fe0f}");
+    }
+}
+#[test]
+fn nowrap_left_alias_or_boundary_never_replays_a_stale_footprint() {
+    let mut h = Host::new(4, 4, Arc::new(HistoryBudget::new(8192)));
+    let mut input = NativeGraphemeInput::default();
+    h.controls(&mut input, b"\x1b[?7lAB\x1b[1;4H");
+    h.text(&mut input, "✈", 0);
+    h.vt.screen.grid.get_mut(0, 2).character = 'Q';
+    assert!(NativeTerminal::write_ember_grapheme(&mut h, &mut input, scope(), '\u{fe0f}').is_err());
+    assert_eq!(h.vt.screen.grid.get(0, 2).character, 'Q');
+    assert_eq!(h.vt.screen.grid.get(0, 3).character, '✈');
+    h.controls(&mut input, b"\r");
+    h.text(&mut input, "X", 0);
+    assert_eq!(h.vt.screen.grid.get(0, 0).character, 'X');
+    assert_eq!(h.vt.screen.grid.get(0, 2).character, 'Q');
+}
+
+#[test]
+fn nowrap_annotation_alias_cannot_be_rolled_back_or_retried() {
+    let mut h = Host::new(4, 4, Arc::new(HistoryBudget::new(8192)));
+    let mut input = NativeGraphemeInput::default();
+    h.controls(&mut input, b"\x1b[?7lAB\x1b[1;4H");
+    h.text(&mut input, "✈", 0);
+    // Simulate a different writer changing a row annotation outside this head,
+    // returning the cursor to its old location without invalidating this input.
+    let mut other = NativeGraphemeInput::default();
+    h.vt.screen.cursor_col = 0;
+    h.text(&mut other, "e\u{301}", 0);
+    h.vt.screen.cursor_col = 3;
+    h.vt.screen.pending_wrap = false;
+    for _ in 0..2 {
+        assert!(
+            NativeTerminal::write_ember_grapheme(&mut h, &mut input, scope(), '\u{fe0f}').is_err()
+        );
+        assert_eq!(
+            NativeRichRow::live_cluster(&h.vt.screen.grid, 0, 0),
+            Some("e\u{301}")
+        );
+        assert_eq!(h.vt.screen.grid.get(0, 3).character, '✈');
+    }
+}
+
+#[test]
+fn occupied_narrow_neighbor_hosted_and_one_shot_ember_oracles() {
+    for chunk in [100, 1] {
+        let mut t = jterm_engine::terminal::Terminal::new(2, 4).unwrap();
+        t.enable_grapheme_clusters();
+        for b in "AZCD\r✈\u{fe0f}".as_bytes().chunks(chunk) {
+            t.feed(b).unwrap();
+        }
+        let f = t.frame().unwrap();
+        let cells: String = f.rows()[0].cells.iter().map(|c| c.character).collect();
+        assert_eq!(cells, "✈ CD");
+        assert_eq!(f.cluster_text(0, 0), Some("✈\u{fe0f}"));
+        println!(
+            "HOSTED_OCCUPIED chunk={chunk} cells={cells:?} text={:?}",
+            f.cluster_text(0, 0)
+        );
+    }
+    let mut h = Host::new(4, 4, Arc::new(HistoryBudget::new(8192)));
+    let mut input = NativeGraphemeInput::default();
+    h.controls(&mut input, b"AZCD\r");
+    NativeTerminal::write_ember(&mut h, '中');
+    assert_eq!(h.vt.screen.grid.get(0, 0).character, '中');
+    assert!(h.vt.screen.grid.get(0, 1).flags.wide_continuation());
+    assert_eq!(h.vt.screen.grid.get(0, 2).character, 'C');
+    assert_eq!(h.vt.screen.grid.get(0, 3).character, 'D');
+    println!(
+        "EMBER_ONE_SHOT_OCCUPIED footprint=0..2 suffix=CD cursor={}",
+        h.vt.screen.cursor_col
+    );
+}
+#[test]
+fn occupied_independent_narrow_neighbor_is_exactly_the_normal_wide_footprint() {
+    for partition in 0..3 {
+        let budget = Arc::new(HistoryBudget::new(8192));
+        let mut h = Host::new(4, 4, budget.clone());
+        let mut input = NativeGraphemeInput::default();
+        h.controls(
+            &mut input,
+            b"\x1b[48;2;12;34;56m\x1b[1\"qAZCD\x1b[0m\x1b[0\"q\r",
+        );
+        let outside = h.vt.screen.grid.row_slice(0).unwrap()[2..4].to_vec();
+        let id = h.vt.screen.grid.raw_row_id(0).unwrap();
+        assert!(h.vt.screen.grid.get(0, 1).flags.protected());
+        h.text(&mut input, "✈\u{fe0f}", partition);
+        assert_eq!(h.vt.screen.grid.raw_row_id(0), Some(id));
+        assert_eq!(h.vt.screen.grid.row_slice(0).unwrap()[2..4], outside);
+        assert!(h.vt.screen.grid.get(0, 0).flags.wide());
+        assert!(h.vt.screen.grid.get(0, 1).flags.wide_continuation());
+        assert!(!h.vt.screen.grid.get(0, 1).flags.protected()); // ordinary writes replace protection, like one-shot native wide
+        assert_eq!(h.mutations.last().unwrap().printed, Some(0..2));
+        assert_eq!(h.mutations.last().unwrap().changed, 0..2);
+        assert_eq!(
+            NativeRichRow::live(&h.vt.screen.grid, 0, 4)
+                .unwrap()
+                .copy_columns(0..4, 64)
+                .unwrap(),
+            "✈\u{fe0f}CD"
+        );
+        assert_eq!(
+            NativeRichRow::live(&h.vt.screen.grid, 0, 4)
+                .unwrap()
+                .copy_columns(1..2, 64)
+                .unwrap(),
+            ""
+        );
+        h.controls(&mut input, b"\r\n\r\n");
+        assert_eq!(h.copy_id(id, 0..4, 64).unwrap().unwrap(), "✈\u{fe0f}CD");
+        h.history.clear();
+        assert_eq!(budget.usage().retained_bytes, 0);
+    }
+}
+#[test]
+fn occupied_neighbor_production_feed_and_erase_cleanup() {
+    for chunk in [100, 3, 1] {
+        let mut h = Host::new(4, 4, Arc::new(HistoryBudget::new(8192)));
+        let mut input = NativeGraphemeInput::default();
+        let mut owner = NativeGraphemeInput::fresh_scope().unwrap();
+        for bytes in "AZCD\r✈\u{fe0f}".as_bytes().chunks(chunk) {
+            assert_eq!(
+                NativeTerminal::feed_ember_graphemes(&mut h, bytes, None, &mut input, &mut owner),
+                Default::default()
+            );
+        }
+        h.controls(&mut input, b"\r\x1b[2K");
+        assert_eq!(NativeRichRow::live_cluster(&h.vt.screen.grid, 0, 0), None);
+        assert!(!NativeRichRow::live(&h.vt.screen.grid, 0, 4)
+            .unwrap()
+            .copy_columns(0..4, 64)
+            .unwrap()
+            .contains('\u{fe0f}'));
+    }
+}
+#[test]
+fn wide_head_or_tail_neighbor_never_expands_the_two_cell_footprint() {
+    for start in [0, 2] {
+        let mut h = Host::new(4, 4, Arc::new(HistoryBudget::new(8192)));
+        let mut input = NativeGraphemeInput::default();
+        h.controls(&mut input, b"\x1b[1;2H\x1b[1\"q");
+        h.text(&mut input, "中", 0);
+        h.controls(
+            &mut input,
+            format!("\x1b[0\"q\x1b[1;{}H", start + 1).as_bytes(),
+        );
+        h.text(&mut input, "✈", 0);
+        let before = h.vt.screen.grid.row_slice(0).unwrap().to_vec();
+        for _ in 0..2 {
+            assert!(matches!(
+                NativeTerminal::write_ember_grapheme(&mut h, &mut input, scope(), '\u{fe0f}')
+                    .unwrap(),
+                WriteOutcome::NeedsPlacement(_)
+            ));
+            assert_eq!(h.vt.screen.grid.row_slice(0).unwrap(), before.as_slice());
+        }
+    }
+}
+#[test]
+fn occupied_neighbor_alias_and_annotation_alias_do_not_rollback_new_content() {
+    for annotation in [false, true] {
+        let mut h = Host::new(4, 4, Arc::new(HistoryBudget::new(8192)));
+        let mut input = NativeGraphemeInput::default();
+        h.controls(&mut input, b"AZCD\r");
+        h.text(&mut input, "✈", 0);
+        if annotation {
+            let mut other = NativeGraphemeInput::default();
+            h.vt.screen.cursor_col = 2;
+            h.text(&mut other, "e\u{301}", 0);
+            h.vt.screen.cursor_col = 1;
+        } else {
+            h.vt.screen.grid.get_mut(0, 1).character = 'Q';
+        }
+        for _ in 0..2 {
+            assert!(
+                NativeTerminal::write_ember_grapheme(&mut h, &mut input, scope(), '\u{fe0f}')
+                    .is_err()
+            );
+            if annotation {
+                assert_eq!(
+                    NativeRichRow::live_cluster(&h.vt.screen.grid, 0, 2),
+                    Some("e\u{301}")
+                );
+            } else {
+                assert_eq!(h.vt.screen.grid.get(0, 1).character, 'Q');
+            }
+        }
+    }
+}
+
+#[test]
+fn all_width_production_transactions_and_typed_retry_then_real_ris() {
+    for chunk_size in [1000, 3, 1] {
+        let budget = Arc::new(HistoryBudget::new(8192));
+        let mut h = Host::new(8, 8, budget.clone());
+        let mut input = NativeGraphemeInput::default();
+        let mut owner = NativeGraphemeInput::fresh_scope().unwrap();
+        // An annotated neighbour stays an explicit unsupported placement; retry
+        // cannot consume its original bytes or partially replace its cells.
+        h.controls(&mut input, b"\x1b[1;2H");
+        h.text(&mut input, "e\u{301}", 0);
+        h.controls(&mut input, b"\r");
+        h.text(&mut input, "✈", 0);
+        for _ in 0..2 {
+            assert!(matches!(
+                NativeTerminal::write_ember_grapheme(&mut h, &mut input, scope(), '\u{fe0f}')
+                    .unwrap(),
+                WriteOutcome::NeedsPlacement(_)
+            ));
+            assert_eq!(
+                NativeRichRow::live_cluster(&h.vt.screen.grid, 0, 1),
+                Some("e\u{301}")
+            );
+        }
+        let prior_scope = owner;
+        assert_eq!(
+            NativeTerminal::feed_ember_graphemes(&mut h, b"\x1bc", None, &mut input, &mut owner),
+            Default::default()
+        );
+        assert_ne!(owner, prior_scope);
+        let row0 = h.vt.screen.grid.raw_row_id(0).unwrap();
+        let row1 = h.vt.screen.grid.raw_row_id(1).unwrap();
+        for bytes in "AZCDEFGH\r✈\u{fe0f}\x1b[1;8H✈\u{fe0f}⌚\u{fe0e}\x1b[?7l\x1b[2;8H✈\u{fe0f}"
+            .as_bytes()
+            .chunks(chunk_size)
+        {
+            assert_eq!(
+                NativeTerminal::feed_ember_graphemes(&mut h, bytes, None, &mut input, &mut owner),
+                Default::default()
+            );
+        }
+        assert_eq!(
+            (
+                h.vt.screen.cursor_row,
+                h.vt.screen.cursor_col,
+                h.vt.screen.pending_wrap
+            ),
+            (1, 6, false)
+        );
+        assert!(h.history.is_empty());
+        assert_eq!(
+            NativeRichRow::live(&h.vt.screen.grid, 0, 8)
+                .unwrap()
+                .copy_columns(0..8, 64)
+                .unwrap(),
+            "✈\u{fe0f}CDEFGH"
+        );
+        assert_eq!(
+            NativeRichRow::live(&h.vt.screen.grid, 1, 8)
+                .unwrap()
+                .copy_columns(0..3, 64)
+                .unwrap(),
+            "✈\u{fe0f}⌚\u{fe0e}"
+        );
+        assert_eq!(
+            NativeRichRow::live(&h.vt.screen.grid, 1, 8)
+                .unwrap()
+                .copy_columns(6..8, 64)
+                .unwrap(),
+            "✈\u{fe0f}"
+        );
+        h.controls(&mut input, b"\r\n\r\n");
+        assert_eq!(
+            h.copy_id(row0, 0..8, 64).unwrap().unwrap(),
+            "✈\u{fe0f}CDEFGH"
+        );
+        assert_eq!(
+            h.copy_id(row1, 0..3, 64).unwrap().unwrap(),
+            "✈\u{fe0f}⌚\u{fe0e}"
+        );
+        assert_eq!(h.copy_id(row1, 6..8, 64).unwrap().unwrap(), "✈\u{fe0f}");
+        h.history.clear();
+        assert_eq!(budget.usage().retained_bytes, 0);
     }
 }

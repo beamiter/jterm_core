@@ -443,7 +443,7 @@ fn optional_growth_fails_closed_after_idle_source_mutation_and_keeps_new_content
 #[test]
 fn optional_growth_leaves_edge_occupied_neighbor_and_contraction_as_typed_proposals() {
     use jterm_engine::native_graphemes::WriteOutcome;
-    for case in 0..6 {
+    for case in 0..7 {
         let mut h = Host::new(true);
         let mut input = NativeGraphemeInput::default();
         let scope = NativeGraphemeInput::fresh_scope().unwrap();
@@ -466,6 +466,12 @@ fn optional_growth_leaves_edge_occupied_neighbor_and_contraction_as_typed_propos
             NativeTerminal::write_frost(&mut h, '界', false);
             h.vt.screen.cursor_col = 0;
             h.vt.screen.pending_wrap = false;
+        }
+        if case == 6 {
+            h.vt.screen.cursor_col = 1;
+            NativeTerminal::write_frost(&mut h, ' ', false);
+            assert!(h.vt.screen.grid.get(0, 1).is_written_space());
+            h.vt.screen.cursor_col = 0;
         }
 
         assert!(matches!(

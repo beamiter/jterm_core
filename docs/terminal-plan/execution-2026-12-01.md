@@ -2327,3 +2327,16 @@ evidence, and the shared budget and soak controls close
 JTC-RES-006. GTK mixed-row conceal timing remains tracked
 under the rendering work.
 [Native wires, process incarnations, descriptors and controls](evidence/res006-gtk-continuous-native-pressure-and-100-pty-lifecycles-2026-12-02.tar.gz)
+
+## Shared native width policies
+
+The shared engine now includes Ember's verified no-wrap
+margin growth and same-row single-width neighbor handling.
+It checks the saved cells, annotations and underline
+metadata before moving the grapheme. Frost's separate in-row
+policy requires an untouched neighboring cell. Rust 1.86
+passed 1,155 engine and integration tests, including exact
+Frost refusal and Ember original-text, displacement and
+geometry controls. The native Ember release still requires
+an exact frontend pin and installation test.
+[Full Rust 1.86 test output](evidence/uni003-shared-ember-width-and-frost-policy-msrv-2026-12-02.log.gz)

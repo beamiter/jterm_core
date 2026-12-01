@@ -751,6 +751,15 @@ impl VtState {
                         h.native_effect(NativeEffect::Graphic(GraphicStep::Composed(mutation)));
                         return Ok(WriteOutcome::Extended);
                     }
+                    if let Some(mutation) = input.grow_nowrap(
+                        scope,
+                        &mut h.native_terminal().screen,
+                        &extension,
+                        wrap,
+                    )? {
+                        h.native_effect(NativeEffect::Graphic(GraphicStep::Composed(mutation)));
+                        return Ok(WriteOutcome::Extended);
+                    }
                     return Ok(WriteOutcome::NeedsPlacement(extension));
                 }
                 let mutation = input.commit_unchanged(scope, &mut terminal.screen, &extension)?;
@@ -768,6 +777,13 @@ impl VtState {
             return Err(AdmissionError::InvalidWrite);
         }
         let contraction = input.checkpoint_contraction(scope, &terminal.screen, translated, width);
+        let nowrap = input.checkpoint_nowrap(
+            scope,
+            &terminal.screen,
+            translated,
+            width,
+            terminal.protocol.modes().contains(&7),
+        );
         let provisional = input.checkpoint_growth(scope, &terminal.screen, translated, width);
         let mut op = GraphicWrite::new_translated(
             GraphicProfile::Ember,
@@ -792,7 +808,8 @@ impl VtState {
                 }
             }
         }
-        input.retain_growth(provisional);
+        input.retain_growth(provisional, &h.native_terminal().screen);
+        input.retain_nowrap(nowrap, &h.native_terminal().screen);
         input.retain_contraction(contraction);
         if let Some(error) = error {
             return Err(error);
@@ -929,18 +946,14 @@ impl VtState {
             && !old_head.flags.wide()
             && !old_head.flags.wide_continuation()
             && column + 2 <= terminal.screen.write_columns_for(column).end
-            && !terminal
-                .screen
-                .grid
-                .get(terminal.screen.cursor_row, column + 1)
-                .flags
-                .wide()
-            && !terminal
-                .screen
-                .grid
-                .get(terminal.screen.cursor_row, column + 1)
-                .flags
-                .wide_continuation()
+            && {
+                // Frost's experimental policy only admits untouched neighboring cells.
+                let neighbor = terminal.screen.grid.get(terminal.screen.cursor_row, column + 1);
+                neighbor.character == ' '
+                    && !neighbor.is_written_space()
+                    && !neighbor.flags.wide()
+                    && !neighbor.flags.wide_continuation()
+            }
         {
             input.checkpoint_growth(scope, &terminal.screen, translated, width)
         } else {
@@ -970,7 +983,7 @@ impl VtState {
             }
         }
         if in_row_growth {
-            input.retain_growth(provisional);
+            input.retain_growth(provisional, &h.native_terminal().screen);
         }
         if let Some(error) = error {
             return Err(error);
