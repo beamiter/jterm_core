@@ -173,4 +173,56 @@ mod tests {
         assert_eq!(result, Err(FeedError::Dispatch("dispatch stopped")));
         assert_eq!(parser.pending_kind(), crate::parser::PendingKind::None);
     }
+
+    #[test]
+    fn zero_byte_replacement_keeps_the_next_input_byte_available() {
+        let mut parser = Parser::with_bounded_profile(LIMITS, ParserProfile::EmberV1).unwrap();
+        assert_eq!(parser.next(b"\xe2").consumed, 1);
+        let mut trace = Vec::new();
+        drive_feed(
+            &mut parser,
+            b"x",
+            FeedTail::InputConsumed,
+            |p| p,
+            |_, step| {
+                trace.push((step.end_offset, step.event));
+                Ok::<_, Infallible>(())
+            },
+        )
+        .unwrap();
+        assert_eq!(trace[0], (0, Some(Event::Print('\u{fffd}'))));
+        assert_eq!(trace.len(), 2);
+        assert_eq!(trace[1].0, 1);
+        assert!(matches!(
+            trace[1].1,
+            Some(Event::Ascii(b"x") | Event::Print('x'))
+        ));
+    }
+
+    #[test]
+    fn zero_byte_dispatches_exhaust_the_feed_step_budget() {
+        let mut parser = Parser::with_bounded_profile(LIMITS, ParserProfile::EmberV1).unwrap();
+        assert_eq!(parser.next(b"\xe2").consumed, 1);
+        let mut dispatches = 0;
+        let result = drive_feed(
+            &mut parser,
+            b"x",
+            FeedTail::InputConsumed,
+            |p| p,
+            |parser, step| {
+                assert_eq!(
+                    (step.end_offset, step.event),
+                    (0, Some(Event::Print('\u{fffd}')))
+                );
+                dispatches += 1;
+                assert!(dispatches <= 18, "zero-byte dispatch escaped the step limit");
+                // Simulate a dispatch callback that repeatedly leaves the
+                // parser with a pending replacement at the same byte offset.
+                assert_eq!(parser.next(b"\xe2").consumed, 1);
+                Ok::<_, Infallible>(())
+            },
+        );
+        assert_eq!(result, Err(FeedError::NoProgress));
+        assert_eq!(dispatches, 18);
+    }
 }
