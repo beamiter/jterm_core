@@ -693,6 +693,11 @@ the advertised inherit mode still painted black. The mixed-library check
 leaves the precise old-runtime dependency boundary open.
 [Native runtime split, exact controls and raw window disposition](evidence/frost-vulkan-platform-split-2026-12-01.tar.gz)
 
+The E03 read-only DRM connector audit found 2560×1440 modes advertising
+60, 120 and 144 Hz, as well as higher rates. Active-frame feedback and
+calibrated optical latency remain separate E03 measurements.
+[Connector timing inventory and probe](evidence/aether-palette-eva-delivery-2026-12-01.tar.gz)
+
 ## Native Wayland paste under backpressure
 
 Exact Anvil and Forge each passed keyboard and toolbar Paste against a

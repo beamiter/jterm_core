@@ -27,3 +27,24 @@ Eva source. The baseline uses the preceding production core `12644b1b`. The
 candidate uses `5e8ccc6`. The warmed comparison uses ten processes per arm and
 product. Exact native product and package gates are in progress.
 [Last verified five-product package release](family-gtk-accessibility-validation-2026-12-01.md)
+
+## Verified first product stage
+
+GitHub Git Data API advanced Aether and Ember `master` after their exact
+candidate gates passed. Aether passed 510 frontend tests, native Wayland
+Vim9 and IME, X11 workspace ownership, two independent local PTYs and
+OpenSSH recovery and reaping in distinct network namespaces. Its Debian
+package passed clean installation, upgrade and rollback with the recorded
+workspace and terminfo semantics.
+[Aether build, native and package receipts](evidence/aether-palette-eva-delivery-2026-12-01.tar.gz)
+
+Ember passed nine native desktop sentinels, six zero-byte Find clipboard
+cases, three positive controls and real mode/split identity checks. The
+new archive reproduced byte-for-byte and passed upgrade and rollback
+from the preceding verified package.
+[Ember build, native and package receipts](evidence/ember-palette-eva-delivery-2026-12-01.tar.gz)
+
+| Package | SHA-256 |
+| --- | --- |
+| `aether-linux-amd64.deb` | `9ed643b8bef214733c97b9e15a36394bc857250b21897bc1d1059a309d5b631e` |
+| `ember-linux-x86_64.tar.gz` | `1646068d0306925e59149acbb568bb20d6e08beb8481f2aec3c588921884b9a1` |
