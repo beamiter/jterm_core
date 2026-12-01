@@ -22,6 +22,7 @@ use std::{
 use crate::pane::{PlainLinkFinder, Theme};
 
 mod conceal;
+mod conceal_linear;
 mod dense_rows;
 use dense_rows::{DenseRow, DenseRowPart};
 
@@ -54,6 +55,7 @@ mod imp {
 
     #[derive(Default)]
     pub struct CursorTextView {
+        pub(super) conceal_trust: OnceCell<Rc<conceal_linear::Trust>>,
         pub(super) stroke: Cell<Option<CursorStroke>>,
         pub(super) animation: RefCell<Option<CursorAnimation>>,
         pub(super) timer: RefCell<Option<glib::SourceId>>,
@@ -92,7 +94,14 @@ mod imp {
             self.parent_snapshot(&native);
             // TextView can validate line positions during its native paint.
             // Read the rectangles from that same, now-validated layout.
-            let rectangles = conceal::rectangles(view.upcast_ref());
+            let rectangles = live_selection(view.upcast_ref())
+                .and_then(|shown| {
+                    shown
+                        .borrow()
+                        .as_ref()
+                        .map(|p| conceal_linear::rectangles(view.upcast_ref(), p))
+                })
+                .unwrap_or_else(|| conceal::rectangles(view.upcast_ref()));
             if let Some(node) = native.to_node() {
                 if rectangles.is_empty() {
                     output.append_node(&node);
@@ -146,6 +155,19 @@ glib::wrapper! {
         @implements gtk4::Accessible, gtk4::Buildable, gtk4::ConstraintTarget, gtk4::Scrollable;
 }
 
+fn owned_cursor_effect<T>(
+    view: &CursorTextView,
+    delta: [u64; 6],
+    operation: impl FnOnce() -> T,
+) -> T {
+    let gate = live_selection(view.upcast_ref())
+        .and_then(|shown| shown.borrow().as_ref().map(|p| p.tags.conceal_gate.clone()));
+    match gate {
+        Some(gate) => gate.owned(delta, operation),
+        None => operation(),
+    }
+}
+
 impl CursorTextView {
     fn blink_allowed(&self) -> bool {
         self.imp().input_focused.get()
@@ -175,9 +197,13 @@ impl CursorTextView {
                 let mut end = start;
                 end.forward_chars(cursor.characters);
                 if dark {
-                    cursor.buffer.apply_tag(tag, &start, &end);
+                    owned_cursor_effect(self, [0, 1, 0, 0, 0, 0], || {
+                        cursor.buffer.apply_tag(tag, &start, &end)
+                    });
                 } else {
-                    cursor.buffer.remove_tag(tag, &start, &end);
+                    owned_cursor_effect(self, [0, 0, 1, 0, 0, 0], || {
+                        cursor.buffer.remove_tag(tag, &start, &end)
+                    });
                 }
             }
         }
@@ -216,7 +242,9 @@ impl CursorTextView {
         self.cancel_cursor_blink();
         if let Some(cursor) = self.imp().animation.take() {
             if let Some(tag) = cursor.normal {
-                cursor.buffer.tag_table().remove(&tag);
+                owned_cursor_effect(self, [0, 0, 0, 0, 0, 1], || {
+                    cursor.buffer.tag_table().remove(&tag)
+                });
             }
         }
     }
@@ -428,6 +456,7 @@ fn pointer_affine_keeps_scaled_viewport_clipping() {
 }
 
 struct Presentation {
+    conceal_trust: Rc<conceal_linear::Trust>,
     buffer: gtk4::TextBuffer,
     tags: PaintTags,
     rows: Vec<PresentedRow>,
@@ -686,6 +715,7 @@ impl CursorTextView {
 }
 
 struct PresentedRow {
+    conceal_lengths: Option<Vec<i32>>,
     tags: Vec<Rc<StyleTag>>,
     dense: Option<DenseRow>,
     links: Vec<PresentedLink>,
@@ -894,6 +924,7 @@ struct StyleTag {
 }
 
 struct PaintTags {
+    conceal_gate: conceal_linear::Gate,
     font: gtk4::TextTag,
     hidden_ink: Option<gtk4::TextTag>,
     opaque_paper: Option<gdk::RGBA>,
@@ -982,6 +1013,7 @@ impl PresentedLink {
 impl TerminalView {
     pub(crate) fn new(theme: Theme) -> Self {
         let buffer = gtk4::TextBuffer::builder().enable_undo(false).build();
+        let conceal_trust = Rc::new(conceal_linear::Trust::new(&buffer));
         let widget = glib::Object::builder::<CursorTextView>()
             .property("buffer", &buffer)
             .property("editable", false)
@@ -995,6 +1027,7 @@ impl TerminalView {
             .property("hexpand", true)
             .property("vexpand", true)
             .build();
+        assert!(widget.imp().conceal_trust.set(conceal_trust).is_ok());
         widget.set_widget_name("shared-terminal-screen");
         widget.connect_buffer_notify(|view| view.clear_rectangle(false));
         let background_style = gtk4::CssProvider::new();
@@ -1599,7 +1632,10 @@ impl TerminalView {
                         .map(|run| run.color);
                     let style = Self::style(&theme, &cells[column], underline, false);
                     let tag = native_style_tag(style, None);
-                    current.buffer.tag_table().add(&tag);
+                    current
+                        .tags
+                        .conceal_gate
+                        .owned([0, 0, 0, 0, 1, 0], || current.buffer.tag_table().add(&tag));
                     tag
                 });
                 self.widget.imp().animation.replace(Some(CursorAnimation {
@@ -2218,6 +2254,7 @@ fn retained_reference_line_allowed(
 fn retained_file_reference_needs_a_complete_certain_logical_line() {
     let row =
         |wrapped, uncertain_reference_boundary, unproven_reference_margin, wide| PresentedRow {
+            conceal_lengths: None,
             tags: Vec::new(),
             dense: None,
             links: Vec::new(),
@@ -4437,12 +4474,14 @@ impl Presentation {
         theme: &PaintTheme<'_>,
         dense_view: Option<&CursorTextView>,
     ) -> Self {
+        let conceal_trust = conceal_linear::Trust::for_view(&buffer, dense_view);
         let font = gtk4::TextTag::builder()
             .font_desc(&theme.configured.font)
             .build();
         buffer.tag_table().add(&font);
         let paper = theme.background();
         let mut tags = PaintTags {
+            conceal_gate: conceal_trust.gate.clone(),
             font,
             hidden_ink: None,
             opaque_paper: (paper.alpha() == 1.0).then_some(paper),
@@ -4513,7 +4552,12 @@ impl Presentation {
             // Request allocation first so that layer sees the rebuilt layout.
             view.queue_allocate();
         }
+        conceal_trust.seal(
+            &rows,
+            1 + tags.native_style_count + usize::from(tags.hidden_ink.is_some()),
+        );
         Self {
+            conceal_trust,
             buffer,
             tags,
             rows,
@@ -4738,7 +4782,9 @@ impl Presentation {
             )
         };
         if start != end {
-            self.buffer.delete(&mut start, &mut end);
+            self.conceal_trust
+                .gate
+                .delete(&self.buffer, &mut start, &mut end);
         }
         let mut painted = Vec::with_capacity(new.len());
         if new.len() > 1 {
@@ -4791,8 +4837,12 @@ impl Presentation {
         } else {
             for index in new {
                 if tail {
-                    self.buffer
-                        .insert_with_tags(&mut start, "\n", &[&self.tags.font]);
+                    self.conceal_trust.gate.insert(
+                        &self.buffer,
+                        &mut start,
+                        "\n",
+                        &[&self.tags.font],
+                    );
                 }
                 painted.push(paint_row(
                     &self.buffer,
@@ -4805,8 +4855,12 @@ impl Presentation {
                     dense_context,
                 ));
                 if !tail {
-                    self.buffer
-                        .insert_with_tags(&mut start, "\n", &[&self.tags.font]);
+                    self.conceal_trust.gate.insert(
+                        &self.buffer,
+                        &mut start,
+                        "\n",
+                        &[&self.tags.font],
+                    );
                 }
             }
         }
@@ -4863,7 +4917,9 @@ impl Presentation {
             };
             let mut end = start;
             end.forward_to_line_end();
-            self.buffer.delete(&mut start, &mut end);
+            self.conceal_trust
+                .gate
+                .delete(&self.buffer, &mut start, &mut end);
             let painted = paint_row(
                 &self.buffer,
                 &mut start,
@@ -4996,9 +5052,15 @@ impl Presentation {
         self.scratch
             .text
             .extend(new[first..end].iter().map(|cell| cell.character));
-        self.buffer.delete(&mut start, &mut stop);
-        self.buffer
-            .insert_with_tags(&mut start, &self.scratch.text, &[&self.tags.font, tag]);
+        self.conceal_trust
+            .gate
+            .delete(&self.buffer, &mut start, &mut stop);
+        self.conceal_trust.gate.insert(
+            &self.buffer,
+            &mut start,
+            &self.scratch.text,
+            &[&self.tags.font, tag],
+        );
         let cursor = viewport.caret(index);
         self.rows[index].cursor = cursor.map(|cursor| cursor.paint_position().1 as i32);
         self.rows[index].blank_tail = viewport.row(index).blank_tail(cursor);
@@ -5019,7 +5081,8 @@ fn insert_formatted_rows(
         return;
     }
     let offset = end.offset();
-    buffer.insert_with_tags(end, &scratch.text, &[&tags.font]);
+    tags.conceal_gate
+        .insert(buffer, end, &scratch.text, &[&tags.font]);
     let mut position = buffer.iter_at_offset(offset);
     let mut run_lengths = scratch.run_lengths.as_slice();
     for (index, row) in rows.iter().enumerate() {
@@ -5031,7 +5094,10 @@ fn insert_formatted_rows(
         if row.dense.is_some() {
             let start = position;
             position.forward_to_line_end();
-            buffer.apply_tag(&tags.hidden_ink(buffer), &start, &position);
+            let hidden = tags.hidden_ink(buffer);
+            tags.conceal_gate.owned([0, 1, 0, 0, 0, 0], || {
+                buffer.apply_tag(&hidden, &start, &position)
+            });
         } else {
             tags.apply_style_runs(buffer, &mut position, &row.tags, lengths.iter().copied());
         }
@@ -5069,18 +5135,20 @@ fn paint_row(
         .and_then(|context| DenseRow::new(context, theme, source, text, &row.tags, run_lengths));
     if row.dense.is_some() {
         let hidden = tags.hidden_ink(buffer);
-        buffer.insert_with_tags(end, text, &[&tags.font, &hidden]);
+        tags.conceal_gate
+            .insert(buffer, end, text, &[&tags.font, &hidden]);
         return row;
     }
     match row.tags.as_slice() {
         [] => {}
         [entry] => {
             let tag = tags.materialize(buffer, entry);
-            buffer.insert_with_tags(end, text, &[&tags.font, tag]);
+            tags.conceal_gate
+                .insert(buffer, end, text, &[&tags.font, tag]);
         }
         runs => {
             let offset = end.offset();
-            buffer.insert_with_tags(end, text, &[&tags.font]);
+            tags.conceal_gate.insert(buffer, end, text, &[&tags.font]);
             let mut start = buffer.iter_at_offset(offset);
             tags.apply_style_runs(buffer, &mut start, runs, run_lengths.iter().copied());
             debug_assert_eq!(start, *end);
@@ -5102,6 +5170,9 @@ fn format_row(
         .expect("frame and history indices are admitted");
     let margin_gap = source.margin_gap();
     let mut result = PresentedRow {
+        conceal_lengths: (!source.has_image()
+            && row.cells.iter().any(|cell| cell.flags.concealed()))
+        .then(Vec::new),
         tags: Vec::new(),
         dense: None,
         links: Vec::new(),
@@ -5199,6 +5270,9 @@ fn format_row(
         if !same_key {
             let style = TerminalView::style(theme, cell, underline_color, block_cursor);
             if let Some(old_style) = previous.filter(|old| *old != style) {
+                if let Some(lengths) = result.conceal_lengths.as_mut() {
+                    lengths.push(offset - run_offset);
+                }
                 result.tags.push(style_run(offset - run_offset, old_style));
                 run_offset = offset;
             }
@@ -5261,6 +5335,9 @@ fn format_row(
         offset = end_offset;
     }
     if let Some(style) = previous {
+        if let Some(lengths) = result.conceal_lengths.as_mut() {
+            lengths.push(offset - run_offset);
+        }
         result.tags.push(style_run(offset - run_offset, style));
     }
     result.copy.suffix_start = source
@@ -5466,7 +5543,8 @@ impl PaintTags {
                 let tag = gtk4::TextTag::builder()
                     .foreground_rgba(&concealed_ink())
                     .build();
-                buffer.tag_table().add(&tag);
+                self.conceal_gate
+                    .owned([0, 0, 0, 0, 1, 0], || buffer.tag_table().add(&tag));
                 tag
             })
             .clone()
@@ -5493,7 +5571,8 @@ impl PaintTags {
     ) -> &'a gtk4::TextTag {
         entry.tag.get_or_init(|| {
             let tag = native_style_tag(entry.style, self.opaque_paper);
-            buffer.tag_table().add(&tag);
+            self.conceal_gate
+                .owned([0, 0, 0, 0, 1, 0], || buffer.tag_table().add(&tag));
             self.native_style_count += 1;
             tag
         })
@@ -5509,7 +5588,9 @@ impl PaintTags {
         for style in styles {
             let start = *end;
             end.forward_chars(run_lengths.next().expect("length of the styled run"));
-            buffer.apply_tag(self.materialize(buffer, style), &start, end);
+            let tag = self.materialize(buffer, style);
+            self.conceal_gate
+                .owned([0, 1, 0, 0, 0, 0], || buffer.apply_tag(tag, &start, end));
         }
     }
 
@@ -5530,7 +5611,12 @@ impl PaintTags {
         }
         if !unused.is_empty() {
             self.native_style_count -= unused.len();
-            remove_tags(buffer, unused.iter().filter_map(|entry| entry.tag.get()));
+            let mut tags: Vec<_> = unused.iter().filter_map(|entry| entry.tag.get()).collect();
+            tags.sort_unstable_by_key(|tag| std::cmp::Reverse(tag.priority()));
+            for tag in tags {
+                self.conceal_gate
+                    .owned([0, 0, 0, 0, 0, 1], || buffer.tag_table().remove(tag));
+            }
         }
     }
 }

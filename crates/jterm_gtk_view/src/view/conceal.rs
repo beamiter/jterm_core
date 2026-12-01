@@ -8,7 +8,16 @@ pub(super) fn tag_name() -> String {
     )
 }
 pub(super) fn rectangles(view: &gtk4::TextView) -> Vec<graphene::Rect> {
+    rectangles_excluding(view, &std::collections::HashSet::new())
+}
+pub(super) fn rectangles_excluding(
+    view: &gtk4::TextView,
+    skipped: &std::collections::HashSet<i32>,
+) -> Vec<graphene::Rect> {
     let buffer = view.buffer();
+    if (0..buffer.line_count()).all(|line| skipped.contains(&line)) {
+        return Vec::new();
+    }
     let mut tags = Vec::new();
     buffer.tag_table().foreach(|tag| {
         if tag.name().is_some_and(|name| name.starts_with(MARKER)) {
@@ -30,6 +39,17 @@ pub(super) fn rectangles(view: &gtk4::TextView) -> Vec<graphene::Rect> {
                 end = buffer_end;
             }
             while position < end {
+                if skipped.contains(&position.line()) {
+                    let mut stop = position;
+                    stop.forward_to_line_end();
+                    if stop == position {
+                        stop.forward_char();
+                    }
+                    // This row is fully supplied by owned geometry; skip
+                    // its remaining tag spans as well as this single span.
+                    position = stop;
+                    continue;
+                }
                 if position.ends_line() {
                     if !position.forward_char() {
                         break;
@@ -393,7 +413,7 @@ fn fragmented(start: gtk4::TextIter, end: gtk4::TextIter, tag: &gtk4::TextTag) -
     false
 }
 
-fn merge_adjacent(mut areas: Vec<graphene::Rect>) -> Vec<graphene::Rect> {
+pub(super) fn merge_adjacent(mut areas: Vec<graphene::Rect>) -> Vec<graphene::Rect> {
     areas.sort_by(|a, b| {
         a.y()
             .total_cmp(&b.y())
