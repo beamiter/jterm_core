@@ -41,13 +41,13 @@ COMPANION_URL = "https://github.com/beamiter/jcompanion"
 AGENT_URL = "https://github.com/beamiter/jagent"
 
 
-def git(repository, *arguments):
+def git(repository, *arguments, timeout=20):
     return subprocess.run(
         ["git", "-C", str(repository), *arguments],
         check=True,
         capture_output=True,
         env=dict(os.environ, GIT_NO_LAZY_FETCH="1", GIT_NO_REPLACE_OBJECTS="1", GIT_TERMINAL_PROMPT="0"),
-        timeout=20,
+        timeout=timeout,
     ).stdout
 
 

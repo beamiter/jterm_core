@@ -35,6 +35,9 @@ pub enum WorkspaceCommand {
     SaveNativeDraft {
         draft: Box<super::native::NativeDraft>,
     },
+    SaveEvaDraft {
+        draft: Box<super::native::NativeDraft>,
+    },
     StartNative {
         launch: Box<super::native::NativeLaunch>,
     },
@@ -49,6 +52,11 @@ pub enum WorkspaceCommand {
     InspectEvaHandoff {
         id: Option<ConversationId>,
         task_id: crate::agent_task::TaskId,
+        binding: crate::agent_task::EvaTaskBinding,
+    },
+    /// Check whether an approved operation was saved before the GUI could
+    /// report its task UUID. The complete original binding is still required.
+    InspectEvaHandoffByOperation {
         binding: crate::agent_task::EvaTaskBinding,
     },
     AttachNative {

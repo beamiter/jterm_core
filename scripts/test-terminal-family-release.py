@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Exercise false-pass cases in the family build-input gate."""
 from copy import deepcopy
+import hashlib
+import importlib.util
 import json
 from pathlib import Path
 import runpy
@@ -11,6 +13,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+import uuid
 import zlib
 
 
@@ -23,6 +26,67 @@ CORE = GATE["CORE_URL"]
 
 
 class CandidateGateTests(unittest.TestCase):
+    def test_freeze_preserves_clean_core_commit_and_captures_dirty_frontend(self):
+        git = GATE["git"]
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch) / "working"
+            out = Path(scratch) / "frozen"
+            core, app = (root / name for name in ("jterm_core", "anvil"))
+            for repo in (core, app):
+                repo.mkdir(parents=True)
+                git(repo, "init", "-q", "--object-format=sha1")
+
+            def commit(repo):
+                git(repo, "add", ".")
+                git(repo, "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                    "-c", "commit.gpgsign=false", "commit", "-qm", "locked input")
+                return git(repo, "rev-parse", "HEAD").decode().strip()
+
+            (core / "Cargo.toml").write_text("source\n")
+            core_head = commit(core)
+            (app / "core-pin").write_text(core_head)
+            (app / "main.rs").write_text("before edit\n")
+            app_head = commit(app)
+            (app / "main.rs").write_text("after edit\n")
+            (app / "new.rs").write_text("new input\n")
+
+            def capture_pin(source, commits):
+                pin = (source / "anvil/core-pin").read_text()
+                return {"common_core_mismatches": {} if commits["jterm_core"] == pin else {"anvil": pin}}
+
+            checkouts = ("jterm_core", "anvil")
+            release = {"EVA_REPOSITORIES": checkouts, "eva_snapshot": capture_pin}
+            with patch.dict(CANDIDATE["freeze"].__globals__, CHECKOUTS=checkouts, RELEASE=release):
+                manifest = CANDIDATE["freeze"](root, out)
+                self.assertEqual(CANDIDATE["load_candidate"](out), manifest)
+                self.assertEqual(manifest["build_dependency_policy"], CANDIDATE["BUILD_DEPENDENCY_POLICY"])
+                without_policy = dict(manifest)
+                del without_policy["build_dependency_policy"]
+                CANDIDATE["save_json"](out / "candidate.json", without_policy)
+                with self.assertRaisesRegex(ValueError, "source identity changed"):
+                    CANDIDATE["load_candidate"](out)
+            self.assertEqual(manifest["sources"]["jterm_core"]["snapshot_commit"], core_head)
+            self.assertEqual(manifest["sources"]["anvil"]["production_head"], app_head)
+            self.assertNotEqual(manifest["sources"]["anvil"]["snapshot_commit"], app_head)
+            self.assertEqual(manifest["recorded_pins_and_capabilities"]["common_core_mismatches"], {})
+            self.assertEqual(git(out / "source/anvil", "show", "HEAD:main.rs"), b"after edit\n")
+            self.assertEqual(git(out / "source/anvil", "show", "HEAD:new.rs"), b"new input\n")
+
+    def test_promoted_candidate_builds_recovery_from_the_manifest_default(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            source = Path(scratch)
+            feature = GATE["EVA_RECOVERY_FEATURE"]
+            flags = CANDIDATE["recovery_build_flags"]
+            for app in ("anvil", "aether"):
+                with self.subTest(app=app):
+                    manifest = source / app / Path(GATE["desktop_lock_path"](app)).with_name("Cargo.toml")
+                    manifest.parent.mkdir(parents=True)
+                    opt_in = f"[features]\n{feature} = []\n"
+                    manifest.write_text(opt_in)
+                    self.assertEqual(flags(source, app), ["--features", feature])
+                    manifest.write_text(opt_in + f'default = ["{feature}"]\n')
+                    self.assertEqual(flags(source, app), [])
+
     def test_source_capabilities_follow_provider_wrappers_and_native_host_constructor(self):
         support = GATE["eva_adapter_support"]
         host = """
@@ -167,6 +231,83 @@ class CandidateGateTests(unittest.TestCase):
         metadata["packages"].append({**real, "id": "git-engine", "source": f"git+{CORE}#{REVISION}"})
         with self.assertRaisesRegex(ValueError, "retained an upstream core package"):
             RUNNER["effective_core_graph"](metadata, paths)
+
+    def test_effective_jagent_rejects_substituted_path_and_wrong_revision(self):
+        url = "git+https://github.com/beamiter/jagent.git"
+        source = f"{url}?rev={REVISION}#{REVISION}"
+        other = "b" * 40
+        with tempfile.TemporaryDirectory() as scratch:
+            lock = Path(scratch) / "Cargo.lock"
+            lock.write_text(f'[[package]]\nname = "jagent"\nversion = "0.7.0"\nsource = "{source}"\n')
+            expected = RUNNER["locked_jagent_packages"](lock)
+        self.assertEqual(expected, [{"version": "0.7.0", "source": source, "revision": REVISION}])
+        package = {"id": "jagent-id", "name": "jagent", "version": "0.7.0", "source": source}
+        metadata = {"resolve": {"nodes": [{"id": package["id"]}]}, "packages": [package]}
+        check = RUNNER["effective_jagent_packages"]
+        self.assertEqual(check(metadata, expected), expected)
+        for replacement, error in (
+            (None, "expected an immutable Git source"),
+            (f"{url}?rev={REVISION}#{other}", "expected an immutable Git source"),
+            (f"{url}?rev={other}#{other}", "resolved packages differ"),
+        ):
+            with self.subTest(source=replacement), self.assertRaisesRegex(ValueError, error):
+                check({**metadata, "packages": [{**package, "source": replacement}]}, expected)
+        self.assertEqual(check({**metadata, "resolve": {"nodes": []}}, []), [])
+        with self.assertRaisesRegex(ValueError, "resolved packages differ"):
+            check({**metadata, "resolve": {"nodes": []}}, expected)
+
+    def test_candidate_rejects_effective_lock_replacement_despite_matching_jagent_metadata(self):
+        url = "git+https://github.com/beamiter/jagent.git"
+        source = f"{url}?rev={REVISION}#{REVISION}"
+        other = "b" * 40
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            lock = root / "Cargo.lock"
+            lock_input = f'[[package]]\nname = "jagent"\nversion = "0.7.0"\nsource = "{source}"\n'
+            lock.write_text(lock_input)
+            core = root / "jterm_core"
+            packages = [
+                {"id": "core-id", "name": "jterm_core", "version": "0.1.0",
+                 "manifest_path": str(core / "Cargo.toml"), "source": None},
+                {"id": "jagent-id", "name": "jagent", "version": "0.7.0", "source": source},
+            ]
+            nodes = [{"id": package["id"], "features": []} for package in packages]
+            metadata = {"resolve": {"root": "core-id", "nodes": nodes}, "packages": packages}
+
+            def output(command, **kwargs):
+                if command[0] == "rustc":
+                    return "host: x86_64-unknown-linux-gnu\n"
+                lock.write_text(lock_input.replace(REVISION, other))
+                return json.dumps(metadata)
+
+            receipt = root / "receipt.json"
+            with patch.object(subprocess, "check_output", side_effect=output), patch.object(subprocess, "Popen") as build:
+                with self.assertRaisesRegex(ValueError, "effective lock differs"):
+                    RUNNER["candidate_build"](root, {"jterm_core": core}, [], ["build"], {}, receipt)
+                build.assert_not_called()
+            self.assertFalse(receipt.exists())
+
+    def test_verifier_checks_locked_jagent_in_both_retained_receipt_and_effective_lock(self):
+        source = f"git+https://github.com/beamiter/jagent.git?rev={REVISION}#{REVISION}"
+        content = f'[[package]]\nname = "jagent"\nversion = "0.7.0"\nsource = "{source}"\n'
+        lock_name = "effective.Cargo.lock"
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            declared = root / "source/aether/src-tauri/Cargo.lock"
+            declared.parent.mkdir(parents=True)
+            declared.write_text(content)
+            effective = root / lock_name
+            effective.write_text(content)
+            expected = {"source_policy": "locked_git", "packages": RUNNER["locked_jagent_packages"](declared)}
+            check = CANDIDATE["locked_jagent_proof"]
+            cargo = {"effective_lock_file": lock_name, "jagent": expected}
+            receipt = root / "receipt.json"
+            self.assertEqual(check(root, "aether", receipt, cargo), expected)
+            with self.assertRaisesRegex(ValueError, "JAgent differs"):
+                check(root, "aether", receipt, {"effective_lock_file": lock_name})
+            effective.write_text(content.replace(REVISION, "b" * 40))
+            with self.assertRaisesRegex(ValueError, "JAgent differs"):
+                check(root, "aether", receipt, cargo)
 
     def test_raw_case_requires_correct_scope_result_and_binary(self):
         case = "api.text"
@@ -578,6 +719,334 @@ class CandidateGateTests(unittest.TestCase):
             self.assertEqual(verify(directory, case, hashes, builds)["result"], "passed")
             packages["candidate_package_sha256"].write_text("changed")
             self.assertEqual(verify(directory, case, hashes, builds)["result"], "failed")
+
+
+class ResponsesAcceptanceGateTests(unittest.TestCase):
+    def raw_report(self):
+        cases = []
+        sequence = 0
+        for fixture, count in (("text", 1), ("grounded", 1), ("tools", 4)):
+            attempts, observations = [], []
+            for number in range(1, count + 1):
+                sequence += 1
+                amounts = dict(attempt=number, request_bytes=910, input_upper_tokens=2958,
+                               reserved_micro_usd=935, cumulative_reserved_micro_usd=935 * number,
+                               estimated_micro_usd=16, elapsed_ms=20, http=200,
+                               request_sha256=f"{sequence:064x}", response_id=f"resp_fixture_{sequence}",
+                               response_model="gpt-6-luna", accounting="provider_usage")
+                usage = dict(input_tokens=117, output_tokens=8, reasoning_tokens=0, total_tokens=125,
+                             cache_read_tokens=0, cache_write_30m_tokens=0, cache_write_12h_tokens=0,
+                             service_tier="default")
+                streaming = fixture == "grounded"
+                attempts.append(dict(amounts, fixture=fixture, model="gpt-6-luna", stream=streaming,
+                                     first_output_text_ms=8 if streaming else None, usage=usage))
+                observations.append(dict(amounts, reported_usage=usage.copy(), recomputed_reported_micro_usd=16))
+            ledger = dict(active_reserve_micro_usd=0, open_reservations=0, unknown_billing=0,
+                          monthly_spent_micro_usd=16 * count, spent_micro_usd=16 * count)
+            cases.append(dict(fixture=fixture, attempts=attempts, receipt_observations=observations,
+                              accounting_verified=True, passed=True, exit_code=0, error=None, ledger=ledger))
+        return dict(schema="eva-responses-acceptance-report/v1", scope="openai_live", model="gpt-6-luna",
+                    binary_sha256="a" * 64, manifest_sha256="b" * 64, proxy_policy="exact",
+                    approved_network_policy_sha256="c" * 64, runtime_network_exact_sha256="c" * 64,
+                    actual_requests=6, accounted_request_count=6, budget_micro_usd=30000,
+                    cumulative_reserved_micro_usd=5610, estimated_micro_usd=96, unknown_billing=0,
+                    unobserved_reservation_allowance_micro_usd=0, requests_dispatched_unknown=False,
+                    started_at_unix=10, finished_at_unix=12, active_fixture="tools", passed=True,
+                    invoice_verified=False, cases=cases, last_ledger=cases[-1]["ledger"].copy())
+
+    def test_approval_bound_report_proves_only_the_four_exact_cases(self):
+        prove = CANDIDATE["proof_for"]
+        report = self.raw_report()
+        passed = ("passed", {"jcompaniond": report["binary_sha256"]})
+        for name in ("text", "strict", "read_tools", "usage"):
+            self.assertEqual(prove(f"api.{name}", report), passed)
+        for name in ("cancel", "graphical_startup", "three_turns_and_project_isolation",
+                     "fast_latency_p50_p95", "work_latency_p50_p95", "deep_latency_p50_p95"):
+            self.assertEqual(prove(f"api.{name}", report), (None, {}))
+        legacy = dict(schema="eva-candidate-probe/v1", scope="openai_live",
+                      cases={"api.text": "passed"}, binary_sha256=passed[1])
+        self.assertEqual(prove("api.text", legacy), passed)
+
+    def test_approval_bound_report_rejects_incomplete_evidence_and_unbalanced_usage(self):
+        prove = CANDIDATE["proof_for"]
+        mutations = {
+            "missing fixture": lambda row: row["cases"].pop(),
+            "missing tool request": lambda row: row["cases"][2]["attempts"].pop(),
+            "fixture failed": lambda row: row["cases"][1].update(passed=False),
+            "fixture not accounted": lambda row: row["cases"][0].update(accounting_verified=False),
+            "dispatch unknown": lambda row: row.update(requests_dispatched_unknown=True),
+            "unobserved reservation": lambda row: row.update(unobserved_reservation_allowance_micro_usd=1),
+            "wrong digest": lambda row: row.update(binary_sha256="invalid"),
+            "wrong request count": lambda row: row.update(accounted_request_count=5),
+            "budget exceeded": lambda row: row.update(budget_micro_usd=5609),
+            "wrong total cost": lambda row: row.update(estimated_micro_usd=95),
+            "network policy changed": lambda row: row.update(runtime_network_exact_sha256="f" * 64),
+            "missing SSE witness": lambda row: row["cases"][1]["attempts"][0].update(first_output_text_ms=None),
+            "wrong response model": lambda row: row["cases"][1]["attempts"][0].update(response_model="gpt-6.2-sol"),
+            "wrong token totals": lambda row: row["cases"][0]["attempts"][0]["usage"].update(total_tokens=128),
+            "nonstandard tier": lambda row: row["cases"][0]["attempts"][0]["usage"].update(service_tier="priority"),
+            "receipt cost mismatch": lambda row: row["cases"][0]["receipt_observations"][0].update(
+                recomputed_reported_micro_usd=14),
+            "open reservation": lambda row: row["cases"][2]["ledger"].update(open_reservations=1),
+            "altered final ledger": lambda row: row["last_ledger"].update(spent_micro_usd=65),
+        }
+        for label, change in mutations.items():
+            with self.subTest(label=label):
+                report = self.raw_report()
+                change(report)
+                self.assertEqual(prove("api.usage", report), (None, {}))
+
+    def test_register_and_verify_bind_the_production_daemon(self):
+        register, verify = (CANDIDATE[name] for name in ("register_case", "verify_case"))
+        report = self.raw_report()
+        daemon = dict(result="passed", action="build", receipt={"path": "builds/jcompaniond/production/receipt.json"},
+                      binaries={"jcompaniond": {"sha256": report["binary_sha256"]}})
+        builds = {"jcompaniond": daemon}
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "run-report.json"
+            source.write_text(json.dumps(report))
+            with patch.dict(register.__globals__, load_candidate=lambda _: {},
+                            verify_build=lambda _, _target, _candidate, _variant: daemon):
+                register(root, "api.text", source)
+                self.assertEqual(verify(root, "api.text", builds, builds)["result"], "passed")
+                daemon["receipt"]["path"] = "builds/jcompaniond/fixture/receipt.json"
+                self.assertEqual(verify(root, "api.text", builds, builds)["result"], "unaccepted")
+                with self.assertRaisesRegex(ValueError, "exact production coordinator"):
+                    register(root, "api.text", source)
+                daemon["receipt"]["path"] = "builds/jcompaniond/production/receipt.json"
+                daemon["binaries"] = {"jcompaniond": {"sha256": "f" * 64},
+                                      "unrelated": {"sha256": report["binary_sha256"]}}
+                self.assertEqual(verify(root, "api.text", builds, builds)["result"], "unaccepted")
+                with self.assertRaisesRegex(ValueError, "exact production coordinator"):
+                    register(root, "api.text", source)
+
+
+class AetherWebKitTimingTests(unittest.TestCase):
+    cancel_case = "performance.aether.cancel_local_feedback_p95_at_most_100ms"
+    idle_case = "performance.aether.fact_visible_idle_p95_at_most_150ms"
+    compile_case = "performance.aether.fact_visible_compile_output_p95_at_most_150ms"
+
+    def sample_report(self, case):
+        scenario = case.split(".")[-1]
+        event, load, limit = CANDIDATE["NATIVE_LATENCY"][scenario]
+        target = (("#eva-cancel", CANDIDATE["AETHER_CANCEL_TARGET"], "Reply stopped") if event == "cancel"
+                  else ("Workspace::SaveNativeDraft", "#eva-open", "Ask Eva (1)"))
+        profiles = CANDIDATE["aether_webkit_profiles"](scenario)
+        hashes, instances, builds = {}, {}, {}
+        for index, (name, variant) in enumerate(profiles.items()):
+            digest = hex(index + 10)[-1] * 64
+            hashes[name] = digest
+            identity = {"pid": index + 10, "start_ticks": index + 90, "executable_sha256": digest}
+            instances[name] = {"before": identity.copy(), "after": identity.copy()}
+            builds[name] = {"result": "passed", "action": "build", "receipt": {
+                "path": f"builds/{name}/{variant}/receipt.json"},
+                "binaries": {CANDIDATE["PRIMARY_BINARIES"][name]: {"sha256": digest}}}
+        report = {"schema": "eva-candidate-probe/v1", "scope": "native_pixel_timing",
+                  "witness": CANDIDATE["AETHER_WEBKIT_WITNESS"], "baseline_mode": "per_sample",
+                  "clock": "CLOCK_MONOTONIC", "backend": "x11", "compositor": "jwm",
+                  "observation_semantics": "visible_pixel_upper_bound",
+                  "pointer_source": "XTEST" if event == "cancel" else "workspace_socket",
+                  "input_control": target[0], "target_control": target[1], "target_visible_text": target[2],
+                  "event_kind": event, "workload": {"kind": load},
+                  "environment": {"visible_target": "private X11 composite root", "device_pixel_ratio": 1},
+                  "window_geometry": {"x": 10, "y": 30, "width": 40, "height": 40},
+                  "region": {"x": 15, "y": 32, "width": 6, "height": 4}, "x11_root": 18, "x11_window": 20,
+                  "x11_window_pid": 10, "x11_window_process_start_ticks": 90,
+                  "live_instances": instances, "cases": {case: "passed"}, "binary_sha256": hashes,
+                  "p95_upper_bound_ns": limit * 1_000_000, "native_samples": []}
+        requests, turns, pending = [], [], []
+        for index in range(21):
+            turn_id = str(uuid.UUID(int=index + 1))
+            prompt = f"Synthetic delayed reply {index}"
+            if event == "cancel":
+                requests.append(json.dumps({"input": [
+                    {"role": "user", "content": [{"type": "input_text", "text": prompt}]},
+                    {"role": "user", "content": [{"type": "input_text", "text": "fixture envelope"}]},
+                ]}).encode())
+                entry = {"origin": {"kind": "text", "value": {"host_id": "aether-private"}},
+                         "publisher": {"source_id": "aether-private", "host_incarnation": 1},
+                         "route": "text_responses", "generated": False, "displayed": False,
+                         "interrupted": True, "finished": True, "end": "interrupted"}
+                turns.append({"boot_id": "test-boot", "created_at_ms": index + 1, "turn_id": turn_id,
+                              "recovered_after_restart": False, "entry": entry})
+            if index == 0:  # Initial calibration capture does not count.
+                continue
+            began = index * 200_000_000
+            ended = began + limit * 1_000_000
+            sample = {"event_id": f"timing-{index}", "event_ns": began, "pixel_observed_ns": ended,
+                      "elapsed_upper_bound_ns": ended - began, "target_ref": "target",
+                      "focus_before": 20, "focus_after": 20,
+                      "changed_reference_pixels": 24, "matched_target_pixels": 24}
+            if event == "cancel":
+                sample["cancel"] = {"turn_id": turn_id, "pending_turn_id": turn_id, "displayed_turn_id": turn_id,
+                                    "request_index": index, "request_sha256": self.checksum(requests[-1]),
+                                    "prompt_sha256": self.checksum(prompt.encode()), "pending_observed_ns": began - 5,
+                                    "receipt_read_ns": ended + 5}
+                pending.append({"observed_ns": began - 5, "row": {
+                    **turns[-1], "entry": {**entry, "interrupted": False, "finished": False, "end": None}}})
+            else:
+                before = began - 4
+                typed = {"task_id": turn_id, "incarnation": str(uuid.UUID(int=index + 100)), "sequence": index}
+                reply = {**typed, "status": "created", "saved_draft": True, "live": False, "control": None}
+                sample.update(workspace_request_started_ns=began - 8, workspace_inspected=reply.copy(),
+                              workspace_fact={**reply, "kind": "workspace_saved_native_draft",
+                                              "workspace_id": f'jterm:task:v1:["host","profile","{turn_id}"]',
+                                              "acknowledged_ns": ended + 1,
+                                              "host_commit": {**typed, "before_ns": before,
+                                                              "after_ns": began, "clock": "CLOCK_MONOTONIC"}},
+                              fact_available_to_presented_ns=ended - began,
+                              durable_to_presented_lower_bound_ns=ended - began,
+                              durable_to_presented_upper_bound_ns=ended - before)
+            report["native_samples"].append(sample)
+        if event == "cancel":
+            sidecars = {
+                "provider-fixture-requests.jsonl": b"\n".join(requests) + b"\n",
+                "dialogue-index.json": json.dumps({"schema": 1, "turns": turns}).encode(),
+                "pending-turns.jsonl": "".join(json.dumps(item) + "\n" for item in pending).encode(),
+            }
+            report["cancel_fixture"] = {"host_id": "aether-private", "host_incarnation": 1, "calibration_requests": 1,
+                                        "requests_sha256": self.checksum(sidecars["provider-fixture-requests.jsonl"]),
+                                        "dialogue_index_sha256": self.checksum(sidecars["dialogue-index.json"]),
+                                        "pending_turns_sha256": self.checksum(sidecars["pending-turns.jsonl"])}
+        else:
+            commits = [sample["workspace_fact"]["host_commit"] for sample in report["native_samples"]]
+            trace = "".join(CANDIDATE["WORKSPACE_COMMIT_PREFIX"] + json.dumps(item) + "\n" for item in commits).encode()
+            sidecars = {"workspace.log": trace}
+            report.update(fact_clock=CANDIDATE["WORKSPACE_FACT_CLOCK"], workspace_commit_trace_sha256=self.checksum(trace),
+                          workspace_peer={"pid": 13, "uid": 1000, "socket_owner_uid": 1000, "proof": "SO_PEERCRED"})
+            if load == "compile_output":
+                report["workload"].update(started_ns=1, ended_ns=5_000_000_000, output_lines=240)
+                sidecars["compile-load.json"] = json.dumps(report["workload"]).encode()
+                report["compile_trace_sha256"] = self.checksum(sidecars["compile-load.json"])
+        return report, builds, sidecars
+
+    @staticmethod
+    def checksum(raw):
+        return hashlib.sha256(raw).hexdigest()
+
+    def write_pixels(self, directory, report):
+        def png(name, brightness):
+            def chunk(kind, data):
+                return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+            raw = (b"\x89PNG\r\n\x1a\n"
+                   + chunk(b"IHDR", struct.pack(">IIBBBBB", 6, 4, 8, 2, 0, 0, 0))
+                   + chunk(b"IDAT", zlib.compress((b"\x00" + bytes([brightness]) * 18) * 4))
+                   + chunk(b"IEND", b""))
+            (directory / name).write_bytes(raw)
+            return {"screenshot": name, "sha256": self.checksum(raw)}
+        report["references"] = {"baseline": png("baseline.png", 20), "target": png("target.png", 200)}
+        for index, sample in enumerate(report["native_samples"]):
+            sample.update(png(f"target-{index}.png", 200))
+            closed = png(f"closed-{index}.png", 20)
+            sample.update(closed_screenshot=closed["screenshot"], closed_sha256=closed["sha256"])
+
+    def test_cancel_requires_twenty_focused_pixel_samples_from_one_app_instance(self):
+        report, _, _ = self.sample_report(self.cancel_case)
+        prove = CANDIDATE["proof_for"]
+        self.assertEqual(prove(self.cancel_case, report)[0], "passed")
+        for label, mutate in (
+                ("body frame substitute", lambda row: row.update(scope="native_timing")),
+                ("incorrect cancel target", lambda row: row.update(target_control="#eva-status")),
+                ("different app XID", lambda row: row["native_samples"][0].update(focus_after=30)),
+                ("fewer than twenty", lambda row: row["native_samples"].pop()),
+                ("same turn twice", lambda row: row["native_samples"][1]["cancel"].update(
+                    {key: row["native_samples"][0]["cancel"][key] for key in
+                     ("turn_id", "displayed_turn_id", "pending_turn_id")})),
+                ("daemon restart", lambda row: row["live_instances"]["jcompaniond"]["after"].update(start_ticks=500)),
+                ("borrowed frame", lambda row: row["native_samples"][0].update(frame={"serial": 35})),
+                ("moved crop", lambda row: row["region"].update(x=0))):
+            with self.subTest(label=label):
+                invalid = deepcopy(report)
+                mutate(invalid)
+                self.assertEqual(prove(self.cancel_case, invalid), (None, {}))
+
+    @unittest.skipUnless(importlib.util.find_spec("PIL"), "Pillow is needed to decode synthetic PNGs")
+    def test_record_and_verify_cancel_bind_raw_fixture_turns_pixels_and_build_profile(self):
+        report, builds, sidecars = self.sample_report(self.cancel_case)
+        register, verify = CANDIDATE["register_case"], CANDIDATE["verify_case"]
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            incoming = root / "incoming"
+            incoming.mkdir()
+            source = incoming / "report.json"
+            self.write_pixels(incoming, report)
+            for name, raw in sidecars.items():
+                (incoming / name).write_bytes(raw)
+            source.write_text(json.dumps(report))
+            with patch.dict(register.__globals__, load_candidate=lambda _: {},
+                            verify_build=lambda _, target, _candidate, _variant: builds[target]):
+                register(root, self.cancel_case, source)
+                accepted = verify(root, self.cancel_case, builds, builds)
+                self.assertEqual(accepted["result"], "passed")
+                self.assertEqual(len(accepted["screenshots"]), 42)
+                self.assertEqual(len(accepted["aether_webkit_sidecars"]), 3)
+                daemon = builds["jcompaniond"]
+                fixture_receipt = daemon["receipt"]["path"]
+                daemon["receipt"]["path"] = "builds/jcompaniond/production/receipt.json"
+                self.assertEqual(verify(root, self.cancel_case, builds, builds)["result"], "unaccepted")
+                with self.assertRaisesRegex(ValueError, "daemon variant"):
+                    register(root, self.cancel_case, source)
+                daemon["receipt"]["path"] = fixture_receipt
+                dialogue = json.loads(sidecars["dialogue-index.json"])
+                dialogue["turns"][1]["entry"]["generated"] = True
+                altered = json.dumps(dialogue).encode()
+                (incoming / "dialogue-index.json").write_bytes(altered)
+                report["cancel_fixture"]["dialogue_index_sha256"] = self.checksum(altered)
+                source.write_text(json.dumps(report))
+                with self.assertRaisesRegex(ValueError, "sidecars"):
+                    register(root, self.cancel_case, source)
+                (incoming / "dialogue-index.json").write_bytes(sidecars["dialogue-index.json"])
+                report["cancel_fixture"]["dialogue_index_sha256"] = self.checksum(sidecars["dialogue-index.json"])
+                pixels = (incoming / "baseline.png").read_bytes()
+                (incoming / "target-0.png").write_bytes(pixels)
+                report["native_samples"][0]["sha256"] = self.checksum(pixels)
+                source.write_text(json.dumps(report))
+                with self.assertRaisesRegex(ValueError, "physical pixels"):
+                    register(root, self.cancel_case, source)
+
+    def test_workspace_fact_binds_typed_commit_and_clock_under_actual_load(self):
+        prove = CANDIDATE["proof_for"]
+        for case in (self.idle_case, self.compile_case):
+            with self.subTest(case=case):
+                report, _, sidecars = self.sample_report(case)
+                self.assertEqual(prove(case, report)[0], "passed")
+                with tempfile.TemporaryDirectory() as temporary:
+                    root = Path(temporary)
+                    for name, raw in sidecars.items():
+                        (root / name).write_bytes(raw)
+                    trace_matches = CANDIDATE["workspace_trace_matches"]
+                    self.assertTrue(trace_matches(root / "workspace.log", report))
+                    trace = sidecars["workspace.log"].splitlines(keepends=True)
+                    forged = b"".join([trace[1], *trace[1:]])
+                    (root / "workspace.log").write_bytes(forged)
+                    report["workspace_commit_trace_sha256"] = self.checksum(forged)
+                    self.assertFalse(trace_matches(root / "workspace.log", report))
+                    self.assertTrue(CANDIDATE["aether_webkit_sidecars_match"](root, report))
+                    if case == self.compile_case:
+                        wrong_load = {**report["workload"], "output_lines": report["workload"]["output_lines"] + 1}
+                        altered = json.dumps(wrong_load).encode()
+                        (root / "compile-load.json").write_bytes(altered)
+                        report["compile_trace_sha256"] = self.checksum(altered)
+                        self.assertFalse(CANDIDATE["aether_webkit_sidecars_match"](root, report))
+                invalid = deepcopy(report)
+                invalid["native_samples"][0]["workspace_fact"]["host_commit"]["after_ns"] -= 1
+                self.assertEqual(prove(case, invalid), (None, {}))
+                invalid = deepcopy(report)
+                invalid["native_samples"][0]["workspace_inspected"]["sequence"] += 1
+                self.assertEqual(prove(case, invalid), (None, {}))
+                invalid = deepcopy(report)
+                invalid["workspace_peer"]["pid"] += 1
+                self.assertEqual(prove(case, invalid), (None, {}))
+                for sample in report["native_samples"]:
+                    sample["pixel_observed_ns"] += 1
+                    sample["workspace_fact"]["acknowledged_ns"] += 1
+                    for key in ("elapsed_upper_bound_ns", "fact_available_to_presented_ns",
+                                "durable_to_presented_lower_bound_ns", "durable_to_presented_upper_bound_ns"):
+                        sample[key] += 1
+                report["p95_upper_bound_ns"] += 1
+                report["cases"][case] = "failed"
+                self.assertEqual(prove(case, report)[0], "failed")
 
 
 class ReleaseGateTests(unittest.TestCase):

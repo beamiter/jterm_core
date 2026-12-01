@@ -1,5 +1,6 @@
 //! A view of host-owned native executions. No provider is spawned here.
 use super::*;
+use crate::agent_task::{EvaTaskBinding, NewTask, TaskBrief};
 use crate::agent_workspace::{self as ws, WorkspaceCommand as Command, WorkspaceReply as Reply};
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -14,6 +15,7 @@ struct Cached {
 enum Pending {
     Catalog,
     Inspect(TaskId),
+    SaveEvaDraft(TaskId, EvaTaskBinding),
     Start(TaskId),
     Attach(TaskId, Option<ws::NativeAction>),
     Action(TaskId, Option<String>),
@@ -44,6 +46,7 @@ pub(super) struct NativeRemote {
     last_policy: Option<NativePromptPolicy>,
     attach_blocked: HashSet<TaskId>,
     pub(super) prompt_outcomes: Vec<NativePromptOutcome>,
+    pub(super) eva_draft_outcomes: Vec<EvaDraftOutcome>,
     handoff_requests: HashSet<TaskId>,
     ready_handoffs: Vec<(TaskId, crate::agent_sessions::AgentSession)>,
 }
@@ -71,6 +74,7 @@ impl NativeRemote {
             last_policy: None,
             attach_blocked: HashSet::new(),
             prompt_outcomes: Vec::new(),
+            eva_draft_outcomes: Vec::new(),
             handoff_requests: HashSet::new(),
             ready_handoffs: Vec::new(),
         }
@@ -98,6 +102,41 @@ impl NativeRemote {
             .map_err(AgentRuntimeError::Preparation)?;
         self.pending.insert(id, pending);
         Ok(())
+    }
+    pub fn save_eva_draft(
+        &mut self,
+        task: NewTask,
+        brief: TaskBrief,
+        binding: EvaTaskBinding,
+    ) -> Result<TaskId, AgentRuntimeError> {
+        if !task.provider.supports_native_driver() {
+            return Err(AgentRuntimeError::Preparation(
+                "Choose Codex, Claude or Kimi to save this Eva task for recovery".into(),
+            ));
+        }
+        let (variable, default) = if task.provider == AgentProvider::Codex {
+            ("CODEX_HOME", ".codex")
+        } else {
+            ("CLAUDE_CONFIG_DIR", ".claude")
+        };
+        let source_profile = std::env::var_os(variable)
+            .map(std::path::PathBuf::from)
+            .or_else(|| dirs::home_dir().map(|home| home.join(default)))
+            .ok_or_else(|| AgentRuntimeError::Preparation("Cannot locate the provider profile".into()))?;
+        let mut prepared = TaskManager::new();
+        let id = prepared
+            .create_from_eva(task, brief, binding.clone())
+            .map_err(|error| AgentRuntimeError::Preparation(error.to_string()))?;
+        let task = prepared.get(id).expect("created Eva task").clone();
+        let command = Command::SaveEvaDraft {
+            draft: Box::new(ws::NativeDraft {
+                namespace: self.namespace.clone(),
+                task,
+                source_profile,
+            }),
+        };
+        self.send(command, Pending::SaveEvaDraft(id, binding))?;
+        Ok(id)
     }
     pub fn start(
         &mut self,
@@ -284,6 +323,33 @@ impl NativeRemote {
             let Some(pending) = self.pending.remove(&request_id) else {
                 continue;
             };
+            let saved_eva = if let Pending::SaveEvaDraft(id, binding) = &pending {
+                let verified = match &result {
+                    Ok(Reply::Native { snapshot, control: None })
+                        if snapshot.task.id == *id
+                            && snapshot.namespace == self.namespace
+                            && ws::task_id(&self.namespace, &id.to_string()).ok().as_ref() == Some(&snapshot.id)
+                            && snapshot.task.eva_handoff.as_ref() == Some(binding)
+                            && snapshot.task.status == TaskStatus::Created
+                            && snapshot.task.runtime_kind == super::TaskRuntimeKind::Unassigned
+                            && !snapshot.saved_draft && !snapshot.ownership_locked
+                            && !snapshot.live && !snapshot.preparing && !snapshot.interrupted
+                            && !snapshot.incarnation.is_empty() && snapshot.sequence > 0 => Ok(*id),
+                    Err(error) => Err(error.clone()),
+                    _ => Err("The workspace did not confirm the exact Eva task draft".into()),
+                };
+                match verified {
+                    Ok(id) => Some(id),
+                    Err(error) => {
+                        self.eva_draft_outcomes.push(EvaDraftOutcome { task_id: *id, result: Err(error) });
+                        self.catalog_dirty = true;
+                        report.events_drained += 1;
+                        continue;
+                    }
+                }
+            } else {
+                None
+            };
             let task_id = match &pending {
                 Pending::Inspect(id)
                 | Pending::Start(id)
@@ -397,6 +463,11 @@ impl NativeRemote {
                     if let Err(detail) =
                         tasks.project_hosted_task(snapshot.task.clone(), snapshot.ownership_locked)
                     {
+                        if saved_eva.is_some() {
+                            self.eva_draft_outcomes.push(EvaDraftOutcome { task_id: id, result: Err(detail) });
+                            report.events_drained += 1;
+                            continue;
+                        }
                         report.issues.push(AgentRuntimeIssue {
                             task_id: id,
                             detail,
@@ -447,6 +518,9 @@ impl NativeRemote {
                         self.attach_blocked.remove(&id);
                     }
                     report.events_drained += 1;
+                    if saved_eva.is_some() {
+                        self.eva_draft_outcomes.push(EvaDraftOutcome { task_id: id, result: Ok(()) });
+                    }
                     if let Pending::Action(_, Some(receipt)) = &pending {
                         self.prompt_outcomes.push(NativePromptOutcome {
                             task_id: id,
@@ -666,7 +740,11 @@ impl NativeRemote {
                 if let Some(cached) = self
                     .cached
                     .get(&id)
-                    .filter(|cached| cached.control.is_none())
+                    .filter(|cached| {
+                        cached.control.is_none()
+                            && !(cached.snapshot.task.status == TaskStatus::Created
+                                && cached.snapshot.task.eva_handoff.is_some())
+                    })
                 {
                     let _ = self.send(
                         Command::AttachNative {

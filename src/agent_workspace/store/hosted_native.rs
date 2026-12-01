@@ -23,7 +23,10 @@ impl Store {
     pub(in crate::agent_workspace) fn native_draft_count(&self) -> Result<usize, String> {
         self.db
             .query_row(
-                "SELECT count(*) FROM native_jobs WHERE json_extract(snapshot,'$.saved_draft') = 1",
+                "SELECT count(*) FROM native_jobs WHERE json_extract(snapshot,'$.saved_draft') = 1
+                 OR (json_extract(snapshot,'$.task.eva_handoff') IS NOT NULL
+                     AND json_extract(snapshot,'$.task.status') = 'created'
+                     AND json_extract(snapshot,'$.ownership_locked') = 0)",
                 [],
                 |row| row.get(0),
             )
@@ -141,6 +144,17 @@ impl Store {
             None => Ok(None),
         }
     }
+    pub(in crate::agent_workspace) fn native_snapshot_by_eva_operation(
+        &self,
+        operation: &str,
+    ) -> Result<Option<NativeSnapshot>, String> {
+        let snapshot: Option<String> = self.db.query_row(
+            "SELECT snapshot FROM native_jobs WHERE json_extract(snapshot,'$.task.eva_handoff.operation_id') = ?1",
+            [operation], |row| row.get(0),
+        ).optional().map_err(err)?;
+        snapshot.map(|json| serde_json::from_str(&json).map_err(err)).transpose()
+    }
+
     pub(in crate::agent_workspace) fn native_catalog(
         &self,
         after: Option<&ConversationId>,
