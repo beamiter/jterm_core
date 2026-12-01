@@ -1310,3 +1310,53 @@ fn extent_is_bound_to_its_actor_and_explicit_close_retires_it() {
     first.write_tx.queue.close();
     assert_eq!(extent.remaining(), None);
 }
+
+#[test]
+fn captured_extent_orders_derived_reply_before_the_user_intent() {
+    const QUERY: &[u8] = b"\x1bP+q436f\x1b\\";
+    const REPLY: &[u8] = b"\x1bP1+r436f=323536\x1b\\";
+    const QUIT: &[u8] = b":wq\r";
+
+    // The existing raw FIFO accepts user bytes before a consumer parses
+    // already-observed output. This reproduces the ordinary overtaking fault.
+    let (mut legacy, events, _stop) = extent_fixture(1);
+    assert!(events.send(extent_output(QUERY)));
+    assert!(legacy.capture_output_extent().unwrap().remaining().unwrap() > 0);
+    legacy.write(QUIT).unwrap();
+    legacy.poll_output(
+        QUERY.len(),
+        || true,
+        |data, _| assert_eq!(data.as_bytes(), QUERY),
+    );
+    legacy.write(REPLY).unwrap();
+    let first = legacy.write_tx.queue.take().unwrap();
+    assert_eq!(first.bytes.as_slice(), QUIT);
+    legacy.write_tx.queue.finish(&first);
+    let second = legacy.write_tx.queue.take().unwrap();
+    assert_eq!(second.bytes.as_slice(), REPLY);
+    legacy.write_tx.queue.finish(&second);
+
+    // The input intent owns a finite extent while the consumer applies its
+    // older output and publishes the derived reply. Parser application alone
+    // does not certify that publication has completed.
+    let (mut fenced, events, _stop) = extent_fixture(1);
+    assert!(events.send(extent_output(QUERY)));
+    let extent = fenced.capture_output_extent().unwrap();
+    assert_eq!(extent.remaining(), Some(QUERY.len()));
+    fenced.poll_output(
+        extent.remaining().unwrap(),
+        || true,
+        |data, _| assert_eq!(data.as_bytes(), QUERY),
+    );
+    assert_eq!(extent.remaining(), Some(0));
+    assert!(fenced.write_tx.queue.state.lock().pending.is_empty());
+    fenced.write_response(REPLY.to_vec()).unwrap();
+    fenced.write(QUIT).unwrap();
+    let first = fenced.write_tx.queue.take().unwrap();
+    assert_eq!(first.bytes.as_slice(), REPLY);
+    assert!(first.origin == WriteOrigin::Reply);
+    fenced.write_tx.queue.finish(&first);
+    let second = fenced.write_tx.queue.take().unwrap();
+    assert_eq!(second.bytes.as_slice(), QUIT);
+    fenced.write_tx.queue.finish(&second);
+}
