@@ -1,0 +1,40 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-001",
+  "execution_id": "JTC-IN-001.aether.x11.native.3a6c37ef.0a6314bb",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "5e8ccc642516810c90622a7f793af10a5d0a3537",
+    "frontend": "aether",
+    "frontend_commit": "3a6c37ef5edd459c4aa97ee4d6500535d8142b6d",
+    "binary_sha256": "e9d4dda31dae3dfc9abb48d3a7fff62f737764da28a21677b5dbda1a3a79c3b2",
+    "lock_sha256": "bcd135f31511cb1118d7b012e71f4bb988628e278c62be4e4df9bac1f075b334",
+    "harness_sha256": "0a6314bb6fa1b2ad2a26c977770ece81388ef64419b6b28c7f1ddce34b51d92c"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private Xvfb X11",
+    "renderer": "Tauri WebKitGTK canvas",
+    "font": "Product default monospace",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "Native executable, scripted keyboard events, actual foreground PTY and private display."
+  },
+  "inputs": {
+    "fixture": "Sixteen literal negotiation, stack, modifiers, held key, associated text, alternate-screen and reset queries."
+  },
+  "command": "Replay the archived native test command with the exact build receipt.",
+  "expected": "Match the declared profile and preserve one press and one release with no duplicated text.",
+  "actual": "All sixteen vectors passed. The held-key vector recorded 17 repeats, one press and one release.",
+  "artifacts": [
+    {
+      "path": "evidence/jtc-in-001-aether-x11-keyboard-2026-12-01.tar.gz",
+      "sha256": "451ba4060a1043769dcc7f9dbff79b210c7125cb6764ad338a78458697db482a"
+    }
+  ]
+}

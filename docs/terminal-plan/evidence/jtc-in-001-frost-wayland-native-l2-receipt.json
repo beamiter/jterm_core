@@ -1,0 +1,40 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-001",
+  "execution_id": "JTC-IN-001.frost.wayland.native.5e50cfd3.59d7e8eb",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "5e8ccc642516810c90622a7f793af10a5d0a3537",
+    "frontend": "frost",
+    "frontend_commit": "5e50cfd37f3065bb6edf3d7d8e3956b32632f355",
+    "binary_sha256": "56df668aaec88b18ea8b59bf8d26c7ffa027a530c7aa3489f7ffc98671d4a016",
+    "lock_sha256": "5ae7e2862d0a4d1e69e845de9f22990a117f004d8e27a4d67f0005cd272b1384",
+    "harness_sha256": "59d7e8ebaedb7e53c342749bd27ebfe225394b81296ead04f1754ee9259471c5"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private Wayland compositor",
+    "renderer": "Iced native renderer",
+    "font": "Product default monospace",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "Native executable, scripted keyboard events, actual foreground PTY and private display."
+  },
+  "inputs": {
+    "fixture": "Sixteen literal negotiation, stack, modifiers, held key, associated text, alternate-screen and reset queries."
+  },
+  "command": "Replay the archived native test command with the exact build receipt.",
+  "expected": "Match the declared profile and preserve one press and one release with no duplicated text.",
+  "actual": "All sixteen vectors passed. The held-key vector recorded 16 repeats, one press and one release.",
+  "artifacts": [
+    {
+      "path": "evidence/jtc-in-001-frost-native-keyboard-2026-12-01.tar.gz",
+      "sha256": "e577e37490bc6f49f27758aa9ff972d19520ed5554ebfd6a4fffc34ec7f11205"
+    }
+  ]
+}

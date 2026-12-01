@@ -1096,3 +1096,19 @@ Its raw input remains archived alongside the corrected X11 oracle, which
 checks all four events in order.
 [Anvil X11 receipt](evidence/jtc-in-001-anvil-x11-native-l2-receipt.json)
 [Forge X11 receipt](evidence/jtc-in-001-forge-x11-native-l2-receipt.json)
+
+Exact Frost `5e50cfd` passed all 16 native keyboard cases on X11 and Wayland.
+The FrostLegacy vectors retain the alternate-screen keyboard context on
+re-entry and verify the legacy query value for stored flags. The unmodified
+Hosted oracle records the expected difference at alternate-screen re-entry.
+The X11 route confirmed both painted activity and a literal readiness byte
+from the foreground PTY before sending the keyboard cases.
+[Frost X11 receipt](evidence/jtc-in-001-frost-x11-native-l2-receipt.json)
+[Frost Wayland receipt](evidence/jtc-in-001-frost-wayland-native-l2-receipt.json)
+
+Exact Aether `3a6c37ef` passed the 16 Hosted cases in its native X11 WebKitGTK
+shell. The controlled foreground process descended from the tested executable
+and used the local Channel attachment. The test verified physical Shift and
+the associated text independently and closed the owned shell after the final
+mode reset.
+[Aether X11 receipt](evidence/jtc-in-001-aether-x11-native-l2-receipt.json)
