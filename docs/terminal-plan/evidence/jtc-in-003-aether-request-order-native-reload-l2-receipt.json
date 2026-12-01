@@ -1,0 +1,53 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-003",
+  "execution_id": "JTC-IN-003.aether.optimized-native-request-order.3076eb1",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "frontend": "aether",
+    "frontend_commit": "3076eb191920c703971bc8a959d6ad56f90e064a",
+    "core_commit": "4905f35971cfbc01a86afa4c20d85e7d7375e540",
+    "binary_sha256": "168136cd29ca521c87df6bb5f72ecc47ba2b77d5ede9071879117ecd4dde0374",
+    "lock_sha256": "71142fceedc2628da25f2a50e60d96c533081c0a088b3af3138e91d97def0df4",
+    "harness_sha256": "e2ef0400dc1b15874c074e1cfd7b8ced1bc8f9119179a61f3fd137d308e6ff5d"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Authenticated private Xvfb X11, GTK3, WebKitGTK, real Fcitx5",
+    "renderer": "WebKit Canvas with software graphics",
+    "font": "Default 18 px IME monospace and 24 px line height",
+    "scale": "GDK software scales 1 and 2"
+  },
+  "configuration": {
+    "scope": "Exact locked optimized isolated candidate. The GTK interposer records original provider calls. A source fix keeps request ordering across owners and ordinary clears. Successful renderer retirement resets ordering while the session lock fences attachment admission.",
+    "limitations": [
+      "Cross-owner lower-numbered request cancellation is covered by the exact compiled Rust gate tests. The native fixture exercises an actual page reload, higher-numbered stale attachment and fresh low-numbered current input.",
+      "The first reload fixture attempted a fresh shell before recovering retained B. The second run did not submit the initial draft. The passing run used an explicit read-only retained attach and short private producer launcher. A separate held-continuation retry used the current application's explicit close review. Raw attempts are retained.",
+      "Physical display and rollout into the dirty working checkout remain outside the tested scope."
+    ]
+  },
+  "inputs": {
+    "cases": [
+      "actual X11 resize with Fcitx preedit at 1x and 2x",
+      "actual WebKit page reload with old request floor 1000",
+      "new PTY C and an earlier own request sequence",
+      "old attachment request 2000 after reload",
+      "real PTY cursor move during new composition",
+      "two existing real native composition continuations released after owner change and retirement"
+    ],
+    "device_pixel_tolerance": 1
+  },
+  "command": "Use archived fixture/run-request-order-v3.sh, run-scale2-v2.sh and run-held-request-gate-v2.sh with the optimized build receipt. Rust and web logs record the exact exported source.",
+  "expected": "After real navigation the prior owner cannot cancel new geometry. A fresh request sequence reaches GTK within one device pixel and each current native composition writes only to its own PTY.",
+  "actual": "After native reload an old request numbered 2000 was rejected as a stale attachment. The fresh request sequence was observed at 2. During preedit, GTK followed the new PTY's 96-pixel cursor move within 0.5 pixel. The 2x resize stayed within one device pixel. Both held composition continuations were discarded and fresh keys reached their current PTYs. All 158 optimized Rust tests and 591 frontend tests passed.",
+  "artifacts": [
+    {
+      "path": "evidence/in003-aether-request-order-native-reload-2026-12-02.tar.gz",
+      "sha256": "e8e838c2277e62ffbcd619bcc874c860f2839952499a5ae4b94cd0d92f41f30a"
+    }
+  ]
+}

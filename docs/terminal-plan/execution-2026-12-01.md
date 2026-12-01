@@ -3097,6 +3097,17 @@ watermark. Those controls exercise request ordering in the exact
 state implementation. The native runs exercise the normal resize.
 [Newer optimized candidate and request-order controls](evidence/jtc-in-003-aether-owner-fenced-resize-l2-receipt.json)
 
+Exact optimized `3076eb1` retains request order across owners and
+ordinary clears. Native navigation retires the previous attachment
+before it resets the request sequence. The old attachment's request
+2000 was rejected after a real WebKit reload. The new sequence was
+observed at request 2. During Fcitx preedit, GTK followed a 96-pixel
+movement from real PTY output to within 0.5 pixels. The two delayed native
+composition controls also passed. The 2× resize remained within one
+device pixel. All 158 optimized Rust tests and 591 frontend tests
+passed. The candidate resides on an isolated Aether branch.
+[Exact request-order patch, navigation, caret and PTY controls](evidence/jtc-in-003-aether-request-order-native-reload-l2-receipt.json)
+
 ## Frost Wayland IME geometry and owner controls
 
 Exact installed Frost `f604c20` supplied a backend caret
