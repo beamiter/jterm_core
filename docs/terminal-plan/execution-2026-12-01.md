@@ -618,6 +618,24 @@ The counters observe the whole process on a private X11 software display.
 
 Archive SHA-256 `f8e5da62d2d9a13ed4b74706a6d526c5c61de16dde15d21907c6c6f48e115657`. [Palette-only inputs, counters and process receipts](evidence/e07-pure-palette-ten-trials-2026-12-01.tar.gz)
 
+The isolated reuse candidate then passed 20 fresh processes with a six-second
+startup settle and alternated candidate and baseline order. All 140 palette
+edits visibly changed the reference pixels. Median HarfBuzz calls fell from
+81 to 40 for combining text, 1,297 to 648 for emoji variants and 2,019 to
+1,009 for ZWJ sequences and flags. Paired median HarfBuzz thread CPU fell
+48.5–51.1% across seven corpora. The comparison measures interposed shaping
+and paint work on software X11. Preparation cost and physical latency have
+separate gates.
+[Warmed native trials](evidence/p05-palette-warm-ten-pair-2026-12-01.tar.gz)
+
+The startup-inclusive series showed an extra paint burst during some combining
+trials. Separate counter and viewport traces place the sidebar change at the
+session-host readiness timeout. All 14 corresponding reference and updated
+whole-window images matched exactly in the trace comparison. No corpus-specific
+fallback was needed for the warmed series. The diagnostic patch remains isolated.
+[Startup-inclusive trials](evidence/p05-palette-v1-startup-included-2026-12-01.tar.gz)
+[Counter and viewport traces](evidence/p05-palette-causality-trace-2026-12-01.tar.gz)
+
 ## Native Wayland paste under backpressure
 
 Exact Anvil and Forge each passed keyboard and toolbar Paste against a
@@ -686,6 +704,14 @@ Forge passed the default and opt-in native Wayland checks.
 Archive SHA-256 `0cfc587625e11b1bbb8391bf51869c0e969b21d15513bf8f78381dd7a1441f80`.
 [Exact core sources and validation](evidence/gtk-shared-osc52-core-2026-12-01.tar.gz)
 
+Exact Anvil and Forge also passed 45 literal controls each on private X11.
+The native settings checkbox persisted each change and behaved like file reload.
+Two independently owned real PTYs retained their own replies even when the
+querying pane was unfocused. A standalone GTK 4.14.5 stack reproduced the
+second-remap accessibility description omission. Reasserting the property
+after map yielded all four expected generations in the minimal fixture.
+[Native settings, isolation and GTK remap observations](evidence/gtk-native-osc52-x11-2026-12-01.tar.gz)
+
 ## Erase protection and retained Frost row ownership
 
 The exact Frost release now resolves a moved completed-output range by
@@ -714,6 +740,18 @@ combining text byte-for-byte. The two initial copy observers and the
 diagnostic snapshot button attempt are retained with the successful run.
 [GTK native PTY and pixel observations](evidence/gtk-native-protected-reflow-2026-12-01.tar.gz)
 [Aether native clipboard, build and package evidence](evidence/aether-clipboard-reflow-delivery-2026-12-01.tar.gz)
+
+## Grapheme storage and native selection
+
+Six Hosted engine fixtures verified original grapheme bytes, head and tail
+metadata, cursor columns, neighboring cells, retained copy and history selection.
+They covered whole, scalar, bytewise and every two-way input partition.
+The exact Aether release then passed 18 native wire and clipboard observations.
+All 15 selections starting on a wide tail copied its grapheme once and included
+the expected next cell. A distinct painted color at the next cell established
+the native row was ready before selection. The earlier premature clipboard
+readback remains in the archive.
+[Hosted oracle and native Aether observations](evidence/uni002-hosted-and-aether-2026-12-01.tar.gz)
 
 ## E04 complete first cohort
 

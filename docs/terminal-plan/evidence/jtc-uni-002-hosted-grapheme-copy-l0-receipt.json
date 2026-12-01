@@ -1,0 +1,36 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-UNI-002",
+  "execution_id": "JTC-UNI-002.hosted.literal.grapheme.12644b1b",
+  "level": "L0",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "12644b1b42986a00c6ec238ba8e951278b409da1",
+    "lock_sha256": "c9d760cd354c770a603242f56a16c1ced5cb6d5817096d74a1d1edb764982515",
+    "binary_sha256": "20fca18068e289b7c4b8851d2e59f8232fbb14e1a962ae22951112edfbb1405d",
+    "harness_sha256": "c04bdc81ba59a524c1a53e812523907191761acb4530c791eb0defc4e14c8bbd"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "toolchain": "Rust 1.86.0",
+    "unicode": "segmentation 17.0, width 18.0"
+  },
+  "configuration": {
+    "scope": "Shared Hosted engine with explicit grapheme enablement. Six independent public input vectors."
+  },
+  "inputs": {
+    "fixture": "Combining, ZWJ, skin tone, flag, modified ZWJ and emoji variation selector. Whole, scalar boundaries, bytewise and every two-way cut."
+  },
+  "command": "cargo +1.86.0 test --locked --offline -p jterm_engine --test appendix_a_grapheme_copy",
+  "expected": "Immutable frame grapheme head, tails, neighboring ASCII, protocol cursor and copy preserve the specified cells and bytes.",
+  "actual": "All partition vectors passed. Live and archived full copy contained the exact original UTF-8. Direct archive wide-tail-only selection emitted an empty string.",
+  "artifacts": [
+    {
+      "path": "evidence/uni002-hosted-and-aether-2026-12-01.tar.gz",
+      "sha256": "9e126381a8d5e2207c9b39bbaf8cf6d3ee1fc9e6f68c00c1f7bd0724d9d3b390"
+    }
+  ]
+}

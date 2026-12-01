@@ -142,8 +142,12 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Exact engine Unicode copy vectors, native Aether grapheme selection, and Wayland UTF-8 commits in all five products.",
-      "remaining": "Verify the full combining/ZWJ/flag/skin-tone position and copy matrix across renderers."
+      "observed": "Exact Hosted L0 passed six independent grapheme, width and copy vectors under whole, scalar, bytewise and every two-way partition. Exact Aether passed 18 real native clipboard and grid checks and 15 wide-tail pointer selections. A painted suffix gated copy after the PTY acknowledgement.",
+      "remaining": "Complete independent copy and cell-hit verification for the other native renderers and their declared grapheme modes.",
+      "receipts": [
+        "evidence/jtc-uni-002-hosted-grapheme-copy-l0-receipt.json",
+        "evidence/jtc-uni-002-aether-native-grapheme-copy-l2-receipt.json"
+      ]
     },
     {
       "case_id": "JTC-UNI-003",
@@ -277,15 +281,17 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Aether X11 passed default refusal and Ember X11 passed six delayed-selection and authorization cases. Exact rebuilt Anvil and Forge fixed the initial write and empty reply gaps. Each verified 18 initial Wayland controls and 33 same-process controls covering live revoke and grant, detach denial, and two reattachments. All controls verified exact PTY replies and private clipboard bytes.",
-      "remaining": "Exercise the remaining native backend and adapter policy states, confirmation and asynchronous timeout/reconnect closure. A fresh real Wayland input serial followed external clipboard replacement in the live fixture. The second detached placeholder omitted its custom accessibility description even though native denial and generation 5 reattachment were verified.",
+      "observed": "Aether X11 passed default refusal and Ember X11 passed six delayed-selection and authorization cases. Exact rebuilt Anvil and Forge fixed the initial write and empty reply gaps. Each verified 18 initial Wayland controls and 33 same-process controls covering live revoke and grant, detach denial, and two reattachments. All controls verified exact PTY replies and private clipboard bytes. Exact Anvil and Forge also passed 90 private X11 controls with real native settings toggles, persisted config and two separate raw PTYs.",
+      "remaining": "Complete remaining adapter confirmation and asynchronous timeout/reconnect journeys. GTK 4.14.5 reproduces the second detached description omission in an independent window; its remap repair awaits exact product verification.",
       "receipts": [
         "evidence/aether-x11-default-osc52-receipt.json",
         "evidence/ember-native-osc52-receipt.json",
         "evidence/jtc-res-001-anvil-shared-osc52-gap-receipt.json",
         "evidence/jtc-res-001-forge-shared-osc52-gap-receipt.json",
         "evidence/jtc-res-001-anvil-native-osc52-lifecycle-l2-receipt.json",
-        "evidence/jtc-res-001-forge-native-osc52-lifecycle-l2-receipt.json"
+        "evidence/jtc-res-001-forge-native-osc52-lifecycle-l2-receipt.json",
+        "evidence/jtc-res-001-anvil-native-osc52-x11-l2-receipt.json",
+        "evidence/jtc-res-001-forge-native-osc52-x11-l2-receipt.json"
       ]
     },
     {
@@ -342,7 +348,7 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Ten observed E08 runtime rounds and a 30-minute soak covered capacity refusals, borrowed frames, idle wake callbacks and 1,000 create-close cycles. Exact current Anvil and Forge builds passed four calibrated 60-second native-window phases each, including hidden output, latest-frame recovery and graceful exit. An opt-in Anvil production probe observed individual shape and glyph paint calls with pinned primary and CJK fonts. Ten successful Anvil counter processes also recorded 300 shaping/paint phases, with 297 separately measured memory samples and three explicitly unavailable censuses.",
+      "observed": "Ten observed E08 runtime rounds and a 30-minute soak covered capacity refusals, borrowed frames, idle wake callbacks and 1,000 create-close cycles. Exact current Anvil and Forge builds passed four calibrated 60-second native-window phases each, including hidden output, latest-frame recovery and graceful exit. An opt-in Anvil production probe observed individual shape and glyph paint calls with pinned primary and CJK fonts. Ten successful Anvil counter processes also recorded 300 shaping/paint phases, with 297 separately measured memory samples and three explicitly unavailable censuses. The isolated Anvil palette candidate passed ten paired warmed trials and 140 visible palette changes with 48.5–51.1% less observed HarfBuzz shape-thread CPU.",
       "remaining": "Exercise changing-output and simultaneous search/paste pressure through all frontends. Complete GTK wake, graphics and retained cache allocation ledgers."
     },
     {

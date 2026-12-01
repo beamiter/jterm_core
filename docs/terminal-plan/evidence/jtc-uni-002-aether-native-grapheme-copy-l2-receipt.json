@@ -1,0 +1,40 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-UNI-002",
+  "execution_id": "JTC-UNI-002.aether.native-grapheme-copy.a6c118e1",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "12644b1b42986a00c6ec238ba8e951278b409da1",
+    "frontend": "aether",
+    "frontend_commit": "a6c118e1badfc47c8027ec0a337927b22ab3f8df",
+    "lock_sha256": "346ddb67301f71ef037bd452eba794db12c286ecf7aca11a493e20f73981d47c",
+    "binary_sha256": "6da683a2e0196181a509787cd4f09266579fb783b8818a5b8a1097c0dd792c51",
+    "harness_sha256": "7d9d377b492f621f4e4ad409e444c127be4a371601760ca4b227da76f35a2424"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private Xvfb X11",
+    "renderer": "WebKitGTK Canvas",
+    "scale": "1",
+    "font": "18 px monospace (WebKit font fallback)"
+  },
+  "configuration": {
+    "scope": "Real active local pane through native WebKitGTK, 80 columns by 24 rows, no OS desktop clipboard outside the private X server."
+  },
+  "inputs": {
+    "fixture": "Six public graphemes in whole, scalar and byte writes. A unique painted Z background gates selection. Copy action operates on a fresh clipboard sentinel."
+  },
+  "command": "Run the archived WebView driver in a private DBus and Xvfb session against its exact production receipt.",
+  "expected": "Exact cursor positions, original bytes when selecting the full range, and the grapheme head exactly once when the range starts on its tail.",
+  "actual": "All 18 literal write and full selections passed. The 15 wide-tail pointer selections produced the exact grapheme and trailing ASCII. Earlier readback racing the last glyph remains in the archive.",
+  "artifacts": [
+    {
+      "path": "evidence/uni002-hosted-and-aether-2026-12-01.tar.gz",
+      "sha256": "9e126381a8d5e2207c9b39bbaf8cf6d3ee1fc9e6f68c00c1f7bd0724d9d3b390"
+    }
+  ]
+}

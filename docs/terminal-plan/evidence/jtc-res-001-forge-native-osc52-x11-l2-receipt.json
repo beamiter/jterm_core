@@ -1,0 +1,40 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-001",
+  "execution_id": "JTC-RES-001.forge.native-osc52-x11.58b3ed10",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "12644b1b42986a00c6ec238ba8e951278b409da1",
+    "frontend": "forge",
+    "frontend_commit": "58b3ed109e362e8ab73e58beb07582d1277e170f",
+    "lock_sha256": "796471b321a97955b389b79d9bde145bce07e20c3f01cefd40aea7535cb3fdd7",
+    "binary_sha256": "042530732b60bfce678e3d96ccafde79e0a60024cb2e49d37f55e41f860b69e2",
+    "harness_sha256": "d8dcefd365a5accd0d29c9a8c1284dd8fd35b9ddbf944941483fdf133784494a"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private Xvfb X11",
+    "renderer": "GTK TextView",
+    "scale": "1",
+    "font": "JetBrainsMono Nerd Font Mono 12px (configured)"
+  },
+  "configuration": {
+    "scope": "Two real mapped panes, isolated X11 CLIPBOARD, actual native settings and config reload."
+  },
+  "inputs": {
+    "fixture": "45 literal controls across 11 phases and private X11 selection readback. One PTY sends queries while a distinct PTY owns focus."
+  },
+  "command": "Run the archived X11 private clipboard and settings probe against the exact production receipt.",
+  "expected": "Initial denial, grant, revoke, malformed and over-cap filtering, empty queries and two independent raw PTYs.",
+  "actual": "All 45 controls passed per app. Native check box changes persisted and matched config reload. Background and focused panes received only their own replies.",
+  "artifacts": [
+    {
+      "path": "evidence/gtk-native-osc52-x11-2026-12-01.tar.gz",
+      "sha256": "c2dd44ca1765be0d365c60782b6e53431a71143dcb698aa77c1743c8eeaacebf"
+    }
+  ]
+}
