@@ -732,6 +732,23 @@ impl Session {
         pixels: Option<jterm_engine::native_window_ops::NativeWindowPixels>,
         extra_env: &[(&str, &str)],
     ) -> Result<Self, String> {
+        Self::spawn_family_with_environment_in_directory(
+            rows, cols, epoch, integrated, pixels, extra_env, None,
+        )
+    }
+
+    /// Start an ordinary family shell in a caller-owned open directory.
+    /// The descriptor is used only during child setup and never inherited by
+    /// the shell. Terminal profile, HOME and launch-time environment stay intact.
+    pub fn spawn_family_with_environment_in_directory(
+        rows: usize,
+        cols: usize,
+        epoch: NonZeroU64,
+        integrated: bool,
+        pixels: Option<jterm_engine::native_window_ops::NativeWindowPixels>,
+        extra_env: &[(&str, &str)],
+        directory: Option<BorrowedFd<'_>>,
+    ) -> Result<Self, String> {
         let mut terminal = Terminal::with_epoch(rows, cols, epoch)?;
         terminal.enable_device_answers();
         if let Some(pixels) = pixels {
@@ -747,7 +764,11 @@ impl Session {
         };
         environment.extend_from_slice(extra_env);
         let command = Program::interactive(program, &environment)?;
-        Self::spawn_program(terminal, command.spec(rows as u16, cols as u16), None)
+        let mut spec = command.spec(rows as u16, cols as u16);
+        if let Some(directory) = directory {
+            spec.directory = WorkingDirectory::Descriptor(directory);
+        }
+        Self::spawn_program(terminal, spec, None)
     }
 
     /// Start one local PTY using the caller's prepared command and environment.
@@ -3323,5 +3344,64 @@ printf DONE
         s.close().unwrap();
         s.close().unwrap();
         assert!(s.write(b"x").is_err());
+    }
+    #[test]
+    fn family_shell_inherits_pinned_directory_without_changing_home_or_profile() {
+        let root = std::env::temp_dir().join(format!(
+            "jterm-family-cwd-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&root).unwrap();
+        let initial = root.join("initial");
+        let renamed = root.join("renamed");
+        std::fs::create_dir(&initial).unwrap();
+        let directory = std::fs::File::open(&initial).unwrap();
+        std::fs::rename(&initial, &renamed).unwrap();
+        std::fs::create_dir(&initial).unwrap();
+        let mut session = Session::spawn_family_with_environment_in_directory(
+            8,
+            80,
+            NonZeroU64::new(37).unwrap(),
+            false,
+            None,
+            &[("HOME", root.to_str().unwrap())],
+            Some(directory.as_fd()),
+        )
+        .unwrap();
+        assert!(session.child_pid().is_some());
+        assert_eq!(session.terminal().frame().unwrap().stamp().epoch, 37);
+        session.enable_ordered_input();
+        session.submit_input(b"pwd -P > cwd.txt; printf '%s' \"$HOME\" > home.txt; printf '%s' \"$TERM\" > term.txt; exit\n".to_vec()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !session.is_drained() {
+            assert!(Instant::now() < deadline, "family shell did not exit");
+            session.drive().unwrap();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(
+            std::fs::read_to_string(renamed.join("cwd.txt"))
+                .unwrap()
+                .trim(),
+            renamed.to_str().unwrap()
+        );
+        assert_eq!(
+            std::fs::read_to_string(renamed.join("home.txt")).unwrap(),
+            root.to_str().unwrap()
+        );
+        assert_eq!(
+            std::fs::read_to_string(renamed.join("term.txt")).unwrap(),
+            crate::terminal_profile::environment()
+                .iter()
+                .find(|(key, _)| *key == "TERM")
+                .unwrap()
+                .1
+        );
+        assert!(!initial.join("cwd.txt").exists());
+        session.close().unwrap();
+        std::fs::remove_dir_all(root).unwrap();
     }
 }
