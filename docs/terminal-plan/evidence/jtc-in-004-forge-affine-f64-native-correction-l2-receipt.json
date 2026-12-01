@@ -1,0 +1,58 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-004",
+  "level": "L2",
+  "profile": "Hosted",
+  "execution_id": "JTC-IN-004.forge.affine-f64.native.752114af7f26",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "d918dcbea416f2df6d2c2c153a5d089ec0396039",
+    "frontend": "forge",
+    "frontend_commit": "c83becd932629bd91181eacf3843dd85ffa7de74",
+    "lock_sha256": "6d52f8eba10f43cda086bf9c9ecfe672e71428f83a67535e98fa68def1e58308",
+    "harness_sha256": "2a99e09b9b1d0fc64b75942f9fb057adfb19accb7d838736a46050935730e100",
+    "binary_sha256": "b48592422ab4ceb3c0cfe4b95dd960a9c8ff5e3616b6354f31de488e47611726"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private X11 Xvfb 1600x1200x24",
+    "font": "Application defaults, targets independently located by literal RGB marks.",
+    "scale": "Default1x with real foreground PTY/window resize.",
+    "renderer": "GTK Cairo software renderer",
+    "build_image": "sha256:d9fb44bfa3d9ea93b3de8656ae8322bb8d007a182fd9a80f1a74ca30b3499768",
+    "runtime_image": "sha256:5a0731099b1511f04f1e49fe18ab38f9181dce52d44b12b57ba9aa8750dbcc92"
+  },
+  "configuration": {
+    "scope": "Exact corrected private Forge release through fresh installed entry. Uninstrumented and passive provider-observed lanes both execute17 native controls.",
+    "profile_limit": "Host Control-wheel remains reserved for font scaling. Legacy product-local wheel path is excluded by normal release cfg. Forge and other source freezes are unchanged."
+  },
+  "inputs": {
+    "native_controls_per_lane": 17,
+    "lanes": [
+      "uninstrumented",
+      "passive inverse GTK geometry observer"
+    ],
+    "before_source": "82f6dbbba5764e8768b722dfafbca46879daffdb",
+    "before_core": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+    "original_expected_pixel": [
+      32,
+      23
+    ],
+    "window_pixel_displacement": [
+      8,
+      9
+    ],
+    "exact_local_clipboard_hex": "41e4b8ad42"
+  },
+  "command": "Build immutable752114af with exactd918dcbe using recognized locked/offline release helper. Construct/install exact tar and run archived native harness in private X11 once without observer and once with --layout-observer; full source, original commands and raw logs are archived.",
+  "expected": "Pixel press/release and wheel report(32,23) before and after resize. Cell/modifier bits, ordinary wheel, drag, wide-tail hit, stale-generation release retirement, relative pixel deltas, edge clipping and local exact selection/copy preserve their independently expected behavior.",
+  "actual": "Both corrected native lanes passed all17 controls. Absolute pixel coordinates changed from old(32,22) to expected(32,23) without changing expected values. Provider log shows correct integer window input28 while old f32 library output remains slightly below28. Deterministic package and private config lifecycle checks passed.",
+  "artifacts": [
+    {
+      "path": "evidence/forge-affine-pointer-f64-native-correction-2026-12-02.tar.gz",
+      "sha256": "65da321e71333b81cb6de70d76a46ecc5b0a3c504fab86283c35c26c12cdaee0"
+    }
+  ]
+}

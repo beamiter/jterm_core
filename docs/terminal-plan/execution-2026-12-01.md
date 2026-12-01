@@ -2639,3 +2639,11 @@ oracle. The client and server used separate network namespaces
 on the same physical machine.
 [Native Anvil and Forge](evidence/e2e003-gtk-fcitx5-ordinary-ssh-2026-12-02.tar.gz)
 [Native Ember and Frost](evidence/e2e003-winit-fcitx5-ordinary-ssh-2026-12-02.tar.gz)
+
+The exact native Aether `98ee7b79` desktop also passed all six
+ordinary OpenSSH Fcitx5 controls. Its remote foreground PTY
+received one literal `你好` commit, zero preedit and cancellation
+bytes, and the exact direct key and terminal-control sequence.
+All five products have passing software namespace journeys.
+The independent physical-host gate remains open.
+[Exact Aether remote IME receipt](evidence/jtc-e2e-003-aether-native-fcitx-ordinary-ssh-l3-receipt.json)

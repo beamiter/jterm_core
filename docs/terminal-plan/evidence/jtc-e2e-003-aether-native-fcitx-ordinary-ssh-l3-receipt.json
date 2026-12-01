@@ -1,0 +1,51 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-E2E-003",
+  "execution_id": "JTC-E2E-003.aether.98ee7b79.native-fcitx-ordinary-ssh",
+  "level": "L3",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "frontend": "aether",
+    "frontend_commit": "98ee7b79a31dbb4f1895229b6cd0e8632662c485",
+    "core_commit": "4905f35971cfbc01a86afa4c20d85e7d7375e540",
+    "lock_sha256": "1a46c8f062e805669ff20668e3dc66b9c89762a8c20633d8696186d24183799d",
+    "harness_sha256": "0499120645d5476a6aafe60a75084eeaf25a75ee12e2826bddd2b3c50cab8022",
+    "binary_sha256": "9a75234a4e6f032d439335e25010dc884d0e96e24de2d0539eb6b42a3404bc8d"
+  },
+  "environment": {
+    "platform": "Linux x86_64, separate local and server network namespaces",
+    "display_backend": "Private authenticated Xvfb X11",
+    "font": "Product defaults with logged IME popup fallback",
+    "scale": "1.0",
+    "renderer": "Exact native Tauri WebKitGTK and canvas"
+  },
+  "configuration": {
+    "scope": "Aether98ee ordinary local Terminal tab, host WebKitGTK3 im-fcitx frontend4 compatibility to existing Fcitx5 container daemon; remote ordinary OpenSSH independent netns same physical machine",
+    "owner": {
+      "pid": 12,
+      "pgrp": 12,
+      "foreground": 12,
+      "term": "jterm-256color",
+      "tty": "/dev/pts/0",
+      "peer": "172.18.0.1 53436 172.18.0.2 2222",
+      "netns": "net:[4026533577]"
+    },
+    "topology": "Host private authenticated Xvfb + file-backed private DBus, exact WebKit production binary private HOME/XDG. Existing Fcitx5 image network=none; mounts only private root/X11 auth/socket/DBus socket. apparmor=unconfined and pid=host are scoped daemon-container compatibility settings; server independent internal Docker network. CPU28 app,29 daemon,30 sshd. No host installation, no builds, total9MiB before seal."
+  },
+  "inputs": {
+    "checks": 6,
+    "composition": "physical nihao and candidate 1, explicit cancellation, English and terminal control keys"
+  },
+  "command": "Use the archived private DBus, Xvfb, Fcitx5 and real sshd fixture with the exact production binary.",
+  "expected": "Actual native preedit and cancel leave the remote PTY untouched. One candidate commit delivers the exact Chinese text once. Direct keys and terminal replies match the remote wire oracle.",
+  "actual": "All six comparisons matched exact bytes. The focused remote foreground PTY received one UTF-8 你好, no preedit or cancellation bytes, then English and the expected terminal controls. Client and server ran on the same physical machine in different network namespaces.",
+  "artifacts": [
+    {
+      "path": "evidence/e2e003-aether-fcitx5-native-compact-2026-12-02.tar.gz",
+      "sha256": "9f56a1f1865ef72688c4ae0a66ce67500d4500da0982c57ac5bd0629c772bcbe"
+    }
+  ]
+}

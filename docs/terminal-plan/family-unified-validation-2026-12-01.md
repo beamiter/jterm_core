@@ -210,3 +210,12 @@ after pending soft wrap still needs its own correction.
 [Optimized Frost profile and package](evidence/jtc-uni-003-frost-inrow-d918-release-l2-receipt.json)
 [Retained copy after widening](evidence/jtc-uni-003-frost-d918-native-physical-wrap-second-l2-receipt.json)
 [First wrapped head](evidence/jtc-uni-003-frost-d918-native-physical-wrap-first-l2-receipt.json)
+
+Exact optimized Forge `c83becd9` reproduced its portable bundle
+and preserved configuration through private installation, upgrade
+and rollback. Both its installed native lanes passed 17 cases
+with independently fixed expected coordinates. Under the same
+fixture the older frozen package failed two absolute Y cases.
+The precision build returned physical pixel `(32,23)` before
+and after native resize.
+[Installed Forge native correction](evidence/jtc-in-004-forge-affine-f64-native-correction-l2-receipt.json)
