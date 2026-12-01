@@ -1,0 +1,40 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-002",
+  "execution_id": "JTC-RES-002.anvil.x11.osc8-native.99d8dbd0",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "e1dcf8937fc5d8c2ba8f10f13da552ab4808107d",
+    "frontend": "anvil",
+    "frontend_commit": "99d8dbd0a7ddf06b18a395683a2e8c0972a3fc4a",
+    "binary_sha256": "db628749c2195cf94fb9e26d7c753813e18e707d7cadcdbda53aa1a782c75d85",
+    "lock_sha256": "8ceb76eff772a688d7af7c04f60dcf20a4a5361fd15f9f91fe427bac06c3be71",
+    "harness_sha256": "50e3cbd9b28c1e64d6cc6fa11d3cd7839e3d2f82e3d9722f16f60d8bca658086"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private Xvfb X11",
+    "renderer": "GTK Cairo",
+    "font": "Product default monospace",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "Native shared-runtime tab with private GIO HTTPS handler that records literal activation targets."
+  },
+  "inputs": {
+    "fixture": "Real PTY links, X11 clicks, retained history and a long plain URL across soft wraps."
+  },
+  "command": "Run the archived run.sh for anvil and the exact build receipt.",
+  "expected": "Only allowed user-activated links invoke the recorder. Live, retained and wrapped targets retain their literal URI.",
+  "actual": "The unmodified live click and the file URI produced no activation. Valid Ctrl-clicks recorded the exact live, archived and wrapped link targets.",
+  "artifacts": [
+    {
+      "path": "evidence/native-gtk-osc8-activation-x11-2026-12-01.tar.gz",
+      "sha256": "c50ccb3330f3c18fe00c9b351640e279edb698c2c2ecba16c8e5a6bc0161f8e0"
+    }
+  ]
+}

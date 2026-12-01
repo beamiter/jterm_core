@@ -323,10 +323,12 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Engine title/link storage tests and native clipboard/render probes. The exact Aether native GIO opener recorded one valid Ctrl-click. Hover, credentials, file scheme, bidi, C0 control, oversize and overwritten targets never invoked the recorder.",
+      "observed": "Engine title/link storage tests and native clipboard/render probes. The exact Aether native GIO opener recorded one valid Ctrl-click. Hover, credentials, file scheme, bidi, C0 control, oversize and overwritten targets never invoked the recorder. Published Anvil and Forge passed exact native X11 OSC 8 activation in live and retained rows and a plain URL across soft wraps. Unmodified clicks and the file URI never invoked the private handler.",
       "remaining": "Exercise the other native user-activation routes, inbound/outbound title sanitization and resource retention through scrollback eviction and final frame release.",
       "receipts": [
-        "evidence/jtc-res-002-aether-native-hyperlink-policy-l2-receipt.json"
+        "evidence/jtc-res-002-aether-native-hyperlink-policy-l2-receipt.json",
+        "evidence/jtc-res-002-anvil-x11-osc8-native-l2-receipt.json",
+        "evidence/jtc-res-002-forge-x11-osc8-native-l2-receipt.json"
       ]
     },
     {

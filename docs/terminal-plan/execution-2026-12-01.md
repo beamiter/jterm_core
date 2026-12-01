@@ -1136,3 +1136,11 @@ between search steps. The frozen test also keeps the earlier geometry
 attempt, which stopped before reaching the clear operation.
 [Anvil resize receipt](evidence/jtc-hist-002-anvil-x11-history-l2-receipt.json) [Forge resize receipt](evidence/jtc-hist-002-forge-x11-history-l2-receipt.json)
 [Anvil clear receipt](evidence/jtc-hist-004-anvil-x11-history-l2-receipt.json) [Forge clear receipt](evidence/jtc-hist-004-forge-x11-history-l2-receipt.json)
+
+## Native GTK OSC 8 activation on X11
+
+The published Anvil and Forge shared terminals opened the exact allowed
+OSC 8 target from a live row and again from retained history. Both also
+opened a plain URL spanning soft wraps. The unmodified click and the
+file URI left the isolated HTTPS recorder empty.
+[Anvil link receipt](evidence/jtc-res-002-anvil-x11-osc8-native-l2-receipt.json) [Forge link receipt](evidence/jtc-res-002-forge-x11-osc8-native-l2-receipt.json)
