@@ -999,7 +999,18 @@ a missing outcome and a mismatched feedback object.
 
 The software compositor reported `CLOCK_MONOTONIC`, an output object,
 zero hardware flags and no refresh duration. The test runs exercise a GTK
-drawing area. Product VT stamps, active display refresh cohorts and optical
-timing remain open. A fresh read-only DRM audit found all four CRTC modes
-inactive and both connected outputs disabled.
+drawing area. A fresh read-only DRM audit found all four CRTC modes inactive
+and both connected outputs disabled. Active display refresh cohorts and
+optical timing remain open.
 [Probe source, submitted pixels and original protocol records](evidence/e03-gtk-wayland-buffer-feedback-2026-12-01.tar.gz)
+
+The exact published Forge `17622daa` binary then rendered three unique
+SGR background markers written by its own foreground PTY. The compositor
+observer decoded all three markers from the attached shared-memory buffers
+and matched them to three actual `presented` receipts. The last marker also
+matched Forge's VT stamp `(1, 3, 7)`, GDK frame `18`, buffer `44` and commit
+`9` on surface `9`. Forge accounted for all 1,461 fixture bytes and closed
+normally. Replay verified the build digest and rejected mutated pixels,
+frame counters, timestamps and feedback IDs. This fixture writes controlled
+VT output. The full input-driven product cohort remains open.
+[Exact Forge source and binary identity, real PTY and compositor records](evidence/e03-forge-vt-buffer-feedback-2026-12-01.tar.gz)
