@@ -2760,3 +2760,39 @@ deletion. The foreground producer continued changing terminal
 text while the image operations ran.
 [Exact Anvil texture witness](evidence/jtc-res-006-anvil-precision-native-texture-lifetime-l2-receipt.json)
 [Exact Forge texture witness](evidence/jtc-res-006-forge-precision-native-texture-lifetime-l2-receipt.json)
+
+## Installed GTK pointer releases
+
+Anvil `72a5d325` and Forge `8731b844` pin core `f9594dbe`.
+The installed executables each passed 17 native observed
+controls. The absolute SGR pixel and wheel coordinates matched
+the independent GTK geometry before and after a real resize.
+The two packages reproduced independently and passed private
+installation, upgrade and rollback. Their SHA-256 digests
+are `e7ddfec23624977064fe6814c9f569dabd658b199ff74b43f469fa60f622f04a`
+and `4bb8e2535ba866069cffa85664dbcb2409bb580a2e45bd3d3e81df7491a7d2dd`,
+respectively.
+[Exact installed mouse bytes and release packages](evidence/in004-native-gtk-affine-release-2026-12-02.tar.gz)
+
+Default Frost `065890b5` also extended a real held native
+selection while its original PTY admitted and parsed 12
+additional rows. The painted anchor remained current, and
+native PRIMARY and CLIPBOARD returned the exact row text.
+[Frost selection chronology and clipboard proof](evidence/in004-frost-native-held-drag-2026-12-02.tar.gz)
+
+## Delayed GTK IME callback and font geometry
+
+Exact Anvil and Forge each changed their active font metrics
+after switching from an actual Fcitx5 preedit in A to B. The
+rectangle passed to GTK matched the independent cursor
+geometry within the one-device-pixel tolerance, with zero
+observed error. A deliberately delayed native GTK signal
+reached the original connected commit handler after the
+switch and again after A retired. The old text reached none
+of the three PTYs. Fresh input reached B and the new C owner.
+[Exact GTK rectangle and stale callback receipts](evidence/in003-gtk-held-native-callback-2026-12-02.tar.gz)
+
+The released Frost X11 test changed font size from 24 to 18
+during native B preedit. The drawn caret stayed within the
+predeclared one-pixel tolerance against its PTY marker.
+[Frost native font and drawing controls](evidence/in003-frost-native-font-change-2026-12-02.tar.gz)
