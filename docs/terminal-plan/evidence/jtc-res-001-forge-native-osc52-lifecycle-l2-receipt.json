@@ -1,0 +1,40 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-001",
+  "execution_id": "JTC-RES-001.forge.native-osc52-lifecycle.58b3ed10",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "12644b1b42986a00c6ec238ba8e951278b409da1",
+    "frontend": "forge",
+    "frontend_commit": "58b3ed109e362e8ab73e58beb07582d1277e170f",
+    "lock_sha256": "796471b321a97955b389b79d9bde145bce07e20c3f01cefd40aea7535cb3fdd7",
+    "binary_sha256": "042530732b60bfce678e3d96ccafde79e0a60024cb2e49d37f55e41f860b69e2",
+    "harness_sha256": "e5dd4e951fbd1b81b78aebb52f9ee2e194db8926b5ccefed8e00ef0e47865252"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private Wayland Sway",
+    "renderer": "GTK TextView",
+    "font": "fixture default monospace",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "ordinary shared pane, live file reload and two attachment transitions, private clipboard, fresh Wayland input serial"
+  },
+  "inputs": {
+    "fixture": "Archived controls contain exact BEL and ST queries, valid opt-in writes, invalid controls and selections."
+  },
+  "command": "Run the archived strict initial and live drivers against the verified release binary on the private Wayland seat.",
+  "expected": "Default writes deny, opt-in writes update selection, reads return only an empty legacy response, and reload or detaching retires stale authorization.",
+  "actual": "Eighteen initial checks and 33 lifecycle checks passed. One raw child and PTY survived both detach cycles. Revoked and detached writes left the private selection unchanged. Generation 5 accepted writes after reattachment. The second detached accessible description was empty.",
+  "artifacts": [
+    {
+      "path": "evidence/gtk-native-osc52-lifecycle-2026-12-01.tar.gz",
+      "sha256": "4a7d8dc009545ff65ebeb833e05cce8746a185bae65771ca28f988fc5781b425"
+    }
+  ]
+}

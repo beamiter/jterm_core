@@ -12,10 +12,11 @@ on:
       - 'crates/jterm_gtk_view/tests/wayland_pointer.c'
       - 'crates/jterm_gtk_view/tests/wayland_keyboard.c'
       - 'crates/jterm_gtk_view/tests/keyboard_protocol.py'
+      - 'crates/jterm_gtk_view/tests/osc52_policy.py'
       - 'crates/jterm_gtk_view/tests/paste_pressure.py'
       - 'crates/jterm_gtk_view/tests/test_keyboard_protocol.py'
       - 'crates/jterm_gtk_view/tests/build-wayland-fixtures.sh'
-      - 'docs/terminal-plan/family-candidate-byte-stream-2026-12-01.json'
+      - 'docs/terminal-plan/family-candidate-clipboard-reflow-2026-12-01.json'
 
 permissions:
   contents: read
@@ -44,7 +45,7 @@ jobs:
           import os
           import re
           from pathlib import Path
-          record = json.loads(Path("docs/terminal-plan/family-candidate-byte-stream-2026-12-01.json").read_text())
+          record = json.loads(Path("docs/terminal-plan/family-candidate-clipboard-reflow-2026-12-01.json").read_text())
           revision = record["repositories"][os.environ["APP"]]["commit"]
           assert re.fullmatch(r"[0-9a-f]{40}", revision), revision
           print(f"revision={revision}")
@@ -97,6 +98,8 @@ jobs:
           in_native_wayland ordinary --ordinary-pane --shared-runtime --fullscreen-apps
           in_native_wayland scale-2 --ordinary-pane --shared-runtime --scale 2
           in_native_wayland vim9 --vim9 native
+          in_native_wayland osc52-default --ordinary-pane --shared-runtime --osc52-policy --osc52-expect-supported
+          in_native_wayland osc52-opt-in --ordinary-pane --shared-runtime --osc52-policy --osc52-expect-supported --osc52-write-opt-in
           for entry in keyboard toolbar; do
             in_native_wayland "paste-pressure-$entry" --ordinary-pane --shared-runtime --paste-pressure --paste-entry "$entry"
           done
@@ -113,6 +116,9 @@ jobs:
           path: |
             ${{ runner.temp }}/wayland/**/*.log
             ${{ runner.temp }}/wayland/**/keyboard-protocol/*.json
+            ${{ runner.temp }}/wayland/**/osc52-result.json
+            ${{ runner.temp }}/wayland/**/osc52-*/*.json
+            ${{ runner.temp }}/wayland/**/osc52-*/*.bin
             ${{ runner.temp }}/wayland/**/paste-pressure-result.json
             ${{ runner.temp }}/wayland/**/paste-pressure-*/*.json
             ${{ runner.temp }}/wayland/**/paste-pressure-*/*.bin

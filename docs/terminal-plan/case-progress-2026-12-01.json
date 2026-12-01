@@ -277,13 +277,15 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Aether X11 passed default OSC 52 refusal. Two exact Ember releases independently passed six native X11 authorization and delayed-selection cases, including close while a query is pending and no callback bytes in a pre-existing peer. Exact Anvil and Forge native shared panes each showed the same omission: valid OSC52 SET was ignored even with the existing write opt-in and BEL/ST queries omitted the legacy empty response. All 24 literal observations retained private clipboard data and following DSR continuity. The shared core now has strict opt-in write delivery and independent empty replies, with a real PTY test and attachment, visibility and policy-revision fencing.",
-      "remaining": "Exact rebuilt Anvil and Forge initial default and opt-in Wayland checks passed. Complete the same-process policy revocation, reattach, selection ownership and other requested native scopes.",
+      "observed": "Aether X11 passed default refusal and Ember X11 passed six delayed-selection and authorization cases. Exact rebuilt Anvil and Forge fixed the initial write and empty reply gaps. Each verified 18 initial Wayland controls and 33 same-process controls covering live revoke and grant, detach denial, and two reattachments. All controls verified exact PTY replies and private clipboard bytes.",
+      "remaining": "Exercise the remaining native backend and adapter policy states, confirmation and asynchronous timeout/reconnect closure. A fresh real Wayland input serial followed external clipboard replacement in the live fixture. The second detached placeholder omitted its custom accessibility description even though native denial and generation 5 reattachment were verified.",
       "receipts": [
         "evidence/aether-x11-default-osc52-receipt.json",
         "evidence/ember-native-osc52-receipt.json",
         "evidence/jtc-res-001-anvil-shared-osc52-gap-receipt.json",
-        "evidence/jtc-res-001-forge-shared-osc52-gap-receipt.json"
+        "evidence/jtc-res-001-forge-shared-osc52-gap-receipt.json",
+        "evidence/jtc-res-001-anvil-native-osc52-lifecycle-l2-receipt.json",
+        "evidence/jtc-res-001-forge-native-osc52-lifecycle-l2-receipt.json"
       ]
     },
     {
@@ -390,7 +392,7 @@
   ],
   "follow_up_core": "1637f7761970fce2f066150853e44db6ee2a6629",
   "follow_up_evidence_index": "family-vim-scroll-validation-2026-12-01.md",
-  "latest_core": "b7154e35ee5b35ee79d29e214ce9cc7e7d67617a",
-  "latest_products": "family-candidate-frost-line-origin-2026-12-01.json",
-  "latest_evidence_index": "family-frost-line-origin-validation-2026-12-01.md"
+  "latest_core": "12644b1b42986a00c6ec238ba8e951278b409da1",
+  "latest_products": "family-candidate-clipboard-reflow-2026-12-01.json",
+  "latest_evidence_index": "family-clipboard-reflow-validation-2026-12-01.md"
 }
