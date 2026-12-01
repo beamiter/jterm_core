@@ -1,0 +1,38 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-004",
+  "execution_id": "JTC-IN-004.aether.50dfe536.pointer-components",
+  "level": "L0",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "frontend": "aether",
+    "frontend_commit": "50dfe536327d33c139ca9aacdcfcf9190c0f7691",
+    "core_commit": "d918dcbea416f2df6d2c2c153a5d089ec0396039",
+    "lock_sha256": "812adcba93aba3090e7500d5749c5ebed1f4b55bf675e9c1143cda6b453757e7",
+    "harness_sha256": "18e4b367a47b5a2d4be6daaeaba6ac73f4ea4d1ec690acf0a84a5d380e9c8b61",
+    "binary_sha256": "93956de2e59480474a7b46571da1651180b1a050cdf32641ebec4ce6e478e068"
+  },
+  "environment": {
+    "platform": "Linux x86_64 JavaScript component tests",
+    "node": "v22.23.1"
+  },
+  "configuration": {
+    "scope": "Exact current production owner and pointer modules exercised using synthetic DOM events and fixed geometry."
+  },
+  "inputs": {
+    "component_tests": 33,
+    "queued_wheel_limit": 64
+  },
+  "command": "node --test tests/terminal-mouse.test.js tests/terminal-selection.test.js",
+  "expected": "Matching owner and visible geometry gate mouse pulses, CSS pixel mapping, captured release and local override. Only bounded complete wheel pulses enter the queue.",
+  "actual": "All 33 tests passed. Captured release can clamp to current geometry and never reuses a retired attachment. Absolute and relative pointer mapping, geometry-only scale changes, stale queue fences, ordered wheel pulses and local selection controls passed.",
+  "artifacts": [
+    {
+      "path": "evidence/in004-aether-precision-pointer-components-2026-12-02.log.gz",
+      "sha256": "91afc48a8c6c1c094b1fe1f89039c48809f03b8c6b70e25d76ac8f81ec252762"
+    }
+  ]
+}

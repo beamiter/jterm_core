@@ -2815,3 +2815,43 @@ named component limits and their input and eviction controls.
 [Aether renderer cache](evidence/jtc-res-006-aether-controlled-client-cache-bounds-l0-receipt.json)
 [Ember cache and image admission](evidence/jtc-res-006-ember-controlled-client-cache-bounds-l0-receipt.json)
 [Frost projection work](evidence/jtc-res-006-frost-controlled-client-cache-bounds-l0-receipt.json)
+
+## Captured-output scheduler and Aether pointer components
+
+Runtime `c2b74c5` passed all 121 session-actor library tests.
+A deterministic control demonstrated a pending query reply being
+overtaken by the quit bytes, then verified the corrected order when
+the captured output extent was applied and its response published.
+A reader waiting on a full channel contributes to that fixed extent.
+Future output, cancellation and close passed separate controls.
+Ember's frontend cohort and the native quit test remain separate.
+[Exact runtime component logs](evidence/p07-ember-captured-output-runtime-component-2026-12-02.log.gz)
+
+Exact Aether precision pointer and selection modules passed all 33
+component tests, including capture across an edge, stale attachment
+and scale rejection, and the 64-pulse wheel admission budget.
+[Aether current component receipt](evidence/jtc-in-004-aether-precision-pointer-components-l0-receipt.json)
+
+## Staged GTK mixed conceal baseline
+
+The fixed-mask GTK prototype `782de686` reproduced its high
+preparation cost on 32×240 alternating conceal cells. For five
+fresh Cairo samples the median total was 244.057 ms, with
+241.226 ms in extraction. A separate native tag-range scan
+measured 80.383 ms for 3,840 spans. The measurements belong to
+the staged complete-mask path. The original pixel controls
+remain the independent reference for any extraction optimization.
+[Exact staged Cairo executable, source and raw timing](evidence/gtk-staged-conceal-32x240-baseline-2026-12-02.tar.gz)
+
+## Aether attachment-generation IME and caret
+
+Exact installed Aether `50dfe536` recovered the same real PTY
+from attachment generation 1 to 2. The old input method's
+actual delayed commit reached WebKit and was canceled before
+DOM delivery. The obsolete backend owner was also rejected in
+an independent request. The current owner committed fresh native
+Chinese plus a physical key, and the PTY byte comparison passed.
+The fresh caret matched the predeclared logical tolerance at
+1.5× in the private software compositor. The delayed DOM-handler
+path and the physical display scope remain open.
+[Exact Aether recovery, native IME and caret receipt](evidence/jtc-in-003-aether-attachment-caret-l2-receipt.json)

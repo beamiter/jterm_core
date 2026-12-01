@@ -1,0 +1,52 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-003",
+  "execution_id": "JTC-IN-003.aether.native-attachment-caret.50dfe536",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "d918dcbea416f2df6d2c2c153a5d089ec0396039",
+    "frontend": "aether",
+    "frontend_commit": "50dfe536327d33c139ca9aacdcfcf9190c0f7691",
+    "lock_sha256": "812adcba93aba3090e7500d5749c5ebed1f4b55bf675e9c1143cda6b453757e7",
+    "harness_sha256": "2460873b3ffea5d24427e2e776ca22061f40d01c4cc3ace70105ca3552b1d872",
+    "binary_sha256": "94dfc325dca2e5229d37f20f4f635f77e813f2cdd955d8e542d82c2958162886"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private native software Wayland Sway headless",
+    "renderer": "WebKitGTK software canvas",
+    "font": "Fixture monospace",
+    "scale": "Sway1 to1.5, WebKit devicePixelRatio1 to2"
+  },
+  "configuration": {
+    "scope": "Real native preedit/commit in a private software Wayland compositor, same PTY across attachment generation, stale backend owner refusal, fresh current owner commit and scaled native caret.",
+    "measurement_domain": "Sway headless output scale1 to1.5, WebKit devicePixelRatio1 to2. Logical surface/DOM caret geometry is measured. Physical output validation remains pending.",
+    "gap": "The delayed native commit reached Wayland WebKit but generated no DOM commit/input event after cancellation. Application-only handling of a late DOM callback remains unobserved.",
+    "recovery_trigger": "Public Recover output button.click handler with IME DOM focus retained; backend response supplies actual new generation.",
+    "logical_caret_tolerance": {
+      "x": 24,
+      "y": 6
+    }
+  },
+  "inputs": {
+    "preedit": "ni",
+    "commits": "\u4f60",
+    "old_owner": "same session/epoch generation1",
+    "new_owner": "same session/epoch generation2",
+    "stale_backend_text": "OLD-ATTACHMENT",
+    "physical_key": "z"
+  },
+  "command": "dbus-run-session -- /usr/bin/python3 -B archived-harness/test-wayland-ime.py <exact normalized installed Aether binary> --output <fresh private directory> --ime-client <recorded native input-method client>",
+  "expected": "Recovery revokes the old composition and backend input owner while preserving the actual PTY. Delayed old native commit adds no bytes; old owner request is rejected. Fresh current owner receives exact commit and key with a valid scaled native caret.",
+  "actual": "Generation advanced1 to2 on the same session/epoch and actual cat PTY. Delayed native commit was observed at Wayland but generated no DOM event or text request and raw bytes stayed at initial\u4f60. Direct old owner text was rejected as stale terminal attachment. Fresh scaled composition text_shell request carried owner generation2. Raw commit plus physical key produced exactly\u4f60\u4f60z. Native caret matched current software geometry at1.5 compositor scale/devicePixelRatio2. Owned foreground child was reaped on close.",
+  "artifacts": [
+    {
+      "path": "evidence/aether-native-attachment-generation-caret-2026-12-02.tar.gz",
+      "sha256": "01ad13d552955453cc56de01e1d89e56b50e7afcf6ae0c64bc34897daddb5c4c"
+    }
+  ]
+}
