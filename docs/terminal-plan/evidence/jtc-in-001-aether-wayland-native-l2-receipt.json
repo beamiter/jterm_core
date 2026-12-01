@@ -1,0 +1,40 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-001",
+  "execution_id": "JTC-IN-001.aether.wayland.native.3a6c37ef.device-settled",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "5e8ccc642516810c90622a7f793af10a5d0a3537",
+    "frontend": "aether",
+    "frontend_commit": "3a6c37ef5edd459c4aa97ee4d6500535d8142b6d",
+    "binary_sha256": "e9d4dda31dae3dfc9abb48d3a7fff62f737764da28a21677b5dbda1a3a79c3b2",
+    "lock_sha256": "bcd135f31511cb1118d7b012e71f4bb988628e278c62be4e4df9bac1f075b334",
+    "harness_sha256": "9a451d8260847f4e723f8c89271dc676c2fee5ebd1b3352aa820b9c9083b6fe2"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private Sway Wayland compositor",
+    "renderer": "Native WebKitGTK canvas",
+    "font": "Product default monospace",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "Native local Channel shell, real foreground PTY and private virtual keyboard. The physical keymap helper keeps its device present for 250 ms after release."
+  },
+  "inputs": {
+    "fixture": "Sixteen literal native negotiation, stack, held-key, associated-text, alternate-screen and RIS cases."
+  },
+  "command": "Replay settled/run.sh with the archived sources and exact build receipt.",
+  "expected": "Match all keyboard responses and delivered bytes, including one associated text event and the paired shift-alternate release.",
+  "actual": "All sixteen passed. The held key generated 16 repeats. The original immediate-disconnect fixture missed a Shift-A release in one run, and a traced repeat with that helper passed.",
+  "artifacts": [
+    {
+      "path": "evidence/jtc-in-001-aether-wayland-native-2026-12-01.tar.gz",
+      "sha256": "b8540393447534972a04fd6186b0b6c4f0c9dc1716f3b66c4e3b82811d0c0ad7"
+    }
+  ]
+}

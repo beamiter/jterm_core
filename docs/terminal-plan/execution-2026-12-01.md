@@ -1112,3 +1112,11 @@ and used the local Channel attachment. The test verified physical Shift and
 the associated text independently and closed the owned shell after the final
 mode reset.
 [Aether X11 receipt](evidence/jtc-in-001-aether-x11-native-l2-receipt.json)
+
+The same Aether executable passed all 16 on private Wayland. The first
+virtual-keyboard run omitted the Shift-A release at the PTY. A traced run
+with the original helper passed and showed a trusted WebKit `keyup` followed
+by a blur as the device disconnected. A second passing run kept the virtual
+device present for 250 ms after release. Both passing runs and the original
+failure retain their individual input and output records.
+[Aether Wayland receipt and original fixture outcomes](evidence/jtc-in-001-aether-wayland-native-l2-receipt.json)
