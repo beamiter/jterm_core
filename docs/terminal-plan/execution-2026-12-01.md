@@ -3312,6 +3312,20 @@ image visible. The second cleared it. Marked texture counts
 followed the two real lifetimes and returned to zero.
 [Matched Forge PTY, pixels and passive texture receipts](evidence/jtc-res-006-forge-two-visible-native-pty-textures-l2-receipt.json)
 
+Exact installed Aether `db476db` used the ordinary local Channel
+for a real foreground PTY image upload and delete. Both actions
+returned their literal ACK and cursor reply. The WebView Canvas
+showed 36,864 exact red pixels and then zero after delete.
+
+The separate exact source run passed 84 cache and frame tests.
+The current frontend bounds the shared offscreen raster cache by
+32 MiB and 64 entries. The native upload and delete fixture
+observes its user-visible output. Its live cache ownership needs
+the diagnostic snapshot and scene controls documented in the
+component record.
+[Exact real PTY and Canvas image controls](evidence/jtc-res-006-aether-db476-normal-image-functional-l2-receipt.json)
+[Exact cache source, component tests and remaining measurement seam](evidence/jtc-res-006-aether-db476-cache-source-l0-receipt.json)
+
 ## Released Aether IME geometry and Winit native ownership
 
 Aether `73c53b36` updated the actual GTK3 cursor rectangle

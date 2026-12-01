@@ -1,0 +1,45 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-006",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "frontend": "aether",
+    "frontend_commit": "db476db80de923bd3cee6b2e43fb0e517c15f5f1",
+    "core_commit": "4905f35971cfbc01a86afa4c20d85e7d7375e540",
+    "lock_sha256": "fd8e021f01df5e666251eab5236054817fad2b946ebe66b41f5ad63701d437d1",
+    "harness_sha256": "7cc20f6619fe3d4794302aeac1a006b07d4b8c7552c11705c1d1c5d7a3391053",
+    "binary_sha256": "2cdc3fb3061052eaad412c7261b0e75c2d7e0287b1cb069585e119b96d43826a"
+  },
+  "execution_id": "JTC-RES-006.aether.db476db8.normal-pty-image-functional",
+  "level": "L2",
+  "environment": {
+    "display_backend": "Private authenticated Xvfb1920x1200x24, native WebKitGTK;127.0.0.1onlyWebDriver",
+    "font": "Default18px monospace/24px line height",
+    "scale": "1",
+    "renderer": "WebKit Canvas2D software graphics"
+  },
+  "configuration": {
+    "scope": "FunctionalL2 normal UI local Channel and actual visible WebView Canvas ImageData/PNG/hit-test under private Xvfb. Not an external compositor scanout or cache allocation measurement.",
+    "limitations": "Private raster Map and retainedBytes remain unobserved; no native cache entries, evictions, memory/RSS or residency inferred."
+  },
+  "inputs": {
+    "normal_uploads": 1,
+    "normal_deletes": 1,
+    "source_rgba_dimensions": [
+      64,
+      64
+    ]
+  },
+  "command": "Existing normal-PTY raster fixture adapted to exact installed db476; normal UI open/resize/send/close; read-only Canvas ImageData and hit-test.",
+  "expected": "Exact real-PTY ACK+CPR, expected visible image then cleared pixels on actual Channel route.",
+  "actual": "Real foreground PTY returned exact i=101OK plus CPR3;5 for upload and delete. Actual visible WebView canvas had36864 exact opaque red pixels then0; transport=channel and visible hit-test true both times. Main executable identity checked live. FunctionalL2 only; no cache census or full RES-006 closure.",
+  "artifacts": [
+    {
+      "path": "evidence/res006-aether-db476-normal-image-functional-l2-2026-12-02.tar.gz",
+      "sha256": "d420379bb8aee9e854b5c83cb7428ccda581d09993fc8c407e8d3f2cfc014608"
+    }
+  ]
+}

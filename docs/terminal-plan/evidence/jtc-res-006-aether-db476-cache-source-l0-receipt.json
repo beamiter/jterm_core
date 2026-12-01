@@ -1,0 +1,36 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-006",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "frontend": "aether",
+    "frontend_commit": "db476db80de923bd3cee6b2e43fb0e517c15f5f1",
+    "core_commit": "4905f35971cfbc01a86afa4c20d85e7d7375e540",
+    "lock_sha256": "fd8e021f01df5e666251eab5236054817fad2b946ebe66b41f5ad63701d437d1",
+    "harness_sha256": "2330d95b58922ac0823cd1a44ad1ca9b3068337c845084959e20965611fab4fb",
+    "binary_sha256": "93956de2e59480474a7b46571da1651180b1a050cdf32641ebec4ce6e478e068"
+  },
+  "execution_id": "JTC-RES-006.aether.db476db8.cache-source-components",
+  "level": "L0",
+  "environment": {
+    "platform": "Linux Nodev22.23.1"
+  },
+  "configuration": {
+    "scope": "Exact source component checks and remaining native cache seam proposal; no native semantic census"
+  },
+  "inputs": {
+    "selected_tests": 84
+  },
+  "command": "node --test tests/raster-canvas-cache.test.js tests/frames-v4.test.js tests/frames.test.js",
+  "expected": "Existing cache/decoder/paint invariants pass on exact source; private native measurement gaps remain explicit.",
+  "actual": "84selected checks passed. Raster cache/decoder/palette/truecolor/band module hashes match earlier50dfe; current frames.js carries font revision logic. Installed frontend bundle hashes match exact db476 source. Private32MiB/64-entry cache has no public semantic snapshot. Proposed bounded read-only seam and normal scene oracles recorded; no native cache-count/byte claim.",
+  "artifacts": [
+    {
+      "path": "evidence/res006-aether-db476-cache-source-l0-2026-12-02.tar.gz",
+      "sha256": "dd44384f52322890a4e1343a9afb50899622a88ed0f163d49baf91989eade1aa"
+    }
+  ]
+}
