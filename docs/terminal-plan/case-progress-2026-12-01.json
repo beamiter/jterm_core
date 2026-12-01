@@ -550,7 +550,7 @@
   ],
   "follow_up_core": "1637f7761970fce2f066150853e44db6ee2a6629",
   "follow_up_evidence_index": "family-vim-scroll-validation-2026-12-01.md",
-  "latest_core": "5e8ccc642516810c90622a7f793af10a5d0a3537",
-  "latest_products": "family-candidate-provider-sync-2026-12-01.json",
-  "latest_evidence_index": "family-provider-sync-validation-2026-12-01.md"
+  "latest_core": "a4873dd0d5b35095199b6a5566eac4a90a3d14fd",
+  "latest_products": "family-published-2026-12-02.json",
+  "latest_evidence_index": "execution-2026-12-01.md"
 }
