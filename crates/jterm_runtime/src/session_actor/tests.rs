@@ -1259,6 +1259,53 @@ fn captured_output_extent_includes_blocked_send_and_excludes_future_output() {
 }
 
 #[test]
+fn captured_output_extent_preserves_the_reply_receiver_through_slicing() {
+    let (mut actor, events, _stop) = extent_fixture(2);
+    let mut source = OutputSource::default();
+    let owner = ReplyOwner {
+        source: source.epoch().unwrap(),
+        epoch: 7,
+    };
+    assert!(events.send(SessionEvent::Output(source.coalesced_owned(
+        b"QUERY".to_vec(),
+        Some(Instant::now()),
+        Some(owner),
+    ))));
+    let extent = actor.capture_output_extent().unwrap();
+    assert_eq!(extent.remaining(), Some(5));
+    assert!(events.send(extent_output(b"FUTURE")));
+
+    let mut observed = Vec::new();
+    for budget in [2, 3] {
+        actor.poll_output(
+            budget,
+            || true,
+            |data, _| {
+                for fragment in data.fragments() {
+                    let origin = fragment.origin.expect("owned query retains its origin");
+                    observed.push((fragment.bytes.to_vec(), fragment.offset, origin.reply_owner));
+                }
+            },
+        );
+    }
+    assert_eq!(observed, [(b"QU".to_vec(), 0, Some(owner)), (b"ERY".to_vec(), 2, Some(owner))]);
+    assert_eq!(extent.remaining(), Some(0));
+    assert!(actor.has_pending_output());
+
+    actor.write_response_owned(owner, b"REPLY".to_vec()).unwrap();
+    actor.write(b"QUIT").unwrap();
+    let queue = &actor.write_tx.queue;
+    let reply = queue.take().unwrap();
+    assert_eq!(reply.reply_owner, Some(owner));
+    assert_eq!(&*reply.bytes, b"REPLY");
+    queue.finish(&reply);
+    let key = queue.take().unwrap();
+    assert_eq!(key.reply_owner, None);
+    assert_eq!(&*key.bytes, b"QUIT");
+    queue.finish(&key);
+}
+
+#[test]
 fn cancelled_output_publication_retires_extent_and_input_durably() {
     let (mut actor, events, stop) = extent_fixture(1);
     assert!(events.send(extent_output(b"Q")));
