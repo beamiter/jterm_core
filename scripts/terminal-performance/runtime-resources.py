@@ -90,7 +90,11 @@ def validate_samples(path, seconds, lifecycle, soak_seconds, soak_only):
                 baseline_probe_threads=baseline_threads, baseline_probe_fds=baseline_fds)
 
 
-def reuse_execution(previous_path, source, protocol):
+def reuse_execution(previous_path, source, protocol, ancestors=None):
+    previous_path = previous_path.resolve()
+    ancestors = set() if ancestors is None else ancestors
+    if previous_path in ancestors:
+        raise ValueError('resource resume reports form a cycle')
     previous = json.loads(previous_path.read_text())
     identity = HELPERS['source_identity'](source)
     recorded = previous['source']
@@ -103,6 +107,11 @@ def reuse_execution(previous_path, source, protocol):
     if any(protocol[key] != previous['protocol'][key] for key in keys):
         raise ValueError('resumed resource protocol differs from the previous execution')
     completed = []
+    if earlier := previous.get('resumed_from'):
+        earlier_path = Path(earlier['report']).resolve()
+        if sha256(earlier_path) != earlier['report_sha256']:
+            raise ValueError('earlier linked resume report changed')
+        _, _, completed = reuse_execution(earlier_path, source, protocol, ancestors | {previous_path})
     for trial in previous['trials']:
         if trial['status'] != 'passed':
             continue

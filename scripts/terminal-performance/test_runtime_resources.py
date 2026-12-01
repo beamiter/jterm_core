@@ -119,6 +119,19 @@ class ResourceReceiptTests(unittest.TestCase):
             binary.write_bytes(b'changed executable')
             with self.assertRaisesRegex(ValueError, 'binary differs'):
                 MODULE['reuse_execution'](previous, self.path.parent, protocol)
+            binary.write_bytes(b'exact binary')
+            resumed = self.path.parent / 'resumed.json'
+            resumed.write_text(json.dumps(dict(source=receipt['source'], protocol=protocol, trials=[],
+                                                resumed_from=dict(report=str(previous),
+                                                                  report_sha256=MODULE['sha256'](previous)))))
+            _, _, carried = MODULE['reuse_execution'](resumed, self.path.parent, protocol)
+            self.assertEqual(len(carried), 1)
+            receipt['trials'][0]['exit_code'] = 143
+            previous.write_text(json.dumps(receipt))
+            with self.assertRaisesRegex(ValueError, 'observed successful exit'):
+                MODULE['reuse_execution'](previous, self.path.parent, protocol)
+            with self.assertRaisesRegex(ValueError, 'linked resume report changed'):
+                MODULE['reuse_execution'](resumed, self.path.parent, protocol)
 
 
 if __name__ == '__main__':
