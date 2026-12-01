@@ -1,0 +1,54 @@
+# December 1 terminal plan execution
+
+The shared release candidate is `b6838ae6baeb93700ba21f58455ef8c813328ec0`. The [family candidate manifest](family-candidate-2026-12-01.json) names all six Git commits and seven production lock graphs. Its source check compares committed manifests and lockfile digests against those identities.
+
+```sh
+python3 scripts/terminal-family-release.py --require-common-core \
+  --verify docs/terminal-plan/family-candidate-2026-12-01.json
+```
+
+The candidate manifest describes source and dependencies. Native, package and publication receipts retain their own verdicts.
+
+## Shared implementation
+
+| Core milestone | Evidence |
+| --- | --- |
+| `a0b9e231` | Verified 14 capability families, 30 Appendix A cases, five production routes, exact source anchors and lockfiles. |
+| `f70e5818` | Tested bracketed paste marker repair at every write offset. The real PTY returned the correct exit code and tail after an interrupted paste. The compiled terminfo gate compared the source, runtime entry and application-visible capability. |
+| `d171b133` | Verified history search replacement in GTK under Xvfb. Additional engine coverage invalidates cached matches after clear and eviction. |
+| `df3b981c` | Real Vim returned to the native surface using the same editor process and counted the compatibility reason. SimpleMotion selection and cancellation preserved the editor state and exact UTF-8 edits. |
+| `1c93a776` | Added scope-aware benchmark configurations, raw-data capture and report verification for component experiments. |
+| `b962aaeb` | GTK adapts viewport replacement to the monitor period. The isolated X11 witness rendered real PTY output and observed zero additional terminal preparations when idle. The headless display reported presentation feedback unavailable. |
+| `e50510fc` | Reused exact frame wrap provenance in viewport capture and Find. Runtime tests verified the output mask before and after history transfer. The GTK conceal fixture verifies pixels after actual allocation. |
+| `b6838ae6` | Added opt-in bounded hosted input FIFO diagnostics. The serial runtime suite passed 175 unit tests and one integration test with one terminfo case gated separately. |
+
+The exact `df3b981c` component run passed 1,064 engine tests. An isolated X11 run passed 70 of 71 GTK checks at that revision. The one repeatable failure occurred while the conceal fixture attempted to snapshot an unallocated widget. The fixture fix in `e50510fc` passed four isolated runs with the same pixel assertions. A transient idle frame count and a missing xdotool dependency were recorded and investigated separately.
+
+The independent engine tests passed on Rust 1.86. The Rust 1.89 core library run reported 2,072 passed, five ignored and two failures. The command-history test passed in a serial rerun. The application-server cgroup test repeated its systemd scope attachment failure on this host.
+
+## Component measurements
+
+E01, instrumented E01 and E06 each completed 10 process trials on a shared Linux host. The archive records the measured source tree, exact build and driver identities, per-trial distributions and raw samples. Parser and frame intervals use a same-process monotonic clock. These trials happened during other shared-host work.
+
+| E01 2 MiB input, Ember bounded, 4 KiB chunks | Median of 10 trial medians |
+| --- | ---: |
+| ASCII | 1.160 ms |
+| CSI with UTF-8 | 10.786 ms |
+| Short DCS | 10.497 ms |
+| Short OSC | 3.003 ms |
+
+On the 120×40 E06 grid, query-only capture measured 0.255 µs and cursor-only capture measured 0.472 µs. Both retained the immutable text rows. The frame test reconstructed each delta and compared it with the captured full frame. The run uses the engine component and provides no renderer pixel measurement.
+
+A separate release-profile comparison alternated 10 pairs of clean source commits `b962aaeb` and `e50510fc`. The probe reused cached frames at a fixed viewport, with an unwrapped fixture and a wide-character wrapping fixture. It checked the exact gap mask on every capture. The table reports nanoseconds per capture, using the median of trial medians across 20 batches of 8,192 captures each.
+
+| Grid and fixture | Before | After |
+| --- | ---: | ---: |
+| 120×40, unwrapped | 92.60 ns | 76.19 ns |
+| 120×40, wide wrap | 192.35 ns | 75.96 ns |
+| 256×128, unwrapped | 144.11 ns | 76.10 ns |
+| 256×128, wide wrap | 479.91 ns | 75.99 ns |
+
+The comparison measures repeated cached view capture. It covers neither end-to-end paint scheduling nor display latency.
+
+- [E01 and E06 raw samples, reports, source overlay and harnesses](evidence/component-trials-2026-12-01.tar.gz). SHA-256 `54b1bb2a56797da5dd3a03c5bc2631044ab79da9943180cb9b1d1a23169d776d`.
+- [Viewport comparison fixture, build identities, locks and samples](evidence/viewport-capture-2026-12-01.tar.gz). SHA-256 `54971b981a6e956cb72c2b06dbba4e8b6f4248c0ec37eacd6b5c4e18f4792514`.
