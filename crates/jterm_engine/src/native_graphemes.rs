@@ -139,6 +139,7 @@ pub struct NativeGraphemeInput {
     scalars: Box<graphemes::ScalarCache>,
     provisional: Option<Provisional>,
     contraction: Option<Contraction>,
+    nowrap: Option<NowrapGrowth>,
 }
 pub(crate) struct Contraction {
     scope: NonZeroU64,
@@ -146,12 +147,23 @@ pub(crate) struct Contraction {
     column: usize,
     footprint: crate::grid::PrintCheckpoint,
 }
+pub(crate) struct NowrapGrowth {
+    scope: NonZeroU64,
+    row: usize,
+    column: usize,
+    footprint: crate::grid::PrintCheckpoint,
+    left: TerminalCell,
+    annotations_after: Option<Arc<crate::row_annotations::RowAnnotations>>,
+    underline_after: [crate::Color; 2],
+}
 pub(crate) struct Provisional {
     scope: NonZeroU64,
     row: usize,
     column: usize,
     footprint: crate::grid::PrintCheckpoint,
     neighbor: Option<TerminalCell>,
+    annotations_after: Option<Arc<crate::row_annotations::RowAnnotations>>,
+    underline_after: Option<[crate::Color; 2]>,
 }
 impl NativeGraphemeInput {
     pub(crate) fn checkpoint_growth(
@@ -173,8 +185,12 @@ impl NativeGraphemeInput {
         let end = screen.write_columns_for(column).end;
         let neighbor = if column + 2 <= end {
             let neighbor = screen.grid.get(screen.cursor_row, column + 1);
-            if neighbor.character != ' '
-                || neighbor.is_written_space()
+            let original = screen.grid.get(screen.cursor_row, column);
+            if neighbor.character.width() != Some(1)
+                || neighbor.flags.wide()
+                || neighbor.flags.wide_continuation()
+                || original.flags.wide()
+                || original.flags.wide_continuation()
                 || !neighbor.hyperlink_id.is_none()
                 || screen
                     .grid
@@ -189,6 +205,8 @@ impl NativeGraphemeInput {
         };
         Some(Provisional {
             neighbor,
+            annotations_after: None,
+            underline_after: None,
             scope,
             row: screen.cursor_row,
             column,
@@ -200,11 +218,28 @@ impl NativeGraphemeInput {
             ),
         })
     }
-    pub(crate) fn retain_growth(&mut self, checkpoint: Option<Provisional>) {
+    pub(crate) fn retain_growth(
+        &mut self,
+        mut checkpoint: Option<Provisional>,
+        screen: &ScreenState,
+    ) {
+        if let Some(p) = checkpoint.as_mut() {
+            p.annotations_after = screen.grid.row_annotations(p.row).cloned();
+            if p.neighbor.is_some() {
+                p.underline_after = Some(std::array::from_fn(|i| {
+                    screen
+                        .grid
+                        .underline_colors(p.row)
+                        .get(p.column + i)
+                        .copied()
+                        .unwrap_or(crate::Color::Default)
+                }));
+            }
+        }
         self.provisional = checkpoint;
     }
     pub(crate) fn in_row_growth_columns(
-        &self,
+        &mut self,
         scope: NonZeroU64,
         screen: &ScreenState,
         extension: &Extension,
@@ -234,8 +269,24 @@ impl NativeGraphemeInput {
         if column + 2 > screen.write_columns_for(column).end || screen.insert_mode {
             return Ok(None);
         }
-        if Some(*screen.grid.get(row, column + 1)) != self.provisional.as_ref().unwrap().neighbor {
-            return Ok(None);
+        let checkpoint = self.provisional.as_ref().unwrap();
+        if Some(*screen.grid.get(row, column + 1)) != checkpoint.neighbor
+            || screen.grid.row_annotations(row).map(Arc::as_ref)
+                != checkpoint.annotations_after.as_deref()
+            || checkpoint.underline_after.is_none_or(|colors| {
+                (0..2).any(|i| {
+                    screen
+                        .grid
+                        .underline_colors(row)
+                        .get(column + i)
+                        .copied()
+                        .unwrap_or(crate::Color::Default)
+                        != colors[i]
+                })
+            })
+        {
+            self.invalidate();
+            return Err(AdmissionError::StaleAnchor);
         }
         let line = self
             .provisional
@@ -528,6 +579,158 @@ impl NativeGraphemeInput {
         Ok(Some(mutation))
     }
 
+    pub(crate) fn checkpoint_nowrap(
+        &mut self,
+        scope: NonZeroU64,
+        screen: &ScreenState,
+        ch: char,
+        width: usize,
+        autowrap: bool,
+    ) -> Option<NowrapGrowth> {
+        let column = screen.cursor_col;
+        let columns = screen.write_columns_for(column);
+        if autowrap
+            || width != 1
+            || !self.presentation_can_change(ch, width)
+            || screen.pending_wrap
+            || screen.insert_mode
+            || columns.len() < 2
+            || column + 1 != columns.end
+        {
+            return None;
+        }
+        let left = screen.grid.get(screen.cursor_row, column - 1);
+        let original = screen.grid.get(screen.cursor_row, column);
+        if left.character != ' '
+            || left.is_written_space()
+            || left.flags.wide()
+            || left.flags.wide_continuation()
+            || !left.hyperlink_id.is_none()
+            || original.flags.wide()
+            || original.flags.wide_continuation()
+            || screen
+                .grid
+                .row_annotations(screen.cursor_row)
+                .is_some_and(|r| r.has_columns(column - 1..column))
+        {
+            return None;
+        }
+        Some(NowrapGrowth {
+            scope,
+            row: screen.cursor_row,
+            column,
+            left: *left,
+            footprint: screen
+                .grid
+                .checkpoint_print(screen.cursor_row, column - 1, 2, false),
+            annotations_after: None,
+            underline_after: [crate::Color::Default; 2],
+        })
+    }
+    pub(crate) fn retain_nowrap(
+        &mut self,
+        mut checkpoint: Option<NowrapGrowth>,
+        screen: &ScreenState,
+    ) {
+        if let Some(p) = checkpoint.as_mut() {
+            p.annotations_after = screen.grid.row_annotations(p.row).cloned();
+            for i in 0..2 {
+                p.underline_after[i] = screen
+                    .grid
+                    .underline_colors(p.row)
+                    .get(p.column - 1 + i)
+                    .copied()
+                    .unwrap_or(crate::Color::Default);
+            }
+        }
+        self.nowrap = checkpoint;
+    }
+    pub(crate) fn grow_nowrap(
+        &mut self,
+        scope: NonZeroU64,
+        screen: &mut ScreenState,
+        extension: &Extension,
+        autowrap: bool,
+    ) -> Result<Option<RowMutation>, AdmissionError> {
+        let Some(anchor) = self.active.as_ref() else {
+            self.invalidate();
+            return Err(AdmissionError::StaleAnchor);
+        };
+        if !anchor.valid(scope, screen)
+            || extension.generation != self.generation
+            || extension.scope != scope
+            || extension.row_id != anchor.row_id
+            || extension.column != anchor.column
+            || extension.previous != anchor.text
+        {
+            self.invalidate();
+            return Err(AdmissionError::StaleAnchor);
+        }
+        if autowrap
+            || extension.change != WidthChange::Grow
+            || extension.width != 2
+            || self.nowrap.as_ref().is_none_or(|p| {
+                p.scope != scope || p.row != anchor.row || p.column != anchor.column
+            })
+        {
+            return Ok(None);
+        }
+        let checkpoint = self.nowrap.as_ref().unwrap();
+        if screen.grid.get(checkpoint.row, checkpoint.column - 1) != &checkpoint.left
+            || screen.grid.row_annotations(checkpoint.row).map(Arc::as_ref)
+                != checkpoint.annotations_after.as_deref()
+            || (0..2).any(|i| {
+                screen
+                    .grid
+                    .underline_colors(checkpoint.row)
+                    .get(checkpoint.column - 1 + i)
+                    .copied()
+                    .unwrap_or(crate::Color::Default)
+                    != checkpoint.underline_after[i]
+            })
+        {
+            self.invalidate();
+            return Err(AdmissionError::StaleAnchor);
+        }
+        let row = anchor.row;
+        let column = anchor.column - 1;
+        let head = anchor.cells[0].character;
+        if checkpoint.footprint.row_annotations().is_some_and(|r| {
+            !r.can_store_after_displacing(column..column + 2, extension.text.len())
+        }) {
+            return Err(AdmissionError::AnnotationBudget);
+        }
+        let checkpoint = self.nowrap.take().unwrap();
+        screen.grid.restore_print(row, checkpoint.footprint);
+        screen.cursor_row = row;
+        screen.cursor_col = checkpoint.column;
+        screen.pending_wrap = false;
+        assert!(!screen.prepare_character_width(2, false));
+        debug_assert_eq!(screen.cursor_col, column);
+        let mutation = screen.write_char_in_row(head, 2, false);
+        self.invalidate();
+        let text = screen
+            .grid
+            .set_cluster_text(row, column, &extension.text)
+            .expect("preflight nowrap annotations");
+        self.active = Some(Anchor {
+            scope,
+            row,
+            column,
+            row_id: mutation.row_id,
+            grid_revision: screen.grid.identity_revision(),
+            size: (screen.grid.rows(), screen.grid.cols()),
+            alternate: screen.use_alt_buffer,
+            wrapped: screen.grid.row_wrapped[row],
+            insert_mode: screen.insert_mode,
+            columns: screen.write_columns_for(column),
+            cursor: (screen.cursor_row, screen.cursor_col, screen.pending_wrap),
+            cells: screen.grid[row][column..column + 2].to_vec(),
+            text,
+        });
+        Ok(Some(mutation))
+    }
+
     /// Mint a non-aliasing opt-in owner scope; exhaustion fails closed.
     pub fn fresh_scope() -> Option<NonZeroU64> {
         RawRowId::allocate_process_unique()
@@ -549,6 +752,7 @@ impl NativeGraphemeInput {
         self.active = None;
         self.provisional = None;
         self.contraction = None;
+        self.nowrap = None;
         self.generation = self.generation.saturating_add(1);
     }
 

@@ -2663,3 +2663,33 @@ and final retirement removed the last application-owned PTY
 master descriptors.
 [Exact Ember wires and lifecycle records](evidence/res006-ember-native-pressure-and-100-pty-lifecycles-2026-12-02.tar.gz)
 [Exact default Frost wires and lifecycle records](evidence/res006-frost-native-pressure-and-100-pty-lifecycles-2026-12-02.tar.gz)
+
+## GTK native pressure and PTY retirement
+
+Anvil `17a9b325` and Forge `6922c128` searched a 6,001-row
+archive while its foreground PTY kept producing output and
+answering status queries. Each independent second PTY received
+one exact 2,048-byte bracketed clipboard record. Both products
+then completed 100 native creates and natural retirements.
+The two master descriptors belonging to the original PTY
+returned after every round and reached zero after its final
+exit. At a saturated archive's advancing retention boundary,
+the native Find cursor reported that its saved source had
+changed. These runs complete the five native PTY pressure and
+retirement routes. The remaining JTC-RES-006 scope covers
+parser work accounting and allocation ledgers under load.
+GTK mixed-row conceal timing remains under the rendering work.
+[Native wires, process incarnations, descriptors and controls](evidence/res006-gtk-continuous-native-pressure-and-100-pty-lifecycles-2026-12-02.tar.gz)
+
+## Shared native width policies
+
+The shared engine now includes Ember's verified no-wrap
+margin growth and same-row single-width neighbor handling.
+It checks the saved cells, annotations and underline
+metadata before moving the grapheme. Frost's separate in-row
+policy requires an untouched neighboring cell. Rust 1.86
+passed 1,155 engine and integration tests, including exact
+Frost refusal and Ember original-text, displacement and
+geometry controls. The native Ember release still requires
+an exact frontend pin and installation test.
+[Full Rust 1.86 test output](evidence/uni003-shared-ember-width-and-frost-policy-msrv-2026-12-02.log.gz)
