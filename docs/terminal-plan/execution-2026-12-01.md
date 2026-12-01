@@ -1325,3 +1325,38 @@ value in place. The original gesture and the excursion-and-return control
 both reached the same terminal cell. The selection code currently requires
 distinct endpoints for an inline drag. The diagnostic remains partial.
 [Native exact-build, geometry and clipboard controls](evidence/ember-rich-contraction-native-partial-2026-12-01.tar.gz)
+
+## Optional Ember no-wrap and adjacent-cell growth
+
+Exact Ember candidate `1644e1c9` pinned core `351ea8ab`. Each native software
+renderer passed six new partial-width scenarios. They covered a printed
+adjacent single-width cell and a blank left cell at the no-wrap margin
+under whole, scalar and bytewise delivery. CPR, two-cell geometry, removal
+of the overwritten cell and exact clipboard bytes matched on both Glow
+and WGPU. The exact binary repeated all 18 existing opt-in clipboard and
+cursor vectors per renderer. Its scalar route matched six of 18, with
+the same four cursor-width differences.
+
+The engine's Rust 1.86 all-target suite passed 1,120 tests. The optional
+archive reproduced byte-for-byte and passed private clean install, upgrade
+and rollback. Its SHA-256 is
+`8f50ef56ae14ed86d67c06c4e1364b043692ea821c5287ca04dfa843a548c086`.
+[Native software renderer and package evidence](evidence/ember-rich-width-opt-in-2026-12-01.tar.gz)
+
+## Optional Frost stable-width model
+
+The Frost model prototype keeps the existing scalar route and offers a
+separate stable-width native input and text-only archive. Its independent
+product harness sent combining marks, a ZWJ sequence and a skin-tone
+modifier through a real Frost PTY. Each fixture passed whole, scalar and
+bytewise dispatch. The normal scroll transfer retained the original UTF-8
+bytes in the bounded model copy API. The archive still uses the Frost
+codec and keeps its blink and row identity metadata.
+
+Those nine PTY trials used an isolated product diagnostic on Frost
+`5e50cfd3` and core `8ac5728e`. The formatted engine patch was then applied
+to the current optional branch as `bf112057`, where all 1,123 Rust 1.86
+engine tests passed. The product's renderer and native copy gestures still
+need to consume the rich row. The RIS screen snapshot and resize paths
+require separate archive handling before enabling the feature.
+[Isolated Frost model and PTY results](evidence/frost-rich-model-stable-width-2026-12-01.tar.gz) [Exact optional engine gate](evidence/frost-rich-model-msrv-rust186-2026-12-01.log.gz)
