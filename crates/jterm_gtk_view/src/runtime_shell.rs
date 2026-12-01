@@ -4,7 +4,7 @@ use std::{
     os::fd::{BorrowedFd, RawFd},
     path::{Path, PathBuf},
     rc::Rc,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
     sync::{Arc, Mutex, MutexGuard, TryLockError, Weak},
     thread::{self, Thread},
     time::{Duration, Instant},
@@ -36,6 +36,7 @@ pub struct RuntimeShell {
     state: Arc<Mutex<State>>,
     updates: Arc<Mutex<Update>>,
     live_viewport: Arc<AtomicBool>,
+    frontend_waiters: Arc<AtomicUsize>,
     worker: OnceCell<Thread>,
     timing: Option<Arc<RuntimeTiming>>,
     observers: Arc<crate::runtime_observer::ObserverHub>,
@@ -388,6 +389,7 @@ impl RuntimeShell {
             })),
             updates: Arc::new(Mutex::new(Update::default())),
             live_viewport: Arc::new(AtomicBool::new(false)),
+            frontend_waiters: Arc::new(AtomicUsize::new(0)),
             worker: OnceCell::new(),
             timing: RuntimeTiming::configured(),
             observers: Arc::default(),
@@ -622,6 +624,7 @@ impl RuntimeShell {
         let owner = Arc::downgrade(&self.state);
         let pending = self.updates.clone();
         let live_viewport = self.live_viewport.clone();
+        let frontend_waiters = self.frontend_waiters.clone();
         let observers = self.observers.clone();
         let timing = self.timing.clone();
         // A single producer always has one reserved slot. Wakes coalesce while
@@ -629,7 +632,17 @@ impl RuntimeShell {
         let (updates, receiver) = mpsc::channel(0);
         let worker = thread::Builder::new()
             .name("gtk-terminal-runtime".into())
-            .spawn(move || drive(owner, pending, updates, live_viewport, observers, timing))
+            .spawn(move || {
+                drive(
+                    owner,
+                    pending,
+                    updates,
+                    live_viewport,
+                    frontend_waiters,
+                    observers,
+                    timing,
+                )
+            })
             .map_err(|error| format!("terminal worker unavailable: {error}"))?
             .thread()
             .clone();
@@ -852,9 +865,16 @@ impl RuntimeShell {
     }
 
     fn lock(&self) -> Result<MutexGuard<'_, State>, String> {
-        self.state
-            .lock()
-            .map_err(|_| "terminal runtime lost its owner".into())
+        match self.state.try_lock() {
+            Ok(state) => Ok(state),
+            Err(TryLockError::Poisoned(_)) => Err("terminal runtime lost its owner".into()),
+            Err(TryLockError::WouldBlock) => {
+                self.frontend_waiters.fetch_add(1, Ordering::AcqRel);
+                let state = self.state.lock();
+                self.frontend_waiters.fetch_sub(1, Ordering::Release);
+                state.map_err(|_| "terminal runtime lost its owner".into())
+            }
+        }
     }
 
     fn with_frontend_lock<T>(
@@ -992,6 +1012,7 @@ fn drive(
     pending: Arc<Mutex<Update>>,
     mut notifications: Sender<()>,
     live_viewport: Arc<AtomicBool>,
+    frontend_waiters: Arc<AtomicUsize>,
     observers: Arc<crate::runtime_observer::ObserverHub>,
     timing: Option<Arc<RuntimeTiming>>,
 ) {
@@ -1079,8 +1100,14 @@ fn drive(
             let _ = notifications.try_send(());
         }
         if read != 0 {
-            // One reader message can exceed a bounded drive call.
-            thread::yield_now();
+            // During continuous output the reader regularly returns here
+            // with more bytes ready. Give a queued frontend operation a
+            // bounded chance to acquire the state before the next drive.
+            if frontend_waiters.load(Ordering::Acquire) != 0 {
+                thread::sleep(Duration::from_micros(250));
+            } else {
+                thread::yield_now();
+            }
         } else if let Some(deadline) = retry_at {
             thread::park_timeout(deadline.saturating_duration_since(Instant::now()));
         } else {
