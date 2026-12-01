@@ -60,6 +60,10 @@ mod imp {
         pub(super) input_focused: Cell<bool>,
         pub(super) suspended: Cell<bool>,
         pub(super) find_highlight: Cell<bool>,
+        pub(super) rectangle: RefCell<Option<RectangleSelection>>,
+        pub(super) rectangle_active: Cell<bool>,
+        pub(super) rectangle_dragging: Cell<bool>,
+        pub(super) rectangle_changed: RefCell<Option<Rc<dyn Fn()>>>,
     }
 
     #[glib::object_subclass]
@@ -125,6 +129,7 @@ impl CursorTextView {
                     self.is_mapped()
                         && self.has_focus()
                         && cursor.buffer == self.buffer()
+                        && !self.imp().rectangle_active.get()
                         && !cursor.buffer.has_selection()
                 })
     }
@@ -415,12 +420,163 @@ pub fn terminal_view_selection(widget: &gtk4::Widget) -> Option<String> {
 
 impl Drop for TerminalView {
     fn drop(&mut self) {
+        self.widget.clear_rectangle(true);
         self.widget.clear_cursor_animation();
         let _ = LIVE_SELECTIONS.try_with(|entries| {
             entries
                 .borrow_mut()
                 .remove(&self.widget.upcast_ref::<gtk4::TextView>().as_ptr());
         });
+    }
+}
+
+#[derive(Clone)]
+struct RectangleRow {
+    text: Vec<char>,
+    spans: Vec<ColumnSpan>,
+    copy: CopyRow,
+    separators: Vec<(usize, char)>,
+}
+impl RectangleRow {
+    fn offsets(&self, left: usize, right: usize) -> (usize, usize) {
+        let mut left = left as i32;
+        let mut right = right as i32;
+        for span in &self.spans {
+            if span.width == 2 {
+                if span.column < left && left < span.column + 2 {
+                    left = span.column;
+                }
+                if span.column < right && right < span.column + 2 {
+                    right = span.column + 2;
+                }
+            }
+        }
+        let offset = |column: i32| {
+            let mut adjustment = 0;
+            for span in &self.spans {
+                if column < span.column {
+                    break;
+                }
+                if column < span.column + span.width {
+                    return span.start.max(0) as usize;
+                }
+                adjustment = span.end - span.column - span.width;
+            }
+            (column + adjustment).max(0) as usize
+        };
+        (
+            offset(left).min(self.text.len()),
+            offset(right).min(self.text.len()),
+        )
+    }
+    fn copy_columns(&self, left: usize, right: usize) -> String {
+        let (start, end) = self.offsets(left, right);
+        (start..end)
+            .filter_map(|offset| {
+                let ch = self
+                    .separators
+                    .iter()
+                    .find(|(at, _)| *at == offset)
+                    .map_or(self.text[offset], |(_, ch)| *ch);
+                (!self.copy.omits(offset) || ch != ' ').then_some(ch)
+            })
+            .collect()
+    }
+}
+fn rectangle_budget() -> &'static Arc<jterm_engine::retained_bytes::RetainedBytesBudget> {
+    static BUDGET: std::sync::OnceLock<Arc<jterm_engine::retained_bytes::RetainedBytesBudget>> =
+        std::sync::OnceLock::new();
+    BUDGET.get_or_init(|| {
+        Arc::new(jterm_engine::retained_bytes::RetainedBytesBudget::new(
+            32 * 1024 * 1024,
+        ))
+    })
+}
+struct RectangleSelection {
+    buffer: gtk4::TextBuffer,
+    rows: Vec<RectangleRow>,
+    anchor: (usize, usize),
+    active: (usize, usize),
+    columns: usize,
+    tag: gtk4::TextTag,
+    changed: Option<glib::SignalHandlerId>,
+    _lease: jterm_engine::retained_bytes::RetainedBytes,
+}
+impl RectangleSelection {
+    fn text(&self) -> Option<String> {
+        let left = self.anchor.1.min(self.active.1);
+        let right = self.anchor.1.max(self.active.1);
+        if left == right {
+            return None;
+        }
+        let mut out = String::new();
+        for row in self.anchor.0.min(self.active.0)..=self.anchor.0.max(self.active.0) {
+            if row > self.anchor.0.min(self.active.0) {
+                out.push('\n');
+            }
+            out.push_str(&self.rows.get(row)?.copy_columns(left, right));
+        }
+        Some(out)
+    }
+    fn highlight(&self) {
+        self.buffer.remove_tag(
+            &self.tag,
+            &self.buffer.start_iter(),
+            &self.buffer.end_iter(),
+        );
+        let left = self.anchor.1.min(self.active.1);
+        let right = self.anchor.1.max(self.active.1);
+        if left == right {
+            return;
+        }
+        for row in self.anchor.0.min(self.active.0)..=self.anchor.0.max(self.active.0) {
+            let Some(source) = self.rows.get(row) else {
+                continue;
+            };
+            let (start, mut end) = source.offsets(left, right);
+            while end > start && source.copy.omits(end - 1) && source.text[end - 1] == ' ' {
+                end -= 1;
+            }
+            if let (Some(start), Some(end)) = (
+                self.buffer.iter_at_line_offset(row as i32, start as i32),
+                self.buffer.iter_at_line_offset(row as i32, end as i32),
+            ) {
+                self.buffer.apply_tag(&self.tag, &start, &end);
+            }
+        }
+    }
+}
+impl Drop for RectangleSelection {
+    fn drop(&mut self) {
+        if let Some(id) = self.changed.take() {
+            self.buffer.disconnect(id);
+        }
+        self.buffer.tag_table().remove(&self.tag);
+    }
+}
+impl CursorTextView {
+    fn rectangle_text(&self) -> Option<String> {
+        self.imp()
+            .rectangle
+            .borrow()
+            .as_ref()
+            .filter(|s| s.buffer == self.buffer())?
+            .text()
+    }
+    fn clear_rectangle(&self, cancel_gesture: bool) {
+        if cancel_gesture {
+            self.imp().rectangle_dragging.set(false);
+        }
+        let old = self.imp().rectangle.borrow_mut().take();
+        drop(old);
+        if self.imp().rectangle_active.replace(false) {
+            self.sync_cursor_blink();
+            let callback = self.imp().rectangle_changed.borrow().clone();
+            if let Some(callback) = callback {
+                callback();
+            }
+            self.queue_draw();
+        }
     }
 }
 
@@ -598,6 +754,7 @@ impl<'a> RowSource<'a> {
     }
 }
 
+#[derive(Clone, Copy)]
 struct ColumnSpan {
     start: i32,
     end: i32,
@@ -732,6 +889,7 @@ impl TerminalView {
             .property("vexpand", true)
             .build();
         widget.set_widget_name("shared-terminal-screen");
+        widget.connect_buffer_notify(|view| view.clear_rectangle(false));
         let background_style = gtk4::CssProvider::new();
         #[allow(deprecated)]
         widget
@@ -1136,6 +1294,7 @@ impl TerminalView {
         history: Option<&HistoryViewport>,
         colors: Option<&(u64, Arc<ColorState>)>,
     ) {
+        self.widget.clear_rectangle(false);
         if history.is_none()
             && self.presentation.borrow().as_ref().is_some_and(|shown| {
                 shown.history.is_none()
@@ -1541,6 +1700,200 @@ impl TerminalView {
             current: selected,
             tags,
         }));
+    }
+
+    pub(crate) fn has_selection(&self) -> bool {
+        self.widget.imp().rectangle_active.get() || self.widget.buffer().has_selection()
+    }
+    pub(crate) fn connect_rectangle_changed(&self, callback: impl Fn() + 'static) {
+        self.widget
+            .imp()
+            .rectangle_changed
+            .replace(Some(Rc::new(callback)));
+    }
+    pub(crate) fn cancel_rectangle(&self) {
+        self.widget.clear_rectangle(true);
+    }
+    pub(crate) fn rectangle_dragging(&self) -> bool {
+        self.widget.imp().rectangle_dragging.get()
+    }
+    fn rectangle_point(
+        &self,
+        (x, y): (f64, f64),
+        (rows, columns): (usize, usize),
+        clamp: bool,
+    ) -> Option<(usize, usize)> {
+        let (x, y) = self.widget.window_to_buffer_coords(
+            gtk4::TextWindowType::Widget,
+            x.floor() as i32,
+            y.floor() as i32,
+        );
+        if let Some((mut column, row)) = self.text_cell_at(x, y) {
+            if row < rows {
+                if let Some(mut end) = self.widget.buffer().iter_at_line(row as i32) {
+                    end.forward_to_line_end();
+                    let area = self.widget.iter_location(&end);
+                    if x > area.x() {
+                        let physical_end = self
+                            .presentation
+                            .borrow()
+                            .as_ref()?
+                            .rows
+                            .get(row)?
+                            .column_spans
+                            .last()
+                            .map_or(end.line_offset(), |span| {
+                                end.line_offset() + span.column + span.width - span.end
+                            })
+                            .max(0) as usize;
+                        let extra = (f64::from(x - area.x())
+                            / self.font_geometry().space_advance.max(1.0))
+                        .floor() as usize;
+                        column = physical_end.saturating_add(extra);
+                    }
+                }
+                if clamp {
+                    return Some((column.min(columns), row));
+                }
+                return (column < columns).then_some((column, row));
+            }
+        }
+        if !clamp {
+            return None;
+        }
+        let (width, height, _) = self.cell_geometry();
+        Some((
+            (x - MARGIN).div_euclid(width).clamp(0, columns as i32) as usize,
+            (y - MARGIN).div_euclid(height).clamp(0, rows as i32 - 1) as usize,
+        ))
+    }
+
+    pub(crate) fn start_rectangle(&self, point: (f64, f64), columns: usize) -> Result<(), String> {
+        self.widget.clear_rectangle(true);
+        if self.find_dirty.get() {
+            return Err("rectangle presentation was externally edited".into());
+        }
+        restore_dense_styles(&Rc::downgrade(&self.presentation), 0..usize::MAX);
+        let (rows, buffer, lease) = {
+            let shown = self.presentation.borrow();
+            let shown = shown
+                .as_ref()
+                .filter(|s| s.buffer == self.widget.buffer())
+                .ok_or("rectangle requires a current presentation")?;
+            if columns == 0
+                || shown.rows.is_empty()
+                || shown.rows.iter().any(|r| r.blank_tail.is_none())
+            {
+                return Err("rectangle source geometry unavailable".into());
+            }
+            let text =
+                shown
+                    .buffer
+                    .text(&shown.buffer.start_iter(), &shown.buffer.end_iter(), true);
+            let original_bytes = text.len().saturating_add(
+                shown
+                    .rows
+                    .iter()
+                    .flat_map(|row| row.line_separators.iter())
+                    .map(|(_, ch)| ch.len_utf8().saturating_sub(1))
+                    .sum::<usize>(),
+            );
+            if original_bytes > 1024 * 1024 {
+                return Err("rectangle snapshot budget exceeded".into());
+            }
+            let cost = text
+                .len()
+                .saturating_mul(4)
+                .saturating_add(
+                    shown
+                        .rows
+                        .iter()
+                        .map(|row| {
+                            std::mem::size_of::<RectangleRow>()
+                                + row.column_spans.len() * std::mem::size_of::<ColumnSpan>()
+                                + row.line_separators.len() * std::mem::size_of::<(usize, char)>()
+                        })
+                        .sum::<usize>(),
+                )
+                .saturating_add(4096);
+            let lease = rectangle_budget()
+                .reserve(cost)
+                .ok_or("rectangle process snapshot budget exceeded")?;
+            let mut rows = Vec::with_capacity(shown.rows.len());
+            for (row, text) in shown.rows.iter().zip(text.split('\n')) {
+                let mut characters = Vec::with_capacity(text.chars().count());
+                characters.extend(text.chars());
+                rows.push(RectangleRow {
+                    text: characters,
+                    spans: row.column_spans.clone(),
+                    copy: row.copy,
+                    separators: row.line_separators.clone(),
+                });
+            }
+            if rows.len() != shown.rows.len() {
+                return Err("rectangle source rows changed".into());
+            }
+            (rows, shown.buffer.clone(), lease)
+        };
+        let (column, row) = self
+            .rectangle_point(point, (rows.len(), columns), false)
+            .ok_or("rectangle point outside presentation")?;
+        let tag = gtk4::TextTag::builder()
+            .background_rgba(&gdk::RGBA::new(0.18, 0.4, 0.85, 0.55))
+            .build();
+        buffer.tag_table().add(&tag);
+        let weak = self.widget.downgrade();
+        let changed = buffer.connect_changed(move |_| {
+            if let Some(view) = weak.upgrade() {
+                view.clear_rectangle(false)
+            }
+        });
+        self.widget
+            .imp()
+            .rectangle
+            .replace(Some(RectangleSelection {
+                buffer: buffer.clone(),
+                rows,
+                anchor: (row, column),
+                active: (row, column),
+                columns,
+                tag,
+                changed: Some(changed),
+                _lease: lease,
+            }));
+        self.widget.imp().rectangle_active.set(true);
+        self.widget.imp().rectangle_dragging.set(true);
+        self.widget.sync_cursor_blink();
+        buffer.place_cursor(&buffer.start_iter());
+        let callback = self.widget.imp().rectangle_changed.borrow().clone();
+        if let Some(callback) = callback {
+            callback();
+        }
+        Ok(())
+    }
+    pub(crate) fn update_rectangle(&self, point: (f64, f64), finish: bool) {
+        let bounds = self
+            .widget
+            .imp()
+            .rectangle
+            .borrow()
+            .as_ref()
+            .map(|s| (s.rows.len(), s.columns));
+        if let Some(bounds) = bounds {
+            if let Some((column, row)) = self.rectangle_point(point, bounds, true) {
+                if let Some(selection) = self.widget.imp().rectangle.borrow_mut().as_mut() {
+                    selection.active = (row, column);
+                    selection.highlight();
+                }
+            }
+        }
+        if finish {
+            self.widget.imp().rectangle_dragging.set(false);
+            if self.widget.rectangle_text().is_none() {
+                self.widget.clear_rectangle(false);
+            }
+        }
+        self.widget.queue_draw();
     }
 
     pub(crate) fn selected_text(&self) -> Option<String> {
@@ -2010,6 +2363,14 @@ fn plain_link_at(
 
 fn selected_text(view: &gtk4::TextView, shown: Option<&Presentation>) -> Option<String> {
     let buffer = view.buffer();
+    if shown.is_some_and(|shown| shown.buffer == buffer) {
+        if let Some(rectangle) = view
+            .downcast_ref::<CursorTextView>()
+            .and_then(CursorTextView::rectangle_text)
+        {
+            return Some(rectangle);
+        }
+    }
     let (start, end) = buffer.selection_bounds()?;
     let selected = buffer.text(&start, &end, true);
     let rows = shown
@@ -6009,4 +6370,174 @@ fn hard_live_copy_preserves_written_spaces_and_frozen_presentation() {
     );
     select();
     assert_eq!(view.selected_text().as_deref(), Some("A       \nB"));
+}
+
+#[cfg(test)]
+mod rectangle_copy_tests {
+    use super::*;
+    fn row(text: &str, spans: Vec<ColumnSpan>, suffix: Option<usize>) -> RectangleRow {
+        RectangleRow {
+            text: text.chars().collect(),
+            spans,
+            copy: CopyRow {
+                suffix_start: suffix,
+                ..CopyRow::default()
+            },
+            separators: Vec::new(),
+        }
+    }
+    #[test]
+    fn each_rows_wide_tail_or_head_expands_only_its_own_cluster() {
+        let a = row(
+            "A界B",
+            vec![ColumnSpan {
+                start: 1,
+                end: 2,
+                column: 1,
+                width: 2,
+            }],
+            None,
+        );
+        let b = row(
+            "界AB",
+            vec![ColumnSpan {
+                start: 0,
+                end: 1,
+                column: 0,
+                width: 2,
+            }],
+            None,
+        );
+        assert_eq!(a.copy_columns(2, 3), "界");
+        assert_eq!(b.copy_columns(2, 3), "A");
+        assert_eq!(a.copy_columns(1, 2), "界");
+        assert_eq!(b.copy_columns(1, 2), "界");
+        let joined = row(
+            "👩\u{200d}💻X",
+            vec![ColumnSpan {
+                start: 0,
+                end: 3,
+                column: 0,
+                width: 2,
+            }],
+            None,
+        );
+        assert_eq!(joined.copy_columns(1, 2), "👩\u{200d}💻");
+        assert_eq!(joined.copy_columns(0, 1), "👩\u{200d}💻");
+    }
+    #[test]
+    fn live_and_retained_apply_the_same_written_vs_layout_blank_policy() {
+        let live = row("AB       ", Vec::new(), Some(3));
+        let retained = row("AB ", Vec::new(), None);
+        assert_eq!(live.copy_columns(1, 8), "B ");
+        assert_eq!(retained.copy_columns(1, 8), "B ");
+        assert_eq!(live.copy_columns(4, 8), "");
+        assert_eq!(retained.copy_columns(4, 8), "");
+        let cluster = row(
+            "e\u{301} ",
+            vec![ColumnSpan {
+                start: 0,
+                end: 2,
+                column: 0,
+                width: 1,
+            }],
+            Some(2),
+        );
+        assert_eq!(cluster.copy_columns(0, 1), "e\u{301}");
+    }
+    #[test]
+    fn rectangle_never_reuses_linear_soft_wrap_joining() {
+        let rows = [
+            row("R0abcXYZ", vec![], None),
+            row("R1defUVW", vec![], None),
+            row("R2ghiRST", vec![], None),
+        ];
+        let copy = rows
+            .iter()
+            .map(|r| r.copy_columns(2, 5))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(copy, "abc\ndef\nghi");
+    }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a fresh GTK display process"]
+fn rectangle_snapshot_freezes_source_and_releases_on_external_edit_or_present() {
+    gtk4::init().unwrap();
+    let mut terminal = jterm_engine::terminal::Terminal::new(4, 12).unwrap();
+    terminal
+        .feed(b"\x1b[?25lR0abcXYZ\r\nR1defUVW\r\nR2ghiRST")
+        .unwrap();
+    let view = TerminalView::new(Theme {
+        font: pango::FontDescription::from_string("Monospace 10"),
+        foreground: gdk::RGBA::WHITE,
+        background: gdk::RGBA::BLACK,
+        palette: default_ansi_palette(),
+        cursor: None,
+    });
+    let window = gtk4::Window::builder()
+        .default_width(240)
+        .default_height(140)
+        .child(&view.widget)
+        .build();
+    window.present();
+    view.present(
+        &terminal.frame().unwrap(),
+        terminal.live_margin_gaps(),
+        None,
+        None,
+    );
+    let context = glib::MainContext::default();
+    for _ in 0..20 {
+        while context.iteration(false) {}
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let point = |row, column| {
+        let buffer = view.widget.buffer();
+        let iter = buffer.iter_at_line_offset(row, column).unwrap();
+        let area = view.widget.iter_location(&iter);
+        let (x, y) = view.widget.buffer_to_window_coords(
+            gtk4::TextWindowType::Widget,
+            area.x() + 1,
+            area.y() + area.height() / 2,
+        );
+        (f64::from(x), f64::from(y))
+    };
+    let retained = rectangle_budget().usage().retained_bytes;
+    view.start_rectangle(point(0, 2), 12).unwrap();
+    view.update_rectangle(point(2, 5), true);
+    assert!(!view.widget.buffer().has_selection());
+    assert!(view.has_selection());
+    assert_eq!(view.selected_text().as_deref(), Some("abc\ndef\nghi"));
+    assert_eq!(
+        terminal_view_selection(view.widget.upcast_ref()).as_deref(),
+        Some("abc\ndef\nghi")
+    );
+    assert!(rectangle_budget().usage().retained_bytes > retained);
+    terminal.feed(b"\x1b[1;1Hnew").unwrap();
+    assert_eq!(view.selected_text().as_deref(), Some("abc\ndef\nghi"));
+    view.widget
+        .buffer()
+        .insert(&mut view.widget.buffer().start_iter(), "!");
+    assert!(!view.has_selection());
+    assert_eq!(rectangle_budget().usage().retained_bytes, retained);
+    view.present(
+        &terminal.frame().unwrap(),
+        terminal.live_margin_gaps(),
+        None,
+        None,
+    );
+    view.start_rectangle(point(0, 2), 12).unwrap();
+    view.update_rectangle(point(2, 5), true);
+    view.present(
+        &terminal.frame().unwrap(),
+        terminal.live_margin_gaps(),
+        None,
+        None,
+    );
+    assert!(!view.has_selection());
+    assert_eq!(rectangle_budget().usage().retained_bytes, retained);
+    window.close();
 }

@@ -586,7 +586,7 @@ impl<P: Pty> EmbeddedTerminal<P> {
     }
 
     pub(crate) fn reveal_transcript_source(&self, point: HistoryAnchor) -> bool {
-        if self.pane.view.widget.buffer().has_selection() {
+        if self.pane.has_selection() {
             return false;
         }
         let history = self.inspect(Terminal::history_extent);
@@ -1105,6 +1105,15 @@ impl<P: Pty> TerminalPane<P> {
         }
         session.connect_input(&page, automatic_grid);
         let open_link = (links.attach_opener)(session.view.widget.upcast_ref());
+        session.connect_pointer();
+        let weak = Rc::downgrade(&session);
+        session.view.connect_rectangle_changed(move || {
+            if let Some(pane) = weak.upgrade() {
+                #[cfg(target_os = "linux")]
+                pane.update_live_viewport();
+                pane.queue_paint();
+            }
+        });
         let weak = Rc::downgrade(&session);
         connect_links(
             session.screen(),
@@ -1114,7 +1123,6 @@ impl<P: Pty> TerminalPane<P> {
             },
             open_link,
         );
-        session.connect_pointer();
         session.connect_scroll(&scroll);
         if automatic_grid && matches!(input_style, InputStyle::Terminal) {
             session.install_history_search_menu();
@@ -1439,7 +1447,7 @@ impl<P: Pty> TerminalPane<P> {
     }
 
     pub fn has_selection(&self) -> bool {
-        self.view.widget.buffer().has_selection()
+        self.view.has_selection()
     }
 
     /// The text selected in the mounted frame, joining terminal soft wraps.
@@ -1509,6 +1517,9 @@ impl<P: Pty> TerminalPane<P> {
         }
         let ticket = owner.switch_view(expected, attach)?;
         self.view_attached.set(attach);
+        if !attach {
+            self.view.cancel_rectangle();
+        }
         let mut pointer = self.pointer.get();
         pointer.retire_reports();
         pointer.last_point = None;
@@ -1926,7 +1937,7 @@ impl<P: Pty> TerminalPane<P> {
     }
 
     fn can_paint(&self) -> bool {
-        self.view_attached.get() && self.dirty.get() && !self.view.widget.buffer().has_selection()
+        self.view_attached.get() && self.dirty.get() && !self.has_selection()
     }
 
     fn paint(&self) {
@@ -2135,6 +2146,7 @@ impl<P: Pty> TerminalPane<P> {
     }
 
     fn clear_selection(&self) {
+        self.view.cancel_rectangle();
         let buffer = self.view.widget.buffer();
         if buffer.has_selection() {
             buffer.place_cursor(&buffer.start_iter());
@@ -2401,7 +2413,76 @@ impl<P: Pty> TerminalPane<P> {
         }
     }
 
+    fn rectangle_pointer(&self, event: &gdk::Event) -> Option<bool> {
+        if !matches!(self.input_style, InputStyle::Terminal) {
+            return None;
+        }
+        let primary = event
+            .downcast_ref::<gdk::ButtonEvent>()
+            .is_some_and(|e| e.button() == gdk::BUTTON_PRIMARY);
+        if self.view.rectangle_dragging() {
+            if !self.view_attached.get() || self.exited.get() {
+                self.view.cancel_rectangle();
+                return Some(true);
+            }
+            match event.event_type() {
+                gdk::EventType::MotionNotify => {
+                    if let Some(point) = self.view.event_point(event) {
+                        self.view.update_rectangle(point, false);
+                    }
+                    return Some(true);
+                }
+                gdk::EventType::ButtonRelease if primary => {
+                    if let Some(point) = self.view.event_point(event) {
+                        self.view.update_rectangle(point, true);
+                    } else {
+                        self.view.cancel_rectangle();
+                    }
+                    return Some(true);
+                }
+                gdk::EventType::GrabBroken => {
+                    self.view.cancel_rectangle();
+                    return Some(true);
+                }
+                _ => {}
+            }
+        }
+        if event.event_type() != gdk::EventType::ButtonPress || !primary {
+            return None;
+        }
+        self.view.cancel_rectangle();
+        let state = event.modifier_state();
+        if !state.contains(gdk::ModifierType::ALT_MASK)
+            || state.intersects(
+                gdk::ModifierType::CONTROL_MASK
+                    | gdk::ModifierType::META_MASK
+                    | gdk::ModifierType::SUPER_MASK
+                    | gdk::ModifierType::HYPER_MASK,
+            )
+            || !self.view_attached.get()
+            || self.exited.get()
+            || self.pointer.get().owned_buttons != 0
+        {
+            return None;
+        }
+        let mouse_owned = self
+            .inspect(|t| t.mouse_report_profile().is_some())
+            .unwrap_or(true);
+        if mouse_owned && !state.contains(gdk::ModifierType::SHIFT_MASK) {
+            return None;
+        }
+        let point = self.view.event_point(event)?;
+        self.view.widget.grab_focus();
+        if let Err(error) = self.view.start_rectangle(point, self.dimensions.get().1) {
+            self.report(&format!("Rectangle selection unavailable: {error}"));
+        }
+        Some(true)
+    }
+
     fn report_pointer(&self, event: &gdk::Event) -> bool {
+        if let Some(handled) = self.rectangle_pointer(event) {
+            return handled;
+        }
         let state = event.modifier_state();
         let modifiers = mouse_modifiers(state);
         let button = || {
@@ -3034,9 +3115,10 @@ impl<P: Pty> TerminalPane<P> {
         });
         let weak = Rc::downgrade(self);
         keys.connect_key_pressed(move |controller, key, keycode, modifiers| {
-            weak.upgrade().map_or(glib::Propagation::Proceed, |session| {
-                session.key_pressed(controller, key, keycode, modifiers)
-            })
+            weak.upgrade()
+                .map_or(glib::Propagation::Proceed, |session| {
+                    session.key_pressed(controller, key, keycode, modifiers)
+                })
         });
         let weak = Rc::downgrade(self);
         keys.connect_key_released(move |controller, key, keycode, modifiers| {
@@ -3079,7 +3161,10 @@ impl<P: Pty> TerminalPane<P> {
                 .current_event_device()
                 .is_some_and(|device| device.is_num_locked());
             let Ok(Some(sequence)) = session.inspect(|terminal| {
-                if terminal.keyboard_report_state().0 & (KITTY_REPORT_ALL_KEYS | KITTY_REPORT_EVENT_TYPES) != 0 {
+                if terminal.keyboard_report_state().0
+                    & (KITTY_REPORT_ALL_KEYS | KITTY_REPORT_EVENT_TYPES)
+                    != 0
+                {
                     return None;
                 }
                 terminal.encode_keypad_override(
@@ -3487,7 +3572,10 @@ mod transcript_tests {
             .text(&buffer.start_iter(), &buffer.end_iter(), false)
             .contains("trace-key acknowledged")
         {
-            assert!(Instant::now() < deadline, "real PTY did not acknowledge input");
+            assert!(
+                Instant::now() < deadline,
+                "real PTY did not acknowledge input"
+            );
             tick();
         }
         // Keep the actual surface live while the display backend returns
