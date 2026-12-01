@@ -3099,3 +3099,23 @@ does not examine the serial. The correction needs to reject
 batches from before the owner boundary while preserving earlier
 replies within the current owner lifetime.
 [Repeated application-facing stale input reproduction](evidence/jtc-in-003-frost-stale-app-batch-baseline-l2-receipt.json)
+
+## Released Winit physical pointer coordinates
+
+Ember `896f5067` and Frost `82071d55` preserve the native
+pointer displacement through cell projection. The old native
+executables sometimes reported two adjacent horizontal
+pixels as the same SGR pixel. The exact releases passed
+13 controls per lane in Ember Glow, Ember WGPU and Frost,
+with native grapheme profiles also exercised. Each actual
+resize retained the original PTY and used its new measured
+geometry. The native driver verified the press before moving
+and the movement before releasing. Wide-tail hits, native
+modifiers, X10 policy and local Shift selection matched their
+wire contracts. The four packages reproduced independently
+and passed private installation and rollback.
+
+These results, the installed GTK pointer controls and the
+native Aether Channel and polling drag evidence close
+JTC-IN-004.
+[Exact Winit native geometry, wires and package provenance](evidence/in004-winit-native-physical-pointer-release-2026-12-02.tar.gz)
