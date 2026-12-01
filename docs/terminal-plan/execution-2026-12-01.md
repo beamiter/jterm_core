@@ -608,3 +608,21 @@ production process identity. Earlier strict-census observer failures
 remain in the archive, and the strict E08 resource census is unchanged.
 
 Archive SHA-256 `c3447c4985371dee4cef664523aca458cf4eaa2709bf6af0dc88a731785248e1`. [All ten runs and exact source identities](evidence/e07-production-ten-trials-2026-12-01.tar.gz)
+
+## Native Wayland paste under backpressure
+
+Exact Anvil and Forge each passed keyboard and toolbar Paste against a
+paused real PTY. The normal 50,400-byte clipboard input became one
+normalized bracketed record followed by 64 query replies. The timeout
+case observed a partial write, one repaired closing marker, an
+accessible interrupted status and rejection of subsequent input.
+A second focused terminal accepted its own exact bytes independently.
+All four normal and four timeout runs are retained separately.
+
+The native Wayland workflow exercises both entry points and uploads raw
+wire bytes and diagnostics. The record also retains an original
+toolbar-title observer failure and a launch-path setup refusal. The
+live-timeout scope leaves explicit user cancellation and the remaining
+adapters open.
+
+Archive SHA-256 `5753cedaf03c2624049a799878c80367ba7eb1771ceda10c3d2d15a480ef104a`. [Probe sources and native wire evidence](evidence/gtk-wayland-paste-pressure-2026-12-01.tar.gz)

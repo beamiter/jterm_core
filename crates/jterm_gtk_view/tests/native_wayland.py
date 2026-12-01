@@ -11,12 +11,13 @@ import tempfile
 import time
 
 from native import (
-    Atspi, accessible_text, copy_fullscreen_word, first_named, live_line_visible, prepare_split_line,
+    Atspi, accessible_text, application_nodes, copy_fullscreen_word, first_named, live_line_visible, prepare_split_line,
     split_line_visible, start_accessibility, wait_for,
 )
 
 from fullscreen_apps import exercise_fullscreen_apps
 from keyboard_protocol import exercise as exercise_keyboard_protocol
+from paste_pressure import exercise as exercise_paste_pressure
 
 OUTPUT_WIDTH = 1280
 OUTPUT_HEIGHT = 900
@@ -126,6 +127,46 @@ def exercise(args, process, root, env, ime, control, pointer_client, spawn):
         exercise_fullscreen_apps(root, command, key, press, lambda: accessible_text(screen()), copy_word, wait_for)
     if args.keyboard_protocol:
         exercise_keyboard_protocol(root, command, key, wait_for, args.keyboard_client, env)
+
+    if args.paste_pressure:
+        def status_text():
+            values = []
+            for node in application_nodes(process.pid):
+                try:
+                    if node.get_state_set().contains(Atspi.StateType.SHOWING):
+                        values.extend([node.get_name(), node.get_description()])
+                except Exception:
+                    continue
+            return {'accessible': '\n'.join(value for value in values if value),
+                    'product_log': (root / f'{app}.log').read_text(errors='replace')}
+
+        def toolbar_paste(folder):
+            def search_button():
+                for node in application_nodes(process.pid):
+                    if not node.get_state_set().contains(Atspi.StateType.SHOWING):
+                        continue
+                    name = node.get_name() or ''
+                    description = node.get_description() or ''
+                    if 'Search commands' not in name and 'command center' not in description.lower():
+                        continue
+                    try:
+                        if node.get_action_iface().get_n_actions():
+                            return node
+                    except Exception:
+                        continue
+                return None
+            button = wait_for('visible command toolbar button', search_button)
+            name = button.get_name()
+            assert button.get_action_iface().do_action(0)
+            wait_for('command palette opened from toolbar', lambda: named('Palette') or named('Command Palette'))
+            key('> paste')
+            wait_for('visible Paste command', lambda: named('Paste'))
+            key('-k', 'Return')
+            (folder / 'toolbar-paste-action.txt').write_text('toolbar=' + name + '\naction=Paste\n')
+
+        exercise_paste_pressure(root, command, key, lambda: accessible_text(screen()),
+                                status_text, wait_for, env, spawn, args.paste_entry, toolbar_paste)
+        return
 
     witness = "waylandcopywitness"
     receipt = root / "pty-receipt"
@@ -369,6 +410,8 @@ def main():
                         help="exercise real fullscreen programs and system clipboard in an ordinary pane")
     parser.add_argument("--shared-runtime", action="store_true")
     parser.add_argument("--keyboard-protocol", action="store_true", help="run literal JTC-IN-001 negotiation, repeat and stack vectors")
+    parser.add_argument("--paste-pressure", action="store_true", help="targeted native-runtime JTC-IN-005 blocked paste journey")
+    parser.add_argument("--paste-entry", choices=("keyboard", "toolbar"), default="keyboard")
     pane = parser.add_mutually_exclusive_group()
     pane.add_argument("--ordinary-pane", action="store_true", help="use the normal startup terminal")
     pane.add_argument("--structured-pane", choices=("block", "chat", "unified"),
@@ -384,6 +427,8 @@ def main():
     parser.add_argument("--compositor-libraries", type=Path)
     parser.add_argument("--scale", type=int, choices=(1, 2), default=1, help="private Wayland output scale")
     args = parser.parse_args()
+    if args.paste_pressure and not (args.ordinary_pane and args.shared_runtime):
+        parser.error("--paste-pressure requires --ordinary-pane --shared-runtime")
     if args.keyboard_protocol and not args.keyboard_client:
         parser.error("--keyboard-protocol requires --keyboard-client")
     if args.fullscreen_apps and not (args.ordinary_pane and args.pointer_client):

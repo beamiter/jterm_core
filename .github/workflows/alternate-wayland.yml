@@ -12,6 +12,7 @@ on:
       - 'crates/jterm_gtk_view/tests/wayland_pointer.c'
       - 'crates/jterm_gtk_view/tests/wayland_keyboard.c'
       - 'crates/jterm_gtk_view/tests/keyboard_protocol.py'
+      - 'crates/jterm_gtk_view/tests/paste_pressure.py'
       - 'crates/jterm_gtk_view/tests/test_keyboard_protocol.py'
       - 'crates/jterm_gtk_view/tests/build-wayland-fixtures.sh'
       - 'docs/terminal-plan/family-candidate-byte-stream-2026-12-01.json'
@@ -85,15 +86,20 @@ jobs:
           in_native_wayland() {
             local output=$1
             shift
+            mkdir -p "$RUNNER_TEMP/wayland-stdout"
             dbus-run-session -- /usr/bin/python3 -B "$suite/native_wayland.py" \
               "$APP" "$GITHUB_WORKSPACE/product/target/release/$APP" "$@" \
               --output "$RUNNER_TEMP/wayland/$output" --ime-client "$RUNNER_TEMP/clients/native-ime-client" \
               --pointer-client "$RUNNER_TEMP/clients/native-pointer" \
-              --keyboard-client "$RUNNER_TEMP/clients/native-keyboard"
+              --keyboard-client "$RUNNER_TEMP/clients/native-keyboard" \
+              2>&1 | tee "$RUNNER_TEMP/wayland-stdout/$output.log"
           }
           in_native_wayland ordinary --ordinary-pane --shared-runtime --fullscreen-apps
           in_native_wayland scale-2 --ordinary-pane --shared-runtime --scale 2
           in_native_wayland vim9 --vim9 native
+          for entry in keyboard toolbar; do
+            in_native_wayland "paste-pressure-$entry" --ordinary-pane --shared-runtime --paste-pressure --paste-entry "$entry"
+          done
           in_native_wayland keyboard-ordinary --ordinary-pane --keyboard-protocol
           in_native_wayland keyboard-runtime --ordinary-pane --shared-runtime --keyboard-protocol
           for mode in block chat unified; do
@@ -107,4 +113,9 @@ jobs:
           path: |
             ${{ runner.temp }}/wayland/**/*.log
             ${{ runner.temp }}/wayland/**/keyboard-protocol/*.json
+            ${{ runner.temp }}/wayland/**/paste-pressure-result.json
+            ${{ runner.temp }}/wayland/**/paste-pressure-*/*.json
+            ${{ runner.temp }}/wayland/**/paste-pressure-*/*.bin
+            ${{ runner.temp }}/wayland/**/paste-pressure-*/toolbar-paste-action.txt
+            ${{ runner.temp }}/wayland-stdout/*.log
           if-no-files-found: warn

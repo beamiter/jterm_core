@@ -1,0 +1,45 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-005",
+  "execution_id": "JTC-IN-005.anvil.Wayland.paste-pressure.cb495e7a",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "b7154e35ee5b35ee79d29e214ce9cc7e7d67617a",
+    "frontend": "anvil",
+    "frontend_commit": "cb495e7a52d63de53f3da5d99369f148a197b232",
+    "lock_sha256": "9ab7706f2f136a18e5d13af45e7cfec3f6f93741031caa0a04845f22dc42c845",
+    "binary_sha256": "c895acfd1c402760592761192b06417cd72a21ee3a208eae8d9c983cd8bee147",
+    "harness_sha256": "45a50744ddda1c92918e7e398e6065851b91ede111dab70b9408204f3eea31df"
+  },
+  "environment": {
+    "platform": "Ubuntu 24.04 Linux x86_64",
+    "display_backend": "private headless native Wayland Sway",
+    "renderer": "GTK with Sway Pixman",
+    "font": "fixture monospace",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "actual ordinary shared runtime pane, two independent PTYs, keyboard and toolbar Paste"
+  },
+  "inputs": {
+    "source_bytes": 50400,
+    "cases": [
+      "normal delivery",
+      "observed live timeout"
+    ],
+    "device_queries": 64
+  },
+  "command": "Run native_wayland.py --ordinary-pane --shared-runtime --paste-pressure once for each --paste-entry keyboard and toolbar.",
+  "expected": "An uninterrupted paste has one bracket pair, exact normalized bytes and all replies after the closer. An already-started interrupted paste reports it accurately, repairs closure, and rejects later input. The other foreground PTY stays independent.",
+  "actual": "Both entry points passed normal and timeout cases. The 47,868-byte exact complete stream and 15,878-byte interrupted stream kept independent reply/input ownership. The visible host status reported the repaired closer and blocked further input.",
+  "artifacts": [
+    {
+      "path": "evidence/gtk-wayland-paste-pressure-2026-12-01.tar.gz",
+      "sha256": "5753cedaf03c2624049a799878c80367ba7eb1771ceda10c3d2d15a480ef104a"
+    }
+  ]
+}
