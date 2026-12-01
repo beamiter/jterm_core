@@ -98,3 +98,24 @@ Archive SHA-256 `f14431b68680ef3233b435fffd4a8abaa089d259de6413959ef4bf8e1ab4dc5
 ## Appendix A engine receipts
 
 The b7154e35 engine passed the implemented UTF-8 vectors and the Hosted mixed stream, reply-order and deferred-wrap vectors on Rust 1.86. The recorded receipts bind the readback to the compiled test binaries and handwritten expectations. The deployed frontend packages still identify their earlier candidate in the family manifest. [Engine receipt directory](evidence/appendix-a-l0-2026-12-01/)
+
+## Aether software readback and Ember rendering
+
+The Aether series completed ten paired rounds at 120×40 with 1,000 measured
+keys per arm in each round. Median per-run p50 moved from 29.911 to 30.120 ms.
+Median per-run p95 moved from 47.011 to 47.284 ms and p99 from 47.962 to
+55.213 ms. These timings use X11 software readback and the recorded shared
+host load. The physical presentation gate remains open.
+
+The instrumented Ember E07 probe observed a scale-specific fallback from
+combined-row text shaping to per-cell alignment. The three CPU-only trials
+retain the selected fonts, cell metrics, source and probe hashes. The
+conditional fallback identifies an optimization candidate.
+
+A later isolated Ember native run passed the full workbench scenario for
+the 7de30d02 binary. Its observer waits for the existing wide-cursor threshold
+and reads the same close-dialog frame at 3× scale. The release retains the
+earlier sampling and observer failures. The isolated fixture cleanup
+verified the user-independent host processes had exited.
+
+Archive SHA-256 `7b1f0a64a84d12e65b41ea93f23c2109156d7195113e29c1bcdc54c0c5498af3`. [Raw timings and native receipts](evidence/dec1-software-latency-and-ember-native.tar.gz)
