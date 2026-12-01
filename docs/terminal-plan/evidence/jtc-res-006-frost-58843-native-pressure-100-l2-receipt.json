@@ -1,0 +1,51 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-006",
+  "level": "L2",
+  "execution_id": "JTC-RES-006.frost.installed-pressure-100.a4b1331",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "58843a094fb43c0c5ff322f5d01433280a646cfd",
+    "frontend": "frost",
+    "frontend_commit": "a4b1331e65fc60b85a053e45516056d3a3ef62d8",
+    "lock_sha256": "7301be769d8f269620c4240f0e5f3e4e4ad0585d6804b17d2f8f863f148b3cb8",
+    "harness_sha256": "4c84438ddf3d3dd34132fe4fb14c700588cc881ea85ba149afde22c758907650",
+    "binary_sha256": "6cb7f65bbc1a31b14c6d75a4f79c7c0061676671846f42d52e44b45daa084e72"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private Xvfb X11",
+    "renderer": "Frost Iced software GL",
+    "scale": "1",
+    "cpu_affinity": [
+      18,
+      19
+    ],
+    "font": "Configured 16 px JetBrainsMono Nerd Font Mono with the default terminal fallback resolver"
+  },
+  "configuration": {
+    "scope": "Native retained search, paste, PTY wire ownership and lifecycle descriptors for the independently installed binary.",
+    "cargo_features": [
+      "native-grapheme-stable"
+    ],
+    "runtime_grapheme_profile": "unset",
+    "scrollback_lines": 19000
+  },
+  "inputs": {
+    "archive_rows": 12001,
+    "bracketed_paste_wire_bytes": 2048,
+    "native_create_close_cycles": 100
+  },
+  "command": "Run the archived Frost pressure fixture inside a private Xvfb with the independently installed binary receipt. The fixture launches the terminal and sends ordinary native input.",
+  "expected": "Retained search finds the seeded marker during ongoing output. Bracketed paste reaches only the independently focused PTY. Each native create and close returns descriptors to the original PTY, whose final close removes its descriptors.",
+  "actual": "The live PTY answered 45 status queries by the paste stage. The real Find result showed 3,080 matching marker pixels. The second PTY received one exact 2,048-byte bracketed payload. All 100 unique foreground PTYs returned the original descriptor pair after natural exit. The original PTY remained interactive and its last close removed the remaining application-owned PTY descriptors.",
+  "artifacts": [
+    {
+      "path": "evidence/res006-frost-58843-native-pressure-and-100-pty-lifecycles-2026-12-02.tar.gz",
+      "sha256": "7326cbf51f198438d8b4e9fff264c229bb6786596bc3b4462e6e7027de83dd3c"
+    }
+  ]
+}

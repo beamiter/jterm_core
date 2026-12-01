@@ -27,6 +27,9 @@ The exact optimized Frost `a4b1331e` package passed six physical wrap scenarios,
 The same installed package passed two ordinary Wayland compositions across a native pane switch at software scales 1 and 1.5. The two foreground PTYs received `你za` and `你qb` respectively. Both preedits stayed out of the PTY. The provided caret rectangle matched the painted marker at scale 1 and was within 0.5 device pixels at 1.5.
 [Frost installed ordinary Wayland receipt](evidence/jtc-in-003-frost-58843a0-normal-wayland-l2-receipt.json)
 
+With the runtime grapheme profile unset, the installed package found text in a 12,001-row archive while the original PTY continued output and status replies. A second PTY received the exact 2,048-byte bracketed paste. Each of 100 native creates and closes restored the original descriptor pair. The original PTY remained interactive and its final close released those descriptors.
+[Frost installed concurrent pressure and PTY lifetime receipt](evidence/jtc-res-006-frost-58843-native-pressure-100-l2-receipt.json)
+
 ## Installed GTK tests
 
 On core `58843a0`, exact optimized Anvil `18fa8f03` and Forge `bd31573b` reproduced their packages and passed private installation, upgrade and rollback. Each installed binary matched all 5,670 reference pixels and copied the exact hidden text with zero PTY input. Both passed all 17 normal native controls on the first run. Optimized installed latency trials remain pending.
@@ -47,6 +50,14 @@ A separate monolithic large-image transfer missed its expected acknowledgement b
 
 Follow-up Aether `f66f8001` ports the default-off diagnostics onto the `30700ab9` release source. Its three production manifests and three lockfiles are byte-identical to that frozen candidate. It passed 671 frontend checks and has its own optimized and installed test gates.
 [Shared-core Aether diagnostic port and frontend results](evidence/aether-f66f800-shared-core-cache-frontend-checks-2026-12-02.tar.gz)
+
+## Ember input diagnostics
+
+Ember `215ec554`, based on the frozen `21aba881` candidate, changes two opt-in input-method debug messages to report UTF-8 byte counts. The probe compiled the application macro and the exact changed logging calls. It recorded 21 bytes for each mixed-script witness when debug logging was enabled. The default debug invocation and the optimized invocation emitted no messages.
+[Ember IME diagnostic component checks](evidence/ember-215ec55-ime-diagnostic-component-2026-12-02.tar.gz)
+
+The earlier `21aba881` optimized build stopped at its shared-memory capacity guard during dependency compilation. Its partial target and build output were retained for a sequential run.
+[Ember interrupted build attempt](evidence/ember21-default-capacity-attempt-2026-12-02.tar.gz)
 
 ## Promotion gates
 
