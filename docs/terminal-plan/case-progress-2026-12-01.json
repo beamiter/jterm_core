@@ -23,13 +23,14 @@
         "L0",
         "L1"
       ],
-      "completion": "open",
-      "observed": "Both bounded scanner profiles passed each cap and EOF vector. A real Hosted PTY child observed one legitimate CPR after each rejected string.",
-      "remaining": "Verify any additional native-route APC resource cleanup and per-product wire effects.",
+      "completion": "complete",
+      "observed": "Independent L0 cap-minus-one, cap, cap-plus-one, framing, EOF and separate cancellation checks passed. Hosted, Ember and Frost each passed real PTY tests for all five discarded strings. Native Kitty controls proved cancelled and oversized unfinished uploads could not be revived, while retained and fresh resources remained usable.",
       "receipts": [
         "evidence/appendix-a-stream-2026-12-01/jtc-vt-002-ember-l0-receipt.json",
         "evidence/appendix-a-stream-2026-12-01/jtc-vt-002-frostlegacy-l0-receipt.json",
-        "evidence/appendix-a-stream-2026-12-01/jtc-vt-002-hosted-l1-receipt.json"
+        "evidence/appendix-a-stream-2026-12-01/jtc-vt-002-hosted-l1-receipt.json",
+        "evidence/jtc-vt-002-ember-native-l1-receipt.json",
+        "evidence/jtc-vt-002-frost-native-l1-receipt.json"
       ]
     },
     {

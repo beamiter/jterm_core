@@ -1,0 +1,44 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-VT-002",
+  "execution_id": "JTC-VT-002.frost.native-pty.3fdc3e35",
+  "level": "L1",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "b7154e35ee5b35ee79d29e214ce9cc7e7d67617a",
+    "frontend": "frost",
+    "frontend_commit": "3fdc3e3575bb5235817d2595b16ec9a69d68eff3",
+    "lock_sha256": "696e21c4af15114ada669d687e079bb1769d37be786abd9e39a2fc2707854e92",
+    "binary_sha256": "a35cd9be1a6430145a6d778f03bba2b131b1736a9c38a72ad0dc9e394a192f73",
+    "harness_sha256": "1733ae9e8cdd26baf01c6dc09eaf57d31c90d4a3ff0929c37599ccd4fe70b722"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private X11/Xvfb",
+    "renderer": "Iced",
+    "font": "isolated product defaults",
+    "scale": "1"
+  },
+  "configuration": {
+    "verification_scope": "actual native session and two independently controlled raw PTY scripts",
+    "string_cap_bytes": 1048576
+  },
+  "inputs": {
+    "fixture_sha256": "67c3a20b0f1e28aa14208ba78f972b1f40745ef20abb5e7cea388fa1f2db400d",
+    "driver_sha256": "1733ae9e8cdd26baf01c6dc09eaf57d31c90d4a3ff0929c37599ccd4fe70b722",
+    "framing_probe_sha256": "75f94ce0ad0af0d36c5af50b167eeb1a44c0cf697f0dea83777f93030475cae0",
+    "apc_probe_sha256": "f8e5b3d883af0a974f2eb54ebbcca35a8dffcf89cea4c5dd0acb86ad6c350fed"
+  },
+  "command": "taskset -c 16-17 xvfb-run -a --server-args='-screen 0 1720x1120x24 -nolisten tcp' dbus-run-session -- python3.12 -B driver.py frost from each of the two archived fixture directories",
+  "expected": "After each rejected OSC, DCS, APC, SOS or PM only one CPR at column 4 follows ST. CAN, SUB and overflow must abandon an unfinished Kitty upload while preserving an existing image and allowing a fresh upload.",
+  "actual": "Five exact control-string CPRs and six Kitty placement checks passed, including ENOENT for all three abandoned image IDs and success for the retained and fresh controls. Both fixture exits were observed.",
+  "artifacts": [
+    {
+      "path": "evidence/native-overlimit-and-apc-2026-12-01.tar.gz",
+      "sha256": "12f5f176da08d12df6dab824398b7fb2a558b67ccb485092f23ac741d87551f0"
+    }
+  ]
+}

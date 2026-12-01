@@ -271,3 +271,30 @@ unintended effects. The archive also retains an Ember Xvfb setup failure
 before the successful replay.
 
 Archive SHA-256 `5243cfc3fb2a5fa762100064deed2f5f57436d9f01e88f73f337e2c50c407f52`. [Native wire fixtures and replies](evidence/native-mixed-ordered-replies-2026-12-01.tar.gz)
+
+## Native over-limit strings and APC ownership
+
+JTC-VT-002 is complete at L0 and L1. The exact Ember d5fd8bb6 and Frost
+3fdc3e35 release panes discarded over-limit OSC, DCS, APC, SOS and PM on
+actual PTYs. The child observed only the legitimate CPR at column 4 for
+each input. A separate Kitty fixture verified that CAN, SUB and overflow
+discard the pending upload. Every attempted placement of an abandoned
+image returned ENOENT. The previously placed control image survived and
+a new multi-part upload succeeded. The six private detached fixture hosts
+were reaped after their child counts reached zero.
+
+Archive SHA-256 `12f5f176da08d12df6dab824398b7fb2a558b67ccb485092f23ac741d87551f0`. [Native framing and APC reply evidence](evidence/native-overlimit-and-apc-2026-12-01.tar.gz)
+
+## Current-build calibrated Anvil resource trial
+
+The cb495e7a binary at core b7154e35 completed all four 60-second
+window phases and exited cleanly. The observers recorded successful
+calibration transitions and no coalesced XDamage events during the
+settled phases. The 233 live censuses recorded peak frontend RSS
+178,864,128 bytes, 21 FDs and 42–43 threads. The witness accepted
+3,873,937,316 bytes into its PTY. The mapped workload repeated the same
+visually settled lines. Parser-consumed byte equality, GTK wake counts,
+cache/GPU allocations and physical presentation still require their
+own measurements.
+
+Archive SHA-256 `9001326e151bd2928ccfa396bcf13e21d12c846ff1b9d48a97543e6bc1548672`. [Full current-build resource samples](evidence/anvil-window-resource-calibrated-formal-2026-12-01.tar.gz)

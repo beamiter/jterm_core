@@ -1,0 +1,44 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-VT-002",
+  "execution_id": "JTC-VT-002.ember.native-pty.d5fd8bb6",
+  "level": "L1",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "b7154e35ee5b35ee79d29e214ce9cc7e7d67617a",
+    "frontend": "ember",
+    "frontend_commit": "d5fd8bb6ddaf1e2f3f87d3912da46dd059b73948",
+    "lock_sha256": "09d0d5f0e099c61697815e1fc5b883c9cd383f89257a297bf01ebdf2a279a37c",
+    "binary_sha256": "f9caabb967ffe3676589fbee7c03b4eb9b462b3632ba593b997fbc8e6a732a59",
+    "harness_sha256": "1733ae9e8cdd26baf01c6dc09eaf57d31c90d4a3ff0929c37599ccd4fe70b722"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private X11/Xvfb",
+    "renderer": "egui/glow",
+    "font": "isolated product defaults",
+    "scale": "1"
+  },
+  "configuration": {
+    "verification_scope": "actual native session and two independently controlled raw PTY scripts",
+    "string_cap_bytes": 4194304
+  },
+  "inputs": {
+    "fixture_sha256": "ef9ed540a36ec76b2e16055f2239958f8e60a9db42d8931f13f46d8a96dba3c1",
+    "driver_sha256": "1733ae9e8cdd26baf01c6dc09eaf57d31c90d4a3ff0929c37599ccd4fe70b722",
+    "framing_probe_sha256": "75f94ce0ad0af0d36c5af50b167eeb1a44c0cf697f0dea83777f93030475cae0",
+    "apc_probe_sha256": "f8e5b3d883af0a974f2eb54ebbcca35a8dffcf89cea4c5dd0acb86ad6c350fed"
+  },
+  "command": "taskset -c 16-17 dbus-run-session -- python3.12 -B driver.py ember from each of the two archived fixture directories",
+  "expected": "After each rejected OSC, DCS, APC, SOS or PM only one CPR at column 4 follows ST. CAN, SUB and overflow must abandon an unfinished Kitty upload while preserving an existing image and allowing a fresh upload.",
+  "actual": "Five exact control-string CPRs and six Kitty placement checks passed, including ENOENT for all three abandoned image IDs and success for the retained and fresh controls. Both fixture exits were observed.",
+  "artifacts": [
+    {
+      "path": "evidence/native-overlimit-and-apc-2026-12-01.tar.gz",
+      "sha256": "12f5f176da08d12df6dab824398b7fb2a558b67ccb485092f23ac741d87551f0"
+    }
+  ]
+}
