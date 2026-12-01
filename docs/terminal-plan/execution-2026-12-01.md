@@ -2376,3 +2376,23 @@ The released Frost X11 test changed font size from 24 to 18
 during native B preedit. The drawn caret stayed within the
 predeclared one-pixel tolerance against its PTY marker.
 [Frost native font and drawing controls](evidence/in003-frost-native-font-change-2026-12-02.tar.gz)
+
+## Linux foreground PTY reply ownership
+
+The bare Bash reproduction traced a Vim XTGETTCAP reply into
+the restored canonical input state. Readline entered reverse
+search before the next command. The shared actor's optional
+Linux route associates reply input with the observed foreground
+incarnation and input mode. The writer checks its live owner
+again before every write, including a partial suffix. An
+observed return to canonical mode retires that same owner
+until a new eligible state settles. Normal same-owner CPR
+and XTGETTCAP still work. This implementation samples
+operating-system state around the I/O boundary.
+
+Rust 1.89 passed 193 runtime tests. A scoped Ember
+development executable repeated the full bare Bash native
+Vim9, less, fzf, top resize, split and retained-copy sequence.
+The official frontend build and install gate are still open.
+[Exact runtime test log](evidence/e2e001-pty-reply-owner-runtime-msrv-2026-12-02.log.gz)
+[Original failure, raw PTY controls and repaired development run](evidence/e2e001-ember-native-reply-owner-regression-2026-12-02.tar.gz)

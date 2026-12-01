@@ -26,6 +26,8 @@ pub mod pty_reader;
 #[cfg(all(target_os = "linux", feature = "linux-pty"))]
 #[allow(unsafe_code)] // Linux PTY descriptors, child ownership and pidfd.
 pub mod pty_session;
+#[allow(unsafe_code)] // Sampled PTY input addresses; no signal or wait ownership.
+pub mod reply_owner;
 pub mod runtime_wake;
 #[cfg(all(unix, feature = "session-actor"))]
 #[allow(unsafe_code)] // POSIX poll, foreground inspection and immediate writes.

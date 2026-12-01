@@ -492,14 +492,16 @@
         "L3"
       ],
       "completion": "open",
-      "observed": "Real Aether, Anvil and Forge TUI/application journeys, real fzf selection and native Vim9 on additional products. Exact Aether 934f8b42 saved the literal mixed UTF-8 bytes in a real Vim 9.2 process and reproduced the same shell archive marker after a real split and native history copy. Exact Frost 199c64a5 also passed the current native Vim9 buffer smoke with edit, save, undo and ordinary exit. Exact Aether 934f8b42 completed one ordinary local shell journey with real Vim9 UTF-8 save, less search, interactive fzf selection, and a top TUI resize from 23×86 to 29×89. It returned to the original PTY, cycled a native split and copied the exact archived saved-file marker. Exact Anvil ff962a18, Forge 5a712644 and published Frost 2ca05b47 also completed real Vim9 UTF-8 save, less search, fzf selection, owned top resize, native split focus back to the original shell and exact retained clipboard copy. Exact Ember bfeab830 completed the same sequence in an OSC133-integrated Bash fixture. Earlier bare Bash controls intermittently did not deliver a new shell command after returning from Vim.",
-      "remaining": "Account for the intermittent bare Bash post-Vim input in Ember and complete the remaining platform scope.",
+      "observed": "Real Aether, Anvil and Forge TUI/application journeys, real fzf selection and native Vim9 on additional products. Exact Aether 934f8b42 saved the literal mixed UTF-8 bytes in a real Vim 9.2 process and reproduced the same shell archive marker after a real split and native history copy. Exact Frost 199c64a5 also passed the current native Vim9 buffer smoke with edit, save, undo and ordinary exit. Exact Aether 934f8b42 completed one ordinary local shell journey with real Vim9 UTF-8 save, less search, interactive fzf selection, and a top TUI resize from 23×86 to 29×89. It returned to the original PTY, cycled a native split and copied the exact archived saved-file marker. Exact Anvil ff962a18, Forge 5a712644 and published Frost 2ca05b47 also completed real Vim9 UTF-8 save, less search, fzf selection, owned top resize, native split focus back to the original shell and exact retained clipboard copy. Exact Ember bfeab830 completed the same sequence in an OSC133-integrated Bash fixture. Earlier bare Bash controls intermittently did not deliver a new shell command after returning from Vim. A native trace reproduced a late Vim termcap reply at the canonical receiver and Bash Readline entering reverse search. The shared Linux PTY actor can now bind native output and replies to an observed foreground incarnation and terminal input state. Rust 1.89 passed 193 runtime tests. A scoped Ember development executable preserved same-owner CPR and termcap replies, discarded the retiring owner response and completed the full bare Bash sequence through Vim9 save, less, fzf, top resize, split and retained native copy.",
+      "remaining": "Rebuild and validate the exact published Ember release with the shared PTY reply ownership enabled, then verify its installation and rollback.",
       "receipts": [
         "evidence/jtc-e2e-001-aether-native-vim-save-native-l2-receipt.json",
         "evidence/e2e001-aether-native-vim-less-fzf-top-2026-12-01.tar.gz",
         "evidence/e2e001-gtk-native-local-tui-combination-2026-12-01.tar.gz",
         "evidence/e2e001-frost-exact-local-tui-combination-2026-12-01.tar.gz",
-        "evidence/e2e001-ember-integrated-native-local-tui-combination-2026-12-01.tar.gz"
+        "evidence/e2e001-ember-integrated-native-local-tui-combination-2026-12-01.tar.gz",
+        "evidence/e2e001-pty-reply-owner-runtime-msrv-2026-12-02.log.gz",
+        "evidence/e2e001-ember-native-reply-owner-regression-2026-12-02.tar.gz"
       ]
     },
     {

@@ -36,6 +36,8 @@ pub use hosted::HostedPty;
 
 pub use crate::process_input_budget::ProcessInputUsage;
 pub use crate::pty_reader::ReadOutcome;
+pub use crate::reply_owner::ReplyOwner;
+use crate::reply_owner::{batch_owner, observed_read, ReplyAuthority, SharedReplyAuthority};
 pub use ordered_output::{OrderedOutput, OutputNotice, OutputProgress};
 
 mod ordered_output;
@@ -57,6 +59,11 @@ pub enum WriteOutcome {
 /// Read/write operations are nonblocking. Data and Written lengths must be
 /// positive and bounded by the supplied slice. Hangup can be transient.
 pub trait SessionTransport: AsFd + Send + 'static {
+    /// Opt in to sampled native response destinations. Other transports keep
+    /// their existing output and write policy without per-read observation.
+    fn track_reply_owners() -> bool {
+        false
+    }
     fn read(&mut self, buffer: &mut [u8]) -> Result<ReadOutcome, String>;
     fn write(&mut self, bytes: &[u8]) -> Result<WriteOutcome, String>;
     fn resize(&mut self, cols: usize, rows: usize) -> Result<(), String>;
@@ -337,6 +344,7 @@ enum WriteOrigin {
 
 struct WriteMessage {
     origin: WriteOrigin,
+    reply_owner: Option<ReplyOwner>,
     bytes: Vec<u8>,
     expires_at: Option<Instant>,
     charge: Charge,
@@ -361,6 +369,7 @@ pub struct InputBacklog {
 }
 
 struct WriteQueue {
+    reply_authority: Option<SharedReplyAuthority>,
     state: Mutex<WriteQueueState>,
     ready: Condvar,
     limits: WriteQueueLimits,
@@ -388,6 +397,7 @@ impl WriteQueue {
         debug_assert!(limits.interactive_reserve_bytes < limits.byte_capacity);
         debug_assert!(limits.interactive_reserve_messages < limits.message_capacity);
         Self {
+            reply_authority: None,
             state: Mutex::new(WriteQueueState {
                 pending: VecDeque::new(),
                 accounted_bytes: 0,
@@ -457,6 +467,7 @@ impl WriteQueue {
         state: &WriteQueueState,
         origin: WriteOrigin,
         requested_bytes: usize,
+        reply_owner: Option<ReplyOwner>,
     ) -> Result<bool, WriteError> {
         let (queued_bytes, byte_capacity, message_capacity) =
             self.effective_capacity(state, origin, requested_bytes);
@@ -478,6 +489,7 @@ impl WriteQueue {
             && self.split.is_some_and(|split| {
                 state.pending.back().is_some_and(|back| {
                     back.origin == origin
+                        && back.reply_owner == reply_owner
                         && requested_bytes <= split.coalesce_bytes.saturating_sub(back.bytes.len())
                 })
             });
@@ -500,9 +512,10 @@ impl WriteQueue {
         state: &mut WriteQueueState,
         origin: WriteOrigin,
         data: std::borrow::Cow<'_, [u8]>,
+        reply_owner: Option<ReplyOwner>,
     ) -> Result<(), WriteError> {
         let size = data.len();
-        let coalesce = self.admission(state, origin, size)?;
+        let coalesce = self.admission(state, origin, size, reply_owner)?;
         let message_capacity = self.effective_capacity(state, origin, size).2;
         let queued_messages = state.accounted_messages;
         let full = |error: ProcessInputFull| WriteError::Full {
@@ -522,6 +535,7 @@ impl WriteQueue {
             charge.try_add(size, reply).map_err(full)?;
             state.pending.push_back(WriteMessage {
                 origin,
+                reply_owner,
                 bytes: data.into_owned(),
                 expires_at: self
                     .max_queue_wait
@@ -557,10 +571,19 @@ impl WriteQueue {
         origin: WriteOrigin,
         data: std::borrow::Cow<'_, [u8]>,
     ) -> Result<(), WriteError> {
+        self.try_enqueue_owned_input(origin, data, None)
+    }
+
+    fn try_enqueue_owned_input(
+        &self,
+        origin: WriteOrigin,
+        data: std::borrow::Cow<'_, [u8]>,
+        reply_owner: Option<ReplyOwner>,
+    ) -> Result<(), WriteError> {
         if data.is_empty() {
             return Ok(());
         }
-        let result = self.enqueue_locked(&mut self.state.lock(), origin, data);
+        let result = self.enqueue_locked(&mut self.state.lock(), origin, data, reply_owner);
         if let (Some(timing), Err(error)) = (&self.timing, &result) {
             timing.rejected(error);
         }
@@ -838,6 +861,11 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
         queue.split = limits;
         queue.reply_entries = reply_entries;
         queue.input_admitted = T::input_admitted;
+        if T::track_reply_owners() {
+            queue.reply_authority = Some(Arc::new(std::sync::Mutex::new(ReplyAuthority::new(
+                source.epoch(),
+            ))));
+        }
         queue.owner_writes = owner_writes;
         queue.max_queue_wait = transport.max_input_queue_wait();
         let mut actor = Self {
@@ -937,6 +965,17 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
                 queue.finish(&message);
                 break;
             }
+            if message.reply_owner.is_some()
+                && message
+                    .expires_at
+                    .is_some_and(|deadline| Instant::now() >= deadline)
+            {
+                if let Some(timing) = &queue.timing {
+                    timing.discarded(message.bytes.len());
+                }
+                queue.finish(&message);
+                continue;
+            }
             let mut offset = 0;
             let write = if message
                 .expires_at
@@ -944,7 +983,14 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
             {
                 Err("PTY input expired while waiting for the writer".into())
             } else {
-                Self::write_to_pty(&pty, &descriptor, &queue, &message.bytes, &mut offset)
+                Self::write_to_pty(
+                    &pty,
+                    &descriptor,
+                    &queue,
+                    &message.bytes,
+                    &mut offset,
+                    message.reply_owner,
+                )
             };
             let may_recover = (write.is_err() && !queue.is_closed())
                 || queue.recover_cancelled_paste.load(Ordering::Acquire);
@@ -1031,6 +1077,7 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
             let limits = crate::pty_reader::ReadLimits {
                 hangup_timeout: transport.hangup_timeout(),
                 batch_bytes: transport.read_batch_bytes(),
+                reply_owner: queue.reply_authority.clone(),
             };
             let exit_notification = transport.observe_before_reap_fd();
             #[cfg(target_os = "linux")]
@@ -1055,7 +1102,11 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
             },
             |event| match event {
                 PtyReadEvent::Output { bytes, read_at } => {
-                    events.send(SessionEvent::Output(source.batch(bytes, read_at)))
+                    events.send(SessionEvent::Output(source.coalesced_owned(
+                        bytes,
+                        Some(read_at),
+                        batch_owner(queue.reply_authority.as_ref()),
+                    )))
                 }
                 PtyReadEvent::Error(error) => {
                     retire_input(false);
@@ -1172,9 +1223,11 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
             if read_closed {
                 if !accumulated.is_empty() {
                     let data = std::mem::take(&mut accumulated);
-                    if !events.send(SessionEvent::Output(
-                        source.coalesced(data, first_read_at.take()),
-                    )) {
+                    if !events.send(SessionEvent::Output(source.coalesced_owned(
+                        data,
+                        first_read_at.take(),
+                        batch_owner(write_queue.reply_authority.as_ref()),
+                    ))) {
                         return;
                     }
                 }
@@ -1183,7 +1236,12 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
                 // WouldBlock returns the loop to normal poll-based reading.
                 let recovery_probe = {
                     let mut pty_guard = pty.lock();
-                    pty_guard.read(&mut buf)
+                    observed_read(
+                        descriptor.as_fd(),
+                        write_queue.reply_authority.as_ref(),
+                        || pty_guard.read(&mut buf),
+                        |outcome| *outcome,
+                    )
                 };
                 match recovery_probe {
                     Ok(ReadOutcome::Data(n)) => {
@@ -1289,7 +1347,12 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
                         let mut pty_guard = pty.lock();
                         let mut after = After::Continue;
                         loop {
-                            match pty_guard.read(&mut buf) {
+                            match observed_read(
+                                descriptor.as_fd(),
+                                write_queue.reply_authority.as_ref(),
+                                || pty_guard.read(&mut buf),
+                                |outcome| *outcome,
+                            ) {
                                 Ok(ReadOutcome::Data(n)) => {
                                     read_error_reported = false;
                                     if n > 0 && accumulated.is_empty() {
@@ -1342,9 +1405,11 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
                             || !matches!(after, After::Continue))
                     {
                         let data = std::mem::take(&mut accumulated);
-                        if !events.send(SessionEvent::Output(
-                            source.coalesced(data, first_read_at.take()),
-                        )) {
+                        if !events.send(SessionEvent::Output(source.coalesced_owned(
+                            data,
+                            first_read_at.take(),
+                            batch_owner(write_queue.reply_authority.as_ref()),
+                        ))) {
                             return;
                         }
                         last_batch_time = std::time::Instant::now();
@@ -1378,9 +1443,11 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
                         && last_batch_time.elapsed().as_millis() >= BATCH_TIMEOUT_MS as u128
                     {
                         let data = std::mem::take(&mut accumulated);
-                        if !events.send(SessionEvent::Output(
-                            source.coalesced(data, first_read_at.take()),
-                        )) {
+                        if !events.send(SessionEvent::Output(source.coalesced_owned(
+                            data,
+                            first_read_at.take(),
+                            batch_owner(write_queue.reply_authority.as_ref()),
+                        ))) {
                             return;
                         }
                         last_batch_time = std::time::Instant::now();
@@ -1413,9 +1480,11 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
                 if let Some(exit_event) = exit_event {
                     if !accumulated.is_empty() {
                         let data = std::mem::take(&mut accumulated);
-                        let _ = events.send(SessionEvent::Output(
-                            source.coalesced(data, first_read_at.take()),
-                        ));
+                        let _ = events.send(SessionEvent::Output(source.coalesced_owned(
+                            data,
+                            first_read_at.take(),
+                            batch_owner(write_queue.reply_authority.as_ref()),
+                        )));
                     }
                     Self::send_final_io_event(
                         &pty,
@@ -1442,6 +1511,7 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
         queue: &WriteQueue,
         data: &[u8],
         offset: &mut usize,
+        reply_owner: Option<ReplyOwner>,
     ) -> Result<(), String> {
         let mut last_progress = std::time::Instant::now();
         let stall_timeout = std::time::Duration::from_secs(10);
@@ -1465,6 +1535,19 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
                 let mut pty = pty.lock();
                 if queue.is_closed() {
                     return Ok(());
+                }
+                if let Some(owner) = reply_owner {
+                    let current = queue
+                        .reply_authority
+                        .as_ref()
+                        .and_then(|authority| authority.lock().ok())
+                        .is_some_and(|mut authority| authority.admits(owner, pty.as_fd()));
+                    if !current {
+                        if let Some(timing) = &queue.timing {
+                            timing.discarded(remaining.len());
+                        }
+                        return Ok(());
+                    }
                 }
                 let acquired = lock_started.map(|_| Instant::now());
                 let outcome = pty.write(remaining);
@@ -1545,6 +1628,15 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
             .try_enqueue_input(WriteOrigin::User, data.into())
     }
 
+    /// Enqueue a request-owned response on the normal reserved-reply FIFO.
+    /// Stale destinations are discarded at each actual write attempt without
+    /// closing the queue or delaying later user input. Ok means admitted only.
+    pub fn write_response_owned(&self, owner: ReplyOwner, data: Vec<u8>) -> Result<(), WriteError> {
+        self.write_tx
+            .queue
+            .try_enqueue_owned_input(WriteOrigin::Reply, data.into(), Some(owner))
+    }
+
     pub fn write_response(&self, data: Vec<u8>) -> Result<(), WriteError> {
         self.write_tx
             .queue
@@ -1575,7 +1667,7 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
     pub fn can_queue_user_input(&self, len: usize) -> Result<(), WriteError> {
         let queue = &self.write_tx.queue;
         queue
-            .admission(&queue.state.lock(), WriteOrigin::User, len)
+            .admission(&queue.state.lock(), WriteOrigin::User, len, None)
             .map(|_| ())
     }
 
@@ -1773,3 +1865,42 @@ impl<T: SessionTransport, Output> Drop for SessionActor<T, Output> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+pub(crate) fn exercise_owned_partial_write<T: SessionTransport>(
+    transport: T,
+    authority: SharedReplyAuthority,
+    owner: ReplyOwner,
+) -> (T, usize, bool) {
+    let descriptor = transport.as_fd().try_clone_to_owned().unwrap();
+    let transport = Arc::new(Mutex::new(transport));
+    let mut queue = WriteQueue::new(WriteQueueLimits::PRODUCTION);
+    queue.reply_authority = Some(authority);
+    let mut offset = 0;
+    SessionActor::<T>::write_to_pty(
+        &transport,
+        &descriptor,
+        &queue,
+        b"R1stale-suffix",
+        &mut offset,
+        Some(owner),
+    )
+    .unwrap();
+    let mut user_offset = 0;
+    SessionActor::<T>::write_to_pty(
+        &transport,
+        &descriptor,
+        &queue,
+        b"\x03U2",
+        &mut user_offset,
+        None,
+    )
+    .unwrap();
+    assert_eq!(user_offset, 3);
+    let closed = queue.is_closed();
+    (
+        Arc::try_unwrap(transport).ok().unwrap().into_inner(),
+        offset,
+        closed,
+    )
+}
