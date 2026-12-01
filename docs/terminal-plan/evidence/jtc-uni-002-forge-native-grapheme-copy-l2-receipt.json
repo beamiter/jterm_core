@@ -1,0 +1,40 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-UNI-002",
+  "execution_id": "JTC-UNI-002.forge.native-grapheme-copy.58b3ed10",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "12644b1b42986a00c6ec238ba8e951278b409da1",
+    "frontend": "forge",
+    "frontend_commit": "58b3ed109e362e8ab73e58beb07582d1277e170f",
+    "binary_sha256": "042530732b60bfce678e3d96ccafde79e0a60024cb2e49d37f55e41f860b69e2",
+    "lock_sha256": "796471b321a97955b389b79d9bde145bce07e20c3f01cefd40aea7535cb3fdd7",
+    "harness_sha256": "75f6f34a6760c3a2f2652abc7a80126389b2e06378495ab8d3ad6144c6c98512"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private Xvfb X11",
+    "font": "DejaVu Sans Mono 12 (configured)",
+    "scale": "1",
+    "renderer": "GTK TextView"
+  },
+  "configuration": {
+    "scope": "ordinary exact native terminal, unique painted cell colors, independent real PTY and private X11 clipboard"
+  },
+  "inputs": {
+    "fixture": "Six grapheme corpora, literal whole, scalar and byte writes; synthetic private clipboard sentinel per selection."
+  },
+  "command": "Run the archived X11 observer against the lock-verified release binary in a private display.",
+  "expected": "Shared grapheme column widths and byte-exact UTF-8 copy after selection.",
+  "actual": "All 18 native grid and copy checks passed. The real foreground UI copied the original UTF-8 while the marked neighboring cells matched the frame and cursor.",
+  "artifacts": [
+    {
+      "path": "evidence/uni002-native-renderer-matrix-2026-12-01.tar.gz",
+      "sha256": "f1e15c988c2df55c948acd85892e3391a7295ec5f8f32ad6dfcb9760349fa665"
+    }
+  ]
+}

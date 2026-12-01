@@ -1,0 +1,41 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-UNI-002",
+  "execution_id": "JTC-UNI-002.ember.native-grapheme-copy.e7a8ede1",
+  "level": "L2",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "failed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "12644b1b42986a00c6ec238ba8e951278b409da1",
+    "frontend": "ember",
+    "frontend_commit": "e7a8ede11f058816a53df98626a13763f3445566",
+    "binary_sha256": "d0b04be7acfa58182bb0b53628ffc8d11be6cba5eda3ecd06160453c3421a438",
+    "lock_sha256": "96967251e098d50f8843bb39042726eb8aac7faab566d1b4f894b3bd7d4dc4a0",
+    "harness_sha256": "6efc056e5cb52f7c3ec8b177205ef4cb58b3f483eb29451891ea659858f68f52"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private Xvfb X11",
+    "font": "product default monospace",
+    "scale": "1",
+    "renderer": "egui Glow"
+  },
+  "configuration": {
+    "scope": "ordinary exact native terminal, unique painted cell colors, independent real PTY and private X11 clipboard"
+  },
+  "inputs": {
+    "fixture": "Six grapheme corpora, literal whole, scalar and byte writes; synthetic private clipboard sentinel per selection."
+  },
+  "command": "Run the archived X11 observer against the lock-verified release binary in a private display.",
+  "expected": "Shared grapheme column widths and byte-exact UTF-8 copy after selection.",
+  "actual": "All three partition styles agreed. Four fixtures used scalar widths that differ from the Hosted grapheme columns. Six of 18 native copies matched original bytes; twelve normalized combining text or omitted ZWJ or VS16.",
+  "artifacts": [
+    {
+      "path": "evidence/uni002-native-renderer-matrix-2026-12-01.tar.gz",
+      "sha256": "f1e15c988c2df55c948acd85892e3391a7295ec5f8f32ad6dfcb9760349fa665"
+    }
+  ],
+  "reason": "The exact native scalar/NFC profile has not implemented the required rich grapheme layout and original-byte copy for these fixtures."
+}

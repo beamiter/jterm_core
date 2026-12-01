@@ -399,6 +399,22 @@ accepted its own token and returned exit 23. Both original process
 directories disappeared. Eight repeated race executions also passed.
 [Runtime and prepared PTY receipts](evidence/exit-tail-close-2026-12-01/)
 
+The same L1 gate passed again at release core `12644b1b`. The real
+TERM-resistant shell and its separate background process group were
+stopped, and the wait-owner integration observed independent real exit
+statuses. The ordered tail tests preserved output before the exit and
+reported an explicit read failure or 1 MiB tail cap.
+
+The five current products verified their native teardown paths. Ordinary
+Anvil and Forge closed their windows and reaped the exact child. Ember
+received the last clipboard effect and kept the peer PTY usable across
+active and hidden cases on both X11 and Wayland. Frost displayed its
+last gated write on Wayland Vulkan before natural exit and reaping.
+Aether retained its last local frame. The packaged Aether desktop and
+helper also recovered read-only exit output over verified OpenSSH in
+distinct network namespaces and reaped the remote PTY.
+[Current PTY, native application and OpenSSH receipts](evidence/res005-native-and-pty-exit-2026-12-01.tar.gz)
+
 ## Native mixed terminal stream partitions
 
 JTC-VT-001 is complete at L0. The Hosted fixture is joined by exact
@@ -752,6 +768,15 @@ the expected next cell. A distinct painted color at the next cell established
 the native row was ready before selection. The earlier premature clipboard
 readback remains in the archive.
 [Hosted oracle and native Aether observations](evidence/uni002-hosted-and-aether-2026-12-01.tar.gz)
+
+Exact Anvil and Forge each passed the same 18 native column and clipboard
+checks. In Ember and Frost, four fixture widths differed from the Hosted
+oracle. For example, the cursor after `A👩🏽‍💻Z` reported column 9 in both
+native scalar paths and column 5 in the Hosted paths. Each native scalar
+release preserved six of 18 selection results byte-for-byte. The other
+results used NFC or omitted a ZWJ or presentation selector. This leaves the
+rich grapheme path open on those two renderers.
+[Four additional native clipboard and pixel runs](evidence/uni002-native-renderer-matrix-2026-12-01.tar.gz)
 
 ## E04 complete first cohort
 

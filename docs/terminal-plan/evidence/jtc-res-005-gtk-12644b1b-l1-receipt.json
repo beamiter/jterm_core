@@ -1,0 +1,36 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-005",
+  "execution_id": "JTC-RES-005.gtk.L1.12644b1b",
+  "level": "L1",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "12644b1b42986a00c6ec238ba8e951278b409da1",
+    "lock_sha256": "e495310cca679da81ec518e34ccc8d16939e282749ea90589a732edc7d9afe3b",
+    "binary_sha256": "cc8cb2dad8ec4c58818a6ef14b3167d17533f924f5bf059111143c06882e19d8",
+    "harness_sha256": "8285e3404e6b73afd6c4110eddb92a98099caff6a84d80b9c44650316570376d"
+  },
+  "environment": {
+    "platform": "Ubuntu 24.04 real devpts",
+    "gtk": "GTK 4.14.5",
+    "toolchain": "Rust stable SDK"
+  },
+  "configuration": {
+    "scope": "Controlled child, own wait owner, private test PTYs and independent views."
+  },
+  "inputs": {
+    "fixtures": "Archived independent Rust witnesses and native production launch scripts."
+  },
+  "command": "cargo test --locked --offline --test prepared_pty -- --test-threads=1",
+  "expected": "A suspended view delivers held output before exit. Closing a competing view suppresses its late events and leaves the other real PTY live.",
+  "actual": "All four prepared PTY cases passed on release core 12644b1b. Exact native Anvil and Forge ordinary windows closed cleanly and reaped their own child. Actual Aether and Ember preserved their contract-specific exit output.",
+  "artifacts": [
+    {
+      "path": "evidence/res005-native-and-pty-exit-2026-12-01.tar.gz",
+      "sha256": "9b5594bb29ca468150f77e181c53842061987f18d7ca0d44f1b9ca77ef490862"
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-UNI-002",
+  "execution_id": "JTC-UNI-002.frost.native-grapheme-copy.fba3616d",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "failed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "12644b1b42986a00c6ec238ba8e951278b409da1",
+    "frontend": "frost",
+    "frontend_commit": "fba3616d16537167ade7eab10f557c4e319fc579",
+    "binary_sha256": "7d40468353e942f5a296d7f39d2a0609ec3d4c56387acbc4d7a489b0ece05cb7",
+    "lock_sha256": "1ccafba0cb8d09e325e0e2cdd51c1bb35a8d71ee3e151639e37db6b9ad3f0faf",
+    "harness_sha256": "6efc056e5cb52f7c3ec8b177205ef4cb58b3f483eb29451891ea659858f68f52"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private Xvfb X11",
+    "font": "product default monospace",
+    "scale": "1",
+    "renderer": "Iced OpenGL"
+  },
+  "configuration": {
+    "scope": "ordinary exact native terminal, unique painted cell colors, independent real PTY and private X11 clipboard"
+  },
+  "inputs": {
+    "fixture": "Six grapheme corpora, literal whole, scalar and byte writes; synthetic private clipboard sentinel per selection."
+  },
+  "command": "Run the archived X11 observer against the lock-verified release binary in a private display.",
+  "expected": "Shared grapheme column widths and byte-exact UTF-8 copy after selection.",
+  "actual": "All three partition styles agreed. Four fixtures used scalar widths that differ from the Hosted grapheme columns. Six of 18 native copies matched original bytes; twelve normalized combining text or omitted ZWJ or VS16.",
+  "artifacts": [
+    {
+      "path": "evidence/uni002-native-renderer-matrix-2026-12-01.tar.gz",
+      "sha256": "f1e15c988c2df55c948acd85892e3391a7295ec5f8f32ad6dfcb9760349fa665"
+    }
+  ],
+  "reason": "The exact native scalar/NFC profile has not implemented the required rich grapheme layout and original-byte copy for these fixtures."
+}

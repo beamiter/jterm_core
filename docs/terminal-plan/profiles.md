@@ -6,7 +6,7 @@ The profile names describe the VT route. Application policy still applies to inp
 | --- | --- | --- | --- |
 | Reset | RIS resets Hosted screen and protocol state. DECSTR is a separate soft-reset operation. | RIS constructs fresh screen and protocol state, with 1007 and 1036 in the native defaults. The host supplies new row identities. | RIS retires history and resets screen attributes in ordered steps. It clears both Kitty stacks and retains global xterm key settings and the adapter's pixel-mouse capability. RIS also retires the synchronized publication hold and its watchdog after the existing reset archive handling. |
 | Alternate screen | Hosted owns 47/1047/1048/1049 and the save slot. Alternate rows use a separate projection and do not become primary reflow history. | Native transition hooks keep selection, history and graphics effects ordered. Repeating 1049 set can clear the active grid without a swap. | Native transition hooks also honor Frost's alternate-screen-disable option. 1048 uses the save/restore path independently of 47/1047/1049. |
-| Width | Shared width and grapheme helpers preserve copy bytes and project wide cells. | Shared grapheme helpers support native reversible writes and host row provenance. | Shared grapheme helpers run with Frost's native grid and row provenance. |
+| Width | Shared grapheme helpers preserve copy bytes and project wide cells. | Shared scalar width, NFC composition, wide cells and native row provenance. | Shared scalar width and NFC composition with Frost's native grid and row provenance. |
 | Resize | GTK enables primary reflow. Other Hosted consumers choose the policy at their owner. Frame recovery follows the new layout. | Native geometry resize preserves row identity and transfers displaced rows as specified by its owner. | Frost applies legacy geometry and its alternate cursor gravity. History and selection remap in the adapter. |
 | Queries | Hosted implements DA, DECRQM, DSR and supported XTGETTCAP responses. Replies are ordered with state updates. | Ember CSI admission uses the shared semantics for common queries and its explicit native routes for application effects. | Frost CSI admission preserves its accepted namespaces and their native reply ordering. |
 | Titles | Hosted title restore can find a missing title field in an older stack frame. | Native title storage keeps up to 200 scalars and uses Ember's outbound query formatting. | Native title storage keeps up to 256 scalars. The host owns sanitization and outbound formatting. |
@@ -22,7 +22,13 @@ its complete-malformed-sequence grouping and produces one replacement for a
 truncated prefix interrupted by ESC across all feed partitions.
 [UTF-8 input and recovery vectors](../PARSER_CONFORMANCE.md#malformed-input-and-stream-boundaries)
 
-At the inventory revision, the locked segmentation crate is `unicode-segmentation 1.13.3` with Unicode 17.0 tables. Column width comes from `unicode-width 0.2.3` with Unicode 18.0 tables and the terminal's default non-CJK width policy. The engine currently caps a retained grapheme cluster at 64 bytes. Font fallback and shaping consume the engine's column mapping. Copy preserves stored UTF-8 bytes and uses row provenance to distinguish hard breaks, soft wraps and layout padding.
+At the inventory revision, the locked segmentation crate is `unicode-segmentation 1.13.3` with Unicode 17.0 tables. Column width comes from `unicode-width 0.2.3` with Unicode 18.0 tables and the terminal's default non-CJK width policy. The Hosted engine caps a retained grapheme cluster at 64 bytes. Font fallback and shaping consume the engine's column mapping. Hosted copy preserves stored UTF-8 bytes and uses row provenance to distinguish hard breaks, soft wraps and layout padding.
+
+Exact Ember and Frost releases still count individual scalar widths across
+ZWJ, skin tone and emoji presentation. Their native copy can normalize a
+combining pair and omit ZWJ or VS16. Both behaviors were reproduced through the
+real native clipboard after whole, scalar-partitioned and byte-partitioned PTY
+writes. [Five-product Unicode comparison](evidence/uni002-native-renderer-matrix-2026-12-01.tar.gz)
 
 Wide-cell edit boundaries retain the consumer's declared policy.
 FrostLegacy clears a pair touching the boundary in its ICH-head and

@@ -1,0 +1,35 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-005",
+  "execution_id": "JTC-RES-005.runtime.L1.12644b1b",
+  "level": "L1",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "12644b1b42986a00c6ec238ba8e951278b409da1",
+    "lock_sha256": "a90c4c7d19cbe703978d15c7b42c8b69b4f4fca801e8c82b361ead7dd6716117",
+    "binary_sha256": "5b690d322caa8c3738bb85452f5533f8153632ccf4a9d543b7e7680bd6a95577",
+    "harness_sha256": "38be82eff36deb8f2fcee062dcf00948d5aac33130eb454e7228edf4f61152c3"
+  },
+  "environment": {
+    "platform": "Linux x86_64 real devpts",
+    "toolchain": "Rust 1.89.0"
+  },
+  "configuration": {
+    "scope": "Controlled child, own wait owner, private test PTYs and independent views."
+  },
+  "inputs": {
+    "fixtures": "Archived independent Rust witnesses and native production launch scripts."
+  },
+  "command": "cargo +1.89.0 test --locked --offline --features linux-pty",
+  "expected": "Separate execution and registration failure from child status. Drain the checked bounded tail and reap once, including forced shutdown.",
+  "actual": "175 unit and four integration tests passed. Real exits 127 and TERM, acknowledged launch rollback, capped drain, escalation of a TERM-resistant job, repeated close, and separate wait owners passed.",
+  "artifacts": [
+    {
+      "path": "evidence/res005-native-and-pty-exit-2026-12-01.tar.gz",
+      "sha256": "9b5594bb29ca468150f77e181c53842061987f18d7ca0d44f1b9ca77ef490862"
+    }
+  ]
+}

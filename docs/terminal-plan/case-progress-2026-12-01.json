@@ -142,11 +142,15 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Exact Hosted L0 passed six independent grapheme, width and copy vectors under whole, scalar, bytewise and every two-way partition. Exact Aether passed 18 real native clipboard and grid checks and 15 wide-tail pointer selections. A painted suffix gated copy after the PTY acknowledgement.",
-      "remaining": "Complete independent copy and cell-hit verification for the other native renderers and their declared grapheme modes.",
+      "observed": "Exact Hosted L0 passed six independent grapheme, width and copy vectors under whole, scalar, bytewise and every two-way partition. Exact Aether passed 18 real native clipboard and grid checks and 15 wide-tail pointer selections. A painted suffix gated copy after the PTY acknowledgement. Exact Anvil and Forge each passed 18 native column and byte-exact copy checks. Exact Ember and Frost each differed on four width vectors and copied only six of 18 original inputs; NFC and loss of ZWJ/VS16 are retained as native failures.",
+      "remaining": "Bring Ember and Frost production write, storage, render hit-testing and copy to the rich grapheme model. Verify all native wide-tail hit paths and existing scalar compatibility behavior before release.",
       "receipts": [
         "evidence/jtc-uni-002-hosted-grapheme-copy-l0-receipt.json",
-        "evidence/jtc-uni-002-aether-native-grapheme-copy-l2-receipt.json"
+        "evidence/jtc-uni-002-aether-native-grapheme-copy-l2-receipt.json",
+        "evidence/jtc-uni-002-anvil-native-grapheme-copy-l2-receipt.json",
+        "evidence/jtc-uni-002-forge-native-grapheme-copy-l2-receipt.json",
+        "evidence/jtc-uni-002-ember-native-grapheme-copy-l2-receipt.json",
+        "evidence/jtc-uni-002-frost-native-grapheme-copy-l2-receipt.json"
       ]
     },
     {
@@ -332,12 +336,13 @@
       "levels": [
         "L1"
       ],
-      "completion": "open",
-      "observed": "Exact runtime tests distinguish launch and adoption failures, status 127, TERM, explicit tail limits and child reaping. GTK prepared PTYs passed ordered held-batch exit and repeated close-versus-exit races while a second real PTY remained writable and returned its own tail and code.",
-      "remaining": "Verify remaining native product presentation routes during teardown and retain independent Aether local/SSH lifecycle receipts.",
+      "completion": "complete",
+      "observed": "Exact release-core real PTY tests distinguish execution and adoption failures from child status, retain ordered bounded tails, escalate a TERM-resistant job, and verify wait ownership and close races with a live peer. Exact all-five native products independently verified their teardown routes. Anvil and Forge closed and reaped; Ember preserved active and hidden exit effects on X11 and Wayland; Frost committed its last write before clean close; Aether retained final output locally and as read-only recovery over OpenSSH.",
       "receipts": [
         "evidence/exit-tail-close-2026-12-01/jtc-res-005-runtime-l1-receipt.json",
-        "evidence/exit-tail-close-2026-12-01/jtc-res-005-gtk-l1-receipt.json"
+        "evidence/exit-tail-close-2026-12-01/jtc-res-005-gtk-l1-receipt.json",
+        "evidence/jtc-res-005-runtime-12644b1b-l1-receipt.json",
+        "evidence/jtc-res-005-gtk-12644b1b-l1-receipt.json"
       ]
     },
     {
@@ -389,8 +394,8 @@
         "L3"
       ],
       "completion": "open",
-      "observed": "Ordinary OpenSSH loopback verified exact PTY bytes and terminfo. The packaged Aether helper kept the same shell, answered a detached query, recovered the snapshot, fenced stale attachments and reaped its PTY over a real non-loopback sshd in separate Docker network namespaces.",
-      "remaining": "Verify ordinary OpenSSH against an independent remote host and complete native frontend Chinese, modifier, clipboard, Vim/tmux and disconnect-in-alternate-screen journeys.",
+      "observed": "Ordinary OpenSSH loopback verified exact PTY bytes and terminfo. The packaged Aether helper kept the same shell, answered a detached query, recovered the snapshot, fenced stale attachments and reaped its PTY over a real non-loopback sshd in separate Docker network namespaces. The current packaged Aether desktop also passed actual X11 WebKit SSH lifecycle over separate namespaces, including native clipboard, exact post-recovery keyboard bytes, attachment and application restart, read-only exit output and child reaping.",
+      "remaining": "Verify ordinary OpenSSH against an independent physical remote host and complete across required products the Chinese IME, modifier, clipboard, Vim/tmux and disconnect-in-alternate-screen journeys.",
       "receipts": [
         "evidence/aether-ssh-network-namespaces-receipt.json"
       ]
