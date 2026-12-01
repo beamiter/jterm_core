@@ -1,0 +1,45 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-006",
+  "execution_id": "JTC-RES-006.ember.afcb26bc.native-split-diagnostic-baseline",
+  "level": "L2",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "failed",
+  "required_for_release": false,
+  "reason": "The existing texture-cache diagnostic reads the single renderer while the split path uses separate pane renderers. It reported zero entries after both split panes rendered their images.",
+  "source": {
+    "frontend": "ember",
+    "frontend_commit": "afcb26bc5f26dd58a3129c6e4d35922b57367407",
+    "core_commit": "b324040975c97304f5be48a317f45eab11be58eb",
+    "binary_sha256": "f4e564077ccaa7359a844efe9a2a847eb3427087f1a32b065c2c08dc5a2cd6b9",
+    "lock_sha256": "175a16bbe1b604aa42f1c9f96c343c2c789f57e6124288f45fe8ee1f8728dd13",
+    "harness_sha256": "f2dd3f4cc88741698583f1081c8d19d0fd131ea5cc749fbbb72e49315b0a0a36"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private native Xvfb X11 with Openbox",
+    "renderer": "Ember WGPU Vulkan using software lavapipe",
+    "font": "Configured primary font at 20 px and product fallback",
+    "scale": "Native reported software scale 1.00"
+  },
+  "configuration": {
+    "scope": "Exact installed debug executable. Physical F12 and native Copy on the isolated X11 display compared one mounted pane with two simultaneously visible panes. Requested Vulkan allocations and semantic application counts are separate."
+  },
+  "inputs": {
+    "cases": [
+      "single renderer idle, loaded and cleared",
+      "two native split panes with 100 ACKs each",
+      "original F12 Copy immediately after visible render"
+    ]
+  },
+  "command": "Run the archived native.py with private installed identity and a fresh trial directory, then compare native copied diagnostics and raw screenshots.",
+  "expected": "A texture-cache diagnostic accounts for the active renderer caches in both single and split views. Resource counts distinguish admitted image backing from retained renderer entries.",
+  "actual": "Single-pane loading showed 100 texture entries, 100 decoded images and 1 MB rounded backing. After source images were cleared the renderer still held 100 entries. The split run loaded and displayed 100 images in each pane. Copied diagnostics reported two sessions, zero texture entries and only the current session's 100 decoded images. Both fixtures exited normally.",
+  "artifacts": [
+    {
+      "path": "evidence/res006-ember-native-diagnostic-split-omission-2026-12-02.tar.gz",
+      "sha256": "bc415aecc8373108f6f5888268b201e599bc99de075f67a66f4a9880c0780bb0"
+    }
+  ]
+}

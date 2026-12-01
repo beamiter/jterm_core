@@ -3166,3 +3166,11 @@ pressure run used 100 per pane per round. The receipt covers
 Vulkan API requests and object lifetimes. Process rendering-cache
 budgets and graphics residency remain separate measurements.
 [Two-owner native image pressure, rejection and retirement](evidence/jtc-res-006-ember-simultaneous-vulkan-ledger-l2-receipt.json)
+
+The same exact executable's native F12 diagnostic exposed a
+separate counter gap. One loaded pane reported 100 texture
+entries and retained that count after clearing the decoded source
+images. Two loaded split panes passed 100 ACKs each, while the
+copied `Tex Cache` field reported zero. The diagnostic reads the
+single renderer and omits the renderer instances used by splits.
+[Native copied diagnostics, exact renders and source identity](evidence/jtc-res-006-ember-native-split-diagnostic-baseline-l2-receipt.json)
