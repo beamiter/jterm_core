@@ -1,0 +1,27 @@
+{
+  "run_id": 46616078911,
+  "job_id": 142533591524,
+  "head_commit": "68d1ea28b01271f1084578ce5111e1cc5bc10b8f",
+  "job_conclusion": "failure",
+  "log": "inputs.log",
+  "log_sha256": "d17adbf08edac1d5ed520b9404acf41a5d628af49ffe0d9ce697263835d566b3",
+  "root_unit_tests": {
+    "passed": 34,
+    "failed": 0
+  },
+  "creation_unit_tests": {
+    "passed": 56,
+    "failed": 1
+  },
+  "failure": "test_restore_only_exact_original_and_proxy_inodes: expected ValueError for replacement symlink; pure inode stub allowed immediate filesystem inode reuse",
+  "services_executed": false,
+  "adapters_executed": false,
+  "actual_gui_executed": false,
+  "scope": "tool unit fixture only; no product recovery assertion executed",
+  "local_fixture_recheck": {
+    "log": "fixture-rerun.log",
+    "sha256": "d37abb5a21251f31615720357f963f71aed8a8197797c11cb5af85c5c5cb6e2c",
+    "exit_code": 0,
+    "scope": "tool unit tests only"
+  }
+}

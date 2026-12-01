@@ -164,3 +164,9 @@ master [run 46609577827](https://github.com/beamiter/jterm_core/actions/runs/466
 ### 协调器普通 workspace CI
 
 独立 [run 46603822758](https://github.com/beamiter/jcompanion/actions/runs/46603822758) 在安装缺失的 Wayland 开发库后，实际执行 **346 项 workspace Rust 测试，全部通过**（含 3 项新恢复回归）。完整 CI 仍失败于严格 Clippy：`evaluation_feedback.rs` 的 `items_after_test_module` 和 `x11_loss.rs` 的 `too_many_arguments`；这两份文件与原始基线内容一致。11 个后续步骤因此未运行，不能称为整条 CI 通过。[完整日志及前后记录](../evidence/eva-draft-2026-12-01/coordinator-workspace-ci/)保留了这一限制。
+
+### 第三轮：工具夹具在 runner 上暴露 inode 复用
+
+[run 46616078911](https://github.com/beamiter/jterm_core/actions/runs/46616078911) 使用 driver `68d1ea28b01271f1084578ce5111e1cc5bc10b8f`。inputs 作业 `142533591524` 实际执行根工具 **34/34 通过**、creation **56 通过、1 失败**，因此 services 和五端 adapters 均跳过，未产生任何本轮产品恢复结果。[完整原始日志](../evidence/eva-draft-2026-12-01/ci-third-inputs/inputs.log)与[摘要及 SHA-256](../evidence/eva-draft-2026-12-01/ci-third-inputs/manifest.json)单独保存。
+
+失败的纯测试用普通文件模拟 socket inode，删除 proxy 后立即创建 symlink；runner 文件系统复用了刚释放的 inode，测试没有构造出预期的不同身份。现在先将旧 proxy 重命名、保留其 inode，再创建外来 symlink，并显式断言两者身份不同。实际 socket 校验仍要求 socket 类型、当前 uid 和 0600 权限，原有外来节点拒绝逻辑不变。修正后的本地[57 项 creation 重跑日志](../evidence/eva-draft-2026-12-01/ci-third-inputs/fixture-rerun.log)只验证工具；新的 CI 必须重新执行服务及 GUI 场景。

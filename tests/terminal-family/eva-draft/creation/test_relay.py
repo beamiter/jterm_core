@@ -324,8 +324,11 @@ class EvidenceAndReplayTests(unittest.TestCase):
 
         receipt = {"public": str(public), "upstream": str(upstream),
                    "backend_inode": identity(upstream), "proxy_inode": identity(public)}
-        public.unlink()
+        # Keep the proxy inode allocated: unlink/recreate can reuse it immediately
+        # on some filesystems and would not construct a foreign identity.
+        public.rename(self.root / "retired-proxy.sock")
         public.symlink_to(self.root / "absent-target")
+        self.assertNotEqual(identity(public), receipt["proxy_inode"])
         with patch.object(relay, "socket_identity", identity):
             with self.assertRaisesRegex(ValueError, "foreign socket"):
                 relay.restore_socket(receipt)
