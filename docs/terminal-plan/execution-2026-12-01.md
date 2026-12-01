@@ -382,3 +382,19 @@ selection through a new search. Response-order control is documented
 in the earlier separate component experiment.
 
 [Repeated native search runs](evidence/forge-wayland-history-search-2026-12-01.tar.gz) [Native session-switch journey](evidence/forge-wayland-history-sessions-2026-12-01.tar.gz)
+
+## PTY exit tail, launch failure and attachment close
+
+The Rust 1.89 runtime suite passed 179 default tests and the separately
+marked ncurses entry check. The exact launcher tests distinguished
+working-directory, exec and adoption failure from a real child exit
+127. Real-session tests covered TERM, a retained over-70 KiB tail and
+reaping, with a separate ordered-output check for the explicit tail cap.
+
+The four GTK prepared PTY integration tests passed. The added case
+suspends the first view callback, lets its real child exit, then closes
+the view before the queued exit can publish. The stopped view received
+no extra bytes or exit callback. A second real PTY kept its identity,
+accepted its own token and returned exit 23. Both original process
+directories disappeared. Eight repeated race executions also passed.
+[Runtime and prepared PTY receipts](evidence/exit-tail-close-2026-12-01/)

@@ -1,0 +1,38 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-005",
+  "execution_id": "JTC-RES-005.gtk.L1.d0a9e587",
+  "level": "L1",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "d0a9e587d39ff0d918fdedb9be80125d110c963a",
+    "lock_sha256": "e495310cca679da81ec518e34ccc8d16939e282749ea90589a732edc7d9afe3b",
+    "binary_sha256": "3183db02fec27650d2ec4511c8d6e3ea70c45f91c56204c79b995da66208b329",
+    "harness_sha256": "8285e3404e6b73afd6c4110eddb92a98099caff6a84d80b9c44650316570376d"
+  },
+  "environment": {
+    "platform": "Ubuntu 24.04 pinned SDK, Linux x86_64 real devpts",
+    "gtk": "4.14.5",
+    "toolchain": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+    "image_id": "sha256:d9fb44bfa3d9ea93b3de8656ae8322bb8d007a182fd9a80f1a74ca30b3499768"
+  },
+  "configuration": {
+    "verification_scope": "Start two independent prepared PTYs. Queue natural exit while the first GTK callback is suspended. Cancel the closing attachment before its exit can race the view, then exchange exact bytes through the unaffected sibling."
+  },
+  "inputs": {
+    "fixtures": "crates/jterm_gtk_view/tests/prepared_pty.rs",
+    "scope": "locally spawned controlled shell and isolated test PTYs"
+  },
+  "command": "cargo test --locked --offline --test prepared_pty -- --nocapture in the pinned GTK SDK, then eight selected native PTY close-race executions from the exact test binary.",
+  "expected": "Start two independent prepared PTYs. Queue natural exit while the first GTK callback is suspended. Cancel the closing attachment before its exit can race the view, then exchange exact bytes through the unaffected sibling.",
+  "actual": "All four prepared PTY tests and eight repetitions of the new close-race case passed. The old callback released without extra tail or exit notifications after close. The peer received and returned its unique token and exit 23. Both exact child process directories disappeared.",
+  "artifacts": [
+    {
+      "path": "evidence/exit-tail-close-2026-12-01/jterm-res005-gtk-exact-d0a9e58.log.gz",
+      "sha256": "3d182349d0f509896f23faf9876eb4222677313496442e447215d180a404da61"
+    }
+  ]
+}

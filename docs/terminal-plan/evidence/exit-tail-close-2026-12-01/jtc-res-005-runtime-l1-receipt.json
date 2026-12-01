@@ -1,0 +1,40 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-005",
+  "execution_id": "JTC-RES-005.runtime.L1.d0a9e587",
+  "level": "L1",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "d0a9e587d39ff0d918fdedb9be80125d110c963a",
+    "lock_sha256": "a90c4c7d19cbe703978d15c7b42c8b69b4f4fca801e8c82b361ead7dd6716117",
+    "binary_sha256": "dabf9344a1c9d3b7f29a22713d7825ff4896b7045a0ec4c1bb121c834d6f9ddd",
+    "harness_sha256": "8216d087486e7a44389a43d145e0f34bf2a2542ea7f15cc9b8677b47b359b9dc"
+  },
+  "environment": {
+    "platform": "Linux x86_64, real devpts",
+    "toolchain": "rustc 1.89.0 (29483883e 2025-08-04)"
+  },
+  "configuration": {
+    "verification_scope": "Exact launch-stage failures and confirmed transport rollback, immediate and ordinary exit, TERM, reaper escalation, explicit bounded exit-tail disposition and PID-scoped child ownership."
+  },
+  "inputs": {
+    "fixtures": "crates/jterm_runtime/src/native_pty_launch/tests.rs",
+    "scope": "locally spawned controlled shell and isolated test PTYs"
+  },
+  "command": "taskset -c 18-19 cargo +1.89.0 test --locked --features linux-pty,session-actor-test-hooks --all-targets -- --test-threads 2. Run the separately marked compiled ncurses entry test with --ignored.",
+  "expected": "Exact launch-stage failures and confirmed transport rollback, immediate and ordinary exit, TERM, reaper escalation, explicit bounded exit-tail disposition and PID-scoped child ownership.",
+  "actual": "179 runtime library and integration tests passed in the default gate, and the separately marked ncurses entry test passed. Exec failure, exit code 127, TERM, buffered tail and escalation remained distinct. Tested child ownership retained the PID reservation and released it on reaping.",
+  "artifacts": [
+    {
+      "path": "evidence/exit-tail-close-2026-12-01/jterm-res005-runtime-exact-d0a9e58.log.gz",
+      "sha256": "68cbcf9b75c0b0d50e0d94fbc61239f504932d654e208921614f205addf0838c"
+    },
+    {
+      "path": "evidence/exit-tail-close-2026-12-01/jterm-terminfo-exact-d0a9e58.log.gz",
+      "sha256": "a334a08fbe768c363e58f44543eac74dfb287971ca37d61135ffc522c6cd1978"
+    }
+  ]
+}

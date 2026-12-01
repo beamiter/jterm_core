@@ -283,8 +283,12 @@
         "L1"
       ],
       "completion": "open",
-      "observed": "Runtime real exit-tail/writer/reaping and Aether local/SSH owner lifecycle.",
-      "remaining": "Attach full launch-failure and close/view race evidence for the remaining required producer scopes."
+      "observed": "Exact runtime tests distinguish launch and adoption failures, status 127, TERM, explicit tail limits and child reaping. GTK prepared PTYs passed ordered held-batch exit and repeated close-versus-exit races while a second real PTY remained writable and returned its own tail and code.",
+      "remaining": "Verify remaining native product presentation routes during teardown and retain independent Aether local/SSH lifecycle receipts.",
+      "receipts": [
+        "evidence/exit-tail-close-2026-12-01/jtc-res-005-runtime-l1-receipt.json",
+        "evidence/exit-tail-close-2026-12-01/jtc-res-005-gtk-l1-receipt.json"
+      ]
     },
     {
       "case_id": "JTC-RES-006",
