@@ -34,6 +34,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod clipboard;
 mod input_queue;
 mod prepared;
 mod program;
@@ -647,6 +648,7 @@ pub struct Session {
     ordered_input: bool,
     input_boundary: Option<InputBoundary>,
     replies: VecDeque<u8>,
+    clipboard_replies: clipboard::ClipboardReplies,
     reply_charge: Charge,
     read_budget_blocked: bool,
     holding_replies: bool,
@@ -949,6 +951,7 @@ impl Session {
             ordered_input: false,
             input_boundary: None,
             replies: VecDeque::new(),
+            clipboard_replies: clipboard::ClipboardReplies::default(),
             reply_charge: shared_budget().empty_charge(),
             read_budget_blocked: false,
             holding_replies: false,
@@ -992,7 +995,7 @@ impl Session {
             && (self.read_budget_blocked
                 || (!self.is_exited()
                     && self.write_error.is_none()
-                    && (!self.input_idle() || !self.replies.is_empty())))
+                    && (!self.input_idle() || self.has_pending_replies())))
     }
 
     /// A caller-owned raw suffix cannot advance until its next write arrives.
@@ -1148,17 +1151,12 @@ impl Session {
         self.terminal.engine.enable_primary_reflow();
     }
 
-    pub fn set_remote_clipboard_write(
-        &mut self,
-        allowed: bool,
-        is_visual_spoofing: fn(char) -> bool,
-    ) {
-        self.terminal
-            .engine
-            .set_remote_clipboard_write(allowed, is_visual_spoofing);
+    pub fn set_remote_clipboard_write(&mut self, allowed: bool, filter: fn(char) -> bool) {
+        self.set_remote_clipboard_access(None, allowed, filter);
     }
 
     pub fn retire_remote_clipboard_writes(&mut self) {
+        self.retire_clipboard_queries();
         self.terminal.engine.retire_remote_clipboard_writes();
     }
 
@@ -1467,7 +1465,7 @@ impl Session {
         if let Some(error) = &self.write_error {
             return Err(error.clone());
         }
-        if !self.replies.is_empty() {
+        if self.has_pending_replies() {
             return Ok(0);
         }
         self.write_bytes(input)
@@ -1510,13 +1508,32 @@ impl Session {
         }
     }
     fn flush_replies(&mut self) {
-        // Finite work even if a backend repeatedly interrupts or accepts one byte.
+        // Clipboard records remember the ordinary bytes queued before them.
+        // A response that already started must finish before another control
+        // frame begins, including empty clipboard refusals after revocation.
         for _ in 0..64 {
-            if self.replies.is_empty() {
+            let limit = match self.clipboard_replies.preceding_plain() {
+                Some(0) => {
+                    let generation = self.terminal.engine.remote_clipboard_read_generation();
+                    match self.clipboard_replies.flush_one(&mut self.io, generation) {
+                        Ok(0) => break,
+                        Ok(_) => continue,
+                        Err(error) => {
+                            self.fail_writer(error);
+                            break;
+                        }
+                    }
+                }
+                Some(limit) => limit,
+                None if self.replies.is_empty() => break,
+                None => self.replies.len(),
+            };
+            if limit > self.replies.len() {
+                self.fail_writer("reply ordering boundary".into());
                 break;
             }
             let result = match self.io.as_mut() {
-                Some(io) => io.write(self.replies.make_contiguous()),
+                Some(io) => io.write(&self.replies.make_contiguous()[..limit]),
                 None => Err("writer closed".into()),
             };
             match result {
@@ -1524,6 +1541,7 @@ impl Session {
                 Ok(n) => {
                     self.replies.drain(..n);
                     self.reply_charge.release(n);
+                    self.clipboard_replies.advance_plain(n);
                 }
                 Err(error) => {
                     self.fail_writer(error);
@@ -1533,6 +1551,7 @@ impl Session {
         }
     }
     fn clear_replies(&mut self) {
+        self.clipboard_replies.clear();
         let pending = self.replies.len();
         self.replies.clear();
         self.reply_charge.release(pending);
@@ -1591,7 +1610,7 @@ impl Session {
     /// Release deferred replies at the confirmed input event boundary.
     fn release_held_replies(&mut self) -> bool {
         self.flush_replies();
-        if self.replies.is_empty() {
+        if !self.has_pending_replies() {
             self.holding_replies = false;
             true
         } else {
@@ -1665,7 +1684,7 @@ impl Session {
         if let Some(io) = &mut self.io {
             io.recycle_exhausted_output();
         }
-        if self.read_eof && !self.replies.is_empty() {
+        if self.read_eof && self.has_pending_replies() {
             self.fail_writer("PTY ended before replies were delivered".into());
         }
         Ok(total)

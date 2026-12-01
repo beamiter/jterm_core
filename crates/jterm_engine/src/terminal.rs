@@ -971,6 +971,8 @@ pub struct WindowUpdates {
 
 struct RemoteClipboard {
     allowed: bool,
+    read_allowed: bool,
+    reads: crate::clipboard::ReadQueries,
     is_visual_spoofing: fn(char) -> bool,
     pending: crate::clipboard::Osc52Clipboard,
 }
@@ -1314,13 +1316,48 @@ impl Terminal {
         allowed: bool,
         is_visual_spoofing: fn(char) -> bool,
     ) {
+        let _ = self.set_remote_clipboard_access(false, allowed, is_visual_spoofing);
+    }
+
+    /// Explicit read authorization is independent from clipboard writes. The
+    /// host must enqueue returned empty replies before servicing later queries.
+    pub fn set_remote_clipboard_access(
+        &mut self,
+        read_allowed: bool,
+        write_allowed: bool,
+        is_visual_spoofing: fn(char) -> bool,
+    ) -> Vec<&'static [u8]> {
+        let denied = self.retire_remote_clipboard_reads();
         self.vt.parser.retire_pending_clipboard_osc();
         self.vt.parser.enable_clipboard_packets();
+        let mut reads = crate::clipboard::ReadQueries::default();
+        reads.retire();
         self.remote_clipboard = Some(RemoteClipboard {
-            allowed,
+            allowed: write_allowed,
+            read_allowed,
+            reads,
             is_visual_spoofing,
             pending: crate::clipboard::Osc52Clipboard::default(),
         });
+        denied
+    }
+    pub fn retire_remote_clipboard_reads(&mut self) -> Vec<&'static [u8]> {
+        self.remote_clipboard
+            .as_mut()
+            .map_or_else(Vec::new, |state| state.reads.retire())
+    }
+    pub fn remote_clipboard_read_generation(&self) -> u64 {
+        self.remote_clipboard
+            .as_ref()
+            .map_or(0, |state| state.reads.generation())
+    }
+    pub fn take_remote_clipboard_query(&mut self) -> Option<crate::clipboard::ReadQuery> {
+        self.remote_clipboard.as_mut()?.reads.take()
+    }
+    pub fn complete_remote_clipboard_query(&mut self, query: &crate::clipboard::ReadQuery) -> bool {
+        self.remote_clipboard
+            .as_mut()
+            .is_some_and(|state| state.reads.complete(query))
     }
 
     /// A presentation boundary retires delayed effects and partial OSC52s without
@@ -1329,6 +1366,8 @@ impl Terminal {
         self.vt.parser.retire_pending_clipboard_osc();
         if let Some(state) = &mut self.remote_clipboard {
             state.pending = crate::clipboard::Osc52Clipboard::default();
+            state.reads.retire();
+            state.read_allowed = false;
         }
     }
 
@@ -1350,8 +1389,12 @@ impl Terminal {
             return Some(effects);
         };
         if data == "?" {
-            // Native GTK aliases selection targets to c and never discloses clipboard data.
-            effects.push(Effect::Reply(b"\x1b]52;c;\x1b\\".to_vec()));
+            if state.read_allowed {
+                state.reads.admit(packet.terminator());
+            } else {
+                // Preserve the legacy denied response and selection alias.
+                effects.push(Effect::Reply(b"\x1b]52;c;\x1b\\".to_vec()));
+            }
         } else if state.allowed {
             state.pending.admit(
                 value,
@@ -3013,6 +3056,7 @@ impl Terminal {
     fn reset_terminal(&mut self) {
         if let Some(state) = &mut self.remote_clipboard {
             state.pending = crate::clipboard::Osc52Clipboard::default();
+            state.reads.retire();
         }
         self.inactive_saved_underline = None;
         self.protected_display_wraps = false;
