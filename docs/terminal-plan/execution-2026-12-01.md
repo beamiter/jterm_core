@@ -670,6 +670,29 @@ the untouched GTK baseline and the candidate. The native product adoption
 and the conceal result have separate verification records.
 [Unchanged conceal baseline and candidate failure](evidence/p05-conceal-prior-baseline-2026-12-01.tar.gz)
 
+An independent GTK 4.14.5 TextView matrix verified 126 draws with Cairo and
+software NGL. Monochrome ASCII, CJK and text-presentation emoji respected the
+tiny foreground alpha. Embedded color glyphs remained pixel-identical to the
+shown glyphs, including on nonblack paper. The same 139-pixel result reproduced
+in the untouched prior core. The result isolates the color-font draw path and
+keeps conceal repair separate from palette reuse.
+[Independent GTK Cairo and NGL observations](evidence/gtk-color-glyph-conceal-2026-12-01.tar.gz)
+
+## Frost transparent Vulkan presentation on X11
+
+Exact Frost `fba3616` passed the full synchronized-output matrix in the newer
+Ubuntu 26 Mesa runtime on the same Xvfb server. The transparent ARGB32 window
+continued to use premultiplied Vulkan surfaces. The older runtime still showed
+a black client and root window while the PTY answered DSR and Vulkan submitted
+frames. Same-binary Wayland Vulkan and X11 OpenGL controls painted normally.
+
+A minimal Iced control with the same locked dependencies also reproduced
+the older-runtime difference between opaque and transparent windows. In the
+transparent visual, the requested opaque surface mode was unsupported and
+the advertised inherit mode still painted black. The mixed-library check
+leaves the precise old-runtime dependency boundary open.
+[Native runtime split, exact controls and raw window disposition](evidence/frost-vulkan-platform-split-2026-12-01.tar.gz)
+
 ## Native Wayland paste under backpressure
 
 Exact Anvil and Forge each passed keyboard and toolbar Paste against a

@@ -1,0 +1,40 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-VT-007",
+  "execution_id": "JTC-VT-007.frost.x11-vulkan.new-runtime.fba3616d",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "12644b1b42986a00c6ec238ba8e951278b409da1",
+    "frontend": "frost",
+    "frontend_commit": "fba3616d16537167ade7eab10f557c4e319fc579",
+    "binary_sha256": "7d40468353e942f5a296d7f39d2a0609ec3d4c56387acbc4d7a489b0ece05cb7",
+    "lock_sha256": "1ccafba0cb8d09e325e0e2cdd51c1bb35a8d71ee3e151639e37db6b9ad3f0faf",
+    "harness_sha256": "1e756378f8a7a45bcb8790425cc9b43bdab269b299bca285e06465efd4c41ff3"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private Xvfb X11 on the same host",
+    "renderer": "Iced software Vulkan, Mesa 26.0.8",
+    "font": "product default monospace",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "Exact released native Frost with a transparent ARGB32 window and premultiplied Vulkan; separate PTY witness."
+  },
+  "inputs": {
+    "fixture": "Archived literal PTY queries and unique native marker colors tied to controlled synchronization, resize, reset and exit."
+  },
+  "command": "Run the archived private Xvfb script with the exact released build receipt and recorded Vulkan runtime libraries.",
+  "expected": "Observe real initial pixels, live DSR, synchronization holding and release through watchdog, dimensions, reset and owned exit.",
+  "actual": "All native synchronized-output and final tail observations passed, with usable pre-exit pixels and exact child reaping.",
+  "artifacts": [
+    {
+      "path": "evidence/frost-vulkan-platform-split-2026-12-01.tar.gz",
+      "sha256": "1f14ff264f1cc68fcb81d65955c45a8e9a5055e61b057acf9e8fbb94d8a9c139"
+    }
+  ]
+}

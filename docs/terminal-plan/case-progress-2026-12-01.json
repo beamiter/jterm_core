@@ -105,8 +105,8 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Six real Hosted runs verified live DSR, held publication, resize, reset and final exit. Exact Ember Glow and Frost GL separately verified native explicit release and timer policy while rendering and replying through real PTYs. Ember resize/RIS and Frost resize matched their scopes. Frost f95495fe retained the obsolete hold after RIS despite reset mode state. The production correction candidate passed its literal L0 RIS splits plus existing frozen reset, clock and parser tests. Frost master 4adb5bba published C 40.009 ms after RIS in the native GL regression gate and passed resize, watchdog, late end and child reaping. All five exact current products now have expanded native sync/resize/reset/exit evidence. Hosted targets sampled watchdog mode reset before a hypothetical repeat deadline. Aether retained and displayed the final output after exit. Anvil, Forge, Ember and Frost followed their ordinary close/reap policy. Exact Frost native Wayland software Vulkan also passed the full journey.",
-      "remaining": "The exact Frost Xvfb software Vulkan startup could not display the initial calibrated marker, so that native test combination remains open. The software GL X11 and software Vulkan Wayland runs passed independently.",
+      "observed": "Six real Hosted runs verified live DSR, held publication, resize, reset and final exit. Exact Ember Glow and Frost GL separately verified native explicit release and timer policy while rendering and replying through real PTYs. Ember resize/RIS and Frost resize matched their scopes. Frost f95495fe retained the obsolete hold after RIS despite reset mode state. The production correction candidate passed its literal L0 RIS splits plus existing frozen reset, clock and parser tests. Frost master 4adb5bba published C 40.009 ms after RIS in the native GL regression gate and passed resize, watchdog, late end and child reaping. All five exact current products now have expanded native sync/resize/reset/exit evidence. Hosted targets sampled watchdog mode reset before a hypothetical repeat deadline. Aether retained and displayed the final output after exit. Anvil, Forge, Ember and Frost followed their ordinary close/reap policy. Exact Frost native Wayland software Vulkan also passed the full journey. Exact Frost fba3616 passed the full X11 Vulkan matrix in an Ubuntu 26 runtime on the same Xvfb server with the transparent visual and premultiplied surface. The older runtime still produced a mapped black window while real PTY replies and queue submissions continued.",
+      "remaining": "Resolve transparent X11 Vulkan on the older runtime without losing the existing transparency policy. The same exact binary passed X11 Vulkan in the newer runtime, X11 OpenGL and Wayland Vulkan.",
       "receipts": [
         "evidence/appendix-a-stream-2026-12-01/jtc-vt-007-hosted-l1-receipt.json",
         "evidence/jtc-vt-007-ember-native-l2-receipt.json",
@@ -118,7 +118,9 @@
         "evidence/jtc-vt-007-aether-native-exit-l2-receipt.json",
         "evidence/jtc-vt-007-ember-native-exit-l2-receipt.json",
         "evidence/jtc-vt-007-frost-wayland-native-exit-l2-receipt.json",
-        "evidence/jtc-vt-007-frost-xvfb-native-exit-l2-receipt.json"
+        "evidence/jtc-vt-007-frost-xvfb-native-exit-l2-receipt.json",
+        "evidence/jtc-vt-007-frost-vulkan-x11-new-runtime-l2-receipt.json",
+        "evidence/jtc-vt-007-frost-vulkan-x11-older-runtime-l2-receipt.json"
       ]
     },
     {
@@ -358,7 +360,7 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Ten observed E08 runtime rounds and a 30-minute soak covered capacity refusals, borrowed frames, idle wake callbacks and 1,000 create-close cycles. Exact current Anvil and Forge builds passed four calibrated 60-second native-window phases each, including hidden output, latest-frame recovery and graceful exit. An opt-in Anvil production probe observed individual shape and glyph paint calls with pinned primary and CJK fonts. Ten successful Anvil counter processes also recorded 300 shaping/paint phases, with 297 separately measured memory samples and three explicitly unavailable censuses. The isolated Anvil palette candidate passed ten paired warmed trials and 140 visible palette changes with 48.5–51.1% less observed HarfBuzz shape-thread CPU.",
+      "observed": "Ten observed E08 runtime rounds and a 30-minute soak covered capacity refusals, borrowed frames, idle wake callbacks and 1,000 create-close cycles. Exact current Anvil and Forge builds passed four calibrated 60-second native-window phases each, including hidden output, latest-frame recovery and graceful exit. An opt-in Anvil production probe observed individual shape and glyph paint calls with pinned primary and CJK fonts. Ten successful Anvil counter processes also recorded 300 shaping/paint phases, with 297 separately measured memory samples and three explicitly unavailable censuses. The isolated Anvil palette candidate passed ten paired warmed trials and 140 visible palette changes with 48.5–51.1% less observed HarfBuzz shape-thread CPU. The independently controlled GTK conceal reproducer isolated embedded color-glyph painting on both Cairo and NGL while monochrome glyphs respected the same foreground alpha.",
       "remaining": "Build and verify exact native GTK candidates using the integrated palette path. Exercise changing-output and simultaneous search/paste pressure through all frontends. Complete GTK wake, graphics and retained cache allocation ledgers."
     },
     {
