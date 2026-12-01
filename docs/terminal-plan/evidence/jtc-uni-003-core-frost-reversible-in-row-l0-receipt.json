@@ -1,0 +1,37 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-UNI-003",
+  "execution_id": "JTC-UNI-003.frost-reversible-in-row.461bc51",
+  "level": "L0",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "461bc51cbf41a204b0f2696733a1d20edbdea736",
+    "lock_sha256": "a5e2bb3609e75ff05b4145c5b127b4ca38a99e5cd46cc165340804a6a3e372ec",
+    "harness_sha256": "b1f5641885d5b985424ac30d08ef4f79cd7169f44bafe4e2161663c33d2834df",
+    "binary_sha256": "db746b1e26215549b14a6c2f158c3442e92e8c130f6d3808294a319492e97092"
+  },
+  "environment": {
+    "platform": "Linux x86_64 component tests",
+    "compiler": "Rust 1.86.0"
+  },
+  "configuration": {
+    "scope": "New reversible same-row Frost opt-in. The stable and prior in-row-growth profiles keep old admission semantics. Full right-margin autowrap remains a typed proposal."
+  },
+  "inputs": {
+    "library_tests": 530,
+    "native_frost_tests": 23,
+    "native_history_tests": 26
+  },
+  "command": "cargo +1.86.0 test --offline --locked --manifest-path crates/jterm_engine/Cargo.toml --lib --test native_frost_rich --test native_rich_history -- --test-threads=1",
+  "expected": "A penultimate wide head may contract using its reversible row checkpoint. No-wrap final-column growth may move into an unwritten left cell. The restored tail or refusal remains exact, current ownership survives, and committed history cannot roll back.",
+  "actual": "All 579 scoped tests passed. Real Frost callbacks, original selector copy, two-column repaint invalidation, cursor bytes, whole/scalar/byte feeds, written and occupied neighbor refusals, and physical history retention passed their independent controls.",
+  "artifacts": [
+    {
+      "path": "evidence/p06-reversible-frost-in-row-engine-msrv-2026-12-02.log.gz",
+      "sha256": "ffb492b418d19090ec9940e4d3545747988256737a9db14b687e754ca1693614"
+    }
+  ]
+}

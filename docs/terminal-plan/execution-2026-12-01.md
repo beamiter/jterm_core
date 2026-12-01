@@ -2903,3 +2903,35 @@ C attached. The actual PTYs received fresh b and c in their
 current owners and no delayed text. Native backend rectangle
 measurement remains open.
 [Exact native continuations and raw PTY wires](evidence/in003-aether-native-delayed-commit-2026-12-02.tar.gz)
+
+## Reversible same-row Frost placement
+
+The exact installed Frost `0c36073` baseline retained its
+advertised same-row growth policy. At the penultimate column,
+VS15 remained a two-cell proposal. At the final column, VS16
+kept the existing one-cell head. Four native probes verified
+both DECAWM settings, literal CPR, copy and preserved neighbors.
+[Installed baseline and reusable native probes](evidence/frost-uni003-native-edge-baselines-2026-12-02.tar.gz)
+
+Core `461bc51` adds an explicit reversible same-row path for
+penultimate VS15 contraction and final-column VS16 growth into
+an unwritten left cell with DECAWM disabled. It emits the
+restored tail in the row mutation and checks callback source
+identity before restoring a checkpoint. Rust 1.86 passed 530
+library, 23 Frost and 26 native history tests. The optional
+Frost product `f604c20` passed both locked type checks and the
+Git package-source export for this core.
+[Exact scoped engine tests](evidence/jtc-uni-003-core-frost-reversible-in-row-l0-receipt.json)
+[Exact product preflight](evidence/frost-reversible-product-preflight-2026-12-02.tar.gz)
+
+## Combined Ember response ordering runtime
+
+The isolated Ember `5c7269f` frontend passed its two keyboard
+cohort tests and four previous protocol and ordering checks
+on exact `c2b74c5`. Runtime `b324040` combines captured output
+and foreground receiver protections. Rust 1.89 passed 192
+library tests and four Linux PTY integrations. An integrated
+control slices an owned query through byte budgets and keeps
+the same reply receiver in the FIFO before the subsequent key.
+[Exact keyboard cohort component evidence](evidence/p07-ember-c2b-keyboard-cohort-component-2026-12-02.tar.gz)
+[Combined runtime MSRV and PTY results](evidence/p07-ember-combined-reply-owner-runtime-msrv-2026-12-02.log.gz)
