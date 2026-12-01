@@ -1028,6 +1028,50 @@ impl Session {
         Some(self.child.pid())
     }
 
+    /// Pin the live shell directory through its reuse-proof process identity.
+    /// An open proc handle and a final pidfd readiness check prevent a numeric
+    /// PID recycled after exit from selecting another process's directory.
+    pub fn pin_working_directory(&self) -> Result<std::fs::File, String> {
+        use std::os::fd::{AsRawFd, FromRawFd};
+        use std::os::unix::fs::OpenOptionsExt;
+        let pid = self.child_pid().ok_or("The source shell has exited.")?;
+        let process = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC)
+            .open(format!("/proc/{pid}"))
+            .map_err(|error| format!("Cannot pin source process: {error}"))?;
+        let pidfd = self
+            .child
+            .exit_notification()
+            .ok_or("Source process identity is unavailable.")?;
+        let mut poll = libc::pollfd {
+            fd: pidfd.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // Poll is readiness-only. The lifecycle retains exclusive reaping.
+        let result = unsafe { libc::poll(&mut poll, 1, 0) };
+        if result != 0 {
+            return Err("The source shell exited while pinning its directory.".into());
+        }
+        // The open proc directory remains tied to the original process even
+        // if it exits after the pidfd check. Its cwd lookup then fails closed.
+        let descriptor = unsafe {
+            libc::openat(
+                process.as_raw_fd(),
+                c"cwd".as_ptr(),
+                libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC,
+            )
+        };
+        if descriptor < 0 {
+            return Err(format!(
+                "Cannot inherit source directory: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        Ok(unsafe { std::fs::File::from_raw_fd(descriptor) })
+    }
+
     pub fn exit_code(&self) -> Option<i32> {
         self.exit_code
     }
@@ -3373,6 +3417,16 @@ printf DONE
         )
         .unwrap();
         assert!(session.child_pid().is_some());
+        let inherited = session.pin_working_directory().unwrap();
+        use std::os::unix::fs::MetadataExt;
+        assert_eq!(
+            inherited.metadata().unwrap().ino(),
+            std::fs::metadata(&renamed).unwrap().ino()
+        );
+        assert_eq!(
+            inherited.metadata().unwrap().dev(),
+            std::fs::metadata(&renamed).unwrap().dev()
+        );
         assert_eq!(session.terminal().frame().unwrap().stamp().epoch, 37);
         session.enable_ordered_input();
         session.submit_input(b"pwd -P > cwd.txt; printf '%s' \"$HOME\" > home.txt; printf '%s' \"$TERM\" > term.txt; exit\n".to_vec()).unwrap();
@@ -3401,6 +3455,7 @@ printf DONE
                 .1
         );
         assert!(!initial.join("cwd.txt").exists());
+        assert!(session.pin_working_directory().is_err());
         session.close().unwrap();
         std::fs::remove_dir_all(root).unwrap();
     }
