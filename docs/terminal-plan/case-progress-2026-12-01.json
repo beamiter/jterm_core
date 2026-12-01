@@ -343,6 +343,6 @@
   "follow_up_core": "1637f7761970fce2f066150853e44db6ee2a6629",
   "follow_up_evidence_index": "family-vim-scroll-validation-2026-12-01.md",
   "latest_core": "b7154e35ee5b35ee79d29e214ce9cc7e7d67617a",
-  "latest_products": "family-candidate-byte-stream-2026-12-01.json",
-  "latest_evidence_index": "family-byte-stream-validation-2026-12-01.md"
+  "latest_products": "family-candidate-frost-provider-2026-12-01.json",
+  "latest_evidence_index": "family-frost-provider-validation-2026-12-01.md"
 }

@@ -357,3 +357,10 @@ recorded builds. Additional timing inside that downstream interval and
 physical measurements remain open.
 
 Archive SHA-256 `7e21fabcb29d40c4ed346c1341ab6cc03b5e5abbe724d07efd88e17538b2dcf3`. [Reproducible stage analysis](evidence/aether-e03-latency-stages-2026-12-01.tar.gz)
+
+## Frost provider-lock follow-up
+
+The independently advanced Frost master retained the shared core pin.
+The exact locked build, native workbench, whole/split wire proof and
+isolated upgrade/rollback are recorded in the new family validation.
+[Updated source and package evidence](family-frost-provider-validation-2026-12-01.md)
