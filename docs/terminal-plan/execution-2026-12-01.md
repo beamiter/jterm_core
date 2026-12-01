@@ -696,6 +696,17 @@ and release, with GTK layout, rendering and presentation outside the measured
 interval. The release gate still needs the multirow path to stay bounded.
 [Exact product controls, package checks and component timings](evidence/gtk-conceal-v3-products-and-cost-2026-12-01.tar.gz)
 
+Candidate `782de686` indexes the masks by row and shares the complete mask
+within each native snapshot. The earlier bounds-pruning experiment changed
+repeated ligature pixels. The complete-mask version preserved those pixels
+and passed all twelve native Cairo/NGL checks and 49 non-display tests.
+In the release-bindings component probe the full 24×120 and 64×240 hidden
+scenes prepared in about 0.35 ms and 1.77 ms, respectively. The alternating
+32×240 case still took 155–161 ms, chiefly querying native geometry. Its
+performance gate remains open.
+[Indexed core candidate](https://github.com/beamiter/jterm_core/commit/782de686f23046671415b184979d3d3e5e805d09)
+[Full-mask correctness and completed cost probes](evidence/gtk-conceal-indexed-cache-2026-12-01.tar.gz)
+
 ## Frost transparent Vulkan presentation on X11
 
 Exact Frost `fba3616` passed the full synchronized-output matrix in the newer
