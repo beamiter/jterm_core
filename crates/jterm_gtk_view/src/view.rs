@@ -21,6 +21,7 @@ use std::{
 
 use crate::pane::{PlainLinkFinder, Theme};
 
+mod conceal;
 mod dense_rows;
 use dense_rows::{DenseRow, DenseRowPart};
 
@@ -70,7 +71,37 @@ mod imp {
     }
 
     impl ObjectImpl for CursorTextView {}
-    impl WidgetImpl for CursorTextView {}
+    impl WidgetImpl for CursorTextView {
+        fn snapshot(&self, output: &gtk4::Snapshot) {
+            let view = self.obj();
+            let concealed = live_selection(view.upcast_ref()).is_some_and(|shown| {
+                shown
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|shown| shown.tags.concealed_style_count != 0)
+            });
+            if !concealed {
+                self.parent_snapshot(output);
+                return;
+            }
+            let native = gtk4::Snapshot::new();
+            self.parent_snapshot(&native);
+            // TextView can validate line positions during its native paint.
+            // Read the rectangles from that same, now-validated layout.
+            let rectangles = conceal::rectangles(view.upcast_ref());
+            if let Some(node) = native.to_node() {
+                if rectangles.is_empty() {
+                    output.append_node(&node);
+                    return;
+                }
+                if let Some(node) =
+                    conceal::rewrite(&node, &rectangles, &graphene::Matrix::new_identity())
+                {
+                    output.append_node(&node);
+                }
+            }
+        }
+    }
 
     impl TextViewImpl for CursorTextView {
         fn snapshot_layer(&self, layer: gtk4::TextViewLayer, snapshot: gtk4::Snapshot) {
@@ -586,6 +617,7 @@ pub(crate) struct PresentedLink {
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct Style {
+    concealed: bool,
     foreground: gdk::RGBA,
     background: gdk::RGBA,
     bold: bool,
@@ -606,6 +638,7 @@ struct PaintTags {
     hidden_ink: Option<gtk4::TextTag>,
     opaque_paper: Option<gdk::RGBA>,
     native_style_count: usize,
+    concealed_style_count: usize,
     styles: HashMap<Style, Rc<StyleTag>>,
 }
 
@@ -1619,9 +1652,6 @@ impl TerminalView {
             }
         }
         let concealed = cell.flags.concealed();
-        if concealed {
-            foreground = concealed_ink();
-        }
         let underline = match (concealed, cell.flags.underline()) {
             (true, _) | (_, UnderlineStyle::None) => pango::Underline::None,
             (false, UnderlineStyle::Double) => pango::Underline::Double,
@@ -1629,6 +1659,7 @@ impl TerminalView {
             _ => pango::Underline::Single,
         };
         Style {
+            concealed,
             foreground,
             background,
             bold: cell.flags.bold(),
@@ -2973,6 +3004,7 @@ fn capture_scrollback(
 fn conceal_keeps_terminal_text_and_suppresses_glyphs_and_decorations() {
     gtk4::init().expect("GTK display");
     let mut terminal = jterm_engine::terminal::Terminal::new(2, 12).unwrap();
+    terminal.enable_grapheme_clusters();
     let view = TerminalView::new(Theme {
         font: pango::FontDescription::from_string("Monospace 12"),
         foreground: gdk::RGBA::WHITE,
@@ -3034,30 +3066,52 @@ fn conceal_keeps_terminal_text_and_suppresses_glyphs_and_decorations() {
             .count()
     };
 
-    terminal.feed(b"\x1b[?25l").unwrap();
-    present(&terminal);
-    let blank_ink = ink_pixels();
-    terminal.feed("\x1b[8;53;4;9mM🧪".as_bytes()).unwrap();
-    present(&terminal);
-    let buffer = view.widget.buffer();
-    let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true);
-    assert!(text.starts_with("M🧪"));
-    assert!(buffer.start_iter().tags().iter().any(|tag| {
-        tag.foreground_rgba() == Some(concealed_ink())
-            && tag.underline() == pango::Underline::None
-            && tag.overline() == pango::Overline::None
-            && !tag.is_strikethrough()
-    }));
-    assert_eq!(ink_pixels(), blank_ink);
+    for sample in [
+        "M🧪",
+        "e\u{301}o\u{308}",
+        "👩‍🔬",
+        "👩‍👩‍👧‍👦",
+        "🇺🇳",
+        "❤️",
+        "سَلام",
+        "कर्म",
+        "कर्म سَلام",
+        "سَلام कर्म",
+    ] {
+        terminal.feed(b"\x1b[0m\x1b[2J\x1b[H\x1b[?25l").unwrap();
+        present(&terminal);
+        let blank_ink = ink_pixels();
+        terminal
+            .feed(format!("\x1b[8;53;4;9m{sample}").as_bytes())
+            .unwrap();
+        present(&terminal);
+        let buffer = view.widget.buffer();
+        let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true);
+        assert!(text.starts_with(sample), "sample {sample:?}, text {text:?}");
+        assert!(buffer.start_iter().tags().iter().any(|tag| {
+            tag.name()
+                .is_some_and(|name| name.starts_with("jterm-concealed-"))
+                && tag
+                    .foreground_rgba()
+                    .is_some_and(|color| color.alpha() == 1.0)
+                && tag.underline() == pango::Underline::None
+                && tag.overline() == pango::Overline::None
+                && !tag.is_strikethrough()
+        }));
+        assert_eq!(ink_pixels(), blank_ink, "conceal sample {sample:?}");
 
-    terminal.feed("\x1b[H\x1b[28mM🧪".as_bytes()).unwrap();
-    present(&terminal);
-    assert!(ink_pixels() > blank_ink);
-    assert!(buffer
-        .start_iter()
-        .tags()
-        .iter()
-        .any(|tag| tag.overline() == pango::Overline::Single));
+        terminal
+            .feed(format!("\x1b[H\x1b[28m{sample}").as_bytes())
+            .unwrap();
+        present(&terminal);
+        assert!(ink_pixels() > blank_ink);
+        assert!(buffer
+            .start_iter()
+            .tags()
+            .iter()
+            .any(|tag| tag.overline() == pango::Overline::Single));
+        eprintln!("conceal sample {sample:?} passed");
+    }
     window.close();
 }
 
@@ -3741,6 +3795,10 @@ impl Presentation {
         theme: &PaintTheme<'_>,
         view: Option<&CursorTextView>,
     ) -> bool {
+        // Conceal is a paint admission decision, never a palette-tag retarget.
+        if self.tags.concealed_style_count != 0 {
+            return false;
+        }
         let Some(view) = view else { return false };
         let Some((before, gaps)) = &self.live else {
             return false;
@@ -3807,7 +3865,9 @@ impl Presentation {
                 let Some(tag) = old.tag.get() else {
                     return false;
                 };
-                if !position.has_tag(tag)
+                if new.concealed
+                    || old.style.concealed
+                    || !position.has_tag(tag)
                     || self
                         .tags
                         .styles
@@ -3919,6 +3979,7 @@ impl Presentation {
             hidden_ink: None,
             opaque_paper: (paper.alpha() == 1.0).then_some(paper),
             native_style_count: 0,
+            concealed_style_count: 0,
             styles: HashMap::new(),
         };
         let dense_context = tags.dense_context(&buffer, dense_view);
@@ -4856,13 +4917,20 @@ fn rgba(r: u8, g: u8, b: u8) -> gdk::RGBA {
 }
 
 pub(crate) fn concealed_ink() -> gdk::RGBA {
-    // Pango reserves alpha zero to unset the override. Its smallest nonzero
-    // 16-bit alpha preserves shaping and rounds away in 8-bit output.
+    // Existing native layout bridges retain this compatibility ink.
+    // SGR8 never relies on it: explicit glyph admission handles color fonts.
+    // Dense admission excludes emoji presentation and all conceal styles.
     gdk::RGBA::new(0., 0., 0., 1. / f32::from(u16::MAX))
 }
 
 fn native_style_tag(style: Style, opaque_paper: Option<gdk::RGBA>) -> gtk4::TextTag {
-    let tag = gtk4::TextTag::builder()
+    let builder = gtk4::TextTag::builder();
+    let builder = if style.concealed {
+        builder.name(conceal::tag_name())
+    } else {
+        builder
+    };
+    let tag = builder
         .foreground_rgba(&style.foreground)
         .weight(if style.bold { 700 } else { 400 })
         .style(if style.italic {
@@ -4935,7 +5003,9 @@ impl PaintTags {
     }
 
     fn style_entry(&mut self, style: Style) -> Rc<StyleTag> {
+        let concealed_style_count = &mut self.concealed_style_count;
         let entry = self.styles.entry(style).or_insert_with(|| {
+            *concealed_style_count += usize::from(style.concealed);
             // Dense rows use the style to build Pango attributes. GTK only
             // needs a tag if the style is also painted into the text buffer.
             Rc::new(StyleTag {
@@ -4982,6 +5052,7 @@ impl PaintTags {
                 let Some(entry) = self.styles.remove(&run.style) else {
                     continue;
                 };
+                self.concealed_style_count -= usize::from(entry.style.concealed);
                 if entry.tag.get().is_some() {
                     unused.push(entry);
                 }
@@ -5567,6 +5638,9 @@ fn palette_reuse_matches_full_rebuild_pixels_and_coordinates() {
         ("font and decorations", "\x1b[1;3;4;9;53;38;5;200mDECORATED", update, true, false),
         ("protected links", "\x1b[38;5;200m\x1b[1\"q\x1b]8;;https://example.test/erase\x07PPP界e\u{301}PPP\x1b]8;;\x07\x1b[0\"q UUU", update, true, false),
         ("active selection", "\x1b[38;5;200mSELECT", update, false, true),
+        ("concealed mixed color glyphs", "\x1b[8;38;5;200mM🧪\x1b[28m VISIBLE", update, false, false),
+        ("concealed selection color glyphs", "\x1b[8;38;5;200mM🧪\x1b[28m VISIBLE", update, false, true),
+        ("concealed clusters", "\x1b[8;38;5;200m👩‍🔬🇺🇳❤️e\u{301}\x1b[28m VISIBLE", update, false, false),
         ("RGB split alias", "\x1b[38;5;200mINDEX \x1b[38;2;228;238;248mRGB", update, false, false),
         ("RGB merge alias", "\x1b[38;5;200mINDEX \x1b[38;2;233;173;41mRGB", update, false, false),
         ("default split alias", "DEFAULT \x1b[38;2;255;255;255mRGB", "\x1b]10;#11ab71\x07", false, false),
@@ -5821,5 +5895,431 @@ fn palette_reuse_preparation_cost() {
             }
             println!("JTERM_PALETTE_PREP {{\"corpus\":\"{name}\",\"force_rebuild\":{force},\"operations_per_batch\":100,\"wall_ns\":{wall:?},\"scheduler_thread_cpu_ns\":{thread_cpu:?}}}");
         }
+    }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a private GTK display and clipboard"]
+fn conceal_color_glyphs_keep_paper_columns_selection_and_exact_copy() {
+    use std::time::{Duration, Instant};
+    gtk4::init().expect("GTK display");
+    let theme = Theme {
+        font: pango::FontDescription::from_string("Monospace 12"),
+        foreground: gdk::RGBA::WHITE,
+        background: gdk::RGBA::new(0.125, 0.25, 0.375, 1.0),
+        palette: default_ansi_palette(),
+        cursor: None,
+    };
+    let hidden = TerminalView::new(theme.clone());
+    let expected = TerminalView::new(theme);
+    let window = gtk4::Window::builder()
+        .default_width(360)
+        .default_height(130)
+        .build();
+    window.present();
+    let mut terminal = jterm_engine::terminal::Terminal::new(2, 20).unwrap();
+    terminal
+        .feed(
+            "\x1b[?25l\x1b[4;9;53mAA\x1b[0m \x1b[8;4;9;53;48;2;20;100;40mM🧪\x1b[0m ZZ".as_bytes(),
+        )
+        .unwrap();
+    let mut reference = jterm_engine::terminal::Terminal::new(2, 20).unwrap();
+    reference
+        .feed(b"\x1b[?25l\x1b[4;9;53mAA\x1b[0m \x1b[48;2;20;100;40m   \x1b[0m ZZ")
+        .unwrap();
+    hidden.present(&terminal.frame().unwrap(), 0, None, None);
+    expected.present(&reference.frame().unwrap(), 0, None, None);
+    let draw = |view: &TerminalView, selection: u8, end: i32| {
+        window.set_child(Some(&view.widget));
+        view.widget.grab_focus();
+        let buffer = view.widget.buffer();
+        let wanted = match selection {
+            1 => Some((3, end)),
+            2 => Some((0, buffer.iter_at_line(1).unwrap().offset())),
+            _ => None,
+        };
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut retries = 0;
+        loop {
+            match selection {
+                1 => buffer.select_range(&buffer.iter_at_offset(3), &buffer.iter_at_offset(end)),
+                2 => buffer.select_range(&buffer.start_iter(), &buffer.iter_at_line(1).unwrap()),
+                _ => buffer.place_cursor(&buffer.start_iter()),
+            }
+            let painted = Rc::new(Cell::new(0u8));
+            let ready = painted.clone();
+            let clock = window.frame_clock().unwrap();
+            let signal = clock.connect_after_paint(move |_| ready.set(ready.get() + 1));
+            view.widget.queue_draw();
+            while painted.get() < 2 || view.widget.width() <= 0 {
+                if painted.get() == 1 {
+                    view.widget.queue_draw();
+                }
+                assert!(Instant::now() < deadline);
+                glib::MainContext::default().iteration(false);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            clock.disconnect(signal);
+            if buffer
+                .selection_bounds()
+                .map(|(start, end)| (start.offset(), end.offset()))
+                == wanted
+            {
+                break;
+            }
+            retries += 1;
+            eprintln!(
+                "re-established requested selection after PRIMARY owner retirement: {retries}"
+            );
+            assert!(
+                Instant::now() < deadline,
+                "requested selection did not settle"
+            );
+        }
+        let snapshot = gtk4::Snapshot::new();
+        window.snapshot_child(&view.widget, &snapshot);
+        let node = snapshot.to_node().unwrap();
+        let bounds = graphene::Rect::new(0., 0., window.width() as f32, window.height() as f32);
+        let texture = window
+            .renderer()
+            .unwrap()
+            .render_texture(&node, Some(&bounds));
+        let mut pixels = vec![0; texture.width() as usize * texture.height() as usize * 4];
+        texture.download(&mut pixels, texture.width() as usize * 4);
+        let (left, top, width, height) = view.cell_metrics();
+        let hits: Vec<_> = (0..10)
+            .map(|column| {
+                view.cell_at(
+                    (
+                        (left + column * width + width / 2) as f64,
+                        (top + height / 2) as f64,
+                    ),
+                    (2, 20),
+                    false,
+                )
+            })
+            .collect();
+        let text = buffer
+            .text(&buffer.start_iter(), &buffer.end_iter(), true)
+            .to_string();
+        let selected = view.selected_text();
+        let copy = if selection == 1 && text.contains("M🧪") {
+            buffer.copy_clipboard(&view.widget.clipboard());
+            glib::MainContext::default()
+                .block_on(view.widget.clipboard().read_text_future())
+                .unwrap()
+                .map(|text| text.to_string())
+        } else {
+            None
+        };
+        (pixels, hits, text, selected, copy)
+    };
+    for selection in [0, 1, 2] {
+        let actual = draw(&hidden, selection, 5);
+        let reference = draw(&expected, selection, 6);
+        if actual.0 != reference.0 {
+            if let Some(directory) = std::env::var_os("JTERM_TEST_ARTIFACT_DIR") {
+                let directory = std::path::PathBuf::from(directory);
+                std::fs::create_dir_all(&directory).unwrap();
+                std::fs::write(
+                    directory.join(format!("selection-{selection}-actual.bgra")),
+                    &actual.0,
+                )
+                .unwrap();
+                std::fs::write(
+                    directory.join(format!("selection-{selection}-reference.bgra")),
+                    &reference.0,
+                )
+                .unwrap();
+                eprintln!(
+                    "different surface {}x{} renderer {}",
+                    window.width(),
+                    window.height(),
+                    window.renderer().unwrap().type_().name()
+                );
+            }
+        }
+        assert!(actual.0==reference.0,"concealed color glyphs must match actual paper/selection with blank columns, selection {selection}");
+        assert_eq!(actual.1, reference.1, "actual cell hit targets");
+        assert!(actual.2.starts_with("AA M🧪 ZZ"));
+        if selection == 1 {
+            assert_eq!(actual.3.as_deref(), Some("M🧪"));
+            assert_eq!(
+                actual.4.as_deref(),
+                Some("M🧪"),
+                "native clipboard must retain exact concealed UTF-8"
+            );
+        }
+    }
+    // Removing SGR8 restores the same embedded-color glyph and decorations.
+    terminal
+        .feed("\x1b[H\x1b[4;9;53mAA\x1b[0m \x1b[4;9;53;48;2;20;100;40mM🧪\x1b[0m ZZ".as_bytes())
+        .unwrap();
+    hidden.present(&terminal.frame().unwrap(), 0, None, None);
+    assert!(draw(&hidden, 0, 5).0 != draw(&expected, 0, 6).0);
+    let mut iter = hidden.widget.buffer().iter_at_offset(3);
+    assert!(iter
+        .tags()
+        .iter()
+        .any(|tag| tag.overline() == pango::Overline::Single
+            && tag.is_strikethrough()
+            && tag.underline() != pango::Underline::None));
+    iter.forward_char();
+    assert!(iter.tags().iter().all(|tag| !tag
+        .name()
+        .is_some_and(|name| name.starts_with("jterm-concealed-"))));
+    window.close();
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a private GTK display"]
+fn conceal_does_not_erase_visible_neighbors_or_cross_ligatures() {
+    use std::time::{Duration, Instant};
+    gtk4::init().unwrap();
+    for (font, body, reference) in [
+        ("Monospace 12", "🧪\x1b[8m🧪\x1b[28m🧪", "🧪  🧪"),
+        (
+            "Monospace 12",
+            "e\u{301}\x1b[8m👩‍🔬\x1b[28mo\u{308}",
+            "e\u{301}  o\u{308}",
+        ),
+        ("DejaVu Sans 16", "of\x1b[8mfi\x1b[28mce", "of  ce"),
+        ("DejaVu Sans 16", "o\x1b[8mf\x1b[28mfice", "o fice"),
+        (
+            "DejaVu Sans 16",
+            "LTR \x1b[8mسَلام\x1b[28m END",
+            "LTR      END",
+        ),
+        (
+            "DejaVu Sans 16",
+            "LTR \x1b[8mकर्म سَلام\x1b[28m END",
+            "LTR          END",
+        ),
+        (
+            "DejaVu Sans 16",
+            "نور \x1b[8mकर्म سَلام\x1b[28m نور",
+            "نور          نور",
+        ),
+    ] {
+        let theme = Theme {
+            font: pango::FontDescription::from_string(font),
+            foreground: gdk::RGBA::WHITE,
+            background: gdk::RGBA::BLACK,
+            palette: default_ansi_palette(),
+            cursor: None,
+        };
+        let view = TerminalView::new(theme.clone());
+        let reference_view = TerminalView::new(theme);
+        let mut terminal = jterm_engine::terminal::Terminal::new(2, 20).unwrap();
+        terminal.enable_grapheme_clusters();
+        terminal
+            .feed(format!("\x1b[?25l{body}").as_bytes())
+            .unwrap();
+        view.present(&terminal.frame().unwrap(), 0, None, None);
+        let mut other = jterm_engine::terminal::Terminal::new(2, 20).unwrap();
+        other.enable_grapheme_clusters();
+        other
+            .feed(format!("\x1b[?25l{reference}").as_bytes())
+            .unwrap();
+        reference_view.present(&other.frame().unwrap(), 0, None, None);
+        let window = gtk4::Window::builder()
+            .default_width(360)
+            .default_height(130)
+            .build();
+        window.present();
+        let paint = |view: &TerminalView| {
+            window.set_child(Some(&view.widget));
+            let painted = Rc::new(Cell::new(false));
+            let done = painted.clone();
+            let clock = window.frame_clock().unwrap();
+            let id = clock.connect_after_paint(move |_| done.set(true));
+            view.widget.queue_draw();
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while !painted.get() {
+                assert!(Instant::now() < deadline);
+                glib::MainContext::default().iteration(false);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            clock.disconnect(id);
+            let snapshot = gtk4::Snapshot::new();
+            window.snapshot_child(&view.widget, &snapshot);
+            let texture = window.renderer().unwrap().render_texture(
+                &snapshot.to_node().unwrap(),
+                Some(&graphene::Rect::new(
+                    0.,
+                    0.,
+                    window.width() as f32,
+                    window.height() as f32,
+                )),
+            );
+            let mut pixels = vec![0; texture.width() as usize * texture.height() as usize * 4];
+            texture.download(&mut pixels, texture.width() as usize * 4);
+            pixels
+        };
+        if font.starts_with("Monospace") {
+            assert!(paint(&view) == paint(&reference_view), "neighbors {body:?}");
+        } else {
+            // A proportional font's spaces have different advances. Check its
+            // visible prefix/suffix survive and concealed ink does not paint.
+            let pixels = paint(&view);
+            assert!(pixels
+                .chunks_exact(4)
+                .any(|p| p[..3].iter().any(|v| *v != 0)));
+            let masks = conceal::rectangles(view.widget.upcast_ref());
+            // Visible logical hit cells must not enter the conceal mask.
+            let buffer = view.widget.buffer();
+            let mut cursor = buffer.start_iter();
+            while cursor.line() == 0 && cursor.offset() < buffer.char_count() {
+                let is_concealed = cursor.tags().iter().any(|tag| {
+                    tag.name()
+                        .is_some_and(|name| name.starts_with("jterm-concealed-"))
+                });
+                if !is_concealed && !cursor.char().is_whitespace() {
+                    let area = view.widget.iter_location(&cursor);
+                    let (left, y) = view.widget.buffer_to_window_coords(
+                        gtk4::TextWindowType::Widget,
+                        area.x().min(area.x() + area.width()),
+                        area.y(),
+                    );
+                    let visible = graphene::Rect::new(
+                        left as f32,
+                        y as f32,
+                        area.width().unsigned_abs() as f32,
+                        area.height() as f32,
+                    );
+                    assert!(
+                        masks.iter().all(|mask| mask
+                            .intersection(&visible)
+                            .is_none_or(|part| part.width() == 0. || part.height() == 0.)),
+                        "visible mask overlap {body:?} {:?}",
+                        cursor.char()
+                    );
+                }
+                if !cursor.forward_char() {
+                    break;
+                }
+            }
+            let before = view
+                .widget
+                .buffer()
+                .text(
+                    &view.widget.buffer().start_iter(),
+                    &view.widget.buffer().end_iter(),
+                    true,
+                )
+                .to_string();
+            let count = view
+                .presentation
+                .borrow()
+                .as_ref()
+                .unwrap()
+                .tags
+                .concealed_style_count;
+            view.presentation
+                .borrow_mut()
+                .as_mut()
+                .unwrap()
+                .tags
+                .concealed_style_count = 0;
+            let original = paint(&view);
+            view.presentation
+                .borrow_mut()
+                .as_mut()
+                .unwrap()
+                .tags
+                .concealed_style_count = count;
+            assert_eq!(
+                paint(&view),
+                pixels,
+                "conceal must remain deterministic after unmasked oracle"
+            );
+            let width = window.width() as usize;
+            let stride = width * 4;
+            for y in 0..window.height() as usize {
+                for x in 0..width {
+                    let concealed = masks.iter().any(|area| {
+                        area.contains_point(&graphene::Point::new(x as f32 + 0.5, y as f32 + 0.5))
+                    });
+                    if !concealed {
+                        assert_eq!(
+                            &pixels[y * stride + x * 4..][..4],
+                            &original[y * stride + x * 4..][..4],
+                            "visible neighbor {body:?} {x},{y}"
+                        );
+                    }
+                }
+            }
+            assert_eq!(
+                before,
+                view.widget.buffer().text(
+                    &view.widget.buffer().start_iter(),
+                    &view.widget.buffer().end_iter(),
+                    true
+                )
+            );
+            for area in &masks {
+                for y in area.y().ceil() as usize..(area.y() + area.height()).floor() as usize {
+                    for x in (area.x() + 2.).ceil() as usize
+                        ..(area.x() + area.width() - 2.).floor() as usize
+                    {
+                        let pixel = &pixels[y * stride + x * 4..][..3];
+                        assert!(
+                            pixel.iter().all(|value| *value == 0),
+                            "concealed {body:?} pixel {x},{y}: {pixel:?}"
+                        );
+                    }
+                }
+            }
+            let snapshot = gtk4::Snapshot::new();
+            window.snapshot_child(&view.widget, &snapshot);
+            let node = snapshot.to_node().unwrap();
+            if body.contains("سَلام") {
+                fn glyphs(node: &gtk4::gsk::RenderNode) -> Vec<u32> {
+                    if let Some(text) = node.downcast_ref::<gtk4::gsk::TextNode>() {
+                        return text.glyphs().iter().map(|glyph| glyph.glyph()).collect();
+                    }
+                    if let Some(container) = node.downcast_ref::<gtk4::gsk::ContainerNode>() {
+                        return (0..container.n_children())
+                            .flat_map(|i| glyphs(&container.child(i)))
+                            .collect();
+                    }
+                    if let Some(transform) = node.downcast_ref::<gtk4::gsk::TransformNode>() {
+                        return glyphs(&transform.child());
+                    }
+                    if let Some(clip) = node.downcast_ref::<gtk4::gsk::ClipNode>() {
+                        return glyphs(&clip.child());
+                    }
+                    if let Some(mask) = node.downcast_ref::<gtk4::gsk::MaskNode>() {
+                        return glyphs(&mask.source());
+                    }
+                    Vec::new()
+                }
+                let word = view.widget.create_pango_layout(Some("سَلام"));
+                word.set_font_description(Some(&pango::FontDescription::from_string(font)));
+                let ids: Vec<_> = word
+                    .line_readonly(0)
+                    .unwrap()
+                    .runs()
+                    .into_iter()
+                    .flat_map(|run| {
+                        run.glyph_string()
+                            .glyph_info()
+                            .iter()
+                            .map(|glyph| glyph.glyph())
+                            .collect::<Vec<_>>()
+                    })
+                    .collect();
+                let after = glyphs(&node);
+                assert!(!after.is_empty());
+                assert!(
+                    after.iter().all(|id| !ids.contains(id)),
+                    "RTL glyphs must be omitted, ids {ids:?}, after {after:?}"
+                );
+            }
+            eprintln!("mixed neighbor {body:?} masks {masks:?} passed");
+        }
+        window.close();
     }
 }
