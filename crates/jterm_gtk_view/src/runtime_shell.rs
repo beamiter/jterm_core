@@ -27,7 +27,7 @@ use crate::runtime_launch::{
     admit_configured_shell, admit_local_argv, candidate_program, runtime_environment,
     with_jsh_session, RUNTIME_OVERRIDE,
 };
-use crate::runtime_timing::RuntimeTiming;
+use crate::runtime_timing::{RuntimeTiming, Stage};
 use crate::viewport::{ViewportFrame, ViewportRequest};
 
 /// Main-context handle for the common runtime's sole PTY and terminal owner.
@@ -647,7 +647,9 @@ impl RuntimeShell {
     }
 
     pub(crate) fn inspect<T>(&self, read: impl FnOnce(&Terminal) -> T) -> Result<T, String> {
-        Ok(read(self.lock()?.session.terminal()))
+        self.with_frontend_lock(Stage::InspectLockWait, Stage::InspectLockHeld, |state| {
+            Ok(read(state.session.terminal()))
+        })
     }
 
     pub(crate) async fn history_search_step(
@@ -674,23 +676,24 @@ impl RuntimeShell {
         &self,
         encode: impl FnOnce(&Terminal) -> Result<Vec<u8>, String>,
     ) -> Result<bool, String> {
-        let mut state = self.lock()?;
-        if !state
-            .attachment
-            .as_ref()
-            .is_some_and(|view| view.attached())
-        {
-            return Err("terminal view is detached".into());
-        }
-        let bytes = encode(state.session.terminal())?;
-        if bytes.is_empty() {
-            return Ok(false);
-        }
-        state.session.submit_input(bytes)?;
-        if let Some(worker) = self.worker.get() {
-            worker.unpark();
-        }
-        Ok(true)
+        self.with_frontend_lock(Stage::InputLockWait, Stage::InputLockHeld, |state| {
+            if !state
+                .attachment
+                .as_ref()
+                .is_some_and(|view| view.attached())
+            {
+                return Err("terminal view is detached".into());
+            }
+            let bytes = encode(state.session.terminal())?;
+            if bytes.is_empty() {
+                return Ok(false);
+            }
+            state.session.submit_input(bytes)?;
+            if let Some(worker) = self.worker.get() {
+                worker.unpark();
+            }
+            Ok(true)
+        })
     }
 
     pub(crate) fn paste(&self, text: &str) -> Result<bool, String> {
@@ -853,6 +856,26 @@ impl RuntimeShell {
             .lock()
             .map_err(|_| "terminal runtime lost its owner".into())
     }
+
+    fn with_frontend_lock<T>(
+        &self,
+        wait_stage: Stage,
+        held_stage: Stage,
+        action: impl FnOnce(&mut State) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let Some(timing) = self.timing() else {
+            let mut state = self.lock()?;
+            return action(&mut state);
+        };
+        let started = Instant::now();
+        let mut state = self.lock()?;
+        let acquired = Instant::now();
+        let result = action(&mut state);
+        let held = acquired.elapsed();
+        drop(state);
+        timing.observe_frontend_lock(wait_stage, held_stage, acquired - started, held);
+        result
+    }
 }
 
 impl State {
@@ -993,6 +1016,7 @@ fn drive(
             }
             let (read, mut update) = state.poll_session();
             let driven = wait_started.map(|_| Instant::now());
+            let backlog = wait_started.and_then(|_| state.session.output_backlog());
             let prefetch_live = live_viewport.load(Ordering::Relaxed)
                 && (update.output_changed || update.exit_status.is_some() || update.stopped);
             update.viewport_ready = state.capture_viewport(prefetch_live, timing.as_deref());
@@ -1040,6 +1064,9 @@ fn drive(
             ) = (&timing, wait_started, acquired, driven, captured, unlocked)
             {
                 timing.worker_cycle(start, acquired, driven, captured, unlocked, read);
+                if let Some(backlog) = backlog {
+                    timing.observe_output_queue(backlog);
+                }
             }
             (read, retry_at, update)
         };

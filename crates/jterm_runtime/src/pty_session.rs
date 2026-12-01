@@ -635,6 +635,17 @@ fn launch_error(error: PtyLaunchError) -> String {
     }
 }
 
+/// Sampled output storage exposed by a live session reader.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OutputBacklog {
+    /// Approximate reader channel length, including control and exit events.
+    pub queued_events: usize,
+    /// Unread bytes in the owner's current chunk, excluding channel and kernel buffers.
+    pub unread_chunk_bytes: usize,
+    /// The last read admission could not reserve its ordered reply budget.
+    pub reply_budget_blocked: bool,
+}
+
 /// Owns the direct PTY child and its wait status. Other child watchers in
 /// the embedding process must only wait for PIDs they own.
 pub struct Session {
@@ -1235,6 +1246,20 @@ impl Session {
 
     pub fn drive(&mut self) -> Result<usize, String> {
         self.drive_with_sync_capture(false)
+    }
+
+    /// Sample the output backlog without draining the receiver.
+    pub fn output_backlog(&self) -> Option<OutputBacklog> {
+        let io = self.io.as_ref()?;
+        Some(OutputBacklog {
+            queued_events: io.actor.events().len(),
+            unread_chunk_bytes: io
+                .output
+                .get_ref()
+                .len()
+                .saturating_sub(io.output.position() as usize),
+            reply_budget_blocked: self.read_budget_blocked,
+        })
     }
 
     /// Advance terminal output, replies, and admitted input under this owner.
@@ -3038,6 +3063,26 @@ printf DONE
         s.close().unwrap();
         await_cleanup(&s);
     }
+    #[test]
+    fn output_backlog_samples_only_the_unread_chunk_suffix() {
+        let argv = [
+            OsString::from("/bin/sh"),
+            OsString::from("-c"),
+            OsString::from("read line"),
+        ];
+        let mut session = Session::spawn_command(4, 80, &argv, None, &[]).unwrap();
+        let io = session.io.as_mut().unwrap();
+        io.output = Cursor::new(b"abcdef".to_vec());
+        io.output.set_position(2);
+        session.read_budget_blocked = true;
+        let snapshot = session.output_backlog().unwrap();
+        assert_eq!(snapshot.unread_chunk_bytes, 4);
+        assert!(snapshot.reply_budget_blocked);
+        assert_eq!(session.io.as_ref().unwrap().output.position(), 2);
+        session.close().unwrap();
+        await_cleanup(&session);
+    }
+
     #[test]
     fn real_pty_large_exit_tail_is_drained_without_budget_overrun() {
         for _ in 0..3 {
