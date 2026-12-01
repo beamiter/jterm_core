@@ -1949,3 +1949,83 @@ while its PTY resized from 23×86 to 29×89. The original
 terminal returned to its shell, cycled a native split and
 copied its exact saved-file marker from retained history.
 [Combined native Vim9, less, fzf and top evidence](evidence/e2e001-aether-native-vim-less-fzf-top-2026-12-01.tar.gz)
+
+## Integrated bounded search and native history reflow
+
+Core `a9d003e8` preserves the native pins for the GTK search
+allowance and the Frost physical normalization API. The combined
+Rust 1.86 engine suite passed 1,128 tests. The GTK allowance counts
+up to 4,096 requested decode rows and 512 KiB of matcher input
+for each explicit search action. Continue retains the original
+history extent. Find restarts against the current extent. The
+original 50,000-row release controls completed without a visible
+partial result. The budgeted native Anvil and Forge candidates
+both passed seven controls, including a visible partial result
+and an invalidation after clear.
+
+The Frost physical reflow carries complete native annotations
+with the existing retained-byte account. Width one preserves
+the admitted source rows for a later wider resize. The app
+component test reproduced the ordinary pointer selection through
+a merged row and obtained the same joined sequence with a
+held reading position and after full normalization.
+[Integrated engine suite](evidence/native-history-search-and-reflow-integrated-msrv-2026-12-01.log.gz) [Budget, GTK and private native controls](evidence/hist004-gtk-bounded-scan-component-and-private-native-2026-12-01.tar.gz) [Physical reflow and byte accounting](evidence/p06-frost-physical-reflow-engine-2026-12-01.tar.gz)
+
+## Aether native stream acknowledgement faults
+
+Exact Aether `934f8b42` withheld its next real Channel delivery
+while the foreground PTY produced 20 updates and answered a
+status query. The app kept the current frame visible. Its
+actual backend rejected a wrong revision for the active ACK.
+Ordinary delivery then painted the newest PTY frame. An
+out-of-order envelope paused the stream before applying its
+frame. Recovery resumed polling on the original shell. After
+a real tab switch, the backend rejected a replayed ACK for
+the retired attachment while the new tab stayed writable.
+[Held delivery, native IPC errors and original PTY receipts](evidence/res004-aether-native-ack-faults-2026-12-01.tar.gz)
+
+## Released GTK search limits and package rollback
+
+Anvil `17a9b325` and Forge `6922c128` are released with the
+same core pin `3af9cd24`. Both exact binaries passed seven
+native 50,000-row controls and reached the oldest retained match
+after 12 Continue actions. New foreground output stayed outside
+the paused source until a new Find. The original viewport stayed
+in place. Both packages reproduced independently. Their private
+upgrade and rollback retained the configuration digest and
+restored each version's measured search behavior.
+[Exact binaries, seven checks and package transactions](evidence/hist004-gtk-native-bounded-search-release-2026-12-01.tar.gz)
+
+## Frost XIM cancellation and five-product Pinyin
+
+Frost `2ca05b47` retires a current composition's Enter claim
+after empty preedit and a real Escape release. The exact
+optimized binary passed all nine steps with standard physical
+Fcitx, on-the-spot physical Fcitx and the on-the-spot remote
+toggle. The same foreground PTY bytes include one Chinese
+commit, ordinary ASCII and the preserved fresh Return. A
+separate Xlib control proved the earlier missing Return reached
+the backend's key lookup. The first optimized spot activation
+trial returned only the selection digit. The complete retry and
+the initial wire are both retained.
+
+The new Anvil and Forge masters repeated their installed Fcitx 5
+physical-key matrices. Together with the Ember and Aether native
+observations, these results close JTC-IN-002. The independently reproduced Frost
+Linux package SHA-256 is
+`236cfadce4f56bf280e3106b4b9d2c4ca8c1bce6d9f810598758015e332ce85f`.
+The private install and rollback preserved configuration and
+state digests.
+[Owned IME state and direct XIM controls](evidence/in002-frost-native-x11-cancel-component-and-control-2026-12-01.tar.gz) [Exact released PTY and install receipts](evidence/in002-frost-native-x11-cancel-release-2026-12-01.tar.gz)
+
+## Local application combination follow-up
+
+Exact Anvil and Forge completed the native Vim9, less, fzf and
+top sequence. The original shell regained focus after the split.
+Two native history Page Up gestures exposed the archived witness
+for clipboard selection. Frost `2ca05b47` repeated the complete
+journey with freshly compiled production code. Exact Ember
+`bfeab830` passed the complete journey with its OSC133-integrated
+Bash fixture and kept the separate intermittent bare Bash input
+observation open.
+[GTK combined journey](evidence/e2e001-gtk-native-local-tui-combination-2026-12-01.tar.gz) [Frost exact combined journey](evidence/e2e001-frost-exact-local-tui-combination-2026-12-01.tar.gz) [Ember integrated Bash receipt](evidence/e2e001-ember-integrated-native-local-tui-combination-2026-12-01.tar.gz)
