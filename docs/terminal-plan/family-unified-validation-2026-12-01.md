@@ -90,3 +90,12 @@ All five applications in the follow-up source set now have optimized
 binaries and passing private package lifecycles. This is a local
 validation result. Formal performance, desktop coverage and public
 promotion remain separate gates.
+
+An independently released Ember search-status correction,
+`42457357`, has its own native scan and match-limit receipt.
+It is integrated as `42fff687` on top of the verified unified
+Ember follow-up. All 29 focused search tests passed. The two
+optimized profiles and their new package receipts are in progress.
+The package results above continue to identify `30bcf2b8`.
+[Exact Ember search-limit release](evidence/hist004-ember-real-scan-and-match-limits-release-2026-12-01.tar.gz)
+[Unified Ember search tests](evidence/p08-ember-unified-search-tests-2026-12-01.log.gz)
