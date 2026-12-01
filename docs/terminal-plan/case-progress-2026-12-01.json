@@ -295,13 +295,13 @@
       "levels": [
         "L2"
       ],
-      "completion": "open",
-      "observed": "Genuine Wayland compositor preedit and exact UTF-8 commits passed on all five release candidates. Aether and Ember passed installed Fcitx Pinyin on private X11 desktops. Anvil and Forge passed equivalent Fcitx 5 Pinyin flows. Frost XIM committed one 你好 and emitted no cancellation bytes, then missed a fresh direct Return. A separate installed IBus libpinyin run reproduced a missing first ordinary Return on Ember. Candidate f0e6dc19 passed all 26 controls, including one Chinese commit, empty cancellation, no carriage return during candidate selection and immediate ordinary Enter after typing English text.",
-      "remaining": "Verify the full installed desktop input-method sequence in Frost, including a fresh physical Enter after cancellation.",
+      "completion": "complete",
+      "observed": "Genuine Wayland compositor preedit and exact UTF-8 commits passed on all five release candidates. Aether and Ember passed installed Fcitx Pinyin on private X11 desktops. Anvil and Forge passed equivalent Fcitx 5 Pinyin flows. Frost baseline missed the first fresh Return after cancellation. Exact Frost eb70e1d4 passed all nine installed Fcitx XIM observations, including the first direct Return, Backspace, Up and Ctrl+C after one Chinese commit and empty cancellation. Separate installed IBus libpinyin reproduced a missing first ordinary Return on Ember. Candidate f0e6dc19 passed all 26 controls, including one Chinese commit, empty cancellation, no carriage return during candidate selection and immediate ordinary Enter after typing English text.",
       "receipts": [
         "evidence/in002-native-installed-pinyin-x11-2026-12-01.tar.gz",
         "evidence/jtc-in-002-ember-real-ibus-baseline-l2-receipt.json",
-        "evidence/jtc-in-002-ember-real-ibus-fixed-l2-receipt.json"
+        "evidence/jtc-in-002-ember-real-ibus-fixed-l2-receipt.json",
+        "evidence/jtc-in-002-frost-real-fcitx-return-l2-receipt.json"
       ]
     },
     {
@@ -482,12 +482,13 @@
         "L3"
       ],
       "completion": "complete",
-      "observed": "Aether tmux detach/reconnect and nested real GTK tmux over Wayland. Exact Ember and Frost each passed 31 native X11 checks with tmux 3.2a. Outside and inside PTYs received exact keyboard, bracketed and plain paste, and SGR mouse bytes. The X11 clipboard and tmux buffers matched the off, external and on OSC 52 policies. Native copy mode, a Vim save in a real split and restored pane contents and input after detach and reattach passed. Exact Anvil ff962a18 and Forge 5a712644 each passed 33 X11 tmux controls, including outside and inside bytes, SGR mouse, clipboard, Vim file saves and native reattachment. Exact Aether 934f8b42 passed 27 checks with real Vim9 and tmux, outside Kitty negotiation, inside legacy keys, both clipboard paste modes in both lanes, native mouse press/release, and matching pane content after reattachment. Aether used explicit tmux mouse capability configuration; the default profile produced no nested mouse report. Aether refused OSC52 host clipboard replacement under its default policy while tmux maintained its own buffer.",
+      "observed": "Aether tmux detach/reconnect and nested real GTK tmux over Wayland. Exact Ember and Frost each passed 31 native X11 checks with tmux 3.2a. Outside and inside PTYs received exact keyboard, bracketed and plain paste, and SGR mouse bytes. The X11 clipboard and tmux buffers matched the off, external and on OSC 52 policies. Native copy mode, a Vim save in a real split and restored pane contents and input after detach and reattach passed. Exact Anvil ff962a18 and Forge 5a712644 each passed 33 X11 tmux controls, including outside and inside bytes, SGR mouse, clipboard, Vim file saves and native reattachment. Exact Aether 934f8b42 passed 27 checks with real Vim9 and tmux, outside Kitty negotiation, inside legacy keys, both clipboard paste modes in both lanes, native mouse press/release, and matching pane content after reattachment. Aether used explicit tmux mouse capability configuration; the default profile produced no nested mouse report. Aether refused OSC52 host clipboard replacement under its default policy while tmux maintained its own buffer. With tmux 3.5a and Ember f0e6dc19, an identical DCS-wrapped OSC 52 request preserved the private clipboard when passthrough was off, reached the clipboard when enabled and was ignored again when disabled. All 13 native passthrough controls passed.",
       "receipts": [
         "evidence/jtc-e2e-002-ember-native-tmux-x11-l3-receipt.json",
         "evidence/jtc-e2e-002-frost-native-tmux-x11-l3-receipt.json",
         "evidence/e2e002-gtk-native-tmux-x11-2026-12-01.tar.gz",
-        "evidence/e2e002-aether-native-tmux-x11-2026-12-01.tar.gz"
+        "evidence/e2e002-aether-native-tmux-x11-2026-12-01.tar.gz",
+        "evidence/jtc-e2e-002-ember-native-tmux35-passthrough-l3-receipt.json"
       ]
     },
     {

@@ -1,0 +1,63 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-E2E-002",
+  "execution_id": "JTC-E2E-002.ember.X11.tmux-3.5a.passthrough.f0e6dc19",
+  "level": "L3",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "5e8ccc642516810c90622a7f793af10a5d0a3537",
+    "frontend": "ember",
+    "frontend_commit": "f0e6dc190042330e4b81b6a46c8cbd2d960f3e38",
+    "lock_sha256": "b69755e7b69c7e2eb4ed50fb5f4a60a65dd5565d43e052cacfc78e9d8fbfd7b1",
+    "harness_sha256": "d20007467afbbb2a188f2a0fc2c9a29b5c2756f93062f1a7436e8f881534a286",
+    "binary_sha256": "a9e0fc4d0742d55d88fbda8f448bc58fe1348e7f14bbc7935066da4e4a409f9a"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private X11 Xvfb and Openbox",
+    "renderer": "egui WGPU software",
+    "font": "Product default fallbacks",
+    "scale": "1",
+    "tmux": "tmux 3.5a",
+    "tmux_build": {
+      "tmux_version": "3.5a",
+      "source_url": "https://github.com/tmux/tmux/releases/download/3.5a/tmux-3.5a.tar.gz",
+      "source_sha256": "16216bd0877170dfcc64157085ba9013610b12b082548c7c9542cc0103198951",
+      "binary_sha256": "7356d488d6816aacdd8fc5cf2d229d58e244d69002d2020a7e3e5e3967f4a284",
+      "configure": "YACC=true ./configure --prefix=/tmp/jterm-tmux35-passthrough/install",
+      "make": "make -j4 -o cmd-parse.c",
+      "parser_original_sha256": "cc284bc38f283335412e857cf880114baa3da58d5ad52ae8429980f211b6ee0e",
+      "parser_after_build_sha256": "cc284bc38f283335412e857cf880114baa3da58d5ad52ae8429980f211b6ee0e",
+      "parser_pristine": true,
+      "harness_sha256": "d20007467afbbb2a188f2a0fc2c9a29b5c2756f93062f1a7436e8f881534a286"
+    }
+  },
+  "configuration": {
+    "scope": "Real native Ember PTY launches private tmux socket, actual inner raw PTY emits doubled-ESC DCS; private clipboard observed through xclip.",
+    "set_clipboard": "off",
+    "allow_passthrough": [
+      "off",
+      "on",
+      "off"
+    ],
+    "first_attempt": "Initial clipboard lacked an owner, xclip read exited 1. Original failed run retained. Rerun explicitly seeded private clipboard before the direct positive control."
+  },
+  "inputs": {
+    "clipboard_sentinel": "private-clipboard-sentinel",
+    "payload": "same-native-passthrough",
+    "wire_hex": "1b50746d75783b1b1b5d35323b633b633246745a53317559585270646d55746347467a6333526f636d39315a32673d071b5c",
+    "processing_barrier": "Each DCS followed by a distinct cursor movement whose coordinates are read through tmux."
+  },
+  "command": "/usr/bin/python3 native_passthrough_x11.py ember build-receipt.json /tmp/jterm-dcs-native-v2 --tmux /tmp/jterm-tmux35-passthrough/tmux-3.5a/tmux",
+  "expected": "Identical doubled-ESC DCS under off/on/off preserves sentinel, writes exact payload, then preserves sentinel. Direct OSC52 positive succeeds. tmux buffer stays empty and independent option queries match each requested value.",
+  "actual": "All 13 checks passed. Native clipboard and actual tmux policy transitions matched the independent expected values. All three emitted DCS records were byte-identical. Source tarball generated parser matches built parser exactly.",
+  "artifacts": [
+    {
+      "path": "evidence/jtc-e2e-002-ember-native-tmux35-passthrough-2026-12-01.tar.gz",
+      "sha256": "f62b31ee2334308b4f1e88fa6181d447313928ca442463e713098c8d1e6c5102"
+    }
+  ]
+}

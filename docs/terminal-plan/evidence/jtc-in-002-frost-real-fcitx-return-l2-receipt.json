@@ -1,0 +1,59 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-002",
+  "execution_id": "JTC-IN-002.frost.native-installed-fcitx.printable-return.eb70e1d",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "e10a7c5638cc00feea76695a6cc6d891760c1864",
+    "frontend": "frost",
+    "frontend_commit": "eb70e1d471445566721399056583cfb23c8d73fe",
+    "lock_sha256": "089c88977683fcb8580076e041a424a1b020a023c12c497b37c244d3fb4dba74",
+    "binary_sha256": "2a5ce385a108a29c92709822c61399f9dcbb93d87c30fea7d9529ca274abb436",
+    "harness_sha256": "fe3c5968117bd10523e37289edcf4520e8aa35c9051ea93059f1f0c046f32c94"
+  },
+  "environment": {
+    "display_backend": "private X11 Xvfb 1600x1000x24",
+    "renderer": "Iced wgpu GL with LIBGL_ALWAYS_SOFTWARE=1 and LP_NUM_THREADS=2",
+    "font": "isolated product defaults, JetBrainsMono Nerd Font Mono with system fallback",
+    "scale": "1",
+    "input_method": "installed Fcitx Pinyin with XIM OnTheSpotStyle=True, XMODIFIERS=@im=fcitx, LC_ALL=zh_CN.UTF-8",
+    "cpu_affinity": "20-21"
+  },
+  "configuration": {
+    "candidate_profile": "debug",
+    "input_route": "ordinary native local terminal and its actual foreground raw PTY",
+    "verification_scope": "Frost installed Pinyin numeric candidate selection, Escape cancellation, direct keyboard engine switch, fresh printable text, and first Return recovery. The family result draws on independent product receipts.",
+    "late_commit_scope": "Normal Cargo ownership tests retain late Commit identity across empty preedit and owner change. Visible candidate Return remains claimed at unit scope."
+  },
+  "inputs": {
+    "fixture": "unchanged archived frost-driver-v6/run.py, run.sh and pty.py from in002-native-installed-pinyin-x11-2026-12-01.tar.gz",
+    "fixture_archive_sha256": "f0030fd4700499b66d46c33b195138a0e1412e080d5715a120e8f07ec0580eed",
+    "sequence": [
+      "nihao",
+      "candidate 1",
+      "zhong",
+      "Escape",
+      "switch fcitx-keyboard-us and disable IME",
+      "a",
+      "b",
+      "Return",
+      "BackSpace",
+      "Up",
+      "Ctrl+C"
+    ],
+    "unit_command": "cargo test --locked --bin frost terminal_ime::tests -- --nocapture"
+  },
+  "command": "bash /tmp/jterm-in002-frost-audit/ime/frost-driver-v6/run.sh frost /tmp/jterm-frost-ime-printable-native-20261201/build.json /tmp/jterm-frost-ime-printable-native-20261201/candidate",
+  "expected": "Preedit and Escape cancellation produce zero PTY bytes. Candidate selection commits \u4f60\u597d once. Fresh keyboard keys append ab, CR, DEL, Up and Ctrl+C exactly. Empty-preedit recovery preserves late Commit ownership and visible candidate Return ownership.",
+  "actual": "Pre-fix immutable c485bc1 candidate reproduced missing first Return with wire e4bda0e5a5bd6162. Corrected eb70e1d passed all nine observations and complete expected wire e4bda0e5a5bd61620d7f1b5b4103. Nine focused ownership tests passed.",
+  "artifacts": [
+    {
+      "path": "evidence/in002-frost-printable-return-2026-12-01.tar.gz",
+      "sha256": "f2020ff45c13b6e2f86698f3e090b042974f96a748801df1c94048d185059b5b"
+    }
+  ]
+}

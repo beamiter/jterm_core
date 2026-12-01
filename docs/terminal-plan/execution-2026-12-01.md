@@ -1898,8 +1898,7 @@ desktop Pinyin sequence. The candidate key committed just one
 untouched. English, Enter, Backspace, Up and Ctrl+C then matched
 the literal wire. The Frost XIM fixture with on-the-spot preedit
 also delivered the Chinese commit and kept cancellation off the
-wire. Its later direct Return did not arrive. JTC-IN-002 remains
-open for that control.
+wire. Its later direct Return did not arrive in this baseline.
 [Native Fcitx and Fcitx 5 PTY wires](evidence/in002-native-installed-pinyin-x11-2026-12-01.tar.gz)
 
 ## Integrated Frost grapheme engine and retained-row follow-up
@@ -1962,3 +1961,24 @@ switching to English and typing `a`, the first ordinary Return and
 keypad Enter each produced `0d`. Backspace produced `7f` and Ctrl+A
 produced `01`.
 [Candidate receipt](evidence/jtc-in-002-ember-real-ibus-fixed-l2-receipt.json)
+
+The same installed Fcitx fixture reproduced Frost's missing carriage
+return at `c485bc15`. At `eb70e1d4`, one Chinese commit was followed
+by `ab`, `0d`, `7f`, `1b5b41` and `03`. Both preedit observations and
+Escape cancellation left the PTY unchanged. All nine native checks
+and nine ownership tests passed. The installed-Fcitx paths now cover
+the full JTC-IN-002 sequence on all five products.
+[Frost installed-Fcitx receipt](evidence/jtc-in-002-frost-real-fcitx-return-l2-receipt.json)
+
+## JTC-E2E-002 explicit tmux passthrough control
+
+A native Ember `f0e6dc19` session ran tmux 3.5a with
+`set-clipboard=off`. The same DCS-wrapped OSC 52 bytes preserved
+the private X11 clipboard at `allow-passthrough=off`, reached it
+once enabled and were ignored after disabling again. An independent
+option query and cursor barrier verified each transition. Direct
+native OSC 52 wrote the expected bytes and the tmux buffer stayed
+empty. All 13 controls passed. The test tool was built from the
+upstream release with the shipped parser unchanged.
+[Native receipt](evidence/jtc-e2e-002-ember-native-tmux35-passthrough-l3-receipt.json)
+[tmux 3.5a source release](https://github.com/tmux/tmux/releases/tag/3.5a)
