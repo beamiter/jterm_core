@@ -234,6 +234,12 @@ def main():
     # Never clobber an earlier report, even on a failed attempt.
     with args.output.open('x') as output:
         report = dict(schema=2, host_label=args.host, declared_revision=args.revision,
+                      measurement_scope='native_pty_dsr_barrier',
+                      clock_domain=dict(clock='perf_counter_ns',
+                                        implementation=time.get_clock_info('perf_counter').implementation,
+                                        scope='single measurement process on recorded boot'),
+                      source_provenance=dict(declared_revision_verified=False,
+                                             expected_executable_digest_supplied=args.binary_sha256 is not None),
                       utc=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
                       kernel=platform.release(), machine=platform.machine(),
                       boot_id=Path('/proc/sys/kernel/random/boot_id').read_text().strip(),

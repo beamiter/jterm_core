@@ -1,0 +1,114 @@
+{
+  "schema": "jterm-performance-experiments/1",
+  "plan": "jterm_core_detailed_plan_20261130.pdf",
+  "target_status": "proposed",
+  "default_execution_status": "not_run",
+  "rules": {
+    "raw_samples_required": true,
+    "failed_trials_retained": true,
+    "source_and_binary_identity_required": true,
+    "scope_specific_evidence_required": true,
+    "missing_feedback": "unavailable",
+    "performance_gate": "fixed-machine repeated comparison, interpreted per workload",
+    "cross_host_clock_subtraction": "requires recorded calibration",
+    "trace_terminal_contents": false
+  },
+  "experiments": [
+    {
+      "id": "E01",
+      "name": "Parser throughput, allocations and carry",
+      "scope": "engine_component",
+      "entrypoints": ["engine-experiments.py --experiment E01", "engine-experiments.py --experiment E01 --instrumented"],
+      "preconditions": ["matched CPU, toolchain and release configuration", "same harness source for comparison"],
+      "parameters": {"trials": 10, "corpus_target_bytes": 2097152, "chunks": [1, 4096], "profiles": ["EmberV1", "FrostLegacyV1"], "workloads": ["ascii", "csi_utf8", "short_osc", "dcs_query"]},
+      "metrics": ["nanoseconds", "events", "rejections", "allocations", "allocated_bytes", "peak_live_bytes", "carry_peak_bytes", "child_user_cpu_ns", "child_system_cpu_ns"],
+      "correctness": ["zero rejected valid corpus", "complete final parser state", "bounded zero-consumption event progress"],
+      "target": {"status": "proposed", "decision": "improve selected main workload and explain other major workload regressions"},
+      "limitations": ["instrumented durations include allocation and carry instrumentation overhead", "component throughput does not establish native interaction latency"]
+    },
+    {
+      "id": "E02",
+      "name": "Five-product PTY DSR barrier",
+      "scope": "native_pty_dsr_barrier",
+      "entrypoints": ["terminal-baseline.py"],
+      "preconditions": ["run inside each actual product", "verified desktop host PID and executable digest", "fixed font, scale, history and shell integration", "no concurrent user input, paste or resize"],
+      "parameters": {"trials": 10, "samples_per_trial": 1000, "grid": [120, 40], "hosts": ["anvil", "forge", "ember", "frost", "aether"], "host_order": "rotate per trial"},
+      "metrics": ["barrier_median_ms", "barrier_p95_ms", "barrier_p99_ms", "throughput_mib_s", "host_cpu_ms", "rss_sampled_max_kib", "failure_rate"],
+      "correctness": ["exact one outstanding DSR request", "unchanged process identity and geometry"],
+      "target": {"status": "proposed", "decision": "same-machine repeated comparison"},
+      "limitations": ["DSR completion is a parser barrier", "RSS scopes require separate matching", "GPU presentation is outside this probe"]
+    },
+    {
+      "id": "E03",
+      "name": "Input to presentation and refresh rate",
+      "scope": "scope_declared_by_each_receipt",
+      "entrypoints": ["terminal-key-to-pixel.py witness", "terminal-key-to-pixel.py measure"],
+      "preconditions": ["unique controlled witness", "focused verified product window and process", "fixed display and grid", "separate receipts for Xvfb readback, software presentation feedback and physical optics"],
+      "parameters": {"trials": 10, "samples_per_trial": 1000, "refresh_hz": [60, 120, 144], "scale_percent": [100, 150, 200], "grid": [120, 40], "cross_monitor": true},
+      "metrics": ["median_ms", "p95_ms", "p99_ms", "refresh_cycles", "timeouts", "unavailable_feedback"],
+      "correctness": ["unique input and visual acknowledgment correspondence", "exact PTY input consumption", "same clock domain or recorded calibration"],
+      "target": {"status": "proposed", "p95_refresh_cycles_max": 2, "p99_refresh_cycles_max": 4},
+      "limitations": ["XGetImage readback scope is software observation", "physical measurements require instrument identity, sample rate and calibration", "absent presentation feedback remains unavailable"]
+    },
+    {
+      "id": "E04",
+      "name": "Flood interaction fairness",
+      "scope": "native_multi_pane_interaction",
+      "entrypoints": ["flood-fixture.py", "terminal-key-to-pixel.py"],
+      "preconditions": ["one flood pane and one controlled interactive pane", "baseline sustainable rate measured per public corpus", "drive and lock tracing enabled", "record focus, resize, history and stop operations"],
+      "parameters": {"trials": 10, "seconds_per_load": 60, "load_fractions": [0.25, 0.5, 0.9, 1.0], "workloads": ["ascii", "sgr", "unicode"]},
+      "metrics": ["lock_wait_ns", "lock_hold_ns", "drive_ns", "backlog_bytes", "interaction_p95_ms", "interaction_p99_ms", "stop_latency_ns"],
+      "correctness": ["complete output byte and protocol effect accounting", "ordered admitted input", "controlled fixture exits after Ctrl-C"],
+      "target": {"status": "proposed", "interaction_p95_ms_max": 50, "interaction_p99_ms_max": 100},
+      "limitations": ["controlled fixture stop time does not generalize to arbitrary child applications", "application and network delay require separate attribution"]
+    },
+    {
+      "id": "E05",
+      "name": "History search, reflow and exact copy",
+      "scope": "history_component_and_native_selection",
+      "entrypoints": [],
+      "preconditions": ["record actual retained history and budget", "fixed seeded corpus includes long soft wraps, explicit spaces, Chinese, combining marks and hyperlinks", "bind results to source anchors and query generation"],
+      "parameters": {"trials": 10, "input_lines": [10000, 100000, 1000000], "operations_per_dataset": 100, "operations": ["cold_projection", "hot_projection", "resize", "search_present", "search_absent", "cancel_and_replace", "copy_across_soft_wrap"]},
+      "metrics": ["operation_ns", "cancellable_slice_cpu_ns", "retained_lines", "retained_bytes", "exact_copy_bytes", "anchor_identity", "query_generation"],
+      "correctness": ["exact original Unicode and spaces", "anchor mapping and eviction", "stale search result rejection"],
+      "target": {"status": "proposed", "cancellable_slice_cpu_ns_max": 4000000},
+      "limitations": ["a dedicated operation probe is required", "evicted history is outside retained-copy guarantees"]
+    },
+    {
+      "id": "E06",
+      "name": "Frame sharing and incremental pixels",
+      "scope": "engine_component_and_separate_native_pixel_receipts",
+      "entrypoints": ["engine-experiments.py --experiment E06"],
+      "preconditions": ["matched example source and release toolchain", "fixed font native pixel reference comparison for rendering evidence"],
+      "parameters": {"trials": 10, "warmup_per_workload": 48, "samples_per_workload": 400, "grids": [[120, 40], [256, 128]], "workloads": ["query_only", "cursor_only", "single_row", "full_scroll", "region_scroll", "palette", "hyperlink", "grapheme", "alternate", "selection", "history_viewport"]},
+      "metrics": ["feed_ns", "capture_ns", "delta_ns", "changed_rows", "shared_rows", "retained_delivery_bytes", "full_frame", "gtk_rebuilds", "layout_ns", "pixel_diff"],
+      "correctness": ["delta application reconstructs complete captured frame", "unchanged revision preserves frame", "query and cursor preserve cell storage", "predeclared pixel tolerance"],
+      "target": {"status": "proposed", "decision": "preserve exact state, copy and pixels while reducing measured selected workload costs"},
+      "limitations": ["selection, history viewport and native pixels require additional frontend probes", "shared row accounting describes immutable cell storage", "retained delivery size is logical accounting, distinct from process RSS"]
+    },
+    {
+      "id": "E07",
+      "name": "Unicode and text rendering cost",
+      "scope": "engine_and_renderer_stages",
+      "entrypoints": [],
+      "preconditions": ["fixed corpus seed and proportions", "fixed fonts and fallback configuration", "separate software and hardware renderer receipts", "trace parser, shape/layout, UI update, submit and presentation"],
+      "parameters": {"workloads": ["ascii_code", "chinese", "combining", "emoji_variants", "zwj", "flags", "mixed_styles"], "cache_states": ["cold", "warm"], "font_paths": ["primary_hit", "fallback"], "invalidation": ["font_change", "scale_change"]},
+      "metrics": ["parser_grid_ns", "shape_layout_ns", "ui_update_ns", "render_submit_ns", "presented_ns", "cache_hits", "cache_misses", "cache_retained_bytes"],
+      "correctness": ["width, selection, hit testing and IME coordinates agree", "font and DPI invalidate affected resources"],
+      "target": {"status": "proposed", "decision": "effective repeated-workload cache and bounded retained resources"},
+      "limitations": ["dedicated renderer probes are required", "new GPU path requires measured rendering dominance"]
+    },
+    {
+      "id": "E08",
+      "name": "Multi-session resources and idle",
+      "scope": "native_session_lifecycle_and_resource_ledger",
+      "entrypoints": [],
+      "preconditions": ["record observers and outstanding frame loans", "cursor blink and animations disabled for idle paint observation", "explicit per-component, RSS and PSS scopes"],
+      "parameters": {"trials": 10, "sessions": [1, 4, 16, 64], "states": ["idle", "foreground_output", "background_output", "minimized"], "seconds_per_state": 60, "lifecycle_repetitions": 100, "soak_seconds_min": 1800},
+      "metrics": ["ledger_current_bytes", "ledger_peak_bytes", "threads", "file_descriptors", "wake_count", "shape_count", "paint_count", "rss_sampled_bytes", "pss_sampled_bytes"],
+      "correctness": ["release borrowed frames restores latest display", "closed sessions release lease", "idle has no sustained invalid drawing"],
+      "target": {"status": "proposed", "decision": "stable bounded ledgers with recoverable frame pressure"},
+      "limitations": ["64 sessions is a stress workload whose support is determined by results", "RSS alone cannot prove or refute a leak", "dedicated lifecycle and ledger probes are required"]
+    }
+  ]
+}

@@ -148,8 +148,113 @@ cargo run --locked --release --manifest-path crates/jterm_engine/Cargo.toml \
 ```
 
 This component probe records separate feed, capture and delta timings for
-query-only input, cursor movement and a single edited row. It warms up each
+query-only input, cursor movement, a single edited row, full and regional scrolling,
+palette and hyperlink changes, grapheme changes and alternate-screen switching. It warms up each
 workload and then records 400 observations at 120×40 and 256×128, with styled
 rows and grapheme annotations already present. For revision comparisons use
 the same example source, CPU, Rust toolchain and release profile on both
-source revisions. The CSV records a skipped delta as `changed_rows=-1`.
+source revisions. The CSV records a skipped delta as `changed_rows=-1` and identifies
+screen/layout changes with `full_frame=1`. Outside the timed intervals it checks
+that applying each delta reconstructs the complete captured frame. `shared_rows`
+counts immutable cell allocations reused across any row relocation.
+`retained_delivery_bytes` is frame delivery accounting. Native pixel, selection,
+and history viewport evidence have separate probes.
+
+## Repeated component experiments and source identity
+
+`experiments.json` defines E01 through E08, their scopes, workloads, proposed
+targets, preconditions and missing probe dependencies. Catalog entries begin with
+`not_run`. Individual execution reports carry their own status.
+
+`engine-experiments.py` builds the standalone engine example from each declared
+checkout, locates the executable from Cargo's artifact messages, and verifies
+the source tree and binary before each process trial. It retains commit, dirty
+state, source tree digest, manifest/lock hashes, example and runner hashes,
+toolchain, selected build environment, build logs, raw CSV, stderr and each
+trial's failure. Working-tree builds are identified by their actual source hash.
+The output directory must be outside the measured source trees.
+
+```sh
+python3 scripts/terminal-performance/engine-experiments.py \
+  --source baseline=/path/to/baseline-checkout \
+  --source candidate=/path/to/candidate-checkout \
+  --experiment E01 --trials 10 --output /tmp/parser-comparison
+
+python3 scripts/terminal-performance/engine-experiments.py \
+  --source candidate=/path/to/candidate-checkout \
+  --experiment E01 --instrumented --trials 10 --output /tmp/parser-allocations
+
+python3 scripts/terminal-performance/engine-experiments.py \
+  --source baseline=/path/to/baseline-checkout \
+  --source candidate=/path/to/candidate-checkout \
+  --experiment E06 --trials 10 --output /tmp/frame-comparison
+```
+
+For a comparison, use the identical example source on both engine revisions.
+The runner suppresses comparison ratios when example, toolchain or selected build
+environment identities differ. It alternates source order per trial and summarizes
+each process trial before summarizing trial statistics. Ratios compare the median
+of trial statistics. Timing values use nanoseconds. A zero measured denominator
+produces a null ratio. Failed trials remain in the report and make the execution
+fail. Incomplete sample/workload coverage also fails. `--smoke` uses reduced
+inputs and samples and records `acceptance_run=false`. At least ten full process
+trials are required for `acceptance_run=true`, which identifies the requested
+component protocol and does not establish a native performance target.
+
+`--instrumented` builds `parser_allocation_baseline` as a separate executable.
+Its single-threaded system allocator wrapper counts successful allocation and
+reallocation calls, total requested bytes, maximum simultaneously live requested
+bytes and remaining bytes after replay. Each parser step samples retained scanner
+carry. Input corpus construction and printing are outside this accounting.
+Allocated bytes include complete reallocation requests. These are requested byte
+counts and exclude allocator metadata, capacity rounding and process RSS.
+Instrumented timing includes counter and carry sampling overhead. Compare it only
+against the same instrumented probe. The ordinary parser baseline retains its
+uninstrumented allocator and timing path.
+
+The runner obtains CPU and maximum RSS from `wait4` for the exact benchmark child
+on Linux. The examples launch no subprocesses. Builds and other trials are outside
+that resource scope. Source hashing, child polling and raw output collection are
+outside the Rust component intervals and can still affect shared-host scheduling.
+Keep host load and trial distributions with the result. Significant regressions
+require interpretation per workload. The proposed targets remain outside an
+automatic percentage-based CI gate.
+
+## Flood fixture
+
+Use a separate pane for the public E04 fixture. Measure its sustainable rate first,
+then choose 25%, 50%, 90% and saturation runs while the controlled input witness is
+active in another pane.
+
+```sh
+python3 scripts/terminal-performance/flood-fixture.py \
+  --workload unicode --bytes-per-second 1000000 --seconds 60 \
+  --report /tmp/unicode-flood.json
+```
+
+Workloads are `ascii`, `sgr` and `unicode`. A rate of zero uses available output
+capacity. Writes preserve every admitted byte and finish an already started
+payload after the requested duration. A blocked destination can extend that
+completion. Ctrl-C interrupts the fixture and records any partially written
+payload. The receipt records accepted bytes, write calls and readiness wait.
+Downstream parser effects, pane fairness and input presentation need their own
+observations and receipts.
+
+## Clock and presentation scope
+
+The DSR report records its process-local monotonic clock implementation. The X11
+probe records `measurement_scope=x11_root_readback` and unavailable platform
+presentation feedback as null. Pass `--display-kind xvfb` or `desktop` to identify
+the display. An optional positive `--refresh-interval-ns` adds readback intervals
+in refresh cycles. These values preserve their X11 readback scope.
+
+When `--stage-timing` joins the observer and witness timestamps, both processes
+must report matching Linux boot and monotonic clock identities. This check runs
+before sample joining. Separate hosts require a calibrated clock conversion and
+cannot use this join directly.
+
+Run all performance harness regression checks with
+
+```sh
+python3 -m unittest discover -s scripts/terminal-performance -p 'test_*.py' -v
+```

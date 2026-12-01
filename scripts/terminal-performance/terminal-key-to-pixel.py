@@ -24,6 +24,13 @@ GRID = (120, 40)
 WARMUP = 5
 
 
+def clock_identity():
+    if platform.system() != 'Linux':
+        raise ValueError('cross-process stage joining requires the Linux clock identity check')
+    return dict(boot_id=Path('/proc/sys/kernel/random/boot_id').read_text().strip(),
+                implementation=time.get_clock_info('perf_counter').implementation)
+
+
 def await_geometry_ready(directory):
     deadline = time.monotonic() + 20
     previous = None
@@ -65,6 +72,7 @@ def inside_terminal(directory, samples, stage_timing=False, await_geometry=False
         settings_report = dict(grid=GRID, samples=samples)
         if stage_timing:
             settings_report['stage_timing'] = True
+            settings_report['clock_identity'] = clock_identity()
         ready.write_text(json.dumps(settings_report))
         ready.replace(directory / 'pixel-ready')
         stages = []
@@ -139,6 +147,7 @@ def initial_coordinate(directory, samples, stage_timing=False):
             expected = dict(grid=list(GRID), samples=samples)
             if stage_timing:
                 expected['stage_timing'] = True
+                expected['clock_identity'] = clock_identity()
             if state != expected:
                 raise ValueError(f'witness settings disagree with the observer: {state}')
             data = subprocess.check_output(['import', '-window', 'root', 'png:-'], timeout=5)
@@ -267,6 +276,9 @@ def main():
     measure.add_argument('--host-pid', required=True, type=int)
     measure.add_argument('--binary-sha256', required=True)
     measure.add_argument('--output', required=True, type=Path)
+    measure.add_argument('--display-kind', choices=['xvfb', 'desktop', 'unknown'], default='unknown')
+    measure.add_argument('--refresh-interval-ns', type=int,
+                         help='known display interval for readback-cycle reporting, when available')
     args = parser.parse_args()
     if not 1 <= args.samples <= 10000:
         parser.error('samples must be 1..10000')
@@ -275,10 +287,19 @@ def main():
         return 0
     if not re.fullmatch('[0-9a-f]{64}', args.binary_sha256):
         parser.error('binary SHA-256 must be 64 lowercase hex characters')
+    if args.refresh_interval_ns is not None and args.refresh_interval_ns <= 0:
+        parser.error('refresh interval must be positive when available')
 
     process_identity = runpy.run_path(str(Path(__file__).with_name('terminal-baseline.py')))['process_identity']
     with args.output.open('x') as output:
         report = dict(schema=1, scope='XTEST key through app PTY to visible XGetImage pixel',
+                      measurement_scope='x11_root_readback', display_kind=args.display_kind,
+                      clock_domain=dict(clock='perf_counter_ns',
+                                        implementation=time.get_clock_info('perf_counter').implementation,
+                                        scope='same Linux boot for observer and witness' if platform.system() == 'Linux'
+                                        else 'platform cross-process clock verification required'),
+                      presentation_feedback=dict(status='unavailable', presented_ns=None),
+                      refresh_interval_ns=args.refresh_interval_ns,
                       display=os.environ.get('DISPLAY'), kernel=platform.release(),
                       utc=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
                       script_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
@@ -292,6 +313,11 @@ def main():
             if identity != process_identity(args.host_pid):
                 raise RuntimeError('desktop process identity changed')
             report.update(measured, status='ok')
+            if args.refresh_interval_ns is not None:
+                report['readback_refresh_cycles'] = dict(
+                    p50=report['median_ms'] * 1e6 / args.refresh_interval_ns,
+                    p95=report['p95_ms'] * 1e6 / args.refresh_interval_ns,
+                    p99=report['p99_ms'] * 1e6 / args.refresh_interval_ns)
         except (Exception, KeyboardInterrupt) as error:
             report.update(status='failed', error=f'{type(error).__name__}: {error}')
         report['load_after'] = list(os.getloadavg())

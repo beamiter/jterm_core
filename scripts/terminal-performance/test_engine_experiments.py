@@ -1,0 +1,102 @@
+"""Regression checks for receipt scope, failed trials and measurement parsing."""
+
+import csv
+import json
+from pathlib import Path
+import runpy
+import sys
+import tempfile
+import unittest
+
+
+MODULE = runpy.run_path(str(Path(__file__).with_name('engine-experiments.py')))
+FLOOD = runpy.run_path(str(Path(__file__).with_name('flood-fixture.py')))
+
+
+class ExperimentTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.directory = Path(self.temporary.name)
+
+    def parser_csv(self, rows):
+        path = self.directory / 'samples.csv'
+        with path.open('w', newline='') as output:
+            writer = csv.writer(output)
+            writer.writerow(['corpus', 'profile', 'mode', 'chunk', 'bytes', 'sample',
+                             'nanoseconds', 'events', 'rejections'])
+            writer.writerows(rows)
+        return path
+
+    def test_empty_missing_negative_duplicate_and_rejected_samples_fail(self):
+        valid = ['ascii', 'ember', 'bounded', 4096, 100, 0, 20, 1, 0]
+        for rows in ([], [valid, valid], [[*valid[:6], -1, 1, 0]], [[*valid[:8], 1]]):
+            with self.subTest(rows=rows):
+                with self.assertRaises(ValueError):
+                    MODULE['read_samples'](self.parser_csv(rows), 'E01')
+        (self.directory / 'missing.csv').write_text('sample,nanoseconds\n0,20\n')
+        with self.assertRaises(ValueError):
+            MODULE['read_samples'](self.directory / 'missing.csv', 'E01')
+
+    def test_quantiles_preserve_tail_and_zero_is_a_measured_value(self):
+        rows = [['ascii', 'ember', 'bounded', 4096, 100, index, value, 1, 0]
+                for index, value in enumerate([0] * 18 + [90, 100])]
+        stats = MODULE['read_samples'](self.parser_csv(rows), 'E01')[0]['metrics']['nanoseconds']
+        self.assertEqual(stats, dict(count=20, p50=0.0, p95=90, p99=100, minimum=0, maximum=100))
+
+    def test_incomplete_successful_output_does_not_pass_protocol(self):
+        path = self.parser_csv([['ascii', 'ember', 'bounded', 4096, 100, 0, 20, 1, 0]])
+        with self.assertRaisesRegex(ValueError, 'workload coverage'):
+            MODULE['read_samples'](path, 'E01', smoke=True)
+        with self.assertRaisesRegex(ValueError, 'sample coverage'):
+            MODULE['read_samples'](path, 'E01', smoke=False)
+
+    def test_trial_units_are_retained_and_failed_trial_excluded_from_ratios(self):
+        def trial(label, value, status='passed'):
+            return dict(source=label, status=status, groups=[dict(
+                dimensions=dict(corpus='ascii'), metrics=dict(nanoseconds=MODULE['summarize']([value])))])
+        result = MODULE['compare_trials']([
+            trial('baseline', 10), trial('baseline', 30), trial('candidate', 10),
+            trial('candidate', 1000, 'failed')], ['baseline', 'candidate'])[0]
+        self.assertEqual(result['sources']['baseline']['nanoseconds.p50']['count'], 2)
+        self.assertEqual(result['sources']['candidate']['nanoseconds.p50']['count'], 1)
+        self.assertEqual(result['candidate_over_baseline']['nanoseconds.p50'], .5)
+
+    def test_exact_child_failure_and_timeout_keep_raw_output(self):
+        for name, code, timeout in [('failure', 'print("partial", flush=True); raise SystemExit(3)', 2),
+                                    ('timeout', 'import time; print("partial", flush=True); time.sleep(5)', .1)]:
+            directory = self.directory / name
+            directory.mkdir()
+            result = MODULE['run_trial'](Path(sys.executable), ['-c', code], directory, timeout)
+            self.assertNotEqual(result['exit_code'], 0)
+            self.assertEqual(result['timed_out'], name == 'timeout')
+            self.assertEqual((directory / 'samples.csv').read_text(), 'partial\n')
+            self.assertGreater(result['child_max_rss_bytes'], 0)
+            self.assertEqual(result['raw_sha256'], MODULE['sha256'](directory / 'samples.csv'))
+
+    def test_catalog_has_all_eight_scoped_experiments_with_unrun_status(self):
+        catalog = json.loads(Path(__file__).with_name('experiments.json').read_text())
+        self.assertEqual([item['id'] for item in catalog['experiments']], [f'E{i:02d}' for i in range(1, 9)])
+        self.assertEqual(catalog['default_execution_status'], 'not_run')
+        for item in catalog['experiments']:
+            self.assertTrue(item['scope'])
+            self.assertTrue(item['preconditions'])
+            self.assertTrue(item['correctness'])
+            self.assertTrue(item['limitations'])
+            self.assertEqual(item['target']['status'], 'proposed')
+
+    def test_flood_preserves_public_unicode_payload_and_restores_fd_mode(self):
+        with (self.directory / 'flood').open('wb') as output:
+            import os
+            before = os.get_blocking(output.fileno())
+            report = FLOOD['emit'](output.fileno(), 'unicode', 50000, .01)
+            self.assertEqual(os.get_blocking(output.fileno()), before)
+        content = (self.directory / 'flood').read_bytes()
+        unit = FLOOD['UNITS']['unicode']
+        self.assertEqual(content, unit * (len(content) // len(unit)))
+        self.assertEqual(report['bytes_written'], len(content))
+        self.assertEqual(report['status'], 'completed')
+
+
+if __name__ == '__main__':
+    unittest.main()
