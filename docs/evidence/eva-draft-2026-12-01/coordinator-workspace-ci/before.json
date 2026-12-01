@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "scope": "Before-workflow-fix build-prerequisite failures only; excerpts, not full workspace test evidence. These records do not change the frozen CBC recovery evidence.",
+  "records": [
+    {
+      "label": "baseline",
+      "run_id": 46588375897,
+      "job_id": 142439772369,
+      "head": "169a4cc84ee04219d51ddaec887175b5ab53c10b",
+      "repository": "beamiter/jcompanion",
+      "job_url": "https://github.com/beamiter/jcompanion/actions/runs/46588375897/job/142439772369",
+      "failure": "wayland-sys 0.31.11 custom build failed: missing wayland-client.pc",
+      "exit_code": 101,
+      "test_result_lines": 0,
+      "excerpt": "baseline-failure-excerpt.log",
+      "excerpt_sha256": "25c8c06597fde88ffeb9b84afabde84c6827b771347df929ddf137186be7e07c",
+      "decoded_full_log_sha256": "e3ce43048c5b034cb025822be11fc9627fb003cb24a9510a3f0dd1ae6c8b7310"
+    },
+    {
+      "label": "recovery-before-workflow-fix",
+      "run_id": 46600456045,
+      "job_id": 142480082611,
+      "head": "cbcfec5fc7f0e32feead69976daee8e7c25a236a",
+      "repository": "beamiter/jcompanion",
+      "job_url": "https://github.com/beamiter/jcompanion/actions/runs/46600456045/job/142480082611",
+      "failure": "wayland-sys 0.31.11 custom build failed: missing wayland-client.pc",
+      "exit_code": 101,
+      "test_result_lines": 0,
+      "excerpt": "recovery-before-workflow-fix-failure-excerpt.log",
+      "excerpt_sha256": "3c4d43fd81f75827a68843f2ce69890c63e510ba1f4127d2d48b62183bbb3d77",
+      "decoded_full_log_sha256": "f3f57448f550e48d516dd51deb748a46d69bc0ec688bfca24e438c741a14f511"
+    }
+  ]
+}

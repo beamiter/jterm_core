@@ -1,0 +1,55 @@
+{"argv": ["dbus-run-session", "--", "xvfb-run", "-a", "/usr/bin/python3", "tools/vte-oracle/run.py", "test", "--locked", "--bin", "anvil", "--features", "eva-handoff-recovery", "agent_task_ui::task_composer::tests::eva_draft_pending_save_requires_its_own_completion", "--", "--exact", "--ignored", "--test-threads=1"], "cwd": "/home/runner/work/jterm_core/jterm_core/family/anvil"}
+   Compiling anvil v0.2.0 (/home/runner/work/jterm_core/jterm_core/family/anvil/target/anvil-vte-oracle/source)
+error[E0422]: cannot find struct, variant or union type `WorkflowArg` in module `crate::workflows`
+   --> src/dialogs/workflow.rs:698:35
+    |
+698 |                 crate::workflows::WorkflowArg {
+    |                                   ^^^^^^^^^^^ not found in `crate::workflows`
+    |
+note: similarly named struct `Workflow` defined here
+   --> /home/runner/.cargo/git/checkouts/jterm_core-e9d28791031bdfee/5e8ccc6/src/workflows/mod.rs:245:1
+    |
+245 | pub struct Workflow {
+    | ^^^^^^^^^^^^^^^^^^^
+help: a struct with a similar name exists
+    |
+698 -                 crate::workflows::WorkflowArg {
+698 +                 crate::workflows::Workflow {
+    |
+
+error[E0422]: cannot find struct, variant or union type `WorkflowArg` in module `crate::workflows`
+   --> src/dialogs/workflow.rs:703:35
+    |
+703 |                 crate::workflows::WorkflowArg {
+    |                                   ^^^^^^^^^^^ not found in `crate::workflows`
+    |
+note: similarly named struct `Workflow` defined here
+   --> /home/runner/.cargo/git/checkouts/jterm_core-e9d28791031bdfee/5e8ccc6/src/workflows/mod.rs:245:1
+    |
+245 | pub struct Workflow {
+    | ^^^^^^^^^^^^^^^^^^^
+help: a struct with a similar name exists
+    |
+703 -                 crate::workflows::WorkflowArg {
+703 +                 crate::workflows::Workflow {
+    |
+
+error[E0422]: cannot find struct, variant or union type `WorkflowArg` in module `crate::workflows`
+   --> src/dialogs/workflow.rs:708:35
+    |
+708 |                 crate::workflows::WorkflowArg {
+    |                                   ^^^^^^^^^^^ not found in `crate::workflows`
+    |
+note: similarly named struct `Workflow` defined here
+   --> /home/runner/.cargo/git/checkouts/jterm_core-e9d28791031bdfee/5e8ccc6/src/workflows/mod.rs:245:1
+    |
+245 | pub struct Workflow {
+    | ^^^^^^^^^^^^^^^^^^^
+help: a struct with a similar name exists
+    |
+708 -                 crate::workflows::WorkflowArg {
+708 +                 crate::workflows::Workflow {
+    |
+
+For more information about this error, try `rustc --explain E0422`.
+error: could not compile `anvil` (bin "anvil" test) due to 3 previous errors

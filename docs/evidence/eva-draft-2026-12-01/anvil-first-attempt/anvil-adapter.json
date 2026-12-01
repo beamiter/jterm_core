@@ -1,0 +1,86 @@
+{
+  "schema": "jterm-family-eva-draft/v1",
+  "kind": "adapter",
+  "app": "anvil",
+  "source": {
+    "commit": "1200b406d44b871f44c2f2ade74cb68c203c1690",
+    "dirty": false,
+    "manifest_sha256": "4986f21fd79ae18eb19975ccceef538e74721e906fc91a60948487794cacc366",
+    "lock_sha256": "564aec6de2b14e6af1df0e912213b10f198b841cc6a532882671ab58b8c6d723",
+    "locked_core_sources": [
+      "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+    ]
+  },
+  "driver_sha256": "00e2002be2bb4111d1d604f1fd832b69e0be1ca4487879bcb51a69801ff19ba5",
+  "variants": {
+    "default": {
+      "passed": false,
+      "metadata": {
+        "path": "anvil-default-metadata.json",
+        "sha256": "e70cd2ba0ac010326e51534d11e3cf8e1d0c99fe7f8c73b17207ffcbf51be898"
+      },
+      "root_package_id": "path+file:///home/runner/work/jterm_core/jterm_core/family/anvil#0.2.0",
+      "root_manifest_path": "/home/runner/work/jterm_core/jterm_core/family/anvil/Cargo.toml",
+      "root_features": [
+        "default",
+        "shared-terminal"
+      ],
+      "resolved_core": [
+        {
+          "id": "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#jterm_core@0.2.0",
+          "version": "0.2.0",
+          "source": "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+        }
+      ],
+      "execution": {
+        "exit_code": 101,
+        "error": null,
+        "seconds": 226.614,
+        "log": "anvil-default.log",
+        "sha256": "ce2620414dbb2aff74d6b07897fecd0788e70755c961e00e8188ef08de0a82b1"
+      },
+      "error": "compiled adapter test failed"
+    },
+    "recovery": {
+      "passed": false,
+      "metadata": {
+        "path": "anvil-recovery-metadata.json",
+        "sha256": "22fb42fd65bea20735927cb9e1ba5d1c83cedae43a73dbd0972c47434a425e2a"
+      },
+      "root_package_id": "path+file:///home/runner/work/jterm_core/jterm_core/family/anvil#0.2.0",
+      "root_manifest_path": "/home/runner/work/jterm_core/jterm_core/family/anvil/Cargo.toml",
+      "root_features": [
+        "default",
+        "eva-handoff-recovery",
+        "shared-terminal"
+      ],
+      "resolved_core": [
+        {
+          "id": "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#jterm_core@0.2.0",
+          "version": "0.2.0",
+          "source": "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+        }
+      ],
+      "execution": {
+        "exit_code": 101,
+        "error": null,
+        "seconds": 18.064,
+        "log": "anvil-recovery.log",
+        "sha256": "d8b88961936f819ad3c25f77a6855b33445c815c8016bb8708a836c0817caa57"
+      },
+      "error": "compiled adapter test failed"
+    }
+  },
+  "passed": false,
+  "inputs_sha256": "6cb6ee463f09d1d9628951b2b445532bbacdbe2b50e05b302e51961279abb612",
+  "scope": "production composer/outcome code; GTK widgets for anvil/forge; no GUI crash",
+  "source_after": {
+    "commit": "1200b406d44b871f44c2f2ade74cb68c203c1690",
+    "dirty": false,
+    "manifest_sha256": "4986f21fd79ae18eb19975ccceef538e74721e906fc91a60948487794cacc366",
+    "lock_sha256": "564aec6de2b14e6af1df0e912213b10f198b841cc6a532882671ab58b8c6d723",
+    "locked_core_sources": [
+      "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+    ]
+  }
+}

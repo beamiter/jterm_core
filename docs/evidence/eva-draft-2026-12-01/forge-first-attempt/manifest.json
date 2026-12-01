@@ -1,0 +1,28 @@
+{
+  "run_id": 46598414926,
+  "job_id": 142485097625,
+  "artifact_id": 15465226886,
+  "source": "0635a86f6fac6b7180ec4759354ed3674e08a7d1",
+  "driver_commit": "6406edfe08261dbf94e5a5197188db378e091287",
+  "default": {
+    "rust_exit": 101,
+    "passed": 0,
+    "failed": 1,
+    "failure": "a repeated activation cannot reuse the first draft keyboard timer",
+    "production_defect_confirmed": false
+  },
+  "recovery": {
+    "rust_exit": 0,
+    "passed": 1,
+    "failed": 0,
+    "gate": "failed: native stderr interleaved in named test line"
+  },
+  "native_gui": "not_run",
+  "artifact_sha256": "697bfb208f07292128caf148d42d882e6c5851ff417efee0bdf43fbe0a7892db",
+  "file_sha256": {
+    "artifact.zip": "697bfb208f07292128caf148d42d882e6c5851ff417efee0bdf43fbe0a7892db",
+    "forge-recovery.log": "46c5add45918ee5dddb61604cc8cedd0efee303739cc8f34b61a98dbd5b186ce",
+    "forge-default.log": "f3e2c6abaaed2db9575e066e8c24c7c725ed4d56954de45015f9e02ad70c40e9",
+    "forge-adapter.json": "829684d291b3522e738353a625588ab6bef860629f0beeef9eb1c12a3774d302"
+  }
+}

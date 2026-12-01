@@ -1,0 +1,19 @@
+{
+  "run_id": 46598414926,
+  "job_id": 142485097695,
+  "artifact_id": 15464634668,
+  "source": "1200b406d44b871f44c2f2ade74cb68c203c1690",
+  "driver_commit": "6406edfe08261dbf94e5a5197188db378e091287",
+  "original_artifact_preserved": true,
+  "result": {
+    "adapter": "failed to compile default and recovery: E0422 at three WorkflowArg references",
+    "native_gui": "not_run",
+    "fix_commit": "8d4b89ce51c4b5d041134bf1695b0d0a4c06a18a"
+  },
+  "file_sha256": {
+    "anvil-adapter.json": "7845db584fb5a72508d3e15f40374adfc40b29e3f16c2d3c864c38f83e62dd14",
+    "artifact.zip": "3a4157047849fc81090c05c5438972a1d91f4a874ae867bc709566eea331e6bc",
+    "anvil-default.log": "ce2620414dbb2aff74d6b07897fecd0788e70755c961e00e8188ef08de0a82b1",
+    "anvil-recovery.log": "d8b88961936f819ad3c25f77a6855b33445c815c8016bb8708a836c0817caa57"
+  }
+}

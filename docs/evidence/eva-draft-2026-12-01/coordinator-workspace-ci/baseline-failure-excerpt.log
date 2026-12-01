@@ -1,0 +1,13 @@
+2026-12-01T06:10:56.1248337Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +169a4cc84ee04219d51ddaec887175b5ab53c10b:refs/remotes/origin/master
+2026-12-01T06:10:57.0646380Z  * [new ref]         169a4cc84ee04219d51ddaec887175b5ab53c10b -> origin/master
+2026-12-01T06:10:57.1248078Z 169a4cc84ee04219d51ddaec887175b5ab53c10b
+2026-12-01T06:11:06.0756962Z ##[group]Run cargo +stable test --workspace --locked
+2026-12-01T06:11:20.1360506Z [1m[91merror[0m: failed to run custom build command for `wayland-sys v0.31.11`
+2026-12-01T06:11:20.1362182Z   process didn't exit successfully: `/home/runner/work/jcompanion/jcompanion/target/debug/build/wayland-sys/4c4829fc9aba5add/out/build_script_build` (exit status: 101)
+2026-12-01T06:11:20.1375879Z   > PKG_CONFIG_ALLOW_SYSTEM_LIBS=1 PKG_CONFIG_ALLOW_SYSTEM_CFLAGS=1 pkg-config --libs --cflags wayland-client
+2026-12-01T06:11:20.1376868Z     Package wayland-client was not found in the pkg-config search path.
+2026-12-01T06:11:20.1377445Z     Perhaps you should add the directory containing `wayland-client.pc'
+2026-12-01T06:11:20.1378972Z   The system library `wayland-client` required by crate `wayland-sys` was not found.
+2026-12-01T06:11:20.1380013Z   The file `wayland-client.pc` needs to be installed and the PKG_CONFIG_PATH environment variable must contain its parent directory.
+2026-12-01T06:11:20.1381993Z   HINT: if you have installed the library, try setting PKG_CONFIG_PATH to the directory containing `wayland-client.pc`.
+2026-12-01T06:11:20.4699962Z ##[error]Process completed with exit code 101.

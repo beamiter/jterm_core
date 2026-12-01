@@ -300,5 +300,15 @@
       "bytes": 1125,
       "sha256": "441b3a8674f0991ffcb0103e886e8b774d358c200b4f58446461acd23203f1d7"
     }
-  ]
+  ],
+  "historical_reproduction": {
+    "frozen-inputs.json": {
+      "path": "frozen-inputs.json",
+      "sha256": "6cb6ee463f09d1d9628951b2b445532bbacdbe2b50e05b302e51961279abb612"
+    },
+    "driver.py": {
+      "path": "driver.py",
+      "sha256": "00e2002be2bb4111d1d604f1fd832b69e0be1ca4487879bcb51a69801ff19ba5"
+    }
+  }
 }

@@ -1,0 +1,278 @@
+{"argv": ["dbus-run-session", "--", "xvfb-run", "-a", "/usr/bin/python3", "tools/vte-oracle/run.py", "test", "--locked", "--bin", "anvil", "agent_task_ui::task_composer::tests::agent_management_v3_composer_creates_only_an_explicit_draft", "--", "--exact", "--ignored", "--test-threads=1"], "cwd": "/home/runner/work/jterm_core/jterm_core/family/anvil"}
+    Updating crates.io index
+ Downloading crates ...
+  Downloaded vte4 v0.10.0
+  Downloaded io-lifetimes v2.0.4
+  Downloaded vte4-sys v0.10.0
+   Compiling pkg-config v0.3.34
+   Compiling winnow v1.0.4
+   Compiling toml_datetime v1.1.1+spec-1.1.0
+   Compiling target-lexicon v0.13.5
+   Compiling toml_parser v1.1.3+spec-1.1.0
+   Compiling heck v0.5.0
+   Compiling serde_spanned v1.1.1
+   Compiling smallvec v1.15.2
+   Compiling toml v1.1.6+spec-1.1.0
+   Compiling cfg-expr v0.20.9
+   Compiling version-compare v0.2.1
+   Compiling proc-macro2 v1.0.107
+   Compiling system-deps v7.0.8
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.24
+   Compiling libc v0.2.191
+   Compiling syn v3.0.4
+   Compiling memchr v2.8.3
+   Compiling glib-sys v0.22.8
+   Compiling gobject-sys v0.22.6
+   Compiling find-msvc-tools v0.1.11
+   Compiling cfg-if v1.0.4
+   Compiling shlex v2.0.1
+   Compiling jobserver v0.1.35
+   Compiling bitflags v2.13.1
+   Compiling cc v1.4.4
+   Compiling syn v2.0.119
+   Compiling gio-sys v0.22.8
+   Compiling futures-core v0.3.34
+   Compiling futures-sink v0.3.34
+   Compiling pin-project-lite v0.2.17
+   Compiling serde_core v1.0.229
+   Compiling futures-channel v0.3.34
+   Compiling futures-macro v0.3.34
+   Compiling slab v0.4.12
+   Compiling futures-task v0.3.34
+   Compiling futures-io v0.3.34
+   Compiling futures-util v0.3.34
+   Compiling gdk-pixbuf-sys v0.22.0
+   Compiling cairo-sys-rs v0.22.0
+   Compiling pango-sys v0.22.0
+   Compiling futures-executor v0.3.34
+   Compiling glib-macros v0.22.6
+   Compiling gdk4-sys v0.11.4
+   Compiling autocfg v1.5.1
+   Compiling graphene-sys v0.22.8
+   Compiling serde v1.0.229
+   Compiling log v0.4.34
+   Compiling serde_derive v1.0.229
+   Compiling glib v0.22.8
+   Compiling gsk4-sys v0.11.4
+   Compiling gtk4-sys v0.11.4
+   Compiling typenum v1.20.1
+   Compiling zmij v1.0.23
+   Compiling itoa v1.0.18
+   Compiling hashbrown v0.17.1
+   Compiling serde_json v1.0.154
+   Compiling equivalent v1.0.2
+   Compiling semver v1.0.28
+   Compiling rustc_version v0.4.1
+   Compiling indexmap v2.14.0
+   Compiling memoffset v0.9.1
+   Compiling libloading v0.8.9
+   Compiling wayland-sys v0.31.11
+   Compiling foldhash v0.2.0
+   Compiling version_check v0.9.5
+   Compiling scopeguard v1.2.0
+   Compiling rustix v1.1.6
+   Compiling lock_api v0.4.14
+   Compiling generic-array v0.14.7
+   Compiling gio v0.22.8
+   Compiling cairo-rs v0.22.0
+   Compiling dlib v0.5.3
+   Compiling gdk-pixbuf v0.22.0
+   Compiling pango v0.22.8
+   Compiling gdk4 v0.11.4
+   Compiling toml_edit v0.25.13+spec-1.1.0
+   Compiling field-offset v0.3.6
+   Compiling wayland-backend v0.3.17
+   Compiling system-deps v9.0.1
+   Compiling linux-raw-sys v0.12.1
+   Compiling simd-adler32 v0.3.10
+   Compiling tinyvec_macros v0.1.1
+   Compiling tinyvec v1.12.0
+   Compiling quick-xml v0.41.0
+   Compiling proc-macro-crate v3.5.0
+   Compiling graphene-rs v0.22.8
+   Compiling zstd-sys v2.1.2+zstd.1.5.7
+   Compiling aho-corasick v1.1.5
+   Compiling crossbeam-utils v0.8.22
+   Compiling crc32fast v1.5.5
+   Compiling regex-syntax v0.8.11
+   Compiling scoped-tls v1.0.1
+   Compiling downcast-rs v1.2.1
+   Compiling parking_lot_core v0.9.12
+   Compiling wayland-client v0.31.15
+   Compiling adler2 v2.0.1
+   Compiling regex-automata v0.4.18
+   Compiling gsk4 v0.11.4
+   Compiling gtk4-macros v0.11.4
+   Compiling wayland-scanner v0.31.11
+   Compiling unicode-normalization v0.1.26
+   Compiling num-traits v0.2.19
+   Compiling ptr_meta_derive v0.3.2
+   Compiling getrandom v0.4.3
+   Compiling unicode-segmentation v1.13.3
+   Compiling vcpkg v0.2.15
+   Compiling unicode-width v0.2.3
+   Compiling jterm_engine v0.1.0 (https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc64)
+   Compiling libsqlite3-sys v0.39.1
+   Compiling ptr_meta v0.3.2
+   Compiling gdk4-wayland-sys v0.11.5
+   Compiling gtk4 v0.11.4
+   Compiling regex v1.13.1
+   Compiling miniz_oxide v0.9.1
+   Compiling companion-protocol v0.1.0 (/home/runner/work/jterm_core/jterm_core/family/anvil/target/anvil-vte-oracle/source/vendor/companion-protocol)
+   Compiling hybrid-array v0.4.14
+   Compiling pcre2-sys v0.2.10
+   Compiling libadwaita-sys v0.9.2
+   Compiling once_cell v1.21.4
+   Compiling option-ext v0.2.0
+   Compiling zstd-safe v8.2.0
+   Compiling dirs-sys v0.5.0
+   Compiling flate2 v1.1.11
+   Compiling parking_lot v0.12.5
+   Compiling crossbeam-channel v0.5.17
+   Compiling rancor v0.1.3
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling miniz_oxide v0.8.9
+   Compiling fdeflate v0.3.7
+   Compiling bytecheck_derive v0.8.3
+   Compiling vte4-sys v0.10.0
+   Compiling utf8parse v0.2.2
+   Compiling simdutf8 v0.1.5
+   Compiling relm4-css v0.11.0
+   Compiling pxfm v0.1.30
+   Compiling zune-core v0.5.3
+   Compiling cfg_aliases v0.2.2
+   Compiling io-lifetimes v2.0.4
+   Compiling nix v0.31.3
+   Compiling zune-jpeg v0.5.15
+   Compiling moxcms v0.8.1
+   Compiling bytecheck v0.8.3
+   Compiling anstyle-parse v1.0.0
+   Compiling png v0.18.1
+   Compiling digest v0.10.7
+   Compiling uuid v1.26.1
+   Compiling jterm_runtime v0.1.0 (https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc64)
+   Compiling tracing-core v0.1.36
+   Compiling crypto-common v0.2.2
+   Compiling block-buffer v0.12.1
+   Compiling companion-core v0.1.0 (https://github.com/beamiter/jcompanion.git?rev=9aa569540091524d637a7115b64c587b9177a55b#9aa56954)
+   Compiling companion-client v0.1.0 (/home/runner/work/jterm_core/jterm_core/family/anvil/target/anvil-vte-oracle/source/vendor/companion-client)
+   Compiling wayland-protocols v0.32.13
+   Compiling jterm_protocol v0.1.0 (https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc64)
+   Compiling hashlink v0.12.2
+   Compiling spin v0.9.9
+   Compiling tracing-attributes v0.1.31
+   Compiling munge_macro v0.4.7
+   Compiling thread_local v1.1.10
+   Compiling unsafe-libyaml-norway v0.2.15
+   Compiling eva-character-atlas v0.1.0 (https://github.com/beamiter/jcompanion.git?rev=9aa569540091524d637a7115b64c587b9177a55b#9aa56954)
+   Compiling bytemuck v1.25.2
+   Compiling ryu v1.0.23
+   Compiling cpufeatures v0.2.17
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling io-lifetimes v3.0.1
+   Compiling const-oid v0.10.2
+   Compiling anstyle v1.0.14
+   Compiling byteorder-lite v0.1.0
+   Compiling anstyle-query v1.1.5
+   Compiling fastrand v2.5.0
+   Compiling fallible-iterator v0.3.0
+   Compiling colorchoice v1.0.5
+   Compiling fallible-streaming-iterator v0.1.9
+   Compiling toml_writer v1.1.2+spec-1.1.0
+   Compiling jiff-core v0.1.0
+   Compiling jiff v0.2.35
+   Compiling rusqlite v0.41.0
+   Compiling anstream v1.0.0
+   Compiling flume v0.12.0
+   Compiling image v0.25.10
+   Compiling digest v0.11.3
+   Compiling sha2 v0.10.9
+   Compiling serde_norway v0.9.42
+   Compiling fuzzy-matcher v0.3.7
+   Compiling munge v0.4.7
+   Compiling tracing v0.1.44
+   Compiling gdk4-wayland v0.11.5
+   Compiling libadwaita v0.9.2
+   Compiling pcre2 v0.2.11
+   Compiling zstd v0.14.3
+   Compiling rend v0.5.4
+   Compiling dirs v7.0.0
+   Compiling jagent v0.7.0 (https://github.com/beamiter/jagent.git?rev=f269c3c6afafcf9b6d60b3cccd741649fdb74576#f269c3c6)
+   Compiling env_filter v2.0.0
+   Compiling jterm_remote_client v0.1.0 (https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc64)
+   Compiling lru v0.19.0
+   Compiling futures v0.3.34
+   Compiling relm4-macros v0.11.0
+   Compiling tokio v1.53.3
+   Compiling fragile v2.1.0
+   Compiling rkyv_derive v0.8.18
+   Compiling cpufeatures v0.3.1
+   Compiling anvil v0.2.0 (/home/runner/work/jterm_core/jterm_core/family/anvil/target/anvil-vte-oracle/source)
+   Compiling unicode-properties v0.1.4
+   Compiling jterm_gtk_view v0.1.0 (https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc64)
+   Compiling sha2 v0.11.0
+   Compiling rkyv v0.8.18
+   Compiling relm4 v0.11.0
+   Compiling jterm_core v0.2.0 (https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc64)
+   Compiling env_logger v0.11.11
+   Compiling vte4 v0.10.0
+   Compiling companion-host v0.1.0 (/home/runner/work/jterm_core/jterm_core/family/anvil/target/anvil-vte-oracle/source/vendor/companion-host)
+   Compiling dirs v6.0.0
+   Compiling companion-process v0.1.0 (/home/runner/work/jterm_core/jterm_core/family/anvil/target/anvil-vte-oracle/source/vendor/companion-process)
+   Compiling unicode-bidi v0.3.18
+   Compiling unicode-bidi-mirroring v0.4.0
+error[E0422]: cannot find struct, variant or union type `WorkflowArg` in module `crate::workflows`
+   --> src/dialogs/workflow.rs:698:35
+    |
+698 |                 crate::workflows::WorkflowArg {
+    |                                   ^^^^^^^^^^^ not found in `crate::workflows`
+    |
+note: similarly named struct `Workflow` defined here
+   --> /home/runner/.cargo/git/checkouts/jterm_core-e9d28791031bdfee/5e8ccc6/src/workflows/mod.rs:245:1
+    |
+245 | pub struct Workflow {
+    | ^^^^^^^^^^^^^^^^^^^
+help: a struct with a similar name exists
+    |
+698 -                 crate::workflows::WorkflowArg {
+698 +                 crate::workflows::Workflow {
+    |
+
+error[E0422]: cannot find struct, variant or union type `WorkflowArg` in module `crate::workflows`
+   --> src/dialogs/workflow.rs:703:35
+    |
+703 |                 crate::workflows::WorkflowArg {
+    |                                   ^^^^^^^^^^^ not found in `crate::workflows`
+    |
+note: similarly named struct `Workflow` defined here
+   --> /home/runner/.cargo/git/checkouts/jterm_core-e9d28791031bdfee/5e8ccc6/src/workflows/mod.rs:245:1
+    |
+245 | pub struct Workflow {
+    | ^^^^^^^^^^^^^^^^^^^
+help: a struct with a similar name exists
+    |
+703 -                 crate::workflows::WorkflowArg {
+703 +                 crate::workflows::Workflow {
+    |
+
+error[E0422]: cannot find struct, variant or union type `WorkflowArg` in module `crate::workflows`
+   --> src/dialogs/workflow.rs:708:35
+    |
+708 |                 crate::workflows::WorkflowArg {
+    |                                   ^^^^^^^^^^^ not found in `crate::workflows`
+    |
+note: similarly named struct `Workflow` defined here
+   --> /home/runner/.cargo/git/checkouts/jterm_core-e9d28791031bdfee/5e8ccc6/src/workflows/mod.rs:245:1
+    |
+245 | pub struct Workflow {
+    | ^^^^^^^^^^^^^^^^^^^
+help: a struct with a similar name exists
+    |
+708 -                 crate::workflows::WorkflowArg {
+708 +                 crate::workflows::Workflow {
+    |
+
+For more information about this error, try `rustc --explain E0422`.
+error: could not compile `anvil` (bin "anvil" test) due to 3 previous errors

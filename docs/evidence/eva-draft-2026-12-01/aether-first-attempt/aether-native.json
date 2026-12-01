@@ -1,0 +1,105 @@
+{
+  "schema": "jterm-family-eva-draft/v1",
+  "kind": "native",
+  "app": "aether",
+  "variant": "recovery",
+  "passed": false,
+  "scope": "Seeded durable draft native GUI crash; no real Eva creation UI transaction evidence.",
+  "acceptance_layer": "seeded_native_gui_restart",
+  "driver_sha256": "784f5abeba04125fbf8ba56fb8fb332b0031ec36c4a6fde2322d2ae0a1018cad",
+  "inputs_sha256": "6cb6ee463f09d1d9628951b2b445532bbacdbe2b50e05b302e51961279abb612",
+  "screenshots": [],
+  "logs": [
+    {
+      "path": "logs/xvfb.log",
+      "sha256": "c74bdfbe7ffd2cd5592cd23de518032b4150e50e4107d9b9c67dfdadb1e0be24"
+    }
+  ],
+  "workspace_receipts": {},
+  "source": {
+    "commit": "6bfef5ee42fb75491be0707766ad8abdf5817530",
+    "dirty": false,
+    "manifest_sha256": "15b61b8f84b4e3eff7082c2c7f38f34e2cd6152cc24048a3cb4466b0290caf54",
+    "lock_sha256": "bcd135f31511cb1118d7b012e71f4bb988628e278c62be4e4df9bac1f075b334",
+    "locked_core_sources": [
+      "git+https://github.com/beamiter/jterm_core?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+    ]
+  },
+  "sources": {
+    "jcompanion": {
+      "commit": "cbcfec5fc7f0e32feead69976daee8e7c25a236a",
+      "dirty": false,
+      "manifest_sha256": "360c3c75c4a359f175ebeb8b5795d0c3561bee1df6ce2d1020ef7b04e87374f1",
+      "lock_sha256": "f2cb8b75813d4838e1fb6ab78d38dcad38375e84b54b8f04f866f9f704be36af",
+      "locked_core_sources": []
+    },
+    "jterm_core": {
+      "commit": "64f58652f28c362b1d9da88ab01b56241f1a3b37",
+      "dirty": false,
+      "manifest_sha256": "e167cf1333d86203f4823b6432e9647e9e68890ca54e3ee7b103709948e76066",
+      "lock_sha256": "c9d760cd354c770a603242f56a16c1ced5cb6d5817096d74a1d1edb764982515",
+      "locked_core_sources": []
+    }
+  },
+  "build_receipt": {
+    "path": "desktop-build.jsonl",
+    "sha256": "7f73ebaae7ab00828f7e02dd10c8da72e882eca6d300d3c622a6681b85068af4",
+    "package_id": "path+file:///home/runner/work/jterm_core/jterm_core/family/aether/src-tauri#tauri-terminal-lab@0.0.1",
+    "target": "tauri-terminal-lab",
+    "features": [
+      "eva-handoff-recovery"
+    ],
+    "executable_sha256": "24cddd0be76d5d4d56d1111f4c54662a7997a5fc0401b10337d98ccb5eaff132"
+  },
+  "provider_configuration": {
+    "enabled": false,
+    "fixture_transport_requested": true,
+    "path": "provider-config.json",
+    "sha256": "929dbcca850e27649a26c74c18ada8bf0494fe4f42a5e38af50aa4c1f4720c95",
+    "config_sha256": "929dbcca850e27649a26c74c18ada8bf0494fe4f42a5e38af50aa4c1f4720c95",
+    "real_provider_requests": false
+  },
+  "binary_sha256": {
+    "jcompaniond": "2fef7976cb29a3387feab052a0040d422930f0c3d53f25afc36e816c347f48b2",
+    "aether": "24cddd0be76d5d4d56d1111f4c54662a7997a5fc0401b10337d98ccb5eaff132",
+    "jterm-sessiond": "b30de1f29f5737c61431cfe444355a49dcce11cd71897fdec449956f86125ae0",
+    "aether-terminal-host": "9a9d38bfcef982e85dab69f6f36d9a0f45746d4558aec96986b060c894c65853"
+  },
+  "error": "RuntimeError: Xvfb startup deadline",
+  "provider_counts": {
+    "after": {
+      "coordinator_requests": 0,
+      "task_provider_starts": 0
+    }
+  },
+  "source_after": {
+    "commit": "6bfef5ee42fb75491be0707766ad8abdf5817530",
+    "dirty": false,
+    "manifest_sha256": "15b61b8f84b4e3eff7082c2c7f38f34e2cd6152cc24048a3cb4466b0290caf54",
+    "lock_sha256": "bcd135f31511cb1118d7b012e71f4bb988628e278c62be4e4df9bac1f075b334",
+    "locked_core_sources": [
+      "git+https://github.com/beamiter/jterm_core?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+    ]
+  },
+  "sources_after": {
+    "jcompanion": {
+      "commit": "cbcfec5fc7f0e32feead69976daee8e7c25a236a",
+      "dirty": false,
+      "manifest_sha256": "360c3c75c4a359f175ebeb8b5795d0c3561bee1df6ce2d1020ef7b04e87374f1",
+      "lock_sha256": "f2cb8b75813d4838e1fb6ab78d38dcad38375e84b54b8f04f866f9f704be36af",
+      "locked_core_sources": []
+    },
+    "jterm_core": {
+      "commit": "64f58652f28c362b1d9da88ab01b56241f1a3b37",
+      "dirty": false,
+      "manifest_sha256": "e167cf1333d86203f4823b6432e9647e9e68890ca54e3ee7b103709948e76066",
+      "lock_sha256": "c9d760cd354c770a603242f56a16c1ced5cb6d5817096d74a1d1edb764982515",
+      "locked_core_sources": []
+    }
+  },
+  "execution": {
+    "exit_code": 1,
+    "log": "native-driver.log",
+    "sha256": "ffcf65d148610bf30da8df6031e1809fb915defa90c107bc41d6051bda51af04"
+  }
+}

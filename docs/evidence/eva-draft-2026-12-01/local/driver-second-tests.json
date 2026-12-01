@@ -1,0 +1,8 @@
+{
+  "command": "python3 -B -m unittest discover -s tests/terminal-family/eva-draft -p test_*.py -v",
+  "exit_code": 0,
+  "tests": 30,
+  "scope": "evidence gate and canary tests; no product recovery assertion",
+  "log": "driver-second-tests.log",
+  "sha256": "d37131ece5e8f87317ddbfd33c84b7b5fa1ea4665fa940105dbd9e0a038e79b0"
+}

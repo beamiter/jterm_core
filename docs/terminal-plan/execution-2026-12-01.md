@@ -693,6 +693,30 @@ the advertised inherit mode still painted black. The mixed-library check
 leaves the precise old-runtime dependency boundary open.
 [Native runtime split, exact controls and raw window disposition](evidence/frost-vulkan-platform-split-2026-12-01.tar.gz)
 
+Exact Frost `5e50cfd` subsequently passed the full native VT-007 run on stock
+Ubuntu 24.04 Mesa 25.2.8 and Ubuntu 26.04 Mesa 26.0.8. Both runs retained the
+transparent surface and premultiplied alpha. Their loader records identify
+the stock Lavapipe library actually mapped by Frost.
+[Ubuntu 24.04 receipt](evidence/jtc-vt-007-frost-vulkan-x11-ubuntu24-5e50-l2-receipt.json)
+[Ubuntu 26.04 receipt](evidence/jtc-vt-007-frost-vulkan-x11-ubuntu26-5e50-l2-receipt.json)
+
+Mesa 23.2.1's software Vulkan X11 code supplied depth 24 in two `PutImage`
+requests for a depth-32 drawable. The first diagnostic reproduced X11
+`BadMatch`. An unmodified Mesa source rebuild reproduced the black first
+frame. The same build configuration passed after correcting the two depths,
+with Vulkan and premultiplied alpha retained. The relative ICD package was
+then extracted to a second directory and passed again with the expected
+mapped-library digest and non-opaque alpha preserved in the repair controls.
+The support package selects its own driver for the test process.
+[Source patch, actual loader hashes and full legacy Vulkan receipt](evidence/jtc-vt-007-frost-vulkan-mesa-23.2.1-repaired-l2-receipt.json)
+
+An injected time earlier than the original synchronized-output begin also
+passed the shared Hosted, Ember and FrostLegacy clock checks. The current
+Hosted real-PTY test passed with live replies during the hold, watchdog
+publication, resize, reset and final exit. Together with the existing native
+product receipts, these observations close JTC-VT-007.
+[Current L0 clock and L1 real-PTY output](evidence/jtc-vt-007-current-clock-and-pty-2026-12-01.log.gz)
+
 The E03 read-only DRM connector audit found 2560×1440 modes advertising
 60, 120 and 144 Hz, as well as higher rates. Active-frame feedback and
 calibrated optical latency remain separate E03 measurements.
@@ -706,6 +730,21 @@ presentation timestamp. The 46 ordinary tests and one real-PTY display
 check passed. The software result anchors the correlation method for the
 separate physical feedback gate.
 [Native trace and bounded-capture tests](evidence/e03-gtk-admission-frame-trace-2026-12-01.tar.gz)
+
+The private Sway Wayland client on Xvfb returned three actual compositor
+presentation receipts and one discard. These timestamps differed from the
+GDK timing values. GTK 4.14 can fill the latter before the presentation
+callback, so the opt-in trace records them as `gdk_timestamp`. The protocol
+extractor preserves pending feedback and the unavailable clock ID. Exact
+pairing of the visual input response, its window commit and its compositor
+receipt remains an E03 gate.
+[Wayland wire trace and decoded compositor receipts](evidence/e03-wayland-feedback-and-gdk-2026-12-01.tar.gz)
+
+A second client queried the registry on the same private compositor socket
+and observed `CLOCK_MONOTONIC` for presentation. This gives the prototype a
+clock calibration for the recorded wire receipts. The complete visual-marker
+association and the physical-output cohort are still open.
+[Independent Wayland clock probe and raw timing](evidence/e03-wayland-clock-calibration-2026-12-01.tar.gz)
 
 ## Native Wayland paste under backpressure
 
@@ -893,3 +932,123 @@ frontend input and inspection lock durations separately from the worker
 lock and drive. Rust 1.89 runtime tests and the exact GTK real-PTY fixture
 verified the sample path and recorded the actual input lock timing buckets.
 [Runtime and GTK sample-path evidence](evidence/e04-gtk-queue-and-lock-sampling-2026-12-01.tar.gz)
+
+## E04 pre-admission delay under Unicode saturation
+
+The isolated focus audit located a click outside the left terminal viewport.
+The corrected native pane center and explicit pre-flood focus acknowledgment
+delivered the first key to the intended PTY on the baseline, candidate and
+diagnostic builds. Post-flood accessibility queries timed out or lost their
+component proxy, including fresh traversals. Those attempts ended before the
+measured Ctrl-C.
+[Native focus acknowledgment attempts](evidence/e04-focus-readiness-audit-2026-12-01.tar.gz)
+
+The instrumented Forge build recorded a 3,729.820 ms gap from synthetic
+Ctrl-C to input admission, followed by 4.140 ms to observed SIGINT. In a
+separate trial with right-pane ownership verified before starting the flood,
+the same gap was 514.139 ms, with every input lock wait at or below 10 µs.
+One inspection lock wait exceeded 132 ms. The diagnostic buckets and input
+watermarks leave the specific blocked callback open. The candidate limits
+the GTK observer to one pending update between main-context dispatches.
+[Exact binary, input traces and recovered failure diagnostics](evidence/e04-pre-admission-delay-2026-12-01.tar.gz)
+[Core GTK scheduling candidate](https://github.com/beamiter/jterm_core/commit/d6dc2dfdda0917d462d60f83d529bfcce0c827d7)
+[Matched Forge candidate](https://github.com/beamiter/forge/commit/a0c0cc286d2940407c55ab8f5683413ffe2655da)
+
+Ten matched saturation pairs kept the producing pane focused before sending
+Ctrl-C. Seven baseline and five main-context candidate runs completed. Among
+successful runs, the baseline median stop was 24.321 ms and the candidate
+median was 3,510.389 ms. The five candidate timeouts remain in the same
+archive. The main-context change stays on its candidate branch. A separate
+candidate tests a bounded handoff when a frontend operation is already
+waiting for the runtime state lock.
+[All baseline and scheduling-candidate attempts](evidence/e04-main-context-candidate-stop-2026-12-01.tar.gz)
+[Reader handoff candidate](https://github.com/beamiter/jterm_core/commit/24f7bf1463a13709364ecf7629359dbf641bb84b)
+
+## E04 reader handoff under Unicode saturation
+
+The reader handoff completed all ten native Forge stop trials in 12.774 to
+23.007 ms, with a median of 15.662 ms. The baseline completed seven of ten
+trials, with a 266.426 ms median and a 2,069.769 ms maximum among the seven.
+Three baseline trials reached the eight-second stop timeout. Every attempt
+verified the producing pane's input ownership before starting the flood. The
+trials alternated executable order and recorded the producer's SIGINT time.
+The measured interval covers synthetic key injection through exit from the
+controlled flood loop. All ten successful candidate trials also reaped the
+producer and returned input to the other pane.
+
+The candidate yields the runtime lock to a waiting frontend operation between
+reader drive cycles. The two executables use the same Forge sources with
+different core pins. The archive includes the effective GTK source diff,
+including the diagnostic status label change, and all twenty raw attempts.
+[Matched recordings and build receipts](evidence/e04-reader-handoff-candidate-stop-2026-12-01.tar.gz)
+[Exact Forge build source](https://github.com/beamiter/forge/commit/7348e747908301885979e84df663803978b4f826)
+
+With runtime diagnostics disabled, the reader handoff again completed all ten
+stops. The median was 14.682 ms and the maximum was 22.389 ms. The baseline
+completed seven of ten, with a 26.669 ms median and three stop timeouts.
+Three further shared-terminal trials per arm accounted for every fixture
+output byte in the PTY reader, including the tail after hidden output. During
+the settled initial and restored idle windows, neither arm recorded a worker
+CPU tick, worker context switch, or window damage. The same samples recorded
+worker activity and verified the latest frame during the output and remap
+controls.
+[Default-setting stops, worker counters, output accounting and GTK tests](evidence/e04-reader-handoff-default-and-idle-2026-12-01.tar.gz)
+
+Three paired one-minute saturation trials verified 1,000 peer-pane pixel
+observations per arm and corpus. The handoff candidate's highest p95 was
+31.412 ms and its highest p99 was 44.564 ms. In these single pairs, the fixture
+accepted 1.4% fewer ASCII bytes, 6.8% more dense SGR bytes and 9.7% fewer
+Unicode bytes during the measured intervals. The first ASCII baseline attempt
+failed grid calibration and remains in the archive. The replacement pair
+completed on the same CPU set with the order reversed.
+[Verified peer-pane observations and original setup failure](evidence/e04-reader-handoff-peer-pixels-2026-12-01.tar.gz)
+
+The shared GTK library passed 46 ordinary tests and 29 isolated display
+tests, including the shared-runtime real PTY idle and resume test. The
+hosted frame-count test passed all five additional pairs with GTK cursor
+blink and animations disabled. Both sides reproduced the existing 139-pixel
+color glyph conceal failure. The core publishes the bounded reader handoff
+after these checks. Exact Anvil and Forge package gates follow the core cut.
+
+## E03 exact GTK buffer and Wayland feedback
+
+Two independent runs on private Sway 1.9 and GTK 4.14.5 joined three unique
+real-PTY echo markers to the drawing area's GDK frame counter, the attached
+`wl_shm` buffer at `wl_surface.commit`, and the compositor's `presented`
+receipt for that commit. The observer decoded the marker directly from the
+submitted pixels. The verifier followed each feedback request to its
+terminal outcome before accepting reuse of the object ID. Independent
+replay matched both original receipts and rejected a flipped pixel bit,
+a missing outcome and a mismatched feedback object.
+
+The software compositor reported `CLOCK_MONOTONIC`, an output object,
+zero hardware flags and no refresh duration. The test runs exercise a GTK
+drawing area. A fresh read-only DRM audit found all four CRTC modes inactive
+and both connected outputs disabled. Active display refresh cohorts and
+optical timing remain open.
+[Probe source, submitted pixels and original protocol records](evidence/e03-gtk-wayland-buffer-feedback-2026-12-01.tar.gz)
+
+The exact published Forge `17622daa` binary then rendered three unique
+SGR background markers written by its own foreground PTY. The compositor
+observer decoded all three markers from the attached shared-memory buffers
+and matched them to three actual `presented` receipts. The last marker also
+matched Forge's VT stamp `(1, 3, 7)`, GDK frame `18`, buffer `44` and commit
+`9` on surface `9`. Forge accounted for all 1,461 fixture bytes and closed
+normally. Replay verified the build digest and rejected mutated pixels,
+frame counters, timestamps and feedback IDs. This fixture writes controlled
+VT output. The full input-driven product cohort remains open.
+[Exact Forge source and binary identity, real PTY and compositor records](evidence/e03-forge-vt-buffer-feedback-2026-12-01.tar.gz)
+
+The released Forge `857966c5` then accepted three distinct synthetic Wayland
+keys in its foreground PTY. The PTY emitted one unique VT color marker per
+key. All three input revisions matched their own VT stamp and GDK frame,
+then the submitted buffer and the corresponding `wp_presentation` outcome.
+The verifier independently decoded the 24 pixel bits and checked the
+monotonic ordering. The first run reached Wayland keyboard enter after the
+first key was already held. The successful run allowed the virtual keymap
+to settle before each key, and both attempts remain in the recording.
+
+The private compositor reported no refresh duration and zero hardware
+flags. This three-input run verifies the software association method.
+The real display refresh, scaling and optical cohorts remain open.
+[Three input-driven bindings and the first keymap attempt](evidence/e03-forge-native-key-feedback-2026-12-01.tar.gz)

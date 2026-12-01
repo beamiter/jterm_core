@@ -89,7 +89,7 @@ python3 tests/terminal-family/eva-draft/run.py adapter \
   --output /tmp/eva-evidence/anvil/adapter
 ```
 
-对五端分别执行 `adapter`。它会运行两份 feature 图和具名测试，并拒绝 Cargo 找不到测试却返回成功的情况。Anvil/Forge 复用现有 VTE oracle 的独立测试构建入口；生产 Cargo 锁不引入 VTE。
+对五端分别执行 `adapter`。它会运行两份 feature 图和具名测试，并拒绝 Cargo 找不到测试却返回成功的情况。stdout / stderr 分别留存并校验哈希；Frost 的精确默认隔离测试记录 1 项逻辑测试、2 次父子执行，严格核对两个成功摘要和嵌套顺序，其余重复具名结果仍拒绝。Anvil/Forge 复用现有 VTE oracle 的独立测试构建入口；生产 Cargo 锁不引入 VTE。
 
 ### 3. 原生 GUI 崩溃
 

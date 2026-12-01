@@ -1,0 +1,35 @@
+test_clean_environment_provider_launch_is_recorded_once (test_native.ProviderCanaryTests.test_clean_environment_provider_launch_is_recorded_once) ... ok
+test_only_exact_version_probe_is_exempt (test_native.ProviderCanaryTests.test_only_exact_version_probe_is_exempt) ... ok
+test_additional_provider_calls_or_task_starts_fail (test_run.Gate.test_additional_provider_calls_or_task_starts_fail) ... ok
+test_bare_success_booleans_do_not_pass_summary (test_run.Gate.test_bare_success_booleans_do_not_pass_summary) ... ok
+test_complete_component_matrix_passes_but_native_is_not_implied (test_run.Gate.test_complete_component_matrix_passes_but_native_is_not_implied) ... ok
+test_complete_ipc_contract_for_all_five_apps (test_run.Gate.test_complete_ipc_contract_for_all_five_apps) ... ok
+test_duplicate_json_keys_are_rejected (test_run.Gate.test_duplicate_json_keys_are_rejected) ... ok
+test_duplicate_results_remain_rejected_for_every_other_adapter_variant (test_run.Gate.test_duplicate_results_remain_rejected_for_every_other_adapter_variant) ... ok
+test_foreign_app_report_is_not_silently_ignored (test_run.Gate.test_foreign_app_report_is_not_silently_ignored) ... ok
+test_foreign_binary_identity_fails_even_with_valid_report_hash (test_run.Gate.test_foreign_binary_identity_fails_even_with_valid_report_hash) ... ok
+test_frost_default_complete_output_cannot_mask_nonzero_exit (test_run.Gate.test_frost_default_complete_output_cannot_mask_nonzero_exit) ... ok
+test_frost_default_records_one_logical_case_and_two_isolated_executions (test_run.Gate.test_frost_default_records_one_logical_case_and_two_isolated_executions) ... ok
+test_frost_default_report_cannot_change_logical_or_execution_counts (test_run.Gate.test_frost_default_report_cannot_change_logical_or_execution_counts) ... ok
+test_frost_default_requires_both_results_and_exactly_two_one_test_summaries (test_run.Gate.test_frost_default_requires_both_results_and_exactly_two_one_test_summaries) ... ok
+test_frozen_inputs_require_all_sources_clean_and_full_shas (test_run.Gate.test_frozen_inputs_require_all_sources_clean_and_full_shas) ... ok
+test_gtk_adapter_commands_export_software_display_environment (test_run.Gate.test_gtk_adapter_commands_export_software_display_environment) ... ok
+test_ipc_relative_family_root_runs_all_five_scripts_from_coordinator (test_run.Gate.test_ipc_relative_family_root_runs_all_five_scripts_from_coordinator) ... ok
+test_metadata_dependency_feature_is_not_root_feature (test_run.Gate.test_metadata_dependency_feature_is_not_root_feature) ... ok
+test_missing_duplicate_or_foreign_ipc_cases_fail (test_run.Gate.test_missing_duplicate_or_foreign_ipc_cases_fail) ... ok
+test_missing_or_duplicate_component_report_fails (test_run.Gate.test_missing_or_duplicate_component_report_fails) ... ok
+test_modified_logs_and_raw_reports_fail_digest_verification (test_run.Gate.test_modified_logs_and_raw_reports_fail_digest_verification) ... ok
+test_named_cases_cannot_be_replaced_by_unrelated_passes (test_run.Gate.test_named_cases_cannot_be_replaced_by_unrelated_passes) ... ok
+test_native_provider_identity_and_snapshot_claims_are_checked (test_run.Gate.test_native_provider_identity_and_snapshot_claims_are_checked) ... ok
+test_paths_cannot_escape_the_evidence_directory (test_run.Gate.test_paths_cannot_escape_the_evidence_directory) ... ok
+test_rehashed_incomplete_process_execution_still_fails (test_run.Gate.test_rehashed_incomplete_process_execution_still_fails) ... ok
+test_separate_native_stderr_preserves_named_result_and_is_required_evidence (test_run.Gate.test_separate_native_stderr_preserves_named_result_and_is_required_evidence) ... ok
+test_separate_stderr_does_not_mask_nonzero_adapter_exit (test_run.Gate.test_separate_stderr_does_not_mask_nonzero_adapter_exit) ... ok
+test_source_input_and_driver_drift_fail (test_run.Gate.test_source_input_and_driver_drift_fail) ... ok
+test_strict_matrix_needs_unique_native_evidence_and_keeps_scope (test_run.Gate.test_strict_matrix_needs_unique_native_evidence_and_keeps_scope) ... ok
+test_zero_ignored_and_failed_rust_tests_do_not_pass (test_run.Gate.test_zero_ignored_and_failed_rust_tests_do_not_pass) ... ok
+
+----------------------------------------------------------------------
+Ran 30 tests in 1.076s
+
+OK

@@ -1,0 +1,29 @@
+{
+  "run_id": 46598414926,
+  "job_id": 142485097638,
+  "artifact_id": 15466072466,
+  "source": "6a82dbc9637d2874cab634d27d918411a96ac9fa",
+  "driver_commit": "6406edfe08261dbf94e5a5197188db378e091287",
+  "original_artifact_preserved": true,
+  "result": {
+    "default": {
+      "rust_exit": 0,
+      "logical_tests": 1,
+      "physical_executions": 2,
+      "gate": "failed: expected isolated parent/child shared name rejected"
+    },
+    "recovery": {
+      "rust_exit": 0,
+      "passed": 2,
+      "failed": 0,
+      "gate": "passed"
+    },
+    "native_gui": "not_run"
+  },
+  "file_sha256": {
+    "artifact.zip": "5fa267f25efdba230128e56f065fd817176a28462ac0b32d927d161c75543e13",
+    "frost-recovery.log": "17d0e6c54495187c271b578f95dbbff35a2857251371b5f1324b912f878a4c50",
+    "frost-adapter.json": "bbcc35ea5df79a9aac1c03f4bb62f7737df773ec6a578522a4ab38a2d2862161",
+    "frost-default.log": "c1db426f5084e40a96235900076ebaef3e012adde20de0149f75eb636dc24db3"
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-VT-007",
+  "execution_id": "JTC-VT-007.frost.x11-vulkan.mesa-23.2.1-source-repair.5e50cfd3",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "5e8ccc642516810c90622a7f793af10a5d0a3537",
+    "frontend": "frost",
+    "frontend_commit": "5e50cfd37f3065bb6edf3d7d8e3956b32632f355",
+    "binary_sha256": "56df668aaec88b18ea8b59bf8d26c7ffa027a530c7aa3489f7ffc98671d4a016",
+    "lock_sha256": "5ae7e2862d0a4d1e69e845de9f22990a117f004d8e27a4d67f0005cd272b1384",
+    "harness_sha256": "f67a2898400c0260c67b9cbed4678e3a8fc723c5e3f0ecc923141b7b3f5b6641"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private Xvfb X11 with Openbox and ARGB32 window",
+    "renderer": "Iced software Vulkan with source-corrected Mesa 23.2.1 and LLVM 14",
+    "font": "Product default monospace",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "Isolated Lavapipe selected by a relative Vulkan ICD manifest, with premultiplied alpha and no function interposition.",
+    "ported_icd_library_sha256": "9157f7218f13d9cb46ba383af56b41a6a9397270bf8e9ac8de694ef8f2000b8e",
+    "support_artifact_sha256": "c5258aa04c9891591859ac9814448b72dd8f5650ee3c7181c2c22b6395ff2f80"
+  },
+  "inputs": {
+    "fixture": "Literal synchronized-output controls, real PTY queries and X11 pixel markers."
+  },
+  "command": "Follow published-replay-commands.json from the evidence archive or run the driver support package replay.py with the exact Frost executable.",
+  "expected": "The exact program must preserve transparent output and correctly handle explicit end, watchdog, repeated begin, resize, late end, RIS and final child exit.",
+  "actual": "The unmodified source build failed at the initial visible marker. The two-line depth correction passed all assertions. Replaying the package from a second directory passed again and verified the mapped driver digest.",
+  "artifacts": [
+    {
+      "path": "evidence/frost-mesa-source-repair-2026-12-01.tar.gz",
+      "sha256": "730370558940d156ff9da250eb7416535bc4713ffca93ccf9a240afd838666db"
+    }
+  ]
+}

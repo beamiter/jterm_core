@@ -5,6 +5,7 @@ The IPC matrix, compiled adapter tests, and real GUI restart probe are different
 evidence scopes. None is silently substituted for another, and zero tests fail.
 """
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -31,6 +32,8 @@ CASES = {
 REPOSITORIES = (*APPS, "jcompanion", "jterm_core")
 HASH = re.compile(r"[0-9a-f]{64}")
 COMMIT = re.compile(r"[0-9a-f]{40}")
+FROST_DEFAULT_TEST = (
+    "eva_handoff_tests::eva_handoff_opens_an_ordinary_visible_draft_and_closing_abandons_it_once")
 
 
 def require(condition, message):
@@ -133,23 +136,30 @@ def execution_log(report_path, execution):
     return artifact(report_path, execution, "log")
 
 
-def run(command, cwd, log, *, env=None, timeout=1800):
+def run(command, cwd, log, *, env=None, timeout=1800, stderr_log=None):
     """Retain the whole real exit log; never infer success from a source scan."""
     started = time.monotonic()
     log.parent.mkdir(parents=True, exist_ok=True)
+    if stderr_log is not None:
+        require(stderr_log.resolve() != log.resolve(), "stdout and stderr logs must be separate")
+        stderr_log.parent.mkdir(parents=True, exist_ok=True)
     code, error = None, None
-    with log.open("w") as output:
+    with log.open("w") as output, (stderr_log.open("w") if stderr_log is not None
+                                  else contextlib.nullcontext(subprocess.STDOUT)) as errors:
         output.write(json.dumps({"argv": list(map(str, command)), "cwd": str(cwd)}) + "\n")
         output.flush()
         try:
             result = subprocess.run(list(map(str, command)), cwd=cwd, env=env,
-                                    stdout=output, stderr=subprocess.STDOUT, timeout=timeout)
+                                    stdout=output, stderr=errors, timeout=timeout)
             code = result.returncode
         except (OSError, subprocess.TimeoutExpired) as exc:
             error = str(exc)
             output.write(error + "\n")
-    return {"exit_code": code, "error": error, "seconds": round(time.monotonic()-started, 3),
-            "log": log.name, "sha256": digest(log)}
+    execution = {"exit_code": code, "error": error, "seconds": round(time.monotonic()-started, 3),
+                 "log": log.name, "sha256": digest(log)}
+    if stderr_log is not None:
+        execution["stderr"] = {"path": stderr_log.name, "sha256": digest(stderr_log)}
+    return execution
 
 
 def rust_result(log, minimum, required=()):
@@ -165,6 +175,30 @@ def rust_result(log, minimum, required=()):
     require(set(required).issubset(names), "required named adapter cases did not execute")
     require(len(names) == len(set(names)), "duplicate named tests in execution log")
     return passed
+
+
+def adapter_result(log, app, recovery):
+    if app == "frost" and not recovery:
+        # This exact test re-executes itself with an isolated HOME/XDG profile.
+        # Child and parent each print one successful result; count one logical
+        # case while retaining both executions. All other cases keep the normal
+        # duplicate-name rejection in rust_result.
+        text = re.sub(r"\x1b\[[0-9;]*m", "", log.read_text())
+        named = f"test {FROST_DEFAULT_TEST} ... ok"
+        names = re.findall(r"^test (?!result:).*$", text, re.M)
+        require(names == [named, named], "Frost default requires exactly its parent and child named results")
+        summaries = re.findall(r"^test result:.*$", text, re.M)
+        summary = (r"test result: ok\. 1 passed; 0 failed; 0 ignored; 0 measured; "
+                   r"\d+ filtered out; finished in \d+\.\d+s")
+        require(len(summaries) == 2 and all(re.fullmatch(summary, row) for row in summaries),
+                "Frost default requires exactly two successful one-test summaries")
+        events = re.findall(r"^(?:running \d+ tests?|test (?!result:).+|test result:.*)$", text, re.M)
+        require(events == ["running 1 test", "running 1 test", named, summaries[0], named, summaries[1]],
+                "Frost default lacks the complete nested parent/child execution")
+        return {"tests": 1, "test_executions": 2}
+    _, minimum = adapter_commands(app, recovery)
+    count = rust_result(log, minimum, adapter_tests(app, recovery))
+    return {"tests": count, "test_executions": count}
 
 
 def check_ipc(record, app):
@@ -281,7 +315,9 @@ def adapter_commands(app, recovery):
         case = ("eva_draft_pending_save_requires_its_own_completion" if recovery else
                 "agent_management_v3_composer_creates_only_an_explicit_draft")
         selector = ["--bin", "anvil"] if app == "anvil" else ["--lib"]
-        return (["dbus-run-session", "--", "xvfb-run", "-a", sys.executable,
+        return (["env", "GDK_BACKEND=x11", "GSK_RENDERER=cairo", "GTK_A11Y=none",
+                 "LIBGL_ALWAYS_SOFTWARE=1", "NO_AT_BRIDGE=1",
+                 "dbus-run-session", "--", "xvfb-run", "-a", sys.executable,
                  "tools/vte-oracle/run.py", "test", "--locked", *selector, *feature,
                  "agent_task_ui::task_composer::tests::" + case, "--", "--exact", "--ignored",
                  "--test-threads=1"], 1)
@@ -291,8 +327,7 @@ def adapter_commands(app, recovery):
         return (["cargo", "test", "--locked", "-p", "ember", "--lib", *feature, case,
                  "--", "--nocapture", *([] if recovery else ["--exact"])], 2 if recovery else 1)
     if app == "frost":
-        case = "eva_saved_draft_tests" if recovery else (
-            "eva_handoff_tests::eva_handoff_opens_an_ordinary_visible_draft_and_closing_abandons_it_once")
+        case = "eva_saved_draft_tests" if recovery else FROST_DEFAULT_TEST
         return (["cargo", "test", "--locked", "--bin", "frost", *feature, case,
                  "--", "--nocapture", *([] if recovery else ["--exact"])], 2 if recovery else 1)
     return (["cargo", "test", "--locked", "--manifest-path", "src-tauri/Cargo.toml", *feature,
@@ -314,7 +349,7 @@ def adapter_tests(app, recovery):
         return ({"agent_task_ui::eva_saved_draft_tests::" + name for name in (
             "failure_preserves_fields_and_old_reply_cannot_settle_retry",
             "pending_guards_edits_and_success_can_report_created_only_once")} if recovery else
-            {"eva_handoff_tests::eva_handoff_opens_an_ordinary_visible_draft_and_closing_abandons_it_once"})
+            {FROST_DEFAULT_TEST})
     names = {"ordinary_draft_without_eva_origin_reaches_native_admission",
              "consent_and_exact_view_precede_any_native_host_command",
              "task_acceptance_requires_a_matching_result_receipt_from_this_view"}
@@ -371,12 +406,15 @@ def adapter(args):
             row["metadata"] = {"path": metadata_file.name, "sha256": digest(metadata_file)}
             row["root_package_id"], row["root_manifest_path"] = root["id"], root["manifest_path"]
             row["root_features"], row["resolved_core"] = features, core
-            command, minimum = adapter_commands(args.app, enabled)
-            execution = run(command, repo, out / f"{args.app}-{variant}.log", timeout=2700)
+            command, _ = adapter_commands(args.app, enabled)
+            # Native libraries write directly to stderr while libtest is midway
+            # through a named stdout result. Preserve both streams separately.
+            execution = run(command, repo, out / f"{args.app}-{variant}.log", timeout=2700,
+                            stderr_log=out / f"{args.app}-{variant}-stderr.log")
             row["execution"] = execution
             if execution["exit_code"] != 0:
                 raise ValueError("compiled adapter test failed")
-            row["tests"] = rust_result(out / execution["log"], minimum, adapter_tests(args.app, enabled))
+            row.update(adapter_result(out / execution["log"], args.app, enabled))
             row["passed"] = True
         except (ValueError, OSError, KeyError, TypeError, StopIteration, subprocess.SubprocessError) as exc:
             row["error"] = str(exc)
@@ -434,6 +472,8 @@ def validate_adapter_report(path, record, app, inputs, inputs_path):
     for variant, row in variants.items():
         require(row.get("passed") is True, f"{variant}: adapter run did not pass")
         log = execution_log(path, row.get("execution"))
+        stderr = artifact(path, row["execution"].get("stderr"))
+        require(stderr != log, "adapter stderr must be separate from stdout")
         metadata = read_json(artifact(path, row.get("metadata")))
         features, core = graph_proof(metadata, row.get("root_package_id"))
         roots = [package for package in metadata["packages"] if package["id"] == row["root_package_id"]]
@@ -445,9 +485,8 @@ def validate_adapter_report(path, record, app, inputs, inputs_path):
                 "adapter resolved a different core from the frozen lock")
         enabled = variant == "recovery"
         require(("eva-handoff-recovery" in features) == enabled, "wrong root recovery feature")
-        _, minimum = adapter_commands(app, enabled)
-        count = rust_result(log, minimum, adapter_tests(app, enabled))
-        require(type(row.get("tests")) is int and row["tests"] == count, "adapter count differs from log")
+        for key, count in adapter_result(log, app, enabled).items():
+            require(type(row.get(key)) is int and row[key] == count, f"adapter {key} differs from log")
 
 
 def validate_native_report(path, record, app, inputs, inputs_path):

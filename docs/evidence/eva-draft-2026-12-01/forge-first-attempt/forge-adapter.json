@@ -1,0 +1,86 @@
+{
+  "schema": "jterm-family-eva-draft/v1",
+  "kind": "adapter",
+  "app": "forge",
+  "source": {
+    "commit": "0635a86f6fac6b7180ec4759354ed3674e08a7d1",
+    "dirty": false,
+    "manifest_sha256": "806aae93a6273876eb25e8bc9d9f0939b04f27fa4d7c5f5ebd62daa10eab730d",
+    "lock_sha256": "f812c9663ff21763cb45b210f8ce9000d7d0a365caaba3fb628a741715fe3818",
+    "locked_core_sources": [
+      "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+    ]
+  },
+  "driver_sha256": "00e2002be2bb4111d1d604f1fd832b69e0be1ca4487879bcb51a69801ff19ba5",
+  "variants": {
+    "default": {
+      "passed": false,
+      "metadata": {
+        "path": "forge-default-metadata.json",
+        "sha256": "fd7ae6d245c49c08c2e98d08dbb177f3b472fc2a9ebf5385d6ee6bb168eb02d8"
+      },
+      "root_package_id": "path+file:///home/runner/work/jterm_core/jterm_core/family/forge#0.2.0",
+      "root_manifest_path": "/home/runner/work/jterm_core/jterm_core/family/forge/Cargo.toml",
+      "root_features": [
+        "default",
+        "shared-terminal"
+      ],
+      "resolved_core": [
+        {
+          "id": "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#jterm_core@0.2.0",
+          "version": "0.2.0",
+          "source": "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+        }
+      ],
+      "execution": {
+        "exit_code": 101,
+        "error": null,
+        "seconds": 332.464,
+        "log": "forge-default.log",
+        "sha256": "f3e2c6abaaed2db9575e066e8c24c7c725ed4d56954de45015f9e02ad70c40e9"
+      },
+      "error": "compiled adapter test failed"
+    },
+    "recovery": {
+      "passed": false,
+      "metadata": {
+        "path": "forge-recovery-metadata.json",
+        "sha256": "5f5b15c5fe69491ee41ff26d18013bb8d0f0fad35e403136bdce95dfaa89e73a"
+      },
+      "root_package_id": "path+file:///home/runner/work/jterm_core/jterm_core/family/forge#0.2.0",
+      "root_manifest_path": "/home/runner/work/jterm_core/jterm_core/family/forge/Cargo.toml",
+      "root_features": [
+        "default",
+        "eva-handoff-recovery",
+        "shared-terminal"
+      ],
+      "resolved_core": [
+        {
+          "id": "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#jterm_core@0.2.0",
+          "version": "0.2.0",
+          "source": "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+        }
+      ],
+      "execution": {
+        "exit_code": 0,
+        "error": null,
+        "seconds": 150.932,
+        "log": "forge-recovery.log",
+        "sha256": "46c5add45918ee5dddb61604cc8cedd0efee303739cc8f34b61a98dbd5b186ce"
+      },
+      "error": "required named adapter cases did not execute"
+    }
+  },
+  "passed": false,
+  "inputs_sha256": "6cb6ee463f09d1d9628951b2b445532bbacdbe2b50e05b302e51961279abb612",
+  "scope": "production composer/outcome code; GTK widgets for anvil/forge; no GUI crash",
+  "source_after": {
+    "commit": "0635a86f6fac6b7180ec4759354ed3674e08a7d1",
+    "dirty": false,
+    "manifest_sha256": "806aae93a6273876eb25e8bc9d9f0939b04f27fa4d7c5f5ebd62daa10eab730d",
+    "lock_sha256": "f812c9663ff21763cb45b210f8ce9000d7d0a365caaba3fb628a741715fe3818",
+    "locked_core_sources": [
+      "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+    ]
+  }
+}

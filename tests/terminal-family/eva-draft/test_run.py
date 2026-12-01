@@ -6,7 +6,10 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -15,6 +18,17 @@ from unittest import mock
 SPEC = importlib.util.spec_from_file_location("eva_draft_gate", Path(__file__).with_name("run.py"))
 gate = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(gate)
+
+
+def frost_default_output():
+    # Libtest tail observed in CI run 46598414926, artifact 15466072466:
+    # the existing isolated-profile child inherits the parent's stdout.
+    name = "eva_handoff_tests::eva_handoff_opens_an_ordinary_visible_draft_and_closing_abandons_it_once"
+    summary = "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2359 filtered out; finished in 0.46s\n"
+    return ("\nrunning 1 test\n\nrunning 1 test\n"
+            "[Config] Using default font (no scan): JetBrainsMono Nerd Font Mono\n"
+            f"test {name} ... ok\n\n{summary}\n"
+            f"test {name} ... ok\n\n{summary}\n")
 
 
 def ipc_fixture(app):
@@ -110,11 +124,16 @@ class Gate(unittest.TestCase):
             names = sorted(gate.adapter_tests(app, enabled))
             text = "\n".join(f"test {name} ... ok" for name in names)
             text += f"\ntest result: ok. {len(names)} passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n"
+            executions = len(names)
+            if app == "frost" and not enabled:
+                text, executions = frost_default_output(), 2
+            execution = self.execution(folder / f"{app}-{variant}.log", text)
+            execution["stderr"] = self.store(folder / f"{app}-{variant}-stderr.log", "")
             record["variants"][variant] = {
-                "passed": True, "tests": len(names), "metadata": metadata,
+                "passed": True, "tests": len(names), "test_executions": executions, "metadata": metadata,
                 "root_package_id": root, "root_manifest_path": manifest, "root_features": features,
                 "resolved_core": [{"id": core_id, "version": "1.0.0", "source": self.core_source}],
-                "execution": self.execution(folder / f"{app}-{variant}.log", text),
+                "execution": execution,
             }
         gate.write(folder / f"{app}-adapter.json", record)
         return folder / f"{app}-adapter.json"
@@ -278,6 +297,150 @@ Path(args.report).write_text(json.dumps(receipt))
         path.write_text("test unrelated ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored;\n")
         with self.assertRaises(ValueError):
             gate.rust_result(path, 1, {"required_case"})
+
+    def test_frost_default_records_one_logical_case_and_two_isolated_executions(self):
+        path = self.make_adapter("frost")
+        record = gate.read_json(path)
+        log = path.parent / record["variants"]["default"]["execution"]["log"]
+        self.assertEqual(gate.adapter_result(log, "frost", False), {"tests": 1, "test_executions": 2})
+        gate.validate_adapter_report(path, record, "frost", self.inputs, self.inputs_path)
+        with self.assertRaisesRegex(ValueError, "duplicate named tests"):
+            gate.rust_result(log, 1, gate.adapter_tests("frost", False))
+        command, _ = gate.adapter_commands("frost", False)
+        self.assertNotIn("FROST_EVA_HANDOFF_TEST_CHILD", " ".join(command))
+
+    def test_frost_default_requires_both_results_and_exactly_two_one_test_summaries(self):
+        path = self.root / "frost.log"
+        text = frost_default_output()
+        named = f"test {gate.FROST_DEFAULT_TEST} ... ok\n"
+        summary = next(line + "\n" for line in text.splitlines() if line.startswith("test result:"))
+        cases = {
+            "only child": "running 1 test\n" + named + summary,
+            "missing child name": text.replace(named, "", 1),
+            "missing summary": text.replace(summary, "", 1),
+            "extra duplicate": text + named + summary,
+            "extra unrelated name": text.replace(named, "test unrelated ... ok\n" + named, 1),
+            "wrong name": text.replace(gate.FROST_DEFAULT_TEST, "unrelated", 1),
+            "failed named result": text.replace(named, named.replace("ok\n", "FAILED\n"), 1),
+            "failed summary": text.replace("ok. 1 passed; 0 failed", "FAILED. 0 passed; 1 failed", 1),
+            "extra failure summary": text + "test result: FAILED. 0 passed; 1 failed; 0 ignored;\n",
+            "ignored summary": text.replace("0 ignored;", "1 ignored;", 1),
+            "two passed in one summary": text.replace("1 passed;", "2 passed;", 1),
+            "extra zero summary": text + summary.replace("1 passed;", "0 passed;"),
+            "malformed summary": text.replace(summary, "test result: malformed\n", 1),
+            "no nested start": text.replace("running 1 test\n", "", 1),
+            "summaries before results": "running 1 test\nrunning 1 test\n" + summary * 2 + named * 2,
+        }
+        for label, output in cases.items():
+            with self.subTest(case=label):
+                path.write_text(output)
+                with self.assertRaises(ValueError):
+                    gate.adapter_result(path, "frost", False)
+
+    def test_duplicate_results_remain_rejected_for_every_other_adapter_variant(self):
+        for app in gate.APPS:
+            path = self.make_adapter(app)
+            record = gate.read_json(path)
+            for recovery in (False, True):
+                if app == "frost" and not recovery:
+                    continue
+                variant = "recovery" if recovery else "default"
+                log = path.parent / record["variants"][variant]["execution"]["log"]
+                log.write_text(log.read_text() * 2)
+                with self.subTest(app=app, variant=variant):
+                    with self.assertRaisesRegex(ValueError, "duplicate named tests"):
+                        gate.adapter_result(log, app, recovery)
+
+    def test_frost_default_report_cannot_change_logical_or_execution_counts(self):
+        path = self.make_adapter("frost")
+        original = gate.read_json(path)
+        for key, value in (("tests", 2), ("test_executions", 1), ("test_executions", True),
+                           ("test_executions", None)):
+            with self.subTest(key=key, value=value):
+                record = copy.deepcopy(original)
+                record["variants"]["default"][key] = value
+                with self.assertRaisesRegex(ValueError, "differs from log"):
+                    gate.validate_adapter_report(path, record, "frost", self.inputs, self.inputs_path)
+
+    def test_frost_default_complete_output_cannot_mask_nonzero_exit(self):
+        path = self.make_adapter("frost")
+        record = gate.read_json(path)
+        stdout, stderr = path.parent / "frost-default.log", path.parent / "frost-default-stderr.log"
+        command = [sys.executable, "-c", f"import sys; print({frost_default_output()!r}); sys.exit(101)"]
+        execution = gate.run(command, self.root, stdout, stderr_log=stderr)
+        self.assertEqual(execution["exit_code"], 101)
+        self.assertEqual(gate.adapter_result(stdout, "frost", False), {"tests": 1, "test_executions": 2})
+        record["variants"]["default"]["execution"] = execution
+        with self.assertRaisesRegex(ValueError, "execution did not finish successfully"):
+            gate.validate_adapter_report(path, record, "frost", self.inputs, self.inputs_path)
+
+    def test_gtk_adapter_commands_export_software_display_environment(self):
+        expected = {"GDK_BACKEND": "x11", "GSK_RENDERER": "cairo", "GTK_A11Y": "none",
+                    "LIBGL_ALWAYS_SOFTWARE": "1", "NO_AT_BRIDGE": "1"}
+        probe = "import json, os; print(json.dumps({key: os.environ[key] for key in " + repr(list(expected)) + "}))"
+        for app in ("anvil", "forge"):
+            for recovery in (False, True):
+                with self.subTest(app=app, recovery=recovery):
+                    command, _ = gate.adapter_commands(app, recovery)
+                    # Execute the production environment prefix with a probe in
+                    # place of the GUI; inherited renderer settings must lose.
+                    prefix = command[:command.index("dbus-run-session")]
+                    result = subprocess.run([*prefix, sys.executable, "-c", probe], check=True,
+                                            capture_output=True, text=True,
+                                            env=os.environ | {key: "wrong" for key in expected})
+                    self.assertEqual(json.loads(result.stdout), expected)
+
+    def test_separate_native_stderr_preserves_named_result_and_is_required_evidence(self):
+        path = self.make_adapter("forge")
+        record = gate.read_json(path)
+        name, = gate.adapter_tests("forge", True)
+        child = f"""import os
+os.write(1, {f'test {name} ... '.encode()!r})
+os.write(2, b'libEGL warning: synthetic native diagnostic\\n')
+os.write(2, b'dbus-daemon: synthetic service startup\\n')
+os.write(1, b'ok\\n\\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\\n')
+"""
+        command = [sys.executable, "-c", child]
+        combined = path.parent / "combined.log"
+        execution = gate.run(command, self.root, combined)
+        self.assertEqual(execution["exit_code"], 0)
+        self.assertNotIn("stderr", execution, "IPC keeps its existing combined capture")
+        self.assertIn("libEGL warning", combined.read_text())
+        with self.assertRaisesRegex(ValueError, "required named adapter cases"):
+            gate.rust_result(combined, 1, {name})
+
+        stdout, stderr = path.parent / "forge-recovery.log", path.parent / "forge-recovery-stderr.log"
+        execution = gate.run(command, self.root, stdout, stderr_log=stderr)
+        self.assertEqual(execution["exit_code"], 0)
+        self.assertEqual(gate.rust_result(stdout, 1, {name}), 1)
+        self.assertNotIn("libEGL warning", "\n".join(stdout.read_text().splitlines()[1:]))
+        self.assertEqual(stderr.read_text(), "libEGL warning: synthetic native diagnostic\ndbus-daemon: synthetic service startup\n")
+        record["variants"]["recovery"]["execution"] = execution
+        gate.validate_adapter_report(path, record, "forge", self.inputs, self.inputs_path)
+
+        missing = copy.deepcopy(record)
+        del missing["variants"]["recovery"]["execution"]["stderr"]
+        with self.assertRaisesRegex(ValueError, "missing artifact reference"):
+            gate.validate_adapter_report(path, missing, "forge", self.inputs, self.inputs_path)
+        reused = copy.deepcopy(record)
+        reused["variants"]["recovery"]["execution"]["stderr"] = {
+            "path": execution["log"], "sha256": execution["sha256"],
+        }
+        with self.assertRaisesRegex(ValueError, "stderr must be separate"):
+            gate.validate_adapter_report(path, reused, "forge", self.inputs, self.inputs_path)
+        stderr.write_text(stderr.read_text() + "changed after capture\n")
+        with self.assertRaisesRegex(ValueError, "artifact changed"):
+            gate.validate_adapter_report(path, record, "forge", self.inputs, self.inputs_path)
+
+    def test_separate_stderr_does_not_mask_nonzero_adapter_exit(self):
+        stdout, stderr = self.root / "failed.log", self.root / "failed-stderr.log"
+        printed = "test required ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored;"
+        command = [sys.executable, "-c", f"import sys; print({printed!r}); sys.exit(101)"]
+        execution = gate.run(command, self.root, stdout, stderr_log=stderr)
+        self.assertEqual(execution["exit_code"], 101)
+        self.assertEqual(gate.rust_result(stdout, 1, {"required"}), 1)
+        with self.assertRaisesRegex(ValueError, "execution did not finish successfully"):
+            gate.execution_log(self.root / "report.json", execution)
 
     def test_complete_component_matrix_passes_but_native_is_not_implied(self):
         self.make_component()

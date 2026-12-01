@@ -1,0 +1,33 @@
+{
+  "run_id": 46598414926,
+  "job_id": 142485097752,
+  "artifact_id": 15467295003,
+  "source": "6bfef5ee42fb75491be0707766ad8abdf5817530",
+  "driver_commit": "6406edfe08261dbf94e5a5197188db378e091287",
+  "original_artifact_preserved": true,
+  "result": {
+    "default": {
+      "rust_exit": 0,
+      "passed": 3,
+      "failed": 0
+    },
+    "recovery": {
+      "rust_exit": 0,
+      "passed": 4,
+      "failed": 0
+    },
+    "gui_build": "passed",
+    "native_gui": "failed before GUI: private Xvfb startup deadline; no business assertions executed",
+    "fix_commit": "c2d71a7e516449ca196b95e48f2b499a3c5a132a",
+    "fix_verified_by_gui_run": false
+  },
+  "file_sha256": {
+    "aether-adapter.json": "9c6ea6c7c1fcccf47814a669df8a4c32d1c178396e5af88e5b7fb42828d4f4e8",
+    "native-driver.log": "ffcf65d148610bf30da8df6031e1809fb915defa90c107bc41d6051bda51af04",
+    "aether-recovery.log": "5c0c5178ea363f7c92bef4b8ad9afee24fa457f568788ffd13acf96b0e936126",
+    "aether-native.json": "31cd389d3cead680d5cb0c46d07a63441503caafb5fc0e872c5795c4e02471f7",
+    "artifact.zip": "cf131664bd8ed4e3fe5ce97f12cde1bf222f9d93eb5ef7c0020711a20279de22",
+    "xvfb.log": "c74bdfbe7ffd2cd5592cd23de518032b4150e50e4107d9b9c67dfdadb1e0be24",
+    "aether-default.log": "f129408f6fc3c88cbeec0da4eff588ca0317b3cd83c17e1cc08fdee63eb0f392"
+  }
+}

@@ -1,0 +1,47 @@
+{"argv": ["cargo", "test", "--locked", "--bin", "frost", "--features", "eva-handoff-recovery", "eva_saved_draft_tests", "--", "--nocapture"], "cwd": "/home/runner/work/jterm_core/jterm_core/family/frost"}
+warning: `package.homepage` is redundant with `package.repository`
+ --> Cargo.toml:7:12
+  |
+6 | repository = "https://github.com/beamiter/frost"
+  |              -----------------------------------
+7 | homepage = "https://github.com/beamiter/frost"
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `frost` (manifest) generated 1 warning
+warning: hiding a lifetime that's elided elsewhere is confusing
+   --> vendor/wgpu-hal/src/gles/egl.rs:425:40
+    |
+425 |     pub unsafe fn get_without_egl_lock(&self) -> MappedMutexGuard<glow::Context> {
+    |                                        ^^^^^     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the same lifetime is hidden here
+    |                                        |
+    |                                        the lifetime is elided here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+    = note: `#[warn(mismatched_lifetime_syntaxes)]` on by default
+help: use `'_` for type paths
+    |
+425 |     pub unsafe fn get_without_egl_lock(&self) -> MappedMutexGuard<'_, glow::Context> {
+    |                                                                   +++
+
+warning: `wgpu-hal` (lib) generated 1 warning (run `cargo fix --lib -p wgpu-hal` to apply 1 suggestion)
+warning: use of deprecated constant `std::u32::MAX`: replaced by the `MAX` associated constant on this type
+   --> vendor/clipboard_x11/src/lib.rs:275:37
+    |
+275 |                         ::std::u32::MAX, // FIXME reasonable buffer size
+    |                                     ^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: `clipboard_x11` (lib) generated 1 warning
+   Compiling frost v0.1.0 (/home/runner/work/jterm_core/jterm_core/family/frost)
+    Finished `test` profile [unoptimized] target(s) in 27.72s
+     Running unittests src/main.rs (target/debug/build/frost/100461b5f4b411d3/out/frost-100461b5f4b411d3)
+
+running 2 tests
+test agent_task_ui::eva_saved_draft_tests::failure_preserves_fields_and_old_reply_cannot_settle_retry ... ok
+test agent_task_ui::eva_saved_draft_tests::pending_guards_edits_and_success_can_report_created_only_once ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 2360 filtered out; finished in 0.00s
+

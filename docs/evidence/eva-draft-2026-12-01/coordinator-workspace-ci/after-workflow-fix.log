@@ -1,0 +1,942 @@
+﻿2026-12-01T08:09:12.0665133Z Current runner version: '2.338.2'
+2026-12-01T08:09:12.0692620Z ##[group]Runner Image Provisioner
+2026-12-01T08:09:12.0693482Z Hosted Compute Agent
+2026-12-01T08:09:12.0694290Z Version: 20261111.635
+2026-12-01T08:09:12.0695051Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-01T08:09:12.0695795Z Build Date: 2026-11-11T01:49:01Z
+2026-12-01T08:09:12.0696515Z Worker ID: {ed8561b3-88ce-4318-aa47-6e7d988a5f45}
+2026-12-01T08:09:12.0697242Z Region: eastus
+2026-12-01T08:09:12.0697787Z Cloud: Azure
+2026-12-01T08:09:12.0698900Z ##[endgroup]
+2026-12-01T08:09:12.0700883Z ##[group]Operating System
+2026-12-01T08:09:12.0701642Z Ubuntu
+2026-12-01T08:09:12.0702174Z 26.04.1
+2026-12-01T08:09:12.0702711Z LTS
+2026-12-01T08:09:12.0703298Z ##[endgroup]
+2026-12-01T08:09:12.0703854Z ##[group]Runner Image
+2026-12-01T08:09:12.0704964Z Image: ubuntu-26.04
+2026-12-01T08:09:12.0705563Z Version: 20261122.9.1
+2026-12-01T08:09:12.0706953Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261122.9/images/ubuntu/Ubuntu2604-Readme.md
+2026-12-01T08:09:12.0708833Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261122.9
+2026-12-01T08:09:12.0709910Z ##[endgroup]
+2026-12-01T08:09:12.0711751Z ##[group]GITHUB_TOKEN Permissions
+2026-12-01T08:09:12.0714370Z Contents: read
+2026-12-01T08:09:12.0715068Z Metadata: read
+2026-12-01T08:09:12.0715770Z ##[endgroup]
+2026-12-01T08:09:12.0718034Z Secret source: Actions
+2026-12-01T08:09:12.0719109Z Cache mode: write
+2026-12-01T08:09:12.0720095Z Prepare workflow directory
+2026-12-01T08:09:12.1137786Z Prepare all required actions
+2026-12-01T08:09:12.1207416Z Getting action download info
+2026-12-01T08:09:12.3801792Z Download action repository 'actions/checkout@11d5960a326750d5838078e36cf38b85af677262' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-01T08:09:12.5803611Z Complete job name: contracts-and-local-ipc
+2026-12-01T08:09:12.6761943Z ##[group]Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+2026-12-01T08:09:12.6763017Z with:
+2026-12-01T08:09:12.6763495Z   repository: beamiter/jcompanion
+2026-12-01T08:09:12.6767306Z   token: ***
+2026-12-01T08:09:12.6767764Z   ssh-strict: true
+2026-12-01T08:09:12.6768215Z   ssh-user: git
+2026-12-01T08:09:12.6768667Z   persist-credentials: true
+2026-12-01T08:09:12.6769161Z   clean: true
+2026-12-01T08:09:12.6769607Z   sparse-checkout-cone-mode: true
+2026-12-01T08:09:12.6770121Z   fetch-depth: 1
+2026-12-01T08:09:12.6770548Z   fetch-tags: false
+2026-12-01T08:09:12.6770983Z   show-progress: true
+2026-12-01T08:09:12.6771428Z   lfs: false
+2026-12-01T08:09:12.6771844Z   submodules: false
+2026-12-01T08:09:12.6772290Z   set-safe-directory: true
+2026-12-01T08:09:12.6772786Z   allow-unsafe-pr-checkout: false
+2026-12-01T08:09:12.6773552Z env:
+2026-12-01T08:09:12.6773969Z   CARGO_BUILD_JOBS: 2
+2026-12-01T08:09:12.6774572Z   CARGO_TERM_COLOR: always
+2026-12-01T08:09:12.6775079Z ##[endgroup]
+2026-12-01T08:09:12.9410801Z Syncing repository: beamiter/jcompanion
+2026-12-01T08:09:12.9414504Z ##[group]Getting Git version info
+2026-12-01T08:09:12.9416358Z Working directory is '/home/runner/work/jcompanion/jcompanion'
+2026-12-01T08:09:12.9418664Z [command]/usr/bin/git version
+2026-12-01T08:09:12.9420054Z git version 2.56.1
+2026-12-01T08:09:12.9423720Z ##[endgroup]
+2026-12-01T08:09:12.9434512Z Temporarily overriding HOME='/home/runner/work/_temp/eb99f539-f4e0-4e74-b777-d9a5631044da' before making global git config changes
+2026-12-01T08:09:12.9437592Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-01T08:09:12.9440598Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/jcompanion/jcompanion
+2026-12-01T08:09:12.9511679Z Deleting the contents of '/home/runner/work/jcompanion/jcompanion'
+2026-12-01T08:09:12.9516559Z ##[group]Initializing the repository
+2026-12-01T08:09:12.9522083Z [command]/usr/bin/git init /home/runner/work/jcompanion/jcompanion
+2026-12-01T08:09:12.9631876Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-01T08:09:12.9633577Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-01T08:09:12.9635168Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-01T08:09:12.9636032Z hint: call:
+2026-12-01T08:09:12.9636465Z hint:
+2026-12-01T08:09:12.9637050Z hint: 	git config --global init.defaultBranch <name>
+2026-12-01T08:09:12.9637730Z hint:
+2026-12-01T08:09:12.9638368Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-01T08:09:12.9639393Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-01T08:09:12.9640199Z hint:
+2026-12-01T08:09:12.9640688Z hint: 	git branch -m <name>
+2026-12-01T08:09:12.9641221Z hint:
+2026-12-01T08:09:12.9641899Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-01T08:09:12.9653411Z Initialized empty Git repository in /home/runner/work/jcompanion/jcompanion/.git/
+2026-12-01T08:09:12.9667871Z [command]/usr/bin/git remote add origin https://github.com/beamiter/jcompanion
+2026-12-01T08:09:12.9730312Z ##[endgroup]
+2026-12-01T08:09:12.9731917Z ##[group]Disabling automatic garbage collection
+2026-12-01T08:09:12.9735070Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-01T08:09:12.9782784Z ##[endgroup]
+2026-12-01T08:09:12.9784661Z ##[group]Setting up auth
+2026-12-01T08:09:12.9792447Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-01T08:09:12.9837242Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-01T08:09:13.0385446Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-01T08:09:13.0451725Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-01T08:09:13.0759760Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-01T08:09:13.0803507Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-01T08:09:13.1131192Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-01T08:09:13.1178681Z ##[endgroup]
+2026-12-01T08:09:13.1180406Z ##[group]Fetching the repository
+2026-12-01T08:09:13.1190604Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +985f50eac9080a450ca28120e913b809c557e5f3:refs/remotes/origin/master
+2026-12-01T08:09:13.7719596Z From https://github.com/beamiter/jcompanion
+2026-12-01T08:09:13.7722014Z  * [new ref]         985f50eac9080a450ca28120e913b809c557e5f3 -> origin/master
+2026-12-01T08:09:13.7726930Z ##[endgroup]
+2026-12-01T08:09:13.7728213Z ##[group]Determining the checkout info
+2026-12-01T08:09:13.7729668Z ##[endgroup]
+2026-12-01T08:09:13.7732859Z [command]/usr/bin/git sparse-checkout disable
+2026-12-01T08:09:13.7829958Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-01T08:09:13.7867865Z ##[group]Checking out the ref
+2026-12-01T08:09:13.7872159Z [command]/usr/bin/git checkout --progress --force -B master refs/remotes/origin/master
+2026-12-01T08:09:13.8322615Z Reset branch 'master'
+2026-12-01T08:09:13.8329073Z branch 'master' set up to track 'origin/master'.
+2026-12-01T08:09:13.8338484Z ##[endgroup]
+2026-12-01T08:09:13.8391445Z [command]/usr/bin/git log -1 --format=%H
+2026-12-01T08:09:13.8417929Z 985f50eac9080a450ca28120e913b809c557e5f3
+2026-12-01T08:09:13.8706777Z ##[group]Run rustup toolchain install stable --profile minimal --component clippy
+2026-12-01T08:09:13.8709648Z [36;1mrustup toolchain install stable --profile minimal --component clippy[0m
+2026-12-01T08:09:13.8750076Z shell: /usr/bin/bash -e {0}
+2026-12-01T08:09:13.8751287Z env:
+2026-12-01T08:09:13.8752501Z   CARGO_BUILD_JOBS: 2
+2026-12-01T08:09:13.8753589Z   CARGO_TERM_COLOR: always
+2026-12-01T08:09:13.8754874Z ##[endgroup]
+2026-12-01T08:09:14.0998730Z info: syncing channel updates for stable-x86_64-unknown-linux-gnu
+2026-12-01T08:09:14.2042148Z info: latest update on 2026-11-27 for version 1.100.1 (20ddd0171 2026-11-25)
+2026-12-01T08:09:14.2204017Z info: removing previous version of component rustfmt
+2026-12-01T08:09:14.2225759Z info: removing previous version of component clippy
+2026-12-01T08:09:14.2238735Z info: removing previous version of component cargo
+2026-12-01T08:09:14.2284940Z info: removing previous version of component rust-std
+2026-12-01T08:09:14.2334971Z info: removing previous version of component rustc
+2026-12-01T08:09:14.2389126Z info: downloading 5 components
+2026-12-01T08:09:22.8722619Z 
+2026-12-01T08:09:22.8812635Z   stable-x86_64-unknown-linux-gnu updated - rustc 1.100.1 (20ddd0171 2026-11-25) (from rustc 1.100.0 (0ef1bc386 2026-11-09))
+2026-12-01T08:09:22.8813840Z 
+2026-12-01T08:09:22.9212871Z ##[group]Run sudo apt-get update
+2026-12-01T08:09:22.9213208Z [36;1msudo apt-get update[0m
+2026-12-01T08:09:22.9213611Z [36;1msudo apt-get install -y --no-install-recommends pkg-config libwayland-dev[0m
+2026-12-01T08:09:22.9248700Z shell: /usr/bin/bash -e {0}
+2026-12-01T08:09:22.9323290Z env:
+2026-12-01T08:09:22.9323619Z   CARGO_BUILD_JOBS: 2
+2026-12-01T08:09:22.9323987Z   CARGO_TERM_COLOR: always
+2026-12-01T08:09:22.9324580Z ##[endgroup]
+2026-12-01T08:09:23.0455438Z Get:1 file:/etc/apt/apt-mirrors.txt Mirrorlist [144 B]
+2026-12-01T08:09:23.0640407Z Get:6 https://packages.microsoft.com/ubuntu/26.04/prod resolute InRelease [3964 B]
+2026-12-01T08:09:23.0895060Z Hit:2 http://azure.archive.ubuntu.com/ubuntu resolute InRelease
+2026-12-01T08:09:23.0929844Z Get:3 http://azure.archive.ubuntu.com/ubuntu resolute-updates InRelease [137 kB]
+2026-12-01T08:09:23.1025317Z Get:4 http://azure.archive.ubuntu.com/ubuntu resolute-backports InRelease [137 kB]
+2026-12-01T08:09:23.1117239Z Get:5 http://azure.archive.ubuntu.com/ubuntu resolute-security InRelease [137 kB]
+2026-12-01T08:09:23.1259539Z Get:7 https://packages.microsoft.com/ubuntu/26.04/prod resolute/main arm64 Packages [178 kB]
+2026-12-01T08:09:23.1420988Z Get:8 https://packages.microsoft.com/ubuntu/26.04/prod resolute/main amd64 Packages [192 kB]
+2026-12-01T08:09:23.1663342Z Get:9 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main amd64v3 Packages [932 kB]
+2026-12-01T08:09:23.1725880Z Get:10 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main Translation-en [207 kB]
+2026-12-01T08:09:23.1797616Z Get:11 http://azure.archive.ubuntu.com/ubuntu resolute-updates/universe amd64v3 Packages [404 kB]
+2026-12-01T08:09:23.1840130Z Get:12 http://azure.archive.ubuntu.com/ubuntu resolute-updates/universe Translation-en [127 kB]
+2026-12-01T08:09:23.1850003Z Get:13 http://azure.archive.ubuntu.com/ubuntu resolute-updates/restricted amd64v3 Packages [640 kB]
+2026-12-01T08:09:23.1883959Z Get:14 http://azure.archive.ubuntu.com/ubuntu resolute-updates/restricted Translation-en [132 kB]
+2026-12-01T08:09:23.1965370Z Get:15 http://azure.archive.ubuntu.com/ubuntu resolute-security/main amd64v3 Packages [768 kB]
+2026-12-01T08:09:23.2018107Z Get:16 http://azure.archive.ubuntu.com/ubuntu resolute-security/main Translation-en [167 kB]
+2026-12-01T08:09:23.2031418Z Get:17 http://azure.archive.ubuntu.com/ubuntu resolute-security/universe amd64v3 Packages [231 kB]
+2026-12-01T08:09:23.2046985Z Get:18 http://azure.archive.ubuntu.com/ubuntu resolute-security/universe Translation-en [75.0 kB]
+2026-12-01T08:09:23.2546475Z Get:19 http://azure.archive.ubuntu.com/ubuntu resolute-security/restricted amd64v3 Packages [618 kB]
+2026-12-01T08:09:23.2565663Z Get:20 http://azure.archive.ubuntu.com/ubuntu resolute-security/restricted Translation-en [128 kB]
+2026-12-01T08:09:28.5609357Z Fetched 5216 kB in 0s (11.2 MB/s)
+2026-12-01T08:09:29.2634791Z Reading package lists...
+2026-12-01T08:09:29.2969060Z Reading package lists...
+2026-12-01T08:09:29.4718237Z Building dependency tree...
+2026-12-01T08:09:29.4726393Z Reading state information...
+2026-12-01T08:09:29.5086298Z pkg-config is already the newest version (2.5.1-4).
+2026-12-01T08:09:29.5709465Z Solving dependencies...
+2026-12-01T08:09:29.6580160Z The following additional packages will be installed:
+2026-12-01T08:09:29.6581258Z   libwayland-bin libwayland-server0
+2026-12-01T08:09:29.6588852Z Suggested packages:
+2026-12-01T08:09:29.6589129Z   libwayland-doc
+2026-12-01T08:09:29.6831040Z The following NEW packages will be installed:
+2026-12-01T08:09:29.6832743Z   libwayland-bin libwayland-dev libwayland-server0
+2026-12-01T08:09:29.7045088Z 0 upgraded, 3 newly installed, 0 to remove and 47 not upgraded.
+2026-12-01T08:09:29.7045870Z Need to get 134 kB of archives.
+2026-12-01T08:09:29.7046539Z After this operation, 823 kB of additional disk space will be used.
+2026-12-01T08:09:29.7047243Z Get:1 file:/etc/apt/apt-mirrors.txt Mirrorlist [144 B]
+2026-12-01T08:09:29.7253454Z Get:2 http://azure.archive.ubuntu.com/ubuntu resolute/main amd64v3 libwayland-server0 amd64 1.24.0-2 [36.0 kB]
+2026-12-01T08:09:29.7267123Z Get:3 http://azure.archive.ubuntu.com/ubuntu resolute/main amd64v3 libwayland-bin amd64 1.24.0-2 [22.0 kB]
+2026-12-01T08:09:29.7279871Z Get:4 http://azure.archive.ubuntu.com/ubuntu resolute/main amd64v3 libwayland-dev amd64 1.24.0-2 [75.8 kB]
+2026-12-01T08:09:30.2390640Z Fetched 134 kB in 0s (3635 kB/s)
+2026-12-01T08:09:30.2703202Z Selecting previously unselected package libwayland-server0:amd64.
+2026-12-01T08:09:30.3010511Z (Reading database ... 
+2026-12-01T08:09:30.3010948Z (Reading database ... 5%
+2026-12-01T08:09:30.3011328Z (Reading database ... 10%
+2026-12-01T08:09:30.3011705Z (Reading database ... 15%
+2026-12-01T08:09:30.3012069Z (Reading database ... 20%
+2026-12-01T08:09:30.3012426Z (Reading database ... 25%
+2026-12-01T08:09:30.3012794Z (Reading database ... 30%
+2026-12-01T08:09:30.3013178Z (Reading database ... 35%
+2026-12-01T08:09:30.3013536Z (Reading database ... 40%
+2026-12-01T08:09:30.3013896Z (Reading database ... 45%
+2026-12-01T08:09:30.3014683Z (Reading database ... 50%
+2026-12-01T08:09:30.4185868Z (Reading database ... 55%
+2026-12-01T08:09:30.5109380Z (Reading database ... 60%
+2026-12-01T08:09:30.5725243Z (Reading database ... 65%
+2026-12-01T08:09:30.6477376Z (Reading database ... 70%
+2026-12-01T08:09:30.8161019Z (Reading database ... 75%
+2026-12-01T08:09:31.2581191Z (Reading database ... 80%
+2026-12-01T08:09:31.7317314Z (Reading database ... 85%
+2026-12-01T08:09:32.2875370Z (Reading database ... 90%
+2026-12-01T08:09:32.7362755Z (Reading database ... 95%
+2026-12-01T08:09:32.7363228Z (Reading database ... 100%
+2026-12-01T08:09:32.7363648Z (Reading database ... 214389 files and directories currently installed.)
+2026-12-01T08:09:32.7404577Z Preparing to unpack .../libwayland-server0_1.24.0-2_amd64v3.deb ...
+2026-12-01T08:09:32.7439246Z Unpacking libwayland-server0:amd64 (1.24.0-2) ...
+2026-12-01T08:09:32.7674776Z Selecting previously unselected package libwayland-bin.
+2026-12-01T08:09:32.7810305Z Preparing to unpack .../libwayland-bin_1.24.0-2_amd64v3.deb ...
+2026-12-01T08:09:32.7818758Z Unpacking libwayland-bin (1.24.0-2) ...
+2026-12-01T08:09:32.8077235Z Selecting previously unselected package libwayland-dev:amd64.
+2026-12-01T08:09:32.8213009Z Preparing to unpack .../libwayland-dev_1.24.0-2_amd64v3.deb ...
+2026-12-01T08:09:32.8220682Z Unpacking libwayland-dev:amd64 (1.24.0-2) ...
+2026-12-01T08:09:32.8684037Z Setting up libwayland-server0:amd64 (1.24.0-2) ...
+2026-12-01T08:09:32.8708071Z Setting up libwayland-bin (1.24.0-2) ...
+2026-12-01T08:09:32.8730390Z Setting up libwayland-dev:amd64 (1.24.0-2) ...
+2026-12-01T08:09:32.8754692Z Processing triggers for libc-bin (2.43-2ubuntu2.7) ...
+2026-12-01T08:09:33.9718215Z 
+2026-12-01T08:09:33.9718833Z Running kernel seems to be up-to-date.
+2026-12-01T08:09:33.9719147Z 
+2026-12-01T08:09:33.9815032Z Restarting services...
+2026-12-01T08:09:33.9815252Z 
+2026-12-01T08:09:33.9815581Z Service restarts being deferred:
+2026-12-01T08:09:33.9818054Z  systemctl restart hosted-compute-agent.service
+2026-12-01T08:09:33.9818883Z 
+2026-12-01T08:09:33.9819209Z No containers need to be restarted.
+2026-12-01T08:09:33.9819565Z 
+2026-12-01T08:09:33.9819729Z No user sessions are running outdated binaries.
+2026-12-01T08:09:33.9819962Z 
+2026-12-01T08:09:33.9820174Z No VM guests are running outdated hypervisor (qemu) binaries on this host.
+2026-12-01T08:09:34.9052302Z ##[group]Run cargo +stable test --workspace --locked
+2026-12-01T08:09:34.9052709Z [36;1mcargo +stable test --workspace --locked[0m
+2026-12-01T08:09:34.9085452Z shell: /usr/bin/bash -e {0}
+2026-12-01T08:09:34.9085696Z env:
+2026-12-01T08:09:34.9085894Z   CARGO_BUILD_JOBS: 2
+2026-12-01T08:09:34.9086113Z   CARGO_TERM_COLOR: always
+2026-12-01T08:09:34.9086334Z ##[endgroup]
+2026-12-01T08:09:34.9458920Z [1m[92m    Updating[0m crates.io index
+2026-12-01T08:09:34.9463009Z [1m[92m    Updating[0m git repository `https://github.com/beamiter/jagent.git`
+2026-12-01T08:09:35.4365119Z [1m[92m Downloading[0m crates ...
+2026-12-01T08:09:35.5178211Z [1m[92m  Downloaded[0m cpufeatures v0.2.17
+2026-12-01T08:09:35.5223842Z [1m[92m  Downloaded[0m cfg-if v1.0.5
+2026-12-01T08:09:35.5242445Z [1m[92m  Downloaded[0m errno v0.3.15
+2026-12-01T08:09:35.5257243Z [1m[92m  Downloaded[0m scoped-tls v1.0.1
+2026-12-01T08:09:35.5267682Z [1m[92m  Downloaded[0m dlib v0.5.3
+2026-12-01T08:09:35.5276141Z [1m[92m  Downloaded[0m aho-corasick v1.1.5
+2026-12-01T08:09:35.5326491Z [1m[92m  Downloaded[0m crypto-common v0.1.7
+2026-12-01T08:09:35.5335807Z [1m[92m  Downloaded[0m block-buffer v0.10.4
+2026-12-01T08:09:35.5346463Z [1m[92m  Downloaded[0m downcast-rs v1.2.1
+2026-12-01T08:09:35.5358658Z [1m[92m  Downloaded[0m digest v0.10.7
+2026-12-01T08:09:35.5376215Z [1m[92m  Downloaded[0m fallible-iterator v0.3.0
+2026-12-01T08:09:35.5388530Z [1m[92m  Downloaded[0m bitflags v2.13.2
+2026-12-01T08:09:35.5432747Z [1m[92m  Downloaded[0m fallible-streaming-iterator v0.1.9
+2026-12-01T08:09:35.5441340Z [1m[92m  Downloaded[0m quote v1.0.47
+2026-12-01T08:09:35.5468337Z [1m[92m  Downloaded[0m sha2 v0.10.9
+2026-12-01T08:09:35.5493010Z [1m[92m  Downloaded[0m find-msvc-tools v0.1.15
+2026-12-01T08:09:35.5508911Z [1m[92m  Downloaded[0m log v0.4.35
+2026-12-01T08:09:35.5534637Z [1m[92m  Downloaded[0m serde_derive v1.0.229
+2026-12-01T08:09:35.5579370Z [1m[92m  Downloaded[0m unicode-ident v1.0.27
+2026-12-01T08:09:35.5615149Z [1m[92m  Downloaded[0m cc v1.10.0
+2026-12-01T08:09:35.5679598Z [1m[92m  Downloaded[0m version_check v0.9.5
+2026-12-01T08:09:35.5696901Z [1m[92m  Downloaded[0m itoa v1.0.18
+2026-12-01T08:09:35.5715431Z [1m[92m  Downloaded[0m pkg-config v0.3.34
+2026-12-01T08:09:35.5730199Z [1m[92m  Downloaded[0m foldhash v0.2.0
+2026-12-01T08:09:35.5742097Z [1m[92m  Downloaded[0m generic-array v0.14.7
+2026-12-01T08:09:35.5759202Z [1m[92m  Downloaded[0m zmij v1.0.23
+2026-12-01T08:09:35.5776575Z [1m[92m  Downloaded[0m libloading v0.8.9
+2026-12-01T08:09:35.5799100Z [1m[92m  Downloaded[0m wayland-sys v0.31.11
+2026-12-01T08:09:35.5811033Z [1m[92m  Downloaded[0m shlex v2.0.1
+2026-12-01T08:09:35.5823712Z [1m[92m  Downloaded[0m hashlink v0.12.2
+2026-12-01T08:09:35.5842037Z [1m[92m  Downloaded[0m wayland-scanner v0.31.11
+2026-12-01T08:09:35.5864430Z [1m[92m  Downloaded[0m proc-macro2 v1.0.107
+2026-12-01T08:09:35.5892519Z [1m[92m  Downloaded[0m syn v3.0.9
+2026-12-01T08:09:35.5994928Z [1m[92m  Downloaded[0m serde_core v1.0.229
+2026-12-01T08:09:35.6021375Z [1m[92m  Downloaded[0m smallvec v1.16.4
+2026-12-01T08:09:35.6034593Z [1m[92m  Downloaded[0m wayland-client v0.31.15
+2026-12-01T08:09:35.6054062Z [1m[92m  Downloaded[0m getrandom v0.4.3
+2026-12-01T08:09:35.6090358Z [1m[92m  Downloaded[0m uuid v1.26.1
+2026-12-01T08:09:35.6119272Z [1m[92m  Downloaded[0m wayland-backend v0.3.17
+2026-12-01T08:09:35.6157930Z [1m[92m  Downloaded[0m serde v1.0.229
+2026-12-01T08:09:35.6191009Z [1m[92m  Downloaded[0m memchr v2.8.3
+2026-12-01T08:09:35.6243032Z [1m[92m  Downloaded[0m typenum v1.20.1
+2026-12-01T08:09:35.6276861Z [1m[92m  Downloaded[0m regex v1.13.1
+2026-12-01T08:09:35.6327695Z [1m[92m  Downloaded[0m serde_json v1.0.154
+2026-12-01T08:09:35.6398490Z [1m[92m  Downloaded[0m hashbrown v0.17.1
+2026-12-01T08:09:35.6449415Z [1m[92m  Downloaded[0m rusqlite v0.41.1
+2026-12-01T08:09:35.6515655Z [1m[92m  Downloaded[0m vcpkg v0.2.15
+2026-12-01T08:09:35.7022034Z [1m[92m  Downloaded[0m quick-xml v0.41.0
+2026-12-01T08:09:35.7078255Z [1m[92m  Downloaded[0m regex-syntax v0.8.11
+2026-12-01T08:09:35.7143939Z [1m[92m  Downloaded[0m rustix v1.1.6
+2026-12-01T08:09:35.7403351Z [1m[92m  Downloaded[0m regex-automata v0.4.18
+2026-12-01T08:09:35.7541235Z [1m[92m  Downloaded[0m libc v0.2.191
+2026-12-01T08:09:35.7995005Z [1m[92m  Downloaded[0m libsqlite3-sys v0.39.1
+2026-12-01T08:09:35.8318605Z [1m[92m  Downloaded[0m linux-raw-sys v0.12.1
+2026-12-01T08:09:35.9233589Z [1m[92m   Compiling[0m proc-macro2 v1.0.107
+2026-12-01T08:09:35.9234324Z [1m[92m   Compiling[0m quote v1.0.47
+2026-12-01T08:09:36.0234056Z [1m[92m   Compiling[0m unicode-ident v1.0.27
+2026-12-01T08:09:36.0754722Z [1m[92m   Compiling[0m serde_core v1.0.229
+2026-12-01T08:09:36.1809029Z [1m[92m   Compiling[0m memchr v2.8.3
+2026-12-01T08:09:36.6019348Z [1m[92m   Compiling[0m zmij v1.0.23
+2026-12-01T08:09:36.7045619Z [1m[92m   Compiling[0m syn v3.0.9
+2026-12-01T08:09:38.1227612Z [1m[92m   Compiling[0m serde v1.0.229
+2026-12-01T08:09:38.2081664Z [1m[92m   Compiling[0m serde_json v1.0.154
+2026-12-01T08:09:38.2475919Z [1m[92m   Compiling[0m serde_derive v1.0.229
+2026-12-01T08:09:38.4729484Z [1m[92m   Compiling[0m itoa v1.0.18
+2026-12-01T08:09:39.3691682Z [1m[92m   Compiling[0m shlex v2.0.1
+2026-12-01T08:09:39.4415461Z [1m[92m   Compiling[0m pkg-config v0.3.34
+2026-12-01T08:09:39.7349292Z [1m[92m   Compiling[0m find-msvc-tools v0.1.15
+2026-12-01T08:09:39.8446841Z [1m[92m   Compiling[0m cc v1.10.0
+2026-12-01T08:09:40.4538422Z [1m[92m   Compiling[0m companion-protocol v0.1.0 (/home/runner/work/jcompanion/jcompanion/crates/companion-protocol)
+2026-12-01T08:09:40.8935762Z [1m[92m   Compiling[0m cfg-if v1.0.5
+2026-12-01T08:09:40.9099984Z [1m[92m   Compiling[0m libc v0.2.191
+2026-12-01T08:09:41.7618021Z [1m[92m   Compiling[0m bitflags v2.13.2
+2026-12-01T08:09:41.8694930Z [1m[92m   Compiling[0m version_check v0.9.5
+2026-12-01T08:09:42.0006307Z [1m[92m   Compiling[0m generic-array v0.14.7
+2026-12-01T08:09:42.0560013Z [1m[92m   Compiling[0m aho-corasick v1.1.5
+2026-12-01T08:09:43.4849395Z [1m[92m   Compiling[0m companion-core v0.1.0 (/home/runner/work/jcompanion/jcompanion/crates/companion-core)
+2026-12-01T08:09:43.7917470Z [1m[92m   Compiling[0m regex-syntax v0.8.11
+2026-12-01T08:09:44.5388324Z [1m[92m   Compiling[0m smallvec v1.16.4
+2026-12-01T08:09:44.6512838Z [1m[92m   Compiling[0m typenum v1.20.1
+2026-12-01T08:09:45.1024996Z [1m[92m   Compiling[0m regex-automata v0.4.18
+2026-12-01T08:09:46.0856982Z [1m[92m   Compiling[0m companion-cognition v0.1.0 (/home/runner/work/jcompanion/jcompanion/crates/companion-cognition)
+2026-12-01T08:09:47.4018315Z [1m[92m   Compiling[0m regex v1.13.1
+2026-12-01T08:09:47.6716083Z [1m[92m   Compiling[0m companion-client v0.1.0 (/home/runner/work/jcompanion/jcompanion/crates/companion-client)
+2026-12-01T08:09:47.7230051Z [1m[92m   Compiling[0m vcpkg v0.2.15
+2026-12-01T08:09:48.0772426Z [1m[92m   Compiling[0m libsqlite3-sys v0.39.1
+2026-12-01T08:09:48.2017121Z [1m[92m   Compiling[0m jagent v0.7.0 (https://github.com/beamiter/jagent.git?rev=ed03819213d8253be7687500487993233d13b1a5#ed038192)
+2026-12-01T08:09:49.2106591Z [1m[92m   Compiling[0m libloading v0.8.9
+2026-12-01T08:09:49.2948332Z [1m[92m   Compiling[0m wayland-sys v0.31.11
+2026-12-01T08:09:49.3567562Z [1m[92m   Compiling[0m rustix v1.1.6
+2026-12-01T08:09:49.4868083Z [1m[92m   Compiling[0m foldhash v0.2.0
+2026-12-01T08:09:49.5520335Z [1m[92m   Compiling[0m hashbrown v0.17.1
+2026-12-01T08:09:49.9576333Z [1m[92m   Compiling[0m dlib v0.5.3
+2026-12-01T08:09:50.9199702Z [1m[92m   Compiling[0m block-buffer v0.10.4
+2026-12-01T08:09:50.9654844Z [1m[92m   Compiling[0m crypto-common v0.1.7
+2026-12-01T08:09:51.0006657Z [1m[92m   Compiling[0m wayland-backend v0.3.17
+2026-12-01T08:09:51.0714897Z [1m[92m   Compiling[0m log v0.4.35
+2026-12-01T08:09:51.1483052Z [1m[92m   Compiling[0m getrandom v0.4.3
+2026-12-01T08:09:51.6329893Z [1m[92m   Compiling[0m linux-raw-sys v0.12.1
+2026-12-01T08:09:55.5750857Z [1m[92m   Compiling[0m quick-xml v0.41.0
+2026-12-01T08:09:56.2144341Z [1m[92m   Compiling[0m digest v0.10.7
+2026-12-01T08:09:56.2989639Z [1m[92m   Compiling[0m hashlink v0.12.2
+2026-12-01T08:09:56.4640345Z [1m[92m   Compiling[0m companion-openai v0.1.0 (/home/runner/work/jcompanion/jcompanion/crates/companion-openai)
+2026-12-01T08:09:57.2614711Z [1m[92m   Compiling[0m eva-character-atlas v0.1.0 (/home/runner/work/jcompanion/jcompanion/crates/eva-character-atlas)
+2026-12-01T08:09:57.3990279Z [1m[92m   Compiling[0m scoped-tls v1.0.1
+2026-12-01T08:09:57.4259163Z [1m[92m   Compiling[0m fallible-iterator v0.3.0
+2026-12-01T08:09:57.6208886Z [1m[92m   Compiling[0m wayland-client v0.31.15
+2026-12-01T08:09:57.6759485Z [1m[92m   Compiling[0m fallible-streaming-iterator v0.1.9
+2026-12-01T08:09:57.7324363Z [1m[92m   Compiling[0m cpufeatures v0.2.17
+2026-12-01T08:09:57.7503375Z [1m[92m   Compiling[0m downcast-rs v1.2.1
+2026-12-01T08:09:57.8308845Z [1m[92m   Compiling[0m rusqlite v0.41.1
+2026-12-01T08:09:58.7481595Z [1m[92m   Compiling[0m sha2 v0.10.9
+2026-12-01T08:09:58.8349235Z [1m[92m   Compiling[0m wayland-scanner v0.31.11
+2026-12-01T08:09:58.9715577Z [1m[92m   Compiling[0m uuid v1.26.1
+2026-12-01T08:09:59.2001173Z [1m[92m   Compiling[0m companion-memory v0.1.0 (/home/runner/work/jcompanion/jcompanion/crates/companion-memory)
+2026-12-01T08:09:59.7919207Z [1m[92m   Compiling[0m companion-voice v0.1.0 (/home/runner/work/jcompanion/jcompanion/crates/companion-voice)
+2026-12-01T08:10:00.9069033Z [1m[92m   Compiling[0m companion-host v0.1.0 (/home/runner/work/jcompanion/jcompanion/crates/companion-host)
+2026-12-01T08:10:02.0516045Z [1m[92m   Compiling[0m jcompaniond v0.1.0 (/home/runner/work/jcompanion/jcompanion/daemon)
+2026-12-01T08:10:14.6032685Z [1m[92m    Finished[0m `test` profile [unoptimized + debuginfo] target(s) in 39.68s
+2026-12-01T08:10:14.6233313Z [1m[92m     Running[0m unittests src/lib.rs (target/debug/build/companion-client/6bf84bdb04ea0614/out/companion_client-6bf84bdb04ea0614)
+2026-12-01T08:10:14.6246419Z 
+2026-12-01T08:10:14.6246573Z running 5 tests
+2026-12-01T08:10:14.6257504Z test eof_tests::complete_final_frame_survives_eof ... ok
+2026-12-01T08:10:14.6258815Z [1m[92m     Running[0m unittests src/lib.rs (target/debug/build/companion-cognition/45ffb997947ab774/out/companion_cognition-45ffb997947ab774)
+2026-12-01T08:10:14.6260145Z test tests::framed_roundtrip ... ok
+2026-12-01T08:10:14.6261079Z test eof_tests::readiness_wakes_for_controls_and_the_receipt_before_eof ... ok
+2026-12-01T08:10:14.6261827Z test tests::backpressure_preserves_control ... ok
+2026-12-01T08:10:14.6262293Z test handshake_tests::early_controls_wait_for_accepted_boot ... ok
+2026-12-01T08:10:14.6262595Z 
+2026-12-01T08:10:14.6262884Z test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-01T08:10:14.6263276Z 
+2026-12-01T08:10:14.6267864Z 
+2026-12-01T08:10:14.6268007Z running 47 tests
+2026-12-01T08:10:14.6271429Z test behavior::tests::every_gesture_is_bounded_and_maps_to_an_existing_pose ... ok
+2026-12-01T08:10:14.6275260Z test budget::tests::background_sub_budget_is_separate ... ok
+2026-12-01T08:10:14.6276416Z test budget::tests::distinct_cache_categories_use_total_write_rates_once ... ok
+2026-12-01T08:10:14.6277162Z test budget::tests::design_arithmetic_example ... ok
+2026-12-01T08:10:14.6277974Z test budget::tests::monthly_limit_includes_unknown_and_pending_cost_across_days ... ok
+2026-12-01T08:10:14.6278856Z test budget::tests::reserve_settle_and_unknown_billing ... ok
+2026-12-01T08:10:14.6279702Z test budget::tests::background_stops_at_eighty_percent_user_continues_until_limit ... ok
+2026-12-01T08:10:14.6280928Z test budget::tests::restart_charges_inflight_and_round_trips ... ok
+2026-12-01T08:10:14.6283429Z test decision::tests::bounds_controls_and_reference_syntax ... ok
+2026-12-01T08:10:14.6285086Z test decision::tests::design_example_parses ... ok
+2026-12-01T08:10:14.6290653Z test decision::tests::pointing_gestures_need_a_target_and_reports_need_evidence ... ok
+2026-12-01T08:10:14.6293610Z test decision::tests::duplicates_unknown_and_nested_extras_rejected ... ok
+2026-12-01T08:10:14.6294414Z test decision::tests::missing_nullable_field_is_not_null ... ok
+2026-12-01T08:10:14.6295031Z test decision::tests::json_looking_prose_is_not_a_decision ... ok
+2026-12-01T08:10:14.6295519Z test decision::tests::schema_is_closed_and_fully_required_at_every_depth ... ok
+2026-12-01T08:10:14.6296023Z test goals::tests::baseline_is_this_run_while_running_else_the_next ... ok
+2026-12-01T08:10:14.6296478Z test decision::tests::silence_means_no_text_offer_or_memory ... ok
+2026-12-01T08:10:14.6298967Z test goals::tests::closed_goals_are_compacted_but_active_ones_kept ... ok
+2026-12-01T08:10:14.6306237Z test goals::tests::only_this_run_terminal_status_of_this_task_fulfils_once ... ok
+2026-12-01T08:10:14.6307356Z test operation::tests::accepted_is_not_succeeded ... ok
+2026-12-01T08:10:14.6308397Z test operation::tests::terminal_states_are_final ... ok
+2026-12-01T08:10:14.6309430Z test goals::tests::duplicates_limits_expiry_cancel_and_round_trip ... ok
+2026-12-01T08:10:14.6310021Z test operation::tests::restart_after_dispatch_is_unknown_and_not_redispatchable ... ok
+2026-12-01T08:10:14.6310508Z test tools::tests::arguments_are_strict ... ok
+2026-12-01T08:10:14.6315173Z test tools::tests::catalog_is_strict_read_only_and_has_no_shell ... ok
+2026-12-01T08:10:14.6316124Z test tools::tests::goals_listing_is_scoped ... ok
+2026-12-01T08:10:14.6327065Z test tools::tests::task_status_only_for_visible_targets_and_adds_citable_evidence ... ok
+2026-12-01T08:10:14.6328127Z test trigger::tests::dismissal_quiets_that_cause_only ... ok
+2026-12-01T08:10:14.6328929Z test trigger::tests::hard_filters_precede_scoring ... ok
+2026-12-01T08:10:14.6329810Z test trigger::tests::typing_and_inflight_defer_instead_of_interrupting ... ok
+2026-12-01T08:10:14.6330655Z test trigger::tests::no_new_fact_never_wakes ... ok
+2026-12-01T08:10:14.6331420Z test trigger::tests::two_per_hour_and_same_cause_aggregated ... ok
+2026-12-01T08:10:14.6332348Z test validate::tests::celebration_without_success_evidence_is_rejected ... ok
+2026-12-01T08:10:14.6333383Z test validate::tests::a_correction_must_cite_a_memory_entry_in_the_same_scope ... ok
+2026-12-01T08:10:14.6334722Z test validate::tests::grounded_decision_commits_with_local_behavior_and_review_only_offer ... ok
+2026-12-01T08:10:14.6335742Z test validate::tests::forged_evidence_is_rejected_whole ... ok
+2026-12-01T08:10:14.6336625Z test validate::tests::generation_policy_and_deadline_gate_everything ... ok
+2026-12-01T08:10:14.6337584Z test validate::tests::superseded_failure_cannot_drive_a_guard_pose ... ok
+2026-12-01T08:10:14.6345988Z test validate::tests::memory_candidate_scope_must_exist_in_this_context ... ok
+2026-12-01T08:10:14.6347094Z test validate::tests::context_switch_keeps_text_for_origin_but_drops_behavior ... ok
+2026-12-01T08:10:14.6348086Z test validate::tests::targets_outside_this_turn_are_rejected ... ok
+2026-12-01T08:10:14.6348914Z test world::tests::duplicate_and_stale_receipts_are_not_new ... ok
+2026-12-01T08:10:14.6350425Z test world::tests::memory_and_selection_are_bounded_labeled_evidence ... ok
+2026-12-01T08:10:14.6351274Z test world::tests::snapshot_is_bounded_and_current_task_first ... ok
+2026-12-01T08:10:14.6352157Z test world::tests::snapshot_is_scoped_to_explicit_project ... ok
+2026-12-01T08:10:14.6353029Z test world::tests::superseded_fact_becomes_historical_not_current ... ok
+2026-12-01T08:10:14.6402938Z test world::tests::capacity_is_fail_closed_for_new_tasks_only ... ok
+2026-12-01T08:10:14.6403443Z 
+2026-12-01T08:10:14.6403864Z test result: ok. 47 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+2026-12-01T08:10:14.6404759Z 
+2026-12-01T08:10:14.6406647Z [1m[92m     Running[0m unittests src/lib.rs (target/debug/build/companion-core/76a3bbc381704b15/out/companion_core-76a3bbc381704b15)
+2026-12-01T08:10:14.6417982Z 
+2026-12-01T08:10:14.6418393Z running 32 tests
+2026-12-01T08:10:14.6421661Z test behavior::activity_tests::directed_pose_can_keep_quiet_over_a_failed_fact ... ok
+2026-12-01T08:10:14.6422829Z test behavior::activity_tests::directed_pose_ends_on_input_work_change_lock_and_movement ... ok
+2026-12-01T08:10:14.6424840Z test behavior::activity_tests::movement_and_content_cues_are_bounded ... ok
+2026-12-01T08:10:14.6425608Z test behavior::activity_tests::directed_pose_is_bounded_and_yields_to_local_facts ... ok
+2026-12-01T08:10:14.6426701Z test behavior::activity_tests::new_task_success_restarts_brief_fact_pose ... ok
+2026-12-01T08:10:14.6427299Z test behavior::activity_tests::recent_activity_does_not_curl_after_daemon_uptime ... ok
+2026-12-01T08:10:14.6428081Z test behavior::tests::hard_priority ... ok
+2026-12-01T08:10:14.6428472Z test fault_traces::counter_and_inconsistent_journal_fail_closed ... ok
+2026-12-01T08:10:14.6429247Z test behavior::tests::interleaved_peer_blur_keeps_the_other_focused_host ... ok
+2026-12-01T08:10:14.6430109Z test fault_traces::compositor_policy_cannot_accept_native_proof ... ok
+2026-12-01T08:10:14.6430753Z test behavior::tests::deterministic_trace ... ok
+2026-12-01T08:10:14.6431595Z test recall_and_retirement_tests::hidden_recall_waits_exact_proof_then_prepares ... ok
+2026-12-01T08:10:14.6432912Z test recall_and_retirement_tests::locked_recall_never_unhides_lock_or_overrides_proof ... ok
+2026-12-01T08:10:14.6434626Z test recall_and_retirement_tests::lost_retirement_ack_is_idempotent_across_restart ... ok
+2026-12-01T08:10:14.6435744Z test recall_and_retirement_tests::scene_hide_recall_and_lock_keep_one_same_token ... ok
+2026-12-01T08:10:14.6436841Z test scene_tests::unproven_scene_bootstrap_never_proves_removal ... ok
+2026-12-01T08:10:14.6438006Z test tests::delayed_presented_cannot_overwrite_a_new_target_preparation ... ok
+2026-12-01T08:10:14.6439360Z test tests::hidden_revokes_not_forgets ... ok
+2026-12-01T08:10:14.6440061Z test tests::old_callbacks_rejected ... ok
+2026-12-01T08:10:14.6441030Z test tests::rebind_fences_the_new_desktop_and_preserves_durable_identity ... ok
+2026-12-01T08:10:14.6442204Z test tests::stopped_disconnected_or_restarted_owner_never_expires ... ok
+2026-12-01T08:10:14.6443205Z test tests::rebind_refuses_unretired_or_preparing_state ... ok
+2026-12-01T08:10:14.6444506Z test tests::target_disconnect_does_not_grant ... ok
+2026-12-01T08:10:14.6445312Z test tests::transfer_requires_exact_proof ... ok
+2026-12-01T08:10:14.6447909Z test x11_loss::tests::binding_must_match_the_issued_grant_and_legacy_journals_still_round_trip ... ok
+2026-12-01T08:10:14.6449069Z test geometry::tests::input_protected ... ok
+2026-12-01T08:10:14.6450295Z test x11_loss::tests::exact_loss_advances_only_once_and_never_retires_the_recycled_xid ... ok
+2026-12-01T08:10:14.6451744Z test x11_loss::tests::versioned_binding_is_strict_and_inconsistent_journals_are_rejected ... ok
+2026-12-01T08:10:14.6457126Z test x11_loss::tests::wrong_lifetimes_and_unconfirmed_frames_leave_the_durable_body_blocked ... ok
+2026-12-01T08:10:14.6467031Z test x11_loss::tests::ordinary_retirement_stays_available_and_loss_receipts_cannot_migrate_sessions ... ok
+2026-12-01T08:10:14.6499576Z test x11_loss::tests::loss_receipt_is_compacted_with_its_retired_token ... ok
+2026-12-01T08:10:14.7637175Z test fault_traces::virtual_clock_adversarial_transitions_preserve_journal ... ok
+2026-12-01T08:10:14.7637805Z 
+2026-12-01T08:10:14.7638121Z test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+2026-12-01T08:10:14.7638494Z 
+2026-12-01T08:10:14.7641320Z [1m[92m     Running[0m unittests src/lib.rs (target/debug/build/companion-host/64578843690ddf9e/out/companion_host-64578843690ddf9e)
+2026-12-01T08:10:14.7654674Z 
+2026-12-01T08:10:14.7654855Z running 76 tests
+2026-12-01T08:10:14.7659912Z test cancel_key_tests::both_blur_release_orders_require_a_focused_release_before_terminal_escape ... ok
+2026-12-01T08:10:14.7661149Z test cancel_key_tests::repeat_and_release_stay_owned_after_the_dialog_is_gone ... ok
+2026-12-01T08:10:14.7662588Z test cancel_key_tests::work_owned_escape_passes_and_an_old_hold_cannot_cancel_a_new_intent ... ok
+2026-12-01T08:10:14.7663870Z test conversation_switch::tests::navigation_times_out_without_a_new_exact_acknowledgement ... ok
+2026-12-01T08:10:14.7665379Z test conversation_switch::tests::new_scope_choice_is_explicit_and_withdrawal_clears_the_origin ... ok
+2026-12-01T08:10:14.7666806Z test conversation_switch::tests::rebound_or_expired_conversation_cannot_be_claimed ... ok
+2026-12-01T08:10:14.7668118Z test conversation_switch::tests::project_switch_offer_follows_native_revisions_once ... ok
+2026-12-01T08:10:14.7669728Z test conversation_switch::tests::returning_waits_for_exact_origin_after_native_navigation ... ok
+2026-12-01T08:10:14.7671345Z test dialogue_save::tests::changed_context_and_archived_scope_are_not_silent_destinations ... ok
+2026-12-01T08:10:14.7672864Z test dialogue_save::tests::exact_exchange_uses_existing_review_without_overwrite_or_selection_capture ... ok
+2026-12-01T08:10:14.7674626Z test dialogue_save::tests::incomplete_and_unrelated_replies_cannot_be_saved ... ok
+2026-12-01T08:10:14.7676637Z test dialogue_save::tests::retry_requires_confirmation_of_the_same_conversation_and_turn ... ok
+2026-12-01T08:10:14.7678054Z test dialogue_save::tests::retry_uses_only_the_exact_failed_turn_input ... ok
+2026-12-01T08:10:14.7679301Z test dialogue_save::tests::new_turn_and_disconnect_discard_the_previous_capture ... ok
+2026-12-01T08:10:14.7680676Z test dialogue_save::tests::oversized_unicode_exchange_is_rejected_without_truncation ... ok
+2026-12-01T08:10:14.7682024Z test handoff::tests::a_handoff_is_opened_created_and_reported_once_per_change ... ok
+2026-12-01T08:10:14.7683259Z test handoff::tests::closed_unavailable_invalid_and_bounds ... ok
+2026-12-01T08:10:14.7684794Z test history::tests::descriptions_use_raw_counters_and_never_claim_unsubmitted_steps ... ok
+2026-12-01T08:10:14.7686302Z test history::tests::context_change_lock_and_disconnect_clear_the_view ... ok
+2026-12-01T08:10:14.7687547Z test history::tests::late_pages_for_old_requests_contexts_or_scopes_are_ignored ... ok
+2026-12-01T08:10:14.7688839Z test history::tests::foreign_scope_invalid_or_oversized_pages_are_rejected_whole ... ok
+2026-12-01T08:10:14.7690090Z test history::tests::nothing_is_requested_or_shown_until_an_explicit_load ... ok
+2026-12-01T08:10:14.7691299Z test history::tests::task_and_project_scopes_need_identity_and_status_is_explained ... ok
+2026-12-01T08:10:14.7692616Z test history::tests::older_pages_append_once_and_stop_at_the_view_bound ... ok
+2026-12-01T08:10:14.7694577Z test modern_admission_tests::cancel_keeps_exact_proof_and_requires_bound_resume_ack_before_new_grant ... ok
+2026-12-01T08:10:14.7696315Z test modern_admission_tests::connection_loss_never_erases_a_possible_body ... ok
+2026-12-01T08:10:14.7697807Z test modern_admission_tests::duplicate_revoke_preserves_an_inflight_native_clearance_and_submitted_proof ... ok
+2026-12-01T08:10:14.7699417Z test modern_admission_tests::idle_withdrawal_ack_cannot_skip_an_existing_surface_obligation ... ok
+2026-12-01T08:10:14.7701061Z test modern_admission_tests::initial_admission_requires_capability_and_activation_ack ... ok
+2026-12-01T08:10:14.7703405Z test modern_admission_tests::fresh_close_while_resume_is_in_flight_gets_a_new_intent_and_no_auto_exit ... ok
+2026-12-01T08:10:14.7705222Z test modern_admission_tests::history_is_available_only_on_a_connection_that_negotiated_it ... ok
+2026-12-01T08:10:14.7706625Z test modern_admission_tests::latest_cancel_cancels_a_queued_reclose_without_discarding_retirement ... ok
+2026-12-01T08:10:14.7708110Z test modern_admission_tests::new_connection_requires_fresh_native_boundary_for_the_same_old_token ... ok
+2026-12-01T08:10:14.7709794Z test modern_admission_tests::only_a_pre_admission_schema_rejection_drops_the_history_request ... ok
+2026-12-01T08:10:14.7711248Z test modern_admission_tests::reconnect_preserves_cancel_and_old_token_but_rebinds_all_control_nonces ... ok
+2026-12-01T08:10:14.7712743Z test notice::tests::card_text_says_what_why_and_that_offers_are_not_run ... ok
+2026-12-01T08:10:14.7713863Z test notice::tests::display_is_acknowledged_once_and_dismiss_removes ... ok
+2026-12-01T08:10:14.7715209Z test notice::tests::invalid_notices_are_dropped_and_the_board_is_bounded ... ok
+2026-12-01T08:10:14.7716390Z test notice::tests::notices_stay_with_their_project_and_clear_on_change_or_withdrawal ... ok
+2026-12-01T08:10:14.7717755Z test owner_diagnostics::tests::clearance_and_withdrawal_cannot_reopen_a_stale_locator ... ok
+2026-12-01T08:10:14.7719045Z test owner_diagnostics::tests::only_an_explicit_current_lookup_can_show_a_location ... ok
+2026-12-01T08:10:14.7720236Z test owner_diagnostics::tests::malformed_desktop_location_is_unavailable ... ok
+2026-12-01T08:10:14.7721402Z test proposal::tests::invalid_proposals_are_dropped_and_the_board_is_bounded ... ok
+2026-12-01T08:10:14.7722683Z test proposal::tests::proposals_need_the_exact_current_context_and_approval_echoes_digest ... ok
+2026-12-01T08:10:14.7723885Z test proposal::tests::results_goals_and_text ... ok
+2026-12-01T08:10:14.7725177Z test pty_session::linux::tests::stat_parser_uses_last_parenthesis_and_rejects_truncation ... ok
+2026-12-01T08:10:14.7729647Z test queued_grant_tests::an_already_queued_new_grant_changes_the_required_token_without_accepting_old_proof ... ok
+2026-12-01T08:10:14.7751735Z test pty_session::linux::tests::malformed_oversized_and_unreadable_records_do_not_prove_idle ... ok
+2026-12-01T08:10:14.7765056Z test shell_identity::tests::missing_identity_or_wrong_start_never_proves_a_shell ... ok
+2026-12-01T08:10:14.7824284Z test shell_identity::tests::path_replacement_and_spoofed_basename_do_not_authorize_another_program ... ok
+2026-12-01T08:10:14.7826451Z test tests::completed_retirement_allows_later_prepare_not_old_callbacks ... ok
+2026-12-01T08:10:14.7828282Z test tests::disconnect_never_falls_back ... ok
+2026-12-01T08:10:14.7830010Z test tests::duplicate_old_grant_cannot_resurrect_retired_body ... ok
+2026-12-01T08:10:14.7831237Z test tests::grant_receipt_is_not_actual_presentation ... ok
+2026-12-01T08:10:14.7835106Z test tests::healthy_close_waits_for_exact_durable_retirement_ack ... ok
+2026-12-01T08:10:14.7836886Z test tests::metadata_coalesces_without_dropping_ordered_controls ... ok
+2026-12-01T08:10:14.7837926Z test tests::no_presentation_capability_never_proves_retirement ... ok
+2026-12-01T08:10:14.7839057Z test tests::operation_error_does_not_disconnect_or_hide_body ... ok
+2026-12-01T08:10:14.7840197Z test tests::persisted_scope_discovery_is_bounded_and_preserves_review_origin ... ok
+2026-12-01T08:10:14.7841306Z test tests::reconnect_retires_old_boot_without_reviving_body ... ok
+2026-12-01T08:10:14.7842333Z test tests::rejection_reconnects_and_preserves_retirement_obligation ... ok
+2026-12-01T08:10:14.7856598Z test tests::restored_pane_counter_cannot_alias_an_earlier_window_task ... ok
+2026-12-01T08:10:14.7858945Z test tests::revoked_pixels_need_later_real_frame ... ok
+2026-12-01T08:10:14.7860607Z test tests::stale_callbacks_and_grants_rejected ... ok
+2026-12-01T08:10:14.7862317Z test tests::withdrawal_ack_is_host_bound_and_new_grant_invalidates_it ... ok
+2026-12-01T08:10:14.7864285Z test tests::wrong_incarnation_and_surface_do_not_grant ... ok
+2026-12-01T08:10:14.7866705Z test voice_text::tests::failures_never_claim_a_save_and_disconnect_clears_pending ... ok
+2026-12-01T08:10:14.7868612Z test voice_text::tests::one_request_at_a_time_and_late_answers_are_ignored ... ok
+2026-12-01T08:10:14.7871110Z test wayland_owner::tests::a_guest_can_be_held_by_a_native_callback_without_controlling_display_reads ... ok
+2026-12-01T08:10:14.7873216Z test work_card::reply_tests::complete_code_blocks_keep_literal_copy_and_incomplete_blocks_stay_readable ... ok
+2026-12-01T08:10:14.7875389Z test work_card::tests::distinguishes_provider_progress_failures_and_terminal_states ... ok
+2026-12-01T08:10:14.7876393Z test work_card::tests::failed_command_review_preserves_small_output_and_bounds_utf8_tail ... ok
+2026-12-01T08:10:14.7877644Z test work_card::tests::legacy_memory_pages_keep_scope_and_do_not_invent_last_update ... ok
+2026-12-01T08:10:14.7895096Z test shell_identity::tests::actual_exec_changes_program_without_changing_child_incarnation ... ok
+2026-12-01T08:10:14.8365461Z test pty_session::linux::tests::idle_identity_mismatch_and_completed_child_are_distinct ... ok
+2026-12-01T08:10:14.9082148Z test pty_session::linux::tests::live_background_group_blocks_and_natural_exit_drains_only_owned_session ... ok
+2026-12-01T08:10:14.9082985Z 
+2026-12-01T08:10:14.9083329Z test result: ok. 76 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+2026-12-01T08:10:14.9083810Z 
+2026-12-01T08:10:14.9086060Z [1m[92m     Running[0m unittests src/lib.rs (target/debug/build/companion-memory/bcb44edb47c640cc/out/companion_memory-bcb44edb47c640cc)
+2026-12-01T08:10:14.9100386Z 
+2026-12-01T08:10:14.9100582Z running 17 tests
+2026-12-01T08:10:14.9154605Z test tests::db_failure_never_commits ... ok
+2026-12-01T08:10:14.9158263Z test tests::delete_clears_derived ... ok
+2026-12-01T08:10:14.9159047Z test tests::edits_require_matching_revision ... ok
+2026-12-01T08:10:14.9183573Z test tests::exact_scope_isolation ... ok
+2026-12-01T08:10:14.9196830Z test tests::expired_hidden_and_pause_retrieval ... ok
+2026-12-01T08:10:14.9207886Z test tests::last_update_tracks_the_exact_revision_without_inventing_legacy_times ... ok
+2026-12-01T08:10:14.9225768Z test tests::literal_search_is_scoped_and_bounded ... ok
+2026-12-01T08:10:14.9226472Z test tests::management_scope_discovery_is_bounded_paginated_and_paused_safe ... ok
+2026-12-01T08:10:14.9251688Z test tests::paging_includes_all_records_and_expired_management ... ok
+2026-12-01T08:10:14.9258019Z test tests::protocol_style_opaque_ids_are_preserved ... ok
+2026-12-01T08:10:14.9268940Z test tests::proposals_are_not_memory ... ok
+2026-12-01T08:10:14.9278277Z test tests::provenance_bounds_and_non_put_changes ... ok
+2026-12-01T08:10:14.9296198Z test tests::provenance_is_reviewed_stored_and_replaced_by_a_correction ... ok
+2026-12-01T08:10:14.9305296Z test tests::unknown_future_schema_fails_closed ... ok
+2026-12-01T08:10:14.9314734Z test tests::stale_and_cross_store_approval_rejected ... ok
+2026-12-01T08:10:14.9432186Z test tests::persistent_reopen_and_cross_connection_conflicts ... ok
+2026-12-01T08:10:14.9439819Z test tests::schema_one_file_migrates_in_place_and_keeps_every_entry ... ok
+2026-12-01T08:10:14.9440380Z 
+2026-12-01T08:10:14.9440723Z test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+2026-12-01T08:10:14.9441077Z 
+2026-12-01T08:10:14.9444467Z [1m[92m     Running[0m unittests src/lib.rs (target/debug/build/companion-openai/1beac1d8202fd31c/out/companion_openai-1beac1d8202fd31c)
+2026-12-01T08:10:14.9456530Z 
+2026-12-01T08:10:14.9456719Z running 2 tests
+2026-12-01T08:10:14.9461126Z test sse::tests::one_byte_chunks_preserve_utf8_and_dispatch_only_the_final_response ... ok
+2026-12-01T08:10:14.9478266Z test sse::tests::rejects_oversized_partial_duplicate_and_mismatched_events ... ok
+2026-12-01T08:10:14.9478908Z 
+2026-12-01T08:10:14.9479441Z test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-01T08:10:14.9480038Z 
+2026-12-01T08:10:14.9481452Z [1m[92m     Running[0m tests/adapter.rs (target/debug/build/companion-openai/51f9237937bca1bd/out/adapter-51f9237937bca1bd)
+2026-12-01T08:10:14.9491972Z 
+2026-12-01T08:10:14.9492144Z running 11 tests
+2026-12-01T08:10:14.9496313Z test destination_and_model_explicit ... ok
+2026-12-01T08:10:14.9502471Z test accounting_is_reported_not_guessed ... ok
+2026-12-01T08:10:14.9503238Z test config_unknown_duplicate_missing_rejected ... ok
+2026-12-01T08:10:14.9504020Z test correct_responses_shape_not_chat ... ok
+2026-12-01T08:10:14.9511013Z test duplicate_unknown_missing_enum_target_rejected ... ok
+2026-12-01T08:10:14.9512040Z test evidence_user_role_exact_scope_and_bounds ... ok
+2026-12-01T08:10:14.9512579Z test faults_fail_closed ... ok
+2026-12-01T08:10:14.9516598Z test frozen_fixture_validates ... ok
+2026-12-01T08:10:14.9517172Z test plain_mode_never_extracts_suggestions ... ok
+2026-12-01T08:10:14.9517576Z test usage_validates_cache_write_breakdown_and_tier ... ok
+2026-12-01T08:10:14.9518050Z test reasoning_usage_is_an_optional_validated_subset_of_output ... ok
+2026-12-01T08:10:14.9518396Z 
+2026-12-01T08:10:14.9518816Z test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-01T08:10:14.9519417Z 
+2026-12-01T08:10:14.9520328Z [1m[92m     Running[0m tests/decision_v2.rs (target/debug/build/companion-openai/ef4c714aa358e3be/out/decision_v2-ef4c714aa358e3be)
+2026-12-01T08:10:14.9530182Z 
+2026-12-01T08:10:14.9530335Z running 7 tests
+2026-12-01T08:10:14.9541977Z test v2_config_is_optional_backward_compatible_and_validated ... ok
+2026-12-01T08:10:14.9542463Z test frozen_v2_fixture_parses_with_reasoning_item ... ok
+2026-12-01T08:10:14.9542881Z test model_roles_validate_effective_capabilities_and_prices ... ok
+2026-12-01T08:10:14.9543287Z test v2_faults_fail_closed ... ok
+2026-12-01T08:10:14.9543628Z test v2_request_refuses_unless_explicitly_enabled_for_v2 ... ok
+2026-12-01T08:10:14.9544049Z test event_turn_requires_opt_in_and_a_fact_from_the_snapshot ... ok
+2026-12-01T08:10:14.9548755Z test v2_request_is_strict_responses_with_trusted_rules_only_in_developer_role ... ok
+2026-12-01T08:10:14.9549287Z 
+2026-12-01T08:10:14.9549690Z test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-01T08:10:14.9550290Z 
+2026-12-01T08:10:14.9551899Z [1m[92m     Running[0m tests/tool_loop.rs (target/debug/build/companion-openai/14d1b2d6daafb5cd/out/tool_loop-14d1b2d6daafb5cd)
+2026-12-01T08:10:14.9561533Z 
+2026-12-01T08:10:14.9561675Z running 4 tests
+2026-12-01T08:10:14.9575226Z test final_decision_and_fail_closed_shapes ... ok
+2026-12-01T08:10:14.9581940Z test first_request_offers_only_the_strict_read_only_catalog ... ok
+2026-12-01T08:10:14.9589472Z test a_call_is_parsed_and_its_output_is_returned_statelessly ... ok
+2026-12-01T08:10:14.9600796Z test the_last_round_forbids_calls_and_the_loop_is_bounded ... ok
+2026-12-01T08:10:14.9601098Z 
+2026-12-01T08:10:14.9601364Z test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-01T08:10:14.9601726Z 
+2026-12-01T08:10:14.9604482Z [1m[92m     Running[0m unittests src/lib.rs (target/debug/build/companion-protocol/5a0108f7c0464da2/out/companion_protocol-5a0108f7c0464da2)
+2026-12-01T08:10:14.9613679Z 
+2026-12-01T08:10:14.9613821Z running 18 tests
+2026-12-01T08:10:14.9617597Z test history::tests::cursors_are_lowercase_sha256_hex_only ... ok
+2026-12-01T08:10:14.9618467Z test history::tests::task_and_project_scopes_need_the_current_identity ... ok
+2026-12-01T08:10:14.9628203Z test history::tests::withheld_or_voice_entries_cannot_carry_text_or_inconsistent_counters ... ok
+2026-12-01T08:10:14.9632677Z test host_feature_tests::connection_and_intent_fields_cannot_be_omitted_zero_or_exhausted ... ok
+2026-12-01T08:10:14.9633846Z test host_feature_tests::extended_host_handshake_is_opt_in_and_strictly_bounded ... ok
+2026-12-01T08:10:14.9635010Z test host_feature_tests::handoffs_and_receipts_are_strict ... ok
+2026-12-01T08:10:14.9635996Z test host_feature_tests::admission_metadata_rejects_bad_epochs_geometry_and_context ... ok
+2026-12-01T08:10:14.9637997Z test host_feature_tests::notice_acknowledgements_need_identifiers ... ok
+2026-12-01T08:10:14.9638854Z test host_feature_tests::notice_feature_extends_the_ordered_chain_only ... ok
+2026-12-01T08:10:14.9639901Z test host_feature_tests::memory_management_metadata_is_an_optional_tail_feature ... ok
+2026-12-01T08:10:14.9652571Z test host_feature_tests::history_feature_is_ordered_and_requests_are_bounded ... ok
+2026-12-01T08:10:14.9654796Z [1m[92m     Running[0m unittests src/lib.rs (target/debug/build/companion-voice/c3c2efca2079bcd4/out/companion_voice-c3c2efca2079bcd4)
+2026-12-01T08:10:14.9656526Z test host_feature_tests::notices_are_bounded_and_carry_no_control_bytes ... ok
+2026-12-01T08:10:14.9657104Z test host_feature_tests::proposals_and_goals_are_bounded_and_strict ... ok
+2026-12-01T08:10:14.9657819Z test host_feature_tests::previous_owner_diagnostics_keep_location_bounded ... ok
+2026-12-01T08:10:14.9658344Z test host_feature_tests::proposal_and_goal_requests_need_identifiers ... ok
+2026-12-01T08:10:14.9658793Z test tests::reject_unknown_duplicate_and_oversize ... ok
+2026-12-01T08:10:14.9659291Z test host_feature_tests::voice_text_feature_extends_history_and_requests_are_bounded ... ok
+2026-12-01T08:10:14.9659786Z test strict_json::tests::nested_duplicates_rejected ... ok
+2026-12-01T08:10:14.9660024Z 
+2026-12-01T08:10:14.9660274Z test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-01T08:10:14.9660612Z 
+2026-12-01T08:10:14.9665599Z 
+2026-12-01T08:10:14.9665738Z running 10 tests
+2026-12-01T08:10:14.9668770Z test tests::age_includes_sleep_and_rejects_missing_future_and_overflow ... ok
+2026-12-01T08:10:14.9674511Z test tests::capability_is_explicit_and_legacy_remains_unclocked ... ok
+2026-12-01T08:10:14.9679203Z test tests::dialogue_requires_explicit_version_and_canonical_envelope ... ok
+2026-12-01T08:10:14.9680376Z test tests::canonical_header_and_audio_validation_still_apply ... ok
+2026-12-01T08:10:14.9684527Z test tests::negotiated_acceptance_round_trips_its_explicit_tag ... ok
+2026-12-01T08:10:14.9685267Z test text::tests::offers_are_bounded_plain_text_with_identities ... ok
+2026-12-01T08:10:14.9686288Z test text::tests::pushes_need_real_request_ids_and_identities ... ok
+2026-12-01T08:10:14.9687094Z test tests::clock_only_acceptance_cannot_enable_dialogue_records ... ok
+2026-12-01T08:10:14.9693642Z test tests::old_acceptance_cannot_negotiate_clocked_audio ... ok
+2026-12-01T08:10:14.9719254Z test tests::text_pushes_need_a_version_three_acceptance ... ok
+2026-12-01T08:10:14.9719967Z 
+2026-12-01T08:10:14.9720661Z test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-01T08:10:14.9721470Z 
+2026-12-01T08:10:14.9721622Z 
+2026-12-01T08:10:14.9721847Z running 10 tests
+2026-12-01T08:10:14.9722314Z test tests::aliases_and_unknown_rejected ... ok
+2026-12-01T08:10:14.9725722Z [1m[92m     Running[0m unittests src/lib.rs (target/debug/build/eva-character-atlas/826470938bc29c81/out/eva_character_atlas-826470938bc29c81)
+2026-12-01T08:10:14.9754637Z test tests::bounded_one_shots_and_no_catchup ... ok
+2026-12-01T08:10:14.9794745Z test tests::exact_original_golden ... ok
+2026-12-01T08:10:14.9795452Z test tests::every_skin_has_distinct_full_body_pose_silhouettes ... ok
+2026-12-01T08:10:14.9844672Z test tests::hidden_and_reduced_have_no_callbacks ... ok
+2026-12-01T08:10:14.9904860Z test tests::static_is_time_and_seed_independent_except_star_palette_pattern ... ok
+2026-12-01T08:10:14.9915269Z test tests::templates_fit_ascii_and_have_one_face ... ok
+2026-12-01T08:10:15.0088939Z test tests::deterministic_replay ... ok
+2026-12-01T08:10:15.0497043Z test tests::stardust_never_splits ... ok
+2026-12-01T08:10:16.8799955Z test tests::all_skins_poses_modes_frames ... ok
+2026-12-01T08:10:16.8800323Z 
+2026-12-01T08:10:16.8800745Z test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.91s
+2026-12-01T08:10:16.8801244Z 
+2026-12-01T08:10:16.8803461Z [1m[92m     Running[0m unittests src/main.rs (target/debug/build/jcompaniond/ce90bbf4bbdff85f/out/jcompaniond-ce90bbf4bbdff85f)
+2026-12-01T08:10:16.8819972Z 
+2026-12-01T08:10:16.8820156Z running 107 tests
+2026-12-01T08:10:16.8824939Z test cognition_turns::tests::offers_and_memories_are_labelled_unexecuted_and_unsaved ... ok
+2026-12-01T08:10:16.8835642Z test cognition_turns::tests::envelope_carries_counters_at_dispatch_time ... ok
+2026-12-01T08:10:16.8837323Z test conversation_context::tests::grant_expires_and_a_revision_change_invalidates_in_flight_dependencies ... ok
+2026-12-01T08:10:16.8839423Z test cognition_turns::tests::worst_case_render_fits_the_reply_limit ... ok
+2026-12-01T08:10:16.8841508Z test conversation_context::tests::transfer_codes_expire_and_unscoped_codes_bind_the_whole_host ... ok
+2026-12-01T08:10:16.8843569Z test credentials::tests::sealed_anonymous_credentials_are_repeatable_and_never_inherited_by_curl ... ok
+2026-12-01T08:10:16.8845757Z test dialogue::tests::both_routes_share_admission_and_only_matching_release_frees_it ... ok
+2026-12-01T08:10:16.8849012Z test dialogue::tests::diagnostic_record_is_metadata_only_and_does_not_invent_duration ... ok
+2026-12-01T08:10:16.8852458Z test dialogue::tests::drained_position_is_a_fact_without_ongoing_speaking ... ok
+2026-12-01T08:10:16.8853665Z test dialogue::tests::generated_or_unknown_clock_never_proves_speaking ... ok
+2026-12-01T08:10:16.8855092Z test conversation_context::tests::history_keeps_recent_complete_pairs_within_the_serialized_budget ... ok
+2026-12-01T08:10:16.8856536Z test dialogue::tests::interruption_preserves_only_confirmed_samples_and_closes_turn ... ok
+2026-12-01T08:10:16.8857562Z test dialogue::tests::invalid_frames_do_not_mutate_or_close_the_current_turn ... ok
+2026-12-01T08:10:16.8858629Z test dialogue::tests::lost_observation_keeps_a_lower_bound_and_refuses_old_replay ... ok
+2026-12-01T08:10:16.8859669Z test dialogue::tests::next_turn_closes_previous_without_inventing_success_or_interrupt ... ok
+2026-12-01T08:10:16.8860669Z test dialogue::tests::old_future_or_reordered_packets_cannot_refresh_a_turn ... ok
+2026-12-01T08:10:16.8861636Z test dialogue::tests::source_and_activation_binding_survive_release_and_new_lease ... ok
+2026-12-01T08:10:16.8862621Z test credentials::tests::resolves_only_bounded_owned_private_regular_files ... ok
+2026-12-01T08:10:16.8863669Z test dialogue::tests::stale_observation_hides_pose_without_finishing_or_releasing_the_turn ... ok
+2026-12-01T08:10:16.8864640Z test dialogue::tests::text_and_voice_names_have_separate_origins ... ok
+2026-12-01T08:10:16.8865674Z test dialogue::tests::text_receipt_keeps_original_context ... ok
+2026-12-01T08:10:16.8866635Z test dialogue::tests::text_generation_and_display_do_not_become_audio ... ok
+2026-12-01T08:10:16.8868038Z test dialogue_events::tests::completed_call_references_and_unknown_refinement_are_required ... ok
+2026-12-01T08:10:16.8869655Z test dialogue_events::tests::contradictory_discovery_and_out_of_order_events_are_rejected ... ok
+2026-12-01T08:10:16.8870932Z test dialogue_events::tests::incomplete_or_missing_response_never_becomes_a_tool_call ... ok
+2026-12-01T08:10:16.8872338Z test dialogue_events::tests::new_field_or_plain_text_cannot_enter_the_reference_schema ... ok
+2026-12-01T08:10:16.8891306Z test dialogue::voice_event_tests::failed_reference_persistence_disables_admission_but_does_not_block_release ... ok
+2026-12-01T08:10:16.8894526Z test dialogue_events::tests::operation_receipts_require_original_registration_and_terminal_facts_are_immutable ... ok
+2026-12-01T08:10:16.8899152Z test dialogue::tests::capacity_failure_keeps_current_evidence_and_all_replay_tombstones ... ok
+2026-12-01T08:10:16.8903117Z test dialogue_events::tests::receipts_count_latest_outcomes_and_keep_unsettled_operations_unknown ... ok
+2026-12-01T08:10:16.8946872Z test dialogue_store::tests::close_commits_last_real_played_count_and_new_boot_has_no_replay_authority ... ok
+2026-12-01T08:10:16.8965812Z test dialogue_events::tests::persisted_references_survive_restart_without_changing_unknown_to_success ... ok
+2026-12-01T08:10:16.8969165Z test dialogue_events::tests::operation_journal_requires_schema_two_and_keeps_references_on_restart ... ok
+2026-12-01T08:10:16.8970728Z test dialogue_store::tests::corrupt_public_or_foreign_profile_index_is_not_reset ... ok
+2026-12-01T08:10:16.9003696Z test dialogue::voice_event_tests::voice_references_are_bound_and_generation_is_separate_from_playback ... ok
+2026-12-01T08:10:16.9005943Z test dialogue_store::tests::failed_write_disables_new_turns_without_claiming_persistence ... ok
+2026-12-01T08:10:16.9093333Z test dialogue_store::tests::history_text_is_session_only_and_reviewed_selection_stays_with_origin ... ok
+2026-12-01T08:10:16.9149547Z test dialogue_store::tests::restart_never_restores_active_audio_or_promotes_uncommitted_playback ... ok
+2026-12-01T08:10:16.9175908Z test dialogue_store::tests::history_scopes_never_cross_projects_tasks_or_panes ... ok
+2026-12-01T08:10:16.9199958Z test dialogue_store::tests::result_reference_keeps_source_project_and_rejects_old_receipts ... ok
+2026-12-01T08:10:16.9217650Z test dialogue_store::tests::voice_history_reports_counters_without_transcripts_or_text_scopes ... ok
+2026-12-01T08:10:16.9218890Z test evaluation_feedback::tests::coalesced_deltas_never_wait_on_a_blocked_or_unavailable_writer ... ok
+2026-12-01T08:10:16.9220152Z test evaluation_feedback::tests::historical_result_requires_an_observed_new_attempt ... ok
+2026-12-01T08:10:16.9231791Z test evaluation_feedback::tests::volatile_questions_are_exact_bounded_and_expire_while_idle ... ok
+2026-12-01T08:10:16.9241072Z test dialogue_store::tests::text_bodies_are_volatile_but_generated_and_displayed_remain_distinct ... ok
+2026-12-01T08:10:16.9250713Z test goal_store::tests::unwritable_store_keeps_nothing_it_could_not_persist ... ok
+2026-12-01T08:10:16.9253869Z test handoff_recovery::tests::created_evidence_restores_the_draft_on_either_side_of_the_receipt ... ok
+2026-12-01T08:10:16.9256086Z test handoff_recovery::tests::stale_workspace_probe_cannot_override_a_new_host_report ... ok
+2026-12-01T08:10:16.9257352Z test handoff_recovery::tests::unavailable_workspace_or_replaced_task_does_not_restore_a_draft ... ok
+2026-12-01T08:10:16.9262971Z test host_admission::tests::activation_barrier_nonce_and_metadata_epoch_are_explicit ... ok
+2026-12-01T08:10:16.9264403Z test goal_store::tests::goals_survive_restart_and_corruption_fails_closed ... ok
+2026-12-01T08:10:16.9276985Z test host_admission::tests::live_body_blocks_resume_until_exact_actual_retirement_transition ... ok
+2026-12-01T08:10:16.9278461Z test host_admission::tests::stale_cancel_and_reused_intent_cannot_cancel_new_work_or_reset_metadata ... ok
+2026-12-01T08:10:16.9302127Z test memory_gateway::archived_scope_tests::archived_management_grant_never_becomes_model_scope ... ok
+2026-12-01T08:10:16.9315234Z test host_admission::tests::compacted_retirement_records_reconnect_without_clearing_a_current_body ... ok
+2026-12-01T08:10:16.9338106Z test memory_gateway::archived_scope_tests::pure_project_discovery_does_not_grant_content_or_model_access ... ok
+2026-12-01T08:10:16.9369061Z test memory_gateway::tests::management_metadata_preserves_legacy_listing_and_retrieval ... ok
+2026-12-01T08:10:16.9387941Z test memory_gateway::tests::review_is_connection_and_context_bound ... ok
+2026-12-01T08:10:16.9467883Z test operation_log::tests::bound_reports_only_from_their_host_and_survive_restart_as_unknown ... ok
+2026-12-01T08:10:16.9493459Z test operation_log::tests::bounded_and_keeps_unsettled_operations ... ok
+2026-12-01T08:10:16.9500933Z test operation_log::tests::disconnect_marks_only_unsettled_host_operations_unknown_and_deduplicates_receipts ... ok
+2026-12-01T08:10:16.9541712Z test memory_gateway::archived_scope_tests::persisted_expiry_uses_epoch_milliseconds ... ok
+2026-12-01T08:10:16.9544756Z test operation_log::tests::schema_one_ledgers_still_load ... ok
+2026-12-01T08:10:16.9549334Z test operation_log::tests::unwritable_or_corrupt_ledger_refuses_to_dispatch ... ok
+2026-12-01T08:10:16.9550202Z test peer_backpressure_tests::one_hundred_twenty_nine_replies_isolate_only_slow_peer ... ok
+2026-12-01T08:10:16.9551877Z test proactivity_policy::tests::independent_limits_are_monotonic_and_repeated_actions_do_not_extend_them ... ok
+2026-12-01T08:10:16.9555352Z test proactivity_policy::tests::independent_task_capacity_recovers_as_each_pause_is_resumed ... ok
+2026-12-01T08:10:16.9559780Z test operation_log::tests::dispatched_before_running_and_unknown_after_a_crash ... ok
+2026-12-01T08:10:16.9617453Z test provider_check::acceptance::tests::excess_output_usage_stops_even_if_cost_is_below_conservative_reservation ... ok
+2026-12-01T08:10:16.9630820Z test provider_check::acceptance::tests::cumulative_reservation_cap_stops_before_the_next_transport_call ... ok
+2026-12-01T08:10:16.9685620Z test provider_check::acceptance::tests::missing_usage_retains_full_reserve_and_never_retries ... ok
+2026-12-01T08:10:16.9710611Z test provider_check::acceptance::tests::output_including_reasoning_and_protocol_margin_is_reserved ... ok
+2026-12-01T08:10:16.9742303Z test dialogue_store::tests::history_page_fits_one_frame_and_marks_oversize_text ... ok
+2026-12-01T08:10:16.9759794Z test provider_check::acceptance::tests::missing_or_nonstandard_tier_retains_reserve_instead_of_assuming_a_price ... ok
+2026-12-01T08:10:16.9817196Z test provider_check::acceptance::tests::oversized_continuation_stops_before_dispatch ... ok
+2026-12-01T08:10:16.9843471Z test provider_check::acceptance::tests::plans_are_deterministic_and_need_no_credential ... ok
+2026-12-01T08:10:16.9851544Z test dialogue_store::tests::history_pages_newest_first_and_reject_unknown_cursors ... ok
+2026-12-01T08:10:16.9853156Z test provider_check::acceptance::tests::tools_are_scoped_ordered_and_evidence_enters_the_validator ... ok
+2026-12-01T08:10:16.9854986Z test providers::privacy_tests::disabled_and_cross_scope_input_never_reaches_transport ... ok
+2026-12-01T08:10:16.9864739Z test providers::background_tests::background_cancel_and_quiet_config ... ok
+2026-12-01T08:10:16.9871581Z test providers::tests::failed_durable_admission_never_dispatches_provider_request ... ok
+2026-12-01T08:10:16.9876065Z test providers::tests::mock_only_completed_is_not_displayed_or_heard ... ok
+2026-12-01T08:10:16.9882560Z test providers::background_tests::background_turn_neither_blocks_nor_is_blocked_by_an_explicit_turn ... ok
+2026-12-01T08:10:16.9892600Z test providers::tests::mock_only_zero_idle_one_inflight_cancel_no_replay ... ok
+2026-12-01T08:10:16.9933565Z test providers::tool_tests::a_call_keeps_the_slot_and_the_answer_finishes_the_turn ... ok
+2026-12-01T08:10:16.9940114Z test provider_check::acceptance::tests::synthetic_four_request_loop_reuses_adapter_validator_and_durable_ledger ... ok
+2026-12-01T08:10:16.9946760Z test providers::v2_tests::exhausted_budget_never_reaches_transport ... ok
+2026-12-01T08:10:16.9960052Z test providers::tool_tests::cancel_between_rounds_ends_the_turn_without_a_worker ... ok
+2026-12-01T08:10:16.9966527Z test providers::v2_tests::forged_evidence_decision_is_rejected_and_not_recorded_as_output ... ok
+2026-12-01T08:10:16.9972139Z test providers::tool_tests::a_model_that_keeps_calling_is_stopped_at_the_round_limit ... ok
+2026-12-01T08:10:16.9974372Z test providers::v2_tests::v1_service_refuses_decision_turns ... ok
+2026-12-01T08:10:16.9978030Z test storage::tests::corrupt_journal_never_resets ... ok
+2026-12-01T08:10:16.9979998Z test providers::v2_tests::grounded_decision_drives_local_behavior_and_settles_actual_usage ... ok
+2026-12-01T08:10:16.9982986Z test storage::tests::storage_failure_and_invariant_rejection ... ok
+2026-12-01T08:10:16.9996139Z test storage::tests::durable_identity_and_exclusive_profile ... ok
+2026-12-01T08:10:17.0005070Z test task_authority::tests::collision_rejected_until_explicit_shared_review_and_persists ... ok
+2026-12-01T08:10:17.0006704Z test task_facts::tests::late_background_receipt_never_changes_current_task ... ok
+2026-12-01T08:10:17.0010106Z test task_facts::tests::revision_high_water_survives_other_task_observations ... ok
+2026-12-01T08:10:17.0011131Z test usage_ledger::tests::corrupt_ledger_fails_closed_instead_of_resetting ... ok
+2026-12-01T08:10:17.0028750Z test usage_ledger::tests::crash_with_inflight_reservation_is_charged_on_reopen ... ok
+2026-12-01T08:10:17.0031976Z test usage_ledger::tests::unwritable_ledger_refuses_the_reservation ... ok
+2026-12-01T08:10:17.0048278Z test task_facts::tests::capacity_rejects_new_facts_without_losing_existing_receipts ... ok
+2026-12-01T08:10:17.0049716Z test voice_text::tests::caption_is_labelled_and_oversized_values_are_refused_not_truncated ... ok
+2026-12-01T08:10:17.0050707Z test voice_text::tests::digest_matches_eva_canonical_json_string ... ok
+2026-12-01T08:10:17.0051771Z test voice_text::tests::only_the_recorded_reply_of_the_requested_turn_becomes_a_proposal ... ok
+2026-12-01T08:10:17.0898102Z test providers::tests::mock_only_timeout_rate_limit_budget ... ok
+2026-12-01T08:10:17.1993765Z test providers::v2_tests::timeout_after_dispatch_charges_the_full_reservation ... ok
+2026-12-01T08:10:17.1994581Z 
+2026-12-01T08:10:17.1994924Z test result: ok. 107 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.32s
+2026-12-01T08:10:17.1995409Z 
+2026-12-01T08:10:17.1999014Z [1m[92m   Doc-tests[0m companion_client
+2026-12-01T08:10:17.2223545Z 
+2026-12-01T08:10:17.2224015Z running 0 tests
+2026-12-01T08:10:17.2224472Z 
+2026-12-01T08:10:17.2224924Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-01T08:10:17.2225448Z 
+2026-12-01T08:10:17.2237181Z [1m[92m   Doc-tests[0m companion_cognition
+2026-12-01T08:10:17.3334766Z 
+2026-12-01T08:10:17.3335279Z running 0 tests
+2026-12-01T08:10:17.3335556Z 
+2026-12-01T08:10:17.3336006Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-01T08:10:17.3336619Z 
+2026-12-01T08:10:17.3348261Z [1m[92m   Doc-tests[0m companion_core
+2026-12-01T08:10:17.3739985Z 
+2026-12-01T08:10:17.3740878Z running 0 tests
+2026-12-01T08:10:17.3741170Z 
+2026-12-01T08:10:17.3741624Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-01T08:10:17.3742236Z 
+2026-12-01T08:10:17.3752947Z [1m[92m   Doc-tests[0m companion_host
+2026-12-01T08:10:17.4331008Z 
+2026-12-01T08:10:17.4331437Z running 0 tests
+2026-12-01T08:10:17.4331695Z 
+2026-12-01T08:10:17.4332123Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-01T08:10:17.4344725Z [1m[92m   Doc-tests[0m companion_memory
+2026-12-01T08:10:17.4345089Z 
+2026-12-01T08:10:17.4822447Z 
+2026-12-01T08:10:17.4823009Z running 0 tests
+2026-12-01T08:10:17.4823314Z 
+2026-12-01T08:10:17.4823759Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-01T08:10:17.4824503Z 
+2026-12-01T08:10:17.4835690Z [1m[92m   Doc-tests[0m companion_openai
+2026-12-01T08:10:17.5675272Z 
+2026-12-01T08:10:17.5675873Z running 0 tests
+2026-12-01T08:10:17.5676167Z 
+2026-12-01T08:10:17.5676594Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-01T08:10:17.5676975Z 
+2026-12-01T08:10:17.5688446Z [1m[92m   Doc-tests[0m companion_protocol
+2026-12-01T08:10:18.0079099Z 
+2026-12-01T08:10:18.0079587Z running 0 tests
+2026-12-01T08:10:18.0079850Z 
+2026-12-01T08:10:18.0080307Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-01T08:10:18.0080919Z 
+2026-12-01T08:10:18.0094497Z [1m[92m   Doc-tests[0m companion_voice
+2026-12-01T08:10:18.0896276Z 
+2026-12-01T08:10:18.0896821Z running 0 tests
+2026-12-01T08:10:18.0897083Z 
+2026-12-01T08:10:18.0897562Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-01T08:10:18.0897937Z 
+2026-12-01T08:10:18.0909317Z [1m[92m   Doc-tests[0m eva_character_atlas
+2026-12-01T08:10:18.1109997Z 
+2026-12-01T08:10:18.1110283Z running 0 tests
+2026-12-01T08:10:18.1110538Z 
+2026-12-01T08:10:18.1111023Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-01T08:10:18.1111630Z 
+2026-12-01T08:10:18.1246957Z ##[group]Run cargo +stable clippy --workspace --all-targets --locked -- -D warnings
+2026-12-01T08:10:18.1247596Z [36;1mcargo +stable clippy --workspace --all-targets --locked -- -D warnings[0m
+2026-12-01T08:10:18.1280694Z shell: /usr/bin/bash -e {0}
+2026-12-01T08:10:18.1280963Z env:
+2026-12-01T08:10:18.1281155Z   CARGO_BUILD_JOBS: 2
+2026-12-01T08:10:18.1281379Z   CARGO_TERM_COLOR: always
+2026-12-01T08:10:18.1281602Z ##[endgroup]
+2026-12-01T08:10:18.2295283Z [1m[92m    Checking[0m memchr v2.8.3
+2026-12-01T08:10:18.2296624Z [1m[92m    Checking[0m serde_core v1.0.229
+2026-12-01T08:10:18.4763876Z [1m[92m    Checking[0m zmij v1.0.23
+2026-12-01T08:10:18.6303310Z [1m[92m    Checking[0m itoa v1.0.18
+2026-12-01T08:10:18.6858167Z [1m[92m    Checking[0m cfg-if v1.0.5
+2026-12-01T08:10:18.7004935Z [1m[92m    Checking[0m libc v0.2.191
+2026-12-01T08:10:19.3619841Z [1m[92m    Checking[0m aho-corasick v1.1.5
+2026-12-01T08:10:19.4606009Z [1m[92m    Checking[0m serde_json v1.0.154
+2026-12-01T08:10:19.8326902Z [1m[92m    Checking[0m serde v1.0.229
+2026-12-01T08:10:19.8795038Z [1m[92m    Checking[0m regex-syntax v0.8.11
+2026-12-01T08:10:20.0978289Z [1m[92m    Checking[0m companion-protocol v0.1.0 (/home/runner/work/jcompanion/jcompanion/crates/companion-protocol)
+2026-12-01T08:10:20.7746456Z [1m[92m    Checking[0m bitflags v2.13.2
+2026-12-01T08:10:20.8397308Z [1m[92m    Checking[0m regex-automata v0.4.18
+2026-12-01T08:10:21.8706908Z [1m[92m    Checking[0m typenum v1.20.1
+2026-12-01T08:10:22.2206148Z [1m[92m    Checking[0m companion-core v0.1.0 (/home/runner/work/jcompanion/jcompanion/crates/companion-core)
+2026-12-01T08:10:22.2632127Z [1m[92m    Checking[0m smallvec v1.16.4
+2026-12-01T08:10:22.3443274Z [1m[92m    Checking[0m generic-array v0.14.7
+2026-12-01T08:10:22.3767953Z [1m[92m    Checking[0m regex v1.13.1
+2026-12-01T08:10:22.5242858Z [1m[92m    Checking[0m jagent v0.7.0 (https://github.com/beamiter/jagent.git?rev=ed03819213d8253be7687500487993233d13b1a5#ed038192)
+2026-12-01T08:10:22.6659205Z [1m[92m    Checking[0m companion-cognition v0.1.0 (/home/runner/work/jcompanion/jcompanion/crates/companion-cognition)
+2026-12-01T08:10:23.1558357Z [1m[92m    Checking[0m foldhash v0.2.0
+2026-12-01T08:10:23.1995330Z [1m[92m    Checking[0m hashbrown v0.17.1
+2026-12-01T08:10:23.5059812Z [1m[92m    Checking[0m block-buffer v0.10.4
+2026-12-01T08:10:23.5428281Z [1m[92m    Checking[0m crypto-common v0.1.7
+2026-12-01T08:10:23.5713752Z [1m[92m    Checking[0m companion-client v0.1.0 (/home/runner/work/jcompanion/jcompanion/crates/companion-client)
+2026-12-01T08:10:23.6081359Z [1m[92m    Checking[0m libloading v0.8.9
+2026-12-01T08:10:23.6337796Z [1m[92m    Checking[0m companion-openai v0.1.0 (/home/runner/work/jcompanion/jcompanion/crates/companion-openai)
+2026-12-01T08:10:23.6578642Z [1m[92m    Checking[0m dlib v0.5.3
+2026-12-01T08:10:23.6801194Z [1m[92m    Checking[0m libsqlite3-sys v0.39.1
+2026-12-01T08:10:23.7587275Z [1m[92m    Checking[0m digest v0.10.7
+2026-12-01T08:10:23.8322971Z [1m[92m    Checking[0m hashlink v0.12.2
+2026-12-01T08:10:23.9772412Z [1m[92m    Checking[0m fallible-iterator v0.3.0
+2026-12-01T08:10:23.9927979Z [1m[92m    Checking[0m cpufeatures v0.2.17
+2026-12-01T08:10:24.0080414Z [1m[92m    Checking[0m log v0.4.35
+2026-12-01T08:10:24.0617340Z [1m[92m    Checking[0m fallible-streaming-iterator v0.1.9
+2026-12-01T08:10:24.1092060Z [1m[92m    Checking[0m linux-raw-sys v0.12.1
+2026-12-01T08:10:24.1398862Z [1m[92m    Checking[0m rusqlite v0.41.1
+2026-12-01T08:10:24.5845130Z [1m[92m    Checking[0m wayland-sys v0.31.11
+2026-12-01T08:10:24.6135165Z [1m[92m    Checking[0m sha2 v0.10.9
+2026-12-01T08:10:24.7411851Z [1m[92m    Checking[0m scoped-tls v1.0.1
+2026-12-01T08:10:24.7623130Z [1m[92m    Checking[0m downcast-rs v1.2.1
+2026-12-01T08:10:24.7820688Z [1m[92m    Checking[0m getrandom v0.4.3
+2026-12-01T08:10:24.8382772Z [1m[92m    Checking[0m eva-character-atlas v0.1.0 (/home/runner/work/jcompanion/jcompanion/crates/eva-character-atlas)
+2026-12-01T08:10:24.9025859Z [1m[92m    Checking[0m uuid v1.26.1
+2026-12-01T08:10:24.9257960Z [1m[92m    Checking[0m rustix v1.1.6
+2026-12-01T08:10:25.0360747Z [1m[92m    Checking[0m companion-memory v0.1.0 (/home/runner/work/jcompanion/jcompanion/crates/companion-memory)
+2026-12-01T08:10:25.2392743Z [1m[92m    Checking[0m companion-voice v0.1.0 (/home/runner/work/jcompanion/jcompanion/crates/companion-voice)
+2026-12-01T08:10:25.5782299Z [1m[92m    Checking[0m jcompaniond v0.1.0 (/home/runner/work/jcompanion/jcompanion/daemon)
+2026-12-01T08:10:26.8604655Z [1m[92m    Checking[0m wayland-backend v0.3.17
+2026-12-01T08:10:27.2142297Z [1m[91merror[0m[1m: items after a test module[0m
+2026-12-01T08:10:27.2143501Z    [1m[94m--> [0mdaemon/src/evaluation_feedback.rs:119:1
+2026-12-01T08:10:27.2144615Z     [1m[94m|[0m
+2026-12-01T08:10:27.2145167Z [1m[94m119[0m [1m[94m|[0m mod tests {
+2026-12-01T08:10:27.2145797Z     [1m[94m|[0m [1m[91m^^^^^^^^^[0m
+2026-12-01T08:10:27.2146346Z [1m[94m...[0m
+2026-12-01T08:10:27.2148160Z [1m[94m216[0m [1m[94m|[0m fn write_counts(path: PathBuf, pending: Receiver<Counts>) -> io::Result<()> {
+2026-12-01T08:10:27.2149383Z     [1m[94m|[0m [1m[91m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+2026-12-01T08:10:27.2150112Z [1m[94m...[0m
+2026-12-01T08:10:27.2150642Z [1m[94m232[0m [1m[94m|[0m pub struct Feedback {
+2026-12-01T08:10:27.2151348Z     [1m[94m|[0m [1m[91m^^^^^^^^^^^^^^^^^^^[0m
+2026-12-01T08:10:27.2151909Z [1m[94m...[0m
+2026-12-01T08:10:27.2152389Z [1m[94m241[0m [1m[94m|[0m impl Feedback {
+2026-12-01T08:10:27.2152997Z     [1m[94m|[0m [1m[91m^^^^^^^^^^^^^[0m
+2026-12-01T08:10:27.2153506Z     [1m[94m|[0m
+2026-12-01T08:10:27.2154893Z     [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#items_after_test_module
+2026-12-01T08:10:27.2156542Z     [1m[94m= [0m[1mnote[0m: `-D clippy::items-after-test-module` implied by `-D warnings`
+2026-12-01T08:10:27.2157845Z     [1m[94m= [0m[1mhelp[0m: to override `-D warnings` add `#[allow(clippy::items_after_test_module)]`
+2026-12-01T08:10:27.2158989Z     [1m[94m= [0m[1mhelp[0m: move the items to before the test module was defined
+2026-12-01T08:10:27.2159542Z 
+2026-12-01T08:10:27.2649154Z [1m[92m    Checking[0m wayland-client v0.31.15
+2026-12-01T08:10:27.2663674Z [1m[91merror[0m[1m: this function has too many arguments (8/7)[0m
+2026-12-01T08:10:27.2664987Z    [1m[94m--> [0mdaemon/src/x11_loss.rs:320:5
+2026-12-01T08:10:27.2665539Z     [1m[94m|[0m
+2026-12-01T08:10:27.2666163Z [1m[94m320[0m [1m[94m|[0m [1m[91m/[0m     pub fn previous_owner_located(
+2026-12-01T08:10:27.2666967Z [1m[94m321[0m [1m[94m|[0m [1m[91m|[0m         &mut self,
+2026-12-01T08:10:27.2667758Z [1m[94m322[0m [1m[94m|[0m [1m[91m|[0m         backend: LocateBackend,
+2026-12-01T08:10:27.2668610Z [1m[94m323[0m [1m[94m|[0m [1m[91m|[0m         observer_peer: u64,
+2026-12-01T08:10:27.2669289Z [1m[94m...[0m   [1m[91m|[0m
+2026-12-01T08:10:27.2669953Z [1m[94m328[0m [1m[94m|[0m [1m[91m|[0m         now: Instant,
+2026-12-01T08:10:27.2670912Z [1m[94m329[0m [1m[94m|[0m [1m[91m|[0m     ) -> io::Result<()> {
+2026-12-01T08:10:27.2671643Z     [1m[94m|[0m [1m[91m|_______________________^[0m
+2026-12-01T08:10:27.2672300Z     [1m[94m|[0m
+2026-12-01T08:10:27.2673437Z     [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#too_many_arguments
+2026-12-01T08:10:27.2675175Z     [1m[94m= [0m[1mnote[0m: `-D clippy::too-many-arguments` implied by `-D warnings`
+2026-12-01T08:10:27.2676388Z     [1m[94m= [0m[1mhelp[0m: to override `-D warnings` add `#[allow(clippy::too_many_arguments)]`
+2026-12-01T08:10:27.2677000Z 
+2026-12-01T08:10:27.3600892Z [1m[91merror[0m: could not compile `jcompaniond` (bin "jcompaniond" test) due to 2 previous errors
+2026-12-01T08:10:27.3602235Z [1m[33mwarning[0m: build failed, waiting for other jobs to finish...
+2026-12-01T08:10:27.9760565Z ##[error]Process completed with exit code 101.
+2026-12-01T08:10:27.9936577Z Post job cleanup.
+2026-12-01T08:10:28.0858141Z [command]/usr/bin/git version
+2026-12-01T08:10:28.0909848Z git version 2.56.1
+2026-12-01T08:10:28.0951923Z Temporarily overriding HOME='/home/runner/work/_temp/a78664c8-d6fd-49db-ab91-cd21660dcb48' before making global git config changes
+2026-12-01T08:10:28.0953274Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-01T08:10:28.0958861Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/jcompanion/jcompanion
+2026-12-01T08:10:28.1008550Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-01T08:10:28.1051270Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-01T08:10:28.1418634Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-01T08:10:28.1455994Z http.https://github.com/.extraheader
+2026-12-01T08:10:28.1470996Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-12-01T08:10:28.1511202Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-01T08:10:28.1905777Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-01T08:10:28.2000791Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-01T08:10:28.2505293Z Cleaning up orphan processes
+2026-12-01T08:10:28.2875833Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@11d5960a326750d5838078e36cf38b85af677262. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

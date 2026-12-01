@@ -1,0 +1,68 @@
+{
+  "schema": 1,
+  "repository": "beamiter/jcompanion",
+  "run_id": 46603822758,
+  "job_id": 142491411637,
+  "run_url": "https://github.com/beamiter/jcompanion/actions/runs/46603822758",
+  "head": "985f50eac9080a450ca28120e913b809c557e5f3",
+  "frozen_recovery_commit": "cbcfec5fc7f0e32feead69976daee8e7c25a236a",
+  "changes_from_frozen_commit": [
+    ".github/workflows/ci.yml"
+  ],
+  "conclusion": "failure",
+  "failed_step": "Strict workspace lint",
+  "exit_code": 101,
+  "prerequisite_fix": "libwayland-dev installed successfully; workspace compilation and tests then completed.",
+  "workspace_tests": {
+    "passed": 346,
+    "failed": 0,
+    "ignored": 0,
+    "result_blocks": 22,
+    "nonempty_result_blocks": 13,
+    "zero_result_blocks": 9
+  },
+  "recovery_tests_passed": [
+    "handoff_recovery::tests::created_evidence_restores_the_draft_on_either_side_of_the_receipt",
+    "handoff_recovery::tests::stale_workspace_probe_cannot_override_a_new_host_report",
+    "handoff_recovery::tests::unavailable_workspace_or_replaced_task_does_not_restore_a_draft"
+  ],
+  "clippy_diagnostics": [
+    {
+      "path": "daemon/src/evaluation_feedback.rs",
+      "line": 119,
+      "lint": "clippy::items_after_test_module",
+      "detail": "Production items write_counts, Feedback and its impl follow mod tests."
+    },
+    {
+      "path": "daemon/src/x11_loss.rs",
+      "line": 320,
+      "lint": "clippy::too_many_arguments",
+      "detail": "previous_owner_located has 8 arguments, above default limit 7."
+    }
+  ],
+  "baseline_comparison": {
+    "commit": "169a4cc84ee04219d51ddaec887175b5ab53c10b",
+    "diagnostic_source_files_unchanged": true,
+    "sha256": {
+      "daemon/src/evaluation_feedback.rs": "2e82ae77c3394cb1e6a5e0b242d4f397f4cd4956e0e8328d53f31ac425ce3dad",
+      "daemon/src/x11_loss.rs": "13c8879511d588e6092b2f17595420961fc0a63ded695c017342b7dfc7354919"
+    }
+  },
+  "skipped_steps": [
+    "Build coordinator",
+    "Responses approval and offline acceptance contracts",
+    "Default Cat screenshot-oracle regressions",
+    "Local IPC and process fault contract",
+    "Withdrawal, residence, context, memory and voice IPC contracts",
+    "Dialogue history IPC contracts",
+    "Voice text review IPC contracts",
+    "Decision v2 cognition IPC contracts",
+    "Goals and evidenced memory IPC contracts",
+    "Read-only tool loop IPC contracts",
+    "Agent handoff IPC contracts"
+  ],
+  "scope": "Ordinary full-workspace CI after a workflow-only prerequisite fix. Overall job failed at strict clippy; later standalone Python and process contracts did not run. Frozen CBC recovery evidence and its binary identities are unchanged.",
+  "log": "after-workflow-fix.log",
+  "log_sha256": "0973c183f702893dc62b662d6dc768db409655ef7eeb46650ebc192c4519e649",
+  "log_bytes": 83687
+}
