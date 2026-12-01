@@ -1,0 +1,43 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-UNI-003",
+  "execution_id": "JTC-UNI-003.frost.0c36073.alternate-width-separation",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "frontend": "frost",
+    "frontend_commit": "0c36073e53cdeab7aeda4c54ee6c7d23a2d94bf3",
+    "core_commit": "2218a47ef773235b414b4ab6388291d975da337e",
+    "lock_sha256": "a63c5c50e96b61cd662bcad14af79ce08d94c0ff40cc3ff3973f88c8868ac7d8",
+    "harness_sha256": "78163d8387e32ca33341a1160904e7b0d8735a781b22a951f26b1e4590b6c09a",
+    "binary_sha256": "ad91763b2adf330b7047fc7f8000b4d2b69d23f07117390ea8eaad18305b9d86"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private Xvfb X11 and Openbox 1800x1000x24",
+    "font": "Product fallback at 24px",
+    "scale": "1",
+    "renderer": "Iced WGPU OpenGL software"
+  },
+  "configuration": {
+    "profile": "in-row-growth-v1 in the exact optimized private installed feature package",
+    "scope": "Native live primary and alternate source, orphan selector on each real DEC 1049 transition, separate clipboard scopes"
+  },
+  "inputs": {
+    "expected_alternate_hex": "e29c88efb88f59",
+    "expected_restored_primary_hex": "e29c8858",
+    "terminal_reports": "ESC[5;8R ESC[5;7R"
+  },
+  "command": "xvfb-run -a dbus-run-session -- /usr/bin/python3 -B run.py <exact installed Frost receipt> <new result directory>",
+  "expected": "Switching screens retires unfinished width continuations. Current alternate text grows to two cells and copies the exact selector. Returning to primary leaves its prior one-cell head and original copy bytes.",
+  "actual": "Actual foreground PTY switch bytes yielded the correct two distinct CPRs. The alternate row copied the exact plane plus VS16 and Y. The original narrow head returned at the same measured pixels and copied the exact plane and X with no late selector. The two unsuccessful calibration attempts are retained.",
+  "artifacts": [
+    {
+      "path": "evidence/p06-frost-2218-installed-alternate-width-2026-12-02.tar.gz",
+      "sha256": "ab972a1faa26c8ad04f959636f42ee22f1990c81f39ef03333f4e420ae39631b"
+    }
+  ]
+}

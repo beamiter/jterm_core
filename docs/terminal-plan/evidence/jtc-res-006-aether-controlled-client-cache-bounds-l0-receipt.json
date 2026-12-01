@@ -1,0 +1,36 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-006",
+  "execution_id": "JTC-RES-006.aether.50dfe536.controlled-caches",
+  "level": "L0",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "frontend": "aether",
+    "frontend_commit": "50dfe536327d33c139ca9aacdcfcf9190c0f7691",
+    "core_commit": "d918dcbea416f2df6d2c2c153a5d089ec0396039",
+    "lock_sha256": "812adcba93aba3090e7500d5749c5ebed1f4b55bf675e9c1143cda6b453757e7",
+    "harness_sha256": "9815e57d7f66eee12189b2dae26fe43042c918fada305b2a421dda0f8e93d701",
+    "binary_sha256": "93956de2e59480474a7b46571da1651180b1a050cdf32641ebec4ce6e478e068"
+  },
+  "environment": {
+    "platform": "Linux x86_64 component tests"
+  },
+  "configuration": {
+    "scope": "Controlled application-owned cache and allocation limits. Aether uses the exact JavaScript renderer modules in Node tests. Ember and Frost use previously identity-checked exact default test executables."
+  },
+  "inputs": {
+    "passed_tests": 83
+  },
+  "command": "node --test tests/raster-canvas-cache.test.js tests/frames-v4.test.js tests/frames.test.js",
+  "expected": "Current cache and rendering owners honor the covered byte, object or admission boundary and retire stale backing on the proved transitions.",
+  "actual": "83 actual component tests passed. Raster cache byte and entry pressure evicts least-recent backing and clears its canvas. Individually oversized backing is uncached. Canvas backing, frame text and resource admission caps reject or bound their diagnosed conditions.",
+  "artifacts": [
+    {
+      "path": "evidence/res006-native-client-cache-component-bounds-2026-12-02.tar.gz",
+      "sha256": "bf7c6986d2d44b511dfb806b34987d9233c673a1615d647b49c6abe1798a91c5"
+    }
+  ]
+}

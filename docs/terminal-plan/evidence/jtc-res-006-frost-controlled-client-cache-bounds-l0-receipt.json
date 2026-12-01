@@ -1,0 +1,36 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-006",
+  "execution_id": "JTC-RES-006.frost.68d8ae97.controlled-caches",
+  "level": "L0",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "frontend": "frost",
+    "frontend_commit": "68d8ae9770a019fedd67660f963ffacfab1943af",
+    "core_commit": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+    "lock_sha256": "e92c72da2886ccf5dc1370fc25e4aa50b10f6f4a0c3c8a22b21bacac2fe0268f",
+    "harness_sha256": "4c6945286fd04f081eb65ca5b3917574c91586c215c17cd228e1cd966a91d575",
+    "binary_sha256": "2c66247ec8ebd990fda53a874b3b6a266051e0bd3e7e8830b9e5ff4fc8c8b50e"
+  },
+  "environment": {
+    "platform": "Linux x86_64 component tests"
+  },
+  "configuration": {
+    "scope": "Controlled application-owned cache and allocation limits. Aether uses the exact JavaScript renderer modules in Node tests. Ember and Frost use previously identity-checked exact default test executables."
+  },
+  "inputs": {
+    "passed_tests": 17
+  },
+  "command": "Run the exact Frost default library executable with filter terminal::projection_budget --test-threads=1.",
+  "expected": "Current cache and rendering owners honor the covered byte, object or admission boundary and retire stale backing on the proved transitions.",
+  "actual": "17 actual component tests passed. Projected history metadata, source cloning, visible decode and transformed-frame work are capped independently. Cached estimates recheck the current source identity and limits, and large expansions reject before decoding or mapping.",
+  "artifacts": [
+    {
+      "path": "evidence/res006-native-client-cache-component-bounds-2026-12-02.tar.gz",
+      "sha256": "bf7c6986d2d44b511dfb806b34987d9233c673a1615d647b49c6abe1798a91c5"
+    }
+  ]
+}

@@ -2796,3 +2796,22 @@ The released Frost X11 test changed font size from 24 to 18
 during native B preedit. The drawn caret stayed within the
 predeclared one-pixel tolerance against its PTY marker.
 [Frost native font and drawing controls](evidence/in003-frost-native-font-change-2026-12-02.tar.gz)
+
+## Alternate-screen grapheme separation and component cache bounds
+
+The same installed Frost `0c36073` exercised an orphan VS16 on
+both real alternate transitions. The active alternate head grew
+to two cells and copied `✈️Y`. The old primary head returned at
+the same measured pixels and copied `✈X`. Only the two expected
+cursor reports reached the owned foreground PTY.
+[Native alternate-screen width and clipboard](evidence/jtc-uni-003-frost-2218-installed-alternate-width-l2-receipt.json)
+
+Exact Aether renderer components passed 83 tests for raster
+cache reuse and eviction, canvas dimensions and received
+frame budgets. The exact Ember and Frost default components
+passed six and 17 tests of owned cache, image admission and
+projection work bounds, respectively. The results cover the
+named component limits and their input and eviction controls.
+[Aether renderer cache](evidence/jtc-res-006-aether-controlled-client-cache-bounds-l0-receipt.json)
+[Ember cache and image admission](evidence/jtc-res-006-ember-controlled-client-cache-bounds-l0-receipt.json)
+[Frost projection work](evidence/jtc-res-006-frost-controlled-client-cache-bounds-l0-receipt.json)
