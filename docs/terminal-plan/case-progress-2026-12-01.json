@@ -238,9 +238,8 @@
         "L1",
         "L2"
       ],
-      "completion": "open",
-      "observed": "Exact Anvil and Forge Wayland binaries passed 160 literal key vectors across ten ordinary, shared-runtime and structured routes. The matrix covers real held-key repeats and releases, physical alternate key/text, screen-local stacks, bounded overflow and restoration to legacy input. Normal Wayland CI now runs these journeys. Published Anvil and Forge each passed sixteen literal negotiation, repeat/release, associated text, stack, screen and RIS vectors on X11. The X11 probe checked the physical Shift press and release in addition to the shifted printable key. Exact Frost then passed sixteen native vectors on both X11 and Wayland using the already documented retained alternate-screen context and legacy query-bit policy. Exact Aether passed all sixteen Hosted vectors through its native X11 WebKitGTK local Channel PTY. The same exact Aether binary passed all sixteen on Wayland with its virtual keyboard retained through queued delivery. The first immediate-disconnect fixture missed a release, and its traced rerun passed. Both original outcomes are preserved.",
-      "remaining": "Complete the remaining Ember native keyboard matrix and retain the declared profile boundaries across the native adapters.",
+      "completion": "complete",
+      "observed": "Exact Anvil and Forge Wayland binaries passed 160 literal key vectors across ten ordinary, shared-runtime and structured routes. The matrix covers real held-key repeats and releases, physical alternate key/text, screen-local stacks, bounded overflow and restoration to legacy input. Normal Wayland CI now runs these journeys. Published Anvil and Forge each passed sixteen literal negotiation, repeat/release, associated text, stack, screen and RIS vectors on X11. The X11 probe checked the physical Shift press and release in addition to the shifted printable key. Exact Frost then passed sixteen native vectors on both X11 and Wayland using the already documented retained alternate-screen context and legacy query-bit policy. Exact Aether passed all sixteen Hosted vectors through its native X11 WebKitGTK local Channel PTY. The same exact Aether binary passed all sixteen on Wayland with its virtual keyboard retained through queued delivery. The first immediate-disconnect fixture missed a release, and its traced rerun passed. Both original outcomes are preserved. Ember 6d40ce52 corrects the event-time Alt prefix and consumes only the printable text paired with an already encoded Kitty key. The exact released binary passed all 16 literal vectors on X11 and Wayland and 24 independent X11 PTY checks. The shared Rust 1.86 engine suite passed 500 tests.",
       "receipts": [
         "evidence/jtc-in-001-anvil-wayland-l2-receipt.json",
         "evidence/jtc-in-001-forge-wayland-l2-receipt.json",
@@ -249,7 +248,11 @@
         "evidence/jtc-in-001-frost-wayland-native-l2-receipt.json",
         "evidence/jtc-in-001-frost-x11-native-l2-receipt.json",
         "evidence/jtc-in-001-aether-x11-native-l2-receipt.json",
-        "evidence/jtc-in-001-aether-wayland-native-l2-receipt.json"
+        "evidence/jtc-in-001-aether-wayland-native-l2-receipt.json",
+        "evidence/jtc-in-001-current-engine-l0-receipt.json",
+        "evidence/jtc-in-001-ember-x11-pty-native-l1-receipt.json",
+        "evidence/jtc-in-001-ember-x11-native-l2-receipt.json",
+        "evidence/jtc-in-001-ember-wayland-native-l2-receipt.json"
       ]
     },
     {

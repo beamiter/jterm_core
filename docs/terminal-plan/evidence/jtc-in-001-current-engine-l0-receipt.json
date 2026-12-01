@@ -1,0 +1,38 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-001",
+  "execution_id": "JTC-IN-001.core.rust-1.86.dbca094e",
+  "level": "L0",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "dbca094e518a94befae21ae04e9154509294d5d2",
+    "binary_sha256": "96201d35901ed6e9dbdff870da8ce90a56fda08d222de11cdc9096f4702f9ad2",
+    "lock_sha256": "a5e2bb3609e75ff05b4145c5b127b4ca38a99e5cd46cc165340804a6a3e372ec",
+    "harness_sha256": "4380a503b719cf25e23192927cf4acb8420ca69c06c01bdbef1a7bc055bd3bcf"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Headless engine test",
+    "renderer": "Engine",
+    "font": "None",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "Independent engine library with its own checked-in lockfile."
+  },
+  "inputs": {
+    "fixture": "Keyboard negotiation, literal bytes, phase reporting, and retained mode stacks."
+  },
+  "command": "Replay the recorded command and exact sources in the evidence archive.",
+  "expected": "Verify the byte encoder, modifier and repeat events, alternate state and supported masks.",
+  "actual": "All 500 shared Rust 1.86 engine library tests passed.",
+  "artifacts": [
+    {
+      "path": "evidence/ember-keyboard-release-native-2026-12-01.tar.gz",
+      "sha256": "9a9892dc5c2ecb7c198d7dea9806771f96ae7f203d13218738c16dd34866d282"
+    }
+  ]
+}

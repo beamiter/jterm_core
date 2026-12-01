@@ -1,0 +1,40 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-001",
+  "execution_id": "JTC-IN-001.ember.x11-pty.6d40ce52",
+  "level": "L1",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "5e8ccc642516810c90622a7f793af10a5d0a3537",
+    "frontend": "ember",
+    "frontend_commit": "6d40ce52d69b0afa769d6a48998860096f1e8343",
+    "binary_sha256": "c78508696de83470fb9e443238cd551d50982ca602762086f8ab050464885438",
+    "lock_sha256": "b69755e7b69c7e2eb4ed50fb5f4a60a65dd5565d43e052cacfc78e9d8fbfd7b1",
+    "harness_sha256": "d8a37ae9a5a12c10dd0b2ac95c1c41c25eb0247b663d7ac6fdf0e62b8107f450"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private Xvfb X11 with isolated repaired Mesa",
+    "renderer": "Native Ember WGPU",
+    "font": "Product default monospace",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "Exact released Ember default scalar keyboard profile in its actual foreground PTY."
+  },
+  "inputs": {
+    "fixture": "Keyboard negotiation, literal bytes, phase reporting, and retained mode stacks."
+  },
+  "command": "Replay the recorded command and exact sources in the evidence archive.",
+  "expected": "Match the declared Ember profile and send each logical key or text outcome once.",
+  "actual": "All 24 exact foreground PTY byte checks passed. Rapid Alt returned ESC x in legacy mode and one CSI-u report in disambiguation mode.",
+  "artifacts": [
+    {
+      "path": "evidence/ember-keyboard-release-native-2026-12-01.tar.gz",
+      "sha256": "9a9892dc5c2ecb7c198d7dea9806771f96ae7f203d13218738c16dd34866d282"
+    }
+  ]
+}

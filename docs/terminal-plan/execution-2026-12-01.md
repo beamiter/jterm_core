@@ -1136,6 +1136,26 @@ device present for 250 ms after release. Both passing runs and the original
 failure retain their individual input and output records.
 [Aether Wayland receipt and original fixture outcomes](evidence/jtc-in-001-aether-wayland-native-l2-receipt.json)
 
+Rapid `Alt+x` on the original Ember build produced only `x` in legacy mode
+on both X11 and Wayland. The X11 disambiguation control produced one CSI-u
+report and an extra literal `x`. The fix uses the Alt state from the matched
+printable key event and consumes its paired text after CSI-u encoding. The
+component checks also exercised independent text after named keys and the
+explicit Meta-prefix policy.
+
+GitHub Git Data API advanced Ember `master` to `6d40ce52`. The exact
+release passed the 16-case native suites on X11 and Wayland plus 24
+independent X11 PTY byte checks. The X11 fixture used the isolated repaired
+Mesa runtime and the Wayland run used the system driver. The Linux archive
+reproduced byte-for-byte and passed clean install, upgrade and rollback
+with private configuration and state preserved. Its SHA-256 is
+`facad7b9564ea401d7890e47ab338bc13a4a79653f90b02a8d5870264543d054`.
+
+The independent Rust 1.86 engine library gate passed all 500 tests. The
+native byte checks and the five-product display results close JTC-IN-001.
+[Engine L0 receipt](evidence/jtc-in-001-current-engine-l0-receipt.json) [Ember PTY L1 receipt](evidence/jtc-in-001-ember-x11-pty-native-l1-receipt.json)
+[Ember X11 L2 receipt](evidence/jtc-in-001-ember-x11-native-l2-receipt.json) [Ember Wayland L2 receipt](evidence/jtc-in-001-ember-wayland-native-l2-receipt.json)
+
 ## Native GTK history resize and archive clear
 
 Published Anvil and Forge passed X11 history reflow from 106 to 79 and 105
