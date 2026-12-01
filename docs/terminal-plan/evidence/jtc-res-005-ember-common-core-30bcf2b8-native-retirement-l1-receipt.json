@@ -1,0 +1,45 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-005",
+  "execution_id": "JTC-RES-005.ember.30bcf2b8.native-peer-retirement",
+  "level": "L1",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+    "frontend": "ember",
+    "frontend_commit": "30bcf2b8d1298b54ce9a6737d2f9d278a5b0e729",
+    "lock_sha256": "bfbab45b4dab7513e32a3a6ce9ec08da7f09079260360b85ca204a2516a6d66f",
+    "harness_sha256": "9ae2aabfedd44718b7472a925664dad1cca73d3fa01209bc5928ae47bb2cdf78",
+    "binary_sha256": "552d7310c514dea763b55bb5c34150dce5cc9f5546c6d12e1290857294c03e80"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private X11 Xvfb 1600x1000x24",
+    "renderer": "egui WGPU GL software",
+    "font": "product monospace 20px",
+    "scale": "1.0"
+  },
+  "configuration": {
+    "scope": "Default optimized built binary and byte-identical fresh private installation, actual distinct Bash PTYs.",
+    "exit_fault_injection": "The independent real /proc delay control is carried by the d144c971 L1 receipt. These installed/native executions exercise ordinary peer exit."
+  },
+  "inputs": {
+    "operation": "close the actual sibling via shell exit and send the next command only after peer retirement and original terminal resize",
+    "terminal_geometry_columns_rows": [
+      72,
+      24
+    ]
+  },
+  "command": "Run native_combined_focus_ready.py with the optimized default build and fresh privately installed executable in separate X11 sessions.",
+  "expected": "Only the sibling retires. The original shell and pre-split geometry recover and accept the next command. Retained clipboard remains exact.",
+  "actual": "Both independent native paths reaped their sibling and restored the original PTY at 72×24. The next command went to the original shell and its retained marker copied exactly. Both optimized flavors and their deterministic private package lifecycles passed. Each rich renderer passed all six contraction controls.",
+  "artifacts": [
+    {
+      "path": "evidence/p08-ember-follow-up-release-validation-2026-12-01.tar.gz",
+      "sha256": "0789776d4339da178d69f878fa1d3c5987b3aa3b9d5bb62fa9e7189a2a3c5346"
+    }
+  ]
+}

@@ -2211,6 +2211,11 @@ Ember `d144c971` keeps one verified empty observation across
 callbacks and discards it on a nonempty scan or ownership error.
 The same delayed run completed on callback two and reaped exit
 code 7. Six focused adapter checks passed. The optimized
-`30bcf2b8` rebuild and installed exit gate remain separate.
+`30bcf2b8` default and opt-in builds, deterministic packages and
+private upgrade and rollback passed. Two independent native
+default sessions verified sibling retirement, original 72×24
+geometry and the next command on the original PTY. This closes
+JTC-RES-005 again with the delayed scan and full native evidence.
 [Failure receipt](evidence/jtc-res-005-ember-real-slow-scan-before-l1-receipt.json)
 [Repair receipt](evidence/jtc-res-005-ember-real-slow-scan-fixed-l1-receipt.json)
+[Installed follow-up receipt](evidence/jtc-res-005-ember-common-core-30bcf2b8-native-retirement-l1-receipt.json)

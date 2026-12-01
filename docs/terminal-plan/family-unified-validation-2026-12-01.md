@@ -62,10 +62,19 @@ The sealed fixture bytes are unchanged.
 
 The next source set preserves the Anvil, Forge and Aether commits
 above. Ember `30bcf2b8` includes the bounded drain retry repair.
+Its default and opt-in optimized builds reproduced their packages
+and passed the private install, upgrade and rollback checks. The
+built and freshly installed default executable both retired the
+sibling PTY, restored 72×24 on the original shell and returned the
+next command and retained clipboard to that shell. At the same
+commit, Glow and WGPU passed all six opt-in grapheme cases each.
+[Ember follow-up receipt](evidence/jtc-res-005-ember-common-core-30bcf2b8-native-retirement-l1-receipt.json)
+
 Frost `1d11bca0` preserves Escape release through the native X11
 composition path and accounts for either order of Escape release
 and empty preedit. Its 14 ownership and 19 native Enter component
-controls passed. The installed native gate for the new Frost
-source remains pending. The two Frost sealed replay gates still
-apply.
+controls passed. The exact debug binary passed the installed Fcitx
+immediate-Return test while Pinyin remained active. Its optimized
+builds and package validation remain pending. Both sealed replay
+gates still apply.
 [Verified follow-up source manifest](family-candidate-unified-follow-up-2026-12-01.json)
