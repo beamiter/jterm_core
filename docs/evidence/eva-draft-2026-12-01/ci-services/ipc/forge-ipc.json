@@ -1,0 +1,170 @@
+{
+  "schema": 1,
+  "scope": "Run the coordinator and real session host together with local provider fixtures.",
+  "passed": true,
+  "tests": 8,
+  "app": "forge",
+  "acceptance_layer": "shared_workspace_coordinator_contract",
+  "draft_command": "SaveEvaDraft",
+  "test_cases": [
+    "test_created_draft_recovers_after_host_loss_and_coordinator_restart",
+    "test_draft_queries_reject_other_project_origin_revision_and_operation",
+    "test_draft_recovers_when_gui_and_daemon_exit_before_created_receipt",
+    "test_duplicate_operation_rolls_back_registration_and_replays_read_only",
+    "test_exact_workspace_evidence_survives_gui_loss_until_workspace_crashes",
+    "test_real_validation_settles_the_same_handoff_after_review",
+    "test_worktree_without_persisted_draft_stays_unknown_after_crash",
+    "test_wrong_origin_revision_keeps_the_task_unknown"
+  ],
+  "failures": [],
+  "observations": [
+    {
+      "test": "test_created_draft_recovers_after_host_loss_and_coordinator_restart",
+      "app": "forge",
+      "namespace": "forge:/tmp/eva-ipc-contract-odfoj6f9/config/forge/config.toml",
+      "draft_command": "SaveEvaDraft",
+      "provider_requests_before_recovery": 1,
+      "provider_requests_after_recovery": 1,
+      "task_provider_starts": 0,
+      "expected_task_provider_starts": 0,
+      "checkpoints": [
+        {
+          "operation_state": "running",
+          "reports": 1,
+          "receipt": null,
+          "task_id": "c165ce7a-19dd-4ddc-bd8d-7e7a73d42f44",
+          "incarnation": "5fb41a4b-fb01-4f70-b2ed-01156d8e362c",
+          "sequence": 1,
+          "task_state": "created"
+        },
+        {
+          "operation_state": "running",
+          "reports": 1,
+          "receipt": null,
+          "task_id": "c165ce7a-19dd-4ddc-bd8d-7e7a73d42f44",
+          "incarnation": "5fb41a4b-fb01-4f70-b2ed-01156d8e362c",
+          "sequence": 1,
+          "task_state": "created"
+        },
+        {
+          "operation_state": "running",
+          "reports": 3,
+          "receipt": null,
+          "task_id": "c165ce7a-19dd-4ddc-bd8d-7e7a73d42f44",
+          "incarnation": "5fb41a4b-fb01-4f70-b2ed-01156d8e362c",
+          "sequence": 1,
+          "task_state": "created"
+        },
+        {
+          "operation_state": "running",
+          "reports": 4,
+          "receipt": null,
+          "task_id": "c165ce7a-19dd-4ddc-bd8d-7e7a73d42f44",
+          "incarnation": "5fb41a4b-fb01-4f70-b2ed-01156d8e362c",
+          "sequence": 1,
+          "task_state": "created"
+        },
+        {
+          "operation_state": "running",
+          "reports": 6,
+          "receipt": null,
+          "task_id": "c165ce7a-19dd-4ddc-bd8d-7e7a73d42f44",
+          "incarnation": "cc4b3ee6-88fc-40d9-acd0-9570fd248ca7",
+          "sequence": 2,
+          "task_state": "created"
+        }
+      ]
+    },
+    {
+      "test": "test_draft_queries_reject_other_project_origin_revision_and_operation",
+      "app": "forge",
+      "namespace": "forge:/tmp/eva-ipc-contract-hy5drpah/config/forge/config.toml",
+      "draft_command": "SaveEvaDraft",
+      "provider_requests_before_recovery": 1,
+      "provider_requests_after_recovery": 1,
+      "task_provider_starts": 0,
+      "expected_task_provider_starts": 0,
+      "checkpoints": []
+    },
+    {
+      "test": "test_draft_recovers_when_gui_and_daemon_exit_before_created_receipt",
+      "app": "forge",
+      "namespace": "forge:/tmp/eva-ipc-contract-ko_pzqsv/config/forge/config.toml",
+      "draft_command": "SaveEvaDraft",
+      "provider_requests_before_recovery": 1,
+      "provider_requests_after_recovery": 1,
+      "task_provider_starts": 0,
+      "expected_task_provider_starts": 0,
+      "checkpoints": []
+    },
+    {
+      "test": "test_duplicate_operation_rolls_back_registration_and_replays_read_only",
+      "app": "forge",
+      "namespace": "forge:/tmp/eva-ipc-contract-wvph4wzn/config/forge/config.toml",
+      "draft_command": "SaveEvaDraft",
+      "provider_requests_before_recovery": 1,
+      "provider_requests_after_recovery": 1,
+      "task_provider_starts": 0,
+      "expected_task_provider_starts": 0,
+      "checkpoints": [
+        {
+          "operation_state": "running",
+          "reports": 2,
+          "receipt": null,
+          "task_id": "978c4580-dca9-47fd-bbe6-242f069387c2",
+          "incarnation": "c10e3c19-5ea6-4972-9fbf-c679a96cd6c7",
+          "sequence": 2,
+          "task_state": "created"
+        }
+      ]
+    },
+    {
+      "test": "test_exact_workspace_evidence_survives_gui_loss_until_workspace_crashes",
+      "app": "forge",
+      "namespace": "forge:/tmp/eva-ipc-contract-68eov0p9/config/forge/config.toml",
+      "draft_command": "SaveEvaDraft",
+      "provider_requests_before_recovery": 1,
+      "provider_requests_after_recovery": 1,
+      "task_provider_starts": 1,
+      "expected_task_provider_starts": 1,
+      "checkpoints": []
+    },
+    {
+      "test": "test_real_validation_settles_the_same_handoff_after_review",
+      "app": "forge",
+      "namespace": "forge:/tmp/eva-ipc-contract-6shnynlt/config/forge/config.toml",
+      "draft_command": "SaveEvaDraft",
+      "provider_requests_before_recovery": 1,
+      "provider_requests_after_recovery": 1,
+      "task_provider_starts": 1,
+      "expected_task_provider_starts": 1,
+      "checkpoints": []
+    },
+    {
+      "test": "test_worktree_without_persisted_draft_stays_unknown_after_crash",
+      "app": "forge",
+      "namespace": "forge:/tmp/eva-ipc-contract-k5vd5337/config/forge/config.toml",
+      "draft_command": "SaveEvaDraft",
+      "provider_requests_before_recovery": 1,
+      "provider_requests_after_recovery": 1,
+      "task_provider_starts": 0,
+      "expected_task_provider_starts": 0,
+      "checkpoints": []
+    },
+    {
+      "test": "test_wrong_origin_revision_keeps_the_task_unknown",
+      "app": "forge",
+      "namespace": "forge:/tmp/eva-ipc-contract-yppe4kp_/config/forge/config.toml",
+      "draft_command": "SaveEvaDraft",
+      "provider_requests_before_recovery": 1,
+      "provider_requests_after_recovery": 1,
+      "task_provider_starts": 1,
+      "expected_task_provider_starts": 1,
+      "checkpoints": []
+    }
+  ],
+  "gui_processes": false,
+  "real_provider_requests": false,
+  "daemon_sha256": "2fef7976cb29a3387feab052a0040d422930f0c3d53f25afc36e816c347f48b2",
+  "workspace_sha256": "b30de1f29f5737c61431cfe444355a49dcce11cd71897fdec449956f86125ae0"
+}

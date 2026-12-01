@@ -1,6 +1,6 @@
 # 2026-12-01 五终端 Eva 草稿崩溃恢复验收
 
-**当前结论：验收工具和最小修复已完成，本地已复现并修复协调器的 Created 恢复缺陷；尚未取得五端完整运行通过的证据。** 本地环境拒绝创建 AF_UNIX socket，因此不能用本地单元测试替代真实服务或 GUI 崩溃结果。CI 结果区保留待补状态。
+**当前结论：验收工具和最小修复已完成；master CI 实际通过 22 项工具回归、3 项协调器恢复测试、3 项既有核心进程恢复测试，以及五端共享 IPC 的 40 项用例。** 协调器 Created 恢复缺陷已取得修复前失败、修复后通过的本地证据，并在真实服务进程中通过验证。五端适配层和真实 GUI 重启作业在本次记录时仍排队，完整原生验收尚未通过。本地环境拒绝创建 AF_UNIX socket；共享进程结果来自隔离 CI runner，原始证据见第 6 节。
 
 入口：[运行说明](../../tests/terminal-family/eva-draft/README.md) · [组件驱动与严格门禁](../../tests/terminal-family/eva-draft/run.py) · [原生重启驱动](../../tests/terminal-family/eva-draft/native.py) · [冻结输入](../../tests/terminal-family/eva-draft/inputs.json) · [CI 工作流](../../.github/workflows/eva-draft.yml)。
 
@@ -50,9 +50,9 @@ Anvil、Forge、Ember、Frost 的此次新增内容主要是现有 composer / ou
 
 | 层次 | 工具要求执行的内容 | 当前可声明的范围 |
 | --- | --- | --- |
-| 共享 IPC：五端各八项 | 真实协调器、Workspace、Unix socket、SQLite、临时 Git 项目和模拟提供方；按各端 namespace / 保存命令运行 | 目标矩阵为 **5 × 8**；尚不能写作“40 项通过”。宿主 peer 是合成的 |
-| 前端适配层 | 默认与 `eva-handoff-recovery` 两份实际 Cargo 图和具名测试；GTK 用私有显示运行 widget | pending、失败、迟到结果、重试和 Created outcome 的生产代码边界；不等于 GUI 进程崩溃 |
-| 原生重启 | 向真实 Workspace 预置草稿，在实际 GUI 选中它；验证 PID/XID/可执行文件，pidfd SIGKILL 后重开同一任务 | 真实 GUI 对已保存草稿的恢复；**不声明已覆盖五端实际创建 UI 内的每个崩溃窗口** |
+| 共享 IPC：五端各八项 | 真实协调器、Workspace、Unix socket、SQLite、临时 Git 项目和模拟提供方；按各端 namespace / 保存命令运行 | **40 / 40 已通过**，完整报告和日志已归档。宿主 peer 是合成的，没有启动 GUI |
+| 前端适配层 | 默认与 `eva-handoff-recovery` 两份实际 Cargo 图和具名测试；GTK 用私有显示运行 widget | 仍排队；目标是 pending、失败、迟到结果、重试和 Created outcome 的生产代码边界，尚无该层 CI 运行结论 |
+| 原生重启 | 向真实 Workspace 预置草稿，在实际 GUI 选中它；验证 PID/XID/可执行文件，pidfd SIGKILL 后重开同一任务 | 仍排队；目标是真实 GUI 对已保存草稿的恢复。**不声明已覆盖五端实际创建 UI 内的每个崩溃窗口** |
 
 四个 Rust 桌面使用 `SaveEvaDraft`，Aether 使用 `SaveNativeDraft` 并保留队列启动语义。默认构建不启用恢复 feature；默认变体只能证明其实际普通草稿行为，不能代表恢复变体。
 
@@ -76,16 +76,22 @@ Anvil、Forge、Ember、Frost 的此次新增内容主要是现有 composer / ou
 
 canary 用例运行的是真实本地子进程，不是实际模型提供方。所有测试使用隔离 profile 和合成数据；未使用真实 API key、未发送付费请求、未连接或修改当前桌面。
 
-## 6. CI 结果——待实际产物补录
+## 6. CI 实际结果与剩余范围
 
-**本节尚未登记通过。** 当前驱动对应 [run 46597941659](https://github.com/beamiter/jterm_core/actions/runs/46597941659)，记录时处于排队 / 等待执行状态。旧驱动的 [run 46595214501](https://github.com/beamiter/jterm_core/actions/runs/46595214501)不能替代当前驱动的证据。
+本节登记 master [run 46598414926](https://github.com/beamiter/jterm_core/actions/runs/46598414926)，运行 head 为 `a475612a880415b5baae9f568322fba8de21b228`，验收驱动内容来自 `6406edfe08261dbf94e5a5197188db378e091287`。inputs 作业 `142473218565` 和 services 作业 `142479764190` 均已成功。下表中排队状态是 services 完成后检查到的状态；不沿用旧 staging run 的结果。
 
-| 待补项目 | 当前状态 | 完成后必须登记 |
+| 项目 | 实际结果 | 原始证据 / 剩余要求 |
 | --- | --- | --- |
-| 三项既有核心进程恢复测试 | 未取得该 run 的运行结果 | 具名测试、退出码、实际二进制摘要 |
-| 五端各八项 IPC | 未取得该 run 的运行结果 | 五份完整报告、调用计数、原始日志 |
-| 五端默认 / 恢复适配层 | 未取得该 run 的运行结果 | 十份实际 feature 图、具名用例及日志 |
-| 五端真实 GUI SIGKILL / 重开 | 未取得该 run 的运行结果 | 构建收据、PID/XID、截图、持久化任务及提供方计数 |
-| 严格矩阵 | 未取得该 run 的运行结果 | `summarize --require-native --inputs …` 的退出码和完整引用产物 |
+| Inputs 与工具回归 | **22 / 22 通过**：20 项门禁、2 项 canary | [输入作业记录](../evidence/eva-draft-2026-12-01/ci-inputs.json)、[完整日志](../evidence/eva-draft-2026-12-01/ci-inputs.log)；不可作为产品恢复用例计数 |
+| 协调器恢复 reducer | **3 / 3 通过**，0 failed、0 ignored | [协调器单元日志](../evidence/eva-draft-2026-12-01/ci-services/services/coordinator-unit.log) |
+| 既有核心进程恢复测试 | **3 / 3 通过**，0 failed、0 ignored | [三份具名核心进程日志](../evidence/eva-draft-2026-12-01/ci-services/services/)；每次精确执行 1 项 |
+| 五端各八项共享 IPC | **40 / 40 通过**，0 failed、0 skipped | [IPC 汇总](../evidence/eva-draft-2026-12-01/ci-services/ipc/ipc.json)及[五份原始报告与日志](../evidence/eva-draft-2026-12-01/ci-services/ipc/) |
+| 五端默认 / 恢复适配层 | **排队，尚无运行结论** | 待十份实际 feature 图、具名用例及完整日志 |
+| 五端真实 GUI SIGKILL / 重开 | **排队，尚无运行结论** | 待构建收据、PID/XID、截图、持久化任务及提供方计数 |
+| 严格矩阵 | **等待后续层，尚未通过** | 待 `summarize --require-native --inputs …` 的退出码和完整引用产物 |
 
-补录时保留失败、跳过及构建阻断；不能只摘录成功子步骤。复现命令和依赖安装要求集中在[运行说明](../../tests/terminal-family/eva-draft/README.md)，本报告仅登记本次输入、实际结果与证据范围。
+services 的 [GitHub artifact `15463414142`](https://github.com/beamiter/jterm_core/actions/runs/46598414926/artifacts/15463414142) 已原样解压归档到 [ci-services](../evidence/eva-draft-2026-12-01/ci-services/)：15 个原始文件，共 53,590 字节。[外层 manifest](../evidence/eva-draft-2026-12-01/ci-services/manifest.json)记录 run / job / head / driver 身份、原始 ZIP SHA-256、逐文件摘要、实际用例数和计数器；原始报告未改写。归档后再次对五份 IPC 证据执行 `validate_ipc_report`，源码前后身份、冻结输入、driver、服务二进制、原始报告及日志哈希、八项具名成功记录均通过核验。
+
+40 个独立 IPC 用例各有一次初始模拟 Eva 请求，恢复前后计数均为 **1 → 1**。每端 5 个草稿用例的任务提供方启动均为 **0**；每端另外 3 个显式执行用例各启动 **1** 次，全部与预期相符。合计 25 个草稿用例没有启动任务提供方，15 个显式执行用例没有额外启动。Created 恢复检查点保留同一任务 ID、`created` 状态和空成功回执；Workspace 重启会更新 incarnation 和 sequence。
+
+这些结果证明冻结服务二进制在五端存储合约下的恢复行为，范围为**共享 IPC 和合成宿主 peer**。真实 GUI 进程尚未运行，Aether 前端 admission 修复及其余桌面 adapter 的实际测试仍待后续作业。后续补录保留失败、跳过及构建阻断；复现命令和依赖安装要求集中在[运行说明](../../tests/terminal-family/eva-draft/README.md)。

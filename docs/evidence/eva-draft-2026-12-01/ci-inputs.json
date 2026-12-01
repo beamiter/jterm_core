@@ -1,0 +1,11 @@
+{
+  "scope": "CI input and acceptance-harness regressions only; services/native not yet run",
+  "run_id": 46598414926,
+  "job_id": 142473218565,
+  "head": "a475612a880415b5baae9f568322fba8de21b228",
+  "driver_commit": "6406edfe08261dbf94e5a5197188db378e091287",
+  "tests_passed": 22,
+  "tests_failed": 0,
+  "log": "ci-inputs.log",
+  "sha256": "37796c334699d62e7d31e85a99dfdddbcc06ec1aa172dcdf9bf426d533587d82"
+}

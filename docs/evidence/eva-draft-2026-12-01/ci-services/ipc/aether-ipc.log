@@ -1,0 +1,14 @@
+{"argv": ["/usr/bin/python3", "/home/runner/work/jterm_core/jterm_core/family/jcompanion/tests/handoff_workspace_recovery.py", "--app", "aether", "--binary", "/home/runner/work/jterm_core/jterm_core/family/jcompanion/target/debug/jcompaniond", "--workspace-binary", "/home/runner/work/jterm_core/jterm_core/family/jterm_core/target/debug/jterm-sessiond", "--report", "/home/runner/work/jterm_core/jterm_core/evidence/ipc/aether-ipc.json"], "cwd": "/home/runner/work/jterm_core/jterm_core/family/jcompanion"}
+test_created_draft_recovers_after_host_loss_and_coordinator_restart (__main__.Recovery.test_created_draft_recovers_after_host_loss_and_coordinator_restart) ... ok
+test_draft_queries_reject_other_project_origin_revision_and_operation (__main__.Recovery.test_draft_queries_reject_other_project_origin_revision_and_operation) ... ok
+test_draft_recovers_when_gui_and_daemon_exit_before_created_receipt (__main__.Recovery.test_draft_recovers_when_gui_and_daemon_exit_before_created_receipt) ... ok
+test_duplicate_operation_rolls_back_registration_and_replays_read_only (__main__.Recovery.test_duplicate_operation_rolls_back_registration_and_replays_read_only) ... ok
+test_exact_workspace_evidence_survives_gui_loss_until_workspace_crashes (__main__.Recovery.test_exact_workspace_evidence_survives_gui_loss_until_workspace_crashes) ... ok
+test_real_validation_settles_the_same_handoff_after_review (__main__.Recovery.test_real_validation_settles_the_same_handoff_after_review) ... ok
+test_worktree_without_persisted_draft_stays_unknown_after_crash (__main__.Recovery.test_worktree_without_persisted_draft_stays_unknown_after_crash) ... ok
+test_wrong_origin_revision_keeps_the_task_unknown (__main__.Recovery.test_wrong_origin_revision_keeps_the_task_unknown) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 10.214s
+
+OK

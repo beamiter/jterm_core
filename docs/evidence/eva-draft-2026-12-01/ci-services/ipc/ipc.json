@@ -1,0 +1,196 @@
+{
+  "schema": "jterm-family-eva-draft/v1",
+  "kind": "ipc",
+  "sources": {
+    "anvil": {
+      "commit": "1200b406d44b871f44c2f2ade74cb68c203c1690",
+      "dirty": false,
+      "manifest_sha256": "4986f21fd79ae18eb19975ccceef538e74721e906fc91a60948487794cacc366",
+      "lock_sha256": "564aec6de2b14e6af1df0e912213b10f198b841cc6a532882671ab58b8c6d723",
+      "locked_core_sources": [
+        "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+      ]
+    },
+    "forge": {
+      "commit": "0635a86f6fac6b7180ec4759354ed3674e08a7d1",
+      "dirty": false,
+      "manifest_sha256": "806aae93a6273876eb25e8bc9d9f0939b04f27fa4d7c5f5ebd62daa10eab730d",
+      "lock_sha256": "f812c9663ff21763cb45b210f8ce9000d7d0a365caaba3fb628a741715fe3818",
+      "locked_core_sources": [
+        "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+      ]
+    },
+    "ember": {
+      "commit": "6be4a1d060a9c6be0697ea3c4048930b69635458",
+      "dirty": false,
+      "manifest_sha256": "71ed18580b27aa54f27f9ede85cbc752ddfae4f0e534ac97379d35a5659131f9",
+      "lock_sha256": "b69755e7b69c7e2eb4ed50fb5f4a60a65dd5565d43e052cacfc78e9d8fbfd7b1",
+      "locked_core_sources": [
+        "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+      ]
+    },
+    "frost": {
+      "commit": "6a82dbc9637d2874cab634d27d918411a96ac9fa",
+      "dirty": false,
+      "manifest_sha256": "24bb5c0b70be32201852cef06fa8a3932ba0184cfaf6e169d3fe0e472ccc6d7e",
+      "lock_sha256": "5ae7e2862d0a4d1e69e845de9f22990a117f004d8e27a4d67f0005cd272b1384",
+      "locked_core_sources": [
+        "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+      ]
+    },
+    "aether": {
+      "commit": "6bfef5ee42fb75491be0707766ad8abdf5817530",
+      "dirty": false,
+      "manifest_sha256": "15b61b8f84b4e3eff7082c2c7f38f34e2cd6152cc24048a3cb4466b0290caf54",
+      "lock_sha256": "bcd135f31511cb1118d7b012e71f4bb988628e278c62be4e4df9bac1f075b334",
+      "locked_core_sources": [
+        "git+https://github.com/beamiter/jterm_core?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+      ]
+    },
+    "jcompanion": {
+      "commit": "cbcfec5fc7f0e32feead69976daee8e7c25a236a",
+      "dirty": false,
+      "manifest_sha256": "360c3c75c4a359f175ebeb8b5795d0c3561bee1df6ce2d1020ef7b04e87374f1",
+      "lock_sha256": "f2cb8b75813d4838e1fb6ab78d38dcad38375e84b54b8f04f866f9f704be36af",
+      "locked_core_sources": []
+    },
+    "jterm_core": {
+      "commit": "64f58652f28c362b1d9da88ab01b56241f1a3b37",
+      "dirty": false,
+      "manifest_sha256": "e167cf1333d86203f4823b6432e9647e9e68890ca54e3ee7b103709948e76066",
+      "lock_sha256": "c9d760cd354c770a603242f56a16c1ced5cb6d5817096d74a1d1edb764982515",
+      "locked_core_sources": []
+    }
+  },
+  "scope": "real coordinator/sessiond processes; synthetic host peers; no GUI",
+  "driver_sha256": "00e2002be2bb4111d1d604f1fd832b69e0be1ca4487879bcb51a69801ff19ba5",
+  "hosts": {
+    "anvil": {
+      "execution": {
+        "exit_code": 0,
+        "error": null,
+        "seconds": 10.341,
+        "log": "anvil-ipc.log",
+        "sha256": "f3d73b7f21307d8dab8923ff65bab2c0a5244d0fe752e44bdad6cc069a9adac1"
+      },
+      "passed": true,
+      "report": "anvil-ipc.json",
+      "sha256": "7ca0261c371e5eacb78072d0ead6df8d4f43dc9e2061135c4229580321a236fe"
+    },
+    "forge": {
+      "execution": {
+        "exit_code": 0,
+        "error": null,
+        "seconds": 10.238,
+        "log": "forge-ipc.log",
+        "sha256": "f1d83b7304bdc9c31ddaa8f32cd25eead64006e96ccb243df10a71da752a9dcf"
+      },
+      "passed": true,
+      "report": "forge-ipc.json",
+      "sha256": "e43198dd265ce79c5000442239a517f891bec3563d22d9c0d94877af334dc46f"
+    },
+    "ember": {
+      "execution": {
+        "exit_code": 0,
+        "error": null,
+        "seconds": 10.238,
+        "log": "ember-ipc.log",
+        "sha256": "978cb74e4659d5cb3ebc640e6ffa07ede819e2c846cb10b2503bf641eb60c4e7"
+      },
+      "passed": true,
+      "report": "ember-ipc.json",
+      "sha256": "c446189f728b97813bddbeffbddd028bbf3976e627cdcac4dd9ae82060762014"
+    },
+    "frost": {
+      "execution": {
+        "exit_code": 0,
+        "error": null,
+        "seconds": 10.341,
+        "log": "frost-ipc.log",
+        "sha256": "72041b74094c459b87bfca64a2168683d464d9cfc95b3fe3b2768c885d57229d"
+      },
+      "passed": true,
+      "report": "frost-ipc.json",
+      "sha256": "e7a5e0e184f06712df83b820e92b459e27c92b5ae5039ab22bd0945933ed902b"
+    },
+    "aether": {
+      "execution": {
+        "exit_code": 0,
+        "error": null,
+        "seconds": 10.338,
+        "log": "aether-ipc.log",
+        "sha256": "dc23413462655c9362b5c6ebb7b71762d73ce3d8f786462d42f1d7a03a215594"
+      },
+      "passed": true,
+      "report": "aether-ipc.json",
+      "sha256": "05167a5918f215388ad469272d636ccfe7525a5a2184f04d15bb506aa6ea998e"
+    }
+  },
+  "passed": true,
+  "inputs_sha256": "6cb6ee463f09d1d9628951b2b445532bbacdbe2b50e05b302e51961279abb612",
+  "binary_sha256": {
+    "jcompaniond": "2fef7976cb29a3387feab052a0040d422930f0c3d53f25afc36e816c347f48b2",
+    "jterm-sessiond": "b30de1f29f5737c61431cfe444355a49dcce11cd71897fdec449956f86125ae0"
+  },
+  "sources_after": {
+    "anvil": {
+      "commit": "1200b406d44b871f44c2f2ade74cb68c203c1690",
+      "dirty": false,
+      "manifest_sha256": "4986f21fd79ae18eb19975ccceef538e74721e906fc91a60948487794cacc366",
+      "lock_sha256": "564aec6de2b14e6af1df0e912213b10f198b841cc6a532882671ab58b8c6d723",
+      "locked_core_sources": [
+        "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+      ]
+    },
+    "forge": {
+      "commit": "0635a86f6fac6b7180ec4759354ed3674e08a7d1",
+      "dirty": false,
+      "manifest_sha256": "806aae93a6273876eb25e8bc9d9f0939b04f27fa4d7c5f5ebd62daa10eab730d",
+      "lock_sha256": "f812c9663ff21763cb45b210f8ce9000d7d0a365caaba3fb628a741715fe3818",
+      "locked_core_sources": [
+        "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+      ]
+    },
+    "ember": {
+      "commit": "6be4a1d060a9c6be0697ea3c4048930b69635458",
+      "dirty": false,
+      "manifest_sha256": "71ed18580b27aa54f27f9ede85cbc752ddfae4f0e534ac97379d35a5659131f9",
+      "lock_sha256": "b69755e7b69c7e2eb4ed50fb5f4a60a65dd5565d43e052cacfc78e9d8fbfd7b1",
+      "locked_core_sources": [
+        "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+      ]
+    },
+    "frost": {
+      "commit": "6a82dbc9637d2874cab634d27d918411a96ac9fa",
+      "dirty": false,
+      "manifest_sha256": "24bb5c0b70be32201852cef06fa8a3932ba0184cfaf6e169d3fe0e472ccc6d7e",
+      "lock_sha256": "5ae7e2862d0a4d1e69e845de9f22990a117f004d8e27a4d67f0005cd272b1384",
+      "locked_core_sources": [
+        "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+      ]
+    },
+    "aether": {
+      "commit": "6bfef5ee42fb75491be0707766ad8abdf5817530",
+      "dirty": false,
+      "manifest_sha256": "15b61b8f84b4e3eff7082c2c7f38f34e2cd6152cc24048a3cb4466b0290caf54",
+      "lock_sha256": "bcd135f31511cb1118d7b012e71f4bb988628e278c62be4e4df9bac1f075b334",
+      "locked_core_sources": [
+        "git+https://github.com/beamiter/jterm_core?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+      ]
+    },
+    "jcompanion": {
+      "commit": "cbcfec5fc7f0e32feead69976daee8e7c25a236a",
+      "dirty": false,
+      "manifest_sha256": "360c3c75c4a359f175ebeb8b5795d0c3561bee1df6ce2d1020ef7b04e87374f1",
+      "lock_sha256": "f2cb8b75813d4838e1fb6ab78d38dcad38375e84b54b8f04f866f9f704be36af",
+      "locked_core_sources": []
+    },
+    "jterm_core": {
+      "commit": "64f58652f28c362b1d9da88ab01b56241f1a3b37",
+      "dirty": false,
+      "manifest_sha256": "e167cf1333d86203f4823b6432e9647e9e68890ca54e3ee7b103709948e76066",
+      "lock_sha256": "c9d760cd354c770a603242f56a16c1ced5cb6d5817096d74a1d1edb764982515",
+      "locked_core_sources": []
+    }
+  }
+}

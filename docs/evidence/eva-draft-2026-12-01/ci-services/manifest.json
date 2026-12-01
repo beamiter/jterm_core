@@ -1,0 +1,304 @@
+{
+  "schema": 1,
+  "scope": "Actual shared coordinator/workspace process recovery and five application storage contracts. Synthetic host peers; no GUI processes or real model provider requests. Adapter and native GUI acceptance are not included.",
+  "repository": "beamiter/jterm_core",
+  "run_id": 46598414926,
+  "run_url": "https://github.com/beamiter/jterm_core/actions/runs/46598414926",
+  "job_id": 142479764190,
+  "job_conclusion": "success",
+  "head": "a475612a880415b5baae9f568322fba8de21b228",
+  "driver_commit": "6406edfe08261dbf94e5a5197188db378e091287",
+  "driver_sha256": "00e2002be2bb4111d1d604f1fd832b69e0be1ca4487879bcb51a69801ff19ba5",
+  "inputs_sha256": "6cb6ee463f09d1d9628951b2b445532bbacdbe2b50e05b302e51961279abb612",
+  "artifact_id": 15463414142,
+  "artifact_url": "https://github.com/beamiter/jterm_core/actions/runs/46598414926/artifacts/15463414142",
+  "original_zip_sha256": "0da9a0011111c4d47bf6fe616429c51e4687697d66eb87c39687b62fd4c79d55",
+  "original_zip_bytes": 14291,
+  "copied_files": 15,
+  "copied_bytes": 53590,
+  "file_copy_verification": "All 15 extracted files retained their original relative paths and byte-for-byte SHA-256 values.",
+  "verification": "validate_ipc_report independently passed for all five apps against frozen inputs and the driver; raw-report, log, binary, input and driver digests, source-before/source-after equality, eight successful named cases, and provider counts validated. rust_result validated every service log.",
+  "counts": {
+    "coordinator_reducer_passed": 3,
+    "existing_core_process_passed": 3,
+    "shared_ipc_passed": 40,
+    "failed": 0,
+    "ignored_or_skipped": 0
+  },
+  "rust_results": [
+    {
+      "log": "services/coordinator-unit.log",
+      "tests_passed": 3,
+      "tests_failed": 0,
+      "tests_ignored": 0,
+      "named_tests": [
+        "handoff_recovery::tests::stale_workspace_probe_cannot_override_a_new_host_report",
+        "handoff_recovery::tests::unavailable_workspace_or_replaced_task_does_not_restore_a_draft",
+        "handoff_recovery::tests::created_evidence_restores_the_draft_on_either_side_of_the_receipt"
+      ]
+    },
+    {
+      "log": "services/eva_handoff_draft_recovers_only_the_exact_persisted_association.log",
+      "tests_passed": 1,
+      "tests_failed": 0,
+      "tests_ignored": 0,
+      "named_tests": [
+        "eva_handoff_draft_recovers_only_the_exact_persisted_association"
+      ]
+    },
+    {
+      "log": "services/native_terminal_eva_draft_requires_explicit_start_and_recovers_without_a_gui_receipt.log",
+      "tests_passed": 1,
+      "tests_failed": 0,
+      "tests_ignored": 0,
+      "named_tests": [
+        "native_terminal_eva_draft_requires_explicit_start_and_recovers_without_a_gui_receipt"
+      ]
+    },
+    {
+      "log": "services/saved_native_draft_survives_restart_and_launches_once_after_queue_admission.log",
+      "tests_passed": 1,
+      "tests_failed": 0,
+      "tests_ignored": 0,
+      "named_tests": [
+        "saved_native_draft_survives_restart_and_launches_once_after_queue_admission"
+      ]
+    }
+  ],
+  "provider_counter_scope": "Counters below are sums across eight independent test fixtures per app. Every individual coordinator mock count was 1 before recovery and 1 after recovery.",
+  "providers": {
+    "coordinator_requests_before_recovery": 40,
+    "coordinator_requests_after_recovery": 40,
+    "recovery_added_requests": 0,
+    "draft_cases": 25,
+    "draft_task_provider_starts": 0,
+    "explicit_execution_cases": 15,
+    "task_provider_starts_actual": 15,
+    "task_provider_starts_expected": 15,
+    "real_provider_requests": false
+  },
+  "applications": {
+    "anvil": {
+      "tests_passed": 8,
+      "tests_failed": 0,
+      "tests_skipped": 0,
+      "report": "ipc/anvil-ipc.json",
+      "log": "ipc/anvil-ipc.log",
+      "draft_command": "SaveEvaDraft",
+      "coordinator_requests_before_recovery": 8,
+      "coordinator_requests_after_recovery": 8,
+      "recovery_added_requests": 0,
+      "draft_cases": 5,
+      "draft_task_provider_starts": 0,
+      "explicit_execution_cases": 3,
+      "task_provider_starts_actual": 3,
+      "task_provider_starts_expected": 3
+    },
+    "forge": {
+      "tests_passed": 8,
+      "tests_failed": 0,
+      "tests_skipped": 0,
+      "report": "ipc/forge-ipc.json",
+      "log": "ipc/forge-ipc.log",
+      "draft_command": "SaveEvaDraft",
+      "coordinator_requests_before_recovery": 8,
+      "coordinator_requests_after_recovery": 8,
+      "recovery_added_requests": 0,
+      "draft_cases": 5,
+      "draft_task_provider_starts": 0,
+      "explicit_execution_cases": 3,
+      "task_provider_starts_actual": 3,
+      "task_provider_starts_expected": 3
+    },
+    "ember": {
+      "tests_passed": 8,
+      "tests_failed": 0,
+      "tests_skipped": 0,
+      "report": "ipc/ember-ipc.json",
+      "log": "ipc/ember-ipc.log",
+      "draft_command": "SaveEvaDraft",
+      "coordinator_requests_before_recovery": 8,
+      "coordinator_requests_after_recovery": 8,
+      "recovery_added_requests": 0,
+      "draft_cases": 5,
+      "draft_task_provider_starts": 0,
+      "explicit_execution_cases": 3,
+      "task_provider_starts_actual": 3,
+      "task_provider_starts_expected": 3
+    },
+    "frost": {
+      "tests_passed": 8,
+      "tests_failed": 0,
+      "tests_skipped": 0,
+      "report": "ipc/frost-ipc.json",
+      "log": "ipc/frost-ipc.log",
+      "draft_command": "SaveEvaDraft",
+      "coordinator_requests_before_recovery": 8,
+      "coordinator_requests_after_recovery": 8,
+      "recovery_added_requests": 0,
+      "draft_cases": 5,
+      "draft_task_provider_starts": 0,
+      "explicit_execution_cases": 3,
+      "task_provider_starts_actual": 3,
+      "task_provider_starts_expected": 3
+    },
+    "aether": {
+      "tests_passed": 8,
+      "tests_failed": 0,
+      "tests_skipped": 0,
+      "report": "ipc/aether-ipc.json",
+      "log": "ipc/aether-ipc.log",
+      "draft_command": "SaveNativeDraft",
+      "coordinator_requests_before_recovery": 8,
+      "coordinator_requests_after_recovery": 8,
+      "recovery_added_requests": 0,
+      "draft_cases": 5,
+      "draft_task_provider_starts": 0,
+      "explicit_execution_cases": 3,
+      "task_provider_starts_actual": 3,
+      "task_provider_starts_expected": 3
+    }
+  },
+  "binary_sha256": {
+    "jcompaniond": "2fef7976cb29a3387feab052a0040d422930f0c3d53f25afc36e816c347f48b2",
+    "jterm-sessiond": "b30de1f29f5737c61431cfe444355a49dcce11cd71897fdec449956f86125ae0"
+  },
+  "sources": {
+    "anvil": {
+      "commit": "1200b406d44b871f44c2f2ade74cb68c203c1690",
+      "dirty": false,
+      "manifest_sha256": "4986f21fd79ae18eb19975ccceef538e74721e906fc91a60948487794cacc366",
+      "lock_sha256": "564aec6de2b14e6af1df0e912213b10f198b841cc6a532882671ab58b8c6d723",
+      "locked_core_sources": [
+        "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+      ]
+    },
+    "forge": {
+      "commit": "0635a86f6fac6b7180ec4759354ed3674e08a7d1",
+      "dirty": false,
+      "manifest_sha256": "806aae93a6273876eb25e8bc9d9f0939b04f27fa4d7c5f5ebd62daa10eab730d",
+      "lock_sha256": "f812c9663ff21763cb45b210f8ce9000d7d0a365caaba3fb628a741715fe3818",
+      "locked_core_sources": [
+        "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+      ]
+    },
+    "ember": {
+      "commit": "6be4a1d060a9c6be0697ea3c4048930b69635458",
+      "dirty": false,
+      "manifest_sha256": "71ed18580b27aa54f27f9ede85cbc752ddfae4f0e534ac97379d35a5659131f9",
+      "lock_sha256": "b69755e7b69c7e2eb4ed50fb5f4a60a65dd5565d43e052cacfc78e9d8fbfd7b1",
+      "locked_core_sources": [
+        "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+      ]
+    },
+    "frost": {
+      "commit": "6a82dbc9637d2874cab634d27d918411a96ac9fa",
+      "dirty": false,
+      "manifest_sha256": "24bb5c0b70be32201852cef06fa8a3932ba0184cfaf6e169d3fe0e472ccc6d7e",
+      "lock_sha256": "5ae7e2862d0a4d1e69e845de9f22990a117f004d8e27a4d67f0005cd272b1384",
+      "locked_core_sources": [
+        "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+      ]
+    },
+    "aether": {
+      "commit": "6bfef5ee42fb75491be0707766ad8abdf5817530",
+      "dirty": false,
+      "manifest_sha256": "15b61b8f84b4e3eff7082c2c7f38f34e2cd6152cc24048a3cb4466b0290caf54",
+      "lock_sha256": "bcd135f31511cb1118d7b012e71f4bb988628e278c62be4e4df9bac1f075b334",
+      "locked_core_sources": [
+        "git+https://github.com/beamiter/jterm_core?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+      ]
+    },
+    "jcompanion": {
+      "commit": "cbcfec5fc7f0e32feead69976daee8e7c25a236a",
+      "dirty": false,
+      "manifest_sha256": "360c3c75c4a359f175ebeb8b5795d0c3561bee1df6ce2d1020ef7b04e87374f1",
+      "lock_sha256": "f2cb8b75813d4838e1fb6ab78d38dcad38375e84b54b8f04f866f9f704be36af",
+      "locked_core_sources": []
+    },
+    "jterm_core": {
+      "commit": "64f58652f28c362b1d9da88ab01b56241f1a3b37",
+      "dirty": false,
+      "manifest_sha256": "e167cf1333d86203f4823b6432e9647e9e68890ca54e3ee7b103709948e76066",
+      "lock_sha256": "c9d760cd354c770a603242f56a16c1ced5cb6d5817096d74a1d1edb764982515",
+      "locked_core_sources": []
+    }
+  },
+  "files": [
+    {
+      "path": "ipc/aether-ipc.json",
+      "bytes": 6109,
+      "sha256": "05167a5918f215388ad469272d636ccfe7525a5a2184f04d15bb506aa6ea998e"
+    },
+    {
+      "path": "ipc/aether-ipc.log",
+      "bytes": 1867,
+      "sha256": "dc23413462655c9362b5c6ebb7b71762d73ce3d8f786462d42f1d7a03a215594"
+    },
+    {
+      "path": "ipc/anvil-ipc.json",
+      "bytes": 6377,
+      "sha256": "7ca0261c371e5eacb78072d0ead6df8d4f43dc9e2061135c4229580321a236fe"
+    },
+    {
+      "path": "ipc/anvil-ipc.log",
+      "bytes": 1865,
+      "sha256": "f3d73b7f21307d8dab8923ff65bab2c0a5244d0fe752e44bdad6cc069a9adac1"
+    },
+    {
+      "path": "ipc/ember-ipc.json",
+      "bytes": 6377,
+      "sha256": "c446189f728b97813bddbeffbddd028bbf3976e627cdcac4dd9ae82060762014"
+    },
+    {
+      "path": "ipc/ember-ipc.log",
+      "bytes": 1865,
+      "sha256": "978cb74e4659d5cb3ebc640e6ffa07ede819e2c846cb10b2503bf641eb60c4e7"
+    },
+    {
+      "path": "ipc/forge-ipc.json",
+      "bytes": 6377,
+      "sha256": "e43198dd265ce79c5000442239a517f891bec3563d22d9c0d94877af334dc46f"
+    },
+    {
+      "path": "ipc/forge-ipc.log",
+      "bytes": 1865,
+      "sha256": "f1d83b7304bdc9c31ddaa8f32cd25eead64006e96ccb243df10a71da752a9dcf"
+    },
+    {
+      "path": "ipc/frost-ipc.json",
+      "bytes": 6377,
+      "sha256": "e7a5e0e184f06712df83b820e92b459e27c92b5ae5039ab22bd0945933ed902b"
+    },
+    {
+      "path": "ipc/frost-ipc.log",
+      "bytes": 1865,
+      "sha256": "72041b74094c459b87bfca64a2168683d464d9cfc95b3fe3b2768c885d57229d"
+    },
+    {
+      "path": "ipc/ipc.json",
+      "bytes": 8475,
+      "sha256": "7d7a796bb39ebec6771c2b40ef733a2696e7da85adc5c4c8df873c6bae95a09d"
+    },
+    {
+      "path": "services/coordinator-unit.log",
+      "bytes": 708,
+      "sha256": "497cb9db5d10ec8f781ed8f53017b85ead2bfeb4448c6abacf0af17eb7d4931a"
+    },
+    {
+      "path": "services/eva_handoff_draft_recovers_only_the_exact_persisted_association.log",
+      "bytes": 1204,
+      "sha256": "805b66d343830573140b25cf1c71afcad7ca6c0925b68ab3cb82f36a68e0382e"
+    },
+    {
+      "path": "services/native_terminal_eva_draft_requires_explicit_start_and_recovers_without_a_gui_receipt.log",
+      "bytes": 1134,
+      "sha256": "404142a5027f2ad26c4cde7999cb185a3571dbee82d0eedb35094dc14512f912"
+    },
+    {
+      "path": "services/saved_native_draft_survives_restart_and_launches_once_after_queue_admission.log",
+      "bytes": 1125,
+      "sha256": "441b3a8674f0991ffcb0103e886e8b774d358c200b4f58446461acd23203f1d7"
+    }
+  ]
+}
