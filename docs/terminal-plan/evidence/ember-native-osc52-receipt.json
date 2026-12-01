@@ -1,0 +1,41 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-001",
+  "execution_id": "JTC-RES-001.ember.X11.authorization-and-stale-read.d5fd8bb6",
+  "level": "L2",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "b7154e35ee5b35ee79d29e214ce9cc7e7d67617a",
+    "frontend": "ember",
+    "frontend_commit": "d5fd8bb6ddaf1e2f3f87d3912da46dd059b73948",
+    "lock_sha256": "09d0d5f0e099c61697815e1fc5b883c9cd383f89257a297bf01ebdf2a279a37c",
+    "harness_sha256": "cdbb206b541ac34eb50f0b1c92ed59ad360ba080563a47885de168f1becf5ace",
+    "binary_sha256": "f9caabb967ffe3676589fbee7c03b4eb9b462b3632ba593b997fbc8e6a732a59"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private Xvfb with Openbox",
+    "renderer": "egui wgpu software X11",
+    "font": "fixture-selected monospace",
+    "scale": "Xvfb default"
+  },
+  "configuration": {
+    "verification_scope": "six isolated runs with independent read/write authorization flags or an intentionally delayed selection owner"
+  },
+  "inputs": {
+    "clipboard": "synthetic Unicode with CJK and combining text",
+    "wire": "OSC 52 read and write commands; DSR for serial continuity"
+  },
+  "command": "python3.12 -B /tmp/jterm-p08-osc52/run-native-byte-stream.py (recorded fixture and six private X11 cases)",
+  "expected": "Apply read/write authorization separately. Deliver an authorized delayed reply in its originating PTY. Closing that PTY must leave an already-open peer uncontaminated.",
+  "actual": "Six exact d5fd8bb6 cases passed. The 1.2-second selection response arrived within the originating deadline. After closing the pending origin, the pre-existing peer received zero callback bytes and its subsequent CPR passed.",
+  "artifacts": [
+    {
+      "path": "evidence/ember-native-osc52-2026-12-01.tar.gz",
+      "sha256": "a724c1432b4ea6e910c367c1cc527f022291954d3107adf508a5c64933eeb358"
+    }
+  ]
+}

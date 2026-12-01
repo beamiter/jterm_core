@@ -94,13 +94,13 @@
       "levels": [
         "L0"
       ],
-      "completion": "open",
-      "observed": "Hosted and both bounded native scanner profiles passed independent malformed/valid UTF-8, C1, empty final feed and reset checks at b7154e35. The corrected production Frost binary reports column 2 after either native PTY write partition. All five published master revisions and their verified package transitions use that exact core.",
-      "remaining": "Retain literal Hosted expectations for overlong scalars and the reset or EOF after an unfinished UTF-8 scalar.",
+      "completion": "complete",
+      "observed": "Hosted and both bounded native scanner profiles passed handwritten valid and malformed UTF-8, raw and encoded C1, empty final feed and reset checks. The corrected Frost production PTY returns column 2 for a whole or partitioned interrupted prefix, and all five published master revisions and tested packages use that core.",
       "receipts": [
         "evidence/appendix-a-l0-2026-12-01/jtc-uni-001-ember-receipt.json",
         "evidence/appendix-a-l0-2026-12-01/jtc-uni-001-frostlegacy-receipt.json",
-        "evidence/appendix-a-l0-2026-12-01/jtc-uni-001-hosted-receipt.json"
+        "evidence/appendix-a-l0-2026-12-01/jtc-uni-001-hosted-receipt.json",
+        "evidence/appendix-a-l0-2026-12-01/jtc-uni-001-hosted-final-receipt.json"
       ]
     },
     {
@@ -228,8 +228,12 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "B683 engine bounded clipboard admission tests and the native Aether X11 default OSC 52 refusal fixture.",
-      "remaining": "Exercise enabled and pending authorization, revocation, quota and stale-session completion across the supported host policies."
+      "observed": "Aether X11 passed default OSC 52 refusal. Two exact Ember releases independently passed six native X11 authorization and delayed-selection cases, including close while a query is pending and no callback bytes in a pre-existing peer.",
+      "remaining": "Exercise native runtime authorization revocation and representative quotas. Verify independently replaced session identity and cover other supported host policies.",
+      "receipts": [
+        "evidence/aether-x11-default-osc52-receipt.json",
+        "evidence/ember-native-osc52-receipt.json"
+      ]
     },
     {
       "case_id": "JTC-RES-002",

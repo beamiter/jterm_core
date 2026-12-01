@@ -1,0 +1,36 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-UNI-001",
+  "execution_id": "JTC-UNI-001.Hosted.L0.287aadad",
+  "level": "L0",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "287aadadbac09379dc6daf9846f7317ff39aa731",
+    "lock_sha256": "a5e2bb3609e75ff05b4145c5b127b4ca38a99e5cd46cc165340804a6a3e372ec",
+    "harness_sha256": "09326863e0ed07bbbd54a01378612d75b75ed850e2ec10fa054087aa3e1199ff",
+    "binary_sha256": "7a0078446fb9c6e13480421d45052b06db0b064c56481cb26ca2e5815588230a"
+  },
+  "environment": {
+    "toolchain": "rustc 1.86.0 (05f9846f8 2025-03-31)",
+    "platform": "Linux x86_64"
+  },
+  "configuration": {
+    "verification_scope": "Hosted production engine. Engine source is byte-identical to the b7154e35 package pin."
+  },
+  "inputs": {
+    "fixture": "crates/jterm_engine/tests/appendix_a_stream.rs",
+    "partition": "all two-write splits and bytewise partial prefixes"
+  },
+  "command": "taskset -c 18-23 cargo +1.86.0 test --locked --test appendix_a_stream -- --nocapture",
+  "expected": "Independently predicted valid character widths, malformed scalar replacements, rendered C1 policy, an empty final feed without an extra glyph and reset followed by a fresh isolated continuation.",
+  "actual": "All six appendix-a stream tests and all three UNI-001 selectors passed with exact cells and replies.",
+  "artifacts": [
+    {
+      "path": "evidence/appendix-a-l0-2026-12-01/uni001-hosted-final.log.gz",
+      "sha256": "cbdecf758f52a584a6eece444f00399d0c09bca1ce9914829a77a3d58994e3f1"
+    }
+  ]
+}

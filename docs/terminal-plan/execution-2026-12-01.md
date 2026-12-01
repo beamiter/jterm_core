@@ -205,3 +205,21 @@ raw counts. GTK per-owner timing, GPU and shaping cache ledgers, and
 physical presentation still require evidence.
 
 Archive SHA-256 `b0978e94f20337d6b40d186877e173ce1558a1e6ff44d6a9d9b59d016118dffe`. [Full-duration Anvil process observations](evidence/anvil-window-resource-formal-2026-12-01.tar.gz)
+
+## UTF-8 and native Ember clipboard acceptance
+
+JTC-UNI-001 is complete at its prescribed L0 level. Hosted now has literal
+expectations for overlong and invalid scalars, encoded and raw C1, an empty
+final feed and a fresh isolated continuation after reset. Both bounded
+native parsers have independent vectors, and the exact Frost PTY wire
+regression passed. [Hosted UTF-8 completion receipt](evidence/appendix-a-l0-2026-12-01/jtc-uni-001-hosted-final-receipt.json)
+
+Six native OSC 52 probes passed independently on Ember 7de30d02 and d5fd8bb6.
+They cover four read/write flag combinations, a 1.2-second authorized
+selection delay and a close while the query is pending. The pre-existing
+peer received zero delayed bytes and continued processing CPR. The compact
+archive preserves raw wire results and separates these observations from
+the earlier replacement setup and overdue-value refusals. Quotas,
+revocation and the remaining host policies stay open.
+
+Archive SHA-256 `a724c1432b4ea6e910c367c1cc527f022291954d3107adf508a5c64933eeb358`. [Compact native clipboard evidence](evidence/ember-native-osc52-2026-12-01.tar.gz) [Exact current Ember receipt](evidence/ember-native-osc52-receipt.json)
