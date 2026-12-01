@@ -321,11 +321,13 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Wayland pane/session owner transfer in Anvil, Forge, Ember, Frost and Aether. Aether tested four output scales. Exact Aether preserved the original native local PTY and tab through a 100%→150%→100% software Wayland output move. Native caret geometry was valid and each preedit produced one exact commit. Exact Frost 2ca05b47 proved ordinary X11 Fcitx composition ownership across independent panes. Switching canceled the old candidate. B received a new Chinese commit and English b; the original PTY received only a after returning. During a real resize from 32×17 to 37×24, the active preedit caret kept its relative pixel position against the owned terminal marker.",
-      "remaining": "Complete cross-output and DPI/attachment generation coverage.",
+      "observed": "Wayland pane/session owner transfer in Anvil, Forge, Ember, Frost and Aether. Aether tested four output scales. Exact Aether preserved the original native local PTY and tab through a 100%→150%→100% software Wayland output move. Native caret geometry was valid and each preedit produced one exact commit. Exact Frost 2ca05b47 proved ordinary X11 Fcitx composition ownership across independent panes. Switching canceled the old candidate. B received a new Chinese commit and English b; the original PTY received only a after returning. During a real resize from 32×17 to 37×24, the active preedit caret kept its relative pixel position against the owned terminal marker. Released Anvil 72a5d325 and Forge 8731b844 each had three distinct real PTY owners. Fcitx5 produced an actual candidate and a fresh preedit in A. The native focus moved to B and the font metrics changed. Both products supplied a real GTK IME rectangle with zero device-pixel error against the independently located cursor, within the predeclared one-pixel tolerance. A deliberately delayed signal reached the connected original GTK commit handler while B was active and again after A retired and C started. All current PTY wires excluded the old text and fresh input reached B and C. Released Frost 0ad27dfe also changed font size from 24 to 18 during active B composition and maintained its native drawing proxy within one pixel.",
+      "remaining": "Complete the delayed production owner-callback and native backend-provided rectangle controls for the remaining non-GTK paths.",
       "receipts": [
         "evidence/jtc-in-003-aether-wayland-cross-output-l2-receipt.json",
-        "evidence/in003-frost-two-native-ime-panes-2026-12-01.tar.gz"
+        "evidence/in003-frost-two-native-ime-panes-2026-12-01.tar.gz",
+        "evidence/in003-gtk-held-native-callback-2026-12-02.tar.gz",
+        "evidence/in003-frost-native-font-change-2026-12-02.tar.gz"
       ]
     },
     {
@@ -335,11 +337,13 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "GTK Wayland pointer selection/copy and Aether drag recovery over Channel and polling. Published shared core f9594dbe inverts the native GTK affine transform in double precision. The GTK view passed 57 serial non-display component tests, covering integer pixel boundaries, true fractional positions, scaled clipping, shear and rotation. A separately built Anvil 752114af on shared core d918dcbe used the same view source and passed 17 installed native pointer controls each with and without the observer. The exact absolute SGR Y coordinate corrected from 22 to 23 both before and after resizing. The negative and correction bytes are retained.",
-      "remaining": "Finish exact Forge and current GTK product release repins, additional non-GTK modifiers, wide-cell hit tests, and stale geometry cases.",
+      "observed": "GTK Wayland pointer selection/copy and Aether drag recovery over Channel and polling. Published shared core f9594dbe inverts the native GTK affine transform in double precision. The GTK view passed 57 serial non-display component tests, covering integer pixel boundaries, true fractional positions, scaled clipping, shear and rotation. A separately built Anvil 752114af on shared core d918dcbe used the same view source and passed 17 installed native pointer controls each with and without the observer. The exact absolute SGR Y coordinate corrected from 22 to 23 both before and after resizing. The negative and correction bytes are retained. The same core view reached released Anvil 72a5d325 and Forge 8731b844. The exact installed executables passed all 17 observed native controls each, including both exact absolute pixel checks before and after actual resize. Both packages reproduced and passed install, upgrade and rollback. Exact default Frost 065890b5 kept a real held native selection and extended it on the original PTY while 12 new rows were admitted and acknowledged. Native PRIMARY and CLIPBOARD each returned the literal row text.",
+      "remaining": "Complete the remaining non-GTK modifier, protocol and stale geometry controls.",
       "receipts": [
         "evidence/in004-gtk-native-affine-pointer-components-2026-12-02.log.gz",
-        "evidence/jtc-in-004-anvil-affine-f64-native-correction-l2-receipt.json"
+        "evidence/jtc-in-004-anvil-affine-f64-native-correction-l2-receipt.json",
+        "evidence/in004-native-gtk-affine-release-2026-12-02.tar.gz",
+        "evidence/in004-frost-native-held-drag-2026-12-02.tar.gz"
       ]
     },
     {
