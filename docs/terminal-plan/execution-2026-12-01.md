@@ -1575,3 +1575,66 @@ Debian package reproduced and passed private installation, upgrade,
 workspace rollback, and terminfo verification. Its SHA-256 is
 `ed766cc543907c2da162a57e6e591029ca5c9a56352c157eb8789129b95a0834`.
 [Live native split, eviction and package evidence](evidence/jtc-hist-003-aether-parked-history-native-l2-receipt.json)
+
+## GTK reading position during foreground output
+
+Exact Anvil `c2f42321` and Forge `30cbeba1` kept row 217 at the top of
+the native view while the original raw PTY appended, the window resized,
+and an independent native split acquired focus and returned it. Each
+PTY output stage carried a DSR barrier. Output through line 3,200
+evicted the original anchor and moved the reading view to surviving
+history. Shift+End returned to the live output. The fixture preserves
+the earlier readiness and pointer-focus diagnostics.
+[Anvil reading receipt](evidence/jtc-hist-003-anvil-native-supplement-l2-receipt.json) [Forge reading receipt](evidence/jtc-hist-003-forge-native-supplement-l2-receipt.json)
+
+## Frost native OSC 52 policy controls
+
+Exact Frost `d4a13038` passed 20 controls with an isolated X11 clipboard
+and four independently configured read and write combinations. The
+write-only arm admitted the valid write and returned an empty read.
+The read-only arm returned the literal current UTF-8 and left the
+clipboard owner unchanged on the write attempt. Invalid base64 and a
+102,401-byte decoded write left the expected clipboard intact in every
+arm. Each operation reached the reader's DSR barrier.
+[Frost native clipboard policy receipt](evidence/jtc-res-001-frost-native-supplement-l2-receipt.json)
+
+## Ember native image cancellation and batch visibility
+
+Exact Ember `6d94e2ab` passed all 14 controls using the visible native
+X11 image region and literal foreground PTY replies. CAN prevented an
+unfinished image's late continuation from creating an image. Invalid
+same-ID bytes left the previous image in place. A synchronized batch kept
+the old pixels byte-for-byte, including after a subsequent invalid
+replacement. The explicit end released the new pixels. Deletion
+cleared the image and a new placement for the deleted ID was rejected.
+[Native Ember fixture, pixel comparisons and literal wire results](evidence/ember-native-image-cancellation-2026-12-01.tar.gz)
+
+## Frost retained-image release
+
+Frost `199c64a5` passed five exact optimized native groups, three in
+the default build and two in the `image-budget-probe` build. The
+default path passed upload cancellation, invalid replacement,
+synchronized visibility, watchdog release and the 100-ID eviction
+sequence. An old observer still displayed its admitted image while
+the live decoded store moved on. The explicit diagnostic build
+held the old and current full-size fixture frames under a 32 KiB
+ownership budget, refused the third, and rendered it after release
+without another PTY write. Three successive 16 KiB frames also
+published without an extra old owner.
+
+The production policy allows 256 MiB for a frame's crops and 512 MiB
+for all shared RGBA handle owners. The earlier v8 debug constructor
+used 256 MiB total and 128 MiB per frame. Both v8 reduced-budget
+measurements used the stated 32 and 16 KiB settings. The package's
+default build uses the fixed production budget. The reduced-budget
+and ownership trace controls are available in the separate build
+feature.
+
+The exact source passed the independent loaded Iced Handle, loader
+and Notify tests in both modes. The loader shared the pixel pointer.
+The last owner released the charge, woke a blocked publisher once,
+and left the idle wait pending. The default Linux archive was
+reproduced from a second private installer tree and passed upgrade
+and rollback. Its SHA-256 is
+`2c285893c9876185ab5852ecba3526f592dadd6a7da9f66764b316673d138db6`.
+[Native rendering and Iced ownership evidence](evidence/jtc-res-003-frost-native-retained-image-l2-receipt.json)

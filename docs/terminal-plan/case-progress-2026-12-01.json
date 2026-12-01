@@ -223,10 +223,12 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "E05 eviction/anchor checks through one million input lines and Aether retained history selection. Exact Aether master 934f8b42 retained READ-0863 after append, archive advance, projected resize, and switching between real split panes. Same-layout Alt rectangle selection restored exact bytes and the inactive sibling exposed no selection from the other pane. An eviction while inactive yielded the visible expired-source status on return.",
-      "remaining": "Complete native continuous output, archive eviction, resize, split-pane reading, and explicit live-return vectors for Anvil, Forge, Ember and Frost.",
+      "observed": "E05 eviction/anchor checks through one million input lines and Aether retained history selection. Exact Aether master 934f8b42 retained READ-0863 after append, archive advance, projected resize, and switching between real split panes. Same-layout Alt rectangle selection restored exact bytes and the inactive sibling exposed no selection from the other pane. An eviction while inactive yielded the visible expired-source status on return. Exact Anvil c2f42321 and Forge 30cbeba1 each kept top row 217 through append, native resize, sibling focus and return. Both advanced to surviving history after eviction and returned to the real READ-3200 output. This GTK probe covered the viewport anchor.",
+      "remaining": "Complete native reading and selection variants for Ember and Frost and retain the explicit selection witness during continuous GTK eviction.",
       "receipts": [
-        "evidence/jtc-hist-003-aether-parked-history-native-l2-receipt.json"
+        "evidence/jtc-hist-003-aether-parked-history-native-l2-receipt.json",
+        "evidence/jtc-hist-003-anvil-native-supplement-l2-receipt.json",
+        "evidence/jtc-hist-003-forge-native-supplement-l2-receipt.json"
       ]
     },
     {
@@ -325,7 +327,7 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Aether X11 passed default refusal and Ember X11 passed six delayed-selection and authorization cases. Exact rebuilt Anvil and Forge fixed the initial write and empty reply gaps. Each verified 18 initial Wayland controls and 33 same-process controls covering live revoke and grant, detach denial, and two reattachments. All controls verified exact PTY replies and private clipboard bytes. Exact Anvil and Forge also passed 90 private X11 controls with real native settings toggles, persisted config and two separate raw PTYs. Both released remap repairs expose all four actual accessibility transitions, including second-detach generation 4; 66 strict controls passed.",
+      "observed": "Aether X11 passed default refusal and Ember X11 passed six delayed-selection and authorization cases. Exact rebuilt Anvil and Forge fixed the initial write and empty reply gaps. Each verified 18 initial Wayland controls and 33 same-process controls covering live revoke and grant, detach denial, and two reattachments. All controls verified exact PTY replies and private clipboard bytes. Exact Anvil and Forge also passed 90 private X11 controls with real native settings toggles, persisted config and two separate raw PTYs. Both released remap repairs expose all four actual accessibility transitions, including second-detach generation 4; 66 strict controls passed. Exact Frost d4a13038 passed 20 native OSC52 read/write policy vectors across four separately configured X11 sessions. All modes preserved the appropriate clipboard for malformed and oversized commands.",
       "remaining": "Complete remaining adapter confirmation and asynchronous timeout/reconnect journeys. Fresh Wayland input serial is still required after private external clipboard replacement.",
       "receipts": [
         "evidence/aether-x11-default-osc52-receipt.json",
@@ -337,7 +339,8 @@
         "evidence/jtc-res-001-anvil-native-osc52-x11-l2-receipt.json",
         "evidence/jtc-res-001-forge-native-osc52-x11-l2-receipt.json",
         "evidence/jtc-res-001-anvil-native-remap-ticket-l2-receipt.json",
-        "evidence/jtc-res-001-forge-native-remap-ticket-l2-receipt.json"
+        "evidence/jtc-res-001-forge-native-remap-ticket-l2-receipt.json",
+        "evidence/jtc-res-001-frost-native-supplement-l2-receipt.json"
       ]
     },
     {
@@ -368,8 +371,11 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Aether native raw and PNG graphics, separate history image reflow and GTK component retention checks. The exact Frost 5e50 baseline passed 19 native upload, cancellation, rejection and slot controls. Its synchronized same-ID replacement removed published A pixels before release. An isolated debug prototype passed the five native groups, including unchanged A pixels through hold and failed replacement, watchdog release, decoded-ID eviction while a rendered frame still held A, and blocked/recovered publishing with coherent old text and image. Typed tests verified shared Iced image-buffer ownership through the final release and one wake for a blocked publisher. Exact Aether b61bb893 passed 13 and 14 real visible-canvas and PTY reply vectors in two independent local Channel sequences. Cancelled partial upload left A intact, same-ID invalid data preserved the admitted image, and the synchronized replacement kept A until release even with a later bad replacement in the same batch.",
-      "remaining": "Run the production-gated Frost build with its exact default and independent reduced-budget control. Repeat relevant upload, old-frame retention and failed replacement vectors on the other enabled consumers."
+      "observed": "Aether native raw and PNG graphics, separate history image reflow and GTK component retention checks. The exact Frost 5e50 baseline passed 19 native upload, cancellation, rejection and slot controls. Its synchronized same-ID replacement removed published A pixels before release. An isolated debug prototype passed the five native groups, including unchanged A pixels through hold and failed replacement, watchdog release, decoded-ID eviction while a rendered frame still held A, and blocked/recovered publishing with coherent old text and image. Typed tests verified shared Iced image-buffer ownership through the final release and one wake for a blocked publisher. Exact Aether b61bb893 passed 13 and 14 real visible-canvas and PTY reply vectors in two independent local Channel sequences. Cancelled partial upload left A intact, same-ID invalid data preserved the admitted image, and the synchronized replacement kept A until release even with a later bad replacement in the same batch. Exact Ember 6d94e2ab passed 14 visible X11 image and raw reply vectors. Partial CAN, invalid same-ID payloads, synchronized batch visibility, and deletion matched the fixed expectations. Exact Frost master 199c64a5 passed all five optimized native groups with separately built default and diagnostic modes. The exact typed tests verified loaded buffer sharing, final charge release, wake of a blocked publisher, and absence of an idle wake loop.",
+      "remaining": "Complete the required native graphics matrices in the enabled GTK presentation routes and add old-frame owner and budget evidence for the remaining frontends.",
+      "receipts": [
+        "evidence/jtc-res-003-frost-native-retained-image-l2-receipt.json"
+      ]
     },
     {
       "case_id": "JTC-RES-004",

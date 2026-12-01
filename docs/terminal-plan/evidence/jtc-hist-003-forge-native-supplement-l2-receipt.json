@@ -1,0 +1,45 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-HIST-003",
+  "execution_id": "JTC-HIST-003.forge.X11.supplement.30cbeba1",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "5f6818596c9e7912e567929bc02a79e639b13276",
+    "frontend": "forge",
+    "frontend_commit": "30cbeba1f50956169d5584b88b612bdcd777bf43",
+    "lock_sha256": "f7fdc2944285feb86daf4c3149ae6a27b952916e00c37e562c00f902fb161dca",
+    "binary_sha256": "f9af09b70c2187c67a9156a4319497e8b5f177ba5fca926ac0bd26fe545ff762",
+    "harness_sha256": "96fd648efc0e0afab7d101d13f38b7022b1c79f00eaa10d97ac6a49f7131e39d"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private native X11 Xvfb",
+    "font": "Fixture monospace",
+    "scale": "1",
+    "renderer": "GTK TextView and accessibility in the isolated X11 runtime"
+  },
+  "configuration": {
+    "scope": "The ordinary common-runtime pane and a real sibling PTY with actual split and Ctrl+Alt directional focus."
+  },
+  "inputs": {
+    "lines": 3200,
+    "archive_lines": 1500,
+    "resize_pixels": [
+      1110,
+      820
+    ]
+  },
+  "command": "Run the archived native script with the recorded exact product receipt under a fresh private X11 display.",
+  "expected": "A retained native reading row remains stable through output, resize and sibling focus. After eviction, the view advances to surviving history and Shift+End returns to current output.",
+  "actual": "Observed original top row 217 throughout the active append, native resize, sibling focus, and focus return. After eviction the old row was gone, and the foreground shell reached READ-3200 with Shift+End. Each output phase collected a real DSR.",
+  "artifacts": [
+    {
+      "path": "evidence/gtk-native-history-reading-split-2026-12-01.tar.gz",
+      "sha256": "5e17196688672eb7ec07efa9fc32765dd9546d6c5dd200fb569ac51642f715f7"
+    }
+  ]
+}

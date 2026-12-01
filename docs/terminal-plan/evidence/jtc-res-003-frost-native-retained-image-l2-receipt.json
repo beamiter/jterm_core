@@ -1,0 +1,49 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-003",
+  "execution_id": "JTC-RES-003.frost.X11.retained-image.199c64a5",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "e10a7c5638cc00feea76695a6cc6d891760c1864",
+    "frontend": "frost",
+    "frontend_commit": "199c64a5c469c3daac67a2d2fe9b3dec2f82e05b",
+    "lock_sha256": "089c88977683fcb8580076e041a424a1b020a023c12c497b37c244d3fb4dba74",
+    "binary_sha256": "d854b5cd5cc050e9ed9c88ff0731a7ad42f92f6d6b64de1c35f8fc4d9cf96096",
+    "harness_sha256": "1c824856bcc89dc8c2d975076c9be4554a102f3d111805340efec6ab9029e8ab"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private native X11 Xvfb and Openbox",
+    "font": "Fixture monospace",
+    "scale": "1",
+    "renderer": "Frost native Iced and pinned software Vulkan"
+  },
+  "configuration": {
+    "scope": "Three default optimized trials and two independently built diagnostic optimized trials, with separate typed ownership tests.",
+    "feature_binary_sha256": "1221b147023565bdb2a3d60faeff9ce4578c644313178e8cadac246c5697d577"
+  },
+  "inputs": {
+    "decoded_store_id_limit": 100,
+    "default_current_frame_crop_limit": 268435456,
+    "default_shared_rgba_owner_limit": 536870912,
+    "feature_frame_bytes": 16384,
+    "feature_owner_bytes": 32768
+  },
+  "command": "Run the sealed exact-native-gate.py once per mode with independently constructed exact build receipts and isolated output directories.",
+  "expected": "Cancel and invalid replacement preserve the admitted image. Synchronization keeps the matching old frame. Owners hold shared pixels until final release, and a blocked publisher wakes once when capacity becomes available.",
+  "actual": "All five native groups passed. A held observer plus the current frame filled the configured reduced budget, refused the next frame, and then released capacity for it without more PTY output. The default matrix also covered the watchdog and decoded-ID eviction. Exact typed tests confirmed shared Iced storage and final release.",
+  "artifacts": [
+    {
+      "path": "evidence/frost-native-retained-image-release-2026-12-01.tar.gz",
+      "sha256": "6c9c469e0f6f7ca3bd3b491846ede52267d0b4850a58a020788232eb6e4add09"
+    },
+    {
+      "path": "evidence/frost-typed-image-ownership-release-2026-12-01.tar.gz",
+      "sha256": "48f26ce40df71eed0d319321fb3f4c445cbe15659d83e368550fc0757481f2fd"
+    }
+  ]
+}

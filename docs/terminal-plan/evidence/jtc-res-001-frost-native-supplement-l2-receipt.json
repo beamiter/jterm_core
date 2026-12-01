@@ -1,0 +1,42 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-001",
+  "execution_id": "JTC-RES-001.frost.X11.supplement.d4a13038",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "e10a7c5638cc00feea76695a6cc6d891760c1864",
+    "frontend": "frost",
+    "frontend_commit": "d4a1303811bd461a3988fe0af0a604d1e0ee2fb1",
+    "lock_sha256": "089c88977683fcb8580076e041a424a1b020a023c12c497b37c244d3fb4dba74",
+    "binary_sha256": "03a062c736b4e6cc7189b36b55071b7f8330f5a013e8f15a93be88d1cc0e280d",
+    "harness_sha256": "3fa7d84961b457092dce0a39e1eadd4cc1fa83cd96be6642c58ae4d81ffb2fa3"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private native X11 Xvfb",
+    "font": "Fixture monospace",
+    "scale": "1",
+    "renderer": "Native Frost Block workspace and isolated software Vulkan runtime"
+  },
+  "configuration": {
+    "scope": "Four independently started exact native sessions with isolated X11 clipboard owner and private configuration."
+  },
+  "inputs": {
+    "read_write_policy_combinations": 4,
+    "vectors_per_combination": 5,
+    "oversized_decoded_bytes": 102401
+  },
+  "command": "Run the archived native script with the recorded exact product receipt under a fresh private X11 display.",
+  "expected": "Read and write policies are independent. Read replies match the admitted native clipboard or the empty refusal. Invalid base64 and oversized decoded text preserve clipboard contents.",
+  "actual": "All twenty vectors matched, including the empty read in the write-only arm, untouched host clipboard in the read-only arm, exact UTF-8 in the read-enabled arms, and valid DSR responses for each operation.",
+  "artifacts": [
+    {
+      "path": "evidence/frost-native-osc52-policy-2026-12-01.tar.gz",
+      "sha256": "bf774999cda5e04546fc0933835a6cf4edd47935f1a3157d8c4ff49ae5370848"
+    }
+  ]
+}
