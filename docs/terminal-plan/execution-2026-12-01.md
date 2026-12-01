@@ -58,3 +58,15 @@ E05 ran 10 process trials and 3,000 history operations over 10,000, 100,000 and 
 E07 ran 10 process trials and 35,000 operations across parser/grid, frame capture and exact copy for seven public Unicode corpora. Rendering, font shaping and IME keep separate scopes.
 
 - [E05 and E07 raw samples, build identities and driver](evidence/history-unicode-trials-2026-12-01.tar.gz). SHA-256 `9f4b996a2e1fc47048ddccaf26639bd5f236989127b694705c0b5b4f5ded8099`.
+
+## Paired frame comparison
+
+The E06 baseline and candidate snapshots share identical benchmark source and toolchain. Ten alternating pairs completed on the shared host. At 120×40, median per-trial frame capture p50 moved from 87 to 88 ns for queries, 141.5 to 139.5 ns for cursors, 806.5 to 803.75 ns for one-row updates, 668.75 to 646.5 ns for full scroll and 922.5 to 736.5 ns for region scroll. Alternate-screen capture moved from 3,629.75 to 3,925.5 ns. Rendered pixel and display receipts are tracked separately.
+
+Archive SHA-256 `1048d674f875fb04383589b41db6f2393f24458c4b0150cd04f062918241d2e9`. [Raw observations, harness and build identities](evidence/frame-comparison-2026-12-01.tar.gz)
+
+## Resource observation and continuation
+
+A real 16-session E08 soak emitted raw data across 1,800 seconds. The final probe snapshot returned to two threads and four file descriptors, with frame, history and input charges released. The detached probe completed writing the observation after its outer runner received SIGTERM. The original exit status remains unavailable. The independent soak and remaining formal rounds are collecting under a new observed driver. The resumed rounds reuse the exact binary and independently validate the two initial successful rounds.
+
+Archive SHA-256 `95dd5bb41012f8b732cd81cdd46f2f8eb89321384a0f413d4257e67eb742a869`. [Raw observations, harness and build identities](evidence/runtime-soak-raw-2026-12-01.tar.gz)

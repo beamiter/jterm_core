@@ -1,0 +1,306 @@
+{
+  "schema": "jterm-terminal-case-progress/1",
+  "candidate_core": "b6838ae6baeb93700ba21f58455ef8c813328ec0",
+  "scope": "Working completion audit for the 30 Appendix A cases. Observations show scoped execution; each open item requires its own evidence.",
+  "candidate_products": "family-candidate-2026-12-01.json",
+  "evidence_index": "family-validation-2026-12-01.md",
+  "cases": [
+    {
+      "case_id": "JTC-VT-001",
+      "levels": [
+        "L0"
+      ],
+      "completion": "open",
+      "observed": "B683 engine fragment probes and independent parser conformance.",
+      "remaining": "Run the complete Appendix A vector list for each production profile."
+    },
+    {
+      "case_id": "JTC-VT-002",
+      "levels": [
+        "L0",
+        "L1"
+      ],
+      "completion": "open",
+      "observed": "B683 bounded parser probes and Aether direct graphics acceptance.",
+      "remaining": "Exercise each listed control-string limit and abort boundary at the designated PTY and native lanes."
+    },
+    {
+      "case_id": "JTC-VT-003",
+      "levels": [
+        "L0",
+        "L1"
+      ],
+      "completion": "open",
+      "observed": "B683 query probe, exact GTK PTY replies, Aether inline image reply order, ordinary and relay SSH reply checks.",
+      "remaining": "Run the complete mixed color and mode vector at each required lane."
+    },
+    {
+      "case_id": "JTC-VT-004",
+      "levels": [
+        "L0"
+      ],
+      "completion": "open",
+      "observed": "B683 TUI engine probe and engine wrapping tests.",
+      "remaining": "Attach each required profile's explicit margin and origin vector receipt."
+    },
+    {
+      "case_id": "JTC-VT-005",
+      "levels": [
+        "L0",
+        "L2"
+      ],
+      "completion": "open",
+      "observed": "B683 alternate-screen probe, real GTK and Aether TUI transitions and Aether Channel/poll recovery.",
+      "remaining": "Run full 47/1047/1048/1049, resize, RIS and DECSTR matrix on the remaining native lanes."
+    },
+    {
+      "case_id": "JTC-VT-006",
+      "levels": [
+        "L0",
+        "L2"
+      ],
+      "completion": "open",
+      "observed": "Engine paint/copy regressions and native Aether conceal, overline and selection.",
+      "remaining": "Complete independent BCE, selective erase, wide-cell and link sidecar vectors across profiles."
+    },
+    {
+      "case_id": "JTC-VT-007",
+      "levels": [
+        "L0",
+        "L1",
+        "L2"
+      ],
+      "completion": "open",
+      "observed": "Engine controlled-clock sync tests and GTK native frame probes.",
+      "remaining": "Exercise full start, timeout, resize/reset/exit and recovery at the required product lanes."
+    },
+    {
+      "case_id": "JTC-UNI-001",
+      "levels": [
+        "L0"
+      ],
+      "completion": "open",
+      "observed": "Engine parser, fragmentation and Unicode cost runs.",
+      "remaining": "Create a separate malformed UTF-8/C1/EOF receipt for the full independent vector."
+    },
+    {
+      "case_id": "JTC-UNI-002",
+      "levels": [
+        "L0",
+        "L2"
+      ],
+      "completion": "open",
+      "observed": "Exact engine Unicode copy vectors, native Aether grapheme selection, and Wayland UTF-8 commits in all five products.",
+      "remaining": "Verify the full combining/ZWJ/flag/skin-tone position and copy matrix across renderers."
+    },
+    {
+      "case_id": "JTC-UNI-003",
+      "levels": [
+        "L0",
+        "L2"
+      ],
+      "completion": "open",
+      "observed": "Engine wide grapheme and reversible continuation tests.",
+      "remaining": "Complete native variable-width continuation at right margin, scroll and alternate-screen boundaries."
+    },
+    {
+      "case_id": "JTC-UNI-004",
+      "levels": [
+        "L0"
+      ],
+      "completion": "open",
+      "observed": "Engine wide-cell edits and row provenance regressions.",
+      "remaining": "Record the full independent wide-edit matrix with style/link removal assertions."
+    },
+    {
+      "case_id": "JTC-HIST-001",
+      "levels": [
+        "L0",
+        "L2"
+      ],
+      "completion": "open",
+      "observed": "Exact copy/rewrap component checks and matched viewport fixture.",
+      "remaining": "Complete native live/archive linear and rectangular copy vectors per product."
+    },
+    {
+      "case_id": "JTC-HIST-002",
+      "levels": [
+        "L0",
+        "L2"
+      ],
+      "completion": "open",
+      "observed": "Engine history layout and reflow, Aether history-image reflow, Anvil and Forge native Wayland split reflow.",
+      "remaining": "Complete repeated top/selection anchor checks for each declared resize policy."
+    },
+    {
+      "case_id": "JTC-HIST-003",
+      "levels": [
+        "L1",
+        "L2"
+      ],
+      "completion": "open",
+      "observed": "E05 eviction/anchor checks through one million input lines and Aether retained history selection.",
+      "remaining": "Observe reading anchors through active multi-pane output, eviction and return-to-bottom in the required products."
+    },
+    {
+      "case_id": "JTC-HIST-004",
+      "levels": [
+        "L0",
+        "L2"
+      ],
+      "completion": "open",
+      "observed": "GTK search cancellation regression and engine history clear/eviction coverage.",
+      "remaining": "Add full native profile-specific generation and session-switch evidence."
+    },
+    {
+      "case_id": "JTC-IN-001",
+      "levels": [
+        "L0",
+        "L1",
+        "L2"
+      ],
+      "completion": "open",
+      "observed": "Engine input conformance and Ember native Vim completion regression.",
+      "remaining": "Cover all Kitty negotiation, repeat/release/stack and no-double-send vectors per enabled native route."
+    },
+    {
+      "case_id": "JTC-IN-002",
+      "levels": [
+        "L2"
+      ],
+      "completion": "open",
+      "observed": "Genuine Wayland compositor preedit and exact UTF-8 commits on all five release candidates.",
+      "remaining": "Exercise the complete key/cancellation matrix and installed desktop input-method behavior where required."
+    },
+    {
+      "case_id": "JTC-IN-003",
+      "levels": [
+        "L2"
+      ],
+      "completion": "open",
+      "observed": "Wayland pane/session owner transfer in Anvil, Forge, Ember, Frost and Aether. Aether tested four output scales.",
+      "remaining": "Complete cross-output and DPI/attachment generation coverage."
+    },
+    {
+      "case_id": "JTC-IN-004",
+      "levels": [
+        "L0",
+        "L2"
+      ],
+      "completion": "open",
+      "observed": "GTK Wayland pointer selection/copy and Aether drag recovery over Channel and polling.",
+      "remaining": "Complete reporting, modifiers, wide-cell hit tests and stale geometry cases across consumers."
+    },
+    {
+      "case_id": "JTC-IN-005",
+      "levels": [
+        "L1",
+        "L2"
+      ],
+      "completion": "open",
+      "observed": "Native runtime every-offset marker repair, blocked writer, and real PTY exit-tail checks.",
+      "remaining": "Run the Appendix A toolbar/keyboard paste pressure journey on the designated native products."
+    },
+    {
+      "case_id": "JTC-RES-001",
+      "levels": [
+        "L0",
+        "L2"
+      ],
+      "completion": "open",
+      "observed": "Source audit identifies host-owned OSC authorization and bounded parser effects.",
+      "remaining": "Run separate native clipboard read/write authorization and stale-session completion vectors."
+    },
+    {
+      "case_id": "JTC-RES-002",
+      "levels": [
+        "L0",
+        "L2"
+      ],
+      "completion": "open",
+      "observed": "Engine title/link storage tests and native clipboard/render probes.",
+      "remaining": "Exercise native user-activation, rejected link targets, EOS, title sanitization and retained-resource release."
+    },
+    {
+      "case_id": "JTC-RES-003",
+      "levels": [
+        "L0",
+        "L2"
+      ],
+      "completion": "open",
+      "observed": "Aether native raw and PNG graphics, separate history image reflow and GTK component retention checks.",
+      "remaining": "Run full partial upload cancellation, old-frame quota and failed replacement vectors on enabled consumers."
+    },
+    {
+      "case_id": "JTC-RES-004",
+      "levels": [
+        "L0",
+        "L2"
+      ],
+      "completion": "open",
+      "observed": "B683 exact delta engine probe and Aether live Channel, polling and stale SSH attachment recovery.",
+      "remaining": "Run the designated native slow-ACK, layout and old-epoch vectors for each enabled route."
+    },
+    {
+      "case_id": "JTC-RES-005",
+      "levels": [
+        "L1"
+      ],
+      "completion": "open",
+      "observed": "Runtime real exit-tail/writer/reaping and Aether local/SSH owner lifecycle.",
+      "remaining": "Attach full launch-failure and close/view race evidence for the remaining required producer scopes."
+    },
+    {
+      "case_id": "JTC-RES-006",
+      "levels": [
+        "L0",
+        "L1",
+        "L2"
+      ],
+      "completion": "open",
+      "observed": "E08 completed rounds cover real PTY capacity, borrowed frames, and repeated release; long series still collecting.",
+      "remaining": "Finish independently observed soak, full rounds and additional frontend resource coverage."
+    },
+    {
+      "case_id": "JTC-RES-007",
+      "levels": [
+        "L0",
+        "L1",
+        "L2"
+      ],
+      "completion": "open",
+      "observed": "Source audit identifies authenticated workspace identity and advisory metadata handling.",
+      "remaining": "Run native fake marker/CWD/approval challenges and true authenticated positive controls for each designated route."
+    },
+    {
+      "case_id": "JTC-E2E-001",
+      "levels": [
+        "L2",
+        "L3"
+      ],
+      "completion": "open",
+      "observed": "Real Aether, Anvil and Forge TUI/application journeys, real fzf selection and native Vim9 on additional products.",
+      "remaining": "Complete the combined saved-file/input/pane/history journey for every required product and platform."
+    },
+    {
+      "case_id": "JTC-E2E-002",
+      "levels": [
+        "L2",
+        "L3"
+      ],
+      "completion": "open",
+      "observed": "Aether tmux detach/reconnect and nested real GTK tmux over Wayland.",
+      "remaining": "Complete tmux outside/inside keyboard, copy, mouse, OSC52 and paste variants for remaining required products."
+    },
+    {
+      "case_id": "JTC-E2E-003",
+      "levels": [
+        "L2",
+        "L3"
+      ],
+      "completion": "open",
+      "observed": "Ordinary OpenSSH loopback with exact PTY bytes and installed terminfo; Aether helper over independent real SSH attachments.",
+      "remaining": "Run the non-loopback deployment and remaining frontend/application disconnect scopes."
+    }
+  ]
+}
