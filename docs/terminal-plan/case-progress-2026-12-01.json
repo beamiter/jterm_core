@@ -258,8 +258,8 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "E08 completed rounds cover real PTY capacity, borrowed frames, and repeated release; long series still collecting.",
-      "remaining": "Finish independently observed soak, full rounds and additional frontend resource coverage."
+      "observed": "E08 completed rounds cover real PTY capacity, borrowed frames, and repeated release. The supervised 30-minute soak passed.",
+      "remaining": "Finish the remaining formal rounds and additional frontend resource coverage."
     },
     {
       "case_id": "JTC-RES-007",
@@ -302,5 +302,7 @@
       "observed": "Ordinary OpenSSH loopback with exact PTY bytes and installed terminfo; Aether helper over independent real SSH attachments.",
       "remaining": "Run the non-loopback deployment and remaining frontend/application disconnect scopes."
     }
-  ]
+  ],
+  "follow_up_core": "1637f7761970fce2f066150853e44db6ee2a6629",
+  "follow_up_evidence_index": "family-vim-scroll-validation-2026-12-01.md"
 }
