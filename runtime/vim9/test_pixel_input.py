@@ -73,8 +73,12 @@ class PixelInputTests(unittest.TestCase):
     def test_stale_scroll_does_not_move_a_repurposed_viewport(self):
         w = self.window()
         self.editor.ex('normal! 50Gzt')
-        self.editor.request('scroll_view', **self.source(w), topline=w['topline'],
-                            leftcol=w['leftcol'], lines=1, ok=False)
+        reply = self.editor.request('scroll_view', **self.source(w), topline=w['topline'],
+                                    leftcol=w['leftcol'], lines=1, ok=False)
+        self.assertEqual(reply['code'], 'viewport_changed')
+        frame = self.editor.wait(lambda m: m.get('event') == 'render'
+                                 and any(v.get('topline') == 50 for v in m.get('windows', [])))
+        self.assertLess(frame['seq'], reply['seq'])
         self.assertEqual(self.window()['topline'], 50)
 
     def test_click_uses_source_bytes_even_after_a_scroll_acknowledgement(self):

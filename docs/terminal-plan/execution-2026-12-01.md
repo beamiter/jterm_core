@@ -70,3 +70,9 @@ Archive SHA-256 `1048d674f875fb04383589b41db6f2393f24458c4b0150cd04f062918241d2e
 A real 16-session E08 soak emitted raw data across 1,800 seconds. The final probe snapshot returned to two threads and four file descriptors, with frame, history and input charges released. The detached probe completed writing the observation after its outer runner received SIGTERM. The original exit status remains unavailable. The independent soak and remaining formal rounds are collecting under a new observed driver. The resumed rounds reuse the exact binary and independently validate the two initial successful rounds.
 
 Archive SHA-256 `95dd5bb41012f8b732cd81cdd46f2f8eb89321384a0f413d4257e67eb742a869`. [Raw observations, harness and build identities](evidence/runtime-soak-raw-2026-12-01.tar.gz)
+
+## Obsolete Vim9 viewport requests
+
+The native wheel investigation found a typed scroll request rejected after its painted viewport became obsolete. The generic editor error banner reduced the terminal by one row, which triggered a second Vim view change and could switch the paint into compatibility mode. The bridge now sends the current full frame before completing that request with a typed viewport-change outcome. The Rust session retires the exact pending scroll without error chrome. Ordinary editor failures keep their existing error path. Vim still rejects scrolling against an obsolete source identity.
+
+The real Vim wire suite passed 15 tests, including fresh frame ordering and unchanged source view after a refused gesture. The Rust Vim9 suite passed 158 tests, with two optional tests ignored in that invocation. Consumer binaries need verification at the new core pin.

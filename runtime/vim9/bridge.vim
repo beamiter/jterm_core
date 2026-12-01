@@ -959,6 +959,21 @@ def MeasureScrolledRows(previousTop: number, previousSkip: number)
     : -WrapRowsBetween(top, toPart, previousTop, fromPart, width)
 enddef
 
+# A normal source race retires the request without editing Vim. Publish
+# the actual replacement viewport before completing the abandoned gesture.
+def RejectObsoleteScroll(id: number, message: string)
+  sendBatchDepth += 1
+  try
+    EmitRender(true)
+    Send({event: 'response', id: id, ok: false, error: message, code: 'viewport_changed'})
+  finally
+    sendBatchDepth -= 1
+    if sendBatchDepth == 0
+      FlushSendBatch()
+    endif
+  endtry
+enddef
+
 def ScrollSourceWindow(request: dict<any>, id: number)
   SafeToChange()
   if !NativeScrollAvailable() || SaveInputPending()
@@ -969,17 +984,20 @@ def ScrollSourceWindow(request: dict<any>, id: number)
   const top = PositiveNumber(request, 'topline')
   const left: any = get(request, 'leftcol', -1)
   if info.topline != top
-    throw 'The native viewport changed before scrolling'
+    RejectObsoleteScroll(id, 'The native viewport changed before scrolling')
+    return
   endif
   nativeScrollLeft = -1
   win_execute(window, 'call ' .. expand('<SID>') .. 'SampleNativeScrollLeft()')
   if type(left) != v:t_number || left < 0 || nativeScrollLeft != left
-    throw 'The horizontal native viewport changed before scrolling'
+    RejectObsoleteScroll(id, 'The horizontal native viewport changed before scrolling')
+    return
   endif
   # Protocol 9 hosts name the smoothscroll row they are looking at.
   const skip: any = get(request, 'skipcol', nativeScrollSkip)
   if type(skip) != v:t_number || skip != nativeScrollSkip
-    throw 'The native viewport changed before scrolling'
+    RejectObsoleteScroll(id, 'The native viewport changed before scrolling')
+    return
   endif
   const previousSkip = nativeScrollSkip
   # Batch only the validated scroll transaction. In particular, getchar(1)

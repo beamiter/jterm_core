@@ -522,6 +522,7 @@ struct Shared {
     entry_id: Option<uuid::Uuid>,
     snapshot: Vim9Snapshot,
     pending: HashSet<u64>,
+    pending_scroll_views: HashSet<u64>,
     pending_palette: HashMap<u64, Vim9PaletteCommand>,
     // Kept independently of the UI snapshot: metadata may temporarily hide a
     // frame on a mode change without invalidating the ordered wire baseline.
@@ -656,6 +657,7 @@ impl Vim9Session {
                 ..Default::default()
             },
             pending: HashSet::new(),
+            pending_scroll_views: HashSet::new(),
             pending_palette: HashMap::new(),
             render_baseline: None,
             render_revision: 0,
@@ -795,12 +797,16 @@ impl Vim9Session {
         }
         // Register before enqueue so an immediate reply cannot race the id.
         shared.pending.insert(id);
+        if matches!(&command, Vim9Command::ScrollView { .. }) {
+            shared.pending_scroll_views.insert(id);
+        }
         if let Some(palette) = Vim9PaletteCommand::from_request(&command) {
             shared.pending_palette.insert(id, palette);
         }
         shared.snapshot.pending = shared.pending.len();
         if let Err(error) = self.0.requests.try_send(Request { id, bytes }) {
             shared.pending.remove(&id);
+            shared.pending_scroll_views.remove(&id);
             shared.pending_palette.remove(&id);
             shared.snapshot.pending = shared.pending.len();
             let kind = match error {
@@ -955,6 +961,7 @@ fn set_disconnected(shared: &Mutex<Shared>, error: Option<String>) {
     shared.render_resync = false;
     shared.snapshot.pending = 0;
     shared.pending.clear();
+    shared.pending_scroll_views.clear();
     shared.pending_palette.clear();
     if let Some(error) = error {
         shared.snapshot.error = Some(error);
@@ -1289,19 +1296,30 @@ fn apply_event(value: Value, shared: &Mutex<Shared>) -> io::Result<()> {
                 .and_then(Value::as_u64)
                 .ok_or_else(|| invalid("Editor response has no request id"))?;
             if shared.pending.remove(&id) {
+                let is_scroll_view = shared.pending_scroll_views.remove(&id);
                 let command = shared.pending_palette.remove(&id);
                 if value.get("ok").and_then(Value::as_bool) == Some(true) {
                     completed_palette = command;
                 }
                 shared.snapshot.pending = shared.pending.len();
                 if value.get("ok").and_then(Value::as_bool) == Some(false) {
-                    shared.snapshot.error = Some(
-                        value
-                            .get("error")
-                            .and_then(Value::as_str)
-                            .unwrap_or("Vim rejected the command")
-                            .to_owned(),
-                    );
+                    if is_scroll_view
+                        && value.get("code").and_then(Value::as_str) == Some("viewport_changed")
+                    {
+                        // The fresh Vim frame precedes this response. Completing
+                        // without a scroll acknowledgement cancels the gesture.
+                        // Error chrome would itself resize that recovered view.
+                        let counter = &mut shared.render_diagnostics.obsolete_scroll_views;
+                        *counter = counter.saturating_add(1);
+                    } else {
+                        shared.snapshot.error = Some(
+                            value
+                                .get("error")
+                                .and_then(Value::as_str)
+                                .unwrap_or("Vim rejected the command")
+                                .to_owned(),
+                        );
+                    }
                 }
             }
         }
@@ -1555,6 +1573,7 @@ mod tests {
             entry_id: Some(uuid::Uuid::new_v4()),
             snapshot: Vim9Snapshot::default(),
             pending: HashSet::from([9001, 9002]),
+            pending_scroll_views: HashSet::new(),
             pending_palette: HashMap::from([
                 (9001, Vim9PaletteCommand::ReopenBuffer),
                 (
@@ -1704,6 +1723,7 @@ mod tests {
                 ..Default::default()
             },
             pending: HashSet::new(),
+            pending_scroll_views: HashSet::new(),
             pending_palette: HashMap::new(),
             render_baseline: None,
             render_revision: 0,
@@ -1768,6 +1788,7 @@ mod tests {
                 ..Default::default()
             },
             pending: HashSet::new(),
+            pending_scroll_views: HashSet::new(),
             pending_palette: HashMap::new(),
             render_baseline: None,
             render_revision: 0,
@@ -1911,6 +1932,7 @@ mod tests {
             entry_id: Some(uuid::Uuid::new_v4()),
             snapshot: Vim9Snapshot::default(),
             pending: HashSet::new(),
+            pending_scroll_views: HashSet::new(),
             pending_palette: HashMap::new(),
             render_baseline: None,
             render_revision: 0,
@@ -2131,6 +2153,7 @@ mod tests {
             entry_id: Some(uuid::Uuid::new_v4()),
             snapshot: Vim9Snapshot::default(),
             pending: HashSet::new(),
+            pending_scroll_views: HashSet::new(),
             pending_palette: HashMap::new(),
             render_baseline: None,
             render_revision: 0,
@@ -2215,6 +2238,57 @@ mod tests {
     }
 
     #[test]
+    fn obsolete_scroll_reply_completes_only_its_gesture_without_an_editor_error() {
+        let scratch = Scratch::new();
+        let session = session(&scratch);
+        let (mut stream, mut reader) = attach(&session, None);
+        reader.read_line(&mut String::new()).unwrap();
+        wait_for(|| session.snapshot().connected);
+
+        let scroll_id = session
+            .send(Vim9Command::ScrollView {
+                window: 10,
+                buffer: 2,
+                changedtick: 4,
+                topline: 50,
+                leftcol: 0,
+                skipcol: 0,
+                lines: 3,
+            })
+            .unwrap();
+        let save_id = session.send(Vim9Command::Save).unwrap();
+        for action in ["scroll_view", "save"] {
+            let mut request = String::new();
+            reader.read_line(&mut request).unwrap();
+            assert_eq!(
+                serde_json::from_str::<Value>(&request).unwrap()["action"],
+                action
+            );
+        }
+        writeln!(
+            stream,
+            "{}",
+            json!({"event":"response","id":scroll_id,"ok":false,"code":"viewport_changed","error":"obsolete view"})
+        )
+        .unwrap();
+        wait_for(|| !session.command_pending(scroll_id));
+        assert!(session.command_pending(save_id));
+        assert_eq!(session.render_diagnostics().obsolete_scroll_views, 1);
+        assert!(session.snapshot().error.is_none());
+
+        // Typed transient outcomes apply only to the original scroll request.
+        writeln!(
+            stream,
+            "{}",
+            json!({"event":"response","id":save_id,"ok":false,"code":"viewport_changed","error":"save rejected"})
+        )
+        .unwrap();
+        wait_for(|| !session.command_pending(save_id));
+        assert_eq!(session.snapshot().error.as_deref(), Some("save rejected"));
+        assert_eq!(session.render_diagnostics().obsolete_scroll_views, 1);
+    }
+
+    #[test]
     fn oversized_unterminated_state_disconnects_without_unbounded_memory() {
         let scratch = Scratch::new();
         let session = session(&scratch);
@@ -2252,6 +2326,7 @@ mod tests {
             entry_id: Some(uuid::Uuid::new_v4()),
             snapshot: Vim9Snapshot::default(),
             pending: HashSet::new(),
+            pending_scroll_views: HashSet::new(),
             pending_palette: HashMap::new(),
             render_baseline: None,
             render_revision: 0,
@@ -2276,6 +2351,7 @@ mod tests {
             entry_id: Some(uuid::Uuid::new_v4()),
             snapshot: Vim9Snapshot::default(),
             pending: HashSet::new(),
+            pending_scroll_views: HashSet::new(),
             pending_palette: HashMap::new(),
             render_baseline: None,
             render_revision: 0,

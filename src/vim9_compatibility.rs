@@ -84,6 +84,7 @@ pub struct Vim9RenderDiagnostics {
     pub compatibility_reasons: BTreeMap<Vim9CompatibilityReason, u64>,
     pub invalid_frames: u64,
     pub rejected_deltas: u64,
+    pub obsolete_scroll_views: u64,
     pub recovery_requests: u64,
 }
 
