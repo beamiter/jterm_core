@@ -166,6 +166,33 @@ pub(crate) struct Provisional {
     underline_after: Option<[crate::Color; 2]>,
 }
 impl NativeGraphemeInput {
+    pub(crate) fn checkpoint_frost_growth(
+        &mut self,
+        scope: NonZeroU64,
+        screen: &ScreenState,
+        ch: char,
+        width: usize,
+    ) -> Option<Provisional> {
+        let column = screen.cursor_col;
+        let head = screen.grid.get(screen.cursor_row, column);
+        if head.flags.wide()
+            || head.flags.wide_continuation()
+            || column + 2 > screen.write_columns_for(column).end
+        {
+            return None;
+        }
+        // Frost admits only untouched neighbors, including after a host wrap.
+        let neighbor = screen.grid.get(screen.cursor_row, column + 1);
+        if neighbor.character != ' '
+            || neighbor.is_written_space()
+            || neighbor.flags.wide()
+            || neighbor.flags.wide_continuation()
+        {
+            return None;
+        }
+        self.checkpoint_growth(scope, screen, ch, width)
+    }
+
     pub(crate) fn checkpoint_growth(
         &mut self,
         scope: NonZeroU64,

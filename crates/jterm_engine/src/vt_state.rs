@@ -940,22 +940,8 @@ impl VtState {
         {
             return Err(AdmissionError::InvalidWrite);
         }
-        let column = terminal.screen.cursor_col;
-        let old_head = terminal.screen.grid.get(terminal.screen.cursor_row, column);
-        let provisional = if in_row_growth
-            && !old_head.flags.wide()
-            && !old_head.flags.wide_continuation()
-            && column + 2 <= terminal.screen.write_columns_for(column).end
-            && {
-                // Frost's experimental policy only admits untouched neighboring cells.
-                let neighbor = terminal.screen.grid.get(terminal.screen.cursor_row, column + 1);
-                neighbor.character == ' '
-                    && !neighbor.is_written_space()
-                    && !neighbor.flags.wide()
-                    && !neighbor.flags.wide_continuation()
-            }
-        {
-            input.checkpoint_growth(scope, &terminal.screen, translated, width)
+        let mut provisional = if in_row_growth {
+            input.checkpoint_frost_growth(scope, &terminal.screen, translated, width)
         } else {
             None
         };
@@ -970,11 +956,23 @@ impl VtState {
         let mut anchored = false;
         let mut error = None;
         while let Some(effect) = op.step(&mut h.native_terminal().screen) {
+            let wrapped = in_row_growth && matches!(&effect, GraphicStep::Wrap);
             let written = match &effect {
                 GraphicStep::Written { mutation, .. } => Some(mutation.clone()),
                 _ => None,
             };
             h.native_effect(NativeEffect::Graphic(effect));
+            if wrapped {
+                // The host has committed wrap/scroll and chosen the actual
+                // destination. Snapshot it before the next idle/write step;
+                // future growth may restore this row, never the completed scroll.
+                provisional = input.checkpoint_frost_growth(
+                    scope,
+                    &h.native_terminal().screen,
+                    translated,
+                    width,
+                );
+            }
             if let Some(written) = written {
                 match input.observe_written(scope, &h.native_terminal().screen, &written) {
                     Ok(()) => anchored = true,

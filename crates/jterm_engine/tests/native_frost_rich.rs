@@ -23,6 +23,9 @@ struct Host {
     replies: Vec<Vec<u8>>,
     change_during_idle: bool,
     reset_during_idle: bool,
+    write_neighbor_during_idle: bool,
+    write_neighbor_during_wrap: bool,
+    change_current_row_during_idle: bool,
 }
 impl Host {
     fn new(rich: bool) -> Self {
@@ -53,6 +56,9 @@ impl Host {
             replies: vec![],
             change_during_idle: false,
             reset_during_idle: false,
+            write_neighbor_during_idle: false,
+            write_neighbor_during_wrap: false,
+            change_current_row_during_idle: false,
         }
     }
     fn vertical(&mut self, m: VerticalMotion) {
@@ -90,11 +96,29 @@ impl NativeTerminalHost for Host {
         match e {
             NativeEffect::Graphic(GraphicStep::Wrap) => {
                 self.events.push("wrap");
-                self.vertical(VerticalMotion::Wrap)
+                self.vertical(VerticalMotion::Wrap);
+                if self.write_neighbor_during_wrap {
+                    self.write_neighbor_during_wrap = false;
+                    let row = self.vt.screen.cursor_row;
+                    let column = self.vt.screen.cursor_col;
+                    self.vt.screen.grid.get_mut(row, column + 1).character = 'Q';
+                }
             }
             NativeEffect::Graphic(GraphicStep::ObserveIdle { columns, .. }) => {
                 self.events.push("idle");
                 self.idle_columns.push(columns);
+                if self.write_neighbor_during_idle {
+                    self.write_neighbor_during_idle = false;
+                    let row = self.vt.screen.cursor_row;
+                    let column = self.vt.screen.cursor_col;
+                    self.vt.screen.grid.get_mut(row, column + 1).character = 'Q';
+                }
+                if self.change_current_row_during_idle {
+                    self.change_current_row_during_idle = false;
+                    let row = self.vt.screen.cursor_row;
+                    let column = self.vt.screen.grid.cols() - 1;
+                    self.vt.screen.grid.get_mut(row, column).character = 'Z';
+                }
                 if self.reset_during_idle {
                     self.reset_during_idle = false;
                     self.vt = Self::new(self.rich).vt;
@@ -586,4 +610,258 @@ fn optional_growth_keeps_legacy_scalar_rep_source() {
         "✈\u{fe0f}✈"
     );
     assert_eq!(h.echo_columns, [0..1, 0..2, 2..3]);
+}
+
+fn feed_growth_partition(
+    host: &mut Host,
+    input: &mut NativeGraphemeInput,
+    scope: &mut std::num::NonZeroU64,
+    text: &str,
+    partition: usize,
+) -> jterm_engine::native_graphemes::FeedReport {
+    let pieces: Vec<&[u8]> = match partition {
+        0 => vec![text.as_bytes()],
+        1 => text
+            .char_indices()
+            .map(|(at, ch)| &text.as_bytes()[at..at + ch.len_utf8()])
+            .collect(),
+        _ => text.as_bytes().chunks(1).collect(),
+    };
+    let mut total = jterm_engine::native_graphemes::FeedReport::default();
+    for piece in pieces {
+        let report =
+            NativeTerminal::feed_frost_graphemes_in_row_growth(host, piece, None, input, scope);
+        total.unsupported += report.unsupported;
+        total.needs_placement += report.needs_placement;
+        total.scope_exhausted |= report.scope_exhausted;
+    }
+    total
+}
+
+#[test]
+fn post_wrap_growth_uses_actual_destination_at_all_three_fragment_boundaries() {
+    for prefix in ["ABCD", "ABCDWXYZ"] {
+        for partition in 0..3 {
+            let mut host = Host::new(true);
+            let mut input = NativeGraphemeInput::default();
+            let mut scope = NativeGraphemeInput::fresh_scope().unwrap();
+            assert_eq!(
+                feed_growth_partition(
+                    &mut host,
+                    &mut input,
+                    &mut scope,
+                    &format!("{prefix}✈\u{fe0f}X"),
+                    partition
+                ),
+                Default::default()
+            );
+            assert_eq!(
+                NativeRichRow::live(&host.vt.screen.grid, 1, 4)
+                    .unwrap()
+                    .copy_columns(0..3, 64)
+                    .unwrap(),
+                "✈\u{fe0f}X"
+            );
+            assert!(host.vt.screen.grid.get(1, 0).flags.wide());
+            assert!(host.vt.screen.grid.get(1, 1).flags.wide_continuation());
+            assert_eq!(
+                host.events.iter().filter(|&&event| event == "wrap").count(),
+                prefix.len() / 4
+            );
+            NativeTerminal::feed_frost(&mut host, b"\x1b[6n", None);
+            assert_eq!(host.replies, [b"\x1b[2;4R".to_vec()]);
+            assert_eq!(host.history.len(), usize::from(prefix.len() == 8));
+        }
+    }
+}
+
+#[test]
+fn post_wrap_growth_cannot_undo_completed_physical_scroll() {
+    for partition in 0..3 {
+        let mut host = Host::new(true);
+        let mut input = NativeGraphemeInput::default();
+        let mut scope = NativeGraphemeInput::fresh_scope().unwrap();
+        assert_eq!(
+            feed_growth_partition(&mut host, &mut input, &mut scope, "ABCDWXYZ✈", partition),
+            Default::default()
+        );
+        assert_eq!(host.history.len(), 1);
+        let archived_id = host.history[0].raw_row_id();
+        let archived_bytes = host.history.retained_bytes();
+        let row_ids = host.vt.screen.grid.row_ids().to_vec();
+        let row_wraps = host.vt.screen.grid.row_wrapped.clone();
+        let preceding_row = host.vt.screen.grid[0].to_vec();
+        assert_eq!(
+            feed_growth_partition(&mut host, &mut input, &mut scope, "\u{fe0f}X", partition),
+            Default::default()
+        );
+        assert_eq!(host.history.len(), 1);
+        assert_eq!(host.history[0].raw_row_id(), archived_id);
+        assert_eq!(host.history.retained_bytes(), archived_bytes);
+        assert_eq!(
+            NativeRichRow::retained(&host.history[0], 4)
+                .unwrap()
+                .copy_columns(0..4, 64)
+                .unwrap(),
+            "ABCD"
+        );
+        assert_eq!(host.vt.screen.grid.row_ids(), row_ids);
+        assert_eq!(host.vt.screen.grid.row_wrapped, row_wraps);
+        assert_eq!(host.vt.screen.grid[0].to_vec(), preceding_row);
+        assert_eq!(
+            host.echo_columns
+                .iter()
+                .rev()
+                .take(2)
+                .cloned()
+                .collect::<Vec<_>>(),
+            [2..3, 0..2]
+        );
+    }
+}
+
+#[test]
+fn post_wrap_growth_refuses_occupied_and_written_destination_neighbors() {
+    for neighbor in ["Q", " ", "界"] {
+        for partition in 0..3 {
+            let mut host = Host::new(true);
+            NativeTerminal::feed_frost(
+                &mut host,
+                format!("\x1b[2;2H{neighbor}\x1b[1;1H").as_bytes(),
+                None,
+            );
+            let existing = *host.vt.screen.grid.get(1, 1);
+            if neighbor == " " {
+                assert!(existing.is_written_space());
+            }
+            let mut input = NativeGraphemeInput::default();
+            let mut scope = NativeGraphemeInput::fresh_scope().unwrap();
+            let report = feed_growth_partition(
+                &mut host,
+                &mut input,
+                &mut scope,
+                "ABCD✈\u{fe0f}",
+                partition,
+            );
+            assert_eq!(report.unsupported, 0);
+            assert_eq!(report.needs_placement, 1);
+            assert_eq!(*host.vt.screen.grid.get(1, 1), existing);
+            assert!(!host.vt.screen.grid.get(1, 0).flags.wide());
+        }
+    }
+}
+
+#[test]
+fn post_wrap_and_ordinary_base_idle_keep_the_pre_idle_snapshot() {
+    for wrapped in [false, true] {
+        for partition in 0..3 {
+            let mut host = Host::new(true);
+            let mut input = NativeGraphemeInput::default();
+            let mut scope = NativeGraphemeInput::fresh_scope().unwrap();
+            if wrapped {
+                assert_eq!(
+                    feed_growth_partition(&mut host, &mut input, &mut scope, "ABCD", partition),
+                    Default::default()
+                );
+            }
+            host.write_neighbor_during_idle = true;
+            let report =
+                feed_growth_partition(&mut host, &mut input, &mut scope, "✈\u{fe0f}", partition);
+            assert_eq!(report.unsupported, 1);
+            assert_eq!(report.needs_placement, 0);
+            let row = usize::from(wrapped);
+            assert_eq!(host.vt.screen.grid.get(row, 1).character, 'Q');
+            assert!(!host.vt.screen.grid.get(row, 0).flags.wide());
+        }
+    }
+}
+
+#[test]
+fn post_wrap_callback_neighbor_is_refused_before_the_idle_write() {
+    for partition in 0..3 {
+        let mut host = Host::new(true);
+        let mut input = NativeGraphemeInput::default();
+        let mut scope = NativeGraphemeInput::fresh_scope().unwrap();
+        assert_eq!(
+            feed_growth_partition(&mut host, &mut input, &mut scope, "ABCDWXYZ", partition),
+            Default::default()
+        );
+        host.write_neighbor_during_wrap = true;
+        let report =
+            feed_growth_partition(&mut host, &mut input, &mut scope, "✈\u{fe0f}", partition);
+        assert_eq!(report.needs_placement, 1);
+        assert_eq!(report.unsupported, 0);
+        assert_eq!(host.vt.screen.grid.get(1, 1).character, 'Q');
+        assert_eq!(host.history.len(), 1);
+    }
+}
+
+#[test]
+fn post_wrap_extension_idle_mutation_keeps_new_content_and_scroll() {
+    for reset in [false, true] {
+        for partition in 0..3 {
+            let mut host = Host::new(true);
+            let mut input = NativeGraphemeInput::default();
+            let mut scope = NativeGraphemeInput::fresh_scope().unwrap();
+            assert_eq!(
+                feed_growth_partition(&mut host, &mut input, &mut scope, "ABCDWXYZ✈", partition),
+                Default::default()
+            );
+            let archived = host.history[0].raw_row_id();
+            let before = host.echo_columns.len();
+            host.reset_during_idle = reset;
+            host.change_current_row_during_idle = !reset;
+            let report =
+                feed_growth_partition(&mut host, &mut input, &mut scope, "\u{fe0f}", partition);
+            assert_eq!(report.unsupported, 1);
+            assert_eq!(report.needs_placement, 0);
+            assert_eq!(host.echo_columns.len(), before);
+            assert_eq!(host.history[0].raw_row_id(), archived);
+            if reset {
+                assert_eq!(host.vt.screen.last_printed_char, None);
+                assert_eq!(host.vt.screen.grid.get(1, 0).character, ' ');
+            } else {
+                assert_eq!(host.vt.screen.grid.get(1, 3).character, 'Z');
+                assert!(!host.vt.screen.grid.get(1, 0).flags.wide());
+            }
+        }
+    }
+}
+
+#[test]
+fn post_wrap_growth_without_idle_tracking_still_anchors_after_scroll() {
+    use jterm_engine::native_graphemes::WriteOutcome;
+    for partition in 0..3 {
+        let mut host = Host::new(true);
+        let mut input = NativeGraphemeInput::default();
+        let mut scope = NativeGraphemeInput::fresh_scope().unwrap();
+        assert_eq!(
+            feed_growth_partition(&mut host, &mut input, &mut scope, "ABCDWXYZ", partition),
+            Default::default()
+        );
+        let before = host.events.len();
+        assert!(matches!(
+            NativeTerminal::write_frost_grapheme_in_row_growth(
+                &mut host, &mut input, scope, '✈', false
+            )
+            .unwrap(),
+            WriteOutcome::Scalar
+        ));
+        assert!(matches!(
+            NativeTerminal::write_frost_grapheme_in_row_growth(
+                &mut host, &mut input, scope, '\u{fe0f}', false
+            )
+            .unwrap(),
+            WriteOutcome::Extended
+        ));
+        assert_eq!(&host.events[before..], ["wrap", "write", "write"]);
+        assert_eq!(host.history.len(), 1);
+        assert_eq!(
+            NativeRichRow::live(&host.vt.screen.grid, 1, 4)
+                .unwrap()
+                .copy_columns(0..2, 64)
+                .unwrap(),
+            "✈\u{fe0f}"
+        );
+    }
 }
