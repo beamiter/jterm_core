@@ -1,0 +1,42 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-VT-007",
+  "execution_id": "JTC-VT-007.frost.x11-vulkan.ubuntu26.5e50cfd3",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "5e8ccc642516810c90622a7f793af10a5d0a3537",
+    "frontend": "frost",
+    "frontend_commit": "5e50cfd37f3065bb6edf3d7d8e3956b32632f355",
+    "binary_sha256": "56df668aaec88b18ea8b59bf8d26c7ffa027a530c7aa3489f7ffc98671d4a016",
+    "lock_sha256": "5ae7e2862d0a4d1e69e845de9f22990a117f004d8e27a4d67f0005cd272b1384",
+    "harness_sha256": "fcd54d42f7ce741bb0d19186de4cea61e1d93f1b276881216a5a0c9832b41a1c"
+  },
+  "environment": {
+    "platform": "Ubuntu 26.04 Linux x86_64",
+    "display_backend": "Private Xvfb X11 with Openbox",
+    "renderer": "Iced software Vulkan with Mesa 26.0.8",
+    "font": "Product default monospace",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "Exact published Frost with the transparent window and premultiplied Vulkan alpha. The runtime loads its stock Mesa library.",
+    "runtime_container": "sha256:ab7b23674cf8fa2b8e841d39dd7b99aa44e7c452a11637460c0cbe0219838d2b",
+    "loaded_driver_sha256": "d9a8bc5d4b3ec0e065562d362541c2a4cb3f3d6208ac715f7ff1dcf01289d164"
+  },
+  "inputs": {
+    "fixture": "Literal timed synchronized-output operations and native color marker pixels from the owned foreground PTY."
+  },
+  "command": "Replay ubuntu26/launch-command.json through the archived private Xvfb driver.",
+  "expected": "Keep the submitted initial pixels while replying to DSR. Publish on explicit end, watchdog and RIS. Verify resize, late end, final visible tail, clean exit and owned-child reaping.",
+  "actual": "All native assertions passed. The first watchdog frame appeared 1.048210 seconds after the first begin.",
+  "artifacts": [
+    {
+      "path": "evidence/frost-supported-x11-vulkan-2026-12-01.tar.gz",
+      "sha256": "40b1cbc16e668c6aa903484ad8fad1738491211bc79d6a25b9575f8c2d0aa3f0"
+    }
+  ]
+}

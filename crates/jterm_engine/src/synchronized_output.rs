@@ -155,11 +155,15 @@ mod tests {
     }
     #[test]
     fn native_timeout_boundaries_and_archive_before_clear_are_frozen() {
-        let at = Instant::now();
+        let earlier = Instant::now();
+        let at = earlier + Duration::from_millis(1);
         for profile in [SyncProfile::Ember, SyncProfile::FrostLegacy] {
             let mut p = ProtocolState::default();
             let mut s = SynchronizedOutput::new(profile);
             s.begin_native(&mut p, || at);
+            assert!(s.timeout(earlier).is_none());
+            assert_eq!(s.started, Some(at));
+            assert!(p.modes().contains(&2026));
             assert!(s.timeout(at + Duration::from_millis(999)).is_none());
             assert_eq!(
                 s.timeout(at + Duration::from_secs(1)).is_some(),
@@ -203,12 +207,14 @@ mod tests {
     }
     #[test]
     fn hosted_barrier_and_query_mirror_do_not_extend_or_consume_capture_state() {
-        let at = Instant::now();
+        let earlier = Instant::now();
+        let at = earlier + Duration::from_millis(1);
         let mut s = SynchronizedOutput::new(SyncProfile::Hosted);
         let mut p = ProtocolState::default();
         s.begin_hosted(at);
         s.begin_hosted(at + Duration::from_millis(249));
         assert_eq!(s.started, Some(at));
+        assert!(s.publication_held_at(earlier));
         assert!(s.publication_held_at(at + Duration::from_millis(249)));
         assert!(!s.publication_held_at(at + Duration::from_millis(250)));
         assert!(s.started.is_some());

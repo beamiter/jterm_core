@@ -693,6 +693,30 @@ the advertised inherit mode still painted black. The mixed-library check
 leaves the precise old-runtime dependency boundary open.
 [Native runtime split, exact controls and raw window disposition](evidence/frost-vulkan-platform-split-2026-12-01.tar.gz)
 
+Exact Frost `5e50cfd` subsequently passed the full native VT-007 run on stock
+Ubuntu 24.04 Mesa 25.2.8 and Ubuntu 26.04 Mesa 26.0.8. Both runs retained the
+transparent surface and premultiplied alpha. Their loader records identify
+the stock Lavapipe library actually mapped by Frost.
+[Ubuntu 24.04 receipt](evidence/jtc-vt-007-frost-vulkan-x11-ubuntu24-5e50-l2-receipt.json)
+[Ubuntu 26.04 receipt](evidence/jtc-vt-007-frost-vulkan-x11-ubuntu26-5e50-l2-receipt.json)
+
+Mesa 23.2.1's software Vulkan X11 code supplied depth 24 in two `PutImage`
+requests for a depth-32 drawable. The first diagnostic reproduced X11
+`BadMatch`. An unmodified Mesa source rebuild reproduced the black first
+frame. The same build configuration passed after correcting the two depths,
+with Vulkan and premultiplied alpha retained. The relative ICD package was
+then extracted to a second directory and passed again with the expected
+mapped-library digest and non-opaque alpha preserved in the repair controls.
+The support package selects its own driver for the test process.
+[Source patch, actual loader hashes and full legacy Vulkan receipt](evidence/jtc-vt-007-frost-vulkan-mesa-23.2.1-repaired-l2-receipt.json)
+
+An injected time earlier than the original synchronized-output begin also
+passed the shared Hosted, Ember and FrostLegacy clock checks. The current
+Hosted real-PTY test passed with live replies during the hold, watchdog
+publication, resize, reset and final exit. Together with the existing native
+product receipts, these observations close JTC-VT-007.
+[Current L0 clock and L1 real-PTY output](evidence/jtc-vt-007-current-clock-and-pty-2026-12-01.log.gz)
+
 The E03 read-only DRM connector audit found 2560×1440 modes advertising
 60, 120 and 144 Hz, as well as higher rates. Active-frame feedback and
 calibrated optical latency remain separate E03 measurements.
