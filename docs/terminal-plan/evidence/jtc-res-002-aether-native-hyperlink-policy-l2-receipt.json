@@ -1,0 +1,40 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-002",
+  "execution_id": "JTC-RES-002.aether.native.a6c118e1",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "12644b1b42986a00c6ec238ba8e951278b409da1",
+    "frontend": "aether",
+    "frontend_commit": "a6c118e1badfc47c8027ec0a337927b22ab3f8df",
+    "binary_sha256": "6da683a2e0196181a509787cd4f09266579fb783b8818a5b8a1097c0dd792c51",
+    "lock_sha256": "346ddb67301f71ef037bd452eba794db12c286ecf7aca11a493e20f73981d47c",
+    "harness_sha256": "5b4ae519f1c82b1cee7d044e50208f288b8561ee7146dfbadbe882106b876818"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private Xvfb X11",
+    "font": "18px monospace (configured)",
+    "scale": "1",
+    "renderer": "WebKitGTK Canvas"
+  },
+  "configuration": {
+    "scope": "Real local terminal and a private record-only GIO opener; one authorized user action."
+  },
+  "inputs": {
+    "fixture": "Literal accepted target, embedded credentials, file scheme, bidi, C0, oversize and overwritten link cells."
+  },
+  "command": "Run the archived terminal and pointer driver in a private DBus/Xvfb session.",
+  "expected": "Hover never opens a URI. Ctrl-click opens the accepted target once. Invalid or overwritten targets leave the opener unchanged.",
+  "actual": "The recorder received exactly one target. Credentials, file scheme, bidi, tab control, over-cap target and overwritten link were refused by the native path.",
+  "artifacts": [
+    {
+      "path": "evidence/aether-native-hyperlink-policy-2026-12-01.tar.gz",
+      "sha256": "4584807e29ca90bdb50e8f9583e8ff635ded000db8dafadd7acf67de57cb811b"
+    }
+  ]
+}

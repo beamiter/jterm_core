@@ -1,0 +1,40 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-001",
+  "execution_id": "JTC-RES-001.anvil.native.837b9b34",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "12644b1b42986a00c6ec238ba8e951278b409da1",
+    "frontend": "anvil",
+    "frontend_commit": "837b9b348c3ef73fdf5c0f99b81bd786a4243f76",
+    "binary_sha256": "cfeaf264172f1ea2de7ed6a659eebed1049b0202bb29a0b66a19effbb4cf923b",
+    "lock_sha256": "564d75e67c25979001431b4eeca5d84fba111e00ee89e90809116af52b69dc9a",
+    "harness_sha256": "f60d2e7a75eefb97e9e1fca9d856f70fca5b543831a8d3f8c955f544b2642813"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private Wayland Sway",
+    "font": "configured default monospace",
+    "scale": "1",
+    "renderer": "GTK TextView"
+  },
+  "configuration": {
+    "scope": "Native full clipboard lifecycle with strict accessible attachment descriptions."
+  },
+  "inputs": {
+    "fixture": "All four observed old and new generation strings, 33 literal OSC 52 controls and one unchanging real PTY."
+  },
+  "command": "Run the archived strict Wayland driver against the exact immutable release receipt.",
+  "expected": "Generations 2, 3, 4 and 5 appear in actual accessibility state. Clipboard ownership respects live grants, revocations and attached epochs.",
+  "actual": "All four ticket descriptions and 33 literal controls passed; one real PTY survived both detach cycles. Fullscreen runtime and native Vim9 passed independently.",
+  "artifacts": [
+    {
+      "path": "evidence/gtk-remap-accessibility-native-2026-12-01.tar.gz",
+      "sha256": "2e57dfb14e09fd459e95e0fc466aaec51878ef733103ebe8b1fbb06328da896e"
+    }
+  ]
+}

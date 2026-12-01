@@ -778,6 +778,17 @@ results used NFC or omitted a ZWJ or presentation selector. This leaves the
 rich grapheme path open on those two renderers.
 [Four additional native clipboard and pixel runs](evidence/uni002-native-renderer-matrix-2026-12-01.tar.gz)
 
+## Native OSC 8 activation and rejection
+
+The exact packaged Aether binary sent one valid Ctrl-click to a private
+GIO recorder. Hover only exposed the allowed target. A URI with credentials,
+the file scheme, bidi and tab controls, and a target beyond the 2 KiB limit
+left the recorder unchanged. Rewriting a previously linked run with plain
+text removed its native hit target. The first extended fixture timed out
+while typing the long value through WebDriver. The passing run sent the same
+controls as a literal PTY byte fixture.
+[Raw native link observations](evidence/aether-native-hyperlink-policy-2026-12-01.tar.gz)
+
 ## E04 complete first cohort
 
 The first five matched pairs per tier completed all twelve Unicode,

@@ -285,8 +285,8 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Aether X11 passed default refusal and Ember X11 passed six delayed-selection and authorization cases. Exact rebuilt Anvil and Forge fixed the initial write and empty reply gaps. Each verified 18 initial Wayland controls and 33 same-process controls covering live revoke and grant, detach denial, and two reattachments. All controls verified exact PTY replies and private clipboard bytes. Exact Anvil and Forge also passed 90 private X11 controls with real native settings toggles, persisted config and two separate raw PTYs.",
-      "remaining": "Complete remaining adapter confirmation and asynchronous timeout/reconnect journeys. GTK 4.14.5 reproduces the second detached description omission in an independent window; its remap repair awaits exact product verification.",
+      "observed": "Aether X11 passed default refusal and Ember X11 passed six delayed-selection and authorization cases. Exact rebuilt Anvil and Forge fixed the initial write and empty reply gaps. Each verified 18 initial Wayland controls and 33 same-process controls covering live revoke and grant, detach denial, and two reattachments. All controls verified exact PTY replies and private clipboard bytes. Exact Anvil and Forge also passed 90 private X11 controls with real native settings toggles, persisted config and two separate raw PTYs. Both released remap repairs expose all four actual accessibility transitions, including second-detach generation 4; 66 strict controls passed.",
+      "remaining": "Complete remaining adapter confirmation and asynchronous timeout/reconnect journeys. Fresh Wayland input serial is still required after private external clipboard replacement.",
       "receipts": [
         "evidence/aether-x11-default-osc52-receipt.json",
         "evidence/ember-native-osc52-receipt.json",
@@ -295,7 +295,9 @@
         "evidence/jtc-res-001-anvil-native-osc52-lifecycle-l2-receipt.json",
         "evidence/jtc-res-001-forge-native-osc52-lifecycle-l2-receipt.json",
         "evidence/jtc-res-001-anvil-native-osc52-x11-l2-receipt.json",
-        "evidence/jtc-res-001-forge-native-osc52-x11-l2-receipt.json"
+        "evidence/jtc-res-001-forge-native-osc52-x11-l2-receipt.json",
+        "evidence/jtc-res-001-anvil-native-remap-ticket-l2-receipt.json",
+        "evidence/jtc-res-001-forge-native-remap-ticket-l2-receipt.json"
       ]
     },
     {
@@ -305,8 +307,11 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Engine title/link storage tests and native clipboard/render probes.",
-      "remaining": "Exercise native user-activation, rejected link targets, EOS, title sanitization and retained-resource release."
+      "observed": "Engine title/link storage tests and native clipboard/render probes. The exact Aether native GIO opener recorded one valid Ctrl-click. Hover, credentials, file scheme, bidi, C0 control, oversize and overwritten targets never invoked the recorder.",
+      "remaining": "Exercise the other native user-activation routes, inbound/outbound title sanitization and resource retention through scrollback eviction and final frame release.",
+      "receipts": [
+        "evidence/jtc-res-002-aether-native-hyperlink-policy-l2-receipt.json"
+      ]
     },
     {
       "case_id": "JTC-RES-003",
@@ -404,6 +409,6 @@
   "follow_up_core": "1637f7761970fce2f066150853e44db6ee2a6629",
   "follow_up_evidence_index": "family-vim-scroll-validation-2026-12-01.md",
   "latest_core": "12644b1b42986a00c6ec238ba8e951278b409da1",
-  "latest_products": "family-candidate-clipboard-reflow-2026-12-01.json",
-  "latest_evidence_index": "family-clipboard-reflow-validation-2026-12-01.md"
+  "latest_products": "family-candidate-gtk-accessibility-2026-12-01.json",
+  "latest_evidence_index": "family-gtk-accessibility-validation-2026-12-01.md"
 }
