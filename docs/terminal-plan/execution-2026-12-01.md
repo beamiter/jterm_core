@@ -3368,6 +3368,27 @@ cursor position. The earlier growth profile reproduced nine
 exact checks and the default build reproduced the previous
 nine scalar results. Both packages reproduced and passed
 installation and rollback. This qualifies the installed
-contraction profile. Exact installed acceptance for the new
-physical-growth mode remains open in the local ledger.
+contraction profile.
 [Exact native frames, raw copy bytes, edge controls and packages](evidence/uni003-frost-native-retraction-exact-release-2026-12-02.tar.gz)
+
+## Installed Frost physical final-column continuation
+
+Exact optimized Frost `1cb4831` on shared core `b8400929` passed
+six real native X11 growth scenarios with original UTF-8 clipboard
+bytes. The styled source and neighbor stayed exact. Virgin and
+written-space soft seams retained their respective copy behavior.
+Flag and keycap selections matched from both head and tail. The
+bottom wrap kept previously archived text and moved only the
+expected current rows. Four old or unset profile controls retained
+their established behavior. The independent twelve-member package
+reproduced, and private upgrade and rollback preserved state and
+configuration.
+
+Ordinary 1049 switching fenced the continuation from the previous
+screen. An independent real LF control moved the previous narrow
+source one row and preserved its exact displayed pixels and native
+copy bytes after the later selector. The installed contraction
+and growth receipts plus the exact core suite complete the local
+JTC-UNI-003 case.
+[Exact installed six-case matrix, legacy profiles, and package proof](evidence/jtc-uni-003-frost-native-physical-wrap-exact-l2-receipt.json)
+[Independent native scroll boundary and original source copy](evidence/jtc-uni-003-frost-physical-wrap-intervening-scroll-l2-receipt.json)

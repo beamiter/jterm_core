@@ -1,0 +1,46 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-UNI-003",
+  "level": "L2",
+  "execution_id": "JTC-UNI-003.frost.installed-physical-wrap.1cb4831",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "b8400929ed906adf086a2860c84b68d4354eace7",
+    "frontend": "frost",
+    "frontend_commit": "1cb4831dbe05e597f3fce21c71f145a2f5c1b817",
+    "lock_sha256": "c3069424fac8c8d67ed0a502af3bfa92f76fa3baba13f9c448182bc0a909736f",
+    "harness_sha256": "0088d1d21faaf3408e7c3f62c29c9f30680a106c3ee1cab90dd124906bce401f",
+    "binary_sha256": "04eec946f105ddca40659b94ff41ec8647978ebcfb4ffc5bed6cf2f808e7a386"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private authenticated Xvfb X11",
+    "renderer": "Exact optimized Frost Iced WGPU software GL",
+    "font": "Configured 24 px monospace with product fallback",
+    "scale": "Private X11 scale 1"
+  },
+  "configuration": {
+    "scope": "Exact installed opt-in physical autowrap for certified primary text with ownerless source placement. The stable, in-row growth, reversible width, and runtime-unset controls use the same optimized feature binary.",
+    "limitations": [
+      "An initial 1049 fixture expected home coordinates. Frost's ordinary alternate entry preserves physical cursor position. The corrected exact control verifies the inherited position independently and positions its own later text. Both outputs are retained."
+    ]
+  },
+  "inputs": {
+    "narrow_live_grid": "38 columns, 16 rows",
+    "positive_physical_wrap_cases": 6,
+    "legacy_and_unset_controls": 4,
+    "ordinary_alternate_control": "passed exact ALT and L airplane original selection"
+  },
+  "command": "Run archived fixtures with the exact installed optimized receipt and fresh private displays. Stage and compare the same ELF through independent normalized package constructors.",
+  "expected": "Last-column continuation wraps once on the selected native path, restores the certified prior source and retains earlier history. Original selector, flag and keycap bytes survive copy. Alternate-screen boundaries retire the previous head. Old profiles remain unchanged.",
+  "actual": "All six native physical-wrap cases and four legacy or unset controls passed. Styled Q, written spaces and virgin-margin semantics remained exact. Flag and keycap head and tail clipboard results matched their original UTF-8. Both corrected alternate controls passed and the prior primary glyph remained narrow. Optimized private upgrade and rollback preserved configuration and state. Two independent normalized 12-member packages reproduced.",
+  "artifacts": [
+    {
+      "path": "evidence/uni003-frost-native-physical-wrap-exact-release-2026-12-02.tar.gz",
+      "sha256": "7f2feaaf07c0344dac17de9029db5822708d8ca7475789fc0f26f87c06dcc276"
+    }
+  ]
+}

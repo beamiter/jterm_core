@@ -1,0 +1,50 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-UNI-003",
+  "execution_id": "JTC-UNI-003.frost.intervening-native-scroll.1cb4831",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "b8400929ed906adf086a2860c84b68d4354eace7",
+    "frontend": "frost",
+    "frontend_commit": "1cb4831dbe05e597f3fce21c71f145a2f5c1b817",
+    "lock_sha256": "c3069424fac8c8d67ed0a502af3bfa92f76fa3baba13f9c448182bc0a909736f",
+    "harness_sha256": "8ee487a115b45eacf61320eb8a23850b4d3d0bbbb27517c2f08db0acf8ac9cc9",
+    "binary_sha256": "04eec946f105ddca40659b94ff41ec8647978ebcfb4ffc5bed6cf2f808e7a386"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private authenticated Xvfb X11",
+    "renderer": "Optimized Frost Iced WGPU software GL",
+    "font": "Default terminal font configured at 24 px",
+    "scale": "Default private X11 scale"
+  },
+  "configuration": {
+    "scope": "Exact installed reversible-wrap-v1 with an ordinary foreground PTY writing a real intervening line feed.",
+    "limitations": [
+      "The first test treated all pixels of the blue cell color as the original glyph. The new blank bottom row used the same active background color after LF. The corrected oracle compares the exact original crop translated one native cell height and keeps the original failed report."
+    ]
+  },
+  "inputs": {
+    "columns": 38,
+    "rows": 16,
+    "sequence": [
+      "real narrow final-column plane",
+      "ordinary LF scroll",
+      "late VS16 and CPR",
+      "native original-row bitmap and exact clipboard selection"
+    ]
+  },
+  "command": "Replay archived run-v2.py with the installed package receipt under the private authenticated display.",
+  "expected": "When normal scrolling commits between the narrow head and selector, the original source moves one row and retains its original text and pixels. The retired selector does not grow it.",
+  "actual": "The original styled source moved precisely one cell row and matched both original cell crops. The actual native copied bytes were 4ce29c88, without VS16. Literal CPR was ESC [ 16 ; 38 R. The exact foreground owner retired afterward.",
+  "artifacts": [
+    {
+      "path": "evidence/uni003-frost-physical-wrap-intervening-scroll-2026-12-02.tar.gz",
+      "sha256": "8081dfe4a955da4583f8af08243f528891a7d2751f81808eb7516a26d716777b"
+    }
+  ]
+}
