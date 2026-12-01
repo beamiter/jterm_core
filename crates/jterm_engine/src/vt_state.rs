@@ -644,6 +644,12 @@ impl VtState {
                         h.native_terminal().screen.last_printed_char = repeat;
                         return Ok(WriteOutcome::Extended);
                     }
+                    if let Some(mutation) =
+                        input.contract_in_row(scope, &mut terminal.screen, &extension, wrap)?
+                    {
+                        h.native_effect(NativeEffect::Graphic(GraphicStep::Composed(mutation)));
+                        return Ok(WriteOutcome::Extended);
+                    }
                     return Ok(WriteOutcome::NeedsPlacement(extension));
                 }
                 let mutation = input.commit_unchanged(scope, &mut terminal.screen, &extension)?;
@@ -660,6 +666,7 @@ impl VtState {
         {
             return Err(AdmissionError::InvalidWrite);
         }
+        let contraction = input.checkpoint_contraction(scope, &terminal.screen, translated, width);
         let provisional = input.checkpoint_growth(scope, &terminal.screen, translated, width);
         let mut op = GraphicWrite::new_translated(
             GraphicProfile::Ember,
@@ -685,6 +692,7 @@ impl VtState {
             }
         }
         input.retain_growth(provisional);
+        input.retain_contraction(contraction);
         if let Some(error) = error {
             return Err(error);
         }

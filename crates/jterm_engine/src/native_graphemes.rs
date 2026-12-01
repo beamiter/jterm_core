@@ -138,6 +138,13 @@ pub struct NativeGraphemeInput {
     active: Option<Anchor>,
     scalars: Box<graphemes::ScalarCache>,
     provisional: Option<Provisional>,
+    contraction: Option<Contraction>,
+}
+pub(crate) struct Contraction {
+    scope: NonZeroU64,
+    row: usize,
+    column: usize,
+    footprint: crate::grid::PrintCheckpoint,
 }
 pub(crate) struct Provisional {
     scope: NonZeroU64,
@@ -376,6 +383,113 @@ impl NativeGraphemeInput {
         });
     }
 
+    pub(crate) fn checkpoint_contraction(
+        &mut self,
+        scope: NonZeroU64,
+        screen: &ScreenState,
+        ch: char,
+        width: usize,
+    ) -> Option<Contraction> {
+        let column = screen.cursor_col;
+        if width != 2
+            || !graphemes::may_contract(ch)
+            || screen.pending_wrap
+            || screen.insert_mode
+            || column + 2 > screen.write_columns_for(column).end
+        {
+            return None;
+        }
+        // This slice restores only independent original cells, never half of
+        // another original wide glyph or its collateral neighbour.
+        if (column..column + 2).any(|col| {
+            let c = screen.grid.get(screen.cursor_row, col);
+            c.flags.wide() || c.flags.wide_continuation()
+        }) {
+            return None;
+        }
+        Some(Contraction {
+            scope,
+            row: screen.cursor_row,
+            column,
+            footprint: screen
+                .grid
+                .checkpoint_print(screen.cursor_row, column, 2, false),
+        })
+    }
+    pub(crate) fn retain_contraction(&mut self, checkpoint: Option<Contraction>) {
+        self.contraction = checkpoint;
+    }
+    pub(crate) fn contract_in_row(
+        &mut self,
+        scope: NonZeroU64,
+        screen: &mut ScreenState,
+        extension: &Extension,
+        autowrap: bool,
+    ) -> Result<Option<RowMutation>, AdmissionError> {
+        let Some(anchor) = self.active.as_ref() else {
+            return Err(AdmissionError::StaleAnchor);
+        };
+        if !anchor.valid(scope, screen)
+            || extension.generation != self.generation
+            || extension.scope != scope
+            || extension.row_id != anchor.row_id
+            || extension.column != anchor.column
+            || extension.previous != anchor.text
+        {
+            return Err(AdmissionError::StaleAnchor);
+        }
+        if extension.change != WidthChange::Contract
+            || extension.width != 1
+            || self.contraction.as_ref().is_none_or(|p| {
+                p.scope != scope || p.row != anchor.row || p.column != anchor.column
+            })
+        {
+            return Ok(None);
+        }
+        let row = anchor.row;
+        let column = anchor.column;
+        let head = anchor.cells[0].character;
+        if self
+            .contraction
+            .as_ref()
+            .unwrap()
+            .footprint
+            .row_annotations()
+            .is_some_and(|line| {
+                !line.can_store_after_displacing(column..column + 1, extension.text.len())
+            })
+        {
+            return Err(AdmissionError::AnnotationBudget);
+        }
+        let checkpoint = self.contraction.take().unwrap();
+        screen.grid.restore_print(row, checkpoint.footprint);
+        screen.cursor_row = row;
+        screen.cursor_col = column;
+        screen.pending_wrap = false;
+        let mutation = screen.write_char_in_row(head, 1, autowrap);
+        self.invalidate();
+        let stored = screen
+            .grid
+            .set_cluster_text(row, column, &extension.text)
+            .expect("preflight contraction annotations");
+        self.active = Some(Anchor {
+            scope,
+            row,
+            column,
+            row_id: mutation.row_id,
+            grid_revision: screen.grid.identity_revision(),
+            size: (screen.grid.rows(), screen.grid.cols()),
+            alternate: screen.use_alt_buffer,
+            wrapped: screen.grid.row_wrapped[row],
+            insert_mode: screen.insert_mode,
+            columns: screen.write_columns_for(column),
+            cursor: (screen.cursor_row, screen.cursor_col, screen.pending_wrap),
+            cells: screen.grid[row][column..column + 1].to_vec(),
+            text: stored,
+        });
+        Ok(Some(mutation))
+    }
+
     /// Mint a non-aliasing opt-in owner scope; exhaustion fails closed.
     pub fn fresh_scope() -> Option<NonZeroU64> {
         RawRowId::allocate_process_unique()
@@ -396,6 +510,7 @@ impl NativeGraphemeInput {
     pub fn invalidate(&mut self) {
         self.active = None;
         self.provisional = None;
+        self.contraction = None;
         self.generation = self.generation.saturating_add(1);
     }
 

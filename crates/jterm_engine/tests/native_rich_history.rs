@@ -144,6 +144,17 @@ impl NativeTerminalHost for Host {
     }
     fn native_effect(&mut self, e: NativeEffect<'_>) {
         match e {
+            NativeEffect::Reset => {
+                let rows = self.vt.screen.grid.rows();
+                let cols = self.vt.screen.grid.cols();
+                self.vt.screen = ScreenState::with_grids(
+                    TerminalGrid::with_row_ids(rows, cols, RawRowId::allocate_process_unique),
+                    TerminalGrid::with_row_ids(rows, cols, RawRowId::allocate_process_unique),
+                );
+                self.vt.protocol = ProtocolState::default();
+                self.vt.protocol.modes_mut().insert(7);
+                self.history.clear();
+            }
             NativeEffect::Graphic(GraphicStep::Wrap) => self.vertical(VerticalMotion::Wrap),
             NativeEffect::Vertical(motion) => self.vertical(motion),
             NativeEffect::Graphic(
@@ -576,6 +587,178 @@ fn production_feed_edge_vs16_preserves_bytes_at_every_utf8_partition() {
                 .copy_columns(0..2, 64)
                 .unwrap(),
             "✈\u{fe0f}"
+        );
+    }
+}
+
+#[test]
+fn vs15_contraction_restores_tail_metadata_selection_and_original_utf8() {
+    for partition in 0..3 {
+        for start in [0, 2] {
+            let budget = Arc::new(HistoryBudget::new(8192));
+            let mut h = Host::new(4, 4, budget.clone());
+            let mut input = NativeGraphemeInput::default();
+            let tail = start + 1;
+            h.controls(
+                &mut input,
+                format!("\x1b[1;{}H\x1b[48;2;12;34;56m\x1b[1\"q", tail + 1).as_bytes(),
+            );
+            h.text(&mut input, "e\u{301}", 0);
+            h.controls(&mut input, b"\x1b[0m\x1b[0\"q");
+            let original = *h.vt.screen.grid.get(0, tail);
+            assert!(original.flags.protected());
+            assert_eq!(original.background, jterm_engine::Color::Rgb(12, 34, 56));
+            h.controls(&mut input, format!("\x1b[1;{}H", start + 1).as_bytes());
+            let row_id = h.vt.screen.grid.raw_row_id(0).unwrap();
+            h.text(&mut input, "⌚\u{fe0e}", partition);
+            assert_eq!(*h.vt.screen.grid.get(0, tail), original);
+            assert_eq!(
+                NativeRichRow::live_cluster(&h.vt.screen.grid, 0, tail),
+                Some("e\u{301}")
+            );
+            assert_eq!(
+                (
+                    h.vt.screen.cursor_row,
+                    h.vt.screen.cursor_col,
+                    h.vt.screen.pending_wrap
+                ),
+                (0, start + 1, false)
+            );
+            assert!(!h.vt.screen.grid.get(0, start).flags.wide());
+            assert!(!h.vt.screen.grid.get(0, tail).flags.wide_continuation());
+            let row = NativeRichRow::live(&h.vt.screen.grid, 0, 4).unwrap();
+            assert_eq!(
+                row.copy_columns(start..start + 1, 64).unwrap().as_bytes(),
+                "⌚\u{fe0e}".as_bytes()
+            );
+            assert_eq!(row.copy_columns(tail..tail + 1, 64).unwrap(), "e\u{301}");
+            assert_eq!(
+                row.copy_columns(start..tail + 1, 64).unwrap(),
+                "⌚\u{fe0e}e\u{301}"
+            );
+            h.controls(&mut input, b"\r\n\r\n");
+            assert_eq!(
+                h.copy_id(row_id, start..tail + 1, 64).unwrap().unwrap(),
+                "⌚\u{fe0e}e\u{301}"
+            );
+            h.history.clear();
+            assert_eq!(budget.usage().retained_bytes, 0);
+        }
+    }
+}
+
+#[test]
+fn contraction_stale_tail_and_ris_do_not_replay_old_checkpoint() {
+    let mut h = Host::new(4, 4, Arc::new(HistoryBudget::new(8192)));
+    let mut input = NativeGraphemeInput::default();
+    h.text(&mut input, "⌚", 0);
+    h.vt.screen.grid.get_mut(0, 1).background = jterm_engine::Color::Rgb(9, 8, 7);
+    assert!(NativeTerminal::write_ember_grapheme(&mut h, &mut input, scope(), '\u{fe0e}').is_err());
+    assert_eq!(
+        h.vt.screen.grid.get(0, 1).background,
+        jterm_engine::Color::Rgb(9, 8, 7)
+    );
+    h.controls(&mut input, b"\x1bc");
+    h.text(&mut input, "⌚\u{fe0e}", 2);
+    assert_eq!(
+        NativeRichRow::live(&h.vt.screen.grid, 0, 4)
+            .unwrap()
+            .copy_columns(0..1, 64)
+            .unwrap(),
+        "⌚\u{fe0e}"
+    );
+    assert_eq!(
+        *h.vt.screen.grid.get(0, 1),
+        jterm_engine::TerminalCell::default()
+    );
+}
+
+#[test]
+fn contraction_production_feed_keeps_original_selector_in_all_byte_partitions() {
+    for chunk_size in [100, 3, 1] {
+        let mut h = Host::new(4, 4, Arc::new(HistoryBudget::new(8192)));
+        let mut input = NativeGraphemeInput::default();
+        let mut owner = NativeGraphemeInput::fresh_scope().unwrap();
+        for chunk in "⌚\u{fe0e}".as_bytes().chunks(chunk_size) {
+            assert_eq!(
+                NativeTerminal::feed_ember_graphemes(&mut h, chunk, None, &mut input, &mut owner),
+                Default::default()
+            );
+        }
+        assert_eq!(h.vt.screen.cursor_col, 1);
+        assert_eq!(
+            NativeRichRow::live(&h.vt.screen.grid, 0, 4)
+                .unwrap()
+                .copy_columns(0..1, 64)
+                .unwrap(),
+            "⌚\u{fe0e}"
+        );
+    }
+}
+
+#[test]
+fn contraction_without_independent_original_footprint_remains_explicit() {
+    let mut h = Host::new(4, 4, Arc::new(HistoryBudget::new(8192)));
+    let mut input = NativeGraphemeInput::default();
+    h.controls(&mut input, b"\x1b[1;2H");
+    h.text(&mut input, "中", 0);
+    h.controls(&mut input, b"\r");
+    h.text(&mut input, "⌚", 0);
+    let before = h.vt.screen.grid.row_slice(0).unwrap().to_vec();
+    for _ in 0..2 {
+        assert!(matches!(
+            NativeTerminal::write_ember_grapheme(&mut h, &mut input, scope(), '\u{fe0e}').unwrap(),
+            WriteOutcome::NeedsPlacement(_)
+        ));
+        assert_eq!(h.vt.screen.grid.row_slice(0).unwrap(), before.as_slice());
+        assert_eq!(h.vt.screen.cursor_col, 2);
+    }
+}
+
+#[test]
+fn interleaved_contraction_and_margin_growth_keep_independent_transactions() {
+    for chunk_size in [100, 3, 1] {
+        let mut h = Host::new(4, 4, Arc::new(HistoryBudget::new(8192)));
+        let mut input = NativeGraphemeInput::default();
+        let mut owner = NativeGraphemeInput::fresh_scope().unwrap();
+        let first = h.vt.screen.grid.raw_row_id(0).unwrap();
+        for chunk in "⌚\u{fe0e}AB✈\u{fe0f}⌚\u{fe0e}"
+            .as_bytes()
+            .chunks(chunk_size)
+        {
+            assert_eq!(
+                NativeTerminal::feed_ember_graphemes(&mut h, chunk, None, &mut input, &mut owner),
+                Default::default()
+            );
+        }
+        let second = h.vt.screen.grid.raw_row_id(1).unwrap();
+        assert_eq!(
+            (
+                h.vt.screen.cursor_row,
+                h.vt.screen.cursor_col,
+                h.vt.screen.pending_wrap
+            ),
+            (1, 3, false)
+        );
+        assert_eq!(
+            NativeRichRow::live(&h.vt.screen.grid, 0, 4)
+                .unwrap()
+                .copy_columns(0..3, 64)
+                .unwrap(),
+            "⌚\u{fe0e}AB"
+        );
+        assert_eq!(
+            NativeRichRow::live(&h.vt.screen.grid, 1, 4)
+                .unwrap()
+                .copy_columns(0..3, 64)
+                .unwrap(),
+            "✈\u{fe0f}⌚\u{fe0e}"
+        );
+        h.controls(&mut input, b"\r\n\r\n");
+        assert_eq!(h.copy_id(first, 0..3, 64).unwrap().unwrap(), "⌚\u{fe0e}AB");
+        assert_eq!(
+            h.copy_id(second, 0..3, 64).unwrap().unwrap(),
+            "✈\u{fe0f}⌚\u{fe0e}"
         );
     }
 }
