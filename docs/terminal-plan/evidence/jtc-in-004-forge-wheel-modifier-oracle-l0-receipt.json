@@ -1,0 +1,53 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-004",
+  "level": "L0",
+  "profile": "Hosted",
+  "execution_id": "JTC-IN-004.forge.wheel-modifier-oracle-l0.6b6b67705ad4",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "c5b4fb63adddaf21739b5d32656f8296d8b2fa5b",
+    "frontend": "forge",
+    "frontend_commit": "6b6b67705ad4b71883775dc0029a5aa9c10756f6",
+    "lock_sha256": "7fb0b03f8164a31933cc959b21526e9f9e756a418a587b7ec316ef1c14a95704",
+    "harness_sha256": "271a09e9400f281a47032fd9095048e001863da9419c48ae2f7f5cf999fa3ce2",
+    "binary_sha256": "13d4b92bc7382a4a6b693764a1f9a696e94d8b3eb55b9c25bc8342541dbb43df",
+    "production_lock_sha256": "7708a97ecfa3879ef786017a64c30f98d70f79054f51ee6176e3608acae2d539"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "compiler": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+    "build_image": "sha256:d9fb44bfa3d9ea93b3de8656ae8322bb8d007a182fd9a80f1a74ca30b3499768",
+    "vte": "Installed Nix VTE 0.82.3 dev and runtime, exact store paths recorded by reproduce.py",
+    "display_backend": "No display for L0 tests"
+  },
+  "configuration": {
+    "scope": "Historical GTK product wheel adapter encoder and existing wheel unit regressions through the repository source-overlay VTE harness.",
+    "limits": "Native event injection, pixel/DPI/generation journeys and L2/L3 remain open. One native display/Vim test ignored.",
+    "native_scope": "not_run",
+    "default_shared_route": "Separate code inspection found current event modifiers already propagated by shared GTK pane.rs."
+  },
+  "inputs": {
+    "literal_vectors": [
+      "SGR Ctrl+Alt wheel up = ESC[<88;7;9M",
+      "Legacy Ctrl+Alt wheel up = ESC[Mx')",
+      "UTF-8 Shift wheel down = ESC[Me')",
+      "Urxvt Ctrl+Alt wheel down = ESC[121;7;9M"
+    ],
+    "passed_tests": 8,
+    "ignored_tests": 1,
+    "ignored_test": "vim9_ide::native_tests::native_embedded_vim9_font_capture_routes_keyboard_and_wheel"
+  },
+  "command": "python3 tools/vte-oracle/run.py test --offline --lib wheel; locked offline source overlay, installed VTE pkgconfig and LD_LIBRARY_PATH supplied. Rebuild recipe is archived in reproduce.py.",
+  "expected": "Each supported wheel encoding preserves current event modifier bits. Existing wheel batching, refusal and transfer regressions pass.",
+  "actual": "8 wheel tests passed, zero failed. The four literal modifier vectors passed. One display/Vim test was ignored. Exact binary digest and raw logs are archived.",
+  "diagnostics": "Original Forge gtk alias compile failure and corrected gtk4 source are preserved. Initial Anvil VTE loader failure was resolved by supplying the runtime path to the same compiled binary.",
+  "artifacts": [
+    {
+      "path": "evidence/gtk-wheel-modifier-oracle-l0-2026-12-01.tar.gz",
+      "sha256": "e292059214d7f15deb5c9ddf2f5f36a0d129264aa06537e131933ee46882b85d"
+    }
+  ]
+}

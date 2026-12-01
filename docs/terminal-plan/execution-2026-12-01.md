@@ -1980,9 +1980,14 @@ Anvil `2fe68c76` and Forge `d60e595e` now pass the native GTK
 scroll event's modifier state to their legacy wheel encoder.
 The exact encoders passed four literal byte vectors per product,
 covering classic, UTF-8, urxvt and SGR. Anvil's default host build
-passed. Native legacy event delivery and the complete Forge host
-validation remain open.
+passed. The full build exposed Forge's GTK crate name mismatch.
+Forge `6b6b6770` corrected it. Anvil passed 11 tests in the VTE
+oracle wheel filter and Forge passed eight in its library filter.
+Each left one display/Vim test ignored. Native legacy event
+delivery and Forge's default host build remain open.
 [GTK wheel receipt](evidence/jtc-in-004-gtk-legacy-wheel-modifiers-l0-receipt.json)
+[Anvil VTE oracle receipt](evidence/jtc-in-004-anvil-wheel-modifier-oracle-l0-receipt.json)
+[Forge VTE oracle receipt](evidence/jtc-in-004-forge-wheel-modifier-oracle-l0-receipt.json)
 
 ## JTC-IN-002 installed Chinese IME in Ember
 
