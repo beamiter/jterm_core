@@ -929,3 +929,13 @@ the GTK observer to one pending update between main-context dispatches.
 [Exact binary, input traces and recovered failure diagnostics](evidence/e04-pre-admission-delay-2026-12-01.tar.gz)
 [Core GTK scheduling candidate](https://github.com/beamiter/jterm_core/commit/d6dc2dfdda0917d462d60f83d529bfcce0c827d7)
 [Matched Forge candidate](https://github.com/beamiter/forge/commit/a0c0cc286d2940407c55ab8f5683413ffe2655da)
+
+Ten matched saturation pairs kept the producing pane focused before sending
+Ctrl-C. Seven baseline and five main-context candidate runs completed. Among
+successful runs, the baseline median stop was 24.321 ms and the candidate
+median was 3,510.389 ms. The five candidate timeouts remain in the same
+archive. The main-context change stays on its candidate branch. A separate
+candidate tests a bounded handoff when a frontend operation is already
+waiting for the runtime state lock.
+[All baseline and scheduling-candidate attempts](evidence/e04-main-context-candidate-stop-2026-12-01.tar.gz)
+[Reader handoff candidate](https://github.com/beamiter/jterm_core/commit/24f7bf1463a13709364ecf7629359dbf641bb84b)
