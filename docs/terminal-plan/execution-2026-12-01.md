@@ -2202,3 +2202,39 @@ painted the native clipboard text and saved the exact UTF-8
 prefix with its original file suffix. Both namespaces ran on
 the same physical host.
 [Remote Vim procedure and exact saved bytes](evidence/e2e003-gtk-remote-native-vim9-receipts-2026-12-01.tar.gz)
+
+## Native retained-search source isolation
+
+Released Ember and Frost repeated A-to-B replacement on real
+X11 retained history. The B result stayed selected. An independent
+foreground PTY showed no B result and found the new source's C
+matches. Neither Find typed into its PTY. Both reading markers
+stayed in place during query editing. These synchronous controls,
+the finite work limits, and the pending GTK and Aether
+replacement evidence close JTC-HIST-004.
+[Exact Ember and Frost source and viewport checks](evidence/hist004-ember-frost-native-retained-source-isolation-2026-12-02.tar.gz)
+
+## Current Aether incremental-frame recovery
+
+Released Aether `98ee7b79` rejected a wrong delta base, a
+cross-layout delta, a repeated frame revision and the retired
+owner of a real native Channel. Each refusal left the last
+valid paint in place. Recovery delivered the newest frame on
+the original PTY. With actual delivery held, the PTY still
+processed 20 updates and returned a status query. The backend
+refused a wrong ACK and an old attachment ACK. The exact
+frontend frame, packed Channel and lifecycle suite passed
+220 cases. These results and the byte-identical native
+incremental versus full comparisons close JTC-RES-004.
+[Native delta faults, held ACK and component controls](evidence/res004-aether-98ee-real-channel-faults-and-recovery-2026-12-02.tar.gz)
+
+## GTK remote tmux reattachment
+
+Anvil and Forge followed the remote Vim9 save with a real
+remote tmux 3.2a session. Both nested PTYs reported
+`tmux-256color` and received the exact query, keyboard and
+bracketed clipboard bytes. A second ordinary OpenSSH client
+reattached to the original remote pane and passed the fresh
+key to the same nested process. Both endpoints ran on the
+same physical host in separate namespaces.
+[Native nested remote PTY wires and reattachment](evidence/e2e003-gtk-remote-native-tmux-reattach-2026-12-02.tar.gz)
