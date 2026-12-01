@@ -119,3 +119,12 @@ earlier sampling and observer failures. The isolated fixture cleanup
 verified the user-independent host processes had exited.
 
 Archive SHA-256 `7b1f0a64a84d12e65b41ea93f23c2109156d7195113e29c1bcdc54c0c5498af3`. [Raw timings and native receipts](evidence/dec1-software-latency-and-ember-native.tar.gz)
+
+## Control-string limits and wire replies
+
+The framing suite now exercises cap-minus-one, cap and cap-plus-one for OSC,
+DCS, APC, SOS and PM. It checks cancellation, the OSC BEL recovery path,
+unterminated EOF and the independent APC abort count. Two Linux tests then
+launch an actual PTY child and verify ordered raw replies. The child observes
+one legitimate CPR per discarded over-limit string, followed by a separate
+mixed CPR, OSC color and DECRQM exchange.

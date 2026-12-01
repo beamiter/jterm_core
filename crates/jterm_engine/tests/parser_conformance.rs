@@ -374,18 +374,21 @@ fn fresh_escape_restarts_before_resource_rejection() {
     );
 }
 #[test]
-fn local_policy_exact_cap_and_cap_plus_one() {
+fn local_policy_all_control_strings_at_cap_minus_one_cap_and_cap_plus_one() {
     for (intro, kind) in [
         (b']', StringKind::Osc),
         (b'P', StringKind::Dcs),
         (b'_', StringKind::Apc),
+        (b'X', StringKind::Sos),
+        (b'^', StringKind::Pm),
     ] {
-        for len in [8, 9] {
+        for len in [7, 8, 9] {
+            let payload = vec![b'a'; len];
             let mut bytes = vec![27, intro];
-            bytes.extend(vec![b'a'; len]);
+            bytes.extend_from_slice(&payload);
             bytes.extend(b"\x1b\\Z");
-            let expected = if len == 8 {
-                vec![string(kind, &[b'a'; 8], false), Token::Print('Z')]
+            let expected = if len <= 8 && !matches!(kind, StringKind::Sos | StringKind::Pm) {
+                vec![string(kind, &payload, false), Token::Print('Z')]
             } else {
                 text("Z")
             };
@@ -396,6 +399,50 @@ fn local_policy_exact_cap_and_cap_plus_one() {
                 u64::from(len > 8),
                 usize::from(len > 8 && kind == StringKind::Apc),
             );
+        }
+    }
+}
+
+#[test]
+fn eof_does_not_expose_an_unterminated_control_string() {
+    for profile in [ParserProfile::EmberV1, ParserProfile::FrostLegacyV1] {
+        for intro in *b"]P_X^" {
+            for length in [7, 8, 9] {
+                let mut input = vec![27, intro];
+                input.extend(vec![b'x'; length]);
+                let mut parser = Parser::with_bounded_profile(
+                    ParserLimits {
+                        pending_bytes: 8,
+                        kitty_recovery_bytes: 32,
+                    },
+                    profile,
+                )
+                .unwrap();
+                let mut abandoned = 0;
+                for byte in &input {
+                    parser.begin_feed();
+                    let mut remaining = std::slice::from_ref(byte);
+                    let mut drained = false;
+                    for _ in 0..8 {
+                        let step = parser.next(remaining);
+                        remaining = &remaining[step.consumed..];
+                        abandoned += usize::from(step.abandoned_apc);
+                        assert!(matches!(step.event, None | Some(Event::Boundary)));
+                        if step.event.is_none() {
+                            assert!(remaining.is_empty());
+                            drained = true;
+                            break;
+                        }
+                    }
+                    assert!(drained, "parser did not drain bounded feed");
+                }
+                parser.begin_feed();
+                let eof = parser.next(b"");
+                assert!(eof.event.is_none());
+                assert!(!eof.abandoned_apc);
+                assert_eq!(parser.rejected_count(), u64::from(length > 8));
+                assert_eq!(abandoned, usize::from(length > 8 && intro == b'_'));
+            }
         }
     }
 }
@@ -416,6 +463,13 @@ fn local_policy_discard_prevents_embedded_commands() {
             );
         }
     }
+    check(
+        b"\x1b]123456789\x1b[6n\x07\x1b[31mZ",
+        vec![csi(b"31", &[31], None, b"", b'm'), Token::Print('Z')],
+        8,
+        1,
+        0,
+    );
 }
 
 // RFC 3629 section 3 / Unicode scalar boundaries, not a host-renderer oracle.
