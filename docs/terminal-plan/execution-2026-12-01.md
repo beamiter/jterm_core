@@ -1014,3 +1014,17 @@ normally. Replay verified the build digest and rejected mutated pixels,
 frame counters, timestamps and feedback IDs. This fixture writes controlled
 VT output. The full input-driven product cohort remains open.
 [Exact Forge source and binary identity, real PTY and compositor records](evidence/e03-forge-vt-buffer-feedback-2026-12-01.tar.gz)
+
+The released Forge `857966c5` then accepted three distinct synthetic Wayland
+keys in its foreground PTY. The PTY emitted one unique VT color marker per
+key. All three input revisions matched their own VT stamp and GDK frame,
+then the submitted buffer and the corresponding `wp_presentation` outcome.
+The verifier independently decoded the 24 pixel bits and checked the
+monotonic ordering. The first run reached Wayland keyboard enter after the
+first key was already held. The successful run allowed the virtual keymap
+to settle before each key, and both attempts remain in the recording.
+
+The private compositor reported no refresh duration and zero hardware
+flags. This three-input run verifies the software association method.
+The real display refresh, scaling and optical cohorts remain open.
+[Three input-driven bindings and the first keymap attempt](evidence/e03-forge-native-key-feedback-2026-12-01.tar.gz)

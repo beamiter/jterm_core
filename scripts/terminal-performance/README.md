@@ -488,6 +488,14 @@ client trace and `wayland-presentation-evidence.py TRACE --surface ID` to
 retain compositor `presented` and `discarded` outcomes by surface commit.
 The helper preserves an unavailable clock ID as null. Verify the clock and
 controlled visual marker before pairing compositor timestamps with input.
+
+The private Forge marker fixture validates one foreground PTY key, one VT
+revision, one GDK frame, decoded pixels in the submitted shared-memory
+buffer, and the matching compositor outcome for each input. Replay the
+archived `run` directory with `python3 scripts/terminal-performance/e03-verify-wayland-markers.py /path/to/run`.
+The result retains the feedback flags and reported refresh duration. The
+archived run used software buffers on a private compositor.
+[Reproducible fixture, protocol records and verifier inputs](../../docs/terminal-plan/evidence/e03-forge-native-key-feedback-2026-12-01.tar.gz)
 [GTK 4.14 frame callback](https://github.com/GNOME/gtk/blob/4.14.5/gdk/wayland/gdksurface-wayland.c)
 [GTK 4.14 presentation callback](https://github.com/GNOME/gtk/blob/4.14.5/gdk/wayland/gdkwaylandpresentationtime.c)
 
