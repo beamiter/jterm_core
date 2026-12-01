@@ -615,6 +615,35 @@ impl VtState {
                         h.native_effect(NativeEffect::Graphic(GraphicStep::Composed(mutation)));
                         return Ok(WriteOutcome::Extended);
                     }
+                    if let Some(head) =
+                        input.prepare_edge_growth(scope, &mut terminal.screen, &extension, wrap)?
+                    {
+                        let repeat = terminal.screen.last_printed_char;
+                        let mut op = GraphicWrite::new_translated(
+                            GraphicProfile::Ember,
+                            head,
+                            head,
+                            wrap,
+                            false,
+                            |_| 2,
+                        );
+                        let mut written = None;
+                        while let Some(effect) = op.step(&mut h.native_terminal().screen) {
+                            if let GraphicStep::Written { mutation, .. } = &effect {
+                                input.finish_edge_growth(
+                                    scope,
+                                    &mut h.native_terminal().screen,
+                                    mutation,
+                                    extension.text(),
+                                );
+                                written = Some(mutation.clone());
+                            }
+                            h.native_effect(NativeEffect::Graphic(effect));
+                        }
+                        assert!(written.is_some(), "edge replay must place one wide print");
+                        h.native_terminal().screen.last_printed_char = repeat;
+                        return Ok(WriteOutcome::Extended);
+                    }
                     return Ok(WriteOutcome::NeedsPlacement(extension));
                 }
                 let mutation = input.commit_unchanged(scope, &mut terminal.screen, &extension)?;

@@ -430,3 +430,152 @@ fn blank_neighbor_growth_preserves_pending_wrap_and_single_archive() {
         }
     }
 }
+
+#[test]
+fn last_column_vs16_wraps_once_preserving_original_rows_and_utf8() {
+    for partition in 0..3 {
+        for bottom in [false, true] {
+            let budget = Arc::new(HistoryBudget::new(8192));
+            let mut h = Host::new(4, 4, budget.clone());
+            let mut input = NativeGraphemeInput::default();
+            h.text(&mut input, "TOP", 0);
+            if bottom {
+                h.controls(&mut input, b"\r\n");
+            } else {
+                h.controls(&mut input, b"\r");
+            }
+            // The provisional scalar temporarily displaces this original cell.
+            let row = usize::from(bottom);
+            h.vt.screen.grid.get_mut(row, 3).character = 'Z';
+            let departure = h.vt.screen.grid.raw_row_id(row).unwrap();
+            let outgoing = h.vt.screen.grid.raw_row_id(0).unwrap();
+            h.text(&mut input, "ABC✈\u{fe0f}", partition);
+            assert_eq!(h.history.len(), usize::from(bottom));
+            if bottom {
+                assert_eq!(h.history[0].raw_row_id(), outgoing);
+                assert_eq!(h.copy_id(outgoing, 0..3, 64).unwrap().unwrap(), "TOP");
+            }
+            let departure_row = if bottom { 0 } else { row };
+            assert_eq!(h.vt.screen.grid.raw_row_id(departure_row), Some(departure));
+            assert_eq!(
+                NativeRichRow::live(&h.vt.screen.grid, departure_row, 4)
+                    .unwrap()
+                    .copy_columns(0..4, 64)
+                    .unwrap(),
+                "ABCZ"
+            );
+            let placed = h.vt.screen.grid.raw_row_id(1).unwrap();
+            assert_eq!(
+                (
+                    h.vt.screen.cursor_row,
+                    h.vt.screen.cursor_col,
+                    h.vt.screen.pending_wrap
+                ),
+                (1, 2, false)
+            );
+            assert_eq!(
+                NativeRichRow::live(&h.vt.screen.grid, 1, 4)
+                    .unwrap()
+                    .copy_columns(0..2, 64)
+                    .unwrap(),
+                "✈\u{fe0f}"
+            );
+            assert_eq!(
+                NativeRichRow::live(&h.vt.screen.grid, 1, 4)
+                    .unwrap()
+                    .copy_columns(1..2, 64)
+                    .unwrap(),
+                ""
+            );
+            h.controls(&mut input, b"\r\n\r\n");
+            assert_eq!(
+                h.copy_id(placed, 0..2, 64).unwrap().unwrap().as_bytes(),
+                "✈\u{fe0f}".as_bytes()
+            );
+            assert_eq!(h.copy_id(departure, 0..4, 64).unwrap().unwrap(), "ABCZ");
+            h.history.clear();
+            assert_eq!(budget.usage().retained_bytes, 0);
+        }
+    }
+}
+
+#[test]
+fn edge_growth_nonblank_destination_retry_and_ris_are_non_destructive() {
+    let budget = Arc::new(HistoryBudget::new(8192));
+    let mut h = Host::new(4, 4, budget);
+    let mut input = NativeGraphemeInput::default();
+    h.vt.screen.grid.get_mut(1, 0).character = 'Q';
+    h.text(&mut input, "ABC✈", 0);
+    let ids = (
+        h.vt.screen.grid.raw_row_id(0),
+        h.vt.screen.grid.raw_row_id(1),
+    );
+    for _ in 0..2 {
+        assert!(matches!(
+            NativeTerminal::write_ember_grapheme(&mut h, &mut input, scope(), '\u{fe0f}').unwrap(),
+            WriteOutcome::NeedsPlacement(_)
+        ));
+        assert_eq!(h.vt.screen.grid.get(1, 0).character, 'Q');
+        assert_eq!(
+            NativeRichRow::live(&h.vt.screen.grid, 0, 4)
+                .unwrap()
+                .copy_columns(0..4, 64)
+                .unwrap(),
+            "ABC✈"
+        );
+        assert_eq!(
+            (
+                h.vt.screen.grid.raw_row_id(0),
+                h.vt.screen.grid.raw_row_id(1)
+            ),
+            ids
+        );
+        assert!(h.history.is_empty());
+    }
+    h.controls(&mut input, b"\x1bc");
+    h.text(&mut input, "ABC✈\u{fe0f}", 2);
+    assert_eq!(
+        NativeRichRow::live(&h.vt.screen.grid, 1, 4)
+            .unwrap()
+            .copy_columns(0..2, 64)
+            .unwrap(),
+        "✈\u{fe0f}"
+    );
+    assert!(!h
+        .vt
+        .screen
+        .grid
+        .row_slice(0)
+        .unwrap()
+        .iter()
+        .any(|c| c.character == 'Q'));
+}
+
+#[test]
+fn production_feed_edge_vs16_preserves_bytes_at_every_utf8_partition() {
+    for partition in 0..3 {
+        let budget = Arc::new(HistoryBudget::new(8192));
+        let mut h = Host::new(4, 4, budget);
+        let mut input = NativeGraphemeInput::default();
+        let mut owner = NativeGraphemeInput::fresh_scope().unwrap();
+        let bytes = "TOP\r\nABC✈\u{fe0f}".as_bytes();
+        let chunks: Vec<&[u8]> = match partition {
+            0 => vec![bytes],
+            1 => bytes.chunks(3).collect(),
+            _ => bytes.chunks(1).collect(),
+        };
+        for chunk in chunks {
+            let report =
+                NativeTerminal::feed_ember_graphemes(&mut h, chunk, None, &mut input, &mut owner);
+            assert_eq!(report, Default::default());
+        }
+        assert_eq!(h.history.len(), 1);
+        assert_eq!(
+            NativeRichRow::live(&h.vt.screen.grid, 1, 4)
+                .unwrap()
+                .copy_columns(0..2, 64)
+                .unwrap(),
+            "✈\u{fe0f}"
+        );
+    }
+}

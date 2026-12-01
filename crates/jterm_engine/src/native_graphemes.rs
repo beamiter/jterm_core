@@ -144,7 +144,7 @@ pub(crate) struct Provisional {
     row: usize,
     column: usize,
     footprint: crate::grid::PrintCheckpoint,
-    neighbor: TerminalCell,
+    neighbor: Option<TerminalCell>,
 }
 impl NativeGraphemeInput {
     pub(crate) fn checkpoint_growth(
@@ -159,29 +159,38 @@ impl NativeGraphemeInput {
             || !self.presentation_can_change(ch, width)
             || screen.pending_wrap
             || screen.insert_mode
-            || column + 2 > screen.write_columns_for(column).end
+            || column + 1 > screen.write_columns_for(column).end
         {
             return None;
         }
-        let neighbor = screen.grid.get(screen.cursor_row, column + 1);
-        if neighbor.character != ' '
-            || neighbor.is_written_space()
-            || !neighbor.hyperlink_id.is_none()
-            || screen
-                .grid
-                .row_annotations(screen.cursor_row)
-                .is_some_and(|row| row.has_columns(column + 1..column + 2))
-        {
-            return None;
-        }
+        let end = screen.write_columns_for(column).end;
+        let neighbor = if column + 2 <= end {
+            let neighbor = screen.grid.get(screen.cursor_row, column + 1);
+            if neighbor.character != ' '
+                || neighbor.is_written_space()
+                || !neighbor.hyperlink_id.is_none()
+                || screen
+                    .grid
+                    .row_annotations(screen.cursor_row)
+                    .is_some_and(|row| row.has_columns(column + 1..column + 2))
+            {
+                return None;
+            }
+            Some(*neighbor)
+        } else {
+            None
+        };
         Some(Provisional {
-            neighbor: *neighbor,
+            neighbor,
             scope,
             row: screen.cursor_row,
             column,
-            footprint: screen
-                .grid
-                .checkpoint_print(screen.cursor_row, column, 2, false),
+            footprint: screen.grid.checkpoint_print(
+                screen.cursor_row,
+                column,
+                if neighbor.is_some() { 2 } else { 1 },
+                false,
+            ),
         })
     }
     pub(crate) fn retain_growth(&mut self, checkpoint: Option<Provisional>) {
@@ -220,7 +229,7 @@ impl NativeGraphemeInput {
         if column + 2 > screen.write_columns_for(column).end || screen.insert_mode {
             return Ok(None);
         }
-        if screen.grid.get(row, column + 1) != &self.provisional.as_ref().unwrap().neighbor {
+        if Some(*screen.grid.get(row, column + 1)) != self.provisional.as_ref().unwrap().neighbor {
             return Ok(None);
         }
         let line = self
@@ -263,6 +272,108 @@ impl NativeGraphemeInput {
             text: stored,
         });
         Ok(Some(mutation))
+    }
+
+    /// Consume only a last-column provisional narrow print. All admission is
+    /// completed before restoration; the native owner must then synchronously
+    /// drive one two-cell GraphicWrite, including its ordinary wrap callback.
+    pub(crate) fn prepare_edge_growth(
+        &mut self,
+        scope: NonZeroU64,
+        screen: &mut ScreenState,
+        extension: &Extension,
+        autowrap: bool,
+    ) -> Result<Option<char>, AdmissionError> {
+        let Some(anchor) = self.active.as_ref() else {
+            return Err(AdmissionError::StaleAnchor);
+        };
+        if !anchor.valid(scope, screen)
+            || self.generation != extension.generation
+            || extension.scope != scope
+            || extension.row_id != anchor.row_id
+            || extension.column != anchor.column
+            || extension.previous != anchor.text
+        {
+            return Err(AdmissionError::StaleAnchor);
+        }
+        let columns = screen.write_columns_for(anchor.column);
+        if !autowrap
+            || screen.insert_mode
+            || columns.len() < 2
+            || anchor.column + 1 != columns.end
+            || extension.change != WidthChange::Grow
+            || extension.width != 2
+            || self.provisional.as_ref().is_none_or(|p| {
+                p.scope != scope
+                    || p.row != anchor.row
+                    || p.column != anchor.column
+                    || p.neighbor.is_some()
+            })
+        {
+            return Ok(None);
+        }
+        let (target, cleared) = screen.wrap_target();
+        let start = screen.horizontal_margins().start;
+        if !cleared {
+            // A bounded first slice never overwrites a destination neighbour.
+            for col in start..start + 2 {
+                let cell = screen.grid.get(target, col);
+                if cell.character != ' '
+                    || cell.is_written_space()
+                    || cell.flags.wide()
+                    || cell.flags.wide_continuation()
+                    || !cell.hyperlink_id.is_none()
+                {
+                    return Ok(None);
+                }
+            }
+            if screen.grid.row_annotations(target).is_some_and(|line| {
+                line.has_columns(start..start + 2)
+                    || !line.can_store_after_displacing(start..start + 2, extension.text.len())
+            }) {
+                return Ok(None);
+            }
+        }
+        let head = anchor.cells[0].character;
+        let checkpoint = self.provisional.take().unwrap();
+        screen
+            .grid
+            .restore_print(checkpoint.row, checkpoint.footprint);
+        screen.cursor_row = checkpoint.row;
+        screen.cursor_col = checkpoint.column;
+        screen.pending_wrap = false;
+        self.invalidate();
+        Ok(Some(head))
+    }
+
+    pub(crate) fn finish_edge_growth(
+        &mut self,
+        scope: NonZeroU64,
+        screen: &mut ScreenState,
+        mutation: &RowMutation,
+        text: &str,
+    ) {
+        let column = mutation.printed.as_ref().expect("native wide print").start;
+        let row = mutation.row;
+        let stored = screen
+            .grid
+            .set_cluster_text(row, column, text)
+            .expect("preflight edge annotation budget");
+        self.active = Some(Anchor {
+            scope,
+            row,
+            column,
+            row_id: mutation.row_id,
+            grid_revision: screen.grid.identity_revision(),
+            size: (screen.grid.rows(), screen.grid.cols()),
+            alternate: screen.use_alt_buffer,
+            wrapped: screen.grid.row_wrapped[row],
+            insert_mode: screen.insert_mode,
+            columns: screen.write_columns_for(column),
+            cursor: (screen.cursor_row, screen.cursor_col, screen.pending_wrap),
+            cells: screen.grid[row][column..column + 2].to_vec(),
+            text: stored,
+        });
     }
 
     /// Mint a non-aliasing opt-in owner scope; exhaustion fails closed.
