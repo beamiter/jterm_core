@@ -18,7 +18,7 @@
   },
   "environment": {
     "platform": "Linux x86_64 host",
-    "compiler": "rustc1.97.1 (8bab26f4f2026-07-14)",
+    "compiler": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
     "delay_tool": "strace kernel syscall-entry delay; exact tool/dependency digests archived",
     "process_scope": "Only a direct child created by this probe, in its own session; no descendants."
   },
@@ -50,7 +50,7 @@
   "artifacts": [
     {
       "path": "evidence/ember-bounded-drain-slow-scan-regression-2026-12-01.tar.gz",
-      "sha256": "00377a671701ccec3cd9c8437988a7250e03cbaf33af3ff7bd2f4d857f1d870f"
+      "sha256": "aae846a1fc0db93a60d03812fcbe18b40d94720579488db7f5f93516f90e4d54"
     }
   ]
 }
