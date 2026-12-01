@@ -1,0 +1,44 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-006",
+  "execution_id": "JTC-RES-006.forge.c83becd9.native-images-retire-ngl",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "frontend": "forge",
+    "frontend_commit": "c83becd932629bd91181eacf3843dd85ffa7de74",
+    "core_commit": "d918dcbea416f2df6d2c2c153a5d089ec0396039",
+    "lock_sha256": "6d52f8eba10f43cda086bf9c9ecfe672e71428f83a67535e98fa68def1e58308",
+    "harness_sha256": "c1da0f7f240b907d608478115a7970fe636cfac77c6662a2c36f4823eeefec48",
+    "binary_sha256": "b48592422ab4ceb3c0cfe4b95dd960a9c8ff5e3616b6354f31de488e47611726"
+  },
+  "environment": {
+    "platform": "Linux x86_64, local private Xvfb runtime",
+    "display_backend": "X11 1600x1100x24",
+    "font": "Native product defaults",
+    "scale": "1",
+    "renderer": "ngl"
+  },
+  "configuration": {
+    "scope": "Application-visible GdkMemoryTexture ownership for fixture-owned marked RGBA images. Passive weak-ref observer with no extra texture owner. Shared native alternate screen graphics.",
+    "observer_sha256": "8786cd5a16a393c52653e754ef0a1b989fa2a5294fe2269961b3cbaa0fcfce88"
+  },
+  "inputs": {
+    "distinct_fixture_image_ids": 24,
+    "literal_ack_and_cpr_phases": 48,
+    "continuous_output_ticks_inside_cycles": 142,
+    "tracked_fixture_rgba_bytes_per_texture": 16384
+  },
+  "command": "GSK_RENDERER=ngl xvfb-run -a dbus-run-session -- /usr/bin/python3 -B run.py forge <exact-optimized-receipt> <result-directory>",
+  "expected": "Each new foreground image yields exact ACK and visible reference color, then a confirmed deletion returns the matching object population to baseline without losing progress of output or PTY replies.",
+  "actual": "All 48 native ACK/CPR and mapped pixel phases passed. The observer saw 24 creation and 24 finalization events from the exact native PID, a peak of one tracked fixture texture, and zero after every deletion. The producer changed visible terminal output 142 times inside the measured cycles.",
+  "artifacts": [
+    {
+      "path": "evidence/res006-gtk-native-texture-lifetimes-2026-12-02.tar.gz",
+      "sha256": "24425569603bc2cb54224b6c7e1359ba0b870a7d9ce69b76e852ef51b9945271"
+    }
+  ]
+}

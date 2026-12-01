@@ -2733,3 +2733,30 @@ offscreen paints, and returned to zero when the last backing hold
 was released. Synchronized image transitions, rectangle snapshot
 retirement, and GTK color-tag reuse and release passed independently.
 [Displayed GTK resource component receipt](evidence/jtc-res-006-gtk-native-component-resource-bounds-l0-receipt.json)
+
+## Installed Frost post-wrap and retained width
+
+Exact Frost `0c36073` on core `2218a47e` passed both real-PTY
+wrap placements. The first head triggered the wrap in one run.
+An ordinary B triggered the wrap before the head in the control.
+Both heads grew to two live cells and kept their width after a
+38-to-65-column history reflow. Native pointer copy returned
+`✈️X` byte for byte in each. Independent private package staging
+reproduced the same bytes and kept configuration and state through
+install, upgrade and rollback. The integrated local engine commit
+`732dada` passed all 1,164 Rust 1.86 tests.
+[Installed Frost exact receipt](evidence/jtc-uni-003-frost-2218-installed-post-wrap-reflow-l2-receipt.json)
+[Integrated Rust 1.86 test output](evidence/p06-integrated-frost-post-wrap-engine-msrv-2026-12-02.log.gz)
+
+## Native GTK texture lifetime under output pressure
+
+Exact Anvil `752114af` on Cairo and Forge `c83becd9` on NGL each
+completed 24 normal alternate-screen image upload/delete pairs.
+Independent PTY replies and mapped color checks verified every
+phase. A passive weak-reference observer counted the marked
+64×64 fixture textures. Each application created and finalized
+24 of them, peaked at one and returned to zero after every
+deletion. The foreground producer continued changing terminal
+text while the image operations ran.
+[Exact Anvil texture witness](evidence/jtc-res-006-anvil-precision-native-texture-lifetime-l2-receipt.json)
+[Exact Forge texture witness](evidence/jtc-res-006-forge-precision-native-texture-lifetime-l2-receipt.json)

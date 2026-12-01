@@ -1,0 +1,44 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-UNI-003",
+  "execution_id": "JTC-UNI-003.frost.0c36073.installed-post-wrap-reflow",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "frontend": "frost",
+    "frontend_commit": "0c36073e53cdeab7aeda4c54ee6c7d23a2d94bf3",
+    "core_commit": "2218a47ef773235b414b4ab6388291d975da337e",
+    "lock_sha256": "a63c5c50e96b61cd662bcad14af79ce08d94c0ff40cc3ff3973f88c8868ac7d8",
+    "harness_sha256": "68af62a8bef6cae1cdb07caa987fb07501bd8e1cda0f5d4d1da61c4e3e68939c",
+    "binary_sha256": "ad91763b2adf330b7047fc7f8000b4d2b69d23f07117390ea8eaad18305b9d86"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private Xvfb and Openbox X11 1800x1000x24",
+    "font": "Product fallback at 24px",
+    "scale": "1",
+    "renderer": "Iced WGPU OpenGL software"
+  },
+  "configuration": {
+    "profile": "native-grapheme-stable build and in-row-growth-v1 startup",
+    "package_sha256": "628ee4f217f21bc3162b989cdca8b0c4f505a49f4465754ae88f507e44486d52",
+    "scope": "Exact optimized private package. Real PTY wrap first cell and next-cell control, retained resize and physical clipboard."
+  },
+  "inputs": {
+    "initial_cols": 38,
+    "widened_cols": 65,
+    "copy_utf8_hex": "e29c88efb88f58"
+  },
+  "command": "Replay archived run-candidate.sh and run-native-installed.sh for exact build, private lifecycle, and two real wrap placements.",
+  "expected": "The new narrow head can grow after its own wrap, as can the control after an ordinary preceding wrap. Both retain exact glyph width and original UTF-8 through physically merged history.",
+  "actual": "Both optimized installed native runs measured two cells before archiving and two after 38-to-65-column reflow. The real clipboard contained e29c88efb88f58 in each. The independent install and rollback runs kept configuration and state and reproduced both package byte streams. The first startup-geometry probe failure remains archived.",
+  "artifacts": [
+    {
+      "path": "evidence/p06-frost-2218-installed-post-wrap-reflow-2026-12-02.tar.gz",
+      "sha256": "7d4578d7f455d4aed81bb58d68882723df70bb744550754c0a81fae1da52bc9d"
+    }
+  ]
+}
