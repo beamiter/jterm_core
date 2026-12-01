@@ -2320,3 +2320,15 @@ without seeing the append. Fresh Find reached the appended match.
 Clear retired the old result. The wire replies and literal clipboard
 matched. The 14 Rust search controls and all 563 Web tests passed.
 [Native and test receipt](evidence/jtc-hist-004-aether-native-literal-work-bound-l2-receipt.json)
+
+## JTC-HIST-004 Unified Ember native limit and installer rerun
+
+Exact optimized Ember `42fff687` passed ordinary Find with 50,000
+real foreground rows on its built default executable, the fresh
+privately installed default and the active rich opt-in binary.
+The 8 MiB scan ceiling and the 20,000-match ceiling each reported
+partial results. The six terminal body snapshots in each run
+matched their own baseline. The foreground PTY returned literal
+DSR and received zero search input. Both staged packages reproduced
+and passed the private lifecycle checks.
+[Exact native and package receipt](evidence/jtc-hist-004-ember-unified-42fff687-installed-limit-l2-receipt.json)

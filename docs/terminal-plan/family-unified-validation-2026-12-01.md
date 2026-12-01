@@ -94,8 +94,11 @@ promotion remain separate gates.
 An independently released Ember search-status correction,
 `42457357`, has its own native scan and match-limit receipt.
 It is integrated as `42fff687` on top of the verified unified
-Ember follow-up. All 29 focused search tests passed. The two
-optimized profiles and their new package receipts are in progress.
-The package results above continue to identify `30bcf2b8`.
+Ember follow-up. All 29 focused search tests passed. Both optimized
+profiles rebuilt, reproduced their packages and passed private
+upgrade and rollback. The built default, freshly installed default
+and active opt-in each distinguished both search limits on a
+50,000-row real PTY and kept the terminal viewport unchanged.
 [Exact Ember search-limit release](evidence/hist004-ember-real-scan-and-match-limits-release-2026-12-01.tar.gz)
 [Unified Ember search tests](evidence/p08-ember-unified-search-tests-2026-12-01.log.gz)
+[Unified Ember native and package receipt](evidence/jtc-hist-004-ember-unified-42fff687-installed-limit-l2-receipt.json)

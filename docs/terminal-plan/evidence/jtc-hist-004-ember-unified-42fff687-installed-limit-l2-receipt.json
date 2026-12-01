@@ -1,0 +1,48 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-HIST-004",
+  "execution_id": "JTC-HIST-004.ember.42fff687.optimized-installed-search-limit",
+  "level": "L2",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+    "frontend": "ember",
+    "frontend_commit": "42fff687f102025bb709796578bdc30bed44d767",
+    "lock_sha256": "bfbab45b4dab7513e32a3a6ce9ec08da7f09079260360b85ca204a2516a6d66f",
+    "harness_sha256": "37f3d0e9e84575def04ade5a55c34bbdaeb12e1eb35085baa6fcf5db14251fe4",
+    "binary_sha256": "ea5a493cc3798804ac7342ab329eba32bd3f229f4b2e0f48511b9fb737270d84"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private X11 Xvfb 2000x1200x24",
+    "renderer": "egui Glow software",
+    "font": "product monospace at 8px, UI 12px",
+    "scale": "1.0"
+  },
+  "configuration": {
+    "scope": "Exact optimized default executable, fresh default install and separate compiled/runtime rich opt-in control.",
+    "limits": "8 MiB text scan and 20,000 matches. No wall-clock bound is asserted."
+  },
+  "inputs": {
+    "real_pty_rows": 50000,
+    "filler_width": 220,
+    "queries": [
+      "oldest",
+      "newest",
+      "absent",
+      "match-cap"
+    ]
+  },
+  "command": "Run archived probe_exact.py against the exact default and private installed binaries, and probe_with_optin.py against the verified rich candidate.",
+  "expected": "Actual scan and match ceilings are separately visible as partial results. The fixed terminal content crop and foreground PTY input remain unchanged.",
+  "actual": "All three native routes passed. Each 50,000-row foreground PTY returned a literal DSR. Each of six crops in each run matched its own unchanged viewport baseline. Native search leaked zero input bytes. Both optimized packages reproduced twice and passed private upgrade and rollback.",
+  "artifacts": [
+    {
+      "path": "evidence/p08-ember-unified-search-native-and-package-2026-12-01.tar.gz",
+      "sha256": "fe40fe748f9d9777afc1f65e49f83c50f749e1931e83558bfe7bf808166706a6"
+    }
+  ]
+}
