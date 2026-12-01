@@ -6,6 +6,10 @@ no xterm.js dependency or alternative VT parser in the WebView.
 
 ## Baseline and ownership
 
+The [current terminal capability inventory](../terminal-plan/README.md) records
+production routes and profiles at the December 1 source baseline. The
+migration notes below preserve earlier execution phases.
+
 `family-baseline.json` records the inspected source revisions, not a claim that
 new candidates are releasable together. Preserve each consumer's release pin
 until the shared candidate is published and the exact consumer revision passes.
@@ -279,6 +283,8 @@ without this selector retain the existing bounds-based decision. The stress case
 forwards real compiler diagnostics into the terminal PTY during sampling.
 Use the fixture daemon for `--case cancel`. Each run emits one independent
 case result or a diagnostic with the evidence it was able to collect.
+
+### Early migration responsibility snapshot
 
 | Component | Retained responsibility |
 | --- | --- |

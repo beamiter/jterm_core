@@ -1,0 +1,392 @@
+{
+  "schema": "jterm-terminal-cases/1",
+  "cases": [
+    {
+      "id": "JTC-VT-001",
+      "title": "任意分片等价性",
+      "priority": "P0",
+      "levels": [
+        "L0"
+      ],
+      "catalog_status": "planned",
+      "preconditions": "固定初始状态与 profile，准备 ASCII、UTF-8、CSI、OSC、DCS、APC、取消、查询和屏幕切换语料。",
+      "steps": "整块、逐字节、每个两段切点及固定种子多段输入，比较规定前缀检查点与结束状态。",
+      "expected": "同一契约下的屏幕、样式、grapheme、光标、pending wrap、模式、历史和回复线序相同；内部 ASCII 事件批次数可以不同。已记录的 legacy 差异用独立预期表达。"
+    },
+    {
+      "id": "JTC-VT-002",
+      "title": "超限控制串隔离",
+      "priority": "P0",
+      "levels": [
+        "L0",
+        "L1"
+      ],
+      "catalog_status": "planned",
+      "preconditions": "控制串 payload 上限设为 B，记录拒绝与宿主效果。",
+      "steps": "对 OSC、DCS、APC、SOS、PM 输入 B 减 1、B、B 加 1 字节，分别测试完整与分片输入、终止、允许的取消或重启、EOF。",
+      "expected": "仍处于拒绝区间的内容不能成为正文或可执行控制序列。恢复边界符合 parser policy；合法后续输入生效。APC 中止清理未完成资源，取消与超限计数分别判定。"
+    },
+    {
+      "id": "JTC-VT-003",
+      "title": "查询与效果线序",
+      "priority": "P0",
+      "levels": [
+        "L0",
+        "L1"
+      ],
+      "catalog_status": "planned",
+      "preconditions": "至少 5 行 8 列，DECOM 关闭，记录回复。",
+      "steps": "同一 feed 依次定位到 2 行 3 列、查询，再定位到 4 行 5 列、查询；增加颜色和模式修改后立即查询的向量。",
+      "expected": "位置回复依次为 ESC[2;3R 与 ESC[4;5R；查询反映当时状态。完全不支持的命令按契约忽略或拒绝，不能造成未声明的部分修改；绘制通知合并不影响回复顺序。"
+    },
+    {
+      "id": "JTC-VT-004",
+      "title": "延迟换行与 margins",
+      "priority": "P0",
+      "levels": [
+        "L0"
+      ],
+      "catalog_status": "planned",
+      "preconditions": "3 行 5 列，开启 autowrap；另设 margins 与 origin mode 组合。",
+      "steps": "写入 ABCDE，检查后再写 F；加入 CR、LF、光标移动和 autowrap 切换。",
+      "expected": "基础向量写 ABCDE 后位于第 1 行第 5 列并待换行；F 出现在第 2 行第 1 列。受限滚动仅修改声明区域， pending-wrap 行为逐 profile 验收。"
+    },
+    {
+      "id": "JTC-VT-005",
+      "title": "备用屏与 reset 隔离",
+      "priority": "P0",
+      "levels": [
+        "L0",
+        "L2"
+      ],
+      "catalog_status": "planned",
+      "preconditions": "主屏与备用屏有不同内容、保存槽和键盘栈。",
+      "steps": "执行 47、1047、1048、1049 的进入退出与重复调用，备用屏中 resize，交错 RIS、DECSTR 和保存恢复。",
+      "expected": "按独立字段矩阵检查屏幕、历史、光标、模式和保存槽。重复调用不错误交换屏幕；主备键盘栈独立； RIS 和 DECSTR 不被合并为同一预期。"
+    },
+    {
+      "id": "JTC-VT-006",
+      "title": "擦除与元数据",
+      "priority": "P0",
+      "levels": [
+        "L0",
+        "L2"
+      ],
+      "catalog_status": "planned",
+      "preconditions": "混合背景、下划线、hyperlink、宽字与受保护字符。",
+      "steps": "执行 ED、EL、选择性擦除、字符和行插删，再检查复制与画面。",
+      "expected": "BCE 和保护语义正确；被删除的链接、grapheme 尾部与样式 sidecar 不残留。操作区域外及行身份只按对应契约变化。"
+    },
+    {
+      "id": "JTC-VT-007",
+      "title": "同步输出",
+      "priority": "P0",
+      "levels": [
+        "L0",
+        "L1",
+        "L2"
+      ],
+      "catalog_status": "planned",
+      "preconditions": "可注入时钟，明确 watchdog 边界，已提交画面为 A。",
+      "steps": "开启同步，将内部更新为 B 并查询，随后结束；覆盖不结束、重复开启、时钟回退、resize、reset、 退出。",
+      "expected": "处理与查询继续，提交前保持 A，结束或规定超时后显示 B。迟到结束不恢复旧帧；测量真实提交，而不是仅统计绘制调用数。"
+    },
+    {
+      "id": "JTC-UNI-001",
+      "title": "UTF8 与错误恢复",
+      "priority": "P0",
+      "levels": [
+        "L0"
+      ],
+      "catalog_status": "planned",
+      "preconditions": "明确 UTF-8 错误策略与允许的 C1 控制语义。",
+      "steps": "逐字节切开 2、3、4 字节字符；输入截断、过长、孤立 continuation，并与 reset、EOF、ESC 交错。",
+      "expected": "合法字符不因拆分丢失；错误处理与独立预期一致。普通 Unicode 内部字节不被误判为控制引导，声明的 C1 行为单独检查。"
+    },
+    {
+      "id": "JTC-UNI-002",
+      "title": "Grapheme 与复制",
+      "priority": "P0",
+      "levels": [
+        "L0",
+        "L2"
+      ],
+      "catalog_status": "planned",
+      "preconditions": "固定 Unicode 数据、宽度策略和启用状态，准备 combining、ZWJ、肤色、旗帜语料。",
+      "steps": "整串、scalar 边界和字节边界送入，再定位、选择和复制。",
+      "expected": "head 保留规定原文，尾列不重复输出；复制 UTF-8 精确。前端格宽和命中符合统一模型，字形外观另行验收。"
+    },
+    {
+      "id": "JTC-UNI-003",
+      "title": "可变宽度延续",
+      "priority": "P0",
+      "levels": [
+        "L0",
+        "L2"
+      ],
+      "catalog_status": "planned",
+      "preconditions": "窄屏，在倒数第二列与末列放可变 presentation 字符。",
+      "steps": "延后追加 VS15、VS16、regional indicator 或 continuation，期间插入滚动或 screen 切换。",
+      "expected": "只修改可撤销范围，没有孤立尾格；已提交滚动不被错误回退。延续不串到另一行或屏幕；帧、历史 、 复制保留正确文本。"
+    },
+    {
+      "id": "JTC-UNI-004",
+      "title": "宽字符编辑",
+      "priority": "P0",
+      "levels": [
+        "L0"
+      ],
+      "catalog_status": "planned",
+      "preconditions": "ASCII、CJK、emoji、combining 混合并附带样式与链接。",
+      "steps": "分别从 head、tail 和相邻空格覆盖、插删、矩形编辑、横向移动与 resize。",
+      "expected": "head 与 tail 配对，span 不越界，附加元数据正确移动或清理；复制无重复和残留，所有索引有效。"
+    },
+    {
+      "id": "JTC-HIST-001",
+      "title": "软硬换行复制",
+      "priority": "P0",
+      "levels": [
+        "L0",
+        "L2"
+      ],
+      "catalog_status": "planned",
+      "preconditions": "5 列窗口，ABCDEFG 产生软换行，ABC 加 CRLF 加 DE 产生硬换行。",
+      "steps": "在线性和矩形选择下复制，随后滚入历史再复制；增加尾随空格、padding、Tab 与宽字。",
+      "expected": "基础线性复制分别为 ABCDEFG 与 ABC 换行 DE。显式空格与布局 padding 按书面策略处理，live 与 history 对相同逻辑文本一致。"
+    },
+    {
+      "id": "JTC-HIST-002",
+      "title": "Resize 与锚点",
+      "priority": "P0",
+      "levels": [
+        "L0",
+        "L2"
+      ],
+      "catalog_status": "planned",
+      "preconditions": "分别使用裁剪、保留、reflow 策略，建立可识别行、选择和阅读锚点。",
+      "steps": "宽窄、大小反复变化，覆盖主屏、备用屏与历史阅读。",
+      "expected": "保留内容按对应策略映射；裁剪掉的字节不会凭空恢复；锚点被淘汰时明确处理，不能静默指向新文本。"
+    },
+    {
+      "id": "JTC-HIST-003",
+      "title": "持续输出中阅读",
+      "priority": "P0",
+      "levels": [
+        "L1",
+        "L2"
+      ],
+      "catalog_status": "planned",
+      "preconditions": "有限历史，递增行号，用户已滚离底部并选择内容。",
+      "steps": "持续输出直到淘汰边界，resize、切 pane，再主动返回底部。",
+      "expected": "仍保留的锚点稳定，新输出不抢走阅读位置；淘汰不冒充原选区。用户主动返回后恢复跟随。"
+    },
+    {
+      "id": "JTC-HIST-004",
+      "title": "搜索取消",
+      "priority": "P1",
+      "levels": [
+        "L0",
+        "L2"
+      ],
+      "catalog_status": "planned",
+      "preconditions": "大历史与预设工作预算，每个查询有 generation 和历史版本。",
+      "steps": "搜索 A 后立刻改 B，延迟 A 完成，再切 session 或清历史。",
+      "expected": "只有当前身份和查询结果进入 UI；预算耗尽明确表示部分结果或限制；旧结果不覆盖新结果，搜索不擅自改变阅读锚点。"
+    },
+    {
+      "id": "JTC-IN-001",
+      "title": "键盘协议切换",
+      "priority": "P0",
+      "levels": [
+        "L0",
+        "L1",
+        "L2"
+      ],
+      "catalog_status": "planned",
+      "preconditions": "明确 legacy 映射、Kitty mask 和栈上限，独立 expected bytes。",
+      "steps": "测试 Esc、Tab、Ctrl-I、Alt、功能键和多修饰键；协商增强后测试 repeat、release、push、pop 与备用屏。",
+      "expected": "默认 legacy 正确，启用 flags 与查询一致，主备栈独立，溢出按规则处理；key 与 text 不双发。"
+    },
+    {
+      "id": "JTC-IN-002",
+      "title": "中文 IME 提交",
+      "priority": "P0",
+      "levels": [
+        "L2"
+      ],
+      "catalog_status": "planned",
+      "preconditions": "真实输入法与可记录 PTY 字节的 fixture。",
+      "steps": "输入拼音、选择候选、取消、提交中文，再输入英文、Enter、Backspace 和快捷键。",
+      "expected": "preedit 不进入 PTY，每次 commit 恰好一次；候选选择键不同时触发终端操作，取消不留多余字节。"
+    },
+    {
+      "id": "JTC-IN-003",
+      "title": "IME 焦点与缩放",
+      "priority": "P0",
+      "levels": [
+        "L2"
+      ],
+      "catalog_status": "planned",
+      "preconditions": "两 pane，不同 session，记录输入身份和 cursor rectangle。",
+      "steps": "A 组合中切 B，改变字号、DPI 或 attachment，再交付 A 的迟到回调。",
+      "expected": "旧回调不写 B 或新 epoch。应用提供的 IME 矩形与当前几何一致；设备像素容差预先定义，系统避让后的位置另行判断。"
+    },
+    {
+      "id": "JTC-IN-004",
+      "title": "鼠标与选择",
+      "priority": "P0",
+      "levels": [
+        "L0",
+        "L2"
+      ],
+      "catalog_status": "planned",
+      "preconditions": "明确 cell/pixel geometry 和支持的 reporting mode。",
+      "steps": "点击、拖动、滚轮、释放，跨宽字符和窗口边缘，切换应用捕获与本地选择。",
+      "expected": "按钮、修饰键、坐标和 release 字节准确；本地选择不同时触发应用操作。旧 mouse generation 和旧 DPI 不被使用。"
+    },
+    {
+      "id": "JTC-IN-005",
+      "title": "带压粘贴",
+      "priority": "P0",
+      "levels": [
+        "L1",
+        "L2"
+      ],
+      "catalog_status": "planned",
+      "preconditions": "子进程可暂停读取，开启 bracketed paste，固定 FIFO 与上限。",
+      "steps": "粘贴换行与 Unicode，制造部分写和阻塞，在不同位置停止，并同时触发查询。",
+      "expected": "完整粘贴保持一个逻辑记录，正文遵守既定策略；已开始记录的关闭标记按契约处理，失败报告 incomplete。回复容量不被耗尽，新输入在停止后被拒绝。"
+    },
+    {
+      "id": "JTC-RES-001",
+      "title": "剪贴板授权",
+      "priority": "P0",
+      "levels": [
+        "L0",
+        "L2"
+      ],
+      "catalog_status": "planned",
+      "preconditions": "隔离剪贴板，读写权限分别设置允许、拒绝、待确认。",
+      "steps": "请求后切 session、重连、超时或退出，再完成旧授权；输入无效编码与超限请求。",
+      "expected": "parser 无桌面调用；写许可不授予读权限；过期和旧 epoch 无效果；合法回复只到原请求会话，拒绝内容不泄漏。"
+    },
+    {
+      "id": "JTC-RES-002",
+      "title": "链接和标题",
+      "priority": "P0",
+      "levels": [
+        "L0",
+        "L2"
+      ],
+      "catalog_status": "planned",
+      "preconditions": "固定 scheme、长度、清理规则与预算，使用记录型 opener。",
+      "steps": "写链接、覆盖、滚入历史、淘汰与释放旧帧，加入控制字符、bidi 和超长值。",
+      "expected": "仅合法用户动作打开目标；被拒链接不可点击；仍引用资源有效，最后持有者释放后可回收。标题入站与出站规则分别验证。"
+    },
+    {
+      "id": "JTC-RES-003",
+      "title": "图片取消与配额",
+      "priority": "P0",
+      "levels": [
+        "L0",
+        "L2"
+      ],
+      "catalog_status": "planned",
+      "preconditions": "已完成 A、正在上传 B、旧帧持有 A，固定数量与字节预算。",
+      "steps": "完整与分片上传 B，在中途取消、超限或重启，测试 ID 替换、删除和慢帧释放。",
+      "expected": "B 仅在完整验证后提交；取消清理 B 而保留 A。旧帧资源继续计费，失败替换保持原有效图像，拒绝数据无外部读取副作用。"
+    },
+    {
+      "id": "JTC-RES-004",
+      "title": "增量帧恢复",
+      "priority": "P0",
+      "levels": [
+        "L0",
+        "L2"
+      ],
+      "catalog_status": "planned",
+      "preconditions": "完整 F1、基于 F1 的 D2 和后续 F3。",
+      "steps": "正常应用后注入错 base、乱序、重复、旧 epoch、跨布局增量，延迟或拒绝 ACK。",
+      "expected": "合法增量等于完整参考；非法增量在应用前拒绝，无半更新。恢复遵守新 revision 契约，在途、 pending 与订阅者受预算控制。"
+    },
+    {
+      "id": "JTC-RES-005",
+      "title": "退出尾部与回收",
+      "priority": "P0",
+      "levels": [
+        "L1"
+      ],
+      "catalog_status": "planned",
+      "preconditions": "子进程退出前写带校验末尾记录，明确 child-wait owner。",
+      "steps": "正常与立即退出、exec 失败、注册失败、TERM、升级停止，与关闭 view 竞争。",
+      "expected": "真实退出码与启动失败区分；规定尾部在结果前处理，截断明确报告；不重复 wait 、不产生 zombie、不操作其他会话 FD 或复用 PID。"
+    },
+    {
+      "id": "JTC-RES-006",
+      "title": "负载与全局预算",
+      "priority": "P0",
+      "levels": [
+        "L0",
+        "L1",
+        "L2"
+      ],
+      "catalog_status": "planned",
+      "preconditions": "提交 budget 配置和对象计数，覆盖 parser、队列、历史、图片、帧与缓存。",
+      "steps": "多会话输出、搜索和粘贴并发，持续压力后关闭，再执行至少 100 次创建关闭。",
+      "expected": "受控资源不超预算，交互和退出不饥饿；零消耗有效事件也占配额。会话计数回到基线，进程缓存有界；RSS 仅作辅助解释。"
+    },
+    {
+      "id": "JTC-RES-007",
+      "title": "元数据与信任隔离",
+      "priority": "P0",
+      "levels": [
+        "L0",
+        "L1",
+        "L2"
+      ],
+      "catalog_status": "planned",
+      "preconditions": "隔离 Workspace 或 Block 会话，有真实身份通道。",
+      "steps": "普通进程伪造 cwd、命令标记、标题与成功输出，再回放旧 session 元数据。",
+      "expected": "允许的显示变化不授予执行权限、不恢复旧审批、不证明目录可信。错误身份不附着新任务，有效认证通道仍正常工作。"
+    },
+    {
+      "id": "JTC-E2E-001",
+      "title": "本地应用组合",
+      "priority": "P0",
+      "levels": [
+        "L2",
+        "L3"
+      ],
+      "catalog_status": "planned",
+      "preconditions": "固定 shell、Vim9 TUI、less、fzf、监控程序，隔离测试目录。",
+      "steps": "输入中英文、编辑保存、搜索、resize、切 pane、返回 shell，再读历史和复制。",
+      "expected": "文件字节与输入目标正确；无丢键双发；退出后主屏、模式、光标恢复。联合文件、PTY 和像素判定。"
+    },
+    {
+      "id": "JTC-E2E-002",
+      "title": "Tmux 内外能力",
+      "priority": "P0",
+      "levels": [
+        "L2",
+        "L3"
+      ],
+      "catalog_status": "planned",
+      "preconditions": "固定 tmux、内外 TERM 与 terminfo，先用干净配置。",
+      "steps": "内部 Vim、复制模式、分屏、detach/attach、鼠标、粘贴、OSC52 与已声明键盘增强。",
+      "expected": "按实际拓扑编码，无重复包装；恢复画面正确。透传未启用时按预期拒绝或忽略，不能记为功能通过。"
+    },
+    {
+      "id": "JTC-E2E-003",
+      "title": "SSH 与断连",
+      "priority": "P0",
+      "levels": [
+        "L2",
+        "L3"
+      ],
+      "catalog_status": "planned",
+      "preconditions": "真实 sshd、测试账号，记录远端环境；localhost 与远程主机分开。",
+      "steps": "中文、组合键、远端 Vim/tmux、查询与复制，在输出或备用屏中断连再新建连接。",
+      "expected": "远端字节正确；查询回复回对应连接；无额外本地回显。迟到数据不进入新 epoch，远端 cwd 不成为本机可信路径。"
+    }
+  ]
+}

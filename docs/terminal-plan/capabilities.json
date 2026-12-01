@@ -1,0 +1,718 @@
+{
+  "schema": "jterm-terminal-capabilities/1",
+  "plan": {
+    "file": "jterm_core_detailed_plan_20261130.pdf",
+    "sha256": "95895ba9f3732680d3d5dc868d4125aeeb8d766ae8826ce8746782025864cac7",
+    "baseline_revisions": {
+      "anvil": "338106efe83b745f4712b83e10ca2a1baa7175f8",
+      "forge": "2a879eaea7894bcce1adf1a6032a4850b4a932c3",
+      "ember": "028c65f008c07b3426ad6fd0c8bdef2767a5ab7f",
+      "frost": "d41ec7567ad326ee2977efb83c0e48731a5204c2",
+      "aether": "4723c08935dca85b03d0ed06a58f20cbb207b30a",
+      "jterm_core": "5da217bd5da6875c34ee1d262b0c6580124e125b"
+    },
+    "native_core_pin": "cf56839b3b53c3ab507df7f7c59304076694e7d7"
+  },
+  "source_inventory": {
+    "date": "2026-12-01",
+    "core_revision": "95d6f9f0568973e83ae1c16b0bb04a2b723f2423",
+    "msrv": {
+      "Cargo.toml": "1.89",
+      "crates/jterm_engine/Cargo.toml": "1.86",
+      "crates/jterm_gtk_view/Cargo.toml": "1.93",
+      "crates/jterm_protocol/Cargo.toml": "1.89",
+      "crates/jterm_remote_client/Cargo.toml": "1.89",
+      "crates/jterm_runtime/Cargo.toml": "1.89"
+    }
+  },
+  "historical_release": "docs/architecture/family-release-2026-11-26.json",
+  "frontends": {
+    "anvil": {
+      "profile": "Hosted",
+      "production_path": "GTK cell frame view and runtime shell; VTE is a compatibility route.",
+      "platform": "Linux",
+      "revision": "06723a8efe813aa6d1e0ba7a83edcc60b7768c9e",
+      "profile_core_pin": "a81ef960392d55c2d280c0d1a85e70db6710a5a3",
+      "source": {
+        "path": "src/main.rs",
+        "anchor": "RuntimeShell::supports_local_shell"
+      },
+      "locks": {
+        "Cargo.lock": {
+          "core_pin": "a81ef960392d55c2d280c0d1a85e70db6710a5a3",
+          "sha256": "9c7a7c7d1fb7427276e3c973d49eba5b1d84bd5e263e7c812ff68a33eb0b6159"
+        }
+      },
+      "native_entry": ".github/workflows/interaction-smoke.yml",
+      "packaging_entry": "scripts/package-release.sh"
+    },
+    "forge": {
+      "profile": "Hosted",
+      "production_path": "GTK cell frame view and runtime shell; VTE is a compatibility route.",
+      "platform": "Linux",
+      "revision": "2396d12097e2daf072b342f7bb95b955f57d0ad6",
+      "profile_core_pin": "a81ef960392d55c2d280c0d1a85e70db6710a5a3",
+      "source": {
+        "path": "src/config.rs",
+        "anchor": "RuntimeShell::supports_local_shell"
+      },
+      "locks": {
+        "Cargo.lock": {
+          "core_pin": "a81ef960392d55c2d280c0d1a85e70db6710a5a3",
+          "sha256": "03bd387fdc593537c01397572a4e67b2cd9842e6a616395631f07920e9efac54"
+        }
+      },
+      "native_entry": ".github/workflows/ci.yml",
+      "packaging_entry": "scripts/package-release.sh"
+    },
+    "ember": {
+      "profile": "Ember",
+      "production_path": "egui GPU view and app-owned PTY/history around shared native VT state.",
+      "platform": "Linux",
+      "revision": "b7bafba63013a5c50b70a2fc00bfa863ed44d791",
+      "profile_core_pin": "a81ef960392d55c2d280c0d1a85e70db6710a5a3",
+      "source": {
+        "path": "src/terminal/parser.rs",
+        "anchor": "NativeTerminal::feed_ember"
+      },
+      "locks": {
+        "Cargo.lock": {
+          "core_pin": "a81ef960392d55c2d280c0d1a85e70db6710a5a3",
+          "sha256": "57a69bd067e3eee142b9bd47f4d21f2c9810e2d01497550e0815414b0decdafc"
+        }
+      },
+      "native_entry": ".github/workflows/ci.yml",
+      "packaging_entry": "scripts/package-shared-core.sh"
+    },
+    "frost": {
+      "profile": "FrostLegacy",
+      "production_path": "Iced GPU view and app-owned PTY/history around shared native VT state.",
+      "platform": "Linux",
+      "revision": "768ed8dc745a3fa940a462d6df710ed90bf02a06",
+      "profile_core_pin": "a81ef960392d55c2d280c0d1a85e70db6710a5a3",
+      "source": {
+        "path": "src/terminal.rs",
+        "anchor": "NativeTerminal::feed_frost"
+      },
+      "locks": {
+        "Cargo.lock": {
+          "core_pin": "a81ef960392d55c2d280c0d1a85e70db6710a5a3",
+          "sha256": "515d4dee0c52265362e1bab2b9838f66212acf61e840c0f7143ae8ca16254519"
+        }
+      },
+      "native_entry": ".github/workflows/native-desktop.yml",
+      "packaging_entry": "scripts/package-shared-core.sh"
+    },
+    "aether": {
+      "profile": "Hosted",
+      "production_path": "Experimental Tauri Canvas. Local Channel and SSH relay polling are separate routes.",
+      "platform": "Linux",
+      "revision": "6290b6a3ff1897d1134053955ada7fc411e7c6af",
+      "profile_core_pin": "a81ef960392d55c2d280c0d1a85e70db6710a5a3",
+      "source": {
+        "path": "src-tauri/src/local_sessions.rs",
+        "anchor": "local channel owns frame publication"
+      },
+      "locks": {
+        "session/Cargo.lock": {
+          "core_pin": "a81ef960392d55c2d280c0d1a85e70db6710a5a3",
+          "sha256": "21d546ba6975fb152ecf11cebd42360ff15d75106c5d2eaba2226872268e5a3b"
+        },
+        "bridge/Cargo.lock": {
+          "core_pin": "a81ef960392d55c2d280c0d1a85e70db6710a5a3",
+          "sha256": "8395f3be24cbce4baf6fde8c7f03cb0cb4cc24d67ae4aa9b63e412e02c51dd56"
+        },
+        "src-tauri/Cargo.lock": {
+          "core_pin": "a81ef960392d55c2d280c0d1a85e70db6710a5a3",
+          "sha256": "0c29605c08ed74120c0152a542d648d708e9b18280d7fded085941e4d8eb5e82"
+        }
+      },
+      "native_entry": ".github/workflows/native-webkit.yml",
+      "packaging_entry": "scripts/package-linux-deb.sh"
+    }
+  },
+  "features": [
+    {
+      "id": "vt",
+      "title": "VT state, editing and replies",
+      "engine_state": "implemented",
+      "source": {
+        "path": "crates/jterm_engine/src/vt_state.rs",
+        "anchor": "pub struct VtState"
+      },
+      "cases": [
+        "JTC-VT-001",
+        "JTC-VT-002",
+        "JTC-VT-003",
+        "JTC-VT-004",
+        "JTC-VT-005",
+        "JTC-VT-006"
+      ],
+      "limits": "DA/DECRQM/XTGETTCAP and mode coverage are profile-specific.",
+      "frontends": {
+        "anvil": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "forge": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "ember": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "frost": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "aether": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        }
+      }
+    },
+    {
+      "id": "unicode",
+      "title": "Unicode grapheme and column mapping",
+      "engine_state": "implemented",
+      "source": {
+        "path": "crates/jterm_engine/src/graphemes.rs",
+        "anchor": "unicode_width"
+      },
+      "cases": [
+        "JTC-UNI-001",
+        "JTC-UNI-002",
+        "JTC-UNI-003",
+        "JTC-UNI-004"
+      ],
+      "limits": "Native fonts and hit testing need per-renderer evidence.",
+      "frontends": {
+        "anvil": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "forge": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "ember": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "frost": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "aether": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        }
+      }
+    },
+    {
+      "id": "input",
+      "title": "Platform input, focus, keyboard and mouse",
+      "engine_state": "implemented",
+      "source": {
+        "path": "crates/jterm_engine/src/input.rs",
+        "anchor": "pub enum Key"
+      },
+      "cases": [
+        "JTC-IN-001",
+        "JTC-IN-002",
+        "JTC-IN-003",
+        "JTC-IN-004"
+      ],
+      "limits": "Desktop IME, DPI and accessibility require separate platform observations.",
+      "frontends": {
+        "anvil": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "forge": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "ember": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "frost": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "aether": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        }
+      }
+    },
+    {
+      "id": "history",
+      "title": "History, selection, search and copy",
+      "engine_state": "implemented",
+      "source": {
+        "path": "crates/jterm_engine/src/history_reflow.rs",
+        "anchor": "pub struct HistoryAnchor"
+      },
+      "cases": [
+        "JTC-HIST-001",
+        "JTC-HIST-002",
+        "JTC-HIST-003",
+        "JTC-HIST-004"
+      ],
+      "limits": "Host retention, reflow policy and search behavior differ.",
+      "frontends": {
+        "anvil": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "forge": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "ember": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "frost": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "aether": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        }
+      }
+    },
+    {
+      "id": "lifecycle",
+      "title": "PTY lifecycle, paste and release",
+      "engine_state": "implemented",
+      "source": {
+        "path": "crates/jterm_runtime/src/pty_session.rs",
+        "anchor": "pub struct Session"
+      },
+      "cases": [
+        "JTC-IN-005",
+        "JTC-RES-005",
+        "JTC-RES-006"
+      ],
+      "limits": "Native and hosted owners use separate queue and lifecycle routes.",
+      "frontends": {
+        "anvil": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "forge": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "ember": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "frost": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "aether": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        }
+      }
+    },
+    {
+      "id": "sync",
+      "title": "Synchronized output",
+      "engine_state": "implemented",
+      "source": {
+        "path": "crates/jterm_engine/src/synchronized_output.rs",
+        "anchor": "pub enum SyncProfile"
+      },
+      "cases": [
+        "JTC-VT-007"
+      ],
+      "limits": "Watchdog and duplicate begin behavior are profile-specific.",
+      "frontends": {
+        "anvil": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "forge": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "ember": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "frost": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "aether": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        }
+      }
+    },
+    {
+      "id": "desktop_effects",
+      "title": "Clipboard, hyperlinks and title",
+      "engine_state": "implemented",
+      "source": {
+        "path": "crates/jterm_engine/src/clipboard.rs",
+        "anchor": "pub struct Osc52Clipboard"
+      },
+      "cases": [
+        "JTC-RES-001",
+        "JTC-RES-002",
+        "JTC-RES-007"
+      ],
+      "limits": "Desktop authorization and link opening are host policies.",
+      "frontends": {
+        "anvil": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "forge": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "ember": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "frost": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "aether": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        }
+      }
+    },
+    {
+      "id": "frames",
+      "title": "Frame identity, publication and recovery",
+      "engine_state": "implemented",
+      "source": {
+        "path": "crates/jterm_engine/src/publication.rs",
+        "anchor": "pub struct Subscriber"
+      },
+      "cases": [
+        "JTC-RES-004"
+      ],
+      "limits": "Exact delta wire recovery applies to the applicable hosted transport. Native renderers present direct projections.",
+      "frontends": {
+        "anvil": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "forge": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "ember": {
+          "enablement": "unknown",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "frost": {
+          "enablement": "unknown",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "aether": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        }
+      }
+    },
+    {
+      "id": "graphics",
+      "title": "Kitty direct graphics",
+      "engine_state": "implemented",
+      "source": {
+        "path": "crates/jterm_engine/src/kitty_graphics.rs",
+        "anchor": "pub struct Assembler"
+      },
+      "cases": [
+        "JTC-RES-003"
+      ],
+      "limits": "Conditional direct data only. File and shared memory transport require their own policy.",
+      "frontends": {
+        "anvil": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "forge": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "ember": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "frost": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "aether": {
+          "enablement": "unknown",
+          "native_evidence": null,
+          "release_package": null
+        }
+      }
+    },
+    {
+      "id": "apps",
+      "title": "Shell, TUI and plain OpenSSH",
+      "engine_state": "implemented",
+      "source": {
+        "path": "crates/jterm_runtime/terminfo/jterm-256color.src",
+        "anchor": "jterm-256color"
+      },
+      "cases": [
+        "JTC-E2E-001",
+        "JTC-E2E-002",
+        "JTC-E2E-003"
+      ],
+      "limits": "OpenSSH runs inside the local PTY. Remote terminfo availability must be verified.",
+      "frontends": {
+        "anvil": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "forge": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "ember": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "frost": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "aether": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        }
+      }
+    },
+    {
+      "id": "product_modes",
+      "title": "Block, Chat and Unified",
+      "engine_state": "implemented",
+      "source": {
+        "path": "src/lib.rs",
+        "anchor": "pub mod chat_mode;"
+      },
+      "cases": [
+        "JTC-E2E-001",
+        "JTC-RES-007"
+      ],
+      "limits": "Product-specific routes and modes have independent native evidence requirements.",
+      "frontends": {
+        "anvil": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "forge": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "ember": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "frost": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "aether": {
+          "enablement": "unknown",
+          "native_evidence": null,
+          "release_package": null
+        }
+      }
+    },
+    {
+      "id": "vim9",
+      "title": "Vim9 GUI and terminal compatibility surface",
+      "engine_state": "implemented",
+      "source": {
+        "path": "src/vim9.rs",
+        "anchor": "Vim9RenderFrame"
+      },
+      "cases": [
+        "JTC-E2E-001",
+        "JTC-IN-002",
+        "JTC-IN-004"
+      ],
+      "limits": "Complex text, overlays, plugins and fallback require real-editor evidence.",
+      "frontends": {
+        "anvil": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "forge": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "ember": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "frost": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "aether": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        }
+      }
+    },
+    {
+      "id": "workspace_remote",
+      "title": "Workspace remote observer",
+      "engine_state": "implemented",
+      "source": {
+        "path": "src/agent_workspace/api.rs",
+        "anchor": "Dropping an observer or closing its GUI does not cancel the host execution."
+      },
+      "cases": [
+        "JTC-RES-007",
+        "JTC-E2E-003"
+      ],
+      "limits": "Read-only observation is distinct from ordinary OpenSSH and Aether relay ownership.",
+      "frontends": {
+        "anvil": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "forge": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "ember": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "frost": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "aether": {
+          "enablement": "unknown",
+          "native_evidence": null,
+          "release_package": null
+        }
+      }
+    },
+    {
+      "id": "ssh_relay",
+      "title": "Aether SSH helper",
+      "engine_state": "host_owned",
+      "source": null,
+      "cases": [
+        "JTC-RES-004",
+        "JTC-E2E-003"
+      ],
+      "limits": "SSH relay polling is distinct from the local Tauri Channel.",
+      "frontends": {
+        "anvil": {
+          "enablement": "unsupported",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "forge": {
+          "enablement": "unsupported",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "ember": {
+          "enablement": "unsupported",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "frost": {
+          "enablement": "unsupported",
+          "native_evidence": null,
+          "release_package": null
+        },
+        "aether": {
+          "enablement": "enabled",
+          "native_evidence": null,
+          "release_package": null
+        }
+      }
+    }
+  ]
+}

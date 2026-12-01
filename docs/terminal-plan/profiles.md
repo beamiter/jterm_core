@@ -1,0 +1,22 @@
+# Production VT profiles
+
+The profile names describe the VT route. Application policy still applies to input, rendering, graphics, clipboard and history. The source commits, product routes and lockfiles appear in [capabilities.json](capabilities.json).
+
+| Contract | Hosted · Anvil, Forge, Aether | Ember | FrostLegacy |
+| --- | --- | --- | --- |
+| Reset | RIS resets Hosted screen and protocol state. DECSTR is a separate soft-reset operation. | RIS constructs fresh screen and protocol state, with 1007 and 1036 in the native defaults. The host supplies new row identities. | RIS retires history and resets screen attributes in ordered steps. It clears both Kitty stacks and retains global xterm key settings and the adapter's pixel-mouse capability. |
+| Alternate screen | Hosted owns 47/1047/1048/1049 and the save slot. Alternate rows use a separate projection and do not become primary reflow history. | Native transition hooks keep selection, history and graphics effects ordered. Repeating 1049 set can clear the active grid without a swap. | Native transition hooks also honor Frost's alternate-screen-disable option. 1048 uses the save/restore path independently of 47/1047/1049. |
+| Width | Shared width and grapheme helpers preserve copy bytes and project wide cells. | Shared grapheme helpers support native reversible writes and host row provenance. | Shared grapheme helpers run with Frost's native grid and row provenance. |
+| Resize | GTK enables primary reflow. Other Hosted consumers choose the policy at their owner. Frame recovery follows the new layout. | Native geometry resize preserves row identity and transfers displaced rows as specified by its owner. | Frost applies legacy geometry and its alternate cursor gravity. History and selection remap in the adapter. |
+| Queries | Hosted implements DA, DECRQM, DSR and supported XTGETTCAP responses. Replies are ordered with state updates. | Ember CSI admission uses the shared semantics for common queries and its explicit native routes for application effects. | Frost CSI admission preserves its accepted namespaces and their native reply ordering. |
+| Titles | Hosted title restore can find a missing title field in an older stack frame. | Native title storage keeps up to 200 scalars and uses Ember's outbound query formatting. | Native title storage keeps up to 256 scalars. The host owns sanitization and outbound formatting. |
+| Dynamic colors | Hosted publishes the active color state and revision independently of raw cell values. | Native color updates go through the Ember profile and trigger host paint effects. | Frost applies its native OSC color rules and paint effects. |
+| Synchronized output | First begin holds publication for up to 250 ms. Mode queries use the same watchdog boundary. | Begin refreshes the one-second native timeout. Timeout takes effect after the one-second boundary. | First begin sets the one-second native deadline. Timeout takes effect at the one-second boundary. |
+
+The native differences preserve existing user behavior until a dedicated standards correction has independent expected bytes and tests. The main witnesses are [reset](../../crates/jterm_engine/src/native_reset.rs), [alternate screen](../../crates/jterm_engine/src/native_alternate.rs), [geometry](../../crates/jterm_engine/src/screen.rs), [query vectors](../QUERY_CONFORMANCE.md), [title policy](../../crates/jterm_engine/src/titles.rs), [color policy](../../crates/jterm_engine/src/colors.rs) and [synchronized output](../../crates/jterm_engine/src/synchronized_output.rs). The corresponding plan cases are JTC-VT-003, JTC-VT-005, JTC-VT-007, JTC-UNI-002, JTC-HIST-002 and JTC-RES-002.
+
+## Unicode and copy contract
+
+At the inventory revision, the locked segmentation crate is `unicode-segmentation 1.13.3` with Unicode 17.0 tables. Column width comes from `unicode-width 0.2.3` with Unicode 18.0 tables and the terminal's default non-CJK width policy. The engine currently caps a retained grapheme cluster at 64 bytes. Font fallback and shaping consume the engine's column mapping. Copy preserves stored UTF-8 bytes and uses row provenance to distinguish hard breaks, soft wraps and layout padding.
+
+Terminal protocols use the parser's [documented UTF-8 and control-string behavior](../PARSER_CONFORMANCE.md). The compiled [jterm-256color entry](../../crates/jterm_runtime/terminfo/jterm-256color.src) is the family base. Enablement, terminal forwarding and remote availability still depend on the executed route.

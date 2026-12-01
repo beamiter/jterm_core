@@ -397,6 +397,9 @@ preview sequencing, life ticks and output rhythm are separate contracts.
 
 ## Development
 
+See the [terminal capability inventory and acceptance catalog](docs/terminal-plan/README.md)
+for production owner routes, profile behavior, and case records.
+
 Install `curl` and `minisign` to exercise the embedded jsh installer's signed
 release contracts. Tests generate temporary signing keys and use local
 `file://` releases; they do not contact a provider or install a shell. CI
