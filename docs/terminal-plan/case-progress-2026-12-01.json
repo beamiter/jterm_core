@@ -191,10 +191,11 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Exact copy/rewrap component checks and matched viewport fixture. Published Ember e352c3c2 preserves explicitly written spaces at a retained linear soft wrap. Its exact X11 Block workspace matched 13 of 14 clipboard vectors. The retained soft-wrap rectangle still clips an unwritten two-column suffix preserved by the live rectangle.",
-      "remaining": "Complete native live/archive linear and rectangular copy vectors per product.",
+      "observed": "Exact copy/rewrap component checks and matched viewport fixture. Published Ember e352c3c2 preserves explicitly written spaces at a retained linear soft wrap. Its exact X11 Block workspace matched 13 of 14 clipboard vectors. The retained soft-wrap rectangle still clips an unwritten two-column suffix preserved by the live rectangle. Ember master 44afc53c then matched all 14 vectors with visible rectangle padding. Anvil and Forge each matched eight of ten exact native linear vectors. Their live hard-break cases included layout blanks that were absent after archive, and their modifier drags were linear. Aether master 4d69b13c matched seven of ten native vectors, with live hard-break clipping and both rectangle arms outstanding. Frost candidate 700f3b0e matched the original 14 vectors and two reverse-linear controls. Four additional mixed-column rectangles exposed a per-row wide-tail gap.",
+      "remaining": "Verify mixed-column per-row wide compatibility in Frost. Resolve live hard line padding and prove rectangular selection or document supported scope across GTK and Aether. Preserve the same logical bytes after archive.",
       "receipts": [
-        "evidence/jtc-hist-001-ember-retained-copy-native-l2-receipt.json"
+        "evidence/jtc-hist-001-ember-retained-copy-native-l2-receipt.json",
+        "evidence/jtc-hist-001-ember-rectangle-padding-native-l2-receipt.json"
       ]
     },
     {

@@ -1,0 +1,41 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-HIST-001",
+  "execution_id": "JTC-HIST-001.ember.X11.rectangle-padding.44afc53c",
+  "level": "L2",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "5e8ccc642516810c90622a7f793af10a5d0a3537",
+    "frontend": "ember",
+    "frontend_commit": "44afc53c9f4e69642c2ebc75b32d578f1e37f37e",
+    "lock_sha256": "b69755e7b69c7e2eb4ed50fb5f4a60a65dd5565d43e052cacfc78e9d8fbfd7b1",
+    "binary_sha256": "2d2f34be96e71e9dda8e84d173e7aa015868f707ef1633350a4f44040701f0bc",
+    "harness_sha256": "7925e1727824d866e2b59a0636c25990d8b1c72044c487d8a1e2a04d46c964a1"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private native X11 Xvfb and Openbox",
+    "font": "Fixture monospace",
+    "scale": "1",
+    "renderer": "Native Block workspace with isolated software Mesa runtime"
+  },
+  "configuration": {
+    "scope": "Native live and retained snapshot, plain and Alt pointer drag, Ctrl+Shift+C."
+  },
+  "inputs": {
+    "vectors": 14,
+    "wire": "real PTY, literal selection bytes and wide endpoints"
+  },
+  "command": "Run the frozen copy_native.py ember with the exact 44afc53c build receipt and a private output directory.",
+  "expected": "Each exact live and retained clipboard vector matches, including the specified visible rectangle padding.",
+  "actual": "14 of 14 matched. The last retained rectangle now includes its two visible unwritten columns and copies hex 2020410a5a2020. The archive reproduced and passed clean install, upgrade and rollback.",
+  "artifacts": [
+    {
+      "path": "evidence/ember-rectangle-padding-release-2026-12-01.tar.gz",
+      "sha256": "c2bf1cd3d267d718c9b4ab121a3e57e259510d42ee31e2bf83d35536fe5ae8aa"
+    }
+  ]
+}

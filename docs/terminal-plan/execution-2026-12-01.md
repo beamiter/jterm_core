@@ -1360,3 +1360,38 @@ engine tests passed. The product's renderer and native copy gestures still
 need to consume the rich row. The RIS screen snapshot and resize paths
 require separate archive handling before enabling the feature.
 [Isolated Frost model and PTY results](evidence/frost-rich-model-stable-width-2026-12-01.tar.gz) [Exact optional engine gate](evidence/frost-rich-model-msrv-rust186-2026-12-01.log.gz)
+
+## Live and retained native clipboard follow-up
+
+Ember master `44afc53c` uses the selected viewport's visible column extent
+for rectangular rows while retaining logical column bounds for linear
+selection. Both drag directions preserved the visible padding in unit
+tests. The exact native X11 matrix passed all 14 cases, including the
+two-column suffix of the previously mismatched historical rectangle.
+The reproduced Linux archive passed clean install, upgrade and rollback.
+Its SHA-256 is
+`2423daff73404b65c74f5e82113bcf64a1be8f7aad27384f1ab94ade9e5cf129`.
+[Ember native and package receipt](evidence/jtc-hist-001-ember-rectangle-padding-native-l2-receipt.json)
+
+Anvil and Forge each matched eight of ten linear copy vectors. The
+explicit-space and unwritten-space hard-break cases returned additional
+padding on the live GTK view. The retained rows matched the intended
+literal results. Plain, Alt, and Control+Alt drags each copied the same
+linear range. The GTK text-buffer route has a single linear selection.
+[GTK exact native trials](evidence/gtk-native-copy-matrix-2026-12-01.tar.gz)
+
+Aether master `4d69b13c` matched seven of ten native trials. The live hard
+line copied 33 unwritten spaces, and the corresponding historical line
+copied just the literal text and newline. Live Alt drag left the native
+clipboard sentinel in place. The same gesture in projected history copied
+a linear range. Both presentations matched the written soft-wrap spaces,
+wide-tail range, and expanded Tab cells.
+[Aether native baseline](evidence/aether-native-copy-baseline-2026-12-01.tar.gz)
+
+Exact Frost candidate `700f3b0e` matched the original 14 clipboard
+vectors and both reverse-linear controls. Four mixed-column upward and
+downward rectangles still lost the head when another row placed the
+rectangle boundary over a wide tail. The reproducible package passed
+installation, upgrade and rollback. The candidate remains available in
+its release branch while the additional defect is addressed.
+[Frost native controls and package receipts](evidence/frost-native-copy-candidate-control-2026-12-01.tar.gz)
