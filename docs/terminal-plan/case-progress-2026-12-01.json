@@ -305,12 +305,13 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Exact Anvil and Forge native Wayland ordinary shared-runtime panes each passed real keyboard and toolbar Paste, normal delivery and a live blocked-write timeout. Eight observed cases retained exact normalized/bracketed PTY bytes, ordered query replies, independent sibling input and accessible interrupted-closure reporting. Both entry points are now in normal native CI. Exact Aether native X11 kept the pre-submit Cancel action byte-free. Under a stopped reader, seven complete bracketed records and an ordered DSR reply reached the PTY after early resume. A longer hold reached the stalled boundary after three complete records plus a 3,584-byte fourth prefix. Its generic queue route lacked the typed paste closure report, and the shared runtime now exposes bounded typed paste admission. Exact Aether 4d69b13c uses that typed route. Native X11 confirmed the complete early-resume arm, the fourth-record closing marker repair after an extended hold, the visible interruption reason and refusal of subsequent input. Its matching desktop/SSH helper Debian package passed installation, upgrade and rollback.",
-      "remaining": "Exercise explicit user cancellation at additional byte boundaries and clipboard read ownership across epochs. Repeat relevant X11, structured and other product routes.",
+      "observed": "Exact Anvil and Forge native Wayland ordinary shared-runtime panes each passed real keyboard and toolbar Paste, normal delivery and a live blocked-write timeout. Eight observed cases retained exact normalized/bracketed PTY bytes, ordered query replies, independent sibling input and accessible interrupted-closure reporting. Both entry points are now in normal native CI. Exact Aether native X11 kept the pre-submit Cancel action byte-free. Under a stopped reader, seven complete bracketed records and an ordered DSR reply reached the PTY after early resume. A longer hold reached the stalled boundary after three complete records plus a 3,584-byte fourth prefix. Its generic queue route lacked the typed paste closure report, and the shared runtime now exposes bounded typed paste admission. Exact Aether 4d69b13c uses that typed route. Native X11 confirmed the complete early-resume arm, the fourth-record closing marker repair after an extended hold, the visible interruption reason and refusal of subsequent input. Its matching desktop/SSH helper Debian package passed installation, upgrade and rollback. Exact Ember master 6d94e2ab delivered the same complete early-resume record and ordered DSR as its old binary. With the pipe fully blocked beyond 10 seconds, the 13,824-byte partial remained unchanged while the writer reported the typed incomplete closing marker. An independent longer hold on Frost 42f0ba70 reproduced the old generic partial-write classification.",
+      "remaining": "Verify exact Frost typed paste and prompt recall framing, explicit user cancellation at additional byte boundaries, clipboard read ownership across epochs, and remaining structured routes.",
       "receipts": [
         "evidence/jtc-in-005-anvil-wayland-l2-receipt.json",
         "evidence/jtc-in-005-forge-wayland-l2-receipt.json",
-        "evidence/jtc-in-005-aether-typed-paste-native-l2-receipt.json"
+        "evidence/jtc-in-005-aether-typed-paste-native-l2-receipt.json",
+        "evidence/jtc-in-005-ember-typed-paste-native-l2-receipt.json"
       ]
     },
     {
@@ -363,8 +364,8 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Aether native raw and PNG graphics, separate history image reflow and GTK component retention checks.",
-      "remaining": "Run full partial upload cancellation, old-frame quota and failed replacement vectors on enabled consumers."
+      "observed": "Aether native raw and PNG graphics, separate history image reflow and GTK component retention checks. The exact Frost 5e50 baseline passed 19 native upload, cancellation, rejection and slot controls. Its synchronized same-ID replacement removed published A pixels before release. An isolated debug prototype passed the five native groups, including unchanged A pixels through hold and failed replacement, watchdog release, decoded-ID eviction while a rendered frame still held A, and blocked/recovered publishing with coherent old text and image. Typed tests verified shared Iced image-buffer ownership through the final release and one wake for a blocked publisher.",
+      "remaining": "Run the production-gated Frost build with its exact default and independent reduced-budget control. Repeat relevant upload, old-frame retention and failed replacement vectors on the other enabled consumers."
     },
     {
       "case_id": "JTC-RES-004",

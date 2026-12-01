@@ -1,0 +1,43 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-005",
+  "execution_id": "JTC-IN-005.ember.X11.typed-paste.6d94e2ab",
+  "level": "L2",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "5e8ccc642516810c90622a7f793af10a5d0a3537",
+    "frontend": "ember",
+    "frontend_commit": "6d94e2abf2f8d3c6ddcfeeb76f37307014031553",
+    "lock_sha256": "b69755e7b69c7e2eb4ed50fb5f4a60a65dd5565d43e052cacfc78e9d8fbfd7b1",
+    "binary_sha256": "f3c42dadaeadf1e1a6738d4b69faaa5e0466b3481809cff7e733658a4f58e73e",
+    "harness_sha256": "d31e4d91e788f7aa4b67a688a935e52807129e46623e0ec90f48c7fed577d197"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private native X11 Xvfb and Openbox",
+    "font": "Fixture monospace",
+    "scale": "1",
+    "renderer": "Native Block workspace on the tested X11 software Vulkan runtime"
+  },
+  "configuration": {
+    "scope": "Private Ctrl+Shift+V clipboard, foreground raw PTY with read gate, and private confirmation disabled through the application configuration."
+  },
+  "inputs": {
+    "complete_frame_bytes": 85030,
+    "early_hold_seconds": 1,
+    "stalled_hold_seconds": 12.5,
+    "query": "DSR triggered after the paste first reached the stopped reader"
+  },
+  "command": "Run the archived frozen v3 native.py using the exact source receipt and fresh early and extended private output directories.",
+  "expected": "Early resume preserves exact bracketed bytes and ordered DSR. A full unread PTY beyond timeout reports a typed incomplete closing marker without admitting later q.",
+  "actual": "Early resume reproduced 85034 exact paste and DSR bytes, followed by a positive q control. Extended hold received only the 13824-byte paste prefix with no closer, DSR, or q. The exact writer reported its closing marker may be incomplete.",
+  "artifacts": [
+    {
+      "path": "evidence/ember-native-paste-pressure-release-2026-12-01.tar.gz",
+      "sha256": "ebcebae9875dab673abe082fbb733fad09765435b9ece0d61621e68f216639f3"
+    }
+  ]
+}

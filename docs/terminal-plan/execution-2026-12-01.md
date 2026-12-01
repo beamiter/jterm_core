@@ -1466,3 +1466,49 @@ candidate as ancestors. Its combined GTK library test completed with 50
 passing and 33 display-specific tests skipped. The separate application
 receipts record the actual displayed and installed paths.
 [Anvil native receipt](evidence/jtc-hist-001-anvil-copy-release-native-l2-receipt.json) [Forge native receipt](evidence/jtc-hist-001-forge-copy-release-native-l2-receipt.json) [Combined library test log](evidence/gtk-hard-copy-integrated-library-2026-12-01.log.gz)
+
+## Ember native typed paste release
+
+Ember master `6d94e2ab` admits clipboard paste as one typed native
+writer record. The same frozen foreground-reader fixture compared its
+exact release binary with Ember `44afc53c` and Frost `42f0ba70`. All
+early-resume arms delivered 85,034 exact paste and ordered DSR bytes.
+A successful subsequent `q` added one byte in those controls.
+
+Both original binaries reported a generic write failure after sending
+a 13,824-byte paste prefix with a full PTY. Exact Ember now reports the
+typed interruption and possible incomplete closing marker. The
+extended hold passed the writer deadline before the reader resumed.
+The native wire contained the same prefix and no closer, DSR or new
+`q`. The application configuration in this low-level test directly
+admitted the standard clipboard shortcut. The release archive reproduced
+byte-for-byte and passed private installation, upgrade and rollback.
+Its SHA-256 is
+`8ad02864efaacc9aa10aeb4af58bee61185aa315f5896a1e835f9fbbf7bc0311`.
+[Exact native PTY receipt](evidence/jtc-in-005-ember-typed-paste-native-l2-receipt.json)
+
+## Frost retained-image prototype
+
+The exact Frost baseline passed 19 native upload and rejection controls.
+A synchronized same-ID replacement received an ACK but removed the
+published old image before the batch released. The isolated debug
+prototype retains the entire published observer frame through
+synchronized output and through a refused image admission.
+
+Five native groups passed. The old image survived a failed replacement
+and dropped out only after the accepted frame appeared. The watchdog
+released the new image after 1.088 seconds and a late end marker left
+it in place. A 100-ID decoded-cache test retained the old pixels while
+their observer held the frame, even after the store evicted the ID.
+With a 32 KiB shared RGBA handle budget and a 16 KiB frame allowance,
+the held old frame allowed a full current frame and refused the next
+one. The current text and image stayed together. Releasing the old
+handle woke the publisher and admitted the next full frame. Without
+an extra old owner, three successive full frames each published.
+
+Typed Iced tests confirmed shared backing through handle and decoded
+buffer clones and released the charge after the last owner. This
+ledger covers shared RGBA handle allocations. The production release
+gate will separately verify the fixed default and the opt-in budget
+diagnostic.
+[Native prototype, ownership tests and scope](evidence/frost-image-snapshot-prototype-2026-12-01.tar.gz)
