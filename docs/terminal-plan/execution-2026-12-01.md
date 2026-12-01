@@ -2138,6 +2138,42 @@ mode query reported alternate on each local terminal. The same
 physical host supplied both sides of this measurement.
 [Exact remote PTY bytes, client reconnect and source versions](evidence/e2e003-ember-frost-ordinary-ssh-namespaces-2026-12-01.tar.gz)
 
+## Aether native Workspace identity and approval replay
+
+Released Aether `98ee7b79` ran the official native Workspace
+controls in WebKit with a real scoped local provider process.
+The application rejected a competing task view and stale
+review evidence. A separate native IPC trial used a genuine
+pending approval. A wrong incarnation was rejected before the
+provider received a decision. One explicit decline reached the
+provider. The resolved approval was then refused at the current
+sequence. The retired view generation was also refused after
+the next attachment and no approval reappeared. These results
+close JTC-RES-007 together with the native GTK and ordinary
+PTY metadata tests.
+[Actual task identity and single provider decision](evidence/res007-aether-live-native-workspace-approval-replay-2026-12-01.tar.gz)
+
+## Frost bounded retained Find release
+
+Frost `0ad27dfe` caps the retained Find source at 8,192 rows and
+8 MiB of text. On a real 12,002-row history, the native view
+reported partial coverage. Editing the query preserved the
+observed viewport marker. Enter moved to the selected match,
+and a no-match scan kept its partial-coverage label. The
+foreground PTY received no Find input. The exact release
+package reproduced independently and passed private upgrade
+and rollback.
+[Exact native Find and package receipts](evidence/hist004-frost-retained-find-exact-release-2026-12-01.tar.gz)
+
+## Shared Frost in-row grapheme growth
+
+Core `9bcd1c41` exposes an explicit Frost in-row width-growth
+path. Rust 1.86 engine testing passed 1,137 cases, including
+original UTF-8, CPR, exact blank-tail protection, idle and echo
+ownership, input fragmentation and reset. Edge placement and
+contraction retain a typed placement result at this stage.
+[Scope, patch and exact engine results](evidence/uni003-frost-in-row-growth-engine-2026-12-01.tar.gz)
+
 ## JTC-IN-004 mouse wire and native edge coordinates
 
 Core `f7bef256` passed 19 engine tests covering classic bounds,
