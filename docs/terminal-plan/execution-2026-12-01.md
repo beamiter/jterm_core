@@ -2488,3 +2488,31 @@ These results, the installed GTK pointer controls and the
 native Aether Channel and polling drag evidence close
 JTC-IN-004.
 [Exact Winit native geometry, wires and package provenance](evidence/in004-winit-native-physical-pointer-release-2026-12-02.tar.gz)
+
+## Released Aether IME geometry and Winit native ownership
+
+Aether `73c53b36` updated the actual GTK3 cursor rectangle
+during live Fcitx preedit on native X11. At scales 1 and 2
+the provider stayed within one device pixel of the
+independent caret after a real resize. The native deferred
+commit controls fenced the B owner and the new C attachment.
+An exact extracted Debian package repeated the native test.
+The original bundles had matching payloads and different
+archive metadata. Two independent normalized builds were
+byte-identical. Private install, upgrade and rollback passed.
+[Exact Aether source, native IME receipts and package reproduction](evidence/in003-aether-native-ime-exact-release-2026-12-02.tar.gz)
+
+Frost and Ember supplied real Wayland text-input-v3
+rectangles that stayed within one device pixel across a
+pane switch and font change. A native input-method helper
+sent the old original serial after the handoff. Sway 1.9
+discarded it before application delivery and sent the valid
+new commit to B exactly once. Sway 1.7 relabeled the
+retired request with the current application serial and
+delivered it to B in the independent comparison. The
+Frost X11 callback-style control exercised the declared
+spot point, and the provider rejected its spot attribute.
+The native supported paths and application owner
+callback controls close JTC-IN-003.
+[Native Wayland provider and exact old/current application wires](evidence/in003-winit-native-wayland-geometry-and-serial-2026-12-02.tar.gz)
+[Frost X11 spot point and provider scope](evidence/in003-frost-x11-xim-spot-scope-2026-12-02.tar.gz)
