@@ -950,6 +950,16 @@ describe CPU preparation, modeled leases and sampled process memory.
 GPU allocation and actual display timing remain separate measurements.
 [Raw component cost and native process samples](evidence/p06-ember-rich-resource-measurements-2026-12-01.tar.gz)
 
+Exact Ember candidate `a7323c24` passed six opt-in last-column VS16 growth
+cases per renderer, spanning ordinary wrap and bottom-margin scrolling
+under whole, scalar and byte writes. Each run returned the expected CPR,
+the original UTF-8 clipboard bytes and the restored old-column text. The
+three scrolling cases also copied the retained original history row. The
+first runs stayed in the historical viewport after a copy. The passing
+fixture explicitly returned to live output and verified a live marker
+before starting the next case.
+[Exact Glow evidence](evidence/jtc-uni-003-ember-glow-margin-opt-in-l2-receipt.json) [Exact WGPU evidence](evidence/jtc-uni-003-ember-wgpu-margin-opt-in-l2-receipt.json)
+
 ## Native OSC 8 activation and rejection
 
 The exact packaged Aether binary sent one valid Ctrl-click to a private
@@ -1231,3 +1241,13 @@ screen and history were cleared and the terminal owner dropped. A weak
 reference confirmed that the URI was released when the last retained frame
 dropped. The engine and five-product native receipts close JTC-RES-002.
 [Typed resource lifetime and outbound title checks](evidence/jtc-res-002-current-resource-lifetime-2026-12-01.tar.gz)
+
+## Aether native IME across output scales
+
+Exact Aether `3a6c37ef` moved between two private native Wayland outputs
+configured at 100% and 150%, then returned to 100%. WebKit's measured device
+pixel ratio was 1, 2 and 1. Each stage reported a visible preedit and a
+corresponding surface-local Wayland caret rectangle. The same tab epoch and
+foreground PTY remained active across all three stages. Each native IME
+commit produced one literal `你`, and the preedit added no PTY bytes.
+[Native output move, caret and raw PTY receipt](evidence/jtc-in-003-aether-wayland-cross-output-l2-receipt.json)

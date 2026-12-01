@@ -164,8 +164,12 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Engine wide grapheme and reversible continuation tests.",
-      "remaining": "Complete native variable-width continuation at right margin, scroll and alternate-screen boundaries."
+      "observed": "Engine wide grapheme and reversible continuation tests. Exact Ember a7323c24 passed six opt-in native scenarios each on Glow and WGPU covering VS16 growth at the final column and bottom margin, preserving old cell text and retained history.",
+      "remaining": "Complete native variable-width continuation at right margin, scroll and alternate-screen boundaries.",
+      "receipts": [
+        "evidence/jtc-uni-003-ember-glow-margin-opt-in-l2-receipt.json",
+        "evidence/jtc-uni-003-ember-wgpu-margin-opt-in-l2-receipt.json"
+      ]
     },
     {
       "case_id": "JTC-UNI-004",
@@ -270,8 +274,11 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Wayland pane/session owner transfer in Anvil, Forge, Ember, Frost and Aether. Aether tested four output scales.",
-      "remaining": "Complete cross-output and DPI/attachment generation coverage."
+      "observed": "Wayland pane/session owner transfer in Anvil, Forge, Ember, Frost and Aether. Aether tested four output scales. Exact Aether preserved the original native local PTY and tab through a 100%→150%→100% software Wayland output move. Native caret geometry was valid and each preedit produced one exact commit.",
+      "remaining": "Complete cross-output and DPI/attachment generation coverage.",
+      "receipts": [
+        "evidence/jtc-in-003-aether-wayland-cross-output-l2-receipt.json"
+      ]
     },
     {
       "case_id": "JTC-IN-004",

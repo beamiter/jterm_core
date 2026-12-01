@@ -1,0 +1,40 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-003",
+  "execution_id": "JTC-IN-003.aether.wayland.cross-output.l2",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "5e8ccc642516810c90622a7f793af10a5d0a3537",
+    "frontend": "aether",
+    "frontend_commit": "3a6c37ef5edd459c4aa97ee4d6500535d8142b6d",
+    "binary_sha256": "e9d4dda31dae3dfc9abb48d3a7fff62f737764da28a21677b5dbda1a3a79c3b2",
+    "lock_sha256": "bcd135f31511cb1118d7b012e71f4bb988628e278c62be4e4df9bac1f075b334",
+    "harness_sha256": "a19753b6b00850cd3cccea6255992fff9875440508a98f3d92a00cbd07f7c1ef"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private Wayland",
+    "renderer": "Native WebKitGTK",
+    "font": "Product default monospace",
+    "scale": "1 and 1.5"
+  },
+  "configuration": {
+    "scope": "Two software outputs under a private native Wayland compositor."
+  },
+  "inputs": {
+    "fixture": "Native render, foreground PTY and the archived literal input/reply sequence."
+  },
+  "command": "Replay the stage driver in its recorded private display environment.",
+  "expected": "Drive native preedit and exact Unicode commit through the same PTY across the two outputs.",
+  "actual": "The same foreground PTY and tab stayed active. Device pixel ratio moved 1\u21922\u21921 across the configured 1\u21921.5\u21921 outputs. Each native preedit had a visible local caret and produced one exact UTF-8 commit.",
+  "artifacts": [
+    {
+      "path": "evidence/jtc-in-003-aether-wayland-cross-output-2026-12-01.tar.gz",
+      "sha256": "8bef562ebd7a7d55edbae5a426bcc32320d6fa537caceb8d50f64baea0238cd9"
+    }
+  ]
+}

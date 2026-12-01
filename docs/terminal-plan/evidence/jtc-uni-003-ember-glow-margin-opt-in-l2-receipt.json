@@ -1,0 +1,40 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-UNI-003",
+  "execution_id": "JTC-UNI-003.ember.glow.margin-opt-in.l2",
+  "level": "L2",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "5bf38cec4ae95d700f3876cfb975fdc514f88ec4",
+    "frontend": "ember",
+    "frontend_commit": "a7323c247e98494395395399f457ac69d04e5b23",
+    "binary_sha256": "522114ba8cca04e6726bd55d9dad3d2f9f380d6b3b270dafcd3351d69c8bc4e4",
+    "lock_sha256": "9a275fb568d5e6cfae56c3ea777fc4e193a0fdbb1394c0580603643845096ed7",
+    "harness_sha256": "3bd27065f372450fe2fe1aa2839e4c36729b436c81e8cbc6c98ec643c5499e3e"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private Xvfb X11",
+    "renderer": "Native Ember glow (opt-in Pango)",
+    "font": "Product default monospace",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "Exact native release candidate with opt-in grapheme switch and native terminal texture route."
+  },
+  "inputs": {
+    "fixture": "Native render, foreground PTY and the archived literal input/reply sequence."
+  },
+  "command": "Replay the stage driver in its recorded private display environment.",
+  "expected": "Preserve the old column and exact UTF-8 when VS16 grows a glyph into the next row.",
+  "actual": "Six checks passed, with exact CPR and clipboard, restored old-column text and three retained-history copies.",
+  "artifacts": [
+    {
+      "path": "evidence/p06-ember-exact-margin-grow-native-2026-12-01.tar.gz",
+      "sha256": "5bed14bab1d2178ec58d9294688d7567a9ce6e4ff87c2275b5fd53c824e78299"
+    }
+  ]
+}
