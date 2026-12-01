@@ -12,6 +12,7 @@ on:
       - 'crates/jterm_gtk_view/tests/wayland_pointer.c'
       - 'crates/jterm_gtk_view/tests/wayland_keyboard.c'
       - 'crates/jterm_gtk_view/tests/keyboard_protocol.py'
+      - 'crates/jterm_gtk_view/tests/test_keyboard_protocol.py'
       - 'crates/jterm_gtk_view/tests/build-wayland-fixtures.sh'
       - 'docs/terminal-plan/family-candidate-byte-stream-2026-12-01.json'
 
@@ -74,6 +75,7 @@ jobs:
         run: |
           set -euo pipefail
           suite="$GITHUB_WORKSPACE/crates/jterm_gtk_view/tests"
+          /usr/bin/python3 -B "$suite/test_keyboard_protocol.py"
           cd "$RUNNER_TEMP"
           curl --fail --silent --show-error --location --retry 2 --max-time 60 \
             https://archive.ubuntu.com/ubuntu/pool/universe/w/wlroots/wlroots_0.17.1.orig.tar.gz -o wlroots.tar.gz

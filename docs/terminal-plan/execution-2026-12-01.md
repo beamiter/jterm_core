@@ -508,3 +508,9 @@ correcting the sealed historical witness expectation for the documented
 DECSCUSR blink bit. The production source pin is unchanged. The new
 product commit, native desktop replay and package transition are
 recorded in the current family validation. [Ember follow-up stage](family-ember-witness-validation-2026-12-01.md)
+
+The Wayland workflow also runs two deterministic fixture checks for
+private compositor environment propagation and retention of a failed
+physical keyboard client's stderr. The archive retains the verified
+YAML, shell, pinned protocol identities and successful two-client and
+three-client fixture builds. [CI fixture verification](evidence/gtk-wayland-keyboard-ci-2026-12-01.tar.gz)
