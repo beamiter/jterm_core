@@ -24,8 +24,8 @@ use std::{
     fmt, io,
     os::fd::{AsFd, AsRawFd, OwnedFd},
     sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        Arc, Weak,
     },
     thread,
     time::{Duration, Instant},
@@ -136,30 +136,105 @@ pub trait SessionTransport: AsFd + Send + 'static {
     fn force_kill_and_reap(&mut self);
 }
 
+/// A fixed extent of output observed by this actor's bounded publication route.
+/// Applying newer output cannot increase this receipt's remaining work. This
+/// receipt covers parser application, with protocol-effect publication owned
+/// by the consumer before it admits the corresponding input.
+#[derive(Clone, Debug)]
+pub struct CapturedOutputExtent {
+    progress: Arc<OutputExtentProgress>,
+    end: u64,
+}
+
+impl CapturedOutputExtent {
+    /// Remaining bytes for this actor, or None after durable input retirement.
+    pub fn remaining(&self) -> Option<usize> {
+        if self.progress.retired.load(Ordering::Acquire)
+            || self.progress.overflowed.load(Ordering::Acquire)
+        {
+            return None;
+        }
+        usize::try_from(
+            self.end
+                .saturating_sub(self.progress.applied.load(Ordering::Acquire)),
+        )
+        .ok()
+    }
+}
+
+#[derive(Debug, Default)]
+struct OutputExtentProgress {
+    observed: AtomicU64,
+    applied: AtomicU64,
+    overflowed: AtomicBool,
+    retired: AtomicBool,
+}
+
+impl OutputExtentProgress {
+    fn add(&self, counter: &AtomicU64, bytes: usize) -> bool {
+        if counter
+            .fetch_update(Ordering::Release, Ordering::Relaxed, |value| {
+                value.checked_add(bytes as u64)
+            })
+            .is_err()
+        {
+            self.overflowed.store(true, Ordering::Release);
+            false
+        } else {
+            true
+        }
+    }
+}
+
 #[derive(Clone)]
 struct WorkerEvents {
     tx: Sender<SessionEvent>,
     stop: Receiver<()>,
     wake: WakeSink,
+    output_progress: Arc<OutputExtentProgress>,
+    input: Weak<WriteQueue>,
 }
 
 impl WorkerEvents {
+    fn retire(&self) {
+        self.output_progress.retired.store(true, Ordering::Release);
+        if let Some(input) = self.input.upgrade() {
+            input.close();
+        }
+    }
+
     fn send(&self, event: SessionEvent) -> bool {
         let output = matches!(&event, SessionEvent::Output(_));
-        select_biased! {
+        if let SessionEvent::Output(batch) = &event {
+            // Include the one reader-owned event waiting on a full channel.
+            if !self
+                .output_progress
+                .add(&self.output_progress.observed, batch.len())
+            {
+                self.retire();
+                return false;
+            }
+        }
+        let delivered = select_biased! {
             recv(self.stop) -> _ => false,
             send(self.tx, event) -> result => {
                 if result.is_err() {
-                    return false;
-                }
-                if output {
-                    self.wake.output_published();
+                    false
                 } else {
-                    self.wake.wake();
+                    if output {
+                        self.wake.output_published();
+                    } else {
+                        self.wake.wake();
+                    }
+                    true
                 }
-                true
             }
+        };
+        if !delivered {
+            // An unpublished reservation never becomes a permanent input wait.
+            self.retire();
         }
+        delivered
     }
 }
 
@@ -382,6 +457,7 @@ struct WriteQueue {
     closed: AtomicBool,
     recover_cancelled_paste: AtomicBool,
     timing: Option<Box<timing::InputTiming>>,
+    output_progress: Arc<OutputExtentProgress>,
 }
 
 impl WriteQueue {
@@ -417,6 +493,7 @@ impl WriteQueue {
             closed: AtomicBool::new(false),
             recover_cancelled_paste: AtomicBool::new(false),
             timing: timing::InputTiming::enabled(),
+            output_progress: Arc::new(OutputExtentProgress::default()),
         }
     }
 
@@ -673,6 +750,7 @@ impl WriteQueue {
         self.recover_cancelled_paste
             .store(recover_paste, Ordering::Relaxed);
         self.closed.store(true, Ordering::Release);
+        self.output_progress.retired.store(true, Ordering::Release);
         while let Some(message) = state.pending.pop_front() {
             if let Some(timing) = &self.timing {
                 timing.discarded(message.bytes.len());
@@ -695,6 +773,22 @@ pub struct WriteSender {
 }
 
 impl WriteSender {
+    /// Capture a finite parser-work fence for an ordered output consumer.
+    /// A full output channel includes its currently waiting publication.
+    pub fn capture_output_extent(&self) -> Option<CapturedOutputExtent> {
+        let progress = &self.queue.output_progress;
+        if self.queue.is_closed()
+            || progress.retired.load(Ordering::Acquire)
+            || progress.overflowed.load(Ordering::Acquire)
+        {
+            return None;
+        }
+        Some(CapturedOutputExtent {
+            progress: Arc::clone(progress),
+            end: progress.observed.load(Ordering::Acquire),
+        })
+    }
+
     /// UI/输入路径使用：从不等待容量。
     pub fn try_send(&self, data: Vec<u8>) -> Result<(), WriteError> {
         self.queue.try_enqueue(data)
@@ -811,12 +905,23 @@ impl<T: SessionTransport> SessionHandle<T> {
         admit: impl FnOnce() -> bool,
         apply: impl FnOnce(&OutputBuffer, bool),
     ) -> OutputProgress {
-        let progress = self.output.advance(budget, admit, apply);
+        let mut progress = self.output.advance(budget, admit, apply);
+        let output_progress = &self.write_tx.queue.output_progress;
+        if !output_progress.add(&output_progress.applied, progress.bytes_applied) {
+            self.write_tx.queue.close();
+            if progress.notice.is_none() {
+                progress.notice = Some(OutputNotice::Error("PTY output extent overflow".into()));
+            }
+        }
         if matches!(progress.notice, Some(OutputNotice::Exited { .. })) {
             self.stop_workers();
             self.output.discard_after_exit();
         }
         progress
+    }
+
+    pub fn capture_output_extent(&self) -> Option<CapturedOutputExtent> {
+        self.write_tx.capture_output_extent()
     }
 
     pub fn has_pending_output(&self) -> bool {
@@ -851,11 +956,6 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
         let (event_tx, event_rx) = bounded(event_capacity);
         let (stop_tx, stop_rx) = bounded::<()>(0);
         let owner_writes = returned_output.is_some();
-        let events = WorkerEvents {
-            tx: event_tx,
-            stop: stop_rx,
-            wake,
-        };
         let source = OutputSource::default();
         let mut queue = WriteQueue::new(WriteQueueLimits::PRODUCTION);
         queue.split = limits;
@@ -882,6 +982,13 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
             write_tx: WriteSender {
                 queue: Arc::new(queue),
             },
+        };
+        let events = WorkerEvents {
+            tx: event_tx,
+            stop: stop_rx,
+            wake,
+            output_progress: Arc::clone(&actor.write_tx.queue.output_progress),
+            input: Arc::downgrade(&actor.write_tx.queue),
         };
         // The actor owns cleanup before the first fallible startup step.
         // Workers can poll the duplicate without retaining the I/O mutex.

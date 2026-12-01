@@ -124,6 +124,8 @@ fn wake_only_follows_publication_and_stop_releases_a_full_event_queue() {
         tx: event_tx,
         stop,
         wake,
+        output_progress: Arc::new(OutputExtentProgress::default()),
+        input: Weak::new(),
     };
     assert!(events.send(SessionEvent::Exit(7)));
     assert_eq!(wake_count.load(Ordering::SeqCst), 1);
@@ -692,6 +694,8 @@ fn failed_bracketed_paste_attempts_only_the_closer_and_discards_later_writes() {
                 tx,
                 stop,
                 wake: WakeSink::new(|| {}),
+                output_progress: Arc::clone(&queue.output_progress),
+                input: Arc::downgrade(&queue),
             },
             polling,
             queue.clone(),
@@ -1003,6 +1007,8 @@ fn host_stop_repairs_only_framing_on_a_real_pty_at_each_cut() {
                         tx,
                         stop,
                         wake: WakeSink::new(|| {}),
+                        output_progress: Arc::clone(&queue.output_progress),
+                        input: Arc::downgrade(&queue),
                     },
                     polling,
                     queue,
@@ -1129,4 +1135,178 @@ fn a_changed_reply_destination_cannot_bypass_entry_capacity() {
     ));
     assert_eq!(queue.state.lock().pending.front().unwrap().bytes, b"R");
     queue.close();
+}
+
+/// No I/O workers run here. The real bounded publication and ordered owner
+/// paths are driven deterministically around a private nonblocking descriptor.
+struct ExtentTransport(std::os::unix::net::UnixStream);
+impl AsFd for ExtentTransport {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.0.as_fd()
+    }
+}
+impl SessionTransport for ExtentTransport {
+    fn read(&mut self, _: &mut [u8]) -> Result<ReadOutcome, String> {
+        Ok(ReadOutcome::WouldBlock)
+    }
+    fn write(&mut self, bytes: &[u8]) -> Result<WriteOutcome, String> {
+        Ok(WriteOutcome::Written(bytes.len()))
+    }
+    fn resize(&mut self, _: usize, _: usize) -> Result<(), String> {
+        Ok(())
+    }
+    fn is_alive(&mut self) -> bool {
+        false
+    }
+    fn try_reap(&mut self) -> Option<i32> {
+        Some(0)
+    }
+    fn wait_timeout(&mut self, _: u64) -> Result<i32, String> {
+        Ok(0)
+    }
+    fn signal_terminate(&mut self) {}
+    fn force_kill_and_reap(&mut self) {}
+    fn termination_grace(&self) -> Duration {
+        Duration::ZERO
+    }
+}
+
+fn extent_fixture(capacity: usize) -> (SessionHandle<ExtentTransport>, WorkerEvents, Sender<()>) {
+    let (descriptor, _peer) = std::os::unix::net::UnixStream::pair().unwrap();
+    descriptor.set_nonblocking(true).unwrap();
+    let (tx, receiver) = bounded(capacity);
+    let (stop, stopped) = bounded(0);
+    let queue = Arc::new(WriteQueue::new(WriteQueueLimits::PRODUCTION));
+    let events = WorkerEvents {
+        tx,
+        stop: stopped,
+        wake: WakeSink::new(|| {}),
+        output_progress: Arc::clone(&queue.output_progress),
+        input: Arc::downgrade(&queue),
+    };
+    let actor = SessionActor {
+        source: None,
+        pty: Arc::new(Mutex::new(ExtentTransport(descriptor))),
+        output: OrderedOutput::new(receiver),
+        shutdown: Arc::new(AtomicBool::new(false)),
+        leader_exited: Arc::new(AtomicBool::new(false)),
+        teardown_started: AtomicBool::new(false),
+        stop: Mutex::new(WorkerShutdown {
+            events: None,
+            reader: None,
+        }),
+        write_tx: WriteSender { queue },
+    };
+    (actor, events, stop)
+}
+
+fn extent_output(bytes: &[u8]) -> SessionEvent {
+    SessionEvent::Output(OutputBuffer::from_parts(bytes.to_vec(), None))
+}
+
+fn wait_for_extent_bytes(events: &WorkerEvents, bytes: u64) {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while events.output_progress.observed.load(Ordering::Acquire) != bytes {
+        assert!(
+            Instant::now() < deadline,
+            "publication never reserved its extent"
+        );
+        thread::yield_now();
+    }
+}
+
+#[test]
+fn captured_output_extent_includes_blocked_send_and_excludes_future_output() {
+    let (mut actor, events, _stop) = extent_fixture(1);
+    assert!(events.send(extent_output(b"QUERY")));
+    let producer = events.clone();
+    let pending = thread::spawn(move || producer.send(extent_output(b"OLD")));
+    wait_for_extent_bytes(&events, 8);
+    let extent = actor.capture_output_extent().unwrap();
+    assert_eq!(extent.remaining(), Some(8));
+    let mut parsed = Vec::new();
+    actor.poll_output(
+        3,
+        || true,
+        |data, _| parsed.extend_from_slice(data.as_bytes()),
+    );
+    assert!(pending.join().unwrap());
+    assert_eq!(extent.remaining(), Some(5));
+    actor.poll_output(
+        2,
+        || true,
+        |data, _| parsed.extend_from_slice(data.as_bytes()),
+    );
+    assert_eq!(extent.remaining(), Some(3));
+    // Collect the blocked event and leave its suffix parked. This frees the
+    // one channel slot for output published after the captured extent.
+    actor.poll_output(
+        1,
+        || true,
+        |data, _| parsed.extend_from_slice(data.as_bytes()),
+    );
+    assert_eq!(extent.remaining(), Some(2));
+    assert!(events.send(extent_output(b"FUTURE")));
+    actor.poll_output(
+        extent.remaining().unwrap(),
+        || true,
+        |data, _| parsed.extend_from_slice(data.as_bytes()),
+    );
+    assert_eq!(parsed, b"QUERYOLD");
+    assert_eq!(extent.remaining(), Some(0));
+    assert!(actor.has_pending_output());
+    assert_eq!(actor.capture_output_extent().unwrap().remaining(), Some(6));
+}
+
+#[test]
+fn cancelled_output_publication_retires_extent_and_input_durably() {
+    let (mut actor, events, stop) = extent_fixture(1);
+    assert!(events.send(extent_output(b"Q")));
+    let producer = events.clone();
+    let pending = thread::spawn(move || producer.send(extent_output(b"OLD")));
+    wait_for_extent_bytes(&events, 4);
+    let extent = actor.capture_output_extent().unwrap();
+    drop(stop);
+    assert!(!pending.join().unwrap());
+    assert_eq!(extent.remaining(), None);
+    assert!(actor.capture_output_extent().is_none());
+    assert!(matches!(actor.write(b"USER"), Err(WriteError::Closed)));
+    actor.poll_output(1, || true, |data, _| assert_eq!(data.as_bytes(), b"Q"));
+    assert_eq!(extent.remaining(), None);
+}
+
+#[test]
+fn failed_output_send_and_overflow_never_leave_phantom_fences() {
+    let (mut actor, events, _stop) = extent_fixture(1);
+    let (_, replacement) = bounded(1);
+    actor.output = OrderedOutput::new(replacement);
+    let before = actor.capture_output_extent().unwrap();
+    assert!(!events.send(extent_output(b"LOST")));
+    assert_eq!(before.remaining(), None);
+    assert!(actor.capture_output_extent().is_none());
+    assert!(matches!(actor.write(b"USER"), Err(WriteError::Closed)));
+
+    let (actor, events, _stop) = extent_fixture(1);
+    events
+        .output_progress
+        .observed
+        .store(u64::MAX - 1, Ordering::Release);
+    let before = actor.capture_output_extent().unwrap();
+    assert!(!events.send(extent_output(b"OVERFLOW")));
+    assert_eq!(before.remaining(), None);
+    assert!(actor.capture_output_extent().is_none());
+    assert!(matches!(actor.write(b"USER"), Err(WriteError::Closed)));
+}
+
+#[test]
+fn extent_is_bound_to_its_actor_and_explicit_close_retires_it() {
+    let (first, events, _stop) = extent_fixture(1);
+    assert!(events.send(extent_output(b"OLD")));
+    let extent = first.capture_output_extent().unwrap();
+    let (mut other, other_events, _other_stop) = extent_fixture(1);
+    assert!(other_events.send(extent_output(b"OTHER")));
+    other.poll_output(32, || true, |_, _| {});
+    assert_eq!(extent.remaining(), Some(3));
+    first.write_tx.queue.close();
+    assert_eq!(extent.remaining(), None);
 }
