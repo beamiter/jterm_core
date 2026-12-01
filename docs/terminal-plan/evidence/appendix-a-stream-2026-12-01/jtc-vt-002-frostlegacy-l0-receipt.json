@@ -1,0 +1,36 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-VT-002",
+  "execution_id": "JTC-VT-002.FrostLegacy.L0.36442835",
+  "level": "L0",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "36442835256ec293d708cbadba0f4e9bf1f513f9",
+    "lock_sha256": "a5e2bb3609e75ff05b4145c5b127b4ca38a99e5cd46cc165340804a6a3e372ec",
+    "harness_sha256": "a242cfb602a6aa6318a7e464fffe7bb09028a0a3fc92344d5c2c27c23bb2a481",
+    "binary_sha256": "f6031b1aa8c7fe2f44d7196f27ad724dd0ec3ef401f5ab626f2374cd573f3207"
+  },
+  "environment": {
+    "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+    "toolchain": "rustc 1.86.0 (05f9846f8 2025-03-31)"
+  },
+  "configuration": {
+    "verification_scope": "bounded parser framing"
+  },
+  "inputs": {
+    "handwritten_fixture": "crates/jterm_engine/tests/parser_conformance.rs",
+    "selector": "complete parsing corpus"
+  },
+  "command": "/home/ubuntu/projects/jterm_core/crates/jterm_engine/target/debug/deps/parser_conformance-8211ace9f97c9e64 --nocapture",
+  "expected": "Bounded Frost parser checks all five capacity boundaries, cancellation, rejection and EOF.",
+  "actual": "Observed process exit 0 and all handwritten token, capacity and recovery assertions passed.",
+  "artifacts": [
+    {
+      "path": "evidence/appendix-a-stream-2026-12-01/parser_conformance.log.gz",
+      "sha256": "374e80c0323239faa1978e44c28bdecbba6a0a62f3a1190a7b35fe3e09e0c23b"
+    }
+  ]
+}

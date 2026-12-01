@@ -128,3 +128,20 @@ unterminated EOF and the independent APC abort count. Two Linux tests then
 launch an actual PTY child and verify ordered raw replies. The child observes
 one legitimate CPR per discarded over-limit string, followed by a separate
 mixed CPR, OSC color and DECRQM exchange.
+
+[Fully hashed framing and PTY receipts](evidence/appendix-a-stream-2026-12-01/)
+
+## Frost production byte-stream correction
+
+The old Frost release returned CPR column 3 for a single PTY write containing
+the interrupted UTF-8 prefix and column 2 for separated writes. The corrected
+Frost production binary at 3fdc3e35 returns column 2 in both conditions. The
+exact package passed installation, upgrade and rollback.
+
+The E01 comparison includes ten trials per arm, on commits 1637f776 and b7154e35
+with comparable toolchain and harness identities. The eight bounded Frost
+median ratios range from 0.976 to 1.023 across the recorded ASCII, CSI/UTF-8,
+DCS and OSC workloads and chunk sizes. Raw samples and shared-host load
+observations remain available.
+
+Archive SHA-256 `8d4a8f667a4c5c72649448507ba02f53c22b7d66a73ac5de7c83118089f26bc7`. [Frost native wire and E01 raw evidence](evidence/frost-byte-stream-and-e01-2026-12-01.tar.gz)

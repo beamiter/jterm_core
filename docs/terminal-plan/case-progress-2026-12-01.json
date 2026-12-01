@@ -24,8 +24,13 @@
         "L1"
       ],
       "completion": "open",
-      "observed": "B683 bounded parser probes and Aether direct graphics acceptance.",
-      "remaining": "Exercise each listed control-string limit and abort boundary at the designated PTY and native lanes."
+      "observed": "Both bounded scanner profiles passed each cap and EOF vector. A real Hosted PTY child observed one legitimate CPR after each rejected string.",
+      "remaining": "Verify any additional native-route APC resource cleanup and per-product wire effects.",
+      "receipts": [
+        "evidence/appendix-a-stream-2026-12-01/jtc-vt-002-ember-l0-receipt.json",
+        "evidence/appendix-a-stream-2026-12-01/jtc-vt-002-frostlegacy-l0-receipt.json",
+        "evidence/appendix-a-stream-2026-12-01/jtc-vt-002-hosted-l1-receipt.json"
+      ]
     },
     {
       "case_id": "JTC-VT-003",
@@ -34,10 +39,11 @@
         "L1"
       ],
       "completion": "open",
-      "observed": "Hosted mixed native CPR, dynamic foreground, DECRQM and unsupported-mode reply/effect ordering passed at b7154e35.",
-      "remaining": "Repeat the mixed wire sequence through real PTY and the designated native lanes.",
+      "observed": "Hosted passed the mixed CPR, color and DECRQM vector at L0 and through a real L1 child.",
+      "remaining": "Repeat the mixed wire sequence in the designated native lanes.",
       "receipts": [
-        "evidence/appendix-a-l0-2026-12-01/jtc-vt-003-hosted-receipt.json"
+        "evidence/appendix-a-l0-2026-12-01/jtc-vt-003-hosted-receipt.json",
+        "evidence/appendix-a-stream-2026-12-01/jtc-vt-003-hosted-l1-receipt.json"
       ]
     },
     {
@@ -89,8 +95,8 @@
         "L0"
       ],
       "completion": "open",
-      "observed": "Hosted and both bounded native scanner profiles passed independent malformed/valid UTF-8, C1, empty final feed and reset checks at b7154e35.",
-      "remaining": "Verify the fixed bounded Frost scanner reaches the next commonly pinned production build.",
+      "observed": "Hosted and both bounded native scanner profiles passed independent malformed/valid UTF-8, C1, empty final feed and reset checks at b7154e35. The corrected production Frost binary reports column 2 after either native PTY write partition.",
+      "remaining": "Verify the next common family manifest and collect the new package receipts.",
       "receipts": [
         "evidence/appendix-a-l0-2026-12-01/jtc-uni-001-ember-receipt.json",
         "evidence/appendix-a-l0-2026-12-01/jtc-uni-001-frostlegacy-receipt.json",

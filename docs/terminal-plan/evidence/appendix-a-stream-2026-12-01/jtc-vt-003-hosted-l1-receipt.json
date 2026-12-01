@@ -1,0 +1,36 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-VT-003",
+  "execution_id": "JTC-VT-003.Hosted.L1.36442835",
+  "level": "L1",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "36442835256ec293d708cbadba0f4e9bf1f513f9",
+    "lock_sha256": "a90c4c7d19cbe703978d15c7b42c8b69b4f4fca801e8c82b361ead7dd6716117",
+    "harness_sha256": "d847f02c4a33bf7baf311ff81040281d406de4cc03c0df093b1773c222e7221b",
+    "binary_sha256": "abf3cdfe0b0b1637f3bdbb4f33e58eb7dcb89d3fa9fbf3f69a8796bfffc1270c"
+  },
+  "environment": {
+    "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+    "toolchain": "rustc 1.89.0 (29483883e 2025-08-04)"
+  },
+  "configuration": {
+    "verification_scope": "actual Linux PTY child and Hosted terminal runtime"
+  },
+  "inputs": {
+    "handwritten_fixture": "crates/jterm_runtime/tests/appendix_a_pty.rs",
+    "selector": "vt003_mixed_queries_keep_their_wire_order_on_the_pty"
+  },
+  "command": "/home/ubuntu/projects/jterm_core/crates/jterm_runtime/target/debug/deps/appendix_a_pty-94141793615400d0 --nocapture --exact vt003_mixed_queries_keep_their_wire_order_on_the_pty",
+  "expected": "Native child reads the handwritten exact mixed CPR, color and DECRQM reply stream.",
+  "actual": "Observed process exit 0 and every raw-wire assertion passed. The compressed stdout preserves the runtime reply hex.",
+  "artifacts": [
+    {
+      "path": "evidence/appendix-a-stream-2026-12-01/vt003_mixed_queries_keep_their_wire_order_on_the_pty.log.gz",
+      "sha256": "76fd6097cb53334963269d0a8fae6d7866812b84d793491f5d18de0fb7bc016a"
+    }
+  ]
+}
