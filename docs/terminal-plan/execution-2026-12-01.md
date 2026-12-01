@@ -2880,9 +2880,20 @@ The first integrated linear probe preserved the exact masks and
 direct-edit fallback. The per-run native tag verification kept
 the preparation cost at 243.328 ms on Cairo and 268.737 ms on
 NGL, above the matched 236.551 and 261.376 ms baselines. The
-experiment was retired. The next route derives run lengths from
-the owned publication and validates mutation provenance.
+experiment was retired.
 [Integrated probe, full masks and fresh timing samples](evidence/gtk-integrated-linear-negative-probe-2026-12-02.tar.gz)
+
+Exact isolated `16fb3e83` derives style runs from the owned
+publication and verifies mounted GTK mutations. In a real blank
+startup followed by a 32×240 mixed conceal update, Cairo mask
+preparation fell from 255.573 to 10.848 ms and NGL from 250.750
+to 11.025 ms. The masks and the full painted surfaces were exact.
+Uniform hidden preparation stayed around 0.22 ms. An actual
+native tag change moved character advance from 10 to 12 pixels
+and correctly retired the fast path. The ordinary stylesheet
+letter-spacing request had no effect in the measured environment.
+All 18 fresh native processes and 60 non-display tests passed.
+[Exact owned-publication implementation and native timings](evidence/jtc-res-006-gtk-owned-publication-linear-l0-receipt.json)
 
 ## Aether attachment-generation IME and caret
 

@@ -1,0 +1,48 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-006",
+  "level": "L0",
+  "profile": "Hosted",
+  "execution_id": "JTC-RES-006.gtk-owned-publication-linear.16fb3e83c00f",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "16fb3e83c00fce0e1a4ff4b0db3eb921aa34f987",
+    "lock_sha256": "e495310cca679da81ec518e34ccc8d16939e282749ea90589a732edc7d9afe3b",
+    "harness_sha256": "58d1350b6181516bc8be72f0076fb553c5948873773b6cd7c47f62adc836b3b7",
+    "binary_sha256": "e4378128e7b43787510a8d59f0fa34e8811ab080fc12db93e7cbd34952a455f8"
+  },
+  "environment": {
+    "platform": "Linux x86_64 private X11 GTK component Cairo/NGL software",
+    "compiler": "rustc1.100.0; GTK rust-version1.93",
+    "runtime_image": "sha256:5a0731099b1511f04f1e49fe18ab38f9181dce52d44b12b57ba9aa8750dbcc92",
+    "build_image": "sha256:d9fb44bfa3d9ea93b3de8656ae8322bb8d007a182fd9a80f1a74ca30b3499768"
+  },
+  "configuration": {
+    "scope": "Verified owned publication authority and guarded ASCII conceal preparation only.",
+    "limits": "Component receipt; P05 release performance OPEN. No product repin/native package acceptance."
+  },
+  "inputs": {
+    "checker": [
+      32,
+      240
+    ],
+    "uniform_hidden": [
+      24,
+      120
+    ],
+    "library_passed": 60,
+    "library_ignored": 40,
+    "native_processes": 18
+  },
+  "command": "Exact scripts build.sh and run-native.py archived. Locked/offline GTK library;18 fresh Xvfb processes (9 each Cairo/NGL), full non-display library suite.",
+  "expected": "Exact native complete masks and complete published bitmaps; normal mounted later-publication admission; fail-closed unknown mutations; unchanged uniform-hidden native path.",
+  "actual": "All60 non-display and18 fresh native cases passed; six fixture modes each renderer recorded with exact metrics. CSS advance10\u219210 explicitly ineffective; native tag spacing10\u219212 falls back. Release performance remains open.",
+  "artifacts": [
+    {
+      "path": "evidence/gtk-owned-publication-linear-component-2026-12-02.tar.gz",
+      "sha256": "d4f2f6d43245ca8bbca170b3040fc2d996d50d246c0d6385fb29a295a29aedbc"
+    }
+  ]
+}
