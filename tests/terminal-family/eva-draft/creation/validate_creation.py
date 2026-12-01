@@ -325,6 +325,25 @@ def validate_case(path, record, inputs, inputs_path):
     require(set(record["checkpoints"]) == {"before_cut", "after_crash", "reopened"}, "missing recovery checkpoint")
     for label, value in record["checkpoints"].items():
         validate_checkpoint(path, value, record, persisted, recovered=label != "before_cut", saved=saved)
+    if restart["performed"] and persisted:
+        baseline = restart.get("operation_baseline")
+        require(isinstance(baseline, dict), "missing killed coordinator ledger baseline")
+        document = read_json(artifact(path, baseline["operation_document"]))
+        row = baseline["operation"]
+        require(document.get("records") == [row], "restart baseline differs from its original ledger")
+        binding = runner.binding_for(record["handoff"])
+        require(row["binding"]["created"] in (None, record["save"]["task"]["id"]),
+                "restart baseline bound an unrelated task")
+        runner.validate_operation(row, binding, row["binding"]["created"])
+        reports = row["binding"]["reports"]
+        require(type(reports) is int and reports >= 0, "restart baseline has an invalid report version")
+        times = (restart.get("exit_observed_monotonic_ns"), baseline.get("captured_monotonic_ns"),
+                 restart.get("launch_monotonic_ns"))
+        require(all(type(value) is int for value in times)
+                and events[7]["monotonic_ns"] <= times[0] <= times[1] <= times[2] <= events[8]["monotonic_ns"],
+                "restart ledger was not captured between confirmed exit and replacement launch")
+        for label in ("after_crash", "reopened"):
+            runner.validate_report_advanced(record["checkpoints"][label]["operation"], reports)
     trace_rows = []
     for line in (path.parent / "logs/workspace.log").read_text().splitlines():
         marker = "JTERM_WORKSPACE_NATIVE_COMMIT "

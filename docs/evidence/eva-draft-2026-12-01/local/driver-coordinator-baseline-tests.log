@@ -1,0 +1,120 @@
+{"argv": ["python3", "-B", "-m", "unittest", "discover", "-s", "tests/terminal-family/eva-draft", "-p", "test_*.py", "-v"], "exit_code": 0}
+test_clean_environment_provider_launch_is_recorded_once (test_native.ProviderCanaryTests.test_clean_environment_provider_launch_is_recorded_once) ... ok
+test_fixture_cannot_fall_back_to_inherited_desktop_or_shell_paths (test_native.ProviderCanaryTests.test_fixture_cannot_fall_back_to_inherited_desktop_or_shell_paths) ... ok
+test_only_exact_version_probe_is_exempt (test_native.ProviderCanaryTests.test_only_exact_version_probe_is_exempt) ... ok
+test_ai_feature_and_unbound_cargo_identity_cannot_pass (test_native.ShellBuildReceiptTests.test_ai_feature_and_unbound_cargo_identity_cannot_pass) ... ok
+test_downloaded_binary_is_bound_across_different_runner_paths (test_native.ShellBuildReceiptTests.test_downloaded_binary_is_bound_across_different_runner_paths) ... ok
+test_additional_provider_calls_or_task_starts_fail (test_run.Gate.test_additional_provider_calls_or_task_starts_fail) ... ok
+test_bare_success_booleans_do_not_pass_summary (test_run.Gate.test_bare_success_booleans_do_not_pass_summary) ... ok
+test_complete_component_matrix_passes_but_native_is_not_implied (test_run.Gate.test_complete_component_matrix_passes_but_native_is_not_implied) ... ok
+test_complete_ipc_contract_for_all_five_apps (test_run.Gate.test_complete_ipc_contract_for_all_five_apps) ... ok
+test_duplicate_json_keys_are_rejected (test_run.Gate.test_duplicate_json_keys_are_rejected) ... ok
+test_duplicate_results_remain_rejected_for_every_other_adapter_variant (test_run.Gate.test_duplicate_results_remain_rejected_for_every_other_adapter_variant) ... ok
+test_foreign_app_report_is_not_silently_ignored (test_run.Gate.test_foreign_app_report_is_not_silently_ignored) ... ok
+test_foreign_binary_identity_fails_even_with_valid_report_hash (test_run.Gate.test_foreign_binary_identity_fails_even_with_valid_report_hash) ... ok
+test_frost_default_complete_output_cannot_mask_nonzero_exit (test_run.Gate.test_frost_default_complete_output_cannot_mask_nonzero_exit) ... ok
+test_frost_default_records_one_logical_case_and_two_isolated_executions (test_run.Gate.test_frost_default_records_one_logical_case_and_two_isolated_executions) ... ok
+test_frost_default_report_cannot_change_logical_or_execution_counts (test_run.Gate.test_frost_default_report_cannot_change_logical_or_execution_counts) ... ok
+test_frost_default_requires_both_results_and_exactly_two_one_test_summaries (test_run.Gate.test_frost_default_requires_both_results_and_exactly_two_one_test_summaries) ... ok
+test_frozen_inputs_require_all_sources_clean_and_full_shas (test_run.Gate.test_frozen_inputs_require_all_sources_clean_and_full_shas) ... ok
+test_gtk_adapter_commands_export_software_display_environment (test_run.Gate.test_gtk_adapter_commands_export_software_display_environment) ... ok
+test_ipc_relative_family_root_runs_all_five_scripts_from_coordinator (test_run.Gate.test_ipc_relative_family_root_runs_all_five_scripts_from_coordinator) ... ok
+test_metadata_dependency_feature_is_not_root_feature (test_run.Gate.test_metadata_dependency_feature_is_not_root_feature) ... ok
+test_missing_duplicate_or_foreign_ipc_cases_fail (test_run.Gate.test_missing_duplicate_or_foreign_ipc_cases_fail) ... ok
+test_missing_or_duplicate_component_report_fails (test_run.Gate.test_missing_or_duplicate_component_report_fails) ... ok
+test_modified_logs_and_raw_reports_fail_digest_verification (test_run.Gate.test_modified_logs_and_raw_reports_fail_digest_verification) ... ok
+test_named_cases_cannot_be_replaced_by_unrelated_passes (test_run.Gate.test_named_cases_cannot_be_replaced_by_unrelated_passes) ... ok
+test_native_provider_identity_and_snapshot_claims_are_checked (test_run.Gate.test_native_provider_identity_and_snapshot_claims_are_checked) ... ok
+test_paths_cannot_escape_the_evidence_directory (test_run.Gate.test_paths_cannot_escape_the_evidence_directory) ... ok
+test_rehashed_incomplete_process_execution_still_fails (test_run.Gate.test_rehashed_incomplete_process_execution_still_fails) ... ok
+test_seeded_native_restarts_cannot_substitute_for_actual_creation (test_run.Gate.test_seeded_native_restarts_cannot_substitute_for_actual_creation) ... ok
+test_separate_native_stderr_preserves_named_result_and_is_required_evidence (test_run.Gate.test_separate_native_stderr_preserves_named_result_and_is_required_evidence) ... ok
+test_separate_stderr_does_not_mask_nonzero_adapter_exit (test_run.Gate.test_separate_stderr_does_not_mask_nonzero_adapter_exit) ... ok
+test_source_input_and_driver_drift_fail (test_run.Gate.test_source_input_and_driver_drift_fail) ... ok
+test_strict_matrix_needs_unique_native_evidence_and_keeps_scope (test_run.Gate.test_strict_matrix_needs_unique_native_evidence_and_keeps_scope) ... ok
+test_zero_ignored_and_failed_rust_tests_do_not_pass (test_run.Gate.test_zero_ignored_and_failed_rust_tests_do_not_pass) ... ok
+
+----------------------------------------------------------------------
+Ran 34 tests in 1.107s
+
+OK
+
+{"argv": ["python3", "-B", "-m", "unittest", "discover", "-s", "tests/terminal-family/eva-draft/creation", "-p", "test_*.py", "-v"], "exit_code": 0}
+test_aether_command_sequence_is_independent_of_context_revision (test_aether_ui.AetherFixtureGuards.test_aether_command_sequence_is_independent_of_context_revision) ... ok
+test_busy_draft_stays_present_and_missing_dom_is_not_proof_of_absence (test_aether_ui.AetherFixtureGuards.test_busy_draft_stays_present_and_missing_dom_is_not_proof_of_absence) ... ok
+test_external_shell_cannot_be_labeled_as_the_private_copy (test_aether_ui.AetherFixtureGuards.test_external_shell_cannot_be_labeled_as_the_private_copy) ... ok
+test_private_jsh_fixture_clears_external_startup_journal_and_provider_overrides (test_aether_ui.AetherFixtureGuards.test_private_jsh_fixture_clears_external_startup_journal_and_provider_overrides) ... ok
+test_complete_before_persistence_fixture_passes_real_validator (test_creation.CreationEvidenceTests.test_complete_before_persistence_fixture_passes_real_validator) ... ok
+test_complete_commit_before_created_fixture_keeps_the_success_reply_held (test_creation.CreationEvidenceTests.test_complete_commit_before_created_fixture_keeps_the_success_reply_held) ... ok
+test_complete_created_fixture_accepts_the_reply_forwarding_log_race (test_creation.CreationEvidenceTests.test_complete_created_fixture_accepts_the_reply_forwarding_log_race) ... ok
+test_created_before_successful_save_reply_is_rejected_even_with_valid_hashes (test_creation.CreationEvidenceTests.test_created_before_successful_save_reply_is_rejected_even_with_valid_hashes) ... ok
+test_duplicate_original_gui_save_and_created_frames_are_rejected (test_creation.CreationEvidenceTests.test_duplicate_original_gui_save_and_created_frames_are_rejected) ... ok
+test_extra_raw_provider_call_and_counter_change_are_rejected (test_creation.CreationEvidenceTests.test_extra_raw_provider_call_and_counter_change_are_rejected) ... ok
+test_gui_only_diagnostic_does_not_require_coordinator_report_advancement (test_creation.CreationEvidenceTests.test_gui_only_diagnostic_does_not_require_coordinator_report_advancement) ... ok
+test_incomplete_matrix_cannot_be_reported_as_five_terminal_acceptance (test_creation.CreationEvidenceTests.test_incomplete_matrix_cannot_be_reported_as_five_terminal_acceptance) ... ok
+test_restart_baseline_preserves_bytes_and_old_running_keeps_waiting (test_creation.CreationEvidenceTests.test_restart_baseline_preserves_bytes_and_old_running_keeps_waiting) ... ok
+test_restart_rejects_old_running_at_either_checkpoint_after_killed_ledger (test_creation.CreationEvidenceTests.test_restart_rejects_old_running_at_either_checkpoint_after_killed_ledger) ... ok
+test_wrong_project_binding_and_foreign_source_identity_are_rejected (test_creation.CreationEvidenceTests.test_wrong_project_binding_and_foreign_source_identity_are_rejected) ... ok
+test_absent_draft_requires_registered_gui_accessibility_application (test_gtk_ui.ControlTests.test_absent_draft_requires_registered_gui_accessibility_application) ... ok
+test_ambiguous_foreign_hidden_disabled_and_unallocated_controls_are_rejected (test_gtk_ui.ControlTests.test_ambiguous_foreign_hidden_disabled_and_unallocated_controls_are_rejected) ... ok
+test_constructor_binds_reopened_window_pid_instead_of_launcher_pid (test_gtk_ui.ControlTests.test_constructor_binds_reopened_window_pid_instead_of_launcher_pid) ... ok
+test_review_rejects_changed_handoff_without_typing_or_clicking_save (test_gtk_ui.ControlTests.test_review_rejects_changed_handoff_without_typing_or_clicking_save) ... ok
+test_save_is_single_native_click_with_no_post_click_query_or_success_claim (test_gtk_ui.ControlTests.test_save_is_single_native_click_with_no_post_click_query_or_success_claim) ... ok
+test_fixture_config_preserves_table_values_and_clears_inherited_desktop (test_gtk_ui.PrivateSessionTests.test_fixture_config_preserves_table_values_and_clears_inherited_desktop) ... ok
+test_private_environment_rejects_foreign_home_bus_and_shared_runtime (test_gtk_ui.PrivateSessionTests.test_private_environment_rejects_foreign_home_bus_and_shared_runtime) ... ok
+test_worker_actual_subprocess_rejects_foreign_target_before_gi_or_input (test_gtk_ui.PrivateSessionTests.test_worker_actual_subprocess_rejects_foreign_target_before_gi_or_input) ... ok
+test_ambiguous_new_failures_and_unknown_schema_fail_closed (test_gtk_ui.SourceFactTests.test_ambiguous_new_failures_and_unknown_schema_fail_closed) ... ok
+test_existing_failure_must_not_be_reused_after_gui_restart (test_gtk_ui.SourceFactTests.test_existing_failure_must_not_be_reused_after_gui_restart) ... ok
+test_only_new_actual_app_shell_failure_is_selected (test_gtk_ui.SourceFactTests.test_only_new_actual_app_shell_failure_is_selected) ... ok
+test_source_index_is_read_only_and_snapshot_preserves_observed_fact (test_gtk_ui.SourceFactTests.test_source_index_is_read_only_and_snapshot_preserves_observed_fact) ... ok
+test_commit_trace_requires_one_real_row_and_monotonic_timing (test_relay.EvidenceAndReplayTests.test_commit_trace_requires_one_real_row_and_monotonic_timing) ... ok
+test_replay_preserves_captured_bytes_and_ignores_partial_event_tail (test_relay.EvidenceAndReplayTests.test_replay_preserves_captured_bytes_and_ignores_partial_event_tail) ... ok
+test_replay_rejects_artifact_directory_escape (test_relay.EvidenceAndReplayTests.test_replay_rejects_artifact_directory_escape) ... ok
+test_replay_rejects_client_created_receipts_and_multiple_frames (test_relay.EvidenceAndReplayTests.test_replay_rejects_client_created_receipts_and_multiple_frames) ... ok
+test_replay_rejects_modified_frame_and_duplicate_source_event (test_relay.EvidenceAndReplayTests.test_replay_rejects_modified_frame_and_duplicate_source_event) ... ok
+test_restore_only_exact_original_and_proxy_inodes (test_relay.EvidenceAndReplayTests.test_restore_only_exact_original_and_proxy_inodes) ... ok
+test_both_protocols_preserve_fragmented_and_coalesced_original_bytes (test_relay.FramingTests.test_both_protocols_preserve_fragmented_and_coalesced_original_bytes) ... ok
+test_duplicate_json_keys_are_not_evidence (test_relay.FramingTests.test_duplicate_json_keys_are_not_evidence) ... ok
+test_newline_preserves_noncanonical_json_spacing_and_crlf (test_relay.FramingTests.test_newline_preserves_noncanonical_json_spacing_and_crlf) ... ok
+test_oversize_zero_and_truncated_frames_are_rejected (test_relay.FramingTests.test_oversize_zero_and_truncated_frames_are_rejected) ... ok
+test_workspace_reader_does_not_parse_or_lose_opaque_attachment_tail (test_relay.FramingTests.test_workspace_reader_does_not_parse_or_lose_opaque_attachment_tail) ... ok
+test_aether_native_save_requires_saved_draft_true (test_relay.SaveBoundaryTests.test_aether_native_save_requires_saved_draft_true) ... ok
+test_after_success_timeout_forwards_save_once_but_withholds_reply (test_relay.SaveBoundaryTests.test_after_success_timeout_forwards_save_once_but_withholds_reply) ... ok
+test_before_forward_timeout_does_not_send_save_or_success (test_relay.SaveBoundaryTests.test_before_forward_timeout_does_not_send_save_or_success) ... ok
+test_closed_descriptor_races_are_ignored_only_after_shutdown (test_relay.SaveBoundaryTests.test_closed_descriptor_races_are_ignored_only_after_shutdown) ... ok
+test_error_reply_is_forwarded_and_never_held_as_success (test_relay.SaveBoundaryTests.test_error_reply_is_forwarded_and_never_held_as_success) ... ok
+test_explicit_release_forwards_original_reply_exactly_once (test_relay.SaveBoundaryTests.test_explicit_release_forwards_original_reply_exactly_once) ... ok
+test_foreign_gui_and_wrong_operation_never_forward_save (test_relay.SaveBoundaryTests.test_foreign_gui_and_wrong_operation_never_forward_save) ... ok
+test_gui_identity_cannot_be_the_driver_or_relay (test_relay.SaveBoundaryTests.test_gui_identity_cannot_be_the_driver_or_relay) ... ok
+test_plain_unbound_draft_cannot_be_an_eva_gate (test_relay.SaveBoundaryTests.test_plain_unbound_draft_cannot_be_an_eva_gate) ... ok
+test_success_requires_exact_binding_task_namespace_and_unstarted_state (test_relay.SaveBoundaryTests.test_success_requires_exact_binding_task_namespace_and_unstarted_state) ... ok
+test_actual_host_task_formats_and_frost_advanced_completion_revision (test_rust_ui.RustGuards.test_actual_host_task_formats_and_frost_advanced_completion_revision) ... ok
+test_clipboard_read_requires_new_exact_unicode_text_on_private_display (test_rust_ui.RustGuards.test_clipboard_read_requires_new_exact_unicode_text_on_private_display) ... ok
+test_configuration_rejects_foreign_home_shell_or_running_gui (test_rust_ui.RustGuards.test_configuration_rejects_foreign_home_shell_or_running_gui) ... ok
+test_configuration_requires_private_frozen_jsh_and_preserves_tables (test_rust_ui.RustGuards.test_configuration_requires_private_frozen_jsh_and_preserves_tables) ... ok
+test_duplicate_and_outside_pixel_targets_fail_closed (test_rust_ui.RustGuards.test_duplicate_and_outside_pixel_targets_fail_closed) ... ok
+test_ember_submit_failure_does_not_fall_back_to_a_second_command (test_rust_ui.RustGuards.test_ember_submit_failure_does_not_fall_back_to_a_second_command) ... ok
+test_ember_uses_existing_real_block_submit_without_duplicate_enter (test_rust_ui.RustGuards.test_ember_uses_existing_real_block_submit_without_duplicate_enter) ... ok
+test_frost_types_then_submits_once_through_real_terminal_key_route (test_rust_ui.RustGuards.test_frost_types_then_submits_once_through_real_terminal_key_route) ... ok
+test_ocr_matches_whole_words_in_one_line_and_scales_coordinates (test_rust_ui.RustGuards.test_ocr_matches_whole_words_in_one_line_and_scales_coordinates) ... ok
+test_save_click_is_once_and_returns_before_persistence_or_other_gui_queries (test_rust_ui.RustGuards.test_save_click_is_once_and_returns_before_persistence_or_other_gui_queries) ... ok
+test_stale_foreign_malformed_and_ambiguous_facts_do_not_bind (test_rust_ui.RustGuards.test_stale_foreign_malformed_and_ambiguous_facts_do_not_bind) ... ok
+test_unreadable_pixels_cannot_claim_draft_absence (test_rust_ui.RustGuards.test_unreadable_pixels_cannot_claim_draft_absence) ... ok
+
+----------------------------------------------------------------------
+Ran 60 tests in 0.717s
+
+OK
+
+{"argv": ["python3", "-B", "-m", "unittest", "discover", "-s", "../jcompanion/tests", "-p", "test_native_eva_task_restart.py", "-v"], "exit_code": 0}
+test_ember_does_not_toggle_away_its_restored_workspace_navigation (test_native_eva_task_restart.NativeTaskRowTests.test_ember_does_not_toggle_away_its_restored_workspace_navigation) ... ok
+test_ember_keeps_its_left_navigation_restriction (test_native_eva_task_restart.NativeTaskRowTests.test_ember_keeps_its_left_navigation_restriction) ... ok
+test_frost_boundary_matches_default_288_pixel_inspector (test_native_eva_task_restart.NativeTaskRowTests.test_frost_boundary_matches_default_288_pixel_inspector) ... ok
+test_frost_uses_right_inspector_and_ignores_identical_left_or_center_text (test_native_eva_task_restart.NativeTaskRowTests.test_frost_uses_right_inspector_and_ignores_identical_left_or_center_text) ... ok
+test_gtk_rows_and_non_title_controls_keep_existing_matching (test_native_eva_task_restart.NativeTaskRowTests.test_gtk_rows_and_non_title_controls_keep_existing_matching) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.002s
+
+OK
+

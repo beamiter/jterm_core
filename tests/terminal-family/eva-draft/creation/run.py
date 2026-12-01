@@ -88,6 +88,30 @@ def validate_operation(row, binding, task_id, state=None):
         require(row["op"]["state"] == state, "operation did not recover the expected state")
 
 
+def archive_operation_baseline(profile, binding, task_id, output):
+    """Read only after confirmed coordinator exit, before its replacement starts."""
+    raw = (profile / "operations.json").read_bytes()
+    document = relay_api.decode(raw)
+    records = document.get("records", [])
+    require(len(records) == 1, "restart baseline must contain the one approved operation")
+    row = records[0]
+    require(row["binding"]["created"] in (None, task_id), "restart baseline bound an unrelated task")
+    validate_operation(row, binding, row["binding"]["created"])
+    require(type(row["binding"]["reports"]) is int and row["binding"]["reports"] >= 0,
+            "restart baseline has an invalid report version")
+    path = output / "operations/coordinator-killed.json"
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path.write_bytes(raw)
+    path.chmod(0o600)
+    return {"operation": row, "operation_document": reference(path, output),
+            "captured_monotonic_ns": time.monotonic_ns()}
+
+
+def validate_report_advanced(row, after_reports):
+    require(type(row["binding"]["reports"]) is int and row["binding"]["reports"] > after_reports,
+            "coordinator recovery did not advance beyond its killed ledger")
+
+
 def validate_native(value, save, app, saved=None):
     require(value.get("control") is None, "read-only observer acquired task control")
     snapshot = value["snapshot"]
@@ -160,7 +184,7 @@ def checkpoint(observer, profile, output, label, binding, save, app, persisted, 
     return result
 
 
-def recovered_operation(profile, binding, task_id):
+def recovered_operation(profile, binding, task_id, *, after_reports=None):
     row, _ = operation(profile, binding["operation_id"])
     if row is None:
         return None
@@ -169,6 +193,10 @@ def recovered_operation(profile, binding, task_id):
     if row["binding"]["created"] != task_id:
         require(row["binding"]["created"] is None, "recovery associated an unrelated task")
         return None
+    if after_reports is not None:
+        require(type(row["binding"]["reports"]) is int, "recovery has an invalid report version")
+        if row["binding"]["reports"] <= after_reports:
+            return None
     state = "running" if task_id is not None else "unknown"
     return row if row["op"]["state"] == state else None
 
@@ -430,16 +458,27 @@ def run_case(args, cut):
         event("relay_closed", receipt=report["relay_closed"])
         session.env["EVA_COMPANION_SOCKET"] = str(eva_socket)
         report["coordinator_restart"] = {"performed": args.restart_mode == "both"}
+        after_reports = None
         if args.restart_mode == "both":
-            report["coordinator_restart"]["crash"] = kill_coordinator(session.daemon)
+            restart = report["coordinator_restart"]
+            restart["crash"] = kill_coordinator(session.daemon)
+            if persisted:
+                restart["exit_observed_monotonic_ns"] = time.monotonic_ns()
+                baseline = archive_operation_baseline(coordinator, binding, save["task"]["id"], output)
+                restart["operation_baseline"] = baseline
+                after_reports = baseline["operation"]["binding"]["reports"]
+                restart["launch_monotonic_ns"] = time.monotonic_ns()
             session.daemon = session.launch("daemon-restarted", [str(session.binaries["jcompaniond"]), str(coordinator)])
             wait_for("restarted private coordinator listener", lambda: native.socket_ready(eva_socket, session.daemon))
             report["coordinator_restart"]["reopened"] = relay_api.process_identity(session.daemon.pid)
         event("coordinator_ready", restart=report["coordinator_restart"])
         expected_id = save["task"]["id"] if persisted else None
-        wait_for("recovered exact operation", lambda: recovered_operation(coordinator, binding, expected_id), timeout=15)
+        wait_for("recovered exact operation", lambda: recovered_operation(
+            coordinator, binding, expected_id, after_reports=after_reports), timeout=15)
         after_crash = checkpoint(observer, coordinator, output, "after-crash", binding, save, args.app, persisted, saved)
         validate_operation(after_crash["operation"], binding, expected_id, "running" if persisted else "unknown")
+        if after_reports is not None:
+            validate_report_advanced(after_crash["operation"], after_reports)
         report["checkpoints"]["after_crash"] = after_crash
         session.launch_host(0, instance="reopened")
         report["reopened_gui"] = native.process_identity(session, "reopened", args.app)
@@ -458,9 +497,12 @@ def run_case(args, cut):
                 report["reopened_ui"] = {"workspace_id": saved["id"], "visible_title": saved["task"]["title"],
                                           "start_action_visible": True, "start_action_invoked": False}
         event("reopened", gui=report["reopened_gui"])
-        wait_for("operation after real GUI reopen", lambda: recovered_operation(coordinator, binding, expected_id), timeout=15)
+        wait_for("operation after real GUI reopen", lambda: recovered_operation(
+            coordinator, binding, expected_id, after_reports=after_reports), timeout=15)
         reopened = checkpoint(observer, coordinator, output, "reopened", binding, save, args.app, persisted, saved)
         validate_operation(reopened["operation"], binding, expected_id, "running" if persisted else "unknown")
+        if after_reports is not None:
+            validate_report_advanced(reopened["operation"], after_reports)
         report["checkpoints"]["reopened"] = reopened
         picture(session, "reopened", "reopened")
         report["provider_counts"]["after_reopen"] = native.provider_counts(profile, coordinator)

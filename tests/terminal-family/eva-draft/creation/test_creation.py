@@ -159,6 +159,13 @@ class UnitArchive:
         self.put("logs/workspace.log", log.encode())
         r["checkpoints"] = {label: self.checkpoint(label, cut != "before_forward", recovered=label != "before_cut")
                             for label in ("before_cut", "after_crash", "reopened")}
+        if cut != "before_forward":
+            baseline = copy.deepcopy(r["checkpoints"]["after_crash"]["operation"])
+            baseline["binding"]["reports"] = 3
+            r["coordinator_restart"].update(
+                exit_observed_monotonic_ns=6200, launch_monotonic_ns=6400,
+                operation_baseline={"operation": baseline, "captured_monotonic_ns": 6300,
+                    "operation_document": self.put("operations/coordinator-killed.json", {"records": [baseline]})})
         if cut == "after_created":
             r["same_gui_replay"]["checkpoint"] = self.checkpoint("replay", True, recovered=True)
         trace = [{"stage": name, "monotonic_ns": timestamp} for name, timestamp in (
@@ -219,7 +226,8 @@ class UnitArchive:
         state = ("running" if persisted else "unknown") if recovered else ("running" if created else "dispatched")
         op = {"op": {"operation_id": self.binding["operation_id"], "tool": "agent.handoff", "state": state, "receipt": None},
               "binding": {"host_id": self.binding["origin_host_id"], "project_id": self.binding["project_id"],
-                          "origin_revision": self.binding["origin_revision"], "created": created}}
+                          "origin_revision": self.binding["origin_revision"], "created": created,
+                          "reports": 4 if label in ("after_crash", "reopened") and persisted else int(created is not None)}}
         value.update(operation=op, operation_document=self.put(f"operations/{label}.json", {"records": [op]}))
         return value
 
@@ -270,6 +278,47 @@ class CreationEvidenceTests(unittest.TestCase):
         self.assertFalse(any(row["event"] == "workspace_reply_forwarded" for row in archive.events))
         self.assertIsNone(archive.record["checkpoints"]["before_cut"]["operation"]["binding"]["created"])
         self.assertEqual(archive.record["checkpoints"]["reopened"]["operation"]["binding"]["created"], "unit-task")
+
+    def test_restart_rejects_old_running_at_either_checkpoint_after_killed_ledger(self):
+        for cut in ("after_success_reply", "after_created"):
+            for label in ("after_crash", "reopened"):
+                for reports in (1, 3):
+                    with self.subTest(cut=cut, checkpoint=label, reports=reports):
+                        archive = self.archive(cut)
+                        value = archive.record["checkpoints"][label]
+                        value["operation"]["binding"]["reports"] = reports
+                        archive.put(value["operation_document"]["path"], {"records": [value["operation"]]})
+                        archive.refresh()
+                        # reports=3 exceeds before_cut, but is still the killed
+                        # daemon's ledger and proves no new recovery.
+                        with self.assertRaisesRegex(RuntimeError, "advance beyond its killed ledger"):
+                            archive.validate()
+
+    def test_restart_baseline_preserves_bytes_and_old_running_keeps_waiting(self):
+        archive = self.archive("after_created")
+        profile = archive.root / "unit-profile"
+        profile.mkdir()
+        row = copy.deepcopy(archive.record["coordinator_restart"]["operation_baseline"]["operation"])
+        raw = (json.dumps({"records": [row]}, indent=3) + "  \n").encode()
+        (profile / "operations.json").write_bytes(raw)
+        baseline = runner.archive_operation_baseline(profile, archive.binding, "unit-task", archive.root)
+        self.assertEqual((archive.root / baseline["operation_document"]["path"]).read_bytes(), raw)
+        self.assertEqual(baseline["operation"], row)
+        self.assertIsNone(runner.recovered_operation(profile, archive.binding, "unit-task", after_reports=3))
+        row["binding"]["reports"] = 4
+        (profile / "operations.json").write_bytes(wire({"records": [row]}))
+        self.assertEqual(runner.recovered_operation(profile, archive.binding, "unit-task", after_reports=3), row)
+
+    def test_gui_only_diagnostic_does_not_require_coordinator_report_advancement(self):
+        archive = self.archive("after_created")
+        archive.record["restart_mode"] = "gui"
+        archive.record["coordinator_restart"] = {"performed": False}
+        for label in ("after_crash", "reopened"):
+            value = archive.record["checkpoints"][label]
+            value["operation"]["binding"]["reports"] = 1
+            archive.put(value["operation_document"]["path"], {"records": [value["operation"]]})
+        archive.refresh()
+        self.assertTrue(archive.validate()["passed"])
 
     def test_extra_raw_provider_call_and_counter_change_are_rejected(self):
         archive = self.archive()

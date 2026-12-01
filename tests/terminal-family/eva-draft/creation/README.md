@@ -235,3 +235,7 @@ Run the local framing/evidence/fault-boundary regressions with:
 ```sh
 python3 -m unittest discover -s tests/terminal-family/eva-draft/creation -p test_relay.py -v
 ```
+
+## Proving a new coordinator recovered the ledger
+
+For `both` mode at either persisted cut, a connectable socket is insufficient: the listener can exist before the replacement coordinator loads `operations.json`. After confirming the old process has exited from SIGKILL, and before launching its replacement, the driver archives the exact ledger bytes as `operations/coordinator-killed.json`. Both subsequent checkpoints must retain the same task and complete binding, remain `Running` with no success receipt, and have a report count strictly greater than this post-exit baseline. The independent validator checks the original ledger digest and the exit/capture/launch timestamp order. A stale `Running` row cannot establish recovery. This additional condition does not apply to the unpersisted cut or the `gui` diagnostic mode.

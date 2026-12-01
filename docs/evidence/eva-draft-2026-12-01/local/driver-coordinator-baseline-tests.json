@@ -1,0 +1,59 @@
+{
+  "kind": "local_driver_unit_tests",
+  "actual_product_or_gui_execution": false,
+  "groups": {
+    "root_gate_and_native": 34,
+    "creation": 60,
+    "coordinator_native_locators": 5
+  },
+  "total_passed": 99,
+  "commands": [
+    {
+      "argv": [
+        "python3",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/terminal-family/eva-draft",
+        "-p",
+        "test_*.py",
+        "-v"
+      ],
+      "exit_code": 0
+    },
+    {
+      "argv": [
+        "python3",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/terminal-family/eva-draft/creation",
+        "-p",
+        "test_*.py",
+        "-v"
+      ],
+      "exit_code": 0
+    },
+    {
+      "argv": [
+        "python3",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "../jcompanion/tests",
+        "-p",
+        "test_native_eva_task_restart.py",
+        "-v"
+      ],
+      "exit_code": 0
+    }
+  ],
+  "log": "driver-coordinator-baseline-tests.log",
+  "sha256": "c57bf9f5175f6309213d84dcc2ac84d7479fce09ca85cd58c85a4b0b259a316a"
+}

@@ -115,7 +115,7 @@ canary 用例运行的是真实本地子进程，不是实际模型提供方。�
 
 ### 本轮新增纯工具验证
 
-本轮本地执行了 **34 项根工具测试、57 项 creation 测试、5 项协调器原生定位 helper 测试，共 96 项，均通过**；原始[执行日志](../evidence/eva-draft-2026-12-01/local/driver-third-tests.log)与[执行记录](../evidence/eva-draft-2026-12-01/local/driver-third-tests.json)单独归档。它们分别验证原有证据门禁和辅助二进制收据、真实创建驱动的隔离/帧解析/持久化切点判断、原生控件定位的边界。creation 测试中的完整有效档案是明确标记的单元夹具，进程身份、截图和帧均为测试输入，不能计入十五项实际 GUI 验收。纯门禁拒绝额外提供方调用、重复 Save/Created、错误来源或项目、Created 早于成功 Save 回复，以及不足十五项的矩阵；同时容许回复已送出、其转发日志尚未写下时，另一个中继线程先记录 Created 的合法竞争。
+初版创建工具本地执行了 **34 项根工具测试、57 项 creation 测试、5 项协调器原生定位 helper 测试，共 96 项，均通过**；原始[执行日志](../evidence/eva-draft-2026-12-01/local/driver-third-tests.log)与[执行记录](../evidence/eva-draft-2026-12-01/local/driver-third-tests.json)单独归档。它们分别验证原有证据门禁和辅助二进制收据、真实创建驱动的隔离/帧解析/持久化切点判断、原生控件定位的边界。creation 测试中的完整有效档案是明确标记的单元夹具，进程身份、截图和帧均为测试输入，不能计入十五项实际 GUI 验收。纯门禁拒绝额外提供方调用、重复 Save/Created、错误来源或项目、Created 早于成功 Save 回复，以及不足十五项的矩阵；同时容许回复已送出、其转发日志尚未写下时，另一个中继线程先记录 Created 的合法竞争。
 
 两组根目录工具的复现命令是 `python3 -m unittest discover -s tests/terminal-family/eva-draft -p 'test_*.py' -v` 和 `python3 -m unittest discover -s tests/terminal-family/eva-draft/creation -p 'test_*.py' -v`。这些新增数字不改写此前 20 + 2、22 或 30 项执行时点的原始日志；也不表示本地 AF_UNIX 限制已解除。
 
@@ -180,3 +180,9 @@ master [run 46609577827](https://github.com/beamiter/jterm_core/actions/runs/466
 原始 [artifact 15470424498](https://github.com/beamiter/jterm_core/actions/runs/46617282202/artifacts/15470424498) 已归档为 [ci-fourth-services](../evidence/eva-draft-2026-12-01/ci-fourth-services/)，附当时 driver、冻结输入和逐文件 SHA-256。原始 ZIP 摘要为 `f411aa79dd75f011b5a8fb0e35656724c47a95075ff294a6c3fae3a36eca1fd3`。四端成功报告及全部源、二进制身份再次核验，整体门禁明确拒绝此失败矩阵；没有改写为 40/40。全部 40 个观测的 mock 请求数为 **1→1**，25 个草稿观测均零任务启动，15 个显式执行观测各启动一次；Ember 失败项的正常计数不使该项变为通过。
 
 工作流现在将成功构建的服务二进制与服务测试结论分开：即使某个 IPC 用例失败，只要构建身份齐备，也继续独立收集五端真实 GUI 证据。严格汇总仍要求服务、适配层、原生重开和十五个创建场景全部通过。
+
+### 收紧真实创建门禁：必须证明新协调器推进了账本
+
+同一启动顺序问题也适用于真实创建驱动：实际 GUI 窗口出现和 Workspace 任务列表可读，都不能替代 Eva 的新账本恢复证据。现在 `both` 模式的两个已持久化切点，在确认旧协调器因 SIGKILL 退出后、启动新协调器前，原样归档 `operations/coordinator-killed.json`。恢复后及 GUI 重开后的同一 operation 必须保持精确任务/来源绑定、Running 和空成功回执，且报告序号严格超过这份退出后基线。不能只超过更早的 Save 前快照；旧协调器可能在 GUI 退出与自身被杀之间已经恢复过一次。
+
+独立校验器重新核对原始账本 SHA-256，以及退出、采样和新进程启动的单调时间顺序。旧 Running 行只会继续等待，到期即失败，不重试整个用例。保存前 Unknown 情景和仅重启 GUI 的诊断模式保持原语义。新一轮本地实际通过 **34 项根工具 + 60 项 creation + 5 项定位 helper，共 99 项**；[原始日志](../evidence/eva-draft-2026-12-01/local/driver-coordinator-baseline-tests.log)与[执行记录](../evidence/eva-draft-2026-12-01/local/driver-coordinator-baseline-tests.json)保留该工具级范围。`b262262…` 的 [run 46619590189](https://github.com/beamiter/jterm_core/actions/runs/46619590189) 在此门禁收紧后由新驱动运行替代，不能充当完整创建验收通过。
