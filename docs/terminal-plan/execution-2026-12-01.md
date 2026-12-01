@@ -2114,3 +2114,27 @@ the kernel PTY to verify resize, ordered input and final output.
 The separate tool-enabled terminfo check matched the compiled
 terminal description to the pinned source and engine.
 [Runtime output, bundled Bash and terminfo results](evidence/res007-runtime-native-bash-and-terminfo-msrv-2026-12-01.tar.gz)
+
+## Native GTK Block shell identity
+
+Released Anvil `17a9b325` and Forge `6922c128` reported the
+ordinary shell as unmarked. After the supported bundled Bash
+integration was sourced, both actual native shells confirmed a
+private credential. Their foreground test subprocesses inherited
+no private environment field. Each subprocess emitted title,
+CWD and command records, and its literal text stayed in the
+real completed command output. The independently queried working
+directory stayed at the owned path. The receipt records only
+credential presence, source identity and the typed outcomes.
+[Native Block and process metadata evidence](evidence/res007-gtk-native-block-private-bash-metadata-2026-12-01.tar.gz)
+
+## Ember and Frost ordinary OpenSSH
+
+Released Ember `42457357` and Frost `33b58ea1` repeated the seven
+native wire comparisons over actual OpenSSH in distinct network
+namespaces. Both new peers obtained their own query reply and
+typed key after forced client loss in the alternate screen. The
+old peer received no replacement-session key. The new session's
+mode query reported alternate on each local terminal. The same
+physical host supplied both sides of this measurement.
+[Exact remote PTY bytes, client reconnect and source versions](evidence/e2e003-ember-frost-ordinary-ssh-namespaces-2026-12-01.tar.gz)
