@@ -500,3 +500,11 @@ These results are recorded alongside the Frost Vulkan startup capture
 failure. The GL path observed the exact native behavior above.
 
 [Watchdog and PTY evidence](evidence/native-sync-watchdog-2026-12-01.tar.gz) [Resize and RIS evidence](evidence/native-sync-resize-ris-2026-12-01.tar.gz)
+
+## Ember sealed migration witness follow-up
+
+The exact Ember candidate passed all 14 fragmentation tests after
+correcting the sealed historical witness expectation for the documented
+DECSCUSR blink bit. The production source pin is unchanged. The new
+product commit, native desktop replay and package transition are
+recorded in the current family validation. [Ember follow-up stage](family-ember-witness-validation-2026-12-01.md)
