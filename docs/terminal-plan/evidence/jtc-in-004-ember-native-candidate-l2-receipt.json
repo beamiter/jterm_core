@@ -1,0 +1,58 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-004",
+  "execution_id": "JTC-IN-004.ember.X11.mouse-edges.649722fc",
+  "level": "L2",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "5e8ccc642516810c90622a7f793af10a5d0a3537",
+    "frontend": "ember",
+    "frontend_commit": "649722fca94e322e6ddc5075d6e26faa790cbb81",
+    "lock_sha256": "b69755e7b69c7e2eb4ed50fb5f4a60a65dd5565d43e052cacfc78e9d8fbfd7b1",
+    "harness_sha256": "f91528cdac4530db8428e8f175cf6ce1527ac3a5c58817547e330b2eb00bf48f",
+    "binary_sha256": "9f3082ab3ea7a51982968f8339355ee179aaa102bc4beac6340161ddfccc5298"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private X11 Xvfb 1280x900x24 with Openbox",
+    "renderer": "egui WGPU software",
+    "font": "JetBrainsMono Nerd Font Mono configuration with product fallbacks",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "Real foreground raw PTY reached through native XTest events. The isolated Ember process was paused while the X server queued each gesture.",
+    "build": "Locked debug candidate",
+    "terminal_mode": "normal"
+  },
+  "inputs": {
+    "tracking_mode": 1000,
+    "coordinate_mode": 1006,
+    "trials": 8,
+    "press": [
+      2,
+      2,
+      "Ctrl"
+    ],
+    "release": [
+      4,
+      3,
+      "Alt"
+    ],
+    "trailing_hover": [
+      8,
+      5
+    ]
+  },
+  "command": "xvfb-run -a -s '-screen 0 1280x900x24 -nolisten tcp' /usr/bin/python3 native-mouse-edges.py <identified-binary> <new-output-directory>",
+  "expected": "The raw PTY receives ESC[<16;2;2M followed by ESC[<8;4;3m, with no report from the trailing hover.",
+  "actual": "All 8 native trials delivered exactly the two expected reports. The candidate passed all 31 filtered mouse tests and all 31 comparisons in the existing private X11 tmux journey.",
+  "artifacts": [
+    {
+      "path": "evidence/jtc-in-004-ember-native-mouse-edges-2026-12-01.tar.gz",
+      "sha256": "31198dc7a8a69a2a6ce0e44929484c4be7fb2a3396f013e5cbae849ff9cfcba0"
+    }
+  ]
+}

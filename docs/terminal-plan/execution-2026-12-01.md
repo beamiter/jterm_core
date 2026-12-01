@@ -1862,3 +1862,20 @@ line, including its newline. Native keys opened a split and drove Vim
 to save the exact UTF-8 file. After detach and reattach, tmux retained
 both panes, the original selected pane contents and the same raw input
 route. [Ember receipt](evidence/jtc-e2e-002-ember-native-tmux-x11-l3-receipt.json) [Frost receipt](evidence/jtc-e2e-002-frost-native-tmux-x11-l3-receipt.json)
+
+## JTC-IN-004 mouse wire and native edge coordinates
+
+Core `f7bef256` passed 19 engine tests covering classic bounds,
+UTF-8 reports, release modifiers, SGR pixel coordinates and pointer
+generation across mode, resize, screen and reset transitions.
+[Engine receipt](evidence/jtc-in-004-engine-mouse-conformance-l0-receipt.json)
+
+The native X11 fixture queued a Ctrl press at cell (2, 2), an Alt
+release at (4, 3) and a final move to (8, 5). In eight trials, Ember
+`6d94e2ab` sent (8, 5) for both button edges. The locked debug build
+at `649722fc` sent `ESC[<16;2;2M` and `ESC[<8;4;3m` in all eight
+trials. The candidate also passed 31 mouse tests and all 31 comparisons
+in the existing private X11 tmux journey. The evidence includes the
+foreground PTY bytes and the painted coordinate witnesses.
+[Baseline receipt](evidence/jtc-in-004-ember-native-baseline-l2-receipt.json)
+[Candidate receipt](evidence/jtc-in-004-ember-native-candidate-l2-receipt.json)

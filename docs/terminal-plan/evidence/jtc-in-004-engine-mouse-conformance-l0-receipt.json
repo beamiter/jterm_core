@@ -1,0 +1,40 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-004",
+  "execution_id": "JTC-IN-004.core.mouse-conformance.f7bef256",
+  "level": "L0",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "f7bef256b40999291dc9b88349a22ba0a8e562ff",
+    "lock_sha256": "c9d760cd354c770a603242f56a16c1ced5cb6d5817096d74a1d1edb764982515",
+    "harness_sha256": "b13b6b3fe0e25deadb715456935600e7dc2335f7c2a78f2364a9cda7ae2b0ff4",
+    "binary_sha256": "4aee2bc6896fda9e92a5939807541e0554201e4a4198be9d466fccfd4942e39a"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Headless",
+    "renderer": "Engine",
+    "font": "None",
+    "scale": "1",
+    "toolchain": "rustc 1.97.1 (8bab26f4f 2026-07-14)"
+  },
+  "configuration": {
+    "scope": "Workspace-locked engine integration tests.",
+    "digests": "Harness and binary digests identify canonical SHA-256 maps for four test targets."
+  },
+  "inputs": {
+    "fixture": "Literal byte oracles for classic, UTF-8, urxvt, SGR and opt-in pixel encodings, and generation transitions."
+  },
+  "command": "cargo test --offline --locked -p jterm_engine --test mouse_utf8_conformance --test mouse_report_generation --test mouse_release_conformance --test classic_mouse_bounds",
+  "expected": "Button, release and modifier bytes match each independent oracle. Tracking, resize, screen and reset transitions retire stale generations.",
+  "actual": "All 19 tests passed across four integration-test executables.",
+  "artifacts": [
+    {
+      "path": "evidence/jtc-in-004-engine-mouse-conformance-2026-12-01.tar.gz",
+      "sha256": "d392737172254498821ffcf5a14b95f509486374b57cbe0ca7eabcb78e3506c1"
+    }
+  ]
+}
