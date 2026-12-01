@@ -100,7 +100,8 @@ impl NativeManager {
             }
         }
         let result = match command {
-            WorkspaceCommand::SaveNativeDraft { draft } => Self::save_draft(*draft, store),
+            WorkspaceCommand::SaveNativeDraft { draft } => Self::save_draft(*draft, store, false),
+            WorkspaceCommand::SaveEvaDraft { draft } => Self::save_draft(*draft, store, true),
             WorkspaceCommand::StartNative { launch } => self.start(*launch, owner, store),
             WorkspaceCommand::NativeCatalog { after, limit } => {
                 store.native_catalog(after.as_ref(), limit)
@@ -118,28 +119,15 @@ impl NativeManager {
                         Some(id) => store.native_snapshot(&id)?,
                         None => store.native_snapshot_by_task(task_id)?,
                     };
-                    let evidence = snapshot.and_then(|snapshot| {
-                        if snapshot.task.id != task_id
-                            || snapshot.task.eva_handoff.as_ref() != Some(&binding)
-                        {
-                            return None;
-                        }
-                        let known = !snapshot.interrupted;
-                        Some(EvaHandoffEvidence {
-                            workspace_id: snapshot.id,
-                            task_id,
-                            incarnation: snapshot.incarnation,
-                            sequence: snapshot.sequence,
-                            status: known.then_some(snapshot.task.status),
-                            validation: known.then_some(if snapshot.validation_evidence_redacted {
-                                TaskValidationStatus::Inconclusive
-                            } else {
-                                snapshot.task.validation.status
-                            }),
-                        })
-                    });
-                    Ok(WorkspaceReply::EvaHandoff { evidence })
+                    Ok(eva_handoff_evidence(snapshot.filter(|snapshot| snapshot.task.id == task_id), &binding))
                 }),
+            WorkspaceCommand::InspectEvaHandoffByOperation { binding } => binding
+                .validate()
+                .map_err(|error| error.to_string())
+                .and_then(|()| Ok(eva_handoff_evidence(
+                    store.native_snapshot_by_eva_operation(&binding.operation_id)?,
+                    &binding,
+                ))),
             WorkspaceCommand::AttachNative {
                 id,
                 incarnation,
@@ -167,7 +155,11 @@ impl NativeManager {
         };
         Disposition::Handled(Box::new(result))
     }
-    fn save_draft(draft: NativeDraft, store: &Store) -> Result<WorkspaceReply, String> {
+    fn save_draft(
+        draft: NativeDraft,
+        store: &Store,
+        direct_eva_start: bool,
+    ) -> Result<WorkspaceReply, String> {
         let task = &draft.task;
         if !draft.source_profile.is_absolute()
             || draft.source_profile.to_string_lossy().len() > 8192
@@ -177,6 +169,7 @@ impl NativeManager {
                 AgentProvider::Codex | AgentProvider::Claude | AgentProvider::Kimi
             )
             || task.brief.is_none()
+            || (direct_eva_start && task.eva_handoff.is_none())
             || task.source.is_some()
             || task.source_context.is_some()
             || task.status != TaskStatus::Created
@@ -194,6 +187,8 @@ impl NativeManager {
                 || previous.task.title != task.title
                 || previous.task.brief != task.brief
                 || previous.source_profile != draft.source_profile
+                || (previous.task.status == TaskStatus::Created
+                    && previous.saved_draft == direct_eva_start)
             {
                 return Err("Native draft identity changed".into());
             }
@@ -215,7 +210,7 @@ impl NativeManager {
         }
         TaskManager::new().project_hosted_task(task.clone(), false)?;
         let baseline = crate::agent_task::worktree::capture_task_review(task)?;
-        let snapshot = initial_snapshot(
+        let mut snapshot = initial_snapshot(
             id.clone(),
             draft.namespace,
             task,
@@ -224,6 +219,9 @@ impl NativeManager {
             Some(baseline),
             true,
         );
+        // The four Rust terminals already expose an explicit Start action.
+        // Aether's saved drafts continue to require its workspace queue.
+        snapshot.saved_draft = !direct_eva_start;
         store.save_new_native_draft(&snapshot)?;
         Self::inspect(&id, store, None)
     }
@@ -628,6 +626,24 @@ impl NativeManager {
                 }
                 let fresh = job.snapshot.task.status == TaskStatus::Created
                     && job.snapshot.task.runtime_kind == TaskRuntimeKind::Unassigned;
+                let eva_draft = fresh && job.snapshot.task.eva_handoff.is_some();
+                if eva_draft {
+                    if !launch_capacity || job.snapshot.interrupted {
+                        return Err("This Eva draft cannot start while the host is busy or a prior run is unresolved".into());
+                    }
+                    let current = crate::agent_task::worktree::capture_task_review(&job.snapshot.task)?;
+                    if job.snapshot.review_baseline.as_ref().is_none_or(|previous| previous.fingerprint != current.fingerprint) {
+                        return Err("The saved worktree changed. Review its contents and prepare a new draft.".into());
+                    }
+                    // A host crash after explicit launch intent must recover
+                    // as unknown, even if startup had not yet replied.
+                    let mut admission = job.snapshot.clone();
+                    admission.ownership_locked = true;
+                    admission.preparing = true;
+                    admission.sequence += 1;
+                    store.save_native(&admission)?;
+                    job.snapshot = admission;
+                }
                 let restore = if fresh {
                     None
                 } else {
@@ -676,6 +692,12 @@ impl NativeManager {
                     job.snapshot.interrupted = false;
                 } else {
                     job.tasks.project_hosted_task(previous_task, false)?;
+                    if eva_draft {
+                        job.snapshot.ownership_locked = false;
+                        job.snapshot.preparing = false;
+                        job.snapshot.sequence += 1;
+                        store.save_native(&job.snapshot)?;
+                    }
                 }
                 result
             }
@@ -1040,6 +1062,27 @@ impl NativeManager {
         let _ = refresh(job, report, store);
     }
 }
+fn eva_handoff_evidence(
+    snapshot: Option<NativeSnapshot>,
+    binding: &crate::agent_task::EvaTaskBinding,
+) -> WorkspaceReply {
+    let evidence = snapshot
+        .filter(|snapshot| snapshot.task.eva_handoff.as_ref() == Some(binding))
+        .map(|snapshot| EvaHandoffEvidence {
+            workspace_id: snapshot.id,
+            task_id: snapshot.task.id,
+            incarnation: snapshot.incarnation,
+            sequence: snapshot.sequence,
+            status: (!snapshot.interrupted).then_some(snapshot.task.status),
+            validation: (!snapshot.interrupted).then_some(if snapshot.validation_evidence_redacted {
+                TaskValidationStatus::Inconclusive
+            } else {
+                snapshot.task.validation.status
+            }),
+        });
+    WorkspaceReply::EvaHandoff { evidence }
+}
+
 fn initial_snapshot(
     id: super::ConversationId,
     namespace: String,

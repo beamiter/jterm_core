@@ -124,7 +124,7 @@ pub use query::{dashboard_query_error, DashboardQuery};
 #[allow(unused_imports)]
 pub use runtime::{
     AgentRuntimeCompletion, AgentRuntimeError, AgentRuntimeIssue, AgentRuntimeManager,
-    AgentRuntimePollReport, AppliedAgentTurn, NativePromptOutcome,
+    AgentRuntimePollReport, AppliedAgentTurn, EvaDraftOutcome, NativePromptOutcome,
 };
 #[allow(unused_imports)]
 pub use task::{

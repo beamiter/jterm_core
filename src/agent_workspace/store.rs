@@ -480,6 +480,7 @@ impl Store {
                 restore_draft,
             } => self.cancel(&receipt, restore_draft),
             WorkspaceCommand::SaveNativeDraft { .. }
+            | WorkspaceCommand::SaveEvaDraft { .. }
             | WorkspaceCommand::StartNative { .. }
             | WorkspaceCommand::DeleteCliSession { .. }
             | WorkspaceCommand::InspectResult { .. }
@@ -487,6 +488,7 @@ impl Store {
             | WorkspaceCommand::NativeCatalog { .. }
             | WorkspaceCommand::InspectNative { .. }
             | WorkspaceCommand::InspectEvaHandoff { .. }
+            | WorkspaceCommand::InspectEvaHandoffByOperation { .. }
             | WorkspaceCommand::AttachNative { .. }
             | WorkspaceCommand::DetachNative { .. }
             | WorkspaceCommand::DetachNativeView { .. }

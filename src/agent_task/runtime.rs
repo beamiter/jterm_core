@@ -368,6 +368,12 @@ pub struct NativePromptOutcome {
     pub result: Result<(), String>,
 }
 
+#[derive(Debug)]
+pub struct EvaDraftOutcome {
+    pub task_id: TaskId,
+    pub result: Result<(), String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AgentRuntimeIssue {
     pub task_id: TaskId,
@@ -516,6 +522,26 @@ impl AgentRuntimeManager {
         self.remote
             .as_mut()
             .map(|r| r.take_handoffs())
+            .unwrap_or_default()
+    }
+    /// Queue a durable, unstarted Eva draft. The task appears in `TaskManager`
+    /// and can be reported to Eva only after the exact workspace receipt.
+    pub fn save_eva_draft(
+        &mut self,
+        task: super::NewTask,
+        brief: super::TaskBrief,
+        binding: super::EvaTaskBinding,
+    ) -> Result<TaskId, AgentRuntimeError> {
+        self.remote
+            .as_mut()
+            .ok_or_else(|| AgentRuntimeError::Preparation("This task is not hosted".into()))?
+            .save_eva_draft(task, brief, binding)
+    }
+
+    pub fn take_eva_draft_outcomes(&mut self) -> Vec<EvaDraftOutcome> {
+        self.remote
+            .as_mut()
+            .map(|remote| std::mem::take(&mut remote.eva_draft_outcomes))
             .unwrap_or_default()
     }
     /// Request an explicit validation in the host. Success here means queued;

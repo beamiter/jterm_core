@@ -154,10 +154,15 @@ pub(super) fn command_request(
     mut stream: UnixStream,
     command: WorkspaceCommand,
 ) -> Result<WorkspaceReply, String> {
-    let missing_reply = if matches!(&command, WorkspaceCommand::DeleteCliSession { .. }) {
-        "Session host closed without confirming deletion. Update an older session host and retry."
-    } else {
-        "Session host closed its response"
+    let missing_reply = match &command {
+        WorkspaceCommand::DeleteCliSession { .. } => {
+            "Session host closed without confirming deletion. Update an older session host and retry."
+        }
+        WorkspaceCommand::SaveEvaDraft { .. } => {
+            "Workspace did not confirm the Eva draft. Check Tasks before retrying. \
+             If the host is older, finish active tasks before updating and restarting Workspace."
+        }
+        _ => "Session host closed its response",
     };
     let timeout = if matches!(&command, WorkspaceCommand::InspectMission { .. }) {
         120
@@ -637,4 +642,58 @@ fn attach_request(
     let _ = stdout.flush();
     drop(raw);
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent_task::{AgentProvider, EvaTaskBinding, NewTask, TaskBrief, TaskManager};
+    use crate::agent_workspace::NativeDraft;
+
+    #[test]
+    fn save_eva_draft_eof_explains_how_to_continue() {
+        let mut tasks = TaskManager::new();
+        let task_id = tasks
+            .create_from_eva(
+                NewTask {
+                    title: "Review the fixture".into(),
+                    provider: AgentProvider::Claude,
+                    repo_root: "/fixture/repository".into(),
+                    worktree_path: "/fixture/managed/review".into(),
+                    branch: "eva-review".into(),
+                    base_commit: "a".repeat(40),
+                    source_context: None,
+                },
+                TaskBrief::new("Review the prepared fixture", None).unwrap(),
+                EvaTaskBinding {
+                    operation_id: "op-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
+                    origin_host_id: "fixture-window".into(),
+                    project_id: None,
+                    origin_revision: 1,
+                },
+            )
+            .unwrap();
+        let command = WorkspaceCommand::SaveEvaDraft {
+            draft: Box::new(NativeDraft {
+                namespace: "eva:fixture".into(),
+                task: tasks.get(task_id).unwrap().clone(),
+                source_profile: "/fixture/profile".into(),
+            }),
+        };
+        let (client, peer) = UnixStream::pair().unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        // An older host drops the connection after reading the unknown command.
+        let received = std::thread::spawn(move || read_frame::<Request>(&mut BufReader::new(peer)));
+        let result = command_request(client, command);
+        assert!(matches!(
+            received.join().unwrap().unwrap(),
+            Some(Request::Command { version: PROTOCOL_VERSION, command: WorkspaceCommand::SaveEvaDraft { draft } })
+                if draft.task.id == task_id
+        ));
+        let error = result.unwrap_err();
+        assert!(
+            error.contains("Workspace did not confirm the Eva draft. Check Tasks before retrying.")
+        );
+        assert!(error.contains("finish active tasks before updating and restarting Workspace"));
+    }
 }

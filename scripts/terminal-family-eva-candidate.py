@@ -24,6 +24,7 @@ SCRIPTS = Path(__file__).resolve().parent
 RELEASE = runpy.run_path(str(SCRIPTS / "terminal-family-release.py"))
 RUNNER = runpy.run_path(str(SCRIPTS / "family-cargo.py"))
 SCHEMA = "jterm-family-eva-candidate/v1"
+BUILD_DEPENDENCY_POLICY = "locked-jagent/v1"
 CHECKOUTS = (*RELEASE["EVA_REPOSITORIES"], "jwm")
 FRONTENDS = tuple(RELEASE["APP_LOCKS"])
 TARGETS = (*FRONTENDS, "aether-session", "aether-bridge")
@@ -31,11 +32,20 @@ SUPPORT_BINARIES = {"jcompaniond": "jcompanion", "jterm-sessiond": "jterm_core",
 PRIMARY_BINARIES = {**{app: app for app in FRONTENDS}, **{name: name for name in SUPPORT_BINARIES},
                     "aether": "tauri-terminal-lab", "aether-bridge": "aether-terminal-host"}
 VARIANTS = ("development", "production", "fixture")
+SNAPSHOT_GIT_TIMEOUT = 180
 AETHER_DEBIAN_CASE = "distribution.aether_linux_deb_install_rollback"
 AETHER_X11_LOSS_CASE = "native.aether.permanent_x11_owner_loss"
 AETHER_X11_LOSS_TARGETS = ("aether", "jcompaniond", "jwm")
 AETHER_X11_LOSS_STAGES = ("original", "owner_lost_offline", "native_clearance", "successor")
 DAEMON_MEMORY_CASE = "performance.daemon_memory_bounded_8h"
+RESPONSES_ACCEPTANCE_SCHEMA = "eva-responses-acceptance-report/v1"
+RESPONSES_ACCEPTANCE_CASES = {"api.text", "api.strict", "api.read_tools", "api.usage"}
+RESPONSES_FIXTURES = (("text", 1), ("grounded", 1), ("tools", 4))
+RESPONSES_MODEL = "gpt-6-luna"
+RESPONSES_INPUT_MARGIN = 2048
+RESPONSES_OUTPUT_LIMIT = 384
+RESPONSES_USAGE_RATES = {"cache_read_tokens": 10_000, "cache_write_30m_tokens": 125_000,
+                         "cache_write_12h_tokens": 250_000}
 INPUT_LATENCY = "paired_input_p95_below_1ms"
 IDLE_CPU = "paired_idle_cpu_below_half_percent"
 NATIVE_LATENCY = {
@@ -44,6 +54,13 @@ NATIVE_LATENCY = {
     "fact_visible_compile_output_p95_at_most_150ms": ("local_fact", "compile_output", 150),
     "cancel_local_feedback_p95_at_most_100ms": ("cancel", "idle", 100),
 }
+AETHER_WEBKIT_LATENCY = {
+    "cancel_local_feedback_p95_at_most_100ms",
+    "fact_visible_idle_p95_at_most_150ms",
+    "fact_visible_compile_output_p95_at_most_150ms",
+}
+AETHER_WEBKIT_WITNESS = "aether_webkit_v1"
+AETHER_CANCEL_TARGET = "#eva-replies article[data-turn] > strong:nth-of-type(2)"
 WORKSPACE_COMMIT_PREFIX = "JTERM_WORKSPACE_NATIVE_COMMIT "
 WORKSPACE_FACT_CLOCK = "workspace_commit_return"
 ANIMATION_MODES = {"static_animation_submissions_zero": "static", "hidden_animation_submissions_zero": "hidden"}
@@ -114,15 +131,23 @@ def freeze(root, out):
         head = GIT(original, "rev-parse", "HEAD").decode().strip()
         target.mkdir()
         GIT(target, "init", "--quiet")
-        GIT(target, "-c", "protocol.file.allow=always", "fetch", "--quiet", "--depth=1", str(original), head)
+        GIT(target, "-c", "protocol.file.allow=always", "fetch", "--quiet", "--depth=1", str(original), head,
+            timeout=SNAPSHOT_GIT_TIMEOUT)
         GIT(target, "update-ref", "HEAD", head)
         fingerprint = scan(original, target)
-        GIT(target, "add", "-f", "-A", "--", ".")
-        GIT(target, "-c", "user.name=Eva Candidate", "-c", "user.email=eva-candidate@example.invalid",
-            "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
-            "commit", "--quiet", "--allow-empty", "-m", "Freeze local Eva candidate sources")
-        commit = GIT(target, "rev-parse", "HEAD").decode().strip()
-        tree = GIT(target, "rev-parse", "HEAD^{tree}").decode().strip()
+        GIT(target, "add", "-f", "-A", "--", ".", timeout=SNAPSHOT_GIT_TIMEOUT)
+        tree = GIT(target, "write-tree", timeout=SNAPSHOT_GIT_TIMEOUT).decode().strip()
+        # A source-identical copy must preserve the exact Git identity used by
+        # the frontends' locked Core dependencies.
+        commit = head
+        if tree != GIT(target, "rev-parse", "HEAD^{tree}").decode().strip():
+            GIT(target, "-c", "user.name=Eva Candidate", "-c", "user.email=eva-candidate@example.invalid",
+                "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
+                "commit", "--quiet", "-m", "Freeze local Eva candidate sources",
+                timeout=SNAPSHOT_GIT_TIMEOUT)
+            commit = GIT(target, "rev-parse", "HEAD").decode().strip()
+            if GIT(target, "rev-parse", "HEAD^{tree}").decode().strip() != tree:
+                raise ValueError(f"{name}: committed tree differs from captured bytes")
         if scan(target) != fingerprint or scan(original) != fingerprint:
             raise ValueError(f"{name}: source changed during capture")
         inputs[name] = {"production_head": head, "snapshot_commit": commit, "git_tree": tree, **fingerprint}
@@ -134,7 +159,8 @@ def freeze(root, out):
     })
     manifest = {
         "schema": SCHEMA,
-        "candidate_sha256": candidate_id(inputs),
+        "candidate_sha256": candidate_id(inputs, BUILD_DEPENDENCY_POLICY),
+        "build_dependency_policy": BUILD_DEPENDENCY_POLICY,
         "cargo_cache_scope": "candidate_sha256",
         "sources": inputs,
         "recorded_pins_and_capabilities": production_inputs,
@@ -147,16 +173,22 @@ def live_source(repo):
     return GIT(repo, "rev-parse", "HEAD").decode().strip(), scan(repo)
 
 
-def candidate_id(sources):
-    return digest({name: {key: row[key] for key in ("production_head", "git_tree", "files", "sha256")}
-                   for name, row in sources.items()})
+def candidate_id(sources, build_dependency_policy=None):
+    inputs = {name: {key: row[key] for key in ("production_head", "git_tree", "files", "sha256")}
+              for name, row in sources.items()}
+    if build_dependency_policy is None:
+        return digest(inputs)
+    return digest({"sources": inputs, "build_dependency_policy": build_dependency_policy})
 
 
 def load_candidate(directory):
     record = json.loads((directory / "candidate.json").read_text())
     if record["schema"] != SCHEMA or set(record["sources"]) != set(CHECKOUTS):
         raise ValueError("unexpected candidate schema or repositories")
-    if record["candidate_sha256"] != candidate_id(record["sources"]):
+    policy = record.get("build_dependency_policy")
+    if policy not in (None, BUILD_DEPENDENCY_POLICY):
+        raise ValueError("unexpected candidate dependency policy")
+    if record["candidate_sha256"] != candidate_id(record["sources"], policy):
         raise ValueError("candidate source identity changed")
     for name, row in record["sources"].items():
         captured = directory / "source" / name
@@ -212,6 +244,15 @@ def package_aether_frontend(directory, source, output, env, log):
             "files": [artifact(directory, path) for path in sorted(assets.rglob("*")) if path.is_file()]}
 
 
+def recovery_build_flags(source, project):
+    lock = Path(RELEASE["desktop_lock_path"](project))
+    manifest = RELEASE["tomllib"].loads((source / project / lock.with_name("Cargo.toml")).read_text())
+    feature = RELEASE["EVA_RECOVERY_FEATURE"]
+    if feature in manifest.get("features", {}).get("default", []):
+        return []
+    return ["--features", feature]
+
+
 def build_target(directory, project, action, jobs, variant, output, target_cache, candidate):
     source = directory / "source"
     # Each job keeps its own Cargo build products, away from the frozen source.
@@ -233,7 +274,7 @@ def build_target(directory, project, action, jobs, variant, output, target_cache
         command = [sys.executable, str(source / "jterm_core/scripts/family-cargo.py"),
                    "--root", str(source), "--candidate-receipt", str(raw), project, action, *profile_flags]
         if project in FRONTENDS:
-            command += ["--features", "eva-handoff-recovery"]
+            command += recovery_build_flags(source, project)
         if project == "aether" and variant == "production":
             command += ["--bin", "tauri-terminal-lab"]
         if project == "aether-bridge" and variant == "production":
@@ -298,6 +339,20 @@ def artifact_matches(directory, entry):
     return path.is_relative_to(directory) and path.is_file() and SHA256(path) == entry["sha256"]
 
 
+def locked_jagent_proof(directory, project, receipt_path, cargo):
+    if cargo.get("effective_lock_file") != "effective.Cargo.lock":
+        raise ValueError("locked JAgent proof requires the retained effective Cargo lock")
+    relative = (Path("aether") / RUNNER["AETHER_CRATES"][project]
+                if project in RUNNER["AETHER_CRATES"] else Path(project))
+    read_lock = RUNNER["locked_jagent_packages"]
+    declared = read_lock(directory / "source" / relative / "Cargo.lock")
+    effective = read_lock(receipt_path.with_name("effective.Cargo.lock"))
+    expected = {"source_policy": "locked_git", "packages": declared}
+    if effective != declared or cargo.get("jagent") != expected:
+        raise ValueError("effective JAgent differs from the frozen Cargo lock")
+    return expected
+
+
 def verify_build(directory, project, candidate, variant):
     receipt_path = build_directory(directory, project, variant) / "receipt.json"
     if not receipt_path.exists():
@@ -349,6 +404,11 @@ def verify_build(directory, project, candidate, variant):
             if not lock.is_file() or SHA256(lock) != cargo["effective_lock_sha256"]:
                 return {**row, "reason": "the retained effective Cargo lock is missing or changed"}
             row["effective_lock"] = artifact(directory, lock)
+        if candidate.get("build_dependency_policy") == BUILD_DEPENDENCY_POLICY:
+            try:
+                row["jagent"] = locked_jagent_proof(directory, project, receipt_path, cargo)
+            except (OSError, KeyError, TypeError, ValueError) as error:
+                return {**row, "reason": str(error)}
     cargo_binaries = cargo.get("binaries", {})
     binaries = receipt.get("binaries", cargo_binaries)
     if set(cargo_binaries) != set(binaries):
@@ -681,6 +741,186 @@ def native_pixel_latency_result(app, scenario, report):
     return "passed" if measured <= maximum_ms * 1_000_000 else "failed"
 
 
+def aether_webkit_profiles(scenario):
+    event = NATIVE_LATENCY[scenario][0]
+    profiles = {"aether": "production", "jwm": "production",
+                "jcompaniond": "fixture" if event == "cancel" else "production"}
+    if event == "local_fact":
+        profiles["jterm-sessiond"] = "production"
+    return profiles
+
+
+def aether_webkit_processes(report, scenario):
+    observed = report.get("live_instances")
+    hashes = report.get("binary_sha256")
+    profiles = aether_webkit_profiles(scenario)
+    if not isinstance(observed, dict) or set(observed) != set(profiles) or not isinstance(hashes, dict):
+        return False
+    pids = set()
+    for name in profiles:
+        instance = observed[name]
+        if not isinstance(instance, dict):
+            return False
+        start, end = instance.get("before"), instance.get("after")
+        if (not exact_process(start) or not exact_process(end) or start != end
+                or not is_sha256(start.get("executable_sha256")) or start["executable_sha256"] != hashes.get(name)
+                or start["pid"] in pids):
+            return False
+        pids.add(start["pid"])
+    aether = observed["aether"]["before"]
+    if (report.get("x11_window_pid"), report.get("x11_window_process_start_ticks")) != (
+            aether["pid"], aether["start_ticks"]):
+        return False
+    if "jterm-sessiond" in profiles:
+        peer = report.get("workspace_peer", {})
+        return (isinstance(peer, dict) and peer.get("proof") == "SO_PEERCRED"
+                and peer.get("pid") == observed["jterm-sessiond"]["before"]["pid"]
+                and type(peer.get("uid")) is int and peer["uid"] >= 0
+                and type(peer.get("socket_owner_uid")) is int
+                and peer["uid"] == peer.get("socket_owner_uid"))
+    return True
+
+
+def aether_webkit_window(report):
+    window, root = report.get("x11_window"), report.get("x11_root")
+    region, extents = report.get("region", {}), report.get("window_geometry", {})
+    if not positive_counter(window, (1 << 32) - 1) or not positive_counter(root, (1 << 32) - 1) or window == root:
+        return False
+    for box in (region, extents):
+        if (not isinstance(box, dict)
+                or not all(positive_counter(box.get(key), 8192) for key in ("width", "height"))
+                or not all(type(box.get(key)) is int and 0 <= box[key] <= 8192 for key in ("x", "y"))):
+            return False
+    return all(extents[axis] <= region[axis]
+               and region[axis] + region[dimension] <= extents[axis] + extents[dimension]
+               for axis, dimension in (("x", "width"), ("y", "height")))
+
+
+def aether_cancel_sample(sample, fixture, index, before, began, seen):
+    evidence = sample.get("cancel", {})
+    if not isinstance(evidence, dict):
+        return False
+    turn = evidence.get("turn_id")
+    try:
+        exact_turn = isinstance(turn, str) and str(uuid.UUID(turn)) == turn
+    except ValueError:
+        exact_turn = False
+    if (not exact_turn or turn in seen or evidence.get("pending_turn_id") != turn
+            or evidence.get("displayed_turn_id") != turn
+            or type(evidence.get("request_index")) is not int
+            or evidence["request_index"] != fixture["calibration_requests"] + index
+            or not is_sha256(evidence.get("request_sha256"))
+            or not is_sha256(evidence.get("prompt_sha256"))
+            or type(evidence.get("pending_observed_ns")) is not int
+            or type(evidence.get("receipt_read_ns")) is not int
+            or not before < evidence["pending_observed_ns"] <= began <= evidence["receipt_read_ns"]):
+        return False
+    seen.add(turn)
+    return True
+
+
+def aether_fact_sample(sample, before, began, ended, seen):
+    started = sample.get("workspace_request_started_ns")
+    if not positive_counter(started) or not before < started <= began:
+        return False
+    fact = sample.get("workspace_fact", {})
+    inspected = sample.get("workspace_inspected", {})
+    if not isinstance(fact, dict) or not isinstance(inspected, dict):
+        return False
+    commit = fact.get("host_commit")
+    task = fact.get("task_id")
+    if (not isinstance(commit, dict) or not positive_counter(commit.get("after_ns")) or commit["after_ns"] != began
+            or not positive_counter(commit.get("before_ns")) or not isinstance(task, str) or task in seen
+            or any(key not in inspected or inspected[key] != fact.get(key) for key in
+                   ("task_id", "incarnation", "sequence", "status", "saved_draft", "live", "control"))
+            or type(inspected.get("sequence")) is not int
+            or inspected["saved_draft"] is not True or inspected["live"] is not False):
+        return False
+    # The root pixel timestamp is the observed upper bound. The storage
+    # operation must precede it, even if its caller receives the reply later.
+    if native_fact_bounds(sample, started, began, ended) is None:
+        return False
+    if (sample.get("fact_available_to_presented_ns") != ended - began
+            or type(sample.get("fact_available_to_presented_ns")) is not int):
+        return False
+    seen.add(task)
+    return True
+
+
+def aether_webkit_latency_result(scenario, report):
+    event, workload, maximum_ms = NATIVE_LATENCY[scenario]
+    cancel = event == "cancel"
+    targets = ("#eva-cancel", AETHER_CANCEL_TARGET, "Reply stopped") if cancel else (
+        "Workspace::SaveNativeDraft", "#eva-open", "Ask Eva (1)")
+    load = report.get("workload", {})
+    environment = report.get("environment", {})
+    samples = report.get("native_samples")
+    if (report.get("witness") != AETHER_WEBKIT_WITNESS or report.get("baseline_mode") != "per_sample"
+            or not isinstance(load, dict) or not isinstance(environment, dict)
+            or report.get("observation_semantics") != "visible_pixel_upper_bound"
+            or report.get("clock") != "CLOCK_MONOTONIC" or report.get("backend") != "x11"
+            or report.get("compositor") != "jwm" or report.get("event_kind") != event or load.get("kind") != workload
+            or report.get("pointer_source") != ("XTEST" if cancel else "workspace_socket")
+            or tuple(report.get(key) for key in ("input_control", "target_control", "target_visible_text")) != targets
+            or environment.get("visible_target") != "private X11 composite root"
+            or type(environment.get("device_pixel_ratio")) is not int or environment["device_pixel_ratio"] != 1
+            or not isinstance(samples, list) or len(samples) != 20
+            or not aether_webkit_window(report) or not aether_webkit_processes(report, scenario)):
+        return None
+    fixture = report.get("cancel_fixture", {})
+    if cancel:
+        if not isinstance(fixture, dict):
+            return None
+        host = fixture.get("host_id")
+        if (not isinstance(host, str) or not host.startswith("aether-")
+                or not positive_counter(fixture.get("host_incarnation"))
+                or type(fixture.get("calibration_requests")) is not int or fixture["calibration_requests"] not in (0, 1)
+                or not all(is_sha256(fixture.get(key)) for key in
+                           ("requests_sha256", "dialogue_index_sha256", "pending_turns_sha256"))):
+            return None
+    elif (report.get("fact_clock") != WORKSPACE_FACT_CLOCK
+            or not is_sha256(report.get("workspace_commit_trace_sha256"))):
+        return None
+    if workload == "compile_output" and (
+            not all(positive_counter(load.get(key)) for key in ("started_ns", "ended_ns", "output_lines"))
+            or not is_sha256(report.get("compile_trace_sha256"))):
+        return None
+
+    last, events, identities, latencies = 0, set(), set(), []
+    for index, sample in enumerate(samples):
+        if not isinstance(sample, dict):
+            return None
+        key, began, ended, elapsed = (sample.get(name) for name in (
+            "event_id", "event_ns", "pixel_observed_ns", "elapsed_upper_bound_ns"))
+        if (not isinstance(key, str) or not key or key in events or sample.get("target_ref") != "target"
+                or any(type(sample.get(name)) is not int or sample[name] != report["x11_window"]
+                       for name in ("focus_before", "focus_after"))
+                or not all(type(value) is int for value in (began, ended, elapsed))
+                or not last < began < ended or elapsed != ended - began
+                or type(sample.get("changed_reference_pixels")) is not int
+                or sample["changed_reference_pixels"] < 24
+                or type(sample.get("matched_target_pixels")) is not int
+                or sample["matched_target_pixels"] != sample["changed_reference_pixels"]
+                or "frame" in sample):
+            return None
+        if cancel:
+            if not aether_cancel_sample(sample, fixture, index, last, began, identities):
+                return None
+        elif not aether_fact_sample(sample, last, began, ended, identities):
+            return None
+        if workload == "compile_output" and not (
+                load["started_ns"] <= sample["workspace_request_started_ns"] <= ended <= load["ended_ns"]):
+            return None
+        completed = (sample["cancel"]["receipt_read_ns"] if cancel else sample["workspace_fact"]["acknowledged_ns"])
+        last = max(ended, completed)
+        events.add(key)
+        latencies.append(elapsed)
+    observed = p95_ns(latencies)
+    if type(report.get("p95_upper_bound_ns")) is not int or report["p95_upper_bound_ns"] != observed:
+        return None
+    return "passed" if observed <= maximum_ms * 1_000_000 else "failed"
+
+
 def animation_result(scenario, report):
     sample = report.get("animation_sample", {})
     before, after = sample.get("submissions_before"), sample.get("submissions_after")
@@ -703,7 +943,9 @@ def performance_proof(case, report):
         return None, {}
     scope = report.get("scope")
     result = None
-    if scope == "paired_native_performance" and scenario == INPUT_LATENCY:
+    if app == "aether" and scenario in AETHER_WEBKIT_LATENCY:
+        result = aether_webkit_latency_result(scenario, report) if scope == "native_pixel_timing" else None
+    elif scope == "paired_native_performance" and scenario == INPUT_LATENCY:
         result = paired_native_input_result(app, report)
     elif scope == "paired_native_performance" and scenario == IDLE_CPU:
         result = aether_idle_cpu_result(report)
@@ -1010,6 +1252,122 @@ def graphical_api_proved(report):
             and len(samples) == 1 and samples[0].get("screenshot") and is_sha256(samples[0].get("sha256")))
 
 
+def responses_cost(tokens, rate):
+    return (tokens * rate + 999_999) // 1_000_000
+
+
+def responses_usage_cost(usage, input_limit):
+    if not isinstance(usage, dict) or usage.get("service_tier") != "default":
+        return None
+    input_tokens, output_tokens, total_tokens = (usage.get(field) for field in (
+        "input_tokens", "output_tokens", "total_tokens"))
+    cache = {field: usage.get(field) for field in RESPONSES_USAGE_RATES}
+    counts = (input_tokens, output_tokens, total_tokens, *cache.values())
+    if not all(type(value) is int and value >= 0 for value in counts):
+        return None
+    ordinary = input_tokens - sum(cache.values())
+    reasoning = usage.get("reasoning_tokens")
+    if (ordinary < 0 or not 0 < total_tokens == input_tokens + output_tokens
+            or input_tokens > input_limit or output_tokens > RESPONSES_OUTPUT_LIMIT
+            or (reasoning is not None and not (type(reasoning) is int and 0 <= reasoning <= output_tokens))):
+        return None
+    return (responses_cost(ordinary, 100_000) + responses_cost(output_tokens, 500_000)
+            + sum(responses_cost(cache[field], rate) for field, rate in RESPONSES_USAGE_RATES.items()))
+
+
+def responses_acceptance_attempt(row, observation, fixture, attempt, cumulative):
+    if not isinstance(row, dict) or not isinstance(observation, dict):
+        return None
+    stream = fixture == "grounded"
+    size, elapsed, first_text, http = (row.get(field) for field in (
+        "request_bytes", "elapsed_ms", "first_output_text_ms", "http"))
+    required = {"fixture": fixture, "attempt": attempt, "model": RESPONSES_MODEL,
+                "response_model": RESPONSES_MODEL, "stream": stream, "accounting": "provider_usage"}
+    if (any(type(row.get(field)) is not type(value) or row[field] != value for field, value in required.items())
+            or not positive_counter(size, 16_384) or not is_sha256(row.get("request_sha256"))
+            or type(http) is not int or not 200 <= http < 300 or type(elapsed) is not int or elapsed < 0
+            or (stream and not (type(first_text) is int and 0 <= first_text <= elapsed))
+            or (not stream and first_text is not None)):
+        return None
+    response_id = row.get("response_id")
+    if (not isinstance(response_id, str) or not response_id.startswith("resp_") or not 5 < len(response_id) <= 128
+            or not response_id.isascii() or not all(char.isalnum() or char in "_.-" for char in response_id)):
+        return None
+    input_limit = size + RESPONSES_INPUT_MARGIN
+    # The reservation uses the most expensive input class and a rounding
+    # margin for the four possible input classes.
+    reserve = responses_cost(input_limit, 250_000) + 3 + responses_cost(RESPONSES_OUTPUT_LIMIT, 500_000)
+    amount = responses_usage_cost(row.get("usage"), input_limit)
+    if amount is None or not 0 < amount <= reserve:
+        return None
+    accounting = {"input_upper_tokens": input_limit, "reserved_micro_usd": reserve,
+                  "cumulative_reserved_micro_usd": cumulative + reserve, "estimated_micro_usd": amount}
+    if any(type(row.get(field)) is not int or row[field] != value for field, value in accounting.items()):
+        return None
+    observed = {field: row[field] for field in (
+        "attempt", "request_bytes", "request_sha256", "response_id", "response_model", "elapsed_ms", "http", "accounting")}
+    observed.update(accounting, reported_usage=row["usage"], recomputed_reported_micro_usd=amount)
+    if (observation != observed or any(type(observation[field]) is not type(value) for field, value in observed.items())
+            or responses_usage_cost(observation["reported_usage"], input_limit) != amount):
+        return None
+    return reserve, amount
+
+
+def responses_acceptance_proof(case, report):
+    if case not in RESPONSES_ACCEPTANCE_CASES:
+        return None, {}
+    binary, approval_policy, runtime_policy = (report.get(field) for field in (
+        "binary_sha256", "approved_network_policy_sha256", "runtime_network_exact_sha256"))
+    budget, started, finished = (report.get(field) for field in (
+        "budget_micro_usd", "started_at_unix", "finished_at_unix"))
+    policy, fixtures = report.get("proxy_policy"), report.get("cases")
+    if (report.get("scope") != "openai_live" or report.get("model") != RESPONSES_MODEL
+            or report.get("passed") is not True or report.get("requests_dispatched_unknown") is not False
+            or report.get("invoice_verified") is not False or report.get("diagnostic") is True
+            or report.get("active_fixture") != "tools" or "stopped" in report or "last_ledger_unreadable" in report
+            or not all(is_sha256(value) for value in (binary, report.get("manifest_sha256"), approval_policy, runtime_policy))
+            or policy not in ("exact", "managed-loopback") or (policy == "exact" and approval_policy != runtime_policy)
+            or not positive_counter(budget, 30_000) or not positive_counter(started)
+            or not positive_counter(finished) or finished < started
+            or not isinstance(fixtures, list) or len(fixtures) != len(RESPONSES_FIXTURES)):
+        return None, {}
+    reserves = spend = 0
+    requests, response_ids = set(), set()
+    for fixture, (name, count) in zip(fixtures, RESPONSES_FIXTURES, strict=True):
+        if (not isinstance(fixture, dict) or fixture.get("fixture") != name
+                or fixture.get("passed") is not True or fixture.get("accounting_verified") is not True
+                or type(fixture.get("exit_code")) is not int or fixture["exit_code"] != 0 or fixture.get("error") is not None):
+            return None, {}
+        attempts, observations = fixture.get("attempts"), fixture.get("receipt_observations")
+        if not all(isinstance(rows, list) and len(rows) == count for rows in (attempts, observations)):
+            return None, {}
+        fixture_reserve = fixture_spend = 0
+        for number, (row, observation) in enumerate(zip(attempts, observations, strict=True), 1):
+            accounted = responses_acceptance_attempt(row, observation, name, number, fixture_reserve)
+            if accounted is None or row["request_sha256"] in requests or row["response_id"] in response_ids:
+                return None, {}
+            reserve, amount = accounted
+            fixture_reserve += reserve
+            fixture_spend += amount
+            requests.add(row["request_sha256"])
+            response_ids.add(row["response_id"])
+        ledger = {"active_reserve_micro_usd": 0, "open_reservations": 0, "unknown_billing": 0,
+                  "monthly_spent_micro_usd": fixture_spend, "spent_micro_usd": fixture_spend}
+        if fixture.get("ledger") != ledger or any(type(value) is not int for value in fixture["ledger"].values()):
+            return None, {}
+        reserves += fixture_reserve
+        spend += fixture_spend
+    totals = {"actual_requests": 6, "accounted_request_count": 6, "unknown_billing": 0,
+              "unobserved_reservation_allowance_micro_usd": 0,
+              "cumulative_reserved_micro_usd": reserves, "estimated_micro_usd": spend}
+    last_ledger = report.get("last_ledger")
+    if (last_ledger != fixtures[-1]["ledger"] or any(type(value) is not int for value in last_ledger.values())
+            or not 0 < spend <= reserves <= budget
+            or any(type(report.get(field)) is not int or report[field] != value for field, value in totals.items())):
+        return None, {}
+    return "passed", {"jcompaniond": binary}
+
+
 def positive_counter(value, limit=(1 << 64) - 1):
     return type(value) is int and 0 < value <= limit
 
@@ -1154,6 +1512,8 @@ def x11_owner_loss_proof(report):
 
 
 def proof_for(case, report):
+    if report.get("schema") == RESPONSES_ACCEPTANCE_SCHEMA:
+        return responses_acceptance_proof(case, report)
     if case == AETHER_X11_LOSS_CASE:
         return x11_owner_loss_proof(report)
     if case == AETHER_DEBIAN_CASE:
@@ -1228,7 +1588,7 @@ def screenshot_specs(case, report):
     if pixel:
         references = report.get("references", {})
         names = {"baseline", "target"}
-        if report.get("baseline_mode") == "per_sample":
+        if report.get("baseline_mode") == "per_sample" and not aether_webkit_scenario(case):
             names.add("target_hover")
         if set(references) != names:
             raise ValueError("pixel timing evidence lacks the required visible states")
@@ -1331,6 +1691,113 @@ def workspace_trace_matches(path, report):
                for sample in report["native_samples"])
 
 
+def aether_webkit_scenario(case):
+    prefix = "performance.aether."
+    scenario = case.removeprefix(prefix)
+    return scenario if case.startswith(prefix) and scenario in AETHER_WEBKIT_LATENCY else None
+
+
+def aether_webkit_sidecars(report):
+    if report["event_kind"] == "cancel":
+        fixture = report["cancel_fixture"]
+        return {
+            "fixture_requests": ("provider-fixture-requests.jsonl", fixture["requests_sha256"]),
+            "dialogue_index": ("dialogue-index.json", fixture["dialogue_index_sha256"]),
+            "pending_turns": ("pending-turns.jsonl", fixture["pending_turns_sha256"]),
+        }
+    if report["workload"]["kind"] == "compile_output":
+        return {"compile_load": ("compile-load.json", report["compile_trace_sha256"])}
+    return {}
+
+
+def aether_cancel_sidecars_match(directory, report):
+    fixture = report["cancel_fixture"]
+    lines = (directory / "provider-fixture-requests.jsonl").read_bytes().splitlines()
+    index = json.loads((directory / "dialogue-index.json").read_text())
+    rows = index.get("turns", [])
+    pending = (directory / "pending-turns.jsonl").read_text().splitlines()
+    expected = 20 + fixture["calibration_requests"]
+    if (type(index.get("schema")) is not int or index["schema"] != 1
+            or len(lines) != expected or len(rows) != expected or len(pending) != 20):
+        return False
+
+    def has_identity(entry):
+        publisher, origin = entry.get("publisher", {}), entry.get("origin", {})
+        return (entry.get("route") == "text_responses" and publisher.get("source_id") == fixture["host_id"]
+                and publisher.get("host_incarnation") == fixture["host_incarnation"]
+                and origin.get("kind") == "text" and origin.get("value", {}).get("host_id") == fixture["host_id"])
+
+    seen = set()
+    boot = rows[0].get("boot_id")
+    for row in rows:
+        entry = row.get("entry", {})
+        turn = row.get("turn_id")
+        if (not isinstance(turn, str) or turn in seen or not has_identity(entry)
+                or not isinstance(boot, str) or not boot or row.get("boot_id") != boot
+                or row.get("recovered_after_restart") is not False or not positive_counter(row.get("created_at_ms"))
+                or entry.get("end") != "interrupted" or entry.get("generated") is not False
+                or entry.get("displayed") is not False or entry.get("interrupted") is not True
+                or entry.get("finished") is not True):
+            return False
+        seen.add(turn)
+    prompts = set()
+    for sample, item in zip(report["native_samples"], pending, strict=True):
+        event = sample["cancel"]
+        snapshot = json.loads(item)
+        pending_row = snapshot["row"]
+        entry = pending_row["entry"]
+        index = event["request_index"]
+        final_row, line = rows[index], lines[index]
+        request = json.loads(line)
+        prompt = event["prompt_sha256"]
+        user_texts = (content["text"]
+                      for message in request["input"] if message.get("role") == "user"
+                      for content in message["content"]
+                      if content.get("type") == "input_text")
+        if (final_row["turn_id"] != event["turn_id"]
+                or hashlib.sha256(line).hexdigest() != event["request_sha256"]
+                or prompt in prompts
+                or sum(hashlib.sha256(text.encode("utf-8")).hexdigest() == prompt for text in user_texts) != 1
+                or snapshot.get("observed_ns") != event["pending_observed_ns"]
+                or any(pending_row.get(key) != final_row[key] for key in ("turn_id", "created_at_ms", "boot_id"))
+                or pending_row.get("recovered_after_restart") is not False or not has_identity(entry)
+                or entry["origin"] != final_row["entry"]["origin"] or entry.get("end") is not None
+                or any(entry.get(flag) is not False for flag in ("generated", "displayed", "interrupted", "finished"))):
+            return False
+        prompts.add(prompt)
+    return True
+
+
+def aether_webkit_sidecars_match(directory, report):
+    for filename, checksum in aether_webkit_sidecars(report).values():
+        path = directory / filename
+        if (path.is_symlink() or not path.is_file() or path.stat().st_size > 1024 * 1024
+                or SHA256(path) != checksum):
+            return False
+    try:
+        if report["event_kind"] == "cancel":
+            return aether_cancel_sidecars_match(directory, report)
+        if report["workload"]["kind"] == "compile_output":
+            return json.loads((directory / "compile-load.json").read_text()) == report["workload"]
+    except (KeyError, IndexError, TypeError, AttributeError, ValueError):
+        return False
+    return True
+
+
+def aether_webkit_builds_match(builds, hashes, profiles):
+    return all(builds.get(target, {}).get("result") == "passed"
+               and builds[target].get("action") == "build"
+               and builds[target].get("receipt", {}).get("path") == f"builds/{target}/{variant}/receipt.json"
+               and builds[target].get("binaries", {}).get(PRIMARY_BINARIES[target], {}).get("sha256") == hashes.get(target)
+               for target, variant in profiles.items())
+
+
+def responses_production_build_matches(build, digest):
+    return (build.get("result") == "passed" and build.get("action") == "build"
+            and build.get("receipt", {}).get("path") == "builds/jcompaniond/production/receipt.json"
+            and build.get("binaries", {}).get("jcompaniond", {}).get("sha256") == digest)
+
+
 def x11_owner_loss_builds_match(builds, hashes):
     for target in AETHER_X11_LOSS_TARGETS:
         build = builds[target]
@@ -1349,17 +1816,30 @@ def register_case(directory, case, report_file):
     outcome, hashes = proof_for(case, report)
     if outcome not in {"passed", "failed"}:
         raise ValueError(f"the report does not contain the exact observation for {case}")
+    if report.get("schema") == RESPONSES_ACCEPTANCE_SCHEMA:
+        build = verify_build(directory, "jcompaniond", candidate, "production")
+        if not responses_production_build_matches(build, hashes["jcompaniond"]):
+            raise ValueError("approval-bound Responses must use the exact production coordinator")
     if case == AETHER_X11_LOSS_CASE:
         builds = {target: verify_build(directory, target, candidate, "production")
                   for target in AETHER_X11_LOSS_TARGETS}
         if not x11_owner_loss_builds_match(builds, hashes):
             raise ValueError("permanent X11 owner loss requires all three exact production build receipts")
+    aether_webkit = aether_webkit_scenario(case)
+    original_folder = report_file.resolve().parent
+    if aether_webkit:
+        profiles = aether_webkit_profiles(aether_webkit)
+        builds = {target: verify_build(directory, target, candidate, profile) for target, profile in profiles.items()}
+        if not aether_webkit_builds_match(builds, hashes, profiles):
+            raise ValueError("Aether WebKit timing requires the exact build receipts and daemon variant")
+        if not aether_webkit_sidecars_match(original_folder, report):
+            raise ValueError("Aether WebKit native timing sidecars are absent or do not prove their events")
     preserved = directory / "evidence" / "raw" / case / "report.json"
     preserved.parent.mkdir(parents=True, exist_ok=True)
     screenshots = []
     workspace_trace = None
-    if report.get("scope") == "native_timing" and "workspace_commit_trace_sha256" in report:
-        original = Path(report["archive"]) / "workspace.log"
+    if (report.get("scope") == "native_timing" or aether_webkit) and "workspace_commit_trace_sha256" in report:
+        original = (original_folder if aether_webkit else Path(report["archive"])) / "workspace.log"
         if not workspace_trace_matches(original, report):
             raise ValueError("the archived Workspace commit trace did not match the typed samples")
         retained = preserved.with_name("workspace.log")
@@ -1369,6 +1849,18 @@ def register_case(directory, case, report_file):
             raise ValueError("the private Workspace commit trace changed while it was being preserved")
         temp.replace(retained)
         workspace_trace = artifact(directory, retained)
+    sidecars = {}
+    if aether_webkit:
+        for key, (name, checksum) in aether_webkit_sidecars(report).items():
+            path = preserved.with_name(name)
+            temp = path.with_suffix(".next")
+            shutil.copyfile(original_folder / name, temp)
+            if SHA256(temp) != checksum:
+                raise ValueError("Aether WebKit timing sidecar changed while preserving it")
+            temp.replace(path)
+            sidecars[key] = artifact(directory, path)
+        if not aether_webkit_sidecars_match(preserved.parent, report):
+            raise ValueError("The retained Aether WebKit sidecars do not match the measured event")
     images = screenshot_specs(case, report)
     if report.get("scope") == "native_pixel_timing" and not pixel_witness_matches(report_file.resolve().parent, report):
         raise ValueError("physical pixels did not confirm the target state")
@@ -1382,7 +1874,7 @@ def register_case(directory, case, report_file):
         shutil.copyfile(original, copy)
         if not image_matches(copy, expected):
             raise ValueError(f"screenshot hash or physical dimensions did not match: {filename}")
-        if case == AETHER_X11_LOSS_CASE and not x11_owner_loss_png(copy):
+        if (case == AETHER_X11_LOSS_CASE or aether_webkit) and not x11_owner_loss_png(copy):
             raise ValueError(f"native X11 screenshot is incomplete or invalid: {filename}")
         copy.replace(path)
         screenshots.append(artifact(directory, path))
@@ -1395,6 +1887,8 @@ def register_case(directory, case, report_file):
                    "screenshots": screenshots, "binary_sha256": hashes}
     if workspace_trace:
         observation["workspace_commit_trace"] = workspace_trace
+    if sidecars:
+        observation["aether_webkit_sidecars"] = sidecars
     save_json(saved, observation)
     return saved
 
@@ -1417,6 +1911,22 @@ def verify_case(directory, case, required, builds):
     raw = json.loads(raw_path.read_text())
     if proof_for(case, raw) != (observation["result"], hashes):
         return {**row, "reason": "the preserved report does not contain this exact observation"}
+    if (raw.get("schema") == RESPONSES_ACCEPTANCE_SCHEMA
+            and not responses_production_build_matches(builds["jcompaniond"], hashes["jcompaniond"])):
+        return {**row, "result": "unaccepted", "reason": "approval-bound Responses requires the exact production coordinator"}
+    if aether_webkit := aether_webkit_scenario(case):
+        if not aether_webkit_builds_match(builds, hashes, aether_webkit_profiles(aether_webkit)):
+            return {**row, "result": "unaccepted", "reason": "Aether WebKit timing used the wrong build or daemon variant"}
+        sides = observation.get("aether_webkit_sidecars", {})
+        expected_sidecars = aether_webkit_sidecars(raw)
+        if (set(sides) != set(expected_sidecars)
+                or any(sides[key]["path"] != str(raw_path.with_name(name).relative_to(directory))
+                       or not artifact_matches(directory, sides[key])
+                       for key, (name, _) in expected_sidecars.items())
+                or not aether_webkit_sidecars_match(raw_path.parent, raw)):
+            return {**row, "reason": "the preserved Aether WebKit sidecars are invalid"}
+        if sides:
+            row["aether_webkit_sidecars"] = sides
     if "workspace_commit_trace_sha256" in raw:
         trace = observation.get("workspace_commit_trace")
         if (not trace or not artifact_matches(directory, trace)
@@ -1435,9 +1945,10 @@ def verify_case(directory, case, required, builds):
         return {**row, "reason": "sampled screenshots are missing or changed"}
     if raw.get("scope") == "native_pixel_timing" and not pixel_witness_matches(raw_path.parent, raw):
         return {**row, "reason": "physical pixels did not confirm the target state"}
-    if case == AETHER_X11_LOSS_CASE:
+    if case == AETHER_X11_LOSS_CASE or aether_webkit:
         if not all(x11_owner_loss_png(directory / item["path"]) for item in screenshots):
             return {**row, "reason": "native X11 screenshots are incomplete or invalid"}
+    if case == AETHER_X11_LOSS_CASE:
         if not x11_owner_loss_builds_match(builds, hashes):
             return {**row, "result": "unaccepted", "reason": "case did not use all three exact production build receipts"}
     if screenshots:

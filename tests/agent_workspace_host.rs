@@ -2320,6 +2320,9 @@ fn eva_handoff_draft_recovers_only_the_exact_persisted_association() {
         )
         .unwrap()
     };
+    let inspect_operation = |binding| {
+        request(&client, WorkspaceCommand::InspectEvaHandoffByOperation { binding }).unwrap()
+    };
     let WorkspaceReply::EvaHandoff {
         evidence: Some(evidence),
     } = inspect(task_id, binding.clone())
@@ -2330,6 +2333,8 @@ fn eva_handoff_draft_recovers_only_the_exact_persisted_association() {
     assert_eq!(evidence.status, Some(TaskStatus::Created));
     assert!(evidence.sequence > snapshot.sequence);
     assert_ne!(evidence.incarnation, snapshot.incarnation);
+    assert!(matches!(inspect_operation(binding.clone()),
+        WorkspaceReply::EvaHandoff { evidence: Some(ref found) } if found == &evidence));
     assert!(matches!(
         inspect(TaskId::new(), binding.clone()),
         WorkspaceReply::EvaHandoff { evidence: None }
@@ -2363,11 +2368,78 @@ fn eva_handoff_draft_recovers_only_the_exact_persisted_association() {
             ),
             "unexpected evidence for {mismatched:?}"
         );
+        assert!(matches!(inspect_operation(mismatched), WorkspaceReply::EvaHandoff { evidence: None }));
     }
     assert!(
         !trace.exists(),
         "association recovery must not start any provider"
     );
+}
+
+#[test]
+fn native_terminal_eva_draft_requires_explicit_start_and_recovers_without_a_gui_receipt() {
+    use jterm_core::agent_task::{EvaTaskBinding, NativePromptPolicy, TaskBrief, TaskStatus};
+
+    let mut h = Harness::new();
+    let launch = native_fixture(&h);
+    let mut task = launch.task.clone();
+    task.source = None;
+    task.source_context = None;
+    task.brief = Some(TaskBrief::new("Save this proposal for independent review", None).unwrap());
+    let binding = EvaTaskBinding {
+        operation_id: "op-33333333333333333333333333333333".into(),
+        origin_host_id: "native-origin".into(),
+        project_id: Some("project:fixture".into()),
+        origin_revision: 15,
+    };
+    let mut draft = NativeDraft {
+        namespace: launch.namespace.clone(),
+        task,
+        source_profile: launch.context.claude_home.clone(),
+    };
+    let trace = draft.source_profile.join("native-invocations");
+    let client = h.client();
+    assert!(request(&client, WorkspaceCommand::SaveEvaDraft { draft: Box::new(draft.clone()) }).is_err());
+    draft.task.eva_handoff = Some(binding.clone());
+    let save = WorkspaceCommand::SaveEvaDraft { draft: Box::new(draft) };
+    let WorkspaceReply::Native { snapshot, control: None } = request(&client, save.clone()).unwrap() else {
+        panic!("saving the handoff must not acquire control");
+    };
+    assert!(!snapshot.saved_draft && !snapshot.live && !snapshot.preparing && !snapshot.ownership_locked);
+    assert_eq!(snapshot.task.status, TaskStatus::Created);
+    assert!(matches!(request(&client, save).unwrap(), WorkspaceReply::Native { snapshot: replay, control: None }
+        if replay.id == snapshot.id && replay.sequence == snapshot.sequence));
+    drop(client);
+    h.host.kill().unwrap();
+    h.host.wait().unwrap();
+    h.host = Command::new(host_executable())
+        .arg("--jterm-session-host")
+        .env("JTERM_WORKSPACE_STATE_DIR", &h.state)
+        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+        .spawn().unwrap();
+    let client = h.client();
+    let restored = wait_native(&client, &snapshot.id, |value| value.task.status == TaskStatus::Created);
+    assert!(matches!(request(&client, WorkspaceCommand::InspectEvaHandoffByOperation { binding }).unwrap(),
+        WorkspaceReply::EvaHandoff { evidence: Some(evidence) } if evidence.task_id == restored.task.id
+            && evidence.status == Some(TaskStatus::Created)));
+    assert!(!trace.exists());
+
+    let WorkspaceReply::Native { control: Some(control), .. } = request(&client, WorkspaceCommand::AttachNative {
+        id: restored.id.clone(), incarnation: restored.incarnation, view: "reopened-eva-draft".into(),
+    }).unwrap() else {
+        panic!("explicit Start needs the exclusive control lease");
+    };
+    let start = |share_command_context| WorkspaceCommand::ControlNative {
+        control: control.clone(), operation: uuid::Uuid::new_v4().to_string(),
+        action: Box::new(NativeAction::Resume { context: launch.context.clone(),
+            policy: NativePromptPolicy { share_command_context, redact_secrets: true } }),
+    };
+    assert!(request(&client, start(false)).is_err());
+    assert!(!trace.exists());
+    request(&client, start(true)).unwrap();
+    assert!(request(&client, start(true)).is_err());
+    wait_native(&client, &restored.id, |_| trace.exists());
+    assert_eq!(std::fs::read_to_string(&trace).unwrap().lines().count(), 1);
 }
 
 #[test]

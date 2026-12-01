@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
 import subprocess
@@ -31,6 +32,7 @@ PROJECTS = (
 CORE_NAMES = {"jterm_core", "jterm_engine", "jterm_protocol", "jterm_runtime",
               "jterm_gtk_view", "jterm_remote_client"}
 CORE_GIT = "https://github.com/beamiter/jterm_core.git"
+JAGENT_GIT_SOURCE = re.compile(r"git\+https://github\.com/beamiter/jagent(?:\.git)?\?rev=([0-9a-f]{40})#\1")
 
 
 def sha256(path: Path) -> str:
@@ -85,7 +87,34 @@ def all_core_patches(paths, lock):
     )]
 
 
+def jagent_packages(packages):
+    result = []
+    for package in packages:
+        if package["name"] != "jagent":
+            continue
+        source = package.get("source")
+        match = JAGENT_GIT_SOURCE.fullmatch(source or "")
+        if not match:
+            raise ValueError(f"jagent: expected an immutable Git source, got {source!r}")
+        result.append({"version": package["version"], "source": source, "revision": match[1]})
+    return sorted(result, key=lambda package: (package["version"], package["source"]))
+
+
+def locked_jagent_packages(lock: Path) -> list[dict]:
+    return jagent_packages(tomllib.loads(lock.read_text())["package"])
+
+
+def effective_jagent_packages(metadata: dict, expected: list[dict]) -> list[dict]:
+    resolved = {node["id"] for node in metadata["resolve"]["nodes"]}
+    packages = jagent_packages(package for package in metadata["packages"] if package["id"] in resolved)
+    if packages != expected:
+        raise ValueError("jagent: resolved packages differ from the frozen Cargo.lock")
+    return packages
+
+
 def candidate_build(cargo_root, paths, patches, cargo_args, environment, receipt):
+    lock = cargo_root / "Cargo.lock"
+    locked_jagent = locked_jagent_packages(lock)
     rustc = subprocess.check_output(["rustc", "-vV"], cwd=cargo_root, env=environment, text=True)
     host = next(line.removeprefix("host: ") for line in rustc.splitlines() if line.startswith("host: "))
     metadata_flags = []
@@ -106,9 +135,11 @@ def candidate_build(cargo_root, paths, patches, cargo_args, environment, receipt
         *patches, *metadata_flags,
     ], cwd=cargo_root, env=environment))
     graph = effective_core_graph(metadata, paths)
+    jagent = effective_jagent_packages(metadata, locked_jagent)
+    if locked_jagent_packages(lock) != locked_jagent:
+        raise ValueError("jagent: effective lock differs from the frozen Cargo.lock")
     root = metadata["resolve"]["root"]
     root_node = next(node for node in metadata["resolve"]["nodes"] if node["id"] == root)
-    lock = cargo_root / "Cargo.lock"
     lock_hash = sha256(lock)
     command = ["cargo", cargo_args[0], "--locked", "--offline", "--message-format=json-render-diagnostics",
                *patches, *[arg for arg in cargo_args[1:] if arg != "--locked"]]
@@ -142,6 +173,7 @@ def candidate_build(cargo_root, paths, patches, cargo_args, environment, receipt
         "effective_lock_sha256": lock_hash,
         "effective_lock_file": evidence_lock.name,
         "effective_core_packages": graph,
+        "jagent": {"source_policy": "locked_git", "packages": jagent},
         "binaries": artifacts,
     }, indent=2, sort_keys=True) + "\n")
     return status
@@ -265,7 +297,7 @@ def main() -> int:
     required = {"aether" if project in AETHER_CRATES else project for project in selected}
     if candidate_receipt:
         required.add("jterm_core")
-    if any(project not in STANDALONE for project in selected):
+    if not candidate_receipt and any(project not in STANDALONE for project in selected):
         required.add("jagent")
     if any(project not in STANDALONE | {"jagent", "jsh"} for project in selected):
         required.add("jterm_core")
@@ -302,7 +334,8 @@ def main() -> int:
         runtime = linux.get("dependencies", {}).get("jterm_runtime", {})
         desktop = tomllib.loads((sources["aether"] / "src-tauri/Cargo.toml").read_text())
         if "aether" in selected and desktop.get("dependencies", {}).get("jterm_core"):
-            for package in ("jterm_core", "jagent"):
+            desktop_siblings = ("jterm_core",) if candidate_receipt else ("jterm_core", "jagent")
+            for package in desktop_siblings:
                 if not (sources[package] / "Cargo.toml").is_file():
                     parser.error(f"missing family manifest: {sources[package] / 'Cargo.toml'}")
                 required.add(package)
@@ -396,9 +429,6 @@ def main() -> int:
             if candidate_receipt:
                 lock = cargo_root / "Cargo.lock"
                 project_patches = all_core_patches(mirror_paths, lock)
-                if "jagent" in required:
-                    project_patches += ["--config", 'patch."https://github.com/beamiter/jagent.git".jagent.path='
-                                        + json.dumps(str(root / "jagent"))]
                 candidate_args = cargo_args + (["--features", "shared-terminal"] if project in gtk_apps and project in published_gtk else [])
                 return candidate_build(cargo_root, mirror_paths, project_patches, candidate_args,
                                        environment, candidate_receipt)
