@@ -356,3 +356,62 @@ Font fallback, shape/layout caches, scaling, GPU submit, IME geometry and actual
 presentation require renderer and native measurements. A warm engine feed does
 not establish a font-cache hit. Both operation probes include the supporting
 clock source digest in the comparison identity.
+
+## Real-runtime resource rounds and soak
+
+`runtime-resources.py` builds the `session_resource_baseline` example from an
+explicit source checkout with the standalone runtime's locked dependencies and
+`linux-pty` feature. It preserves the source tree, engine and runtime manifest and
+lock hashes, exact Cargo executable, build logs, per-trial raw samples, process
+resource summary, binary digest and driver/helper hashes.
+
+```sh
+python3 scripts/terminal-performance/runtime-resources.py \
+  --source /path/to/frozen-checkout --trials 10 --seconds 60 --lifecycle 100 \
+  --output /tmp/session-resource-rounds
+
+python3 scripts/terminal-performance/runtime-resources.py \
+  --source /path/to/frozen-checkout --trials 1 --soak-only --soak-seconds 1800 \
+  --output /tmp/session-resource-soak
+```
+
+Ten full rounds take at least 80 minutes, with setup and cleanup in addition.
+The separate soak uses sixteen real PTYs for at least thirty minutes, with one
+continuous producer and fifteen idle fixtures. The process and raw CSV remain
+live while a report says `running`. Every raw sample flushes to its trial CSV.
+`--smoke` uses brief phases and three lifecycle repetitions and records
+`acceptance_run=false`.
+
+Each normal round requests 1, 4, 16 and 64 simultaneous real `pty_session::Session`
+instances. The pinned runtime has 32 cleanup leases. The 64-request case verifies
+32 created sessions and 32 explicit capacity refusals. Each case observes idle
+and continuous public ASCII/Unicode output with old decoded frames retained.
+The same source-identified executable runs as each PTY child. A raw-input control
+protocol starts and stops output. The fixture reports its accepted payload byte
+count after stopping, and the owner verifies it against the runtime's complete
+read-byte count plus known marker bytes.
+
+Published old frames use the process frame-retention ledger. After release, every
+session also exercises a local mailbox budget sized from its actual old/latest
+frames. An outstanding loan prevents replacement and a second reservation,
+then releasing it permits the latest revision. Local pressure and process-wide
+frame charges retain separate scopes. Shutdown waits for the actual exit tail,
+zero exit status, asynchronous cleanup completion and disappearance of the owned
+child PID. Each round then performs 100 additional create-close cycles.
+
+Samples record the probe process's RSS/PSS, its thread count and FD census, plus
+a separate sum of exact live fixture PID RSS/PSS. Process identity is checked
+before and after each memory read. Missing procfs memory evidence fails the
+experiment. The FD census includes its transient `/proc/self/fd` directory
+descriptor. `WakeSink` counts reflect published callbacks and include initial
+registration. The probe's 5 ms polling loop and uninstrumented internal worker
+poll wakeups have separate scopes. These counts cannot establish frontend idle
+paint or energy behavior.
+
+The probe initializes the intentional process-wide cleanup worker before its
+baseline. Closed snapshots must restore baseline thread/FD counts and zero
+history, frame and input charges. Peak charges and RSS/PSS are preserved. Allocator
+retention can keep RSS above the initial value while ownership ledgers release.
+The live runtime process has no window or renderer. Foreground/background window
+policies, minimized behavior, shape and paint counts, glyph cache resources and
+display presentation require frontend evidence.

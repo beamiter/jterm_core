@@ -102,13 +102,13 @@
       "id": "E08",
       "name": "Multi-session resources and idle",
       "scope": "native_session_lifecycle_and_resource_ledger",
-      "entrypoints": [],
+      "entrypoints": ["runtime-resources.py", "runtime-resources.py --soak-only --soak-seconds 1800 --trials 1"],
       "preconditions": ["record observers and outstanding frame loans", "cursor blink and animations disabled for idle paint observation", "explicit per-component, RSS and PSS scopes"],
       "parameters": {"trials": 10, "sessions": [1, 4, 16, 64], "states": ["idle", "foreground_output", "background_output", "minimized"], "seconds_per_state": 60, "lifecycle_repetitions": 100, "soak_seconds_min": 1800},
       "metrics": ["ledger_current_bytes", "ledger_peak_bytes", "threads", "file_descriptors", "wake_count", "shape_count", "paint_count", "rss_sampled_bytes", "pss_sampled_bytes"],
       "correctness": ["release borrowed frames restores latest display", "closed sessions release lease", "idle has no sustained invalid drawing"],
       "target": {"status": "proposed", "decision": "stable bounded ledgers with recoverable frame pressure"},
-      "limitations": ["64 sessions is a stress workload whose support is determined by results", "RSS alone cannot prove or refute a leak", "dedicated lifecycle and ledger probes are required"]
+      "limitations": ["runtime probe records its 32-session capacity and explicit refusals at 64 requested", "RSS alone cannot prove or refute a leak", "window visibility, minimization, shape, paint, rendering and energy require frontend evidence"]
     }
   ]
 }
