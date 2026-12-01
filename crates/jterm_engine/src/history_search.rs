@@ -38,6 +38,106 @@ pub struct HistoryMatch {
     pub range: Range<usize>,
 }
 
+/// Optional per-action work allowance. Legacy HistorySearch::step remains
+/// unbounded in total and keeps its existing progress/API contract.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HistorySearchLimits {
+    pub rows: usize,
+    pub scan_bytes: usize,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HistorySearchWork {
+    /// Upper bound of rows requested for snapshot decode, including retries.
+    pub rows: usize,
+    /// Upper bound of UTF8 bytes presented to the literal reverse matcher.
+    pub scan_bytes: usize,
+}
+#[derive(Debug)]
+pub enum BudgetedHistorySearchProgress {
+    Progress(HistorySearchProgress),
+    Limited,
+}
+enum WorkStep {
+    Progress(HistorySearchProgress, HistorySearchWork),
+    Limited(HistorySearchWork),
+}
+/// A resumable adapter; opting in does not alter existing callers or sources.
+pub struct BudgetedHistorySearch {
+    search: HistorySearch,
+    limits: HistorySearchLimits,
+    remaining: HistorySearchLimits,
+    work: HistorySearchWork,
+    matched: bool,
+}
+impl BudgetedHistorySearch {
+    pub fn new(
+        query: String,
+        max_window_bytes: usize,
+        limits: HistorySearchLimits,
+    ) -> Result<Self, String> {
+        if limits.rows < SEARCH_ROWS * 2 || limits.scan_bytes < max_window_bytes {
+            return Err(
+                "history scan allowance must cover 128 row requests and one snapshot window".into(),
+            );
+        }
+        Ok(Self {
+            search: HistorySearch::new(query, max_window_bytes)?,
+            limits,
+            remaining: limits,
+            work: HistorySearchWork::default(),
+            matched: false,
+        })
+    }
+    pub fn query(&self) -> &str {
+        self.search.query()
+    }
+    pub fn work(&self) -> HistorySearchWork {
+        self.work
+    }
+    pub fn has_match(&self) -> bool {
+        self.matched
+    }
+    pub fn saved_extent(&self) -> Option<Range<u64>> {
+        self.search.source.as_ref().map(|s| s.extent.clone())
+    }
+    /// Renew work only: the original query, source and older position stay bound.
+    pub fn continue_older(&mut self) {
+        self.remaining = self.limits;
+    }
+    pub fn step(&mut self, terminal: &Terminal) -> Result<BudgetedHistorySearchProgress, String> {
+        match self
+            .search
+            .work_step(terminal, self.remaining.rows, self.remaining.scan_bytes)?
+        {
+            WorkStep::Limited(work) => {
+                self.remaining.rows = self.remaining.rows.saturating_sub(work.rows);
+                self.remaining.scan_bytes =
+                    self.remaining.scan_bytes.saturating_sub(work.scan_bytes);
+                self.work.rows = self.work.rows.saturating_add(work.rows);
+                self.work.scan_bytes = self.work.scan_bytes.saturating_add(work.scan_bytes);
+                Ok(BudgetedHistorySearchProgress::Limited)
+            }
+            WorkStep::Progress(progress, work) => {
+                if matches!(progress, HistorySearchProgress::Match(_)) {
+                    self.matched = true;
+                }
+                self.remaining.rows = self.remaining.rows.saturating_sub(work.rows);
+                self.remaining.scan_bytes =
+                    self.remaining.scan_bytes.saturating_sub(work.scan_bytes);
+                self.work.rows = self.work.rows.saturating_add(work.rows);
+                self.work.scan_bytes = self.work.scan_bytes.saturating_add(work.scan_bytes);
+                if matches!(progress, HistorySearchProgress::More)
+                    && (self.remaining.rows == 0 || self.remaining.scan_bytes == 0)
+                {
+                    Ok(BudgetedHistorySearchProgress::Limited)
+                } else {
+                    Ok(BudgetedHistorySearchProgress::Progress(progress))
+                }
+            }
+        }
+    }
+}
+
 struct Window {
     text: WindowText,
     owned_bytes: usize,
@@ -124,6 +224,18 @@ impl HistorySearch {
     }
 
     pub fn step(&mut self, terminal: &Terminal) -> Result<HistorySearchProgress, String> {
+        match self.work_step(terminal, usize::MAX, usize::MAX)? {
+            WorkStep::Progress(progress, _) => Ok(progress),
+            WorkStep::Limited(_) => unreachable!("legacy unlimited work step"),
+        }
+    }
+    fn work_step(
+        &mut self,
+        terminal: &Terminal,
+        row_limit: usize,
+        byte_limit: usize,
+    ) -> Result<WorkStep, String> {
+        let mut work = HistorySearchWork::default();
         let extent = terminal.history_extent();
         let newer_rows = match &self.source {
             None => 0,
@@ -137,26 +249,55 @@ impl HistorySearch {
         if self.window.is_none() {
             let total_rows = (extent.end - extent.start) as usize - newer_rows;
             let end = total_rows.saturating_sub(self.offset);
-            let max_bytes = self.max_window_bytes - self.newer_prefix.len();
+            if end == 0 {
+                let (revision, _) = terminal
+                    .history_search_text(
+                        0..0,
+                        self.offset > 0,
+                        self.max_window_bytes
+                            .saturating_sub(self.newer_prefix.len()),
+                    )
+                    .expect("empty history range is bounded");
+                self.source.get_or_insert(SearchSource { extent, revision });
+                return Ok(WorkStep::Progress(HistorySearchProgress::End, work));
+            }
+            if row_limit == 0 {
+                return Ok(WorkStep::Limited(work));
+            }
+            let cap = self.max_window_bytes.min(byte_limit);
+            if cap <= self.newer_prefix.len() {
+                return Ok(WorkStep::Limited(work));
+            }
+            let max_bytes = cap - self.newer_prefix.len();
             let mut limit = end
                 .clamp(1, SEARCH_ROWS)
                 .next_power_of_two()
-                .min(SEARCH_ROWS);
+                .min(SEARCH_ROWS)
+                .min(row_limit);
             let (revision, row_count, mut text) = loop {
+                let remaining_rows = row_limit.saturating_sub(work.rows);
+                if remaining_rows == 0 {
+                    return Ok(WorkStep::Limited(work));
+                }
+                limit = limit.min(remaining_rows);
                 let start = end.saturating_sub(limit);
+                work.rows = work.rows.saturating_add(end - start);
                 if let Some((revision, text)) =
                     terminal.history_search_text(start..end, self.offset > 0, max_bytes)
                 {
                     break (revision, end - start, text);
                 }
                 if limit == 1 {
+                    if cap < self.max_window_bytes {
+                        return Ok(WorkStep::Limited(work));
+                    }
                     return Err("history search snapshot exceeds its byte limit".into());
                 }
                 limit /= 2;
             };
             self.source.get_or_insert(SearchSource { extent, revision });
             if row_count == 0 {
-                return Ok(HistorySearchProgress::End);
+                return Ok(WorkStep::Progress(HistorySearchProgress::End, work));
             }
             let owned_bytes = text.len();
             text.push_str(&self.newer_prefix);
@@ -180,32 +321,42 @@ impl HistorySearch {
             &window.text,
             (window.before + self.query.len() - 1).min(window.text.len()),
         );
+        if limit > byte_limit {
+            return Ok(WorkStep::Limited(work));
+        }
+        work.scan_bytes = limit;
         let found = window.text[..limit]
             .rmatch_indices(&self.query)
             .find(|(start, _)| *start < window.before.min(window.owned_bytes))
             .map(|(start, _)| start);
         if let Some(start) = found {
             window.before = start;
-            return Ok(HistorySearchProgress::Match(HistoryMatch {
-                revision: self
-                    .source
-                    .as_ref()
-                    .expect("loaded history source")
-                    .revision,
-                offset: window.offset + newer_rows,
-                total_rows: window.total_rows + newer_rows,
-                row_count: window.row_count,
-                text: window.text.share(),
-                range: start..start + self.query.len(),
-            }));
+            return Ok(WorkStep::Progress(
+                HistorySearchProgress::Match(HistoryMatch {
+                    revision: self
+                        .source
+                        .as_ref()
+                        .expect("loaded history source")
+                        .revision,
+                    offset: window.offset + newer_rows,
+                    total_rows: window.total_rows + newer_rows,
+                    row_count: window.row_count,
+                    text: window.text.share(),
+                    range: start..start + self.query.len(),
+                }),
+                work,
+            ));
         }
         let remaining = self.offset < window.total_rows;
         self.window = None;
-        Ok(if remaining {
-            HistorySearchProgress::More
-        } else {
-            HistorySearchProgress::End
-        })
+        Ok(WorkStep::Progress(
+            if remaining {
+                HistorySearchProgress::More
+            } else {
+                HistorySearchProgress::End
+            },
+            work,
+        ))
     }
 }
 
@@ -322,5 +473,150 @@ mod tests {
             );
             assert_eq!(&*first.text, original, "borrowed result stays immutable");
         }
+    }
+}
+
+#[cfg(test)]
+mod allowance_tests {
+    use super::*;
+    fn archive(count: usize) -> Terminal {
+        let mut t = Terminal::new(2, 40).unwrap();
+        t.feed(b"OLD_TARGET original\r\n").unwrap();
+        for _ in 0..count {
+            t.feed(b"filler abcdefghijklmnop\r\n").unwrap();
+        }
+        t
+    }
+    #[test]
+    fn finite_slices_continue_older_without_rescanning_new_append() {
+        let mut t = archive(400);
+        let mut s = BudgetedHistorySearch::new(
+            "OLD_TARGET".into(),
+            256,
+            HistorySearchLimits {
+                rows: 128,
+                scan_bytes: 512,
+            },
+        )
+        .unwrap();
+        while matches!(
+            s.step(&t).unwrap(),
+            BudgetedHistorySearchProgress::Progress(HistorySearchProgress::More)
+        ) {}
+        while !matches!(s.step(&t).unwrap(), BudgetedHistorySearchProgress::Limited) {}
+        assert_eq!(s.work().rows, 128);
+        let scope = s.saved_extent().unwrap();
+        t.feed(b"OLD_TARGET appended\r\nmore\r\n").unwrap();
+        let mut pauses = 1;
+        loop {
+            s.continue_older();
+            assert_eq!(s.saved_extent(), Some(scope.clone()));
+            let before = s.work();
+            let mut found = None;
+            loop {
+                match s.step(&t).unwrap() {
+                    BudgetedHistorySearchProgress::Limited => {
+                        pauses += 1;
+                        assert!(pauses < 30);
+                        break;
+                    }
+                    BudgetedHistorySearchProgress::Progress(HistorySearchProgress::More) => {}
+                    BudgetedHistorySearchProgress::Progress(HistorySearchProgress::Match(
+                        value,
+                    )) => {
+                        found = Some(value);
+                        break;
+                    }
+                    other => panic!("{other:?}"),
+                }
+            }
+            if let Some(found) = found {
+                assert!(found.text.contains("OLD_TARGET original"));
+                assert!(!found.text.contains("appended"));
+                break;
+            }
+            assert!(s.work().rows - before.rows <= 128);
+            assert!(s.work().scan_bytes - before.scan_bytes <= 512);
+        }
+    }
+    #[test]
+    fn clear_and_eviction_revoke_paused_tokens() {
+        for clear in [false, true] {
+            let mut t = archive(400);
+            let mut s = BudgetedHistorySearch::new(
+                "absent".into(),
+                256,
+                HistorySearchLimits {
+                    rows: 128,
+                    scan_bytes: 512,
+                },
+            )
+            .unwrap();
+            loop {
+                match s.step(&t).unwrap() {
+                    BudgetedHistorySearchProgress::Limited => break,
+                    BudgetedHistorySearchProgress::Progress(HistorySearchProgress::More) => {}
+                    other => panic!("{other:?}"),
+                }
+            }
+            if clear {
+                t.feed(b"\x1b[3J").unwrap();
+            } else {
+                t.set_history_row_limit(2);
+            }
+            s.continue_older();
+            assert_eq!(
+                s.step(&t).unwrap_err(),
+                "History changed. Start a new search."
+            );
+        }
+    }
+    #[test]
+    fn bytes_are_bounded_and_complete_end_is_not_partial() {
+        let t = archive(12);
+        let mut s = BudgetedHistorySearch::new(
+            "absent".into(),
+            64,
+            HistorySearchLimits {
+                rows: 256,
+                scan_bytes: 128,
+            },
+        )
+        .unwrap();
+        let mut pauses = 0;
+        loop {
+            let before = s.work();
+            loop {
+                let progress = s.step(&t).unwrap();
+                assert!(s.work().scan_bytes - before.scan_bytes <= 128);
+                match progress {
+                    BudgetedHistorySearchProgress::Progress(HistorySearchProgress::More) => {}
+                    BudgetedHistorySearchProgress::Progress(HistorySearchProgress::End) => {
+                        assert!(pauses > 0);
+                        return;
+                    }
+                    BudgetedHistorySearchProgress::Limited => break,
+                    other => panic!("{other:?}"),
+                }
+            }
+            pauses += 1;
+            assert!(pauses < 20);
+            s.continue_older();
+        }
+    }
+    #[test]
+    fn legacy_empty_source_and_legacy_progress_remain_unchanged() {
+        let mut t = Terminal::new(2, 10).unwrap();
+        let mut old = HistorySearch::new("x".into(), 256).unwrap();
+        assert!(matches!(old.step(&t).unwrap(), HistorySearchProgress::End));
+        t.feed(b"x\r\ny\r\nz\r\n").unwrap();
+        assert!(matches!(old.step(&t).unwrap(), HistorySearchProgress::End));
+        let t = archive(200);
+        let mut old = HistorySearch::new("absent".into(), 256).unwrap();
+        let mut more = 0;
+        while matches!(old.step(&t).unwrap(), HistorySearchProgress::More) {
+            more += 1;
+        }
+        assert!(more > 1);
     }
 }
