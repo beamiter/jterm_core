@@ -1,0 +1,919 @@
+//! Inactive rich-grapheme admission for native consumers.
+//!
+//! This does not change NativeTerminal's scalar/NFC profile. A future consumer
+//! must opt in before scalar dispatch, supply its VT-owner incarnation, and
+//! invalidate on every non-graphic boundary (including REP,
+//! charset/control changes, reset, resize and alternate-screen transitions).
+//! ASCII batching must inspect the prior head and reanchor its completed last
+//! scalar; a feed boundary never ends a cluster. Frost UTF-8 decoder Boundary
+//! notifications also do not end a cluster (its native dispatcher ignores them).
+//! Only width-preserving extensions can be committed here. Width changes need
+//! the hosted profile's reversible placement/history contract, not cursor edits.
+//! Native archive, copy, selection and renderer adapters remain unchanged; live
+//! sidecar admission alone does not make any native frontend cluster-aware.
+use crate::{
+    graphemes,
+    screen::{RowMutation, ScreenState},
+    RawRowId, TerminalCell,
+};
+use std::{num::NonZeroU64, sync::Arc};
+use unicode_width::UnicodeWidthChar;
+
+pub const MAX_NATIVE_GRAPHEME_BYTES: usize = graphemes::MAX_CLUSTER_BYTES;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FeedReport {
+    pub unsupported: usize,
+    pub needs_placement: usize,
+    pub scope_exhausted: bool,
+}
+
+/// Result of an explicitly selected native rich scalar transaction. Neither
+/// the ordinary native scanner nor its scalar/NFC entrypoints call this route.
+#[must_use = "handle NeedsPlacement explicitly; it is not a completed rich write"]
+#[derive(Clone, Debug)]
+pub enum WriteOutcome {
+    Scalar,
+    Extended,
+    NeedsPlacement(Extension),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WidthChange {
+    Unchanged,
+    Grow,
+    Contract,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AdmissionError {
+    StaleAnchor,
+    InvalidWrite,
+    ClusterBudget,
+    AnnotationBudget,
+    PlacementRequired,
+    Exhausted,
+}
+
+/// A proposal is not a write. A consumer must not silently scalar-write a
+/// rejected continuation: the hosted budget/placement policy consumes it.
+#[derive(Clone, Debug)]
+pub enum Admission {
+    Scalar,
+    Extension(Extension),
+    Rejected(AdmissionError),
+}
+#[derive(Clone, Debug)]
+pub struct Extension {
+    generation: u64,
+    scope: NonZeroU64,
+    row_id: RawRowId,
+    row: usize,
+    column: usize,
+    previous: Arc<str>,
+    text: Arc<str>,
+    width: usize,
+    change: WidthChange,
+}
+impl Extension {
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+    pub fn width(&self) -> usize {
+        self.width
+    }
+    pub fn width_change(&self) -> WidthChange {
+        self.change
+    }
+}
+
+struct Anchor {
+    scope: NonZeroU64,
+    row: usize,
+    column: usize,
+    row_id: RawRowId,
+    grid_revision: u64,
+    size: (usize, usize),
+    alternate: bool,
+    wrapped: bool,
+    insert_mode: bool,
+    columns: std::ops::Range<usize>,
+    cursor: (usize, usize, bool),
+    cells: Vec<TerminalCell>,
+    text: Arc<str>,
+}
+impl Anchor {
+    fn valid(&self, scope: NonZeroU64, screen: &ScreenState) -> bool {
+        self.scope == scope
+            && self.alternate == screen.use_alt_buffer
+            && screen.grid.row_wrapped.get(self.row) == Some(&self.wrapped)
+            && self.insert_mode == screen.insert_mode
+            && self.columns == screen.write_columns_for(self.column)
+            && self.size == (screen.grid.rows(), screen.grid.cols())
+            && self.grid_revision == screen.grid.identity_revision()
+            && screen.grid.raw_row_id(self.row) == Some(self.row_id)
+            && self.cursor == (screen.cursor_row, screen.cursor_col, screen.pending_wrap)
+            && screen
+                .grid
+                .row_slice(self.row)
+                .and_then(|r| r.get(self.column..self.column + self.cells.len()))
+                == Some(self.cells.as_slice())
+            && screen
+                .grid
+                .cluster_text(self.row, self.column)
+                .unwrap_or("")
+                == if self.text.chars().count() > 1 {
+                    self.text.as_ref()
+                } else {
+                    ""
+                }
+    }
+}
+
+/// Keep one active physical head. Incarnations must not alias across VT owners;
+/// row IDs alone are insufficient because Ember's allocator is session-local.
+/// A retained proposal is rejected after any observed write or invalidation.
+#[derive(Default)]
+pub struct NativeGraphemeInput {
+    generation: u64,
+    active: Option<Anchor>,
+    scalars: Box<graphemes::ScalarCache>,
+    provisional: Option<Provisional>,
+}
+pub(crate) struct Provisional {
+    scope: NonZeroU64,
+    row: usize,
+    column: usize,
+    footprint: crate::grid::PrintCheckpoint,
+    neighbor: TerminalCell,
+}
+impl NativeGraphemeInput {
+    pub(crate) fn checkpoint_growth(
+        &mut self,
+        scope: NonZeroU64,
+        screen: &ScreenState,
+        ch: char,
+        width: usize,
+    ) -> Option<Provisional> {
+        let column = screen.cursor_col;
+        if width != 1
+            || !self.presentation_can_change(ch, width)
+            || screen.pending_wrap
+            || screen.insert_mode
+            || column + 2 > screen.write_columns_for(column).end
+        {
+            return None;
+        }
+        let neighbor = screen.grid.get(screen.cursor_row, column + 1);
+        if neighbor.character != ' '
+            || neighbor.is_written_space()
+            || !neighbor.hyperlink_id.is_none()
+            || screen
+                .grid
+                .row_annotations(screen.cursor_row)
+                .is_some_and(|row| row.has_columns(column + 1..column + 2))
+        {
+            return None;
+        }
+        Some(Provisional {
+            neighbor: *neighbor,
+            scope,
+            row: screen.cursor_row,
+            column,
+            footprint: screen
+                .grid
+                .checkpoint_print(screen.cursor_row, column, 2, false),
+        })
+    }
+    pub(crate) fn retain_growth(&mut self, checkpoint: Option<Provisional>) {
+        self.provisional = checkpoint;
+    }
+    pub(crate) fn grow_in_row(
+        &mut self,
+        scope: NonZeroU64,
+        screen: &mut ScreenState,
+        extension: &Extension,
+        autowrap: bool,
+    ) -> Result<Option<RowMutation>, AdmissionError> {
+        let Some(anchor) = self.active.as_ref() else {
+            return Err(AdmissionError::StaleAnchor);
+        };
+        if !anchor.valid(scope, screen)
+            || self.generation != extension.generation
+            || extension.scope != scope
+            || extension.row_id != anchor.row_id
+            || extension.column != anchor.column
+            || extension.previous != anchor.text
+        {
+            return Err(AdmissionError::StaleAnchor);
+        }
+        if extension.change != WidthChange::Grow
+            || extension.width != 2
+            || self.provisional.as_ref().is_none_or(|p| {
+                p.scope != scope || p.row != anchor.row || p.column != anchor.column
+            })
+        {
+            return Ok(None);
+        }
+        let column = anchor.column;
+        let row = anchor.row;
+        let head = anchor.cells[0].character;
+        if column + 2 > screen.write_columns_for(column).end || screen.insert_mode {
+            return Ok(None);
+        }
+        if screen.grid.get(row, column + 1) != &self.provisional.as_ref().unwrap().neighbor {
+            return Ok(None);
+        }
+        let line = self
+            .provisional
+            .as_ref()
+            .unwrap()
+            .footprint
+            .row_annotations();
+        if line.is_some_and(|line| {
+            !line.can_store_after_displacing(column..column + 2, extension.text.len())
+        }) {
+            return Err(AdmissionError::AnnotationBudget);
+        }
+        let checkpoint = self.provisional.take().unwrap();
+        screen.grid.restore_print(row, checkpoint.footprint);
+        screen.cursor_row = row;
+        screen.cursor_col = column;
+        screen.pending_wrap = false;
+        let mutation = screen.write_char_in_row(head, 2, autowrap);
+        self.invalidate();
+        // The shared selector rule has already certified this two-column head.
+        let cells = screen.grid[row][column..column + 2].to_vec();
+        let stored = screen
+            .grid
+            .set_cluster_text(row, column, &extension.text)
+            .expect("preflight row annotation budget");
+        self.active = Some(Anchor {
+            scope,
+            row,
+            column,
+            row_id: mutation.row_id,
+            grid_revision: screen.grid.identity_revision(),
+            size: (screen.grid.rows(), screen.grid.cols()),
+            alternate: screen.use_alt_buffer,
+            wrapped: screen.grid.row_wrapped[row],
+            insert_mode: screen.insert_mode,
+            columns: screen.write_columns_for(column),
+            cursor: (screen.cursor_row, screen.cursor_col, screen.pending_wrap),
+            cells,
+            text: stored,
+        });
+        Ok(Some(mutation))
+    }
+
+    /// Mint a non-aliasing opt-in owner scope; exhaustion fails closed.
+    pub fn fresh_scope() -> Option<NonZeroU64> {
+        RawRowId::allocate_process_unique()
+            .get()
+            .and_then(NonZeroU64::new)
+    }
+
+    /// Classify the first scalar before its write, using hosted selector rules.
+    /// The consumer must capture any reversible placement checkpoint then;
+    /// this helper never reconstructs overwritten cells or committed history.
+    pub fn presentation_can_change(&mut self, translated: char, scalar_width: usize) -> bool {
+        matches!(scalar_width, 1 | 2)
+            && self
+                .scalars
+                .presentation_can_change(translated, scalar_width)
+    }
+
+    pub fn invalidate(&mut self) {
+        self.active = None;
+        self.provisional = None;
+        self.generation = self.generation.saturating_add(1);
+    }
+
+    /// Call only for a completed scalar GraphicStep::Written after its host
+    /// effects. This slice accepts only unclipped canonical scalar widths;
+    /// native custom-width or non-fitting writes require a separate placement
+    /// contract. Do not derive an anchor from cursor arithmetic or failed writes.
+    pub fn observe_written(
+        &mut self,
+        scope: NonZeroU64,
+        screen: &ScreenState,
+        written: &RowMutation,
+    ) -> Result<(), AdmissionError> {
+        self.invalidate();
+        if self.generation == u64::MAX {
+            return Err(AdmissionError::Exhausted);
+        }
+        let range = written
+            .printed
+            .as_ref()
+            .ok_or(AdmissionError::InvalidWrite)?;
+        let width = range
+            .end
+            .checked_sub(range.start)
+            .filter(|w| matches!(w, 1 | 2))
+            .ok_or(AdmissionError::InvalidWrite)?;
+        let cells = screen
+            .grid
+            .row_slice(written.row)
+            .and_then(|r| r.get(range.clone()))
+            .ok_or(AdmissionError::InvalidWrite)?;
+        if !written.row_id.is_tracked()
+            || screen.grid.raw_row_id(written.row) != Some(written.row_id)
+            || written.row != screen.cursor_row
+            || cells[0].character.width() != Some(width)
+            || cells[0].flags.wide_continuation()
+            || cells[0].flags.wide() != (width == 2)
+            || (width == 2 && !cells[1].flags.wide_continuation())
+            || screen.grid.cluster_text(written.row, range.start).is_some()
+        {
+            return Err(AdmissionError::InvalidWrite);
+        }
+        self.active = Some(Anchor {
+            scope,
+            row: written.row,
+            column: range.start,
+            row_id: written.row_id,
+            grid_revision: screen.grid.identity_revision(),
+            size: (screen.grid.rows(), screen.grid.cols()),
+            alternate: screen.use_alt_buffer,
+            wrapped: screen.grid.row_wrapped[written.row],
+            insert_mode: screen.insert_mode,
+            columns: screen.write_columns_for(range.start),
+            cursor: (screen.cursor_row, screen.cursor_col, screen.pending_wrap),
+            cells: cells.to_vec(),
+            text: Arc::from(cells[0].character.to_string()),
+        });
+        Ok(())
+    }
+
+    /// `translated` is the already charset-translated scalar, exactly once.
+    /// The same Unicode segmentation/selector rules and 64-byte cap as hosted
+    /// Terminal are used. No scalar/NFC normalization is performed.
+    pub fn admit(
+        &mut self,
+        scope: NonZeroU64,
+        screen: &ScreenState,
+        translated: char,
+    ) -> Admission {
+        let Some(anchor) = self.active.as_ref() else {
+            return Admission::Scalar;
+        };
+        if !anchor.valid(scope, screen) {
+            self.invalidate();
+            return Admission::Rejected(AdmissionError::StaleAnchor);
+        }
+        let mut bytes = [0; MAX_NATIVE_GRAPHEME_BYTES + 4];
+        let base = anchor.cells[0].character;
+        let candidate = if anchor.text.chars().count() == 1 {
+            self.scalars.scalar_extension(base, translated, &mut bytes)
+        } else {
+            graphemes::extension(&anchor.text, translated, &mut bytes)
+        };
+        let Some(text) = candidate else {
+            self.invalidate();
+            return Admission::Scalar;
+        };
+        if text.len() > MAX_NATIVE_GRAPHEME_BYTES {
+            return Admission::Rejected(AdmissionError::ClusterBudget);
+        }
+        let physical = anchor.cells.len();
+        let width = if physical == 1 && graphemes::has_wide_emoji_presentation(text) {
+            2
+        } else if physical == 2 && graphemes::has_narrow_text_presentation(text) {
+            1
+        } else {
+            physical
+        };
+        let change = match width.cmp(&physical) {
+            std::cmp::Ordering::Equal => WidthChange::Unchanged,
+            std::cmp::Ordering::Greater => WidthChange::Grow,
+            std::cmp::Ordering::Less => WidthChange::Contract,
+        };
+        Admission::Extension(Extension {
+            generation: self.generation,
+            scope,
+            row_id: anchor.row_id,
+            row: anchor.row,
+            column: anchor.column,
+            previous: anchor.text.clone(),
+            text: Arc::from(text),
+            width,
+            change,
+        })
+    }
+
+    /// Store only original cluster bytes on the existing head. Cells, pen,
+    /// cursor, wrap state, REP source and history are untouched. The returned
+    /// mutation must be consumed synchronously by the host's dirty/ownership
+    /// adapter, just like a native Composed mutation. Not activated by default.
+    pub fn commit_unchanged(
+        &mut self,
+        scope: NonZeroU64,
+        screen: &mut ScreenState,
+        extension: &Extension,
+    ) -> Result<RowMutation, AdmissionError> {
+        let anchor = self.active.as_mut().ok_or(AdmissionError::StaleAnchor)?;
+        if self.generation != extension.generation
+            || extension.scope != scope
+            || extension.row_id != anchor.row_id
+            || extension.row != anchor.row
+            || extension.column != anchor.column
+            || extension.previous != anchor.text
+            || !anchor.valid(scope, screen)
+        {
+            return Err(AdmissionError::StaleAnchor);
+        }
+        if extension.change != WidthChange::Unchanged {
+            return Err(AdmissionError::PlacementRequired);
+        }
+        let next = self
+            .generation
+            .checked_add(1)
+            .ok_or(AdmissionError::Exhausted)?;
+        let stored = screen
+            .grid
+            .set_cluster_text(anchor.row, anchor.column, &extension.text)
+            .ok_or(AdmissionError::AnnotationBudget)?;
+        anchor.text = stored;
+        self.generation = next;
+        Ok(RowMutation {
+            row: anchor.row,
+            row_id: anchor.row_id,
+            changed: anchor.column..anchor.column + anchor.cells.len(),
+            printed: Some(anchor.column..anchor.column + anchor.cells.len()),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        graphic_write::{GraphicProfile, GraphicStep, GraphicWrite},
+        grid::TerminalGrid,
+        native_terminal::{NativeEffect, NativeProfile, NativeTerminal, NativeTerminalHost},
+        parser::{Event, Parser, ParserLimits, ParserProfile},
+        protocol_state::ProtocolState,
+    };
+    use unicode_width::UnicodeWidthChar;
+    const FIXTURES: [(&str, &str, usize); 6] = [
+        ("combining", "e\u{301}", 1),
+        ("zwj", "👩\u{200d}💻", 2),
+        ("skin-tone", "👍🏽", 2),
+        ("flag", "🇨🇳", 2),
+        ("modified-zwj", "👩🏽\u{200d}💻", 2),
+        ("emoji-presentation", "✈\u{fe0f}", 2),
+    ];
+    fn scope() -> NonZeroU64 {
+        NonZeroU64::new(1).unwrap()
+    }
+    fn screen() -> ScreenState {
+        ScreenState::with_grids(
+            TerminalGrid::with_row_ids(2, 32, RawRowId::allocate_process_unique),
+            TerminalGrid::with_row_ids(2, 32, RawRowId::allocate_process_unique),
+        )
+    }
+    fn write(screen: &mut ScreenState, ch: char, profile: GraphicProfile) -> RowMutation {
+        let mut write =
+            GraphicWrite::new(profile, screen, ch, true, false, |c| c.width().unwrap_or(0));
+        let mut result = None;
+        while let Some(step) = write.step(screen) {
+            match step {
+                GraphicStep::Written { mutation, .. } => result = Some(mutation),
+                _ => panic!("fixture should be an in-row scalar write"),
+            }
+        }
+        result.unwrap()
+    }
+    fn extension(input: &mut NativeGraphemeInput, screen: &ScreenState, ch: char) -> Extension {
+        match input.admit(scope(), screen, ch) {
+            Admission::Extension(value) => value,
+            other => panic!("expected extension, got {other:?}"),
+        }
+    }
+    #[test]
+    fn stable_admission_preserves_original_bytes_and_native_head_metadata() {
+        for (name, text, width) in FIXTURES {
+            let mut s = screen();
+            s.current_fg = crate::Color::Rgb(12, 34, 56);
+            s.current_bg = crate::Color::Indexed(7);
+            s.current_flags.set_protected(true);
+            s.current_hyperlink = crate::HyperlinkId::from_raw(17);
+            let mut input = NativeGraphemeInput::default();
+            let mut chars = text.chars();
+            let written = write(&mut s, chars.next().unwrap(), GraphicProfile::Ember);
+            s.grid.set_underline_color(
+                0,
+                written.printed.clone().unwrap(),
+                crate::Color::Rgb(77, 88, 99),
+            );
+            let underlines = s.grid.underline_color_runs(0).collect::<Vec<_>>();
+            input.observe_written(scope(), &s, &written).unwrap();
+            let cells = s.grid[0].to_vec();
+            let cursor = (s.cursor_row, s.cursor_col, s.pending_wrap);
+            let source = s.last_printed_char;
+            let mut placed = true;
+            for ch in chars {
+                let plan = extension(&mut input, &s, ch);
+                if plan.width_change() != WidthChange::Unchanged {
+                    assert_eq!(plan.text(), text, "{name}");
+                    assert_eq!(plan.width(), width);
+                    assert_eq!(
+                        input.commit_unchanged(scope(), &mut s, &plan),
+                        Err(AdmissionError::PlacementRequired)
+                    );
+                    placed = false;
+                    break;
+                }
+                let changed = input.commit_unchanged(scope(), &mut s, &plan).unwrap();
+                assert_eq!(changed.printed, Some(0..width));
+                assert_eq!(s.grid[0], cells[..]);
+                assert_eq!((s.cursor_row, s.cursor_col, s.pending_wrap), cursor);
+                assert_eq!(s.last_printed_char, source);
+                assert_eq!(
+                    s.grid.underline_color_runs(0).collect::<Vec<_>>(),
+                    underlines
+                );
+            }
+            if placed {
+                assert_eq!(s.grid.cluster_text(0, 0), Some(text), "{name}");
+                assert_eq!(cursor.1, width);
+            }
+        }
+    }
+    #[test]
+    fn plans_cannot_replay_or_cross_boundaries_or_owner_incarnations() {
+        let mut s = screen();
+        let mut input = NativeGraphemeInput::default();
+        let w = write(&mut s, 'e', GraphicProfile::Ember);
+        input.observe_written(scope(), &s, &w).unwrap();
+        let p = extension(&mut input, &s, '\u{301}');
+        assert_eq!(
+            input.commit_unchanged(NonZeroU64::new(2).unwrap(), &mut s, &p),
+            Err(AdmissionError::StaleAnchor)
+        );
+        input.commit_unchanged(scope(), &mut s, &p).unwrap();
+        assert_eq!(
+            input.commit_unchanged(scope(), &mut s, &p),
+            Err(AdmissionError::StaleAnchor)
+        );
+        let p = extension(&mut input, &s, '\u{327}');
+        input.invalidate();
+        assert_eq!(
+            input.commit_unchanged(scope(), &mut s, &p),
+            Err(AdmissionError::StaleAnchor)
+        );
+        assert!(matches!(input.admit(scope(), &s, 'A'), Admission::Scalar));
+        let mut s = screen();
+        let w = write(&mut s, 'e', GraphicProfile::Ember);
+        input.observe_written(scope(), &s, &w).unwrap();
+        let p = extension(&mut input, &s, '\u{301}');
+        assert!(matches!(input.admit(scope(), &s, 'A'), Admission::Scalar));
+        assert_eq!(
+            input.commit_unchanged(scope(), &mut s, &p),
+            Err(AdmissionError::StaleAnchor)
+        );
+    }
+    #[test]
+    fn stale_geometry_row_identity_cursor_and_cell_edits_fail_closed() {
+        for change in 0..8 {
+            let mut s = screen();
+            let mut input = NativeGraphemeInput::default();
+            let w = write(&mut s, 'e', GraphicProfile::Ember);
+            input.observe_written(scope(), &s, &w).unwrap();
+            match change {
+                0 => s.cursor_col = 3,
+                1 => s.use_alt_buffer = true,
+                2 => s.grid.row_ids_mut()[0] = RawRowId::allocate_process_unique(),
+                3 => s.grid.get_mut(0, 0).character = 'x',
+                4 => s.grid.resize(2, 31, TerminalCell::default()),
+                5 => s.pending_wrap = true,
+                6 => s.grid.row_wrapped[0] = true,
+                _ => s.insert_mode = true,
+            }
+            assert!(matches!(
+                input.admit(scope(), &s, '\u{301}'),
+                Admission::Rejected(AdmissionError::StaleAnchor)
+            ));
+        }
+    }
+    #[test]
+    fn budget_rejection_is_bounded_and_does_not_write_a_new_scalar() {
+        let mut s = screen();
+        let mut input = NativeGraphemeInput::default();
+        let w = write(&mut s, 'e', GraphicProfile::Ember);
+        input.observe_written(scope(), &s, &w).unwrap();
+        for _ in 0..31 {
+            let p = extension(&mut input, &s, '\u{301}');
+            input.commit_unchanged(scope(), &mut s, &p).unwrap();
+        }
+        let before = s.grid.cluster_text(0, 0).unwrap().to_string();
+        assert_eq!(before.len(), 63);
+        assert!(matches!(
+            input.admit(scope(), &s, '\u{301}'),
+            Admission::Rejected(AdmissionError::ClusterBudget)
+        ));
+        assert_eq!(s.grid.cluster_text(0, 0), Some(before.as_str()));
+        assert_eq!(s.cursor_col, 1);
+    }
+    #[test]
+    fn untracked_or_non_head_writes_are_not_anchors_and_growth_is_not_guessed() {
+        let mut s = ScreenState::new(2, 32);
+        let mut input = NativeGraphemeInput::default();
+        let w = write(&mut s, 'e', GraphicProfile::Ember);
+        assert_eq!(
+            input.observe_written(scope(), &s, &w),
+            Err(AdmissionError::InvalidWrite)
+        );
+        let mut s = screen();
+        let w = write(&mut s, '⌚', GraphicProfile::Ember);
+        input.observe_written(scope(), &s, &w).unwrap();
+        let p = extension(&mut input, &s, '\u{fe0e}');
+        assert_eq!(p.width_change(), WidthChange::Contract);
+        assert_eq!(p.width(), 1);
+        assert_eq!(
+            input.commit_unchanged(scope(), &mut s, &p),
+            Err(AdmissionError::PlacementRequired)
+        );
+    }
+
+    #[test]
+    fn native_legacy_archive_and_scalar_copy_remain_activation_blockers() {
+        let mut s = screen();
+        let mut input = NativeGraphemeInput::default();
+        let w = write(&mut s, 'e', GraphicProfile::Ember);
+        input.observe_written(scope(), &s, &w).unwrap();
+        let p = extension(&mut input, &s, '\u{301}');
+        input.commit_unchanged(scope(), &mut s, &p).unwrap();
+        assert_eq!(s.grid.cluster_text(0, 0), Some("e\u{301}"));
+        let native = s.grid.archive_frost_legacy_row(0);
+        assert!(
+            native.row_annotations().is_none(),
+            "native archive does not yet transfer rich sidecars"
+        );
+        let scalar = crate::ScrollbackLine::compress(&s.grid[0], false);
+        assert!(scalar.row_annotations().is_none());
+        assert_eq!(
+            scalar.decompress()[0].character,
+            'e',
+            "scalar consumers cannot copy original accent bytes"
+        );
+        let hosted = s.grid.archive_row(0, false, &mut vec![]);
+        assert_eq!(hosted.row_annotations().unwrap().text(0), Some("e\u{301}"));
+    }
+    #[test]
+    fn proposals_are_bound_to_the_actual_physical_head() {
+        let mut a = screen();
+        let mut left = NativeGraphemeInput::default();
+        let mut right = NativeGraphemeInput::default();
+        let w = write(&mut a, 'e', GraphicProfile::Ember);
+        left.observe_written(scope(), &a, &w).unwrap();
+        let p = extension(&mut left, &a, '\u{301}');
+        let w = write(&mut a, 'A', GraphicProfile::Ember);
+        right.observe_written(scope(), &a, &w).unwrap();
+        assert_eq!(
+            right.commit_unchanged(scope(), &mut a, &p),
+            Err(AdmissionError::StaleAnchor)
+        );
+    }
+
+    #[test]
+    fn row_budget_rejects_without_partial_annotation_or_cursor_changes() {
+        let mut s = ScreenState::with_grids(
+            TerminalGrid::with_row_ids(2, 64, RawRowId::allocate_process_unique),
+            TerminalGrid::with_row_ids(2, 64, RawRowId::allocate_process_unique),
+        );
+        let text = format!("é{}", "\u{301}".repeat(31));
+        assert_eq!(text.len(), 64);
+        for col in 0..48 {
+            s.grid.get_mut(0, col).character = 'é';
+            s.grid.set_cluster_text(0, col, &text).unwrap();
+        }
+        s.cursor_col = 48;
+        let w = write(&mut s, 'e', GraphicProfile::Ember);
+        let mut input = NativeGraphemeInput::default();
+        input.observe_written(scope(), &s, &w).unwrap();
+        let before = s.grid.row_annotations(0).unwrap().clone();
+        let cells = s.grid[0].to_vec();
+        let cursor = s.cursor_col;
+        let p = extension(&mut input, &s, '\u{301}');
+        assert_eq!(
+            input.commit_unchanged(scope(), &mut s, &p),
+            Err(AdmissionError::AnnotationBudget)
+        );
+        assert!(Arc::ptr_eq(&before, s.grid.row_annotations(0).unwrap()));
+        assert_eq!(s.grid[0], cells[..]);
+        assert_eq!(s.cursor_col, cursor);
+    }
+    #[test]
+    fn exhausted_generation_never_reuses_an_old_plan_token() {
+        let mut s = screen();
+        let w = write(&mut s, 'e', GraphicProfile::Ember);
+        let mut input = NativeGraphemeInput {
+            generation: u64::MAX - 1,
+            ..NativeGraphemeInput::default()
+        };
+        assert_eq!(
+            input.observe_written(scope(), &s, &w),
+            Err(AdmissionError::Exhausted)
+        );
+        assert!(matches!(input.admit(scope(), &s, 'A'), Admission::Scalar));
+    }
+
+    #[test]
+    fn preflight_uses_hosted_reversible_presentation_classification() {
+        let mut input = NativeGraphemeInput::default();
+        for (ch, width, expected) in [
+            ('✈', 1, true),
+            ('🇨', 1, true),
+            ('⌚', 2, true),
+            ('1', 1, true),
+            ('e', 1, false),
+            ('A', 1, false),
+            ('e', 0, false),
+        ] {
+            assert_eq!(input.presentation_can_change(ch, width), expected);
+        }
+    }
+
+    #[test]
+    fn noncanonical_physical_width_is_not_a_rich_anchor() {
+        let mut s = screen();
+        let mut op = GraphicWrite::new(GraphicProfile::Ember, &s, 'A', true, false, |_| 2);
+        let mut mutation = None;
+        while let Some(step) = op.step(&mut s) {
+            if let GraphicStep::Written {
+                mutation: written, ..
+            } = step
+            {
+                mutation = Some(written);
+            }
+        }
+        assert_eq!(
+            NativeGraphemeInput::default().observe_written(scope(), &s, &mutation.unwrap()),
+            Err(AdmissionError::InvalidWrite)
+        );
+    }
+    struct Legacy {
+        vt: NativeTerminal,
+        writes: usize,
+    }
+    impl NativeTerminalHost for Legacy {
+        fn native_terminal(&mut self) -> &mut NativeTerminal {
+            &mut self.vt
+        }
+        fn native_effect(&mut self, e: NativeEffect<'_>) {
+            if matches!(e, NativeEffect::Graphic(GraphicStep::Written { .. })) {
+                self.writes += 1;
+            }
+        }
+    }
+    #[test]
+    fn uni002_reproduces_legacy_gap_across_whole_scalar_and_byte_feeds() {
+        for profile in [NativeProfile::Ember, NativeProfile::FrostLegacy] {
+            for (name, text, width) in FIXTURES {
+                let mut results = vec![];
+                let mut placement_flags = vec![];
+                for partition in 0..3 {
+                    let mut legacy = Legacy {
+                        vt: NativeTerminal::adopt(
+                            profile,
+                            screen(),
+                            ProtocolState::default(),
+                            Parser::with_bounded_profile(
+                                ParserLimits {
+                                    pending_bytes: 4096,
+                                    kitty_recovery_bytes: 1024,
+                                },
+                                match profile {
+                                    NativeProfile::Ember => ParserProfile::EmberV1,
+                                    NativeProfile::FrostLegacy => ParserProfile::FrostLegacyV1,
+                                },
+                            )
+                            .unwrap(),
+                        ),
+                        writes: 0,
+                    };
+                    let chunks: Vec<&[u8]> = match partition {
+                        0 => vec![text.as_bytes()],
+                        1 => text
+                            .char_indices()
+                            .map(|(i, c)| &text.as_bytes()[i..i + c.len_utf8()])
+                            .collect(),
+                        _ => text.as_bytes().chunks(1).collect(),
+                    };
+                    let mut prototype = screen();
+                    let mut rich = NativeGraphemeInput::default();
+                    let mut placement = None;
+                    for bytes in chunks {
+                        legacy.vt.parser.begin_feed();
+                        let mut at = 0;
+                        while at < bytes.len() {
+                            let step = legacy.vt.parser.next(&bytes[at..]);
+                            assert!(step.consumed > 0);
+                            at += step.consumed;
+                            let chars: Vec<char> = match step.event {
+                                Some(Event::Print(c)) => vec![c],
+                                Some(Event::Ascii(s)) => {
+                                    s.iter().copied().map(char::from).collect()
+                                }
+                                None | Some(Event::Boundary) => vec![],
+                                other => panic!("unexpected fixture event {other:?}"),
+                            };
+                            for ch in chars {
+                                let op = GraphicWrite::new(
+                                    match profile {
+                                        NativeProfile::Ember => GraphicProfile::Ember,
+                                        NativeProfile::FrostLegacy => GraphicProfile::FrostLegacy,
+                                    },
+                                    &legacy.vt.screen,
+                                    ch,
+                                    true,
+                                    false,
+                                    |c| c.width().unwrap_or(0),
+                                );
+                                NativeTerminal::graphic(&mut legacy, op);
+                                match rich.admit(scope(), &prototype, ch) {
+                                    Admission::Scalar => {
+                                        let written = write(
+                                            &mut prototype,
+                                            ch,
+                                            match profile {
+                                                NativeProfile::Ember => GraphicProfile::Ember,
+                                                NativeProfile::FrostLegacy => {
+                                                    GraphicProfile::FrostLegacy
+                                                }
+                                            },
+                                        );
+                                        rich.observe_written(scope(), &prototype, &written)
+                                            .unwrap();
+                                    }
+                                    Admission::Extension(plan)
+                                        if plan.width_change() == WidthChange::Unchanged =>
+                                    {
+                                        rich.commit_unchanged(scope(), &mut prototype, &plan)
+                                            .unwrap();
+                                    }
+                                    Admission::Extension(plan) => {
+                                        assert_eq!(
+                                            rich.commit_unchanged(scope(), &mut prototype, &plan),
+                                            Err(AdmissionError::PlacementRequired)
+                                        );
+                                        placement = Some((plan.text().to_string(), plan.width()));
+                                    }
+                                    other => panic!("fixture admission rejected {other:?}"),
+                                }
+                            }
+                        }
+                    }
+                    placement_flags.push(placement.is_some());
+                    if let Some(plan) = placement {
+                        assert_eq!(plan, (text.to_string(), width));
+                        assert_eq!(prototype.cursor_col, 1);
+                    } else {
+                        assert_eq!(prototype.grid.cluster_text(0, 0), Some(text));
+                        assert_eq!(prototype.cursor_col, width);
+                    }
+                    let copy: String = legacy.vt.screen.grid[0]
+                        .iter()
+                        .filter(|c| !c.flags.wide_continuation())
+                        .map(|c| c.character)
+                        .collect::<String>()
+                        .trim_end()
+                        .to_string();
+                    results.push((copy, legacy.vt.screen.cursor_col));
+                }
+                assert!(results.windows(2).all(|p| p[0] == p[1]));
+                let expected = match name {
+                    "combining" => ("é", 1),
+                    "zwj" => ("👩💻", 4),
+                    "skin-tone" => ("👍🏽", 4),
+                    "flag" => ("🇨🇳", 2),
+                    "modified-zwj" => ("👩🏽💻", 6),
+                    _ => ("✈", 1),
+                };
+                assert_eq!(
+                    results[0],
+                    (expected.0.to_string(), expected.1),
+                    "{profile:?} {name}"
+                );
+                let mut hosted = crate::terminal::Terminal::new(2, 32).unwrap();
+                hosted.enable_grapheme_clusters();
+                hosted.feed(text.as_bytes()).unwrap();
+                let frame = hosted.frame().unwrap();
+                assert_eq!(frame.cursor().col, width);
+                assert_eq!(frame.cluster_text(0, 0), Some(text));
+                assert!(placement_flags.windows(2).all(|p| p[0] == p[1]));
+                let native_heads = results[0].0.chars().count();
+                if name == "flag" {
+                    assert_eq!(native_heads, 2);
+                    assert!(frame.rows()[0].cells[0].flags.wide());
+                    assert!(frame.rows()[0].cells[1].flags.wide_continuation());
+                }
+
+                let hex =
+                    |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+                println!("JTERM_NATIVE_GRAPHEME_GAP profile={profile:?} corpus={name} original_hex={} legacy_copy_hex={} legacy_columns={} hosted_columns={} legacy_scalar_heads={native_heads} partitions=3 rich_needs_placement={}",hex(text.as_bytes()),hex(results[0].0.as_bytes()),results[0].1,frame.cursor().col,placement_flags[0]);
+            }
+        }
+    }
+}

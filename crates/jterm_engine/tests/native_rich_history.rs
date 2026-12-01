@@ -1,0 +1,432 @@
+//! Explicit Ember rich route only. No production frontend opts in here.
+use jterm_engine::{
+    csi_transaction::CsiTransactionEffect,
+    ember_csi::{EmberCsiEffect, EmberCsiHost},
+    graphic_write::GraphicStep,
+    native_graphemes::{NativeGraphemeInput, WidthChange, WriteOutcome},
+    native_rich_text::{CopyError, NativeRichRow},
+    native_terminal::{NativeEffect, NativeProfile, NativeTerminal, NativeTerminalHost},
+    parser::{Event, Parser, ParserLimits, ParserProfile},
+    protocol_state::ProtocolState,
+    retained_history::{HistoryBudget, RetainedHistory, RetainedRow},
+    screen::{RowMutation, ScreenState, VerticalMotion},
+    RawRowId, ScrollbackLine, TerminalGrid,
+};
+use std::{num::NonZeroU64, sync::Arc};
+use unicode_width::UnicodeWidthChar;
+fn scope() -> NonZeroU64 {
+    NonZeroU64::new(1).unwrap()
+}
+struct Host {
+    vt: NativeTerminal,
+    next: u64,
+    history: RetainedHistory<ScrollbackLine>,
+    row_limit: usize,
+    retired: Vec<RawRowId>,
+    rejected: usize,
+    mutations: Vec<RowMutation>,
+}
+impl Host {
+    fn new(cols: usize, limit: usize, budget: Arc<HistoryBudget>) -> Self {
+        let screen = ScreenState::with_grids(
+            TerminalGrid::with_row_ids(2, cols, RawRowId::allocate_process_unique),
+            TerminalGrid::with_row_ids(2, cols, RawRowId::allocate_process_unique),
+        );
+        let mut protocol = ProtocolState::default();
+        protocol.modes_mut().insert(7);
+        Self {
+            vt: NativeTerminal::adopt(
+                NativeProfile::Ember,
+                screen,
+                protocol,
+                Parser::with_bounded_profile(
+                    ParserLimits {
+                        pending_bytes: 4096,
+                        kitty_recovery_bytes: 1024,
+                    },
+                    ParserProfile::EmberV1,
+                )
+                .unwrap(),
+            ),
+            next: 1,
+            history: RetainedHistory::with_process_budget(4096, budget),
+            row_limit: limit,
+            retired: vec![],
+            rejected: 0,
+            mutations: vec![],
+        }
+    }
+    fn vertical(&mut self, motion: VerticalMotion) {
+        let changed =
+            self.vt
+                .screen
+                .vertical_motion(motion, true, RawRowId::allocate_process_unique);
+        if let Some(region) = changed.region {
+            for removed in region.removed {
+                if let Some(row) = removed.captured {
+                    assert_eq!(row.raw_row_id(), removed.row_id);
+                    if !self.history.retain_latest(row, self.row_limit, |old| {
+                        self.retired.push(old.raw_row_id())
+                    }) {
+                        self.rejected += 1;
+                        self.retired.push(removed.row_id);
+                    }
+                }
+            }
+        }
+    }
+    fn controls(&mut self, input: &mut NativeGraphemeInput, bytes: &[u8]) {
+        input.invalidate();
+        NativeTerminal::feed_ember(self, bytes, None);
+    }
+    fn text(&mut self, input: &mut NativeGraphemeInput, text: &str, partition: usize) {
+        let chunks: Vec<&[u8]> = match partition {
+            0 => vec![text.as_bytes()],
+            1 => text
+                .char_indices()
+                .map(|(i, c)| &text.as_bytes()[i..i + c.len_utf8()])
+                .collect(),
+            _ => text.as_bytes().chunks(1).collect(),
+        };
+        for chunk in chunks {
+            NativeTerminal::drive(
+                self,
+                chunk,
+                |h| &mut h.vt,
+                |h, step| {
+                    if let Some(event) = step.event {
+                        match event {
+                            Event::Print(ch) => assert!(!matches!(
+                                NativeTerminal::write_ember_grapheme(h, input, scope(), ch)
+                                    .unwrap(),
+                                WriteOutcome::NeedsPlacement(_)
+                            )),
+                            Event::Ascii(bytes) => {
+                                for &ch in bytes {
+                                    assert!(matches!(
+                                        NativeTerminal::write_ember_grapheme(
+                                            h,
+                                            input,
+                                            scope(),
+                                            char::from(ch)
+                                        )
+                                        .unwrap(),
+                                        WriteOutcome::Scalar
+                                    ));
+                                }
+                            }
+                            other => panic!("literal fixture event {other:?}"),
+                        }
+                    }
+                    Ok::<_, std::convert::Infallible>(())
+                },
+            )
+            .unwrap();
+        }
+    }
+    fn copy_id(
+        &self,
+        id: RawRowId,
+        columns: std::ops::Range<usize>,
+        bytes: usize,
+    ) -> Option<Result<String, CopyError>> {
+        let row = self.history.iter().find(|row| row.raw_row_id() == id)?;
+        Some(
+            NativeRichRow::retained(row, 1024)
+                .unwrap()
+                .copy_columns(columns, bytes),
+        )
+    }
+}
+impl NativeTerminalHost for Host {
+    fn native_terminal(&mut self) -> &mut NativeTerminal {
+        &mut self.vt
+    }
+    fn native_effect(&mut self, e: NativeEffect<'_>) {
+        match e {
+            NativeEffect::Graphic(GraphicStep::Wrap) => self.vertical(VerticalMotion::Wrap),
+            NativeEffect::Vertical(motion) => self.vertical(motion),
+            NativeEffect::Graphic(
+                GraphicStep::Written { mutation, .. } | GraphicStep::Composed(mutation),
+            ) => self.mutations.push(mutation),
+            _ => {}
+        }
+    }
+}
+impl EmberCsiHost for Host {
+    fn csi_state(&mut self) -> (&mut ScreenState, &mut ProtocolState, &mut u64) {
+        (&mut self.vt.screen, &mut self.vt.protocol, &mut self.next)
+    }
+    fn csi_effect(&mut self, e: EmberCsiEffect<'_>) {
+        if matches!(
+            e,
+            EmberCsiEffect::Transaction(CsiTransactionEffect::EraseSavedLines)
+        ) {
+            self.retired
+                .extend(self.history.iter().map(ScrollbackLine::raw_row_id));
+            self.history.clear();
+        }
+    }
+    fn focused(&self) -> bool {
+        true
+    }
+    fn allow_alt_archive(&self) -> bool {
+        false
+    }
+    fn color_scheme_report(&self) -> u8 {
+        1
+    }
+    fn graphic_width(ch: char) -> usize {
+        ch.width().unwrap_or(0)
+    }
+    fn allocate_row_id(_: &mut u64) -> RawRowId {
+        RawRowId::allocate_process_unique()
+    }
+}
+#[test]
+fn original_bytes_survive_native_write_scroll_archive_and_physical_copy() {
+    for partition in 0..3 {
+        let budget = Arc::new(HistoryBudget::new(8192));
+        let mut h = Host::new(4, 4, budget.clone());
+        let mut input = NativeGraphemeInput::default();
+        let original = "Ae\u{301}👩\u{200d}💻";
+        h.text(&mut input, original, partition);
+        let id = h.vt.screen.grid.row_id(0);
+        assert_eq!(
+            h.mutations
+                .iter()
+                .map(|m| m.printed.clone().unwrap())
+                .collect::<Vec<_>>(),
+            vec![0..1, 1..2, 1..2, 2..4, 2..4, 2..4],
+            "host receives every scalar/extension ownership footprint in order"
+        );
+        assert!(h.mutations.iter().all(|m| m.row_id == id));
+        assert_eq!(h.vt.screen.cursor_col, 2);
+        assert!(h.vt.screen.pending_wrap);
+        let live = NativeRichRow::live(&h.vt.screen.grid, 0, 4).unwrap();
+        assert_eq!(live.copy_columns(0..4, original.len()).unwrap(), original);
+        assert_eq!(live.copy_columns(2..3, 64).unwrap(), "👩\u{200d}💻");
+        assert_eq!(live.copy_columns(3..4, 64).unwrap(), "");
+        h.controls(&mut input, b"\r\n");
+        h.text(&mut input, "👍🏽B", partition);
+        h.controls(&mut input, b"\r\n");
+        assert_eq!(h.copy_id(id, 0..4, 64).unwrap().unwrap(), original);
+        let row = &h.history[0];
+        let stored = NativeRichRow::retained(row, 4).unwrap();
+        assert_eq!(stored.row_id(), id);
+        assert_eq!(stored.columns(), 4);
+        assert!(!stored.wrapped());
+        assert_eq!(stored.copy_columns(2..4, 64).unwrap(), "👩\u{200d}💻");
+        assert_eq!(stored.copy_columns(3..4, 0).unwrap(), "");
+        assert_eq!(
+            stored.copy_columns(0..4, original.len() - 1),
+            Err(CopyError::ByteBudget)
+        );
+        assert_eq!(
+            stored.copy_columns(std::ops::Range { start: 3, end: 1 }, 64),
+            Err(CopyError::InvalidRange)
+        );
+        assert!(matches!(
+            NativeRichRow::retained(row, 3),
+            Err(CopyError::ColumnBudget)
+        ));
+        assert_eq!(
+            NativeRichRow::live(&h.vt.screen.grid, 0, 4)
+                .unwrap()
+                .copy_columns(0..3, 64)
+                .unwrap(),
+            "👍🏽B"
+        );
+        let scalar = ScrollbackLine::compress(&row.decompress(), row.is_wrapped);
+        assert!(
+            RetainedRow::retained_bytes(row)
+                > RetainedRow::retained_bytes(&scalar) + original.len()
+        );
+        assert_eq!(budget.usage().retained_bytes, h.history.retained_bytes());
+        input.invalidate();
+        h.vt.screen
+            .resize_geometry(2, 2, 0, RawRowId::allocate_process_unique)
+            .unwrap();
+        assert_eq!(
+            h.copy_id(id, 0..4, 64).unwrap().unwrap(),
+            original,
+            "retained columns remain original after live resize"
+        );
+        let retained_before = budget.usage().retained_bytes;
+        let copied = h.copy_id(id, 0..4, 64).unwrap().unwrap();
+        h.controls(&mut input, b"\x1b[3J");
+        assert!(h.history.is_empty());
+        assert!(h.retired.contains(&id));
+        assert!(h.copy_id(id, 0..4, 64).is_none());
+        assert_eq!(budget.usage().retained_bytes, 0);
+        let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        println!("JTERM_NATIVE_RICH_HISTORY partition={partition} original_hex={} copied_hex={} archive_columns=4 retained_before={retained_before} retained_after={} retired=true",hex(original.as_bytes()),hex(copied.as_bytes()),budget.usage().retained_bytes);
+    }
+}
+#[test]
+fn autowrap_carries_annotations_and_eviction_retires_the_original_row() {
+    let budget = Arc::new(HistoryBudget::new(8192));
+    let mut h = Host::new(3, 1, budget.clone());
+    let mut input = NativeGraphemeInput::default();
+    h.text(&mut input, "e\u{301}AB", 2);
+    let id = h.vt.screen.grid.row_id(0);
+    h.text(&mut input, "👩\u{200d}💻XY", 2);
+    assert_eq!(h.history.len(), 1);
+    assert_eq!(h.copy_id(id, 0..3, 64).unwrap().unwrap(), "e\u{301}AB");
+    assert!(NativeRichRow::retained(&h.history[0], 3).unwrap().wrapped());
+    h.controls(&mut input, b"\r\n");
+    h.text(&mut input, "Z", 0);
+    h.controls(&mut input, b"\r\n");
+    assert_eq!(h.history.len(), 1);
+    assert!(h.retired.contains(&id));
+    assert!(h.copy_id(id, 0..3, 64).is_none());
+    assert_eq!(budget.usage().retained_bytes, h.history.retained_bytes());
+    drop(h);
+    assert_eq!(budget.usage().retained_bytes, 0);
+}
+#[test]
+fn history_budget_refusal_and_live_erase_do_not_leak_cluster_bytes() {
+    let budget = Arc::new(HistoryBudget::new(1));
+    let mut h = Host::new(4, 4, budget.clone());
+    let mut input = NativeGraphemeInput::default();
+    h.text(&mut input, "e\u{301}", 0);
+    let rejected_id = h.vt.screen.grid.row_id(0);
+    h.controls(&mut input, b"\r\n\r\n");
+    assert_eq!(h.rejected, 1);
+    assert!(h.retired.contains(&rejected_id));
+    assert!(h.copy_id(rejected_id, 0..1, 8).is_none());
+    assert!(h.history.is_empty());
+    assert_eq!(budget.usage().retained_bytes, 0);
+    h.text(&mut input, "e\u{301}", 0);
+    assert_eq!(
+        NativeRichRow::live(&h.vt.screen.grid, 1, 4)
+            .unwrap()
+            .copy_columns(0..1, 8)
+            .unwrap(),
+        "e\u{301}"
+    );
+    h.controls(&mut input, b"\rX");
+    assert_eq!(
+        NativeRichRow::live(&h.vt.screen.grid, 1, 4)
+            .unwrap()
+            .copy_columns(0..1, 16)
+            .unwrap(),
+        "X"
+    );
+    h.controls(&mut input, b"\r");
+    h.text(&mut input, "e\u{301}", 2);
+    h.controls(&mut input, b"\r\x1b[2K");
+    assert!(!NativeRichRow::live(&h.vt.screen.grid, 1, 4)
+        .unwrap()
+        .copy_columns(0..4, 16)
+        .unwrap()
+        .contains('\u{301}'));
+}
+#[test]
+fn width_changes_remain_explicit_and_ordinary_ember_stays_scalar_nfc() {
+    let budget = Arc::new(HistoryBudget::new(8192));
+    let mut h = Host::new(4, 4, budget);
+    let mut input = NativeGraphemeInput::default();
+    h.vt.screen.grid.get_mut(0, 1).character = 'Z';
+    assert!(matches!(
+        NativeTerminal::write_ember_grapheme(&mut h, &mut input, scope(), '✈').unwrap(),
+        WriteOutcome::Scalar
+    ));
+    let result =
+        NativeTerminal::write_ember_grapheme(&mut h, &mut input, scope(), '\u{fe0f}').unwrap();
+    assert!(
+        matches!(result,WriteOutcome::NeedsPlacement(ref p) if p.text()=="✈\u{fe0f}" && p.width_change()==WidthChange::Grow)
+    );
+    assert_eq!(h.vt.screen.cursor_col, 1);
+    input.invalidate();
+    h.controls(&mut input, b"\re\xcc\x81");
+    assert_eq!(
+        NativeRichRow::live(&h.vt.screen.grid, 0, 4)
+            .unwrap()
+            .copy_columns(0..1, 8)
+            .unwrap(),
+        "é"
+    );
+}
+
+#[test]
+fn opt_in_write_consumes_single_shift_once_and_keeps_scalar_rep_source() {
+    let budget = Arc::new(HistoryBudget::new(8192));
+    let mut h = Host::new(8, 4, budget);
+    let mut input = NativeGraphemeInput::default();
+    h.controls(&mut input, b"\x1b*0\x1bN");
+    assert!(matches!(
+        NativeTerminal::write_ember_grapheme(&mut h, &mut input, scope(), 'q').unwrap(),
+        WriteOutcome::Scalar
+    ));
+    assert!(matches!(
+        NativeTerminal::write_ember_grapheme(&mut h, &mut input, scope(), 'q').unwrap(),
+        WriteOutcome::Scalar
+    ));
+    assert_eq!(
+        NativeRichRow::live(&h.vt.screen.grid, 0, 8)
+            .unwrap()
+            .copy_columns(0..2, 16)
+            .unwrap(),
+        "─q"
+    );
+    assert_eq!(h.vt.screen.last_printed_char, Some('q'));
+}
+
+#[test]
+fn explicit_rich_reader_does_not_silently_upgrade_frost_legacy_archive() {
+    let budget = Arc::new(HistoryBudget::new(8192));
+    let mut h = Host::new(8, 4, budget);
+    let mut input = NativeGraphemeInput::default();
+    h.text(&mut input, "e\u{301}", 2);
+    let legacy = h.vt.screen.archive_frost_legacy_row(0);
+    assert_eq!(
+        NativeRichRow::retained(&legacy, 8)
+            .unwrap()
+            .copy_columns(0..1, 16)
+            .unwrap(),
+        "e"
+    );
+    assert_eq!(
+        NativeRichRow::live(&h.vt.screen.grid, 0, 8)
+            .unwrap()
+            .copy_columns(0..1, 16)
+            .unwrap(),
+        "e\u{301}"
+    );
+}
+
+#[test]
+fn blank_neighbor_growth_preserves_pending_wrap_and_single_archive() {
+    for cluster in ["🇨🇳", "✈\u{fe0f}"] {
+        for partition in 0..3 {
+            let budget = Arc::new(HistoryBudget::new(8192));
+            let mut h = Host::new(4, 4, budget);
+            let mut input = NativeGraphemeInput::default();
+            let original = format!("AB{cluster}");
+            h.text(&mut input, &original, partition);
+            assert!(h.vt.screen.pending_wrap);
+            assert_eq!(h.vt.screen.cursor_col, 2);
+            assert_eq!(
+                NativeRichRow::live(&h.vt.screen.grid, 0, 4)
+                    .unwrap()
+                    .copy_columns(0..4, 64)
+                    .unwrap(),
+                original
+            );
+            h.text(&mut input, "X", partition);
+            assert!(h.history.is_empty());
+            assert_eq!(h.vt.screen.cursor_row, 1);
+            assert_eq!(h.vt.screen.cursor_col, 1);
+            h.controls(&mut input, b"\r\n");
+            assert_eq!(h.history.len(), 1);
+            assert_eq!(
+                NativeRichRow::retained(&h.history[0], 4)
+                    .unwrap()
+                    .copy_columns(0..4, 64)
+                    .unwrap(),
+                original
+            );
+        }
+    }
+}
