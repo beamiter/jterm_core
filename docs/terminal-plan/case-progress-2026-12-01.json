@@ -174,15 +174,16 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Engine wide grapheme and reversible continuation tests. Exact Ember a7323c24 passed six opt-in native scenarios each on Glow and WGPU covering VS16 growth at the final column and bottom margin, preserving old cell text and retained history. Optional Ember 22890b99 contracted VS15 to one cell in all six CPR and geometry scenarios per renderer. Exact optional Ember 1644e1c9 matched six more no-wrap blank-left and adjacent-cell vectors. On the witnessed contraction fixture, 1644e1c9 copied neither the head nor restored combining tail in six one-cell drag attempts for each. Optional candidate dd5a46e passed all six geometry, CPR, head, tail and combined copy cases on Glow and in both witnessed WGPU runs. Mainline Ember 6840186 passed four focused selection tests. Exact optimized Ember 4b2ccf1 on shared core 0ba3707d repeated all six witnessed contraction, CPR, geometry and copy controls on both Glow and WGPU.",
-      "remaining": "Complete variable-width continuation across the remaining no-wrap geometries, alternate-screen and other product paths.",
+      "observed": "Engine wide grapheme and reversible continuation tests. Exact Ember a7323c24 passed six opt-in native scenarios each on Glow and WGPU covering VS16 growth at the final column and bottom margin, preserving old cell text and retained history. Optional Ember 22890b99 contracted VS15 to one cell in all six CPR and geometry scenarios per renderer. Exact optional Ember 1644e1c9 matched six more no-wrap blank-left and adjacent-cell vectors. On the witnessed contraction fixture, 1644e1c9 copied neither the head nor restored combining tail in six one-cell drag attempts for each. Optional candidate dd5a46e passed all six geometry, CPR, head, tail and combined copy cases on Glow and in both witnessed WGPU runs. Mainline Ember 6840186 passed four focused selection tests. Exact optimized Ember 4b2ccf1 on shared core 0ba3707d repeated all six witnessed contraction, CPR, geometry and copy controls on both Glow and WGPU. Core 4989defc combines the explicit Frost in-row growth API with the unified kernel. At Rust 1.86, 532 engine, 12 Frost rich and 26 rich-history tests passed. Frost still refuses a written blank, occupied neighbor and unsupported geometry, while Ember keeps its separate metadata-guarded growth behavior.",
+      "remaining": "Wire Frost’s explicit in-row growth option through the native product and verify placement, reflow and copy. Complete the other no-wrap, alternate-screen and product paths.",
       "receipts": [
         "evidence/jtc-uni-003-ember-glow-margin-opt-in-l2-receipt.json",
         "evidence/jtc-uni-003-ember-wgpu-margin-opt-in-l2-receipt.json",
         "evidence/jtc-uni-003-ember-glow-single-cell-drag-l2-receipt.json",
         "evidence/jtc-uni-003-ember-wgpu-single-cell-drag-l2-receipt.json",
         "evidence/jtc-uni-003-ember-common-core-0ba3707d-glow-l2-receipt.json",
-        "evidence/jtc-uni-003-ember-common-core-0ba3707d-wgpu-l2-receipt.json"
+        "evidence/jtc-uni-003-ember-common-core-0ba3707d-wgpu-l2-receipt.json",
+        "evidence/jtc-uni-003-frost-unified-core-in-row-growth-l0-receipt.json"
       ]
     },
     {

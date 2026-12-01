@@ -2356,3 +2356,17 @@ matched their own baseline. The foreground PTY returned literal
 DSR and received zero search input. Both staged packages reproduced
 and passed the private lifecycle checks.
 [Exact native and package receipt](evidence/jtc-hist-004-ember-unified-42fff687-installed-limit-l2-receipt.json)
+
+## JTC-UNI-003 Frost in-row growth on the unified core
+
+Core `4989defc` composes the explicit Frost in-row growth API
+from `9bcd1c4` onto `0ba3707d`. The bridge between the two
+native policies preserves Frost's untouched-neighbor restriction
+and Ember's separate metadata guard. A newly added written-blank
+vector remains an explicit placement proposal.
+
+Rust 1.86 passed 532 engine tests, 12 Frost rich controls and 26
+rich-history controls. This commit is preserved as a separate
+local core candidate. App wiring, exact frontend repins and
+native placement coverage remain open.
+[Core-only receipt](evidence/jtc-uni-003-frost-unified-core-in-row-growth-l0-receipt.json)

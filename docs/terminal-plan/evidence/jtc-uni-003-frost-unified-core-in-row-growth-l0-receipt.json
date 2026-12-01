@@ -1,0 +1,45 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-UNI-003",
+  "execution_id": "JTC-UNI-003.frost.4989def.unified-in-row-core",
+  "level": "L0",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "4989defc389d0f64bfac797bb4acc556abd52bd6",
+    "lock_sha256": "a5e2bb3609e75ff05b4145c5b127b4ca38a99e5cd46cc165340804a6a3e372ec",
+    "harness_sha256": "880b2918b1b97218ba62b739882e2348593a744f5384bc7da0d52080fdb7fbba",
+    "binary_sha256": "26e7a87878c27cb9c5cf5edc494e8a089c6b0d227deeddf115b417cb258b3ad7"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "headless engine tests",
+    "renderer": "engine",
+    "font": "None",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "Explicit core Frost in-row growth API composed over the prior unified core. No application profile or native package inference."
+  },
+  "inputs": {
+    "glyph": "AIRPLANE plus VS16",
+    "boundaries": [
+      "untouched neighbor",
+      "authored blank",
+      "wide neighbor",
+      "margin",
+      "source reset"
+    ]
+  },
+  "command": "cargo +1.86.0 test --manifest-path crates/jterm_engine/Cargo.toml --locked --offline --lib --test native_frost_rich --test native_rich_history",
+  "expected": "Frost grows only into an untouched safe neighbor. Authored blanks and unavailable geometry stay explicit proposals. Stable-width Frost and the independent Ember width transition route preserve their original controls.",
+  "actual": "Rust 1.86 passed 532 engine unit tests, 12 native Frost controls and 26 native rich-history controls. The original merge compile failure is retained. The adapted growth path retains the original Frost blank-cell restriction and Ember metadata invalidation.",
+  "artifacts": [
+    {
+      "path": "evidence/p06-frost-in-row-width-unified-core-2026-12-01.tar.gz",
+      "sha256": "04e7e69c9e3520f11cc916d429f0107c8788c06349536a1a96b9722ed1d7344b"
+    }
+  ]
+}
