@@ -481,6 +481,16 @@ controlled visual witness to establish which response the frame contains.
 Each trace has an 8,192-event capacity and reports overflow. Discard a
 truncated capture when computing percentiles for a full requested cohort.
 
+On older GTK Wayland releases, a completed GDK timing value can be filled
+from the frame callback before the compositor receipt arrives. The raw
+trace labels that value `gdk_timestamp`. Use a separate private Wayland
+client trace and `wayland-presentation-evidence.py TRACE --surface ID` to
+retain compositor `presented` and `discarded` outcomes by surface commit.
+The helper preserves an unavailable clock ID as null. Verify the clock and
+controlled visual marker before pairing compositor timestamps with input.
+[GTK 4.14 frame callback](https://github.com/GNOME/gtk/blob/4.14.5/gdk/wayland/gdksurface-wayland.c)
+[GTK 4.14 presentation callback](https://github.com/GNOME/gtk/blob/4.14.5/gdk/wayland/gdkwaylandpresentationtime.c)
+
 GTK timing samples the output backlog after each runtime drive. The sample
 covers reader events and the unread suffix in the owner’s current chunk,
 with separate counts for drives blocked by reply reservations. It also

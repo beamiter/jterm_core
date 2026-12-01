@@ -3490,6 +3490,11 @@ mod transcript_tests {
             assert!(Instant::now() < deadline, "real PTY did not acknowledge input");
             tick();
         }
+        // Keep the actual surface live while the display backend returns
+        // feedback for the controlled PTY response.
+        for _ in 0..6 {
+            tick();
+        }
         window.close();
     }
 

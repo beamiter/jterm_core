@@ -247,7 +247,7 @@ impl RuntimeTiming {
         });
     }
 
-    fn presented(&self, timings: &gdk::FrameTimings, frame: PreparedFrame) {
+    fn complete_timing(&self, timings: &gdk::FrameTimings, frame: PreparedFrame) {
         let feedback = timings.presentation_time();
         let frame_time = timings.frame_time();
         if feedback == 0 || frame_time == 0 || feedback < frame_time {
@@ -265,7 +265,9 @@ impl RuntimeTiming {
                 }
             }
             samples.last_presented = Some((timings.frame_counter(), frame.stamp));
-            samples.record_frame(frame, Some(timings), Some(feedback), "presented");
+            // Older Wayland backends can complete timings from the frame
+            // callback before an actual presentation receipt arrives.
+            samples.record_frame(frame, Some(timings), Some(feedback), "gdk_timestamp");
         });
     }
 
@@ -395,7 +397,7 @@ impl PresentationTiming {
             if !timings.is_complete() {
                 return true;
             }
-            sink.presented(timings, *frame);
+            sink.complete_timing(timings, *frame);
             false
         });
     }

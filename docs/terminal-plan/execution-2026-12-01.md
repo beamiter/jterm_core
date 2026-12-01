@@ -707,6 +707,15 @@ check passed. The software result anchors the correlation method for the
 separate physical feedback gate.
 [Native trace and bounded-capture tests](evidence/e03-gtk-admission-frame-trace-2026-12-01.tar.gz)
 
+The private Sway Wayland client on Xvfb returned three actual compositor
+presentation receipts and one discard. These timestamps differed from the
+GDK timing values. GTK 4.14 can fill the latter before the presentation
+callback, so the opt-in trace records them as `gdk_timestamp`. The protocol
+extractor preserves pending feedback and the unavailable clock ID. Exact
+pairing of the visual input response, its window commit and its compositor
+receipt remains an E03 gate.
+[Wayland wire trace and decoded compositor receipts](evidence/e03-wayland-feedback-and-gdk-2026-12-01.tar.gz)
+
 ## Native Wayland paste under backpressure
 
 Exact Anvil and Forge each passed keyboard and toolbar Paste against a
