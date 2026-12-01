@@ -2985,3 +2985,18 @@ their data. Native cursor reports and both head and tail copy
 matched exact expectations. Two independently staged archives
 reproduced, and private upgrade and rollback preserved settings.
 [Installed optimized artifact and exact native bytes](evidence/jtc-uni-003-frost-reversible-native-l2-receipt.json)
+
+## Live pointer scale and legacy reporting
+
+Exact installed Aether `50dfe536` held a real native pointer
+through a private Wayland output scale change from 1 to 1.5.
+WebKit DPR moved from 1 to 2. The same real PTY retained its
+42×129 cell geometry and changed its physical backing from
+1548×1008 to 3096×2016. The old release added no mouse bytes.
+The next trusted press and release used the current pixel
+coordinates. An independent X11 run produced exactly the X10
+press wire, followed by the ordinary key and no motion or
+release report. The recorded controllable wire and five-product
+pointer and selection matrix close JTC-IN-004. Physical display
+latency measurement remains a separate experiment.
+[Exact live software DPI and X10 proof](evidence/jtc-in-004-aether-live-scale-and-legacy-wire-l2-receipt.json)

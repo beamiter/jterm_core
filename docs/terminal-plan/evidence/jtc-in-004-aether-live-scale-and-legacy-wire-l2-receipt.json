@@ -1,0 +1,53 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-004",
+  "execution_id": "JTC-IN-004.aether.50dfe536.native-scale-legacy",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "frontend": "aether",
+    "frontend_commit": "50dfe536327d33c139ca9aacdcfcf9190c0f7691",
+    "core_commit": "d918dcbea416f2df6d2c2c153a5d089ec0396039",
+    "lock_sha256": "812adcba93aba3090e7500d5749c5ebed1f4b55bf675e9c1143cda6b453757e7",
+    "harness_sha256": "b3507a95e96f4824c295eca9c5009b2e0b4c38d4aa4efdba0b12a44896f75d01",
+    "binary_sha256": "94dfc325dca2e5229d37f20f4f635f77e813f2cdd955d8e542d82c2958162886"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private software Wayland Sway and authenticated Xvfb X11",
+    "font": "Product defaults",
+    "scale": "Live software Sway1\u21921.5, WebKit DPR1\u21922; separate X11 scale1",
+    "renderer": "Native WebKitGTK Canvas"
+  },
+  "configuration": {
+    "scope": "Exact normalized installed Aether. Actual held pointer across software-output DPI, and X10 legacy press-only through separate private X11."
+  },
+  "inputs": {
+    "same_cell_geometry": [
+      42,
+      129
+    ],
+    "old_pixels": [
+      1548,
+      1008
+    ],
+    "new_pixels": [
+      3096,
+      2016
+    ],
+    "x10_press_hex": "1b5b4d202724",
+    "fresh_key_after_old_release": "z"
+  },
+  "command": "Execute archived scale-mouse.py under private dbus-run-session and legacy-mouse.py under authenticated private Xvfb and DBus.",
+  "expected": "A held pixel release is retired after the live pixel-only geometry transition. A fresh click uses the new physical backing. Explicit X10 sends only its press wire before later ordinary keyboard bytes.",
+  "actual": "The real foreground PTY retained grid 42\u00d7129 while its painted pixel dimensions doubled. The old release added no mouse bytes. Fresh trusted WebKit events wrote the new absolute pixel pair. Separate X11 reported exactly ESC[M then the expected three classic press fields and the physical key w, with no motion or release bytes.",
+  "artifacts": [
+    {
+      "path": "evidence/in004-aether-live-scale-and-legacy-wire-2026-12-02.tar.gz",
+      "sha256": "237f24cbf517f53cbc67bb0d50b885171745043213e1220c340dcd1cdb3d7f3f"
+    }
+  ]
+}
