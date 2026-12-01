@@ -1704,6 +1704,12 @@ source-stability and eviction proof cover the retained reading
 anchors. These results close JTC-HIST-002.
 [Five exact native resize matrices](evidence/hist002-five-native-resize-cycles-2026-12-01.tar.gz) [Native reading-anchor evidence](evidence/hist003-five-native-pty-reading-2026-12-01.tar.gz)
 
+Independent X11 sessions kept a single retained source offset through
+five consecutive width cycles per product. Anvil `c2f42321` moved
+between 106 and 79 columns. Forge `30cbeba1` moved between 105 and 77.
+Both kept the top history row through a height round trip and copied
+the original logical line after widening. [Anvil receipt](evidence/jtc-hist-002-anvil-repeated-anchor-x11-l2-receipt.json) [Forge receipt](evidence/jtc-hist-002-forge-repeated-anchor-x11-l2-receipt.json)
+
 ## GTK rectangular clipboard release
 
 Core master `c5440316` includes the exact app pin `c5b4fb63`. Anvil
@@ -1836,3 +1842,23 @@ PTY-reported and had no entry from the previous shell. Private
 authenticated task identity and approval replay remain open under
 JTC-RES-007.
 [Aether native metadata and positive shell control](evidence/res007-aether-native-metadata-isolation-2026-12-01.tar.gz)
+
+## Ember and Frost native tmux on X11
+
+Exact Ember `6d94e2ab` and Frost `199c64a5` each passed 31 comparisons
+using tmux 3.2a and Vim 9.2 through the native window. The test kept
+the outer and inner PTY wire captures independently. The outer
+`xterm-256color` reader verified Kitty negotiation and a modified key.
+The inner `tmux-256color` reader verified legacy modified-key bytes.
+Each lane received the Unicode paste with one bracket pair when
+enabled and the same payload with no framing when disabled. Native
+mouse press and release reached cell (6, 3) through both routes.
+
+The private frontend config enabled OSC 52 writes. `set-clipboard off`
+and `external` left the X11 clipboard sentinel and tmux buffer list
+intact. With `on`, the same input route wrote the expected host
+clipboard and tmux buffer. Native copy mode copied the exact selected
+line, including its newline. Native keys opened a split and drove Vim
+to save the exact UTF-8 file. After detach and reattach, tmux retained
+both panes, the original selected pane contents and the same raw input
+route. [Ember receipt](evidence/jtc-e2e-002-ember-native-tmux-x11-l3-receipt.json) [Frost receipt](evidence/jtc-e2e-002-frost-native-tmux-x11-l3-receipt.json)

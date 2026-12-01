@@ -211,7 +211,7 @@
         "L2"
       ],
       "completion": "complete",
-      "observed": "Engine history layout and reflow, Aether history-image reflow, Anvil and Forge native Wayland split reflow. Published Anvil and Forge passed native X11 round-trip resizing with top-row retention, exact logical copy, and stable position at 106→79 and 105→77 columns respectively. Five exact released frontends each passed two native primary and two alternate width cycles. Anvil and Forge preserved their primary right side through reflow and clipped the alternate side. Ember, Frost and Aether retained valid left markers and did not recreate clipped cells. Exact Aether also validated height reduction, saved prompt origin, cached history image reflow and persisted selection. The five-product anchor and explicit eviction observations are retained under JTC-HIST-003.",
+      "observed": "Engine history layout and reflow, Aether history-image reflow, Anvil and Forge native Wayland split reflow. Published Anvil and Forge passed native X11 round-trip resizing with top-row retention, exact logical copy, and stable position at 106→79 and 105→77 columns respectively. Independent runs completed five consecutive width cycles on the same retained source offset per GTK product. Five exact released frontends each passed two native primary and two alternate width cycles. Anvil and Forge preserved their primary right side through reflow and clipped the alternate side. Ember, Frost and Aether retained valid left markers and did not recreate clipped cells. Exact Aether also validated height reduction, saved prompt origin, cached history image reflow and persisted selection. The five-product anchor and explicit eviction observations are retained under JTC-HIST-003.",
       "receipts": [
         "evidence/jtc-hist-002-anvil-x11-history-l2-receipt.json",
         "evidence/jtc-hist-002-forge-x11-history-l2-receipt.json",
@@ -219,7 +219,9 @@
         "evidence/jtc-hist-002-forge-round-trip-native-l2-receipt.json",
         "evidence/jtc-hist-002-ember-round-trip-native-l2-receipt.json",
         "evidence/jtc-hist-002-frost-round-trip-native-l2-receipt.json",
-        "evidence/jtc-hist-002-aether-round-trip-native-l2-receipt.json"
+        "evidence/jtc-hist-002-aether-round-trip-native-l2-receipt.json",
+        "evidence/jtc-hist-002-anvil-repeated-anchor-x11-l2-receipt.json",
+        "evidence/jtc-hist-002-forge-repeated-anchor-x11-l2-receipt.json"
       ]
     },
     {
@@ -465,8 +467,12 @@
         "L3"
       ],
       "completion": "open",
-      "observed": "Aether tmux detach/reconnect and nested real GTK tmux over Wayland.",
-      "remaining": "Complete tmux outside/inside keyboard, copy, mouse, OSC52 and paste variants for remaining required products."
+      "observed": "Aether tmux detach/reconnect and nested real GTK tmux over Wayland. Exact Ember and Frost each passed 31 native X11 checks with tmux 3.2a. Outside and inside PTYs received exact keyboard, bracketed and plain paste, and SGR mouse bytes. The X11 clipboard and tmux buffers matched the off, external and on OSC 52 policies. Native copy mode, a Vim save in a real split and restored pane contents and input after detach and reattach passed.",
+      "remaining": "Extend the full native keyboard, mouse, clipboard and paste matrix to the remaining routes, including Wayland for Ember and Frost. Verify explicit tmux passthrough controls and negotiated keyboard behavior inside tmux where supported.",
+      "receipts": [
+        "evidence/jtc-e2e-002-ember-native-tmux-x11-l3-receipt.json",
+        "evidence/jtc-e2e-002-frost-native-tmux-x11-l3-receipt.json"
+      ]
     },
     {
       "case_id": "JTC-E2E-003",

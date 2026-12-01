@@ -1,0 +1,59 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-E2E-002",
+  "execution_id": "JTC-E2E-002.ember.X11.tmux-3.2a.6d94e2ab",
+  "level": "L3",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "5e8ccc642516810c90622a7f793af10a5d0a3537",
+    "frontend": "ember",
+    "frontend_commit": "6d94e2abf2f8d3c6ddcfeeb76f37307014031553",
+    "lock_sha256": "b69755e7b69c7e2eb4ed50fb5f4a60a65dd5565d43e052cacfc78e9d8fbfd7b1",
+    "binary_sha256": "f3c42dadaeadf1e1a6738d4b69faaa5e0466b3481809cff7e733658a4f58e73e",
+    "harness_sha256": "6593316cedec956ac1826df9aeb4fabc00d8943118062d037a9f0f7106a282bd"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private X11 Xvfb and Openbox",
+    "renderer": "egui WGPU",
+    "font": "JetBrainsMono Nerd Font Mono with product fallbacks",
+    "scale": "1",
+    "tmux": "tmux 3.2a",
+    "tmux_sha256": "48b68de20c626621f832b297264a55fca235ccfb3e3f5590fbad9e6f4893ea0f",
+    "vim": "VIM - Vi IMproved 9.2 (2026 Feb 14, compiled Jul 27 2026 17:06:12)",
+    "vim_sha256": "56987717adb818bb65ae4da3ec0834cea948ac10a79f0eae935eebacab74ee5f"
+  },
+  "configuration": {
+    "scope": "Native keyboard, mouse and X11 clipboard with a dedicated tmux socket and temporary application state.",
+    "outer_term": "xterm-256color",
+    "inner_term": "tmux-256color",
+    "osc52_native_write": true,
+    "vulkan_icd": null
+  },
+  "inputs": {
+    "paste_utf8": "native-字-paste",
+    "copy_line": "TMUX-COPY-CONTROL\n",
+    "document": "original-界\n",
+    "mouse_cell": {
+      "row": 3,
+      "column": 6
+    },
+    "tmux_set_clipboard": [
+      "off",
+      "external",
+      "on"
+    ]
+  },
+  "command": "python3 tests/terminal-family/alternate/native_tmux_x11.py ember <exact-build-receipt> <new-output-dir> --tmux /tmp/jterm-p08-tui-tools/bin/tmux",
+  "expected": "Native input, paste, SGR mouse and clipboard bytes match each configured route. Vim saves the fixture, and detach/attach restores the selected pane, contents and input route.",
+  "actual": "All 31 comparisons passed. Both foreground PTYs saw the expected keyboard, paste and mouse bytes. The private X11 clipboard and tmux buffer followed all tested OSC 52 modes. Vim saved the exact UTF-8 file. Reattach restored two panes and identical selected pane contents. A new key reached the original reader.",
+  "artifacts": [
+    {
+      "path": "evidence/e2e002-ember-frost-native-tmux-x11-2026-12-01.tar.gz",
+      "sha256": "ab50a43b2a7862fc4f64c690f135cd7322c5e0b61f96190db37d6bc8e26a2600"
+    }
+  ]
+}

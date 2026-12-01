@@ -82,3 +82,20 @@ the containing terminal, verifies edited files, and records cursor positions.
 The resize in this probe targets the child PTY. Compositor window resizing,
 pointer selection and clipboard ownership require the corresponding product's
 native display tests. Results identify the tested layer and executable.
+
+For Ember and Frost on Linux, `alternate/native_tmux_x11.py` starts an
+isolated Xvfb display, Openbox, a private clipboard and a dedicated tmux
+server. It needs Python with Pillow and python-xlib, plus Xvfb, Openbox,
+xdotool, xclip, Vim, and the `xterm-256color` and `tmux-256color` terminfo
+entries. Use the exact build receipt and a short, unused output path.
+The recorded runs used tmux 3.2a.
+
+```sh
+python3 tests/terminal-family/alternate/native_tmux_x11.py \
+  ember /path/to/ember/receipt.json /tmp/ember-tmux-test --tmux /usr/bin/tmux
+```
+
+Use `frost` with its own build receipt. Pass `--vulkan-icd` with the
+software Vulkan ICD JSON when the display requires that renderer. The
+output keeps the independent outside and inside PTY byte streams, native
+screenshots, the Vim file and a JSON report tied to the executable digest.

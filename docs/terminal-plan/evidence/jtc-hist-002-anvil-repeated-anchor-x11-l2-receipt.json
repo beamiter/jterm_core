@@ -1,0 +1,44 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-HIST-002",
+  "execution_id": "JTC-HIST-002.anvil.X11.five-retained-anchor-cycles.c2f42321",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "5f6818596c9e7912e567929bc02a79e639b13276",
+    "frontend": "anvil",
+    "frontend_commit": "c2f423216405c8771c25a03915088321214e23cf",
+    "lock_sha256": "a39c3c56240c52af4e166cd426a40fbd2316595a6f2ddad8042af6eb5245735b",
+    "binary_sha256": "8f0125cbcaa2b0af67431412c229bd149d6a89638cedd3e079099d94f5670bbd",
+    "harness_sha256": "ce65c30e875b3501994c56c7ea129103dc7b6e7a5c012646a66c92bbbce6dc12"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private X11 Xvfb",
+    "renderer": "GTK native TextView",
+    "font": "Fixture monospace",
+    "scale": "1",
+    "container_image": "sha256:5a0731099b1511f04f1e49fe18ab38f9181dce52d44b12b57ba9aa8750dbcc92"
+  },
+  "configuration": {
+    "scope": "Exact published frontend, real GTK shared-runtime PTY and independent private X11 process."
+  },
+  "inputs": {
+    "retained_cycles": 5,
+    "wide_columns": 106,
+    "narrow_columns": 79,
+    "reseed_between_cycles": false
+  },
+  "command": "docker run --rm --init --network none --user 1000:1000 -e HOME=/tmp -v /tmp/jterm-hist001-gtk-release-prep:/tmp/jterm-hist001-gtk-release-prep:ro -v /tmp/jterm-hist002-anchor-followup:/audit five-native-gpu-runtime:ubuntu24-f243b9e xvfb-run -a -s \"-screen 0 2400x1500x24 -nolisten tcp\" dbus-run-session -- timeout 120s /usr/bin/python3 -B /audit/tests/native.py anvil /tmp/jterm-hist001-gtk-release-prep/build-anvil/binaries/anvil --ordinary-panes --shared-runtime --resize-history",
+  "expected": "The retained source offset survives five consecutive width cycles. A height round trip retains the top history row.",
+  "actual": "All five original-source width cycles passed at 106 and 79 columns, along with the top-history height round trip and exact logical content checks.",
+  "artifacts": [
+    {
+      "path": "evidence/hist002-gtk-repeated-anchor-2026-12-01.tar.gz",
+      "sha256": "9b13cfbb9ff3228bc4e0b27f1da1792a643715ec52076d1004cc377aaaf782a9"
+    }
+  ]
+}
