@@ -1,0 +1,45 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-E2E-001",
+  "execution_id": "JTC-E2E-001.ember.afcb26bc.b324040.native-installed-debug",
+  "level": "L3",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "frontend": "ember",
+    "frontend_commit": "afcb26bc5f26dd58a3129c6e4d35922b57367407",
+    "core_commit": "b324040975c97304f5be48a317f45eab11be58eb",
+    "lock_sha256": "175a16bbe1b604aa42f1c9f96c343c2c789f57e6124288f45fe8ee1f8728dd13",
+    "harness_sha256": "a98061dfbf13b8357a6fe50e7cea196206bee9ddfe1651bef7fb62fc5d97c28b",
+    "binary_sha256": "f4e564077ccaa7359a844efe9a2a847eb3427087f1a32b065c2c08dc5a2cd6b9"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private authenticated Xvfb X11",
+    "renderer": "Ember WGPU software Vulkan",
+    "font": "JetBrainsMono Nerd Font Mono with product fallback",
+    "scale": "1.0"
+  },
+  "configuration": {
+    "scope": "Exact privately installed default-feature debug executable with final debuginfo stripped. The combined frontend regression tests were type-checked. The optimized release has independent evidence."
+  },
+  "inputs": {
+    "cases": [
+      "Ordinary Vim9 save and first Return to less",
+      "VimLeavePre Co and TN and first Return to less",
+      "Six native canonical, raw, receiver and FIFO controls",
+      "Bare Bash full Vim, less, fzf, top, resize, split and history-copy journey"
+    ]
+  },
+  "command": "Replay the four archived native drivers with the archived installation and exact binary identity.",
+  "expected": "The retiring Vim receiver cannot contribute a positive Co reply to Bash. Fresh input launches less and the full application combination preserves literal expected wires, outputs and clipboard bytes.",
+  "actual": "Both Vim trials launched less on the first Return. The original exit query reached the PTY with Vim foreground and no late positive Co reached Bash. Six raw-mode and keyboard controls passed. The complete ordinary Bash combination passed through the real 22x76 to 26x57 resize, native split and retained copy. The older 5c7269f controlled failure is preserved in its own receipt.",
+  "artifacts": [
+    {
+      "path": "evidence/ember-native-afcb26b-b324-reply-owner-2026-12-02.tar.gz",
+      "sha256": "50e1438f221803f8909ae01174e4ce83779e61a83d6eb03c543fcd18ba06b2f6"
+    }
+  ]
+}

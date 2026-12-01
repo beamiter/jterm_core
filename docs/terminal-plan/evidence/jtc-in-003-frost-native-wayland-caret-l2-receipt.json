@@ -1,0 +1,56 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-003",
+  "execution_id": "JTC-IN-003.frost.wayland.caret-controls.f604c20",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "461bc51cbf41a204b0f2696733a1d20edbdea736",
+    "frontend": "frost",
+    "frontend_commit": "f604c20a4729ab0bd8639ed7fb99d5fa5f9fca91",
+    "lock_sha256": "6a874683e2d92b4692b83ce3418d6ff9eb2d6cbad1c6b6877d7ab06623685d21",
+    "harness_sha256": "4135948aff3ceccca503da5866d6ac6933a413e27496dce184e482f0db974a94",
+    "binary_sha256": "d0815796f6ab719fc718ce9d7eb9b8defbf266f383d109e382e2b1bd75672a38"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private headless Sway1.7 Wayland text-input-v3/input-method-v2",
+    "renderer": "Software Iced WGPU OpenGL and Sway Pixman",
+    "font": "Product default,24px",
+    "scale": "Private software output1 and1.5",
+    "toolchain": "Existing exact installed optimized binary; no builds"
+  },
+  "configuration": {
+    "scope": "Backend-provided actual cursor rectangle compared with independently measured painted caret, real preedit, native authorized delivery controls and literal independent foreground PTY bytes.",
+    "limitations": [
+      "Actual obsolete application text-input serial/callback rejection is not proven. This tranche does not certify physical output/DPI or all IME engines.",
+      "Initial cursor paint preceded keyboard/text-input enter and emitted no cursor rectangle until real PTY CUP after focus. Preserved v2/v3 traces; no product defect conclusion.",
+      "No product sources or user desktop changed.",
+      "The old input-method serial replay is forwarded by the compositor with a current application done serial; it is not a stale Frost callback proof."
+    ]
+  },
+  "inputs": {
+    "cases": [
+      "post-focus native caret rectangle",
+      "software output scale1\u21921.5",
+      "real ni preedit and commit",
+      "real tab PTY owner switch",
+      "upstream IME serial7\u2192frozen1 replay",
+      "fresh actual commit-only with both preedit requests suppressed on fixture IME wire",
+      "physical z continuation"
+    ],
+    "geometry": "Steady wire-configured magenta beam cursor measured in raw screenshots, actual Sway client offsets and scale independently captured."
+  },
+  "command": "fixture/run-v5.py FRESH_OUTPUT; exact native helper proxied only on its disposable IME connection; no product protocol/source interception.",
+  "expected": "Actual backend caret rectangle aligns with measured steady painted caret at software scales1/1.5; real preedit emits no PTY text before commit; compositor-authorized current application deliveries and fresh commit-only preserve literal per-PTY oracle. Any obsolete-callback coverage limitation remains explicit.",
+  "actual": "Scale1 caret exact0px offsets; scale1.5 max1.5px. Initial\u4f60 on old PTY; old upstream IME serial replay delivered as current app done11 into new PTY; fresh preedit-free commit-only done13 plus z leaves old\u4f60/new\u4f60\u4f60z. No stale application callback rejection claim.",
+  "artifacts": [
+    {
+      "path": "evidence/frost-native-wayland-caret-controls-2026-12-02.tar.gz",
+      "sha256": "c7ea5be2280f574f30ba4ed4517b6267ad8876be4e453c0251733dd47f3a00a7"
+    }
+  ]
+}

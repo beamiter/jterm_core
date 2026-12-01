@@ -2843,6 +2843,15 @@ the staged complete-mask path. The original pixel controls
 remain the independent reference for any extraction optimization.
 [Exact staged Cairo executable, source and raw timing](evidence/gtk-staged-conceal-32x240-baseline-2026-12-02.tar.gz)
 
+A matched owned-Pango prototype preserved every mask-union and
+full-surface pixel comparison across Cairo and NGL. For the
+32×240 mixed checker, median preparation including Pango layout
+construction fell from 116.635 to 46.400 ms on Cairo and from
+161.565 to 62.629 ms on NGL. The fully hidden Cairo control
+rose from 0.362 to 0.978 ms. This prototype exercised staged
+ASCII rows and left production integration open.
+[Owned Pango geometry source, timings and pixel controls](evidence/gtk-staged-conceal-owned-geometry-prototype-2026-12-02.tar.gz)
+
 ## Aether attachment-generation IME and caret
 
 Exact installed Aether `50dfe536` recovered the same real PTY
@@ -2969,10 +2978,14 @@ The exact Ember `5c7269f` keyboard-cohort candidate passed the
 ordinary native Vim return to less. Its controlled VimLeavePre
 fixture reproduced the retiring application's Co reply in Bash.
 Exact combined source `afcb26bc` carries both protections and passed
-all test-target type checks. The installed combined comparison is
-still required.
+all test-target type checks. The exact privately installed debug
+binary passed the ordinary and forced Vim exits, six independent
+reply and keyboard controls, and the full bare Bash application
+sequence. The composed engine and runtime on local master have
+the same respective Git trees as `461bc51` and `b324040`.
 [Native cohort comparison and controlled failure](evidence/jtc-e2e-001-ember-c2b-installed-exit-owner-failed-l3-receipt.json)
 [Combined frontend preflight](evidence/p07-ember-afcb-combined-reply-owner-component-2026-12-02.tar.gz)
+[Installed combined debug executable and native controls](evidence/jtc-e2e-001-ember-combined-reply-owner-debug-l3-receipt.json)
 
 ## Installed Frost reversible width candidate
 
@@ -3025,3 +3038,15 @@ rectangle to within 0.5 pixels without ending the real
 composition or emitting PTY bytes. The release path is
 still being implemented.
 [Native resize regression and WebKit API trial](evidence/in003-aether-native-geometry-reproduction-2026-12-02.tar.gz)
+
+## Frost Wayland IME geometry and owner controls
+
+Exact installed Frost `f604c20` supplied a backend caret
+rectangle that matched the independently measured painted caret
+at software scale 1 and deviated by at most 1.5 pixels at 1.5.
+The native preedit stayed local and the real commit reached
+the original PTY. After the owner changed, Sway forwarded
+the replayed IM helper request with a current application
+serial. Rejection of a queued obsolete application callback
+remains open.
+[Wayland protocol, painted caret and literal per-PTY bytes](evidence/jtc-in-003-frost-native-wayland-caret-l2-receipt.json)
