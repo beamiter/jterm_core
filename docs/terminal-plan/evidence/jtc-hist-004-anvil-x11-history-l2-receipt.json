@@ -1,0 +1,40 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-HIST-004",
+  "execution_id": "JTC-HIST-004.anvil.x11.99d8dbd0.273850e7",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "e1dcf8937fc5d8c2ba8f10f13da552ab4808107d",
+    "frontend": "anvil",
+    "frontend_commit": "99d8dbd0a7ddf06b18a395683a2e8c0972a3fc4a",
+    "binary_sha256": "db628749c2195cf94fb9e26d7c753813e18e707d7cadcdbda53aa1a782c75d85",
+    "lock_sha256": "8ceb76eff772a688d7af7c04f60dcf20a4a5361fd15f9f91fe427bac06c3be71",
+    "harness_sha256": "273850e7432fce1fbf1e22222504a499339f749c0d029b47f6e43ab550018078"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private Xvfb X11",
+    "renderer": "Native GTK",
+    "font": "Product default monospace",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "Real ordinary shared terminal, retained history dialog and owned PTY on X11."
+  },
+  "inputs": {
+    "fixture": "Public numbered rows and native archive clear and new query controls from the recorded driver."
+  },
+  "command": "Execute archived run.sh anvil with the exact released binary.",
+  "expected": "Reject the saved cursor after the PTY clears its archive and accept a fresh query.",
+  "actual": "The dialog surfaced its history-changed status, preserved the previous immutable selection, and the new query reported no matches.",
+  "artifacts": [
+    {
+      "path": "evidence/native-gtk-history-resize-and-clear-2026-12-01.tar.gz",
+      "sha256": "afa2b840276ab530c110934c19d3d57df040a512a540ca0230ccd9d7097351ec"
+    }
+  ]
+}

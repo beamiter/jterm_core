@@ -1120,3 +1120,19 @@ by a blur as the device disconnected. A second passing run kept the virtual
 device present for 250 ms after release. Both passing runs and the original
 failure retain their individual input and output records.
 [Aether Wayland receipt and original fixture outcomes](evidence/jtc-in-001-aether-wayland-native-l2-receipt.json)
+
+## Native GTK history resize and archive clear
+
+Published Anvil and Forge passed X11 history reflow from 106 to 79 and 105
+to 77 columns respectively. The round trips retained the top rows, exact
+logical clipboard bytes and the reading position. Both products also found
+an older soft-wrapped match while the owning PTY continued to append output.
+
+The same PTY then cleared its archive while the native search dialog held
+that match. Continuing the saved search displayed “History changed. Start
+a new search.” and kept the prior immutable selection. A replacement query
+reported no matches in the cleared archive. The recorded clear occurred
+between search steps. The frozen test also keeps the earlier geometry
+attempt, which stopped before reaching the clear operation.
+[Anvil resize receipt](evidence/jtc-hist-002-anvil-x11-history-l2-receipt.json) [Forge resize receipt](evidence/jtc-hist-002-forge-x11-history-l2-receipt.json)
+[Anvil clear receipt](evidence/jtc-hist-004-anvil-x11-history-l2-receipt.json) [Forge clear receipt](evidence/jtc-hist-004-forge-x11-history-l2-receipt.json)

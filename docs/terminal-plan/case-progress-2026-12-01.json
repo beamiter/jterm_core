@@ -197,8 +197,12 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Engine history layout and reflow, Aether history-image reflow, Anvil and Forge native Wayland split reflow.",
-      "remaining": "Complete repeated top/selection anchor checks for each declared resize policy."
+      "observed": "Engine history layout and reflow, Aether history-image reflow, Anvil and Forge native Wayland split reflow. Published Anvil and Forge passed native X11 round-trip resizing with top-row retention, exact logical copy, and stable position at 106→79 and 105→77 columns respectively.",
+      "remaining": "Complete repeated top/selection anchor checks for each declared resize policy.",
+      "receipts": [
+        "evidence/jtc-hist-002-anvil-x11-history-l2-receipt.json",
+        "evidence/jtc-hist-002-forge-x11-history-l2-receipt.json"
+      ]
     },
     {
       "case_id": "JTC-HIST-003",
@@ -217,12 +221,14 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Controlled GTK delivery passed both old/new response orders and cancellation. Two exact Forge Wayland executions also passed query replacement and Escape while a real PTY produced output, stable Unicode selection and exact clipboard/paste. The supported cancel/switch/return journey proved distinct PTY ownership and exact re-selection in the original session.",
-      "remaining": "Exercise native history clear or eviction during in-flight search with the declared partial-state indicators. Complete the supported search routes on the remaining frontends.",
+      "observed": "Controlled GTK delivery passed both old/new response orders and cancellation. Two exact Forge Wayland executions also passed query replacement and Escape while a real PTY produced output, stable Unicode selection and exact clipboard/paste. The supported cancel/switch/return journey proved distinct PTY ownership and exact re-selection in the original session. In published Anvil and Forge on X11, the original PTY cleared its archive while its native retained-history dialog held an older match. Continuing the saved search displayed the history-changed message, preserved the prior immutable selection, and the replacement query saw the empty archive.",
+      "remaining": "Complete native in-flight budget and cancellation evidence on remaining frontends and retention policies.",
       "receipts": [
         "evidence/jtc-hist-004-gtk-cancellation-l0-receipt.json",
         "evidence/jtc-hist-004-forge-wayland-search-l2-receipt.json",
-        "evidence/jtc-hist-004-forge-wayland-sessions-l2-receipt.json"
+        "evidence/jtc-hist-004-forge-wayland-sessions-l2-receipt.json",
+        "evidence/jtc-hist-004-anvil-x11-history-l2-receipt.json",
+        "evidence/jtc-hist-004-forge-x11-history-l2-receipt.json"
       ]
     },
     {
