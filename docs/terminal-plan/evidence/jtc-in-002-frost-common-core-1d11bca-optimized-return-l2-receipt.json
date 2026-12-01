@@ -1,0 +1,41 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "artifacts": [
+    {
+      "path": "evidence/p08-frost-follow-up-release-validation-2026-12-01.tar.gz",
+      "sha256": "d08f08ea0b9d51144dbc61625c0b6493619b7913bdd9c686af78bf22ee2e82fc"
+    }
+  ],
+  "case_id": "JTC-IN-002",
+  "execution_id": "JTC-IN-002.frost.common-0ba3707d.optimized-immediate-return",
+  "source": {
+    "core_commit": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+    "frontend": "frost",
+    "frontend_commit": "1d11bca04ef0ab972c2b79faf61c9a0b846653ab",
+    "lock_sha256": "e92c72da2886ccf5dc1370fc25e4aa50b10f6f4a0c3c8a22b21bacac2fe0268f",
+    "binary_sha256": "99204f5c52019c77cbde7cf884be41f9970b32a03601cbaef063636f541dbd01",
+    "harness_sha256": "5577e32aef58b8e380fd98b5b4f0135fb1e4d8df0060383e3e0c2b91aac90c9c"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private X11 Xvfb",
+    "renderer": "Iced WGPU GL software",
+    "font": "product monospace",
+    "scale": "1.0, virtual X11 default DPI"
+  },
+  "configuration": {
+    "scope": "Optimized default and opt-in binaries tested independently with installed Fcitx on X11. Observations are private local PTY wire."
+  },
+  "inputs": {
+    "committed_text": "你好",
+    "post_cancel_sequence": "Return, ab, Return, Backspace, Up, Ctrl+C"
+  },
+  "command": "Execute the archived installed-Fcitx immediate Return fixture for each verified optimized Frost binary in private X11.",
+  "expected": "One exact candidate commit, zero preedit/cancellation bytes, first CR reaches the PTY before any printable key and subsequent English controls match.",
+  "actual": "Optimized default passed both native runs and optimized opt-in passed a third. Each ten-observation run produced e4bda0e5a5bd0d61620d7f1b5b4103."
+}
