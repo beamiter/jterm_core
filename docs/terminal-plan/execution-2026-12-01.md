@@ -3024,6 +3024,17 @@ The audit records the proposed source, destination and callback
 invariants and exact narrow-screen wire and history expectations.
 [Frost physical-autowrap source audit and acceptance vectors](evidence/frost-autowrap-design-audit-e93009f-2026-12-02.tar.gz)
 
+The exact current callback contract admits arbitrary host
+mutations between `Wrap` and the destination write. Its print
+checkpoint also holds complete row annotation and copy metadata.
+The follow-up design describes an opt-in host operation that
+reserves placement before restoring the source and defers
+mutating observers through the canonical wrap, archive and
+destination write. It includes controls for callback replacement,
+width metadata and already committed scrolls. Implementation and
+native acceptance remain open.
+[Exact callback source, relocation contract and oracle vectors](evidence/frost-physical-wrap-seam-design-2026-12-02.tar.gz)
+
 ## Live pointer scale and legacy reporting
 
 Exact installed Aether `50dfe536` held a real native pointer

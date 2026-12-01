@@ -204,7 +204,8 @@
         "evidence/frost-reversible-product-preflight-2026-12-02.tar.gz",
         "evidence/jtc-uni-003-core-frost-reversible-in-row-l0-receipt.json",
         "evidence/jtc-uni-003-frost-reversible-native-l2-receipt.json",
-        "evidence/frost-autowrap-design-audit-e93009f-2026-12-02.tar.gz"
+        "evidence/frost-autowrap-design-audit-e93009f-2026-12-02.tar.gz",
+        "evidence/frost-physical-wrap-seam-design-2026-12-02.tar.gz"
       ]
     },
     {
