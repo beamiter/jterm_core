@@ -171,9 +171,14 @@ bundle checks. Its optimized and package tests remain separate.
 Aether `50dfe536` pins the same next core `d918dcbe` in the
 session, bridge and desktop graphs. Locked offline Cargo resolved
 all three graphs at that exact revision and the bundle check
-passed. Its optimized candidate jobs preserve the earlier `0ba`
-package witnesses.
+passed. The optimized desktop and helper built, and the private
+install, upgrade and rollback preserved configuration, state and
+terminfo. Normalizing the source timestamp reproduced byte-identical
+Debian archives while retaining the control and payload contents.
+Fresh installations from the original and normalized packages both
+passed the six native WebKit history checks.
 [Exact next Aether source and dependency checks](evidence/p08-aether-d918-exact-source-graphs-2026-12-02.json)
+[Optimized Aether native and package receipt](evidence/jtc-hist-004-aether-precision-d918-installed-l2-receipt.json)
 
 The next core `d918dcbe` also passed all 1,159 independent engine
 unit, integration and doc tests with Rust 1.86, zero failures and

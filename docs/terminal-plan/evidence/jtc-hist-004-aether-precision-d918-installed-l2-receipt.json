@@ -1,0 +1,53 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-HIST-004",
+  "execution_id": "JTC-HIST-004.aether-d918.installed-optimized.50dfe536",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "d918dcbea416f2df6d2c2c153a5d089ec0396039",
+    "frontend": "aether",
+    "frontend_commit": "50dfe536327d33c139ca9aacdcfcf9190c0f7691",
+    "lock_sha256": "812adcba93aba3090e7500d5749c5ebed1f4b55bf675e9c1143cda6b453757e7",
+    "harness_sha256": "ccc2b5c447a448ec1b92c6640cde5bc76c7b3f0c9300241a39c905e04b78143f",
+    "binary_sha256": "94dfc325dca2e5229d37f20f4f635f77e813f2cdd955d8e542d82c2958162886"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "WebKitGTK on private Xvfb X11 1600x1000x24",
+    "font": "Aether product defaults",
+    "scale": "1.0",
+    "renderer": "Native Tauri WebKitGTK Canvas",
+    "rustc": [
+      "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+      "binary: rustc",
+      "commit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a",
+      "commit-date: 2026-11-09",
+      "host: x86_64-unknown-linux-gnu",
+      "release: 1.100.0",
+      "LLVM version: 23.1.5"
+    ]
+  },
+  "configuration": {
+    "scope": "Exact optimized desktop and helper. Fresh private installations from the native bundle and the reproducible timestamp-normalized Debian archive.",
+    "package_sha256": "1592cb64a6345c722ea6fcec306f93f30f3e0a950e95d12bd42d41a99eda01c9"
+  },
+  "inputs": {
+    "initial_real_pty_rows": 900,
+    "matcher_input_bytes_per_action": 524288,
+    "source_rows_requested_per_action": 4096,
+    "append_and_clear_witness": "ESC[0n"
+  },
+  "command": "See run-candidate.sh, exact installed drivers and normalize-packages.py in the evidence archive.",
+  "expected": "A bounded Find preserves the page and existing selection, Older match continues only within captured source, fresh Find sees the newly appended marker, and archive clear retires the matches. Package normalization preserves the exact desktop, helper, terminfo and release control contents.",
+  "actual": "Both installed native WebKit runs passed all six search observations. The foreground PTY returned literal DSR for the initial corpus, append and clear. The native package installation, upgrade and rollback preserved configuration and state. Independent bundle outputs had identical contents and different timestamps. Normalizing to the exact frontend commit time yielded byte-identical Debian archives. A fresh normalized package installation repeated the exact native clipboard and history behavior.",
+  "artifacts": [
+    {
+      "path": "evidence/p08-aether-d918-native-and-packages-2026-12-02.tar.gz",
+      "sha256": "6385f3ba306442ef2a3eea96535bdb0bd74199a6a4dc51e4dd03bd053b30ea76"
+    }
+  ]
+}
