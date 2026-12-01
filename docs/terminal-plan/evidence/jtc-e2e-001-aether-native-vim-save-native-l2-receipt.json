@@ -1,0 +1,42 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-E2E-001",
+  "execution_id": "JTC-E2E-001.aether.X11.native-vim-save.934f8b42",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "dca1d659be4a919c91cd857cf7372fc0d2bded90",
+    "frontend": "aether",
+    "frontend_commit": "934f8b426b20c6ed4e16cb6db52b4fbd8405b7c8",
+    "lock_sha256": "c63e09e63523729e818559bf05af27846794ea826743a9b4f93cbf6b2089d543",
+    "binary_sha256": "4f5fe44100d0567398a529c3c4f80c0b6f396d519e658d6779c25e5a38dcc658",
+    "harness_sha256": "ba7bad6f06f10ef0a19cf31c92bf07bf6c5adda5c819e33556af9256e12f0384"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private native X11 Xvfb",
+    "font": "Fixture monospace",
+    "scale": "1",
+    "renderer": "Native WebKitGTK software canvas"
+  },
+  "configuration": {
+    "scope": "Actual local Vim 9.2 on the isolated Channel, standard native keyboard and clipboard, real sibling split."
+  },
+  "inputs": {
+    "vim_binary_sha256": "03ea36971c0b5e8da2ccd8f0beebc4c3b041232a74da0889a5d2d439eb9a49c1",
+    "term": "jterm-256color",
+    "saved_sha256": "2a071b2a1fa2573f6d168b57476c690b4571cc49d86f76fd57c58e645cb8740a"
+  },
+  "command": "Run the archived controller against the recorded exact binary in a fresh private X11 session.",
+  "expected": "Real Vim saves the intended UTF-8 bytes. After switching away and back, the original shell supplies its own archived witness and clipboard text.",
+  "actual": "Native clipboard input produced the exact mixed UTF-8 saved file. The same shell was recovered from a real split and its saved-file history witness was selected and copied byte-for-byte.",
+  "artifacts": [
+    {
+      "path": "evidence/current-native-vim9-save-2026-12-01.tar.gz",
+      "sha256": "ad0bd2111d4eb0f891fa3526035ed47bd9f803889cb4cde30ae50ba27796a2f8"
+    }
+  ]
+}

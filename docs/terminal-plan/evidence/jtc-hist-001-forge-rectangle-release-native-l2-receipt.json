@@ -1,0 +1,43 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-HIST-001",
+  "execution_id": "JTC-HIST-001.forge.X11.rectangle-release.5a712644",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "c5b4fb63adddaf21739b5d32656f8296d8b2fa5b",
+    "frontend": "forge",
+    "frontend_commit": "5a712644f3437e9f599124d84a808eb58fa51e29",
+    "lock_sha256": "7708a97ecfa3879ef786017a64c30f98d70f79054f51ee6176e3608acae2d539",
+    "binary_sha256": "1688ac4b915ae81006e8007ede47863b1ae15535923ea673055476fd7e663bbc",
+    "harness_sha256": "c0e69682a153c5acddd0790ffc98283b1e92744ba2fb30fdd1d64b485af950ca"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private native X11 Xvfb",
+    "font": "Fixture monospace",
+    "scale": "1",
+    "renderer": "GTK native TextView with private Cairo and GIO recorder"
+  },
+  "configuration": {
+    "scope": "Exact ordinary shared terminal. Real native Alt/Shift+Alt gestures and private GIO OSC8 activation."
+  },
+  "inputs": {
+    "native_observations": 27,
+    "linear_vectors": 10,
+    "rectangle_vectors": 10,
+    "package_installed_legs": 3
+  },
+  "command": "Run the archived controller against the recorded exact binary in a fresh private X11 session.",
+  "expected": "Linear and rectangular selections copy the specified bytes on live and retained rows. Mouse captures and ordinary OSC8 actions keep their owners.",
+  "actual": "All ten linear and ten rectangle vectors matched. Mouse-owned Alt went to the foreground application. Local Shift+Alt selected the correct rectangle and the controlled OSC8 handler was called once. Two assemblies matched and installed old, upgrade and rollback controls passed.",
+  "artifacts": [
+    {
+      "path": "evidence/gtk-rectangle-exact-release-2026-12-01.tar.gz",
+      "sha256": "9a17ce83066598b22f60e4267602a6eb7ba22b100fb801a51506300cf7837494"
+    }
+  ]
+}

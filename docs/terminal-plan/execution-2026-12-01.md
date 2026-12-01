@@ -1703,3 +1703,48 @@ The earlier native history round trips and the five-product
 source-stability and eviction proof cover the retained reading
 anchors. These results close JTC-HIST-002.
 [Five exact native resize matrices](evidence/hist002-five-native-resize-cycles-2026-12-01.tar.gz) [Native reading-anchor evidence](evidence/hist003-five-native-pty-reading-2026-12-01.tar.gz)
+
+## GTK rectangular clipboard release
+
+Core master `c5440316` includes the exact app pin `c5b4fb63`. Anvil
+`ff962a18` and Forge `5a712644` each passed ten linear and ten
+rectangular clipboard vectors in their ordinary native terminal.
+The selected live or retained row supplies its own wide-edge
+geometry. A rectangle intersecting only the tail still copies
+the full character once. Written spaces, layout padding and Tab
+follow the native declared rules. Mouse capture kept its expected
+foreground reports, Shift+Alt explicitly took local selection, and
+the native OSC 8 opener received the exact target once.
+
+Two independent assemblies reproduced each package. Installed native
+controls matched ten linear and zero rectangle vectors before
+upgrade, ten and ten after upgrade, and ten and zero after rollback.
+The exact new binaries also repeated the existing-split reading and
+follow-mode acceptance. The first display startup failures and the
+ASCII-only calibration that missed taller CJK rows remain in the
+private gate records. Actual per-row native color markers fixed
+the calibration without changing the selected bytes. These results
+close JTC-HIST-001.
+[Anvil native rectangle receipt](evidence/jtc-hist-001-anvil-rectangle-release-native-l2-receipt.json) [Forge native rectangle receipt](evidence/jtc-hist-001-forge-rectangle-release-native-l2-receipt.json)
+
+## Aether latest-frame recovery after native UI delay
+
+Exact Aether `934f8b42` rendered the newest frame after a controlled
+650 ms WebKit main-thread delay. The independent foreground PTY
+issued 30 updates during the measured interval and received the
+literal DSR. A separate detach and reattach rendered the last
+output produced while the view was absent. This fixture covers
+native recovery after delayed frontend work and a real attachment
+transition.
+[Native Channel and PTY receipt](evidence/jtc-res-004-aether-slow-webkit-native-l2-receipt.json)
+
+## Current Vim9 native application follow-up
+
+Exact Aether `934f8b42` launched actual Vim 9.2 under
+`jterm-256color`. Its native UTF-8 clipboard input saved the expected
+file bytes. A separate shell pane became active and the original pane
+returned. Native history search selected the original saved-file
+marker, and the real clipboard received exactly that marker. The
+current exact Frost build also passed the actual native Vim9 buffer
+smoke, including edit, save, undo and normal exit.
+[Aether Vim and native history receipt](evidence/jtc-e2e-001-aether-native-vim-save-native-l2-receipt.json)

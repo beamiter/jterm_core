@@ -190,16 +190,17 @@
         "L0",
         "L2"
       ],
-      "completion": "open",
-      "observed": "Exact copy/rewrap component checks and matched viewport fixture. Published Ember e352c3c2 preserves explicitly written spaces at a retained linear soft wrap. Its exact X11 Block workspace matched 13 of 14 clipboard vectors. The retained soft-wrap rectangle still clips an unwritten two-column suffix preserved by the live rectangle. Ember master 44afc53c then matched all 14 vectors with visible rectangle padding. Anvil and Forge each matched eight of ten exact native linear vectors. Their live hard-break cases included layout blanks that were absent after archive, and their modifier drags were linear. Aether master 4d69b13c matched seven of ten native vectors, with live hard-break clipping and both rectangle arms outstanding. Frost candidate 700f3b0e matched the original 14 vectors and two reverse-linear controls. Four additional mixed-column rectangles exposed a per-row wide-tail gap. Aether master b61bb893 with core dca1d659 subsequently matched all 18 native live and retained clipboard vectors, including hard-line padding, explicit hard- and soft-line spaces, tab cells, and mixed-column wide rectangles in both directions. Frost master 7d75666 then matched all 20 exact vectors after integrating the concurrent upstream commits. Exact Anvil c2f42321 and Forge 30cbeba1 each matched all ten linear vectors after the native hard-line repair and confirmed the old and rolled-back packages still produced the frozen baseline. The current exact Ember 6d94 native follow-up also matched two reverse linear and four mixed-column wide rectangle vectors across live and retained rows.",
-      "remaining": "Complete actual native rectangular selection for the GTK text-view adapters. Their plain, Alt, and Control+Alt probes currently select the same linear range.",
+      "completion": "complete",
+      "observed": "Exact copy/rewrap component checks and matched viewport fixture. Published Ember e352c3c2 preserves explicitly written spaces at a retained linear soft wrap. Its exact X11 Block workspace matched 13 of 14 clipboard vectors. The retained soft-wrap rectangle still clips an unwritten two-column suffix preserved by the live rectangle. Ember master 44afc53c then matched all 14 vectors with visible rectangle padding. Anvil and Forge each matched eight of ten exact native linear vectors. Their live hard-break cases included layout blanks that were absent after archive, and their modifier drags were linear. Aether master 4d69b13c matched seven of ten native vectors, with live hard-break clipping and both rectangle arms outstanding. Frost candidate 700f3b0e matched the original 14 vectors and two reverse-linear controls. Four additional mixed-column rectangles exposed a per-row wide-tail gap. Aether master b61bb893 with core dca1d659 subsequently matched all 18 native live and retained clipboard vectors, including hard-line padding, explicit hard- and soft-line spaces, tab cells, and mixed-column wide rectangles in both directions. Frost master 7d75666 then matched all 20 exact vectors after integrating the concurrent upstream commits. Exact Anvil c2f42321 and Forge 30cbeba1 each matched all ten linear vectors after the native hard-line repair and confirmed the old and rolled-back packages still produced the frozen baseline. The current exact Ember 6d94 native follow-up also matched two reverse linear and four mixed-column wide rectangle vectors across live and retained rows. Exact Anvil ff962a18 and Forge 5a712644 then passed their full ten linear and ten native rectangle vectors in the live and archived views. Capture and Shift+Alt local override, wide-tail-only selection, displayed padding, Tab and OSC8 all retained the scoped contracts. Installed old, upgrade and rollback binaries verified the expected clipboard behavior. This completes the current five-product native copy matrix.",
       "receipts": [
         "evidence/jtc-hist-001-ember-retained-copy-native-l2-receipt.json",
         "evidence/jtc-hist-001-ember-rectangle-padding-native-l2-receipt.json",
         "evidence/jtc-hist-001-aether-hosted-history-native-l2-receipt.json",
         "evidence/jtc-hist-001-anvil-copy-release-native-l2-receipt.json",
         "evidence/jtc-hist-001-forge-copy-release-native-l2-receipt.json",
-        "evidence/jtc-hist-001-frost-copy-release-native-l2-receipt.json"
+        "evidence/jtc-hist-001-frost-copy-release-native-l2-receipt.json",
+        "evidence/jtc-hist-001-anvil-rectangle-release-native-l2-receipt.json",
+        "evidence/jtc-hist-001-forge-rectangle-release-native-l2-receipt.json"
       ]
     },
     {
@@ -393,10 +394,11 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "The earlier engine and actual Aether transport probes are joined by ten exact native WebKit renderer processes. 240 incremental versus full comparisons are byte-identical. Query-only reused rows without painting, invalid updates left the canvas untouched, and a later full alternate-layout snapshot recovered.",
+      "observed": "The earlier engine and actual Aether transport probes are joined by ten exact native WebKit renderer processes. 240 incremental versus full comparisons are byte-identical. Query-only reused rows without painting, invalid updates left the canvas untouched, and a later full alternate-layout snapshot recovered. Exact Aether 934f8b42 also recovered the newest painted frame after a native WebKit stall with 30 actual foreground updates and a valid DSR during the controlled delay. A separate real detach and new attachment recovered the final parked output.",
       "remaining": "Exercise the full slow/refused ACK, cross-epoch scheduling and budget matrix in actual native sessions across all enabled adapters.",
       "receipts": [
-        "evidence/jtc-res-004-aether-webkit-raster-l2-receipt.json"
+        "evidence/jtc-res-004-aether-webkit-raster-l2-receipt.json",
+        "evidence/jtc-res-004-aether-slow-webkit-native-l2-receipt.json"
       ]
     },
     {
@@ -444,8 +446,11 @@
         "L3"
       ],
       "completion": "open",
-      "observed": "Real Aether, Anvil and Forge TUI/application journeys, real fzf selection and native Vim9 on additional products.",
-      "remaining": "Complete the combined saved-file/input/pane/history journey for every required product and platform."
+      "observed": "Real Aether, Anvil and Forge TUI/application journeys, real fzf selection and native Vim9 on additional products. Exact Aether 934f8b42 saved the literal mixed UTF-8 bytes in a real Vim 9.2 process and reproduced the same shell archive marker after a real split and native history copy. Exact Frost 199c64a5 also passed the current native Vim9 buffer smoke with edit, save, undo and ordinary exit.",
+      "remaining": "Complete the combined saved-file/input/pane/history journey for every required product and platform.",
+      "receipts": [
+        "evidence/jtc-e2e-001-aether-native-vim-save-native-l2-receipt.json"
+      ]
     },
     {
       "case_id": "JTC-E2E-002",

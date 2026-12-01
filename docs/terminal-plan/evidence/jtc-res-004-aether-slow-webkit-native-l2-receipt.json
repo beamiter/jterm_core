@@ -1,0 +1,42 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-004",
+  "execution_id": "JTC-RES-004.aether.X11.slow-webkit.934f8b42",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "dca1d659be4a919c91cd857cf7372fc0d2bded90",
+    "frontend": "aether",
+    "frontend_commit": "934f8b426b20c6ed4e16cb6db52b4fbd8405b7c8",
+    "lock_sha256": "c63e09e63523729e818559bf05af27846794ea826743a9b4f93cbf6b2089d543",
+    "binary_sha256": "4f5fe44100d0567398a529c3c4f80c0b6f396d519e658d6779c25e5a38dcc658",
+    "harness_sha256": "609018431777b229316d57e5a43bc969b760e4e7c9046662e3deec611672ccf5"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private native X11 Xvfb",
+    "font": "Fixture monospace",
+    "scale": "1",
+    "renderer": "Native WebKitGTK software canvas"
+  },
+  "configuration": {
+    "scope": "Exact local Channel and private real raw PTY. A controlled native WebKit main-thread stall delays frontend work independently of PTY output."
+  },
+  "inputs": {
+    "webkit_thread_stall_ms": 650,
+    "foreground_frames": 30,
+    "control": "DSR and real detach/attach"
+  },
+  "command": "Run the archived controller against the recorded exact binary in a fresh private X11 session.",
+  "expected": "The real PTY continues and the renderer reaches the newest frame after UI work resumes. A fresh attachment recovers the newest parked frame.",
+  "actual": "The real shell emitted all 30 numbered updates during the WebKit main-thread stall and received the literal DSR. The latest color was present after the UI recovered. The same PTY rendered the newer detached marker after a new Channel attachment.",
+  "artifacts": [
+    {
+      "path": "evidence/aether-native-slow-ui-channel-2026-12-01.tar.gz",
+      "sha256": "9283e4dc8b7fbcf83a7b37fa759b9589b600da6cdb8d167d0b196f7c54d5b20a"
+    }
+  ]
+}
