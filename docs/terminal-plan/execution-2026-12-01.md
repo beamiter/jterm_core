@@ -2396,3 +2396,31 @@ Vim9, less, fzf, top resize, split and retained-copy sequence.
 The official frontend build and install gate are still open.
 [Exact runtime test log](evidence/e2e001-pty-reply-owner-runtime-msrv-2026-12-02.log.gz)
 [Original failure, raw PTY controls and repaired development run](evidence/e2e001-ember-native-reply-owner-regression-2026-12-02.tar.gz)
+
+## Exact native grapheme release
+
+Released Ember `d8b198f7` passed 18 native CPR and byte-exact
+clipboard trials on Glow and 18 on WGPU. Each actual render
+matched all 177 opaque pixels of an independent Pango
+reference. The feature binary with the runtime profile unset
+and the separately built default binary matched all 18
+previous-release default results. Both packages reproduced and
+passed private installation and rollback. The six edge and
+neighbor controls also passed on both renderers.
+[Exact Ember builds, native bytes, pixels and packages](evidence/uni002-ember-native-grapheme-exact-2026-12-02.tar.gz)
+
+Frost `065890b5` repeated flag and modified-ZWJ geometry and
+original-byte copying under whole, scalar and bytewise input.
+The five-product native matrix and earlier shared engine
+evidence close JTC-UNI-002.
+[Exact Frost regional indicator and modified-ZWJ proof](evidence/uni002-frost-native-regional-indicators-exact-2026-12-02.tar.gz)
+
+## Delayed Aether native commit continuation
+
+In two native Aether `98ee7b79` runs, real Fcitx input created
+the original DOM adapter continuations. The fixture delivered
+one after focus switched to B and another after A retired and
+C attached. The actual PTYs received fresh b and c in their
+current owners and no delayed text. Native backend rectangle
+measurement remains open.
+[Exact native continuations and raw PTY wires](evidence/in003-aether-native-delayed-commit-2026-12-02.tar.gz)
