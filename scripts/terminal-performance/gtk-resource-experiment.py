@@ -2,7 +2,7 @@
 """Prepare or measure one isolated GTK frontend's E08 window/resource phases."""
 
 import argparse
-from ctypes import CDLL, POINTER, Structure, Union, byref, c_char, c_char_p, c_int, c_long, c_ulong, c_void_p
+from ctypes import CDLL, POINTER, Structure, Union, byref, c_char, c_char_p, c_int, c_long, c_short, c_ulong, c_ushort, c_void_p
 from ctypes.util import find_library
 import hashlib
 from io import BytesIO
@@ -154,8 +154,19 @@ class ClientMessage(Structure):
                 ('format', c_int), ('data', ClientData)]
 
 
+class Rectangle(Structure):
+    _fields_ = [('x', c_short), ('y', c_short), ('width', c_ushort), ('height', c_ushort)]
+
+
+class DamageEvent(Structure):
+    _fields_ = [('type', c_int), ('serial', c_ulong), ('send_event', c_int),
+                ('display', c_void_p), ('drawable', c_ulong), ('damage_id', c_ulong),
+                ('level', c_int), ('more', c_int), ('timestamp', c_ulong),
+                ('area', Rectangle), ('geometry', Rectangle)]
+
+
 class Event(Union):
-    _fields_ = [('type', c_int), ('client', ClientMessage), ('padding', c_long * 24)]
+    _fields_ = [('type', c_int), ('client', ClientMessage), ('damage', DamageEvent), ('padding', c_long * 24)]
 
 
 class WindowObserver:
@@ -168,14 +179,18 @@ class WindowObserver:
         self.pending = bind(self.library, 'XPending', c_int, c_void_p)
         self.next_event = bind(self.library, 'XNextEvent', c_int, c_void_p, POINTER(Event))
         self.sync = bind(self.library, 'XSync', c_int, c_void_p, c_int)
-        self.damage, self.damage_status = None, 'unavailable'
+        self.damage, self.root_damage, self.damage_status = None, None, 'unavailable'
+        self.last_root_activity = None
         name = find_library('Xdamage')
         if name:
             extension = CDLL(name)
             event, error = c_int(), c_int()
             query = bind(extension, 'XDamageQueryExtension', c_int, c_void_p, POINTER(c_int), POINTER(c_int))
             if query(self.display, byref(event), byref(error)):
-                self.damage = bind(extension, 'XDamageCreate', c_ulong, c_void_p, c_ulong, c_int)(self.display, window, 3)
+                create = bind(extension, 'XDamageCreate', c_ulong, c_void_p, c_ulong, c_int)
+                root = bind(self.library, 'XDefaultRootWindow', c_ulong, c_void_p)(self.display)
+                self.damage = create(self.display, window, 3)
+                self.root_damage = create(self.display, root, 3)
                 self.damage_event = event.value
                 self.subtract = bind(extension, 'XDamageSubtract', None, c_void_p, c_ulong, c_ulong, c_ulong)
                 self.damage_status = 'available'
@@ -184,17 +199,21 @@ class WindowObserver:
         if self.damage is None:
             return None
         self.sync(self.display, 0)
-        count = 0
+        count, root_count = 0, 0
         event = Event()
         for _ in range(4096):
             if not self.pending(self.display):
                 break
             self.next_event(self.display, byref(event))
-            count += int(event.type == self.damage_event)
+            if event.type == self.damage_event:
+                count += int(event.damage.damage_id == self.damage)
+                root_count += int(event.damage.damage_id == self.root_damage)
         else:
             raise RuntimeError('X11 event census exceeded its bounded capacity')
         self.subtract(self.display, self.damage, 0, 0)
+        self.subtract(self.display, self.root_damage, 0, 0)
         self.sync(self.display, 0)
+        self.last_root_activity = root_count
         return count
 
     def request_close(self):
@@ -288,7 +307,7 @@ def measure(args):
                   memory_helper_sha256=digest(DIRECTORY / 'terminal-baseline.py'),
                   scope='one native X11 GTK window; software renderer and declared procfs process tree',
                   unavailable_scopes=['physical presentation', 'shape-cache allocation ledger', 'GPU allocation ledger'],
-                  drawing_scope='coalesced XDamage nonempty notifications; no frame count or physical presentation inference',
+                  drawing_scope='separate owned-window and private-X11-root coalesced XDamage notifications; no frame/GPU/physical inference',
                   memory_scope='identity-checked non-atomic descendant RSS/PSS census; summed RSS can count shared pages repeatedly',
                   clock_identity=PIXEL['clock_identity'](), phase_seconds=args.seconds,
                   environment=dict(kernel=platform.release(), machine=platform.machine(),
@@ -317,6 +336,7 @@ def measure(args):
                 raise ValueError('running frontend executable differs from its recorded binary')
             report['host'] = identity
             report['status'] = 'running'
+            save(path, report)
             window = int(NATIVE['native_window'](process.pid, time.monotonic() + 30), 0)
             report['window'] = window
             NATIVE['calibrate'](str(window), args.output / 'grid.json', time.monotonic() + 30, False)
@@ -327,6 +347,10 @@ def measure(args):
             NATIVE['ancestry'](ready['pid'], process.pid)
             observer = WindowObserver(window)
             report['xdamage_status'] = observer.damage_status
+            report['xdamage_positive_controls'] = [dict(kind='registration_initial_region',
+                owned_window_notifications=observer.activity(),
+                private_root_notifications=observer.last_root_activity)]
+            save(path, report)
             for phase, mode, mapped in [('idle', 'idle', True), ('output', 'flood', True),
                                          ('hidden_output', 'flood', False), ('restored_idle', 'idle', True)]:
                 if not mapped:
@@ -341,9 +365,14 @@ def measure(args):
                 if phase == 'restored_idle':
                     report['latest_frame_recovered'] = True
                 time.sleep(args.settle)
-                observer.activity()
+                settled_damage = observer.activity()
+                report['xdamage_positive_controls'].append(dict(kind='planned_application_transition',
+                    generation=generation, phase=phase, color_verified=phase in ('idle', 'restored_idle'),
+                    owned_window_notifications=settled_damage,
+                    private_root_notifications=observer.last_root_activity))
                 begin = time.monotonic_ns()
                 count, damaged = 0, 0 if observer.damage is not None else None
+                root_damaged = 0 if observer.damage is not None else None
                 while time.monotonic_ns() - begin < args.seconds * 1e9:
                     if process.poll() is not None:
                         raise RuntimeError('frontend exited during its resource phase')
@@ -352,14 +381,18 @@ def measure(args):
                     activity = observer.activity()
                     if damaged is not None:
                         damaged += activity
+                        root_damaged += observer.last_root_activity
                     samples.write(json.dumps(dict(phase=phase, sample=count, observer_ns=time.monotonic_ns(),
                                                   observer_sampling_ns=time.monotonic_ns() - sampling_started,
-                                                  xdamage_notifications=activity, **snapshot)) + '\n')
+                                                  xdamage_notifications=activity,
+                                                  xdamage_private_root_notifications=observer.last_root_activity,
+                                                  **snapshot)) + '\n')
                     samples.flush()
                     count += 1
                     time.sleep(min(1, max(0, args.seconds - (time.monotonic_ns() - begin) / 1e9)))
                 report['phases'].append(dict(phase=phase, elapsed_ns=time.monotonic_ns() - begin,
-                                             samples=count, xdamage_notifications=damaged))
+                                             samples=count, xdamage_notifications=damaged,
+                                             xdamage_private_root_notifications=root_damaged))
                 save(path, report)
             generation += 1
             save(args.output / 'control.json', dict(generation=generation, mode='quit'))
@@ -383,6 +416,12 @@ def measure(args):
                 raise ValueError('frontend executable changed during measurement')
             report['gtk_timing'] = timing_records(args.output / 'application.log')
             report['gtk_timing_status'] = 'measured' if report['gtk_timing'] else 'unavailable'
+            report['xdamage_control_status'] = {
+                scope: 'positive_observed' if any((item.get(field) or 0) > 0
+                      for item in report['xdamage_positive_controls'] if item.get('color_verified'))
+                      else 'no_positive_application_observation'
+                for scope, field in [('owned_window', 'owned_window_notifications'),
+                                     ('private_display_root', 'private_root_notifications')]}
             report['status'] = 'passed'
     except (Exception, KeyboardInterrupt) as error:
         report.update(status='failed', error=f'{type(error).__name__}: {error}')

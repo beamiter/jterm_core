@@ -460,13 +460,15 @@ A forced close is recorded as failed cleanup.
 
 Raw JSONL retains exact live descendant PID identities, separate per-process
 RSS/PSS, summed scopes, and host thread/FD counts. Observable census churn fails
-the execution. XDamage observations count coalesced dirty notifications for the
-owned X11 window. They do not count frames, measure presentation, or expose font
-cache allocations. Missing extension/timing data stays unavailable. Graceful
-application teardown preserves any emitted `JTERM_GTK_TIMING` summaries.
+the execution. XDamage counts coalesced dirty notifications separately for the
+owned window and the private display root. Registration and known application
+marker transitions have separate records from the settled phases. Frame counts,
+presentation and font cache allocations require other measurements. Missing
+extension or timing data stays unavailable. Graceful application teardown
+preserves any emitted `JTERM_GTK_TIMING` summaries.
 
-Six unit checks cover profile isolation, exact build identity, PID/census changes,
-the X11 close packet, complete memory fields and the real controlled PTY witness.
+Seven unit checks cover profile isolation, exact build identity, PID/census changes,
+the X11 close packet, memory fields, damage-event attribution and the controlled PTY witness.
 They launch no frontend measurement workload. Resource acceptance jobs should
 finish first when no disjoint CPU affinity is available.
 

@@ -107,6 +107,23 @@ class GtkResourceFixtureTests(unittest.TestCase):
         self.assertEqual(packets, [(42, 33, 100, 32, 101, 0)])
         self.assertEqual(ctypes.sizeof(MODULE['Event']), 24 * ctypes.sizeof(ctypes.c_long))
 
+    def test_window_and_private_root_damage_notifications_are_separate(self):
+        observer = MODULE['WindowObserver'].__new__(MODULE['WindowObserver'])
+        observer.display, observer.damage, observer.root_damage, observer.damage_event = 1, 100, 101, 91
+        events, cleared = [100, 101, 999], []
+        observer.sync = lambda *args: None
+        observer.pending = lambda display: len(events)
+        def event(display, pointer):
+            target = ctypes.cast(pointer, ctypes.POINTER(MODULE['Event'])).contents
+            target.type = 91
+            target.damage.damage_id = events.pop(0)
+        observer.next_event = event
+        observer.subtract = lambda display, damage, repair, parts: cleared.append(damage)
+        self.assertEqual(observer.activity(), 1)
+        self.assertEqual(observer.last_root_activity, 1)
+        self.assertEqual(cleared, [100, 101])
+        self.assertEqual(MODULE['DamageEvent'].damage_id.offset, 5 * ctypes.sizeof(ctypes.c_ulong))
+
     def test_public_witness_completes_control_generations_and_preserves_written_bytes(self):
         master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 40, 120, 0, 0))

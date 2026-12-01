@@ -223,3 +223,38 @@ the earlier replacement setup and overdue-value refusals. Quotas,
 revocation and the remaining host policies stay open.
 
 Archive SHA-256 `a724c1432b4ea6e910c367c1cc527f022291954d3107adf508a5c64933eeb358`. [Compact native clipboard evidence](evidence/ember-native-osc52-2026-12-01.tar.gz) [Exact current Ember receipt](evidence/ember-native-osc52-receipt.json)
+
+## Hosted synchronized output over a real PTY
+
+Six runs verified ordered CPR and a set DECRQM response while the runtime
+withheld intermediate viewport publication. A repeated hold survived resize
+and the watchdog released the latest resized content. The next DECRQM
+reported reset. Later output, RIS and the drained child exit each advanced
+the observed viewport. Native frontend coverage remains open.
+[Hashed runtime test and wire receipt](evidence/appendix-a-stream-2026-12-01/jtc-vt-007-hosted-l1-receipt.json)
+
+## Native Wayland scale 2 and first formal E04 tranche
+
+Four scale-2 runs on the exact b7154e35 Anvil and Forge product builds
+passed. The ordinary and shared-runtime routes verified reflow, IME cursor
+rectangle, exact UTF-8 commit, clipboard and pointer copy, and focus transfer.
+
+The formal E04 series on Forge 67bf7834 completed its first five paired
+ASCII rounds at 25% of the pinned baseline output rate. All ten trials
+exited successfully. All 10,000 software-pixel samples fell inside their
+respective 60-second producer intervals. The evidence includes lossless
+sample CSV and frozen drivers. Full pacing collection continues.
+
+Archive SHA-256 `6ff6f81a473c810251b0f840a7c9b86a2701ab2f0be4f356ffc13337ebcefe5a`. [Native scale-2 and first E04 raw samples](evidence/wayland-scale2-and-e04-first-paced-2026-12-01.tar.gz)
+
+## Calibrated X11 damage observation
+
+The short run on the current cb495e7a Anvil build obtained separate
+positive notifications from the owned X11 window and the private display
+root during the initial and restored marker transitions. The same
+observers recorded zero coalesced notifications during the sampled settled
+intervals. These observations describe XDamage events. Full-duration
+current-build collection, per-owner GTK counters, cache allocations and
+physical presentation remain open.
+
+Archive SHA-256 `1b0ac927a1554eff2230565a9e45db0890ac8ed21265a0f757df6dc541dafb77`. [Calibrated short-window observations](evidence/anvil-window-resource-calibrated-smoke-2026-12-01.tar.gz)

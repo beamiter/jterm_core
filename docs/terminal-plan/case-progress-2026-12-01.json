@@ -86,8 +86,11 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Engine controlled-clock sync tests and GTK native frame probes.",
-      "remaining": "Exercise full start, timeout, resize/reset/exit and recovery at the required product lanes."
+      "observed": "Controlled engine clocks and GTK frame probes are supplemented with six real Hosted PTY runs. Live CPR and DECRQM continued during the publication hold. Runtime capture advanced through explicit end, resize, watchdog, late end, RIS and final exit.",
+      "remaining": "Complete native frontend publication and corresponding profile-specific watchdog, resize, reset and exit cases.",
+      "receipts": [
+        "evidence/appendix-a-stream-2026-12-01/jtc-vt-007-hosted-l1-receipt.json"
+      ]
     },
     {
       "case_id": "JTC-UNI-001",

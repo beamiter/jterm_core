@@ -1,0 +1,38 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-VT-007",
+  "execution_id": "JTC-VT-007.Hosted.L1.2fa11bc8",
+  "level": "L1",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "2fa11bc87e8149939e4c8c6d970802a455c51641",
+    "lock_sha256": "a90c4c7d19cbe703978d15c7b42c8b69b4f4fca801e8c82b361ead7dd6716117",
+    "harness_sha256": "38be82eff36deb8f2fcee062dcf00948d5aac33130eb454e7228edf4f61152c3",
+    "binary_sha256": "fbdd6974fa7d3c04698d94f91c6150ae4504aaba7379dc8936d0b209eb746516"
+  },
+  "environment": {
+    "platform": "Linux x86_64 real devpts child",
+    "toolchain": "rustc 1.89.0 (29483883e 2025-08-04)"
+  },
+  "configuration": {
+    "verification_scope": "PTY owner and production ViewportRequest capture",
+    "initial_geometry": "5 rows x 8 columns",
+    "resized_geometry": "6 rows x 10 columns"
+  },
+  "inputs": {
+    "fixture": "crates/jterm_runtime/tests/appendix_a_pty.rs",
+    "scenarios": "hold and explicit close, repeated begin and time expiry, resize, late close, RIS, final child exit while held"
+  },
+  "command": "taskset -c 18-23 cargo +1.89.0 test --locked --features linux-pty --test appendix_a_pty -- --nocapture, then five independent selected test invocations",
+  "expected": "Withhold intermediate view while reporting live CPR and set sync mode. Publish the current resized content after the watchdog and report reset sync mode. Preserve the late write, release RIS and drain the final child frame.",
+  "actual": "Six sync runs passed and the rest of the PTY suite passed. Exact CPR and DECRQM bytes and the A, B, resized C, CD, R and X viewport markers were observed.",
+  "artifacts": [
+    {
+      "path": "evidence/appendix-a-stream-2026-12-01/vt007_real_pty_sync.log.gz",
+      "sha256": "1cfc4a3f9e38979d791bbae4b312322eb09e3468f5a0564ff0071083d2e6be05"
+    }
+  ]
+}
