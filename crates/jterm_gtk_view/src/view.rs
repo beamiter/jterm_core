@@ -520,6 +520,35 @@ impl<'a> RowSource<'a> {
         }
     }
 
+    /// Copy evidence belongs to this immutable row publication. Ordinary
+    /// hard-line grid allocation is not authored text; only an exactly default
+    /// cell without annotations or decoration can certify its trailing suffix.
+    fn copy_suffix_start(self) -> Option<usize> {
+        if let Some(start) = self.synthetic_copy_suffix_start() {
+            return Some(start);
+        }
+        let Self::Live(..) = self else {
+            return None;
+        };
+        let row = self.row()?;
+        if row.wrapped || self.has_image() {
+            return None;
+        }
+        let end = row
+            .cells
+            .iter()
+            .enumerate()
+            .rposition(|(column, cell)| {
+                *cell != jterm_engine::TerminalCell::default()
+                    || self.cluster(column).is_some()
+                    || self.underline_colors().iter().any(|run| {
+                        usize::from(run.start) <= column && column < usize::from(run.end)
+                    })
+            })
+            .map_or(0, |column| column + 1);
+        (end < row.cells.len()).then_some(end)
+    }
+
     fn underline_colors(self) -> &'a [UnderlineColorRun] {
         match self {
             Self::Live(frame, index, _) => frame.underline_color_runs(index),
@@ -4392,6 +4421,8 @@ impl Presentation {
             || block_on_row(before.cursor())
             || block_on_row(frame.cursor())
             || before.synthetic_copy_suffix_start(index) != frame.synthetic_copy_suffix_start(index)
+            || RowSource::Live(before, index, *gaps).copy_suffix_start()
+                != viewport.row(index).copy_suffix_start()
             || before.rows()[index].wrapped != frame.rows()[index].wrapped
             || before.underline_color_runs(index) != frame.underline_color_runs(index)
         {
@@ -4733,7 +4764,7 @@ fn format_row(
         result.tags.push(style_run(offset - run_offset, style));
     }
     result.copy.suffix_start = source
-        .synthetic_copy_suffix_start()
+        .copy_suffix_start()
         .map(|column| result.character_offset(column) as usize);
     result
 }
@@ -5822,4 +5853,160 @@ fn palette_reuse_preparation_cost() {
             println!("JTERM_PALETTE_PREP {{\"corpus\":\"{name}\",\"force_rebuild\":{force},\"operations_per_batch\":100,\"wall_ns\":{wall:?},\"scheduler_thread_cpu_ns\":{thread_cpu:?}}}");
         }
     }
+}
+
+#[cfg(test)]
+mod hard_line_copy_suffix_tests {
+    use super::*;
+    use jterm_engine::terminal::Terminal;
+    fn live(frame: &CellFrame, row: usize) -> RowSource<'_> {
+        RowSource::Live(frame, row, 0)
+    }
+    #[test]
+    fn written_spaces_and_frozen_frame_remain_distinct_from_layout() {
+        for tracked in [false, true] {
+            let mut t = Terminal::new(3, 12).unwrap();
+            if tracked {
+                t.track_printed_spaces();
+            }
+            t.feed(b"A  \r\nB").unwrap();
+            let before = t.frame().unwrap();
+            assert_eq!(live(&before, 0).copy_suffix_start(), Some(3));
+            let metadata = |row| {
+                (
+                    CopyRow {
+                        suffix_start: live(&before, row).copy_suffix_start(),
+                        ..CopyRow::default()
+                    },
+                    &[][..],
+                )
+            };
+            assert_eq!(
+                logical_selection("A           \nB", 0, 0, metadata),
+                "A  \nB"
+            );
+            t.feed(b"\x1b[1;8H ").unwrap();
+            let after = t.frame().unwrap();
+            assert_eq!(live(&after, 0).copy_suffix_start(), Some(8));
+            assert_eq!(live(&before, 0).copy_suffix_start(), Some(3));
+            assert_eq!(
+                logical_selection("A           \nB", 0, 0, metadata),
+                "A  \nB"
+            );
+        }
+    }
+    #[test]
+    fn hard_empty_rows_keep_newlines_and_soft_rows_keep_spaces() {
+        let mut t = Terminal::new(3, 8).unwrap();
+        t.feed(b"\r\nB").unwrap();
+        let f = t.frame().unwrap();
+        assert_eq!(live(&f, 0).copy_suffix_start(), Some(0));
+        assert_eq!(
+            logical_selection("        \nB", 0, 0, |row| (
+                CopyRow {
+                    suffix_start: live(&f, row).copy_suffix_start(),
+                    ..CopyRow::default()
+                },
+                &[][..]
+            )),
+            "\nB"
+        );
+        let mut soft = Terminal::new(3, 4).unwrap();
+        soft.feed(b"A   B").unwrap();
+        let f = soft.frame().unwrap();
+        assert!(f.rows()[0].wrapped);
+        assert_eq!(live(&f, 0).copy_suffix_start(), None);
+        assert_eq!(
+            logical_selection("A   \nB", 0, 0, |row| (
+                CopyRow {
+                    wrapped: row == 0,
+                    ..CopyRow::default()
+                },
+                &[][..]
+            )),
+            "A   B"
+        );
+    }
+    #[test]
+    fn decoration_and_rich_blank_are_never_inferred_layout() {
+        for prefix in ["\x1b[41m\x1b[2K", "\x1b[1\"q        ", "\x1b[4m        "] {
+            let mut t = Terminal::new(2, 8).unwrap();
+            t.feed(prefix.as_bytes()).unwrap();
+            let f = t.frame().unwrap();
+            assert_eq!(live(&f, 0).copy_suffix_start(), None, "{prefix:?}");
+        }
+        let mut t = Terminal::new(2, 8).unwrap();
+        t.enable_grapheme_clusters();
+        t.feed(" \u{301}".as_bytes()).unwrap();
+        let f = t.frame().unwrap();
+        assert_eq!(live(&f, 0).copy_suffix_start(), Some(1));
+        assert_eq!(f.cluster_text(0, 0), Some(" \u{301}"));
+    }
+    #[test]
+    fn erasing_ascii_content_changes_copy_metadata_without_changing_width() {
+        let mut t = Terminal::new(2, 12).unwrap();
+        t.feed(b"A        Z").unwrap();
+        let before = t.frame().unwrap();
+        t.feed(b"\x1b[1;10H\x1b[K").unwrap();
+        let after = t.frame().unwrap();
+        assert_eq!(live(&before, 0).copy_suffix_start(), Some(10));
+        assert_eq!(live(&after, 0).copy_suffix_start(), Some(9)); // nine authored cells include8spaces
+    }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a GTK display"]
+fn hard_live_copy_preserves_written_spaces_and_frozen_presentation() {
+    gtk4::init().expect("GTK display");
+    let mut terminal = jterm_engine::terminal::Terminal::new(3, 12).unwrap();
+    terminal.feed(b"\x1b[?25lA  \r\nB").unwrap();
+    let view = TerminalView::new(Theme {
+        font: pango::FontDescription::from_string("Monospace 12"),
+        foreground: gdk::RGBA::WHITE,
+        background: gdk::RGBA::BLACK,
+        palette: default_ansi_palette(),
+        cursor: None,
+    });
+    let before = terminal.frame().unwrap();
+    view.present(&before, terminal.live_margin_gaps(), None, None);
+    let buffer = view.widget.buffer();
+    let select = || {
+        buffer.select_range(
+            &buffer.iter_at_line_offset(0, 0).unwrap(),
+            &buffer.iter_at_line_offset(1, 1).unwrap(),
+        )
+    };
+    select();
+    assert_eq!(view.selected_text().as_deref(), Some("A  \nB"));
+    // The producer may advance while an owner holds the selected publication.
+    // Copy still consults that same stored Presentation, never this new frame.
+    terminal.feed(b"\x1b[1;8H ").unwrap();
+    assert_eq!(view.selected_text().as_deref(), Some("A  \nB"));
+    buffer.place_cursor(&buffer.end_iter());
+    view.present(
+        &terminal.frame().unwrap(),
+        terminal.live_margin_gaps(),
+        None,
+        None,
+    );
+    select();
+    assert_eq!(view.selected_text().as_deref(), Some("A       \nB"));
+    buffer.place_cursor(&buffer.end_iter());
+    terminal.feed(b"\x1b[1;10HZ").unwrap();
+    view.present(
+        &terminal.frame().unwrap(),
+        terminal.live_margin_gaps(),
+        None,
+        None,
+    );
+    terminal.feed(b"\x1b[1;10H\x1b[K").unwrap();
+    view.present(
+        &terminal.frame().unwrap(),
+        terminal.live_margin_gaps(),
+        None,
+        None,
+    );
+    select();
+    assert_eq!(view.selected_text().as_deref(), Some("A       \nB"));
 }
