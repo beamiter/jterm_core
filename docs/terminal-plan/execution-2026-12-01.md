@@ -2029,6 +2029,69 @@ Bash fixture and kept the separate intermittent bare Bash input
 observation open.
 [GTK combined journey](evidence/e2e001-gtk-native-local-tui-combination-2026-12-01.tar.gz) [Frost exact combined journey](evidence/e2e001-frost-exact-local-tui-combination-2026-12-01.tar.gz) [Ember integrated Bash receipt](evidence/e2e001-ember-integrated-native-local-tui-combination-2026-12-01.tar.gz)
 
+## Frost native grapheme and resize release
+
+Frost `33b58ea1` with core `91441a4a` saves and copies the complete
+joined text through both native retained-history reflow paths.
+A real X11 window widened from 38 to 65 columns while the reader
+held the old view, and separately while the app normalized its
+physical retained history. Both native selections copied
+`👩‍💻X` exactly. A prior normalized run produced `👩X`. A
+prior held selection highlighted the cells without writing the
+clipboard. The component regression also covers the two routes.
+
+The optional package uses the `native-grapheme-stable` feature
+and the explicit runtime profile. All nine native stable-width
+vectors passed. With the runtime flag unset, the optional build
+matched the nine scalar vectors. The independently built
+default executable matched the same scalar geometry and bytes
+even when the runtime profile was requested. Both archives
+reproduced independently and passed private install and rollback.
+Width-changing continuation remains open.
+[Exact native copy, geometry and package receipts](evidence/p06-frost-native-grapheme-exact-release-2026-12-01.tar.gz)
+
+## Frost native composition ownership across panes
+
+The exact Frost X11 binary gave A and B independent foreground
+PTYs. Switching panes canceled the old composition and B could
+commit a new Chinese candidate once. Returning to A delivered the
+new ASCII key only to A. A real resize changed B from 32×17 to
+37×24 and preserved the active preedit caret's offset against a
+painted grid marker.
+[Independent native PTY bytes and caret observations](evidence/in003-frost-two-native-ime-panes-2026-12-01.tar.gz)
+
+## Ember real retained-search limit status
+
+Ember `42457357` distinguishes the 8 MiB scanned-text ceiling
+from the 20,000-match ceiling. The previous optimized binary
+showed a no-match message alongside a 20,000-match notice on
+the same 50,000-row input. The exact released build reported
+zero matches in partial coverage at the scan ceiling and the
+correct match count at the match ceiling. Two fresh runs and
+the installed build passed. Each kept the content-region pixels
+unchanged and wrote no search input to the PTY. Private upgrade
+and rollback kept the configuration and state digests.
+[Native limits, source identity and package transactions](evidence/hist004-ember-real-scan-and-match-limits-release-2026-12-01.tar.gz)
+
+## Ordinary OpenSSH from the GTK native terminals
+
+Released Anvil `17a9b325` and Forge `6922c128` each passed seven
+wire comparisons through ordinary OpenSSH. The real sshd and
+native clients were in different Docker network namespaces on
+the same host. Each remote foreground PTY received exact CPR,
+the physical modifier keys and one bracketed Chinese clipboard
+record. After the first peer exited, a new process received its
+own query replies and keys. The old wire stopped at its last
+input.
+
+A separate run killed the private OpenSSH client while the
+remote alternate screen was showing. The new connection still
+received the right bytes and the old display marker disappeared.
+Both new peers queried the screen mode and received alternate.
+That ordinary client path still shares the local PTY's screen
+state. Independent physical-host coverage remains open.
+[Remote process identities, phase receipts and literal wires](evidence/e2e003-gtk-native-ordinary-ssh-namespaces-2026-12-01.tar.gz)
+
 ## JTC-IN-004 mouse wire and native edge coordinates
 
 Core `f7bef256` passed 19 engine tests covering classic bounds,
