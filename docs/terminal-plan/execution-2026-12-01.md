@@ -2935,3 +2935,22 @@ control slices an owned query through byte budgets and keeps
 the same reply receiver in the FIFO before the subsequent key.
 [Exact keyboard cohort component evidence](evidence/p07-ember-c2b-keyboard-cohort-component-2026-12-02.tar.gz)
 [Combined runtime MSRV and PTY results](evidence/p07-ember-combined-reply-owner-runtime-msrv-2026-12-02.log.gz)
+
+## Ordinary OpenSSH to an independent Linux guest
+
+Released Anvil `72a5d325` connected through ordinary
+OpenSSH to a separately booted Linux guest on a private
+bridge. The boot identity distinguished the two kernels.
+Eleven native wire controls passed. Remote Vim 9.2 saved
+the exact UTF-8 text, and a second SSH client reattached to
+the original tmux PTY and process.
+
+The guest also emitted two real OSC7 reports for existing
+directories using localhost and its guest hostname. A live
+CPR witnessed receipt of each report. A subsequent native
+local terminal kept the original scoped working directory
+according to both its shell and its process record. The
+guest and client shared one physical machine. This evidence
+and the earlier native OpenSSH product matrix close
+JTC-E2E-003.
+[Independent kernel, native application wires and cwd controls](evidence/e2e003-native-openssh-independent-kernel-2026-12-02.tar.gz)
