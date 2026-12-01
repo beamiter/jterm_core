@@ -146,7 +146,7 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Exact Hosted L0 passed six independent grapheme, width and copy vectors under whole, scalar, bytewise and every two-way partition. Exact Aether passed 18 real native clipboard and grid checks and 15 wide-tail pointer selections. A painted suffix gated copy after the PTY acknowledgement. Exact Anvil and Forge each passed 18 native column and byte-exact copy checks. Exact Ember and Frost each differed on four width vectors and copied only six of 18 original inputs; NFC and loss of ZWJ/VS16 are retained as native failures. The isolated native Ember route now retains stable-width original bytes through real Screen scrolling, history and copy. Six route tests cover byte/scalar/whole feeds, eviction, erase and budget release; the shipping frontend path still needs activation and wider-grapheme coverage. The isolated Ember Glow route then returned the expected CPR and original clipboard bytes in all 18 real X11 PTY and pointer trials, compared with six exact clipboard results in the same binary with its default scalar setting. The follow-up opt-in Pango build passed 18/18 live clipboard and CPR checks in both Glow and configured WGPU, with a joined ZWJ pixel reference confirmed on both. WGPU used a CPU-shaped texture. The exact Git-pinned optional Ember build then reproduced both 18-case native results and the independent pixel comparison, and its install archive passed deterministic reconstruction and rollback. Exact optional Ember 1644e1c9 repeated 18 of 18 native clipboard and cursor vectors on both renderers. Frost has a separate stable-width model prototype with nine successful real PTY trials through its normal scroll transfer and bounded exact text API. UI copy, resize, RIS snapshot and native Frost rendering still need separate evidence. Exact opt-in Frost 3b9e19f5 passed nine native X11 clipboard, CPR and geometry vectors. The same binary with the runtime profile unset matched the old scalar control in all nine cases. Ordinary UTF-8 copied and two disallowed joiner controls retained the clipboard and displayed a native refusal. The independent package rebuild, upgrade and rollback passed.",
+      "observed": "Exact Hosted L0 passed six independent grapheme, width and copy vectors under whole, scalar, bytewise and every two-way partition. Exact Aether passed 18 real native clipboard and grid checks and 15 wide-tail pointer selections. A painted suffix gated copy after the PTY acknowledgement. Exact Anvil and Forge each passed 18 native column and byte-exact copy checks. Exact Ember and Frost each differed on four width vectors and copied only six of 18 original inputs; NFC and loss of ZWJ/VS16 are retained as native failures. The isolated native Ember route now retains stable-width original bytes through real Screen scrolling, history and copy. Six route tests cover byte/scalar/whole feeds, eviction, erase and budget release; the shipping frontend path still needs activation and wider-grapheme coverage. The isolated Ember Glow route then returned the expected CPR and original clipboard bytes in all 18 real X11 PTY and pointer trials, compared with six exact clipboard results in the same binary with its default scalar setting. The follow-up opt-in Pango build passed 18/18 live clipboard and CPR checks in both Glow and configured WGPU, with a joined ZWJ pixel reference confirmed on both. WGPU used a CPU-shaped texture. The exact Git-pinned optional Ember build then reproduced both 18-case native results and the independent pixel comparison, and its install archive passed deterministic reconstruction and rollback. Exact optional Ember 1644e1c9 repeated 18 of 18 native clipboard and cursor vectors on both renderers. Frost has a separate stable-width model prototype with nine successful real PTY trials through its normal scroll transfer and bounded exact text API. UI copy, resize, RIS snapshot and native Frost rendering still need separate evidence. Exact opt-in Frost 3b9e19f5 passed nine native X11 clipboard, CPR and geometry vectors. The same binary with the runtime profile unset matched the old scalar control in all nine cases. Ordinary UTF-8 copied and two disallowed joiner controls retained the clipboard and displayed a native refusal. The independent package rebuild, upgrade and rollback passed. The integrated core at 7d1ef7f1 passed 1,114 Rust 1.86 engine tests. A separate no-feature Frost 3b9e19f5 build produced the same nine scalar clipboard and geometry controls even with the runtime feature requested. The optional 1315b0a2 fixes the bounded source lookup when row origins merge. Its exact live-bottom resize fixture still showed loss of the joiner and final scalar after scheduled physical history normalization.",
       "remaining": "Finish native placement, resize, reset and remaining hit-test coverage for the Ember and Frost Unicode paths.",
       "receipts": [
         "evidence/jtc-uni-002-hosted-grapheme-copy-l0-receipt.json",
@@ -155,7 +155,11 @@
         "evidence/jtc-uni-002-forge-native-grapheme-copy-l2-receipt.json",
         "evidence/jtc-uni-002-ember-native-grapheme-copy-l2-receipt.json",
         "evidence/jtc-uni-002-frost-native-grapheme-copy-l2-receipt.json",
-        "evidence/jtc-uni-002-frost-opt-in-stable-grapheme-l2-receipt.json"
+        "evidence/jtc-uni-002-frost-opt-in-stable-grapheme-l2-receipt.json",
+        "evidence/p06-frost-integrated-engine-msrv-2026-12-01.log.gz",
+        "evidence/p06-frost-no-feature-native-control-2026-12-01.tar.gz",
+        "evidence/p06-frost-merged-history-provenance-l0-2026-12-01.tar.gz",
+        "evidence/p06-frost-physical-reflow-native-negative-2026-12-01.tar.gz"
       ]
     },
     {
@@ -292,9 +296,10 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Genuine Wayland compositor preedit and exact UTF-8 commits on all five release candidates. Installed IBus 1.5.26 with libpinyin on exact Ember X11 reproduced loss of the first English Return after Escape cancelled a second composition. Candidate f0e6dc19 passed both numeric and Enter candidate controls and all 26 native wire checks, including empty cancellation, one Chinese commit, no candidate CR and immediate English Enter after typed text.",
-      "remaining": "Exercise equivalent installed input-method and cancellation matrices on the other consumers and required display backends.",
+      "observed": "Genuine Wayland compositor preedit and exact UTF-8 commits passed on all five release candidates. Aether and Ember passed installed Fcitx Pinyin on private X11 desktops. Anvil and Forge passed equivalent Fcitx 5 Pinyin flows. Frost XIM committed one 你好 and emitted no cancellation bytes, then missed a fresh direct Return. A separate installed IBus libpinyin run reproduced a missing first ordinary Return on Ember. Candidate f0e6dc19 passed all 26 controls, including one Chinese commit, empty cancellation, no carriage return during candidate selection and immediate ordinary Enter after typing English text.",
+      "remaining": "Verify the full installed desktop input-method sequence in Frost, including a fresh physical Enter after cancellation.",
       "receipts": [
+        "evidence/in002-native-installed-pinyin-x11-2026-12-01.tar.gz",
         "evidence/jtc-in-002-ember-real-ibus-baseline-l2-receipt.json",
         "evidence/jtc-in-002-ember-real-ibus-fixed-l2-receipt.json"
       ]
@@ -476,12 +481,13 @@
         "L2",
         "L3"
       ],
-      "completion": "open",
-      "observed": "Aether tmux detach/reconnect and nested real GTK tmux over Wayland. Exact Ember and Frost each passed 31 native X11 checks with tmux 3.2a. Outside and inside PTYs received exact keyboard, bracketed and plain paste, and SGR mouse bytes. The X11 clipboard and tmux buffers matched the off, external and on OSC 52 policies. Native copy mode, a Vim save in a real split and restored pane contents and input after detach and reattach passed.",
-      "remaining": "Extend the full native keyboard, mouse, clipboard and paste matrix to the remaining routes, including Wayland for Ember and Frost. Verify explicit tmux passthrough controls and negotiated keyboard behavior inside tmux where supported.",
+      "completion": "complete",
+      "observed": "Aether tmux detach/reconnect and nested real GTK tmux over Wayland. Exact Ember and Frost each passed 31 native X11 checks with tmux 3.2a. Outside and inside PTYs received exact keyboard, bracketed and plain paste, and SGR mouse bytes. The X11 clipboard and tmux buffers matched the off, external and on OSC 52 policies. Native copy mode, a Vim save in a real split and restored pane contents and input after detach and reattach passed. Exact Anvil ff962a18 and Forge 5a712644 each passed 33 X11 tmux controls, including outside and inside bytes, SGR mouse, clipboard, Vim file saves and native reattachment. Exact Aether 934f8b42 passed 27 checks with real Vim9 and tmux, outside Kitty negotiation, inside legacy keys, both clipboard paste modes in both lanes, native mouse press/release, and matching pane content after reattachment. Aether used explicit tmux mouse capability configuration; the default profile produced no nested mouse report. Aether refused OSC52 host clipboard replacement under its default policy while tmux maintained its own buffer.",
       "receipts": [
         "evidence/jtc-e2e-002-ember-native-tmux-x11-l3-receipt.json",
-        "evidence/jtc-e2e-002-frost-native-tmux-x11-l3-receipt.json"
+        "evidence/jtc-e2e-002-frost-native-tmux-x11-l3-receipt.json",
+        "evidence/e2e002-gtk-native-tmux-x11-2026-12-01.tar.gz",
+        "evidence/e2e002-aether-native-tmux-x11-2026-12-01.tar.gz"
       ]
     },
     {

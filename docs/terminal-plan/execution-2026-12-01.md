@@ -1863,6 +1863,58 @@ to save the exact UTF-8 file. After detach and reattach, tmux retained
 both panes, the original selected pane contents and the same raw input
 route. [Ember receipt](evidence/jtc-e2e-002-ember-native-tmux-x11-l3-receipt.json) [Frost receipt](evidence/jtc-e2e-002-frost-native-tmux-x11-l3-receipt.json)
 
+## Five native tmux acceptance
+
+The exact Anvil and Forge release binaries each passed 33 X11
+tmux controls. The test matched the outer and inner terminal
+identities, actual input bytes, SGR mouse coordinates, clipboard
+and buffer policies, file writes and selection across reattach.
+An initial tmux OSC52-on run ended at a runtime library mismatch.
+A private libtinfo 6.3 companion to the same tmux 3.2a executable
+allowed both checks to complete. The original failure and the
+library digests are retained.
+[GTK tmux fixtures, matrices and tool checks](evidence/e2e002-gtk-native-tmux-x11-2026-12-01.tar.gz)
+
+Exact Aether `934f8b42` passed 27 native X11 checks. Its actual
+PTYs reported `jterm-256color` outside tmux and `tmux-256color`
+inside. The outer Kitty key and the inner legacy key produced the
+expected bytes. Both lanes received one bracketed paste or one
+unframed paste according to the active mode. Both translated real
+mouse press and release at the observed grid cell. The fixture
+enabled the tmux mouse capability for `jterm-256color`. The
+companion run without that tmux setting delivered no inner report.
+Vim9 saved the exact UTF-8 file. Detach and reattach restored the
+pane and its contents. The native clipboard stayed private under
+Aether's default OSC52 policy, including when tmux accepted a copy
+into its own buffer. These results and the Ember and Frost
+matrices close JTC-E2E-002.
+[Aether exact PTYs, keyboard and clipboard wires](evidence/e2e002-aether-native-tmux-x11-2026-12-01.tar.gz)
+
+## Installed desktop Pinyin
+
+Exact Anvil, Forge, Ember and Aether each completed the real
+desktop Pinyin sequence. The candidate key committed just one
+`你好`. Preedit and a later canceled composition left the PTY
+untouched. English, Enter, Backspace, Up and Ctrl+C then matched
+the literal wire. The Frost XIM fixture with on-the-spot preedit
+also delivered the Chinese commit and kept cancellation off the
+wire. Its later direct Return did not arrive. JTC-IN-002 remains
+open for that control.
+[Native Fcitx and Fcitx 5 PTY wires](evidence/in002-native-installed-pinyin-x11-2026-12-01.tar.gz)
+
+## Integrated Frost grapheme engine and retained-row follow-up
+
+Core `7d1ef7f1` passed 1,114 Rust 1.86 engine tests with the
+exact optional application pin preserved. A separately built
+Frost `3b9e19f5` with the feature disabled matched all nine
+scalar controls even when the experimental variable was set.
+Frost candidate `1315b0a2` preserves the annotation lookup at a
+merged raw-row span. A separate live-bottom resize still
+lost the joined sequence after the app's scheduled physical
+history normalization. The original bytes remain a release gate
+for the optional app path.
+[Integrated engine tests](evidence/p06-frost-integrated-engine-msrv-2026-12-01.log.gz) [Frost no-feature native control](evidence/p06-frost-no-feature-native-control-2026-12-01.tar.gz) [Bounded source lookup tests](evidence/p06-frost-merged-history-provenance-l0-2026-12-01.tar.gz) [Native physical reflow negative](evidence/p06-frost-physical-reflow-native-negative-2026-12-01.tar.gz)
+
 ## JTC-IN-004 mouse wire and native edge coordinates
 
 Core `f7bef256` passed 19 engine tests covering classic bounds,
