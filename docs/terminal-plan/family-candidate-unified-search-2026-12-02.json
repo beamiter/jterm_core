@@ -1,0 +1,132 @@
+{
+  "common_core_mismatches": {},
+  "repositories": {
+    "aether": {
+      "app_core_pins": {
+        "bridge/Cargo.lock": {
+          "jterm_engine": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+          "jterm_protocol": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+          "jterm_runtime": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3"
+        },
+        "session/Cargo.lock": {
+          "jterm_engine": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+          "jterm_runtime": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3"
+        },
+        "src-tauri/Cargo.lock": {
+          "jterm_core": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+          "jterm_engine": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+          "jterm_protocol": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+          "jterm_remote_client": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+          "jterm_runtime": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3"
+        }
+      },
+      "commit": "dba891bb25720aaa4ceb1eb9ca5715d5752f2b97",
+      "lock_sha256": {
+        "bridge/Cargo.lock": "9bef961ea91f7b029456062e44929cee63b529fa7fbc15f15b7a51ab0f7ad28b",
+        "session/Cargo.lock": "c5565016f631fbe32f53fac886157e5418592db51fbc0153e4b5bff94dfa9898",
+        "src-tauri/Cargo.lock": "51fc50fdde7cd5e3f85bd2398f2d9d03538d7aa33269f3daf83a0f86907dc892"
+      }
+    },
+    "anvil": {
+      "app_core_pins": {
+        "Cargo.lock": {
+          "jterm_core": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+          "jterm_engine": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+          "jterm_gtk_view": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+          "jterm_protocol": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+          "jterm_remote_client": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+          "jterm_runtime": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3"
+        }
+      },
+      "commit": "207c54c998d4823c6195f5071584849759ac531f",
+      "lock_sha256": {
+        "Cargo.lock": "0ddab67754785339b89d9ebdfd78f524159d07636de5cc27d71b902a43e2bfad",
+        "scripts/link-recovery/Cargo.lock": "167cf7e9f8881d85a736746c8152e7533ca15259fddda456571c0c7fb22c1c73"
+      }
+    },
+    "ember": {
+      "app_core_pins": {
+        "Cargo.lock": {
+          "jterm_core": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+          "jterm_engine": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+          "jterm_protocol": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+          "jterm_remote_client": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+          "jterm_runtime": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3"
+        }
+      },
+      "commit": "42fff687f102025bb709796578bdc30bed44d767",
+      "lock_sha256": {
+        "Cargo.lock": "bfbab45b4dab7513e32a3a6ce9ec08da7f09079260360b85ca204a2516a6d66f",
+        "font-group-harness/Cargo.lock": "cacebb188c36394639f3200d2078b90a6cca1dae09d3d7d732b2b8e84b5f9042",
+        "tools/eva-render-harness/Cargo.lock": "df7b1b0b5a74003c4efaedc6a07474ac89f4b30cad821a5d99f49cd98a926cc1",
+        "tools/native-feedback-harness/Cargo.lock": "e015e232d6ddb3b84cbcb74008c20cf0d4cd019f172f211421656c5b2923b875",
+        "vendor/eframe/Cargo.lock": "19f7d98a0e65f84bc5ea3b95d5dac091ae5c5a460dd75af15a4e1f47758cd770",
+        "vendor/egui-wgpu/Cargo.lock": "9a36e580750555cc488a9293a651009b3721fc840a553ce862f63f44552628c7",
+        "vendor/egui-winit/Cargo.lock": "17a14f6cdadceb0f29d2af455679c5c14602cb27a2a796dffd5d135cb24ef38d",
+        "vendor/smithay-clipboard/Cargo.lock": "67e58ea42a92f2ea5e182ee7644b4ed640839a03966aae39421f8f254d52f118",
+        "vendor/wgpu-hal/Cargo.lock": "c4da0b85155fcc10a596cfc7deb55a7e5c6ae2c8cbbdb80a7e7bf083f9e7b74c",
+        "vendor/winit/Cargo.lock": "b6183ac90e9aabac21f3fd993380cd8d8f7a28c7b7b67f8ae5549e95bedc205f"
+      }
+    },
+    "forge": {
+      "app_core_pins": {
+        "Cargo.lock": {
+          "jterm_core": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+          "jterm_engine": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+          "jterm_gtk_view": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+          "jterm_protocol": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+          "jterm_remote_client": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+          "jterm_runtime": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3"
+        }
+      },
+      "commit": "82f6dbbba5764e8768b722dfafbca46879daffdb",
+      "lock_sha256": {
+        "Cargo.lock": "d18c9274fe63ce70b59aae91ac970aa8df7b5069d51e4586d71c7cd4405cdcbc",
+        "prototypes/ascii-organism/Cargo.lock": "a64ef4f10604631b0b0e7c4167802250a5de7970742832f24d377216520c73e2",
+        "scripts/mission-acceptance/harness/Cargo.lock": "0e98693ed03a6e7f798c3927bd3b4001d386be94913d374aabeede72d08866c4",
+        "scripts/pr19-gtk-cellframe/Cargo.lock": "d5cb45a3267e20848d82cc4f4e57f9ac22080c61bc68d887a8483ab50d898859",
+        "tools/eva-native-render/Cargo.lock": "cccb1760041331eff84208a29433b5ad3c815a5e810030632dbbafb52f768d77"
+      }
+    },
+    "frost": {
+      "app_core_pins": {
+        "Cargo.lock": {
+          "jterm_core": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+          "jterm_engine": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+          "jterm_protocol": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+          "jterm_remote_client": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+          "jterm_runtime": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3"
+        }
+      },
+      "commit": "68d8ae9770a019fedd67660f963ffacfab1943af",
+      "lock_sha256": {
+        "Cargo.lock": "e92c72da2886ccf5dc1370fc25e4aa50b10f6f4a0c3c8a22b21bacac2fe0268f",
+        "scripts/provider-acceptance/Cargo.lock": "b91f71826abe2ed3085412e729571e93107a22615cc342dce83f7358668d2784",
+        "tools/native-feedback-harness/Cargo.lock": "e74e8a53ebb72734ae90788868b7f4109f3eac1177e9a0ebe2942f8c94c4ab15",
+        "vendor/clipboard_x11/Cargo.lock": "8bdd797e584214d7794e7462730c063303bd6f9800c4c25f5a1d2652fe4b911a",
+        "vendor/iced_futures/Cargo.lock": "8305114c4dc354e0d21e73c15435c595b78f9ddf282785aefce7602553652c9b",
+        "vendor/iced_winit/Cargo.lock": "8caf5556e7c5a03728d5a1b2930be9a3f44d5061042e7d190174684ae087cb62",
+        "vendor/smithay-clipboard/Cargo.lock": "67e58ea42a92f2ea5e182ee7644b4ed640839a03966aae39421f8f254d52f118",
+        "vendor/wasmtimer/Cargo.lock": "76c1ea0d306651336927d72385a65271ac706ae6199d73d12288fcb7b80e0821",
+        "vendor/wayland-client/Cargo.lock": "74804d2dae5953bda810645a487dc6516d0602812556c0d10fde481efbb5673f",
+        "vendor/wgpu-hal/Cargo.lock": "45fc44d45ce69fa1420d367969799c71f262dd2ed88bbd659af025ef22e89b6f",
+        "vendor/window_clipboard/Cargo.lock": "7eb91904452ec34dde8313863abeec23b42983705657e0b0c1930cc140796246",
+        "vendor/winit/Cargo.lock": "b6183ac90e9aabac21f3fd993380cd8d8f7a28c7b7b67f8ae5549e95bedc205f"
+      }
+    },
+    "jterm_core": {
+      "app_core_pins": {},
+      "commit": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+      "lock_sha256": {
+        "Cargo.lock": "c9d760cd354c770a603242f56a16c1ced5cb6d5817096d74a1d1edb764982515",
+        "crates/jterm_engine/Cargo.lock": "a5e2bb3609e75ff05b4145c5b127b4ca38a99e5cd46cc165340804a6a3e372ec",
+        "crates/jterm_gtk_view/Cargo.lock": "e495310cca679da81ec518e34ccc8d16939e282749ea90589a732edc7d9afe3b",
+        "crates/jterm_protocol/Cargo.lock": "caeb37d1dd6a9c4dd1cc82b96bc21fa6a8d23b6754f8f9c16c88574ede0bee7f",
+        "crates/jterm_remote_client/Cargo.lock": "230a6382dfd8bb93d10675d0f0ac664f576bcec88e773640eb82ae198a6d1a26",
+        "crates/jterm_runtime/Cargo.lock": "a90c4c7d19cbe703978d15c7b42c8b69b4f4fca801e8c82b361ead7dd6716117",
+        "tools/companion-host-harness/Cargo.lock": "40191027e60cd99f8da2743610778ff6419d07ba1f67107984ab78506c8099f8"
+      }
+    }
+  },
+  "schema": 1
+}

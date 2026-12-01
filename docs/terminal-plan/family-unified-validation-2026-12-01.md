@@ -110,3 +110,25 @@ The built and installed WebKit clients repeated the complete native
 search coverage. Private upgrade and rollback preserved configuration,
 state, both executable identities and terminfo.
 [Optimized Aether search and package receipt](evidence/jtc-hist-004-aether-native-optimized-package-l2-receipt.json)
+
+## Unified search and sealed observer candidate
+
+The new source freeze keeps all seven production graphs at
+`0ba3707d` and includes optimized Ember `42fff687` and Aether
+`dba891bb`, whose private package and installed native search
+gates passed (the active opt-in Ember executable also passed
+its native search control). Frost `68d8ae97` merges the bounded
+Find scope with the repaired sealed observers.
+[Verified updated source manifest](family-candidate-unified-search-2026-12-02.json)
+
+The exact combined Frost default suite passed 2,407 tests with
+five harness-declared ignores and zero filters. Both full sealed
+replays passed. Optimized rebuild, package reproduction and the
+installed native Find controls are running for that exact source.
+[Combined full default test log](evidence/p08-frost-unified-search-sealed-full-default-2026-12-02.log.gz)
+
+The installed Anvil and Forge native pointer routes also verified
+the relative and cell behavior. The absolute pixel Y underflow
+remains a release gate for this core pin.
+[Anvil absolute-pixel evidence](evidence/jtc-in-004-anvil-native-shared-pointer-failed-l2-receipt.json)
+[Forge absolute-pixel evidence](evidence/jtc-in-004-forge-native-shared-pointer-failed-l2-receipt.json)
