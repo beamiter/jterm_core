@@ -2092,3 +2092,25 @@ Both new peers queried the screen mode and received alternate.
 That ordinary client path still shares the local PTY's screen
 state. Independent physical-host coverage remains open.
 [Remote process identities, phase receipts and literal wires](evidence/e2e003-gtk-native-ordinary-ssh-namespaces-2026-12-01.tar.gz)
+
+## Aether native pressure and repeated shell lifetime
+
+Exact Aether `934f8b42` kept a real foreground PTY answering
+status queries while a second shell received one 3,988-byte
+bracketed clipboard record. The application then selected the
+exact archived marker while output continued. After both pressure
+shells retired, 100 independent native Channel create/close
+rounds returned the live-shell roster to zero and verified that
+each owned PID and birth identity retired. A fresh standalone
+100-round lifecycle run reached the same result.
+[Native pressure wires, PTY lifetimes and fixture](evidence/res006-aether-native-pressure-and-100-shell-lifecycles-2026-12-01.tar.gz)
+
+## Runtime bundled Bash and terminal profile
+
+The exact Rust 1.89 Linux PTY suite passed 178 cases. Its actual
+bundled Bash read the private descriptor, ran written input and
+exited with its output intact. The adopted-master fixture used
+the kernel PTY to verify resize, ordered input and final output.
+The separate tool-enabled terminfo check matched the compiled
+terminal description to the pinned source and engine.
+[Runtime output, bundled Bash and terminfo results](evidence/res007-runtime-native-bash-and-terminfo-msrv-2026-12-01.tar.gz)
