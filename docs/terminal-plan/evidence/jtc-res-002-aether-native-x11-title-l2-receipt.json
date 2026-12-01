@@ -1,0 +1,40 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-002",
+  "execution_id": "JTC-RES-002.aether.x11.title.3a6c37ef",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "5e8ccc642516810c90622a7f793af10a5d0a3537",
+    "frontend": "aether",
+    "frontend_commit": "3a6c37ef5edd459c4aa97ee4d6500535d8142b6d",
+    "binary_sha256": "e9d4dda31dae3dfc9abb48d3a7fff62f737764da28a21677b5dbda1a3a79c3b2",
+    "lock_sha256": "bcd135f31511cb1118d7b012e71f4bb988628e278c62be4e4df9bac1f075b334",
+    "harness_sha256": "10cb25c3d6aae3b75c51cb9d95b51ed2bf1edd91369ab01c9f120362f970b9c2"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private Xvfb X11",
+    "renderer": "Native product renderer",
+    "font": "Product default monospace",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "Exact built native product and the actual foreground PTY."
+  },
+  "inputs": {
+    "fixture": "Public Unicode window/icon title values, invalid controls, a stored stack and literal title replies."
+  },
+  "command": "Replay the archived command for the named product.",
+  "expected": "Apply the product title admission and outbound reporting policy and retain foreground terminal liveness.",
+  "actual": "All five cases returned only the explicit DSR control. Aether kept its application-owned document title.",
+  "artifacts": [
+    {
+      "path": "evidence/jtc-res-002-gtk-aether-native-title-2026-12-01.tar.gz",
+      "sha256": "2eec1ec946ec20e6a7c30103b0fe3d1a1ab1692a193d4938850c5db4110499a3"
+    }
+  ]
+}

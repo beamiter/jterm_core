@@ -1,0 +1,40 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-002",
+  "execution_id": "JTC-RES-002.frost.x11.title.5e50cfd3",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "5e8ccc642516810c90622a7f793af10a5d0a3537",
+    "frontend": "frost",
+    "frontend_commit": "5e50cfd37f3065bb6edf3d7d8e3956b32632f355",
+    "binary_sha256": "56df668aaec88b18ea8b59bf8d26c7ffa027a530c7aa3489f7ffc98671d4a016",
+    "lock_sha256": "5ae7e2862d0a4d1e69e845de9f22990a117f004d8e27a4d67f0005cd272b1384",
+    "harness_sha256": "969e56d5d72d90ff12e09138bb232129541683e47a3d44161d81e4ae5e2bb586"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private Xvfb X11",
+    "renderer": "Native product renderer",
+    "font": "Product default monospace",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "Exact built native product and the actual foreground PTY."
+  },
+  "inputs": {
+    "fixture": "Public Unicode window/icon title values, invalid controls, a stored stack and literal title replies."
+  },
+  "command": "Replay the archived command for the named product.",
+  "expected": "Apply the product title admission and outbound reporting policy and retain foreground terminal liveness.",
+  "actual": "Eleven literal cases passed, including visual-spoof rejection with prior title retention, control filtering, bounded scalar length and bounded stack.",
+  "artifacts": [
+    {
+      "path": "evidence/jtc-res-002-ember-frost-native-title-2026-12-01.tar.gz",
+      "sha256": "49bee2b2301bb3aed0e49c36c61a8fcee1de6767224882cd06dea0fd4f6c52ba"
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-002",
+  "execution_id": "JTC-RES-002.ember.x11.title.6d40ce52",
+  "level": "L2",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "5e8ccc642516810c90622a7f793af10a5d0a3537",
+    "frontend": "ember",
+    "frontend_commit": "6d40ce52d69b0afa769d6a48998860096f1e8343",
+    "binary_sha256": "c78508696de83470fb9e443238cd551d50982ca602762086f8ab050464885438",
+    "lock_sha256": "b69755e7b69c7e2eb4ed50fb5f4a60a65dd5565d43e052cacfc78e9d8fbfd7b1",
+    "harness_sha256": "969e56d5d72d90ff12e09138bb232129541683e47a3d44161d81e4ae5e2bb586"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private Xvfb X11",
+    "renderer": "Native product renderer",
+    "font": "Product default monospace",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "Exact built native product and the actual foreground PTY."
+  },
+  "inputs": {
+    "fixture": "Public Unicode window/icon title values, invalid controls, a stored stack and literal title replies."
+  },
+  "command": "Replay the archived command for the named product.",
+  "expected": "Apply the product title admission and outbound reporting policy and retain foreground terminal liveness.",
+  "actual": "Eleven literal cases passed, including visual-spoof replacement, control filtering, bounded scalar length, an independent icon title and bounded stack.",
+  "artifacts": [
+    {
+      "path": "evidence/jtc-res-002-ember-frost-native-title-2026-12-01.tar.gz",
+      "sha256": "49bee2b2301bb3aed0e49c36c61a8fcee1de6767224882cd06dea0fd4f6c52ba"
+    }
+  ]
+}

@@ -1179,3 +1179,19 @@ OSC 8 target from a live row and again from retained history. Both also
 opened a plain URL spanning soft wraps. The unmodified click and the
 file URI left the isolated HTTPS recorder empty.
 [Anvil link receipt](evidence/jtc-res-002-anvil-x11-osc8-native-l2-receipt.json) [Forge link receipt](evidence/jtc-res-002-forge-x11-osc8-native-l2-receipt.json)
+
+## Native title admission and reporting
+
+Anvil and Forge passed five literal foreground PTY title cases each on
+private X11. Replies removed control and bidi characters, enforced the
+200-scalar bound, and preserved the separate icon and window values through
+save and restore. Ember and Frost each passed eleven native cases, including
+their distinct visual-spoof handling, respective 200- and 256-scalar bounds,
+bounded stacks, ST-framed replies and a following DSR check.
+[Anvil](evidence/jtc-res-002-anvil-native-x11-title-l2-receipt.json) [Forge](evidence/jtc-res-002-forge-native-x11-title-l2-receipt.json) [Ember](evidence/jtc-res-002-ember-native-x11-title-l2-receipt.json) [Frost](evidence/jtc-res-002-frost-native-x11-title-l2-receipt.json)
+
+Aether's native local Channel returned only the literal DSR control after
+each of five title sequences. The view kept its application-owned caption.
+The archive preserves the initial run that expected title replies and the
+separate policy control with a live DSR response.
+[Aether title policy receipt](evidence/jtc-res-002-aether-native-x11-title-l2-receipt.json)

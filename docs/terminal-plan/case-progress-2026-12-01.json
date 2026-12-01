@@ -326,12 +326,17 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Engine title/link storage tests and native clipboard/render probes. The exact Aether native GIO opener recorded one valid Ctrl-click. Hover, credentials, file scheme, bidi, C0 control, oversize and overwritten targets never invoked the recorder. Published Anvil and Forge passed exact native X11 OSC 8 activation in live and retained rows and a plain URL across soft wraps. Unmodified clicks and the file URI never invoked the private handler.",
-      "remaining": "Exercise the other native user-activation routes, inbound/outbound title sanitization and resource retention through scrollback eviction and final frame release.",
+      "observed": "Engine title/link storage tests and native clipboard/render probes. The exact Aether native GIO opener recorded one valid Ctrl-click. Hover, credentials, file scheme, bidi, C0 control, oversize and overwritten targets never invoked the recorder. Published Anvil and Forge passed exact native X11 OSC 8 activation in live and retained rows and a plain URL across soft wraps. Unmodified clicks and the file URI never invoked the private handler. Native title controls passed on all five products. Anvil and Forge verify five sanitized reply vectors each; Ember and Frost verify eleven declared profile vectors each. Aether kept application-owned titles and returned only the DSR control on the tested local Channel.",
+      "remaining": "Complete native activation and eviction evidence on the remaining routes and verify last-owner resource release under retained frames.",
       "receipts": [
         "evidence/jtc-res-002-aether-native-hyperlink-policy-l2-receipt.json",
         "evidence/jtc-res-002-anvil-x11-osc8-native-l2-receipt.json",
-        "evidence/jtc-res-002-forge-x11-osc8-native-l2-receipt.json"
+        "evidence/jtc-res-002-forge-x11-osc8-native-l2-receipt.json",
+        "evidence/jtc-res-002-anvil-native-x11-title-l2-receipt.json",
+        "evidence/jtc-res-002-forge-native-x11-title-l2-receipt.json",
+        "evidence/jtc-res-002-aether-native-x11-title-l2-receipt.json",
+        "evidence/jtc-res-002-ember-native-x11-title-l2-receipt.json",
+        "evidence/jtc-res-002-frost-native-x11-title-l2-receipt.json"
       ]
     },
     {

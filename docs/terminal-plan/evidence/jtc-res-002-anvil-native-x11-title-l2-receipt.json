@@ -1,0 +1,40 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-002",
+  "execution_id": "JTC-RES-002.anvil.x11.title.99d8dbd0",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "e1dcf8937fc5d8c2ba8f10f13da552ab4808107d",
+    "frontend": "anvil",
+    "frontend_commit": "99d8dbd0a7ddf06b18a395683a2e8c0972a3fc4a",
+    "binary_sha256": "db628749c2195cf94fb9e26d7c753813e18e707d7cadcdbda53aa1a782c75d85",
+    "lock_sha256": "8ceb76eff772a688d7af7c04f60dcf20a4a5361fd15f9f91fe427bac06c3be71",
+    "harness_sha256": "7f41f9e60e3330c600f4ab6dc320f5f5d3105c97937545c4f7ae6d3aaf3ba001"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private Xvfb X11",
+    "renderer": "Native product renderer",
+    "font": "Product default monospace",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "Exact built native product and the actual foreground PTY."
+  },
+  "inputs": {
+    "fixture": "Public Unicode window/icon title values, invalid controls, a stored stack and literal title replies."
+  },
+  "command": "Replay the archived command for the named product.",
+  "expected": "Apply the product title admission and outbound reporting policy and retain foreground terminal liveness.",
+  "actual": "Five literal foreground replies passed, including bidi/control filtering, the 200-scalar cap, independent icon/window values and stack restore.",
+  "artifacts": [
+    {
+      "path": "evidence/jtc-res-002-gtk-aether-native-title-2026-12-01.tar.gz",
+      "sha256": "2eec1ec946ec20e6a7c30103b0fe3d1a1ab1692a193d4938850c5db4110499a3"
+    }
+  ]
+}
