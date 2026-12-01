@@ -2304,3 +2304,19 @@ JTC-RES-005 again with the delayed scan and full native evidence.
 [Failure receipt](evidence/jtc-res-005-ember-real-slow-scan-before-l1-receipt.json)
 [Repair receipt](evidence/jtc-res-005-ember-real-slow-scan-fixed-l1-receipt.json)
 [Installed follow-up receipt](evidence/jtc-res-005-ember-common-core-30bcf2b8-native-retirement-l1-receipt.json)
+
+## JTC-HIST-004 Aether pauses and continues literal archive search
+
+Aether `dba891bb` uses the shared core allowance in ordinary local
+literal Find. Each explicitly requested action can decode up to
+4,096 rows and pass 512 KiB through the literal matcher. When that
+allowance reaches its limit, the native client keeps the current
+page and selection and enables Older match.
+
+Two exact bundled debug executables ran against real foreground
+PTY output in WebKitGTK. The second preserved a nonempty selected
+match at the limit. Continuing found the older original result
+without seeing the append. Fresh Find reached the appended match.
+Clear retired the old result. The wire replies and literal clipboard
+matched. The 14 Rust search controls and all 563 Web tests passed.
+[Native and test receipt](evidence/jtc-hist-004-aether-native-literal-work-bound-l2-receipt.json)

@@ -1,0 +1,45 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-HIST-004",
+  "execution_id": "JTC-HIST-004.aether.dba891bb.local-literal-work-limit",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+    "frontend": "aether",
+    "frontend_commit": "dba891bb25720aaa4ceb1eb9ca5715d5752f2b97",
+    "lock_sha256": "51fc50fdde7cd5e3f85bd2398f2d9d03538d7aa33269f3daf83a0f86907dc892",
+    "harness_sha256": "ccc2b5c447a448ec1b92c6640cde5bc76c7b3f0c9300241a39c905e04b78143f",
+    "binary_sha256": "dcd754fd20e0e1127179c849fbc67af8d61c4e8eafffc6e090c30de6b6818cdb"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private X11 Xvfb 1920x1200x24",
+    "renderer": "embedded WebKitGTK terminal and archive client",
+    "font": "product monospace",
+    "scale": "1.0"
+  },
+  "configuration": {
+    "scope": "Exact bundled debug candidate, real local Channel shell and literal case-sensitive archive search.",
+    "allowance": "4,096 decode-row requests and 512 KiB literal matcher input per explicit action."
+  },
+  "inputs": {
+    "archive_body_rows": 900,
+    "initial_wire_bytes": 838859,
+    "needle": "AETHER-WORK-NEEDLE",
+    "prior_selection": "AETHER-VISIBLE-HIT",
+    "pty_reply_hex": "1b5b306e"
+  },
+  "command": "Run the archived run.py and producer.py with the exact bundled Aether debug executable under authenticated Xvfb and WebKitWebDriver.",
+  "expected": "Partial coverage preserves the previous archive page, scroll and nonempty selection. Explicit Older match continues the original archive extent. Fresh Find sees the later append and archive clear retires the selection.",
+  "actual": "Two actual WebKit executions passed. The second held a nonempty selected match through budget exhaustion. Continued work found only the original older match, fresh Find included the append, and archive clear retired the old selection. Exact PTY status replies and literal clipboard bytes matched.",
+  "artifacts": [
+    {
+      "path": "evidence/hist004-aether-native-literal-work-bound-2026-12-01.tar.gz",
+      "sha256": "71f99f2a838802995935001a58eb832cff6da8d0855e2b4e9a9cb621ae7763fd"
+    }
+  ]
+}
