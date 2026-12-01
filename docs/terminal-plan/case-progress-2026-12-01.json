@@ -208,12 +208,16 @@
         "L0",
         "L2"
       ],
-      "completion": "open",
-      "observed": "Engine history layout and reflow, Aether history-image reflow, Anvil and Forge native Wayland split reflow. Published Anvil and Forge passed native X11 round-trip resizing with top-row retention, exact logical copy, and stable position at 106→79 and 105→77 columns respectively.",
-      "remaining": "Complete repeated top/selection anchor checks for each declared resize policy.",
+      "completion": "complete",
+      "observed": "Engine history layout and reflow, Aether history-image reflow, Anvil and Forge native Wayland split reflow. Published Anvil and Forge passed native X11 round-trip resizing with top-row retention, exact logical copy, and stable position at 106→79 and 105→77 columns respectively. Five exact released frontends each passed two native primary and two alternate width cycles. Anvil and Forge preserved their primary right side through reflow and clipped the alternate side. Ember, Frost and Aether retained valid left markers and did not recreate clipped cells. Exact Aether also validated height reduction, saved prompt origin, cached history image reflow and persisted selection. The five-product anchor and explicit eviction observations are retained under JTC-HIST-003.",
       "receipts": [
         "evidence/jtc-hist-002-anvil-x11-history-l2-receipt.json",
-        "evidence/jtc-hist-002-forge-x11-history-l2-receipt.json"
+        "evidence/jtc-hist-002-forge-x11-history-l2-receipt.json",
+        "evidence/jtc-hist-002-anvil-round-trip-native-l2-receipt.json",
+        "evidence/jtc-hist-002-forge-round-trip-native-l2-receipt.json",
+        "evidence/jtc-hist-002-ember-round-trip-native-l2-receipt.json",
+        "evidence/jtc-hist-002-frost-round-trip-native-l2-receipt.json",
+        "evidence/jtc-hist-002-aether-round-trip-native-l2-receipt.json"
       ]
     },
     {

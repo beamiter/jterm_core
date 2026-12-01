@@ -1,0 +1,43 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-HIST-002",
+  "execution_id": "JTC-HIST-002.forge.X11.round-trip.30cbeba1",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "5f6818596c9e7912e567929bc02a79e639b13276",
+    "frontend": "forge",
+    "frontend_commit": "30cbeba1f50956169d5584b88b612bdcd777bf43",
+    "lock_sha256": "f7fdc2944285feb86daf4c3149ae6a27b952916e00c37e562c00f902fb161dca",
+    "binary_sha256": "f9af09b70c2187c67a9156a4319497e8b5f177ba5fca926ac0bd26fe545ff762",
+    "harness_sha256": "b8065d1a3c05536e6fcaaf064ba0a406e2bec1933338733d7d5015f6d3108777"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private native X11 Xvfb",
+    "font": "Fixture monospace",
+    "scale": "1",
+    "renderer": "GTK native TextView"
+  },
+  "configuration": {
+    "scope": "Exact release instance with real raw foreground PTY, actual native resize, and colored pixel witnesses."
+  },
+  "inputs": {
+    "main_cycles": 2,
+    "alternate_cycles": 2,
+    "wide_columns": 121,
+    "narrow_columns": 91
+  },
+  "command": "Run the archived controller for the exact product and isolated X11 display.",
+  "expected": "The declared reflow or clip policy is consistent on repeated narrow and wide geometry. The retained marker survives and clipped bytes do not return. Leaving alternate restores the appropriate primary rows.",
+  "actual": "Two primary reflow cycles preserved the former right-edge content even at narrow width. Two alternate-screen cycles clipped its right edge without reviving it at wider width. The original primary core stayed intact while the alternate screen was active.",
+  "artifacts": [
+    {
+      "path": "evidence/hist002-five-native-resize-cycles-2026-12-01.tar.gz",
+      "sha256": "9f8a072fce7923d662bdee0d65d5aebc94a40bac129ab1a09bc4ace45e8666cb"
+    }
+  ]
+}

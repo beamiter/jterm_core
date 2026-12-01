@@ -1,0 +1,43 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-HIST-002",
+  "execution_id": "JTC-HIST-002.ember.X11.round-trip.6d94e2ab",
+  "level": "L2",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "5e8ccc642516810c90622a7f793af10a5d0a3537",
+    "frontend": "ember",
+    "frontend_commit": "6d94e2abf2f8d3c6ddcfeeb76f37307014031553",
+    "lock_sha256": "b69755e7b69c7e2eb4ed50fb5f4a60a65dd5565d43e052cacfc78e9d8fbfd7b1",
+    "binary_sha256": "f3c42dadaeadf1e1a6738d4b69faaa5e0466b3481809cff7e733658a4f58e73e",
+    "harness_sha256": "8a31e5b0e5233aa9941d2110bd0269c6840d7a1a89ceab2fe569350b13e69989"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private native X11 Xvfb",
+    "font": "Fixture monospace",
+    "scale": "1",
+    "renderer": "Ember Block workspace using isolated software Vulkan"
+  },
+  "configuration": {
+    "scope": "Exact release instance with real raw foreground PTY, actual native resize, and colored pixel witnesses."
+  },
+  "inputs": {
+    "main_cycles": 2,
+    "alternate_cycles": 2,
+    "wide_columns": 95,
+    "narrow_columns": 37
+  },
+  "command": "Run the archived controller for the exact product and isolated X11 display.",
+  "expected": "The declared reflow or clip policy is consistent on repeated narrow and wide geometry. The retained marker survives and clipped bytes do not return. Leaving alternate restores the appropriate primary rows.",
+  "actual": "Both primary and alternate cycles preserved the in-bounds marker. The clipped edge stayed absent after widening. Leaving alternate restored the still-valid primary marker and kept its clipped edge absent.",
+  "artifacts": [
+    {
+      "path": "evidence/hist002-five-native-resize-cycles-2026-12-01.tar.gz",
+      "sha256": "9f8a072fce7923d662bdee0d65d5aebc94a40bac129ab1a09bc4ace45e8666cb"
+    }
+  ]
+}

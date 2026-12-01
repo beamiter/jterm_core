@@ -1,0 +1,43 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-HIST-002",
+  "execution_id": "JTC-HIST-002.aether.X11.round-trip.934f8b42",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "dca1d659be4a919c91cd857cf7372fc0d2bded90",
+    "frontend": "aether",
+    "frontend_commit": "934f8b426b20c6ed4e16cb6db52b4fbd8405b7c8",
+    "lock_sha256": "c63e09e63523729e818559bf05af27846794ea826743a9b4f93cbf6b2089d543",
+    "binary_sha256": "4f5fe44100d0567398a529c3c4f80c0b6f396d519e658d6779c25e5a38dcc658",
+    "harness_sha256": "dc369d17fd391b613fb9ce2e45a0bd243c06aee1232d2284877d25f0a27bd7c0"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private native X11 Xvfb",
+    "font": "Fixture monospace",
+    "scale": "1",
+    "renderer": "Native WebKitGTK software canvas"
+  },
+  "configuration": {
+    "scope": "Exact release instance with real raw foreground PTY, actual native resize, and colored pixel witnesses."
+  },
+  "inputs": {
+    "main_cycles": 2,
+    "alternate_cycles": 2,
+    "wide_columns": 64,
+    "narrow_columns": 44
+  },
+  "command": "Run the archived controller for the exact product and isolated X11 display.",
+  "expected": "The declared reflow or clip policy is consistent on repeated narrow and wide geometry. The retained marker survives and clipped bytes do not return. Leaving alternate restores the appropriate primary rows.",
+  "actual": "Both primary and alternate cycles retained the visible left marker and clipped the right edge. It stayed absent after widening. Separate exact native runs retained the archived image and selection through projection reflow and the live saved prompt origin through height shrink.",
+  "artifacts": [
+    {
+      "path": "evidence/hist002-five-native-resize-cycles-2026-12-01.tar.gz",
+      "sha256": "9f8a072fce7923d662bdee0d65d5aebc94a40bac129ab1a09bc4ace45e8666cb"
+    }
+  ]
+}

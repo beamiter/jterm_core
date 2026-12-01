@@ -1,0 +1,43 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-HIST-002",
+  "execution_id": "JTC-HIST-002.frost.X11.round-trip.199c64a5",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "e10a7c5638cc00feea76695a6cc6d891760c1864",
+    "frontend": "frost",
+    "frontend_commit": "199c64a5c469c3daac67a2d2fe9b3dec2f82e05b",
+    "lock_sha256": "089c88977683fcb8580076e041a424a1b020a023c12c497b37c244d3fb4dba74",
+    "binary_sha256": "d854b5cd5cc050e9ed9c88ff0731a7ad42f92f6d6b64de1c35f8fc4d9cf96096",
+    "harness_sha256": "8a31e5b0e5233aa9941d2110bd0269c6840d7a1a89ceab2fe569350b13e69989"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private native X11 Xvfb",
+    "font": "Fixture monospace",
+    "scale": "1",
+    "renderer": "Frost Block workspace using isolated software Vulkan"
+  },
+  "configuration": {
+    "scope": "Exact release instance with real raw foreground PTY, actual native resize, and colored pixel witnesses."
+  },
+  "inputs": {
+    "main_cycles": 2,
+    "alternate_cycles": 2,
+    "wide_columns": 98,
+    "narrow_columns": 39
+  },
+  "command": "Run the archived controller for the exact product and isolated X11 display.",
+  "expected": "The declared reflow or clip policy is consistent on repeated narrow and wide geometry. The retained marker survives and clipped bytes do not return. Leaving alternate restores the appropriate primary rows.",
+  "actual": "Both primary and alternate cycles preserved the in-bounds marker. The clipped edge stayed absent after widening. Leaving alternate restored the still-valid primary marker and kept its clipped edge absent.",
+  "artifacts": [
+    {
+      "path": "evidence/hist002-five-native-resize-cycles-2026-12-01.tar.gz",
+      "sha256": "9f8a072fce7923d662bdee0d65d5aebc94a40bac129ab1a09bc4ace45e8666cb"
+    }
+  ]
+}

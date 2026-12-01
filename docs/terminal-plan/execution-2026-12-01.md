@@ -1676,3 +1676,30 @@ vectors. The two reverse-linear controls and the four live and
 retained mixed-column rectangles copied each intersected wide
 character once in both drag directions.
 [Exact native Ember matrix](evidence/ember-native-mixed-rectangle-2026-12-01.tar.gz)
+
+## Five-product resize and source-anchor acceptance
+
+Each exact released frontend passed two primary and two alternate
+wide–narrow–wide cycles. Native grids reported their real PTY
+dimensions and returned ordered device and cursor replies.
+
+Anvil moved between 122 and 93 columns and Forge between 121 and
+91. Both kept the primary right-edge witness through reflow at
+the narrower width. The alternate screen clipped its own right
+edge, which stayed absent after widening. Returning to primary
+restored the previously admitted primary content.
+
+Ember moved between 95 and 37 columns, Frost between 98 and 39,
+and Aether between 64 and 44. Each retained the visible left
+witness. After widening, the right-edge bytes clipped at the
+narrow geometry remained absent. The exact Aether build also
+preserved the saved live prompt origin through height shrink and
+kept an archived image and wide selection anchored on reflow.
+The first archived-image diagnostic used a shell-fit viewport.
+The repeated exact run used the fixture's normal 80-column view
+and matched the expected image slices and selection.
+
+The earlier native history round trips and the five-product
+source-stability and eviction proof cover the retained reading
+anchors. These results close JTC-HIST-002.
+[Five exact native resize matrices](evidence/hist002-five-native-resize-cycles-2026-12-01.tar.gz) [Native reading-anchor evidence](evidence/hist003-five-native-pty-reading-2026-12-01.tar.gz)
