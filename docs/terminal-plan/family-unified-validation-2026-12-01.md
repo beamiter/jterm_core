@@ -57,3 +57,15 @@ frame Debug fields. A later mismatch comes from the image observer's
 primary-screen filter while the fixture is in the alternate screen.
 The sealed fixture bytes are unchanged.
 [Read-only replay audit](evidence/p08-frost-sealed-replay-readonly-audit-2026-12-01.json)
+
+## Follow-up source freeze
+
+The next source set preserves the Anvil, Forge and Aether commits
+above. Ember `30bcf2b8` includes the bounded drain retry repair.
+Frost `1d11bca0` preserves Escape release through the native X11
+composition path and accounts for either order of Escape release
+and empty preedit. Its 14 ownership and 19 native Enter component
+controls passed. The installed native gate for the new Frost
+source remains pending. The two Frost sealed replay gates still
+apply.
+[Verified follow-up source manifest](family-candidate-unified-follow-up-2026-12-01.json)
