@@ -1512,3 +1512,66 @@ ledger covers shared RGBA handle allocations. The production release
 gate will separately verify the fixed default and the opt-in budget
 diagnostic.
 [Native prototype, ownership tests and scope](evidence/frost-image-snapshot-prototype-2026-12-01.tar.gz)
+
+## Frost native typed paste release
+
+Frost `d4a13038` matches the previous binary's exact early-delivery
+record and ordered query reply. The released and previous exact
+binaries each produced the same 13,824-byte prefix during a full
+stalled PTY trial, with no closing marker, query reply or later
+`q` in that wire capture. The release reports a typed incomplete
+paste closer and refuses the later key through the stopped writer.
+
+The shared actor also handles an optional clear-line byte before the
+opening marker. Rust 1.89 ran 115 runtime tests, with test coverage
+at each frame offset, after the clear-line byte, and at the optional
+submit boundary. The exact Frost application passed 15 paste tests.
+Its repeated Linux package passed independent upgrade and rollback.
+The archive SHA-256 is
+`e67c9521e94e09906354d588d237326020c4b8fa369fdd526a334418e983df22`.
+[Exact Frost native PTY and package receipt](evidence/jtc-in-005-frost-typed-paste-native-l2-receipt.json)
+
+## Aether image cancellation and batch visibility
+
+Exact Aether `b61bb893` passed 13 and 14 actual native X11 canvas
+and foreground PTY reply vectors in two private local Channel runs.
+An unfinished image cancelled with CAN could not be committed by its
+late continuation. Invalid same-ID data left the admitted image
+intact. During the synchronized batch the old red image remained
+visible after the valid green replacement and after the subsequent
+invalid payload. The explicit batch end released the green image.
+Deletion removed the image and later placement of the deleted ID
+returned a rejection.
+
+The initial control preserved the Hosted placement-ID rejection and
+an offscreen sample. The accepted pixel vectors use the displayed
+canvas with a verified hit target. This scope measures admission,
+replies and pixels. Old-frame budget ownership remains a separate
+acceptance step.
+[Fixture, literal PTY receipts and native pixels](evidence/aether-native-image-cancellation-2026-12-01.tar.gz)
+
+## Aether reading position between native panes
+
+The previous exact Aether binary retained `READ-0863` during active
+append and resize but cleared the valid page when the user switched
+to a sibling pane. Master `934f8b42` parks the history anchor and
+copy coordinates with the local shell identity. When that shell
+returns, a new request verifies the anchor under the current
+attachment before restoring selection. Up to eight local shell
+bookmarks retain text and offsets. The archived painter and image
+references held by this page are released when it leaves the active pane.
+
+The exact native split runs restored the original linear selection
+and the same-layout rectangle `READ-0863` newline `READ-0864`. The
+other active pane never showed the parked selection. When the
+foreground producer advanced to line 2,240 while the original
+pane was inactive, returning to it explicitly reported the source
+expired. The separate active-pane arm preserved the selection
+across output and a 36-to-32-column resize, invalidated it on
+eviction, and returned to the current PTY output.
+
+The JavaScript suite passed 514 tests. The exact desktop and helper
+Debian package reproduced and passed private installation, upgrade,
+workspace rollback, and terminfo verification. Its SHA-256 is
+`ed766cc543907c2da162a57e6e591029ca5c9a56352c157eb8789129b95a0834`.
+[Live native split, eviction and package evidence](evidence/jtc-hist-003-aether-parked-history-native-l2-receipt.json)

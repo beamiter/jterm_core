@@ -1,0 +1,43 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-005",
+  "execution_id": "JTC-IN-005.frost.X11.typed-paste.d4a13038",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "e10a7c5638cc00feea76695a6cc6d891760c1864",
+    "frontend": "frost",
+    "frontend_commit": "d4a1303811bd461a3988fe0af0a604d1e0ee2fb1",
+    "lock_sha256": "089c88977683fcb8580076e041a424a1b020a023c12c497b37c244d3fb4dba74",
+    "binary_sha256": "03a062c736b4e6cc7189b36b55071b7f8330f5a013e8f15a93be88d1cc0e280d",
+    "harness_sha256": "d31e4d91e788f7aa4b67a688a935e52807129e46623e0ec90f48c7fed577d197"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private native X11 Xvfb and Openbox",
+    "font": "Fixture monospace",
+    "scale": "1",
+    "renderer": "Pinned software Vulkan Frost Block workspace"
+  },
+  "configuration": {
+    "scope": "Exact baseline and release using the same native clipboard shortcut and private raw foreground PTY read gate."
+  },
+  "inputs": {
+    "frame_bytes": 85030,
+    "early_hold_seconds": 1,
+    "stalled_hold_seconds": 12.5,
+    "query": "native DSR after the first partial entered the kernel"
+  },
+  "command": "Run the archived native.py with the exact release or baseline receipt and fresh early and stalled output directories.",
+  "expected": "The early resume preserves the whole logical record and DSR. The extended hold reports incomplete framing, with no later input appended to the prefix.",
+  "actual": "The early runs matched 85035 bytes including the post-resume q control. Both extended runs contained the same 13824-byte prefix and no closer, DSR or q. The release reports the typed incomplete closer and rejects new input. Private package reproduction, upgrade and rollback passed.",
+  "artifacts": [
+    {
+      "path": "evidence/frost-typed-paste-release-2026-12-01.tar.gz",
+      "sha256": "d3fc55fbbf2ed746094505fa00d28ff5c35aea979ae94ed80aa5a86e8e080c85"
+    }
+  ]
+}

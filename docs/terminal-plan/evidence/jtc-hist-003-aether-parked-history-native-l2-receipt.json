@@ -1,0 +1,47 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-HIST-003",
+  "execution_id": "JTC-HIST-003.aether.X11.parked-history.934f8b42",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "dca1d659be4a919c91cd857cf7372fc0d2bded90",
+    "frontend": "aether",
+    "frontend_commit": "934f8b426b20c6ed4e16cb6db52b4fbd8405b7c8",
+    "lock_sha256": "c63e09e63523729e818559bf05af27846794ea826743a9b4f93cbf6b2089d543",
+    "binary_sha256": "4f5fe44100d0567398a529c3c4f80c0b6f396d519e658d6779c25e5a38dcc658",
+    "harness_sha256": "a09fc3ec7bb93b75491cd4f1a11dfd2987a3568c268d88dcdceae0575b3cd816"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private native X11 Xvfb",
+    "font": "Fixture monospace",
+    "scale": "1",
+    "renderer": "Native WebKitGTK software canvas"
+  },
+  "configuration": {
+    "scope": "Local Channel, private real PTYs and native visible history canvas, actual split activation and clipboard."
+  },
+  "inputs": {
+    "numbered_source_lines": 2240,
+    "archive_row_limit": 1024,
+    "arms": [
+      "active append, resize and eviction",
+      "recover valid linear range in a split",
+      "eviction while its pane is inactive",
+      "recover a same-layout rectangular range"
+    ]
+  },
+  "command": "Run the four archived native private X11 controllers with the exact source receipt.",
+  "expected": "The same source remains selected during append and valid pane return. The sibling exposes no previous range. Evicted source is explicitly expired.",
+  "actual": "All four native observations matched. The original READ-0863 line stayed selected through append and resize and was copied after pane return. Same-layout rectangular copy reproduced READ-0863 newline READ-0864. Inactive eviction invalidated the old range explicitly. The exact Debian bundle was rebuilt, installed, upgraded and rolled back.",
+  "artifacts": [
+    {
+      "path": "evidence/aether-native-parked-history-release-2026-12-01.tar.gz",
+      "sha256": "21475c49db952bf73c8fa327a89fa413b596c948a5c8ec51c16f4cd54792a68d"
+    }
+  ]
+}
