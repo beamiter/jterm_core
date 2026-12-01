@@ -20,7 +20,7 @@
           "jterm_runtime": "b6838ae6baeb93700ba21f58455ef8c813328ec0"
         }
       },
-      "commit": "46f7c24d94a34ea1da9530cded5b62125202d1d7",
+      "commit": "6b287b3ca2ffd685ada14498c0042fe1241cf732",
       "lock_sha256": {
         "bridge/Cargo.lock": "3f1791513d82dc68c740906312847a17a3c321d0c9f3bea5e80f93d07a27a17e",
         "session/Cargo.lock": "16ba35c2f98509a1ba68525ef50a9363ba88d34bfb2c7a99e087b2738dd3b02c",
@@ -54,7 +54,7 @@
           "jterm_runtime": "b6838ae6baeb93700ba21f58455ef8c813328ec0"
         }
       },
-      "commit": "50f7e31275f0907a368c03f02f0b08a310d3dfaa",
+      "commit": "585e82d77f26c055b53427463cb5c5be365483c0",
       "lock_sha256": {
         "Cargo.lock": "3278b30e6079876a2f1f1b126533853005596829664544a3ab660120219dc19b",
         "font-group-harness/Cargo.lock": "386713725befbf6aa7e8c1e8c97b25a5dfe2152ece922342c5992727461cb611",

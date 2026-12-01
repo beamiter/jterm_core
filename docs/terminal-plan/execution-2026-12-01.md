@@ -24,7 +24,7 @@ The candidate manifest describes source and dependencies. Native, package and pu
 
 The exact `df3b981c` component run passed 1,064 engine tests. An isolated X11 run passed 70 of 71 GTK checks at that revision. The one repeatable failure occurred while the conceal fixture attempted to snapshot an unallocated widget. The fixture fix in `e50510fc` passed four isolated runs with the same pixel assertions. A transient idle frame count and a missing xdotool dependency were recorded and investigated separately.
 
-The independent engine tests passed on Rust 1.86. The Rust 1.89 core library run reported 2,072 passed, five ignored and two failures. The command-history test passed in a serial rerun. The application-server cgroup test repeated its systemd scope attachment failure on this host.
+The independent engine tests passed on Rust 1.86. The Rust 1.89 core library run reported 2,072 passed, five ignored and two failures. The command-history test passed in a serial rerun. The application-server cgroup test repeated the same systemd scope attachment failure on both the current candidate and the original `95d6f9f` baseline on this host.
 
 ## Component measurements
 
