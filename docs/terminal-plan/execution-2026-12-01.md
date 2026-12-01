@@ -465,3 +465,38 @@ environment setup failures. The normal Wayland workflow now checks
 all five routes per product and retains raw per-case JSON.
 
 Archive SHA-256 `a4ee5dfb29190cd2fb63e7d7e57c8081ee4169b06c4d0e786912c17b04bc9a04`. [Fixture sources and raw key matrix](evidence/gtk-wayland-keyboard-protocol-2026-12-01.tar.gz)
+
+## Native WebKit raster and recovery
+
+Ten exact Aether d68e1b86 processes ran the current decoder and renderer
+on a 120×40 grid at scales 1, 1.5 and 2. All 240 comparisons matched
+the fresh full-reference Canvas RGBA bytes. Query-only frames reused all
+40 rows without issuing drawing calls. Cursor-only frames reused all
+40 rows. A single wide/style edit retained 39 rows. Region and full
+row moves retained immutable source rows, with actual image-copy calls
+at integer scales. A stale or invalid update left the raster untouched.
+A fresh alternate-layout frame then published normally.
+
+This experiment executes the decoder and renderer inside the native
+WebView. The live ACK and transport backpressure gates remain separate.
+The initial negative fixture omitted a required link definition in a
+changed row. That rejection is retained.
+
+Archive SHA-256 `bb1e756e24904754b2be9dd4f0d6075f2e1c9e1d125c43e9152f6e06390d2698`. [Ten native pixel-comparison runs](evidence/aether-webview-exact-raster-2026-12-01.tar.gz)
+
+## Native synchronization and Frost reset finding
+
+Exact Ember Glow and Frost GL builds held their committed A pixels while
+a real PTY received the live cursor reply. Explicit release published B.
+A repeated begin delayed Ember publication to about 1.638 seconds after
+the first begin. Frost published at about 1.038 seconds. A later close
+left the newer C frame byte-identical.
+
+Separate native tests verified resize hold in both profiles and immediate
+RIS release in Ember. The Frost f95495fe fixture parsed the post-reset
+text and continued returning DSR while its committed A pixels remained
+held before the old watchdog. Its reset had already cleared mode 2026.
+These results are recorded alongside the Frost Vulkan startup capture
+failure. The GL path observed the exact native behavior above.
+
+[Watchdog and PTY evidence](evidence/native-sync-watchdog-2026-12-01.tar.gz) [Resize and RIS evidence](evidence/native-sync-resize-ris-2026-12-01.tar.gz)

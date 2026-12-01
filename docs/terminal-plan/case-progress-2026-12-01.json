@@ -91,10 +91,12 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Controlled engine clocks and GTK frame probes are supplemented with six real Hosted PTY runs. Live CPR and DECRQM continued during the publication hold. Runtime capture advanced through explicit end, resize, watchdog, late end, RIS and final exit.",
-      "remaining": "Complete native frontend publication and corresponding profile-specific watchdog, resize, reset and exit cases.",
+      "observed": "Six real Hosted runs verified live DSR, held publication, resize, reset and final exit. Exact Ember Glow and Frost GL separately verified native explicit release and timer policy while rendering and replying through real PTYs. Ember resize/RIS and Frost resize matched their scopes. Frost f95495fe retained the obsolete hold after RIS despite reset mode state.",
+      "remaining": "Verify the Frost RIS correction in native software paint. Complete exit behavior and remaining enabled renderer/profile combinations, including the earlier Frost Vulkan startup failure.",
       "receipts": [
-        "evidence/appendix-a-stream-2026-12-01/jtc-vt-007-hosted-l1-receipt.json"
+        "evidence/appendix-a-stream-2026-12-01/jtc-vt-007-hosted-l1-receipt.json",
+        "evidence/jtc-vt-007-ember-native-l2-receipt.json",
+        "evidence/jtc-vt-007-frost-native-l2-receipt.json"
       ]
     },
     {
@@ -282,8 +284,11 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "B683 exact delta engine probe and Aether live Channel, polling and stale SSH attachment recovery.",
-      "remaining": "Run the designated native slow-ACK, layout and old-epoch vectors for each enabled route."
+      "observed": "The earlier engine and actual Aether transport probes are joined by ten exact native WebKit renderer processes. 240 incremental versus full comparisons are byte-identical. Query-only reused rows without painting, invalid updates left the canvas untouched, and a later full alternate-layout snapshot recovered.",
+      "remaining": "Exercise the full slow/refused ACK, cross-epoch scheduling and budget matrix in actual native sessions across all enabled adapters.",
+      "receipts": [
+        "evidence/jtc-res-004-aether-webkit-raster-l2-receipt.json"
+      ]
     },
     {
       "case_id": "JTC-RES-005",

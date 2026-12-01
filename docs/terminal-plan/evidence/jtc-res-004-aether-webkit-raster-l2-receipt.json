@@ -1,0 +1,43 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-004",
+  "execution_id": "JTC-RES-004.aether.L2.direct-WebKit-raster.d68e1b86",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "b7154e35ee5b35ee79d29e214ce9cc7e7d67617a",
+    "frontend": "aether",
+    "frontend_commit": "d68e1b869a636845d6dd3993f3cc3acde32c52be",
+    "lock_sha256": "19e733481e62a9cbe91f68a28e7dec25eb5cb8a2150dda8ef97607abfe756807",
+    "binary_sha256": "47fc80041ec495c0e414de65fb730ca5098113ec10b9291368c7b52669e659ae",
+    "harness_sha256": "1325d975c61578b2df5e374b78c3f73eea61ff34b5fc2bd875e5f35d9740f867"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private X11 Xvfb and native packaged WebKitGTK",
+    "renderer": "actual Canvas 2D raster in WebKit",
+    "font": "product monospace canvas font and actual fallback",
+    "scale": "1, 1.5, 2"
+  },
+  "configuration": {
+    "verification_scope": "Direct in-application Channel frame decoder and actual WebKit Canvas raster. Synthetic frame sequence with retained incremental and forced full reference surfaces."
+  },
+  "inputs": {
+    "geometry": "120x40",
+    "repetitions": 10,
+    "fixture": "raster-check.js",
+    "frame_version": "current dense schema using textual rows with revision-bound row moves"
+  },
+  "command": "In a private X11/DBus session launch the exact Aether binary through WebKitWebDriver and run the archived raster-check.js in ten independent application processes.",
+  "expected": "Every admitted incremental Canvas backing pixel equals a fresh full decode and repaint. Query-only steps draw no pixels and reuse the rows. Invalid identity, base, revision and layout packets reject before painting. The following full frame recovers.",
+  "actual": "All 240 comparisons are byte-identical, with row-copy operations verified at integer scales and exact reference row/geometry checks. Atomic malformed updates and fresh-layout recovery passed.",
+  "artifacts": [
+    {
+      "path": "evidence/aether-webview-exact-raster-2026-12-01.tar.gz",
+      "sha256": "bb1e756e24904754b2be9dd4f0d6075f2e1c9e1d125c43e9152f6e06390d2698"
+    }
+  ]
+}

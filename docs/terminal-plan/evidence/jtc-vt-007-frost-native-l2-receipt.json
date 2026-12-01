@@ -1,0 +1,41 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-VT-007",
+  "execution_id": "JTC-VT-007.frost.X11.watchdog.f95495fe",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "b7154e35ee5b35ee79d29e214ce9cc7e7d67617a",
+    "frontend": "frost",
+    "frontend_commit": "f95495fed5a0aa9dfbecc9c04483f9f6ee200967",
+    "lock_sha256": "c884cb772ff61c3c1b92425d12a7793c603d8584bf2b9f5e7920472f657bbf61",
+    "binary_sha256": "bddeb1ea02c7eb110c9e9fe8d4788d50e0b17c1c5e91fcaac34bdb07f6a86f80",
+    "harness_sha256": "371f7069f9e82bbb5a3d5ab83c4a1c13d98868a7ca925a9c19c9dffd03f8cb7d"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private Xvfb native X11",
+    "renderer": "Iced GL",
+    "font": "isolated app default",
+    "scale": "1"
+  },
+  "configuration": {
+    "verification_scope": "Committed native ROI pixels and raw PTY DSR under hold, explicit release, repeated begin watchdog and late end."
+  },
+  "inputs": {
+    "fixture": "run-frost-gl-v3.py",
+    "producer": "real raw PTY and distinct red, green and blue bounded pixel blocks"
+  },
+  "command": "Run the archived private X11 driver and producer against the exact frontend binary. Each observed phase retains actual ROI bytes.",
+  "expected": "Dynamically parse and reply while A remains bit-identical. Explicit close releases B. Repeated begin follows the declared timing profile. A late end must retain C.",
+  "actual": "Every scoped assertion passed. The watchdog published B at 1.038 seconds after the original begin on the observed software readback.",
+  "artifacts": [
+    {
+      "path": "evidence/native-sync-watchdog-2026-12-01.tar.gz",
+      "sha256": "9b01848aa9f68dfea77713755e69367d4d52b43b692e1c4d4a6885300a075189"
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-VT-007",
+  "execution_id": "JTC-VT-007.ember.X11.watchdog.d5fd8bb6",
+  "level": "L2",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "b7154e35ee5b35ee79d29e214ce9cc7e7d67617a",
+    "frontend": "ember",
+    "frontend_commit": "d5fd8bb6ddaf1e2f3f87d3912da46dd059b73948",
+    "lock_sha256": "09d0d5f0e099c61697815e1fc5b883c9cd383f89257a297bf01ebdf2a279a37c",
+    "binary_sha256": "f9caabb967ffe3676589fbee7c03b4eb9b462b3632ba593b997fbc8e6a732a59",
+    "harness_sha256": "a91d4effbe46707fd0608705391dcc32ae0a43ada512c724e6741950ca9ae4bc"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private Xvfb native X11",
+    "renderer": "egui Glow",
+    "font": "isolated app default",
+    "scale": "1"
+  },
+  "configuration": {
+    "verification_scope": "Committed native ROI pixels and raw PTY DSR under hold, explicit release, repeated begin watchdog and late end."
+  },
+  "inputs": {
+    "fixture": "run-v2.py",
+    "producer": "real raw PTY and distinct red, green and blue bounded pixel blocks"
+  },
+  "command": "Run the archived private X11 driver and producer against the exact frontend binary. Each observed phase retains actual ROI bytes.",
+  "expected": "Dynamically parse and reply while A remains bit-identical. Explicit close releases B. Repeated begin follows the declared timing profile. A late end must retain C.",
+  "actual": "Every scoped assertion passed. The watchdog published B at 1.638 seconds after the original begin on the observed software readback.",
+  "artifacts": [
+    {
+      "path": "evidence/native-sync-watchdog-2026-12-01.tar.gz",
+      "sha256": "9b01848aa9f68dfea77713755e69367d4d52b43b692e1c4d4a6885300a075189"
+    }
+  ]
+}
