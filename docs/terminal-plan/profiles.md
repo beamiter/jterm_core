@@ -20,3 +20,14 @@ The native differences preserve existing user behavior until a dedicated standar
 At the inventory revision, the locked segmentation crate is `unicode-segmentation 1.13.3` with Unicode 17.0 tables. Column width comes from `unicode-width 0.2.3` with Unicode 18.0 tables and the terminal's default non-CJK width policy. The engine currently caps a retained grapheme cluster at 64 bytes. Font fallback and shaping consume the engine's column mapping. Copy preserves stored UTF-8 bytes and uses row provenance to distinguish hard breaks, soft wraps and layout padding.
 
 Terminal protocols use the parser's [documented UTF-8 and control-string behavior](../PARSER_CONFORMANCE.md). The compiled [jterm-256color entry](../../crates/jterm_runtime/terminfo/jterm-256color.src) is the family base. Enablement, terminal forwarding and remote availability still depend on the executed route.
+
+## OSC 52 host policy
+
+| Route | Write policy | Read policy |
+| --- | --- | --- |
+| Anvil and Forge clipboard-aware product route | `allow_remote_clipboard_write` controls writes and defaults off. | A serviced clipboard query receives an empty reply. |
+| Ember | `osc52_clipboard_write` defaults off. The native adapter admits a bounded, filtered text payload. | `osc52_clipboard_read` defaults off. When enabled, the session response queue, in-flight slot and rate limit govern async reads. |
+| Frost | `allow_remote_clipboard_write` defaults off. The host limits accepted writes separately. | `allow_clipboard_read` defaults off. Async replies require the original session, FD and request generation. The host rechecks policy at completion. |
+| Aether local Hosted route | The tested OSC 52 SET preserved the private native clipboard. | The tested query produced no clipboard response. The following DSR returned the expected bytes. |
+
+The shared engine clipboard admission tests verify separate pending effects, an eight-query FIFO, a 100 KiB decoded text bound and rejected visual-spoofing text. Platform clipboard reads and writes remain host responsibilities. [Native Aether policy receipt](evidence/aether-x11-default-osc52-receipt.json)

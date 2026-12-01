@@ -1,0 +1,8 @@
+{
+  "status": "passed",
+  "source": "6b287b3ca2ffd685ada14498c0042fe1241cf732",
+  "binary_sha256": "b22ece214656e6375e5e3d654af87dd4a1f2e8086c9c54538be7e2189aebebf8",
+  "read_response_hex": "1b5b323b3352",
+  "private_clipboard_preserved": true,
+  "scope": "default OSC52 policy in real native Aether X11 PTY"
+}

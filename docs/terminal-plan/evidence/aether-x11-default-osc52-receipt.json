@@ -1,0 +1,42 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-001",
+  "execution_id": "JTC-RES-001.aether.X11.default-source-policy.2026-12-01",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "level": "L2",
+  "profile": "Hosted",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "b6838ae6baeb93700ba21f58455ef8c813328ec0",
+    "frontend": "aether",
+    "frontend_commit": "6b287b3ca2ffd685ada14498c0042fe1241cf732",
+    "lock_sha256": "77c5a7a4ae21a3ace82db0dc9b6fd857c64bf0835b8da73ac4088e2de366f485",
+    "binary_sha256": "b22ece214656e6375e5e3d654af87dd4a1f2e8086c9c54538be7e2189aebebf8",
+    "harness_sha256": "2a9bd73c2c206071a7ad066db6dfc5f034d1bbcebabbfa6a13dacf6e1d9e75c3"
+  },
+  "environment": {
+    "display_backend": "X11 Xvfb",
+    "font": "product-default monospace setting",
+    "scale": "Xvfb default",
+    "renderer": "WebKitGTK software",
+    "platform": "Linux x86_64"
+  },
+  "configuration": {
+    "verification_scope": "default native Aether read and write behavior on the local Hosted route",
+    "clipboard": "isolated synthetic X11 selection"
+  },
+  "inputs": {
+    "producer_sha256": "a9240919efc7f943b1340eea8ef9878febb1305b31bd7e4db3a40d17c8673984",
+    "wire": "one OSC 52 SET, one OSC 52 query and DSR after a cursor move"
+  },
+  "command": "xvfb-run -a --server-args='-screen 0 1720x1120x24 -nolisten tcp' dbus-run-session -- python3.12 -B run.py",
+  "expected": "Preserve the existing private clipboard owner. Read responses omit its text. Process the following DSR.",
+  "actual": "Private clipboard content remained intact. The only reply bytes were ESC [ 2 ; 3 R.",
+  "artifacts": [
+    {
+      "path": "evidence/aether-x11-default-osc52-2026-12-01.json",
+      "sha256": "2d9e542b214a1baa0ddf7364cbaadcdeca53241bc5616d41f1c15877b7fb3df1"
+    }
+  ]
+}
