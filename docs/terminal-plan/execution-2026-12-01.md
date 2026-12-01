@@ -2852,6 +2852,23 @@ rose from 0.362 to 0.978 ms. This prototype exercised staged
 ASCII rows and left production integration open.
 [Owned Pango geometry source, timings and pixel controls](evidence/gtk-staged-conceal-owned-geometry-prototype-2026-12-02.tar.gz)
 
+The next matched prototype walked Pango character geometry once
+per owned layout. All 16 Cairo and NGL pixel comparisons passed.
+Checker preparation including layout construction fell from
+164.234 to 10.614 ms on Cairo and from 164.331 to 11.506 ms
+on NGL. The fully hidden control still rose from about 0.36 to
+0.92 ms. The staged experiment leaves production integration
+and complex-text verification open.
+[Linear staged prototype, exact timing and pixel controls](evidence/gtk-staged-conceal-linear-owned-geometry-prototype-2026-12-02.tar.gz)
+
+A separate guarded prototype checked ten native Cairo and NGL
+processes. The proportional ASCII checker used the new walk.
+Fully hidden, multibyte LTR, mixed RTL and missing-family font
+trials used the original native extraction and retained exact
+mask unions and surface pixels. These controls verify the fallback
+routing in the staged adapter. Production integration remains open.
+[Guarded ASCII admission and native complex-text fallback](evidence/gtk-staged-conceal-guarded-routing-prototype-2026-12-02.tar.gz)
+
 ## Aether attachment-generation IME and caret
 
 Exact installed Aether `50dfe536` recovered the same real PTY
@@ -2999,6 +3016,14 @@ matched exact expectations. Two independently staged archives
 reproduced, and private upgrade and rollback preserved settings.
 [Installed optimized artifact and exact native bytes](evidence/jtc-uni-003-frost-reversible-native-l2-receipt.json)
 
+An audit against the integrated engine identified the remaining
+DECAWM-on edge. A physical wrap may archive a restored source row
+before the host returns control. A later destination or owner change
+cannot safely use a row-local checkpoint to roll back that archive.
+The audit records the proposed source, destination and callback
+invariants and exact narrow-screen wire and history expectations.
+[Frost physical-autowrap source audit and acceptance vectors](evidence/frost-autowrap-design-audit-e93009f-2026-12-02.tar.gz)
+
 ## Live pointer scale and legacy reporting
 
 Exact installed Aether `50dfe536` held a real native pointer
@@ -3035,9 +3060,21 @@ Fcitx preedit. Its Y position differed from an independent
 caret layout by 49.5 pixels. A private trial of the public
 WebKit input-method area notification restored the provider
 rectangle to within 0.5 pixels without ending the real
-composition or emitting PTY bytes. The release path is
-still being implemented.
+composition or emitting PTY bytes.
 [Native resize regression and WebKit API trial](evidence/in003-aether-native-geometry-reproduction-2026-12-02.tar.gz)
+
+The same read-only GTK observer then reproduced the 49.5-pixel
+offset on exact optimized `50dfe536`. Exact locked optimized
+candidate `226c761` refreshed the area on the normal product
+path to 0.5 pixels at software scale 1 and 1 device pixel at
+scale 2. No text reached the PTY during preedit. A received
+one real `你好` commit and the independent B received `b`.
+Two real native composition continuations released after a pane
+switch and after A retired did not write the old text, and B and
+C received fresh keys. The retry neutralized the input method
+before creating C after the initial fixture timed out. The
+patch remains on its isolated Aether branch.
+[Exact optimized candidate, raw GTK rectangles and PTY wires](evidence/jtc-in-003-aether-optimized-native-caret-refresh-l2-receipt.json)
 
 ## Frost Wayland IME geometry and owner controls
 

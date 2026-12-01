@@ -1,0 +1,51 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-003",
+  "execution_id": "JTC-IN-003.aether.optimized-native-caret-refresh.226c761",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "frontend": "aether",
+    "frontend_commit": "226c76147568706e91eac14f29aa208992f70136",
+    "core_commit": "d918dcbea416f2df6d2c2c153a5d089ec0396039",
+    "lock_sha256": "812adcba93aba3090e7500d5749c5ebed1f4b55bf675e9c1143cda6b453757e7",
+    "harness_sha256": "25924d383ca9657588cb325c16cf8640294ee6a12939a5e7a74504349926127f",
+    "binary_sha256": "fd4e76a09bd26ea7a82b37c75158622a6f9e311f88beb6a8a58bab3045e9b12c"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Authenticated private Xvfb X11, GTK3, WebKitGTK and real Fcitx5 pinyin",
+    "renderer": "Aether WebKit Canvas with software graphics",
+    "font": "Default terminal IME CSS, measured 18 px monospace with 24 px line height",
+    "scale": "GDK software scale 1 and 2"
+  },
+  "configuration": {
+    "scope": "Exact locked optimized product binary in the isolated candidate. The GTK observer forwards and records the original calls and has no geometry injection path. Candidate and baseline use the same normal local pane setup and scale-1 resize driver.",
+    "limitations": [
+      "The exact optimized candidate covers private X11 software output. It has its own branch and has not been rolled into the user's current Aether checkout.",
+      "The native delayed input fixture holds the application's existing composition continuation after a real native event. A stale geometry-only IPC callback and physical display output were not exercised.",
+      "The first delayed-input attempt timed out starting C. The second run neutralized the input method before typing each shell-producer command and completed both releases."
+    ]
+  },
+  "inputs": {
+    "cases": [
+      "Real native Fcitx preedit ni across actual window resize with no new key",
+      "Same literal checked transition under GTK scale 2",
+      "Extend and commit 你好 once to A, then fresh physical b to B",
+      "Two original real native composition continuations held through A to B and A retirement to C"
+    ],
+    "device_pixel_tolerance": 1
+  },
+  "command": "Use archived fixture/run.sh with the exact baseline or optimized build receipt and stale/refreshed expectation. Run fixture/run-scale2.sh for GDK scale 2 and fixture/run-held-v2.sh for the actual delayed continuations.",
+  "expected": "After resize the GTK provider offset follows the measured caret delta to within one device pixel. The active preedit is preserved with zero early PTY bytes. The fresh commit is emitted once, and delayed old input does not write into B or C.",
+  "actual": "Exact 50dfe536 baseline remained 49.5 pixels behind. Exact 226c761 refreshed to 0.5 pixels at scale 1 and 1 device pixel at scale 2 with the expected exact window-relative movement. The active preedit emitted zero PTY bytes, A received one 你好, and B received b. The corrected delayed-input fixture released both original continuations. Three distinct native PTYs received only the expected A commit and fresh B/C keys.",
+  "artifacts": [
+    {
+      "path": "evidence/in003-aether-optimized-native-caret-refresh-2026-12-02.tar.gz",
+      "sha256": "c6901d07439cfc03d2366ecb49b065fd73fcf9d297d7c862c6955df0d79b124c"
+    }
+  ]
+}
