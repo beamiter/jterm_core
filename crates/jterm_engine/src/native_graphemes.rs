@@ -12,6 +12,7 @@
 //! Native archive, copy, selection and renderer adapters remain unchanged; live
 //! sidecar admission alone does not make any native frontend cluster-aware.
 use crate::{
+    graphic_write::GraphicProfile,
     graphemes,
     screen::{RowMutation, ScreenState},
     RawRowId, TerminalCell,
@@ -146,6 +147,7 @@ pub(crate) struct Contraction {
     row: usize,
     column: usize,
     footprint: crate::grid::PrintCheckpoint,
+    frost_after: Option<crate::grid::PrintCheckpoint>,
 }
 pub(crate) struct NowrapGrowth {
     scope: NonZeroU64,
@@ -155,6 +157,7 @@ pub(crate) struct NowrapGrowth {
     left: TerminalCell,
     annotations_after: Option<Arc<crate::row_annotations::RowAnnotations>>,
     underline_after: [crate::Color; 2],
+    frost_after: Option<crate::grid::PrintCheckpoint>,
 }
 pub(crate) struct Provisional {
     scope: NonZeroU64,
@@ -530,18 +533,45 @@ impl NativeGraphemeInput {
             footprint: screen
                 .grid
                 .checkpoint_print(screen.cursor_row, column, 2, false),
+            frost_after: None,
         })
     }
     pub(crate) fn retain_contraction(&mut self, checkpoint: Option<Contraction>) {
         self.contraction = checkpoint;
     }
-    pub(crate) fn contract_in_row(
+
+    pub(crate) fn retain_frost_reversible(
         &mut self,
+        mut contraction: Option<Contraction>,
+        mut nowrap: Option<NowrapGrowth>,
+        screen: &ScreenState,
+    ) {
+        if let Some(checkpoint) = &mut contraction {
+            checkpoint.frost_after = Some(screen.grid.checkpoint_print(
+                checkpoint.row,
+                checkpoint.column,
+                2,
+                false,
+            ));
+        }
+        if let Some(checkpoint) = &mut nowrap {
+            checkpoint.frost_after = Some(screen.grid.checkpoint_print(
+                checkpoint.row,
+                checkpoint.column - 1,
+                2,
+                false,
+            ));
+        }
+        self.retain_contraction(contraction);
+        self.retain_nowrap(nowrap, screen);
+    }
+
+    pub(crate) fn contraction_columns(
+        &self,
         scope: NonZeroU64,
-        screen: &mut ScreenState,
+        screen: &ScreenState,
         extension: &Extension,
-        autowrap: bool,
-    ) -> Result<Option<RowMutation>, AdmissionError> {
+    ) -> Result<Option<std::ops::Range<usize>>, AdmissionError> {
         let Some(anchor) = self.active.as_ref() else {
             return Err(AdmissionError::StaleAnchor);
         };
@@ -554,35 +584,67 @@ impl NativeGraphemeInput {
         {
             return Err(AdmissionError::StaleAnchor);
         }
-        if extension.change != WidthChange::Contract
-            || extension.width != 1
-            || self.contraction.as_ref().is_none_or(|p| {
-                p.scope != scope || p.row != anchor.row || p.column != anchor.column
-            })
-        {
+        let Some(checkpoint) = self.contraction.as_ref().filter(|checkpoint| {
+            checkpoint.scope == scope
+                && checkpoint.row == anchor.row
+                && checkpoint.column == anchor.column
+        }) else {
+            return Ok(None);
+        };
+        if extension.change != WidthChange::Contract || extension.width != 1 {
             return Ok(None);
         }
+        if checkpoint
+            .frost_after
+            .as_ref()
+            .is_some_and(|after| !screen.grid.print_checkpoint_matches(checkpoint.row, after))
+        {
+            return Err(AdmissionError::StaleAnchor);
+        }
+        let column = anchor.column;
+        if checkpoint.footprint.row_annotations().is_some_and(|line| {
+            !line.can_store_after_displacing(column..column + 1, extension.text.len())
+        }) {
+            return Err(AdmissionError::AnnotationBudget);
+        }
+        Ok(Some(column..column + 1))
+    }
+
+    pub(crate) fn contract_in_row(
+        &mut self,
+        scope: NonZeroU64,
+        screen: &mut ScreenState,
+        extension: &Extension,
+        autowrap: bool,
+    ) -> Result<Option<RowMutation>, AdmissionError> {
+        self.contract_in_row_profile(scope, screen, extension, autowrap, GraphicProfile::Ember)
+    }
+
+    pub(crate) fn contract_in_row_profile(
+        &mut self,
+        scope: NonZeroU64,
+        screen: &mut ScreenState,
+        extension: &Extension,
+        autowrap: bool,
+        profile: GraphicProfile,
+    ) -> Result<Option<RowMutation>, AdmissionError> {
+        if self.contraction_columns(scope, screen, extension)?.is_none() {
+            return Ok(None);
+        }
+        let anchor = self.active.as_ref().unwrap();
         let row = anchor.row;
         let column = anchor.column;
         let head = anchor.cells[0].character;
-        if self
-            .contraction
-            .as_ref()
-            .unwrap()
-            .footprint
-            .row_annotations()
-            .is_some_and(|line| {
-                !line.can_store_after_displacing(column..column + 1, extension.text.len())
-            })
-        {
-            return Err(AdmissionError::AnnotationBudget);
-        }
         let checkpoint = self.contraction.take().unwrap();
         screen.grid.restore_print(row, checkpoint.footprint);
         screen.cursor_row = row;
         screen.cursor_col = column;
         screen.pending_wrap = false;
-        let mutation = screen.write_char_in_row(head, 1, autowrap);
+        let mut mutation = Self::rewrite_native_head(screen, head, 1, autowrap, profile);
+        if profile == GraphicProfile::FrostLegacy {
+            // The one-cell write also exposes the restored former tail.
+            mutation.changed.end = mutation.changed.end.max(column + 2);
+        }
         self.invalidate();
         let stored = screen
             .grid
@@ -652,6 +714,7 @@ impl NativeGraphemeInput {
                 .checkpoint_print(screen.cursor_row, column - 1, 2, false),
             annotations_after: None,
             underline_after: [crate::Color::Default; 2],
+            frost_after: None,
         })
     }
     pub(crate) fn retain_nowrap(
@@ -679,6 +742,16 @@ impl NativeGraphemeInput {
         extension: &Extension,
         autowrap: bool,
     ) -> Result<Option<RowMutation>, AdmissionError> {
+        self.grow_nowrap_profile(scope, screen, extension, autowrap, GraphicProfile::Ember)
+    }
+
+    pub(crate) fn nowrap_growth_columns(
+        &mut self,
+        scope: NonZeroU64,
+        screen: &ScreenState,
+        extension: &Extension,
+        autowrap: bool,
+    ) -> Result<Option<std::ops::Range<usize>>, AdmissionError> {
         let Some(anchor) = self.active.as_ref() else {
             self.invalidate();
             return Err(AdmissionError::StaleAnchor);
@@ -703,7 +776,11 @@ impl NativeGraphemeInput {
             return Ok(None);
         }
         let checkpoint = self.nowrap.as_ref().unwrap();
-        if screen.grid.get(checkpoint.row, checkpoint.column - 1) != &checkpoint.left
+        if checkpoint
+            .frost_after
+            .as_ref()
+            .is_some_and(|after| !screen.grid.print_checkpoint_matches(checkpoint.row, after))
+            || screen.grid.get(checkpoint.row, checkpoint.column - 1) != &checkpoint.left
             || screen.grid.row_annotations(checkpoint.row).map(Arc::as_ref)
                 != checkpoint.annotations_after.as_deref()
             || (0..2).any(|i| {
@@ -719,14 +796,30 @@ impl NativeGraphemeInput {
             self.invalidate();
             return Err(AdmissionError::StaleAnchor);
         }
-        let row = anchor.row;
         let column = anchor.column - 1;
-        let head = anchor.cells[0].character;
         if checkpoint.footprint.row_annotations().is_some_and(|r| {
             !r.can_store_after_displacing(column..column + 2, extension.text.len())
         }) {
             return Err(AdmissionError::AnnotationBudget);
         }
+        Ok(Some(column..column + 2))
+    }
+
+    pub(crate) fn grow_nowrap_profile(
+        &mut self,
+        scope: NonZeroU64,
+        screen: &mut ScreenState,
+        extension: &Extension,
+        autowrap: bool,
+        profile: GraphicProfile,
+    ) -> Result<Option<RowMutation>, AdmissionError> {
+        let Some(columns) = self.nowrap_growth_columns(scope, screen, extension, autowrap)? else {
+            return Ok(None);
+        };
+        let anchor = self.active.as_ref().unwrap();
+        let row = anchor.row;
+        let column = columns.start;
+        let head = anchor.cells[0].character;
         let checkpoint = self.nowrap.take().unwrap();
         screen.grid.restore_print(row, checkpoint.footprint);
         screen.cursor_row = row;
@@ -734,7 +827,7 @@ impl NativeGraphemeInput {
         screen.pending_wrap = false;
         assert!(!screen.prepare_character_width(2, false));
         debug_assert_eq!(screen.cursor_col, column);
-        let mutation = screen.write_char_in_row(head, 2, false);
+        let mutation = Self::rewrite_native_head(screen, head, 2, false, profile);
         self.invalidate();
         let text = screen
             .grid
@@ -756,6 +849,24 @@ impl NativeGraphemeInput {
             text,
         });
         Ok(Some(mutation))
+    }
+
+    fn rewrite_native_head(
+        screen: &mut ScreenState,
+        head: char,
+        width: usize,
+        autowrap: bool,
+        profile: GraphicProfile,
+    ) -> RowMutation {
+        match profile {
+            GraphicProfile::Ember => screen.write_char_in_row(head, width, autowrap),
+            GraphicProfile::FrostLegacy => {
+                let repeat = screen.last_printed_char;
+                let mutation = screen.write_frost_legacy_char_in_row(head, width, autowrap);
+                screen.last_printed_char = repeat;
+                mutation
+            }
+        }
     }
 
     /// Mint a non-aliasing opt-in owner scope; exhaustion fails closed.

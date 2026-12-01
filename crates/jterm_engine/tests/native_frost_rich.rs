@@ -20,6 +20,7 @@ struct Host {
     events: Vec<&'static str>,
     idle_columns: Vec<std::ops::Range<usize>>,
     echo_columns: Vec<std::ops::Range<usize>>,
+    changed_columns: Vec<std::ops::Range<usize>>,
     replies: Vec<Vec<u8>>,
     change_during_idle: bool,
     reset_during_idle: bool,
@@ -53,6 +54,7 @@ impl Host {
             events: vec![],
             idle_columns: vec![],
             echo_columns: vec![],
+            changed_columns: vec![],
             replies: vec![],
             change_during_idle: false,
             reset_during_idle: false,
@@ -128,9 +130,10 @@ impl NativeTerminalHost for Host {
                     self.vt.screen.grid.get_mut(0, 3).character = 'Z';
                 }
             }
-            NativeEffect::Graphic(GraphicStep::Written { columns, .. }) => {
+            NativeEffect::Graphic(GraphicStep::Written { mutation, columns }) => {
                 self.events.push("write");
                 self.echo_columns.push(columns);
+                self.changed_columns.push(mutation.changed);
             }
             NativeEffect::Graphic(GraphicStep::Composed(_)) => self.events.push("compose"),
             NativeEffect::FrostState(FrostStateEffect::Vertical(m)) => self.vertical(m),
@@ -619,6 +622,22 @@ fn feed_growth_partition(
     text: &str,
     partition: usize,
 ) -> jterm_engine::native_graphemes::FeedReport {
+    feed_partitioned(
+        host, input, scope, text, partition,
+        NativeTerminal::feed_frost_graphemes_in_row_growth,
+    )
+}
+
+fn feed_partitioned(
+    host: &mut Host,
+    input: &mut NativeGraphemeInput,
+    scope: &mut std::num::NonZeroU64,
+    text: &str,
+    partition: usize,
+    mut feed: impl FnMut(
+        &mut Host, &[u8], Option<u64>, &mut NativeGraphemeInput, &mut std::num::NonZeroU64,
+    ) -> jterm_engine::native_graphemes::FeedReport,
+) -> jterm_engine::native_graphemes::FeedReport {
     let pieces: Vec<&[u8]> = match partition {
         0 => vec![text.as_bytes()],
         1 => text
@@ -629,13 +648,173 @@ fn feed_growth_partition(
     };
     let mut total = jterm_engine::native_graphemes::FeedReport::default();
     for piece in pieces {
-        let report =
-            NativeTerminal::feed_frost_graphemes_in_row_growth(host, piece, None, input, scope);
+        let report = feed(host, piece, None, input, scope);
         total.unsupported += report.unsupported;
         total.needs_placement += report.needs_placement;
         total.scope_exhausted |= report.scope_exhausted;
     }
     total
+}
+
+#[test]
+fn reversible_penultimate_contraction_restores_the_former_tail() {
+    for wrap in [true, false] {
+        for partition in 0..3 {
+            let mut host = Host::new(true);
+            if !wrap {
+                host.vt.protocol.modes_mut().remove(&7);
+            }
+            NativeTerminal::feed_frost(&mut host, b"\x1b[1;4H\x1b[31mQ\x1b[0m\x1b[1;3H", None);
+            let neighbor = *host.vt.screen.grid.get(0, 3);
+            let row = host.vt.screen.grid.raw_row_id(0);
+            host.events.clear();
+            host.idle_columns.clear();
+            host.echo_columns.clear();
+            host.changed_columns.clear();
+            let mut input = NativeGraphemeInput::default();
+            let mut scope = NativeGraphemeInput::fresh_scope().unwrap();
+            assert_eq!(
+                feed_partitioned(
+                    &mut host, &mut input, &mut scope, "☕\u{fe0e}", partition,
+                    NativeTerminal::feed_frost_graphemes_reversible_in_row,
+                ),
+                Default::default()
+            );
+            assert_eq!(host.vt.screen.grid.raw_row_id(0), row);
+            assert_eq!(*host.vt.screen.grid.get(0, 3), neighbor);
+            assert!(!host.vt.screen.grid.get(0, 2).flags.wide());
+            assert_eq!(
+                NativeRichRow::live(&host.vt.screen.grid, 0, 4)
+                    .unwrap().copy_columns(2..4, 64).unwrap(),
+                "☕\u{fe0e}Q"
+            );
+            assert_eq!(host.events, ["idle", "write", "idle", "write"]);
+            assert_eq!(host.echo_columns, [2..4, 2..3]);
+            assert_eq!(host.changed_columns.last().unwrap(), &(2..4));
+            assert_eq!(host.vt.screen.last_printed_char, Some('☕'));
+            assert!(!host.vt.screen.pending_wrap);
+            assert!(host.history.is_empty());
+            NativeTerminal::feed_frost(&mut host, b"\x1b[6n", None);
+            assert_eq!(host.replies, [b"\x1b[1;4R".to_vec()]);
+        }
+    }
+}
+
+#[test]
+fn reversible_nowrap_growth_uses_only_an_unwritten_left_cell() {
+    for neighbor in ["", "Q", " "] {
+        for partition in 0..3 {
+            let mut host = Host::new(true);
+            host.vt.protocol.modes_mut().remove(&7);
+            NativeTerminal::feed_frost(
+                &mut host, format!("\x1b[2;3H{neighbor}\x1b[2;4H").as_bytes(), None,
+            );
+            let left = *host.vt.screen.grid.get(1, 2);
+            let mut input = NativeGraphemeInput::default();
+            let mut scope = NativeGraphemeInput::fresh_scope().unwrap();
+            let report = feed_partitioned(
+                &mut host, &mut input, &mut scope, "✈\u{fe0f}", partition,
+                NativeTerminal::feed_frost_graphemes_reversible_in_row,
+            );
+            assert_eq!(report.unsupported, 0);
+            assert_eq!(report.needs_placement, usize::from(!neighbor.is_empty()));
+            assert_eq!(host.vt.screen.cursor_row, 1);
+            assert!(!host.vt.screen.pending_wrap);
+            assert!(host.history.is_empty());
+            assert_eq!(host.vt.screen.last_printed_char, Some('✈'));
+            if neighbor.is_empty() {
+                assert!(host.vt.screen.grid.get(1, 2).flags.wide());
+                assert!(host.vt.screen.grid.get(1, 3).flags.wide_continuation());
+                assert_eq!(
+                    NativeRichRow::live(&host.vt.screen.grid, 1, 4)
+                        .unwrap().copy_columns(2..4, 64).unwrap(),
+                    "✈\u{fe0f}"
+                );
+                assert!(NativeRichRow::live(&host.vt.screen.grid, 1, 4)
+                    .unwrap().copy_columns(3..4, 64).unwrap().is_empty());
+                assert_eq!(host.echo_columns.last().unwrap(), &(2..4));
+                NativeTerminal::feed_frost(&mut host, b"\x1b[6n", None);
+                assert_eq!(host.replies, [b"\x1b[2;3R".to_vec()]);
+            } else {
+                assert_eq!(*host.vt.screen.grid.get(1, 2), left);
+                assert_eq!(host.vt.screen.grid.get(1, 3).character, '✈');
+                assert_eq!(
+                    NativeRichRow::live(&host.vt.screen.grid, 1, 4)
+                        .unwrap().copy_columns(3..4, 64).unwrap(),
+                    "✈"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn reversible_contraction_preserves_committed_scroll_and_refuses_callback_writes() {
+    let mut host = Host::new(true);
+    let mut input = NativeGraphemeInput::default();
+    let mut scope = NativeGraphemeInput::fresh_scope().unwrap();
+    let feed = NativeTerminal::feed_frost_graphemes_reversible_in_row;
+    assert_eq!(
+        feed(&mut host, "ABCDWXYZ☕".as_bytes(), None, &mut input, &mut scope),
+        Default::default()
+    );
+    assert_eq!(host.history.len(), 1);
+    let history_id = host.history[0].raw_row_id();
+    let history_bytes = host.history.retained_bytes();
+    let rows = host.vt.screen.grid.row_ids().to_vec();
+    host.change_current_row_during_idle = true;
+    let refused = feed(&mut host, "\u{fe0e}".as_bytes(), None, &mut input, &mut scope);
+    assert_eq!(refused.unsupported, 1);
+    assert_eq!(host.vt.screen.grid.get(1, 3).character, 'Z');
+    assert!(host.vt.screen.grid.get(1, 0).flags.wide());
+    assert_eq!(
+        NativeRichRow::live(&host.vt.screen.grid, 1, 4)
+            .unwrap().copy_columns(0..2, 64).unwrap(),
+        "☕"
+    );
+    assert_eq!(host.history[0].raw_row_id(), history_id);
+    assert_eq!(host.history.retained_bytes(), history_bytes);
+    assert_eq!(host.vt.screen.grid.row_ids(), rows);
+    let result = feed(&mut host, "\x1b[2;1H☕\u{fe0e}".as_bytes(), None, &mut input, &mut scope);
+    // An existing wide pair cannot be a reversible original neighbour.
+    assert_eq!(result.needs_placement, 1);
+    assert_eq!(host.history.len(), 1);
+    assert_eq!(host.history[0].raw_row_id(), history_id);
+    assert_eq!(host.history.retained_bytes(), history_bytes);
+    assert_eq!(host.vt.screen.grid.row_ids(), rows);
+}
+
+#[test]
+fn reversible_contraction_after_wrap_keeps_the_scrolled_owner_and_rows() {
+    let mut host = Host::new(true);
+    let mut input = NativeGraphemeInput::default();
+    let mut scope = NativeGraphemeInput::fresh_scope().unwrap();
+    let feed = NativeTerminal::feed_frost_graphemes_reversible_in_row;
+    assert_eq!(
+        feed(&mut host, "ABCDWXYZ☕".as_bytes(), None, &mut input, &mut scope),
+        Default::default()
+    );
+    let archived_id = host.history[0].raw_row_id();
+    let archived_charge = host.history.retained_bytes();
+    let ids = host.vt.screen.grid.row_ids().to_vec();
+    assert_eq!(
+        feed(&mut host, "\u{fe0e}X".as_bytes(), None, &mut input, &mut scope),
+        Default::default()
+    );
+    assert_eq!(host.history.len(), 1);
+    assert_eq!(host.history[0].raw_row_id(), archived_id);
+    assert_eq!(host.history.retained_bytes(), archived_charge);
+    assert_eq!(host.vt.screen.grid.row_ids(), ids);
+    assert_eq!(
+        NativeRichRow::retained(&host.history[0], 4)
+            .unwrap().copy_columns(0..4, 64).unwrap(),
+        "ABCD"
+    );
+    assert_eq!(
+        NativeRichRow::live(&host.vt.screen.grid, 1, 4)
+            .unwrap().copy_columns(0..2, 64).unwrap(),
+        "☕\u{fe0e}X"
+    );
 }
 
 #[test]
