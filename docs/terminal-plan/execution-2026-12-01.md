@@ -716,6 +716,12 @@ pairing of the visual input response, its window commit and its compositor
 receipt remains an E03 gate.
 [Wayland wire trace and decoded compositor receipts](evidence/e03-wayland-feedback-and-gdk-2026-12-01.tar.gz)
 
+A second client queried the registry on the same private compositor socket
+and observed `CLOCK_MONOTONIC` for presentation. This gives the prototype a
+clock calibration for the recorded wire receipts. The complete visual-marker
+association and the physical-output cohort are still open.
+[Independent Wayland clock probe and raw timing](evidence/e03-wayland-clock-calibration-2026-12-01.tar.gz)
+
 ## Native Wayland paste under backpressure
 
 Exact Anvil and Forge each passed keyboard and toolbar Paste against a
@@ -902,3 +908,24 @@ frontend input and inspection lock durations separately from the worker
 lock and drive. Rust 1.89 runtime tests and the exact GTK real-PTY fixture
 verified the sample path and recorded the actual input lock timing buckets.
 [Runtime and GTK sample-path evidence](evidence/e04-gtk-queue-and-lock-sampling-2026-12-01.tar.gz)
+
+## E04 pre-admission delay under Unicode saturation
+
+The isolated focus audit located a click outside the left terminal viewport.
+The corrected native pane center and explicit pre-flood focus acknowledgment
+delivered the first key to the intended PTY on the baseline, candidate and
+diagnostic builds. Post-flood accessibility queries timed out or lost their
+component proxy, including fresh traversals. Those attempts ended before the
+measured Ctrl-C.
+[Native focus acknowledgment attempts](evidence/e04-focus-readiness-audit-2026-12-01.tar.gz)
+
+The instrumented Forge build recorded a 3,729.820 ms gap from synthetic
+Ctrl-C to input admission, followed by 4.140 ms to observed SIGINT. In a
+separate trial with right-pane ownership verified before starting the flood,
+the same gap was 514.139 ms, with every input lock wait at or below 10 µs.
+One inspection lock wait exceeded 132 ms. The diagnostic buckets and input
+watermarks leave the specific blocked callback open. The candidate limits
+the GTK observer to one pending update between main-context dispatches.
+[Exact binary, input traces and recovered failure diagnostics](evidence/e04-pre-admission-delay-2026-12-01.tar.gz)
+[Core GTK scheduling candidate](https://github.com/beamiter/jterm_core/commit/d6dc2dfdda0917d462d60f83d529bfcce0c827d7)
+[Matched Forge candidate](https://github.com/beamiter/forge/commit/a0c0cc286d2940407c55ab8f5683413ffe2655da)
