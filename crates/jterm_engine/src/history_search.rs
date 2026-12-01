@@ -299,4 +299,28 @@ mod tests {
             HistorySearchProgress::End
         ));
     }
+
+    #[test]
+    fn clearing_or_evicting_history_invalidates_loaded_matches() {
+        for clear in [false, true] {
+            let mut terminal = Terminal::new(2, 8).unwrap();
+            terminal.set_history_row_limit(3);
+            terminal.feed(b"needle\r\nneedle\r\nneedle\r\n").unwrap();
+            let mut search = HistorySearch::new("needle".into(), 1024).unwrap();
+            let HistorySearchProgress::Match(first) = search.step(&terminal).unwrap() else {
+                panic!("retained match");
+            };
+            let original = first.text.to_string();
+            if clear {
+                terminal.feed(b"\x1b[3J").unwrap();
+            } else {
+                terminal.feed(b"new\r\nnew\r\nnew\r\n").unwrap();
+            }
+            assert_eq!(
+                search.step(&terminal).unwrap_err(),
+                "History changed. Start a new search."
+            );
+            assert_eq!(&*first.text, original, "borrowed result stays immutable");
+        }
+    }
 }

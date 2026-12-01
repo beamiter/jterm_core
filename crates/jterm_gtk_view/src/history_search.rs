@@ -107,7 +107,6 @@ impl HistorySearchView {
         let weak = Rc::downgrade(&view);
         view.window.connect_hide(move |_| {
             if let Some(view) = weak.upgrade() {
-                view.generation.set(view.generation.get().wrapping_add(1));
                 view.query.set_text("");
                 view.clear();
             }
@@ -141,7 +140,9 @@ impl HistorySearchView {
     }
 
     fn clear(&self) {
+        self.generation.set(self.generation.get().wrapping_add(1));
         self.cursor.borrow_mut().take();
+        self.set_busy(false);
         self.older.set_sensitive(false);
         self.status.set_text("");
         self.output.buffer().set_text("");
@@ -149,14 +150,15 @@ impl HistorySearchView {
 
     fn set_busy(&self, busy: bool) {
         self.busy.set(busy);
-        self.query.set_sensitive(!busy);
-        self.find.set_sensitive(!busy);
+        // Editing the query or pressing Find cancels an in-flight scan.
+        self.query.set_sensitive(true);
+        self.find.set_sensitive(true);
         self.older
             .set_sensitive(!busy && self.cursor.borrow().is_some());
     }
 
     fn search<P: Pty>(self: &Rc<Self>, pane: Weak<TerminalPane<P>>, restart: bool) {
-        if self.busy.get() {
+        if self.busy.get() && !restart {
             return;
         }
         let mut cursor = if restart {
@@ -180,13 +182,18 @@ impl HistorySearchView {
         let generation = self.generation.get();
         glib::MainContext::default().spawn_local(async move {
             loop {
+                if !weak
+                    .upgrade()
+                    .is_some_and(|view| view.generation.get() == generation)
+                {
+                    return;
+                }
                 let response = match pane.upgrade() {
                     Some(pane) => pane.history_search_step(cursor).await,
-                    None => return,
+                    None => Err("terminal pane is closed".into()),
                 };
                 let Some(view) = weak.upgrade() else { return };
                 if view.generation.get() != generation {
-                    view.set_busy(false);
                     return;
                 }
                 match response {
@@ -244,5 +251,104 @@ impl HistorySearchView {
 impl Drop for HistorySearchView {
     fn drop(&mut self) {
         self.window.destroy();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{EmbeddedTerminal, LinkActions, PtyExit, TerminalOutput, TerminalProfile, Theme};
+
+    struct TestPty;
+
+    impl Pty for TestPty {
+        fn write(&self, _: &[u8]) -> Result<(), String> {
+            Ok(())
+        }
+
+        fn resize(&self, _: u16, _: u16) -> Result<(), String> {
+            Ok(())
+        }
+
+        fn stop(&self) {}
+
+        fn start_reader(
+            &self,
+            _: impl FnMut(Vec<u8>) + 'static,
+            _: impl FnOnce(PtyExit) + 'static,
+        ) -> Result<(), String> {
+            panic!("the test owns the output")
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a GTK display"]
+    fn replacement_query_cancels_pending_scan_and_keeps_latest_result() {
+        gtk4::init().expect("GTK display");
+        let context = glib::MainContext::default();
+        let output =
+            TerminalOutput::new(TestPty, 20, 3, TerminalProfile::Embedded, |_, _| true).unwrap();
+        let (_, terminal) = EmbeddedTerminal::attach(
+            output.handle(),
+            Theme {
+                font: gtk4::pango::FontDescription::from_string("Monospace 12"),
+                foreground: gdk::RGBA::WHITE,
+                background: gdk::RGBA::BLACK,
+                palette: crate::default_ansi_palette(),
+                cursor: None,
+            },
+            |text, _| text.to_owned(),
+            LinkActions {
+                admit: |_, _| true,
+                find_plain: None,
+                attach_opener: |_| Box::new(|_| {}),
+            },
+        )
+        .unwrap();
+        for _ in 0..160 {
+            output.apply(b"B\r\n").unwrap();
+        }
+        let pane = terminal.pane();
+        let view = HistorySearchView::new(pane);
+        view.query.set_text("A");
+        view.search(Rc::downgrade(pane), true);
+        assert!(view.busy.get());
+        assert!(view.query.is_sensitive(), "a running search can be edited");
+        // Run the first bounded scan so its continuation is queued for later.
+        assert!(context.iteration(false));
+        assert!(
+            view.busy.get(),
+            "the missing query has more archive to scan"
+        );
+        let original = view.generation.get();
+        view.query.set_text("B");
+        assert_ne!(view.generation.get(), original);
+        assert!(!view.busy.get());
+        view.search(Rc::downgrade(pane), true);
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while (view.busy.get() || context.pending()) && std::time::Instant::now() < deadline {
+            context.iteration(false);
+        }
+        assert!(!view.busy.get());
+        assert_eq!(view.status.text(), "Match selected in retained history.");
+        assert_eq!(view.cursor.borrow().as_ref().unwrap().query(), "B");
+        // Let the cancelled timer fire and verify it cannot replace B's result.
+        std::thread::sleep(Duration::from_millis(5));
+        while context.pending() {
+            context.iteration(false);
+        }
+        assert_eq!(view.status.text(), "Match selected in retained history.");
+        assert_eq!(view.cursor.borrow().as_ref().unwrap().query(), "B");
+        view.clear();
+        assert!(view.cursor.borrow().is_none());
+        assert!(view
+            .output
+            .buffer()
+            .text(
+                &view.output.buffer().start_iter(),
+                &view.output.buffer().end_iter(),
+                false,
+            )
+            .is_empty());
     }
 }
