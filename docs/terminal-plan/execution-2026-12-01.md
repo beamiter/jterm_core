@@ -3000,3 +3000,28 @@ release report. The recorded controllable wire and five-product
 pointer and selection matrix close JTC-IN-004. Physical display
 latency measurement remains a separate experiment.
 [Exact live software DPI and X10 proof](evidence/jtc-in-004-aether-live-scale-and-legacy-wire-l2-receipt.json)
+
+## Ember foreground receiver release
+
+Released Ember `5c0eae5b` completed the full native bare Bash
+combination with the receiver-scoped runtime. The retiring
+Vim termcap request left no reply in canonical input. The
+first subsequent less command started, and the independent
+six-mode input and reply controls preserved their literal
+bytes. The optional renderer passed 18 native copy and CPR
+checks on each of Glow and WGPU. Both packages reproduced
+and passed installation and rollback. This closes
+JTC-E2E-001 with the four earlier product runs.
+[Exact native default, feature and package evidence](evidence/e2e001-ember-exact-pty-reply-owner-release-2026-12-02.tar.gz)
+
+## Aether native IME rectangle on resize
+
+In Aether `98ee7b79`, the real GTK3 provider kept its previous
+cursor rectangle during a window resize with an active
+Fcitx preedit. Its Y position differed from an independent
+caret layout by 49.5 pixels. A private trial of the public
+WebKit input-method area notification restored the provider
+rectangle to within 0.5 pixels without ending the real
+composition or emitting PTY bytes. The release path is
+still being implemented.
+[Native resize regression and WebKit API trial](evidence/in003-aether-native-geometry-reproduction-2026-12-02.tar.gz)
