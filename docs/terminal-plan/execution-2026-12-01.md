@@ -678,6 +678,24 @@ in the untouched prior core. The result isolates the color-font draw path and
 keeps conceal repair separate from palette reuse.
 [Independent GTK Cairo and NGL observations](evidence/gtk-color-glyph-conceal-2026-12-01.tar.gz)
 
+The conceal candidate `258a1068` kept the text and cell geometry while
+suppressing color glyph ink. Exact Anvil and Forge builds passed Cairo and
+NGL on the native shared-terminal route. All four candidate runs showed
+398 changed pixels in the visible control and zero in the concealed sample.
+The four published controls drew the same 398 pixels in both samples.
+The component suite covered mixed Indic and Arabic, ligatures on either
+side of a conceal boundary, selection, copy, palette and dense rows.
+[Component tests and mixed-script controls](evidence/gtk-conceal-v3-component-2026-12-01.tar.gz)
+
+The candidate stayed on its test branches after the cached-scene preparation
+probe measured a 201.888 ms median for 24 rows of 120 concealed cells. An
+isolated rectangle-union prototype reduced that fixture to 27.598 ms. Its
+16-by-120 checkerboard median rose from 68.097 ms to 72.968 ms. Each median
+uses three component samples and covers mask extraction, node preparation
+and release, with GTK layout, rendering and presentation outside the measured
+interval. The release gate still needs the multirow path to stay bounded.
+[Exact product controls, package checks and component timings](evidence/gtk-conceal-v3-products-and-cost-2026-12-01.tar.gz)
+
 ## Frost transparent Vulkan presentation on X11
 
 Exact Frost `fba3616` passed the full synchronized-output matrix in the newer
