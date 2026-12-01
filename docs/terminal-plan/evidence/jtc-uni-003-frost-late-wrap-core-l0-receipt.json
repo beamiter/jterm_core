@@ -1,0 +1,42 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-UNI-003",
+  "execution_id": "JTC-UNI-003.frost-core-reversible-wrap.b8400929",
+  "level": "L0",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "b8400929ed906adf086a2860c84b68d4354eace7",
+    "lock_sha256": "a5e2bb3609e75ff05b4145c5b127b4ca38a99e5cd46cc165340804a6a3e372ec",
+    "harness_sha256": "e52ea86f2202c4e31ad138e71e1246bdc154b945cba18113d958a4c6bcebeb7b",
+    "binary_sha256": "82e95ad1c2834ac612e506ea2ddb59b2fe4a45c37499d730e0329cf32a75cd68"
+  },
+  "environment": {
+    "platform": "Linux x86_64 component tests",
+    "compiler": "Rust 1.86.0"
+  },
+  "configuration": {
+    "scope": "Explicit Frost reversible wrap profile with a host certification hook before the narrow print and at commit. The complete suite covers the existing separate retraction transaction and previously released native policies. Exact installed Frost remains a separate execution."
+  },
+  "inputs": {
+    "full_engine_suite_passed": 1193,
+    "native_frost_rich_passed": 31,
+    "new_frost_edge_tests": 8,
+    "feed_partitions": [
+      "whole",
+      "scalar",
+      "byte"
+    ]
+  },
+  "command": "cargo +1.86.0 test --offline --locked --manifest-path crates/jterm_engine/Cargo.toml -- --test-threads=1",
+  "expected": "A certified final-column extension restores only the provisional source and runs the canonical wrap once. It retains completed archives, original UTF-8 and exact cursor and head/tail geometry. Owner or occupied-destination refusal preserves the existing row. An interruption after Wrap never rewinds completed history.",
+  "actual": "All 1193 tests passed with zero failures and ignores. Eight new Frost edge controls passed for styled-source publication, bottom scroll, height one, regional indicators and keycaps, owner and occupied target refusals, callback interruptions, and an intervening real scroll control. Assertions cover literal original copy bytes, CPR, wrap events and raw-row IDs.",
+  "artifacts": [
+    {
+      "path": "evidence/uni003-frost-late-wrap-core-msrv-2026-12-02.log.gz",
+      "sha256": "e4c6a2f433e81167a55b6c14db3ec4e49a3bc483c48cb4a57ccc5020a80b7e92"
+    }
+  ]
+}

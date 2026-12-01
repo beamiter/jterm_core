@@ -2869,6 +2869,21 @@ mask unions and surface pixels. These controls verify the fallback
 routing in the staged adapter. Production integration remains open.
 [Guarded ASCII admission and native complex-text fallback](evidence/gtk-staged-conceal-guarded-routing-prototype-2026-12-02.tar.gz)
 
+The current-based GTK port `b93e2b8` passed 60 non-display tests
+and 14 fresh Cairo and NGL processes. The native controls covered
+concealed color glyphs, selection, neighboring ink, ligatures,
+palette updates, dense rows and direct host edits to the mounted
+buffer. This establishes the current correctness baseline.
+[Exact GTK port, executable and native controls](evidence/gtk-current-complete-mask-component-2026-12-02.tar.gz)
+
+The first integrated linear probe preserved the exact masks and
+direct-edit fallback. The per-run native tag verification kept
+the preparation cost at 243.328 ms on Cairo and 268.737 ms on
+NGL, above the matched 236.551 and 261.376 ms baselines. The
+experiment was retired. The next route derives run lengths from
+the owned publication and validates mutation provenance.
+[Integrated probe, full masks and fresh timing samples](evidence/gtk-integrated-linear-negative-probe-2026-12-02.tar.gz)
+
 ## Aether attachment-generation IME and caret
 
 Exact installed Aether `50dfe536` recovered the same real PTY
@@ -3034,6 +3049,18 @@ destination write. It includes controls for callback replacement,
 width metadata and already committed scrolls. Implementation and
 native acceptance remain open.
 [Exact callback source, relocation contract and oracle vectors](evidence/frost-physical-wrap-seam-design-2026-12-02.tar.gz)
+
+Shared core `b8400929` now implements a separate Frost reversible
+wrap entrypoint with host checks before the narrow print and
+before relocation. It restores and republishes the source, runs
+one canonical wrap and admits the wide destination. It preserves
+earlier archived row identities when a callback interrupts the
+committed wrap. Rust 1.86 passed 1,193 engine tests. The eight
+new cases cover a styled source, no-scroll and bottom-wrap
+placement, one-row history, exact flag and keycap copying, and
+source, owner and destination invalidation. The installed
+frontend and wider host ownership cases remain open.
+[Exact shared engine, literal cursor/copy and archive controls](evidence/jtc-uni-003-frost-late-wrap-core-l0-receipt.json)
 
 ## Live pointer scale and legacy reporting
 
