@@ -1,0 +1,72 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-UNI-003",
+  "execution_id": "JTC-UNI-003.core.frost-post-wrap.2218a47e",
+  "level": "L0",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "2218a47ef773235b414b4ab6388291d975da337e",
+    "lock_sha256": "a5e2bb3609e75ff05b4145c5b127b4ca38a99e5cd46cc165340804a6a3e372ec",
+    "harness_sha256": "7a4b1747f4f8d1f8cc1ae68ba49187096e59b3bff2a543dc1ba9fc3b49fc11fc",
+    "binary_sha256": "ba059738bf1211567a3d04fff80fbf404828ec3b03972ba654ee983a030933ac"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Headless model and callback host",
+    "renderer": "Engine grid, retained history and literal replies",
+    "font": "None",
+    "scale": "1",
+    "toolchains": [
+      "Stable rustc1.97.1",
+      "Engine declared MSRV rustc1.86.0"
+    ]
+  },
+  "configuration": {
+    "scope": "Frost experimental in-row growth only, destination checkpoint after a handled wrap and before idle/write; ordinary pre-idle snapshot preserved.",
+    "api": "feed_frost_graphemes_in_row_growth and write_frost_grapheme_in_row_growth",
+    "limitations": [
+      "No product was re-pinned to this core commit.",
+      "No heavy frontend or release build was performed for this follow-up.",
+      "Native38-to65 resize/reflow remains independently owned by parent."
+    ]
+  },
+  "inputs": {
+    "grid": [
+      4,
+      2
+    ],
+    "prefixes": [
+      "ABCD",
+      "ABCDWXYZ"
+    ],
+    "growth": "plane+VS16",
+    "fragmentation": [
+      "whole",
+      "scalar",
+      "byte"
+    ],
+    "neighbors": [
+      "occupied Q",
+      "literal written space",
+      "wide glyph"
+    ],
+    "callback_mutations": [
+      "Wrap neighbor write",
+      "base idle neighbor write",
+      "extension idle content change",
+      "extension idle reset"
+    ]
+  },
+  "command": "cargo test --offline --locked --manifest-path crates/jterm_engine/Cargo.toml --lib --test native_frost_rich, then cargo +1.86.0 test --offline --locked --manifest-path crates/jterm_engine/Cargo.toml --test native_frost_rich",
+  "expected": "First presentation head after a handled wrap can grow within its actual new row without undoing physical scroll. Callback changes and occupied/written neighbors preserve their existing rejection boundaries.",
+  "actual": "Original d918 reproduced four of six new failures. Fixed stable library532 and native suite19 passed, including seven new boundary/callback tests. Exact Rust1.86 native suite19 also passed.",
+  "artifacts": [
+    {
+      "path": "evidence/core-frost-post-wrap-growth-2026-12-02.tar.gz",
+      "sha256": "7782819d64a10123d354d0703928a8949628dcdb11e641ce675a4c687a1cf9f8"
+    }
+  ]
+}

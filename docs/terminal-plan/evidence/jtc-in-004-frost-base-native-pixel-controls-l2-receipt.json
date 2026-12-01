@@ -1,0 +1,54 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-004",
+  "execution_id": "JTC-IN-004.frost.68d8ae97.software-pointer-1",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "frontend": "frost",
+    "frontend_commit": "68d8ae9770a019fedd67660f963ffacfab1943af",
+    "core_commit": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+    "lock_sha256": "e92c72da2886ccf5dc1370fc25e4aa50b10f6f4a0c3c8a22b21bacac2fe0268f",
+    "harness_sha256": "177fa59d3d31ccac4323c1e56be634f41310a16f1331d2b3f47e4e6a089ffaad",
+    "binary_sha256": "052c080272f33ba9c6ec914111dddad45b84f89201e1c95a2a00929f1350c502"
+  },
+  "environment": {
+    "platform": "Linux x86-64",
+    "display_backend": "Private Xvfb X11 1800x1200x24 and Openbox",
+    "renderer": "Iced WGPU OpenGL software",
+    "scale": "1",
+    "font": "Product fallbacks at 16 logical pixels"
+  },
+  "configuration": {
+    "scope": "Physical X11 point injection at the stated separately set startup scale. Fresh normal press after actual PTY resize and preserved local selection. Runtime grapheme request unset."
+  },
+  "inputs": {
+    "relative_coordinate_points": 22,
+    "adjacent_steps": 18,
+    "native_edge_controls": 11,
+    "reported_start_grid_and_pixels": [
+      20,
+      57,
+      547,
+      384
+    ],
+    "reported_resized_grid_and_pixels": [
+      34,
+      106,
+      1018,
+      653
+    ]
+  },
+  "command": "TEST_SCALE=1 TEST_PACKAGE=68d8ae97 xvfb-run -a dbus-run-session -- /usr/bin/python3 -B run-edges.py <installed-frost> <result-directory>; repeat on run.py for adjacent points.",
+  "expected": "Physical modifiers, drag and wheel produce exact reports. Obsolete releases stay out of the new mode or geometry. A fresh click uses the live viewport. Local Shift selection copies exact UTF-8 and writes no application mouse report.",
+  "actual": "All 11 native controls passed. Each of 22 physical point pairs matched press and release, and every adjacent step advanced by exactly one pixel. XQueryPointer confirmed the original button stayed physically held during the two stale-geometry controls. The wide tail gave cell (5,5). Local Shift selection copied literal A中B.",
+  "artifacts": [
+    {
+      "path": "evidence/in004-frost-native-pixel-and-selection-scale-2026-12-02.tar.gz",
+      "sha256": "5b60c9d0adc94baa4f6f01a0b4c2fa708a33d55d747a89f32c36a84badbc8c7d"
+    }
+  ]
+}

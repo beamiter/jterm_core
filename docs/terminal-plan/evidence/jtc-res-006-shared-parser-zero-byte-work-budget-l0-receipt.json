@@ -1,0 +1,39 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-006",
+  "execution_id": "JTC-RES-006.shared-feed.zero-byte-budget.40b91f8",
+  "level": "L0",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "40b91f87a739047d07071e8b5c558c2635d05ba5",
+    "lock_sha256": "a5e2bb3609e75ff05b4145c5b127b4ca38a99e5cd46cc165340804a6a3e372ec",
+    "harness_sha256": "8f234d0fec9e6cecd976e4bc83118c90a45059ef7666e73cec0c4511c6621071",
+    "binary_sha256": "ec1916b40de0d208d80beda76a292c865f1a005a16870c1970fa1328d9feda7f"
+  },
+  "environment": {
+    "platform": "Linux x86_64 component tests",
+    "compiler": "Rust 1.86.0"
+  },
+  "configuration": {
+    "scope": "Shared feed driver invoked with the bounded Ember parser. A controlled callback can leave an incomplete three-byte UTF-8 lead byte pending."
+  },
+  "inputs": {
+    "original_filter": "feed::tests",
+    "original_tests_passed": 4,
+    "input_bytes": 1,
+    "dispatch_budget": 18,
+    "isolated_negative_exit": 101
+  },
+  "command": "cargo +1.86.0 test --offline --locked --manifest-path crates/jterm_engine/Cargo.toml --lib feed::tests -- --test-threads=1. Run the same zero-byte budget test on the archived isolated predicate change.",
+  "expected": "A normal pending replacement leaves the input byte available. Repeated zero-byte events consume scheduler work and stop at the same step limit as consuming events.",
+  "actual": "All four production-source tests passed. The synthetic repeating callback exhausted the allotted 18 steps while leaving the input unconsumed. A separate source mutation charging only consuming events hit the independent 19th-dispatch guard and failed.",
+  "artifacts": [
+    {
+      "path": "evidence/res006-parser-zero-byte-work-budget-2026-12-02.log.gz",
+      "sha256": "afd52a7fa40343b4a9c2e6ed47373de71c9062b37fcb6e3f7e97b9c9b4484d7b"
+    }
+  ]
+}

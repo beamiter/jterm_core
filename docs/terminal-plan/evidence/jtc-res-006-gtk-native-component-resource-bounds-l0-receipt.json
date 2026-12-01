@@ -1,0 +1,38 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-006",
+  "execution_id": "JTC-RES-006.gtk.displayed-resource-components.d918dcbe",
+  "level": "L0",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "d918dcbea416f2df6d2c2c153a5d089ec0396039",
+    "lock_sha256": "e495310cca679da81ec518e34ccc8d16939e282749ea90589a732edc7d9afe3b",
+    "harness_sha256": "cf73b4a0ddf9a27e2e0b114f907a511b35d0d32cde84e71b14a86b2fbaf1b90d",
+    "binary_sha256": "a7ece5c18452f1b419db63dd9b2436cc987a99f5af05cc312ce6b04f54c0668e"
+  },
+  "environment": {
+    "platform": "Linux x86_64, isolated Ubuntu 24 Xvfb X11",
+    "renderer": "Explicit Cairo and NGL, software OpenGL",
+    "runtime_image": "sha256:7fd96796181756310063478a9c9601bf62e2e5af6d936a4c55296521f5c6ec3a"
+  },
+  "configuration": {
+    "scope": "Displayed shared GTK component contracts at the precision pin. An independently restricted shared image lease and actual GtkTextBuffer and selection operations."
+  },
+  "inputs": {
+    "fresh_display_processes": 8,
+    "image_lease_fixture_bytes": 65552,
+    "offscreen_repaints_per_image_test": 1000
+  },
+  "command": "The archived run.sh invokes each ignored UI component test alone in fresh authenticated Xvfb/DBus, with the verified test ELF and two renderer settings.",
+  "expected": "A second image owner cannot overrun the live shared charge. Paint and held-frame clones preserve the charge exactly once. Final release returns it to zero. Rectangle snapshots and color tags retire on their normal transitions.",
+  "actual": "Four exact displayed fixtures passed under each renderer. The image lease stayed charged through 1,000 offscreen repaints with no paint slices, drained on the last reference, and admitted a new owner. Shared tags, rectangle snapshots and synchronized/alternate image lifetimes passed their independent assertions.",
+  "artifacts": [
+    {
+      "path": "evidence/res006-gtk-resource-controls-native-component-2026-12-02.log.gz",
+      "sha256": "54f23112ddc430f191c154e719e55c2bce7bdb56701a362f9704a2d7ce37c293"
+    }
+  ]
+}

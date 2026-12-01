@@ -2693,3 +2693,43 @@ Frost refusal and Ember original-text, displacement and
 geometry controls. The native Ember release still requires
 an exact frontend pin and installation test.
 [Full Rust 1.86 test output](evidence/uni003-shared-ember-width-and-frost-policy-msrv-2026-12-02.log.gz)
+
+## Frost native pointer ownership at two software scales
+
+The installed Frost default at X11 scale 1 and the feature-built
+precision candidate at scale 1.5 each passed 11 native controls.
+Matching press and release bytes, a physical drag and wheel, an
+exact wide-tail hit, and the next click after actual PTY resize
+used the active geometry. XQueryPointer confirmed the original
+button remained held during mode and viewport changes. The old
+release produced no report. Holding Shift selected and copied
+`A中B` locally, and the wire contained no corresponding mouse
+bytes. Both separate point scans advanced one pixel per step.
+[Default package](evidence/jtc-in-004-frost-base-native-pixel-controls-l2-receipt.json)
+[Precision package](evidence/jtc-in-004-frost-precision-native-pixel-controls-l2-receipt.json)
+
+## Zero-byte parser work and post-wrap engine placement
+
+The shared feed loop uses a finite step budget. A genuine incomplete
+UTF-8 carry produced a replacement at offset zero and left the next
+byte available. A bounded callback challenge dispatched 18 zero-byte
+steps and stopped. Charging only consuming steps in the isolated
+negative failed at the nineteenth dispatch.
+[Exact parser work receipt](evidence/jtc-res-006-shared-parser-zero-byte-work-budget-l0-receipt.json)
+
+Core `2218a47e` captures the Frost growth checkpoint after the host
+finishes the real wrap, before idle and write callbacks. The original
+core failed four new cases. All 19 focused native engine tests passed
+on current stable and Rust 1.86. The tests account for the original
+history rows and charge after physical scroll, and retain the exact
+neighbor and callback refusal rules. The optimized product follows
+under a separate exact pin.
+[Exact Frost post-wrap engine receipt](evidence/jtc-uni-003-core-frost-post-wrap-l0-receipt.json)
+
+The exact GTK precision component binary also passed four displayed
+resource tests for each of Cairo and NGL. A shared image budget
+rejected a second owner, retained the original charge over 1,000
+offscreen paints, and returned to zero when the last backing hold
+was released. Synchronized image transitions, rectangle snapshot
+retirement, and GTK color-tag reuse and release passed independently.
+[Displayed GTK resource component receipt](evidence/jtc-res-006-gtk-native-component-resource-bounds-l0-receipt.json)
