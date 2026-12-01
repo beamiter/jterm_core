@@ -46,6 +46,10 @@
     {
       "path": "evidence/in003-aether-optimized-native-caret-refresh-2026-12-02.tar.gz",
       "sha256": "c6901d07439cfc03d2366ecb49b065fd73fcf9d297d7c862c6955df0d79b124c"
+    },
+    {
+      "path": "evidence/in003-aether-optimized-rust-units-2026-12-02.log.gz",
+      "sha256": "5757d2f639a64cba27b32796b25637e0372e8fede047d68d3c46cf24e0cab2e8"
     }
   ]
 }

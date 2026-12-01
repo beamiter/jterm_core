@@ -3073,7 +3073,8 @@ Two real native composition continuations released after a pane
 switch and after A retired did not write the old text, and B and
 C received fresh keys. The retry neutralized the input method
 before creating C after the initial fixture timed out. The
-patch remains on its isolated Aether branch.
+isolated candidate passed all 565 frontend and 126 optimized
+Rust unit tests.
 [Exact optimized candidate, raw GTK rectangles and PTY wires](evidence/jtc-in-003-aether-optimized-native-caret-refresh-l2-receipt.json)
 
 ## Frost Wayland IME geometry and owner controls
@@ -3085,5 +3086,16 @@ The native preedit stayed local and the real commit reached
 the original PTY. After the owner changed, Sway forwarded
 the replayed IM helper request with a current application
 serial. Rejection of a queued obsolete application callback
-remains open.
+remained outside that control.
 [Wayland protocol, painted caret and literal per-PTY bytes](evidence/jtc-in-003-frost-native-wayland-caret-l2-receipt.json)
+
+A second fixture delayed an actual compositor callback on
+Frost's application connection. Twice it held the original
+`done(5)` batch while the old PTY was active and released the
+same bytes after a real owner switch at application commit
+count 11. The new PTY received the old text, then the fresh
+commit and a physical key. The locked vendored Winit handler
+does not examine the serial. The correction needs to reject
+batches from before the owner boundary while preserving earlier
+replies within the current owner lifetime.
+[Repeated application-facing stale input reproduction](evidence/jtc-in-003-frost-stale-app-batch-baseline-l2-receipt.json)

@@ -1,0 +1,53 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-003",
+  "execution_id": "JTC-IN-003.frost.unchanged-stale-app-batch.baseline.f604c20",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "failed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "461bc51cbf41a204b0f2696733a1d20edbdea736",
+    "frontend": "frost",
+    "frontend_commit": "f604c20a4729ab0bd8639ed7fb99d5fa5f9fca91",
+    "lock_sha256": "6a874683e2d92b4692b83ce3418d6ff9eb2d6cbad1c6b6877d7ab06623685d21",
+    "harness_sha256": "d84dab8d78053cffb75ee28b87cfb389f753dd7fff8fec1825019e10fb37d7d0",
+    "binary_sha256": "d0815796f6ab719fc718ce9d7eb9b8defbf266f383d109e382e2b1bd75672a38"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private headless Sway1.7 Wayland text-input-v3/input-method-v2",
+    "renderer": "Software Iced WGPU OpenGL and Sway Pixman",
+    "font": "Product default,24px",
+    "scale": "Private software output scale 1",
+    "toolchain": "Existing exact installed optimized binary; no builds"
+  },
+  "configuration": {
+    "scope": "Private per-application Wayland proxy delays one actual compositor-produced callback batch unchanged, forwards unrelated events including genuine keyboard owner switch, then releases original old-serial batch. Controlled scheduling/fault injection, not spontaneous occurrence or IME-side reauthorization.",
+    "limitations": [
+      "No replacement build/fix tested. Physical display and naturally occurring race frequency are not certified.",
+      "text-input-v3 done serial mismatch alone is not rejection permission: protocol says proceed normally except do not change current object state. Fence only an earlier committed disable/enable owner epoch; accept earlier same-epoch replies after cursor/purpose commits.",
+      "Both repetitions preserve original callback bytes; only scheduling relative to owner-switch keyboard events is controlled. No product or desktop change."
+    ]
+  },
+  "inputs": {
+    "cases": [
+      "real preedit and initial current commit",
+      "hold real app-facing empty-preedit/commit你/done5",
+      "real CtrlShiftT owner switch with current commit count11",
+      "release original52bytes once",
+      "fresh current preedit/commit and z"
+    ]
+  },
+  "command": "Replay /usr/bin/python3 -B fixture/run.py FRESH_OUTPUT with the exact installed Frost receipt. The fixture proxies the Frost application connection and delays one complete original compositor batch.",
+  "expected": "Pre-switch application callback must not write into a new PTY owner after native disable/enable ownership reset. Earlier same-active-epoch callbacks and fresh commit-only remain legitimate controls.",
+  "actual": "The controlled failure reproduced in both runs. An unchanged done(5) batch was held at application commit count 5 and released at count 11. The new owner PTY received the stale character. Both runs ended with old PTY 你 and new PTY 你你z after a fresh current commit and physical z. The held application callback is separate from the earlier IM helper-side serial replay.",
+  "artifacts": [
+    {
+      "path": "evidence/frost-unchanged-stale-application-batch-2026-12-02.tar.gz",
+      "sha256": "252d402c578b50249f4d955bdd7817ffbbf4730652e142e5e4839348b081554b"
+    }
+  ],
+  "reason": "Two controlled unchanged pre-switch application batches reached the newly active PTY after the committed native IME owner boundary."
+}
