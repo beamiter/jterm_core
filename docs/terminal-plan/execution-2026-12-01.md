@@ -2424,3 +2424,22 @@ C attached. The actual PTYs received fresh b and c in their
 current owners and no delayed text. Native backend rectangle
 measurement remains open.
 [Exact native continuations and raw PTY wires](evidence/in003-aether-native-delayed-commit-2026-12-02.tar.gz)
+
+## Ordinary OpenSSH to an independent Linux guest
+
+Released Anvil `72a5d325` connected through ordinary
+OpenSSH to a separately booted Linux guest on a private
+bridge. The boot identity distinguished the two kernels.
+Eleven native wire controls passed. Remote Vim 9.2 saved
+the exact UTF-8 text, and a second SSH client reattached to
+the original tmux PTY and process.
+
+The guest also emitted two real OSC7 reports for existing
+directories using localhost and its guest hostname. A live
+CPR witnessed receipt of each report. A subsequent native
+local terminal kept the original scoped working directory
+according to both its shell and its process record. The
+guest and client shared one physical machine. This evidence
+and the earlier native OpenSSH product matrix close
+JTC-E2E-003.
+[Independent kernel, native application wires and cwd controls](evidence/e2e003-native-openssh-independent-kernel-2026-12-02.tar.gz)
