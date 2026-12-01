@@ -34,6 +34,57 @@ pub(super) fn rectangles(view: &gtk4::TextView) -> Vec<graphene::Rect> {
                     }
                     continue;
                 }
+                let line = *paragraph_directions
+                    .entry(position.line())
+                    .or_insert_with(|| {
+                        let mut start = position;
+                        start.set_line_offset(0);
+                        let mut stop = start;
+                        stop.forward_to_line_end();
+                        let text = buffer.text(&start, &stop, true);
+                        let rtl = match pango::find_base_dir(&text) {
+                            pango::Direction::Rtl
+                            | pango::Direction::WeakRtl
+                            | pango::Direction::TtbRtl => true,
+                            pango::Direction::Ltr
+                            | pango::Direction::WeakLtr
+                            | pango::Direction::TtbLtr => false,
+                            _ => view.direction() == gtk4::TextDirection::Rtl,
+                        };
+                        let (y, height) = view.line_yrange(&position);
+                        (rtl, text.is_ascii(), y, height)
+                    });
+                if !line.0 && line.1 {
+                    // Entirely ASCII LTR paragraphs have no bidi reordering
+                    // or combining clusters. Endpoint union equals cursor union.
+                    let mut stop = position;
+                    stop.forward_to_line_end();
+                    if stop > end {
+                        stop = end;
+                    }
+                    let first = view.iter_location(&position);
+                    let mut final_char = stop;
+                    final_char.backward_char();
+                    let last = if final_char == position {
+                        first
+                    } else {
+                        view.iter_location(&final_char)
+                    };
+                    let left = first.x().min(first.x() + first.width());
+                    let right = last.x().max(last.x() + last.width());
+                    let (x, y) =
+                        view.buffer_to_window_coords(gtk4::TextWindowType::Widget, left, line.2);
+                    if right > left {
+                        masks.push(graphene::Rect::new(
+                            x as f32,
+                            y as f32,
+                            (right - left) as f32,
+                            line.3 as f32,
+                        ));
+                    }
+                    position = stop;
+                    continue;
+                }
                 let mut part_end = position;
                 if !part_end.forward_cursor_position() || part_end > end {
                     part_end = end;
@@ -53,24 +104,7 @@ pub(super) fn rectangles(view: &gtk4::TextView) -> Vec<graphene::Rect> {
                 // Strong/weak carets disambiguate visual edges at bidi joins.
                 // Cursor clusters also account for fallback glyphs whose ink
                 // extends beyond the per-scalar rectangle (e.g. Indic tofu).
-                let paragraph_rtl =
-                    *paragraph_directions
-                        .entry(position.line())
-                        .or_insert_with(|| {
-                            let mut line_start = position;
-                            line_start.set_line_offset(0);
-                            let mut line_end = line_start;
-                            line_end.forward_to_line_end();
-                            match pango::find_base_dir(&buffer.text(&line_start, &line_end, true)) {
-                                pango::Direction::Rtl
-                                | pango::Direction::WeakRtl
-                                | pango::Direction::TtbRtl => true,
-                                pango::Direction::Ltr
-                                | pango::Direction::WeakLtr
-                                | pango::Direction::TtbLtr => false,
-                                _ => view.direction() == gtk4::TextDirection::Rtl,
-                            }
-                        });
+                let paragraph_rtl = line.0;
                 // GTK character widths carry the resolved visual direction.
                 // Strong/weak means paragraph/opposite affinity, not nearest
                 // ink: fallback combining glyphs can have an independent box
@@ -109,7 +143,29 @@ pub(super) fn rectangles(view: &gtk4::TextView) -> Vec<graphene::Rect> {
             }
         }
     }
-    masks
+    merge_adjacent(masks)
+}
+
+fn merge_adjacent(mut areas: Vec<graphene::Rect>) -> Vec<graphene::Rect> {
+    areas.sort_by(|a, b| {
+        a.y()
+            .total_cmp(&b.y())
+            .then(a.height().total_cmp(&b.height()))
+            .then(a.x().total_cmp(&b.x()))
+    });
+    let mut merged: Vec<graphene::Rect> = Vec::with_capacity(areas.len());
+    for area in areas {
+        if let Some(last) = merged.last_mut().filter(|last| {
+            last.y() == area.y()
+                && last.height() == area.height()
+                && area.x() <= last.x() + last.width()
+        }) {
+            *last = last.union(&area);
+        } else {
+            merged.push(area);
+        }
+    }
+    merged
 }
 
 // Intersect a glyph's logical advance with the union of concealed cells.
@@ -169,16 +225,112 @@ fn coverage(
     (covered >= 0.99999, true)
 }
 
+struct Band {
+    y: f32,
+    bottom: f32,
+    start: usize,
+    end: usize,
+}
+struct Areas<'a> {
+    all: &'a [graphene::Rect],
+    bands: Vec<Band>,
+    indexed: bool,
+    full_mask: std::cell::OnceCell<gsk::RenderNode>,
+}
+impl<'a> Areas<'a> {
+    fn new(all: &'a [graphene::Rect]) -> Self {
+        let mut bands: Vec<Band> = Vec::new();
+        let mut indexed = true;
+        for (index, area) in all.iter().enumerate() {
+            if let Some(last) = bands
+                .last_mut()
+                .filter(|last| last.y == area.y() && last.bottom == area.y() + area.height())
+            {
+                if all[index - 1].x() + all[index - 1].width() >= area.x() {
+                    indexed = false;
+                }
+                last.end = index + 1;
+            } else {
+                if bands.last().is_some_and(|last| last.bottom > area.y()) {
+                    indexed = false;
+                }
+                bands.push(Band {
+                    y: area.y(),
+                    bottom: area.y() + area.height(),
+                    start: index,
+                    end: index + 1,
+                });
+            }
+        }
+        Self {
+            all,
+            bands,
+            indexed,
+            full_mask: std::cell::OnceCell::new(),
+        }
+    }
+    fn candidates(&self, bounds: &graphene::Rect) -> Vec<&graphene::Rect> {
+        if !self.indexed {
+            return self.all.iter().collect();
+        }
+        let first = self.bands.partition_point(|band| band.bottom < bounds.y());
+        let last = self
+            .bands
+            .partition_point(|band| band.y <= bounds.y() + bounds.height());
+        let mut result = Vec::new();
+        for band in &self.bands[first..last] {
+            let row = &self.all[band.start..band.end];
+            let left = row.partition_point(|area| area.x() + area.width() < bounds.x());
+            result.extend(
+                row[left..]
+                    .iter()
+                    .take_while(|area| area.x() <= bounds.x() + bounds.width()),
+            );
+        }
+        result
+    }
+    fn intersects(&self, bounds: &graphene::Rect) -> bool {
+        self.candidates(bounds)
+            .iter()
+            .any(|area| area.intersection(bounds).is_some())
+    }
+    fn contains(&self, point: &graphene::Point) -> bool {
+        self.candidates(&graphene::Rect::new(point.x(), point.y(), 0., 0.))
+            .iter()
+            .any(|area| area.contains_point(point))
+    }
+    fn coverage(&self, start: graphene::Point, end: graphene::Point) -> (bool, bool) {
+        if !self.indexed || start.y() != end.y() || start.x() == end.x() {
+            return coverage(start, end, self.all);
+        }
+        let index = self.bands.partition_point(|band| band.bottom <= start.y());
+        let Some(band) = self.bands.get(index).filter(|band| band.y <= start.y()) else {
+            return (false, false);
+        };
+        let row = &self.all[band.start..band.end];
+        let left = start.x().min(end.x());
+        let right = start.x().max(end.x());
+        let first = row.partition_point(|area| area.x() + area.width() <= left);
+        let last = row.partition_point(|area| area.x() < right);
+        coverage(start, end, &row[first..last])
+    }
+}
+
 pub(super) fn rewrite(
     node: &gsk::RenderNode,
     masks: &[graphene::Rect],
     matrix: &graphene::Matrix,
 ) -> Option<gsk::RenderNode> {
+    rewrite_inner(node, &Areas::new(masks), matrix)
+}
+
+fn rewrite_inner(
+    node: &gsk::RenderNode,
+    areas: &Areas<'_>,
+    matrix: &graphene::Matrix,
+) -> Option<gsk::RenderNode> {
     let bounds = matrix.transform_bounds(&node.bounds());
-    if !masks
-        .iter()
-        .any(|mask| mask.intersection(&bounds).is_some())
-    {
+    if !areas.intersects(&bounds) {
         return Some(node.clone());
     }
     if let Some(text) = node.downcast_ref::<gsk::TextNode>() {
@@ -193,10 +345,9 @@ pub(super) fn rewrite(
             let (whole, partial) = if width != 0. {
                 let end = matrix
                     .transform_point(&graphene::Point::new(pen + width, text.offset().y() - 0.5));
-                coverage(
+                areas.coverage(
                     matrix.transform_point(&graphene::Point::new(pen, text.offset().y() - 0.5)),
                     end,
-                    masks,
                 )
             } else {
                 (false, false)
@@ -211,7 +362,7 @@ pub(super) fn rewrite(
                             / pango::SCALE as f32;
                     let anchor =
                         matrix.transform_point(&graphene::Point::new(x, text.offset().y() - 0.5));
-                    masks.iter().any(|rect| rect.contains_point(&anchor))
+                    areas.contains(&anchor)
                 }
             } else {
                 whole
@@ -263,7 +414,7 @@ pub(super) fn rewrite(
         };
         return output.map(|node| {
             if clips_partial_glyph {
-                exclude_logical_cells(&node, masks, matrix)
+                exclude_logical_cells(&node, areas, matrix)
             } else {
                 node
             }
@@ -271,54 +422,56 @@ pub(super) fn rewrite(
     }
     if let Some(n) = node.downcast_ref::<gsk::ContainerNode>() {
         let children: Vec<_> = (0..n.n_children())
-            .filter_map(|i| rewrite(&n.child(i), masks, matrix))
+            .filter_map(|i| rewrite_inner(&n.child(i), areas, matrix))
             .collect();
         return (!children.is_empty()).then(|| gsk::ContainerNode::new(&children).upcast());
     }
     if let Some(n) = node.downcast_ref::<gsk::TransformNode>() {
         let combined = n.transform().to_matrix().multiply(matrix);
-        return rewrite(&n.child(), masks, &combined)
+        return rewrite_inner(&n.child(), areas, &combined)
             .map(|c| gsk::TransformNode::new(&c, Some(&n.transform())).upcast());
     }
     if let Some(n) = node.downcast_ref::<gsk::ClipNode>() {
-        return rewrite(&n.child(), masks, matrix)
+        return rewrite_inner(&n.child(), areas, matrix)
             .map(|c| gsk::ClipNode::new(&c, &n.clip()).upcast());
     }
     if let Some(n) = node.downcast_ref::<gsk::RoundedClipNode>() {
-        return rewrite(&n.child(), masks, matrix)
+        return rewrite_inner(&n.child(), areas, matrix)
             .map(|c| gsk::RoundedClipNode::new(&c, &n.clip()).upcast());
     }
     if let Some(n) = node.downcast_ref::<gsk::OpacityNode>() {
-        return rewrite(&n.child(), masks, matrix)
+        return rewrite_inner(&n.child(), areas, matrix)
             .map(|c| gsk::OpacityNode::new(&c, n.opacity()).upcast());
     }
     if let Some(n) = node.downcast_ref::<gsk::DebugNode>() {
-        return rewrite(&n.child(), masks, matrix)
+        return rewrite_inner(&n.child(), areas, matrix)
             .map(|c| gsk::DebugNode::new(&c, n.message()).upcast());
     }
     if let Some(n) = node.downcast_ref::<gsk::ColorMatrixNode>() {
-        return rewrite(&n.child(), masks, matrix)
+        return rewrite_inner(&n.child(), areas, matrix)
             .map(|c| gsk::ColorMatrixNode::new(&c, &n.color_matrix(), &n.color_offset()).upcast());
     }
     if let Some(n) = node.downcast_ref::<gsk::BlurNode>() {
-        return rewrite(&n.child(), masks, matrix)
+        return rewrite_inner(&n.child(), areas, matrix)
             .map(|c| gsk::BlurNode::new(&c, n.radius()).upcast());
     }
     if let Some(n) = node.downcast_ref::<gsk::ShadowNode>() {
         let shadows: Vec<_> = (0..n.n_shadows()).map(|i| n.shadow(i)).collect();
-        return rewrite(&n.child(), masks, matrix)
+        return rewrite_inner(&n.child(), areas, matrix)
             .map(|c| gsk::ShadowNode::new(&c, &shadows).upcast());
     }
     if let Some(n) = node.downcast_ref::<gsk::BlendNode>() {
-        let bottom =
-            rewrite(&n.bottom_child(), masks, matrix).unwrap_or_else(|| empty(&n.bottom_child()));
-        let top = rewrite(&n.top_child(), masks, matrix).unwrap_or_else(|| empty(&n.top_child()));
+        let bottom = rewrite_inner(&n.bottom_child(), areas, matrix)
+            .unwrap_or_else(|| empty(&n.bottom_child()));
+        let top =
+            rewrite_inner(&n.top_child(), areas, matrix).unwrap_or_else(|| empty(&n.top_child()));
         return Some(gsk::BlendNode::new(&bottom, &top, n.blend_mode()).upcast());
     }
     if let Some(n) = node.downcast_ref::<gsk::CrossFadeNode>() {
-        let start =
-            rewrite(&n.start_child(), masks, matrix).unwrap_or_else(|| empty(&n.start_child()));
-        let end = rewrite(&n.end_child(), masks, matrix).unwrap_or_else(|| empty(&n.end_child()));
+        let start = rewrite_inner(&n.start_child(), areas, matrix)
+            .unwrap_or_else(|| empty(&n.start_child()));
+        let end =
+            rewrite_inner(&n.end_child(), areas, matrix).unwrap_or_else(|| empty(&n.end_child()));
         return Some(gsk::CrossFadeNode::new(&start, &end, n.progress()).upcast());
     }
     // Known non-text leaves preserve paper, images and ordinary decorations.
@@ -341,7 +494,7 @@ pub(super) fn rewrite(
 
 fn exclude_logical_cells(
     node: &gsk::RenderNode,
-    masks: &[graphene::Rect],
+    areas: &Areas<'_>,
     matrix: &graphene::Matrix,
 ) -> gsk::RenderNode {
     // A ligature may straddle a semantic style boundary. Keep its original
@@ -349,13 +502,19 @@ fn exclude_logical_cells(
     let Some(inverse) = matrix.inverse() else {
         return empty(node);
     };
-    let boxes: Vec<_> = masks
-        .iter()
-        .map(|area| gsk::ColorNode::new(&gtk4::gdk::RGBA::WHITE, area).upcast())
-        .collect();
-    let mask = gsk::ContainerNode::new(&boxes);
+    // Retain the complete mask union: pruning by source bounds is not
+    // assumed equivalent for inverse-mask rendering. Share one immutable
+    // full mask per snapshot instead of rebuilding it for every partial node.
+    let mask = areas.full_mask.get_or_init(|| {
+        let boxes: Vec<_> = areas
+            .all
+            .iter()
+            .map(|area| gsk::ColorNode::new(&gtk4::gdk::RGBA::WHITE, area).upcast())
+            .collect();
+        gsk::ContainerNode::new(&boxes).upcast()
+    });
     let transform = gsk::Transform::new().matrix(&inverse);
-    let local = gsk::TransformNode::new(mask.upcast_ref(), Some(&transform));
+    let local = gsk::TransformNode::new(mask, Some(&transform));
     gsk::MaskNode::new(node, local.upcast_ref(), gsk::MaskMode::InvertedAlpha).upcast()
 }
 
@@ -513,4 +672,72 @@ fn logical_advance_coverage_requires_union_not_just_starting_pen() {
         "reverse advance"
     );
     assert_eq!(coverage(start, end, &[area(40., 10.)]), (false, false));
+}
+
+#[cfg(test)]
+#[test]
+fn merged_rectangles_preserve_union_without_crossing_rows_or_gaps() {
+    let input = vec![
+        graphene::Rect::new(10., 0., 10., 20.),
+        graphene::Rect::new(0., 0., 10., 20.),
+        graphene::Rect::new(30., 0., 5., 20.),
+        graphene::Rect::new(15., 0., 10., 20.),
+        graphene::Rect::new(0., 20., 20., 10.),
+        graphene::Rect::new(0., 0., 20., 10.),
+    ];
+    let output = merge_adjacent(input.clone());
+    for y in 0..30 {
+        for x in 0..40 {
+            let point = graphene::Point::new(x as f32 + 0.5, y as f32 + 0.5);
+            assert_eq!(
+                input.iter().any(|r| r.contains_point(&point)),
+                output.iter().any(|r| r.contains_point(&point))
+            );
+        }
+    }
+    assert!(output.iter().any(|r| r.x() == 30. && r.width() == 5.));
+}
+
+#[cfg(test)]
+#[test]
+fn row_index_matches_generic_union_at_boundaries_and_transforms() {
+    let input = vec![
+        graphene::Rect::new(0., 0., 10., 20.),
+        graphene::Rect::new(20., 0., 10., 20.),
+        graphene::Rect::new(5., 20., 10., 25.),
+        graphene::Rect::new(40., 20., 20., 25.),
+    ];
+    let areas = Areas::new(&input);
+    assert!(areas.indexed);
+    for y in [-1., 0., 10., 19.5, 20., 30., 44.5, 45., 46.] {
+        for x in -2..65 {
+            let point = graphene::Point::new(x as f32 + 0.5, y);
+            assert_eq!(
+                areas.contains(&point),
+                input.iter().any(|area| area.contains_point(&point))
+            );
+            for width in [0., 0.5, 5., 15., 40.] {
+                let end = graphene::Point::new(point.x() + width, y);
+                assert_eq!(areas.coverage(point, end), coverage(point, end, &input));
+                assert_eq!(areas.coverage(end, point), coverage(end, point, &input));
+            }
+            let bounds = graphene::Rect::new(x as f32, y, 8., 9.);
+            assert_eq!(
+                areas.intersects(&bounds),
+                input
+                    .iter()
+                    .any(|area| area.intersection(&bounds).is_some())
+            );
+        }
+    }
+    let a = graphene::Point::new(-1., -1.);
+    let b = graphene::Point::new(65., 44.);
+    assert_eq!(areas.coverage(a, b), coverage(a, b, &input));
+    let overlapping = vec![
+        graphene::Rect::new(10., 20., 10., 20.),
+        graphene::Rect::new(0., 0., 40., 50.),
+    ];
+    let fallback = Areas::new(&overlapping);
+    assert!(!fallback.indexed);
+    assert_eq!(fallback.coverage(a, b), coverage(a, b, &overlapping));
 }
