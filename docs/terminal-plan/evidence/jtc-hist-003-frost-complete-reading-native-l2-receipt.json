@@ -1,0 +1,42 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-HIST-003",
+  "execution_id": "JTC-HIST-003.frost.X11.complete-reading.199c64a5",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "e10a7c5638cc00feea76695a6cc6d891760c1864",
+    "frontend": "frost",
+    "frontend_commit": "199c64a5c469c3daac67a2d2fe9b3dec2f82e05b",
+    "lock_sha256": "089c88977683fcb8580076e041a424a1b020a023c12c497b37c244d3fb4dba74",
+    "binary_sha256": "d854b5cd5cc050e9ed9c88ff0731a7ad42f92f6d6b64de1c35f8fc4d9cf96096",
+    "harness_sha256": "c5e4be7e74b553bacdc1fe1d97f1b24aaf9a99a3fc94c7c09af7a1b4a5df070f"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private native X11 Xvfb",
+    "font": "Fixture monospace",
+    "scale": "1",
+    "renderer": "Native Block workspace using isolated software Vulkan"
+  },
+  "configuration": {
+    "scope": "Exact product and separate real split PTYs. Native pointer selection. Readout uses clipboard bytes and the visible viewport."
+  },
+  "inputs": {
+    "archive_rows": 1500,
+    "final_numbered_line": 3210,
+    "selected_row": 1308
+  },
+  "command": "Run the archived native controller with the recorded exact product receipt and private X11 session.",
+  "expected": "A selected retained row stays anchored during output, resize, and a sibling focus round trip. Eviction cannot replace its clipboard data with another row. A native return to live follows the later PTY output.",
+  "actual": "The native selection copied READ-1308 through append, resize and return to its pane. The sibling clipboard sentinel stayed in place. Eviction produced no substituted row, and the subsequent READ-3210 appeared without a second scroll after returning to live.",
+  "artifacts": [
+    {
+      "path": "evidence/hist003-five-native-pty-reading-2026-12-01.tar.gz",
+      "sha256": "6d99a70ebf187e79af299f0d8194c5b63de0e43528f4b26ce32ac744f1c4756d"
+    }
+  ]
+}

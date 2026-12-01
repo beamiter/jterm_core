@@ -1,0 +1,41 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-001",
+  "execution_id": "JTC-RES-001.frost.X11.timeout-clipboard.199c64a5",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "e10a7c5638cc00feea76695a6cc6d891760c1864",
+    "frontend": "frost",
+    "frontend_commit": "199c64a5c469c3daac67a2d2fe9b3dec2f82e05b",
+    "lock_sha256": "089c88977683fcb8580076e041a424a1b020a023c12c497b37c244d3fb4dba74",
+    "binary_sha256": "d854b5cd5cc050e9ed9c88ff0731a7ad42f92f6d6b64de1c35f8fc4d9cf96096",
+    "harness_sha256": "3bd549dfebb624584aacbdfb602d33de9f694e692ac08f4caa5c0c58ca480894"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private native X11 Xvfb",
+    "font": "Fixture monospace",
+    "scale": "1",
+    "renderer": "Native Frost Block workspace using isolated software Vulkan"
+  },
+  "configuration": {
+    "scope": "Isolated private X11 clipboard owner receives a real SelectionRequest and delays data until after the native timeout."
+  },
+  "inputs": {
+    "num_query_controls": 2,
+    "request": "OSC 52 read and DSR; late callback then fresh native owner"
+  },
+  "command": "Run the archived native controller with the recorded exact product receipt and private X11 session.",
+  "expected": "The first request returns an empty reply at timeout. The new request returns its current private clipboard and contains no delayed source bytes.",
+  "actual": "The original request returned an empty reply in 3.034 seconds. The X server rejected the late transfer because that request window was gone. The fresh request returned the exact new clipboard bytes and an ordered DSR witness.",
+  "artifacts": [
+    {
+      "path": "evidence/frost-native-osc52-timeout-2026-12-01.tar.gz",
+      "sha256": "b2721afd0c7a839a17016d0fcbe3e855afe6d855bd9bca65d3f6666bcfe30b40"
+    }
+  ]
+}

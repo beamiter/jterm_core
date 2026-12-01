@@ -1,0 +1,41 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-HIST-003",
+  "execution_id": "JTC-HIST-003.aether.X11.follow-live.934f8b42",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "dca1d659be4a919c91cd857cf7372fc0d2bded90",
+    "frontend": "aether",
+    "frontend_commit": "934f8b426b20c6ed4e16cb6db52b4fbd8405b7c8",
+    "lock_sha256": "c63e09e63523729e818559bf05af27846794ea826743a9b4f93cbf6b2089d543",
+    "binary_sha256": "4f5fe44100d0567398a529c3c4f80c0b6f396d519e658d6779c25e5a38dcc658",
+    "harness_sha256": "73b377c9bd86b0bfd2d12ae1ab107c00a9100ba7d7e2c515c43b9bc4ecf591fb"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private native X11 Xvfb",
+    "font": "Fixture monospace",
+    "scale": "1",
+    "renderer": "Native WebKitGTK software canvas"
+  },
+  "configuration": {
+    "scope": "Exact local Channel and actual archive selection from the visible canvas. Split validity and inactive eviction are recorded in the parked-history release receipt."
+  },
+  "inputs": {
+    "archive_rows": 1024,
+    "final_numbered_line": 2250
+  },
+  "command": "Run the archived native controller with the recorded exact product receipt and private X11 session.",
+  "expected": "A selected retained row stays anchored during output, resize, and a sibling focus round trip. Eviction cannot replace its clipboard data with another row. A native return to live follows the later PTY output.",
+  "actual": "READ-0863 remained selected through ordinary append and resize. Eviction explicitly cleared the old source. After reveal cursor, READ-2250 appeared without a second manual navigation.",
+  "artifacts": [
+    {
+      "path": "evidence/hist003-five-native-pty-reading-2026-12-01.tar.gz",
+      "sha256": "6d99a70ebf187e79af299f0d8194c5b63de0e43528f4b26ce32ac744f1c4756d"
+    }
+  ]
+}

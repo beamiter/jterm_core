@@ -191,7 +191,7 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Exact copy/rewrap component checks and matched viewport fixture. Published Ember e352c3c2 preserves explicitly written spaces at a retained linear soft wrap. Its exact X11 Block workspace matched 13 of 14 clipboard vectors. The retained soft-wrap rectangle still clips an unwritten two-column suffix preserved by the live rectangle. Ember master 44afc53c then matched all 14 vectors with visible rectangle padding. Anvil and Forge each matched eight of ten exact native linear vectors. Their live hard-break cases included layout blanks that were absent after archive, and their modifier drags were linear. Aether master 4d69b13c matched seven of ten native vectors, with live hard-break clipping and both rectangle arms outstanding. Frost candidate 700f3b0e matched the original 14 vectors and two reverse-linear controls. Four additional mixed-column rectangles exposed a per-row wide-tail gap. Aether master b61bb893 with core dca1d659 subsequently matched all 18 native live and retained clipboard vectors, including hard-line padding, explicit hard- and soft-line spaces, tab cells, and mixed-column wide rectangles in both directions. Frost master 7d75666 then matched all 20 exact vectors after integrating the concurrent upstream commits. Exact Anvil c2f42321 and Forge 30cbeba1 each matched all ten linear vectors after the native hard-line repair and confirmed the old and rolled-back packages still produced the frozen baseline.",
+      "observed": "Exact copy/rewrap component checks and matched viewport fixture. Published Ember e352c3c2 preserves explicitly written spaces at a retained linear soft wrap. Its exact X11 Block workspace matched 13 of 14 clipboard vectors. The retained soft-wrap rectangle still clips an unwritten two-column suffix preserved by the live rectangle. Ember master 44afc53c then matched all 14 vectors with visible rectangle padding. Anvil and Forge each matched eight of ten exact native linear vectors. Their live hard-break cases included layout blanks that were absent after archive, and their modifier drags were linear. Aether master 4d69b13c matched seven of ten native vectors, with live hard-break clipping and both rectangle arms outstanding. Frost candidate 700f3b0e matched the original 14 vectors and two reverse-linear controls. Four additional mixed-column rectangles exposed a per-row wide-tail gap. Aether master b61bb893 with core dca1d659 subsequently matched all 18 native live and retained clipboard vectors, including hard-line padding, explicit hard- and soft-line spaces, tab cells, and mixed-column wide rectangles in both directions. Frost master 7d75666 then matched all 20 exact vectors after integrating the concurrent upstream commits. Exact Anvil c2f42321 and Forge 30cbeba1 each matched all ten linear vectors after the native hard-line repair and confirmed the old and rolled-back packages still produced the frozen baseline. The current exact Ember 6d94 native follow-up also matched two reverse linear and four mixed-column wide rectangle vectors across live and retained rows.",
       "remaining": "Complete actual native rectangular selection for the GTK text-view adapters. Their plain, Alt, and Control+Alt probes currently select the same linear range.",
       "receipts": [
         "evidence/jtc-hist-001-ember-retained-copy-native-l2-receipt.json",
@@ -222,13 +222,17 @@
         "L1",
         "L2"
       ],
-      "completion": "open",
-      "observed": "E05 eviction/anchor checks through one million input lines and Aether retained history selection. Exact Aether master 934f8b42 retained READ-0863 after append, archive advance, projected resize, and switching between real split panes. Same-layout Alt rectangle selection restored exact bytes and the inactive sibling exposed no selection from the other pane. An eviction while inactive yielded the visible expired-source status on return. Exact Anvil c2f42321 and Forge 30cbeba1 each kept top row 217 through append, native resize, sibling focus and return. Both advanced to surviving history after eviction and returned to the real READ-3200 output. This GTK probe covered the viewport anchor.",
-      "remaining": "Complete native reading and selection variants for Ember and Frost and retain the explicit selection witness during continuous GTK eviction.",
+      "completion": "complete",
+      "observed": "E05 eviction/anchor checks through one million input lines and Aether retained history selection. Exact Aether master 934f8b42 retained READ-0863 after append, archive advance, projected resize, and switching between real split panes. Same-layout Alt rectangle selection restored exact bytes and the inactive sibling exposed no selection from the other pane. An eviction while inactive yielded the visible expired-source status on return. Exact Anvil c2f42321 and Forge 30cbeba1 each kept top row 217 through append, native resize, sibling focus and return. Both advanced to surviving history after eviction and returned to the real READ-3200 output. This GTK probe covered the viewport anchor. Five exact native viewport and foreground PTY fixtures verified maintained selection during output and geometry changes, source-safe eviction, sibling isolation, and follow mode with fresh output after returning live. The four native products preserved selected text in an existing split, and Aether preserved it after revalidation in its exact native split arm.",
       "receipts": [
         "evidence/jtc-hist-003-aether-parked-history-native-l2-receipt.json",
         "evidence/jtc-hist-003-anvil-native-supplement-l2-receipt.json",
-        "evidence/jtc-hist-003-forge-native-supplement-l2-receipt.json"
+        "evidence/jtc-hist-003-forge-native-supplement-l2-receipt.json",
+        "evidence/jtc-hist-003-anvil-complete-reading-native-l2-receipt.json",
+        "evidence/jtc-hist-003-forge-complete-reading-native-l2-receipt.json",
+        "evidence/jtc-hist-003-ember-complete-reading-native-l2-receipt.json",
+        "evidence/jtc-hist-003-frost-complete-reading-native-l2-receipt.json",
+        "evidence/jtc-hist-003-aether-follow-live-native-l2-receipt.json"
       ]
     },
     {
@@ -327,7 +331,7 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Aether X11 passed default refusal and Ember X11 passed six delayed-selection and authorization cases. Exact rebuilt Anvil and Forge fixed the initial write and empty reply gaps. Each verified 18 initial Wayland controls and 33 same-process controls covering live revoke and grant, detach denial, and two reattachments. All controls verified exact PTY replies and private clipboard bytes. Exact Anvil and Forge also passed 90 private X11 controls with real native settings toggles, persisted config and two separate raw PTYs. Both released remap repairs expose all four actual accessibility transitions, including second-detach generation 4; 66 strict controls passed. Exact Frost d4a13038 passed 20 native OSC52 read/write policy vectors across four separately configured X11 sessions. All modes preserved the appropriate clipboard for malformed and oversized commands.",
+      "observed": "Aether X11 passed default refusal and Ember X11 passed six delayed-selection and authorization cases. Exact rebuilt Anvil and Forge fixed the initial write and empty reply gaps. Each verified 18 initial Wayland controls and 33 same-process controls covering live revoke and grant, detach denial, and two reattachments. All controls verified exact PTY replies and private clipboard bytes. Exact Anvil and Forge also passed 90 private X11 controls with real native settings toggles, persisted config and two separate raw PTYs. Both released remap repairs expose all four actual accessibility transitions, including second-detach generation 4; 66 strict controls passed. Exact Frost d4a13038 passed 20 native OSC52 read/write policy vectors across four separately configured X11 sessions. All modes preserved the appropriate clipboard for malformed and oversized commands. Exact Frost 199c64a5 returned an empty OSC52 reply after a delayed native X11 owner timed out and returned only the new clipboard on a fresh request.",
       "remaining": "Complete remaining adapter confirmation and asynchronous timeout/reconnect journeys. Fresh Wayland input serial is still required after private external clipboard replacement.",
       "receipts": [
         "evidence/aether-x11-default-osc52-receipt.json",
@@ -340,7 +344,8 @@
         "evidence/jtc-res-001-forge-native-osc52-x11-l2-receipt.json",
         "evidence/jtc-res-001-anvil-native-remap-ticket-l2-receipt.json",
         "evidence/jtc-res-001-forge-native-remap-ticket-l2-receipt.json",
-        "evidence/jtc-res-001-frost-native-supplement-l2-receipt.json"
+        "evidence/jtc-res-001-frost-native-supplement-l2-receipt.json",
+        "evidence/jtc-res-001-frost-timeout-clipboard-native-l2-receipt.json"
       ]
     },
     {

@@ -1638,3 +1638,41 @@ reproduced from a second private installer tree and passed upgrade
 and rollback. Its SHA-256 is
 `2c285893c9876185ab5852ecba3526f592dadd6a7da9f66764b316673d138db6`.
 [Native rendering and Iced ownership evidence](evidence/jtc-res-003-frost-native-retained-image-l2-receipt.json)
+
+## Five-product native history reading acceptance
+
+All five exact released frontends passed the foreground PTY and native
+reading-position fixture. Anvil and Forge copied `READ-0219` after
+continued output, resize and a focus round trip in an existing split.
+Ember copied `READ-1321` and Frost copied `READ-1308` through the same
+interaction sequence. The active sibling left its private clipboard
+sentinel in place. Aether's separate split release restored
+`READ-0863` under the current attachment and explicitly expired
+an anchor evicted while parked.
+
+Eviction advanced the live viewport to valid history. Ember's
+immutable selected range still copied its original bytes. Anvil,
+Forge and Frost dropped the old selection. After the explicit return
+to live, the next real PTY output appeared without additional
+navigation in every product. The GTK archive also preserves the separate diagnostic in which creating
+a new split cleared the selected range.
+These measurements close JTC-HIST-003.
+[Exact native selection, PTY barrier and follow-mode results](evidence/hist003-five-native-pty-reading-2026-12-01.tar.gz)
+
+## Frost delayed native clipboard owner
+
+Exact Frost `199c64a5` received a real X11 clipboard request but
+its private owner held the SelectionNotify. The native OSC 52 read
+returned an empty reply after 3.034 seconds. The X server rejected
+the later response because the original request window had retired.
+A fresh OSC 52 request returned the new clipboard bytes from the
+new owner, and the original held data was absent from both readings.
+[Native delayed-clipboard receipt](evidence/jtc-res-001-frost-timeout-clipboard-native-l2-receipt.json)
+
+## Ember mixed-column rectangle follow-up
+
+Exact Ember `6d94e2ab` matched six additional native clipboard
+vectors. The two reverse-linear controls and the four live and
+retained mixed-column rectangles copied each intersected wide
+character once in both drag directions.
+[Exact native Ember matrix](evidence/ember-native-mixed-rectangle-2026-12-01.tar.gz)

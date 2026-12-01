@@ -1,0 +1,42 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-HIST-003",
+  "execution_id": "JTC-HIST-003.anvil.X11.complete-reading.c2f42321",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "5f6818596c9e7912e567929bc02a79e639b13276",
+    "frontend": "anvil",
+    "frontend_commit": "c2f423216405c8771c25a03915088321214e23cf",
+    "lock_sha256": "a39c3c56240c52af4e166cd426a40fbd2316595a6f2ddad8042af6eb5245735b",
+    "binary_sha256": "8f0125cbcaa2b0af67431412c229bd149d6a89638cedd3e079099d94f5670bbd",
+    "harness_sha256": "9118ce74f74d912c58ff712aecaf4c88744f42b2bbc2c00e1be371b9097a4602"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private native X11 Xvfb",
+    "font": "Fixture monospace",
+    "scale": "1",
+    "renderer": "GTK native TextView"
+  },
+  "configuration": {
+    "scope": "Exact product and separate real split PTYs. Native pointer selection. Readout uses clipboard bytes and the visible viewport."
+  },
+  "inputs": {
+    "archive_rows": 1500,
+    "final_numbered_line": 3210,
+    "selected_row": 219
+  },
+  "command": "Run the archived native controller with the recorded exact product receipt and private X11 session.",
+  "expected": "A selected retained row stays anchored during output, resize, and a sibling focus round trip. Eviction cannot replace its clipboard data with another row. A native return to live follows the later PTY output.",
+  "actual": "The native selection copied READ-0219 through append, resize and return to its pane. The sibling clipboard sentinel stayed in place. Eviction produced no substituted row, and the subsequent READ-3210 appeared without a second scroll after returning to live.",
+  "artifacts": [
+    {
+      "path": "evidence/hist003-five-native-pty-reading-2026-12-01.tar.gz",
+      "sha256": "6d99a70ebf187e79af299f0d8194c5b63de0e43528f4b26ce32ac744f1c4756d"
+    }
+  ]
+}

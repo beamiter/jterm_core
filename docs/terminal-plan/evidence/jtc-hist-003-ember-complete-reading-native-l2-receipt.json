@@ -1,0 +1,42 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-HIST-003",
+  "execution_id": "JTC-HIST-003.ember.X11.complete-reading.6d94e2ab",
+  "level": "L2",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "5e8ccc642516810c90622a7f793af10a5d0a3537",
+    "frontend": "ember",
+    "frontend_commit": "6d94e2abf2f8d3c6ddcfeeb76f37307014031553",
+    "lock_sha256": "b69755e7b69c7e2eb4ed50fb5f4a60a65dd5565d43e052cacfc78e9d8fbfd7b1",
+    "binary_sha256": "f3c42dadaeadf1e1a6738d4b69faaa5e0466b3481809cff7e733658a4f58e73e",
+    "harness_sha256": "c5e4be7e74b553bacdc1fe1d97f1b24aaf9a99a3fc94c7c09af7a1b4a5df070f"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private native X11 Xvfb",
+    "font": "Fixture monospace",
+    "scale": "1",
+    "renderer": "Native Block workspace using isolated software Vulkan"
+  },
+  "configuration": {
+    "scope": "Exact product and separate real split PTYs. Native pointer selection. Readout uses clipboard bytes and the visible viewport."
+  },
+  "inputs": {
+    "archive_rows": 1500,
+    "final_numbered_line": 3210,
+    "selected_row": 1321
+  },
+  "command": "Run the archived native controller with the recorded exact product receipt and private X11 session.",
+  "expected": "A selected retained row stays anchored during output, resize, and a sibling focus round trip. Eviction cannot replace its clipboard data with another row. A native return to live follows the later PTY output.",
+  "actual": "The native selection copied READ-1321 through append, resize and return to its pane. The sibling clipboard sentinel stayed in place. Eviction produced no substituted row, and the subsequent READ-3210 appeared without a second scroll after returning to live.",
+  "artifacts": [
+    {
+      "path": "evidence/hist003-five-native-pty-reading-2026-12-01.tar.gz",
+      "sha256": "6d99a70ebf187e79af299f0d8194c5b63de0e43528f4b26ce32ac744f1c4756d"
+    }
+  ]
+}
