@@ -1,0 +1,51 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-002",
+  "execution_id": "Frost.unified.debug-ime-no-typing.1d11bca0",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+    "frontend": "frost",
+    "frontend_commit": "1d11bca04ef0ab972c2b79faf61c9a0b846653ab",
+    "lock_sha256": "e92c72da2886ccf5dc1370fc25e4aa50b10f6f4a0c3c8a22b21bacac2fe0268f",
+    "binary_sha256": "b83dcc0c58b935cd15840ef67aa361fe41d975d337c83609002e15107b72d752",
+    "harness_sha256": "5577e32aef58b8e380fd98b5b4f0135fb1e4d8df0060383e3e0c2b91aac90c9c"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private X11 Xvfb1600x1000x24",
+    "renderer": "Iced wgpu software GL with LP_NUM_THREADS=2",
+    "font": "isolated product defaults, JetBrainsMono Nerd Font Mono with system fallback",
+    "scale": "1",
+    "cpu_affinity": "28-31"
+  },
+  "configuration": {
+    "candidate_profile": "debug",
+    "resolved_features": [],
+    "source_scope": "1d11bca debug native proof. Optimized binaries and native optimized reruns remain a separate follow-up.",
+    "release_status": "blocked by separately retained sealed color/title replay failures",
+    "runtime_profile": "ordinary default input route",
+    "remaining": "The full case remains open across the other required products, profiles and native journeys."
+  },
+  "inputs": {
+    "native_report": "native/ime-debug-1d11bca-immediate-return/report.json",
+    "focused_tests": [
+      "tests/ownership-default-14.log",
+      "tests/ownership-optional-14.log",
+      "tests/native-enter-19.log"
+    ]
+  },
+  "command": "taskset -c 28-31 bash /tmp/jterm-frost-unified-native-fixture-20261201/ime/run.sh frost /tmp/jterm-frost-unified-evidence-20261201/debug-1d11bca-build.json /tmp/jterm-frost-unified-evidence-20261201/ime-debug-1d11bca-immediate-return spot 0",
+  "expected": "Installed Pinyin commits\u4f60\u597d once, Escape emits no PTY bytes, then the first Return reaches the PTY before any printable key or input-method deactivation. Subsequent direct keyboard controls match exactly.",
+  "actual": "The exact 1d11bca debug candidate passed all 10 native observations with wire e4bda0e5a5bd0d61620d7f1b5b4103. The 992752e and 039cccf controls missed the first CR. The independent Xlib client delivered it.",
+  "artifacts": [
+    {
+      "path": "evidence/frost-unified-interim-2026-12-01.tar.gz",
+      "sha256": "02e73c33c5554ecf84208e131a6a13f8bc4e3f89ad0ecacdb09949e3b1b4fbe1"
+    }
+  ]
+}

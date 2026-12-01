@@ -24,7 +24,7 @@ sample is diagnostic and leaves the formal performance gate open.
 | Anvil | `207c54c9` | Default build passed. Deterministic tar and installed native search passed at install, upgrade and rollback, totaling 21 controls. [Receipt](evidence/jtc-hist-004-anvil-common-core-0ba3707d-installed-lifecycle-l2-receipt.json) |
 | Forge | `82f6dbbb` | Default build passed. Deterministic tar and installed native search passed at install, upgrade and rollback, totaling 21 controls. [Receipt](evidence/jtc-hist-004-forge-common-core-0ba3707d-installed-lifecycle-l2-receipt.json) |
 | Ember | `4b2ccf12` | Default and rich opt-in optimized builds, repeatable tar packages, isolated clean installs, upgrade and rollback passed. Installed default X11 combination and both rich renderers passed their scoped controls. The slow process-scan issue below blocks promotion of this source. [Evidence](evidence/p08-ember-unified-release-validation-2026-12-01.tar.gz) |
-| Frost | `039cccf7` | Default and opt-in optimized builds ran. The native opt-in physical reflow copied the exact joined grapheme after widening. Sealed color and title replay gates remain open. The immediate Return control under active Pinyin needs the follow-up XIM fix and retest. |
+| Frost | `039cccf7` | Default and opt-in optimized builds ran. The native opt-in physical reflow copied the exact joined grapheme after widening. Sealed color and title replay gates remain open. This build missed the immediate Return under active Pinyin. [Physical reflow receipt](evidence/jtc-uni-002-frost-common-core-039cccf-physical-reflow-l2-receipt.json) |
 | Aether | `539e8711` | Optimized desktop and helper, Wayland IME and pane journeys, release Debian package and private installer upgrade and rollback passed. This candidate starts at committed `98ee7b7`. Its source excludes the live checkout's uncommitted work. [Evidence](evidence/p08-aether-unified-release-validation-2026-12-01.tar.gz) |
 
 The Aether builds used Rust and Cargo 1.100 as selected by the exported
@@ -78,3 +78,4 @@ immediate-Return test while Pinyin remained active. Its optimized
 builds and package validation remain pending. Both sealed replay
 gates still apply.
 [Verified follow-up source manifest](family-candidate-unified-follow-up-2026-12-01.json)
+[Frost immediate-Return receipt](evidence/jtc-in-002-frost-common-core-1d11bca-immediate-return-l2-receipt.json)

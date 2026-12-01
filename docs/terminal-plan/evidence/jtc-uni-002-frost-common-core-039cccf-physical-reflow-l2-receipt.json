@@ -1,0 +1,53 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-UNI-002",
+  "execution_id": "Frost.unified.039-physical-reflow.039cccf7",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+    "frontend": "frost",
+    "frontend_commit": "039cccf7c49ef24001bbfd2746dbf351f484cbb4",
+    "lock_sha256": "e92c72da2886ccf5dc1370fc25e4aa50b10f6f4a0c3c8a22b21bacac2fe0268f",
+    "binary_sha256": "1c0fb776929e03e5290dc429934edf0df1daffa74dbe6ebd63aabe9e8dbd7b52",
+    "harness_sha256": "5e7d9f467df4adbd9cd7c4f1ccfc6d5bd402aec262821361689588265ad406ed"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private X11 Xvfb1600x1000x24",
+    "renderer": "Iced wgpu software GL with LP_NUM_THREADS=2",
+    "font": "isolated product defaults, JetBrainsMono Nerd Font Mono with system fallback",
+    "scale": "1",
+    "cpu_affinity": "28-31"
+  },
+  "configuration": {
+    "candidate_profile": "release",
+    "resolved_features": [
+      "native-grapheme-stable"
+    ],
+    "source_scope": "039cccf optimized optional proof retained before the later1d11bca XIM follow-up. It is not attributed to1d11bca.",
+    "release_status": "blocked by separately retained sealed color/title replay failures",
+    "runtime_profile": "FROST_NATIVE_GRAPHEME_PROFILE=stable-width-v1",
+    "remaining": "The full case remains open across the other required products, profiles and native journeys."
+  },
+  "inputs": {
+    "native_report": "native/physical-reflow-039cccf/report.json",
+    "focused_tests": [
+      "tests/ownership-default-14.log",
+      "tests/ownership-optional-14.log",
+      "tests/native-enter-19.log"
+    ]
+  },
+  "command": "xvfb-run -a -s \"-screen 0 1600x1000x24 -nolisten tcp\" dbus-run-session -- taskset -c 28-31 python3 /tmp/jterm-frost-unified-native-fixture-20261201/source/run.py /tmp/jterm-frost-unified-evidence-20261201/feature-039cccf-build.json /tmp/jterm-frost-unified-evidence-20261201/physical-reflow-039cccf --expect fixed",
+  "expected": "Real widening and ordinary native pointer selection preserve the original joined emoji and following X across retained history normalization.",
+  "actual": "The exact 039cccf optimized optional candidate widened its real PTY, merged the colored retained wraps on one displayed row and copied original \ud83d\udc69\u200d\ud83d\udcbbX bytes f09f91a9e2808df09f92bb58.",
+  "artifacts": [
+    {
+      "path": "evidence/frost-unified-interim-2026-12-01.tar.gz",
+      "sha256": "02e73c33c5554ecf84208e131a6a13f8bc4e3f89ad0ecacdb09949e3b1b4fbe1"
+    }
+  ]
+}
