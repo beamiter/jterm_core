@@ -1,0 +1,106 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-004",
+  "execution_id": "JTC-IN-004.frost.native-gl.mouse-callback.c485bc1",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "e10a7c5638cc00feea76695a6cc6d891760c1864",
+    "frontend": "frost",
+    "frontend_commit": "c485bc15257e1df507ec091b1c861007f95d2183",
+    "lock_sha256": "089c88977683fcb8580076e041a424a1b020a023c12c497b37c244d3fb4dba74",
+    "binary_sha256": "ab0da3bd6c85dece68ab00b81baa748aed35fa14eec9c5d025c7207978f5ba30",
+    "harness_sha256": "3f6128e9a60dd45815cfc0dd0950b57acc8acab4bdde48f98348c4a21f682711"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private X11 Xvfb 1280x900x24",
+    "renderer": "Iced wgpu GL, software Mesa, LIBGL_ALWAYS_SOFTWARE=1, LP_NUM_THREADS=2",
+    "font": "isolated product defaults, JetBrainsMono Nerd Font Mono with system fallback",
+    "scale": "1"
+  },
+  "configuration": {
+    "candidate_profile": "debug",
+    "readiness_timeout_seconds": 45,
+    "native_scope": "SGR press and release at cell (6, 3) outside and inside tmux. The complete JTC-IN-004 matrix remains open.",
+    "stale_callback_scope": "Mode changes, missing geometry and same-grid DPI identity fences are covered by normal app unit tests. Native stale-callback injection and physical DPI transition remain unverified.",
+    "build_scope": "Debug native candidate. Two test-only shorthand initializer fields were added after binary compilation. Production sources match commit.",
+    "failed_attempts": [
+      "native-tmux/report.json",
+      "native-tmux-long/report.json"
+    ],
+    "adapter_script_limit": "Legacy extracted-source script expects removed fn set_mode and needs update. Python 3.10 tomllib issue was bypassed using installed tomli to reveal source mismatch."
+  },
+  "inputs": {
+    "native_harness": "native_tmux_gl.py within archive",
+    "native_report": "native-tmux-gl/report.json within archive",
+    "mouse_cell": {
+      "column": 6,
+      "row": 3
+    },
+    "unit_command": "cargo test --locked --bin frost mouse -- --nocapture",
+    "unit_result": {
+      "passed": 42,
+      "failed": 0,
+      "ignored": 1
+    }
+  },
+  "command": "python3 /tmp/jterm-frost-mouse-native-20261201/native_tmux_gl.py frost /tmp/jterm-frost-mouse-native-20261201/build.json /tmp/jterm-frost-mouse-native-20261201/native-tmux-gl --tmux /tmp/jterm-p08-tui-tools/bin/tmux",
+  "expected": "Each native X11 press and release yields literal SGR cell (6, 3) reports outside and inside tmux. Keyboard, Unicode paste, clipboard policy, Vim save, split and detach/reattach controls preserve their independent wire and content expectations. Unit tests reject old mode or geometry identity and preserve newer gestures.",
+  "actual": "The corrected debug candidate passed all 31 native comparisons with exact raw PTY captures, including SGR press and release outside and inside tmux. The normal Cargo mouse suite passed 42 tests with one existing ignored test. Two software Vulkan attempts reached a live foreground PTY but timed out with black windows. Native stale-callback injection and physical DPI transition remain open.",
+  "artifacts": [
+    {
+      "path": "evidence/in004-frost-mouse-callback-2026-12-01.tar.gz",
+      "sha256": "e71ac8d812e794ea9a29ead9669ef29193a32944affc9962031e66cd5ff5d4e8"
+    }
+  ],
+  "scoped_validation": {
+    "schema": "jterm-in004-frost-mouse-callback-validation/1",
+    "status": "scoped-pass",
+    "source_commit": "c485bc15257e1df507ec091b1c861007f95d2183",
+    "binary_sha256": "ab0da3bd6c85dece68ab00b81baa748aed35fa14eec9c5d025c7207978f5ba30",
+    "candidate_profile": "debug",
+    "unit": {
+      "command": "cargo test --locked --bin frost mouse -- --nocapture",
+      "passed": 42,
+      "failed": 0,
+      "ignored": 1,
+      "log": "cargo-mouse-tests.log"
+    },
+    "native": {
+      "status": "passed",
+      "comparisons": 31,
+      "display": "private X11 Xvfb 1280x900x24",
+      "renderer": {
+        "ICED_BACKEND": "wgpu",
+        "WGPU_BACKEND": "gl",
+        "LIBGL_ALWAYS_SOFTWARE": "1",
+        "LP_NUM_THREADS": "2"
+      },
+      "report": "native-tmux-gl/report.json",
+      "scope": [
+        "actual SGR press and release outside and inside tmux",
+        "native keyboard and modified keys",
+        "Unicode bracketed and plain clipboard paste",
+        "clipboard policies and native tmux copy",
+        "Vim UTF8 save",
+        "split detach and reattach"
+      ]
+    },
+    "remaining": [
+      "stale queued callback, missing geometry and same-grid DPI fence verified at unit scope",
+      "native physical DPI transition and queued stale-callback injection remain unverified",
+      "full JTC-IN-004 cross-product mouse/reporting/wide-cell matrix remains open"
+    ],
+    "failed_attempts": [
+      "native-tmux/report.json",
+      "native-tmux-long/report.json"
+    ],
+    "adapter_script_limit": "Legacy extracted-source script expects removed fn set_mode and needs update. Python 3.10 tomllib issue was bypassed using installed tomli to reveal source mismatch.",
+    "evidence_archive": "in004-frost-mouse-callback-2026-12-01.tar.gz",
+    "archive_sha256": "e71ac8d812e794ea9a29ead9669ef29193a32944affc9962031e66cd5ff5d4e8"
+  }
+}

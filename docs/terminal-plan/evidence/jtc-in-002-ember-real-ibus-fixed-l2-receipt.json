@@ -1,0 +1,50 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-002",
+  "execution_id": "JTC-IN-002.ember.real-ibus.fixed.f0e6dc19",
+  "level": "L2",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "5e8ccc642516810c90622a7f793af10a5d0a3537",
+    "frontend": "ember",
+    "frontend_commit": "f0e6dc190042330e4b81b6a46c8cbd2d960f3e38",
+    "lock_sha256": "b69755e7b69c7e2eb4ed50fb5f4a60a65dd5565d43e052cacfc78e9d8fbfd7b1",
+    "harness_sha256": "74ead573b3e6bf97f7250e87b818972877f9d5640fb70c010d5b49e18607d787",
+    "binary_sha256": "a9e0fc4d0742d55d88fbda8f448bc58fe1348e7f14bbc7935066da4e4a409f9a"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private X11 Xvfb with private D-Bus and IBus XIM",
+    "renderer": "egui WGPU software",
+    "font": "Product default fallbacks",
+    "scale": "1",
+    "input_method": "IBus 1.5.26 with libpinyin 1.12.1"
+  },
+  "configuration": {
+    "scope": "Actual installed input method, physical X11 keyboard injection and raw PTY reader with private product configuration.",
+    "libpinyin_enter_policy": "Installed engine commits raw phonetic text on Return, candidate 1 selects Chinese."
+  },
+  "inputs": {
+    "preedit": "nihao",
+    "candidate_key": "1",
+    "cancel_preedit": "ni",
+    "cancel_key": "Escape",
+    "english_engine": "xkb:us::eng",
+    "candidate_keys": [
+      "1",
+      "Return"
+    ]
+  },
+  "command": "Replay numeric/run.py and enter/run.py from archived isolated Xvfb and D-Bus fixture.",
+  "expected": "Each variant preserves preedit and cancellation as zero bytes. Numeric candidate selects exactly \u4f60\u597d, Enter commits the configured raw nihao with zero extra CR. Subsequent English a, first Enter, repeated Enter, keypad Enter, Backspace and Ctrl+A match literal bytes.",
+  "actual": "All 26 per-step wire checks passed in two independent native processes. First ordinary Enter after cancellation emitted 0d. Candidate 1 emitted e4bda0e5a5bd and Return candidate emitted 6e6968616f, each with zero CR. Both raw final streams and logs are retained.",
+  "artifacts": [
+    {
+      "path": "evidence/jtc-in-002-ember-real-ibus-fixed-2026-12-01.tar.gz",
+      "sha256": "6c26fa85b7b8485e07781cde11b1e4d5e8d617732f992cef4e05a55988a02916"
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-002",
+  "execution_id": "JTC-IN-002.ember.real-ibus.baseline.6d94e2ab",
+  "level": "L2",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "failed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "5e8ccc642516810c90622a7f793af10a5d0a3537",
+    "frontend": "ember",
+    "frontend_commit": "6d94e2abf2f8d3c6ddcfeeb76f37307014031553",
+    "lock_sha256": "b69755e7b69c7e2eb4ed50fb5f4a60a65dd5565d43e052cacfc78e9d8fbfd7b1",
+    "harness_sha256": "8861456f21205122f9473bb62d16faa506f2ab0a1b21f48e661f93b7829c1f75",
+    "binary_sha256": "f3c42dadaeadf1e1a6738d4b69faaa5e0466b3481809cff7e733658a4f58e73e"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private X11 Xvfb with private D-Bus and IBus XIM",
+    "renderer": "egui WGPU software",
+    "font": "Product default fallbacks",
+    "scale": "1",
+    "input_method": "IBus 1.5.26 with libpinyin 1.12.1"
+  },
+  "configuration": {
+    "scope": "Actual installed input method, physical X11 keyboard injection and raw PTY reader with private product configuration."
+  },
+  "inputs": {
+    "preedit": "nihao",
+    "candidate_key": "1",
+    "cancel_preedit": "ni",
+    "cancel_key": "Escape",
+    "english_engine": "xkb:us::eng"
+  },
+  "command": "xvfb-run -a -s \"-screen 0 1280x900x24\" dbus-run-session -- /usr/bin/python3 /tmp/jterm-in002-real-pinyin-baseline/run.py",
+  "expected": "Preedit emits zero bytes, candidate 1 commits exactly \u4f60\u597d, Escape cancels without bytes, then English a, Return, Backspace and Ctrl+A emit 61 0d 7f 01.",
+  "actual": "Preedit, numeric candidate and cancellation passed. Before composition Return and KP_Enter emitted 0d. After switching to the English engine a emitted 61, the first 150ms held Return emitted nothing, repeat Return and KP_Enter emitted 0d, Backspace emitted 7f and Ctrl+A emitted 01. The current 649722f debug binary reproduced the first Enter omission.",
+  "artifacts": [
+    {
+      "path": "evidence/jtc-in-002-ember-real-ibus-baseline-2026-12-01.tar.gz",
+      "sha256": "1b5329bb9dc9e35df4f40ba61e818fa2e10cd9c6fc3d390e4ba9b0985cac1eda"
+    }
+  ],
+  "reason": "The first ordinary Enter after a completed and cancelled IME composition is swallowed after English text."
+}

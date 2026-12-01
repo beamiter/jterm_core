@@ -1879,3 +1879,34 @@ in the existing private X11 tmux journey. The evidence includes the
 foreground PTY bytes and the painted coordinate witnesses.
 [Baseline receipt](evidence/jtc-in-004-ember-native-baseline-l2-receipt.json)
 [Candidate receipt](evidence/jtc-in-004-ember-native-candidate-l2-receipt.json)
+
+Frost `c485bc15` attaches the native mouse generation and measured
+PTY geometry to each widget callback. The unit regression verified
+that a stale event retires its own gesture and preserves a newer
+press in the same pane. The locked debug candidate passed 42 mouse
+checks and all 31 native X11 GL tmux comparisons, including exact
+press and release at cell (6, 3) in each PTY. Physical DPI changes
+remain open. The two software Vulkan runs reached the PTY but showed
+black windows before the painted-cell assertion.
+[Frost receipt](evidence/jtc-in-004-frost-mouse-callback-l2-receipt.json)
+
+## JTC-IN-002 installed Chinese IME in Ember
+
+A private X11 session ran IBus and its installed libpinyin engine
+against Ember's real foreground PTY. Exact release `6d94e2ab`
+accepted ordinary Return before composition. After a numeric
+candidate commit, a second preedit cancelled with Escape and
+English `a`, its first ordinary Return emitted zero bytes. The
+next Return emitted `0d`.
+[Baseline receipt](evidence/jtc-in-002-ember-real-ibus-baseline-l2-receipt.json)
+
+Ember `f0e6dc19` retains IME Commit ownership when ordinary text
+ends the one-shot candidate key guard. The locked debug build
+passed all 26 wire checks and 10 IME ownership tests. Numeric
+candidate selection committed `你好` once. The input engine's Enter
+candidate command returned literal `nihao` with no carriage return.
+Escape cancelled the second preedit without producing bytes. After
+switching to English and typing `a`, the first ordinary Return and
+keypad Enter each produced `0d`. Backspace produced `7f` and Ctrl+A
+produced `01`.
+[Candidate receipt](evidence/jtc-in-002-ember-real-ibus-fixed-l2-receipt.json)

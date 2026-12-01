@@ -292,8 +292,12 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Genuine Wayland compositor preedit and exact UTF-8 commits on all five release candidates.",
-      "remaining": "Exercise the complete key/cancellation matrix and installed desktop input-method behavior where required."
+      "observed": "Genuine Wayland compositor preedit and exact UTF-8 commits on all five release candidates. Installed IBus 1.5.26 with libpinyin on exact Ember X11 reproduced loss of the first English Return after Escape cancelled a second composition. Candidate f0e6dc19 passed both numeric and Enter candidate controls and all 26 native wire checks, including empty cancellation, one Chinese commit, no candidate CR and immediate English Enter after typed text.",
+      "remaining": "Exercise equivalent installed input-method and cancellation matrices on the other consumers and required display backends.",
+      "receipts": [
+        "evidence/jtc-in-002-ember-real-ibus-baseline-l2-receipt.json",
+        "evidence/jtc-in-002-ember-real-ibus-fixed-l2-receipt.json"
+      ]
     },
     {
       "case_id": "JTC-IN-003",
@@ -314,12 +318,13 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "The exact shared engine passed 19 L0 mouse wire and generation tests. GTK Wayland pointer selection/copy and Aether drag recovery over Channel and polling were observed earlier. Native Ember X11 baseline 6d94e2ab reported the last motion cell for both edges in 8 of 8 queued input trials. Candidate 649722fc reported the true press and release cells with their respective modifiers in 8 of 8 trials and passed 31 mouse tests and the 31-check X11 tmux journey.",
+      "observed": "The exact shared engine passed 19 L0 mouse wire and generation tests. GTK Wayland pointer selection/copy and Aether drag recovery over Channel and polling were observed earlier. Native Ember X11 baseline 6d94e2ab reported the last motion cell for both edges in 8 of 8 queued input trials. Candidate 649722fc reported the true press and release cells with their respective modifiers in 8 of 8 trials and passed 31 mouse tests and the 31-check X11 tmux journey. Frost c485bc15 passed 42 mouse unit and integration checks including same-grid DPI and stale callback tests, plus the 31-check native X11 GL tmux journey.",
       "remaining": "Complete native reporting, modifiers, wide-cell hit tests and stale geometry cases across consumers and display backends.",
       "receipts": [
         "evidence/jtc-in-004-engine-mouse-conformance-l0-receipt.json",
         "evidence/jtc-in-004-ember-native-baseline-l2-receipt.json",
-        "evidence/jtc-in-004-ember-native-candidate-l2-receipt.json"
+        "evidence/jtc-in-004-ember-native-candidate-l2-receipt.json",
+        "evidence/jtc-in-004-frost-mouse-callback-l2-receipt.json"
       ]
     },
     {
