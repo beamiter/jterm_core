@@ -1,0 +1,38 @@
+{
+  "schema": "jterm-frost-package-session-restore/v1",
+  "status": "passed",
+  "candidate": "a4b1331e65fc60b85a053e45516056d3a3ef62d8",
+  "core": "58843a094fb43c0c5ff322f5d01433280a646cfd",
+  "baseline": "1cb4831dbe05e597f3fce21c71f145a2f5c1b817",
+  "source_and_binary_checks": {
+    "baseline": {
+      "source": "1cb4831dbe05e597f3fce21c71f145a2f5c1b817",
+      "binary_sha256": "04eec946f105ddca40659b94ff41ec8647978ebcfb4ffc5bed6cf2f808e7a386"
+    },
+    "upgrade": {
+      "source": "a4b1331e65fc60b85a053e45516056d3a3ef62d8",
+      "binary_sha256": "6cb7f65bbc1a31b14c6d75a4f79c7c0061676671846f42d52e44b45daa084e72"
+    },
+    "rollback": {
+      "source": "1cb4831dbe05e597f3fce21c71f145a2f5c1b817",
+      "binary_sha256": "04eec946f105ddca40659b94ff41ec8647978ebcfb4ffc5bed6cf2f808e7a386"
+    }
+  },
+  "harness_sha256": "55c5d0c6792cc3b1d83a3d658e0a30e3d71acaefe8ff077b412632e66e2a2cf2",
+  "environment": {
+    "display": "Private Xvfb X11",
+    "renderer": "Iced software GL",
+    "font": "Configured 14 px DejaVu Sans Mono",
+    "scale": "1"
+  },
+  "expected": "The installed upgrade and rollback restore the two saved tab directories and active choice in newly created real shells.",
+  "actual": "The baseline, upgrade and rollback instances each used two distinct foreground shells and closed gracefully. The upgrade and rollback restored exact working directories and the active tab. Every previous shell incarnation exited. Configuration and session snapshot digests were identical across all three closures.",
+  "config_sha256": "859e41ba178791cae17d6426e9efedb312e00a63e3a7628a7bcec6f8964894e6",
+  "snapshot_sha256": "829b8bbf5db274cad743a60d3018d8df7410f220c6ced2c8307751a1b2deaf15",
+  "artifacts": [
+    {
+      "path": "evidence/p08-frost-58843-installed-session-restore-2026-12-02.tar.gz",
+      "sha256": "3bcaec58be2df99d2953624140496b0bcc741464c6589fc7fd1fd3e2255f8085"
+    }
+  ]
+}

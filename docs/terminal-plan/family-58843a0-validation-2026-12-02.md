@@ -30,6 +30,9 @@ The same installed package passed two ordinary Wayland compositions across a nat
 With the runtime grapheme profile unset, the installed package found text in a 12,001-row archive while the original PTY continued output and status replies. A second PTY received the exact 2,048-byte bracketed paste. Each of 100 native creates and closes restored the original descriptor pair. The original PTY remained interactive and its final close released those descriptors.
 [Frost installed concurrent pressure and PTY lifetime receipt](evidence/jtc-res-006-frost-58843-native-pressure-100-l2-receipt.json)
 
+In a separate package rehearsal, installed Frost `1cb4831d` saved two tabs with distinct working directories and the second tab active. Installing `a4b1331e` restored both directories in fresh foreground shells and selected the second tab. The rollback to `1cb4831d` restored the same layout with another fresh set of shells. All three instances closed normally. The configuration and application-generated snapshot were byte-identical across the sequence.
+[Frost installed cross-version session restore receipt](evidence/p08-frost-58843-installed-session-restore-receipt.json)
+
 ## Installed GTK tests
 
 On core `58843a0`, exact optimized Anvil `18fa8f03` and Forge `bd31573b` reproduced their packages and passed private installation, upgrade and rollback. Each installed binary matched all 5,670 reference pixels and copied the exact hidden text with zero PTY input. Both passed all 17 normal native controls on the first run. Optimized installed latency trials remain pending.
@@ -39,6 +42,10 @@ On core `58843a0`, exact optimized Anvil `18fa8f03` and Forge `bd31573b` reprodu
 On core `486e634`, private installs of optimized Anvil `3ef88d21` and Forge `8bd38f95` passed the mixed-row conceal pixel controls and preserved hidden text when copied through the native clipboard. Package reproduction, upgrade and rollback passed for both. Each product passed all 17 ordinary native pointer and clipboard checks. The initial fixture runs remain archived. Anvil's rerun uses ordinary drag to select the intended range. Forge's rerun uses the independently painted first-cell origin to account for window decorations.
 [Anvil installed receipt on `486e634`](evidence/jtc-res-006-anvil-486e-installed-l1-receipt.json)
 [Forge installed receipt on `486e634`](evidence/jtc-res-006-forge-486e-installed-l1-receipt.json)
+
+The four matched Xvfb trials each verified 12 mixed updates, 168,000 exact pixels against the independent space reference and 62,427 PTY output bytes. Each trial admitted three ordinary keys and produced 19 paint-preparation samples with a median in the 4–8 ms bucket. All 76 frames reported unavailable presentation feedback. Formal repeated performance trials and presented-frame samples remain pending.
+[Anvil matched software timing and correctness receipt](evidence/jtc-res-006-anvil-matched-mixed-software-l1-receipt.json)
+[Forge matched software timing and correctness receipt](evidence/jtc-res-006-forge-matched-mixed-software-l1-receipt.json)
 
 ## Native Aether WebView cache on core `4905f359`
 

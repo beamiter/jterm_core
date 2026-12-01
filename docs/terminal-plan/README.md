@@ -1,6 +1,6 @@
 # Terminal core implementation and acceptance
 
-This directory tracks `jterm_core_detailed_plan_20261130.pdf`. The plan file's digest and recorded source references are in [capabilities.json](capabilities.json). The source inventory was refreshed on December 1. Every inventory row names an immutable revision. The family lock verifier resolves the manifest and lockfile at that revision.
+This directory tracks `jterm_core_detailed_plan_20261130.pdf`. The plan file's digest and recorded source references are in [capabilities.json](capabilities.json). The December 2 source inventory follows the frozen `58843a0` candidate. Every inventory row names an immutable revision. The family lock verifier resolves the manifest and lockfile at that revision.
 
 ```sh
 python3 scripts/terminal-plan-catalog.py --verify-sources ..

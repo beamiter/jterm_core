@@ -14,8 +14,8 @@
     "native_core_pin": "cf56839b3b53c3ab507df7f7c59304076694e7d7"
   },
   "source_inventory": {
-    "date": "2026-12-01",
-    "core_revision": "95d6f9f0568973e83ae1c16b0bb04a2b723f2423",
+    "date": "2026-12-02",
+    "core_revision": "58843a094fb43c0c5ff322f5d01433280a646cfd",
     "msrv": {
       "Cargo.toml": "1.89",
       "crates/jterm_engine/Cargo.toml": "1.86",
@@ -31,16 +31,16 @@
       "profile": "Hosted",
       "production_path": "GTK cell frame view and runtime shell; VTE is a compatibility route.",
       "platform": "Linux",
-      "revision": "06723a8efe813aa6d1e0ba7a83edcc60b7768c9e",
-      "profile_core_pin": "a81ef960392d55c2d280c0d1a85e70db6710a5a3",
+      "revision": "18fa8f03386ba2f40424d17ef23db8b3774cc691",
+      "profile_core_pin": "58843a094fb43c0c5ff322f5d01433280a646cfd",
       "source": {
         "path": "src/main.rs",
         "anchor": "RuntimeShell::supports_local_shell"
       },
       "locks": {
         "Cargo.lock": {
-          "core_pin": "a81ef960392d55c2d280c0d1a85e70db6710a5a3",
-          "sha256": "9c7a7c7d1fb7427276e3c973d49eba5b1d84bd5e263e7c812ff68a33eb0b6159"
+          "core_pin": "58843a094fb43c0c5ff322f5d01433280a646cfd",
+          "sha256": "bcc9b58e38bb8b9f8bb676711828fc84e8b78a381f01c093840a86cd13700c5e"
         }
       },
       "native_entry": ".github/workflows/interaction-smoke.yml",
@@ -50,16 +50,16 @@
       "profile": "Hosted",
       "production_path": "GTK cell frame view and runtime shell; VTE is a compatibility route.",
       "platform": "Linux",
-      "revision": "2396d12097e2daf072b342f7bb95b955f57d0ad6",
-      "profile_core_pin": "a81ef960392d55c2d280c0d1a85e70db6710a5a3",
+      "revision": "bd31573bf08d7ef51c556055f429e78ea159eaa0",
+      "profile_core_pin": "58843a094fb43c0c5ff322f5d01433280a646cfd",
       "source": {
         "path": "src/config.rs",
         "anchor": "RuntimeShell::supports_local_shell"
       },
       "locks": {
         "Cargo.lock": {
-          "core_pin": "a81ef960392d55c2d280c0d1a85e70db6710a5a3",
-          "sha256": "03bd387fdc593537c01397572a4e67b2cd9842e6a616395631f07920e9efac54"
+          "core_pin": "58843a094fb43c0c5ff322f5d01433280a646cfd",
+          "sha256": "ecd2d4d285edb0b3047657c13163de5ad27bd58169150cbb1bc72c41b4a3d791"
         }
       },
       "native_entry": ".github/workflows/ci.yml",
@@ -69,16 +69,16 @@
       "profile": "Ember",
       "production_path": "egui GPU view and app-owned PTY/history around shared native VT state.",
       "platform": "Linux",
-      "revision": "b7bafba63013a5c50b70a2fc00bfa863ed44d791",
-      "profile_core_pin": "a81ef960392d55c2d280c0d1a85e70db6710a5a3",
+      "revision": "21aba881d72aa8f1d5eaed42e721a6aa444fa3fa",
+      "profile_core_pin": "58843a094fb43c0c5ff322f5d01433280a646cfd",
       "source": {
         "path": "src/terminal/parser.rs",
         "anchor": "NativeTerminal::feed_ember"
       },
       "locks": {
         "Cargo.lock": {
-          "core_pin": "a81ef960392d55c2d280c0d1a85e70db6710a5a3",
-          "sha256": "57a69bd067e3eee142b9bd47f4d21f2c9810e2d01497550e0815414b0decdafc"
+          "core_pin": "58843a094fb43c0c5ff322f5d01433280a646cfd",
+          "sha256": "edd2b0923cd23ae7e75d901713a0fb590d61cb1f29aaf6c4188fac467c6d240e"
         }
       },
       "native_entry": ".github/workflows/ci.yml",
@@ -88,16 +88,16 @@
       "profile": "FrostLegacy",
       "production_path": "Iced GPU view and app-owned PTY/history around shared native VT state.",
       "platform": "Linux",
-      "revision": "768ed8dc745a3fa940a462d6df710ed90bf02a06",
-      "profile_core_pin": "a81ef960392d55c2d280c0d1a85e70db6710a5a3",
+      "revision": "a4b1331e65fc60b85a053e45516056d3a3ef62d8",
+      "profile_core_pin": "58843a094fb43c0c5ff322f5d01433280a646cfd",
       "source": {
         "path": "src/terminal.rs",
         "anchor": "NativeTerminal::feed_frost"
       },
       "locks": {
         "Cargo.lock": {
-          "core_pin": "a81ef960392d55c2d280c0d1a85e70db6710a5a3",
-          "sha256": "515d4dee0c52265362e1bab2b9838f66212acf61e840c0f7143ae8ca16254519"
+          "core_pin": "58843a094fb43c0c5ff322f5d01433280a646cfd",
+          "sha256": "7301be769d8f269620c4240f0e5f3e4e4ad0585d6804b17d2f8f863f148b3cb8"
         }
       },
       "native_entry": ".github/workflows/native-desktop.yml",
@@ -107,24 +107,24 @@
       "profile": "Hosted",
       "production_path": "Experimental Tauri Canvas. Local Channel and SSH relay polling are separate routes.",
       "platform": "Linux",
-      "revision": "6290b6a3ff1897d1134053955ada7fc411e7c6af",
-      "profile_core_pin": "a81ef960392d55c2d280c0d1a85e70db6710a5a3",
+      "revision": "30700ab9cda07d84b972d4a56026792893e9e3ce",
+      "profile_core_pin": "58843a094fb43c0c5ff322f5d01433280a646cfd",
       "source": {
         "path": "src-tauri/src/local_sessions.rs",
         "anchor": "local channel owns frame publication"
       },
       "locks": {
         "session/Cargo.lock": {
-          "core_pin": "a81ef960392d55c2d280c0d1a85e70db6710a5a3",
-          "sha256": "21d546ba6975fb152ecf11cebd42360ff15d75106c5d2eaba2226872268e5a3b"
+          "core_pin": "58843a094fb43c0c5ff322f5d01433280a646cfd",
+          "sha256": "fd4bd71a3c8d301ccabbd34b0a5b0a6e5c35e6988c5af95871b79741561fd25a"
         },
         "bridge/Cargo.lock": {
-          "core_pin": "a81ef960392d55c2d280c0d1a85e70db6710a5a3",
-          "sha256": "8395f3be24cbce4baf6fde8c7f03cb0cb4cc24d67ae4aa9b63e412e02c51dd56"
+          "core_pin": "58843a094fb43c0c5ff322f5d01433280a646cfd",
+          "sha256": "0632d285a9192c7ca02818cb0f5fc96ee284e8ee19f1d75ffe42ae97ab3132f8"
         },
         "src-tauri/Cargo.lock": {
-          "core_pin": "a81ef960392d55c2d280c0d1a85e70db6710a5a3",
-          "sha256": "0c29605c08ed74120c0152a542d648d708e9b18280d7fded085941e4d8eb5e82"
+          "core_pin": "58843a094fb43c0c5ff322f5d01433280a646cfd",
+          "sha256": "41f434686fd6a1764a156473b3ddc4d833aa1d94366a770ed09d851637791eb3"
         }
       },
       "native_entry": ".github/workflows/native-webkit.yml",

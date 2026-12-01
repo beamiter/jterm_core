@@ -1,0 +1,42 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-006",
+  "level": "L1",
+  "profile": "Hosted",
+  "execution_id": "JTC-RES-006.forge.mixed-software486vs588",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "58843a094fb43c0c5ff322f5d01433280a646cfd",
+    "frontend_commit": "bd31573bf08d7ef51c556055f429e78ea159eaa0",
+    "binary_sha256": "6f5d42e18bf5c53e05a93a1a4091281d72636132d4e07077096e5b902fbada3c",
+    "lock_sha256": "ecd2d4d285edb0b3047657c13163de5ad27bd58169150cbb1bc72c41b4a3d791",
+    "harness_sha256": "83ef94f22f3ebd4256a1a6ed5c96f231b7c04e91d7dda09fad37b124fd3bfd01"
+  },
+  "environment": {
+    "platform": "Linux x86_64 private Xvfb1920x1200, software Cairo, CPU24-25",
+    "runtime_image": "sha256:5a0731099b1511f04f1e49fe18ab38f9181dce52d44b12b57ba9aa8750dbcc92"
+  },
+  "configuration": {
+    "scope": "Matched installed ordinary mixed-conceal correctness, semantic work and public software-stage telemetry.",
+    "limits": "No GDK presentation feedback; not a wholeP05 performance or hardware acceptance. Single process/cohort/product. paint_preparation excludes conceal snapshot/GSK stage."
+  },
+  "inputs": {
+    "phases_per_case": 12,
+    "dense_rows": 10,
+    "columns": 80,
+    "native_keys_per_case": 3,
+    "pty_output_bytes_per_case": 62427,
+    "rgb_pixels_per_case": 168000
+  },
+  "command": "Exact4 Docker argv archived in state.json; public JTERM_GTK_TIMING=1 and documented bounded JTERM_GTK_PRESENTATION_TRACE=1. No builds or binary modifications.",
+  "expected": "Matched semantic bytes/updates/input acknowledgements and independent conceal pixels; preserve timing scopes and explicitly report unavailable presentation.",
+  "actual": "Both cohorts pass identical semantic work/pixels and3 admitted native inputs. P50 prep4\u20138ms bucket. All software presentation samples unavailable in Xvfb; no presentation latency or causal improvement claimed.",
+  "artifacts": [
+    {
+      "path": "evidence/gtk-installed-mixed-conceal-486-vs-588-software-2026-12-02.tar.gz",
+      "sha256": "fb193ec33702d918b5412e112105ec1bfd1851300b469b3fb4ef9439e496aab1"
+    }
+  ]
+}
