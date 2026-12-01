@@ -1,0 +1,48 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-VT-006",
+  "execution_id": "JTC-VT-006.Hosted.L0.protected-reflow.12644b1b",
+  "level": "L0",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "12644b1b42986a00c6ec238ba8e951278b409da1",
+    "lock_sha256": "a5e2bb3609e75ff05b4145c5b127b4ca38a99e5cd46cc165340804a6a3e372ec",
+    "binary_sha256": "1d3a42018714e14850ff6f770814972cb83710448703c739f869dc4fcf38bba8",
+    "harness_sha256": "32ebc1fedaf6bc53cce10c2bcdd62923e6417ef01e62ce268c0e5de9fde3ecc3"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "toolchain": "rustc 1.86.0"
+  },
+  "configuration": {
+    "scope": "ordinary and hidden primary live grid reflow, linked combining and wide cells and protected trailing blanks"
+  },
+  "inputs": {
+    "old_reproduction": "b715 exact engine loses DECSCA on 80x24 to 98x29 and then erases the glyph",
+    "fixtures": "appendix_a_protected_reflow.rs, corpus dimensions include width-one round trip"
+  },
+  "command": "cargo +1.86.0 test --locked --all-targets, then rerun --test appendix_a_protected_reflow on the recorded exact master.",
+  "expected": "The complete live protected cells preserve their DECSCA state after primary or hidden-primary reflow and survive subsequent selective erasure. Protected blanks and a restored wide pair retain their state.",
+  "actual": "The exact focused tests passed. The entire 1081-test engine target suite also passed. The archive codec remains unchanged.",
+  "artifacts": [
+    {
+      "path": "evidence/vt006-protected-reflow-2026-12-01/baseline-b715-protection-repro.log.gz",
+      "sha256": "4ad54ba09825fd20232f03a99c71652bb02a19714133d3b2f734418a6dc2bd41"
+    },
+    {
+      "path": "evidence/vt006-protected-reflow-2026-12-01/baseline-b715-protection-repro.rs.gz",
+      "sha256": "4732cb68b3ca7bef2a2238b34cc12c46dff741901d5f717604f914f1d91fe19d"
+    },
+    {
+      "path": "evidence/vt006-protected-reflow-2026-12-01/protected-reflow-msrv-all-targets.log.gz",
+      "sha256": "5e654d38e6ec3fc800b95bdb13d800b22684ec4436cbd9f5e828367238f919a5"
+    },
+    {
+      "path": "evidence/vt006-protected-reflow-2026-12-01/protected-reflow-exact.log.gz",
+      "sha256": "9e59ff5dbc401ea67c2c512cd6e1120e0613ad4552062a9692ed6f26de460028"
+    }
+  ]
+}

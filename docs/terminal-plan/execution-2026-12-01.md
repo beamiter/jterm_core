@@ -676,3 +676,32 @@ and exact native opt-in verification are pending.
 
 Archive SHA-256 `0cfc587625e11b1bbb8391bf51869c0e969b21d15513bf8f78381dd7a1441f80`.
 [Exact core sources and validation](evidence/gtk-shared-osc52-core-2026-12-01.tar.gz)
+
+## Erase protection and retained Frost row ownership
+
+The exact Frost release now resolves a moved completed-output range by
+the same retained raw-row identities used by its collapse projection.
+The original direct positions remain the fast path. Moved full
+contiguous ranges passed. Deleted, overwritten, partial and separated
+ranges failed closed, with captured output still available.
+[Release and package validation](family-frost-line-origin-validation-2026-12-01.md)
+[Independent pre-fix failures](evidence/vt006-native-baseline-2026-12-01.tar.gz)
+
+The baseline GTK native startup resize exposed a separate loss of
+DECSCA while reflowing the primary screen. The b7154e35 direct L0
+fixture reproduced the loss only after resizing. The new core preserves
+live proof bits alongside temporary reflow rows, preserving the legacy
+archive codec. Root tests cover ordinary and hidden primary grids,
+styled linked wide text, protected trailing blanks and a width-one
+round trip. The full Rust 1.86 all-target gate passed 1,081 tests.
+[Exact reflow sources and observations](evidence/vt006-protected-reflow-2026-12-01/)
+
+## E04 complete first cohort
+
+The first five matched pairs per tier completed all twelve Unicode,
+SGR and ASCII speed combinations. The 120 exact trials and all
+120,000 software samples were hash-verified, and every recorded input
+fell within its producer's 60-second interval. None of the candidate
+trials in this cohort exceeded the proposed 50 ms p95 or 100 ms p99
+software targets. The second half continues on the same frozen
+comparison inputs. [Per-trial measurements and original hashes](evidence/e04-first-half-verified-2026-12-01.json.gz)

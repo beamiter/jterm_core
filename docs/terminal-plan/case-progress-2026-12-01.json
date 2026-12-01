@@ -89,8 +89,11 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Engine paint/copy regressions and native Aether conceal, overline and selection.",
-      "remaining": "Complete independent BCE, selective erase, wide-cell and link sidecar vectors across profiles."
+      "observed": "Exact Ember and updated Frost passed literal erase, BCE, protected and wide metadata, glyph copy, row identity and owned-range tests. Frost now preserves intact moved output and rejects overwritten, partial or gapped ranges. Exact Ember, Frost and Aether native pixel tests passed. Hosted L0 fixed loss of protection during startup resize observed on Anvil and Forge.",
+      "remaining": "Run native rebuilt GTK erase/protection on the reflow fix, including deliberate resize after seeding protected cells and the stable physical row checks.",
+      "receipts": [
+        "evidence/vt006-protected-reflow-2026-12-01/jtc-vt-006-hosted-protected-reflow-l0-receipt.json"
+      ]
     },
     {
       "case_id": "JTC-VT-007",
@@ -386,6 +389,6 @@
   "follow_up_core": "1637f7761970fce2f066150853e44db6ee2a6629",
   "follow_up_evidence_index": "family-vim-scroll-validation-2026-12-01.md",
   "latest_core": "b7154e35ee5b35ee79d29e214ce9cc7e7d67617a",
-  "latest_products": "family-candidate-frost-ris-2026-12-01.json",
-  "latest_evidence_index": "family-frost-ris-validation-2026-12-01.md"
+  "latest_products": "family-candidate-frost-line-origin-2026-12-01.json",
+  "latest_evidence_index": "family-frost-line-origin-validation-2026-12-01.md"
 }
