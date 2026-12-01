@@ -121,23 +121,25 @@ jobs:
             --binary coordinator/target/debug/jcompaniond \
             --workspace-binary core/target/release/jterm-sessiond \
             --report "$RUNNER_TEMP/eva-recovery.json" 2>&1 | tee "$RUNNER_TEMP/eva-recovery.log"
-          pre_receipt=$(python3 - <<'PY'
+          expected_cases=$(python3 - <<'PY'
           import ast, json, pathlib
           source = pathlib.Path('coordinator/tests/handoff_workspace_recovery.py').read_text()
-          name = 'test_draft_recovers_when_gui_and_daemon_exit_before_created_receipt'
-          print(json.dumps(any(isinstance(node, ast.FunctionDef) and node.name == name
-                               for node in ast.walk(ast.parse(source)))))
+          suite = next(node for node in ast.parse(source).body
+                       if isinstance(node, ast.ClassDef) and node.name == 'Recovery')
+          names = sorted(node.name for node in suite.body
+                         if isinstance(node, ast.FunctionDef) and node.name.startswith('test_'))
+          required = {
+              'test_exact_workspace_evidence_survives_gui_loss_until_workspace_crashes',
+              'test_real_validation_settles_the_same_handoff_after_review',
+              'test_wrong_origin_revision_keeps_the_task_unknown',
+          }
+          assert required <= set(names), 'Missing baseline recovery cases'
+          print(json.dumps(names))
           PY
           )
-          jq -e --argjson pre_receipt "$pre_receipt" '
-            .passed == true and .tests == (.test_cases | length) and
-            (.test_cases | sort) == (([
-            "test_exact_workspace_evidence_survives_gui_loss_until_workspace_crashes",
-            "test_real_validation_settles_the_same_handoff_after_review",
-            "test_wrong_origin_revision_keeps_the_task_unknown"
-          ] + (if $pre_receipt then [
-            "test_draft_recovers_when_gui_and_daemon_exit_before_created_receipt"
-          ] else [] end)) | sort)' "$RUNNER_TEMP/eva-recovery.json"
+          jq -e --argjson expected "$expected_cases" '
+            .passed == true and .tests > 0 and .tests == (.test_cases | length) and
+            (.test_cases | sort) == $expected' "$RUNNER_TEMP/eva-recovery.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

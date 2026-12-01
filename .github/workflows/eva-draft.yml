@@ -1,0 +1,243 @@
+name: Eva draft crash acceptance
+
+on:
+  push:
+    branches: [master, eva-draft-acceptance-2026-12-01]
+    paths:
+      - tests/terminal-family/eva-draft/**
+      - .github/workflows/eva-draft.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eva-draft-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_BUILD_JOBS: '2'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_TERM_COLOR: never
+  CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
+  RUST_BACKTRACE: '1'
+
+jobs:
+  inputs:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.pins.outputs.matrix }}
+      coordinator: ${{ steps.pins.outputs.coordinator }}
+      core: ${{ steps.pins.outputs.core }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Test the fail-closed evidence gate
+        run: python3 -m unittest discover -s tests/terminal-family/eva-draft -p 'test_*.py' -v
+      - name: Read immutable source inputs
+        id: pins
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          data=json.loads(Path('tests/terminal-family/eva-draft/inputs.json').read_text())
+          apps=('anvil','forge','ember','frost','aether')
+          assert data['schema']=='jterm-family-eva-draft/v1'
+          repos=data['repositories']
+          assert set(repos)==set(apps)|{'jterm_core','jcompanion'}
+          for name,row in repos.items():
+              assert re.fullmatch('[0-9a-f]{40}',row['commit']) and row['dirty'] is False, name
+          with open(os.environ['GITHUB_OUTPUT'],'a') as out:
+              out.write('matrix='+json.dumps({'include':[{'app':name,'commit':repos[name]['commit']} for name in apps]})+'\n')
+              out.write('core='+repos['jterm_core']['commit']+'\n')
+              out.write('coordinator='+repos['jcompanion']['commit']+'\n')
+          PY
+
+  services:
+    needs: inputs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: gate
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: beamiter/jterm_core
+          ref: ${{ needs.inputs.outputs.core }}
+          path: family/jterm_core
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: beamiter/jcompanion
+          ref: ${{ needs.inputs.outputs.coordinator }}
+          path: family/jcompanion
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - name: Check out the five immutable storage contracts
+        run: |
+          python3 - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+          repos=json.loads(Path('gate/tests/terminal-family/eva-draft/inputs.json').read_text())['repositories']
+          for app in ('anvil','forge','ember','frost','aether'):
+              destination=Path('family')/app
+              subprocess.run(['git','clone','--quiet','--no-checkout',f'https://github.com/beamiter/{app}.git',str(destination)],check=True)
+              subprocess.run(['git','-C',str(destination),'checkout','--quiet','--detach',repos[app]['commit']],check=True)
+          PY
+      - name: Build real services with the fixture coordinator
+        run: |
+          cargo build --locked --manifest-path family/jcompanion/Cargo.toml --bin jcompaniond
+          cargo build --locked --manifest-path family/jterm_core/Cargo.toml --bin jterm-sessiond
+      - name: Run reducer and existing process recovery regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/services
+          cargo test --locked --manifest-path family/jcompanion/Cargo.toml --bin jcompaniond handoff_recovery::tests -- --nocapture 2>&1 | tee evidence/services/coordinator-unit.log
+          for test in \
+            eva_handoff_draft_recovers_only_the_exact_persisted_association \
+            native_terminal_eva_draft_requires_explicit_start_and_recovers_without_a_gui_receipt \
+            saved_native_draft_survives_restart_and_launches_once_after_queue_admission; do
+            cargo test --locked --manifest-path family/jterm_core/Cargo.toml --test agent_workspace_host "$test" -- --exact --nocapture 2>&1 | tee "evidence/services/$test.log"
+          done
+          python3 - <<'PY'
+          import runpy
+          from pathlib import Path
+          gate=runpy.run_path('gate/tests/terminal-family/eva-draft/run.py')
+          for log in Path('evidence/services').glob('*.log'):
+              gate['rust_result'](log, 3 if log.name=='coordinator-unit.log' else 1)
+          PY
+      - name: Check five storage contracts with real crashes and mocked providers
+        run: |
+          python3 gate/tests/terminal-family/eva-draft/run.py ipc \
+            --family-root family \
+            --inputs gate/tests/terminal-family/eva-draft/inputs.json \
+            --daemon family/jcompanion/target/debug/jcompaniond \
+            --workspace family/jterm_core/target/debug/jterm-sessiond \
+            --output evidence/ipc
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: eva-draft-services-evidence
+          path: evidence
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: eva-draft-fixture-services
+          path: |
+            family/jcompanion/target/debug/jcompaniond
+            family/jterm_core/target/debug/jterm-sessiond
+
+  adapters:
+    needs: [inputs, services]
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.inputs.outputs.matrix) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: gate
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: beamiter/${{ matrix.app }}
+          ref: ${{ matrix.commit }}
+          path: family/${{ matrix.app }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: beamiter/jcompanion
+          ref: ${{ needs.inputs.outputs.coordinator }}
+          path: family/jcompanion
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: beamiter/jterm_core
+          ref: ${{ needs.inputs.outputs.core }}
+          path: family/jterm_core
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Install isolated-runner native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config build-essential libfontconfig1-dev libwayland-dev \
+            libx11-dev libx11-xcb-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev \
+            libxcb-xfixes0-dev libxcursor-dev libxi-dev libxrandr-dev libxkbcommon-dev \
+            libegl1-mesa-dev libgl1-mesa-dev libgtk-4-dev libadwaita-1-dev libpcre2-dev \
+            libvte-2.91-gtk4-dev libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
+            libxdo-dev libssl-dev webkit2gtk-driver dbus-x11 xvfb xauth metacity \
+            xdotool x11-utils imagemagick tesseract-ocr fonts-dejavu python3-pil \
+            python3-gi gir1.2-atspi-2.0 at-spi2-core
+      - name: Run exact default and recovery adapter tests
+        run: |
+          /usr/bin/python3 gate/tests/terminal-family/eva-draft/run.py adapter \
+            --app '${{ matrix.app }}' --repo 'family/${{ matrix.app }}' \
+            --inputs gate/tests/terminal-family/eva-draft/inputs.json --output evidence/adapter
+      - name: Build the real recovery desktop
+        working-directory: family/${{ matrix.app }}
+        run: |
+          if [ '${{ matrix.app }}' = aether ]; then
+            npm ci --ignore-scripts
+            cargo build --locked --manifest-path bridge/Cargo.toml --bin aether-terminal-host
+            cargo build --locked --manifest-path src-tauri/Cargo.toml --features eva-handoff-recovery --message-format=json > ../../desktop-build.jsonl
+          else
+            cargo build --locked --features eva-handoff-recovery --bin '${{ matrix.app }}' --message-format=json > ../../desktop-build.jsonl
+          fi
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: eva-draft-fixture-services
+          path: services
+      - name: Kill and reopen the actual GUI in a private virtual desktop
+        run: |
+          chmod +x services/jcompanion/target/debug/jcompaniond services/jterm_core/target/debug/jterm-sessiond
+          app='${{ matrix.app }}'
+          binary="$PWD/family/$app/target/debug/$app"
+          extra=()
+          if [ "$app" = aether ]; then
+            binary="$PWD/family/aether/src-tauri/target/debug/tauri-terminal-lab"
+            extra=(--aether-source "$PWD/family/aether")
+          fi
+          /usr/bin/python3 gate/tests/terminal-family/eva-draft/native.py \
+            --app "$app" --binary "$binary" --repo "$PWD/family/$app" \
+            --inputs "$PWD/gate/tests/terminal-family/eva-draft/inputs.json" \
+            --workspace "$PWD/services/jterm_core/target/debug/jterm-sessiond" \
+            --daemon "$PWD/services/jcompanion/target/debug/jcompaniond" \
+            --coordinator-source "$PWD/family/jcompanion" \
+            --build-receipt "$PWD/desktop-build.jsonl" --restart-coordinator \
+            --output "$PWD/evidence/native" "${extra[@]}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: eva-draft-${{ matrix.app }}-evidence
+          path: evidence
+
+  acceptance:
+    if: always()
+    needs: [inputs, services, adapters]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: eva-draft-*-evidence
+          path: reports
+      - name: Require all five exact adapter and native crash receipts
+        run: |
+          python3 tests/terminal-family/eva-draft/run.py summarize --reports reports \
+            --inputs tests/terminal-family/eva-draft/inputs.json --require-native --output matrix.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: eva-draft-matrix
+          path: matrix.json
