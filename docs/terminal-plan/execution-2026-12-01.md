@@ -3135,6 +3135,23 @@ device pixel. All 158 optimized Rust tests and 591 frontend tests
 passed. The candidate resides on an isolated Aether branch.
 [Exact request-order patch, navigation, caret and PTY controls](evidence/jtc-in-003-aether-request-order-native-reload-l2-receipt.json)
 
+On the `0b85c81` frontend cut, exact candidate `db476db` repeated
+ordinary native Fcitx resize and WebKit reload from its extracted
+Debian package. The caret stayed within 0.5 pixels at scale 1
+and one device pixel at scale 2. Desktop and SSH helper bytes
+matched the immutable optimized builds. Two normalized packages
+reproduced and private upgrade and rollback preserved preferences.
+The exact Rust binary passed 181 tests on ext4. On tmpfs, one
+existing independent SSH file-move source-preservation test
+failed. Both outputs are retained. The frontend passed all 668
+tests.
+[Exact installed Aether candidate, package and native measurements](evidence/jtc-in-003-aether-current-installed-ime-reload-l2-receipt.json)
+
+The request-order patch also applies to the newer `fb45a0c`
+committed source as `e0abc5b4`. The locked check of all desktop
+test targets passed in the separate worktree.
+[Newer Aether source preflight](evidence/in003-aether-fb45-ime-order-preflight-2026-12-02.log.gz)
+
 ## Frost Wayland IME geometry and owner controls
 
 Exact installed Frost `f604c20` supplied a backend caret

@@ -1,0 +1,51 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-003",
+  "execution_id": "JTC-IN-003.aether.current-installed-ime-reload.db476db",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "frontend": "aether",
+    "frontend_commit": "db476db80de923bd3cee6b2e43fb0e517c15f5f1",
+    "core_commit": "4905f35971cfbc01a86afa4c20d85e7d7375e540",
+    "binary_sha256": "2cdc3fb3061052eaad412c7261b0e75c2d7e0287b1cb069585e119b96d43826a",
+    "lock_sha256": "fd8e021f01df5e666251eab5236054817fad2b946ebe66b41f5ad63701d437d1",
+    "harness_sha256": "bf0744a39ca0c3fc5aaef50ee3d6bb126ae905a8e3cc05f7ae7663f33443c234"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private authenticated Xvfb X11, GTK3, WebKitGTK and native Fcitx5",
+    "renderer": "Aether WebKit Canvas with software graphics",
+    "font": "Default monospace at 18 px and 24 px line height",
+    "scale": "Software GDK scales 1 and 2"
+  },
+  "configuration": {
+    "scope": "Installed Debian candidate based on current Aether 0b85c81 with the focused request-order fix. Both desktop and helper are immutable optimized builds. Ordinary native input and renderer lifecycle only.",
+    "limitations": [
+      "Linux software display. This private package proof leaves physical output and remaining native ownership paths open.",
+      "The immutable optimized Rust unit executable passed all 181 checks on the ordinary filesystem, and 180 of 181 with tmpfs fixture storage. An existing independent SSH file transfer test exposed source-preservation failure with tmpfs. Both original results are retained."
+    ]
+  },
+  "inputs": {
+    "cases": [
+      "real Fcitx preedit during window resize",
+      "normal renderer reload and retained B view",
+      "new local PTY with 96-pixel cursor movement during preedit",
+      "private install, upgrade and rollback"
+    ],
+    "device_pixel_tolerance": 1,
+    "frontend_tests": 668
+  },
+  "command": "The archive contains the production receipts, normal fixture/run.sh and run-scale2.sh, deterministic package normalization, and the private rollout verifier.",
+  "expected": "The current real IME provider follows native layout after resize and reload within one device pixel. The complete input is committed only to its current PTY. Reproduced package payload and rollback preserve exact executable identity and preference bytes.",
+  "actual": "Both software scales passed. Provider errors were at most 0.5 pixel at scale 1 and 1 device pixel at scale 2. After WebKit reload the new PTY moved its caret 96 pixels with no early bytes and committed exactly once. Two normalized packages reproduced and both optimized executable digests and private preferences passed extraction, upgrade and rollback. All 668 frontend checks passed. The unrelated tmpfs Rust failure is retained.",
+  "artifacts": [
+    {
+      "path": "evidence/in003-aether-current-installed-ime-reload-2026-12-02.tar.gz",
+      "sha256": "4e85325a7546a3988aacd1f592390f96b57e1a6361b22722b330d81498d0f4ee"
+    }
+  ]
+}
