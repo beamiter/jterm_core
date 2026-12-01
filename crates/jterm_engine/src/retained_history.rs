@@ -291,6 +291,189 @@ impl RetainedHistory<ScrollbackLine> {
         }
     }
 
+    /// Explicit native-text physical normalization. Legacy callers continue to
+    /// use `reflow_frost_legacy`. Width one is a completed no-op: retain the
+    /// original two-column provenance until a later real resize can fit it.
+    /// Scratch is one bounded source row and one destination row. Text heads
+    /// share their admitted UTF-8; emitted rows pay normal retained byte costs.
+    /// Unsupported source geometry is rejected before consuming any rows.
+    pub fn reflow_frost_native(
+        &mut self,
+        columns: usize,
+        blank: TerminalCell,
+        row_limit: usize,
+    ) -> bool {
+        use crate::row_annotations::RowAnnotations;
+        if columns == 1 {
+            return true;
+        }
+        if columns == 0
+            || columns > crate::MAX_TERMINAL_COLS
+            || self.rows.iter().any(|row| {
+                row.columns() > crate::MAX_TERMINAL_COLS
+                    || row
+                        .row_annotations()
+                        .is_some_and(|annotations| annotations.images().next().is_some())
+            })
+        {
+            return false;
+        }
+        let mut result = self.empty_sibling();
+        let mut cells = Vec::with_capacity(columns);
+        let mut annotations = RowAnnotations::default();
+        let mut colors = Vec::<crate::UnderlineColorRun>::new();
+        let mut group_open = false;
+        let mut group_cells = false;
+        let mut uncertain = false;
+        let mut group_rows = 0usize;
+        let emit = |cells: &mut Vec<TerminalCell>,
+                    annotations: &mut RowAnnotations,
+                    colors: &mut Vec<crate::UnderlineColorRun>,
+                    wrapped: bool,
+                    result: &mut Self,
+                    group_rows: &mut usize| {
+            let content = cells.len();
+            cells.resize(columns, blank);
+            let mut line = ScrollbackLine::compress_frost_legacy(cells, wrapped);
+            if wrapped && content < columns {
+                line.set_synthetic_copy_suffix_start(content);
+            }
+            let heads = std::mem::take(annotations);
+            line.attach_decorations(
+                std::mem::take(colors),
+                (!heads.is_empty()).then(|| Arc::new(heads)),
+            );
+            *group_rows += usize::from(result.retain_latest_line(line, row_limit));
+            #[cfg(test)]
+            FROST_REFLOW_PEAK.with(|peak| {
+                let (source, row, retained) = peak.get();
+                peak.set((source, row.max(cells.len()), retained.max(result.len())));
+            });
+            cells.clear();
+        };
+        while let Some(line) = self.pop_front() {
+            let decoded = line.decompress();
+            #[cfg(test)]
+            FROST_REFLOW_PEAK.with(|peak| {
+                let (source, row, retained) = peak.get();
+                peak.set((source.max(decoded.len()), row, retained));
+            });
+            let content = line.reference_content_len().min(decoded.len());
+            group_open = true;
+            group_cells |= content != 0;
+            uncertain |= line.has_uncertain_reference_boundary();
+            let source_heads = line.row_annotations();
+            let source_colors = line.underline_color_runs();
+            let mut color_index = 0usize;
+            let mut column = 0usize;
+            while column < content {
+                let cell = decoded[column];
+                if cell.flags.wide_continuation() {
+                    // An orphan tail is never authorized to recover its head.
+                    uncertain = true;
+                    column += 1;
+                    continue;
+                }
+                let width = if cell.flags.wide() {
+                    if column + 1 >= content || !decoded[column + 1].flags.wide_continuation() {
+                        uncertain = true;
+                        column += 1;
+                        continue;
+                    }
+                    2
+                } else {
+                    1
+                };
+                let text = source_heads.and_then(|heads| heads.shared_text(column));
+                if cells.len() + width > columns
+                    || text.is_some_and(|text| !annotations.can_store(cells.len(), text.len()))
+                {
+                    emit(
+                        &mut cells,
+                        &mut annotations,
+                        &mut colors,
+                        true,
+                        &mut result,
+                        &mut group_rows,
+                    );
+                }
+                let target = cells.len();
+                if let Some(text) = text {
+                    // Native heads have already passed the per-row text cap.
+                    // A budget-forced early row is certified synthetic padding.
+                    debug_assert!(annotations.can_store(target, text.len()));
+                    annotations.set(target, Arc::clone(text));
+                }
+                for offset in 0..width {
+                    let source = column + offset;
+                    while color_index < source_colors.len()
+                        && usize::from(source_colors[color_index].end) <= source
+                    {
+                        color_index += 1;
+                    }
+                    if let Some(run) = source_colors
+                        .get(color_index)
+                        .filter(|run| usize::from(run.start) <= source)
+                    {
+                        let start = (target + offset) as u16;
+                        if let Some(last) = colors
+                            .last_mut()
+                            .filter(|last| last.end == start && last.color == run.color)
+                        {
+                            last.end += 1;
+                        } else {
+                            colors.push(crate::UnderlineColorRun {
+                                start,
+                                end: start + 1,
+                                color: run.color,
+                            });
+                        }
+                    }
+                    cells.push(decoded[source]);
+                }
+                column += width;
+            }
+            if !line.is_wrapped {
+                if !cells.is_empty() || !group_cells {
+                    emit(
+                        &mut cells,
+                        &mut annotations,
+                        &mut colors,
+                        false,
+                        &mut result,
+                        &mut group_rows,
+                    );
+                }
+                if uncertain {
+                    for row in result.rows.iter_mut().rev().take(group_rows) {
+                        row.mark_uncertain_reference_boundary();
+                    }
+                }
+                group_open = false;
+                group_cells = false;
+                uncertain = false;
+                group_rows = 0;
+            }
+        }
+        if group_open {
+            if !cells.is_empty() || !group_cells {
+                emit(
+                    &mut cells,
+                    &mut annotations,
+                    &mut colors,
+                    false,
+                    &mut result,
+                    &mut group_rows,
+                );
+            }
+            for row in result.rows.iter_mut().rev().take(group_rows) {
+                row.mark_uncertain_reference_boundary();
+            }
+        }
+        *self = result;
+        true
+    }
+
     /// Normalize Frost's physical history after a resize. Source rows are
     /// consumed one at a time and the output retains only the newest tail.
     /// Every emitted row receives a fresh identity, including discarded rows.
@@ -520,3 +703,7 @@ mod tests {
         assert!(history.needs_room_for(&ChargedRow(MAX_ROW_SCALED_HISTORY_BYTES + 1), usize::MAX));
     }
 }
+
+#[cfg(test)]
+#[path = "retained_history_native_tests.rs"]
+mod native_physical_tests;

@@ -14,7 +14,6 @@ use futures_channel::mpsc::{self, Receiver, Sender};
 use jterm_engine::{
     colors::TerminalDefaultColors,
     frame_retention::process_frame_budget,
-    history_search::{HistorySearch, HistorySearchProgress},
     hyperlink::HyperlinkPolicy,
     retained_bytes::{RetainedBytes, RetainedBytesBudget},
     terminal::{Terminal, WindowUpdates},
@@ -541,7 +540,8 @@ impl RuntimeShell {
 
     pub(crate) fn foreground_is_inline_codex(&self) -> bool {
         self.state.try_lock().is_ok_and(|state| {
-            !state.session.terminal().alternate_screen_active() && state.session.foreground_is_codex()
+            !state.session.terminal().alternate_screen_active()
+                && state.session.foreground_is_codex()
         })
     }
 
@@ -665,10 +665,16 @@ impl RuntimeShell {
         })
     }
 
-    pub(crate) async fn history_search_step(
+    pub(crate) async fn history_search_budget_step(
         &self,
-        mut search: HistorySearch,
-    ) -> Result<(HistorySearch, HistorySearchProgress), String> {
+        mut search: jterm_engine::history_search::BudgetedHistorySearch,
+    ) -> Result<
+        (
+            jterm_engine::history_search::BudgetedHistorySearch,
+            jterm_engine::history_search::BudgetedHistorySearchProgress,
+        ),
+        String,
+    > {
         let owner = Arc::downgrade(&self.state);
         gtk4::gio::spawn_blocking(move || {
             let owner = owner.upgrade().ok_or("terminal pane is closed")?;

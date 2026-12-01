@@ -3517,6 +3517,11 @@ impl ScrollbackLine {
         }
     }
 
+    pub(crate) fn set_synthetic_copy_suffix_start(&mut self, start: usize) {
+        debug_assert!(self.is_wrapped && start <= self.columns());
+        self.data.set_copy_suffix(start as u16);
+    }
+
     pub(crate) fn synthetic_copy_suffix_start(&self) -> Option<usize> {
         self.is_wrapped
             .then(|| self.data.copy_suffix_start())

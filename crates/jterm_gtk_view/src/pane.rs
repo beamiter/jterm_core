@@ -6,7 +6,6 @@ use jterm_engine::{
     frame::{CellFrame, Screen, Stamp},
     grid::{Color, UnderlineStyle},
     history_reflow::HistoryAnchor,
-    history_search::{HistorySearch, HistorySearchProgress},
     hyperlink::HyperlinkPolicy,
     input::{
         KeyboardLocks, KittyEventType, KittyKeyReport, Modifiers, KITTY_DISAMBIGUATE,
@@ -1684,17 +1683,23 @@ impl<P: Pty> TerminalPane<P> {
         self.view.widget.set_extra_menu(Some(&menu));
     }
 
-    pub(crate) async fn history_search_step(
+    pub(crate) async fn history_search_budget_step(
         &self,
-        mut search: HistorySearch,
-    ) -> Result<(HistorySearch, HistorySearchProgress), String> {
+        mut search: jterm_engine::history_search::BudgetedHistorySearch,
+    ) -> Result<
+        (
+            jterm_engine::history_search::BudgetedHistorySearch,
+            jterm_engine::history_search::BudgetedHistorySearchProgress,
+        ),
+        String,
+    > {
         match &self.backend {
             Backend::Host { terminal, .. } => {
                 let progress = terminal.inspect(|terminal| search.step(terminal))?;
                 Ok((search, progress))
             }
             #[cfg(target_os = "linux")]
-            Backend::Runtime(owner) => owner.history_search_step(search).await,
+            Backend::Runtime(owner) => owner.history_search_budget_step(search).await,
         }
     }
 
