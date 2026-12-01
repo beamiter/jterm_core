@@ -1,0 +1,59 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-UNI-003",
+  "execution_id": "JTC-UNI-003.frost.explicit-inrow-growth.L0.da5bc3f2",
+  "level": "L0",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "4989defc389d0f64bfac797bb4acc556abd52bd6",
+    "frontend": "frost",
+    "frontend_commit": "da5bc3f2a255e08113ba9b58a734c99dd5a5bd1a",
+    "lock_sha256": "10df415b3e061936d74d74cd452e44c9ea16a358d28cb983f0b44281dfe7180f",
+    "harness_sha256": "cefe3cf961604d883910970f544d406c535a94a6cdd5ebc913524dab10f78ea7",
+    "binary_sha256": "34fa09b91840ef2d35185a2337b29d08fe34e2f1e7b9d0886e00d60d04ceff1f"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Component and actual PTY",
+    "renderer": "Terminal model and selection",
+    "font": "None",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "Optional in-row1-to2 growth and selection clipboard proof. Edge relocation, contraction, IRM and occupied neighbors retain typed placement proposals.",
+    "feature": "native-grapheme-stable",
+    "runtime_profiles": [
+      "in-row-growth-v1",
+      "stable-width-v1",
+      "unset"
+    ],
+    "binary_profile": "Locked exact-source debug build",
+    "clipboard": "Credit is profile-local and selected-head-bound. Global external, OSC and export policies remain strict."
+  },
+  "inputs": {
+    "fixtures": [
+      "combining e+acute",
+      "plane+VS16",
+      "plane+VS16 beside prewritten Q"
+    ],
+    "partitions": [
+      "whole",
+      "scalar",
+      "byte"
+    ],
+    "expected_cpr_growth": "ESC[3;7R ESC[5;8R ESC[7;8R ESC[9;1R",
+    "expected_cpr_controls": "ESC[3;7R ESC[5;7R ESC[7;8R ESC[9;1R"
+  },
+  "command": "Replay exact archived commands and native harness with recorded build-selection-receipt.json.",
+  "expected": "Whole/scalar/byte feeds preserve original copy bytes and literal CPR, occupied neighbor stays intact, profile cannot switch after admission, RIS creates a fresh scope and selection credit requires exact certified source.",
+  "actual": "Nine feature model/real-PTY tests, eight selection-provenance tests, one startup validator and default compiled check passed.",
+  "artifacts": [
+    {
+      "path": "evidence/frost-inrow-growth-4989-native-proof-2026-12-02.tar.gz",
+      "sha256": "f2b6ba4e2e1a24fdc6133a0aa2f3decb3baaad2c11040991a6fe60d0f09d3e11"
+    }
+  ]
+}

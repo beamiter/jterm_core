@@ -1,0 +1,59 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-UNI-003",
+  "execution_id": "JTC-UNI-003.frost.explicit-inrow-growth.L2.da5bc3f2",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "4989defc389d0f64bfac797bb4acc556abd52bd6",
+    "frontend": "frost",
+    "frontend_commit": "da5bc3f2a255e08113ba9b58a734c99dd5a5bd1a",
+    "lock_sha256": "10df415b3e061936d74d74cd452e44c9ea16a358d28cb983f0b44281dfe7180f",
+    "harness_sha256": "370a57917fa3c062b91cdc390c1ab52d0df4c5e0890141c9ed5a440982dfa503",
+    "binary_sha256": "34fa09b91840ef2d35185a2337b29d08fe34e2f1e7b9d0886e00d60d04ceff1f"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private native X11 Xvfb",
+    "renderer": "Iced WGPU OpenGL software",
+    "font": "Product default fallback,24px",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "Optional in-row1-to2 growth and selection clipboard proof. Edge relocation, contraction, IRM and occupied neighbors retain typed placement proposals.",
+    "feature": "native-grapheme-stable",
+    "runtime_profiles": [
+      "in-row-growth-v1",
+      "stable-width-v1",
+      "unset"
+    ],
+    "binary_profile": "Locked exact-source debug build",
+    "clipboard": "Credit is profile-local and selected-head-bound. Global external, OSC and export policies remain strict."
+  },
+  "inputs": {
+    "fixtures": [
+      "combining e+acute",
+      "plane+VS16",
+      "plane+VS16 beside prewritten Q"
+    ],
+    "partitions": [
+      "whole",
+      "scalar",
+      "byte"
+    ],
+    "expected_cpr_growth": "ESC[3;7R ESC[5;8R ESC[7;8R ESC[9;1R",
+    "expected_cpr_controls": "ESC[3;7R ESC[5;7R ESC[7;8R ESC[9;1R"
+  },
+  "command": "Replay exact archived commands and native harness with recorded build-selection-receipt.json.",
+  "expected": "The explicit growth profile grows a valid plane presentation head into two cells, preserves exact selected UTF8 and answers literal CPR. Stable and unset controls keep original one-cell behavior. An occupied neighbor survives in every partition.",
+  "actual": "Growth, stable and unset same-binary native matrices each passed nine exact clipboard checks, span checks and three four-query CPR sequences. The failed first growth build retained the sentinel for the VS16 selection in all three feeds and was preserved.",
+  "artifacts": [
+    {
+      "path": "evidence/frost-inrow-growth-4989-native-proof-2026-12-02.tar.gz",
+      "sha256": "f2b6ba4e2e1a24fdc6133a0aa2f3decb3baaad2c11040991a6fe60d0f09d3e11"
+    }
+  ]
+}

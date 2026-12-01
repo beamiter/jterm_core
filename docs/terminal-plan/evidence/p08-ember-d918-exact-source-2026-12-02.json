@@ -1,0 +1,41 @@
+{
+  "source": "5a2a8b189d2eb491341c1f29cd616932ebd4ef31",
+  "core_revision": "d918dcbea416f2df6d2c2c153a5d089ec0396039",
+  "production_and_harness_graphs": {
+    "ember-d918-metadata.json": {
+      "jterm_core": "git+https://github.com/beamiter/jterm_core.git?rev=d918dcbea416f2df6d2c2c153a5d089ec0396039#d918dcbea416f2df6d2c2c153a5d089ec0396039",
+      "jterm_engine": "git+https://github.com/beamiter/jterm_core.git?rev=d918dcbea416f2df6d2c2c153a5d089ec0396039#d918dcbea416f2df6d2c2c153a5d089ec0396039",
+      "jterm_protocol": "git+https://github.com/beamiter/jterm_core.git?rev=d918dcbea416f2df6d2c2c153a5d089ec0396039#d918dcbea416f2df6d2c2c153a5d089ec0396039",
+      "jterm_remote_client": "git+https://github.com/beamiter/jterm_core.git?rev=d918dcbea416f2df6d2c2c153a5d089ec0396039#d918dcbea416f2df6d2c2c153a5d089ec0396039",
+      "jterm_runtime": "git+https://github.com/beamiter/jterm_core.git?rev=d918dcbea416f2df6d2c2c153a5d089ec0396039#d918dcbea416f2df6d2c2c153a5d089ec0396039"
+    },
+    "ember-d918-font-harness-metadata.json": {
+      "jterm_core": "git+https://github.com/beamiter/jterm_core.git?rev=d918dcbea416f2df6d2c2c153a5d089ec0396039#d918dcbea416f2df6d2c2c153a5d089ec0396039",
+      "jterm_engine": "git+https://github.com/beamiter/jterm_core.git?rev=d918dcbea416f2df6d2c2c153a5d089ec0396039#d918dcbea416f2df6d2c2c153a5d089ec0396039",
+      "jterm_protocol": "git+https://github.com/beamiter/jterm_core.git?rev=d918dcbea416f2df6d2c2c153a5d089ec0396039#d918dcbea416f2df6d2c2c153a5d089ec0396039",
+      "jterm_remote_client": "git+https://github.com/beamiter/jterm_core.git?rev=d918dcbea416f2df6d2c2c153a5d089ec0396039#d918dcbea416f2df6d2c2c153a5d089ec0396039",
+      "jterm_runtime": "git+https://github.com/beamiter/jterm_core.git?rev=d918dcbea416f2df6d2c2c153a5d089ec0396039#d918dcbea416f2df6d2c2c153a5d089ec0396039"
+    }
+  },
+  "bundle": {
+    "passed": true,
+    "files": 35,
+    "bundle": "withdrawal-resume-v1",
+    "public_companion_base": "9aa569540091524d637a7115b64c587b9177a55b",
+    "public_core_base": "c4bcdb73b27e21deaf4d7d4a608384e20e8963d7",
+    "bundle_manifest_sha256": "71e309244aee6609c519d21b2698e9b4ba78108d3bb3882ae61b7fcc1bb59902",
+    "frontend_core_revision": "d918dcbea416f2df6d2c2c153a5d089ec0396039"
+  },
+  "packaged_core": {
+    "published_core_commit": "d918dcbea416f2df6d2c2c153a5d089ec0396039",
+    "published_core_tree": "c94798eb3f383533562ce6216b7d22362626cdf5",
+    "archive_sha256": "d889bab0f00f4f21718f8d8b94aa6e5b8a6412cae9d8fcab214ba9b092929269",
+    "archive_members": 751,
+    "archive_files": 689,
+    "omitted_paths": 668,
+    "scope": "Cargo files, README.md, src/, runtime/, scripts/, tests/, assets/ and crates/ (including the independent engine) from the exact pinned Git commit. Other repository files are excluded.",
+    "verification": "Every exported blob hash and executable bit was checked against the exact pinned Git tree. Archive timestamps and owner IDs are normalized. The generator exports Git objects, not working-tree files.",
+    "publication_boundary": "The published_core_* keys identify the Cargo-pinned release commit/tree. This local exporter does not verify remote availability or perform application builds.",
+    "source_nar_verification": "No NAR hash is asserted. This subset archive is not a complete Git export; its SHA-256 is not a recursive NAR hash."
+  }
+}

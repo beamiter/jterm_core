@@ -174,3 +174,23 @@ all three graphs at that exact revision and the bundle check
 passed. Its optimized candidate jobs preserve the earlier `0ba`
 package witnesses.
 [Exact next Aether source and dependency checks](evidence/p08-aether-d918-exact-source-graphs-2026-12-02.json)
+
+The next core `d918dcbe` also passed all 1,159 independent engine
+unit, integration and doc tests with Rust 1.86, zero failures and
+zero ignores. Ember `5a2a8b18` resolved the same exact revision in
+locked offline Cargo, including its font harness. Its exported
+source package verified all 689 core files and its host bundle
+check passed.
+[Exact engine test log](evidence/p08-d918-core-engine-rust186-2026-12-02.log.gz)
+[Exact next Ember source and dependency checks](evidence/p08-ember-d918-exact-source-2026-12-02.json)
+
+## Precision candidate source freeze
+
+The next staged source set resolves all seven production Cargo graphs
+to `d918dcbe`. It contains the exact installed Anvil pointer fix,
+Frost's explicit in-row growth and selected-head clipboard policy,
+and the bounded Ember and Aether search changes. The manifest
+records the immutable source and lockfile identities for all five
+products. Native and package evidence applies to the exact sources
+named by each receipt.
+[Verified precision source manifest](family-candidate-precision-2026-12-02.json)

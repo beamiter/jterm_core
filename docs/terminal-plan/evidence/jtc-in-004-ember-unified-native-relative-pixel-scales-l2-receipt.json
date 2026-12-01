@@ -1,0 +1,43 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-004",
+  "execution_id": "JTC-IN-004.ember.42fff687.native-adjacent-pixels-four-scales",
+  "level": "L2",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "frontend": "ember",
+    "frontend_commit": "42fff687f102025bb709796578bdc30bed44d767",
+    "core_commit": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+    "lock_sha256": "bfbab45b4dab7513e32a3a6ce9ec08da7f09079260360b85ca204a2516a6d66f",
+    "harness_sha256": "ee79fd3a42fdd5381c5e87b1e6774fe6985757a9117dd6dadccd8d0c80bc178d",
+    "binary_sha256": "ea5a493cc3798804ac7342ab329eba32bd3f229f4b2e0f48511b9fb737270d84"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private Xvfb/Openbox 1800x1200x24",
+    "font": "JetBrainsMono Nerd Font Mono, 16 logical px",
+    "scale": "separate runs at 1.0, 1.25, 1.5, 1.75",
+    "renderer": "egui GPU terminal path with software Mesa"
+  },
+  "configuration": {
+    "scope": "Exact optimized default package. Startup scaling separately exercised in four fresh windows. Relative physical positions sampled inside three painted cells at each scale."
+  },
+  "inputs": {
+    "mode": "SGR 1000;1006;1016",
+    "physical_points": 112,
+    "adjacent_steps": 100,
+    "button_reports": 224
+  },
+  "command": "TEST_SCALE=<one archived scale> xvfb-run -a -s \"-screen 0 1800x1200x24\" taskset -c 16-17 /usr/bin/python3 -B run.py <installed-ember> <new-result-directory>",
+  "expected": "Native press and release agree at each physical point, and each one-pixel horizontal step advances the corresponding reported SGR coordinate by one.",
+  "actual": "All 112 native positions had matching press and release coordinates. All 100 adjacent steps advanced by one pixel, across four separately witnessed rendering scales. The physical color bounds and original wire are preserved.",
+  "artifacts": [
+    {
+      "path": "evidence/in004-ember-native-relative-pixel-scales-2026-12-02.tar.gz",
+      "sha256": "6d17ffd5121e8ccb7772e3a1b46bfac5e0326d91d36a4c528e1bacca4abf17c6"
+    }
+  ]
+}

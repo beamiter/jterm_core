@@ -2554,3 +2554,22 @@ reattached to the original remote pane and passed the fresh
 key to the same nested process. Both endpoints ran on the
 same physical host in separate namespaces.
 [Native nested remote PTY wires and reattachment](evidence/e2e003-gtk-remote-native-tmux-reattach-2026-12-02.tar.gz)
+
+## Frost explicit in-row growth and native selection
+
+Frost `da5bc3f2` activates the `4989defc` in-row growth API through
+an explicit startup profile. Whole, scalar and bytewise real PTY
+feeds covered combining text, the plane emoji variation and a
+prewritten adjacent Q. The native growth, stable-width and unset
+controls passed 27 exact clipboard and cell-span checks and 36
+literal cursor reports. Default scalar and stable-width controls
+kept their earlier positions.
+
+The first growth candidate placed the emoji correctly and refused
+its selected variation selector. The repair certifies the selector
+from the same admitted annotation head used to copy the selected
+text. Clipboard policy tests also passed for unsupported selectors,
+raw external strings and bidi controls. The native archive contains
+the failed run and the corrected controls.
+[Component and clipboard policy receipt](evidence/jtc-uni-003-frost-inrow-growth-l0-receipt.json)
+[Native growth and default controls](evidence/jtc-uni-003-frost-inrow-growth-l2-receipt.json)
