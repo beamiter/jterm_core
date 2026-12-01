@@ -309,6 +309,20 @@ impl PixelViewport {
     }
 }
 
+/// Invert GTK's forward 2D transform in double precision. Inverting the
+/// f32 matrix and casting the event point to f32 can move an exact native
+/// pixel just below its boundary before hit testing floors the coordinate.
+fn inverse_affine_point(
+    point: (f64, f64),
+    (xx, yx, xy, yy, x0, y0): (f64, f64, f64, f64, f64, f64),
+) -> Option<(f64, f64)> {
+    let inverse = gtk4::cairo::Matrix::new(xx, yx, xy, yy, x0, y0)
+        .try_invert()
+        .ok()?;
+    let local = inverse.transform_point(point.0, point.1);
+    (local.0.is_finite() && local.1.is_finite()).then_some(local)
+}
+
 #[cfg(test)]
 #[test]
 fn pointer_pixels_keep_fractional_offsets_and_clip_to_the_measured_grid() {
@@ -320,6 +334,66 @@ fn pointer_pixels_keep_fractional_offsets_and_clip_to_the_measured_grid() {
     for outside in [(-0.01, 0.0), (17.65, 4.0), (0.0, 34.0), (f64::NAN, 1.0)] {
         assert_eq!(viewport.position(outside), None);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn pointer_affine_preserves_recorded_integer_native_pixels() {
+    let forward = gtk4::graphene::Matrix::from_2d(1.0, 0.0, 0.0, 1.0, 341.0, 125.0);
+    let local = inverse_affine_point((378.0, 153.0), forward.to_2d().unwrap()).unwrap();
+    assert_eq!(local, (37.0, 28.0));
+    let viewport = PixelViewport::measure((826.0, 750.0), 1.0).unwrap();
+    assert_eq!(
+        viewport.position((local.0 - 6.0, local.1 - 6.0)),
+        Some((31, 22))
+    );
+}
+
+#[cfg(test)]
+#[test]
+fn pointer_affine_keeps_true_subpixel_offsets_below_boundaries() {
+    let forward = (1.0, 0.0, 0.0, 1.0, 341.0, 125.0);
+    let fraction = 1.0 / 1_048_576.0;
+    let local = inverse_affine_point((378.0 - fraction, 153.0 - fraction), forward).unwrap();
+    assert_eq!(local, (37.0 - fraction, 28.0 - fraction));
+    let viewport = PixelViewport::measure((826.0, 750.0), 1.0).unwrap();
+    assert_eq!(
+        viewport.position((local.0 - 6.0, local.1 - 6.0)),
+        Some((30, 21))
+    );
+}
+
+#[cfg(test)]
+#[test]
+fn pointer_affine_handles_fractional_scale_shear_and_rotation() {
+    let local =
+        inverse_affine_point((355.5, 143.5625), (1.5, 0.25, -0.5, 2.0, 341.0, 125.0)).unwrap();
+    assert!((local.0 - 12.25).abs() < 1e-12);
+    assert!((local.1 - 7.75).abs() < 1e-12);
+    assert_eq!(
+        inverse_affine_point((387.25, 23.5), (0.0, 1.0, -1.0, 0.0, 400.0, 0.0)),
+        Some((23.5, 12.75))
+    );
+}
+
+#[cfg(test)]
+#[test]
+fn pointer_affine_keeps_scaled_viewport_clipping() {
+    let viewport = PixelViewport::measure((100.0, 60.0), 1.5).unwrap();
+    let forward = (1.0, 0.0, 0.0, 1.0, 341.0, 125.0);
+    let inside = inverse_affine_point((440.999_999, 184.999_999), forward).unwrap();
+    assert_eq!(viewport.position(inside), Some((149, 89)));
+    for native in [(340.999_999, 130.0), (441.0, 130.0), (350.0, 185.0)] {
+        assert_eq!(
+            viewport.position(inverse_affine_point(native, forward).unwrap()),
+            None
+        );
+    }
+    assert_eq!(
+        inverse_affine_point((1.0, 2.0), (1.0, 0.0, 2.0, 0.0, 0.0, 0.0)),
+        None
+    );
+    assert_eq!(inverse_affine_point((f64::NAN, 2.0), forward), None);
 }
 
 struct Presentation {
@@ -1183,12 +1257,16 @@ impl TerminalView {
         }
         let (dx, dy) = native.surface_transform();
         // Match GTK event dispatch for client-side window decorations.
+        let native = native.dynamic_cast::<gtk4::Widget>().ok()?;
+        let point = (x - dx, y - dy);
+        if let Some(affine) = self.widget.compute_transform(&native)?.to_2d() {
+            return inverse_affine_point(point, affine);
+        }
+        // Keep GTK's projection semantics for non-affine 3D transforms.
         native
-            .dynamic_cast::<gtk4::Widget>()
-            .ok()?
             .compute_point(
                 &self.widget,
-                &gtk4::graphene::Point::new((x - dx) as f32, (y - dy) as f32),
+                &gtk4::graphene::Point::new(point.0 as f32, point.1 as f32),
             )
             .map(|point| (f64::from(point.x()), f64::from(point.y())))
     }
