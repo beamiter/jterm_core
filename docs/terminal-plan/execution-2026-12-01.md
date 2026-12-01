@@ -2174,3 +2174,31 @@ original UTF-8, CPR, exact blank-tail protection, idle and echo
 ownership, input fragmentation and reset. Edge placement and
 contraction retain a typed placement result at this stage.
 [Scope, patch and exact engine results](evidence/uni003-frost-in-row-growth-engine-2026-12-01.tar.gz)
+
+## Aether native clipboard authorization
+
+Exact Aether `98ee7b79` passed 43 native X11 controls using two
+foreground PTYs and the real clipboard settings. The write-only
+scope refused reads. The read-only scope returned exact UTF-8
+and CRLF bytes and refused writes. The test verified the 4 MiB
+wire ceiling and rejected invalid or oversized input without
+touching the private provider. Deferred GTK callbacks after
+focus loss, pane parking or revocation supplied no old
+clipboard data. These controls close JTC-RES-001 with the
+preceding GTK, Ember and Frost lifecycle evidence.
+[Real clipboard owner, authorization and wire receipts](evidence/res001-aether-native-separated-clipboard-authorization-2026-12-01.tar.gz)
+
+## Current archive search and remote Vim
+
+Aether `98ee7b79` repeated native A-to-B query replacement,
+copied the second result and fenced a pending old query at
+a real local-shell switch.
+[Aether current native search receipt](evidence/hist004-aether-98ee-native-search-replacement-2026-12-01.tar.gz)
+
+Anvil and Forge ran real Vim 9.2 over ordinary OpenSSH in
+separate namespaces. An explicit local primary-screen reset
+established the comparison. Each remote editor received and
+painted the native clipboard text and saved the exact UTF-8
+prefix with its original file suffix. Both namespaces ran on
+the same physical host.
+[Remote Vim procedure and exact saved bytes](evidence/e2e003-gtk-remote-native-vim9-receipts-2026-12-01.tar.gz)
