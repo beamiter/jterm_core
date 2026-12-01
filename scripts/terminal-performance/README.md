@@ -469,3 +469,8 @@ selecting paced fractions. Flood reports publish atomically and retain the
 producer's monotonic start and finish. When the producer and observer clock
 identities match, the trial records how many measured foreground keys were
 fully observed inside the active producer interval.
+
+For a calibration against one release, add `--variants candidate --rate 0`.
+The matrix records the controller and active child identities during execution.
+A trial's timing overlap distinguishes foreground samples observed during the
+producer interval from samples observed after its output ended.

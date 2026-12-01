@@ -260,7 +260,7 @@ def matrix(args):
             raise ValueError('matrix inputs require successful immutable production build receipts')
     image = subprocess.check_output(['docker', 'image', 'inspect', args.image, '--format', '{{.Id}}'], text=True).strip()
     identity = {'app': args.app, 'probe': args.probe, 'rounds': args.rounds, 'round_offset': args.round_offset, 'samples': args.samples,
-                'workloads': args.workloads, 'rate': args.rate, 'seconds': args.seconds, 'font': args.font,
+                'workloads': args.workloads, 'variants': args.variants, 'rate': args.rate, 'seconds': args.seconds, 'font': args.font,
                 'image': image, 'builds': builds, 'script_sha256': digest(Path(__file__))}
     manifest = args.output / 'matrix.json'
     record = {'schema': 'jterm-gtk-native-matrix/v1', 'inputs': identity, 'trials': []}
@@ -268,11 +268,18 @@ def matrix(args):
         record = json.loads(manifest.read_text())
         if record['inputs'] != identity:
             raise ValueError('resume inputs differ from this matrix')
+    identify = runpy.run_path(str(PERFORMANCE / 'terminal-baseline.py'))['process_identity']
+    record['operator'] = identify(os.getpid())
+    record['operator']['command'] = sys.argv
+    record['status'] = 'running'
+    save(manifest, record)
     complete = {row['id'] for row in record['trials'] if row['status'] == 'passed' and row['exit_code'] == 0}
     workloads = args.workloads if args.probe == 'flood' else ['none']
     for round_number in range(args.round_offset, args.round_offset + args.rounds):
         for workload in workloads:
             for variant in (['baseline', 'candidate'] if round_number % 2 == 0 else ['candidate', 'baseline']):
+                if variant not in args.variants:
+                    continue
                 identifier = f'{round_number:02d}-{workload}-{variant}'
                 if identifier in complete:
                     continue
@@ -295,14 +302,19 @@ def matrix(args):
                            '--output', str(directory), '--samples', str(args.samples), '--workload', workload,
                            '--rate', str(args.rate), '--seconds', str(args.seconds), '--font', args.font]
                 with (args.output / f'{identifier}-attempt-{attempts}.log').open('w') as log:
-                    result = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT)
+                    with subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT) as process:
+                        record['active'] = {'id': identifier, 'attempt': attempts, 'directory': str(directory),
+                                            'child': identify(process.pid), 'command': command}
+                        save(manifest, record)
+                        exit_code = process.wait()
                 row = json.loads((directory / 'trial.json').read_text()) if (directory / 'trial.json').exists() else {'status': 'failed'}
                 record['trials'].append({'id': identifier, 'attempt': attempts, 'directory': str(directory),
-                                         'status': row['status'], 'exit_code': result.returncode})
+                                         'status': row['status'], 'exit_code': exit_code})
+                record.pop('active', None)
                 save(manifest, record)
                 print(identifier, row['status'], flush=True)
     passed = {row['id'] for row in record['trials'] if row['status'] == 'passed' and row['exit_code'] == 0}
-    expected = args.rounds * len(workloads) * 2
+    expected = args.rounds * len(workloads) * len(args.variants)
     record['status'] = 'complete' if len(passed) == expected else 'partial'
     save(manifest, record)
     return int(len(passed) != expected)
@@ -324,6 +336,7 @@ def main():
     runner.add_argument('--round-offset', type=int, default=0, help='continue alternating order from an earlier series')
     runner.add_argument('--samples', type=int, default=200)
     runner.add_argument('--workloads', nargs='+', choices=['ascii', 'sgr', 'unicode'], default=['ascii', 'sgr', 'unicode'])
+    runner.add_argument('--variants', nargs='+', choices=['baseline', 'candidate'], default=['baseline', 'candidate'])
     runner.add_argument('--rate', type=int, default=1024 * 1024)
     runner.add_argument('--seconds', type=float, default=15)
     runner.add_argument('--font', default='DejaVu Sans Mono 12')
@@ -350,6 +363,8 @@ def main():
     args = parser.parse_args()
     if args.command == 'matrix' and (not 1 <= args.rounds <= 100 or args.round_offset < 0 or not 1 <= args.samples <= 10000 or args.rate < 0 or not 0 < args.seconds <= 86400):
         parser.error('invalid rounds, samples, rate or duration')
+    if args.command == 'matrix' and len(set(args.variants)) != len(args.variants):
+        parser.error('each variant can be requested once')
     if args.command != 'dsr-witness' and args.probe == 'dsr' and args.samples < 20:
         parser.error('DSR experiments require at least 20 samples')
     if args.command == 'trial' and args.probe == 'flood' and args.workload == 'none':
