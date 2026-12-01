@@ -2310,3 +2310,20 @@ and final retirement removed the last application-owned PTY
 master descriptors.
 [Exact Ember wires and lifecycle records](evidence/res006-ember-native-pressure-and-100-pty-lifecycles-2026-12-02.tar.gz)
 [Exact default Frost wires and lifecycle records](evidence/res006-frost-native-pressure-and-100-pty-lifecycles-2026-12-02.tar.gz)
+
+## GTK native pressure and PTY retirement
+
+Anvil `17a9b325` and Forge `6922c128` searched a 6,001-row
+archive while its foreground PTY kept producing output and
+answering status queries. Each independent second PTY received
+one exact 2,048-byte bracketed clipboard record. Both products
+then completed 100 native creates and natural retirements.
+The two master descriptors belonging to the original PTY
+returned after every round and reached zero after its final
+exit. At a saturated archive's advancing retention boundary,
+the native Find cursor reported that its saved source had
+changed. These runs, the Ember, Frost and Aether lifecycle
+evidence, and the shared budget and soak controls close
+JTC-RES-006. GTK mixed-row conceal timing remains tracked
+under the rendering work.
+[Native wires, process incarnations, descriptors and controls](evidence/res006-gtk-continuous-native-pressure-and-100-pty-lifecycles-2026-12-02.tar.gz)
