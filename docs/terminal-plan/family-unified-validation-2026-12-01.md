@@ -49,3 +49,11 @@ own optimized builds, installed native tests and package receipts.
 Public release, wider desktop and physical measurement scopes, and
 Frost's sealed replay controls remain open. The native and package
 results are specific to the archived environments.
+
+The sealed Frost color and title replay outputs are byte-identical
+between pre-integration `eb70e1d4` and candidate `039cccf7`. Both
+fail the sealed expectations. The first mismatch comes from new
+frame Debug fields. A later mismatch comes from the image observer's
+primary-screen filter while the fixture is in the alternate screen.
+The sealed fixture bytes are unchanged.
+[Read-only replay audit](evidence/p08-frost-sealed-replay-readonly-audit-2026-12-01.json)

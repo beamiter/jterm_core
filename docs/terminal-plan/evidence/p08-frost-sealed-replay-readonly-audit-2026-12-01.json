@@ -1,0 +1,111 @@
+{
+  "scope": "Independent read-only audit of candidate039cccf and historical eb70 replay blockers. No code/fixture/worktree edits or builds.",
+  "streams": {
+    "color": {
+      "paths": {
+        "expected": "/home/ubuntu/projects/frost/tests/fixtures/color_golden/frost-color-original.jsonl.zst",
+        "baseline": "/tmp/frost-color-replay-1640545-1796136523814247254/actual.jsonl.zst",
+        "candidate": "/tmp/frost-color-replay-1771436-1796137376017037335/actual.jsonl.zst"
+      },
+      "sha256": {
+        "expected": "7952986f56d95e465cd110d849cb731e2e43bd7217faab521fdf1f177f530a62",
+        "baseline": "4a4cb6b7d93ee2629d41e520744ca07f05bd4c0b890c32928859d98fc21dbfd7",
+        "candidate": "4a4cb6b7d93ee2629d41e520744ca07f05bd4c0b890c32928859d98fc21dbfd7"
+      },
+      "baseline_candidate_compressed_bytes_equal": true,
+      "record2_expected_kitty": {
+        "access_order": [
+          41
+        ],
+        "assembler": "Assembler { caps: Caps { max_encoded_bytes: 67108864, max_decoded_bytes: 67108864, max_dimension: 16384, max_control_bytes: 16384, max_pending_bytes: 67108864 }, in_flight: {42: Pending { format: Rgba8, declared: Some((1, 1)), display: true, id: Some(42), number: None, placement: None, quiet: 0, encoded: [65, 81, 73, 68] }}, anonymous: None, current: Some(Id(42)), pending_bytes: 4 }",
+        "chunked_target": "Some(ResponseTarget { image_id: Some(42), image_number: None, placement_id: None, quiet: 0, quiet_specified: false })",
+        "images": "[(41, KittyImage { generation: 1, format: Rgba8, width: 1, height: 1, data: [1, 2, 3, 4] })]",
+        "next_generation": 2,
+        "pending_placements": "[(42, PlacementRequest { placement_id: None, col: 3, row: 0, buffer_row: 8, cols: 1, rows: 1, src_x: 0, src_y: 0, src_width: None, src_height: None, z: 0 })]",
+        "placements": "[KittyPlacement { image_id: 41, placement_id: None, col: 3, row: 0, buffer_row: 8, cols: 1, rows: 1, src_x: 0, src_y: 0, src_width: None, src_height: None, z_index: 0 }]",
+        "responses": [],
+        "total_bytes_processed": 4,
+        "total_decoded": 1,
+        "total_image_memory": 4
+      },
+      "record2_actual_kitty": {
+        "access_order": [],
+        "assembler": "Assembler { caps: Caps { max_encoded_bytes: 67108864, max_decoded_bytes: 67108864, max_dimension: 16384, max_control_bytes: 16384, max_pending_bytes: 67108864 }, in_flight: {42: Pending { format: Rgba8, declared: Some((1, 1)), display: true, id: Some(42), number: None, placement: None, quiet: 0, encoded: [65, 81, 73, 68] }}, anonymous: None, current: Some(Id(42)), pending_bytes: 4 }",
+        "chunked_target": "Some(ResponseTarget { image_id: Some(42), image_number: None, placement_id: None, quiet: 0, quiet_specified: false })",
+        "images": "[]",
+        "next_generation": 2,
+        "pending_placements": "[(42, PlacementRequest { placement_id: None, col: 3, row: 0, buffer_row: 8, cols: 1, rows: 1, src_x: 0, src_y: 0, src_width: None, src_height: None, z: 0, alternate_rows: [RawRowId(28)] })]",
+        "placements": "[KittyPlacement { image_id: 41, placement_id: None, col: 3, row: 0, buffer_row: 8, cols: 1, rows: 1, src_x: 0, src_y: 0, src_width: None, src_height: None, z_index: 0, alternate_rows: [RawRowId(28)] }]",
+        "responses": [],
+        "total_bytes_processed": 4,
+        "total_decoded": 1,
+        "total_image_memory": 4
+      }
+    },
+    "title": {
+      "paths": {
+        "expected": "/home/ubuntu/projects/frost/tests/fixtures/title_golden/sealed-evidence/frost-title-original.jsonl.zst",
+        "baseline": "/tmp/frost-title-replay-1652034-1796136610742573455/actual.jsonl.zst",
+        "candidate": "/tmp/frost-title-replay-1771435-1796137376017037020/actual.jsonl.zst"
+      },
+      "sha256": {
+        "expected": "8dd591c50ade8546d6d438e1c08837ceaf59c2d2e9462bd9209e75987051887b",
+        "baseline": "092569d59d5f10a5eab1973f686229d41fd6774182d137231bd9649726060c13",
+        "candidate": "092569d59d5f10a5eab1973f686229d41fd6774182d137231bd9649726060c13"
+      },
+      "baseline_candidate_compressed_bytes_equal": true,
+      "record2_expected_kitty": {
+        "access_order": [
+          41
+        ],
+        "assembler": "Assembler { caps: Caps { max_encoded_bytes: 67108864, max_decoded_bytes: 67108864, max_dimension: 16384, max_control_bytes: 16384, max_pending_bytes: 67108864 }, in_flight: {42: Pending { format: Rgba8, declared: Some((1, 1)), display: true, id: Some(42), number: None, placement: None, quiet: 0, encoded: [65, 81, 73, 68] }}, anonymous: None, current: Some(Id(42)), pending_bytes: 4 }",
+        "chunked_target": "Some(ResponseTarget { image_id: Some(42), image_number: None, placement_id: None, quiet: 0, quiet_specified: false })",
+        "images": "[(41, KittyImage { generation: 1, format: Rgba8, width: 1, height: 1, data: [1, 2, 3, 4] })]",
+        "next_generation": 2,
+        "pending_placements": "[(42, PlacementRequest { placement_id: None, col: 3, row: 0, buffer_row: 8, cols: 1, rows: 1, src_x: 0, src_y: 0, src_width: None, src_height: None, z: 0 })]",
+        "placements": "[KittyPlacement { image_id: 41, placement_id: None, col: 3, row: 0, buffer_row: 8, cols: 1, rows: 1, src_x: 0, src_y: 0, src_width: None, src_height: None, z_index: 0 }]",
+        "responses": [],
+        "total_bytes_processed": 4,
+        "total_decoded": 1,
+        "total_image_memory": 4
+      },
+      "record2_actual_kitty": {
+        "access_order": [],
+        "assembler": "Assembler { caps: Caps { max_encoded_bytes: 67108864, max_decoded_bytes: 67108864, max_dimension: 16384, max_control_bytes: 16384, max_pending_bytes: 67108864 }, in_flight: {42: Pending { format: Rgba8, declared: Some((1, 1)), display: true, id: Some(42), number: None, placement: None, quiet: 0, encoded: [65, 81, 73, 68] }}, anonymous: None, current: Some(Id(42)), pending_bytes: 4 }",
+        "chunked_target": "Some(ResponseTarget { image_id: Some(42), image_number: None, placement_id: None, quiet: 0, quiet_specified: false })",
+        "images": "[]",
+        "next_generation": 2,
+        "pending_placements": "[(42, PlacementRequest { placement_id: None, col: 3, row: 0, buffer_row: 8, cols: 1, rows: 1, src_x: 0, src_y: 0, src_width: None, src_height: None, z: 0, alternate_rows: [RawRowId(28)] })]",
+        "placements": "[KittyPlacement { image_id: 41, placement_id: None, col: 3, row: 0, buffer_row: 8, cols: 1, rows: 1, src_x: 0, src_y: 0, src_width: None, src_height: None, z_index: 0, alternate_rows: [RawRowId(28)] }]",
+        "responses": [],
+        "total_bytes_processed": 4,
+        "total_decoded": 1,
+        "total_image_memory": 4
+      }
+    }
+  },
+  "functions": [
+    "src/terminal/replay_frame_debug.rs frame_lane at36",
+    "src/terminal/color_oracles.rs full_snapshot, retained_snapshot at244, seed at266",
+    "src/terminal/title_oracles.rs full_snapshot, retained_snapshot at243, seed at265",
+    "src/kitty_graphics.rs title_oracle_snapshot at1185"
+  ],
+  "first_record_difference": {
+    "record": "seed_0 (human record1)",
+    "lanes": [
+      "projected_viewport_cache",
+      "retained_rows",
+      "visible_cells_cache",
+      "retained_view"
+    ],
+    "new_debug_fields": [
+      "CellFrame cursor_blink:false",
+      "CellFrame reverse_video:false",
+      "VisibleRows wrap_margins:[Unknown,...]",
+      "VisibleRows history_wraps:[]",
+      "VisibleRows blocked_file_rows:[]"
+    ]
+  },
+  "smallest_credible_next_fix": "Test-only legacy-shaped structured observer projection for legacy frame/cache fields, plus independent exact checks of new rendering/anchor fields. Make Kitty image/access-order observation screen-domain aware and preserve all old images; assert no duplicate image id when projecting old id-only domain. Keep sealed expected bytes unchanged and preserve image pixels, placement geometry and output effects.",
+  "caution": "Identical baseline/candidate actual compressed bytes establish no replay-observed change in this candidate. They do not prove current output matches sealed original, and do not permit dropping new nondefault semantics or alternate row anchors without separate invariants."
+}
