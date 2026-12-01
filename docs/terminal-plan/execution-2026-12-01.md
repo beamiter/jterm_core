@@ -2531,3 +2531,19 @@ its independent component gates. Exact installed native
 selection remains the release gate.
 [Shared engine results](evidence/uni003-frost-retraction-shared-engine-msrv-2026-12-02.log.gz)
 [Actual Frost adapter and component checks](evidence/uni003-frost-retraction-owner-adapter-2026-12-02.tar.gz)
+
+## Released Frost native grapheme contraction
+
+Frost `3e4d72cf` exposes the optional
+`in-row-retraction-v1` profile. Whole, scalar and bytewise
+native PTY input restored the same occupied tail and copied
+the original VS15 bytes. Alternate-screen and committed
+scroll tests retained the prior wide row and fenced its old
+continuation. Native last-column and penultimate-column
+controls preserved the complete prior wide grapheme and
+cursor position. The earlier growth profile reproduced nine
+exact checks and the default build reproduced the previous
+nine scalar results. Both packages reproduced and passed
+installation and rollback. This closes JTC-UNI-003 and the
+30 Appendix A cases.
+[Exact native frames, raw copy bytes, edge controls and packages](evidence/uni003-frost-native-retraction-exact-release-2026-12-02.tar.gz)
