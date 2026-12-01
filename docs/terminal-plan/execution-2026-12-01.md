@@ -1785,3 +1785,54 @@ its leased backing allocation through clearing and offscreen
 retirement until the final painted slice dropped. Aether's encoded
 Channel bytes are a separate copy domain.
 [Typed shared runtime and native GTK backing proof](evidence/hosted-retained-image-ownership-2026-12-01.tar.gz)
+
+## Native history search replacement and source isolation
+
+Anvil `ff962a18` and Forge `5a712644` each passed seven X11 controls
+with 50,000 foreground PTY rows. The first search was visibly pending
+when the user replaced its query. The second match stayed selected
+and copied its exact bytes. Clearing the archive retired the saved
+cursor and preserved the frozen selection. A new query saw the
+empty archive. After the old shell reseeded its archive, its unique
+marker matched only in that shell. The switch used the native modal
+close gesture before opening a tab with an independent PTY.
+[GTK foreground corpus and native receipts](evidence/hist004-gtk-native-pending-search-2026-12-01.tar.gz)
+
+Aether `934f8b42` started both queries in one WebKit turn against
+1,000 foreground PTY rows. It selected and copied
+`AETHER-BETA-RECENT`. Another pending search was fenced by a real
+local-shell switch. The new shell returned no match. Both GTK
+frontends and Aether showed the 128-byte query admission limit.
+The total scan budget remains open under JTC-HIST-004.
+[Aether native search, clipboard and build pin](evidence/hist004-aether-native-pending-search-2026-12-01.tar.gz)
+
+## Frost stable-width grapheme candidate
+
+Frost `3b9e19f5` with core `2e2a3faf` passed nine native X11
+clipboard, CPR and geometry vectors with the
+`native-grapheme-stable` build feature and
+`FROST_NATIVE_GRAPHEME_PROFILE=stable-width-v1` at runtime. With
+the same executable and the variable unset, all nine controls
+matched the previous scalar results. Ordinary UTF-8 copied.
+A non-emoji ZWJ and an incomplete emoji joiner both preserved the
+clipboard and displayed a native refusal.
+
+A second installer tree reproduced the candidate SHA-256
+`246a2061e4930ef47ccdb2a94214f1a2a4f12710ad77441967ec088756bdaa5e`.
+Upgrade and rollback preserved the private configuration and
+state digests. Width-changing placement, resize and reset remain
+open.
+[Exact native matrix, installation and rollback](evidence/jtc-uni-002-frost-opt-in-stable-grapheme-l2-receipt.json)
+
+## Ordinary Aether PTY metadata isolation
+
+Exact Aether `934f8b42` received title, CWD, command and success
+records from an ordinary shell's actual foreground process.
+The native command-block view stayed unavailable and a subprocess
+reported the same actual directory before and after. A new genuine
+jsh PTY entered the permitted directory and displayed its own
+captured output and exit 0. Its card identified the provenance as
+PTY-reported and had no entry from the previous shell. Private
+authenticated task identity and approval replay remain open under
+JTC-RES-007.
+[Aether native metadata and positive shell control](evidence/res007-aether-native-metadata-isolation-2026-12-01.tar.gz)

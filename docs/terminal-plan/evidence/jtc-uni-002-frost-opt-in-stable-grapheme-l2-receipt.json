@@ -1,0 +1,234 @@
+{
+  "case_id": "JTC-UNI-002",
+  "level": "L2",
+  "status": "observed",
+  "scope": "Frost stable-width feature with explicit runtime opt-in",
+  "candidate_build": {
+    "binaries": {
+      "frost": {
+        "build_path": "/home/ubuntu/projects/frost/target/release/frost",
+        "path": "/tmp/jterm-frost-p06-optin-release-20261201/optin-policy-build/binaries/frost",
+        "sha256": "b1b4fc2c7d4c8763fc1f45317a59f0cd0a21acc10c2a56325750f13881eec7a5"
+      }
+    },
+    "build_environment": {},
+    "build_environment_id": null,
+    "cargo": "cargo 1.97.1 (c980f4866 2026-06-30)",
+    "command": [
+      "cargo",
+      "build",
+      "--release",
+      "--message-format=json-render-diagnostics",
+      "--locked",
+      "--offline",
+      "--features",
+      "native-grapheme-stable",
+      "--bin",
+      "frost"
+    ],
+    "core_packages": {
+      "jterm_core": {
+        "features": [
+          "session-parity-tests",
+          "terminal-session-actor"
+        ],
+        "source": "git+https://github.com/beamiter/jterm_core.git?rev=2e2a3fafec4e8667fefe5b40ac697cac8d8f50b3#2e2a3fafec4e8667fefe5b40ac697cac8d8f50b3",
+        "version": "0.2.0"
+      },
+      "jterm_engine": {
+        "features": [],
+        "source": "git+https://github.com/beamiter/jterm_core.git?rev=2e2a3fafec4e8667fefe5b40ac697cac8d8f50b3#2e2a3fafec4e8667fefe5b40ac697cac8d8f50b3",
+        "version": "0.1.0"
+      },
+      "jterm_protocol": {
+        "features": [
+          "engine-projection"
+        ],
+        "source": "git+https://github.com/beamiter/jterm_core.git?rev=2e2a3fafec4e8667fefe5b40ac697cac8d8f50b3#2e2a3fafec4e8667fefe5b40ac697cac8d8f50b3",
+        "version": "0.1.0"
+      },
+      "jterm_remote_client": {
+        "features": [],
+        "source": "git+https://github.com/beamiter/jterm_core.git?rev=2e2a3fafec4e8667fefe5b40ac697cac8d8f50b3#2e2a3fafec4e8667fefe5b40ac697cac8d8f50b3",
+        "version": "0.1.0"
+      },
+      "jterm_runtime": {
+        "features": [
+          "session-actor"
+        ],
+        "source": "git+https://github.com/beamiter/jterm_core.git?rev=2e2a3fafec4e8667fefe5b40ac697cac8d8f50b3#2e2a3fafec4e8667fefe5b40ac697cac8d8f50b3",
+        "version": "0.1.0"
+      }
+    },
+    "core_revision": "2e2a3fafec4e8667fefe5b40ac697cac8d8f50b3",
+    "exit_code": 0,
+    "inputs_sha256": {
+      "Cargo.lock": "57c03f26105326b22aefbab55a0483ce7ef9a2e8336e1c25c45cbb9eaf783818",
+      "Cargo.toml": "fd1d0325080fde49975608129ae713100b96c8e054511e2f557cf3e5754de448"
+    },
+    "project": "frost",
+    "resolved_features": [
+      "native-grapheme-stable"
+    ],
+    "rustc": [
+      "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+      "binary: rustc",
+      "commit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452",
+      "commit-date: 2026-07-14",
+      "host: x86_64-unknown-linux-gnu",
+      "release: 1.97.1",
+      "LLVM version: 22.1.6"
+    ],
+    "schema": "jterm-family-production-build/v1",
+    "scope": "immutable frontend source, exact Git dependencies and locked Cargo build",
+    "source_input_files": 1049,
+    "source_inputs_sha256": "a9e0fa5dc8d1bc3473ad111927d7f5a0d232efca4b6e3e3249723ff97cc793d0",
+    "source_revision": "3b9e19f5124abf75a40a9ab08544af96d9e593da",
+    "source_tree": "5fc6c13515517c1210f1745310fe04cd1c2af239",
+    "status": "passed",
+    "target": "x86_64-unknown-linux-gnu"
+  },
+  "native_evidence": {
+    "file": "p06-frost-stable-grapheme-native-2026-12-01.tar.gz",
+    "sha256": "c55b4f5c6e46315e702d6d921ef8d5822844eb314156f6f4bcc57245438f5545",
+    "exact_clipboard_cpr_geometry": 9,
+    "same_binary_scalar_controls": 9,
+    "ordinary_utf8_positive": 1,
+    "disallowed_joiner_denials_with_native_notice": 2
+  },
+  "install_and_rollback": {
+    "schema": "jterm-p08-native-install-rollback/v1",
+    "app": "frost",
+    "baseline_build_receipt": "/tmp/jterm-frost-image-release-20261201/build/receipt.json",
+    "candidate_build_receipt": "/tmp/jterm-frost-p06-optin-release-20261201/optin-policy-build/receipt.json",
+    "transactions": [
+      {
+        "command": [
+          "bash",
+          "/tmp/jterm-frost-image-release-20261201/build/source/scripts/install.sh",
+          "--binary",
+          "/tmp/jterm-frost-image-release-20261201/build/binaries/frost"
+        ],
+        "log": "baseline-install.log",
+        "log_sha256": "8b76f048dc7591b916173e1c2cb8868ee9e9c5aa3ef3ed262631dc0f678f61a1",
+        "stage": "baseline",
+        "installed_binary_sha256": "d854b5cd5cc050e9ed9c88ff0731a7ad42f92f6d6b64de1c35f8fc4d9cf96096",
+        "config_sha256": "63df00d960c435b14d0b664b56239e159b5ea72c5b9f76e7a810962c8f9e5b7b",
+        "state_sha256": "3cd5e249e1a3bac0127f06bb637e11651d9cd62589c46dffa94049272854ddb6"
+      },
+      {
+        "command": [
+          "bash",
+          "/tmp/jterm-frost-p06-optin-release-20261201/optin-policy-build/source/scripts/install.sh",
+          "--binary",
+          "/tmp/jterm-frost-p06-optin-release-20261201/optin-policy-build/binaries/frost"
+        ],
+        "log": "candidate-install.log",
+        "log_sha256": "59315a77caa4e5e0a032154aa3c0e281f5d919f2ef09a940c95020cca5b0a2e7",
+        "stage": "candidate",
+        "installed_binary_sha256": "b1b4fc2c7d4c8763fc1f45317a59f0cd0a21acc10c2a56325750f13881eec7a5",
+        "config_sha256": "63df00d960c435b14d0b664b56239e159b5ea72c5b9f76e7a810962c8f9e5b7b",
+        "state_sha256": "3cd5e249e1a3bac0127f06bb637e11651d9cd62589c46dffa94049272854ddb6"
+      },
+      {
+        "command": [
+          "bash",
+          "/tmp/jterm-frost-image-release-20261201/build/source/scripts/install.sh",
+          "--binary",
+          "/tmp/jterm-frost-image-release-20261201/build/binaries/frost"
+        ],
+        "log": "rollback-install.log",
+        "log_sha256": "575685e283417aaadfb64eb111c58bd93e33800e26579cb2c612df59043b3a62",
+        "stage": "rollback",
+        "installed_binary_sha256": "d854b5cd5cc050e9ed9c88ff0731a7ad42f92f6d6b64de1c35f8fc4d9cf96096",
+        "config_sha256": "63df00d960c435b14d0b664b56239e159b5ea72c5b9f76e7a810962c8f9e5b7b",
+        "state_sha256": "3cd5e249e1a3bac0127f06bb637e11651d9cd62589c46dffa94049272854ddb6"
+      }
+    ],
+    "packages": [
+      {
+        "command": [
+          "bash",
+          "/tmp/jterm-frost-image-release-20261201/build/source/scripts/install.sh",
+          "--prefix",
+          "/usr",
+          "--binary",
+          "/tmp/jterm-frost-image-release-20261201/build/binaries/frost",
+          "--no-config"
+        ],
+        "log": "baseline-stage.log",
+        "log_sha256": "bd13531250d152a0c84ba69bcab3991edaed28cb7c996f3b5c3e275f6940f452",
+        "label": "baseline",
+        "archive": "/tmp/jterm-p08-ember-frost-evidence/frost-p06-policy-3b9e19f-candidate-verified/frost-baseline-x86_64-linux.tar.gz",
+        "sha256": "2c285893c9876185ab5852ecba3526f592dadd6a7da9f66764b316673d138db6",
+        "files": 12
+      },
+      {
+        "command": [
+          "bash",
+          "/tmp/jterm-frost-p06-optin-release-20261201/optin-policy-build/source/scripts/install.sh",
+          "--prefix",
+          "/usr",
+          "--binary",
+          "/tmp/jterm-frost-p06-optin-release-20261201/optin-policy-build/binaries/frost",
+          "--no-config"
+        ],
+        "log": "candidate-stage.log",
+        "log_sha256": "ea8f9418949953bd31c5ea95799c34af157f2c1f6f6ed9d3dc47a7c75e687789",
+        "label": "candidate",
+        "archive": "/tmp/jterm-p08-ember-frost-evidence/frost-p06-policy-3b9e19f-candidate-verified/frost-candidate-x86_64-linux.tar.gz",
+        "sha256": "246a2061e4930ef47ccdb2a94214f1a2a4f12710ad77441967ec088756bdaa5e",
+        "files": 12
+      }
+    ],
+    "scope": "real immutable binaries installed baseline to candidate to baseline in private HOME with complete desktop resources; custom config and state preserved; portable staged /usr packages verified against exact binary bytes"
+  },
+  "independent_package_reproduction": {
+    "scope": "Two independent installer staging runs, normalized portable /usr archives compared byte-for-byte; not an independent compiler reproducibility claim",
+    "app": "frost",
+    "packages": [
+      {
+        "stage": "baseline",
+        "original_archive": "/tmp/jterm-p08-ember-frost-evidence/frost-p06-policy-3b9e19f-candidate-verified/frost-baseline-x86_64-linux.tar.gz",
+        "reproduced_same_tree_archive": "/tmp/jterm-p08-ember-frost-evidence/frost-p06-policy-3b9e19f-candidate-verified/baseline-reproduced.tar.gz",
+        "independent_installer_archive": "/tmp/jterm-p08-ember-frost-evidence/frost-p06-policy-3b9e19f-candidate-verified/baseline-independent.tar.gz",
+        "sha256": "2c285893c9876185ab5852ecba3526f592dadd6a7da9f66764b316673d138db6",
+        "member_count": 12,
+        "exact_binary_sha256": "d854b5cd5cc050e9ed9c88ff0731a7ad42f92f6d6b64de1c35f8fc4d9cf96096",
+        "command": [
+          "bash",
+          "/tmp/jterm-frost-image-release-20261201/build/source/scripts/install.sh",
+          "--prefix",
+          "/usr",
+          "--binary",
+          "/tmp/jterm-frost-image-release-20261201/build/binaries/frost",
+          "--no-config"
+        ],
+        "log": "/tmp/jterm-p08-ember-frost-evidence/frost-p06-policy-3b9e19f-candidate-verified/baseline-independent-stage.log",
+        "log_sha256": "308508b32d868492054f12b48171d40972660bc5f62cf6c6e2255a165503301d",
+        "status": "passed"
+      },
+      {
+        "stage": "candidate",
+        "original_archive": "/tmp/jterm-p08-ember-frost-evidence/frost-p06-policy-3b9e19f-candidate-verified/frost-candidate-x86_64-linux.tar.gz",
+        "reproduced_same_tree_archive": "/tmp/jterm-p08-ember-frost-evidence/frost-p06-policy-3b9e19f-candidate-verified/candidate-reproduced.tar.gz",
+        "independent_installer_archive": "/tmp/jterm-p08-ember-frost-evidence/frost-p06-policy-3b9e19f-candidate-verified/candidate-independent.tar.gz",
+        "sha256": "246a2061e4930ef47ccdb2a94214f1a2a4f12710ad77441967ec088756bdaa5e",
+        "member_count": 12,
+        "exact_binary_sha256": "b1b4fc2c7d4c8763fc1f45317a59f0cd0a21acc10c2a56325750f13881eec7a5",
+        "command": [
+          "bash",
+          "/tmp/jterm-frost-p06-optin-release-20261201/optin-policy-build/source/scripts/install.sh",
+          "--prefix",
+          "/usr",
+          "--binary",
+          "/tmp/jterm-frost-p06-optin-release-20261201/optin-policy-build/binaries/frost",
+          "--no-config"
+        ],
+        "log": "/tmp/jterm-p08-ember-frost-evidence/frost-p06-policy-3b9e19f-candidate-verified/candidate-independent-stage.log",
+        "log_sha256": "15a175c6796d64b54298cccf398f44bb76da7556c99b307a0126cde21edf123d",
+        "status": "passed"
+      }
+    ]
+  }
+}
