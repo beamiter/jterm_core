@@ -53,6 +53,10 @@ pub use render::{
     Vim9RenderPopup, Vim9RenderRect, Vim9RenderRun, Vim9RenderStyle, Vim9RenderWindow,
 };
 
+#[path = "vim9_compatibility.rs"]
+mod compatibility;
+pub use compatibility::{Vim9CompatibilityReason, Vim9RenderDiagnostics};
+
 #[path = "vim9_render_watch.rs"]
 mod render_watch;
 pub use render_watch::{Vim9RenderCancel, Vim9RenderUpdate, Vim9RenderWaitError, Vim9RenderWatch};
@@ -523,6 +527,7 @@ struct Shared {
     // frame on a mode change without invalidating the ordered wire baseline.
     render_baseline: Option<Arc<Vim9RenderFrame>>,
     render_revision: u64,
+    render_diagnostics: Vim9RenderDiagnostics,
     render_resync: bool,
     render_publisher: render_watch::Publisher,
 }
@@ -654,6 +659,7 @@ impl Vim9Session {
             pending_palette: HashMap::new(),
             render_baseline: None,
             render_revision: 0,
+            render_diagnostics: Vim9RenderDiagnostics::default(),
             render_resync: false,
             render_publisher: render_watch::Publisher::default(),
         }));
@@ -717,6 +723,12 @@ impl Vim9Session {
     /// reads and JSON decoding run on the worker rather than the render path.
     pub fn snapshot(&self) -> Vim9Snapshot {
         self.0.shared.lock().snapshot.clone()
+    }
+
+    /// Content-free lifetime counters for accepted native/compatibility paint
+    /// and recovery, scoped to this real Vim bridge connection.
+    pub fn render_diagnostics(&self) -> Vim9RenderDiagnostics {
+        self.0.shared.lock().render_diagnostics.clone()
     }
 
     /// Cheap access for a frame-rate native paint loop; does not clone the
@@ -1032,6 +1044,9 @@ fn connection(
                 let resync = std::mem::take(&mut shared.lock().render_resync);
                 if resync {
                     stream.write_all(b"{\"action\":\"render_resync\",\"id\":0}\n")?;
+                    let mut state = shared.lock();
+                    state.render_diagnostics.recovery_requests =
+                        state.render_diagnostics.recovery_requests.saturating_add(1);
                 }
                 // A fixed budget prevents a producer from starving state reads.
                 for request in requests.try_iter().take(8) {
@@ -1207,11 +1222,19 @@ fn apply_event(value: Value, shared: &Mutex<Shared>) -> io::Result<()> {
             shared.snapshot = snapshot;
         }
         Some("render") => {
-            let frame: Vim9RenderFrame = serde_json::from_value(value).map_err(io::Error::other)?;
+            let frame: Vim9RenderFrame = serde_json::from_value(value)
+                .inspect_err(|_| {
+                    shared.render_diagnostics.invalid_frames =
+                        shared.render_diagnostics.invalid_frames.saturating_add(1);
+                })
+                .map_err(io::Error::other)?;
             if !frame.valid() {
+                shared.render_diagnostics.invalid_frames =
+                    shared.render_diagnostics.invalid_frames.saturating_add(1);
                 return Err(invalid("Invalid native Vim buffer paint frame"));
             }
             if frame.revision > shared.render_revision {
+                shared.render_diagnostics.observe(&frame);
                 shared.render_revision = frame.revision;
                 let frame = Arc::new(frame);
                 shared.render_baseline = Some(frame.clone());
@@ -1235,6 +1258,7 @@ fn apply_event(value: Value, shared: &Mutex<Shared>) -> io::Result<()> {
                         .and_then(|previous| delta.apply(previous))
                 });
             if let Some(frame) = frame {
+                shared.render_diagnostics.observe(&frame);
                 shared.render_revision = frame.revision;
                 let frame = Arc::new(frame);
                 shared.render_baseline = Some(frame.clone());
@@ -1250,6 +1274,8 @@ fn apply_event(value: Value, shared: &Mutex<Shared>) -> io::Result<()> {
                 shared.render_baseline = None;
                 shared.snapshot.render = None;
                 shared.render_resync = true;
+                shared.render_diagnostics.rejected_deltas =
+                    shared.render_diagnostics.rejected_deltas.saturating_add(1);
             }
         }
         Some("render_disabled") => {
@@ -1538,6 +1564,7 @@ mod tests {
             ]),
             render_baseline: None,
             render_revision: 0,
+            render_diagnostics: Vim9RenderDiagnostics::default(),
             render_resync: false,
             render_publisher: render_watch::Publisher::default(),
         });
@@ -1680,6 +1707,7 @@ mod tests {
             pending_palette: HashMap::new(),
             render_baseline: None,
             render_revision: 0,
+            render_diagnostics: Vim9RenderDiagnostics::default(),
             render_resync: false,
             render_publisher: render_watch::Publisher::default(),
         });
@@ -1743,6 +1771,7 @@ mod tests {
             pending_palette: HashMap::new(),
             render_baseline: None,
             render_revision: 0,
+            render_diagnostics: Vim9RenderDiagnostics::default(),
             render_resync: false,
             render_publisher: render_watch::Publisher::default(),
         });
@@ -1802,6 +1831,8 @@ mod tests {
         apply_event(recovered.clone(), &shared).unwrap();
         let restored = shared.lock().snapshot.render.clone().unwrap();
         assert!(!shared.lock().render_resync);
+        assert_eq!(shared.lock().render_diagnostics.native_frames, 3);
+        assert_eq!(shared.lock().render_diagnostics.rejected_deltas, 1);
         apply_event(delta, &shared).unwrap();
         apply_event(full, &shared).unwrap();
         assert!(Arc::ptr_eq(
@@ -1847,6 +1878,8 @@ mod tests {
         let recovery: Value = serde_json::from_str(&wire).unwrap();
         assert_eq!(recovery["action"], "render_resync");
         assert_eq!(recovery["id"], 0);
+        wait_for(|| editor.render_diagnostics().recovery_requests == 1);
+        assert_eq!(editor.render_diagnostics().rejected_deltas, 1);
         assert!(editor.snapshot().connected);
         assert!(editor.render_snapshot().is_none());
         let mut recovered = full;
@@ -1881,6 +1914,7 @@ mod tests {
             pending_palette: HashMap::new(),
             render_baseline: None,
             render_revision: 0,
+            render_diagnostics: Vim9RenderDiagnostics::default(),
             render_resync: false,
             render_publisher: render_watch::Publisher::default(),
         });
@@ -2100,6 +2134,7 @@ mod tests {
             pending_palette: HashMap::new(),
             render_baseline: None,
             render_revision: 0,
+            render_diagnostics: Vim9RenderDiagnostics::default(),
             render_resync: false,
             render_publisher: render_watch::Publisher::default(),
         });
@@ -2220,6 +2255,7 @@ mod tests {
             pending_palette: HashMap::new(),
             render_baseline: None,
             render_revision: 0,
+            render_diagnostics: Vim9RenderDiagnostics::default(),
             render_resync: false,
             render_publisher: render_watch::Publisher::default(),
         });
@@ -2243,6 +2279,7 @@ mod tests {
             pending_palette: HashMap::new(),
             render_baseline: None,
             render_revision: 0,
+            render_diagnostics: Vim9RenderDiagnostics::default(),
             render_resync: false,
             render_publisher: render_watch::Publisher::default(),
         });
@@ -2599,6 +2636,34 @@ mod tests {
         let first_frame = editor.render_snapshot().unwrap();
         assert!(first_frame.supported, "{}", first_frame.fallback_reason);
         assert!(first_frame.runs.iter().any(|run| run.text == "one"));
+        assert!(editor.render_diagnostics().native_frames > 0);
+        // A real display-option fallback must be observable without retaining
+        // file contents, and resume native paint in the same Vim process.
+        master.write_all(b":set conceallevel=1\r").unwrap();
+        wait_for(|| {
+            editor.render_snapshot().is_some_and(|frame| {
+                !frame.supported && frame.fallback_reason.contains("display option")
+            })
+        });
+        let compatibility = editor.render_diagnostics();
+        assert!(compatibility.compatibility_frames > 0);
+        assert!(compatibility.compatibility_reasons[&Vim9CompatibilityReason::DisplayOption] > 0);
+        assert!(!serde_json::to_string(&compatibility)
+            .unwrap()
+            .contains("native.txt"));
+        assert!(child.0.try_wait().unwrap().is_none());
+        master.write_all(b":set conceallevel=0\r").unwrap();
+        wait_for(|| {
+            editor
+                .render_snapshot()
+                .is_some_and(|frame| frame.supported)
+        });
+        assert_eq!(editor.render_snapshot().unwrap().buffer, first_frame.buffer);
+        println!(
+            "VIM9_RENDER_DIAGNOSTICS={}",
+            serde_json::to_string(&editor.render_diagnostics()).unwrap()
+        );
+
         let id = editor
             .send(Vim9Command::Open {
                 path: second.to_str().unwrap().into(),
