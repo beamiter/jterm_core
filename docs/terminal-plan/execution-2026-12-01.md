@@ -609,6 +609,15 @@ remain in the archive, and the strict E08 resource census is unchanged.
 
 Archive SHA-256 `c3447c4985371dee4cef664523aca458cf4eaa2709bf6af0dc88a731785248e1`. [All ten runs and exact source identities](evidence/e07-production-ten-trials-2026-12-01.tar.gz)
 
+Ten additional Anvil processes measured seven corpora using a byte-exact
+16-byte OSC 4 palette edit and a DSR acknowledgement. All 70 palette
+edits visibly changed at least 3,960 reference pixels and produced both
+shaping and glyph-paint calls. Median HarfBuzz calls ranged from 81 for
+ASCII, Chinese and combining text to 2,019 for ZWJ sequences and flags.
+The counters observe the whole process on a private X11 software display.
+
+Archive SHA-256 `f8e5da62d2d9a13ed4b74706a6d526c5c61de16dde15d21907c6c6f48e115657`. [Palette-only inputs, counters and process receipts](evidence/e07-pure-palette-ten-trials-2026-12-01.tar.gz)
+
 ## Native Wayland paste under backpressure
 
 Exact Anvil and Forge each passed keyboard and toolbar Paste against a

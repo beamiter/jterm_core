@@ -506,6 +506,13 @@ loss of the production identity fails the run. A symbol that records no
 calls is marked as an unobserved entry. Pango's private cache counts and GPU submission or
 physical presentation require separate measurements.
 
+Run `gtk-e07-palette-control.py measure` with the same arguments in a new output
+directory to measure pure palette changes. Each corpus is preloaded using the
+indexed color. The measured write updates only OSC 4 index 200 and adds a DSR
+for acknowledgement. The driver checks the real window pixels, unchanged PTY
+geometry and counter identities. Its reference background strip makes the color
+change observable alongside intrinsic color emoji.
+
 ## Matched native GTK trials
 
 `gtk-native-experiments.py` opens the real Anvil or Forge executable from each
