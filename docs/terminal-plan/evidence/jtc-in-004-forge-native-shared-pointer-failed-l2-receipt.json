@@ -1,0 +1,82 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-004",
+  "level": "L2",
+  "profile": "Hosted",
+  "execution_id": "JTC-IN-004.forge.common-0ba.failed.native-pointer.82f6dbbba576",
+  "catalog_status": "planned",
+  "execution_status": "failed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+    "frontend": "forge",
+    "frontend_commit": "82f6dbbba5764e8768b722dfafbca46879daffdb",
+    "lock_sha256": "d18c9274fe63ce70b59aae91ac970aa8df7b5069d51e4586d71c7cd4405cdcbc",
+    "harness_sha256": "cf66dcedf944d6a2ac3951d9eec47acfcfc9279fbae2767936bcbec12c08c2be",
+    "binary_sha256": "f725898f3c74c99389a2a7756741840b2b38145948d97b3771f174e828c1f198"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private X11 Xvfb1600x1200x24",
+    "font": "Application defaults. Literal RGB cell marks determine native targets; actual font zoom is measured.",
+    "scale": "Default1x display. Real window resize measured through foreground PTY winsize.",
+    "renderer": "GTK Cairo software renderer",
+    "runtime_image": "sha256:5a0731099b1511f04f1e49fe18ab38f9181dce52d44b12b57ba9aa8750dbcc92"
+  },
+  "configuration": {
+    "scope": "Two absolute SGR pixel-coordinate failures, before and after real resize, measured against independent inverse native GTK provider geometry.",
+    "profile_limit": "Control-wheel belongs to the native host font controller; the legacy product wheel path is compiled out. No native legacy-modified-wheel claim."
+  },
+  "inputs": {
+    "checks": [
+      {
+        "name": "SGR pixel absolute origin from native viewport and inset contract",
+        "wire_start": 125,
+        "wire_end": 148,
+        "expected_hex": "1b5b3c303b33323b32334d1b5b3c303b33323b32336d7a",
+        "actual_hex": "1b5b3c303b33323b32324d1b5b3c303b33323b32326d7a"
+      },
+      {
+        "name": "Pixel wheel and click after real window resize",
+        "wire_start": 184,
+        "wire_end": 219,
+        "expected_hex": "1b5b3c36343b33323b32334d1b5b3c303b33323b32334d1b5b3c303b33323b32336d7a",
+        "actual_hex": "1b5b3c36343b33323b32324d1b5b3c303b33323b32324d1b5b3c303b33323b32326d7a"
+      }
+    ],
+    "native_geometry": [
+      {
+        "size": [
+          50,
+          116,
+          812,
+          750
+        ],
+        "tty": "/dev/pts/0",
+        "pid": 196
+      },
+      {
+        "size": [
+          40,
+          91,
+          637,
+          600
+        ],
+        "tty": "/dev/pts/0",
+        "pid": 196
+      }
+    ],
+    "clipboard_hex": "41e4b8ad42",
+    "observer": "passive GTK/GDK API observer; actual driver, C source, shared library and full raw provider log archived"
+  },
+  "command": "docker run <recorded private runtime image/mounts> xvfb-run -a -s \"-ac -noreset -screen 0 1600x1200x24 -nolisten tcp\" dbus-run-session -- /usr/bin/python3 -B scripts/run.py forge <private output> --layout-observer",
+  "expected": "Raw native pointer minus the inverse text-buffer origin yields the exact SGR pixel coordinates. Integer raw event Y must not lose one pixel through f32 widget transforms.",
+  "actual": "Both original and resized pointer/wheel controls encode pixel Y22 while inverse GTK geometry and integer raw event predictY23. Raw forward point is slightly below the integer boundary, then floors one low.",
+  "artifacts": [
+    {
+      "path": "evidence/gtk-native-pointer-common-0ba-pass-and-pixel-failure-2026-12-02.tar.gz",
+      "sha256": "65d9d755d1978b16fcf39dc8f52dfc80b23ca53c0f9d41261657ce9319f53455"
+    }
+  ],
+  "reason": "f32 GtkWidget.compute_point precision crosses an exact pixel boundary before floor-based buffer conversion. The failure is preserved without rounding the expected value to the received output."
+}

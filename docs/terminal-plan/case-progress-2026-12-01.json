@@ -353,8 +353,8 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "The exact shared engine passed 19 L0 mouse wire and generation tests. GTK Wayland pointer selection/copy and Aether drag recovery over Channel and polling were observed earlier. Native Ember X11 baseline 6d94e2ab reported the last motion cell for both edges in 8 of 8 queued input trials. Candidate 649722fc reported the true press and release cells with their respective modifiers in 8 of 8 trials and passed 31 mouse tests and the 31-check X11 tmux journey. Frost c485bc15 passed 42 mouse unit and integration checks including same-grid DPI and stale callback tests, plus the 31-check native X11 GL tmux journey. Corrected exact Anvil 2fe68c76 and Forge 6b6b6770 passed 11 and 8 full VTE oracle wheel tests respectively, including four literal modifier vectors each. One native display test per binary remains ignored. The default Anvil host build passed.",
-      "remaining": "Complete native reporting, modifiers, wide-cell hit tests and stale geometry cases across consumers and display backends.",
+      "observed": "The exact shared engine passed 19 L0 mouse wire and generation tests. GTK Wayland pointer selection/copy and Aether drag recovery over Channel and polling were observed earlier. Native Ember X11 baseline 6d94e2ab reported the last motion cell for both edges in 8 of 8 queued input trials. Candidate 649722fc reported the true press and release cells with their respective modifiers in 8 of 8 trials and passed 31 mouse tests and the 31-check X11 tmux journey. Frost c485bc15 passed 42 mouse unit and integration checks including same-grid DPI and stale callback tests, plus the 31-check native X11 GL tmux journey. Corrected exact Anvil 2fe68c76 and Forge 6b6b6770 passed 11 and 8 full VTE oracle wheel tests respectively, including four literal modifier vectors each. One native display test per binary remains ignored. The default Anvil host build passed. Exact installed Anvil 207c54c9 and Forge 82f6dbbb each passed fifteen native shared-PTY controls, including modified buttons, wide tail, drag, stale release after mode change and resize, and exact Shift selection/copy. Control-wheel is reserved for host font zoom in this profile. Two absolute pixel tests failed in each product. The passive GTK observer confirmed the f32 forward transform crosses the integer boundary before floor conversion, making Y one low.",
+      "remaining": "Repair shared GTK absolute pixel rounding and retest at native scale and after resize. Complete the remaining platform and legacy route scopes.",
       "receipts": [
         "evidence/jtc-in-004-engine-mouse-conformance-l0-receipt.json",
         "evidence/jtc-in-004-ember-native-baseline-l2-receipt.json",
@@ -362,7 +362,11 @@
         "evidence/jtc-in-004-frost-mouse-callback-l2-receipt.json",
         "evidence/jtc-in-004-gtk-legacy-wheel-modifiers-l0-receipt.json",
         "evidence/jtc-in-004-anvil-wheel-modifier-oracle-l0-receipt.json",
-        "evidence/jtc-in-004-forge-wheel-modifier-oracle-l0-receipt.json"
+        "evidence/jtc-in-004-forge-wheel-modifier-oracle-l0-receipt.json",
+        "evidence/jtc-in-004-anvil-native-shared-pointer-passed-l2-receipt.json",
+        "evidence/jtc-in-004-anvil-native-shared-pointer-failed-l2-receipt.json",
+        "evidence/jtc-in-004-forge-native-shared-pointer-passed-l2-receipt.json",
+        "evidence/jtc-in-004-forge-native-shared-pointer-failed-l2-receipt.json"
       ]
     },
     {

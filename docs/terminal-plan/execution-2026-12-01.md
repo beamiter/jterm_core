@@ -2425,3 +2425,23 @@ Eight focused tests passed. The full actual streams and earlier
 failure iterations are archived.
 [Alternate ownership receipt](evidence/jtc-vt-005-frost-sealed-alternate-ownership-l0-receipt.json)
 [RIS synchronization receipt](evidence/jtc-vt-007-frost-sealed-ris-sync-l0-receipt.json)
+
+## JTC-IN-004 Installed shared GTK native pointers
+
+Each exact installed unified Anvil and Forge passed fifteen
+actual native controls. Both emitted exact modifier bits, reported
+wide-tail hits, retired stale releases across encoding changes
+and resize, and let Shift copy the UTF-8 selection without PTY
+input. Ordinary wheel reports passed. Control-wheel changed host
+font geometry and emitted no PTY bytes.
+
+A separate passive GTK observer proved two absolute pixel
+failures per product before and after resize. Raw native input at
+an integer coordinate transformed to a float just below the
+boundary. The existing floor conversion then encoded Y one
+pixel low. The relative geometry checks still passed. Raw
+event and inverse-origin witnesses remain separately archived.
+[Anvil native pass](evidence/jtc-in-004-anvil-native-shared-pointer-passed-l2-receipt.json)
+[Anvil pixel failure](evidence/jtc-in-004-anvil-native-shared-pointer-failed-l2-receipt.json)
+[Forge native pass](evidence/jtc-in-004-forge-native-shared-pointer-passed-l2-receipt.json)
+[Forge pixel failure](evidence/jtc-in-004-forge-native-shared-pointer-failed-l2-receipt.json)

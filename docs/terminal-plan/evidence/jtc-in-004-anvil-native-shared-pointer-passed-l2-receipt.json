@@ -1,0 +1,82 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-004",
+  "level": "L2",
+  "profile": "Hosted",
+  "execution_id": "JTC-IN-004.anvil.common-0ba.passed.native-pointer.207c54c998d4",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+    "frontend": "anvil",
+    "frontend_commit": "207c54c998d4823c6195f5071584849759ac531f",
+    "lock_sha256": "0ddab67754785339b89d9ebdfd78f524159d07636de5cc27d71b902a43e2bfad",
+    "harness_sha256": "3bfb9132da1baec38c38e981a86b79a6b63fa7b350ab92984773a66144609c7a",
+    "binary_sha256": "c3b7ed6a3c70fac714656a672982cf3729df96422da701184a0a72b56deeef15"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private X11 Xvfb1600x1200x24",
+    "font": "Application defaults. Literal RGB cell marks determine native targets; actual font zoom is measured.",
+    "scale": "Default1x display. Real window resize measured through foreground PTY winsize.",
+    "renderer": "GTK Cairo software renderer",
+    "runtime_image": "sha256:5a0731099b1511f04f1e49fe18ab38f9181dce52d44b12b57ba9aa8750dbcc92"
+  },
+  "configuration": {
+    "scope": "Fifteen supported shared-route native controls. Absolute pixel origin is excluded from this pass and separately failed with passive provider measurements.",
+    "profile_limit": "Control-wheel belongs to the native host font controller; the legacy product wheel path is compiled out. No native legacy-modified-wheel claim."
+  },
+  "inputs": {
+    "checks": [
+      "SGR ordinary cell press/release",
+      "SGR Ctrl+Alt cell press/release",
+      "Shared profile ordinary wheel up",
+      "Shared profile ordinary wheel down",
+      "SGR cell drag ordered press/motion/release",
+      "Wide-character trailing physical cell",
+      "Press before encoding-generation switch",
+      "Old-generation release retired after pixel negotiation",
+      "Pixel coordinate deltas equal physical8x9 displacement",
+      "Same-position pixel press before viewport generation change",
+      "Captured old-pixel release retired after real resize",
+      "Captured cell release clamps at window edge",
+      "Shift local wide selection and exact clipboard exclude application reports",
+      "Control wheel stays with native host",
+      "Control wheel restores native host font"
+    ],
+    "native_geometry": [
+      {
+        "size": [
+          50,
+          118,
+          826,
+          750
+        ],
+        "tty": "/dev/pts/0",
+        "pid": 154
+      },
+      {
+        "size": [
+          41,
+          92,
+          644,
+          615
+        ],
+        "tty": "/dev/pts/0",
+        "pid": 154
+      }
+    ],
+    "clipboard_hex": "41e4b8ad42",
+    "observer": "none"
+  },
+  "command": "docker run <recorded private runtime image/mounts> xvfb-run -a -s \"-ac -noreset -screen 0 1600x1200x24 -nolisten tcp\" dbus-run-session -- /usr/bin/python3 -B scripts/run.py anvil <private output>",
+  "expected": "Exact supported cell press/release, Ctrl+Alt button bits24, wheel64/65, ordered drag, wide-character tail hit, same-position pixel and8x9 physical deltas, stale mode/resize release fencing, clamped outside release, Shift A\u4e2dB copy with no app bytes and native font-wheel reservation.",
+  "actual": "All fifteen scoped controls passed on exact installed binaries. Clipboard contained41e4b8ad42 and the entire Shift gesture/copy emitted zero PTY bytes. Two absolute-origin comparisons are retained outside this pass.",
+  "artifacts": [
+    {
+      "path": "evidence/gtk-native-pointer-common-0ba-pass-and-pixel-failure-2026-12-02.tar.gz",
+      "sha256": "65d9d755d1978b16fcf39dc8f52dfc80b23ca53c0f9d41261657ce9319f53455"
+    }
+  ]
+}
