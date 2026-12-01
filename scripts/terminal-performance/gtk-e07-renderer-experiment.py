@@ -73,6 +73,19 @@ def font_configuration(text, font):
     return updated
 
 
+def optional_memory(pid, identity):
+    """Renderer counters stay independent from a non-atomic process census."""
+    if BASELINE['process_identity'](pid) != identity:
+        raise ValueError('production process identity changed')
+    try:
+        return dict(status='measured', **GTK['process_sample'](pid, identity))
+    except (OSError, RuntimeError, ValueError) as error:
+        if BASELINE['process_identity'](pid) != identity:
+            raise ValueError('production process identity changed') from error
+        return dict(status='unavailable', scope='identity-checked descendant RSS/PSS census',
+                    reason=f'{type(error).__name__}: {error}')
+
+
 def frame(corpus, ink, grid):
     index = list(CORPORA).index(corpus)
     red, green, blue = GTK['COLORS'][index % len(GTK['COLORS'])]
@@ -219,6 +232,7 @@ def measure(args):
         timing_scope='per-call process monotonic wall duration and same-thread CPU duration; nested stages are not additive',
         cache_scope='observed shaping work avoidance and glyph repaint; private Pango hit/miss counters unavailable',
         font_metadata_scope='family hashes from FreeType faces selected by interposed Cairo glyph painting; process-wide and bounded',
+        memory_scope='optional identity-checked descendant RSS/PSS; unstable samples are unavailable, never smaller-scope substitutes',
         font_artifacts=font_artifacts,
         dpi_scope='native DPI unchanged; separate existing Ember CPU-only scale trials retain their own scope',
         unavailable=['GPU submission', 'physical presentation', 'private Pango cache hit/miss and allocation ledger'],
@@ -270,7 +284,7 @@ def measure(args):
                     report['phases'].append(dict(corpus=corpus, operation=operation, ack=acknowledgment,
                         before=before, after=after, delta=difference(before, after),
                         window_damage=damage, private_root_damage=observer.last_root_activity,
-                        process=GTK['process_sample'](process.pid, identity)))
+                        process=optional_memory(process.pid, identity)))
                     GTK['save'](path, report)
             for point_size in [initial_point_size + 2, initial_point_size]:
                 before = counters(counter_file, process.pid)
@@ -295,10 +309,12 @@ def measure(args):
                     geometry_after=acknowledgment['grid'], geometry_changed=acknowledgment['grid'] != geometry_before,
                     ack=acknowledgment,
                     before=before, after=after, delta=difference(before, after),
-                    process=GTK['process_sample'](process.pid, identity)))
+                    process=optional_memory(process.pid, identity)))
                 GTK['save'](path, report)
             report['positive_shape'] = any(item['delta']['metrics']['harfbuzz_shape']['calls'] > 0 for item in report['phases'])
             report['positive_glyph_paint'] = any(item['delta']['metrics']['cairo_glyph_paint']['calls'] > 0 for item in report['phases'])
+            report['font_geometry_effects_observed'] = all(item['geometry_changed'] for item in report['phases']
+                                                          if item['operation'] == 'font_configuration_change')
             if not report['positive_shape'] or not report['positive_glyph_paint']:
                 raise ValueError('interposed production shape/paint positive control missing')
             generation += 1
@@ -316,6 +332,8 @@ def measure(args):
             report['counter_entry_status'] = {name: 'observed' if value['calls'] else 'entry_not_observed'
                                                for name, value in report['final_counters']['metrics'].items()}
             report['font_metadata_status'] = 'observed' if report['final_counters']['selected_font_family_hashes'] else 'unavailable'
+            report['optional_memory_samples'] = {status:sum(item['process']['status'] == status for item in report['phases'])
+                                                  for status in ['measured', 'unavailable']}
             if report['exit_code'] != 0 or not report['final_counters']['finalized']:
                 raise ValueError('production diagnostic process did not finalize normally')
             if GTK['digest'](args.binary) != args.binary_sha256:

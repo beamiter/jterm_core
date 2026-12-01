@@ -323,7 +323,7 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Ten observed E08 runtime rounds and a 30-minute soak covered capacity refusals, borrowed frames, idle wake callbacks and 1,000 create-close cycles. Exact current Anvil and Forge builds passed four calibrated 60-second native-window phases each, including hidden output, latest-frame recovery and graceful exit. An opt-in Anvil production probe observed individual shape and glyph paint calls with pinned primary and CJK fonts.",
+      "observed": "Ten observed E08 runtime rounds and a 30-minute soak covered capacity refusals, borrowed frames, idle wake callbacks and 1,000 create-close cycles. Exact current Anvil and Forge builds passed four calibrated 60-second native-window phases each, including hidden output, latest-frame recovery and graceful exit. An opt-in Anvil production probe observed individual shape and glyph paint calls with pinned primary and CJK fonts. Ten successful Anvil counter processes also recorded 300 shaping/paint phases, with 297 separately measured memory samples and three explicitly unavailable censuses.",
       "remaining": "Exercise changing-output and simultaneous search/paste pressure through all frontends. Complete GTK wake, graphics and retained cache allocation ledgers."
     },
     {

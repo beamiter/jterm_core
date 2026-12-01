@@ -547,8 +547,8 @@ the new scoped fixture records the bundled font bytes and actual resolution.
 
 All seven repeated same-text phases recorded zero observed shape and
 glyph-paint calls. Six of seven forced repaints issued actual Cairo
-glyph calls without a new observed HarfBuzz shape. Ink-only changes
-showed renewed shaping. The experiment archives separate whole-process
+glyph calls without a new observed HarfBuzz shape. Rewriting the same
+text with a changed foreground renewed shaping. The experiment archives separate whole-process
 call counts, durations and bounded font metadata. Private cache hit/miss,
 retained allocation, GPU and physical timings remain open.
 
@@ -591,3 +591,20 @@ difference. Hover/link metadata, selected bytes, exact build identities
 and existing region and copy oracle results are retained.
 
 Archive SHA-256 `18541004a3b459f78c8caac5235ba99468f5ba9702ddbd7ff80f81704a2cc46f`. [Native wide-edit vectors and evidence](evidence/uni004-wide-edit-2026-12-01/)
+
+## Repeated opt-in GTK glyph counters
+
+Ten observed-zero-exit Anvil processes produced 300 observations with
+the corrected font-only configuration edit. All 70 same-text requests
+produced no observed shaping or glyph paint. Of 70 forced repaints, 69
+issued real Cairo glyph calls without another observed HarfBuzz shape.
+Each of the 20 font changes changed the actual PTY geometry.
+
+The foreground variant clears and rewrites existing text. A pure
+palette update is a separate experiment. The optional descendant census
+covered 297 observations and explicitly marks three unstable samples
+unavailable. The driver still rejects loss or replacement of the
+production process identity. Earlier strict-census observer failures
+remain in the archive, and the strict E08 resource census is unchanged.
+
+Archive SHA-256 `c3447c4985371dee4cef664523aca458cf4eaa2709bf6af0dc88a731785248e1`. [All ten runs and exact source identities](evidence/e07-production-ten-trials-2026-12-01.tar.gz)

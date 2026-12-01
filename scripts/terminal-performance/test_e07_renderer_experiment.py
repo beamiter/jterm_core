@@ -16,6 +16,7 @@ import termios
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).with_name('gtk-e07-renderer-experiment.py')
@@ -69,6 +70,26 @@ class RendererCounterTests(unittest.TestCase):
         self.assertEqual(changed, original.replace('"Mono 12"', '"Mono 14"'))
         with self.assertRaisesRegex(ValueError, 'one explicit font'):
             MODULE['font_configuration']('window_width = 1450\n', 'Mono 14')
+
+    def test_optional_memory_churn_is_explicit_without_fabricated_values(self):
+        def churn(*args):
+            raise ValueError('descendant census changed')
+        with patch.dict(MODULE['GTK'], process_sample=churn), patch.dict(MODULE['BASELINE'], process_identity=lambda pid: {}):
+            value = MODULE['optional_memory'](123, {})
+        self.assertEqual(value['status'], 'unavailable')
+        self.assertIn('census changed', value['reason'])
+        self.assertNotIn('host', value)
+
+    def test_optional_memory_does_not_reclassify_replaced_production_process(self):
+        identities = iter(('original', 'replacement'))
+
+        def failed_sample(*args):
+            raise ProcessLookupError('the measured process exited')
+
+        with patch.dict(MODULE['GTK'], process_sample=failed_sample), \
+                patch.dict(MODULE['BASELINE'], process_identity=lambda pid: next(identities)):
+            with self.assertRaisesRegex(ValueError, 'production process identity changed'):
+                MODULE['optional_memory'](123, 'original')
 
     def test_witness_waits_for_matching_dsr_before_acknowledging_frame(self):
         master, slave = pty.openpty()

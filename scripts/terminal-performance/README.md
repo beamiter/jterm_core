@@ -500,8 +500,10 @@ the application.
 Keep the shim's results separate from normal release timing. The counter
 records interposed whole-process calls and distinguishes same-text
 suppression, actual glyph painting under forced repaint, ink changes
-and font-only changes. A symbol that records no calls is marked as an
-unobserved entry. Pango's private cache counts and GPU submission or
+and font-only changes. The alternate foreground fixture rewrites text.
+An unstable optional descendant census is recorded as unavailable while
+loss of the production identity fails the run. A symbol that records no
+calls is marked as an unobserved entry. Pango's private cache counts and GPU submission or
 physical presentation require separate measurements.
 
 ## Matched native GTK trials
