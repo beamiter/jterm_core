@@ -145,3 +145,21 @@ DCS and OSC workloads and chunk sizes. Raw samples and shared-host load
 observations remain available.
 
 Archive SHA-256 `8d4a8f667a4c5c72649448507ba02f53c22b7d66a73ac5de7c83118089f26bc7`. [Frost native wire and E01 raw evidence](evidence/frost-byte-stream-and-e01-2026-12-01.tar.gz)
+
+## Ten observed real-PTY resource rounds
+
+The real-PTY E08 series passed ten rounds with observed exit code 0. The
+separately archived interrupted round retains its unverified exit status.
+The ten completed rounds include 5,108 raw samples, 80 phase intervals of
+at least 60 seconds and 1,000 create-close cycles. The 64-request
+configuration records 32 active PTYs and 32 explicit capacity refusals.
+Closed states recovered the two-thread and four-FD baseline with zero
+retained history, frame or input charges. Each recorded idle interval
+had zero additional wake callbacks.
+
+Peak sampled probe RSS was 202,416,128 bytes and peak PSS was 199,664,640
+bytes. The experiment records the fixture-process sums in their own fields.
+The standalone 30-minute soak passed separately. Frontend and graphics
+resource coverage remains open.
+
+Archive SHA-256 `be4290995898bfe853a03697f99cfe1fe4f7e23bf1fc2573e541d33b6273e4b9`. [Combined E08 evidence](evidence/runtime-e08-ten-rounds-2026-12-01.tar.gz)

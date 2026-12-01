@@ -278,8 +278,8 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "E08 completed rounds cover real PTY capacity, borrowed frames, and repeated release. The supervised 30-minute soak passed.",
-      "remaining": "Finish the remaining formal rounds and additional frontend resource coverage."
+      "observed": "Ten fully observed E08 runtime rounds and a separate 30-minute soak passed. Recorded scopes cover capacity refusals, borrowed frames, idle wake callbacks and 1,000 create-close cycles.",
+      "remaining": "Complete the requested frontend smoke, renderer resource coverage and cache limits."
     },
     {
       "case_id": "JTC-RES-007",
