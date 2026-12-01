@@ -18,6 +18,11 @@ struct Host {
     history: RetainedHistory<ScrollbackLine>,
     rich: bool,
     events: Vec<&'static str>,
+    idle_columns: Vec<std::ops::Range<usize>>,
+    echo_columns: Vec<std::ops::Range<usize>>,
+    replies: Vec<Vec<u8>>,
+    change_during_idle: bool,
+    reset_during_idle: bool,
 }
 impl Host {
     fn new(rich: bool) -> Self {
@@ -43,6 +48,11 @@ impl Host {
             history: RetainedHistory::with_process_budget(4096, Arc::new(HistoryBudget::new(8192))),
             rich,
             events: vec![],
+            idle_columns: vec![],
+            echo_columns: vec![],
+            replies: vec![],
+            change_during_idle: false,
+            reset_during_idle: false,
         }
     }
     fn vertical(&mut self, m: VerticalMotion) {
@@ -82,10 +92,29 @@ impl NativeTerminalHost for Host {
                 self.events.push("wrap");
                 self.vertical(VerticalMotion::Wrap)
             }
-            NativeEffect::Graphic(GraphicStep::ObserveIdle { .. }) => self.events.push("idle"),
-            NativeEffect::Graphic(GraphicStep::Written { .. }) => self.events.push("write"),
+            NativeEffect::Graphic(GraphicStep::ObserveIdle { columns, .. }) => {
+                self.events.push("idle");
+                self.idle_columns.push(columns);
+                if self.reset_during_idle {
+                    self.reset_during_idle = false;
+                    self.vt = Self::new(self.rich).vt;
+                }
+                if self.change_during_idle {
+                    self.change_during_idle = false;
+                    self.vt.screen.grid.get_mut(0, 3).character = 'Z';
+                }
+            }
+            NativeEffect::Graphic(GraphicStep::Written { columns, .. }) => {
+                self.events.push("write");
+                self.echo_columns.push(columns);
+            }
             NativeEffect::Graphic(GraphicStep::Composed(_)) => self.events.push("compose"),
             NativeEffect::FrostState(FrostStateEffect::Vertical(m)) => self.vertical(m),
+            NativeEffect::Reset | NativeEffect::FrostState(FrostStateEffect::HardReset) => {
+                self.events.push("reset");
+                self.vt = Self::new(self.rich).vt;
+                self.history.clear();
+            }
             _ => {}
         }
     }
@@ -94,7 +123,17 @@ impl FrostCsiHost for Host {
     fn csi_state(&mut self) -> (&mut ScreenState, &mut ProtocolState) {
         (&mut self.vt.screen, &mut self.vt.protocol)
     }
-    fn csi_effect(&mut self, _: FrostCsiEffect<'_>) {}
+    fn csi_effect(&mut self, effect: FrostCsiEffect<'_>) {
+        match effect {
+            FrostCsiEffect::Reply(bytes)
+            | FrostCsiEffect::Local {
+                effect: jterm_engine::semantics::Effect::Reply(bytes),
+                ..
+            } => self.replies.push(bytes),
+            FrostCsiEffect::Graphic(step) => self.native_effect(NativeEffect::Graphic(step)),
+            _ => {}
+        }
+    }
     fn allow_alt_archive(&self) -> bool {
         false
     }
@@ -187,4 +226,358 @@ fn text_opt_in_archive_keeps_frost_legacy_blink_codec() {
         NativeRichRow::retained_cluster(&h.history[0], 0),
         Some("e\u{301}")
     );
+}
+
+#[test]
+fn stable_v1_width_changes_return_original_proposal_without_mutating_cells_or_callbacks() {
+    use jterm_engine::native_graphemes::{WidthChange, WriteOutcome};
+    for (head, selector, change) in [
+        ('✈', '\u{fe0f}', WidthChange::Grow),
+        ('⌚', '\u{fe0e}', WidthChange::Contract),
+    ] {
+        for track in [false, true] {
+            let mut h = Host::new(true);
+            let mut rich = NativeGraphemeInput::default();
+            let scope = NativeGraphemeInput::fresh_scope().unwrap();
+            assert!(matches!(
+                NativeTerminal::write_frost_grapheme(&mut h, &mut rich, scope, head, track)
+                    .unwrap(),
+                WriteOutcome::Scalar
+            ));
+            let before = h.vt.screen.grid[0].to_vec();
+            let cursor = (
+                h.vt.screen.cursor_row,
+                h.vt.screen.cursor_col,
+                h.vt.screen.pending_wrap,
+            );
+            let callbacks = h.events.clone();
+            let repeat = h.vt.screen.last_printed_char;
+            let WriteOutcome::NeedsPlacement(proposal) =
+                NativeTerminal::write_frost_grapheme(&mut h, &mut rich, scope, selector, track)
+                    .unwrap()
+            else {
+                panic!("stable-width-v1 must not activate width-changing placement")
+            };
+            assert_eq!(proposal.text(), format!("{head}{selector}"));
+            assert_eq!(proposal.width_change(), change);
+            assert_eq!(h.vt.screen.grid[0].to_vec(), before);
+            assert_eq!(
+                (
+                    h.vt.screen.cursor_row,
+                    h.vt.screen.cursor_col,
+                    h.vt.screen.pending_wrap
+                ),
+                cursor
+            );
+            assert_eq!(h.events, callbacks);
+            assert_eq!(h.vt.screen.last_printed_char, repeat);
+        }
+    }
+}
+
+#[test]
+fn stable_v1_fragmented_feed_reports_width_placement_gap_explicitly() {
+    for text in ["✈\u{fe0f}", "⌚\u{fe0e}"] {
+        for size in [text.len(), 3, 1] {
+            let mut h = Host::new(true);
+            let mut rich = NativeGraphemeInput::default();
+            let mut scope = NativeGraphemeInput::fresh_scope().unwrap();
+            let mut needed = 0;
+            for bytes in text.as_bytes().chunks(size) {
+                let report = NativeTerminal::feed_frost_graphemes(
+                    &mut h, bytes, None, &mut rich, &mut scope,
+                );
+                assert_eq!(report.unsupported, 0);
+                assert!(!report.scope_exhausted);
+                needed += report.needs_placement;
+            }
+            assert_eq!(
+                needed, 1,
+                "this is an explicit gap, not a completed rich write"
+            );
+            assert_eq!(NativeRichRow::live_cluster(&h.vt.screen.grid, 0, 0), None);
+            assert_eq!(h.events, ["idle", "write"]);
+        }
+    }
+}
+
+#[test]
+fn optional_frost_growth_uses_frost_wide_tail_and_full_echo_footprint() {
+    use jterm_engine::{
+        graphic_write::{GraphicProfile, GraphicWrite},
+        native_graphemes::WriteOutcome,
+    };
+    for track in [false, true] {
+        let mut h = Host::new(true);
+        let mut ordinary = Host::new(false);
+        for target in [&mut h, &mut ordinary] {
+            target.vt.screen.current_flags.set_protected(true);
+            target.vt.screen.grid.get_mut(0, 2).character = 'N';
+            target.vt.screen.grid.get_mut(0, 3).character = 'Z';
+        }
+        let mut input = NativeGraphemeInput::default();
+        let scope = NativeGraphemeInput::fresh_scope().unwrap();
+        assert!(matches!(
+            NativeTerminal::write_frost_grapheme_in_row_growth(
+                &mut h, &mut input, scope, '✈', track
+            )
+            .unwrap(),
+            jterm_engine::native_graphemes::WriteOutcome::Scalar
+        ));
+        assert!(matches!(
+            NativeTerminal::write_frost_grapheme_in_row_growth(
+                &mut h, &mut input, scope, '\u{fe0f}', track
+            )
+            .unwrap(),
+            WriteOutcome::Extended
+        ));
+        let mut write = GraphicWrite::new(
+            GraphicProfile::FrostLegacy,
+            &ordinary.vt.screen,
+            '✈',
+            true,
+            track,
+            |_| 2,
+        );
+        while let Some(effect) = write.step(&mut ordinary.vt.screen) {
+            ordinary.native_effect(NativeEffect::Graphic(effect));
+        }
+        assert_eq!(
+            h.vt.screen.grid[0].to_vec(),
+            ordinary.vt.screen.grid[0].to_vec()
+        );
+        assert_eq!(h.vt.screen.cursor_col, ordinary.vt.screen.cursor_col);
+        assert_eq!(h.vt.screen.pending_wrap, ordinary.vt.screen.pending_wrap);
+        assert_eq!(h.vt.screen.last_printed_char, Some('✈'));
+        assert_eq!(h.echo_columns, [0..1, 0..2]);
+        assert_eq!(
+            h.idle_columns,
+            if track { vec![0..1, 0..2] } else { vec![] }
+        );
+        assert_eq!(
+            NativeRichRow::live(&h.vt.screen.grid, 0, 4)
+                .unwrap()
+                .copy_columns(0..4, 64)
+                .unwrap(),
+            "✈\u{fe0f}NZ"
+        );
+        assert!(h.vt.screen.grid.get(0, 0).flags.protected());
+        assert!(
+            !h.vt.screen.grid.get(0, 1).flags.protected(),
+            "Frost tail protection comes from its blank, not Ember lead"
+        );
+    }
+}
+
+#[test]
+fn optional_growth_real_feed_is_fragment_invariant_and_archives_original_utf8() {
+    for text in ["✈\u{fe0f}", "#\u{fe0f}"] {
+        for size in [text.len(), 3, 1] {
+            let mut h = Host::new(true);
+            let mut input = NativeGraphemeInput::default();
+            let mut scope = NativeGraphemeInput::fresh_scope().unwrap();
+            for bytes in text.as_bytes().chunks(size) {
+                assert_eq!(
+                    NativeTerminal::feed_frost_graphemes_in_row_growth(
+                        &mut h, bytes, None, &mut input, &mut scope
+                    ),
+                    Default::default()
+                );
+            }
+            NativeTerminal::feed_frost(&mut h, b"\x1b[6n", None);
+            assert_eq!(h.replies, [b"\x1b[1;3R".to_vec()]);
+            assert_eq!(
+                NativeRichRow::live_cluster(&h.vt.screen.grid, 0, 0),
+                Some(text)
+            );
+            NativeTerminal::feed_frost_graphemes_in_row_growth(
+                &mut h,
+                b"\r\n\r\n",
+                None,
+                &mut input,
+                &mut scope,
+            );
+            assert_eq!(
+                NativeRichRow::retained(&h.history[0], 4)
+                    .unwrap()
+                    .copy_columns(0..2, 64)
+                    .unwrap(),
+                text
+            );
+            assert!(h.history.retained_bytes() > 0);
+            h.history.clear();
+            assert_eq!(h.history.retained_bytes(), 0);
+        }
+    }
+}
+
+#[test]
+fn optional_growth_fails_closed_after_idle_source_mutation_and_keeps_new_content() {
+    use jterm_engine::native_graphemes::AdmissionError;
+    let mut h = Host::new(true);
+    let mut input = NativeGraphemeInput::default();
+    let scope = NativeGraphemeInput::fresh_scope().unwrap();
+    assert!(matches!(
+        NativeTerminal::write_frost_grapheme_in_row_growth(&mut h, &mut input, scope, '✈', true)
+            .unwrap(),
+        jterm_engine::native_graphemes::WriteOutcome::Scalar
+    ));
+    h.change_during_idle = true;
+    assert_eq!(
+        NativeTerminal::write_frost_grapheme_in_row_growth(
+            &mut h, &mut input, scope, '\u{fe0f}', true
+        )
+        .unwrap_err(),
+        AdmissionError::StaleAnchor
+    );
+    assert_eq!(h.vt.screen.grid.get(0, 3).character, 'Z');
+    assert!(!h.vt.screen.grid.get(0, 0).flags.wide());
+    assert_eq!(h.echo_columns, [0..1]);
+    assert!(NativeTerminal::write_frost_grapheme_in_row_growth(
+        &mut h, &mut input, scope, '\u{fe0f}', true
+    )
+    .is_err());
+    assert_eq!(h.vt.screen.grid.get(0, 3).character, 'Z');
+}
+
+#[test]
+fn optional_growth_leaves_edge_occupied_neighbor_and_contraction_as_typed_proposals() {
+    use jterm_engine::native_graphemes::WriteOutcome;
+    for case in 0..6 {
+        let mut h = Host::new(true);
+        let mut input = NativeGraphemeInput::default();
+        let scope = NativeGraphemeInput::fresh_scope().unwrap();
+        let (head, selector) = if case == 3 {
+            ('⌚', '\u{fe0e}')
+        } else {
+            ('✈', '\u{fe0f}')
+        };
+        if case == 0 {
+            h.vt.screen.cursor_col = 3;
+        }
+        if case == 1 {
+            h.vt.screen.grid.get_mut(0, 1).character = 'N';
+        }
+        if case == 2 {
+            h.vt.screen.insert_mode = true;
+        }
+        if case == 4 || case == 5 {
+            h.vt.screen.cursor_col = if case == 4 { 0 } else { 1 };
+            NativeTerminal::write_frost(&mut h, '界', false);
+            h.vt.screen.cursor_col = 0;
+            h.vt.screen.pending_wrap = false;
+        }
+
+        assert!(matches!(
+            NativeTerminal::write_frost_grapheme_in_row_growth(
+                &mut h, &mut input, scope, head, true
+            )
+            .unwrap(),
+            jterm_engine::native_graphemes::WriteOutcome::Scalar
+        ));
+        let before = h.vt.screen.grid[0].to_vec();
+        let events = h.events.clone();
+        let cursor = (
+            h.vt.screen.cursor_row,
+            h.vt.screen.cursor_col,
+            h.vt.screen.pending_wrap,
+        );
+        let WriteOutcome::NeedsPlacement(p) = NativeTerminal::write_frost_grapheme_in_row_growth(
+            &mut h, &mut input, scope, selector, true,
+        )
+        .unwrap() else {
+            panic!("unsupported geometry must stay a proposal")
+        };
+        assert_eq!(p.text(), format!("{head}{selector}"));
+        assert_eq!(h.vt.screen.grid[0].to_vec(), before);
+        assert_eq!(h.events, events);
+        assert_eq!(
+            (
+                h.vt.screen.cursor_row,
+                h.vt.screen.cursor_col,
+                h.vt.screen.pending_wrap
+            ),
+            cursor
+        );
+    }
+}
+
+#[test]
+fn optional_growth_callback_reset_cannot_restore_the_previous_owner() {
+    use jterm_engine::native_graphemes::AdmissionError;
+    let mut h = Host::new(true);
+    let mut input = NativeGraphemeInput::default();
+    let scope = NativeGraphemeInput::fresh_scope().unwrap();
+    assert!(matches!(
+        NativeTerminal::write_frost_grapheme_in_row_growth(&mut h, &mut input, scope, '✈', true)
+            .unwrap(),
+        jterm_engine::native_graphemes::WriteOutcome::Scalar
+    ));
+    h.reset_during_idle = true;
+    assert_eq!(
+        NativeTerminal::write_frost_grapheme_in_row_growth(
+            &mut h, &mut input, scope, '\u{fe0f}', true
+        )
+        .unwrap_err(),
+        AdmissionError::StaleAnchor
+    );
+    assert_eq!(h.vt.screen.grid.get(0, 0).character, ' ');
+    assert_eq!(h.vt.screen.last_printed_char, None);
+    assert!(NativeTerminal::write_frost_grapheme_in_row_growth(
+        &mut h, &mut input, scope, '\u{fe0f}', true
+    )
+    .is_err());
+    assert_eq!(h.vt.screen.grid.get(0, 0).character, ' ');
+}
+
+#[test]
+fn optional_growth_ris_replaces_scope_and_keeps_following_fragmented_cluster() {
+    for size in [100, 3, 1] {
+        let mut h = Host::new(true);
+        let mut input = NativeGraphemeInput::default();
+        let mut scope = NativeGraphemeInput::fresh_scope().unwrap();
+        let old = scope;
+        for bytes in "✈\u{fe0f}\x1bc#\u{fe0f}".as_bytes().chunks(size) {
+            assert_eq!(
+                NativeTerminal::feed_frost_graphemes_in_row_growth(
+                    &mut h, bytes, None, &mut input, &mut scope
+                ),
+                Default::default()
+            );
+        }
+        assert_ne!(old, scope);
+        assert_eq!(
+            NativeRichRow::live_cluster(&h.vt.screen.grid, 0, 0),
+            Some("#\u{fe0f}")
+        );
+        assert_eq!(h.vt.screen.last_printed_char, Some('#'));
+        assert_eq!(h.vt.screen.cursor_col, 2);
+    }
+}
+
+#[test]
+fn optional_growth_keeps_legacy_scalar_rep_source() {
+    let mut h = Host::new(true);
+    let mut input = NativeGraphemeInput::default();
+    let mut scope = NativeGraphemeInput::fresh_scope().unwrap();
+    assert_eq!(
+        NativeTerminal::feed_frost_graphemes_in_row_growth(
+            &mut h,
+            "✈\u{fe0f}\x1b[b".as_bytes(),
+            None,
+            &mut input,
+            &mut scope
+        ),
+        Default::default()
+    );
+    assert_eq!(h.vt.screen.last_printed_char, Some('✈'));
+    assert_eq!(h.vt.screen.cursor_col, 3);
+    assert_eq!(
+        NativeRichRow::live(&h.vt.screen.grid, 0, 4)
+            .unwrap()
+            .copy_columns(0..3, 64)
+            .unwrap(),
+        "✈\u{fe0f}✈"
+    );
+    assert_eq!(h.echo_columns, [0..1, 0..2, 2..3]);
 }

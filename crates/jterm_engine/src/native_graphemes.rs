@@ -203,13 +203,12 @@ impl NativeGraphemeInput {
     pub(crate) fn retain_growth(&mut self, checkpoint: Option<Provisional>) {
         self.provisional = checkpoint;
     }
-    pub(crate) fn grow_in_row(
-        &mut self,
+    pub(crate) fn in_row_growth_columns(
+        &self,
         scope: NonZeroU64,
-        screen: &mut ScreenState,
+        screen: &ScreenState,
         extension: &Extension,
-        autowrap: bool,
-    ) -> Result<Option<RowMutation>, AdmissionError> {
+    ) -> Result<Option<std::ops::Range<usize>>, AdmissionError> {
         let Some(anchor) = self.active.as_ref() else {
             return Err(AdmissionError::StaleAnchor);
         };
@@ -232,7 +231,6 @@ impl NativeGraphemeInput {
         }
         let column = anchor.column;
         let row = anchor.row;
-        let head = anchor.cells[0].character;
         if column + 2 > screen.write_columns_for(column).end || screen.insert_mode {
             return Ok(None);
         }
@@ -250,12 +248,52 @@ impl NativeGraphemeInput {
         }) {
             return Err(AdmissionError::AnnotationBudget);
         }
+        Ok(Some(column..column + 2))
+    }
+    pub(crate) fn grow_in_row(
+        &mut self,
+        scope: NonZeroU64,
+        screen: &mut ScreenState,
+        extension: &Extension,
+        autowrap: bool,
+    ) -> Result<Option<RowMutation>, AdmissionError> {
+        self.grow_in_row_profile(scope, screen, extension, autowrap, false)
+    }
+    pub(crate) fn grow_frost_in_row(
+        &mut self,
+        scope: NonZeroU64,
+        screen: &mut ScreenState,
+        extension: &Extension,
+        autowrap: bool,
+    ) -> Result<Option<RowMutation>, AdmissionError> {
+        self.grow_in_row_profile(scope, screen, extension, autowrap, true)
+    }
+    fn grow_in_row_profile(
+        &mut self,
+        scope: NonZeroU64,
+        screen: &mut ScreenState,
+        extension: &Extension,
+        autowrap: bool,
+        frost: bool,
+    ) -> Result<Option<RowMutation>, AdmissionError> {
+        if self
+            .in_row_growth_columns(scope, screen, extension)?
+            .is_none()
+        {
+            return Ok(None);
+        }
+        let anchor = self.active.as_ref().unwrap();
+        let (row, column, head) = (anchor.row, anchor.column, anchor.cells[0].character);
         let checkpoint = self.provisional.take().unwrap();
         screen.grid.restore_print(row, checkpoint.footprint);
         screen.cursor_row = row;
         screen.cursor_col = column;
         screen.pending_wrap = false;
-        let mutation = screen.write_char_in_row(head, 2, autowrap);
+        let mutation = if frost {
+            screen.write_frost_legacy_char_in_row(head, 2, autowrap)
+        } else {
+            screen.write_char_in_row(head, 2, autowrap)
+        };
         self.invalidate();
         // The shared selector rule has already certified this two-column head.
         let cells = screen.grid[row][column..column + 2].to_vec();
