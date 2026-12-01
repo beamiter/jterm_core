@@ -1290,6 +1290,26 @@ impl TerminalGrid {
         line
     }
 
+    /// Explicit text-only native opt-in archive. Keep Frost legacy codec,
+    /// blink and row identity; images and underline transport stay unchanged.
+    pub(crate) fn archive_frost_rich_text_row_with(
+        &self,
+        row: usize,
+        scratch: Option<&mut Vec<u8>>,
+    ) -> ScrollbackLine {
+        let mut line = self.archive_frost_legacy_row_with(row, scratch);
+        if let Some(original) = self.row_annotations(row) {
+            let mut texts = RowAnnotations::default();
+            for (column, text) in original.texts() {
+                texts.set(column, Arc::from(text));
+            }
+            if texts.texts().next().is_some() {
+                line.attach_decorations(Vec::new(), Some(Arc::new(texts)));
+            }
+        }
+        line
+    }
+
     pub(crate) fn install_projected_row(
         &mut self,
         row: usize,

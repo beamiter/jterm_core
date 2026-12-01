@@ -156,6 +156,87 @@ impl VtState {
         )
         .expect("terminal scanner must make progress");
     }
+    /// Consume bytes through the opt-in Ember grapheme scanner. Process ASCII
+    /// one scalar at a time so cluster admission is independent of feed cuts.
+    /// Control sequences use the ordinary Ember dispatcher.
+    pub fn feed_ember_graphemes<H: NativeTerminalHost + EmberCsiHost>(
+        host: &mut H,
+        bytes: &[u8],
+        stream_start: Option<u64>,
+        input: &mut crate::native_graphemes::NativeGraphemeInput,
+        scope: &mut std::num::NonZeroU64,
+    ) -> crate::native_graphemes::FeedReport {
+        use crate::native_graphemes::{FeedReport, NativeGraphemeInput, WriteOutcome};
+        assert_eq!(
+            host.native_terminal().profile,
+            VtProfile::Native(NativeProfile::Ember)
+        );
+        let mut report = FeedReport::default();
+        Self::drive(
+            host,
+            bytes,
+            |host| host.native_terminal(),
+            |host, step| {
+                if step.abandoned_apc {
+                    input.invalidate();
+                    host.native_effect(NativeEffect::AbandonApc);
+                }
+                if step.rejected_resource {
+                    input.invalidate();
+                    host.native_terminal().screen.current_hyperlink = HyperlinkId::NONE;
+                }
+                if let Some(event) = step.event {
+                    let mut write = |host: &mut H, ch: char| {
+                        if report.scope_exhausted {
+                            report.unsupported = report.unsupported.saturating_add(1);
+                            return;
+                        }
+                        match Self::write_ember_grapheme(host, input, *scope, ch) {
+                            Ok(WriteOutcome::NeedsPlacement(_)) => {
+                                report.needs_placement = report.needs_placement.saturating_add(1);
+                            }
+                            Ok(_) => {}
+                            Err(_) => report.unsupported = report.unsupported.saturating_add(1),
+                        }
+                    };
+                    match &event {
+                        Event::Print(ch) => {
+                            write(host, *ch);
+                            host.native_effect(NativeEffect::ObserveTakeover);
+                        }
+                        Event::Ascii(text) => {
+                            for &ch in *text {
+                                write(host, char::from(ch));
+                            }
+                            host.native_effect(NativeEffect::ObserveTakeover);
+                        }
+                        _ => {
+                            input.invalidate();
+                            if matches!(&event, Event::Escape { intermediates, final_byte: b'c' }
+                                if intermediates.is_empty())
+                            {
+                                if let Some(next) = NativeGraphemeInput::fresh_scope() {
+                                    *scope = next;
+                                } else {
+                                    report.scope_exhausted = true;
+                                }
+                            }
+                            Self::dispatch_ember(
+                                host,
+                                &event,
+                                stream_start.map(|start| start + step.end_offset as u64),
+                            );
+                        }
+                    }
+                    host.native_terminal().parser.recycle_csi(event);
+                }
+                Ok::<_, std::convert::Infallible>(())
+            },
+        )
+        .expect("terminal scanner must make progress");
+        report
+    }
+
     fn dispatch_ember<H: NativeTerminalHost + EmberCsiHost>(
         h: &mut H,
         event: &Event<'_>,
@@ -375,6 +456,87 @@ impl VtState {
         )
         .expect("terminal scanner must make progress");
     }
+    pub fn feed_frost_graphemes<H: NativeTerminalHost + FrostCsiHost>(
+        host: &mut H,
+        input: &[u8],
+        stream_start: Option<u64>,
+        rich: &mut crate::native_graphemes::NativeGraphemeInput,
+        scope: &mut std::num::NonZeroU64,
+    ) -> crate::native_graphemes::FeedReport {
+        use crate::native_graphemes::{FeedReport, NativeGraphemeInput, WriteOutcome};
+        let mut report = FeedReport::default();
+        assert_eq!(
+            host.native_terminal().profile,
+            VtProfile::Native(NativeProfile::FrostLegacy)
+        );
+        let mut capture_active = false;
+        Self::drive(
+            host,
+            input,
+            |h| h.native_terminal(),
+            |h, step| {
+                if step.abandoned_apc {
+                    rich.invalidate();
+                    h.native_effect(NativeEffect::AbandonApc);
+                }
+                if step.rejected_resource {
+                    rich.invalidate();
+                    h.native_terminal().screen.current_hyperlink = HyperlinkId::NONE;
+                }
+                if step.capture.as_ref().is_some_and(|c| c.started) {
+                    capture_active = h.idle_capture_active();
+                }
+                if let Some(event) = step.event {
+                    match &event {
+                        Event::Boundary => {},
+                        Event::Print(ch) => match Self::write_frost_grapheme(h,rich,*scope,*ch,true) {
+                            Ok(WriteOutcome::NeedsPlacement(_))=>report.needs_placement+=1,
+                            Err(_)=>report.unsupported+=1,
+                            _=>{},
+                        },
+                        Event::Ascii(bytes) => for &byte in *bytes {
+                            match Self::write_frost_grapheme(h,rich,*scope,char::from(byte),true) {
+                                Ok(WriteOutcome::NeedsPlacement(_))=>report.needs_placement+=1,
+                                Err(_)=>report.unsupported+=1,
+                                _=>{},
+                            }
+                        },
+                        other=>{
+                            rich.invalidate();
+                            if matches!(other,Event::Escape {intermediates,final_byte:b'c'} if intermediates.is_empty()) {
+                                if let Some(fresh)=NativeGraphemeInput::fresh_scope() {*scope=fresh;} else {report.scope_exhausted=true;}
+                            }
+                            Self::dispatch_frost(h,other,stream_start.map(|start|start+step.end_offset as u64));
+                        }
+                    }
+                    h.native_terminal().parser.recycle_csi(event);
+                }
+                if let Some(end) = step.capture.and_then(|c| c.end) {
+                    if let CaptureEnd::Complete { token, escape } = end {
+                        if escape {
+                            h.native_effect(NativeEffect::ObserveTakeover);
+                        }
+                        if capture_active && h.idle_capture_active() {
+                            if let Some(token) = token {
+                                let raw = if token.prefix.is_empty() {
+                                    Cow::Borrowed(&input[token.input_range])
+                                } else {
+                                    let mut raw = token.prefix;
+                                    raw.extend_from_slice(&input[token.input_range]);
+                                    Cow::Owned(raw)
+                                };
+                                h.native_effect(NativeEffect::CaptureBytes(raw));
+                            }
+                        }
+                    }
+                    capture_active = false;
+                }
+                Ok::<_, std::convert::Infallible>(())
+            },
+        )
+        .expect("terminal scanner must make progress");
+        report
+    }
     fn dispatch_frost<H: NativeTerminalHost + FrostCsiHost>(
         h: &mut H,
         event: &Event<'_>,
@@ -506,6 +668,190 @@ impl VtState {
             <H as EmberCsiHost>::graphic_width,
         );
     }
+    /// Append a scalar to the opt-in native Ember grapheme path. Translate
+    /// charset state once, in the same transaction as an ordinary write.
+    /// The host invalidates `input` when control or ownership changes and
+    /// consumes native effects synchronously. Each call consumes the scalar,
+    /// including on error. A failed anchor still completes the effects and
+    /// REP postamble of any write that has already completed.
+    pub fn write_ember_grapheme<H: NativeTerminalHost + EmberCsiHost>(
+        h: &mut H,
+        input: &mut crate::native_graphemes::NativeGraphemeInput,
+        scope: std::num::NonZeroU64,
+        ch: char,
+    ) -> Result<crate::native_graphemes::WriteOutcome, crate::native_graphemes::AdmissionError>
+    {
+        use crate::native_graphemes::{Admission, AdmissionError, WidthChange, WriteOutcome};
+        use unicode_width::UnicodeWidthChar;
+        let terminal = h.native_terminal();
+        assert_eq!(terminal.profile, VtProfile::Native(NativeProfile::Ember));
+        let translated = terminal.screen.translate_graphic(ch);
+        match input.admit(scope, &terminal.screen, translated) {
+            Admission::Extension(extension) => {
+                if extension.width_change() != WidthChange::Unchanged {
+                    let wrap = terminal.protocol.modes().contains(&7);
+                    if let Some(mutation) =
+                        input.grow_in_row(scope, &mut terminal.screen, &extension, wrap)?
+                    {
+                        h.native_effect(NativeEffect::Graphic(GraphicStep::Composed(mutation)));
+                        return Ok(WriteOutcome::Extended);
+                    }
+                    if let Some(head) =
+                        input.prepare_edge_growth(scope, &mut terminal.screen, &extension, wrap)?
+                    {
+                        let repeat = terminal.screen.last_printed_char;
+                        let mut op = GraphicWrite::new_translated(
+                            GraphicProfile::Ember,
+                            head,
+                            head,
+                            wrap,
+                            false,
+                            |_| 2,
+                        );
+                        let mut written = None;
+                        while let Some(effect) = op.step(&mut h.native_terminal().screen) {
+                            if let GraphicStep::Written { mutation, .. } = &effect {
+                                input.finish_edge_growth(
+                                    scope,
+                                    &mut h.native_terminal().screen,
+                                    mutation,
+                                    extension.text(),
+                                );
+                                written = Some(mutation.clone());
+                            }
+                            h.native_effect(NativeEffect::Graphic(effect));
+                        }
+                        assert!(written.is_some(), "edge replay must place one wide print");
+                        h.native_terminal().screen.last_printed_char = repeat;
+                        return Ok(WriteOutcome::Extended);
+                    }
+                    if let Some(mutation) =
+                        input.contract_in_row(scope, &mut terminal.screen, &extension, wrap)?
+                    {
+                        h.native_effect(NativeEffect::Graphic(GraphicStep::Composed(mutation)));
+                        return Ok(WriteOutcome::Extended);
+                    }
+                    return Ok(WriteOutcome::NeedsPlacement(extension));
+                }
+                let mutation = input.commit_unchanged(scope, &mut terminal.screen, &extension)?;
+                h.native_effect(NativeEffect::Graphic(GraphicStep::Composed(mutation)));
+                return Ok(WriteOutcome::Extended);
+            }
+            Admission::Rejected(error) => return Err(error),
+            Admission::Scalar => {}
+        }
+        let width = <H as EmberCsiHost>::graphic_width(translated);
+        if !matches!(width, 1 | 2)
+            || translated.width() != Some(width)
+            || terminal.screen.grid.cols() < width
+        {
+            return Err(AdmissionError::InvalidWrite);
+        }
+        let contraction = input.checkpoint_contraction(scope, &terminal.screen, translated, width);
+        let provisional = input.checkpoint_growth(scope, &terminal.screen, translated, width);
+        let mut op = GraphicWrite::new_translated(
+            GraphicProfile::Ember,
+            ch,
+            translated,
+            terminal.protocol.modes().contains(&7),
+            false,
+            |_| width,
+        );
+        let mut anchored = false;
+        let mut error = None;
+        while let Some(effect) = op.step(&mut h.native_terminal().screen) {
+            let written = match &effect {
+                GraphicStep::Written { mutation, .. } => Some(mutation.clone()),
+                _ => None,
+            };
+            h.native_effect(NativeEffect::Graphic(effect));
+            if let Some(written) = written {
+                match input.observe_written(scope, &h.native_terminal().screen, &written) {
+                    Ok(()) => anchored = true,
+                    Err(failure) => error = Some(failure),
+                }
+            }
+        }
+        input.retain_growth(provisional);
+        input.retain_contraction(contraction);
+        if let Some(error) = error {
+            return Err(error);
+        }
+        if !anchored {
+            return Err(AdmissionError::InvalidWrite);
+        }
+        Ok(WriteOutcome::Scalar)
+    }
+
+    /// Explicit FrostLegacy stable-width original UTF8 admission. Ordinary
+    /// Frost feed/write and its callback/REP order remain unchanged.
+    pub fn write_frost_grapheme<H: NativeTerminalHost + FrostCsiHost>(
+        h: &mut H,
+        input: &mut crate::native_graphemes::NativeGraphemeInput,
+        scope: std::num::NonZeroU64,
+        ch: char,
+        track: bool,
+    ) -> Result<crate::native_graphemes::WriteOutcome, crate::native_graphemes::AdmissionError>
+    {
+        use crate::native_graphemes::{Admission, AdmissionError, WidthChange, WriteOutcome};
+        use unicode_width::UnicodeWidthChar;
+        let terminal = h.native_terminal();
+        assert_eq!(
+            terminal.profile,
+            VtProfile::Native(NativeProfile::FrostLegacy)
+        );
+        let translated = terminal.screen.translate_graphic(ch);
+        match input.admit(scope, &terminal.screen, translated) {
+            Admission::Extension(extension) => {
+                if extension.width_change() != WidthChange::Unchanged {
+                    return Ok(WriteOutcome::NeedsPlacement(extension));
+                }
+                let mutation = input.commit_unchanged(scope, &mut terminal.screen, &extension)?;
+                h.native_effect(NativeEffect::Graphic(GraphicStep::Composed(mutation)));
+                return Ok(WriteOutcome::Extended);
+            }
+            Admission::Rejected(error) => return Err(error),
+            Admission::Scalar => {}
+        }
+        let width = <H as FrostCsiHost>::graphic_width(translated);
+        if !matches!(width, 1 | 2)
+            || translated.width() != Some(width)
+            || terminal.screen.grid.cols() < width
+        {
+            return Err(AdmissionError::InvalidWrite);
+        }
+        let mut op = GraphicWrite::new_translated(
+            GraphicProfile::FrostLegacy,
+            ch,
+            translated,
+            terminal.protocol.modes().contains(&7),
+            track,
+            |_| width,
+        );
+        let mut anchored = false;
+        let mut error = None;
+        while let Some(effect) = op.step(&mut h.native_terminal().screen) {
+            let written = match &effect {
+                GraphicStep::Written { mutation, .. } => Some(mutation.clone()),
+                _ => None,
+            };
+            h.native_effect(NativeEffect::Graphic(effect));
+            if let Some(written) = written {
+                match input.observe_written(scope, &h.native_terminal().screen, &written) {
+                    Ok(()) => anchored = true,
+                    Err(e) => error = Some(e),
+                }
+            }
+        }
+        if let Some(error) = error {
+            return Err(error);
+        }
+        if !anchored {
+            return Err(AdmissionError::InvalidWrite);
+        }
+        Ok(WriteOutcome::Scalar)
+    }
+
     pub fn write_frost<H: NativeTerminalHost + FrostCsiHost>(h: &mut H, ch: char, track: bool) {
         Self::write(
             h,
