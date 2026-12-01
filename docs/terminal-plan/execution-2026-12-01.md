@@ -1262,3 +1262,23 @@ corresponding surface-local Wayland caret rectangle. The same tab epoch and
 foreground PTY remained active across all three stages. Each native IME
 commit produced one literal `你`, and the preedit added no PTY bytes.
 [Native output move, caret and raw PTY receipt](evidence/jtc-in-003-aether-wayland-cross-output-l2-receipt.json)
+
+## Aether native paste pressure
+
+The exact Aether X11 binary sent zero bytes when the user cancelled the
+clipboard review. A confirmed paste delivered the expected bracketed bytes
+and normalized line endings. With its foreground reader paused, it accepted
+seven logical paste records and rejected the next event when the input queue
+filled. Early resume delivered all seven complete records and the DSR reply
+between the first and second records. A later synthetic key added no bytes.
+
+With the same reader held past the input deadline, the wire contained three
+complete records, the ordered DSR reply and a 3,584-byte fourth-record prefix.
+The application reported a stalled logical boundary. Its encoder sent the
+paste through the ordinary byte queue, so the interrupted record lacked the
+paste-specific closure classification. The shared runtime now provides typed
+bounded paste admission using the ordinary paste encoder and input budget.
+Its tests exercise successful and blocked closing-marker repair for bounded
+and streamed inputs. The Aether adapter needs its own exact rebuild and retest.
+[Native wire records and shared-runtime repair tests](evidence/aether-native-paste-stall-baseline-2026-12-01.tar.gz)
+[Rust 1.89 runtime library results](evidence/runtime-bounded-paste-rust189-2026-12-01.log.gz)

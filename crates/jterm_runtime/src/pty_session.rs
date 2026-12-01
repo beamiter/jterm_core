@@ -1127,6 +1127,17 @@ impl Session {
         self.input.enqueue(bytes)
     }
 
+    /// Admit a paste with the ordinary wire-size limit and its own record type.
+    /// A retired bracketed record can then attempt its closing marker.
+    pub fn submit_paste(&mut self, text: &str) -> Result<(), String> {
+        self.admit_input()?;
+        if !self.ordered_input {
+            return Err("paste requires ordered input".into());
+        }
+        let bytes = self.terminal.engine.encode_paste(text)?;
+        self.input.enqueue_paste(bytes, input_queue::INPUT_LIMIT)
+    }
+
     /// Keep a native bracketed paste as a single ordered record even though
     /// the kernel accepts it in several writes. Ordinary input keeps its budget.
     pub fn submit_native_paste(&mut self, text: &str) -> Result<bool, String> {
@@ -2099,7 +2110,7 @@ mod tests {
     }
 
     #[test]
-    fn retired_native_paste_repairs_only_markers_and_reports_incomplete_closures() {
+    fn retired_paste_repairs_only_markers_and_reports_incomplete_closures() {
         use std::sync::Mutex;
 
         struct PasteWriter {
@@ -2126,7 +2137,7 @@ mod tests {
             }
         }
 
-        for block_repair in [false, true] {
+        for (native, block_repair) in [(false, false), (false, true), (true, false), (true, true)] {
             let mut session =
                 Session::spawn_command(2, 80, &["/bin/sleep".into(), "30".into()], None, &[])
                     .unwrap();
@@ -2139,7 +2150,13 @@ mod tests {
                 wire: wire.clone(),
             }));
             session.test_io().reader = Some(Box::new(Available(Cursor::new(b""))));
-            session.submit_native_paste("DO NOT FINISH").unwrap();
+            if native {
+                session.submit_native_paste("DO NOT FINISH").unwrap();
+            } else {
+                assert!(session.submit_paste(&"x".repeat(4097)).is_err());
+                assert!(session.input_idle());
+                session.submit_paste("DO NOT FINISH").unwrap();
+            }
             session.submit_input(b"LATER".to_vec()).unwrap();
             session.drive().unwrap();
             assert_eq!(*wire.lock().unwrap(), b"\x1b[2");
