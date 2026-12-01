@@ -30,3 +30,9 @@ Append an independent receipt for each case, level, product, profile and platfor
 A passed or failed receipt needs its exact core commit, lockfile hash, harness hash, binary hash, command, expected and actual result, environment, configuration, inputs and SHA-256 of each raw artifact. Native and application results also name the frontend commit and display configuration. Use separate receipts for component tests, native journeys and package operations. The original benchmark, log or screenshot remains the evidence.
 
 Use the [engine acceptance harness](../../tests/terminal-family/README.md), [xterm differential corpus](../../tests/terminal-family/differential/README.md) and [performance tools](../../scripts/terminal-performance/README.md) where their execution scope matches the case. The current entry points for product workflows and packaging are listed in the generated capability table.
+
+## GTK runtime timing
+
+Set `JTERM_GTK_TIMING=1` before starting Anvil or Forge on the shared GTK route. Each released owner emits a bounded `JTERM_GTK_TIMING` JSON record on stderr. Retain stderr with the binary digest, display details and workload. The record separates worker lock wait and hold, PTY drive, snapshot capture, view preparation and GDK software presentation feedback. GDK samples require completed timings and nonzero feedback. Missing feedback is counted, and the software measurements do not report input-to-photon latency.
+
+GTK uses half the monitor-reported refresh period to decide whether to replace a pending viewport with a newer snapshot. It refreshes the value when mapping and after normal paints. When the monitor cannot report its rate, the budget is 8 ms. Timing does not schedule extra GTK frames.

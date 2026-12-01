@@ -20,6 +20,8 @@ mod runtime_launch;
 #[cfg(target_os = "linux")]
 mod runtime_shell;
 #[cfg(target_os = "linux")]
+mod runtime_timing;
+#[cfg(target_os = "linux")]
 mod runtime_observer;
 #[cfg(target_os = "linux")]
 mod observer;

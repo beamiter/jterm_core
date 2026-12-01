@@ -31,6 +31,8 @@ use crate::inline_images::{InlineImageRequest, InlineImages, PendingInlineImage}
 use crate::keyboard::{self, key_modifiers, keypad_key, logical_key, NativeKeyboard, ReportState};
 #[cfg(target_os = "linux")]
 use crate::runtime_shell::{RuntimeShell, ViewportPoll};
+#[cfg(target_os = "linux")]
+use crate::runtime_timing::{preparation_budget, PresentationTiming, Stage};
 use crate::text_link::{connect_links, link_modifier};
 use crate::view::{PixelViewport, TerminalView};
 use crate::viewport::{
@@ -843,6 +845,10 @@ pub struct TerminalPane<P: Pty> {
     dirty: Cell<bool>,
     #[cfg(target_os = "linux")]
     recent_paint_cost: Cell<std::time::Duration>,
+    #[cfg(target_os = "linux")]
+    paint_budget: Cell<std::time::Duration>,
+    #[cfg(target_os = "linux")]
+    presentation_timing: RefCell<PresentationTiming>,
     frame_clock: RefCell<Option<(gdk::FrameClock, [glib::SignalHandlerId; 2])>>,
     exited: Cell<bool>,
     input_focused: Cell<bool>,
@@ -1070,6 +1076,10 @@ impl<P: Pty> TerminalPane<P> {
             dirty: Cell::new(true),
             #[cfg(target_os = "linux")]
             recent_paint_cost: Cell::new(std::time::Duration::ZERO),
+            #[cfg(target_os = "linux")]
+            paint_budget: Cell::new(preparation_budget(0)),
+            #[cfg(target_os = "linux")]
+            presentation_timing: RefCell::default(),
             frame_clock: RefCell::new(None),
             exited: Cell::new(false),
             input_focused: Cell::new(false),
@@ -1258,9 +1268,9 @@ impl<P: Pty> TerminalPane<P> {
             self.set_input_focus(false);
         }
         if self.can_paint() && self.view.widget.is_mapped() {
-            // A newer snapshot can require a larger GTK update. Allow
-            // replacement while recent paint cost fits roughly half a 60 Hz frame.
-            let refresh_stale = self.recent_paint_cost.get() <= std::time::Duration::from_millis(8);
+            // A newer snapshot can require a larger GTK update. Its cost
+            // must fit half the current monitor's reported refresh period.
+            let refresh_stale = self.recent_paint_cost.get() <= self.paint_budget.get();
             owner.prepare_viewport(self.viewport_request(), refresh_stale);
             // Apply the first available update following local input before
             // GTK's next layout pass. Sustained output remains frame paced.
@@ -1800,10 +1810,24 @@ impl<P: Pty> TerminalPane<P> {
         Ok(())
     }
 
+    #[cfg(target_os = "linux")]
+    fn update_paint_budget(&self) {
+        let millihertz = self
+            .view
+            .widget
+            .native()
+            .and_then(|native| native.surface())
+            .and_then(|surface| surface.display().monitor_at_surface(&surface))
+            .map_or(0, |monitor| monitor.refresh_rate());
+        self.paint_budget.set(preparation_budget(millihertz));
+    }
+
     fn connect_frame_clock(self: &Rc<Self>, automatic_grid: bool) {
         let Some(clock) = self.view.widget.frame_clock() else {
             return;
         };
+        #[cfg(target_os = "linux")]
+        self.update_paint_budget();
         let pane = Rc::downgrade(self);
         let update = clock.connect_update(move |_| {
             if let Some(pane) = pane.upgrade() {
@@ -1813,12 +1837,21 @@ impl<P: Pty> TerminalPane<P> {
         // Read the allocation and cursor after GTK has laid out a frame.
         // Listening to the clock does not keep it running while the pane is idle.
         let pane = Rc::downgrade(self);
-        let after_paint = clock.connect_after_paint(move |_| {
+        let after_paint = clock.connect_after_paint(move |_clock| {
             if let Some(pane) = pane.upgrade() {
                 if automatic_grid && pane.view_attached.get() && !pane.exited.get() {
                     pane.resize_to_viewport();
                 }
                 pane.sync_input_cursor();
+                #[cfg(target_os = "linux")]
+                if let Some(owner) = pane.runtime() {
+                    pane.update_paint_budget();
+                    if let Some(timing) = owner.timing() {
+                        pane.presentation_timing
+                            .borrow_mut()
+                            .after_paint(_clock, timing);
+                    }
+                }
             }
         });
         self.frame_clock
@@ -1827,6 +1860,10 @@ impl<P: Pty> TerminalPane<P> {
     }
 
     fn disconnect_frame_clock(&self) {
+        #[cfg(target_os = "linux")]
+        if let Some(timing) = self.runtime().and_then(|owner| owner.timing()) {
+            self.presentation_timing.borrow_mut().detach(timing);
+        }
         if let Some((clock, handlers)) = self.frame_clock.take() {
             for handler in handlers {
                 clock.disconnect(handler);
@@ -1969,8 +2006,15 @@ impl<P: Pty> TerminalPane<P> {
         #[cfg(target_os = "linux")]
         if let Some(started) = paint_started {
             // Carry the cost of a recent heavy frame across short bursts.
+            let elapsed = started.elapsed();
             self.recent_paint_cost
-                .set(started.elapsed().max(self.recent_paint_cost.get() / 2));
+                .set(elapsed.max(self.recent_paint_cost.get() / 2));
+            if let Some(timing) = self.runtime().and_then(|owner| owner.timing()) {
+                timing.observe(Stage::PaintPreparation, elapsed);
+                self.presentation_timing
+                    .borrow_mut()
+                    .prepared(frame.stamp());
+            }
         }
     }
 
@@ -3314,6 +3358,92 @@ mod transcript_tests {
         assert!(!visible_text().contains("after unmap"));
         window.present();
         wait_for("output after remap", &|| visible_text().contains("after unmap"));
+        window.close();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "requires a GTK display"]
+    fn runtime_frame_preparation_tracks_real_pty_output_and_goes_idle() {
+        use std::time::{Duration, Instant};
+
+        gtk4::init().unwrap();
+        let owner = RuntimeShell::spawn_pane_command(
+            &[
+                "/bin/sh".into(),
+                "-c".into(),
+                "printf 'timing witness'; read done".into(),
+            ],
+            None,
+            None,
+            Vec::new(),
+        )
+        .unwrap();
+        let (page, pane) = TerminalPane::<TestPty>::with_runtime_embedded(
+            owner,
+            Theme {
+                font: pango::FontDescription::from_string("Monospace 12"),
+                foreground: gdk::RGBA::WHITE,
+                background: gdk::RGBA::BLACK,
+                palette: crate::default_ansi_palette(),
+                cursor: None,
+            },
+            |text, _| text.to_owned(),
+            LinkActions {
+                admit: |_, _| false,
+                find_plain: None,
+                attach_opener: |_| Box::new(|_| {}),
+            },
+        )
+        .unwrap();
+        let window = gtk4::Window::builder()
+            .default_width(700)
+            .default_height(400)
+            .child(&page)
+            .build();
+        let settings = gtk4::prelude::WidgetExt::settings(&window);
+        settings.set_gtk_cursor_blink(false);
+        let preparations = Rc::new(Cell::new(0));
+        let observed = preparations.clone();
+        assert!(pane
+            .transcript_painted
+            .set(Box::new(move || observed.set(observed.get() + 1)))
+            .is_ok());
+        window.present();
+        let tick = || {
+            let main = glib::MainLoop::new(None, false);
+            let quit = main.clone();
+            glib::timeout_add_local_once(Duration::from_millis(20), move || quit.quit());
+            main.run();
+        };
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let buffer = pane.screen().buffer();
+        while !buffer
+            .text(&buffer.start_iter(), &buffer.end_iter(), false)
+            .contains("timing witness")
+            || pane.dirty.get()
+        {
+            assert!(
+                Instant::now() < deadline,
+                "PTY output did not become a prepared frame"
+            );
+            tick();
+        }
+        assert!(pane.recent_paint_cost.get() > Duration::ZERO);
+        // Let startup allocation settle before measuring terminal preparations.
+        for _ in 0..12 {
+            tick();
+        }
+        let prepared = preparations.get();
+        assert!(prepared > 0);
+        for _ in 0..8 {
+            tick();
+        }
+        assert_eq!(
+            preparations.get(),
+            prepared,
+            "inactive pane prepared another frame"
+        );
         window.close();
     }
 

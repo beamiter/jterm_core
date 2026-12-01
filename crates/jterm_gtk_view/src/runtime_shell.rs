@@ -27,6 +27,7 @@ use crate::runtime_launch::{
     admit_configured_shell, admit_local_argv, candidate_program, runtime_environment,
     with_jsh_session, RUNTIME_OVERRIDE,
 };
+use crate::runtime_timing::RuntimeTiming;
 use crate::viewport::{ViewportFrame, ViewportRequest};
 
 /// Main-context handle for the common runtime's sole PTY and terminal owner.
@@ -36,6 +37,7 @@ pub struct RuntimeShell {
     updates: Arc<Mutex<Update>>,
     live_viewport: Arc<AtomicBool>,
     worker: OnceCell<Thread>,
+    timing: Option<Arc<RuntimeTiming>>,
     observers: Arc<crate::runtime_observer::ObserverHub>,
 }
 
@@ -370,6 +372,7 @@ impl RuntimeShell {
             updates: Arc::new(Mutex::new(Update::default())),
             live_viewport: Arc::new(AtomicBool::new(false)),
             worker: OnceCell::new(),
+            timing: RuntimeTiming::configured(),
             observers: Arc::default(),
         })
     }
@@ -536,12 +539,13 @@ impl RuntimeShell {
         let pending = self.updates.clone();
         let live_viewport = self.live_viewport.clone();
         let observers = self.observers.clone();
+        let timing = self.timing.clone();
         // A single producer always has one reserved slot. Wakes coalesce while
         // GTK is busy because State owns the actual presentation status.
         let (updates, receiver) = mpsc::channel(0);
         let worker = thread::Builder::new()
             .name("gtk-terminal-runtime".into())
-            .spawn(move || drive(owner, pending, updates, live_viewport, observers))
+            .spawn(move || drive(owner, pending, updates, live_viewport, observers, timing))
             .map_err(|error| format!("terminal worker unavailable: {error}"))?
             .thread()
             .clone();
@@ -552,6 +556,10 @@ impl RuntimeShell {
             .session
             .set_output_wake(WakeSink::new(move || worker.unpark()))?;
         Ok(receiver)
+    }
+
+    pub(crate) fn timing(&self) -> Option<&RuntimeTiming> {
+        self.timing.as_deref()
     }
 
     pub(crate) fn inspect<T>(&self, read: impl FnOnce(&Terminal) -> T) -> Result<T, String> {
@@ -685,7 +693,12 @@ impl RuntimeShell {
     pub(crate) fn poll_viewport(&self, request: ViewportRequest) -> Result<ViewportPoll, String> {
         let mut state = match self.state.try_lock() {
             Ok(state) => state,
-            Err(TryLockError::WouldBlock) => return Ok(ViewportPoll::Busy),
+            Err(TryLockError::WouldBlock) => {
+                if let Some(timing) = self.timing() {
+                    timing.viewport_busy();
+                }
+                return Ok(ViewportPoll::Busy);
+            }
             Err(TryLockError::Poisoned(_)) => return Err("terminal runtime lost its owner".into()),
         };
         if state.shutdown {
@@ -795,7 +808,7 @@ impl State {
         (read, update)
     }
 
-    fn capture_viewport(&mut self, prefetch_live: bool) -> bool {
+    fn capture_viewport(&mut self, prefetch_live: bool, timing: Option<&RuntimeTiming>) -> bool {
         let request = self.viewport_request.or_else(|| {
             (prefetch_live && self.captured_viewport.is_none()).then_some(LIVE_VIEWPORT)
         });
@@ -809,6 +822,9 @@ impl State {
         let frame = match request.capture(self.session.terminal(), self.closed) {
             Ok(Some(frame)) => {
                 let Some(delivery) = frame.reserve_delivery(&self.viewport_budget) else {
+                    if let Some(timing) = timing {
+                        timing.viewport_budget_deferral();
+                    }
                     if request == LIVE_VIEWPORT
                         && self
                             .captured_viewport
@@ -853,6 +869,7 @@ fn drive(
     mut notifications: Sender<()>,
     live_viewport: Arc<AtomicBool>,
     observers: Arc<crate::runtime_observer::ObserverHub>,
+    timing: Option<Arc<RuntimeTiming>>,
 ) {
     struct CloseObservers(Arc<crate::runtime_observer::ObserverHub>);
     impl Drop for CloseObservers {
@@ -865,16 +882,20 @@ fn drive(
     let mut observer_dirty = false;
     let mut observer_deadline = Instant::now();
     loop {
+        let wait_started = timing.as_ref().map(|_| Instant::now());
         let (read, retry_at, update) = {
             let Some(owner) = owner.upgrade() else { return };
             let Ok(mut state) = owner.lock() else { return };
+            let acquired = wait_started.map(|_| Instant::now());
             if state.shutdown {
                 return;
             }
             let (read, mut update) = state.poll_session();
+            let driven = wait_started.map(|_| Instant::now());
             let prefetch_live = live_viewport.load(Ordering::Relaxed)
                 && (update.output_changed || update.exit_status.is_some() || update.stopped);
-            update.viewport_ready = state.capture_viewport(prefetch_live);
+            update.viewport_ready = state.capture_viewport(prefetch_live, timing.as_deref());
+            let captured = wait_started.map(|_| Instant::now());
             observer_dirty |=
                 update.output_changed || update.exit_status.is_some() || update.stopped;
             if observers.active()
@@ -906,6 +927,19 @@ fn drive(
                 (observers.active() && (observer_dirty || observers.requested()))
                     .then_some(observer_deadline),
             );
+            let unlocked = wait_started.map(|_| Instant::now());
+            drop(state);
+            if let (
+                Some(timing),
+                Some(start),
+                Some(acquired),
+                Some(driven),
+                Some(captured),
+                Some(unlocked),
+            ) = (&timing, wait_started, acquired, driven, captured, unlocked)
+            {
+                timing.worker_cycle(start, acquired, driven, captured, unlocked, read);
+            }
             (read, retry_at, update)
         };
         if update.has_activity() {
@@ -1448,7 +1482,7 @@ exit 17"#;
                 .reserve(usage.capacity_bytes - usage.retained_bytes)
                 .unwrap();
             state.viewport_request = Some(LIVE_VIEWPORT);
-            assert!(!state.capture_viewport(false));
+            assert!(!state.capture_viewport(false, None));
             assert!(state.viewport_request.is_none() && state.viewport_retry_at.is_none());
             assert_eq!(state.captured_viewport.as_ref().unwrap().revision, admitted);
             blocked
