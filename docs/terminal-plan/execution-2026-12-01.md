@@ -2905,6 +2905,18 @@ uniform-hidden controls stayed at about 0.41 ms. The local core
 contains the exact upstream GTK baseline.
 [Twelve fresh paired measurements and native baseline controls](evidence/jtc-res-006-gtk-current-native-and-owned-row-l0-receipt.json)
 
+The guarded path was then ported onto the exact upstream native
+cache and compositor. Local core `486e634` has the tested GTK
+tree and the combined Frost engine. All 60 non-display and 20
+fresh native controls passed again on the combined source. The
+32×240 checker prepared in 10.882 ms on Cairo and 11.213 ms on
+NGL. Mixed ASCII and multibyte rows used both routes and matched
+the complete native masks and rendered pixels. Uniform hidden
+preparation remained near 0.23 ms. Installed product repinning
+and release measurements remain open.
+[Isolated upstream port source and native fallback controls](evidence/jtc-res-006-gtk-903-owned-linear-l0-receipt.json)
+[Exact local-core build, timings and native controls](evidence/jtc-res-006-gtk-guarded-conceal-integrated-core-l0-receipt.json)
+
 ## Aether attachment-generation IME and caret
 
 Exact installed Aether `50dfe536` recovered the same real PTY

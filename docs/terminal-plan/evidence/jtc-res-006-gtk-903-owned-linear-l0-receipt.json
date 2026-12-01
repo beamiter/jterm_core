@@ -1,0 +1,52 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-006",
+  "level": "L0",
+  "profile": "Hosted",
+  "execution_id": "JTC-RES-006.gtk903-owned-linear.54adec06b1e5",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "54adec06b1e52dc3c39d0fc7b10c5fa166b580d0",
+    "lock_sha256": "e495310cca679da81ec518e34ccc8d16939e282749ea90589a732edc7d9afe3b",
+    "harness_sha256": "58d1350b6181516bc8be72f0076fb553c5948873773b6cd7c47f62adc836b3b7",
+    "binary_sha256": "161ffed8040d2230a40e0ef2eb686a500533bcaa769ec19002a93744eb3c4042"
+  },
+  "environment": {
+    "platform": "Linux x86_64 private X11 GTK Cairo/NGL software components",
+    "compiler": "rustc1.100.0; manifest1.93",
+    "runtime_image": "sha256:5a0731099b1511f04f1e49fe18ab38f9181dce52d44b12b57ba9aa8750dbcc92",
+    "build_image": "sha256:d9fb44bfa3d9ea93b3de8656ae8322bb8d007a182fd9a80f1a74ca30b3499768"
+  },
+  "configuration": {
+    "scope": "Guarded owned run geometry on903 native-cache baseline; complete native cache/compositor preserved.",
+    "limits": "Component only. Product/release performance OPEN."
+  },
+  "inputs": {
+    "checker": [
+      32,
+      240
+    ],
+    "uniform_hidden": [
+      24,
+      120
+    ],
+    "mixed": [
+      8,
+      120
+    ],
+    "library_passed": 60,
+    "library_ignored": 41,
+    "native_processes": 20
+  },
+  "command": "Archived build.sh; final/run-native.py18 fresh cases; upstream-native/run-native.py2 exact native-cache cases; full library --test-threads=1.",
+  "expected": "Full native masks and published pixels match; normal mounted update admitted; unknown/reentrant mutation falls back; uniform and mixed/native routes preserved.",
+  "actual": "60 library and20 fresh native controls passed. Seven fixture modes measured each renderer, including mixed7 admitted/1 native row. Native cache and compositor source hashes unchanged.",
+  "artifacts": [
+    {
+      "path": "evidence/gtk-903-owned-linear-component-2026-12-02.tar.gz",
+      "sha256": "2341603ef4bea34d8875a59b2a6c6d2e09d5c397a8b4a5ca71d6b54999ade6af"
+    }
+  ]
+}

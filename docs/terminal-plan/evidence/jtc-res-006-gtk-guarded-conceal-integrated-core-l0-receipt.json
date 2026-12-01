@@ -1,0 +1,70 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-006",
+  "level": "L0",
+  "execution_id": "JTC-RES-006.gtk.integrated-guarded-conceal.486e634",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "486e63490528bfb1833c9bc3941022d50e1fa98f",
+    "lock_sha256": "e495310cca679da81ec518e34ccc8d16939e282749ea90589a732edc7d9afe3b",
+    "harness_sha256": "65eef20312b50ad8bf37364460ce6decb088ce85d9738745c271aa80c1a3791d",
+    "binary_sha256": "161ffed8040d2230a40e0ef2eb686a500533bcaa769ec19002a93744eb3c4042"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "toolchain": "Rust 1.100.0",
+    "display": "Fresh private Xvfb Cairo/NGL software rendering"
+  },
+  "configuration": {
+    "scope": "Integrated local core with exact guarded GTK tree 54adec06 and combined native Frost engine b8400929. Native fallback is the upstream renderer. Package repinning remains a separate gate.",
+    "gtk_tree": "53572d4538ef0fd6cecb23e39477b0aa5d8d5dac",
+    "engine_tree": "a239cd96c4957c8e8ba9b8dce9d4c9b8b27067a8"
+  },
+  "inputs": {
+    "library_passed": 60,
+    "library_display_ignored": 41,
+    "fresh_native_controls_passed": 20,
+    "matched_cost_samples": {
+      "cairo": {
+        "checker": {
+          "native_ms": 47.945,
+          "guarded_ms": 10.882
+        },
+        "mixed": {
+          "native_ms": 7.779,
+          "guarded_ms": 2.754
+        },
+        "hidden": {
+          "native_ms": 0.227,
+          "guarded_ms": 0.228
+        }
+      },
+      "ngl": {
+        "checker": {
+          "native_ms": 47.928,
+          "guarded_ms": 11.213
+        },
+        "mixed": {
+          "native_ms": 11.505,
+          "guarded_ms": 3.103
+        },
+        "hidden": {
+          "native_ms": 0.222,
+          "guarded_ms": 0.23
+        }
+      }
+    }
+  },
+  "command": "Locked GTK lib test build and archived run-native.sh on the exact integrated executable and local immutable GTK runtime.",
+  "expected": "Current paint, native cache fallback, typography, external edits and provenance remain correct. The owned path improves normal mounted mixed updates and leaves unsupported rows on the native cache.",
+  "actual": "Sixty non-display and twenty fresh native controls passed. Native and guarded mask union and full published pixels matched. The supported 32x240 mixed path prepared in about 11 ms on both renderers. The mixed ASCII and multibyte case used both routes and matched exact output. External modifications broke guarded authority and kept the native path.",
+  "artifacts": [
+    {
+      "path": "evidence/gtk-guarded-conceal-integrated-core-2026-12-02.tar.gz",
+      "sha256": "a278dd8d7c118a48acb075097fc0ecfd73ddba2cf3e9ff76828f98f0c062a79a"
+    }
+  ]
+}
