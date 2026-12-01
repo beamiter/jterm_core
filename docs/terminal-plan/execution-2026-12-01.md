@@ -174,3 +174,17 @@ exit. XDamage observed no notifications in the sampled quiet intervals.
 Per-owner GTK drop timings were unavailable in this smoke.
 
 Archive SHA-256 `ac71cc03591b4f2d79d4c568289257e26f096ff68567f495bced3d18cbf0f064`. [Anvil window smoke observations](evidence/gtk-window-resource-smoke-2026-12-01.tar.gz)
+
+## Aether helper across non-loopback OpenSSH
+
+The helper extracted from the d68e1b86 package passed against OpenSSH 9.6p1
+over TCP on an internal Docker network. Client and server used distinct
+network namespaces on one host and a pinned host key. Four relay attachments
+verified the same PTY shell after transport loss, 581,632 detached output
+bytes and the detached CPR. Snapshot recovery survived the loss of its
+first reply. A stale attachment could neither acknowledge, write nor
+close. A fresh read-only attachment saw the recovered output and closed
+the owned PTY. The initial fixture's account-key installation refusal is
+retained. The full ordinary-OpenSSH frontend journey remains open.
+
+Archive SHA-256 `ad064b87fad8fdbe901b7544b00e50b63f9895396e4568f4ac0e875a75905395`. [Raw TCP and helper observations](evidence/aether-ssh-network-namespaces-2026-12-01.tar.gz) [Appendix A receipt](evidence/aether-ssh-network-namespaces-receipt.json)

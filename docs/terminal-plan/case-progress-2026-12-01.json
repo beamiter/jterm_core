@@ -319,8 +319,11 @@
         "L3"
       ],
       "completion": "open",
-      "observed": "Ordinary OpenSSH loopback with exact PTY bytes and installed terminfo; Aether helper over independent real SSH attachments.",
-      "remaining": "Run the non-loopback deployment and remaining frontend/application disconnect scopes."
+      "observed": "Ordinary OpenSSH loopback verified exact PTY bytes and terminfo. The packaged Aether helper kept the same shell, answered a detached query, recovered the snapshot, fenced stale attachments and reaped its PTY over a real non-loopback sshd in separate Docker network namespaces.",
+      "remaining": "Verify ordinary OpenSSH against an independent remote host and complete native frontend Chinese, modifier, clipboard, Vim/tmux and disconnect-in-alternate-screen journeys.",
+      "receipts": [
+        "evidence/aether-ssh-network-namespaces-receipt.json"
+      ]
     }
   ],
   "follow_up_core": "1637f7761970fce2f066150853e44db6ee2a6629",

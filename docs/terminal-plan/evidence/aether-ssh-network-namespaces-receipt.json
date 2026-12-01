@@ -1,0 +1,47 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-E2E-003",
+  "execution_id": "JTC-E2E-003.aether.ssh-helper.nonloopback.d68e1b86",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "level": "L3",
+  "profile": "Hosted",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "b7154e35ee5b35ee79d29e214ce9cc7e7d67617a",
+    "frontend": "aether",
+    "frontend_commit": "d68e1b869a636845d6dd3993f3cc3acde32c52be",
+    "lock_sha256": "fc600b7111145b33c94c7b113d3061d57f33ce04ef9740ccad8e867013eae25d",
+    "binary_sha256": "bf7abb3ecbfa42cf4e7074468031f7bf8455a618df40d887ff34b5159f2c8d09",
+    "harness_sha256": "cc087125323a69af1ebaef0b421a7f19b67afc8598a6a3122e7eb1e75805f221"
+  },
+  "environment": {
+    "platform": "Ubuntu 24.04 x86_64 Docker network namespaces on one Linux host",
+    "display_backend": "headless OpenSSH helper",
+    "renderer": "Hosted VT / protocol projection",
+    "scale": "1x PTY character grid",
+    "font": "PTY character grid",
+    "sshd": "OpenSSH 9.6p1-3ubuntu13.20",
+    "base_image_id": "sha256:f5865b8b428c60ca7e144684ef8832a5deb5bdc9db8bdc43aa3610f78ccecd7f"
+  },
+  "configuration": {
+    "verification_scope": "one real non-loopback sshd and one production helper across two isolated network namespaces",
+    "authentication": "ephemeral Ed25519 account key and pinned host public key",
+    "pty": "16 rows by 80 columns"
+  },
+  "inputs": {
+    "packaged_helper": "aether-linux-amd64.deb",
+    "package_sha256": "aabfe506f84dead4244b11b56319d67edd2798e4b4130b8899a6bbca2da3a5b4",
+    "terminfo_sha256": "e056e9984e635521ab4023e71c70d836386f6da4886727a1cf2c6c1b3a0261a4",
+    "fixture_driver_sha256": "879aa13bcdfa80cebdca1ef19c5a0ae5683f380bdce71f6e35a42fd5e657f94c"
+  },
+  "command": "bash /tmp/jterm-e2e-ssh-netns-20261201/run.sh",
+  "expected": "Keep the same PTY through transport loss, deliver the detached CPR, recover the latest snapshot, refuse stale attachment operations, and reap the owned PTY on close.",
+  "actual": "Process exit 0 across four relay attachments. A detached child produced 581632 bytes and received its CPR. Snapshot recovery could be retried. Stale ack, write and close were refused. An independent read-only attachment recovered the output and successfully closed the owned PTY.",
+  "artifacts": [
+    {
+      "path": "evidence/aether-ssh-network-namespaces-2026-12-01.tar.gz",
+      "sha256": "ad064b87fad8fdbe901b7544b00e50b63f9895396e4568f4ac0e875a75905395"
+    }
+  ]
+}
