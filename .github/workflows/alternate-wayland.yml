@@ -116,7 +116,7 @@ jobs:
           path: |
             ${{ runner.temp }}/wayland/**/*.log
             ${{ runner.temp }}/wayland/**/keyboard-protocol/*.json
-            ${{ runner.temp }}/wayland/**/osc52-result.json
+            ${{ runner.temp }}/wayland/**/osc52-policy-result.json
             ${{ runner.temp }}/wayland/**/osc52-*/*.json
             ${{ runner.temp }}/wayland/**/osc52-*/*.bin
             ${{ runner.temp }}/wayland/**/paste-pressure-result.json
