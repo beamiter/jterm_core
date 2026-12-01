@@ -1,0 +1,49 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-004",
+  "level": "L0",
+  "profile": "Hosted",
+  "execution_id": "JTC-IN-004.shared-gtk.affine-f64.d918dcbea416",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "d918dcbea416f2df6d2c2c153a5d089ec0396039",
+    "lock_sha256": "e495310cca679da81ec518e34ccc8d16939e282749ea90589a732edc7d9afe3b",
+    "harness_sha256": "ad7c18cb518c9db53ed14ff10ceb76339c5ced2637ddffd128986fa76eeaf063",
+    "binary_sha256": "a7ece5c18452f1b419db63dd9b2436cc987a99f5af05cc312ce6b04f54c0668e"
+  },
+  "environment": {
+    "platform": "Linux x86_64 headless component suite",
+    "compiler": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+    "build_image": "sha256:d9fb44bfa3d9ea93b3de8656ae8322bb8d007a182fd9a80f1a74ca30b3499768"
+  },
+  "configuration": {
+    "scope": "Exact affine pointer numeric correction and existing non-display GTK library contracts. Working-tree source compiled before commit was verified byte-identical to the committed view.rs blob.",
+    "limits": "35 display/fresh-process tests ignored. No post-fix native frontend or public release acceptance is claimed."
+  },
+  "inputs": {
+    "focused_numeric_tests": 5,
+    "full_library_passed": 57,
+    "full_library_ignored": 35,
+    "true_fraction": 9.5367431640625e-07,
+    "physical_scale": 1.5,
+    "recorded_native_point": [
+      378,
+      153
+    ],
+    "forward_translation": [
+      341,
+      125
+    ]
+  },
+  "command": "Locked/offline GTK component library build with debug info and incremental compilation disabled. Run view::pointer_ (5 passed), then exact compiled test binary --test-threads=1 (57 passed,35 ignored). Full flags, exact source and binary digests are archived.",
+  "expected": "Recorded integer native pixels retain their exact local coordinates. True fractional input remains below boundaries. Fractional affine scale/shear and rotation are inverted with GTK semantics. Physical clipping, singularity rejection and nonfinite input handling remain correct.",
+  "actual": "Five focused tests passed. Full library suite passed57 with35 display tests ignored. A real Graphene comparison changed the old Y27.99999237060546875 into exact Y28 using the double precision inverse. A genuine2^-20 offset remained fractional.",
+  "artifacts": [
+    {
+      "path": "evidence/gtk-affine-pointer-f64-component-2026-12-02.tar.gz",
+      "sha256": "c2bd4b7bb21a1f05f03279f4813983a4e31c8905a05b2ef6feba4d444a728b75"
+    }
+  ]
+}

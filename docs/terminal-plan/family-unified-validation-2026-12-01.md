@@ -132,3 +132,11 @@ the relative and cell behavior. The absolute pixel Y underflow
 remains a release gate for this core pin.
 [Anvil absolute-pixel evidence](evidence/jtc-in-004-anvil-native-shared-pointer-failed-l2-receipt.json)
 [Forge absolute-pixel evidence](evidence/jtc-in-004-forge-native-shared-pointer-failed-l2-receipt.json)
+
+Core `d918dcbe` corrects the affine inversion by keeping the native
+event point in double precision through the coordinate transform.
+Five focused numeric tests and 57 GTK library tests passed. The
+component run preserves genuine fractional positions and measured
+viewport clipping. Thirty-five display-dependent tests were ignored.
+The exact installed native rerun starts with an isolated Anvil repin.
+[GTK coordinate correction receipt](evidence/jtc-in-004-shared-gtk-affine-f64-component-l0-receipt.json)
