@@ -174,8 +174,11 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "GTK search cancellation regression and engine history clear/eviction coverage.",
-      "remaining": "Add full native profile-specific generation and session-switch evidence."
+      "observed": "The unchanged GTK search module and actual bounded engine passed four controlled-delivery checks. Old results arriving before or after newer completion could not override selection or busy ownership, and cancellation stopped dispatch or hid a pending response. A single-guard counterfactual failed the stale-result check.",
+      "remaining": "Verify exact native product PTY scheduling, history clear or session switch during in-flight search, and equivalent policies on remaining frontends.",
+      "receipts": [
+        "evidence/jtc-hist-004-gtk-cancellation-l0-receipt.json"
+      ]
     },
     {
       "case_id": "JTC-IN-001",

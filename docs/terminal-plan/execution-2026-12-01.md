@@ -298,3 +298,16 @@ cache/GPU allocations and physical presentation still require their
 own measurements.
 
 Archive SHA-256 `9001326e151bd2928ccfa396bcf13e21d12c846ff1b9d48a97543e6bc1548672`. [Full current-build resource samples](evidence/anvil-window-resource-calibrated-formal-2026-12-01.tar.gz)
+
+## Controlled GTK search cancellation
+
+The b7154e35 GTK search module ran with actual GTK widgets and GLib event
+delivery, paired with the real bounded engine search. The fixture controls
+the pane-response seam to deliver an older response before and after a
+newer result. Both orders retained current search ownership and selection.
+Cancelling before the next bounded dispatch and hiding while a result
+was pending also passed. Removing the production post-await generation
+guard made the first stale-response check fail as expected. Real native
+worker scheduling and session transition coverage remain open.
+
+Archive SHA-256 `7ce40435faadb0648c5706ad1958e5a2b67e6b89544aa42a1c63853b8ca2c1d8`. [Reproducible component execution and negative control](evidence/history-search-generation-contract-2026-12-01.tar.gz) [Hashed receipt](evidence/jtc-hist-004-gtk-cancellation-l0-receipt.json)

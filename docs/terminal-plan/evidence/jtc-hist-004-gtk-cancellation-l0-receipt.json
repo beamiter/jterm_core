@@ -1,0 +1,46 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-HIST-004",
+  "execution_id": "JTC-HIST-004.Hosted.L0.gtk-controlled-delivery.b7154e35",
+  "level": "L0",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "b7154e35ee5b35ee79d29e214ce9cc7e7d67617a",
+    "lock_sha256": "25270302b6f49a4d2acc7370188a56997874e65596d6a1388a0a089288a491fc",
+    "binary_sha256": "8f4a3c816b47535b4698e8ad62267eae59979588453b7cbd7f7ec6b7bd2c3e75",
+    "harness_sha256": "1377a37f3b0c81a2d4bd414e67b113654c4ac35d6d75bae74da36fd975974b26"
+  },
+  "environment": {
+    "platform": "Ubuntu 24.04 GTK SDK, Linux x86_64",
+    "display_backend": "private Xvfb 1024x768 at 96dpi",
+    "renderer": "GTK Cairo",
+    "toolchain": "rustc 1.97.1",
+    "image_id": "sha256:d9fb44bfa3d9ea93b3de8656ae8322bb8d007a182fd9a80f1a74ca30b3499768"
+  },
+  "configuration": {
+    "verification_scope": "Actual GTK widgets and GLib loop; unmodified production history_search.rs and actual engine bounded search. Controlled async pane seam gates response delivery. No native product PTY, RuntimeShell worker scheduling, history-clear in-flight, eviction in-flight, or session-rebind claim.",
+    "production_module_sha256": "b571a1a689571734c1a9ce900d6b84de086acaf638f8b06e94e4c007d41184e9"
+  },
+  "inputs": {
+    "delivery_orders": [
+      "old response before new completion",
+      "old response after new completion"
+    ],
+    "other_cases": [
+      "cancel before next bounded dispatch",
+      "hide with pending response"
+    ]
+  },
+  "command": "cargo build --offline in the pinned GTK SDK, then execute exact and single-guard counterfactual binaries in private Xvfb as documented in REPRODUCE.txt",
+  "expected": "Only the current query can release its busy state and update selected text or cursor. Hiding cancels its pending response. Removing the post-await generation guard must fail the stale-response test.",
+  "actual": "Four exact controlled-delivery cases passed. The single-guard counterfactual failed with the expected exit 101 when the old response released the new query busy state.",
+  "artifacts": [
+    {
+      "path": "evidence/history-search-generation-contract-2026-12-01.tar.gz",
+      "sha256": "7ce40435faadb0648c5706ad1958e5a2b67e6b89544aa42a1c63853b8ca2c1d8"
+    }
+  ]
+}
