@@ -1053,3 +1053,80 @@ fn host_stop_repairs_only_framing_on_a_real_pty_at_each_cut() {
         );
     }
 }
+
+#[test]
+fn owned_replies_keep_user_fifo_and_never_coalesce_different_destinations() {
+    let mut queue = WriteQueue::new(WriteQueueLimits::PRODUCTION);
+    queue.split = Some(SplitWriteLimits {
+        user_bytes: 64,
+        response_bytes: 64,
+        entries: 8,
+        coalesce_bytes: 64,
+    });
+    let first = ReplyOwner {
+        source: 1,
+        epoch: 1,
+    };
+    let next = ReplyOwner {
+        source: 1,
+        epoch: 2,
+    };
+    queue.try_enqueue(b"U1".to_vec()).unwrap();
+    queue
+        .try_enqueue_owned_input(WriteOrigin::Reply, b"R1"[..].into(), Some(first))
+        .unwrap();
+    queue
+        .try_enqueue_owned_input(WriteOrigin::Reply, b"R2"[..].into(), Some(first))
+        .unwrap();
+    queue
+        .try_enqueue_owned_input(WriteOrigin::Reply, b"R3"[..].into(), Some(next))
+        .unwrap();
+    queue.try_enqueue(b"\x03U2".to_vec()).unwrap();
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        let message = queue.take().unwrap();
+        seen.push((message.reply_owner, message.bytes.clone()));
+        queue.finish(&message);
+    }
+    assert_eq!(
+        seen,
+        vec![
+            (None, b"U1".to_vec()),
+            (Some(first), b"R1R2".to_vec()),
+            (Some(next), b"R3".to_vec()),
+            (None, b"\x03U2".to_vec())
+        ]
+    );
+    assert_eq!(queue.state.lock().accounted_bytes, 0);
+    assert!(!queue.is_closed());
+}
+#[test]
+fn a_changed_reply_destination_cannot_bypass_entry_capacity() {
+    let mut queue = WriteQueue::new(WriteQueueLimits::PRODUCTION);
+    queue.split = Some(SplitWriteLimits {
+        user_bytes: 64,
+        response_bytes: 64,
+        entries: 1,
+        coalesce_bytes: 64,
+    });
+    let owner = ReplyOwner {
+        source: 3,
+        epoch: 4,
+    };
+    queue
+        .try_enqueue_owned_input(WriteOrigin::Reply, b"R"[..].into(), Some(owner))
+        .unwrap();
+    assert!(matches!(
+        queue.try_enqueue_owned_input(
+            WriteOrigin::Reply,
+            b"X"[..].into(),
+            Some(ReplyOwner {
+                source: 3,
+                epoch: 5
+            })
+        ),
+        Err(WriteError::Full { .. })
+    ));
+    assert_eq!(queue.state.lock().pending.front().unwrap().bytes, b"R");
+    queue.close();
+}

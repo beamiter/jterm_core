@@ -338,6 +338,7 @@ pub fn run(
 pub(crate) struct ReadLimits {
     pub hangup_timeout: Option<Duration>,
     pub batch_bytes: Option<usize>,
+    pub reply_owner: Option<crate::reply_owner::SharedReplyAuthority>,
 }
 
 /// Readiness is borrowed; observing this child does not transfer reaping ownership.
@@ -359,6 +360,7 @@ pub(crate) fn run_observed(
         pid: child_pid,
         mut exit_notification,
     } = child;
+    let reply_owner = limits.reply_owner;
     let batch_bytes = limits.batch_bytes.unwrap_or(BATCH_CAP).clamp(1, BATCH_CAP);
     let mut buffer = vec![0; batch_bytes.min(65536)];
     let mut probe_at = Instant::now();
@@ -382,7 +384,14 @@ pub(crate) fn run_observed(
                 retire_input();
                 let tail = drain_exit_tail(
                     &mut buffer,
-                    |buffer| read_master(master, buffer),
+                    |buffer| {
+                        crate::reply_owner::observed_read(
+                            master,
+                            reply_owner.as_ref(),
+                            || read_master(master, buffer),
+                            |outcome| *outcome,
+                        )
+                    },
                     |bytes, read_at| {
                         send(PtyReadEvent::Output {
                             bytes: bytes.to_vec(),
@@ -457,6 +466,7 @@ pub(crate) fn run_observed(
             batch_bytes,
             &mut take_output,
             &mut send,
+            reply_owner.as_ref(),
         ) {
             Some(true) => {
                 hangup_started.get_or_insert_with(Instant::now);
@@ -479,6 +489,7 @@ fn publish_ready(
     batch_bytes: usize,
     take_output: &mut impl FnMut() -> Vec<u8>,
     send: &mut impl FnMut(PtyReadEvent) -> bool,
+    reply_owner: Option<&crate::reply_owner::SharedReplyAuthority>,
 ) -> Option<bool> {
     let mut bytes = Vec::new();
     let mut read_at = None;
@@ -486,7 +497,12 @@ fn publish_ready(
     let mut error = None;
     while bytes.len() < batch_bytes {
         let available = buffer.len().min(batch_bytes - bytes.len());
-        match read_master(master, &mut buffer[..available]) {
+        match crate::reply_owner::observed_read(
+            master,
+            reply_owner,
+            || read_master(master, &mut buffer[..available]),
+            |outcome| *outcome,
+        ) {
             Ok(ReadOutcome::Data(count)) => {
                 if read_at.is_none() {
                     read_at = Some(Instant::now());
@@ -563,17 +579,38 @@ mod reader_poll_tests {
         };
         let mut scratch = [0; 2];
         assert_eq!(
-            publish_ready(read.as_fd(), &mut scratch, 5, &mut checkout, &mut receive),
+            publish_ready(
+                read.as_fd(),
+                &mut scratch,
+                5,
+                &mut checkout,
+                &mut receive,
+                None
+            ),
             Some(false)
         );
         assert_eq!(checkouts.get(), 1);
         assert_eq!(
-            publish_ready(read.as_fd(), &mut scratch, 5, &mut checkout, &mut receive),
+            publish_ready(
+                read.as_fd(),
+                &mut scratch,
+                5,
+                &mut checkout,
+                &mut receive,
+                None
+            ),
             Some(false)
         );
         assert_eq!(checkouts.get(), 2);
         assert_eq!(
-            publish_ready(read.as_fd(), &mut scratch, 5, &mut checkout, &mut receive),
+            publish_ready(
+                read.as_fd(),
+                &mut scratch,
+                5,
+                &mut checkout,
+                &mut receive,
+                None
+            ),
             Some(false)
         );
         assert_eq!(checkouts.get(), 2, "empty reads must not acquire storage");

@@ -1,4 +1,5 @@
 //! Bytes retain their native reader identity through frame slicing and parking.
+pub use crate::reply_owner::ReplyOwner;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
@@ -22,6 +23,7 @@ pub struct OutputOrigin {
     pub sequence: u64,
     pub read_at: Instant,
     pub total: usize,
+    pub reply_owner: Option<ReplyOwner>,
 }
 
 /// One allocation per reader, not per UI owner or presentation frame.
@@ -51,6 +53,21 @@ impl OutputSource {
         }
     }
 
+    pub(crate) fn coalesced_owned(
+        &mut self,
+        bytes: Vec<u8>,
+        at: Option<Instant>,
+        owner: Option<ReplyOwner>,
+    ) -> OutputBuffer {
+        let mut output = self.coalesced(bytes, at);
+        for span in &mut output.spans {
+            if let Some(origin) = &mut span.origin {
+                origin.reply_owner = owner.filter(|owner| owner.source == origin.source);
+            }
+        }
+        output
+    }
+
     pub fn batch(&mut self, bytes: Vec<u8>, read_at: Instant) -> OutputBuffer {
         let origin = if bytes.is_empty() {
             None
@@ -62,6 +79,7 @@ impl OutputSource {
                     sequence,
                     read_at,
                     total: bytes.len(),
+                    reply_owner: None,
                 }
             })
         };
