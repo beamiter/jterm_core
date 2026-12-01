@@ -2406,3 +2406,22 @@ rich-history controls. This commit is preserved as a separate
 local core candidate. App wiring, exact frontend repins and
 native placement coverage remain open.
 [Core-only receipt](evidence/jtc-uni-003-frost-unified-core-in-row-growth-l0-receipt.json)
+
+## Frost sealed replay observers and explicit profile differences
+
+The isolated Frost observer commit `9c25bac5` passed all 53,992
+title records and 44,720 color records. The original compressed
+and canonical seals are intact. The observer preserves each
+legacy display field, validates newer geometry and ownership
+sidecars independently, and checks completed image pixels in
+both screen domains.
+
+The profile model derives the current expected RIS sync and
+screen-owner cancellation states from the delivered fixture
+prefix. Repeated legacy alternate sets preserve pending data.
+The two narrow models require the documented current values,
+keep other fields exact and check their own negative controls.
+Eight focused tests passed. The full actual streams and earlier
+failure iterations are archived.
+[Alternate ownership receipt](evidence/jtc-vt-005-frost-sealed-alternate-ownership-l0-receipt.json)
+[RIS synchronization receipt](evidence/jtc-vt-007-frost-sealed-ris-sync-l0-receipt.json)

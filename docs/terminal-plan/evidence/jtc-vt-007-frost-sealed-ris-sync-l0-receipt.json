@@ -1,0 +1,50 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-VT-007",
+  "execution_id": "JTC-VT-007.frost.sealed-ris-sync.9c25bac5",
+  "level": "L0",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+    "frontend": "frost",
+    "frontend_commit": "9c25bac5f95583b8eede83824d3ca8cb9ac7426e",
+    "lock_sha256": "e92c72da2886ccf5dc1370fc25e4aa50b10f6f4a0c3c8a22b21bacac2fe0268f",
+    "harness_sha256": "2c0e7fa71dfe9a14e3a7f551e7d855fc162b4f3371df78fbc12612064fc673a6",
+    "binary_sha256": "87cbc2410b656bd905751fddca7a643a34889ceb6e5b221e9224be89808e517d"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Headless exact fresh-process replay",
+    "renderer": "Full-state and immutable frame observer",
+    "font": "None",
+    "scale": "1",
+    "toolchain": "rustc 1.97.1 (8bab26f4f 2026-07-14)"
+  },
+  "configuration": {
+    "scope": "L0 recorded legacy DEC profile plus explicitly reviewed current host RIS and screen ownership effects. Native shipping-profile behavior has independent receipts.",
+    "historical_fixtures": "Original corpus and compressed/raw expected seals retained byte-for-byte.",
+    "expected_contracts": [
+      "Frost73f6596 RIS synchronous hold reset",
+      "Frost3d93e346 screen-local image ownership retirement"
+    ],
+    "comparison": "Expected-side independent prefix contracts only. Actual bytes and all other legacy lanes remain exact. Existing86-record DEC rectangle expected model remains."
+  },
+  "inputs": {
+    "title_records": 53992,
+    "color_records": 44720,
+    "frame_metadata": "Nondefault new flags and refusal metadata remain checked; quote-like user content is preserved.",
+    "original_multipart_upload": "Image42 m=1 with ST; four pending encoded bytes. Owner retirement is independent of parser AbandonApc."
+  },
+  "command": "cargo test --offline --locked --bin frost terminal::title_oracles::title_original_production_golden -- --exact --nocapture and cargo test --offline --locked --bin frost terminal::color_oracles::frozen_original_color_full_state -- --exact --nocapture",
+  "expected": "After complete RIS in synchronized seed2/3, the approved current profile clears active hold and its start. All other frozen lanes and record boundaries stay exact.",
+  "actual": "Both full replay streams passed.232 color and80 title RIS records required exactly active=false and start=false. Unexpected baseline states and unrelated records are rejected. Eight added observer/profile tests and2391 remaining binary tests passed, five ignored.",
+  "artifacts": [
+    {
+      "path": "evidence/frost-sealed-observer-repair-2026-12-01.tar.gz",
+      "sha256": "cbe537d37fcf7fc38b4acdebaef00ea2c312435009ee72cf3124d6876317eb5d"
+    }
+  ]
+}
