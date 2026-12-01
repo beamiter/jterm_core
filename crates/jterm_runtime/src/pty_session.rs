@@ -1109,12 +1109,12 @@ impl Session {
         if bytes.is_empty() {
             return Ok(false);
         }
-        if bytes.len() > input_queue::INPUT_LIMIT {
-            self.input
-                .enqueue_with_limit(bytes, MAX_STREAMED_PASTE_BYTES)?;
+        let limit = if bytes.len() > input_queue::INPUT_LIMIT {
+            MAX_STREAMED_PASTE_BYTES
         } else {
-            self.input.enqueue(bytes)?;
-        }
+            input_queue::INPUT_LIMIT
+        };
+        self.input.enqueue_paste(bytes, limit)?;
         Ok(true)
     }
 
@@ -1172,8 +1172,37 @@ impl Session {
         if self.input_boundary.take().is_none() {
             return false;
         }
+        let paste_repair = self.input.paste_repair();
+        let repaired = paste_repair.as_ref().map(|repair| {
+            let Some(io) = &mut self.io else {
+                return false;
+            };
+            let mut remaining = repair.as_slice();
+            // At most twelve nonblocking writes, without waiting for capacity.
+            while !remaining.is_empty() {
+                match io.write(remaining) {
+                    Ok(count) if (1..=remaining.len()).contains(&count) => {
+                        remaining = &remaining[count..];
+                    }
+                    _ => return false,
+                }
+            }
+            true
+        });
         self.input.clear();
-        self.fail_writer(reason.into());
+        let reason = if repaired.is_some() {
+            self.write_error.take().unwrap_or_else(|| reason.into())
+        } else {
+            reason.into()
+        };
+        let reason = match repaired {
+            Some(true) => format!("{reason}; bracketed paste interrupted; closing marker was sent"),
+            Some(false) => {
+                format!("{reason}; bracketed paste interrupted; closing marker may be incomplete")
+            }
+            None => reason,
+        };
+        self.fail_writer(reason);
         true
     }
 
@@ -1590,6 +1619,7 @@ impl Session {
         if self.closed {
             return Ok(());
         }
+        self.seal_input_boundary(BOUNDARY_RETIRED);
         self.closed = true;
         self.input.clear();
         self.input_boundary = None;
@@ -2021,6 +2051,117 @@ mod tests {
         session.drive().unwrap();
         expected.extend(b"AFTER");
         assert_eq!(*wire.lock().unwrap(), expected);
+        session.close().unwrap();
+        await_cleanup(&session);
+    }
+
+    #[test]
+    fn retired_native_paste_repairs_only_markers_and_reports_incomplete_closures() {
+        use std::sync::Mutex;
+
+        struct PasteWriter {
+            first: bool,
+            block_repair: bool,
+            wire: Arc<Mutex<Vec<u8>>>,
+        }
+        impl Write for PasteWriter {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                let count = if self.first {
+                    self.first = false;
+                    3
+                } else if self.block_repair {
+                    return Err(io::ErrorKind::WouldBlock.into());
+                } else {
+                    bytes.len().min(2)
+                };
+                self.wire.lock().unwrap().extend_from_slice(&bytes[..count]);
+                Ok(count)
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        for block_repair in [false, true] {
+            let mut session =
+                Session::spawn_command(2, 80, &["/bin/sleep".into(), "30".into()], None, &[])
+                    .unwrap();
+            session.enable_ordered_input();
+            session.terminal.apply(b"\x1b[?2004h").unwrap();
+            let wire = Arc::new(Mutex::new(Vec::new()));
+            session.test_io().writer = Some(Box::new(PasteWriter {
+                first: true,
+                block_repair,
+                wire: wire.clone(),
+            }));
+            session.test_io().reader = Some(Box::new(Available(Cursor::new(b""))));
+            session.submit_native_paste("DO NOT FINISH").unwrap();
+            session.submit_input(b"LATER".to_vec()).unwrap();
+            session.drive().unwrap();
+            assert_eq!(*wire.lock().unwrap(), b"\x1b[2");
+            let reply = session.terminal.apply(b"\x1b[6n").unwrap().bytes;
+            queue_test_replies(&mut session, reply);
+            if block_repair {
+                session.retire_pending_input();
+            } else {
+                session.input_boundary = Some(InputBoundary::Queued(
+                    Instant::now() - INPUT_BOUNDARY_TIMEOUT - Duration::from_millis(1),
+                ));
+                session.drive().unwrap();
+            }
+            let (expected, message) = if block_repair {
+                (b"\x1b[2".as_slice(), "closing marker may be incomplete")
+            } else {
+                (b"\x1b[200~\x1b[201~".as_slice(), "closing marker was sent")
+            };
+            assert_eq!(*wire.lock().unwrap(), expected);
+            assert!(session.write_error().unwrap().contains(message));
+            assert!(session.input_idle());
+            assert!(session.replies.is_empty());
+            assert!(session.submit_input(b"NEW".to_vec()).is_err());
+            session.close().unwrap();
+            await_cleanup(&session);
+        }
+    }
+
+    #[test]
+    fn real_pty_native_paste_retirement_closes_frame_and_drains_exit_tail() {
+        let script = r#"
+stty raw -echo || exit 30
+printf '\033[?2004hREADY'
+actual=$(dd bs=1 count=12 2>/dev/null)
+expected=$(printf '\033[200~\033[201~')
+[ "$actual" = "$expected" ] || exit 31
+printf REPAIRED
+exit 23
+"#;
+        let argv = ["/bin/sh", "-c", script].map(OsString::from);
+        let mut session = Session::spawn_command(4, 80, &argv, None, &[]).unwrap();
+        session.enable_ordered_input();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !session.terminal().visible_text().contains("READY") {
+            assert!(Instant::now() < deadline && !session.is_drained());
+            session.drive().unwrap();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        session.test_io().write_limit = Some(3);
+        session.submit_native_paste("MUST NOT BE SENT").unwrap();
+        session.submit_input(b"LATER".to_vec()).unwrap();
+        session.drive().unwrap();
+        assert!(!session.input_idle());
+        session.retire_pending_input();
+        assert!(session
+            .write_error()
+            .unwrap()
+            .contains("closing marker was sent"));
+        while !session.is_drained() {
+            assert!(Instant::now() < deadline);
+            session.poll().unwrap();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(session.exit_code(), Some(23));
+        assert!(session.terminal().visible_text().contains("REPAIRED"));
         session.close().unwrap();
         await_cleanup(&session);
     }

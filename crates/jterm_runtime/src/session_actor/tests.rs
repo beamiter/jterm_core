@@ -565,6 +565,20 @@ fn interrupted_bracketed_paste_only_repairs_its_markers() {
 }
 
 #[test]
+fn interrupted_submit_paste_repairs_frame_without_submitting_partial_text() {
+    let framed = b"\x1b[200~sample\x1b[201~";
+    let submitted = [framed.as_slice(), b"\r"].concat();
+    for written in 0..framed.len() {
+        assert_eq!(
+            paste_closure(&submitted, written),
+            paste_closure(framed, written)
+        );
+    }
+    assert_eq!(paste_closure(&submitted, framed.len()), None);
+    assert_eq!(paste_closure(&submitted, submitted.len()), None);
+}
+
+#[test]
 fn failed_bracketed_paste_attempts_only_the_closer_and_discards_later_writes() {
     use std::os::unix::net::UnixStream;
 

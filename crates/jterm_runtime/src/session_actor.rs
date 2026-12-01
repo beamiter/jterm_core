@@ -181,12 +181,15 @@ fn drain_exited_pty_output(
 fn paste_closure(bytes: &[u8], written: usize) -> Option<(&[u8], &[u8])> {
     const OPEN: &[u8] = b"\x1b[200~";
     const CLOSE: &[u8] = b"\x1b[201~";
-    if written == 0 || written >= bytes.len() {
+    // Shared paste encoding may append a submit CR after the frame. Repair
+    // only the framing, and never execute that submit after a partial paste.
+    let framed = bytes.strip_suffix(b"\r").unwrap_or(bytes);
+    if written == 0 || written >= framed.len() {
         return None;
     }
-    bytes.strip_prefix(OPEN)?.strip_suffix(CLOSE)?;
+    framed.strip_prefix(OPEN)?.strip_suffix(CLOSE)?;
     let open = &OPEN[written.min(OPEN.len())..];
-    let close = &CLOSE[written.saturating_sub(bytes.len() - CLOSE.len())..];
+    let close = &CLOSE[written.saturating_sub(framed.len() - CLOSE.len())..];
     Some((open, close))
 }
 

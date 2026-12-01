@@ -9,9 +9,15 @@ pub(super) const WRITE_BATCH: usize = 4096;
 // events do not allocate anything. Only the oldest event can be partial.
 pub(super) struct InputQueue {
     bytes: VecDeque<u8>,
-    lengths: VecDeque<NonZeroU16>,
+    lengths: VecDeque<InputRecord>,
     head_written: u16,
     charge: Charge,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct InputRecord {
+    length: NonZeroU16,
+    bracketed_paste: bool,
 }
 
 impl Default for InputQueue {
@@ -55,6 +61,20 @@ impl InputQueue {
         bytes: Vec<u8>,
         limit: usize,
     ) -> Result<(), String> {
+        self.enqueue_record(bytes, limit, false)
+    }
+
+    pub(super) fn enqueue_paste(&mut self, bytes: Vec<u8>, limit: usize) -> Result<(), String> {
+        let bracketed = bytes.starts_with(b"\x1b[200~") && bytes.ends_with(b"\x1b[201~");
+        self.enqueue_record(bytes, limit, bracketed)
+    }
+
+    fn enqueue_record(
+        &mut self,
+        bytes: Vec<u8>,
+        limit: usize,
+        bracketed_paste: bool,
+    ) -> Result<(), String> {
         let limit = limit.min(u16::MAX as usize);
         if bytes.len() > limit.saturating_sub(self.len()) {
             return Err("input queue full; event not accepted".into());
@@ -64,7 +84,10 @@ impl InputQueue {
                 .try_add(bytes.len(), false)
                 .map_err(|_| "process input queue full; event not accepted")?;
             self.bytes.extend(bytes);
-            self.lengths.push_back(length);
+            self.lengths.push_back(InputRecord {
+                length,
+                bracketed_paste,
+            });
         }
         Ok(())
     }
@@ -74,8 +97,24 @@ impl InputQueue {
             return None;
         }
         Some(usize::from(
-            self.lengths.front().unwrap().get() - self.head_written,
+            self.lengths.front().unwrap().length.get() - self.head_written,
         ))
+    }
+
+    /// Repair only the current accepted paste prefix. The payload and later
+    /// logical events are discarded when the input owner retires.
+    pub(super) fn paste_repair(&self) -> Option<Vec<u8>> {
+        let record = self.lengths.front()?;
+        if !record.bracketed_paste || self.head_written == 0 {
+            return None;
+        }
+        const OPEN: &[u8] = b"\x1b[200~";
+        const CLOSE: &[u8] = b"\x1b[201~";
+        let written = usize::from(self.head_written);
+        let length = usize::from(record.length.get());
+        let mut repair = OPEN[written.min(OPEN.len())..].to_vec();
+        repair.extend_from_slice(&CLOSE[written.saturating_sub(length - CLOSE.len())..]);
+        Some(repair)
     }
 
     pub(super) fn flush_partial(
@@ -102,7 +141,7 @@ impl InputQueue {
         self.charge.release(written);
         let mut remaining = written;
         while remaining > 0 {
-            let available = self.lengths.front().unwrap().get() - self.head_written;
+            let available = self.lengths.front().unwrap().length.get() - self.head_written;
             if remaining < usize::from(available) {
                 self.head_written += remaining as u16;
                 break;
@@ -120,6 +159,34 @@ mod tests {
     use super::*;
     use crate::process_input_budget::Budget;
     use std::sync::Arc;
+
+    #[test]
+    fn paste_repair_covers_every_partial_marker_and_excludes_opaque_records() {
+        let paste = b"\x1b[200~payload\x1b[201~";
+        for written in 0..=paste.len() {
+            let mut queue = InputQueue::default();
+            queue.enqueue_paste(paste.to_vec(), INPUT_LIMIT).unwrap();
+            queue.flush(|_| Ok(written)).unwrap();
+            let expected = match written {
+                0 => None,
+                n if n == paste.len() => None,
+                n if n < 6 => Some([&b"\x1b[200~"[n..], b"\x1b[201~"].concat()),
+                n if n <= paste.len() - 6 => Some(b"\x1b[201~".to_vec()),
+                n => Some(paste[n..].to_vec()),
+            };
+            assert_eq!(queue.paste_repair(), expected, "written={written}");
+        }
+        let mut queue = InputQueue::default();
+        queue.enqueue(paste.to_vec()).unwrap();
+        queue.flush(|_| Ok(3)).unwrap();
+        assert!(queue.paste_repair().is_none());
+        queue.clear();
+        queue
+            .enqueue_paste(b"unbracketed".to_vec(), INPUT_LIMIT)
+            .unwrap();
+        queue.flush(|_| Ok(3)).unwrap();
+        assert!(queue.paste_repair().is_none());
+    }
 
     #[test]
     fn accepted_owner_bytes_across_sessions_share_the_cap_and_release_only_on_write() {
@@ -214,7 +281,7 @@ mod tests {
             })
             .unwrap();
         assert_eq!(queue.head_written, 1);
-        assert_eq!(queue.lengths.front().unwrap().get(), 3);
+        assert_eq!(queue.lengths.front().unwrap().length.get(), 3);
         queue
             .flush(|batch| {
                 assert_eq!(batch, b"ghi");
@@ -276,7 +343,7 @@ mod tests {
             let measured = queue
                 .lengths
                 .iter()
-                .map(|n| usize::from(n.get()))
+                .map(|record| usize::from(record.length.get()))
                 .sum::<usize>()
                 - usize::from(queue.head_written);
             assert_eq!(measured, old.len());
