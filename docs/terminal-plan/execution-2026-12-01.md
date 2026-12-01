@@ -1914,3 +1914,38 @@ lost the joined sequence after the app's scheduled physical
 history normalization. The original bytes remain a release gate
 for the optional app path.
 [Integrated engine tests](evidence/p06-frost-integrated-engine-msrv-2026-12-01.log.gz) [Frost no-feature native control](evidence/p06-frost-no-feature-native-control-2026-12-01.tar.gz) [Bounded source lookup tests](evidence/p06-frost-merged-history-provenance-l0-2026-12-01.tar.gz) [Native physical reflow negative](evidence/p06-frost-physical-reflow-native-negative-2026-12-01.tar.gz)
+
+## Ember retained images and exact release
+
+Exact Ember `bfeab830` kept the last published image through
+pointer-only redraws during synchronized output. Both explicit
+end and the existing watchdog displayed the new image. The
+original optimized release displayed neither version on the
+same three held redraws. Exact component tests also kept the
+decoded charge through RIS until the older owner released it.
+
+The native gate measured both limits. At 100 images it refused
+the next allocation, retired one old published owner without
+further PTY or pointer input, and accepted a retry. Four valid
+64 MiB decoded PNGs filled the 256 MiB byte allowance in a
+separate native test. The fifth allocation returned ENOSPC and
+succeeded after retirement. Upload, cancellation, bad source
+and pixel checks passed on the same released executable. This
+closes JTC-RES-003 with the preceding Hosted, GTK, Aether and
+Frost evidence.
+
+The independently reproduced Linux package SHA-256 is
+`71e494913a0c07b60a96192c6c435f2450cfdbd192de150d3dbb9ac2aac9b5a7`.
+The private install, upgrade and rollback preserved the
+configuration and state digests.
+[Retained ownership and native regression proof](evidence/res003-ember-image-owner-component-and-native-2026-12-01.tar.gz) [Exact release, decoded limit and rollback](evidence/res003-ember-exact-native-retained-image-release-2026-12-01.tar.gz)
+
+## Aether local application combination
+
+Exact Aether `934f8b42` saved the expected mixed-language file
+in Vim9, found a distant line in less and selected the exact
+interactive fzf candidate. A real top session stayed active
+while its PTY resized from 23×86 to 29×89. The original
+terminal returned to its shell, cycled a native split and
+copied its exact saved-file marker from retained history.
+[Combined native Vim9, less, fzf and top evidence](evidence/e2e001-aether-native-vim-less-fzf-top-2026-12-01.tar.gz)
