@@ -1,0 +1,46 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-001",
+  "execution_id": "JTC-RES-001.anvil.Wayland.shared-policy-gap.cb495e7a",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "failed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "b7154e35ee5b35ee79d29e214ce9cc7e7d67617a",
+    "frontend": "anvil",
+    "frontend_commit": "cb495e7a52d63de53f3da5d99369f148a197b232",
+    "lock_sha256": "9ab7706f2f136a18e5d13af45e7cfec3f6f93741031caa0a04845f22dc42c845",
+    "binary_sha256": "c895acfd1c402760592761192b06417cd72a21ee3a208eae8d9c983cd8bee147",
+    "harness_sha256": "293e12902f393a06925834ba1dd1fea5eef92fe5bd15fd5af939ed4e173e6ee4"
+  },
+  "environment": {
+    "platform": "Ubuntu 24.04 Linux x86_64",
+    "display_backend": "private native Wayland Sway",
+    "renderer": "GTK software",
+    "font": "fixture monospace",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "isolated ordinary shared runtime and private clipboard, permission default versus explicit opt-in"
+  },
+  "inputs": {
+    "controls": 6,
+    "decoded_oversized_bytes": 102401,
+    "runs": [
+      "default deny",
+      "manual configuration opt-in"
+    ]
+  },
+  "command": "Run the retained osc52_policy driver in each exact release and compare actual private clipboard content and PTY responses.",
+  "expected": "Default writes and raw read disclosure remain denied. Configured allowed writes replace only the fixture selection, and compatible reads reply with empty data. Malformed inputs leave the clipboard intact.",
+  "actual": "Private selections stayed unchanged and no read disclosed text. However, the configured valid write never applied and both reads omitted their expected empty OSC52 response. Following device-status replies remained exact.",
+  "artifacts": [
+    {
+      "path": "evidence/gtk-osc52-source-policy-gap-2026-12-01.tar.gz",
+      "sha256": "6db70ba740ba5f1017a1b07d47ca5c3fe47a39eb04507bc28f850ba3094af1e1"
+    }
+  ],
+  "reason": "Private selections stayed unchanged and no read disclosed text. However, the configured valid write never applied and both reads omitted their expected empty OSC52 response. Following device-status replies remained exact."
+}

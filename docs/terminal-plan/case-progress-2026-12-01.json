@@ -100,14 +100,20 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Six real Hosted runs verified live DSR, held publication, resize, reset and final exit. Exact Ember Glow and Frost GL separately verified native explicit release and timer policy while rendering and replying through real PTYs. Ember resize/RIS and Frost resize matched their scopes. Frost f95495fe retained the obsolete hold after RIS despite reset mode state. The production correction candidate passed its literal L0 RIS splits plus existing frozen reset, clock and parser tests. Frost master 4adb5bba published C 40.009 ms after RIS in the native GL regression gate and passed resize, watchdog, late end and child reaping.",
-      "remaining": "Complete synchronized publication checks in remaining native frontend and renderer combinations. Prior Frost synchronized-probe startup in software Vulkan remains open.",
+      "observed": "Six real Hosted runs verified live DSR, held publication, resize, reset and final exit. Exact Ember Glow and Frost GL separately verified native explicit release and timer policy while rendering and replying through real PTYs. Ember resize/RIS and Frost resize matched their scopes. Frost f95495fe retained the obsolete hold after RIS despite reset mode state. The production correction candidate passed its literal L0 RIS splits plus existing frozen reset, clock and parser tests. Frost master 4adb5bba published C 40.009 ms after RIS in the native GL regression gate and passed resize, watchdog, late end and child reaping. All five exact current products now have expanded native sync/resize/reset/exit evidence. Hosted targets sampled watchdog mode reset before a hypothetical repeat deadline. Aether retained and displayed the final output after exit. Anvil, Forge, Ember and Frost followed their ordinary close/reap policy. Exact Frost native Wayland software Vulkan also passed the full journey.",
+      "remaining": "The exact Frost Xvfb software Vulkan startup could not display the initial calibrated marker, so that native test combination remains open. The software GL X11 and software Vulkan Wayland runs passed independently.",
       "receipts": [
         "evidence/appendix-a-stream-2026-12-01/jtc-vt-007-hosted-l1-receipt.json",
         "evidence/jtc-vt-007-ember-native-l2-receipt.json",
         "evidence/jtc-vt-007-frost-native-l2-receipt.json",
         "evidence/frost-ris-candidate-2026-12-01/jtc-vt-007-frost-ris-l0-receipt.json",
-        "evidence/jtc-vt-007-frost-corrected-ris-native-l2-receipt.json"
+        "evidence/jtc-vt-007-frost-corrected-ris-native-l2-receipt.json",
+        "evidence/jtc-vt-007-anvil-native-exit-l2-receipt.json",
+        "evidence/jtc-vt-007-forge-native-exit-l2-receipt.json",
+        "evidence/jtc-vt-007-aether-native-exit-l2-receipt.json",
+        "evidence/jtc-vt-007-ember-native-exit-l2-receipt.json",
+        "evidence/jtc-vt-007-frost-wayland-native-exit-l2-receipt.json",
+        "evidence/jtc-vt-007-frost-xvfb-native-exit-l2-receipt.json"
       ]
     },
     {
@@ -266,11 +272,13 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Aether X11 passed default OSC 52 refusal. Two exact Ember releases independently passed six native X11 authorization and delayed-selection cases, including close while a query is pending and no callback bytes in a pre-existing peer.",
-      "remaining": "Exercise native runtime authorization revocation and representative quotas. Verify independently replaced session identity and cover other supported host policies.",
+      "observed": "Aether X11 passed default OSC 52 refusal. Two exact Ember releases independently passed six native X11 authorization and delayed-selection cases, including close while a query is pending and no callback bytes in a pre-existing peer. Exact Anvil and Forge native shared panes each showed the same omission: valid OSC52 SET was ignored even with the existing write opt-in and BEL/ST queries omitted the legacy empty response. All 24 literal observations retained private clipboard data and following DSR continuity.",
+      "remaining": "Wire shared-runtime OSC52 effects into the actual GTK configuration and attachment policy. Validate permissions, malformed/quota handling, revocation and each native host route.",
       "receipts": [
         "evidence/aether-x11-default-osc52-receipt.json",
-        "evidence/ember-native-osc52-receipt.json"
+        "evidence/ember-native-osc52-receipt.json",
+        "evidence/jtc-res-001-anvil-shared-osc52-gap-receipt.json",
+        "evidence/jtc-res-001-forge-shared-osc52-gap-receipt.json"
       ]
     },
     {

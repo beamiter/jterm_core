@@ -1,0 +1,40 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-VT-007",
+  "execution_id": "JTC-VT-007.aether.native-state-and-exit.d68e1b86",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "b7154e35ee5b35ee79d29e214ce9cc7e7d67617a",
+    "frontend": "aether",
+    "frontend_commit": "d68e1b869a636845d6dd3993f3cc3acde32c52be",
+    "lock_sha256": "19e733481e62a9cbe91f68a28e7dec25eb5cb8a2150dda8ef97607abfe756807",
+    "binary_sha256": "47fc80041ec495c0e414de65fb730ca5098113ec10b9291368c7b52669e659ae",
+    "harness_sha256": "6a09e6893c979a7fc94285d2c83b1709034219bc171b8dba92d5b183155e3e46"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private X11 Xvfb",
+    "renderer": "WebKitGTK Canvas",
+    "font": "fixture production monospace",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "actual controlled native window colors and real PTY"
+  },
+  "inputs": {
+    "fixture": "archived exact separated A/B/C marker driver and real process exit"
+  },
+  "command": "Run the isolated exact product driver archived with this platform and verify identity before launch.",
+  "expected": "Live DSR, held A, explicit B, independent watchdog, actual resize without stale publication, reset, late end and contract-appropriate exit all follow the native profile.",
+  "actual": "Real geometry changed before the old deadline. A concurrent native X11 observer saw the old frame while resized, then the new marker. Exit published its latest marker and reaped the child.",
+  "artifacts": [
+    {
+      "path": "evidence/native-sync-five-products-2026-12-01.tar.gz",
+      "sha256": "64dd207015415f88d271573eb12989a65bf407a7a94a14bb6327b08e6c1bc753"
+    }
+  ]
+}

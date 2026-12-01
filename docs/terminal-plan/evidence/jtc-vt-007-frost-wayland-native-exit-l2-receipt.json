@@ -1,0 +1,40 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-VT-007",
+  "execution_id": "JTC-VT-007.frost-wayland.native-state-and-exit.4adb5bba",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "b7154e35ee5b35ee79d29e214ce9cc7e7d67617a",
+    "frontend": "frost",
+    "frontend_commit": "4adb5bbac1855ae3c2e85524f637fa07fd37a36a",
+    "lock_sha256": "c884cb772ff61c3c1b92425d12a7793c603d8584bf2b9f5e7920472f657bbf61",
+    "binary_sha256": "69935360f2f7ee4d701aa2ee8e3de93704a4c69598c1db1ed64b030cdfb304c3",
+    "harness_sha256": "3068a38d1b287c3f1ac152a38a0f8b43d125934abd1029f3b51296acf9e63c91"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private headless Wayland Sway",
+    "renderer": "Iced software Vulkan via lavapipe",
+    "font": "fixture production monospace",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "actual controlled native window colors and real PTY"
+  },
+  "inputs": {
+    "fixture": "archived exact separated A/B/C marker driver and real process exit"
+  },
+  "command": "Run the isolated exact product driver archived with this platform and verify identity before launch.",
+  "expected": "Live DSR, held A, explicit B, independent watchdog, actual resize without stale publication, reset, late end and contract-appropriate exit all follow the native profile.",
+  "actual": "All committed pixel and real PTY stages passed, including resize while held, matched watchdog, RIS before the old deadline, late end and actual ordinary close with child reaping.",
+  "artifacts": [
+    {
+      "path": "evidence/native-sync-five-products-2026-12-01.tar.gz",
+      "sha256": "64dd207015415f88d271573eb12989a65bf407a7a94a14bb6327b08e6c1bc753"
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-VT-007",
+  "execution_id": "JTC-VT-007.anvil.native-state-and-exit.cb495e7a",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "b7154e35ee5b35ee79d29e214ce9cc7e7d67617a",
+    "frontend": "anvil",
+    "frontend_commit": "cb495e7a52d63de53f3da5d99369f148a197b232",
+    "lock_sha256": "9ab7706f2f136a18e5d13af45e7cfec3f6f93741031caa0a04845f22dc42c845",
+    "binary_sha256": "c895acfd1c402760592761192b06417cd72a21ee3a208eae8d9c983cd8bee147",
+    "harness_sha256": "7b718bcce95907bd653242d43f6079b7dff05bfce9fff4b8327f178e5fa14573"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private X11 Xvfb",
+    "renderer": "GTK Cairo",
+    "font": "fixture production monospace",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "actual controlled native window colors and real PTY"
+  },
+  "inputs": {
+    "fixture": "archived exact separated A/B/C marker driver and real process exit"
+  },
+  "command": "Run the isolated exact product driver archived with this platform and verify identity before launch.",
+  "expected": "Live DSR, held A, explicit B, independent watchdog, actual resize without stale publication, reset, late end and contract-appropriate exit all follow the native profile.",
+  "actual": "Real synchronized pixels and device replies held and released. The ordinary view closed with observed application status 0 and the exact child was reaped.",
+  "artifacts": [
+    {
+      "path": "evidence/native-sync-five-products-2026-12-01.tar.gz",
+      "sha256": "64dd207015415f88d271573eb12989a65bf407a7a94a14bb6327b08e6c1bc753"
+    }
+  ]
+}

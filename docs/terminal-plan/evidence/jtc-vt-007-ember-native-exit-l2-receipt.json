@@ -1,0 +1,40 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-VT-007",
+  "execution_id": "JTC-VT-007.ember.native-state-and-exit.fa291dce",
+  "level": "L2",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "b7154e35ee5b35ee79d29e214ce9cc7e7d67617a",
+    "frontend": "ember",
+    "frontend_commit": "fa291dcedf28a2117c06e7904cd463c1e8307ab3",
+    "lock_sha256": "09d0d5f0e099c61697815e1fc5b883c9cd383f89257a297bf01ebdf2a279a37c",
+    "binary_sha256": "f673f61b55c6d942e1cfda12ec504a49edf072b2dcc80744d2d04de75d04051e",
+    "harness_sha256": "f4abc853759d6f758ea50ed6c75f3110ce04bf22ad5846a3d8932f5a2c1a1afc"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private X11 Xvfb",
+    "renderer": "egui Glow",
+    "font": "fixture production monospace",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "actual controlled native window colors and real PTY"
+  },
+  "inputs": {
+    "fixture": "archived exact separated A/B/C marker driver and real process exit"
+  },
+  "command": "Run the isolated exact product driver archived with this platform and verify identity before launch.",
+  "expected": "Live DSR, held A, explicit B, independent watchdog, actual resize without stale publication, reset, late end and contract-appropriate exit all follow the native profile.",
+  "actual": "All committed pixel and real PTY stages passed, including resize while held, matched watchdog, RIS before the old deadline, late end and actual ordinary close with child reaping.",
+  "artifacts": [
+    {
+      "path": "evidence/native-sync-five-products-2026-12-01.tar.gz",
+      "sha256": "64dd207015415f88d271573eb12989a65bf407a7a94a14bb6327b08e6c1bc753"
+    }
+  ]
+}

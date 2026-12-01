@@ -626,3 +626,32 @@ live-timeout scope leaves explicit user cancellation and the remaining
 adapters open.
 
 Archive SHA-256 `5753cedaf03c2624049a799878c80367ba7eb1771ceda10c3d2d15a480ef104a`. [Probe sources and native wire evidence](evidence/gtk-wayland-paste-pressure-2026-12-01.tar.gz)
+
+## Native synchronized output across the family
+
+The three exact Hosted native products verified hold and live DSR,
+explicit release, repeated begin, resize and RIS. The original watchdog
+mode reset was observed before a hypothetical repeated-begin deadline.
+The Aether test sampled the old native pixels concurrently after
+confirming the actual new PTY geometry, then observed release and
+final post-exit content. The ordinary Anvil and Forge views close on
+natural exit. Their exact children were reaped and both applications
+reported normal closure. Raw initial observer mismatches remain retained.
+
+The current Ember Glow and Frost software Vulkan Wayland journeys also
+passed resize, RIS, watchdog, late end and ordinary close. Frost GL on
+X11 passed in the release evidence. A separate Frost software Vulkan
+attempt on Xvfb reached a live PTY but did not paint its first baseline
+marker. That specific combination remains open.
+[Five-product native evidence](evidence/native-sync-five-products-2026-12-01.tar.gz)
+
+## Shared GTK OSC52 source policy gap
+
+Twenty-four literal observations across four exact Anvil/Forge
+default/opt-in native runs confirmed no read disclosure and exact
+following device-status replies. Malformed and decoded over-limit
+writes left the fixture clipboard intact. The valid write was ignored
+even with the documented opt-in, and the shared path did not return the
+legacy empty read reply. These are retained acceptance failures for
+the current shared runtime.
+[Raw control, clipboard and wire data](evidence/gtk-osc52-source-policy-gap-2026-12-01.tar.gz)
