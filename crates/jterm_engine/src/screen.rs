@@ -1158,6 +1158,12 @@ impl ScreenState {
             .archive_frost_legacy_row_with(row, Some(&mut self.archive_scratch))
     }
 
+    /// Opt-in text-only Frost archive; ordinary FrostLegacy remains lossy.
+    pub fn archive_frost_rich_text_row(&mut self, row: usize) -> ScrollbackLine {
+        self.grid
+            .archive_frost_rich_text_row_with(row, Some(&mut self.archive_scratch))
+    }
+
     /// NEL's first stage. The host must notify cursor reposition immediately
     /// after this call, BEFORE running LineFeed. Pending wrap is deliberately
     /// retained until that second stage; no action can span protocol events.
