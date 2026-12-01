@@ -47,6 +47,7 @@ pub mod csi_transaction;
 pub mod ember_csi;
 pub mod frost_controls;
 pub mod frost_csi;
+pub mod frost_retraction;
 pub mod graphic_write;
 pub mod mode_mutation;
 pub mod native_alternate;

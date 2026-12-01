@@ -79,6 +79,9 @@ pub trait NativeTerminalHost {
     }
 }
 impl VtState {
+    pub(crate) fn is_frost_native(&self) -> bool {
+        self.profile == VtProfile::Native(NativeProfile::FrostLegacy)
+    }
     /// Adopt the already-profiled grids and parser without copying or creating
     /// a shadow. Allocator identity and parser limits remain explicit inputs.
     pub fn adopt(
@@ -605,7 +608,7 @@ impl VtState {
         .expect("terminal scanner must make progress");
         report
     }
-    fn dispatch_frost<H: NativeTerminalHost + FrostCsiHost>(
+    pub(crate) fn dispatch_frost<H: NativeTerminalHost + FrostCsiHost>(
         h: &mut H,
         event: &Event<'_>,
         packet_end: Option<u64>,

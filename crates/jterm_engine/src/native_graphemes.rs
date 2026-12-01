@@ -628,6 +628,34 @@ impl NativeGraphemeInput {
         autowrap: bool,
         profile: GraphicProfile,
     ) -> Result<Option<RowMutation>, AdmissionError> {
+        let mut mutation = self.contract_native_head(scope, screen, extension, autowrap, profile)?;
+        if let (GraphicProfile::FrostLegacy, Some(mutation)) = (profile, &mut mutation) {
+            // Ordinary Frost publication must expose the restored former tail.
+            let printed = mutation.printed.as_ref().expect("contraction rewrites the head");
+            mutation.changed.end = mutation.changed.end.max(printed.start + 2);
+        }
+        Ok(mutation)
+    }
+
+    pub(crate) fn contract_frost_in_row(
+        &mut self,
+        scope: NonZeroU64,
+        screen: &mut ScreenState,
+        extension: &Extension,
+        autowrap: bool,
+    ) -> Result<Option<RowMutation>, AdmissionError> {
+        // The owner transaction republishes the restored tail itself.
+        self.contract_native_head(scope, screen, extension, autowrap, GraphicProfile::FrostLegacy)
+    }
+
+    fn contract_native_head(
+        &mut self,
+        scope: NonZeroU64,
+        screen: &mut ScreenState,
+        extension: &Extension,
+        autowrap: bool,
+        profile: GraphicProfile,
+    ) -> Result<Option<RowMutation>, AdmissionError> {
         if self.contraction_columns(scope, screen, extension)?.is_none() {
             return Ok(None);
         }
@@ -640,11 +668,7 @@ impl NativeGraphemeInput {
         screen.cursor_row = row;
         screen.cursor_col = column;
         screen.pending_wrap = false;
-        let mut mutation = Self::rewrite_native_head(screen, head, 1, autowrap, profile);
-        if profile == GraphicProfile::FrostLegacy {
-            // The one-cell write also exposes the restored former tail.
-            mutation.changed.end = mutation.changed.end.max(column + 2);
-        }
+        let mutation = Self::rewrite_native_head(screen, head, 1, autowrap, profile);
         self.invalidate();
         let stored = screen
             .grid
