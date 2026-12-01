@@ -1941,6 +1941,14 @@ remain open. The two software Vulkan runs reached the PTY but showed
 black windows before the painted-cell assertion.
 [Frost receipt](evidence/jtc-in-004-frost-mouse-callback-l2-receipt.json)
 
+Anvil `2fe68c76` and Forge `d60e595e` now pass the native GTK
+scroll event's modifier state to their legacy wheel encoder.
+The exact encoders passed four literal byte vectors per product,
+covering classic, UTF-8, urxvt and SGR. Anvil's default host build
+passed. Native legacy event delivery and the complete Forge host
+validation remain open.
+[GTK wheel receipt](evidence/jtc-in-004-gtk-legacy-wheel-modifiers-l0-receipt.json)
+
 ## JTC-IN-002 installed Chinese IME in Ember
 
 A private X11 session ran IBus and its installed libpinyin engine

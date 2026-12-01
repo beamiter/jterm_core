@@ -1,0 +1,39 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-004",
+  "execution_id": "JTC-IN-004.gtk.legacy-wheel-modifiers.2fe68c76.d60e595e",
+  "level": "L0",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "c5b4fb63adddaf21739b5d32656f8296d8b2fa5b",
+    "binary_sha256": "62aa6658680b0b390791316db35d18b4c54b291c0a5525ab4c7017ce2190fa0d",
+    "harness_sha256": "ff2d3d68715ca8410dfd497a43e506a4b032715a6d75c59154c12d5e6ef9d41b",
+    "lock_sha256": "66b639bd0da5ca6ec961505191d0e5eeeb5ccd10f741a344ef1e563b29989b37"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Headless component test",
+    "renderer": "GTK host encoder",
+    "font": "None",
+    "scale": "1"
+  },
+  "configuration": {
+    "route": "Product legacy alternate-screen wheel handler.",
+    "digests": "Digests identify canonical SHA-256 maps for the two executables, harness sources and lockfiles."
+  },
+  "inputs": {
+    "fixture": "Ctrl+Alt wheel in SGR, classic and urxvt modes, and Shift wheel in UTF-8 mode."
+  },
+  "command": "rustc --edition=2021 --test <extracted encoder source> with linked GTK4 and pinned jterm_core rlibs.",
+  "expected": "The emitted wheel button combines the wheel direction and correct native modifier bits in each encoding.",
+  "actual": "All four literal byte vectors passed in both source harnesses. The default Anvil host build passed. Native legacy event delivery and full Forge validation remain separate checks.",
+  "artifacts": [
+    {
+      "path": "evidence/jtc-in-004-gtk-legacy-wheel-modifiers-2026-12-01.tar.gz",
+      "sha256": "83bfcb3424e9add8da87c986c9c8daacd973a99fbbd93889fcc63713b93ddce7"
+    }
+  ]
+}

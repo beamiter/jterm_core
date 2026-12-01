@@ -323,13 +323,14 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "The exact shared engine passed 19 L0 mouse wire and generation tests. GTK Wayland pointer selection/copy and Aether drag recovery over Channel and polling were observed earlier. Native Ember X11 baseline 6d94e2ab reported the last motion cell for both edges in 8 of 8 queued input trials. Candidate 649722fc reported the true press and release cells with their respective modifiers in 8 of 8 trials and passed 31 mouse tests and the 31-check X11 tmux journey. Frost c485bc15 passed 42 mouse unit and integration checks including same-grid DPI and stale callback tests, plus the 31-check native X11 GL tmux journey.",
+      "observed": "The exact shared engine passed 19 L0 mouse wire and generation tests. GTK Wayland pointer selection/copy and Aether drag recovery over Channel and polling were observed earlier. Native Ember X11 baseline 6d94e2ab reported the last motion cell for both edges in 8 of 8 queued input trials. Candidate 649722fc reported the true press and release cells with their respective modifiers in 8 of 8 trials and passed 31 mouse tests and the 31-check X11 tmux journey. Frost c485bc15 passed 42 mouse unit and integration checks including same-grid DPI and stale callback tests, plus the 31-check native X11 GL tmux journey. Anvil and Forge legacy wheel encoders passed four literal modifier vectors each. The default Anvil host build passed.",
       "remaining": "Complete native reporting, modifiers, wide-cell hit tests and stale geometry cases across consumers and display backends.",
       "receipts": [
         "evidence/jtc-in-004-engine-mouse-conformance-l0-receipt.json",
         "evidence/jtc-in-004-ember-native-baseline-l2-receipt.json",
         "evidence/jtc-in-004-ember-native-candidate-l2-receipt.json",
-        "evidence/jtc-in-004-frost-mouse-callback-l2-receipt.json"
+        "evidence/jtc-in-004-frost-mouse-callback-l2-receipt.json",
+        "evidence/jtc-in-004-gtk-legacy-wheel-modifiers-l0-receipt.json"
       ]
     },
     {
