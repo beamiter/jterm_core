@@ -4,12 +4,13 @@ use futures_channel::oneshot;
 use gtk4::glib;
 use jterm_gtk_view::PreparedPtySession;
 use jterm_runtime::child_lifecycle::{ChildLifecycle, EscalationPolicy, ReapOwner};
-use jterm_runtime::exit_status::ExitTail;
+use jterm_runtime::exit_status::{ExitTail, PtyExit};
 use jterm_runtime::native_pty_launch::{launch_pty, PtyLaunch, WorkingDirectory};
 use std::cell::{Cell, RefCell};
 use std::ffi::CString;
 use std::future::pending;
 use std::io;
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -170,5 +171,94 @@ fn stop_cancels_a_waiting_consumer_and_reaps_the_child() {
         .await;
         let error = session.attach(|_, _| {}, |_| {}).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+    });
+}
+
+#[test]
+fn close_wins_against_queued_natural_exit_without_retiring_a_peer() {
+    let _context = MAIN_CONTEXT.lock().unwrap();
+    let (closing, closing_child) =
+        start("/bin/stty -echo; printf A_READY; read -r _; printf A_TAIL_37; exit 37");
+    let (peer, peer_child) =
+        start("/bin/stty -echo; printf B_READY; read -r token; printf '%s' \"$token\"; exit 23");
+    let closing = Arc::new(closing);
+    let closing_pid = closing_child.pid();
+    let peer_pid = peer_child.pid();
+    assert_ne!(closing_pid, peer_pid);
+
+    glib::MainContext::default().block_on(async {
+        let a_bytes = Rc::new(RefCell::new(Vec::new()));
+        let a_dropped = Rc::new(Cell::new(false));
+        let a_exit = Rc::new(Cell::new(false));
+        let a_dispatch = closing
+            .attach_ordered(
+                {
+                    let a_bytes = a_bytes.clone();
+                    let a_dropped = a_dropped.clone();
+                    move |bytes, _| {
+                        a_bytes.borrow_mut().extend(bytes);
+                        let lifetime = CallbackDrop(a_dropped.clone());
+                        async move {
+                            let _lifetime = lifetime;
+                            pending::<()>().await;
+                        }
+                    }
+                },
+                {
+                    let a_exit = a_exit.clone();
+                    move |_| a_exit.set(true)
+                },
+            )
+            .unwrap();
+        let b_bytes = Rc::new(RefCell::new(Vec::new()));
+        let b_exit = Rc::new(Cell::new(None));
+        peer.attach(
+            {
+                let b_bytes = b_bytes.clone();
+                move |bytes, _| b_bytes.borrow_mut().extend(bytes)
+            },
+            {
+                let b_exit = b_exit.clone();
+                move |status| b_exit.set(Some(status))
+            },
+        )
+        .unwrap();
+        wait_for(
+            || *a_bytes.borrow() == b"A_READY" && *b_bytes.borrow() == b"B_READY",
+            "both real PTYs must be ready",
+        )
+        .await;
+
+        closing.write_input(b"continue\n".to_vec()).unwrap();
+        wait_for(
+            || closing_child.poll_reap() == Some(37),
+            "the child must exit while the first view callback is held",
+        )
+        .await;
+        assert!(!a_exit.get());
+        assert_eq!(&*a_bytes.borrow(), b"A_READY");
+        let stopped = closing.clone();
+        std::thread::spawn(move || stopped.stop()).join().unwrap();
+        a_dispatch.await.unwrap();
+        assert!(a_dropped.get());
+        assert!(!a_exit.get());
+        assert_eq!(&*a_bytes.borrow(), b"A_READY");
+        assert_eq!(closing_child.poll_reap(), Some(37));
+        assert!(!Path::new(&format!("/proc/{closing_pid}")).exists());
+        assert!(closing.write_input(b"stale\n".to_vec()).is_err());
+
+        assert!(Path::new(&format!("/proc/{peer_pid}")).exists());
+        peer.write_input(b"B_PROOF_23\n".to_vec()).unwrap();
+        wait_for(|| b_exit.get().is_some(), "the peer exit was lost").await;
+        assert_eq!(&*b_bytes.borrow(), b"B_READYB_PROOF_23");
+        assert_eq!(
+            b_exit.get(),
+            Some(PtyExit {
+                code: 23,
+                tail: ExitTail::Complete,
+            })
+        );
+        assert_eq!(peer_child.poll_reap(), Some(23));
+        assert!(!Path::new(&format!("/proc/{peer_pid}")).exists());
     });
 }

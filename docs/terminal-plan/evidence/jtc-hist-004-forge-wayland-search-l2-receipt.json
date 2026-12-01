@@ -1,0 +1,48 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-HIST-004",
+  "execution_id": "JTC-HIST-004.forge.Wayland.search.07bd2523",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "b7154e35ee5b35ee79d29e214ce9cc7e7d67617a",
+    "frontend": "forge",
+    "frontend_commit": "07bd25234a5dc349574c95262154569f072a9edc",
+    "lock_sha256": "889c1a6a8ab70b954c048bf702dd6a1ea84a3dc5ef8213a757ac60aa7523d26a",
+    "binary_sha256": "5ffbbbf3488dd0b6cf30d7d84ccc47a55f020952c1cd29540efcdf3e2b5e46c9",
+    "harness_sha256": "7f5f2537d458bd38f0dd79a6465227206b7875aa905138d4ccedbd9059ce3aef"
+  },
+  "environment": {
+    "platform": "Ubuntu 24.04, Linux x86_64",
+    "display_backend": "native Wayland GTK under private headless Sway; Xwayland disabled",
+    "renderer": "GTK Cairo over Sway Pixman",
+    "font": "private configured monospace",
+    "scale": "1",
+    "cpuset": "24–29"
+  },
+  "configuration": {
+    "verification_scope": [
+      "Native run observes Searching state but does not force or timestamp worker response completion order; companion controlled component contract separately establishes both response orders.",
+      "No session switch in these two fresh runs.",
+      "No history clear/eviction in-flight success claim."
+    ],
+    "route": "production shared ordinary terminal pane; real PTY"
+  },
+  "inputs": {
+    "fixture": "driver.py",
+    "clipboard": "exact synthetic UTF-8",
+    "producer": "15,001 initially archived lines plus approximately 50 lines per second"
+  },
+  "command": "Run the archived driver in the pinned GTK image with the private Sway, exact Forge executable and recorded CPU affinity.",
+  "expected": "Native query replacement during an active search, then Escape cancellation, re-open and another replacement while the same PTY continuously produces. Use exact UTF-8 selection, clipboard and paste assertions.",
+  "actual": "Two fresh Forge native runs passed. A 15,001-row initial history and ongoing output were active. The current result retained exact Unicode selection and returned the exact clipboard bytes to the originating PTY.",
+  "artifacts": [
+    {
+      "path": "evidence/forge-wayland-history-search-2026-12-01.tar.gz",
+      "sha256": "7a4c1c29e31ac03e6d8854aec0d91fddfaab15e5e6d707fc647dd22c3193d674"
+    }
+  ]
+}

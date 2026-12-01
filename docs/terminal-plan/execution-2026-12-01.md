@@ -364,3 +364,21 @@ The independently advanced Frost master retained the shared core pin.
 The exact locked build, native workbench, whole/split wire proof and
 isolated upgrade/rollback are recorded in the new family validation.
 [Updated source and package evidence](family-frost-provider-validation-2026-12-01.md)
+
+## Native Forge retained-history cancellation
+
+Two fresh exact Forge 07bd2523 runs used the shared ordinary terminal
+under private Wayland. A real PTY produced output throughout. A pending
+query was replaced with a Unicode query, cancelled, and repeated with
+an exact result. Selection stayed stable during the continued output.
+The Wayland clipboard and paste into the original PTY agreed byte for
+byte.
+
+A separate native run cancelled the modal search before switching to a
+distinct PTY. The destination query stayed blank for two seconds while
+the old session continued producing. Only the destination received its
+paste. Returning to the original PTY recovered the exact archived
+selection through a new search. Response-order control is documented
+in the earlier separate component experiment.
+
+[Repeated native search runs](evidence/forge-wayland-history-search-2026-12-01.tar.gz) [Native session-switch journey](evidence/forge-wayland-history-sessions-2026-12-01.tar.gz)

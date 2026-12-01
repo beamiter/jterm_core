@@ -1,0 +1,48 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-HIST-004",
+  "execution_id": "JTC-HIST-004.forge.Wayland.sessions.07bd2523",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "b7154e35ee5b35ee79d29e214ce9cc7e7d67617a",
+    "frontend": "forge",
+    "frontend_commit": "07bd25234a5dc349574c95262154569f072a9edc",
+    "lock_sha256": "889c1a6a8ab70b954c048bf702dd6a1ea84a3dc5ef8213a757ac60aa7523d26a",
+    "binary_sha256": "5ffbbbf3488dd0b6cf30d7d84ccc47a55f020952c1cd29540efcdf3e2b5e46c9",
+    "harness_sha256": "d57b56519ab73ef9cbf94262c92e52413b99c7c3949d59d06fd2d5ffded6186d"
+  },
+  "environment": {
+    "platform": "Ubuntu 24.04, Linux x86_64",
+    "display_backend": "native Wayland GTK under private headless Sway; Xwayland disabled",
+    "renderer": "GTK Cairo over Sway Pixman",
+    "font": "private configured monospace",
+    "scale": "1",
+    "cpuset": "24–29"
+  },
+  "configuration": {
+    "verification_scope": [
+      "Shared history window is modal, so the supported operation explicitly cancels via Escape before switching. No visible-modal direct rebind claim.",
+      "Hiding deliberately clears displayed selection. Restoration means exact archive selection is found again after returning, not that the hidden TextBuffer retains a selection.",
+      "Native fixture does not control worker completion order. Separate controlled component evidence tests both delayed old/new response orders."
+    ],
+    "route": "production shared ordinary terminal pane; real PTY"
+  },
+  "inputs": {
+    "fixture": "driver-v10-session.py",
+    "clipboard": "exact synthetic UTF-8",
+    "producer": "15,001 initially archived lines plus approximately 50 lines per second"
+  },
+  "command": "Run the archived driver in the pinned GTK image with the private Sway, exact Forge executable and recorded CPU affinity.",
+  "expected": "Cancel A through the supported modal interface, switch to a distinct PTY B, verify B owns its own query and paste, then return to the original A PID and reselect the original archived text.",
+  "actual": "The two independently identified PTYs passed. B retained a blank search after A was cancelled and only B received its test paste. Returning to A recovered the exact archived Unicode selection.",
+  "artifacts": [
+    {
+      "path": "evidence/forge-wayland-history-sessions-2026-12-01.tar.gz",
+      "sha256": "6b6c0d0ae4cb9b680f962b6e31f17d43bc735442fd39dc212b25f908e170248e"
+    }
+  ]
+}
