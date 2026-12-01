@@ -38,12 +38,13 @@
         "L0",
         "L1"
       ],
-      "completion": "open",
-      "observed": "Hosted passed the mixed CPR, color and DECRQM vector at L0 and through a real L1 child.",
-      "remaining": "Repeat the mixed wire sequence in the designated native lanes.",
+      "completion": "complete",
+      "observed": "Independent Hosted L0 and actual Hosted L1 fixtures passed. Exact published Ember and Frost executables also returned the same independently expected ordered CPR, color and DECRQM responses to their own PTY child for whole and partitioned writes. The final response remained unchanged across an unsupported mode set.",
       "receipts": [
         "evidence/appendix-a-l0-2026-12-01/jtc-vt-003-hosted-receipt.json",
-        "evidence/appendix-a-stream-2026-12-01/jtc-vt-003-hosted-l1-receipt.json"
+        "evidence/appendix-a-stream-2026-12-01/jtc-vt-003-hosted-l1-receipt.json",
+        "evidence/jtc-vt-003-ember-native-l1-receipt.json",
+        "evidence/jtc-vt-003-frost-native-l1-receipt.json"
       ]
     },
     {

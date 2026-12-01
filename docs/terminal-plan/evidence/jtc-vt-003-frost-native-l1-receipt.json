@@ -1,0 +1,46 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-VT-003",
+  "execution_id": "JTC-VT-003.frost.native-pty.3fdc3e35",
+  "level": "L1",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "b7154e35ee5b35ee79d29e214ce9cc7e7d67617a",
+    "frontend": "frost",
+    "frontend_commit": "3fdc3e3575bb5235817d2595b16ec9a69d68eff3",
+    "lock_sha256": "696e21c4af15114ada669d687e079bb1769d37be786abd9e39a2fc2707854e92",
+    "binary_sha256": "a35cd9be1a6430145a6d778f03bba2b131b1736a9c38a72ad0dc9e394a192f73",
+    "harness_sha256": "69f81d0ede7935b24966fa23af705e54a08ea9bfc22e3182f9a084a5e48cf70e"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private X11/Xvfb",
+    "renderer": "ordinary pane; Iced and private Xvfb",
+    "font": "isolated product defaults",
+    "scale": "1"
+  },
+  "configuration": {
+    "verification_scope": "ordinary pane; Iced and private Xvfb",
+    "origin_mode": "off"
+  },
+  "inputs": {
+    "fixture_sha256": "67c3a20b0f1e28aa14208ba78f972b1f40745ef20abb5e7cea388fa1f2db400d",
+    "wire_probe_sha256": "c3acbd68d7108c3e41cad9db7bd2b79e8e8144a3f1dcf99e60aea1e7b6eef3bc",
+    "groupings": [
+      "whole write",
+      "five spaced writes"
+    ]
+  },
+  "command": "taskset -c 16-17 xvfb-run -a --server-args='-screen 0 1720x1120x24 -nolisten tcp' dbus-run-session -- python3.12 -B /tmp/jterm-mixed-native-pty-20261201/driver.py frost",
+  "expected": "The child receives two position replies in order, the previously set color, and two reset mode-7 reports across an unsupported set, then the unchanged final cursor position. No extra bytes.",
+  "actual": "The exact release child received the literal 58-byte expectation in each grouping. The archive includes the initial Ember Xvfb setup exit and passing fresh-run status.",
+  "artifacts": [
+    {
+      "path": "evidence/native-mixed-ordered-replies-2026-12-01.tar.gz",
+      "sha256": "5243cfc3fb2a5fa762100064deed2f5f57436d9f01e88f73f337e2c50c407f52"
+    }
+  ]
+}

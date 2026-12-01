@@ -1,0 +1,46 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-VT-003",
+  "execution_id": "JTC-VT-003.ember.native-pty.d5fd8bb6",
+  "level": "L1",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "b7154e35ee5b35ee79d29e214ce9cc7e7d67617a",
+    "frontend": "ember",
+    "frontend_commit": "d5fd8bb6ddaf1e2f3f87d3912da46dd059b73948",
+    "lock_sha256": "09d0d5f0e099c61697815e1fc5b883c9cd383f89257a297bf01ebdf2a279a37c",
+    "binary_sha256": "f9caabb967ffe3676589fbee7c03b4eb9b462b3632ba593b997fbc8e6a732a59",
+    "harness_sha256": "69f81d0ede7935b24966fa23af705e54a08ea9bfc22e3182f9a084a5e48cf70e"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private X11/Xvfb",
+    "renderer": "block pane; glow renderer and managed private Xvfb",
+    "font": "isolated product defaults",
+    "scale": "1"
+  },
+  "configuration": {
+    "verification_scope": "block pane; glow renderer and managed private Xvfb",
+    "origin_mode": "off"
+  },
+  "inputs": {
+    "fixture_sha256": "ef9ed540a36ec76b2e16055f2239958f8e60a9db42d8931f13f46d8a96dba3c1",
+    "wire_probe_sha256": "c3acbd68d7108c3e41cad9db7bd2b79e8e8144a3f1dcf99e60aea1e7b6eef3bc",
+    "groupings": [
+      "whole write",
+      "five spaced writes"
+    ]
+  },
+  "command": "taskset -c 16-17 dbus-run-session -- python3.12 -B /tmp/jterm-mixed-native-pty-20261201/driver.py ember",
+  "expected": "The child receives two position replies in order, the previously set color, and two reset mode-7 reports across an unsupported set, then the unchanged final cursor position. No extra bytes.",
+  "actual": "The exact release child received the literal 58-byte expectation in each grouping. The archive includes the initial Ember Xvfb setup exit and passing fresh-run status.",
+  "artifacts": [
+    {
+      "path": "evidence/native-mixed-ordered-replies-2026-12-01.tar.gz",
+      "sha256": "5243cfc3fb2a5fa762100064deed2f5f57436d9f01e88f73f337e2c50c407f52"
+    }
+  ]
+}

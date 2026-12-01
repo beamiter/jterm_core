@@ -258,3 +258,16 @@ current-build collection, per-owner GTK counters, cache allocations and
 physical presentation remain open.
 
 Archive SHA-256 `1b0ac927a1554eff2230565a9e45db0890ac8ed21265a0f757df6dc541dafb77`. [Calibrated short-window observations](evidence/anvil-window-resource-calibrated-smoke-2026-12-01.tar.gz)
+
+## Native mixed-query wire acceptance
+
+JTC-VT-003 is complete at L0 and L1. The exact Ember d5fd8bb6 and Frost
+3fdc3e35 releases returned the same independently specified 58-byte stream
+to an actual child through their native X11 panes. Both whole and
+partitioned writes preserved ordered CPR, queried the newly set color and
+reported the current mode before and after an unsupported set. The
+unchanged final CPR and a bounded read for extra bytes constrain
+unintended effects. The archive also retains an Ember Xvfb setup failure
+before the successful replay.
+
+Archive SHA-256 `5243cfc3fb2a5fa762100064deed2f5f57436d9f01e88f73f337e2c50c407f52`. [Native wire fixtures and replies](evidence/native-mixed-ordered-replies-2026-12-01.tar.gz)
