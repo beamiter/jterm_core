@@ -102,3 +102,11 @@ and active opt-in each distinguished both search limits on a
 [Exact Ember search-limit release](evidence/hist004-ember-real-scan-and-match-limits-release-2026-12-01.tar.gz)
 [Unified Ember search tests](evidence/p08-ember-unified-search-tests-2026-12-01.log.gz)
 [Unified Ember native and package receipt](evidence/jtc-hist-004-ember-unified-42fff687-installed-limit-l2-receipt.json)
+
+Aether `dba891bb` extends committed `539e8711` with a bounded
+literal search and explicit Older match continuation. Both optimized
+binaries and the private Debian package are exact for the same core.
+The built and installed WebKit clients repeated the complete native
+search coverage. Private upgrade and rollback preserved configuration,
+state, both executable identities and terminfo.
+[Optimized Aether search and package receipt](evidence/jtc-hist-004-aether-native-optimized-package-l2-receipt.json)

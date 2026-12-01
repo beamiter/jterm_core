@@ -1,0 +1,44 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-HIST-004",
+  "execution_id": "JTC-HIST-004.aether.dba891bb.optimized-private-install",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+    "frontend": "aether",
+    "frontend_commit": "dba891bb25720aaa4ceb1eb9ca5715d5752f2b97",
+    "lock_sha256": "51fc50fdde7cd5e3f85bd2398f2d9d03538d7aa33269f3daf83a0f86907dc892",
+    "harness_sha256": "ccc2b5c447a448ec1b92c6640cde5bc76c7b3f0c9300241a39c905e04b78143f",
+    "binary_sha256": "4f61e81c27ebda48fb3f8e787a36024b83e16640ddb1b73d19088b953c5fbdd5"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private X11 Xvfb 1920x1200x24",
+    "renderer": "embedded WebKitGTK",
+    "font": "product monospace",
+    "scale": "1.0"
+  },
+  "configuration": {
+    "scope": "Exact optimized Aether. Direct build and fresh installer executable tested separately. Debian extraction and private source installer preserve known binary and state identities.",
+    "allowance": "Ordinary local literal retained-history search, 4,096 requested rows and 512 KiB of matcher input before explicit continuation."
+  },
+  "inputs": {
+    "initial_rows": 900,
+    "retained_selection": "AETHER-VISIBLE-HIT",
+    "needle": "AETHER-WORK-NEEDLE",
+    "original_status_reply": "1b5b306e"
+  },
+  "command": "Run the archived WebKit native fixture against the exact optimized and freshly installed desktop binaries. Package with package-linux-deb.sh, then run the archived private upgrade and rollback driver.",
+  "expected": "Budget pause preserves the previous selection. Continue excludes appended rows, fresh Find sees them, and clear retires the old result. Both installed binaries and terminfo match the new package. Rollback restores the old binary and preserved state.",
+  "actual": "Both WebKit runs passed with exact DSR and clipboard bytes. Desktop, helper, terminfo and private installation witnesses matched. Upgrade and rollback preserved config and state. The serial bridge suite passed 150 emitted cases with two ignored Docker controls.",
+  "artifacts": [
+    {
+      "path": "evidence/p08-aether-native-search-and-package-2026-12-01.tar.gz",
+      "sha256": "49133e4b4108135181f50b559a150a187fb767d5fee3d181a9d841446046ebdf"
+    }
+  ]
+}
