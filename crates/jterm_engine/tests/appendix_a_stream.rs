@@ -174,3 +174,57 @@ fn uni001_hosted_utf8_recovery_cannot_hide_or_invent_a_control_sequence() {
         assert_eq!(row[11].foreground, Color::Default);
     }
 }
+
+#[test]
+fn uni001_hosted_invalid_scalars_have_literal_replacements_at_every_split() {
+    let input = b"\xc0\xaf|\xe0\x80\xaf|\xed\xa0\x80|\xf0\x80\x80\xaf|\x82|\xc2\x9bQ\x1b[6n";
+    let now = Instant::now();
+    for cut in 0..=input.len() {
+        let mut terminal = Terminal::new(2, 32).unwrap();
+        let replies = feed(&mut terminal, input, &[cut], now);
+        let frame = terminal.frame().unwrap();
+        let row = frame.rows()[0]
+            .cells
+            .iter()
+            .map(|cell| cell.character)
+            .collect::<String>();
+        // An encoded U+009B occupies no Hosted cell and cannot start CSI.
+        assert_eq!(row.trim_end(), "��|���|���|����|�|Q", "cut {cut}");
+        assert_eq!(replies, b"\x1b[1;20R", "cut {cut}");
+    }
+}
+
+#[test]
+fn uni001_hosted_empty_final_feed_and_reset_do_not_leave_a_partial_character() {
+    let now = Instant::now();
+    for prefix in [b"\xc2".as_slice(), b"\xe2\x82", b"\xf0\x9f\x99"] {
+        let mut terminal = Terminal::new(2, 12).unwrap();
+        assert!(terminal.feed(b"OLD").unwrap().is_empty());
+        for byte in prefix {
+            assert!(terminal
+                .feed(std::slice::from_ref(byte))
+                .unwrap()
+                .is_empty());
+        }
+        assert!(terminal.feed(b"").unwrap().is_empty());
+        assert_eq!(
+            terminal.visible_text().lines().next().unwrap().trim_end(),
+            "OLD"
+        );
+
+        let reset = b"\x1bc\x82Z\x1b[6n";
+        assert_eq!(
+            feed(
+                &mut terminal,
+                reset,
+                &(0..reset.len()).collect::<Vec<_>>(),
+                now
+            ),
+            b"\x1b[1;3R"
+        );
+        assert_eq!(
+            terminal.visible_text().lines().next().unwrap().trim_end(),
+            "�Z"
+        );
+    }
+}
