@@ -221,7 +221,7 @@ jobs:
           path: evidence
 
   acceptance:
-    if: always()
+    if: always() && !cancelled()
     needs: [inputs, services, adapters]
     runs-on: ubuntu-24.04
     steps:

@@ -233,8 +233,9 @@ def check_source(repo, app, inputs):
 def ipc(args):
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    coordinator = args.family_root / "jcompanion"
-    sources = {name: check_source(args.family_root / name, name, args.inputs)
+    family_root = args.family_root.resolve()
+    coordinator = family_root / "jcompanion"
+    sources = {name: check_source(family_root / name, name, args.inputs)
                for name in REPOSITORIES}
     report = {"schema": SCHEMA, "kind": "ipc", "sources": sources,
               "scope": "real coordinator/sessiond processes; synthetic host peers; no GUI",
@@ -265,7 +266,7 @@ def ipc(args):
             row["error"] = str(exc)
         report["hosts"][app] = row
         write(out / "ipc.json", report)
-    report["sources_after"] = {name: check_source(args.family_root / name, name, args.inputs)
+    report["sources_after"] = {name: check_source(family_root / name, name, args.inputs)
                                for name in REPOSITORIES}
     report["passed"] = (sources == report["sources_after"]
                         and all(row["passed"] for row in report["hosts"].values()))

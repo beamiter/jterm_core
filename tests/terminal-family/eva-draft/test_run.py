@@ -10,6 +10,7 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest import mock
 
 SPEC = importlib.util.spec_from_file_location("eva_draft_gate", Path(__file__).with_name("run.py"))
 gate = importlib.util.module_from_spec(SPEC)
@@ -182,6 +183,56 @@ class Gate(unittest.TestCase):
         for app in gate.APPS:
             with self.subTest(app=app):
                 gate.check_ipc(ipc_fixture(app), app)
+
+    def test_ipc_relative_family_root_runs_all_five_scripts_from_coordinator(self):
+        family = self.root / "family with spaces"
+        coordinator = family / "jcompanion"
+        script = coordinator / "tests/handoff_workspace_recovery.py"
+        self.store(script, """import argparse
+import hashlib
+import json
+from pathlib import Path
+
+parser = argparse.ArgumentParser()
+for name in ('app', 'binary', 'workspace-binary', 'report'):
+    parser.add_argument('--' + name, required=True)
+args = parser.parse_args()
+# Read from the working directory, so an incorrect cwd cannot pass merely
+# because the script itself was addressed by an absolute path.
+receipt = json.loads(Path('ipc-fixtures.json').read_text())[args.app]
+receipt['daemon_sha256'] = hashlib.sha256(Path(args.binary).read_bytes()).hexdigest()
+receipt['workspace_sha256'] = hashlib.sha256(Path(args.workspace_binary).read_bytes()).hexdigest()
+with Path('invocations.jsonl').open('a') as stream:
+    stream.write(json.dumps({'app': args.app, 'cwd': str(Path.cwd()),
+                             'script': str(Path(__file__).resolve())}) + '\\n')
+Path(args.report).write_text(json.dumps(receipt))
+""")
+        self.store(coordinator / "ipc-fixtures.json", {app: ipc_fixture(app) for app in gate.APPS})
+        self.store(self.root / "bin/jcompaniond", "synthetic coordinator bytes\n")
+        self.store(self.root / "bin/jterm-sessiond", "synthetic workspace bytes\n")
+        output = self.reports / "relative-ipc"
+        args = SimpleNamespace(
+            family_root=Path("family with spaces"), daemon=Path("bin/jcompaniond"),
+            workspace=Path("bin/jterm-sessiond"), inputs=Path("inputs.json"),
+            output=Path("reports/relative-ipc"),
+        )
+        # Only Git provenance is synthetic. The real driver launches five
+        # Python subprocesses and validates their generated IPC receipts.
+        with mock.patch.object(gate, "check_source", side_effect=lambda _repo, name, _inputs:
+                               copy.deepcopy(self.inputs["repositories"][name])) as provenance:
+            with contextlib.chdir(self.root), contextlib.redirect_stdout(io.StringIO()):
+                code = gate.ipc(args)
+        report = gate.read_json(output / "ipc.json")
+        logs = "\n".join((output / f"{app}-ipc.log").read_text() for app in gate.APPS)
+        self.assertEqual(code, 0, logs)
+        self.assertTrue(report["passed"])
+        self.assertEqual(list(report["hosts"]), list(gate.APPS))
+        self.assertTrue(all(row["execution"]["exit_code"] == 0 for row in report["hosts"].values()))
+        invocations = [json.loads(line) for line in (coordinator / "invocations.jsonl").read_text().splitlines()]
+        self.assertEqual(invocations, [{"app": app, "cwd": str(coordinator), "script": str(script)}
+                                       for app in gate.APPS])
+        self.assertEqual([call.args[0] for call in provenance.call_args_list],
+                         [family / name for name in gate.REPOSITORIES] * 2)
 
     def test_missing_duplicate_or_foreign_ipc_cases_fail(self):
         for mutate in (
