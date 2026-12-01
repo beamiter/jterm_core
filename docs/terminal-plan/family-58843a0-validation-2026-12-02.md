@@ -43,9 +43,12 @@ On core `486e634`, private installs of optimized Anvil `3ef88d21` and Forge `8bd
 [Anvil installed receipt on `486e634`](evidence/jtc-res-006-anvil-486e-installed-l1-receipt.json)
 [Forge installed receipt on `486e634`](evidence/jtc-res-006-forge-486e-installed-l1-receipt.json)
 
-The four matched Xvfb trials each verified 12 mixed updates, 168,000 exact pixels against the independent space reference and 62,427 PTY output bytes. Each trial admitted three ordinary keys and produced 19 paint-preparation samples with a median in the 4–8 ms bucket. All 76 frames reported unavailable presentation feedback. Formal repeated performance trials and presented-frame samples remain pending.
+The four matched Xvfb trials each verified 12 mixed updates, 168,000 exact pixels against the independent space reference and 62,427 PTY output bytes. Each trial admitted three ordinary keys and produced 19 paint-preparation samples with a median in the 4–8 ms bucket. All 76 frames reported unavailable presentation feedback. Formal repeated performance trials remain pending.
 [Anvil matched software timing and correctness receipt](evidence/jtc-res-006-anvil-matched-mixed-software-l1-receipt.json)
 [Forge matched software timing and correctness receipt](evidence/jtc-res-006-forge-matched-mixed-software-l1-receipt.json)
+
+In private software Wayland, the unchanged Forge `bd31573b` installation associated three ordinary key admissions with their foreground PTY replies, prepared GDK frames, uniquely decoded submitted pixels and compositor presentation outcomes. Admission to software presentation took 23.206, 14.908 and 5.844 ms within the single monotonic clock. The compositor reported zero hardware flags and zero refresh duration. Independent checks rejected changed pixels, a missing marker and a changed feedback time. Physical output and optical measurements remain pending.
+[Forge installed software Wayland presentation evidence](evidence/e03-forge-588-installed-readonly-software-feedback-2026-12-02.tar.gz)
 
 ## Native Aether WebView cache on core `4905f359`
 
@@ -58,8 +61,9 @@ A separate monolithic large-image transfer missed its expected acknowledgement b
 Follow-up Aether `f66f8001` ports the default-off diagnostics onto the `30700ab9` release source. Its three production manifests and three lockfiles are byte-identical to that frozen candidate. It passed 671 frontend checks and has its own optimized and installed test gates.
 [Shared-core Aether diagnostic port and frontend results](evidence/aether-f66f800-shared-core-cache-frontend-checks-2026-12-02.tar.gz)
 
-The exact `f66f8001` desktop then completed the locked offline optimized build on `58843a0`, including its embedded frontend bundle. The two earlier guarded stops are retained with the successful sequential build. The matching helper, installed application and native checks remain promotion gates for this follow-up.
+The exact `f66f8001` desktop then completed the locked offline optimized build on `58843a0`, including its embedded frontend bundle. The two earlier guarded stops are retained with the successful sequential build. The matching helper passed its own locked optimized build at the same source and core. Installation, rollback and native checks remain promotion gates for this follow-up.
 [Aether optimized desktop build and capacity attempts](evidence/p08-aether-f66f800-optimized-desktop-build-2026-12-02.tar.gz)
+[Aether matching optimized helper build](evidence/p08-aether-f66f800-matched-helper-build-2026-12-02.tar.gz)
 
 ## Ember input diagnostics
 
