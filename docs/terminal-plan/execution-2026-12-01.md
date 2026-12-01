@@ -960,3 +960,21 @@ Sustained peer output and the shared runtime's idle behavior have separate
 release checks in progress.
 [Matched recordings and build receipts](evidence/e04-reader-handoff-candidate-stop-2026-12-01.tar.gz)
 [Exact Forge build source](https://github.com/beamiter/forge/commit/7348e747908301885979e84df663803978b4f826)
+
+## E03 exact GTK buffer and Wayland feedback
+
+Two independent runs on private Sway 1.9 and GTK 4.14.5 joined three unique
+real-PTY echo markers to the drawing area's GDK frame counter, the attached
+`wl_shm` buffer at `wl_surface.commit`, and the compositor's `presented`
+receipt for that commit. The observer decoded the marker directly from the
+submitted pixels. The verifier followed each feedback request to its
+terminal outcome before accepting reuse of the object ID. Independent
+replay matched both original receipts and rejected a flipped pixel bit,
+a missing outcome and a mismatched feedback object.
+
+The software compositor reported `CLOCK_MONOTONIC`, an output object,
+zero hardware flags and no refresh duration. The test runs exercise a GTK
+drawing area. Product VT stamps, active display refresh cohorts and optical
+timing remain open. A fresh read-only DRM audit found all four CRTC modes
+inactive and both connected outputs disabled.
+[Probe source, submitted pixels and original protocol records](evidence/e03-gtk-wayland-buffer-feedback-2026-12-01.tar.gz)
