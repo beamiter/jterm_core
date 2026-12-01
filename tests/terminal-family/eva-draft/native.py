@@ -127,24 +127,30 @@ def socket_ready(path, process):
         return False
 
 
-def configure_providers(session, arrange_provider):
-    profile = arrange_provider(session)
+def write_provider_canary(canary, receipt):
+    """Log starts even when the native launcher removes custom environment."""
+    require(receipt.is_absolute(), "The canary receipt path must be absolute")
     # Count every non-version invocation, even malformed or unexpected CLI use.
-    # It exits immediately instead of emulating a real provider's work.
-    for name in ("claude", "codex", "kimi"):
-        canary = session.root / "bin" / name
-        canary.write_text("""#!/usr/bin/python3
+    # Native Codex reconstructs an allowlisted environment, so neither a custom
+    # variable nor a provider-selected HOME may determine the evidence path.
+    canary.write_text("""#!/usr/bin/python3
 import json, os, pathlib, sys, time
-if '--version' in sys.argv:
+if sys.argv[1:] == ['--version']:
     print('Eva isolated canary 1.0')
     raise SystemExit(0)
-with pathlib.Path(os.environ['EVA_DRAFT_CANARY']).open('a') as stream:
+with pathlib.Path(""" + repr(str(receipt)) + """).open('a') as stream:
     stream.write(json.dumps({'provider': pathlib.Path(sys.argv[0]).name,
                              'pid': os.getpid(), 'cwd': os.getcwd(),
                              'monotonic_ns': time.monotonic_ns()}) + '\\n')
 raise SystemExit(97)
 """)
-        canary.chmod(0o700)
+    canary.chmod(0o700)
+
+
+def configure_providers(session, arrange_provider):
+    profile = arrange_provider(session)
+    for name in ("claude", "codex", "kimi"):
+        write_provider_canary(session.root / "bin" / name, profile / "launches")
     for key in list(session.env):
         if (key.startswith(("OPENAI_", "ANTHROPIC_", "KIMI_", "MOONSHOT_"))
                 or key.endswith(("_API_KEY", "_ACCESS_TOKEN", "_AUTH_TOKEN"))
@@ -153,7 +159,6 @@ raise SystemExit(97)
     codex = session.root / "codex-fixture"
     codex.mkdir(mode=0o700)
     session.env.update(CODEX_HOME=str(codex), CLAUDE_CONFIG_DIR=str(profile),
-                       EVA_DRAFT_CANARY=str(profile / "launches"),
                        EVA_COMPANION_FIXTURE_TRANSPORT="1")
     coordinator = session.root / "profile"
     coordinator.mkdir(mode=0o700)
