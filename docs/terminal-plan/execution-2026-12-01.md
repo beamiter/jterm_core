@@ -2512,9 +2512,45 @@ Three ordinary runs against the exact installed Ember `42fff687`
 reached the pager with only the intended command in Readline. A separate
 controlled fixture emitted an explicit query in true `VimLeavePre`
 and reproduced the failure on that installed binary. The final query
-and `DECSET 1049` reset arrived in one read when Bash was already the
+and `DECRST 1049` arrived in one read when Bash was already the
 foreground group. The Co reply entered the next command and blocked
 its first launch. The retirement boundary has to account for queued
 terminal output and the exiting screen, including both observed timings.
 [Historical native failure](evidence/jtc-e2e-001-ember-vim-response-shell-input-failed-l3-receipt.json)
 [Controlled installed native failure](evidence/jtc-e2e-001-ember-unified-vim-exit-query-failed-l3-receipt.json)
+
+## Native retained-search source isolation
+
+Released Ember and Frost repeated A-to-B replacement on real
+X11 retained history. The B result stayed selected. An independent
+foreground PTY showed no B result and found the new source's C
+matches. Neither Find typed into its PTY. Both reading markers
+stayed in place during query editing. These synchronous controls,
+the finite work limits, and the pending GTK and Aether
+replacement evidence close JTC-HIST-004.
+[Exact Ember and Frost source and viewport checks](evidence/hist004-ember-frost-native-retained-source-isolation-2026-12-02.tar.gz)
+
+## Current Aether incremental-frame recovery
+
+Released Aether `98ee7b79` rejected a wrong delta base, a
+cross-layout delta, a repeated frame revision and the retired
+owner of a real native Channel. Each refusal left the last
+valid paint in place. Recovery delivered the newest frame on
+the original PTY. With actual delivery held, the PTY still
+processed 20 updates and returned a status query. The backend
+refused a wrong ACK and an old attachment ACK. The exact
+frontend frame, packed Channel and lifecycle suite passed
+220 cases. These results and the byte-identical native
+incremental versus full comparisons close JTC-RES-004.
+[Native delta faults, held ACK and component controls](evidence/res004-aether-98ee-real-channel-faults-and-recovery-2026-12-02.tar.gz)
+
+## GTK remote tmux reattachment
+
+Anvil and Forge followed the remote Vim9 save with a real
+remote tmux 3.2a session. Both nested PTYs reported
+`tmux-256color` and received the exact query, keyboard and
+bracketed clipboard bytes. A second ordinary OpenSSH client
+reattached to the original remote pane and passed the fresh
+key to the same nested process. Both endpoints ran on the
+same physical host in separate namespaces.
+[Native nested remote PTY wires and reattachment](evidence/e2e003-gtk-remote-native-tmux-reattach-2026-12-02.tar.gz)
