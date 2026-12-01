@@ -24,7 +24,7 @@ sample is diagnostic and leaves the formal performance gate open.
 | Anvil | `207c54c9` | Default build passed. Deterministic tar and installed native search passed at install, upgrade and rollback, totaling 21 controls. [Receipt](evidence/jtc-hist-004-anvil-common-core-0ba3707d-installed-lifecycle-l2-receipt.json) |
 | Forge | `82f6dbbb` | Default build passed. Deterministic tar and installed native search passed at install, upgrade and rollback, totaling 21 controls. [Receipt](evidence/jtc-hist-004-forge-common-core-0ba3707d-installed-lifecycle-l2-receipt.json) |
 | Ember | `4b2ccf12` | Default and rich opt-in optimized builds, repeatable tar packages, isolated clean installs, upgrade and rollback passed. Installed default X11 combination and both rich renderers passed their scoped controls. The slow process-scan issue below blocks promotion of this source. [Evidence](evidence/p08-ember-unified-release-validation-2026-12-01.tar.gz) |
-| Frost | `039cccf7` | Default optimized build and scoped tests ran. Sealed color and title replay gates remain open. The immediate Return control under active Pinyin also needs the follow-up XIM fix and retest. |
+| Frost | `039cccf7` | Default and opt-in optimized builds ran. The native opt-in physical reflow copied the exact joined grapheme after widening. Sealed color and title replay gates remain open. The immediate Return control under active Pinyin needs the follow-up XIM fix and retest. |
 | Aether | `539e8711` | Optimized desktop and helper, Wayland IME and pane journeys, release Debian package and private installer upgrade and rollback passed. This candidate starts at committed `98ee7b7`. Its source excludes the live checkout's uncommitted work. [Evidence](evidence/p08-aether-unified-release-validation-2026-12-01.tar.gz) |
 
 The Aether builds used Rust and Cargo 1.100 as selected by the exported
@@ -37,9 +37,14 @@ The installed Ember X11 journey passed after the driver witnessed one
 rendered fzf result and verified actual peer retirement and original
 PTY geometry before the next command. A separate deterministic run
 proved drain starvation when an empty process scan exceeds the callback
-budget. The exact package and native results above belong to this
-first batch. Updated Ember and Frost sources require their own build
-and native receipts.
+budget. Ember `d144c971` completed the same test in two callbacks with
+child exit code 7. The follow-up `30bcf2b8` also checked supported
+margin wrapping and unsupported wide-neighbor growth. All five app
+grapheme controls passed. The exact package and native results above
+belong to this first batch. Updated Ember and Frost sources need their
+own optimized builds, installed native tests and package receipts.
+[Slow-scan failure](evidence/jtc-res-005-ember-real-slow-scan-before-l1-receipt.json)
+[Slow-scan repair](evidence/jtc-res-005-ember-real-slow-scan-fixed-l1-receipt.json)
 
 Public release, wider desktop and physical measurement scopes, and
 Frost's sealed replay controls remain open. The native and package

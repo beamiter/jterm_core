@@ -2197,3 +2197,20 @@ validated their private package lifecycles, and passed their measured
 native gates. This batch leaves public promotion open and preserves
 the Ember drain and Frost replay and XIM gaps.
 [Exact candidate and results](family-unified-validation-2026-12-01.md)
+
+## JTC-RES-005 Ember drain recovery under delayed process scans
+
+An installed Ember test first issued its next command while the
+peer PTY was still draining. The exact binary passed a fresh native
+run that waited for peer retirement and the original 72×24 geometry.
+Independently, a real owned PTY fixture delayed each process directory
+read and reproduced five pending callbacks on `4b2ccf12`, even after
+all other session members were absent.
+
+Ember `d144c971` keeps one verified empty observation across
+callbacks and discards it on a nonempty scan or ownership error.
+The same delayed run completed on callback two and reaped exit
+code 7. Six focused adapter checks passed. The optimized
+`30bcf2b8` rebuild and installed exit gate remain separate.
+[Failure receipt](evidence/jtc-res-005-ember-real-slow-scan-before-l1-receipt.json)
+[Repair receipt](evidence/jtc-res-005-ember-real-slow-scan-fixed-l1-receipt.json)

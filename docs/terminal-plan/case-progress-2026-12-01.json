@@ -445,15 +445,18 @@
       "levels": [
         "L1"
       ],
-      "completion": "complete",
-      "observed": "Exact release-core real PTY tests distinguish execution and adoption failures from child status, retain ordered bounded tails, escalate a TERM-resistant job, and verify wait ownership and close races with a live peer. Exact all-five native products independently verified their teardown routes. Anvil and Forge closed and reaped; Ember preserved active and hidden exit effects on X11 and Wayland; Frost committed its last write before clean close; Aether retained final output locally and as read-only recovery over OpenSSH. A newer exact Anvil upstream baseline exposed a deferred AgentTasksTick panic after native window close; the prior release-core PTY and all previous native receipts remain archived. The repaired exact Anvil master passed ten fresh native closures and the separate paired baseline passed ten more with finalized counters and observed PTY witness completion.",
+      "completion": "open",
+      "observed": "Exact release-core real PTY tests distinguish execution and adoption failures from child status, retain ordered bounded tails, escalate a TERM-resistant job, and verify wait ownership and close races with a live peer. Exact all-five native products independently verified their teardown routes. Anvil and Forge closed and reaped; Ember preserved active and hidden exit effects on X11 and Wayland; Frost committed its last write before clean close; Aether retained final output locally and as read-only recovery over OpenSSH. Repaired Anvil passed ten fresh native closures after a deferred AgentTasksTick panic on the newer baseline, and its paired baseline passed ten more with finalized counters. Unified Ember 4b2ccf1 exposed drain starvation in a deterministic real delayed /proc scan. Each of five callbacks stayed pending despite an empty owned session. The same repro drained on callback two with isolated repair d144c971, retaining exact child exit status 7. Six focused adapter regressions passed.",
+      "remaining": "Verify the repaired Ember default and opt-in optimized builds and repeated installed native exit paths after the slow-scan repair.",
       "receipts": [
         "evidence/exit-tail-close-2026-12-01/jtc-res-005-runtime-l1-receipt.json",
         "evidence/exit-tail-close-2026-12-01/jtc-res-005-gtk-l1-receipt.json",
         "evidence/jtc-res-005-runtime-12644b1b-l1-receipt.json",
         "evidence/jtc-res-005-gtk-12644b1b-l1-receipt.json",
         "evidence/jtc-res-005-anvil-task-timer-close-failure-l1-receipt.json",
-        "evidence/jtc-res-005-anvil-task-timer-close-repair-l1-receipt.json"
+        "evidence/jtc-res-005-anvil-task-timer-close-repair-l1-receipt.json",
+        "evidence/jtc-res-005-ember-real-slow-scan-before-l1-receipt.json",
+        "evidence/jtc-res-005-ember-real-slow-scan-fixed-l1-receipt.json"
       ]
     },
     {

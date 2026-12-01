@@ -1,0 +1,56 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-005",
+  "level": "L1",
+  "profile": "Ember",
+  "execution_id": "JTC-RES-005.ember.real-slow-proc-scan.fixed.d144c9717c57",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+    "frontend": "ember",
+    "frontend_commit": "d144c9717c571c27f53b6a33b0e803336adff8ba",
+    "lock_sha256": "bfbab45b4dab7513e32a3a6ce9ec08da7f09079260360b85ca204a2516a6d66f",
+    "harness_sha256": "7b318188080be2d3796129c62eebcd658b1097b8d0e2014bc7c04fe5e3808e17",
+    "binary_sha256": "851725277eb221932b451046ccd10c8f1ec39b6c5770350de98b3094fd130827",
+    "adapter_source_sha256": "81f9e1a529bbf3fac316e0462293f3b0e0dd53fc2c27eb4738340f40ca62fa5e"
+  },
+  "environment": {
+    "platform": "Linux x86_64 host",
+    "compiler": "rustc1.97.1 (8bab26f4f2026-07-14)",
+    "delay_tool": "strace kernel syscall-entry delay; exact tool/dependency digests archived",
+    "process_scope": "Only a direct child created by this probe, in its own session; no descendants."
+  },
+  "configuration": {
+    "scope": "Scoped real natural-exit PTY-session observer callback liveness. The exact Ember vendor module is compiled directly and its public drain_after_exit API is called after waitid WNOWAIT.",
+    "limits": "No renderer, actor or native application binary is exercised by this minimal fixture. Output-tail retention and rebuilt d144 native release scope remain open. The unchanged4b2ccf1 native gate passed independently after readiness-based synchronization."
+  },
+  "inputs": {
+    "callback_budget_ms": 25,
+    "getdents64_delay_enter_us": 50000,
+    "observed_attempts": [
+      {
+        "attempt": 1,
+        "elapsed_ms": 239,
+        "result": "Err(Custom { kind: WouldBlock, error: \"PTY session drain is not complete\" })"
+      },
+      {
+        "attempt": 2,
+        "elapsed_ms": 220,
+        "result": "Ok(())"
+      }
+    ],
+    "teardown": "Reap only the fixture-owned child after success or all five failed probes, then assert exit7.",
+    "focused_and_existing_vendor_tests": 6
+  },
+  "command": "strace -qq -o <trace> -e trace=getdents64 -e inject=getdents64:delay_enter=50000us <exact probe binary>. Full Rust flags, source snapshots and original logs are archived.",
+  "expected": "Two complete empty observations of the same unreaped owned session eventually complete drain, even when a single scan consumes the callback budget. A live member, observation error or ownership failure invalidates a carried empty witness.",
+  "actual": "First callback returned WouldBlock after239ms. Second callback returned Ok after220ms and the fixture reaped its direct child with exit7. Six exact vendor tests and the35-file bundle consistency check passed.",
+  "artifacts": [
+    {
+      "path": "evidence/ember-bounded-drain-slow-scan-regression-2026-12-01.tar.gz",
+      "sha256": "00377a671701ccec3cd9c8437988a7250e03cbaf33af3ff7bd2f4d857f1d870f"
+    }
+  ]
+}
