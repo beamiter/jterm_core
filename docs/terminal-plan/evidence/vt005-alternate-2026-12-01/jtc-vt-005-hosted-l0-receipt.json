@@ -1,0 +1,35 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-VT-005",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "execution_id": "JTC-VT-005.Hosted.L0.0afe50c4",
+  "level": "L0",
+  "profile": "Hosted",
+  "source": {
+    "core_commit": "0afe50c4a504a650519d7add99184eb0636ac589",
+    "lock_sha256": "a5e2bb3609e75ff05b4145c5b127b4ca38a99e5cd46cc165340804a6a3e372ec",
+    "harness_sha256": "30612c7f78cd4411c3a720f4c93dd75eda3b01157af6eb245167aa66945b4197",
+    "binary_sha256": "92edd4e7639285f01ff67455cd6eddf97a1a6b028b19647b2f1a7591167b9970"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "toolchain": "rustc 1.86.0"
+  },
+  "configuration": {
+    "scope": "Hosted with native keyboard admission, with and without primary reflow"
+  },
+  "inputs": {
+    "fixture": "appendix_a_alternate.rs and existing alternate/reset suites"
+  },
+  "command": "cargo +1.86.0 test --locked --test appendix_a_alternate --test hosted_alternate_clear --test hosted_cursor_save_slots --test alternate_combined_resize --test alternate_physical_resize --test reset_query",
+  "expected": "The alternate viewport hides and retains the exact primary archive. DECSTR keeps its active contents, and RIS clears visible contents and both keyboard stacks.",
+  "actual": "All 29 selected engine tests passed. The expanded alternate viewport retained its colored cells, the primary archive and cursor restored unchanged, and RIS cleared both screens and archive.",
+  "artifacts": [
+    {
+      "path": "evidence/vt005-alternate-2026-12-01/hosted-exact.log.gz",
+      "sha256": "82d192353b11dcb1d8bbe7c36b458821fb46643a00b3b1bf3772fad502d14f5c"
+    }
+  ]
+}

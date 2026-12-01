@@ -556,3 +556,21 @@ The first observation's font changes rewrote saved window keys.
 The current driver changes only the font line for the repeated trials.
 Archive SHA-256 `595777afaab6c36e0e0d79fbe18b614f0cc5927abc6677759bf383303458d378`.
 [Production trace and ABI checks](evidence/e07-production-glyph-counters-2026-12-01.tar.gz)
+
+## Alternate screen, resize and reset matrix
+
+JTC-VT-005 passed the L0 and L2 gates. The five exact staged products
+each passed 25 native checkpoints on a real PTY and private X11 display.
+They covered all four DEC mode selectors, repeated entry and exit,
+distinct saved cursors, separate keyboard contexts, window resizing,
+DECSTR and RIS. Native profiles retained their inactive keyboard context.
+Hosted frontends with native reporting retired theirs at exit. The L0
+checks verified the hidden primary archive was retained through the
+alternate session and that the independent save slots worked.
+
+The first Hosted observer expected the native keyboard policy. The
+Aether resize diagnostic showed that all 25,344 marker pixels remained
+in the Canvas while a scrollable ancestor clipped their display.
+The calibrated viewing position exposed the unchanged marker and the
+full replay passed. Both original observations and exact replay inputs
+are retained. [Native matrix and L0 receipts](evidence/vt005-alternate-2026-12-01/)

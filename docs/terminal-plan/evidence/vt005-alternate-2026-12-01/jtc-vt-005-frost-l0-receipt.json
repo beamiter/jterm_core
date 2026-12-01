@@ -1,0 +1,40 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-VT-005",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "execution_id": "JTC-VT-005.frost.L0.4adb5bba",
+  "level": "L0",
+  "profile": "FrostLegacy",
+  "source": {
+    "core_commit": "b7154e35ee5b35ee79d29e214ce9cc7e7d67617a",
+    "frontend": "frost",
+    "frontend_commit": "4adb5bbac1855ae3c2e85524f637fa07fd37a36a",
+    "lock_sha256": "c884cb772ff61c3c1b92425d12a7793c603d8584bf2b9f5e7920472f657bbf61",
+    "harness_sha256": "0a0d5fd10ce856f760b7bcdc9bfaa540fc5e39570686f052d26596e5ab553cb9",
+    "binary_sha256": "93d4f8888779ddcad88d8eb36b1ed77bb7a953a63daea97360f01d5c3cd79a49"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "toolchain": "rustc 1.97.1"
+  },
+  "configuration": {
+    "scope": "exact native facade test binary and existing history, save-slot and alternate-ownership assertions"
+  },
+  "inputs": {
+    "tests": [
+      "frost-vt005-history.log",
+      "frost-vt005-cursor-slots.log"
+    ]
+  },
+  "command": "Run the separately retained exact application test binary with the alternate ownership, history and save-slot filters named in the archive.",
+  "expected": "Alternate switches retain independent main history and saved cursor ownership. An alternate redraw does not archive primary content.",
+  "actual": "2 targeted native tests passed with exact cursor or primary history/provenance assertions.",
+  "artifacts": [
+    {
+      "path": "evidence/vt005-alternate-2026-12-01/native-matrix.tar.gz",
+      "sha256": "903e2761ce91de8bda9f1e207aa84b43a8653f57f5207c90b0bfd29835bacdb7"
+    }
+  ]
+}

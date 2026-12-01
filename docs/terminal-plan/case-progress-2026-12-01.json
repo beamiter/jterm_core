@@ -69,9 +69,18 @@
         "L0",
         "L2"
       ],
-      "completion": "open",
-      "observed": "B683 alternate-screen probe, real GTK and Aether TUI transitions and Aether Channel/poll recovery.",
-      "remaining": "Run full 47/1047/1048/1049, resize, RIS and DECSTR matrix on the remaining native lanes."
+      "completion": "complete",
+      "observed": "Five exact staged apps passed 25 independent native 47/1047/1048/1049 checkpoints each, including resize and literal DECSTR/RIS, cursor, keyboard and visible states. L0 tests verified hidden but retained primary archives and native save-slot/provenance, with the distinct alternate-keyboard policy preserved.",
+      "receipts": [
+        "evidence/vt005-alternate-2026-12-01/jtc-vt-005-hosted-l0-receipt.json",
+        "evidence/vt005-alternate-2026-12-01/jtc-vt-005-ember-l0-receipt.json",
+        "evidence/vt005-alternate-2026-12-01/jtc-vt-005-frost-l0-receipt.json",
+        "evidence/vt005-alternate-2026-12-01/jtc-vt-005-ember-l2-receipt.json",
+        "evidence/vt005-alternate-2026-12-01/jtc-vt-005-frost-l2-receipt.json",
+        "evidence/vt005-alternate-2026-12-01/jtc-vt-005-anvil-l2-receipt.json",
+        "evidence/vt005-alternate-2026-12-01/jtc-vt-005-forge-l2-receipt.json",
+        "evidence/vt005-alternate-2026-12-01/jtc-vt-005-aether-l2-receipt.json"
+      ]
     },
     {
       "case_id": "JTC-VT-006",

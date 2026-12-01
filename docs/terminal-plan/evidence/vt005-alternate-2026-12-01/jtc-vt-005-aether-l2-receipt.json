@@ -1,0 +1,48 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-VT-005",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "execution_id": "JTC-VT-005.aether.X11.alternate.d68e1b86",
+  "level": "L2",
+  "profile": "Hosted",
+  "source": {
+    "core_commit": "b7154e35ee5b35ee79d29e214ce9cc7e7d67617a",
+    "frontend": "aether",
+    "frontend_commit": "d68e1b869a636845d6dd3993f3cc3acde32c52be",
+    "lock_sha256": "19e733481e62a9cbe91f68a28e7dec25eb5cb8a2150dda8ef97607abfe756807",
+    "harness_sha256": "78cc2fba44d1390b85bf35aa88dd53a1210028818bad4f43994e1d722aacbcc5",
+    "binary_sha256": "47fc80041ec495c0e414de65fb730ca5098113ec10b9291368c7b52669e659ae"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private native X11 Xvfb",
+    "renderer": "WebKitGTK Canvas",
+    "font": "fixture production monospace",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "actual native X11 WebKitGTK, local PTY via Tauri Channel",
+    "PTY_grid_before": [
+      80,
+      24
+    ],
+    "PTY_grid_after": [
+      100,
+      29
+    ]
+  },
+  "inputs": {
+    "fixture": "shared raw PTY producer and 25 literal state/paint comparisons"
+  },
+  "command": "Run the checked release app and applicable archived native driver in its private X11 display.",
+  "expected": "DEC modes 47/1047/1048/1049 have their specified visible buffer, cursor and keyboard ownership. Actual resize preserves the alternate marker. DECSTR retains content while RIS clears the visible state.",
+  "actual": "All 25 literal PTY response and native visible-color checkpoints passed.",
+  "artifacts": [
+    {
+      "path": "evidence/vt005-alternate-2026-12-01/native-matrix.tar.gz",
+      "sha256": "903e2761ce91de8bda9f1e207aa84b43a8653f57f5207c90b0bfd29835bacdb7"
+    }
+  ]
+}

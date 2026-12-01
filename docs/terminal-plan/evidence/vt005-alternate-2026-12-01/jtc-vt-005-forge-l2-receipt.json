@@ -1,0 +1,48 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-VT-005",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "execution_id": "JTC-VT-005.forge.X11.alternate.07bd2523",
+  "level": "L2",
+  "profile": "Hosted",
+  "source": {
+    "core_commit": "b7154e35ee5b35ee79d29e214ce9cc7e7d67617a",
+    "frontend": "forge",
+    "frontend_commit": "07bd25234a5dc349574c95262154569f072a9edc",
+    "lock_sha256": "889c1a6a8ab70b954c048bf702dd6a1ea84a3dc5ef8213a757ac60aa7523d26a",
+    "harness_sha256": "78cc2fba44d1390b85bf35aa88dd53a1210028818bad4f43994e1d722aacbcc5",
+    "binary_sha256": "5ffbbbf3488dd0b6cf30d7d84ccc47a55f020952c1cd29540efcdf3e2b5e46c9"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private native X11 Xvfb",
+    "renderer": "GTK Cairo",
+    "font": "fixture production monospace",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "native X11 GTK, ordinary --mode vte shared runtime",
+    "PTY_grid_before": [
+      97,
+      29
+    ],
+    "PTY_grid_after": [
+      79,
+      35
+    ]
+  },
+  "inputs": {
+    "fixture": "shared raw PTY producer and 25 literal state/paint comparisons"
+  },
+  "command": "Run the checked release app and applicable archived native driver in its private X11 display.",
+  "expected": "DEC modes 47/1047/1048/1049 have their specified visible buffer, cursor and keyboard ownership. Actual resize preserves the alternate marker. DECSTR retains content while RIS clears the visible state.",
+  "actual": "All 25 literal PTY response and native visible-color checkpoints passed.",
+  "artifacts": [
+    {
+      "path": "evidence/vt005-alternate-2026-12-01/native-matrix.tar.gz",
+      "sha256": "903e2761ce91de8bda9f1e207aa84b43a8653f57f5207c90b0bfd29835bacdb7"
+    }
+  ]
+}

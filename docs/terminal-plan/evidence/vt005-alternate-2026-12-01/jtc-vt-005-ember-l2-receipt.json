@@ -1,0 +1,48 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-VT-005",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "execution_id": "JTC-VT-005.ember.X11.alternate.fa291dce",
+  "level": "L2",
+  "profile": "Ember",
+  "source": {
+    "core_commit": "b7154e35ee5b35ee79d29e214ce9cc7e7d67617a",
+    "frontend": "ember",
+    "frontend_commit": "fa291dcedf28a2117c06e7904cd463c1e8307ab3",
+    "lock_sha256": "09d0d5f0e099c61697815e1fc5b883c9cd383f89257a297bf01ebdf2a279a37c",
+    "harness_sha256": "8fb10e419e88282fe03de259681c9069716d553842b7c0f19a26f27da14c0388",
+    "binary_sha256": "f673f61b55c6d942e1cfda12ec504a49edf072b2dcc80744d2d04de75d04051e"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private native X11 Xvfb",
+    "renderer": "egui Glow",
+    "font": "fixture production monospace",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "private native X11 release binary; Ember Glow or Frost Iced GL",
+    "PTY_grid_before": [
+      63,
+      25
+    ],
+    "PTY_grid_after": [
+      89,
+      31
+    ]
+  },
+  "inputs": {
+    "fixture": "shared raw PTY producer and 25 literal state/paint comparisons"
+  },
+  "command": "Run the checked release app and applicable archived native driver in its private X11 display.",
+  "expected": "DEC modes 47/1047/1048/1049 have their specified visible buffer, cursor and keyboard ownership. Actual resize preserves the alternate marker. DECSTR retains content while RIS clears the visible state.",
+  "actual": "All 25 literal PTY response and native visible-color checkpoints passed.",
+  "artifacts": [
+    {
+      "path": "evidence/vt005-alternate-2026-12-01/native-matrix.tar.gz",
+      "sha256": "903e2761ce91de8bda9f1e207aa84b43a8653f57f5207c90b0bfd29835bacdb7"
+    }
+  ]
+}
