@@ -1,0 +1,55 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-003",
+  "execution_id": "JTC-IN-003.frost.current-wayland.normal.f863e21",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "461bc51cbf41a204b0f2696733a1d20edbdea736",
+    "frontend": "frost",
+    "frontend_commit": "f863e21ffbb4c09dde08ffd8027454a04fc2005d",
+    "lock_sha256": "6a874683e2d92b4692b83ce3418d6ff9eb2d6cbad1c6b6877d7ab06623685d21",
+    "harness_sha256": "37a359226e546ec5be1e76dc7fa3273a55b0a1920ca7f4f2c9e26288bf3fa239",
+    "binary_sha256": "1698ffa680f9a2a1d599d0994c0bad637cd9ff289501620c7d85b92d9c3aa588"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private headless Sway1.7 Wayland, one direct native product process",
+    "renderer": "Software WGPU OpenGL/Sway Pixman",
+    "font": "Product default,24px",
+    "scale": "Software output scale1",
+    "toolchain": "rustc 1.97.1 (8bab26f4f 2026-07-14)"
+  },
+  "configuration": {
+    "scope": "One direct Frost process on private headless Wayland. Standard current input-method composition, completed before ordinary pane switches, and fresh current-owner commit/keystrokes. No protocol interception, delayed/modified events or fault injection. This normal-flow proof does not verify stale-callback handling.",
+    "limitations": [
+      "Disposable native input-method-v2 helper, not a full Fcitx/IBus engine matrix.",
+      "Software display scale1 only; no physical display/DPI proof.",
+      "No full product unit suite execution asserted."
+    ],
+    "feature": "native-grapheme-stable",
+    "runtime_profile": "reversible-width-v1"
+  },
+  "inputs": {
+    "cases": [
+      "normal current preedit/commit on first pane",
+      "composition complete before ordinary new-pane shortcut",
+      "fresh current preedit/commit on second pane",
+      "ordinary CtrlPrior/CtrlNext pane switches with a/b",
+      "independent literal PTY byte receipts",
+      "private baseline/candidate/rollback and exact portable package"
+    ]
+  },
+  "command": "fixtures/current-wayland.py FRESH_OUTPUT installed-receipt.json; official Smoke compositor/helper, direct binary launch and existing native input-method client; no protocol interception.",
+  "expected": "Both current compositions display preedit without PTY text and commit exactly once. Ordinary pane switches route keyboard input only to the active PTY. Exact installed package bytes match production and private installer preserves config/state.",
+  "actual": "Normal no-proxy flow passed: two visible ni preedits, two exact\u4f60 commits, no premature preedit bytes, ordinary pane switching and final first\u4f60za/second\u4f60qb. Eight focused state tests and exact locked winit check passed. Both portable package archives reproduced exactly/all12 members match staging; private config/state retained.",
+  "artifacts": [
+    {
+      "path": "evidence/frost-current-wayland-normal-package-proof-2026-12-02.tar.gz",
+      "sha256": "9bc122fe814912dfc82cb11506cca2842d542ed916d260c6c291ee3591f59850"
+    }
+  ]
+}

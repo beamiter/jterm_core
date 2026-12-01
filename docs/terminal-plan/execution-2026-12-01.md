@@ -3131,6 +3131,17 @@ batches from before the owner boundary while preserving earlier
 replies within the current owner lifetime.
 [Repeated application-facing stale input reproduction](evidence/jtc-in-003-frost-stale-app-batch-baseline-l2-receipt.json)
 
+Isolated Frost `f863e21` added a committed native input-owner
+boundary in the vendored Wayland backend. Eight focused state
+tests and the locked Winit check passed. In the exact privately
+installed optimized candidate, two current compositions showed
+native preedit without early PTY text. Each committed once and
+ordinary pane switching routed fresh keys to their independent
+PTYs. The package reproduced and private upgrade and rollback
+retained state. The normal native journey leaves late callbacks
+outside this result.
+[Exact Frost Wayland current-owner and package controls](evidence/jtc-in-003-frost-current-wayland-normal-l2-receipt.json)
+
 ## Released Winit physical pointer coordinates
 
 Ember `896f5067` and Frost `82071d55` preserve the native
