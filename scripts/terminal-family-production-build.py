@@ -31,6 +31,17 @@ def save(path, value):
     path.write_text(json.dumps(value, indent=2, sort_keys=True) + '\n')
 
 
+def toolchain_identity(cargo_root, environment):
+    return {
+        'rustc': subprocess.check_output(
+            ['rustc', '-vV'], cwd=cargo_root, env=environment, text=True,
+        ).splitlines(),
+        'cargo': subprocess.check_output(
+            ['cargo', '--version'], cwd=cargo_root, env=environment, text=True,
+        ).strip(),
+    }
+
+
 def source_inputs(source):
     return {
         str(path.relative_to(source)): ['symlink', os.readlink(path)] if path.is_symlink() else ['file', sha256(path)]
@@ -101,8 +112,7 @@ def build(args):
         'core_revision': args.core_revision, 'inputs_sha256': inputs,
         'source_inputs_sha256': hashlib.sha256(json.dumps(immutable_inputs, sort_keys=True).encode()).hexdigest(),
         'source_input_files': len(immutable_inputs),
-        'rustc': subprocess.check_output(['rustc', '-vV'], text=True).splitlines(),
-        'cargo': subprocess.check_output(['cargo', '--version'], text=True).strip(),
+        **toolchain_identity(cargo_root, environment),
         'build_environment_id': args.build_environment_id,
         'scope': 'immutable frontend source, exact Git dependencies and locked Cargo build',
     }
@@ -111,7 +121,7 @@ def build(args):
     record['target'] = target
     record['build_environment'] = {
         name: value for name, value in environment.items()
-        if name in {'RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS', 'CC', 'CXX', 'PKG_CONFIG_PATH'}
+        if name in {'RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS', 'RUSTUP_TOOLCHAIN', 'CC', 'CXX', 'PKG_CONFIG_PATH'}
         or name.startswith('CARGO_PROFILE_RELEASE_')
     }
     try:
@@ -125,7 +135,9 @@ def build(args):
             ).strip()
             record['frontend'] = {
                 'package_lock_sha256': sha256(source / 'package-lock.json'),
-                'node': subprocess.check_output(['node', '--version'], text=True).strip(),
+                'node': subprocess.check_output(
+                    ['node', '--version'], cwd=source, env=environment, text=True,
+                ).strip(),
                 'tauri_config': json.loads(environment['TAURI_CONFIG']),
                 'files': {str(path.relative_to(output)): sha256(path)
                           for path in sorted((output / 'frontend').rglob('*')) if path.is_file()},

@@ -4,6 +4,7 @@ from pathlib import Path
 import runpy
 import tempfile
 import unittest
+from unittest.mock import call, patch
 
 PRODUCTION = runpy.run_path(str(Path(__file__).with_name('terminal-family-production-build.py')))
 REVISION = 'a' * 40
@@ -20,6 +21,20 @@ def metadata(*sources):
 
 
 class ProductionGraphTests(unittest.TestCase):
+    def test_toolchain_identity_uses_the_cargo_source_directory_and_environment(self):
+        cargo_root = Path('archived-source/src-tauri')
+        environment = {'PATH': '/fixture/bin'}
+        with patch('subprocess.check_output', side_effect=['rustc 1.100.0\nhost: fixture\n', 'cargo 1.100.0\n']) as run:
+            identity = PRODUCTION['toolchain_identity'](cargo_root, environment)
+        self.assertEqual(identity, {
+            'rustc': ['rustc 1.100.0', 'host: fixture'],
+            'cargo': 'cargo 1.100.0',
+        })
+        self.assertEqual(run.call_args_list, [
+            call(['rustc', '-vV'], cwd=cargo_root, env=environment, text=True),
+            call(['cargo', '--version'], cwd=cargo_root, env=environment, text=True),
+        ])
+
     def test_exact_git_identity_preserves_effective_features(self):
         for suffix in ['', '.git']:
             source = f'git+https://github.com/beamiter/jterm_core{suffix}?rev={REVISION}#{REVISION}'
