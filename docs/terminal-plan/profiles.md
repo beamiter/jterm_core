@@ -24,6 +24,13 @@ truncated prefix interrupted by ESC across all feed partitions.
 
 At the inventory revision, the locked segmentation crate is `unicode-segmentation 1.13.3` with Unicode 17.0 tables. Column width comes from `unicode-width 0.2.3` with Unicode 18.0 tables and the terminal's default non-CJK width policy. The engine currently caps a retained grapheme cluster at 64 bytes. Font fallback and shaping consume the engine's column mapping. Copy preserves stored UTF-8 bytes and uses row provenance to distinguish hard breaks, soft wraps and layout padding.
 
+Wide-cell edit boundaries retain the consumer's declared policy.
+FrostLegacy clears a pair touching the boundary in its ICH-head and
+DCH-neighbor cases. Ember and Hosted preserve a pair when the edit
+can move it whole. Native tails carry background and link metadata
+while leaving foreground and bold to the corresponding head.
+[Independent edit and copy receipts](evidence/uni004-wide-edit-2026-12-01/)
+
 Terminal protocols use the parser's [documented UTF-8 and control-string behavior](../PARSER_CONFORMANCE.md). The compiled [jterm-256color entry](../../crates/jterm_runtime/terminfo/jterm-256color.src) is the family base. Enablement, terminal forwarding and remote availability still depend on the executed route.
 
 ## OSC 52 host policy

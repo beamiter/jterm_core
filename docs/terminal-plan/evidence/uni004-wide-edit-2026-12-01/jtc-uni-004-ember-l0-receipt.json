@@ -1,0 +1,59 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-UNI-004",
+  "execution_id": "JTC-UNI-004.ember.L0.fa291dce",
+  "level": "L0",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "b7154e35ee5b35ee79d29e214ce9cc7e7d67617a",
+    "frontend": "ember",
+    "frontend_commit": "fa291dcedf28a2117c06e7904cd463c1e8307ab3",
+    "lock_sha256": "09d0d5f0e099c61697815e1fc5b883c9cd383f89257a297bf01ebdf2a279a37c",
+    "harness_sha256": "013c8c90b067e5d906661a9c103955a4b11ed3c015b39be6ef1c11d7fbf19647",
+    "binary_sha256": "26c18a15f81f691c78e0c0a859516913947933fcf366f77119ace7af92609a1b"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "toolchain": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+    "cpuset": "24–29"
+  },
+  "configuration": {
+    "scope": "L0 exact native TerminalState facades; no native-window or PTY transport claim",
+    "adapter": "Ember",
+    "legacy_policy": "FrostLegacy deliberately clears pairs touching edit boundaries; Ember preserving policy repairs only split pairs. Exact code policy source hashes retained."
+  },
+  "inputs": {
+    "cases": [
+      "12 head/tail/left/right overwrite/ICH/DCH cases with explicit rows and exact inclusive padded copy bytes",
+      "DECERA erases each wide half atomically",
+      "DECCRA complete pair and text/style/URL, head-only/tail-only source blank fragments, head/tail destination repair",
+      "horizontal cursor motion to head before overwrite",
+      "scroll styled linked pair into compressed history, exact history copy and metadata",
+      "widen preserves pair/style/link; narrow across pair leaves no orphan",
+      "single-column shrink and widen cannot resurrect removed glyph/link",
+      "emoji tail overwritten while adjacent e+acute remains one NFC é and copy has no duplicate"
+    ],
+    "assertion_lanes": [
+      "head/tail adjacency and valid bounds",
+      "exact copied scalar text and selected physical blanks",
+      "head red foreground/blue background/bold",
+      "continuation Default foreground/nonbold and inherited blue background+URL",
+      "URL moves with surviving pair and is absent from erased cells",
+      "144 independently checked styled/plain cells per profile",
+      "history styled linked pair retention",
+      "resize clipping and no stale metadata resurrection"
+    ]
+  },
+  "command": "Build the exact native TerminalState with only cfg(test) fixture registration in the isolated source archive. Execute the recorded profile test suite.",
+  "expected": "Wide-cell boundaries and style/link metadata follow the independent native profile expectations. Copy all selected scalar bytes once. Erasure, rectangle operations, archive transfer and resize must leave no orphan or revived decoration.",
+  "actual": "The three handwritten groups, twelve exact edit and copy vectors, and 144 independent metadata cell checks passed. The raw copy and saved region oracles also passed. The alternate preserving-profile reference that Frost intentionally differs from was exercised and retained as an expected witness mismatch.",
+  "artifacts": [
+    {
+      "path": "evidence/uni004-wide-edit-2026-12-01/native-edit-matrix.tar.gz",
+      "sha256": "18541004a3b459f78c8caac5235ba99468f5ba9702ddbd7ff80f81704a2cc46f"
+    }
+  ]
+}

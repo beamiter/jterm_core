@@ -149,11 +149,12 @@
       "levels": [
         "L0"
       ],
-      "completion": "open",
-      "observed": "Hosted literal head/tail/neighbor overwrite, insertion, deletion and rectangle vectors passed. Shifts and resize kept surviving emoji clusters, color, links and underline annotations, while removed cells lost their metadata. Validated frame deltas and archived copy matched exact bytes.",
-      "remaining": "Repeat the independent edit and copy matrix under Ember and FrostLegacy native profile semantics.",
+      "completion": "complete",
+      "observed": "Hosted, Ember and FrostLegacy all passed independent wide-cell edit/copy and metadata matrices. The native probes test rectangle repair, history and width clipping in addition to overwrite, insert and delete. The separately recorded FrostLegacy head insertion and left-neighbor deletion clear boundary pairs under its existing policy.",
       "receipts": [
-        "evidence/uni004-wide-edit-2026-12-01/jtc-uni-004-hosted-l0-receipt.json"
+        "evidence/uni004-wide-edit-2026-12-01/jtc-uni-004-hosted-l0-receipt.json",
+        "evidence/uni004-wide-edit-2026-12-01/jtc-uni-004-ember-l0-receipt.json",
+        "evidence/uni004-wide-edit-2026-12-01/jtc-uni-004-frost-l0-receipt.json"
       ]
     },
     {

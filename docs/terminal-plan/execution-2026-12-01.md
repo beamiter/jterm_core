@@ -574,3 +574,20 @@ in the Canvas while a scrollable ancestor clipped their display.
 The calibrated viewing position exposed the unchanged marker and the
 full replay passed. Both original observations and exact replay inputs
 are retained. [Native matrix and L0 receipts](evidence/vt005-alternate-2026-12-01/)
+
+## Native wide-cell edit acceptance
+
+JTC-UNI-004 is complete at L0. Both exact native facades passed twelve
+literal head, tail and neighboring-cell overwrite, insertion and deletion
+vectors, plus their rectangle, scroll and resize cases. Each profile had
+144 independently checked metadata cells. The copy tests verified the
+selected physical padding and that wide tails could not duplicate text.
+
+The native policy differences are explicit in the evidence. FrostLegacy
+clears pairs at the edit boundary in the seeded head-insert and
+left-neighbor-delete cases. Ember preserves a pair that can be moved
+whole. A separate preserving-profile witness records the expected Frost
+difference. Hover/link metadata, selected bytes, exact build identities
+and existing region and copy oracle results are retained.
+
+Archive SHA-256 `18541004a3b459f78c8caac5235ba99468f5ba9702ddbd7ff80f81704a2cc46f`. [Native wide-edit vectors and evidence](evidence/uni004-wide-edit-2026-12-01/)
