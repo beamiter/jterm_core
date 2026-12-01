@@ -392,7 +392,12 @@ fn write_queue_is_fifo_byte_bounded_and_keeps_inflight_accounted() {
 
 #[test]
 fn write_queue_distinguishes_too_large_full_and_closed() {
-    let (queue, sender) = test_sender(tiny_limits());
+    let mut queue = WriteQueue::new(tiny_limits());
+    queue.timing = Some(Box::new(timing::InputTiming::new()));
+    let queue = Arc::new(queue);
+    let sender = WriteSender {
+        queue: queue.clone(),
+    };
 
     assert!(matches!(
         sender.try_send(vec![0; 9]),
@@ -411,6 +416,10 @@ fn write_queue_distinguishes_too_large_full_and_closed() {
     assert!(matches!(sender.try_send(vec![1]), Err(WriteError::Closed)));
     // Empty writes never allocate or enqueue and are harmless even after close.
     sender.try_send(Vec::new()).unwrap();
+    assert_eq!(
+        queue.timing.as_ref().unwrap().snapshot().rejected_calls,
+        [1, 1, 1]
+    );
 }
 
 #[test]
@@ -642,7 +651,9 @@ fn failed_bracketed_paste_attempts_only_the_closer_and_discards_later_writes() {
             written: Vec::new(),
             block_closer,
         }));
-        let queue = Arc::new(WriteQueue::new(WriteQueueLimits::PRODUCTION));
+        let mut queue = WriteQueue::new(WriteQueueLimits::PRODUCTION);
+        queue.timing = Some(Box::new(timing::InputTiming::new()));
+        let queue = Arc::new(queue);
         queue
             .try_enqueue_input(
                 WriteOrigin::Paste,
@@ -680,6 +691,15 @@ fn failed_bracketed_paste_attempts_only_the_closer_and_discards_later_writes() {
             if error.contains(expected_message)));
         assert_eq!(queue.drained(), Err(WriteError::Closed));
         assert!(queue.state.lock().pending.is_empty());
+        let timing = queue.timing.as_ref().unwrap().snapshot();
+        assert_eq!(timing.written_bytes, 8);
+        assert_eq!(timing.partial_writes, 1);
+        assert_eq!(timing.write_errors, 1);
+        assert_eq!(timing.discarded_queued_bytes, b"later reply".len() as u64);
+        assert_eq!(timing.transport_lock_wait.count, 2);
+        assert_eq!(timing.transport_write_critical_section.count, 2);
+        assert_eq!(timing.queue_wait.count, 1);
+        assert_eq!(timing.record_residence.count, 1);
     }
 }
 

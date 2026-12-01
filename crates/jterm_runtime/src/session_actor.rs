@@ -39,6 +39,8 @@ pub use crate::pty_reader::ReadOutcome;
 pub use ordered_output::{OrderedOutput, OutputNotice, OutputProgress};
 
 mod ordered_output;
+mod timing;
+pub use timing::{InputTimingSnapshot, TimingHistogram};
 
 /// Owned input payload and reserved reply capacity across the shared PTY runtimes.
 pub fn process_input_usage() -> ProcessInputUsage {
@@ -332,6 +334,7 @@ struct WriteMessage {
     bytes: Vec<u8>,
     expires_at: Option<Instant>,
     charge: Charge,
+    admitted_at: Option<Instant>,
 }
 
 /// Independent byte allowances for the user and the terminal parser, sharing
@@ -363,6 +366,7 @@ struct WriteQueue {
     max_queue_wait: Option<Duration>,
     closed: AtomicBool,
     recover_cancelled_paste: AtomicBool,
+    timing: Option<Box<timing::InputTiming>>,
 }
 
 impl WriteQueue {
@@ -396,6 +400,7 @@ impl WriteQueue {
             max_queue_wait: None,
             closed: AtomicBool::new(false),
             recover_cancelled_paste: AtomicBool::new(false),
+            timing: timing::InputTiming::enabled(),
         }
     }
 
@@ -516,6 +521,7 @@ impl WriteQueue {
                     .max_queue_wait
                     .and_then(|budget| Instant::now().checked_add(budget)),
                 charge,
+                admitted_at: self.timing.as_ref().map(|_| Instant::now()),
             });
             state.accounted_messages += 1;
         }
@@ -524,6 +530,14 @@ impl WriteQueue {
             state.reply_bytes += size;
         }
         state.admission_sequence = state.admission_sequence.saturating_add(1);
+        if let Some(timing) = &self.timing {
+            timing.admitted(
+                origin,
+                size,
+                state.accounted_bytes,
+                state.accounted_messages,
+            );
+        }
         self.ready.notify_one();
         Ok(())
     }
@@ -540,13 +554,20 @@ impl WriteQueue {
         if data.is_empty() {
             return Ok(());
         }
-        self.enqueue_locked(&mut self.state.lock(), origin, data)
+        let result = self.enqueue_locked(&mut self.state.lock(), origin, data);
+        if let (Some(timing), Err(error)) = (&self.timing, &result) {
+            timing.rejected(error);
+        }
+        result
     }
 
     fn take(&self) -> Option<WriteMessage> {
         let mut state = self.state.lock();
         loop {
             if let Some(data) = state.pending.pop_front() {
+                if let (Some(timing), Some(admitted)) = (&self.timing, data.admitted_at) {
+                    timing.dequeued(admitted.elapsed());
+                }
                 // accounted_* 在 OS write 完成或失败前保持不变。
                 return Some(data);
             }
@@ -558,6 +579,9 @@ impl WriteQueue {
     }
 
     fn finish(&self, message: &WriteMessage) {
+        if let (Some(timing), Some(admitted)) = (&self.timing, message.admitted_at) {
+            timing.finished(admitted.elapsed());
+        }
         let mut state = self.state.lock();
         debug_assert!(state.accounted_bytes >= message.bytes.len());
         debug_assert!(state.accounted_messages > 0);
@@ -621,6 +645,9 @@ impl WriteQueue {
             .store(recover_paste, Ordering::Relaxed);
         self.closed.store(true, Ordering::Release);
         while let Some(message) = state.pending.pop_front() {
+            if let Some(timing) = &self.timing {
+                timing.discarded(message.bytes.len());
+            }
             state.accounted_bytes -= message.bytes.len();
             state.accounted_messages -= 1;
             if message.origin == WriteOrigin::Reply {
@@ -1426,30 +1453,51 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
             }
 
             // 获取锁，尝试写入，然后立即释放锁
-            {
+            let remaining = &data[*offset..];
+            let lock_started = queue.timing.as_ref().map(|_| Instant::now());
+            let outcome = {
                 let mut pty = pty.lock();
                 if queue.is_closed() {
                     return Ok(());
                 }
-                let remaining = &data[*offset..];
-                match pty.write(remaining) {
-                    Ok(WriteOutcome::Written(n)) if (1..=remaining.len()).contains(&n) => {
-                        *offset += n;
-                        last_progress = std::time::Instant::now();
-                        continue; // 写成功(可能 partial)，立刻尝试写剩余部分
+                let acquired = lock_started.map(|_| Instant::now());
+                let outcome = pty.write(remaining);
+                if let (Some(timing), Some(started), Some(acquired)) =
+                    (&queue.timing, lock_started, acquired)
+                {
+                    timing.transport(acquired.duration_since(started), acquired.elapsed());
+                }
+                outcome
+            };
+            match outcome {
+                Ok(WriteOutcome::Written(n)) if (1..=remaining.len()).contains(&n) => {
+                    if let Some(timing) = &queue.timing {
+                        timing.written(n, remaining.len());
                     }
-                    Ok(WriteOutcome::Written(_)) => {
-                        return Err(format!(
-                            "PTY write returned an invalid count after {offset}/{} bytes",
-                            data.len()
-                        ));
+                    *offset += n;
+                    last_progress = std::time::Instant::now();
+                    continue; // 写成功(可能 partial)，立刻尝试写剩余部分
+                }
+                Ok(WriteOutcome::Written(_)) => {
+                    if let Some(timing) = &queue.timing {
+                        timing.error();
                     }
-                    Ok(WriteOutcome::WouldBlock) => {
-                        // 缓冲区满，需要 poll 等待可写 — 释放锁（落到下面）
+                    return Err(format!(
+                        "PTY write returned an invalid count after {offset}/{} bytes",
+                        data.len()
+                    ));
+                }
+                Ok(WriteOutcome::WouldBlock) => {
+                    if let Some(timing) = &queue.timing {
+                        timing.blocked();
                     }
-                    Err(e) => {
-                        return Err(format!("Write error: {}", e));
+                    // 缓冲区满，需要 poll 等待可写 — 释放锁（落到下面）
+                }
+                Err(e) => {
+                    if let Some(timing) = &queue.timing {
+                        timing.error();
                     }
+                    return Err(format!("Write error: {}", e));
                 }
             }
             // 锁已释放！io_loop 可以读取 PTY 输出，vim 可以排空缓冲区
@@ -1536,6 +1584,22 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
             user_bytes: state.accounted_bytes - state.reply_bytes,
             response_bytes: state.reply_bytes,
         })
+    }
+
+    /// Fixed-size FIFO diagnostics enabled at actor creation with
+    /// `JTERM_RUNTIME_TIMING=1`. Contains no input bytes. Concurrent snapshots
+    /// are approximate and remain available after input closes.
+    pub fn input_timing(&self) -> Option<InputTimingSnapshot> {
+        let queue = &self.write_tx.queue;
+        let mut snapshot = queue.timing.as_ref()?.snapshot();
+        snapshot.oldest_pending_wait_ns = queue
+            .state
+            .lock()
+            .pending
+            .front()
+            .and_then(|record| record.admitted_at)
+            .map(|admitted| admitted.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64);
+        Some(snapshot)
     }
 
     /// Permanently reject pending and future writes without dropping output

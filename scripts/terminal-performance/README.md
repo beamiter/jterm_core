@@ -258,3 +258,40 @@ Run all performance harness regression checks with
 ```sh
 python3 -m unittest discover -s scripts/terminal-performance -p 'test_*.py' -v
 ```
+
+## Actor input queue diagnostics
+
+Set `JTERM_RUNTIME_TIMING=1` before starting a process to enable a fixed-size
+numeric diagnostic ledger for each shared `SessionActor` FIFO. This switch is
+independent of the GTK rendering timing switch `JTERM_GTK_TIMING=1`. The default
+keeps the ledger absent and skips its timing samples.
+
+`SessionActor::input_timing()` returns a live snapshot. The actor's final queue
+release emits one JSON record through the `jterm_runtime::timing` log target at
+info level, using the application's existing log sink. The schema is
+`jterm-runtime-input-timing/1`. The diagnostic ID belongs to the process and
+provides log correlation. No terminal content is stored.
+
+Admission calls and bytes are ordered as user, parser reply and paste. Rejection
+counts are ordered as full, too large and closed. Empty writes and advisory
+capacity checks are excluded. Coalesced input keeps the earliest record timestamp.
+Queue wait ends when the writer removes that record. Record residence ends when
+the writer finishes or abandons it. A live snapshot also includes the oldest
+pending record's age, with null for an empty queue. The final detached aggregate
+reports null for that live observation.
+
+The ledger records maximum accounted queue bytes and records, discarded pending
+bytes, FIFO syscall accepted bytes, partial writes, would-block outcomes and
+invalid-count or transport-error outcomes. Recovery-marker writes, immediate
+one-byte controls, and the owner-driven native `pty_session::Session` input queue
+have separate paths and are outside this FIFO ledger. Aether consumes that native
+Session API, so actor FIFO metrics alone do not describe Aether input admission.
+
+The transport lock wait histogram spans acquisition of the FIFO writer's PTY
+mutex. Its critical-section histogram spans successful mutex acquisition through
+the transport write call and excludes diagnostic recording and unlock overhead.
+Histograms use 32 fixed buckets with upper bounds of `2^i` microseconds, with the
+last bucket also collecting overflow. Counters saturate at `u64::MAX`. Live atomic
+snapshots are approximate across fields. These observations identify queue and
+kernel-write work. Child processing, PTY echo and display presentation retain
+their separate witness scopes.

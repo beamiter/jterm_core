@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import runpy
+import shutil
 import subprocess
 import sys
 
@@ -91,7 +92,7 @@ def build(args):
         raise ValueError('the committed frontend pin differs from the requested core revision')
     inputs = {name: sha256(cargo_root / name) for name in ['Cargo.toml', 'Cargo.lock']}
     environment = os.environ.copy()
-    environment['CARGO_TARGET_DIR'] = str(output / 'target')
+    environment['CARGO_TARGET_DIR'] = str(args.target_dir.resolve() if args.target_dir else output / 'target')
     environment['GIT_TERMINAL_PROMPT'] = '0'
     record = {
         'schema': 'jterm-family-production-build/v1', 'status': 'failed',
@@ -101,6 +102,8 @@ def build(args):
         'source_inputs_sha256': hashlib.sha256(json.dumps(immutable_inputs, sort_keys=True).encode()).hexdigest(),
         'source_input_files': len(immutable_inputs),
         'rustc': subprocess.check_output(['rustc', '-vV'], text=True).splitlines(),
+        'cargo': subprocess.check_output(['cargo', '--version'], text=True).strip(),
+        'build_environment_id': args.build_environment_id,
         'scope': 'immutable frontend source, exact Git dependencies and locked Cargo build',
     }
     host = next(line.removeprefix('host: ') for line in record['rustc'] if line.startswith('host: '))
@@ -156,7 +159,12 @@ def build(args):
                         executable = message.get('executable')
                         if executable:
                             path = Path(executable)
-                            binaries[message['target']['name']] = {'path': str(path), 'sha256': sha256(path)}
+                            retained = output / 'binaries' / path.name
+                            retained.parent.mkdir(exist_ok=True)
+                            shutil.copy2(path, retained)
+                            binaries[message['target']['name']] = {
+                                'path': str(retained), 'build_path': str(path), 'sha256': sha256(retained),
+                            }
                 record['exit_code'] = process.wait()
         if record['exit_code']:
             raise ValueError('production Cargo build failed; inspect build.log')
@@ -182,6 +190,8 @@ def main():
     parser.add_argument('--source-revision', required=True)
     parser.add_argument('--core-revision', required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--build-environment-id', help='immutable SDK/container identity for the build receipt')
+    parser.add_argument('--target-dir', type=Path, help='optional reusable Cargo cache; binaries are retained separately')
     parser.add_argument('--features', help='explicit production feature set, recorded in the receipt')
     args = parser.parse_args()
     print(json.dumps(build(args), indent=2, sort_keys=True))
