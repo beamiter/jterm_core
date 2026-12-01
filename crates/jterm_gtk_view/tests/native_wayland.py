@@ -16,6 +16,7 @@ from native import (
 )
 
 from fullscreen_apps import exercise_fullscreen_apps
+from keyboard_protocol import exercise as exercise_keyboard_protocol
 
 OUTPUT_WIDTH = 1280
 OUTPUT_HEIGHT = 900
@@ -123,6 +124,9 @@ def exercise(args, process, root, env, ime, control, pointer_client, spawn):
                 copy_fullscreen_word(screen, word, click, lambda: press("ctrl+shift+c"), clipboard)
 
         exercise_fullscreen_apps(root, command, key, press, lambda: accessible_text(screen()), copy_word, wait_for)
+    if args.keyboard_protocol:
+        exercise_keyboard_protocol(root, command, key, wait_for, args.keyboard_client, env)
+
     witness = "waylandcopywitness"
     receipt = root / "pty-receipt"
     keyboard_flags = 26 if args.keyboard_events else 1 if args.keyboard_disambiguation else 0
@@ -288,9 +292,10 @@ def run(args):
     runtime = tempfile.TemporaryDirectory(prefix="jterm-gtk-wayland-", dir="/tmp")
     env["XDG_RUNTIME_DIR"] = runtime.name
     compositor_config = root / "sway.conf"
+    repeat_configuration = "input * repeat_delay 250\ninput * repeat_rate 25\n" if args.keyboard_protocol else ""
     compositor_config.write_text(
         f"xwayland disable\noutput * resolution {OUTPUT_WIDTH}x{OUTPUT_HEIGHT} scale {args.scale}\n"
-        "seat seat0 fallback true\ndefault_border none\n"
+        "seat seat0 fallback true\ndefault_border none\n" + repeat_configuration
     )
     compositor_env = dict(env, WLR_BACKENDS="headless", WLR_RENDERER="pixman", WLR_LIBINPUT_NO_DEVICES="1")
     if args.compositor_libraries:
@@ -359,9 +364,11 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--ime-client", type=Path, required=True)
     parser.add_argument("--pointer-client", type=Path)
+    parser.add_argument("--keyboard-client", type=Path, help="real-US-keymap physical keyboard fixture")
     parser.add_argument("--fullscreen-apps", action="store_true",
                         help="exercise real fullscreen programs and system clipboard in an ordinary pane")
     parser.add_argument("--shared-runtime", action="store_true")
+    parser.add_argument("--keyboard-protocol", action="store_true", help="run literal JTC-IN-001 negotiation, repeat and stack vectors")
     pane = parser.add_mutually_exclusive_group()
     pane.add_argument("--ordinary-pane", action="store_true", help="use the normal startup terminal")
     pane.add_argument("--structured-pane", choices=("block", "chat", "unified"),
@@ -377,6 +384,8 @@ def main():
     parser.add_argument("--compositor-libraries", type=Path)
     parser.add_argument("--scale", type=int, choices=(1, 2), default=1, help="private Wayland output scale")
     args = parser.parse_args()
+    if args.keyboard_protocol and not args.keyboard_client:
+        parser.error("--keyboard-protocol requires --keyboard-client")
     if args.fullscreen_apps and not (args.ordinary_pane and args.pointer_client):
         parser.error("--fullscreen-apps requires --ordinary-pane and --pointer-client")
     run(args)

@@ -10,6 +10,9 @@ on:
       - 'crates/jterm_gtk_view/tests/native.py'
       - 'crates/jterm_gtk_view/tests/native_wayland.py'
       - 'crates/jterm_gtk_view/tests/wayland_pointer.c'
+      - 'crates/jterm_gtk_view/tests/wayland_keyboard.c'
+      - 'crates/jterm_gtk_view/tests/keyboard_protocol.py'
+      - 'crates/jterm_gtk_view/tests/build-wayland-fixtures.sh'
       - 'docs/terminal-plan/family-candidate-byte-stream-2026-12-01.json'
 
 permissions:
@@ -57,7 +60,7 @@ jobs:
       - name: Install the production build, compositor and application dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libgtk-4-dev libadwaita-1-dev libvte-2.91-gtk4-dev libpcre2-dev at-spi2-core gir1.2-atspi-2.0 python3-gi dbus-x11 sway wtype wl-clipboard libwayland-dev libwayland-bin fonts-dejavu-core fonts-noto-color-emoji vim-nox neovim less htop tmux ncurses-term
+          sudo apt-get install -y --no-install-recommends pkg-config libgtk-4-dev libadwaita-1-dev libvte-2.91-gtk4-dev libpcre2-dev at-spi2-core gir1.2-atspi-2.0 python3-gi dbus-x11 sway wtype wl-clipboard libwayland-dev libwayland-bin libxkbcommon-dev fonts-dejavu-core fonts-noto-color-emoji vim-nox neovim less htop tmux ncurses-term
       - name: Build the real product from its lockfile
         working-directory: product
         run: |
@@ -75,7 +78,7 @@ jobs:
           curl --fail --silent --show-error --location --retry 2 --max-time 60 \
             https://archive.ubuntu.com/ubuntu/pool/universe/w/wlroots/wlroots_0.17.1.orig.tar.gz -o wlroots.tar.gz
           echo 'b4b1b08daf0728cd2648fb57660493e5b3eafe4fcc081c138de864895181cdfe  wlroots.tar.gz' | sha256sum --check
-          tar xzf wlroots.tar.gz wlroots-0.17.1/protocol/input-method-unstable-v2.xml wlroots-0.17.1/protocol/wlr-virtual-pointer-unstable-v1.xml
+          tar xzf wlroots.tar.gz wlroots-0.17.1/protocol/input-method-unstable-v2.xml wlroots-0.17.1/protocol/wlr-virtual-pointer-unstable-v1.xml wlroots-0.17.1/protocol/virtual-keyboard-unstable-v1.xml
           bash "$suite/build-wayland-fixtures.sh" wlroots-0.17.1/protocol "$RUNNER_TEMP/clients"
           in_native_wayland() {
             local output=$1
@@ -83,15 +86,23 @@ jobs:
             dbus-run-session -- /usr/bin/python3 -B "$suite/native_wayland.py" \
               "$APP" "$GITHUB_WORKSPACE/product/target/release/$APP" "$@" \
               --output "$RUNNER_TEMP/wayland/$output" --ime-client "$RUNNER_TEMP/clients/native-ime-client" \
-              --pointer-client "$RUNNER_TEMP/clients/native-pointer"
+              --pointer-client "$RUNNER_TEMP/clients/native-pointer" \
+              --keyboard-client "$RUNNER_TEMP/clients/native-keyboard"
           }
           in_native_wayland ordinary --ordinary-pane --shared-runtime --fullscreen-apps
           in_native_wayland scale-2 --ordinary-pane --shared-runtime --scale 2
           in_native_wayland vim9 --vim9 native
+          in_native_wayland keyboard-ordinary --ordinary-pane --keyboard-protocol
+          in_native_wayland keyboard-runtime --ordinary-pane --shared-runtime --keyboard-protocol
+          for mode in block chat unified; do
+            in_native_wayland "keyboard-$mode" --structured-pane "$mode" --keyboard-protocol
+          done
       - name: Retain compositor and product observations
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ${{ matrix.app }}-alternate-wayland
-          path: ${{ runner.temp }}/wayland/**/*.log
+          path: |
+            ${{ runner.temp }}/wayland/**/*.log
+            ${{ runner.temp }}/wayland/**/keyboard-protocol/*.json
           if-no-files-found: warn

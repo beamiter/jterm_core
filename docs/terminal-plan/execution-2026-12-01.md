@@ -452,3 +452,16 @@ The completed subset covers ASCII at 25%, 50%, 90% and saturation, plus
 SGR at 25% and 50%. The largest candidate p99 in those completed trials
 was 33.09 ms. The remaining rate/workload rows stay active.
 [Interim source identities, raw hashes and per-trial quantiles](evidence/e04-sixty-trials-interim-2026-12-01.json)
+
+## Native Wayland key negotiation
+
+The exact Anvil and Forge b7154e35 builds passed 160 literal PTY byte
+vectors across ten ordinary, shared-runtime and structured routes.
+The fixture verifies repeated held-key events, release, associated
+text, alternate-screen stack isolation, 32-entry overflow, pop and RIS.
+A real US keymap supplies the Shift+A vector. Earlier observer outcomes
+retain the distinct expected-default, missing-keymap and compositor
+environment setup failures. The normal Wayland workflow now checks
+all five routes per product and retains raw per-case JSON.
+
+Archive SHA-256 `a4ee5dfb29190cd2fb63e7d7e57c8081ee4169b06c4d0e786912c17b04bc9a04`. [Fixture sources and raw key matrix](evidence/gtk-wayland-keyboard-protocol-2026-12-01.tar.gz)

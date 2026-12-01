@@ -19,8 +19,13 @@ build_client() {
     wayland-scanner client-header "$protocols/$protocol.xml" "$header"
     wayland-scanner private-code "$protocols/$protocol.xml" "$code"
     "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -I "$output" \
-        "$fixtures/$source" "$code" -o "$output/$binary" "${wayland_flags[@]}"
+        "$fixtures/$source" "$code" -o "$output/$binary" "${wayland_flags[@]}" "${@:4}"
 }
 
 build_client wayland_input_method.c input-method-unstable-v2 native-ime-client
 build_client wayland_pointer.c wlr-virtual-pointer-unstable-v1 native-pointer
+
+if [[ -f "$protocols/virtual-keyboard-unstable-v1.xml" ]]; then
+    read -r -a keyboard_flags <<< "$(pkg-config --cflags --libs xkbcommon)"
+    build_client wayland_keyboard.c virtual-keyboard-unstable-v1 native-keyboard "${keyboard_flags[@]}"
+fi

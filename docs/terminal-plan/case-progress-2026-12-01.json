@@ -196,8 +196,12 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Engine input conformance and Ember native Vim completion regression.",
-      "remaining": "Cover all Kitty negotiation, repeat/release/stack and no-double-send vectors per enabled native route."
+      "observed": "Exact Anvil and Forge Wayland binaries passed 160 literal key vectors across ten ordinary, shared-runtime and structured routes. The matrix covers real held-key repeats and releases, physical alternate key/text, screen-local stacks, bounded overflow and restoration to legacy input. Normal Wayland CI now runs these journeys.",
+      "remaining": "Complete the full keyboard negotiation and no-double-send matrix on X11 and the remaining product adapters.",
+      "receipts": [
+        "evidence/jtc-in-001-anvil-wayland-l2-receipt.json",
+        "evidence/jtc-in-001-forge-wayland-l2-receipt.json"
+      ]
     },
     {
       "case_id": "JTC-IN-002",

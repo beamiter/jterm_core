@@ -1,0 +1,43 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-001",
+  "execution_id": "JTC-IN-001.forge.Wayland.protocol.07bd2523",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "b7154e35ee5b35ee79d29e214ce9cc7e7d67617a",
+    "frontend": "forge",
+    "frontend_commit": "07bd25234a5dc349574c95262154569f072a9edc",
+    "lock_sha256": "889c1a6a8ab70b954c048bf702dd6a1ea84a3dc5ef8213a757ac60aa7523d26a",
+    "binary_sha256": "5ffbbbf3488dd0b6cf30d7d84ccc47a55f020952c1cd29540efcdf3e2b5e46c9",
+    "harness_sha256": "b11cbfc307c4b5d287198bef21ce468ee025a8450bacb589a9d56a6a82bfd1da"
+  },
+  "environment": {
+    "platform": "Ubuntu 24.04 Linux x86_64",
+    "display_backend": "native Wayland under isolated headless Sway",
+    "renderer": "GTK with Sway Pixman",
+    "font": "private configured monospace",
+    "scale": "1"
+  },
+  "configuration": {
+    "verification_scope": "exact production ordinary, explicit shared runtime, Block, Chat and Unified native routes",
+    "layout": "physical virtual-keyboard client supplies the XKB US layout and checks a/A translation"
+  },
+  "inputs": {
+    "fixture": "crates/jterm_gtk_view/tests/keyboard_protocol.py",
+    "route_count": 5,
+    "literal_vectors_per_route": 16
+  },
+  "command": "Run native_wayland.py --keyboard-protocol --keyboard-client native-keyboard against each exact app and supported native route in the pinned GTK image.",
+  "expected": "Legacy encoding, legal protocol flags, held repeats, physical alternate reporting, press/release, screen-local stack, drop-oldest overflow, underflow and reset follow independent PTY wire vectors without duplicate bytes.",
+  "actual": "All 80 native vectors passed for this application. The raw PTY query and key bytes match the literal oracle and the physical Shift+A precondition was observed.",
+  "artifacts": [
+    {
+      "path": "evidence/gtk-wayland-keyboard-protocol-2026-12-01.tar.gz",
+      "sha256": "a4ee5dfb29190cd2fb63e7d7e57c8081ee4169b06c4d0e786912c17b04bc9a04"
+    }
+  ]
+}

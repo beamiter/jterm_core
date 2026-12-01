@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""Literal Hosted keyboard vectors for a real GTK terminal and foreground PTY."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import select
+import shlex
+import subprocess
+import sys
+import termios
+import time
+import tty
+
+
+CASES = [
+    dict(id='legacy', setup=b'\x1b[=0;1u', reply=b'\x1b[?0u',
+         keys=['Escape', 'Tab', 'ctrl+i', 'alt+x', 'F8', 'ctrl+shift+F8', 'z'],
+         expected=b'\x1b\t\t\x1bx\x1b[19~\x1b[19;6~z'),
+    dict(id='push-disambiguation', setup=b'\x1b[>1u', reply=b'\x1b[?1u',
+         keys=['shift+Return', 'Escape', 'ctrl+i', 'alt+x', 'F8', 'ctrl+shift+F8', 'q'],
+         expected=b'\x1b[13;2u\x1b[27u\x1b[105;5u\x1b[120;3u\x1b[19~\x1b[19;6~q'),
+    dict(id='push-events-repeat', setup=b'\x1b[>11u', reply=b'\x1b[?11u', keys=[], hold='a'),
+    dict(id='pop-to-disambiguation', setup=b'\x1b[<u', reply=b'\x1b[?1u',
+         keys=['ctrl+i'], expected=b'\x1b[105;5u'),
+    dict(id='alternate-default', setup=b'\x1b[?1049h', reply=b'\x1b[?0u', keys=['Tab'], expected=b'\t'),
+    dict(id='alternate-events', setup=b'\x1b[>11u', reply=b'\x1b[?11u', keys=['a'],
+         expected=b'\x1b[97u\x1b[97;1:3u'),
+    dict(id='primary-restored', setup=b'\x1b[?1049l', reply=b'\x1b[?1u', keys=['Escape'], expected=b'\x1b[27u'),
+    # Hosted native reporting clears the alternate keyboard context on exit.
+    dict(id='alternate-retired', setup=b'\x1b[?1049h', reply=b'\x1b[?0u', keys=['Tab'], expected=b'\t'),
+    dict(id='primary-pop', setup=b'\x1b[?1049l\x1b[<u', reply=b'\x1b[?0u', keys=['Escape'], expected=b'\x1b'),
+    dict(id='associated-text', setup=b'\x1b[=26;1u', reply=b'\x1b[?26u', keys=['a'],
+         expected=b'\x1b[97;;97u\x1b[97;1:3u'),
+    dict(id='alternate-key-text', setup=b'\x1b[=63;1u', reply=b'\x1b[?31u', keys=[], physical_shift_a=True,
+         expected=b'\x1b[97:65;2;65u\x1b[97:65;2:3u'),
+    dict(id='unsupported-mask', setup=b'\x1b[=64;1u', reply=b'\x1b[?0u', keys=[], expected=b''),
+    # Set a nonzero oldest state so both rejecting an overflowing push and
+    # retaining an unbounded stack differ from the documented drop-oldest rule.
+    dict(id='bounded-stack', setup=b'\x1b[=8;1u' + b'\x1b[>1u' * 33 + b'\x1b[<32u',
+         reply=b'\x1b[?1u', keys=[], expected=b''),
+    dict(id='stack-underflow', setup=b'\x1b[<u', reply=b'\x1b[?0u', keys=['Tab'], expected=b'\t'),
+    dict(id='before-ris', setup=b'\x1b[>1u', reply=b'\x1b[?1u', keys=['Escape'], expected=b'\x1b[27u'),
+    dict(id='ris-restores-legacy', setup=b'\x1bc', reply=b'\x1b[?0u', keys=['Escape'], expected=b'\x1b'),
+]
+
+
+def save(path, value):
+    pending = path.with_suffix('.tmp')
+    pending.write_text(json.dumps(value, indent=2, sort_keys=True) + '\n')
+    pending.replace(path)
+
+
+def read_until_quiet(timeout=8, quiet=.2):
+    result = bytearray()
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if not select.select([0], [], [], quiet)[0]:
+            return bytes(result)
+        data = os.read(0, 4096)
+        if not data:
+            raise RuntimeError('the foreground PTY closed during keyboard capture')
+        result.extend(data)
+    raise TimeoutError('keyboard input did not reach a quiet record boundary')
+
+
+def witness(root):
+    original = termios.tcgetattr(0)
+    state = root / 'state.json'
+    records = []
+    oracle_sha256 = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    try:
+        tty.setraw(0)
+        for number, case in enumerate(CASES):
+            record = {'case': number, 'id': case['id'], 'setup_hex': case['setup'].hex(),
+                      'expected_query_hex': case['reply'].hex(), 'oracle_sha256': oracle_sha256, 'status': 'failed'}
+            try:
+                os.write(1, case['setup'] + b'\x1b[?u')
+                answer = bytearray()
+                deadline = time.monotonic() + 8
+                while len(answer) < len(case['reply']):
+                    if time.monotonic() >= deadline or not select.select([0], [], [], .1)[0]:
+                        if time.monotonic() >= deadline:
+                            raise TimeoutError('the keyboard mode query was not answered')
+                        continue
+                    answer.extend(os.read(0, 256))
+                record['actual_query_hex'] = bytes(answer).hex()
+                assert bytes(answer) == case['reply'], (case['id'], case['reply'], bytes(answer))
+                save(state, {'case': number, 'status': 'ready'})
+                deadline = time.monotonic() + 10
+                while True:
+                    sent = root / 'sent.json'
+                    if sent.exists() and json.loads(sent.read_text()).get('case') == number:
+                        break
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError('the native keyboard controller did not submit the case')
+                    time.sleep(.02)
+                actual = read_until_quiet()
+                record['actual_input_hex'] = actual.hex()
+                if case.get('hold'):
+                    press, repeat, release = b'\x1b[97u', b'\x1b[97;1:2u', b'\x1b[97;1:3u'
+                    record['expected_grammar'] = 'one press, one or more repeat records, one release; no extra text'
+                    assert re.fullmatch(re.escape(press) + b'(?:' + re.escape(repeat) + b')+' + re.escape(release), actual), actual
+                    record['repeat_count'] = actual.count(repeat)
+                else:
+                    record['expected_input_hex'] = case['expected'].hex()
+                    assert actual == case['expected'], (case['id'], case['expected'], actual)
+                record['status'] = 'passed'
+            except Exception as error:
+                record['error'] = str(error)
+                save(root / f'case-{number:02d}.json', record)
+                save(state, {'case': number, 'status': 'failed', 'error': str(error)})
+                raise
+            records.append(record)
+            save(root / f'case-{number:02d}.json', record)
+        save(root / 'result.json', {'case_id': 'JTC-IN-001', 'profile': 'Hosted native GTK reporting',
+                                    'keyboard_mask': 31, 'stack_limit': 32, 'overflow': 'drop oldest',
+                                    'oracle_sha256': oracle_sha256,
+                                    'status': 'passed', 'cases': records})
+    finally:
+        os.write(1, b'\x1b[?1049l\x1b[=0;1u\x1bc\r\nkeyboard-protocol-finished\r\n')
+        termios.tcsetattr(0, termios.TCSANOW, original)
+
+
+def exercise(root, command, key, wait_for, keyboard_client, environment):
+    destination = root / 'keyboard-protocol'
+    destination.mkdir()
+    invocation = ['/usr/bin/python3', str(Path(__file__).resolve()), 'witness', str(destination)]
+    command(shlex.join(invocation))
+    for number, case in enumerate(CASES):
+        def ready():
+            state = destination / 'state.json'
+            if not state.exists():
+                return False
+            value = json.loads(state.read_text())
+            if value.get('status') == 'failed':
+                raise AssertionError(value)
+            return value if value == {'case': number, 'status': 'ready'} else False
+        wait_for(f"keyboard protocol {case['id']} mode/query boundary", ready)
+        for combo in case['keys']:
+            *modifiers, symbol = combo.split('+')
+            sequence = []
+            for modifier in modifiers:
+                sequence.extend(['-M', modifier])
+            sequence.extend(['-k', symbol])
+            for modifier in reversed(modifiers):
+                sequence.extend(['-m', modifier])
+            key(*sequence)
+        if case.get('hold'):
+            key('-P', case['hold'], '-s', '900', '-p', case['hold'])
+        if case.get('physical_shift_a'):
+            result = subprocess.run([str(keyboard_client), '30', 'shift'], env=environment, capture_output=True, text=True)
+            (destination / 'physical-keymap.log').write_text(result.stdout + result.stderr)
+            result.check_returncode()
+        save(destination / 'sent.json', {'case': number})
+        result = destination / f'case-{number:02d}.json'
+        wait_for(f"keyboard protocol {case['id']} exact input", result.exists)
+        observed = json.loads(result.read_text())
+        assert observed['status'] == 'passed', observed
+    wait_for('complete native keyboard protocol receipt', (destination / 'result.json').exists)
+    print('JTC-IN-001 native GTK keyboard passed: literal legacy/modifier bytes, negotiated repeat/release, stack overflow, screen isolation and reset', flush=True)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('mode', choices=['witness'])
+    parser.add_argument('directory', type=Path)
+    args = parser.parse_args()
+    witness(args.directory)
