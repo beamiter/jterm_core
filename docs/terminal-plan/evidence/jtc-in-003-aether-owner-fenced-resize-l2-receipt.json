@@ -1,0 +1,49 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-003",
+  "execution_id": "JTC-IN-003.aether.optimized-owner-fenced-resize.73c53b3",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "frontend": "aether",
+    "frontend_commit": "73c53b363cb191ff1113984e857695c0975a81c8",
+    "core_commit": "4905f35971cfbc01a86afa4c20d85e7d7375e540",
+    "binary_sha256": "02f343306da0217470fad071ad52d382bc15bc26ce3bc0fd56c022627fdd5fe3",
+    "lock_sha256": "71142fceedc2628da25f2a50e60d96c533081c0a088b3af3138e91d97def0df4",
+    "harness_sha256": "25924d383ca9657588cb325c16cf8640294ee6a12939a5e7a74504349926127f"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Authenticated private Xvfb X11, GTK3, WebKitGTK, real Fcitx5",
+    "renderer": "WebKit Canvas with software graphics",
+    "font": "Default 18 px IME monospace and 24 px line height",
+    "scale": "GDK software scales 1 and 2"
+  },
+  "configuration": {
+    "scope": "Native resize during real preedit on the exact optimized candidate. The GTK observer only records the original calls.",
+    "limitations": [
+      "Separate source-extracted state controls expose a cross-owner request ordering gap. A late lower-numbered request can cancel newer queued geometry. The native resize runs did not exercise this IPC scheduling sequence.",
+      "The runs use the immutable candidate and private software X11. Current working checkout and physical display were outside this scope."
+    ]
+  },
+  "inputs": {
+    "cases": [
+      "real Fcitx ni preedit during native resize",
+      "one real A Chinese commit, new independent B physical key",
+      "current geometry at GDK software scale 1 and 2"
+    ],
+    "device_pixel_tolerance": 1
+  },
+  "command": "Replay archived fixture/run.sh and fixture/run-scale2.sh with the exact optimized build receipt and refreshed expectation.",
+  "expected": "Actual GTK rectangle follows the newly measured caret within one device pixel and does not emit unfinished preedit into either PTY.",
+  "actual": "Both runs matched the expected relative movement. The measured difference was 0.5 device pixel at scale 1 and 1 device pixel at scale 2. A received exactly one 你好 after preedit and B received the fresh physical b. Two separate source-extracted controls reproduced the request watermark gap.",
+  "artifacts": [
+    {
+      "path": "evidence/in003-aether-73c53-owner-fenced-resize-2026-12-02.tar.gz",
+      "sha256": "1aeba44f2c4e98f34b79f5879f6805c92a75d54c212c35416679a05cd1e74a89"
+    }
+  ]
+}

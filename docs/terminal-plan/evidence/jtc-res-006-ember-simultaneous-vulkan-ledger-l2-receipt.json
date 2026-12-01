@@ -1,0 +1,66 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-006",
+  "execution_id": "JTC-RES-006.ember.afcb26bc.simultaneous-vulkan-api-ledger",
+  "level": "L2",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "frontend": "ember",
+    "frontend_commit": "afcb26bc5f26dd58a3129c6e4d35922b57367407",
+    "core_commit": "b324040975c97304f5be48a317f45eab11be58eb",
+    "lock_sha256": "175a16bbe1b604aa42f1c9f96c343c2c789f57e6124288f45fe8ee1f8728dd13",
+    "harness_sha256": "8b23fb8a7234d236fecd053fcd1b7849b3954bd55a791ad435950329ce9e9c8b",
+    "binary_sha256": "f4e564077ccaa7359a844efe9a2a847eb3427087f1a32b065c2c08dc5a2cd6b9"
+  },
+  "environment": {
+    "platform": "Linux x86_64 native X11 Xvfb, confined software Vulkan lvp",
+    "probe": {
+      "gcc": "gcc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0",
+      "layer_source_sha256": "ffc5d82b4787697b0c0d9bfb1a62e48b77b9c7196675fd0a2d9bac84affe8944",
+      "layer_binary_sha256": "7a3f74c70e3b43b016ed004032936a63cca925e120e6ccae2830e81f08a1efba",
+      "oracle_source_sha256": "10881aae9472cd970db2ff511e35cf932b0e2eafb517edb861b0c8560776b6da",
+      "driver_icd": {
+        "file_format_version": "1.0.0",
+        "ICD": {
+          "library_path": "./libvulkan_lvp.so",
+          "api_version": "1.3.0"
+        }
+      },
+      "driver_icd_sha256": "e650175d6baf770a3cac080c7a6ba78c3c84ceeb7e90799101758fc8c5e80d84",
+      "layer_limits": {
+        "objects": 65536,
+        "instances": 64,
+        "devices": 64,
+        "trace_bytes": 67108864
+      },
+      "compile_command": "gcc -shared -fPIC -O2 -Wl,-Bsymbolic -o libledger.so ledger.c -lpthread",
+      "environment": "Private VK_LAYER_PATH and explicit VK_LAYER_JTERM_resource_ledger; NODEVICE_SELECT=1; exact portable lvp ICD; Xvfb confined screen; no system layer installation."
+    },
+    "display_backend": "Private X11 Xvfb 1400x1000x24",
+    "font": "Configured JetBrainsMono Nerd Font Mono at20px; native log records DejaVu Sans/Mono and Droid/Noto CJK fallbacks",
+    "scale": "1",
+    "renderer": "wgpu Vulkan software CPU adapter; actual native log reports llvmpipe LLVM14.0.0, Mesa23.2.1"
+  },
+  "configuration": {
+    "scope": "One exact installed Ember process with two simultaneously visible native pane owners under confined X11 software Vulkan; API requested allocation ledger only. Partial family scope.",
+    "case_completion": "Partial family allocation-ledger evidence only; remaining budgets and other owners remain open."
+  },
+  "inputs": {
+    "visible_pane_owners": 2,
+    "images_per_pane_per_round": 100,
+    "rounds": 3,
+    "rgba_bytes_per_image": 16384
+  },
+  "command": "taskset -c 16-17 /usr/bin/python3 -B native.py with private explicit Vulkan layer, then independent event replay audit.py native-v6/graphics.jsonl",
+  "expected": "Exact image ACK and mapped color controls hold while direct graphics allocation/object counters plateau; ordinary owner and process retirement releases tracked API resources; refusal and observation limits are explicit.",
+  "actual": "600 exact OK ACKs;648 expected pixels per pane in each of three rounds; both PTYs progressed. Requested VkDeviceMemory stayed67108864B; observed peaks220images/239buffers, logical VkBuffer requested peak8124200B. Every recorded live counter agreed with independent handle replay, no lost/invalid ledger events. All tracked bytes and objects explicitly zero before vkDestroyDevice; native exit0. Separate v5 records100OKs then real101st ENOSPC per owner; v4 failed post-exit FD census remains preserved. RSS is auxiliary; no GPU residency, semantic cache bytes or full-case completion asserted.",
+  "artifacts": [
+    {
+      "path": "evidence/res006-ember-simultaneous-vulkan-ledger-2026-12-02.tar.gz",
+      "sha256": "e6b760026b16377f5ed3bd6762505b46eac241b344acb81e4972669106120a59"
+    }
+  ]
+}

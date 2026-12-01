@@ -3077,6 +3077,15 @@ isolated candidate passed all 565 frontend and 126 optimized
 Rust unit tests.
 [Exact optimized candidate, raw GTK rectangles and PTY wires](evidence/jtc-in-003-aether-optimized-native-caret-refresh-l2-receipt.json)
 
+The separate optimized `73c53b3` candidate repeated the same
+native resize and literal PTY controls at both software scales.
+Two extracted-state controls showed that its request gate accepts
+a late lower-numbered request from an older owner and can cancel
+the newer owner's work. Ordinary clearing also loses the request
+watermark. Those controls exercise request ordering in the exact
+state implementation. The native runs exercise the normal resize.
+[Newer optimized candidate and request-order controls](evidence/jtc-in-003-aether-owner-fenced-resize-l2-receipt.json)
+
 ## Frost Wayland IME geometry and owner controls
 
 Exact installed Frost `f604c20` supplied a backend caret
@@ -3119,3 +3128,19 @@ These results, the installed GTK pointer controls and the
 native Aether Channel and polling drag evidence close
 JTC-IN-004.
 [Exact Winit native geometry, wires and package provenance](evidence/in004-winit-native-physical-pointer-release-2026-12-02.tar.gz)
+
+## Ember simultaneous native Vulkan allocation ledger
+
+Exact privately installed Ember `afcb26bc` passed 600 native
+image uploads across two visible PTY panes with the software
+Vulkan renderer. Both PTYs progressed through all three rounds.
+Each pane matched its expected pixels. The Vulkan layer recorded
+one 64 MiB requested `VkDeviceMemory` allocation, transient peaks
+of 220 images and 239 buffers, and zero tracked objects or bytes
+before device destruction. A separate replay agreed with every
+captured live counter. Under different frame retention timing,
+each pane rejected its 101st image with `ENOSPC`. The successful
+pressure run used 100 per pane per round. The receipt covers
+Vulkan API requests and object lifetimes. Process rendering-cache
+budgets and graphics residency remain separate measurements.
+[Two-owner native image pressure, rejection and retirement](evidence/jtc-res-006-ember-simultaneous-vulkan-ledger-l2-receipt.json)
