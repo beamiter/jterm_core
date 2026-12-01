@@ -648,6 +648,10 @@ mod tests {
     }
     impl Host {
         fn new(profile: NativeProfile) -> Self {
+            Self::with_screen(profile, ScreenState::new(3, 12))
+        }
+
+        fn with_screen(profile: NativeProfile, screen: ScreenState) -> Self {
             let parser = Parser::with_bounded_profile(
                 crate::parser::ParserLimits {
                     pending_bytes: 4096,
@@ -660,12 +664,7 @@ mod tests {
             )
             .unwrap();
             Self {
-                vt: VtState::adopt(
-                    profile,
-                    ScreenState::new(3, 12),
-                    ProtocolState::default(),
-                    parser,
-                ),
+                vt: VtState::adopt(profile, screen, ProtocolState::default(), parser),
                 next: 1,
                 trace: vec![],
                 raw: vec![],
@@ -675,6 +674,23 @@ mod tests {
                 apply_wrap: false,
                 alternate_scroll_tracking: false,
                 wheel_retires: 0,
+            }
+        }
+
+        fn move_vertical(&mut self, motion: VerticalMotion) {
+            let screen = &mut self.vt.screen;
+            if self.vt.profile == VtProfile::Native(NativeProfile::FrostLegacy) {
+                if let Some(direction) = screen.frost_legacy_vertical_cursor_motion(motion) {
+                    screen.scroll_region_one(
+                        direction,
+                        screen.scroll_region_top,
+                        screen.scroll_region_bottom,
+                        false,
+                        RawRowId::allocate_process_unique,
+                    );
+                }
+            } else {
+                screen.vertical_motion(motion, false, RawRowId::allocate_process_unique);
             }
         }
     }
@@ -696,21 +712,13 @@ mod tests {
                 NativeEffect::Graphic(step) => {
                     self.trace.push("graphic".into());
                     if self.apply_wrap && matches!(step, GraphicStep::Wrap) {
-                        self.vt.screen.vertical_motion(
-                            VerticalMotion::Wrap,
-                            false,
-                            RawRowId::allocate_process_unique,
-                        );
+                        self.move_vertical(VerticalMotion::Wrap);
                     }
                 }
                 NativeEffect::Ascii(step) => {
                     self.trace.push("ascii".into());
                     if self.apply_wrap && matches!(step, NativeAsciiStep::Wrap) {
-                        self.vt.screen.vertical_motion(
-                            VerticalMotion::Wrap,
-                            false,
-                            RawRowId::allocate_process_unique,
-                        );
+                        self.move_vertical(VerticalMotion::Wrap);
                     }
                 }
                 NativeEffect::Local(effects) => {
@@ -726,13 +734,113 @@ mod tests {
                 }
                 NativeEffect::Vertical(motion)
                 | NativeEffect::FrostState(FrostStateEffect::Vertical(motion)) => {
-                    self.vt.screen.vertical_motion(
-                        motion,
-                        false,
-                        RawRowId::allocate_process_unique,
-                    );
+                    self.move_vertical(motion);
                 }
                 _ => {}
+            }
+        }
+    }
+
+    #[test]
+    fn vt004_native_wrap_latch_motion_and_origin_margins() {
+        for profile in [NativeProfile::Ember, NativeProfile::FrostLegacy] {
+            let new_host = || {
+                let screen = match profile {
+                    NativeProfile::Ember => ScreenState::new(3, 5),
+                    NativeProfile::FrostLegacy => ScreenState::new_frost_legacy(3, 5),
+                };
+                let mut host = Host::with_screen(profile, screen);
+                host.apply_wrap = true;
+                host.vt.protocol.modes_mut().insert(7);
+                host
+            };
+            let feed = match profile {
+                NativeProfile::Ember => VtState::feed_ember::<Host>,
+                NativeProfile::FrostLegacy => VtState::feed_frost::<Host>,
+            };
+            for bytewise in [false, true] {
+                let step = |host: &mut Host, input: &[u8], cursor, lines: [&str; 3]| {
+                    if bytewise {
+                        for byte in input {
+                            feed(host, std::slice::from_ref(byte), None);
+                        }
+                    } else {
+                        feed(host, input, None);
+                    }
+                    let s = &host.vt.screen;
+                    assert_eq!(
+                        (s.cursor_row, s.cursor_col, s.pending_wrap),
+                        cursor,
+                        "{profile:?} {input:?} bytewise={bytewise}"
+                    );
+                    let actual = std::array::from_fn(|row| {
+                        s.grid[row]
+                            .iter()
+                            .map(|cell| cell.character)
+                            .collect::<String>()
+                    });
+                    assert_eq!(actual, lines, "{profile:?} {input:?} bytewise={bytewise}");
+                };
+                let mut host = new_host();
+                step(
+                    &mut host,
+                    b"ABCDE",
+                    (0, 4, true),
+                    ["ABCDE", "     ", "     "],
+                );
+                step(&mut host, b"F", (1, 1, false), ["ABCDE", "F    ", "     "]);
+                assert!(host.vt.screen.grid.row_wrapped[0]);
+                step(
+                    &mut host,
+                    b"\x1b[1;5HZ\rG",
+                    (0, 1, false),
+                    ["GBCDZ", "F    ", "     "],
+                );
+                step(
+                    &mut host,
+                    b"\x1b[1;5HQ\nR",
+                    (1, 4, true),
+                    ["GBCDQ", "F   R", "     "],
+                );
+                step(
+                    &mut host,
+                    b"\x1b[3;2HT",
+                    (2, 2, false),
+                    ["GBCDQ", "F   R", " T   "],
+                );
+
+                let mut host = new_host();
+                step(
+                    &mut host,
+                    b"ABCDE\x1b[?7lX",
+                    (0, 4, false),
+                    ["ABCDX", "     ", "     "],
+                );
+                assert!(!host.vt.protocol.modes().contains(&7));
+                step(
+                    &mut host,
+                    b"\x1b[?7hY",
+                    (0, 4, true),
+                    ["ABCDY", "     ", "     "],
+                );
+                step(&mut host, b"W", (1, 1, false), ["ABCDY", "W    ", "     "]);
+
+                let mut host = new_host();
+                step(
+                    &mut host,
+                    b"TOP\x1b[2;3r\x1b[?6h\x1b[1;1HOLD\x1b[2;1H12345",
+                    (2, 4, true),
+                    ["TOP  ", "OLD  ", "12345"],
+                );
+                assert_eq!(
+                    (
+                        host.vt.screen.scroll_region_top,
+                        host.vt.screen.scroll_region_bottom
+                    ),
+                    (1, 2)
+                );
+                assert!(host.vt.screen.origin_mode);
+                step(&mut host, b"Z", (2, 1, false), ["TOP  ", "12345", "Z    "]);
             }
         }
     }

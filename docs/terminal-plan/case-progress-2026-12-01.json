@@ -290,8 +290,8 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Ten fully observed E08 runtime rounds and a separate 30-minute soak passed. Recorded scopes cover capacity refusals, borrowed frames, idle wake callbacks and 1,000 create-close cycles. A separate short Anvil native-window run covered mapped idle, hidden output, restoration and observed exit.",
-      "remaining": "Finish formal frontend phase durations and graphics/render-cache resource coverage."
+      "observed": "Ten observed E08 runtime rounds and a 30-minute soak covered capacity refusals, borrowed frames, idle wake callbacks and 1,000 create-close cycles. Exact current Anvil and Forge builds passed four calibrated 60-second native-window phases each, including hidden output, latest-frame recovery and graceful exit.",
+      "remaining": "Exercise changing-output rendering with per-owner GTK activity, shape/cache and graphics charge evidence. Complete combined search/paste and pressure coverage across the remaining frontends."
     },
     {
       "case_id": "JTC-RES-007",

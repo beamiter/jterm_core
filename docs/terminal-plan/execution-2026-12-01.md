@@ -311,3 +311,20 @@ guard made the first stale-response check fail as expected. Real native
 worker scheduling and session transition coverage remain open.
 
 Archive SHA-256 `7ce40435faadb0648c5706ad1958e5a2b67e6b89544aa42a1c63853b8ca2c1d8`. [Reproducible component execution and negative control](evidence/history-search-generation-contract-2026-12-01.tar.gz) [Hashed receipt](evidence/jtc-hist-004-gtk-cancellation-l0-receipt.json)
+
+## Current-build calibrated Forge resource trial
+
+Forge 07bd2523 with core b7154e35 completed idle, mapped output, hidden
+output and restored idle in four intervals exceeding 60 seconds. The
+ownership census retained 234 samples. Frontend RSS peaked at 173,957,120
+bytes, with 20–21 FDs and 35–36 threads. Both marker calibrations returned
+positive owned-window and root notifications. The latest frame was visible
+after restoration, and both the frontend and the container exited cleanly.
+
+The witness accepted 3,694,980,516 bytes into the PTY. Settled XDamage
+counts were zero while the viewport repeated visually identical lines.
+Changing-output rendering costs, parser-consumed byte equality, GTK
+wake counts, cache/GPU charges and physical presentation require separate
+evidence.
+
+Archive SHA-256 `eb138c7baf207298026ba352ec84d73715164dbbe9aec597d8708f11a0329239`. [Forge resource samples and identities](evidence/forge-window-resource-calibrated-formal-2026-12-01.tar.gz)

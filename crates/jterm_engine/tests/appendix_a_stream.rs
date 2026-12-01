@@ -139,6 +139,30 @@ fn vt004_hosted_pending_wrap_and_origin_scroll_stay_inside_the_margins() {
     let frame = terminal.frame().unwrap();
     assert_eq!(frame.rows()[1].cells[0].character, 'F');
     assert!(frame.rows()[0].wrapped);
+
+    terminal.feed(b"\x1b[1;5HZ\rG").unwrap();
+    let cursor = terminal.frame().unwrap().cursor();
+    assert_eq!((cursor.row, cursor.col, cursor.pending_wrap), (0, 1, false));
+    assert_eq!(terminal.visible_text(), "GBCDZ\nF    \n     ");
+    terminal.feed(b"\x1b[1;5HQ\nR").unwrap();
+    let cursor = terminal.frame().unwrap().cursor();
+    assert_eq!((cursor.row, cursor.col, cursor.pending_wrap), (1, 4, true));
+    assert_eq!(terminal.visible_text(), "GBCDQ\nF   R\n     ");
+    terminal.feed(b"\x1b[3;2HT").unwrap();
+    let cursor = terminal.frame().unwrap().cursor();
+    assert_eq!((cursor.row, cursor.col, cursor.pending_wrap), (2, 2, false));
+    assert_eq!(terminal.visible_text(), "GBCDQ\nF   R\n T   ");
+
+    terminal.feed(b"\x1bcABCDE\x1b[?7lX").unwrap();
+    let cursor = terminal.frame().unwrap().cursor();
+    // Hosted retains the last-column flag while wrapping is disabled.
+    assert_eq!((cursor.row, cursor.col, cursor.pending_wrap), (0, 4, true));
+    assert_eq!(terminal.visible_text(), "ABCDX\n     \n     ");
+    terminal.feed(b"\x1b[?7hY").unwrap();
+    let cursor = terminal.frame().unwrap().cursor();
+    assert_eq!((cursor.row, cursor.col, cursor.pending_wrap), (1, 1, false));
+    assert_eq!(terminal.visible_text(), "ABCDX\nY    \n     ");
+
     assert_eq!(
         terminal
             .feed(b"\x1bcTOP\x1b[2;3r\x1b[?6h\x1b[2;1H12345\x1b[6n")
