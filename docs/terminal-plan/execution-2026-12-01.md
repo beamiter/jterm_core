@@ -93,4 +93,8 @@ same Docker container, collected its exit code 0 and kept the result as
 attempt zero. The first process exit, unchanged container ID, complete raw
 samples and artifact digests are recorded in the archive.
 
-Archive SHA-256 . [Raw Forge recovery evidence](evidence/gtk-matrix-interruption-2026-12-01.tar.gz)
+Archive SHA-256 `f14431b68680ef3233b435fffd4a8abaa089d259de6413959ef4bf8e1ab4dc5e`. [Raw Forge recovery evidence](evidence/gtk-matrix-interruption-2026-12-01.tar.gz)
+
+## Appendix A engine receipts
+
+The b7154e35 engine passed the implemented UTF-8 vectors and the Hosted mixed stream, reply-order and deferred-wrap vectors on Rust 1.86. The recorded receipts bind the readback to the compiled test binaries and handwritten expectations. The deployed frontend packages still identify their earlier candidate in the family manifest. [Engine receipt directory](evidence/appendix-a-l0-2026-12-01/)

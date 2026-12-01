@@ -3,6 +3,7 @@
 
 import argparse
 from collections import Counter
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -147,6 +148,22 @@ def verify_receipt(receipt, cases):
         require(nonempty(receipt["reason"]), "a failed execution needs a reason")
 
 
+def verify_artifacts(receipt, root):
+    root = root.resolve(strict=True)
+    count = 0
+    for row in receipt.get("artifacts", []):
+        relative = Path(row["path"])
+        require(not relative.is_absolute(), f"artifact path must be relative: {relative}")
+        artifact = (root / relative).resolve(strict=True)
+        require(artifact.is_relative_to(root) and artifact.is_file(),
+                f"artifact is outside the evidence root or not a file: {relative}")
+        with artifact.open("rb") as contents:
+            actual = hashlib.file_digest(contents, "sha256").hexdigest()
+        require(actual == row["sha256"], f"artifact digest mismatch: {relative}")
+        count += 1
+    return count
+
+
 def render(caps):
     names = sorted(caps["frontends"])
     print("# Terminal capability inventory\n")
@@ -173,23 +190,28 @@ def main():
     parser.add_argument("--format", choices=("markdown", "summary"), default="summary")
     parser.add_argument("--verify-sources", type=Path, metavar="SIBLING_CHECKOUTS")
     parser.add_argument("--receipt", action="append", type=Path, default=[])
+    parser.add_argument("--verify-artifacts", type=Path, metavar="EVIDENCE_ROOT",
+                        help="verify receipt artifacts relative to this directory")
     args = parser.parse_args()
     caps = load(CATALOG / "capabilities.json")
     cases = validate(caps, load(CATALOG / "acceptance-cases.json"))
     if args.verify_sources:
         verify_sources(args.verify_sources, caps)
     seen = set()
+    artifact_count = 0
     for path in args.receipt:
         receipt = load(path)
         verify_receipt(receipt, cases)
         require(receipt["execution_id"] not in seen, "duplicate execution ID")
         seen.add(receipt["execution_id"])
+        if args.verify_artifacts:
+            artifact_count += verify_artifacts(receipt, args.verify_artifacts)
     if args.format == "markdown":
         render(caps)
     else:
         print(json.dumps({"cases": len(cases), "features": len(caps["features"]),
                           "frontends": len(caps["frontends"]), "source_anchors_verified": bool(args.verify_sources),
-                          "receipts_validated": len(seen)}))
+                          "receipts_validated": len(seen), "artifacts_verified": artifact_count}))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,38 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-UNI-001",
+  "execution_id": "JTC-UNI-001.Hosted.L0.b7154e35",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "level": "L0",
+  "profile": "Hosted",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "b7154e35ee5b35ee79d29e214ce9cc7e7d67617a",
+    "lock_sha256": "a5e2bb3609e75ff05b4145c5b127b4ca38a99e5cd46cc165340804a6a3e372ec",
+    "harness_sha256": "13182633ea6d51ec4befd787b3baedc9b44b418ad66ab24e85a4fed4d47c5e8e",
+    "binary_sha256": "1287835cf2bf707b7af546b5239395547167100ca4c3fa6b8f7dc2e8fbfe148c"
+  },
+  "environment": {
+    "toolchain": "rustc 1.86.0 (05f9846f8 2025-03-31)",
+    "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35"
+  },
+  "configuration": {
+    "verification_scope": "engine-level production parser or Hosted semantic owner",
+    "debug_build": true,
+    "target": "appendix_a_stream"
+  },
+  "inputs": {
+    "immutable_handwritten_corpus": "crates/jterm_engine/tests/appendix_a_stream.rs",
+    "selector": "uni001_hosted_utf8_recovery_cannot_hide_or_invent_a_control_sequence"
+  },
+  "command": "/home/ubuntu/projects/jterm_core/crates/jterm_engine/target/debug/deps/appendix_a_stream-b977fb702d53a56f --exact uni001_hosted_utf8_recovery_cannot_hide_or_invent_a_control_sequence",
+  "expected": "Valid width placements, one replacement for interrupted scalar, no SGR from a raw C1 byte and one exact CPR.",
+  "actual": "The selected Rust test invocation exited successfully. It compared each observed result with literal expectations.",
+  "artifacts": [
+    {
+      "path": "evidence/appendix-a-l0-2026-12-01/uni001.log.gz",
+      "sha256": "7bc659216831f5d6bd2a0b85ebcc75eb0a085a63caa3667a18733bbd967cd55d"
+    }
+  ]
+}

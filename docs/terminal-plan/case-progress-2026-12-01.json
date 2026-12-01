@@ -11,8 +11,11 @@
         "L0"
       ],
       "completion": "open",
-      "observed": "B683 engine fragment probes and independent parser conformance.",
-      "remaining": "Run the complete Appendix A vector list for each production profile."
+      "observed": "Hosted mixed stream with primary and alternate checkpoints, styles, grapheme, mode, history and whole/split/seeded reply checks passed at b7154e35.",
+      "remaining": "Complete corresponding mixed semantic checkpoints for Ember and Frost.",
+      "receipts": [
+        "evidence/appendix-a-l0-2026-12-01/jtc-vt-001-hosted-receipt.json"
+      ]
     },
     {
       "case_id": "JTC-VT-002",
@@ -31,8 +34,11 @@
         "L1"
       ],
       "completion": "open",
-      "observed": "B683 query probe, exact GTK PTY replies, Aether inline image reply order, ordinary and relay SSH reply checks.",
-      "remaining": "Run the complete mixed color and mode vector at each required lane."
+      "observed": "Hosted mixed native CPR, dynamic foreground, DECRQM and unsupported-mode reply/effect ordering passed at b7154e35.",
+      "remaining": "Repeat the mixed wire sequence through real PTY and the designated native lanes.",
+      "receipts": [
+        "evidence/appendix-a-l0-2026-12-01/jtc-vt-003-hosted-receipt.json"
+      ]
     },
     {
       "case_id": "JTC-VT-004",
@@ -40,8 +46,11 @@
         "L0"
       ],
       "completion": "open",
-      "observed": "B683 TUI engine probe and engine wrapping tests.",
-      "remaining": "Attach each required profile's explicit margin and origin vector receipt."
+      "observed": "Hosted deferred fifth-column wrap, origin-mode query and region isolation passed at b7154e35.",
+      "remaining": "Attach equivalent native-profile latch and margin receipts for Ember and Frost.",
+      "receipts": [
+        "evidence/appendix-a-l0-2026-12-01/jtc-vt-004-hosted-receipt.json"
+      ]
     },
     {
       "case_id": "JTC-VT-005",
@@ -80,8 +89,13 @@
         "L0"
       ],
       "completion": "open",
-      "observed": "Engine parser, fragmentation and Unicode cost runs.",
-      "remaining": "Create a separate malformed UTF-8/C1/EOF receipt for the full independent vector."
+      "observed": "Hosted and both bounded native scanner profiles passed independent malformed/valid UTF-8, C1, empty final feed and reset checks at b7154e35.",
+      "remaining": "Verify the fixed bounded Frost scanner reaches the next commonly pinned production build.",
+      "receipts": [
+        "evidence/appendix-a-l0-2026-12-01/jtc-uni-001-ember-receipt.json",
+        "evidence/appendix-a-l0-2026-12-01/jtc-uni-001-frostlegacy-receipt.json",
+        "evidence/appendix-a-l0-2026-12-01/jtc-uni-001-hosted-receipt.json"
+      ]
     },
     {
       "case_id": "JTC-UNI-002",

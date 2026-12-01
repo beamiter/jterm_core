@@ -25,7 +25,7 @@ The engine defines VT, histories, input encoding and immutable projections. The 
 
 ## Record a case execution
 
-Append an independent receipt for each case, level, product, profile and platform. Run `python3 scripts/terminal-plan-catalog.py --receipt PATH` to check its structure. Use an execution ID unique across reruns. Record the reason and whether the case is release-required when its state is `blocked`, `skipped` or `not_run`.
+Append an independent receipt for each case, level, product, profile and platform. Run `python3 scripts/terminal-plan-catalog.py --receipt PATH --verify-artifacts docs/terminal-plan` to check its structure and hash the raw artifacts. Use an execution ID unique across reruns. Record the reason and whether the case is release-required when its state is `blocked`, `skipped` or `not_run`.
 
 A passed or failed receipt needs its exact core commit, lockfile hash, harness hash, binary hash, command, expected and actual result, environment, configuration, inputs and SHA-256 of each raw artifact. Native and application results also name the frontend commit and display configuration. Use separate receipts for component tests, native journeys and package operations. The original benchmark, log or screenshot remains the evidence.
 

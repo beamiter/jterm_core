@@ -1,0 +1,38 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-VT-001",
+  "execution_id": "JTC-VT-001.Hosted.L0.b7154e35",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "level": "L0",
+  "profile": "Hosted",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "b7154e35ee5b35ee79d29e214ce9cc7e7d67617a",
+    "lock_sha256": "a5e2bb3609e75ff05b4145c5b127b4ca38a99e5cd46cc165340804a6a3e372ec",
+    "harness_sha256": "13182633ea6d51ec4befd787b3baedc9b44b418ad66ab24e85a4fed4d47c5e8e",
+    "binary_sha256": "1287835cf2bf707b7af546b5239395547167100ca4c3fa6b8f7dc2e8fbfe148c"
+  },
+  "environment": {
+    "toolchain": "rustc 1.86.0 (05f9846f8 2025-03-31)",
+    "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35"
+  },
+  "configuration": {
+    "verification_scope": "engine-level production parser or Hosted semantic owner",
+    "debug_build": true,
+    "target": "appendix_a_stream"
+  },
+  "inputs": {
+    "immutable_handwritten_corpus": "crates/jterm_engine/tests/appendix_a_stream.rs",
+    "selector": "vt001_partitioned_hosted_stream_matches_handwritten_state_and_wire"
+  },
+  "command": "/home/ubuntu/projects/jterm_core/crates/jterm_engine/target/debug/deps/appendix_a_stream-b977fb702d53a56f --exact vt001_partitioned_hosted_stream_matches_handwritten_state_and_wire",
+  "expected": "Handwritten primary/history preservation, alternate cells, grapheme/style, wrap latch, paste mode and exact reply sequence.",
+  "actual": "The selected Rust test invocation exited successfully. It compared each observed result with literal expectations.",
+  "artifacts": [
+    {
+      "path": "evidence/appendix-a-l0-2026-12-01/vt001.log.gz",
+      "sha256": "f2ea1f97cf2897d70cef98a2e3f7e756378523cd8d7cd0255769d2a1894ef9b5"
+    }
+  ]
+}

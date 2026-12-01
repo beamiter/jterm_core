@@ -42,7 +42,12 @@ jobs:
           python3 scripts/test-terminal-family-product-catalog.py
           python3 scripts/test-terminal-family-release.py
           python3 scripts/test-terminal-family-production-build.py
-          python3 scripts/terminal-plan-catalog.py
+          python3 scripts/test-terminal-plan-catalog.py
+          receipts=(--receipt docs/terminal-plan/evidence/aether-x11-default-osc52-receipt.json)
+          for path in docs/terminal-plan/evidence/appendix-a-l0-2026-12-01/*-receipt.json; do
+            receipts+=(--receipt "$path")
+          done
+          python3 scripts/terminal-plan-catalog.py --verify-artifacts docs/terminal-plan "${receipts[@]}"
       - name: Terminal performance harness tests
         run: python3 -m unittest discover -s scripts/terminal-performance -p 'test_*.py' -v
       - run: cargo fmt --all -- --check
