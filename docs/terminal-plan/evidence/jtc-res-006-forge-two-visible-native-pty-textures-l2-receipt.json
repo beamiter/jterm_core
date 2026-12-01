@@ -1,0 +1,46 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-006",
+  "execution_id": "JTC-RES-006.forge.c83becd9.two-visible-native-pty-textures",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "frontend": "forge",
+    "frontend_commit": "c83becd932629bd91181eacf3843dd85ffa7de74",
+    "core_commit": "d918dcbea416f2df6d2c2c153a5d089ec0396039",
+    "lock_sha256": "6d52f8eba10f43cda086bf9c9ecfe672e71428f83a67535e98fa68def1e58308",
+    "harness_sha256": "f89f039009f63590c72da80192073d53c3bc26548acd12e4cd7f66b5ad8c5451",
+    "binary_sha256": "b48592422ab4ceb3c0cfe4b95dd960a9c8ff5e3616b6354f31de488e47611726"
+  },
+  "environment": {
+    "display_backend": "Private X11 Xvfb1600x1100x24 in existing readonly networkless Ubuntu24 runtime5a073109...",
+    "font": "Native GTK product defaults",
+    "scale": "1",
+    "renderer": "GSK_RENDERER=ngl with software private Xvfb; direct marked Gtk weak-finalization observer"
+  },
+  "configuration": {
+    "scope": "One exact native GTK process, two simultaneously visible ordinary PTYs, exact image ACK/CPR and passive marked Gtk texture lifetime counters. No GPU residency or semantic byte claim.",
+    "baseline": "Existing exact Forge single-owner24-cycle NGL receipt stays separate; paired Anvil Cairo two-owner result separately sealed."
+  },
+  "inputs": {
+    "simultaneous_visible_pty_owners": 2,
+    "normal_uploads": 2,
+    "independent_deletes": 2,
+    "marked_rgba_dimensions": [
+      64,
+      64
+    ]
+  },
+  "command": "Same ordinary Ctrl+Shift+E split controller selects existing Forge c83becd9 receipt/binary and baseline NGL renderer; exact per-PTY image ACK+CPR, frozen actual red/green pixel ROIs, direct passive texture events.",
+  "expected": "Two ordinary visible native owners share one process, both exact uploads paint, independent clears retire only the addressed texture, final marked count reaches zero while both PTYs progress.",
+  "actual": "Two foreground PTYs and SHOWING owner-marked screens in exact process34/birth14728326. Four literal responses exactly match image6200/7201 OK plus CPR3;5. Simultaneous red12544pixels and green12544pixels; red clear preserves green12544, final clear removes both. Marked Gtk texture live1\u21922\u21921\u21920, created2/finalized2/peak2, every event independently agrees. No new builds, device/residency/total byte claim or full RES-006 closure.",
+  "artifacts": [
+    {
+      "path": "evidence/res006-forge-two-visible-native-pty-texture-lifetimes-2026-12-02.tar.gz",
+      "sha256": "bddd89b687539b2ca1bba26c4a105efdfffcdeb034ce2116019db3a0ecfc4f21"
+    }
+  ]
+}

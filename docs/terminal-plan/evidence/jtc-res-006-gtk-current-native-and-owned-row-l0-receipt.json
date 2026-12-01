@@ -1,0 +1,106 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-006",
+  "execution_id": "JTC-RES-006.gtk.current-native-and-owned-row-geometry.9031970",
+  "level": "L0",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "9031970b69fda7dd45b5d786f3d41cc849351490",
+    "lock_sha256": "e495310cca679da81ec518e34ccc8d16939e282749ea90589a732edc7d9afe3b",
+    "binary_sha256": "7dac09072c317657e0b6a722a8186962223361ec7a9f984c341233a4c41775f2",
+    "harness_sha256": "4f1377ff36e3f73fdcf37a47770ef6e3b044957181c5220856342a671983661b"
+  },
+  "environment": {
+    "platform": "Linux x86_64 component tests",
+    "compiler": "Rust 1.100.0",
+    "display": "Fresh private Xvfb on the same pinned two CPU cores for Cairo and NGL software rendering"
+  },
+  "configuration": {
+    "scope": "Component cost comparison after a mounted blank terminal receives a 32x240 update. Only a test function was appended for each exact candidate. Native correctness controls on the upstream source are separate from the guard capability reference.",
+    "guarded_core_commit": "16fb3e83c00fce0e1a4ff4b0db3eb921aa34f987",
+    "guarded_binary_sha256": "32c3b59b38c610c9ba3d4425e22c800ae8fd3eb278785b2b548ff95d2a5081e1"
+  },
+  "inputs": {
+    "measurements": {
+      "cairo": {
+        "distinct": {
+          "guarded": {
+            "masks": 3840,
+            "median_ms": 10.858
+          },
+          "upstream": {
+            "masks": 3840,
+            "median_ms": 59.707
+          }
+        },
+        "hidden": {
+          "guarded": {
+            "masks": 32,
+            "median_ms": 0.41
+          },
+          "upstream": {
+            "masks": 32,
+            "median_ms": 0.416
+          }
+        },
+        "repeated": {
+          "guarded": {
+            "masks": 3840,
+            "median_ms": 10.739
+          },
+          "upstream": {
+            "masks": 3840,
+            "median_ms": 47.714
+          }
+        }
+      },
+      "ngl": {
+        "distinct": {
+          "guarded": {
+            "masks": 3840,
+            "median_ms": 11.139
+          },
+          "upstream": {
+            "masks": 3840,
+            "median_ms": 59.384
+          }
+        },
+        "hidden": {
+          "guarded": {
+            "masks": 32,
+            "median_ms": 0.407
+          },
+          "upstream": {
+            "masks": 32,
+            "median_ms": 0.407
+          }
+        },
+        "repeated": {
+          "guarded": {
+            "masks": 3840,
+            "median_ms": 10.94
+          },
+          "upstream": {
+            "masks": 3840,
+            "median_ms": 48.233
+          }
+        }
+      }
+    },
+    "fresh_timing_processes": 12,
+    "native_upstream_controls": 8,
+    "upstream_non_display_passed": 60
+  },
+  "command": "Run the archived paired controller on the two exact test executables with the documented private GTK runtime image. The only harness adaptation calls the guarded candidate instead of its native baseline.",
+  "expected": "Both renderers exercise identical mounted repeats, distinct rows and a uniform-hidden control with matching mask counts. Guarded preparation improves mixed rows with stable uniform-hidden cost. Independent native upstream controls preserve conceal pixels and direct edits.",
+  "actual": "Eight fresh native upstream tests and 60 non-display upstream tests passed. Across both renderers, native row caching took about 48 ms for repeated mixed rows and 59 to 60 ms for distinct mixed rows. The guarded producer took about 11 ms for each. Uniform-hidden controls stayed near 0.41 ms. All 12 timing processes passed.",
+  "artifacts": [
+    {
+      "path": "evidence/gtk-current-native-and-owned-row-matched-2026-12-02.tar.gz",
+      "sha256": "9cc222b4021a2475094e11be615620ed2f83239c2d9d4cec6486ab0d6a4bbb5e"
+    }
+  ]
+}

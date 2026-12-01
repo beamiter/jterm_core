@@ -1,0 +1,46 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-006",
+  "execution_id": "JTC-RES-006.anvil.752114af.two-visible-native-pty-textures",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "frontend": "anvil",
+    "frontend_commit": "752114af7f26b387111bf9eb1c394058089cc63a",
+    "core_commit": "d918dcbea416f2df6d2c2c153a5d089ec0396039",
+    "lock_sha256": "895b81eab5baa4c7744a521d9430d1eaf9cc3e1bfa2fcfe36d8b1acbc26b0b19",
+    "harness_sha256": "f33ddbe89548a2a73b80ff3a0518f1be0babbf51afa30f4ead9cf5d573944699",
+    "binary_sha256": "e54c139d73e3dc559bc8e73ff9f2aba7ce177a0038bea346ae7d213b003ec53f"
+  },
+  "environment": {
+    "display_backend": "Private X11 Xvfb1600x1100x24 in existing Ubuntu24 runtime image5a073109...",
+    "font": "Native GTK product defaults",
+    "scale": "1",
+    "renderer": "Cairo software; existing passive GdkMemoryTexture observer"
+  },
+  "configuration": {
+    "scope": "One exact native Anvil GTK process, two simultaneously visible ordinary PTYs, exact image ACK/CPR and passive marked Gtk texture lifetime counters. No GPU residency or semantic byte claim.",
+    "baseline": "Existing exact single-owner24-cycle receipt remains separate."
+  },
+  "inputs": {
+    "simultaneous_visible_pty_owners": 2,
+    "marked_rgba_dimensions": [
+      64,
+      64
+    ],
+    "normal_uploads": 2,
+    "independent_deletes": 2
+  },
+  "command": "Existing immutable Anvil executable/observer in read-only networkless runtime; normal Ctrl+Shift+E; exact per-PTY APC ACK/CPR; frozen observed red/green native image ROIs and direct weak-finalization counts.",
+  "expected": "Both ordinary native PTYs remain simultaneously visible and progress; two exact marked textures coexist, independent clears finalize only their own images, then both reach zero without process termination.",
+  "actual": "Two foreground PTY identities and mapped owner markers in one exact process. Four exact per-PTY ACK/CPR controls passed. Red+green simultaneously visible; clearing red leaves green visible; final clear removes both. Direct marked texture counts1\u21922\u21921\u21920, created2/finalized2/peak2, every event independently replayed. Both PTY counters advanced. Original fixture initial-event error retained. No total cache byte/residency measurement or full RES-006 closure asserted.",
+  "artifacts": [
+    {
+      "path": "evidence/res006-anvil-two-visible-native-pty-texture-lifetimes-2026-12-02.tar.gz",
+      "sha256": "e65bedabdc9a1ad6515a2a272369d3dc685f70a86f5df54bebb1c78e476ad2af"
+    }
+  ]
+}

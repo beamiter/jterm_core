@@ -2895,6 +2895,16 @@ letter-spacing request had no effect in the measured environment.
 All 18 fresh native processes and 60 non-display tests passed.
 [Exact owned-publication implementation and native timings](evidence/jtc-res-006-gtk-owned-publication-linear-l0-receipt.json)
 
+The current upstream `9031970` native row cache passed 60 library
+tests and eight independent Cairo and NGL controls. A paired run
+measured both approaches after the same mounted blank-to-mixed
+update. On 32×240, upstream preparation took about 48 ms for
+repeated mixed rows and 59–60 ms for distinct rows. The guarded
+preparation took about 11 ms in all four mixed cases. The matched
+uniform-hidden controls stayed at about 0.41 ms. The local core
+contains the exact upstream GTK baseline.
+[Twelve fresh paired measurements and native baseline controls](evidence/jtc-res-006-gtk-current-native-and-owned-row-l0-receipt.json)
+
 ## Aether attachment-generation IME and caret
 
 Exact installed Aether `50dfe536` recovered the same real PTY
@@ -3274,6 +3284,21 @@ independent handle replay. The earlier Wayland attempt retained
 the portable driver's incompatible-surface failure. The completed
 measurement used private X11 and software Vulkan.
 [Exact Frost semantic owner and Vulkan lifecycle](evidence/jtc-res-006-frost-simultaneous-semantic-and-vulkan-l2-receipt.json)
+
+Exact installed Anvil `752114af` presented two visible native
+PTYs in one Cairo process. Both real wire controls passed and
+each source produced its own visible image. The passive GTK
+observer recorded two creations, independent clears through
+2→1→0 live marked textures, and two finalizations while both
+PTY output counters continued increasing.
+[Two real Anvil PTYs, simultaneous pixels and marked texture lifetimes](evidence/jtc-res-006-anvil-two-visible-native-pty-textures-l2-receipt.json)
+
+Installed Forge `c83becd9` passed the same native scope with NGL.
+Both visible panes held 12,544 exact colored pixels in their
+independently observed regions. The first clear left the other
+image visible. The second cleared it. Marked texture counts
+followed the two real lifetimes and returned to zero.
+[Matched Forge PTY, pixels and passive texture receipts](evidence/jtc-res-006-forge-two-visible-native-pty-textures-l2-receipt.json)
 
 ## Released Aether IME geometry and Winit native ownership
 
