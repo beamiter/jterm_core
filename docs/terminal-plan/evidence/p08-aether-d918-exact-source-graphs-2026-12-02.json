@@ -1,0 +1,90 @@
+{
+  "source": "50dfe536327d33c139ca9aacdcfcf9190c0f7691",
+  "core_revision": "d918dcbea416f2df6d2c2c153a5d089ec0396039",
+  "production_graphs": {
+    "session/Cargo.lock": {
+      "jterm_engine": "d918dcbea416f2df6d2c2c153a5d089ec0396039",
+      "jterm_runtime": "d918dcbea416f2df6d2c2c153a5d089ec0396039"
+    },
+    "bridge/Cargo.lock": {
+      "jterm_engine": "d918dcbea416f2df6d2c2c153a5d089ec0396039",
+      "jterm_protocol": "d918dcbea416f2df6d2c2c153a5d089ec0396039",
+      "jterm_runtime": "d918dcbea416f2df6d2c2c153a5d089ec0396039"
+    },
+    "src-tauri/Cargo.lock": {
+      "jterm_core": "d918dcbea416f2df6d2c2c153a5d089ec0396039",
+      "jterm_engine": "d918dcbea416f2df6d2c2c153a5d089ec0396039",
+      "jterm_protocol": "d918dcbea416f2df6d2c2c153a5d089ec0396039",
+      "jterm_remote_client": "d918dcbea416f2df6d2c2c153a5d089ec0396039",
+      "jterm_runtime": "d918dcbea416f2df6d2c2c153a5d089ec0396039"
+    }
+  },
+  "host_bundle": {
+    "passed": true,
+    "files": 34,
+    "bundle": "withdrawal-resume-v1",
+    "public_companion_base": "9aa569540091524d637a7115b64c587b9177a55b",
+    "public_core_base": "d918dcbea416f2df6d2c2c153a5d089ec0396039",
+    "bundle_manifest_sha256": "1f262dc070964059a74c3685416df3cd892d48e0ce051d21466d0b6b85b7d6cf"
+  },
+  "locked_cargo_metadata": {
+    "bridge": {
+      "command": [
+        "cargo",
+        "metadata",
+        "--offline",
+        "--locked",
+        "--format-version",
+        "1",
+        "--filter-platform",
+        "x86_64-unknown-linux-gnu",
+        "--manifest-path",
+        "bridge/Cargo.toml"
+      ],
+      "actual": {
+        "jterm_engine": "git+https://github.com/beamiter/jterm_core?rev=d918dcbea416f2df6d2c2c153a5d089ec0396039#d918dcbea416f2df6d2c2c153a5d089ec0396039",
+        "jterm_protocol": "git+https://github.com/beamiter/jterm_core?rev=d918dcbea416f2df6d2c2c153a5d089ec0396039#d918dcbea416f2df6d2c2c153a5d089ec0396039",
+        "jterm_runtime": "git+https://github.com/beamiter/jterm_core?rev=d918dcbea416f2df6d2c2c153a5d089ec0396039#d918dcbea416f2df6d2c2c153a5d089ec0396039"
+      }
+    },
+    "session": {
+      "command": [
+        "cargo",
+        "metadata",
+        "--offline",
+        "--locked",
+        "--format-version",
+        "1",
+        "--filter-platform",
+        "x86_64-unknown-linux-gnu",
+        "--manifest-path",
+        "session/Cargo.toml"
+      ],
+      "actual": {
+        "jterm_engine": "git+https://github.com/beamiter/jterm_core?rev=d918dcbea416f2df6d2c2c153a5d089ec0396039#d918dcbea416f2df6d2c2c153a5d089ec0396039",
+        "jterm_runtime": "git+https://github.com/beamiter/jterm_core?rev=d918dcbea416f2df6d2c2c153a5d089ec0396039#d918dcbea416f2df6d2c2c153a5d089ec0396039"
+      }
+    },
+    "src-tauri": {
+      "command": [
+        "cargo",
+        "metadata",
+        "--offline",
+        "--locked",
+        "--format-version",
+        "1",
+        "--filter-platform",
+        "x86_64-unknown-linux-gnu",
+        "--manifest-path",
+        "src-tauri/Cargo.toml"
+      ],
+      "actual": {
+        "jterm_core": "git+https://github.com/beamiter/jterm_core?rev=d918dcbea416f2df6d2c2c153a5d089ec0396039#d918dcbea416f2df6d2c2c153a5d089ec0396039",
+        "jterm_engine": "git+https://github.com/beamiter/jterm_core?rev=d918dcbea416f2df6d2c2c153a5d089ec0396039#d918dcbea416f2df6d2c2c153a5d089ec0396039",
+        "jterm_protocol": "git+https://github.com/beamiter/jterm_core?rev=d918dcbea416f2df6d2c2c153a5d089ec0396039#d918dcbea416f2df6d2c2c153a5d089ec0396039",
+        "jterm_remote_client": "git+https://github.com/beamiter/jterm_core?rev=d918dcbea416f2df6d2c2c153a5d089ec0396039#d918dcbea416f2df6d2c2c153a5d089ec0396039",
+        "jterm_runtime": "git+https://github.com/beamiter/jterm_core?rev=d918dcbea416f2df6d2c2c153a5d089ec0396039#d918dcbea416f2df6d2c2c153a5d089ec0396039"
+      }
+    }
+  }
+}

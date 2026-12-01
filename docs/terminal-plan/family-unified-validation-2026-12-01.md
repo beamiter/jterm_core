@@ -145,8 +145,13 @@ event point in double precision through the coordinate transform.
 Five focused numeric tests and 57 GTK library tests passed. The
 component run preserves genuine fractional positions and measured
 viewport clipping. Thirty-five display-dependent tests were ignored.
-The exact installed native rerun starts with an isolated Anvil repin.
+Optimized Anvil `752114af` on the fixed core passed 17 controls in
+each of two fresh private native trials. At scale 1, the true physical
+pixel `(32,23)` survived button, wheel and resize. Its staged archive
+reproduced and its private upgrade and rollback passed. The equivalent
+Forge candidate is tracked separately.
 [GTK coordinate correction receipt](evidence/jtc-in-004-shared-gtk-affine-f64-component-l0-receipt.json)
+[Installed Anvil native correction](evidence/jtc-in-004-anvil-affine-f64-native-correction-l2-receipt.json)
 
 ## Host bundle checks for release candidates
 
@@ -162,3 +167,10 @@ approved file. Follow-up `a8971b92` includes that restoration,
 updates its manifest to pin `4989defc`, and passes all 35 host
 bundle checks. Its optimized and package tests remain separate.
 [Exact preflight and corrected source checks](evidence/p08-host-bundle-source-checks-2026-12-02.json)
+
+Aether `50dfe536` pins the same next core `d918dcbe` in the
+session, bridge and desktop graphs. Locked offline Cargo resolved
+all three graphs at that exact revision and the bundle check
+passed. Its optimized candidate jobs preserve the earlier `0ba`
+package witnesses.
+[Exact next Aether source and dependency checks](evidence/p08-aether-d918-exact-source-graphs-2026-12-02.json)

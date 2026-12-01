@@ -1,0 +1,58 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-004",
+  "level": "L2",
+  "profile": "Hosted",
+  "execution_id": "JTC-IN-004.anvil.affine-f64.native.752114af7f26",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "d918dcbea416f2df6d2c2c153a5d089ec0396039",
+    "frontend": "anvil",
+    "frontend_commit": "752114af7f26b387111bf9eb1c394058089cc63a",
+    "lock_sha256": "895b81eab5baa4c7744a521d9430d1eaf9cc3e1bfa2fcfe36d8b1acbc26b0b19",
+    "harness_sha256": "69673ef955160001a39e77044f73788a7fdd54cf32980a0a8134f60fd49d3d4d",
+    "binary_sha256": "e54c139d73e3dc559bc8e73ff9f2aba7ce177a0038bea346ae7d213b003ec53f"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private X11 Xvfb 1600x1200x24",
+    "font": "Application defaults, targets independently located by literal RGB marks.",
+    "scale": "Default1x with real foreground PTY/window resize.",
+    "renderer": "GTK Cairo software renderer",
+    "build_image": "sha256:d9fb44bfa3d9ea93b3de8656ae8322bb8d007a182fd9a80f1a74ca30b3499768",
+    "runtime_image": "sha256:5a0731099b1511f04f1e49fe18ab38f9181dce52d44b12b57ba9aa8750dbcc92"
+  },
+  "configuration": {
+    "scope": "Exact corrected private Anvil release through fresh installed entry. Uninstrumented and passive provider-observed lanes both execute17 native controls.",
+    "profile_limit": "Host Control-wheel remains reserved for font scaling. Legacy product-local wheel path is excluded by normal release cfg. Forge and other source freezes are unchanged."
+  },
+  "inputs": {
+    "native_controls_per_lane": 17,
+    "lanes": [
+      "uninstrumented",
+      "passive inverse GTK geometry observer"
+    ],
+    "before_source": "207c54c998d4823c6195f5071584849759ac531f",
+    "before_core": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+    "original_expected_pixel": [
+      32,
+      23
+    ],
+    "window_pixel_displacement": [
+      8,
+      9
+    ],
+    "exact_local_clipboard_hex": "41e4b8ad42"
+  },
+  "command": "Build immutable752114af with exactd918dcbe using recognized locked/offline release helper. Construct/install exact tar and run archived native harness in private X11 once without observer and once with --layout-observer; full source, original commands and raw logs are archived.",
+  "expected": "Pixel press/release and wheel report(32,23) before and after resize. Cell/modifier bits, ordinary wheel, drag, wide-tail hit, stale-generation release retirement, relative pixel deltas, edge clipping and local exact selection/copy preserve their independently expected behavior.",
+  "actual": "Both corrected native lanes passed all17 controls. Absolute pixel coordinates changed from old(32,22) to expected(32,23) without changing expected values. Provider log shows correct integer window input28 while old f32 library output remains slightly below28. Deterministic package and private config lifecycle checks passed.",
+  "artifacts": [
+    {
+      "path": "evidence/anvil-affine-pointer-f64-native-correction-2026-12-02.tar.gz",
+      "sha256": "9ab5aecf1fe643c61305f95c1203a0edddb98ff9749a626ee1030ec55030a97a"
+    }
+  ]
+}
