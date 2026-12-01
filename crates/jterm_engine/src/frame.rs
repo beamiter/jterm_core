@@ -1295,6 +1295,37 @@ fn delta_reuses_links_outside_edited_rows_and_releases_the_last_reference() {
 
 #[cfg(test)]
 #[test]
+fn retained_link_target_is_released_when_its_last_frame_drops() {
+    const URI: &str = "https://example.test/held-frame";
+    let retained = {
+        let mut terminal = crate::terminal::Terminal::new(3, 12).unwrap();
+        terminal.enable_hyperlinks(|_, _| true);
+        terminal
+            .feed(format!("\x1b]8;;{URI}\x07label\x1b]8;;\x07").as_bytes())
+            .unwrap();
+        let old = terminal.frame().unwrap();
+        terminal.feed(b"\x1b[2J\x1b[3J").unwrap();
+        let id = old.rows()[0].cells[0].hyperlink_id;
+        assert_eq!(terminal.frame().unwrap().hyperlink_target(id), None);
+        old
+    };
+    let id = retained.rows()[0].cells[0].hyperlink_id;
+    let target = retained
+        .hyperlinks
+        .as_ref()
+        .unwrap()
+        .iter()
+        .find(|(candidate, _)| *candidate == id)
+        .unwrap();
+    let recorded = Arc::downgrade(&target.1);
+    assert_eq!(retained.hyperlink_target(id), Some(URI));
+    assert!(recorded.upgrade().is_some());
+    drop(retained);
+    assert!(recorded.upgrade().is_none());
+}
+
+#[cfg(test)]
+#[test]
 fn dense_delta_prefix_keeps_later_gaps_and_mixed_row_metadata() {
     let mut terminal = crate::terminal::Terminal::new(24, 16).unwrap();
     terminal.enable_underline_colors();

@@ -1,0 +1,40 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-002",
+  "execution_id": "JTC-RES-002.frost.x11.native-link.5e50cfd3",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "5e8ccc642516810c90622a7f793af10a5d0a3537",
+    "frontend": "frost",
+    "frontend_commit": "5e50cfd37f3065bb6edf3d7d8e3956b32632f355",
+    "binary_sha256": "56df668aaec88b18ea8b59bf8d26c7ffa027a530c7aa3489f7ffc98671d4a016",
+    "lock_sha256": "5ae7e2862d0a4d1e69e845de9f22990a117f004d8e27a4d67f0005cd272b1384",
+    "harness_sha256": "674af69331fc67fea3471fe20436c2a7e1c8c217b82503ad2845d11033e2dec8"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private Xvfb X11",
+    "renderer": "Native WGPU runtime with isolated Mesa driver",
+    "font": "Product default monospace",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "Native Block workspace and actual foreground PTY, with an isolated local recorder in place of external HTTPS activation."
+  },
+  "inputs": {
+    "fixture": "Literal OSC 8 links, press and release interactions, overwrite, scroll into history and eviction."
+  },
+  "command": "Replay archived replay.sh and the frost-v8 configuration with the exact published executable.",
+  "expected": "Only the valid live and retained Ctrl-clicks open the exact URI. Reject credentials, bidi/control characters and oversized URI input.",
+  "actual": "Ten checks passed. The private recorder received two exact activations. Hover, plain click, overwrite, history eviction and four invalid URI cases produced none.",
+  "artifacts": [
+    {
+      "path": "evidence/jtc-res-002-ember-frost-native-x11-link-2026-12-01.tar.gz",
+      "sha256": "a97efa0e639057c15c0eb1d7310bf1ec9f909f31258dbceaaf40c4da53f16562"
+    }
+  ]
+}

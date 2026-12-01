@@ -1,0 +1,40 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-002",
+  "execution_id": "JTC-RES-002.ember.x11.native-link.6d40ce52",
+  "level": "L2",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "5e8ccc642516810c90622a7f793af10a5d0a3537",
+    "frontend": "ember",
+    "frontend_commit": "6d40ce52d69b0afa769d6a48998860096f1e8343",
+    "binary_sha256": "c78508696de83470fb9e443238cd551d50982ca602762086f8ab050464885438",
+    "lock_sha256": "b69755e7b69c7e2eb4ed50fb5f4a60a65dd5565d43e052cacfc78e9d8fbfd7b1",
+    "harness_sha256": "674af69331fc67fea3471fe20436c2a7e1c8c217b82503ad2845d11033e2dec8"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private Xvfb X11",
+    "renderer": "Native WGPU runtime with isolated Mesa driver",
+    "font": "Product default monospace",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "Native Block workspace and actual foreground PTY, with an isolated local recorder in place of external HTTPS activation."
+  },
+  "inputs": {
+    "fixture": "Literal OSC 8 links, press and release interactions, overwrite, scroll into history and eviction."
+  },
+  "command": "Replay archived replay.sh and the ember-v8 configuration with the exact published executable.",
+  "expected": "Only the valid live and retained Ctrl-clicks open the exact URI. Reject credentials, bidi/control characters and oversized URI input.",
+  "actual": "Ten checks passed. The private recorder received two exact activations. Hover, plain click, overwrite, history eviction and four invalid URI cases produced none.",
+  "artifacts": [
+    {
+      "path": "evidence/jtc-res-002-ember-frost-native-x11-link-2026-12-01.tar.gz",
+      "sha256": "a97efa0e639057c15c0eb1d7310bf1ec9f909f31258dbceaaf40c4da53f16562"
+    }
+  ]
+}

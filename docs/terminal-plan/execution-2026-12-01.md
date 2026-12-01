@@ -1217,3 +1217,17 @@ each of five title sequences. The view kept its application-owned caption.
 The archive preserves the initial run that expected title replies and the
 separate policy control with a live DSR response.
 [Aether title policy receipt](evidence/jtc-res-002-aether-native-x11-title-l2-receipt.json)
+
+Ember and Frost each passed ten native OSC 8 activation checks in the X11
+Block workspace. The recorder received the exact valid URI from the live
+cell and from the retained history cell. Hover, plain click, overwrite and
+eviction produced no activation. Credentials, bidi, embedded NUL and the
+oversized URI also left the recorder unchanged.
+[Ember link receipt](evidence/jtc-res-002-ember-native-x11-link-l2-receipt.json) [Frost link receipt](evidence/jtc-res-002-frost-native-x11-link-l2-receipt.json)
+
+The Rust 1.86 engine checks verified the bounded link registry and outbound
+title filtering. A retained frame still resolved its URI after the live
+screen and history were cleared and the terminal owner dropped. A weak
+reference confirmed that the URI was released when the last retained frame
+dropped. The engine and five-product native receipts close JTC-RES-002.
+[Typed resource lifetime and outbound title checks](evidence/jtc-res-002-current-resource-lifetime-2026-12-01.tar.gz)
