@@ -1,0 +1,85 @@
+{
+  "source_freeze": "family-candidate-unified-search-2026-12-02.json",
+  "frozen_candidate_checks": {
+    "anvil": {
+      "source": "207c54c998d4823c6195f5071584849759ac531f",
+      "command": [
+        "python3.12",
+        "tools/check-host-bundle.py"
+      ],
+      "exit": 0,
+      "stdout": "{\"passed\": true, \"files\": 41, \"bundle\": \"withdrawal-resume-v1\", \"public_companion_base\": \"9aa569540091524d637a7115b64c587b9177a55b\", \"public_core_base\": \"0ba3707d0a433c3de5e2791ed045c256ae2f65f3\", \"bundle_manifest_sha256\": \"2c7f0e7dbe05c8b5b930648453d043c655f791a08318c2981aa5e1adca74ad1d\"}\n",
+      "stderr": ""
+    },
+    "forge": {
+      "source": "82f6dbbba5764e8768b722dfafbca46879daffdb",
+      "command": [
+        "python3.12",
+        "tools/check-host-bundle.py"
+      ],
+      "exit": 0,
+      "stdout": "{\"passed\": true, \"files\": 41, \"bundle\": \"withdrawal-resume-v1\", \"public_companion_base\": \"9aa569540091524d637a7115b64c587b9177a55b\", \"public_core_base\": \"0ba3707d0a433c3de5e2791ed045c256ae2f65f3\", \"bundle_manifest_sha256\": \"2c7f0e7dbe05c8b5b930648453d043c655f791a08318c2981aa5e1adca74ad1d\"}\n",
+      "stderr": ""
+    },
+    "ember": {
+      "source": "42fff687f102025bb709796578bdc30bed44d767",
+      "command": [
+        "python3.12",
+        "tools/check-host-bundle.py"
+      ],
+      "exit": 0,
+      "stdout": "{\"passed\": true, \"files\": 35, \"bundle\": \"withdrawal-resume-v1\", \"public_companion_base\": \"9aa569540091524d637a7115b64c587b9177a55b\", \"public_core_base\": \"c4bcdb73b27e21deaf4d7d4a608384e20e8963d7\", \"bundle_manifest_sha256\": \"79612182795ecf732bf0f8001e2d9d62d464e7f501930ff0b20983bb882f1274\", \"frontend_core_revision\": \"0ba3707d0a433c3de5e2791ed045c256ae2f65f3\"}\n",
+      "stderr": ""
+    },
+    "frost": {
+      "source": "68d8ae9770a019fedd67660f963ffacfab1943af",
+      "command": [
+        "python3.12",
+        "tools/check-host-bundle.py"
+      ],
+      "exit": 1,
+      "stdout": "",
+      "stderr": "Traceback (most recent call last):\n  File \"/tmp/jterm-frost-search-observer-unified-20261201/tools/check-host-bundle.py\", line 70, in <module>\n    assert path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest()==want,name\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: vendor/companion-host/src/dialogue_save.rs\n"
+    },
+    "aether": {
+      "source": "dba891bb25720aaa4ceb1eb9ca5715d5752f2b97",
+      "command": [
+        "python3.12",
+        "tools/check-host-bundle.py"
+      ],
+      "exit": 1,
+      "stdout": "",
+      "stderr": "Traceback (most recent call last):\n  File \"/tmp/jterm-aether-search-work-bound-20261201/tools/check-host-bundle.py\", line 89, in <module>\n    assert core.get('rev')==manifest['public_core_base'] and 'path' not in core\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError\n"
+    }
+  },
+  "corrected_candidate_checks": {
+    "aether": {
+      "source": "3ebf4c3bc8e083e389beb8a07bce661b603d0509",
+      "command": [
+        "python3.12",
+        "tools/check-host-bundle.py"
+      ],
+      "exit": 0,
+      "stdout": "{\"passed\": true, \"files\": 34, \"bundle\": \"withdrawal-resume-v1\", \"public_companion_base\": \"9aa569540091524d637a7115b64c587b9177a55b\", \"public_core_base\": \"0ba3707d0a433c3de5e2791ed045c256ae2f65f3\", \"bundle_manifest_sha256\": \"5c0d0edd8517b20a51e5728c3ed46cfbd5e4b2d94eebd8e05d39877103aa4385\"}\n",
+      "stderr": ""
+    },
+    "frost": {
+      "source": "a8971b92416a966f6c9f26239cd517324f4c9b5b",
+      "command": [
+        "python3.12",
+        "tools/check-host-bundle.py"
+      ],
+      "exit": 0,
+      "stdout": "{\"passed\": true, \"files\": 35, \"bundle\": \"withdrawal-resume-v1\", \"public_companion_base\": \"9aa569540091524d637a7115b64c587b9177a55b\", \"public_core_base\": \"1e3d1f0bb0fa9b6463de12edb3e9faee66668c65\", \"bundle_manifest_sha256\": \"588e86264a4a1744045b40ddb6832fd3a9a7155212427e7fbf41a5910bcf04f6\", \"frontend_core_revision\": \"4989defc389d0f64bfac797bb4acc556abd52bd6\"}\n",
+      "stderr": ""
+    }
+  },
+  "frost_frozen_blob": {
+    "file": "vendor/companion-host/src/dialogue_save.rs",
+    "observed_before_sha256": "a2dc9a3deffa52667f0d28bc323a1f889b031ce28cb093a39c69d4fc62c8dd37",
+    "existing_manifest_sha256": "ca4d4818b75e7311d1741e93464774a4e92fbf71ad52fdb1d86eadee46e7130b",
+    "formatting_parent_sha256": "ca4d4818b75e7311d1741e93464774a4e92fbf71ad52fdb1d86eadee46e7130b",
+    "restored_source_sha256": "ca4d4818b75e7311d1741e93464774a4e92fbf71ad52fdb1d86eadee46e7130b"
+  },
+  "scope": "Local host-bundle source verification at the recorded commits. See installed package evidence for native and binary operations."
+}

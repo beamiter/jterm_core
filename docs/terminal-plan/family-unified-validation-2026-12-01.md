@@ -147,3 +147,18 @@ component run preserves genuine fractional positions and measured
 viewport clipping. Thirty-five display-dependent tests were ignored.
 The exact installed native rerun starts with an isolated Anvil repin.
 [GTK coordinate correction receipt](evidence/jtc-in-004-shared-gtk-affine-f64-component-l0-receipt.json)
+
+## Host bundle checks for release candidates
+
+The exact frozen Anvil, Forge and Ember sources passed the host
+bundle checks. The frozen Aether manifest still named the earlier
+core pin. The provenance-only Aether candidate `3ebf4c3b` aligns
+that manifest with the already pinned `0ba3707d` and passes all
+34 file checks. Its previously built package belongs to `dba891bb`.
+
+The frozen Frost source had one formatted vendor file whose bytes
+differed from the approved hash. Frost `ea999d2` restores the exact
+approved file. Follow-up `a8971b92` includes that restoration,
+updates its manifest to pin `4989defc`, and passes all 35 host
+bundle checks. Its optimized and package tests remain separate.
+[Exact preflight and corrected source checks](evidence/p08-host-bundle-source-checks-2026-12-02.json)
