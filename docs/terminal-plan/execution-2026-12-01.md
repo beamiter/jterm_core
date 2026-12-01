@@ -536,3 +536,23 @@ one-second timing policy, exact PTY replies, resize, late end and clean
 close. The exact workbench and package transition passed and the new
 master is recorded in the current family manifest.
 [Release record](family-frost-ris-validation-2026-12-01.md) [Current native receipt](evidence/jtc-vt-007-frost-corrected-ris-native-l2-receipt.json)
+
+## Opt-in production GTK text measurement
+
+The exact Anvil cb495e7a build completed 30 instrumented phases in the
+software Cairo backend. The measured selected font faces include the
+verified JetBrainsMono primary, Noto CJK and an emoji fallback. The
+unmodified runtime image lacked the declared readable CJK fallback, so
+the new scoped fixture records the bundled font bytes and actual resolution.
+
+All seven repeated same-text phases recorded zero observed shape and
+glyph-paint calls. Six of seven forced repaints issued actual Cairo
+glyph calls without a new observed HarfBuzz shape. Ink-only changes
+showed renewed shaping. The experiment archives separate whole-process
+call counts, durations and bounded font metadata. Private cache hit/miss,
+retained allocation, GPU and physical timings remain open.
+
+The first observation's font changes rewrote saved window keys.
+The current driver changes only the font line for the repeated trials.
+Archive SHA-256 `595777afaab6c36e0e0d79fbe18b614f0cc5927abc6677759bf383303458d378`.
+[Production trace and ABI checks](evidence/e07-production-glyph-counters-2026-12-01.tar.gz)

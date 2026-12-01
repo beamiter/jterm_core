@@ -472,6 +472,38 @@ the X11 close packet, memory fields, damage-event attribution and the controlled
 They launch no frontend measurement workload. Resource acceptance jobs should
 finish first when no disjoint CPU affinity is available.
 
+## Production GTK shaping and glyph paint
+
+Use an isolated X11/DBus software-display session with an exact Anvil or
+Forge production-build receipt. Build the opt-in counter shim against
+the platform Cairo, Pango and HarfBuzz headers.
+
+```sh
+cc -std=c11 -O2 -fPIC -shared -Wall -Wextra -Werror -pthread \
+  $(pkg-config --cflags pangocairo cairo-ft harfbuzz) \
+  scripts/terminal-performance/e07-renderer-counters.c -ldl \
+  -o /tmp/jterm-renderer-counters.so
+python3 scripts/terminal-performance/gtk-e07-renderer-experiment.py measure \
+  --build-receipt /path/to/build-receipt.json \
+  --shim /tmp/jterm-renderer-counters.so --output /tmp/jterm-e07-trial \
+  --font 'JetBrainsMono Nerd Font Mono 12' \
+  --font-file /path/to/JetBrainsMonoNerdFontMono-Regular.ttf \
+  --font-file /path/to/NotoSansCJK-Regular.ttc
+```
+
+The first font file identifies the requested primary face. Later files
+are scoped fallbacks. Retain the recorded resolved face and source
+digest for both primary and CJK requests. The hexadecimal family counter
+labels observed FreeType family metadata. Glyph text stays private to
+the application.
+
+Keep the shim's results separate from normal release timing. The counter
+records interposed whole-process calls and distinguishes same-text
+suppression, actual glyph painting under forced repaint, ink changes
+and font-only changes. A symbol that records no calls is marked as an
+unobserved entry. Pango's private cache counts and GPU submission or
+physical presentation require separate measurements.
+
 ## Matched native GTK trials
 
 `gtk-native-experiments.py` opens the real Anvil or Forge executable from each
