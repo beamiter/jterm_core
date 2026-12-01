@@ -1,0 +1,47 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-006",
+  "execution_id": "JTC-RES-006.frost.199c64a5.simultaneous-semantic-and-vulkan",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "frontend": "frost",
+    "frontend_commit": "199c64a5c469c3daac67a2d2fe9b3dec2f82e05b",
+    "core_commit": "e10a7c5638cc00feea76695a6cc6d891760c1864",
+    "binary_sha256": "1221b147023565bdb2a3d60faeff9ce4578c644313178e8cadac246c5697d577",
+    "lock_sha256": "089c88977683fcb8580076e041a424a1b020a023c12c497b37c244d3fb4dba74",
+    "harness_sha256": "556ed5c55929ae90afccec2599d753539986bc7aa04016a4f6b273796e4a0c5f"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private Xvfb X11 and Openbox",
+    "renderer": "Iced WGPU Vulkan software llvmpipe Mesa 23.2.1",
+    "font": "Configured terminal font at 17 px with product fallback",
+    "scale": "Default private X11 output"
+  },
+  "configuration": {
+    "scope": "Two visible native Frost PTY panes in the same optimized diagnostic process. The actual shared Iced RGBA owner counter and the passive Vulkan requested-memory ledger are independent.",
+    "limitations": [
+      "Frost image-budget-probe with configured 131072-byte owner test limit. This supplements the previous default and retention proofs and does not quantify GPU residency.",
+      "A separate Wayland smoke on this exact portable Vulkan driver could not create a compatible surface. Independent X11 ran the full measurement."
+    ]
+  },
+  "inputs": {
+    "pane_owners": 2,
+    "image_size": "64x64 RGBA",
+    "paint_rounds": 2,
+    "owner_test_limit_bytes": 131072
+  },
+  "command": "Run archived fixture/run-x11.py with the listed existing optimized Frost receipt and private explicit Vulkan layer. Audit passive events with the archived independent handle replay.",
+  "expected": "Both genuine PTYs acknowledge their uploads and produce separately visible images. Semantic shared bytes and Vulkan request objects remain separately bounded and release after the normal clear and backend teardown.",
+  "actual": "Four literal ACK plus CPR checks passed. All four expected colored areas showed 6561 pixels. Both steady pane frames held 32768 semantic bytes, peak 49152, and clearing reached zero. The same app PID's direct Vulkan allocation peak was 50331648 bytes and the independent replay agreed on every observed event. Tracked API objects and request bytes reached zero before Vulkan device destruction. Both PTY owners retired.",
+  "artifacts": [
+    {
+      "path": "evidence/res006-frost-simultaneous-semantic-and-vulkan-2026-12-02.tar.gz",
+      "sha256": "201e7a54328077849fd7c70b7db08f304d29b4f26c0f92e6b0cd5961b811e941"
+    }
+  ]
+}

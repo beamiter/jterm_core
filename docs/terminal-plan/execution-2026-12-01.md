@@ -3251,6 +3251,19 @@ separate test prerequisite corrects five existing mutable test
 bindings. The exact candidate is retained as a local Ember ref.
 [Optimized release-lane source, native counters and package controls](evidence/jtc-res-006-ember-release-semantic-diagnostics-47bedf5-l2-receipt.json)
 
+The exact optimized Frost `199c64a5` diagnostic build added a
+second product to the simultaneous graphics ledger. Two visible
+native PTYs completed four image and cursor reply checks. Each
+painted region matched 6,561 pixels. Both settled pane frames
+held 32 KiB of shared RGBA owner bytes, with a 48 KiB peak and
+zero bytes after clear. Independently, the same app's Vulkan
+API requests peaked at 48 MiB and returned to zero before
+device destruction. All 843 events agreed with the passive
+independent handle replay. The earlier Wayland attempt retained
+the portable driver's incompatible-surface failure. The completed
+measurement used private X11 and software Vulkan.
+[Exact Frost semantic owner and Vulkan lifecycle](evidence/jtc-res-006-frost-simultaneous-semantic-and-vulkan-l2-receipt.json)
+
 ## Released Aether IME geometry and Winit native ownership
 
 Aether `73c53b36` updated the actual GTK3 cursor rectangle
