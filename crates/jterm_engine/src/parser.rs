@@ -857,13 +857,22 @@ impl Parser {
                             if self.frost() {
                                 if at - 1 + expected as usize <= input.len() {
                                     let bytes = &input[at - 1..at - 1 + expected as usize];
-                                    if bytes[1..].iter().all(|b| b & 0xc0 == 0x80) {
-                                        at += expected as usize - 1;
+                                    let continuation = bytes[1..]
+                                        .iter()
+                                        .take_while(|&b| b & 0xc0 == 0x80)
+                                        .count();
+                                    if continuation == bytes.len() - 1 {
+                                        at += continuation;
                                         let ch = std::str::from_utf8(bytes)
                                             .ok()
                                             .and_then(|s| s.chars().next())
                                             .unwrap_or('\u{fffd}');
                                         emit!(Event::Print(ch));
+                                    }
+                                    // Keep the continuation prefix together in
+                                    // bounded feeds, as the carry path does.
+                                    if self.bounded {
+                                        at += continuation;
                                     }
                                     emit!(Event::Print('\u{fffd}'));
                                 }
@@ -2025,6 +2034,16 @@ mod hot_path_parity {
                                 if bounded && !frost && input == b"\x1b(0q\x1b(Bz\x1b( % 5\x1bcX" {
                                     continue;
                                 }
+                                // Keep the unchanged inputs and legacy
+                                // modes against the frozen witness. The
+                                // bounded Frost interruption corrections
+                                // have independent parser_conformance vectors.
+                                if bounded && frost
+                                    && (input == b"\xf0\x9f\0\0X\xc2\0\0Y\xe0\x80\0\0Z"
+                                        || input == b"\xe0\x80A\xf0\x9f\x99\x82\xff\xc2Z")
+                                {
+                                    continue;
+                                }
                                 for split in 0..=input.len() {
                                     let np = if frost {
                                         ParserProfile::FrostLegacyV1
@@ -2060,9 +2079,12 @@ mod hot_path_parity {
                                         n.enable_inline_graphics_packets();
                                         o.enable_inline_graphics_packets();
                                     }
-                                    for chunk in
-                                        [&input[..split], &input[split..], b"", b" A\xe0\x80Z", b""]
-                                    {
+                                    let tail: &[u8] = if bounded && frost {
+                                        b" A\xe0\x80\x80Z"
+                                    } else {
+                                        b" A\xe0\x80Z"
+                                    };
+                                    for chunk in [&input[..split], &input[split..], b"", tail, b""] {
                                         trace(&mut n, &mut o, chunk);
                                     }
                                 }

@@ -513,6 +513,109 @@ fn utf8_encoded_c1_scalars_do_not_reenter_control_parser() {
     );
 }
 
+#[test]
+fn interrupted_utf8_prefix_preserves_the_following_escape_at_every_split() {
+    // An unfinished prefix ends at ESC. Its valid continuation bytes belong
+    // to that prefix, even when the introducer arrives in the same feed.
+    for prefix in [b"\xc2".as_slice(), b"\xe2\x82", b"\xf0\x9f\x99"] {
+        let mut bytes = prefix.to_vec();
+        bytes.extend_from_slice(b"\x1b[6nZ");
+        check(
+            &bytes,
+            vec![
+                Token::Print('\u{fffd}'),
+                csi(b"6", &[6], None, b"", b'n'),
+                Token::Print('Z'),
+            ],
+            128,
+            0,
+            0,
+        );
+    }
+}
+
+#[test]
+fn interrupted_invalid_scalar_uses_the_documented_profile_grouping() {
+    // An overlong lead and continuation followed by ASCII or a C0 byte.
+    // C0 execution and the later print are both preserved.
+    let bytes = b"\xe0\x80A\xf0\x9f\0Z";
+    for (profile, expected) in [
+        (ParserProfile::EmberV1, "��A�Z"),
+        (ParserProfile::FrostLegacyV1, "�A�Z"),
+    ] {
+        check_profile(
+            profile,
+            bytes,
+            &Trace {
+                tokens: text(expected),
+                rejected: 0,
+                abandoned_apc: 0,
+            },
+            128,
+        );
+    }
+}
+
+#[test]
+fn malformed_utf8_and_raw_c1_have_explicit_profile_expectations() {
+    // C0 AF is an overlong two-byte encoding with an invalid lead. The
+    // complete three- and four-byte invalid scalars exercise each decoder's
+    // grouping policy. Standalone CSI/OSC/ST bytes are invalid UTF-8.
+    let bytes = b"\xc0\xaf|\xe0\x80\xaf|\xed\xa0\x80|\xf0\x80\x80\xaf|\x9b6n\x9d2;x\x9c|\xc2\x9bZ";
+    for (profile, expected) in [
+        (ParserProfile::EmberV1, "��|���|���|����|�6n�2;x�|\u{9b}Z"),
+        (ParserProfile::FrostLegacyV1, "��|�|�|�|�6n�2;x�|\u{9b}Z"),
+    ] {
+        check_profile(
+            profile,
+            bytes,
+            &Trace {
+                tokens: text(expected),
+                rejected: 0,
+                abandoned_apc: 0,
+            },
+            128,
+        );
+    }
+}
+
+#[test]
+fn eof_leaves_no_printable_event_and_reset_discards_utf8_carry() {
+    for profile in [ParserProfile::EmberV1, ParserProfile::FrostLegacyV1] {
+        for prefix in [b"\xc2".as_slice(), b"\xe2\x82", b"\xf0\x9f\x99"] {
+            let mut parser = Parser::with_bounded_profile(
+                ParserLimits {
+                    pending_bytes: 128,
+                    kitty_recovery_bytes: 32,
+                },
+                profile,
+            )
+            .unwrap();
+            for byte in prefix {
+                parser.begin_feed();
+                let step = parser.next(std::slice::from_ref(byte));
+                assert_eq!(step.consumed, 1);
+                assert!(matches!(step.event, None | Some(Event::Boundary)));
+            }
+            // Polling an empty final feed must not print a partial scalar.
+            parser.begin_feed();
+            let eof = parser.next(b"");
+            assert_eq!(eof.consumed, 0);
+            assert!(eof.event.is_none());
+            assert_eq!(parser.retained_bytes(), prefix.len());
+            parser.reset();
+            assert_eq!(parser.retained_bytes(), 0);
+            parser.begin_feed();
+            // An isolated continuation in a new stream cannot complete the
+            // old partial scalar. A following ASCII byte remains readable.
+            let step = parser.next(b"\x82Z");
+            assert_eq!(step.consumed, 1);
+            assert!(matches!(step.event, Some(Event::Print('\u{fffd}'))));
+            assert!(matches!(parser.next(b"Z").event, Some(Event::Ascii(b"Z"))));
+        }
+    }
+}
+
 // These bounds/saturation are compatibility API policy, not ECMA-48 mandates.
 #[test]
 fn local_policy_csi_parameter_storage_caps_are_profile_specific() {

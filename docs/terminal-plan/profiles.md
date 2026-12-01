@@ -17,6 +17,11 @@ The native differences preserve existing user behavior until a dedicated standar
 
 ## Unicode and copy contract
 
+Hosted and Ember use the Ember UTF-8 replacement policy. Bounded Frost keeps
+its complete-malformed-sequence grouping and produces one replacement for a
+truncated prefix interrupted by ESC across all feed partitions.
+[UTF-8 input and recovery vectors](../PARSER_CONFORMANCE.md#malformed-input-and-stream-boundaries)
+
 At the inventory revision, the locked segmentation crate is `unicode-segmentation 1.13.3` with Unicode 17.0 tables. Column width comes from `unicode-width 0.2.3` with Unicode 18.0 tables and the terminal's default non-CJK width policy. The engine currently caps a retained grapheme cluster at 64 bytes. Font fallback and shaping consume the engine's column mapping. Copy preserves stored UTF-8 bytes and uses row provenance to distinguish hard breaks, soft wraps and layout padding.
 
 Terminal protocols use the parser's [documented UTF-8 and control-string behavior](../PARSER_CONFORMANCE.md). The compiled [jterm-256color entry](../../crates/jterm_runtime/terminfo/jterm-256color.src) is the family base. Enablement, terminal forwarding and remote availability still depend on the executed route.

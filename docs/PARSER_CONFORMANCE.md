@@ -68,9 +68,9 @@ retained storage are also bounded for these specific corpus inputs. The
 parameter/intermediate caps. The charset API difference is asserted explicitly; no profile differences are
 silently reconciled beyond non-semantic Boundary notifications.
 
-This deliberately small common subset does not cover eight-bit C1 controls,
-invalid UTF-8 replacement policy, arbitrary parameter saturation, semantic
-screen state, grapheme rendering, terminal replies or application interoperability.
+The common framing subset excludes arbitrary parameter saturation, semantic
+screen state, grapheme rendering, terminal replies and application interoperability.
+Separate vectors below cover the UTF-8 replacement and C1 policies.
 The existing real Vim workbench tests and the separate Tauri PTY Vim smoke remain
 complementary integration evidence, not the source of these expected tokens.
 
@@ -90,6 +90,22 @@ terminal cell widths or font rendering. XTerm's Control Bytes discussion says
 UTF-8-decoded C1 values must not be processed a second time: encoded U+009B,
 U+009D and U+009C therefore remain scalar tokens next to CSI/OSC-looking text.
 This is distinct from raw eight-bit C1 control support, still excluded above.
+
+### Malformed input and stream boundaries
+
+The bounded UTF-8 interfaces interpret standalone continuation bytes, including
+raw C1 introducers, as replacement characters. UTF-8-encoded C1 values remain
+scalar tokens. Both bounded profiles emit one replacement for an unfinished
+scalar prefix interrupted by ESC and still parse the following escape. The
+Frost-compatible decoder groups a structurally complete malformed three- or
+four-byte sequence into one replacement. The Ember decoder follows the
+incremental UTF-8 validator's replacement boundaries. Invalid lead bytes such
+as C0 and AF as a standalone continuation each produce a replacement in both
+profiles.
+
+An empty final feed generates no partial scalar. Reset clears the retained
+prefix before reuse. The unbounded Frost constructor retains its historical
+read-sized lookahead.
 
 A hand-authored TUI-like lifecycle uses DEC private modes 1049/25, CUP, Chinese
 and combining text, SGR, CPR query, then cursor/primary-screen restoration syntax.
