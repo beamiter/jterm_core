@@ -3186,6 +3186,16 @@ copied `Tex Cache` field reported zero. The diagnostic reads the
 single renderer and omits the renderer instances used by splits.
 [Native copied diagnostics, exact renders and source identity](evidence/jtc-res-006-ember-native-split-diagnostic-baseline-l2-receipt.json)
 
+Exact privately installed debug candidate `729e416` passed the
+single and split native controls. F12 reported 100 entries and
+1,638,400 logical RGBA bytes for one loaded pane. The two-pane
+result reported 200 and 3,276,800. Active decoded backing dropped
+to zero after source clear, while the measured renderer charges
+remained. Both native processes exited normally. The candidate
+uses the existing cache budget and adds no graphics residency
+measurement.
+[Exact source patch, both native diagnostics, and literal acknowledgements](evidence/jtc-res-006-ember-semantic-cache-diagnostics-729e416-l2-receipt.json)
+
 ## Released Aether IME geometry and Winit native ownership
 
 Aether `73c53b36` updated the actual GTK3 cursor rectangle
@@ -3209,9 +3219,7 @@ retired request with the current application serial and
 delivered it to B in the independent comparison. The
 Frost X11 callback-style control exercised the declared
 spot point, and the provider rejected its spot attribute.
-The native evidence covers these provider boundaries. The
-Sway 1.9 trial discarded the old provider request before
-application delivery. The current Frost correction's exact
-delayed application path remains open in the local ledger.
+The current Frost correction's delayed application path
+remains open in the local ledger.
 [Native Wayland provider and exact old/current application wires](evidence/in003-winit-native-wayland-geometry-and-serial-2026-12-02.tar.gz)
 [Frost X11 spot point and provider scope](evidence/in003-frost-x11-xim-spot-scope-2026-12-02.tar.gz)

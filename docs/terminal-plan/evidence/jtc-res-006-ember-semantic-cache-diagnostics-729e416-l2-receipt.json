@@ -1,0 +1,41 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-006",
+  "execution_id": "JTC-RES-006.ember.729e4169.native-semantic-cache-diagnostics",
+  "level": "L2",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "frontend": "ember",
+    "frontend_commit": "729e4169cda9604905db2085bd8c57e47d63753c",
+    "core_commit": "b324040975c97304f5be48a317f45eab11be58eb",
+    "lock_sha256": "175a16bbe1b604aa42f1c9f96c343c2c789f57e6124288f45fe8ee1f8728dd13",
+    "harness_sha256": "2813fc75c6d2083f6e5f339ca1aa153eed9e1d519019731ca74af142116b24a6",
+    "binary_sha256": "5b059b90c799363099e3b72ffebe3902f26f3483705fd51e8d8d24db2d17564b"
+  },
+  "environment": {
+    "display_backend": "Private X11 Xvfb1400x1000x24",
+    "font": "Native defaults configured20px; source/native font logs retained",
+    "scale": "1",
+    "renderer": "wgpu Vulkan software llvmpipe; stripped-debug default profile"
+  },
+  "configuration": {
+    "scope": "Correct only the opt-in native F12 semantic cache census. Includes all GUI renderer cache slots and known RGBA charges, with active source-image backing separately labelled. No device memory, residency, global admission policy or cache eviction totals inferred. No optimized/package claim; RES-006 remains open for broader counters and products."
+  },
+  "inputs": {
+    "single_images": 100,
+    "split_panes": 2,
+    "split_images_each": 100
+  },
+  "command": "Private installed729e single-v1 and split-v1 native.py physical F12 and Copy after exact image ACKs, clear, then natural exit.",
+  "expected": "F12 sums every GUI renderer cache and exposes existing logical RGBA charges; active admitted backing is distinct. Existing per-renderer budgets and source image admission stay unchanged.",
+  "actual": "Single:100entries/1638400B semantic cache and active100images/1638400B backing. Split:200entries/3276800B semantic cache and active100images/1638400B backing. After clear, retained caches stay100/200entries with same RGBA charges, while active images/backing are0. Both exact installed native processes exited0; full test-target typecheck passed. Earlier omission/failures stay separately sealed; no source edits to user main or Frost.",
+  "artifacts": [
+    {
+      "path": "evidence/res006-ember-semantic-cache-diagnostics-729e416-2026-12-02.tar.gz",
+      "sha256": "1abad88062718e5abbe07eec29fdfffb326e43dda1e708146b019b3fae66feab"
+    }
+  ]
+}
