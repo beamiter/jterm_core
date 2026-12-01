@@ -1,0 +1,39 @@
+{
+  "schema": "jterm-gtk-reader-handoff-release/1",
+  "core": {
+    "revision": "e1dcf8937fc5d8c2ba8f10f13da552ab4808107d",
+    "tree": "4144121614a83cf680ed65e5f9bd5022a878d223",
+    "source_nar_sha256": "sha256-+XsZivhlS3UsZBPu8cq0NE1J3bI4P7XK62lzM1o26CI="
+  },
+  "products": {
+    "anvil": {
+      "source_revision": "99d8dbd0a7ddf06b18a395683a2e8c0972a3fc4a",
+      "parent": "1200b406d44b871f44c2f2ade74cb68c203c1690",
+      "binary_sha256": "db628749c2195cf94fb9e26d7c753813e18e707d7cadcdbda53aa1a782c75d85",
+      "archive": "anvil-linux-x86_64.tar.gz",
+      "archive_sha256": "8b96428c04720956733052d5c46a453c2961a6d90799dd53f165d78f6cf185b2",
+      "published_master": "99d8dbd0a7ddf06b18a395683a2e8c0972a3fc4a",
+      "native_evidence": {
+        "path": "evidence/anvil-reader-handoff-native-2026-12-01.tar.gz",
+        "sha256": "468c4f449d119acf8185d4bc375cc7d4ed189ca0624ad98a89ef0a2054536d36"
+      }
+    },
+    "forge": {
+      "source_revision": "857966c5d30398794657fc9b28047551bafd51de",
+      "parent": "0635a86f6fac6b7180ec4759354ed3674e08a7d1",
+      "binary_sha256": "cf704a6117c3ffd761b4b2e104bcce9ff82aa9e9ab6f4d425ea2ab2d07cc1df1",
+      "archive": "forge-linux-x86_64.tar.gz",
+      "archive_sha256": "84a1a580db710544ebae79a2d2fe09d2c22a8b25c8ce8a0475e67d9115d99114",
+      "published_master": "857966c5d30398794657fc9b28047551bafd51de",
+      "native_evidence": {
+        "path": "evidence/forge-reader-handoff-native-2026-12-01.tar.gz",
+        "sha256": "e257b8ca7b94481159a5ff90805cf167d081d1d9fa7769d10e144dfba0b11833"
+      }
+    }
+  },
+  "scope": "Anvil and Forge exact release builds with the shared GTK reader handoff",
+  "package_evidence": {
+    "path": "evidence/e04-gtk-reader-handoff-package-receipts-2026-12-01.tar.gz",
+    "sha256": "73f3f0dd2de4cae43b89609f401d0aae141ad1ac2ad3307a81fc8a8ef7300f38"
+  }
+}
