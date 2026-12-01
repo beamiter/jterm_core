@@ -199,3 +199,14 @@ records the immutable source and lockfile identities for all five
 products. Native and package evidence applies to the exact sources
 named by each receipt.
 [Verified precision source manifest](family-candidate-precision-2026-12-02.json)
+
+Exact optimized Frost `e7de4e95` reproduced its optional in-row
+profile package and passed private upgrade and rollback. The
+installed growth, stable-width and runtime-unset controls passed
+27 copy and span checks and 36 literal cursor reports. A separate
+native test widened real history from 38 to 65 columns and copied
+the exact expanded head and its successor. Placement immediately
+after pending soft wrap still needs its own correction.
+[Optimized Frost profile and package](evidence/jtc-uni-003-frost-inrow-d918-release-l2-receipt.json)
+[Retained copy after widening](evidence/jtc-uni-003-frost-d918-native-physical-wrap-second-l2-receipt.json)
+[First wrapped head](evidence/jtc-uni-003-frost-d918-native-physical-wrap-first-l2-receipt.json)

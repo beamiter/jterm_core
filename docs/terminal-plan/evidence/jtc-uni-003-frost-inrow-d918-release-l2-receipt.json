@@ -1,0 +1,63 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-UNI-003",
+  "execution_id": "JTC-UNI-003.frost.inrow.d918.optimized-installed.e7de4e95",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "d918dcbea416f2df6d2c2c153a5d089ec0396039",
+    "frontend": "frost",
+    "frontend_commit": "e7de4e95b3b9d8d963fe53c5963fe675929a6827",
+    "lock_sha256": "ec68b89dc9ed8fd24e42dc0a11108a3bbfbf9e03df907f7433bfd3c34dfcd359",
+    "harness_sha256": "370a57917fa3c062b91cdc390c1ab52d0df4c5e0890141c9ed5a440982dfa503",
+    "binary_sha256": "c97fcdcecfef3addddc887554ac43ec25f3c65ff8597f125c3dbc4cd5d3713e8"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private native X11 Xvfb and Openbox",
+    "renderer": "Iced WGPU OpenGL software",
+    "font": "Product default fallbacks,24px",
+    "scale": "1",
+    "toolchain": "rustc 1.97.1 (8bab26f4f 2026-07-14)"
+  },
+  "configuration": {
+    "scope": "Live comfortable in-row growth, occupied neighbor refusal, exact normal native copy/CPR and controls. Native rows start at explicit column5 on65-column PTY.",
+    "limitations": [
+      "Pending soft wrap before initial head, retained resize/reflow, contraction, IRM and edge placement have independent unfinished coverage.",
+      "Fixed-width retained copy has component proof from4989, with no native reflow claim.",
+      "Private repository installer/portable package lifecycle preserves byte-level config/state fixtures. No live user installation changed.",
+      "Source/frontend/core candidates remain local and unpublished."
+    ],
+    "feature": "native-grapheme-stable",
+    "runtime_profiles": [
+      "in-row-growth-v1",
+      "stable-width-v1",
+      "unset"
+    ]
+  },
+  "inputs": {
+    "cases": [
+      "combining",
+      "plane+VS16 with blank neighbor",
+      "occupied Q neighbor"
+    ],
+    "partitions": [
+      "whole",
+      "scalar",
+      "byte"
+    ],
+    "geometry": "CUP column5,65-column PTY"
+  },
+  "command": "Replay the archived production build, private installer lifecycle and native-matrix commands against the exact staged package binary.",
+  "expected": "In-row profile grows valid plane presentation and copies exact original bytes. Stable and unset controls preserve original width/copy behavior. Occupied neighbor remains. Portable package reproduces and private upgrade/rollback preserves byte fixtures.",
+  "actual": "All27 installed native copy/span checks and36 literal CPR replies passed across three profiles. Actual optimized binary matched production and package hashes. Baseline/candidate package archives reproduced exactly and private install/upgrade/rollback preserved config/state fixture hashes.",
+  "artifacts": [
+    {
+      "path": "evidence/frost-inrow-d918-release-native-package-proof-2026-12-02.tar.gz",
+      "sha256": "57af45a0b124b37f960ed83c027f745d33b819c536fd5a7a6266cedc4c98d866"
+    }
+  ]
+}

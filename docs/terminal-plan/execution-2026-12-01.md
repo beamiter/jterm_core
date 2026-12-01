@@ -2519,6 +2519,12 @@ terminal output and the exiting screen, including both observed timings.
 [Historical native failure](evidence/jtc-e2e-001-ember-vim-response-shell-input-failed-l3-receipt.json)
 [Controlled installed native failure](evidence/jtc-e2e-001-ember-unified-vim-exit-query-failed-l3-receipt.json)
 
+Independent VTE 0.68 answered cursor queries and remained silent for
+standalone Co and combined Co/TN. Its Bash command after Vim exit
+passed within that capability behavior. The source, wire and tty
+mode trace preserve the comparison.
+[VTE native silent-responder control](evidence/independent-vte-exit-query-control-2026-12-02.tar.gz)
+
 ## Native retained-search source isolation
 
 Released Ember and Frost repeated A-to-B replacement on real
@@ -2573,3 +2579,18 @@ raw external strings and bidi controls. The native archive contains
 the failed run and the corrected controls.
 [Component and clipboard policy receipt](evidence/jtc-uni-003-frost-inrow-growth-l0-receipt.json)
 [Native growth and default controls](evidence/jtc-uni-003-frost-inrow-growth-l2-receipt.json)
+
+## Frost placement at a pending wrap and retained reflow
+
+Two fresh installations of the exact optimized Frost `e7de4e95`
+traced the same source from live placement through a real 38-to-65
+column resize. An ordinary B triggered the pending wrap in one
+run. The following plane with VS16 grew to two cells. After the two
+source rows merged, an actual pointer selection copied the original
+UTF-8 emoji and X. The paired run placed the emoji itself at the
+first cell after pending wrap. Its head was one cell before any
+archive operation, and its copy omitted the selector. The Frost
+checkpoint precedes the terminal's actual wrap callback. Both
+observations and the earlier geometry-only failure are retained.
+[First wrapped cell](evidence/jtc-uni-003-frost-d918-native-physical-wrap-first-l2-receipt.json)
+[Retained two-cell head](evidence/jtc-uni-003-frost-d918-native-physical-wrap-second-l2-receipt.json)

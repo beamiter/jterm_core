@@ -1,0 +1,48 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-UNI-003",
+  "execution_id": "JTC-UNI-003.frost-d918-installed-physical-wrap-first",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "failed",
+  "required_for_release": false,
+  "source": {
+    "frontend": "frost",
+    "frontend_commit": "e7de4e95b3b9d8d963fe53c5963fe675929a6827",
+    "core_commit": "d918dcbea416f2df6d2c2c153a5d089ec0396039",
+    "lock_sha256": "ec68b89dc9ed8fd24e42dc0a11108a3bbfbf9e03df907f7433bfd3c34dfcd359",
+    "harness_sha256": "ff66ca8548e7d0a2c885622d5ba9b8efbbef66bf411220bac9462053e58b5491",
+    "binary_sha256": "c97fcdcecfef3addddc887554ac43ec25f3c65ff8597f125c3dbc4cd5d3713e8"
+  },
+  "environment": {
+    "platform": "Linux x86-64",
+    "display_backend": "Private Xvfb X11 1800x1000x24",
+    "font": "Product fallback at 24px",
+    "scale": "1",
+    "renderer": "Iced WGPU OpenGL software"
+  },
+  "configuration": {
+    "scope": "First scalar at pending wrap",
+    "profile": "in-row-growth-v1",
+    "binary": "Exact optimized private installed feature package"
+  },
+  "inputs": {
+    "initial_cols": 38,
+    "widened_cols": 65,
+    "first_display_span_px": 14,
+    "next_display_span_px": 15,
+    "expected_utf8_hex": "e29c88efb88f58",
+    "actual_utf8_hex": "e29c8858"
+  },
+  "command": "xvfb-run -a -s \"-screen 0 1800x1000x24\" dbus-run-session -- taskset -c 16-17 /usr/bin/python3 -B run-split.py <installed-build-receipt> <result-directory> --expect fixed",
+  "expected": "The original emoji selector and two-cell width survive the physical history and resize after a real foreground application emitted the source.",
+  "actual": "The live head stayed one cell before archiving, stayed one cell after merge, and copied plane then X without VS16. The companion control at the next column retained the selector.",
+  "artifacts": [
+    {
+      "path": "evidence/p06-frost-d918-inrow-native-retained-reflow-2026-12-02.tar.gz",
+      "sha256": "2fba64aeb24dee910c3546966886df02f06b112ec346df7f98216e8439004518"
+    }
+  ],
+  "reason": "The explicit in-row model checkpoint preceded the actual pending wrap. The first scalar was already a one-cell head before any history or resize operation."
+}
