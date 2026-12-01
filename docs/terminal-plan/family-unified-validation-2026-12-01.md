@@ -74,8 +74,10 @@ Frost `1d11bca0` preserves Escape release through the native X11
 composition path and accounts for either order of Escape release
 and empty preedit. Its 14 ownership and 19 native Enter component
 controls passed. The exact debug binary passed the installed Fcitx
-immediate-Return test while Pinyin remained active. Its optimized
-builds and package validation remain pending. Both sealed replay
+immediate-Return test while Pinyin remained active. The optimized
+default build passed. The optimized opt-in build, optimized native
+reruns and package validation remain pending. Both sealed replay
 gates still apply.
 [Verified follow-up source manifest](family-candidate-unified-follow-up-2026-12-01.json)
 [Frost immediate-Return receipt](evidence/jtc-in-002-frost-common-core-1d11bca-immediate-return-l2-receipt.json)
+[Frost default build receipt](evidence/p08-frost-follow-up-default-build.json)

@@ -1,0 +1,28 @@
+{
+  "schema": "jterm-local-unified-build/1",
+  "status": "passed",
+  "project": "frost",
+  "source_revision": "1d11bca04ef0ab972c2b79faf61c9a0b846653ab",
+  "source_tree": "54fba8845c1515564b7dd1989c6eac144b0dbd3e",
+  "source_status": "",
+  "core_revision": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+  "resolved_features": [],
+  "profile": "release",
+  "command": [
+    "cargo",
+    "build",
+    "--offline",
+    "--release",
+    "--locked",
+    "--bin",
+    "frost"
+  ],
+  "lock_sha256": "e92c72da2886ccf5dc1370fc25e4aa50b10f6f4a0c3c8a22b21bacac2fe0268f",
+  "binaries": {
+    "frost": {
+      "path": "/tmp/jterm-frost-unified-evidence-20261201/binaries/default-1d11bca/frost",
+      "sha256": "99204f5c52019c77cbde7cf884be41f9970b32a03601cbaef063636f541dbd01"
+    }
+  },
+  "scope": "Local locked optimized candidate. Sealed color/title replay failures remain release blockers."
+}
