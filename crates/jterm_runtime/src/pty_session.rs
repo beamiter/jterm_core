@@ -34,6 +34,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod clipboard;
 mod input_queue;
 mod prepared;
 mod program;
@@ -658,6 +659,7 @@ pub struct Session {
     ordered_input: bool,
     input_boundary: Option<InputBoundary>,
     replies: VecDeque<u8>,
+    clipboard_replies: clipboard::ClipboardReplies,
     reply_charge: Charge,
     read_budget_blocked: bool,
     holding_replies: bool,
@@ -743,6 +745,23 @@ impl Session {
         pixels: Option<jterm_engine::native_window_ops::NativeWindowPixels>,
         extra_env: &[(&str, &str)],
     ) -> Result<Self, String> {
+        Self::spawn_family_with_environment_in_directory(
+            rows, cols, epoch, integrated, pixels, extra_env, None,
+        )
+    }
+
+    /// Start an ordinary family shell in a caller-owned open directory.
+    /// The descriptor is used only during child setup and never inherited by
+    /// the shell. Terminal profile, HOME and launch-time environment stay intact.
+    pub fn spawn_family_with_environment_in_directory(
+        rows: usize,
+        cols: usize,
+        epoch: NonZeroU64,
+        integrated: bool,
+        pixels: Option<jterm_engine::native_window_ops::NativeWindowPixels>,
+        extra_env: &[(&str, &str)],
+        directory: Option<BorrowedFd<'_>>,
+    ) -> Result<Self, String> {
         let mut terminal = Terminal::with_epoch(rows, cols, epoch)?;
         terminal.enable_device_answers();
         if let Some(pixels) = pixels {
@@ -758,7 +777,11 @@ impl Session {
         };
         environment.extend_from_slice(extra_env);
         let command = Program::interactive(program, &environment)?;
-        Self::spawn_program(terminal, command.spec(rows as u16, cols as u16), None)
+        let mut spec = command.spec(rows as u16, cols as u16);
+        if let Some(directory) = directory {
+            spec.directory = WorkingDirectory::Descriptor(directory);
+        }
+        Self::spawn_program(terminal, spec, None)
     }
 
     /// Start one local PTY using the caller's prepared command and environment.
@@ -939,6 +962,7 @@ impl Session {
             ordered_input: false,
             input_boundary: None,
             replies: VecDeque::new(),
+            clipboard_replies: clipboard::ClipboardReplies::default(),
             reply_charge: shared_budget().empty_charge(),
             read_budget_blocked: false,
             holding_replies: false,
@@ -982,7 +1006,7 @@ impl Session {
             && (self.read_budget_blocked
                 || (!self.is_exited()
                     && self.write_error.is_none()
-                    && (!self.input_idle() || !self.replies.is_empty())))
+                    && (!self.input_idle() || self.has_pending_replies())))
     }
 
     /// A caller-owned raw suffix cannot advance until its next write arrives.
@@ -1016,6 +1040,50 @@ impl Session {
             return None;
         }
         Some(self.child.pid())
+    }
+
+    /// Pin the live shell directory through its reuse-proof process identity.
+    /// An open proc handle and a final pidfd readiness check prevent a numeric
+    /// PID recycled after exit from selecting another process's directory.
+    pub fn pin_working_directory(&self) -> Result<std::fs::File, String> {
+        use std::os::fd::{AsRawFd, FromRawFd};
+        use std::os::unix::fs::OpenOptionsExt;
+        let pid = self.child_pid().ok_or("The source shell has exited.")?;
+        let process = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC)
+            .open(format!("/proc/{pid}"))
+            .map_err(|error| format!("Cannot pin source process: {error}"))?;
+        let pidfd = self
+            .child
+            .exit_notification()
+            .ok_or("Source process identity is unavailable.")?;
+        let mut poll = libc::pollfd {
+            fd: pidfd.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // Poll is readiness-only. The lifecycle retains exclusive reaping.
+        let result = unsafe { libc::poll(&mut poll, 1, 0) };
+        if result != 0 {
+            return Err("The source shell exited while pinning its directory.".into());
+        }
+        // The open proc directory remains tied to the original process even
+        // if it exits after the pidfd check. Its cwd lookup then fails closed.
+        let descriptor = unsafe {
+            libc::openat(
+                process.as_raw_fd(),
+                c"cwd".as_ptr(),
+                libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC,
+            )
+        };
+        if descriptor < 0 {
+            return Err(format!(
+                "Cannot inherit source directory: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        Ok(unsafe { std::fs::File::from_raw_fd(descriptor) })
     }
 
     pub fn exit_code(&self) -> Option<i32> {
@@ -1094,17 +1162,12 @@ impl Session {
         self.terminal.engine.enable_primary_reflow();
     }
 
-    pub fn set_remote_clipboard_write(
-        &mut self,
-        allowed: bool,
-        is_visual_spoofing: fn(char) -> bool,
-    ) {
-        self.terminal
-            .engine
-            .set_remote_clipboard_write(allowed, is_visual_spoofing);
+    pub fn set_remote_clipboard_write(&mut self, allowed: bool, filter: fn(char) -> bool) {
+        self.set_remote_clipboard_access(None, allowed, filter);
     }
 
     pub fn retire_remote_clipboard_writes(&mut self) {
+        self.retire_clipboard_queries();
         self.terminal.engine.retire_remote_clipboard_writes();
     }
 
@@ -1438,7 +1501,7 @@ impl Session {
         if let Some(error) = &self.write_error {
             return Err(error.clone());
         }
-        if !self.replies.is_empty() {
+        if self.has_pending_replies() {
             return Ok(0);
         }
         self.write_bytes(input)
@@ -1481,13 +1544,32 @@ impl Session {
         }
     }
     fn flush_replies(&mut self) {
-        // Finite work even if a backend repeatedly interrupts or accepts one byte.
+        // Clipboard records remember the ordinary bytes queued before them.
+        // A response that already started must finish before another control
+        // frame begins, including empty clipboard refusals after revocation.
         for _ in 0..64 {
-            if self.replies.is_empty() {
+            let limit = match self.clipboard_replies.preceding_plain() {
+                Some(0) => {
+                    let generation = self.terminal.engine.remote_clipboard_read_generation();
+                    match self.clipboard_replies.flush_one(&mut self.io, generation) {
+                        Ok(0) => break,
+                        Ok(_) => continue,
+                        Err(error) => {
+                            self.fail_writer(error);
+                            break;
+                        }
+                    }
+                }
+                Some(limit) => limit,
+                None if self.replies.is_empty() => break,
+                None => self.replies.len(),
+            };
+            if limit > self.replies.len() {
+                self.fail_writer("reply ordering boundary".into());
                 break;
             }
             let result = match self.io.as_mut() {
-                Some(io) => io.write(self.replies.make_contiguous()),
+                Some(io) => io.write(&self.replies.make_contiguous()[..limit]),
                 None => Err("writer closed".into()),
             };
             match result {
@@ -1495,6 +1577,7 @@ impl Session {
                 Ok(n) => {
                     self.replies.drain(..n);
                     self.reply_charge.release(n);
+                    self.clipboard_replies.advance_plain(n);
                 }
                 Err(error) => {
                     self.fail_writer(error);
@@ -1504,6 +1587,7 @@ impl Session {
         }
     }
     fn clear_replies(&mut self) {
+        self.clipboard_replies.clear();
         let pending = self.replies.len();
         self.replies.clear();
         self.reply_charge.release(pending);
@@ -1562,7 +1646,7 @@ impl Session {
     /// Release deferred replies at the confirmed input event boundary.
     fn release_held_replies(&mut self) -> bool {
         self.flush_replies();
-        if self.replies.is_empty() {
+        if !self.has_pending_replies() {
             self.holding_replies = false;
             true
         } else {
@@ -1636,7 +1720,7 @@ impl Session {
         if let Some(io) = &mut self.io {
             io.recycle_exhausted_output();
         }
-        if self.read_eof && !self.replies.is_empty() {
+        if self.read_eof && self.has_pending_replies() {
             self.fail_writer("PTY ended before replies were delivered".into());
         }
         Ok(total)
@@ -3385,5 +3469,75 @@ printf DONE
         s.close().unwrap();
         s.close().unwrap();
         assert!(s.write(b"x").is_err());
+    }
+    #[test]
+    fn family_shell_inherits_pinned_directory_without_changing_home_or_profile() {
+        let root = std::env::temp_dir().join(format!(
+            "jterm-family-cwd-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&root).unwrap();
+        let initial = root.join("initial");
+        let renamed = root.join("renamed");
+        std::fs::create_dir(&initial).unwrap();
+        let directory = std::fs::File::open(&initial).unwrap();
+        std::fs::rename(&initial, &renamed).unwrap();
+        std::fs::create_dir(&initial).unwrap();
+        let mut session = Session::spawn_family_with_environment_in_directory(
+            8,
+            80,
+            NonZeroU64::new(37).unwrap(),
+            false,
+            None,
+            &[("HOME", root.to_str().unwrap())],
+            Some(directory.as_fd()),
+        )
+        .unwrap();
+        assert!(session.child_pid().is_some());
+        let inherited = session.pin_working_directory().unwrap();
+        use std::os::unix::fs::MetadataExt;
+        assert_eq!(
+            inherited.metadata().unwrap().ino(),
+            std::fs::metadata(&renamed).unwrap().ino()
+        );
+        assert_eq!(
+            inherited.metadata().unwrap().dev(),
+            std::fs::metadata(&renamed).unwrap().dev()
+        );
+        assert_eq!(session.terminal().frame().unwrap().stamp().epoch, 37);
+        session.enable_ordered_input();
+        session.submit_input(b"pwd -P > cwd.txt; printf '%s' \"$HOME\" > home.txt; printf '%s' \"$TERM\" > term.txt; exit\n".to_vec()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !session.is_drained() {
+            assert!(Instant::now() < deadline, "family shell did not exit");
+            session.drive().unwrap();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(
+            std::fs::read_to_string(renamed.join("cwd.txt"))
+                .unwrap()
+                .trim(),
+            renamed.to_str().unwrap()
+        );
+        assert_eq!(
+            std::fs::read_to_string(renamed.join("home.txt")).unwrap(),
+            root.to_str().unwrap()
+        );
+        assert_eq!(
+            std::fs::read_to_string(renamed.join("term.txt")).unwrap(),
+            crate::terminal_profile::environment()
+                .iter()
+                .find(|(key, _)| *key == "TERM")
+                .unwrap()
+                .1
+        );
+        assert!(!initial.join("cwd.txt").exists());
+        assert!(session.pin_working_directory().is_err());
+        session.close().unwrap();
+        std::fs::remove_dir_all(root).unwrap();
     }
 }
