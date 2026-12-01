@@ -463,6 +463,26 @@ impl VtState {
         rich: &mut crate::native_graphemes::NativeGraphemeInput,
         scope: &mut std::num::NonZeroU64,
     ) -> crate::native_graphemes::FeedReport {
+        Self::feed_frost_graphemes_policy(host, input, stream_start, rich, scope, false)
+    }
+    /// Explicit experimental in-row growth only; stable-width-v1 remains unchanged.
+    pub fn feed_frost_graphemes_in_row_growth<H: NativeTerminalHost + FrostCsiHost>(
+        host: &mut H,
+        input: &[u8],
+        stream_start: Option<u64>,
+        rich: &mut crate::native_graphemes::NativeGraphemeInput,
+        scope: &mut std::num::NonZeroU64,
+    ) -> crate::native_graphemes::FeedReport {
+        Self::feed_frost_graphemes_policy(host, input, stream_start, rich, scope, true)
+    }
+    fn feed_frost_graphemes_policy<H: NativeTerminalHost + FrostCsiHost>(
+        host: &mut H,
+        input: &[u8],
+        stream_start: Option<u64>,
+        rich: &mut crate::native_graphemes::NativeGraphemeInput,
+        scope: &mut std::num::NonZeroU64,
+        in_row_growth: bool,
+    ) -> crate::native_graphemes::FeedReport {
         use crate::native_graphemes::{FeedReport, NativeGraphemeInput, WriteOutcome};
         let mut report = FeedReport::default();
         assert_eq!(
@@ -489,13 +509,13 @@ impl VtState {
                 if let Some(event) = step.event {
                     match &event {
                         Event::Boundary => {},
-                        Event::Print(ch) => match Self::write_frost_grapheme(h,rich,*scope,*ch,true) {
+                        Event::Print(ch) => match Self::write_frost_grapheme_policy(h,rich,*scope,*ch,true,in_row_growth) {
                             Ok(WriteOutcome::NeedsPlacement(_))=>report.needs_placement+=1,
                             Err(_)=>report.unsupported+=1,
                             _=>{},
                         },
                         Event::Ascii(bytes) => for &byte in *bytes {
-                            match Self::write_frost_grapheme(h,rich,*scope,char::from(byte),true) {
+                            match Self::write_frost_grapheme_policy(h,rich,*scope,char::from(byte),true,in_row_growth) {
                                 Ok(WriteOutcome::NeedsPlacement(_))=>report.needs_placement+=1,
                                 Err(_)=>report.unsupported+=1,
                                 _=>{},
@@ -793,6 +813,29 @@ impl VtState {
         track: bool,
     ) -> Result<crate::native_graphemes::WriteOutcome, crate::native_graphemes::AdmissionError>
     {
+        Self::write_frost_grapheme_policy(h, input, scope, ch, track, false)
+    }
+    /// Opt in only after the host handles ordinary Frost idle/echo callbacks.
+    /// Edge motion, contraction, IRM and occupied neighbours remain proposals.
+    pub fn write_frost_grapheme_in_row_growth<H: NativeTerminalHost + FrostCsiHost>(
+        h: &mut H,
+        input: &mut crate::native_graphemes::NativeGraphemeInput,
+        scope: std::num::NonZeroU64,
+        ch: char,
+        track: bool,
+    ) -> Result<crate::native_graphemes::WriteOutcome, crate::native_graphemes::AdmissionError>
+    {
+        Self::write_frost_grapheme_policy(h, input, scope, ch, track, true)
+    }
+    fn write_frost_grapheme_policy<H: NativeTerminalHost + FrostCsiHost>(
+        h: &mut H,
+        input: &mut crate::native_graphemes::NativeGraphemeInput,
+        scope: std::num::NonZeroU64,
+        ch: char,
+        track: bool,
+        in_row_growth: bool,
+    ) -> Result<crate::native_graphemes::WriteOutcome, crate::native_graphemes::AdmissionError>
+    {
         use crate::native_graphemes::{Admission, AdmissionError, WidthChange, WriteOutcome};
         use unicode_width::UnicodeWidthChar;
         let terminal = h.native_terminal();
@@ -804,6 +847,66 @@ impl VtState {
         match input.admit(scope, &terminal.screen, translated) {
             Admission::Extension(extension) => {
                 if extension.width_change() != WidthChange::Unchanged {
+                    if in_row_growth {
+                        if let Some(columns) =
+                            input.in_row_growth_columns(scope, &terminal.screen, &extension)?
+                        {
+                            let wrap = terminal.protocol.modes().contains(&7);
+                            let row = terminal.screen.cursor_row;
+                            let source = terminal.screen.grid.checkpoint_print(
+                                row,
+                                0,
+                                terminal.screen.grid.cols(),
+                                false,
+                            );
+                            let context = (
+                                terminal.screen.current_fg,
+                                terminal.screen.current_bg,
+                                terminal.screen.current_flags,
+                                terminal.screen.current_hyperlink,
+                                terminal.screen.last_printed_char,
+                            );
+                            if track {
+                                h.native_effect(NativeEffect::Graphic(GraphicStep::ObserveIdle {
+                                    columns: columns.clone(),
+                                    nonblank: !extension
+                                        .text()
+                                        .chars()
+                                        .next()
+                                        .unwrap()
+                                        .is_whitespace(),
+                                }));
+                            }
+                            let terminal = h.native_terminal();
+                            if terminal.profile != VtProfile::Native(NativeProfile::FrostLegacy)
+                                || terminal.protocol.modes().contains(&7) != wrap
+                                || !terminal.screen.grid.print_checkpoint_matches(row, &source)
+                                || context
+                                    != (
+                                        terminal.screen.current_fg,
+                                        terminal.screen.current_bg,
+                                        terminal.screen.current_flags,
+                                        terminal.screen.current_hyperlink,
+                                        terminal.screen.last_printed_char,
+                                    )
+                            {
+                                input.invalidate();
+                                return Err(AdmissionError::StaleAnchor);
+                            }
+                            if let Some(mutation) = input.grow_frost_in_row(
+                                scope,
+                                &mut terminal.screen,
+                                &extension,
+                                wrap,
+                            )? {
+                                h.native_effect(NativeEffect::Graphic(GraphicStep::Written {
+                                    mutation,
+                                    columns,
+                                }));
+                                return Ok(WriteOutcome::Extended);
+                            }
+                        }
+                    }
                     return Ok(WriteOutcome::NeedsPlacement(extension));
                 }
                 let mutation = input.commit_unchanged(scope, &mut terminal.screen, &extension)?;
@@ -820,6 +923,29 @@ impl VtState {
         {
             return Err(AdmissionError::InvalidWrite);
         }
+        let column = terminal.screen.cursor_col;
+        let old_head = terminal.screen.grid.get(terminal.screen.cursor_row, column);
+        let provisional = if in_row_growth
+            && !old_head.flags.wide()
+            && !old_head.flags.wide_continuation()
+            && column + 2 <= terminal.screen.write_columns_for(column).end
+            && !terminal
+                .screen
+                .grid
+                .get(terminal.screen.cursor_row, column + 1)
+                .flags
+                .wide()
+            && !terminal
+                .screen
+                .grid
+                .get(terminal.screen.cursor_row, column + 1)
+                .flags
+                .wide_continuation()
+        {
+            input.checkpoint_growth(scope, &terminal.screen, translated, width)
+        } else {
+            None
+        };
         let mut op = GraphicWrite::new_translated(
             GraphicProfile::FrostLegacy,
             ch,
@@ -842,6 +968,9 @@ impl VtState {
                     Err(e) => error = Some(e),
                 }
             }
+        }
+        if in_row_growth {
+            input.retain_growth(provisional);
         }
         if let Some(error) = error {
             return Err(error);

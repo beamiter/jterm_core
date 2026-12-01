@@ -63,7 +63,7 @@ pub struct UnderlineColorRun {
     pub color: Color,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum MarginOrigin {
     /// A newly allocated right cell with exact default attributes.
     VirginDefault,
@@ -546,6 +546,35 @@ impl TerminalGrid {
             copy_padding: self.copy_padding.get(row).cloned().flatten(),
             fresh_copy: self.fresh_copy_rows.get(row) == Some(&true),
         }
+    }
+
+    /// Fail closed if a host callback changed any source restored by a print.
+    pub(crate) fn print_checkpoint_matches(&self, row: usize, p: &PrintCheckpoint) -> bool {
+        if row >= self.rows || p.cols.end > self.cols {
+            return false;
+        }
+        self[row][p.cols.clone()] == p.cells[..]
+            && self
+                .underline_colors(row)
+                .get(p.cols.clone())
+                .unwrap_or_default()
+                == &p.colors[..]
+            && match (self.row_annotations(row), p.annotations.as_ref()) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            }
+            && self.margin_origin[row] == p.margin_origin
+            && self.resized_wrap_boundaries.get(row).copied().flatten() == p.resized_wrap
+            && match (
+                self.copy_padding.get(row).and_then(Option::as_ref),
+                p.copy_padding.as_ref(),
+            ) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            }
+            && (self.fresh_copy_rows.get(row) == Some(&true)) == p.fresh_copy
     }
 
     pub(crate) fn restore_print(&mut self, row: usize, checkpoint: PrintCheckpoint) {
