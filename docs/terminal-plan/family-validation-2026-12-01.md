@@ -33,3 +33,27 @@ The shared core passed nine exact engine acceptance probes. The Aether PTY round
 Frost's default Vulkan Wayland attempt failed while creating the surface in the local software GPU driver. Its explicit Wayland GL run passed. The complete Ember fractional-wheel check remains open after timing-sensitive observations on the software renderer. The tested Wayland, IME, scaling and application journeys have separate receipts for each product. Full Appendix A coverage, additional high-refresh presentation evidence and the long resource and flooding rounds remain under validation.
 
 The evidence archive SHA-256 is `69757d6d937dd1821356d7009bc21eb21b0eb2a7c7a26242ba3a30331416a66f`. Its internal checksum list covers the individual observations and raw samples. [Native, package and measured evidence](evidence/family-native-and-packages-2026-12-01.tar.gz)
+
+## Supplemental Wayland and timing observations
+
+Anvil and Forge passed the ordinary shared terminal, accessible preedit, exact PTY commit, pointer copy, clipboard paste and new-pane focus transfer on a private Wayland compositor at scales 1 and 2. Both passed native Vim9 composition and file save. Their scale-1 full-screen application suite covered Vim, Neovim, less, htop and nested tmux detach and reattach.
+
+Ember passed Wayland Block and Chat composition with zero preedit bytes and one Chinese commit. Its pending composition was retired across both live product-mode transitions. Frost passed exact UTF-8 composition in Block and Chat and a session-switch challenge on two independent PTYs. These runs used the compositor input-method protocol and an explicit software GL renderer.
+
+Aether passed native Vim9 composition and same-process recovery at Wayland scales 1, 1.25, 1.5 and 2. The 1.25 run extends the test harness' allowed scale values. A separate native terminal run used ordinary OpenSSH with strict host-key checking to a localhost test SSH server. It observed exact Chinese input, disabled echo, a DSR reply and a compatible installed terminfo entry. A real fzf interaction returned the exact UTF-8 selection.
+
+The GTK adapter captured two nonzero GDK presentation samples on each private headless Wayland output configured at 60, 120 and 144 Hz. This verifies feedback plumbing and refresh modes at component scope. Each capture carries a frame counter and concrete VT revision. The sample count provides a functional check of feedback availability.
+
+E02 now includes 100,000 valid native PTY DSR samples. Each product ran ten baseline and ten candidate trials of 1,000 samples at a real 120×40 grid. Three Anvil collector attempts observed partial JSON while the writer was busy. Their completed raw files contain all 1,000 valid samples and the original collector statuses remain available. The table shows the median per-trial p95 on the shared test host.
+
+| Product | Baseline p95 | Candidate p95 |
+| --- | ---: | ---: |
+| Anvil | 1.606 ms | 2.222 ms |
+| Forge | 1.826 ms | 1.993 ms |
+| Aether | 3.746 ms | 3.133 ms |
+| Ember | 54.279 ms | 61.147 ms |
+| Frost | 47.247 ms | 39.633 ms |
+
+Ember had higher sampled CPU and barrier latency in this run. Load conditions and rendering costs remain under comparison. DSR measurements cover the terminal's response to a child PTY and carry host executable and raw timing identities.
+
+The archive SHA-256 is `2a7482d7e2e5c42963ee82d363fd68e0ddb09c787169487bc6cf41038f00b5d6`. [Supplemental Wayland and timing observations, binary identities and raw samples](evidence/native-validation-supplement-2026-12-01.tar.gz)
