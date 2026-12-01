@@ -10,6 +10,7 @@ use crate::{
     retained_bytes::RetainedBytesBudget,
     TerminalCell,
 };
+use smallvec::SmallVec;
 use std::{collections::VecDeque, io, ops::Range};
 
 fn format_cell_text(
@@ -554,6 +555,8 @@ fn empty_projected_cells() -> Arc<[TerminalCell]> {
     Arc::clone(&EMPTY)
 }
 
+pub(super) type ProtectedColumns = SmallVec<[u16; 4]>;
+
 pub(super) struct HistoryReader<'a> {
     raw: &'a VecDeque<ScrollbackLine>,
     cached: Option<usize>,
@@ -561,6 +564,7 @@ pub(super) struct HistoryReader<'a> {
     projected: Vec<TerminalCell>,
     first: u64,
     single_column: bool,
+    live_protection: &'a [ProtectedColumns],
 }
 
 impl<'a> HistoryReader<'a> {
@@ -572,7 +576,13 @@ impl<'a> HistoryReader<'a> {
             projected: Vec::new(),
             first: layout.extent.start,
             single_column: layout.columns == 1,
+            live_protection: &[],
         }
+    }
+
+    pub(super) fn with_live_protection(mut self, protection: &'a [ProtectedColumns]) -> Self {
+        self.live_protection = protection;
+        self
     }
 
     // Page materialization is cold relative to retained viewport cache hits.
@@ -633,6 +643,11 @@ impl<'a> HistoryReader<'a> {
             let line = &self.raw[index];
             if self.cached != Some(index) {
                 line.decompress_into(&mut self.decoded);
+                if let Some(columns) = self.live_protection.get(index) {
+                    for &column in columns {
+                        self.decoded[usize::from(column)].flags.set_protected(true);
+                    }
+                }
                 self.cached = Some(index);
             }
             let source = &self.decoded;

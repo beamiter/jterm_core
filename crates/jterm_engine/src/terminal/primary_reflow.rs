@@ -1,4 +1,7 @@
-use super::{history_view::HistoryReader, HistoryLayout, RowSources, ScrollbackLine, Terminal};
+use super::{
+    history_view::{HistoryReader, ProtectedColumns},
+    HistoryLayout, RowSources, ScrollbackLine, Terminal,
+};
 use crate::{
     graphemes,
     history_reflow::{source_columns, HistoryAnchor},
@@ -134,12 +137,12 @@ impl Terminal {
             autowrap: saved.autowrap,
         });
         let track_printed_spaces = primary.track_printed_spaces;
-        let raw = primary_rows(primary, current, saved, columns);
+        let (raw, protection) = primary_rows(primary, current, saved, columns);
         let layout = HistoryLayout::new(&raw, 0..raw.len() as u64, columns);
         let archived = layout.len().saturating_sub(rows);
         let current_place = current.project(&raw, &layout);
         let saved_place = saved.map(|saved| (saved, saved.project(&raw, &layout)));
-        let mut reader = HistoryReader::new(&raw, &layout);
+        let mut reader = HistoryReader::new(&raw, &layout).with_live_protection(&protection);
         let mut grid = TerminalGrid::new(rows, columns);
         grid.begin_capture_revision(self.revision);
         grid.track_printed_spaces = track_printed_spaces;
@@ -238,19 +241,20 @@ fn primary_rows(
     current: Cursor,
     saved: Option<Cursor>,
     columns: usize,
-) -> VecDeque<ScrollbackLine> {
+) -> (VecDeque<ScrollbackLine>, Vec<ProtectedColumns>) {
     let last = (current.row.min(grid.rows() - 1)..grid.rows())
         .rev()
         .find(|&row| {
             row == current.row
                 || grid[row]
                     .iter()
-                    .any(|cell| !cell.is_reflow_trimmable_blank())
+                    .any(|cell| cell.flags.protected() || !cell.is_reflow_trimmable_blank())
                 || grid.row_annotations(row).is_some()
                 || grid.underline_color_runs(row).next().is_some()
         })
         .unwrap_or(grid.rows() - 1);
-    (0..=last)
+    let mut protection = Vec::new();
+    let raw = (0..=last)
         .map(|row| {
             let minimum = [Some(current), saved]
                 .into_iter()
@@ -273,12 +277,33 @@ fn primary_rows(
                 }
             }
             let mut line = ScrollbackLine::compress_preserving_blink(cells, grid.row_wrapped[row]);
+            // The scrollback codec deliberately omits DECSCA. Keep protection
+            // alongside the temporary rows so the shared layout reader moves
+            // it with the live cells without changing persistent history.
+            let protected: ProtectedColumns = cells
+                .iter()
+                .enumerate()
+                .filter_map(|(column, cell)| {
+                    let collapsed_wide = columns == 1
+                        && cell.flags.wide()
+                        && cells.get(column + 1).is_some_and(|tail| {
+                            tail.flags.wide_continuation() && tail.flags.protected()
+                        });
+                    (cell.flags.protected() || collapsed_wide).then_some(column as u16)
+                })
+                .collect();
+            if let Some(last) = protected.last() {
+                line.include_reflow_columns(usize::from(*last) + 1);
+                protection.resize_with(row, ProtectedColumns::new);
+                protection.push(protected);
+            }
             line.set_synthetic_margin_gap(grid.synthetic_margin_gap(row).is_some());
             line.attach_decorations(underline, grid.row_annotations(row).cloned());
             line.include_reflow_columns(minimum);
             line
         })
-        .collect()
+        .collect();
+    (raw, protection)
 }
 
 // At width one the glyph is painted in one slot. Restore its natural pair
