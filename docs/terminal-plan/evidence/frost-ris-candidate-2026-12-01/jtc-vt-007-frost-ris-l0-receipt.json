@@ -1,0 +1,54 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-VT-007",
+  "execution_id": "JTC-VT-007.FrostLegacy.L0.RIS.4adb5bba",
+  "level": "L0",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "b7154e35ee5b35ee79d29e214ce9cc7e7d67617a",
+    "frontend": "frost",
+    "frontend_commit": "4adb5bbac1855ae3c2e85524f637fa07fd37a36a",
+    "lock_sha256": "c884cb772ff61c3c1b92425d12a7793c603d8584bf2b9f5e7920472f657bbf61",
+    "binary_sha256": "d74d24ff38f8215881009b46d9a4130d9e52d53450ace7901624602e32ddf988",
+    "harness_sha256": "4cf8a47463e6d7490361ae505f5979b68a2774f132c1baa3768cf0a435337d8a"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "toolchain": "rustc 1.97.1 (8bab26f4f 2026-07-14)"
+  },
+  "configuration": {
+    "verification_scope": "Native Frost TerminalState facade with exact candidate source. Covers RIS, clock boundary reference, and original parser oracle."
+  },
+  "inputs": {
+    "fixture": "terminal::ris_oracles",
+    "negative": "Exact f95495fe retained the active hold and timer even after mode 2026 reset"
+  },
+  "command": "cargo test --locked --offline --bin frost terminal::ris_oracles -- --nocapture, then exact test executable filtering terminal::sync_output_oracles and terminal::parser_oracle_tests",
+  "expected": "RIS retires the latch and timer while preserving the prior order for clearing the screen and history. Post-reset replies, late end and a new begin follow literal expectations.",
+  "actual": "Every split of RIS plus suffix passed. Prior frozen entries agree except for the intended hold state. Existing timer and original parser oracles also passed.",
+  "artifacts": [
+    {
+      "path": "evidence/frost-ris-candidate-2026-12-01/ris.log.gz",
+      "sha256": "1825e4ef249da39bcae774ea92f88e79309d53f1d4915f4c5bbed5583ad91b96"
+    },
+    {
+      "path": "evidence/frost-ris-candidate-2026-12-01/clock.log.gz",
+      "sha256": "c1d683fcb20e5bd7f0213642ff71504643c128ff3324dd449b4e9fbde213a90a"
+    },
+    {
+      "path": "evidence/frost-ris-candidate-2026-12-01/parser.log.gz",
+      "sha256": "699835c8dd4e7f0c6bb99c09390eec80130b94c3e209fc6339f1f9773729bdce"
+    },
+    {
+      "path": "evidence/frost-ris-candidate-2026-12-01/first-oracle-capture.log.gz",
+      "sha256": "0feded9dc623e468e6fe7ab9d92975f52f2a420a0c375ff49335512ac4f172b3"
+    },
+    {
+      "path": "evidence/frost-ris-candidate-2026-12-01/previous-ris-and-exit.tar.gz",
+      "sha256": "7902f43245bc1af0f75b25e14e4641d67e7bf84e5976c746dc78ab7906e70a64"
+    }
+  ]
+}

@@ -514,3 +514,16 @@ private compositor environment propagation and retention of a failed
 physical keyboard client's stderr. The archive retains the verified
 YAML, shell, pinned protocol identities and successful two-client and
 three-client fixture builds. [CI fixture verification](evidence/gtk-wayland-keyboard-ci-2026-12-01.tar.gz)
+
+## Frost RIS publication correction candidate
+
+At f95495fe, the exact facade parsed the RIS suffix and answered DSR
+while retaining the obsolete hold and its timer. The same native window
+held the old A pixels. Candidate 4adb5bba retires the hold after the
+existing reset and history processing. The new literal test passed
+every two-way split of RIS plus its replies. The expected active mode
+changed in the frozen reset comparison. The original parser and native
+watchdog oracles passed. Production build, native replay and package
+validation follow this candidate independently.
+
+[Candidate and previous-version evidence](evidence/frost-ris-candidate-2026-12-01/)

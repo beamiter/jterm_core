@@ -91,12 +91,13 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Six real Hosted runs verified live DSR, held publication, resize, reset and final exit. Exact Ember Glow and Frost GL separately verified native explicit release and timer policy while rendering and replying through real PTYs. Ember resize/RIS and Frost resize matched their scopes. Frost f95495fe retained the obsolete hold after RIS despite reset mode state.",
+      "observed": "Six real Hosted runs verified live DSR, held publication, resize, reset and final exit. Exact Ember Glow and Frost GL separately verified native explicit release and timer policy while rendering and replying through real PTYs. Ember resize/RIS and Frost resize matched their scopes. Frost f95495fe retained the obsolete hold after RIS despite reset mode state. The production correction candidate passed its literal L0 RIS splits plus existing frozen reset, clock and parser tests.",
       "remaining": "Verify the Frost RIS correction in native software paint. Complete exit behavior and remaining enabled renderer/profile combinations, including the earlier Frost Vulkan startup failure.",
       "receipts": [
         "evidence/appendix-a-stream-2026-12-01/jtc-vt-007-hosted-l1-receipt.json",
         "evidence/jtc-vt-007-ember-native-l2-receipt.json",
-        "evidence/jtc-vt-007-frost-native-l2-receipt.json"
+        "evidence/jtc-vt-007-frost-native-l2-receipt.json",
+        "evidence/frost-ris-candidate-2026-12-01/jtc-vt-007-frost-ris-l0-receipt.json"
       ]
     },
     {
