@@ -123,9 +123,16 @@ Find scope with the repaired sealed observers.
 
 The exact combined Frost default suite passed 2,407 tests with
 five harness-declared ignores and zero filters. Both full sealed
-replays passed. Optimized rebuild, package reproduction and the
-installed native Find controls are running for that exact source.
+replays passed. Both optimized profiles rebuilt independently,
+reproduced their packages and passed private installation, upgrade
+and rollback. Both installed profiles reported a partial window
+of 8,192 out of 50,002 rows in literal and regex Find, preserved
+reading position while editing the search and navigated on Enter.
+An additional default run retired the current match after the same
+foreground PTY cleared retained history.
 [Combined full default test log](evidence/p08-frost-unified-search-sealed-full-default-2026-12-02.log.gz)
+[Installed default receipt](evidence/jtc-hist-004-frost-unified-68d8ae97-installed-default-l2-receipt.json)
+[Installed stable-width receipt](evidence/jtc-hist-004-frost-unified-68d8ae97-installed-feature-l2-receipt.json)
 
 The installed Anvil and Forge native pointer routes also verified
 the relative and cell behavior. The absolute pixel Y underflow

@@ -1,0 +1,60 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-HIST-004",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "execution_id": "JTC-HIST-004.frost-unified-installed-default.68d8ae9770a0",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+    "frontend_commit": "68d8ae9770a019fedd67660f963ffacfab1943af",
+    "lock_sha256": "e92c72da2886ccf5dc1370fc25e4aa50b10f6f4a0c3c8a22b21bacac2fe0268f",
+    "harness_sha256": "227e96b27187bd8e3bbb053c0ff92700a77b4b90f20a91d7e018d534205c1140",
+    "binary_sha256": "052c080272f33ba9c6ec914111dddad45b84f89201e1c95a2a00929f1350c502",
+    "frontend": "frost"
+  },
+  "environment": {
+    "platform": "Linux x86_64 Xvfb/Openbox X11, Iced WGPU GL via llvmpipe",
+    "display": "1600x1000x24 X11 framebuffer, scale 1",
+    "rustc": [
+      "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+      "binary: rustc",
+      "commit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452",
+      "commit-date: 2026-07-14",
+      "host: x86_64-unknown-linux-gnu",
+      "release: 1.97.1",
+      "LLVM version: 22.1.6"
+    ],
+    "build_environment_id": null,
+    "display_backend": "Private Xvfb + Openbox X11 1600x1000x24",
+    "font": "JetBrainsMono Nerd Font Mono at 16px",
+    "scale": "1.0",
+    "renderer": "Iced WGPU GL via Mesa llvmpipe"
+  },
+  "configuration": {
+    "presentation": "Default Block presentation",
+    "install": "private exact package staging and isolated HOME",
+    "archive": "50,000 generated rows plus live markers, configured retention of 60,000 rows",
+    "package_sha256": "d51f6452c2f912f75aa1f572855d5ac20021897e1b36170db36ec29fcc67b8c6"
+  },
+  "inputs": {
+    "foreground_rows": 50000,
+    "observed_total_rows": 50002,
+    "retained_find_row_budget": 8192,
+    "retained_find_source_budget_bytes": 8388608,
+    "profile": "default",
+    "literal_miss": "QZABSENT",
+    "single_regex_match": "^FIND_ROW_49999 needle$"
+  },
+  "command": "TRIAL=installed-default FIND_BUILD_RECEIPT=<installed-build-receipt> taskset -c 16-17 /usr/bin/python3 -B run.py; TRIAL=installed-clear-retry FIND_BUILD_RECEIPT=<installed-build-receipt> taskset -c 16-17 /usr/bin/python3 -B run-clear.py",
+  "expected": "Literal and regex searches use the declared retained window, report partial coverage for absence, and leave the viewport stable until explicit Enter. Find controls stay out of the foreground PTY.",
+  "actual": "The installed executable reported 8,192 of 50,002 rows. Literal and regex absence each showed No matches in search scope and the truthful coverage together. An anchored regex returned exactly 1/1 for the unique producer row. The viewport marker stayed unchanged while refining the query, moved on Enter, and the PTY received zero search input bytes. The private install, upgrade, rollback and package reproduction passed. The separate clear trial replaced the high-count query with one retained hit without moving the marker. The same foreground PTY cleared its archive. The active query showed No matches across subsequent refreshes. The producer received only the literal CPR ESC[1;26R.",
+  "artifacts": [
+    {
+      "path": "evidence/p08-frost-unified-search-native-and-package-2026-12-02.tar.gz",
+      "sha256": "1be0501081c26db8910baa5b6e275c9aee90a27cc526bd81aae3c84b09468206"
+    }
+  ]
+}

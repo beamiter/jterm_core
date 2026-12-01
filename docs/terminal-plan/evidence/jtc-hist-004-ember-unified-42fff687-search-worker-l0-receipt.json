@@ -1,0 +1,37 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-HIST-004",
+  "execution_id": "JTC-HIST-004.ember-unified-search-worker.42fff687f102",
+  "level": "L0",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+    "frontend_commit": "42fff687f102025bb709796578bdc30bed44d767",
+    "lock_sha256": "bfbab45b4dab7513e32a3a6ce9ec08da7f09079260360b85ca204a2516a6d66f",
+    "harness_sha256": "6273c075d46730d332b2451fd0cfd97886fb9fb5c70d1bb6be143320742a15bb",
+    "binary_sha256": "9b45aa12d22704f466b9ddeffe5f8393b940283ac5ea883e5822da9f74a7d081"
+  },
+  "environment": {
+    "platform": "Linux x86_64 component tests"
+  },
+  "configuration": {
+    "profile": "Ember default library test binary built locked/offline at exact source"
+  },
+  "inputs": {
+    "tests": 24,
+    "filters": "terminal::search_worker::tests",
+    "threads": 1
+  },
+  "command": "/home/ubuntu/projects/ember/target/debug/deps/ember-876d1d80888a8d48 --test-threads=1 terminal::search_worker::tests",
+  "expected": "Bounded workers cannot publish an explicitly cancelled generation, adopt an earlier session, resume a mutated source or scan beyond the configured cap.",
+  "actual": "All 24 worker tests passed. Deliberate delayed cancellation, coalesced replacement, source mutation during a saved cursor, worker identity replacement and prior-pane continuation rejection passed independently. Limited runs published partial results.",
+  "artifacts": [
+    {
+      "path": "evidence/p08-ember-unified-search-worker-2026-12-02.log.gz",
+      "sha256": "1b70eca2cfd8f690440e47de32fe1b9cd8d99c3d24c0c4774d6022018097ca79"
+    }
+  ]
+}

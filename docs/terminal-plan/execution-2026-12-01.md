@@ -2473,3 +2473,29 @@ event and inverse-origin witnesses remain separately archived.
 [Anvil pixel failure](evidence/jtc-in-004-anvil-native-shared-pointer-failed-l2-receipt.json)
 [Forge native pass](evidence/jtc-in-004-forge-native-shared-pointer-passed-l2-receipt.json)
 [Forge pixel failure](evidence/jtc-in-004-forge-native-shared-pointer-failed-l2-receipt.json)
+
+## JTC-HIST-004 Combined native Frost search and cancellation
+
+Frost `68d8ae97` on `0ba3707d` passed all 2,407 default tests,
+including the component work bounds, stale reveal targets and the
+full frozen title and color corpora. Both optimized packages
+reproduced and passed private install, upgrade and rollback.
+At the installed default and active stable-width profiles, a real
+foreground PTY produced 50,000 rows. Each Find showed the latest
+8,192 of 50,002 rows. Independent literal and regex misses stated
+that the retained search scope was partial. The anchored regex
+resolved one known line. Query edits preserved the viewport, Enter
+navigated to the match, and Find typed no bytes into the PTY.
+
+The installed default also replaced a broad query with one retained
+hit while preserving the same marker. A real `CSI 3J` from that
+PTY retired the match. Find continued to show `No matches` over
+subsequent refreshes. The wire contained only the expected
+`ESC[1;26R` CPR. The raw archive preserves the earlier OCR attempt
+that missed the short status badge and the calibrated retry.
+The exact unified Ember worker separately passed all 24 cancellation,
+source identity and bounded continuation tests. These results and
+the earlier GTK and Aether runs close the Appendix A case.
+[Installed default](evidence/jtc-hist-004-frost-unified-68d8ae97-installed-default-l2-receipt.json)
+[Installed stable-width](evidence/jtc-hist-004-frost-unified-68d8ae97-installed-feature-l2-receipt.json)
+[Ember worker](evidence/jtc-hist-004-ember-unified-42fff687-search-worker-l0-receipt.json)
