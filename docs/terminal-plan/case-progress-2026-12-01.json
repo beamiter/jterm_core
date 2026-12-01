@@ -146,7 +146,7 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Exact Hosted L0 passed six independent grapheme, width and copy vectors under whole, scalar, bytewise and every two-way partition. Exact Aether passed 18 real native clipboard and grid checks and 15 wide-tail pointer selections. A painted suffix gated copy after the PTY acknowledgement. Exact Anvil and Forge each passed 18 native column and byte-exact copy checks. Exact Ember and Frost each differed on four width vectors and copied only six of 18 original inputs; NFC and loss of ZWJ/VS16 are retained as native failures. The isolated native Ember route now retains stable-width original bytes through real Screen scrolling, history and copy. Six route tests cover byte/scalar/whole feeds, eviction, erase and budget release; the shipping frontend path still needs activation and wider-grapheme coverage. The isolated Ember Glow route then returned the expected CPR and original clipboard bytes in all 18 real X11 PTY and pointer trials, compared with six exact clipboard results in the same binary with its default scalar setting. The follow-up opt-in Pango build passed 18/18 live clipboard and CPR checks in both Glow and configured WGPU, with a joined ZWJ pixel reference confirmed on both. WGPU used a CPU-shaped texture. The exact Git-pinned optional Ember build then reproduced both 18-case native results and the independent pixel comparison, and its install archive passed deterministic reconstruction and rollback. Exact optional Ember 1644e1c9 repeated 18 of 18 native clipboard and cursor vectors on both renderers. Frost has a separate stable-width model prototype with nine successful real PTY trials through its normal scroll transfer and bounded exact text API. UI copy, resize, RIS snapshot and native Frost rendering still need separate evidence. Exact opt-in Frost 3b9e19f5 passed nine native X11 clipboard, CPR and geometry vectors. The same binary with the runtime profile unset matched the old scalar control in all nine cases. Ordinary UTF-8 copied and two disallowed joiner controls retained the clipboard and displayed a native refusal. The independent package rebuild, upgrade and rollback passed. The integrated core at 7d1ef7f1 passed 1,114 Rust 1.86 engine tests. A separate no-feature Frost 3b9e19f5 build produced the same nine scalar clipboard and geometry controls even with the runtime feature requested. The optional 1315b0a2 fixes the bounded source lookup when row origins merge. Its exact live-bottom resize fixture still showed loss of the joiner and final scalar after scheduled physical history normalization.",
+      "observed": "Exact Hosted L0 passed six independent grapheme, width and copy vectors under whole, scalar, bytewise and every two-way partition. Exact Aether passed 18 real native clipboard and grid checks and 15 wide-tail pointer selections. A painted suffix gated copy after the PTY acknowledgement. Exact Anvil and Forge each passed 18 native column and byte-exact copy checks. Exact Ember and Frost each differed on four width vectors and copied only six of 18 original inputs; NFC and loss of ZWJ/VS16 are retained as native failures. The isolated native Ember route now retains stable-width original bytes through real Screen scrolling, history and copy. Six route tests cover byte/scalar/whole feeds, eviction, erase and budget release; the shipping frontend path still needs activation and wider-grapheme coverage. The isolated Ember Glow route then returned the expected CPR and original clipboard bytes in all 18 real X11 PTY and pointer trials, compared with six exact clipboard results in the same binary with its default scalar setting. The follow-up opt-in Pango build passed 18/18 live clipboard and CPR checks in both Glow and configured WGPU, with a joined ZWJ pixel reference confirmed on both. WGPU used a CPU-shaped texture. The exact Git-pinned optional Ember build then reproduced both 18-case native results and the independent pixel comparison, and its install archive passed deterministic reconstruction and rollback. Exact optional Ember 1644e1c9 repeated 18 of 18 native clipboard and cursor vectors on both renderers. Frost has a separate stable-width model prototype with nine successful real PTY trials through its normal scroll transfer and bounded exact text API. UI copy, resize, RIS snapshot and native Frost rendering still need separate evidence. Exact opt-in Frost 3b9e19f5 passed nine native X11 clipboard, CPR and geometry vectors. The same binary with the runtime profile unset matched the old scalar control in all nine cases. Ordinary UTF-8 copied and two disallowed joiner controls retained the clipboard and displayed a native refusal. The independent package rebuild, upgrade and rollback passed. The integrated core at 7d1ef7f1 passed 1,114 Rust 1.86 engine tests. A separate no-feature Frost 3b9e19f5 build produced the same nine scalar clipboard and geometry controls even with the runtime feature requested. The optional 1315b0a2 fixes the bounded source lookup when row origins merge. Its exact live-bottom resize fixture still showed loss of the joiner and final scalar after scheduled physical history normalization. Core a9d003e8 carries opt-in physical reflow that moves complete native heads under the existing history budget. The integrated engine passed 1,128 Rust 1.86 tests. A true merged row can now copy through the ordinary pointer selection route in the app component test, both with a held reading position and after physical normalization.",
       "remaining": "Finish native placement, resize, reset and remaining hit-test coverage for the Ember and Frost Unicode paths.",
       "receipts": [
         "evidence/jtc-uni-002-hosted-grapheme-copy-l0-receipt.json",
@@ -159,7 +159,9 @@
         "evidence/p06-frost-integrated-engine-msrv-2026-12-01.log.gz",
         "evidence/p06-frost-no-feature-native-control-2026-12-01.tar.gz",
         "evidence/p06-frost-merged-history-provenance-l0-2026-12-01.tar.gz",
-        "evidence/p06-frost-physical-reflow-native-negative-2026-12-01.tar.gz"
+        "evidence/p06-frost-physical-reflow-native-negative-2026-12-01.tar.gz",
+        "evidence/p06-frost-physical-reflow-engine-2026-12-01.tar.gz",
+        "evidence/native-history-search-and-reflow-integrated-msrv-2026-12-01.log.gz"
       ]
     },
     {
@@ -256,8 +258,8 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Controlled GTK delivery passed both old/new response orders and cancellation. Two exact Forge Wayland executions also passed query replacement and Escape while a real PTY produced output, stable Unicode selection and exact clipboard/paste. The supported cancel/switch/return journey proved distinct PTY ownership and exact re-selection in the original session. In published Anvil and Forge on X11, the original PTY cleared its archive while its native retained-history dialog held an older match. Continuing the saved search displayed the history-changed message, preserved the prior immutable selection, and the replacement query saw the empty archive. Current Anvil ff962a18 and Forge 5a712644 each passed seven X11 controls on 50,000 real foreground PTY rows. A was visibly pending before B replaced it. B remained selected and copied accurately. Clearing the archive retired its saved cursor. A reseeded old pane alone could find its unique marker. Exact Aether 934f8b42 replaced A with B in one native WebKit turn, copied B, and fenced a second pending A during a real local-shell switch. All three displayed the byte admission limit.",
-      "remaining": "Verify the native total scan budget and the remaining frontend and retention-policy paths.",
+      "observed": "Controlled GTK delivery passed both old/new response orders and cancellation. Two exact Forge Wayland executions also passed query replacement and Escape while a real PTY produced output, stable Unicode selection and exact clipboard/paste. The supported cancel/switch/return journey proved distinct PTY ownership and exact re-selection in the original session. In published Anvil and Forge on X11, the original PTY cleared its archive while its native retained-history dialog held an older match. Continuing the saved search displayed the history-changed message, preserved the prior immutable selection, and the replacement query saw the empty archive. Current Anvil ff962a18 and Forge 5a712644 each passed seven X11 controls on 50,000 real foreground PTY rows. A was visibly pending before B replaced it. B remained selected and copied accurately. Clearing the archive retired its saved cursor. A reseeded old pane alone could find its unique marker. Exact Aether 934f8b42 replaced A with B in one native WebKit turn, copied B, and fenced a second pending A during a real local-shell switch. All three displayed the byte admission limit. Core a9d003e8 carries the GTK per-search work allowance and Continue path. The private native 50,000-row test confirmed a visible partial result, continued within the original extent and rejected a cursor after clear. The two candidate Linux binaries each repeated the seven native controls. Released Anvil 17a9b325 and Forge 6922c128 reproduced the seven native 50,000-row controls. Both reached the oldest match after 12 Continue actions. Their independent package constructions matched and each private upgrade/rollback preserved config bytes and restored the original native behavior.",
+      "remaining": "Finish ordinary native search work limits and resumable result delivery on Ember, Frost and applicable Aether retention policies.",
       "receipts": [
         "evidence/jtc-hist-004-gtk-cancellation-l0-receipt.json",
         "evidence/jtc-hist-004-forge-wayland-search-l2-receipt.json",
@@ -265,7 +267,9 @@
         "evidence/jtc-hist-004-anvil-x11-history-l2-receipt.json",
         "evidence/jtc-hist-004-forge-x11-history-l2-receipt.json",
         "evidence/hist004-gtk-native-pending-search-2026-12-01.tar.gz",
-        "evidence/hist004-aether-native-pending-search-2026-12-01.tar.gz"
+        "evidence/hist004-aether-native-pending-search-2026-12-01.tar.gz",
+        "evidence/hist004-gtk-bounded-scan-component-and-private-native-2026-12-01.tar.gz",
+        "evidence/hist004-gtk-native-bounded-search-release-2026-12-01.tar.gz"
       ]
     },
     {
@@ -298,12 +302,14 @@
         "L2"
       ],
       "completion": "complete",
-      "observed": "Genuine Wayland compositor preedit and exact UTF-8 commits passed on all five release candidates. Aether and Ember passed installed Fcitx Pinyin on private X11 desktops. Anvil and Forge passed equivalent Fcitx 5 Pinyin flows. Frost baseline missed the first fresh Return after cancellation. Exact Frost eb70e1d4 passed all nine installed Fcitx XIM observations, including the first direct Return, Backspace, Up and Ctrl+C after one Chinese commit and empty cancellation. Separate installed IBus libpinyin reproduced a missing first ordinary Return on Ember. Candidate f0e6dc19 passed all 26 controls, including one Chinese commit, empty cancellation, no carriage return during candidate selection and immediate ordinary Enter after typing English text.",
+      "observed": "Genuine Wayland preedit and exact UTF-8 commits passed on all five release candidates. Installed Fcitx Pinyin passed on Aether and Ember and Fcitx 5 passed on Anvil and Forge. Frost eb70e1d4 passed nine installed Fcitx XIM observations including the first direct Return after typed English. Released Frost 2ca05b47 additionally retires an empty current-owner XIM composition on real Escape release. Its optimized build passed ordinary physical, on-the-spot physical and remote-toggle Fcitx controls, and private package upgrade and rollback. A first spot activation delivered only the digit and the retry passed. Ember baseline lost the first ordinary Return after composition. Exact Ember f0e6dc19 passed all 26 installed IBus controls, including one Chinese commit, silent cancellation, no candidate carriage return and fresh Enter after English input.",
       "receipts": [
         "evidence/in002-native-installed-pinyin-x11-2026-12-01.tar.gz",
         "evidence/jtc-in-002-ember-real-ibus-baseline-l2-receipt.json",
         "evidence/jtc-in-002-ember-real-ibus-fixed-l2-receipt.json",
-        "evidence/jtc-in-002-frost-real-fcitx-return-l2-receipt.json"
+        "evidence/jtc-in-002-frost-real-fcitx-return-l2-receipt.json",
+        "evidence/in002-frost-native-x11-cancel-component-and-control-2026-12-01.tar.gz",
+        "evidence/in002-frost-native-x11-cancel-release-2026-12-01.tar.gz"
       ]
     },
     {
@@ -421,12 +427,13 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "The earlier engine and actual Aether transport probes are joined by ten exact native WebKit renderer processes. 240 incremental versus full comparisons are byte-identical. Query-only reused rows without painting, invalid updates left the canvas untouched, and a later full alternate-layout snapshot recovered. Exact Aether 934f8b42 recovered the newest painted frame after a native WebKit stall. A second native run refused wrong revision, epoch, generation, stream and sequence while holding an actual Channel ACK. The foreground PTY emitted 35 frames and answered five DSR queries. Valid release recovered the newest painted frame, a malformed delivery paused writes until same-PTY polling recovery, and a retired attachment ACK left the new tab writable.",
+      "observed": "Ten exact native WebKit renderer processes matched 240 incremental versus full comparisons. Invalid updates left canvas pixels untouched, and a later full alternate-layout snapshot recovered. Exact Aether 934f8b42 caught up after 30 actual PTY updates during a WebKit stall. Separate native Channel runs held real delivery during 20 and 35 foreground updates. The backend refused wrong revision, epoch, generation, stream and sequence. Valid release painted the latest frame, malformed delivery paused writes until same-PTY polling recovery, and retired attachment ACKs left the new tab writable.",
       "remaining": "Verify the complete in-flight, pending and subscriber budget matrix and repeat native refusal and recovery controls across the remaining enabled adapters.",
       "receipts": [
         "evidence/jtc-res-004-aether-webkit-raster-l2-receipt.json",
         "evidence/jtc-res-004-aether-slow-webkit-native-l2-receipt.json",
-        "evidence/jtc-res-004-aether-native-cross-epoch-ack-l2-receipt.json"
+        "evidence/jtc-res-004-aether-native-cross-epoch-ack-l2-receipt.json",
+        "evidence/res004-aether-native-ack-faults-2026-12-01.tar.gz"
       ]
     },
     {
@@ -478,15 +485,18 @@
         "L3"
       ],
       "completion": "open",
-      "observed": "Five exact native X11 products now pass the combined local PTY journey. Aether 934f8b42, Anvil ff962a18, Forge 5a712644, Ember f0e6dc19 and Frost eb70e1d each saved exact mixed UTF-8 in real Vim9, searched a distant less line, selected exact interactive fzf output, resized a live top and returned input to the original shell through a native split before copying retained history exactly. GTK AT-SPI recorded the screen text and selection. Ember and Frost additionally checked original primary pixels after exiting Vim, less and fzf, then literal PTY cursor and mode replies after top.",
-      "remaining": "Verify the combined journey on the remaining supported desktop paths and in the unified release candidates.",
+      "observed": "Five exact native X11 products pass the combined local PTY journey. Aether 934f8b42, Anvil ff962a18, Forge 5a712644, Ember f0e6dc19 and Frost eb70e1d saved mixed UTF-8 in real Vim9, searched a distant less line, selected exact fzf stdout, resized top and regained the original shell after a native split before copying retained history. GTK AT-SPI recorded text and selection. Ember and Frost verified primary pixels after Vim, less and fzf and literal cursor and mode replies after top. Released Frost 2ca05b47 repeated the full sequence. Exact Ember bfeab830 passed in an OSC133-integrated Bash fixture. Earlier bare Bash controls intermittently failed to deliver a new post-Vim command.",
+      "remaining": "Account for the intermittent bare Bash post-Vim input in Ember and verify the remaining desktop paths and unified release candidates.",
       "receipts": [
         "evidence/jtc-e2e-001-aether-native-vim-save-native-l2-receipt.json",
         "evidence/e2e001-aether-native-vim-less-fzf-top-2026-12-01.tar.gz",
         "evidence/jtc-e2e-001-anvil-native-combined-l2-receipt.json",
         "evidence/jtc-e2e-001-forge-native-combined-l2-receipt.json",
         "evidence/jtc-e2e-001-ember-native-combined-l3-receipt.json",
-        "evidence/jtc-e2e-001-frost-native-combined-l3-receipt.json"
+        "evidence/jtc-e2e-001-frost-native-combined-l3-receipt.json",
+        "evidence/e2e001-gtk-native-local-tui-combination-2026-12-01.tar.gz",
+        "evidence/e2e001-frost-exact-local-tui-combination-2026-12-01.tar.gz",
+        "evidence/e2e001-ember-integrated-native-local-tui-combination-2026-12-01.tar.gz"
       ]
     },
     {
