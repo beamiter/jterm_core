@@ -57,3 +57,13 @@ from the preceding verified package.
 | --- | --- |
 | `aether-linux-amd64.deb` | `9ed643b8bef214733c97b9e15a36394bc857250b21897bc1d1059a309d5b631e` |
 | `ember-linux-x86_64.tar.gz` | `1646068d0306925e59149acbb568bb20d6e08beb8481f2aec3c588921884b9a1` |
+| `forge-linux-x86_64.tar.gz` | `b549c643a1c8f953137da67d7d33b5de32d868796cb5a732922c0880626d7854` |
+
+Forge advanced to `17622daa` through the GitHub Git Data API after 20 exact
+production trial processes passed. All 140 palette updates changed the
+reference pixels. Across seven corpora the paired median of observed
+HarfBuzz shape-thread CPU fell by 48.75–51.85%. Median combined ZWJ
+shaping calls fell from 2,019 to 1,009. Forge also passed its independent
+native Wayland attachment, fullscreen and Vim9 gates. Its reproducible
+Linux bundle passed clean install and upgrade/rollback against its exact
+upstream package. [Forge production and package receipts](evidence/forge-palette-eva-delivery-2026-12-01.tar.gz)

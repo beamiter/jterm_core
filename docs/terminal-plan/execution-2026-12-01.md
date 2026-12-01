@@ -698,6 +698,15 @@ The E03 read-only DRM connector audit found 2560×1440 modes advertising
 calibrated optical latency remain separate E03 measurements.
 [Connector timing inventory and probe](evidence/aether-palette-eva-delivery-2026-12-01.tar.gz)
 
+The GTK trace opt-in now retains native input admission and prepared
+frame identities alongside completed platform timing. The exact private
+X11 real-PTY run recorded an accepted input and a subsequent frame with
+its input revision, VT stamp and GDK frame counter. Xvfb reported a null
+presentation timestamp. The 46 ordinary tests and one real-PTY display
+check passed. The software result anchors the correlation method for the
+separate physical feedback gate.
+[Native trace and bounded-capture tests](evidence/e03-gtk-admission-frame-trace-2026-12-01.tar.gz)
+
 ## Native Wayland paste under backpressure
 
 Exact Anvil and Forge each passed keyboard and toolbar Paste against a

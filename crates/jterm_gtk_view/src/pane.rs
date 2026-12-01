@@ -2038,7 +2038,7 @@ impl<P: Pty> TerminalPane<P> {
                 timing.observe(Stage::PaintPreparation, elapsed);
                 self.presentation_timing
                     .borrow_mut()
-                    .prepared(frame.stamp());
+                    .prepared(frame.stamp(), self.input_revision.get());
             }
         }
     }
@@ -2302,8 +2302,12 @@ impl<P: Pty> TerminalPane<P> {
 
     fn input_admitted(&self) {
         self.view.reset_cursor_blink();
-        self.input_revision
-            .set(self.input_revision.get().wrapping_add(1));
+        let revision = self.input_revision.get().wrapping_add(1);
+        self.input_revision.set(revision);
+        #[cfg(target_os = "linux")]
+        if let Some(timing) = self.runtime().and_then(|owner| owner.timing()) {
+            timing.input_admitted(revision);
+        }
         self.clear_selection();
         self.set_scroll_top(None);
     }
@@ -3405,7 +3409,7 @@ mod transcript_tests {
             &[
                 "/bin/sh".into(),
                 "-c".into(),
-                "printf 'timing witness'; read done".into(),
+                "printf 'timing witness'; read done; printf '\n%s acknowledged\n' \"$done\"".into(),
             ],
             None,
             None,
@@ -3477,6 +3481,15 @@ mod transcript_tests {
             prepared,
             "inactive pane prepared another frame"
         );
+        pane.write_input(b"trace-key\n".to_vec()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !buffer
+            .text(&buffer.start_iter(), &buffer.end_iter(), false)
+            .contains("trace-key acknowledged")
+        {
+            assert!(Instant::now() < deadline, "real PTY did not acknowledge input");
+            tick();
+        }
         window.close();
     }
 

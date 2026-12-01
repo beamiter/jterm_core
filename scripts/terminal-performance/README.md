@@ -467,6 +467,20 @@ presentation and font cache allocations require other measurements. Missing
 extension or timing data stays unavailable. Graceful application teardown
 preserves any emitted `JTERM_GTK_TIMING` summaries.
 
+For E03, set `JTERM_GTK_PRESENTATION_TRACE=1` on the exact GTK product
+process running the controlled PTY witness. On graceful teardown each
+runtime owner emits a bounded JSON trace. It records accepted
+input revisions and GDK frame counters with the VT epoch, layout, revision,
+screen and last admitted input revision. A nonzero completed presentation
+timestamp and refresh interval use the GLib monotonic microsecond clock.
+Unavailable feedback is emitted with a null timestamp and an explicit status.
+[GDK completed timing and timestamp contract](https://docs.gtk.org/gdk4/method.FrameTimings.get_presentation_time.html)
+
+The input revision stored with a frame is an admission watermark. Use the
+controlled visual witness to establish which response the frame contains.
+Each trace has an 8,192-event capacity and reports overflow. Discard a
+truncated capture when computing percentiles for a full requested cohort.
+
 Seven unit checks cover profile isolation, exact build identity, PID/census changes,
 the X11 close packet, memory fields, damage-event attribution and the controlled PTY witness.
 They launch no frontend measurement workload. Resource acceptance jobs should

@@ -2,8 +2,9 @@
 //! it is released. Durations from Rust and GDK occupy separate clock scopes.
 
 use gtk4::gdk;
-use jterm_engine::frame::Stamp;
+use jterm_engine::frame::{Screen, Stamp};
 use std::collections::VecDeque;
+use std::fmt::Write;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -33,6 +34,87 @@ const STAGES: [&str; 7] = [
     "gdk_frame_to_presentation",
 ];
 
+const PRESENTATION_TRACE_LIMIT: usize = 8_192;
+
+#[derive(Clone, Copy)]
+struct PreparedFrame {
+    stamp: Stamp,
+    input_revision: u64,
+}
+
+enum TraceEvent {
+    Input {
+        revision: u64,
+        admitted_us: i64,
+    },
+    Frame {
+        prepared: PreparedFrame,
+        counter: Option<i64>,
+        frame_us: Option<i64>,
+        presented_us: Option<i64>,
+        refresh_us: Option<i64>,
+        status: &'static str,
+    },
+}
+
+#[derive(Default)]
+struct PresentationTrace {
+    events: Vec<TraceEvent>,
+    dropped: u64,
+}
+
+impl PresentationTrace {
+    fn push(&mut self, event: TraceEvent) {
+        if self.events.len() == PRESENTATION_TRACE_LIMIT {
+            self.dropped = self.dropped.saturating_add(1);
+        } else {
+            self.events.push(event);
+        }
+    }
+
+    fn json(&self) -> String {
+        fn number(value: Option<i64>) -> String {
+            value.map_or_else(|| "null".to_owned(), |number| number.to_string())
+        }
+
+        let mut output = format!(
+            "{{\"clock\":\"glib_monotonic_us\",\"dropped\":{},\"events\":[",
+            self.dropped
+        );
+        for (index, event) in self.events.iter().enumerate() {
+            if index > 0 {
+                output.push(',');
+            }
+            match event {
+                TraceEvent::Input {
+                    revision,
+                    admitted_us,
+                } => {
+                    let _ = write!(output, "{{\"event\":\"input\",\"revision\":{revision},\"admitted_us\":{admitted_us}}}");
+                }
+                TraceEvent::Frame {
+                    prepared,
+                    counter,
+                    frame_us,
+                    presented_us,
+                    refresh_us,
+                    status,
+                } => {
+                    let stamp = prepared.stamp;
+                    let screen = match stamp.screen {
+                        Screen::Primary => "primary",
+                        Screen::Alternate => "alternate",
+                    };
+                    let _ = write!(output, "{{\"event\":\"frame\",\"epoch\":{},\"layout\":{},\"revision\":{},\"screen\":\"{screen}\",\"last_admitted_input_revision\":{},\"frame_counter\":{},\"frame_time_us\":{},\"presented_us\":{},\"refresh_us\":{},\"status\":\"{status}\"}}", stamp.epoch, stamp.layout, stamp.revision, prepared.input_revision,
+                        number(*counter), number(*frame_us), number(*presented_us), number(*refresh_us));
+                }
+            }
+        }
+        output.push_str("]}");
+        output
+    }
+}
+
 #[derive(Default)]
 struct Samples {
     buckets: [[u64; UPPER_US.len() + 1]; STAGES.len()],
@@ -41,6 +123,7 @@ struct Samples {
     viewport_busy: u64,
     unavailable_presentations: u64,
     last_presented: Option<(i64, Stamp)>,
+    trace: Option<PresentationTrace>,
 }
 
 #[derive(Default)]
@@ -48,10 +131,31 @@ pub(crate) struct RuntimeTiming(Mutex<Samples>);
 
 impl RuntimeTiming {
     pub(crate) fn configured() -> Option<Arc<Self>> {
-        static ENABLED: OnceLock<bool> = OnceLock::new();
-        ENABLED
-            .get_or_init(|| std::env::var_os("JTERM_GTK_TIMING").is_some_and(|value| value == "1"))
-            .then(|| Arc::new(Self::default()))
+        static ENABLED: OnceLock<(bool, bool)> = OnceLock::new();
+        let (summary, trace) = *ENABLED.get_or_init(|| {
+            let enabled = |name| std::env::var_os(name).is_some_and(|value| value == "1");
+            (
+                enabled("JTERM_GTK_TIMING"),
+                enabled("JTERM_GTK_PRESENTATION_TRACE"),
+            )
+        });
+        (summary || trace).then(|| {
+            Arc::new(Self(Mutex::new(Samples {
+                trace: trace.then(PresentationTrace::default),
+                ..Samples::default()
+            })))
+        })
+    }
+
+    pub(crate) fn input_admitted(&self, revision: u64) {
+        self.update(|samples| {
+            if let Some(trace) = &mut samples.trace {
+                trace.push(TraceEvent::Input {
+                    revision,
+                    admitted_us: gtk4::glib::monotonic_time(),
+                });
+            }
+        });
     }
 
     pub(crate) fn observe(&self, stage: Stage, duration: Duration) {
@@ -86,17 +190,23 @@ impl RuntimeTiming {
         self.update(|samples| samples.viewport_busy = samples.viewport_busy.saturating_add(1));
     }
 
-    pub(crate) fn unavailable_presentation(&self) {
+    fn unavailable_presentation(
+        &self,
+        frame: PreparedFrame,
+        timings: Option<&gdk::FrameTimings>,
+        status: &'static str,
+    ) {
         self.update(|samples| {
             samples.unavailable_presentations = samples.unavailable_presentations.saturating_add(1);
+            samples.record_frame(frame, timings, None, status);
         });
     }
 
-    fn presented(&self, timings: &gdk::FrameTimings, stamp: Stamp) {
+    fn presented(&self, timings: &gdk::FrameTimings, frame: PreparedFrame) {
         let feedback = timings.presentation_time();
         let frame_time = timings.frame_time();
         if feedback == 0 || frame_time == 0 || feedback < frame_time {
-            self.unavailable_presentation();
+            self.unavailable_presentation(frame, Some(timings), "backend_feedback_unavailable");
             return;
         }
         self.update(|samples| {
@@ -109,7 +219,8 @@ impl RuntimeTiming {
                     samples.observe(Stage::GdkRefreshInterval, Duration::from_micros(interval));
                 }
             }
-            samples.last_presented = Some((timings.frame_counter(), stamp));
+            samples.last_presented = Some((timings.frame_counter(), frame.stamp));
+            samples.record_frame(frame, Some(timings), Some(feedback), "presented");
         });
     }
 
@@ -122,7 +233,6 @@ impl RuntimeTiming {
 
 impl Drop for RuntimeTiming {
     fn drop(&mut self) {
-        use std::fmt::Write;
         self.update(|samples| {
             let mut stages = String::new();
             for (name, buckets) in STAGES.iter().zip(&samples.buckets) {
@@ -148,11 +258,35 @@ impl Drop for RuntimeTiming {
                 samples.viewport_busy,
                 samples.unavailable_presentations,
             );
+            if let Some(trace) = &samples.trace {
+                eprintln!("JTERM_GTK_PRESENTATION_TRACE {}", trace.json());
+            }
         });
     }
 }
 
 impl Samples {
+    fn record_frame(
+        &mut self,
+        prepared: PreparedFrame,
+        timings: Option<&gdk::FrameTimings>,
+        presented_us: Option<i64>,
+        status: &'static str,
+    ) {
+        if let Some(trace) = &mut self.trace {
+            trace.push(TraceEvent::Frame {
+                prepared,
+                counter: timings.map(|t| t.frame_counter()),
+                frame_us: timings.map(|t| t.frame_time()).filter(|&time| time > 0),
+                presented_us,
+                refresh_us: timings
+                    .map(|t| t.refresh_interval())
+                    .filter(|&time| time > 0),
+                status,
+            });
+        }
+    }
+
     fn observe(&mut self, stage: Stage, duration: Duration) {
         let value = duration.as_micros();
         let bucket = UPPER_US.partition_point(|&upper| u128::from(upper) < value);
@@ -165,48 +299,52 @@ impl Samples {
 /// feedback on normal frames and report pending entries on detach as unavailable.
 #[derive(Default)]
 pub(crate) struct PresentationTiming {
-    prepared: Option<Stamp>,
-    pending: VecDeque<(gdk::FrameTimings, Stamp)>,
+    prepared: Option<PreparedFrame>,
+    pending: VecDeque<(gdk::FrameTimings, PreparedFrame)>,
 }
 
 impl PresentationTiming {
-    pub(crate) fn prepared(&mut self, stamp: Stamp) {
-        self.prepared = Some(stamp);
+    pub(crate) fn prepared(&mut self, stamp: Stamp, input_revision: u64) {
+        self.prepared = Some(PreparedFrame {
+            stamp,
+            input_revision,
+        });
     }
 
     pub(crate) fn after_paint(&mut self, clock: &gdk::FrameClock, sink: &RuntimeTiming) {
         self.collect(sink);
-        let Some(stamp) = self.prepared.take() else {
+        let Some(frame) = self.prepared.take() else {
             return;
         };
         if let Some(timings) = clock.current_timings() {
             if self.pending.len() == 8 {
-                self.pending.pop_front();
-                sink.unavailable_presentation();
+                if let Some((timings, frame)) = self.pending.pop_front() {
+                    sink.unavailable_presentation(frame, Some(&timings), "pending_limit");
+                }
             }
-            self.pending.push_back((timings, stamp));
+            self.pending.push_back((timings, frame));
             self.collect(sink);
         } else {
-            sink.unavailable_presentation();
+            sink.unavailable_presentation(frame, None, "frame_timing_unavailable");
         }
     }
 
     pub(crate) fn detach(&mut self, sink: &RuntimeTiming) {
         self.collect(sink);
-        for _ in self.pending.drain(..) {
-            sink.unavailable_presentation();
+        for (timings, frame) in self.pending.drain(..) {
+            sink.unavailable_presentation(frame, Some(&timings), "closed_before_feedback");
         }
-        if self.prepared.take().is_some() {
-            sink.unavailable_presentation();
+        if let Some(frame) = self.prepared.take() {
+            sink.unavailable_presentation(frame, None, "closed_before_paint");
         }
     }
 
     fn collect(&mut self, sink: &RuntimeTiming) {
-        self.pending.retain(|(timings, stamp)| {
+        self.pending.retain(|(timings, frame)| {
             if !timings.is_complete() {
                 return true;
             }
-            sink.presented(timings, *stamp);
+            sink.presented(timings, *frame);
             false
         });
     }
@@ -229,4 +367,46 @@ fn preparation_budget_is_half_a_reported_refresh_period_with_an_explicit_fallbac
     assert_eq!(preparation_budget(144_000).as_nanos(), 3_472_222);
     assert_eq!(preparation_budget(0), Duration::from_millis(8));
     assert_eq!(preparation_budget(-1), Duration::from_millis(8));
+}
+
+#[cfg(test)]
+#[test]
+fn presentation_trace_retains_input_and_frame_ids_and_reports_overflow() {
+    let mut samples = Samples {
+        trace: Some(PresentationTrace::default()),
+        ..Samples::default()
+    };
+    let trace = samples.trace.as_mut().unwrap();
+    trace.push(TraceEvent::Input {
+        revision: 6,
+        admitted_us: 100,
+    });
+    samples.record_frame(
+        PreparedFrame {
+            stamp: Stamp {
+                epoch: 11,
+                layout: 12,
+                revision: 13,
+                screen: Screen::Alternate,
+            },
+            input_revision: 6,
+        },
+        None,
+        None,
+        "frame_timing_unavailable",
+    );
+    let trace = samples.trace.as_mut().unwrap();
+    for revision in 7..PRESENTATION_TRACE_LIMIT as u64 + 7 {
+        trace.push(TraceEvent::Input {
+            revision,
+            admitted_us: 101,
+        });
+    }
+    assert_eq!(trace.events.len(), PRESENTATION_TRACE_LIMIT);
+    assert_eq!(trace.dropped, 2);
+    let json = trace.json();
+    assert!(json.contains(r#""clock":"glib_monotonic_us","dropped":2"#));
+    assert!(json.contains(r#""event":"input","revision":6,"admitted_us":100"#));
+    assert!(json.contains(r#""epoch":11,"layout":12,"revision":13,"screen":"alternate","last_admitted_input_revision":6"#));
+    assert!(json.contains(r#""frame_counter":null,"frame_time_us":null,"presented_us":null,"refresh_us":null,"status":"frame_timing_unavailable""#));
 }
