@@ -1,0 +1,41 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-006",
+  "level": "L1",
+  "profile": "Hosted",
+  "execution_id": "JTC-RES-006.anvil.installed486.3ef88d21bfb2",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "486e63490528bfb1833c9bc3941022d50e1fa98f",
+    "frontend_commit": "3ef88d21bfb26db56a4f5bf9b33cbbb17aa998fe",
+    "lock_sha256": "a8fdd8b1f5156055caed641b4bd7c59b42add9d28893bd5ceb76b8053e6cedc2",
+    "harness_sha256": "62cd50d3803d6e0afb1c49ac3226e639d5e6fe881292ac3f1d68f68ed1c88e37",
+    "binary_sha256": "3fc3f4b3cb32c37faa4bcc6bc670157fffa2a66c763fdb7d8d3c46d66b043476"
+  },
+  "environment": {
+    "platform": "Linux x86_64 private X11 software Cairo exact installed package",
+    "build_image": "sha256:d9fb44bfa3d9ea93b3de8656ae8322bb8d007a182fd9a80f1a74ca30b3499768",
+    "runtime_image": "sha256:5a0731099b1511f04f1e49fe18ab38f9181dce52d44b12b57ba9aa8750dbcc92"
+  },
+  "configuration": {
+    "scope": "Exact optimized installed Anvil SGR8 pixels/clipboard plus17 default GTK controls and deterministic private package lifecycle.",
+    "limits": "No installed preparation-latency or wholeP05 release acceptance. Dedicated PTY shell/full-grid terminal_mode=vte; default compiled shared-terminal feature."
+  },
+  "inputs": {
+    "native_controls": 17,
+    "rgb_pixels_compared": 5670,
+    "hidden_copy": "BEGIN SECRET END",
+    "installed_lifecycle_steps": 3
+  },
+  "command": "Archived build_anvil.sh, package_accept.py and harness/run.py; actual private Xvfb/DBus installed native run.",
+  "expected": "Concealed glyphs match independent ordinary-space reference while visible neighbors/paper remain exact; ordinary clipboard retains hidden text; all17 native controls unchanged.",
+  "actual": "Optimized locked build and package gates passed. Exact5670 RGB pixels match; hidden text copied exactly with zeroPTY bytes;17/17 default controls pass. Original Shift-anchor fixture errors retained and corrected without changing product or expectations.",
+  "artifacts": [
+    {
+      "path": "evidence/anvil-486e-optimized-installed-conceal-controls-2026-12-02.tar.gz",
+      "sha256": "2c40b0a724ba4b9b013a85c9f0c164ef7d474864e4a5356a76dbcf4effcd700f"
+    }
+  ]
+}

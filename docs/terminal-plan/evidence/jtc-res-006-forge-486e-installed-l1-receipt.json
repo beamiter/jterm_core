@@ -1,0 +1,41 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-006",
+  "level": "L1",
+  "profile": "Hosted",
+  "execution_id": "JTC-RES-006.forge.installed486.8bd38f9528b5",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "486e63490528bfb1833c9bc3941022d50e1fa98f",
+    "frontend_commit": "8bd38f9528b5343ce137f0d713c679ecb66c5be0",
+    "lock_sha256": "f04cc5215618c80486b92d457592b3034be3de0e44ebd08c5569bd41609f3dc1",
+    "harness_sha256": "b6bb3fdba0d4ff8afcb4dcc9b8fab1fea26ddd88c4fd3e67f4464e67e7f7457a",
+    "binary_sha256": "e78958251ffc1fe794c8090d55f125ed15bfd4d713d1b8fa2aa91f55fc065512"
+  },
+  "environment": {
+    "platform": "Linux x86_64 private X11 software Cairo exact installed package",
+    "build_image": "sha256:d9fb44bfa3d9ea93b3de8656ae8322bb8d007a182fd9a80f1a74ca30b3499768",
+    "runtime_image": "sha256:5a0731099b1511f04f1e49fe18ab38f9181dce52d44b12b57ba9aa8750dbcc92"
+  },
+  "configuration": {
+    "scope": "Exact optimized installed Forge SGR8 pixels/clipboard plus17 default GTK controls and deterministic private package lifecycle.",
+    "limits": "No installed preparation-latency or wholeP05 release acceptance. Dedicated PTY shell/full-grid terminal_mode=vte; default compiled shared-terminal feature."
+  },
+  "inputs": {
+    "native_controls": 17,
+    "rgb_pixels_compared": 5670,
+    "hidden_copy": "BEGIN SECRET END",
+    "installed_lifecycle_steps": 3
+  },
+  "command": "Archived build_forge.sh, package_accept.py and harness/run.py; actual private Xvfb/DBus installed native run.",
+  "expected": "Concealed glyphs match independent ordinary-space reference while visible neighbors/paper remain exact; ordinary clipboard retains hidden text; all17 native controls unchanged.",
+  "actual": "Optimized locked build and package gates passed. Exact5670 RGB pixels match; hidden text copied exactly with zeroPTY bytes;17/17 default controls pass. Original accessibility-origin fixture discrepancy retained; corrected from prior independent painted-origin oracle without product change or response-derived expectations.",
+  "artifacts": [
+    {
+      "path": "evidence/forge-486e-optimized-installed-conceal-controls-2026-12-02.tar.gz",
+      "sha256": "f91bc86137ee51d4ea03c6c8b7db41721076a2f102a81449bf27a5286f878466"
+    }
+  ]
+}

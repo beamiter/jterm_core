@@ -9,7 +9,7 @@ python3 scripts/terminal-plan-catalog.py --format markdown
 
 Python 3.11 or later is required. Supply the directory containing the six sibling Git checkouts to verify source anchors and production dependency identities. The two inputs are [capabilities.json](capabilities.json) and the [30 Appendix A cases](acceptance-cases.json). The [December 1 execution record](execution-2026-12-01.md) links the component trials. The [provider-sync family validation record](family-provider-sync-validation-2026-12-01.md) identifies the five-product cut. The later [GTK reader handoff cut](family-gtk-reader-handoff-2026-12-01.md) records the released Anvil and Forge revisions, packages and native checks. The [30-case completion audit](case-progress-2026-12-01.json) records each case's observed execution and open evidence. The source inventory contains engine implementation state and frontend enablement. Native and package acceptance are tracked separately. The [November 26 family release](../architecture/family-release-2026-11-26.json) retains its own source and receipt identities.
 
-The [current unified candidate record](family-unified-validation-2026-12-01.md) names the latest local source freeze, exact product results and open promotion gates.
+The [unified candidate record](family-unified-validation-2026-12-01.md) tracks prior product results. The [December 2 shared-core candidate](family-58843a0-validation-2026-12-02.md) names the latest local source freeze, exact product results and open promotion gates.
 
 ## Production ownership
 
