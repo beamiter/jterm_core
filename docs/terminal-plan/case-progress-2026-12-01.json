@@ -172,12 +172,13 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Engine wide grapheme and reversible continuation tests. Exact Ember a7323c24 passed six opt-in native scenarios each on Glow and WGPU covering VS16 growth at the final column and bottom margin, preserving old cell text and retained history. Optional Ember 22890b99 contracted VS15 to one cell in all six CPR and geometry scenarios per renderer and copied the combined range accurately in all six. A same-cell native clipboard gesture yielded no selection in either Glow or WGPU. Exact optional Ember 1644e1c9 matched six more CPR, two-cell, displaced-neighbor and clipboard vectors on each renderer for no-wrap blank-left growth and an adjacent single-width cell. Shared core 9bcd1c41 adds an explicit Frost in-row width-growth entry point. Exact Rust 1.86 tests preserved original UTF-8, CPR, the blank tail guard and Frost idle/echo effects across whole, scalar and bytewise input. Occupied, edge and contraction cases retain typed placement outcomes.",
-      "remaining": "Complete native single-cell selection of contracted graphemes and variable-width continuation across other no-wrap geometries, alternate-screen, and other product paths.",
+      "observed": "Engine wide grapheme and reversible continuation tests. Exact Ember a7323c24 passed six opt-in native scenarios each on Glow and WGPU covering VS16 growth at the final column and bottom margin, preserving old cell text and retained history. Optional Ember 22890b99 contracted VS15 to one cell in all six CPR and geometry scenarios per renderer and copied the combined range accurately in all six. A same-cell native clipboard gesture yielded no selection in either Glow or WGPU. Exact optional Ember 1644e1c9 matched six more CPR, two-cell, displaced-neighbor and clipboard vectors on each renderer for no-wrap blank-left growth and an adjacent single-width cell. Shared core 9bcd1c41 adds an explicit Frost in-row width-growth entry point. Exact Rust 1.86 tests preserved original UTF-8, CPR, the blank tail guard and Frost idle/echo effects across whole, scalar and bytewise input. Occupied, edge and contraction cases retain typed placement outcomes. Published Frost 065890b5 exposes the in-row growth profile explicitly. In real X11 selection, its feature-enabled executable preserved original text, CPR and placement in all nine growth trials. Valid airplane and copyright emoji presentation sequences retained their original selector bytes. Uncertified joiners and presentation selectors preserved the clipboard and showed a refusal. The stable profile passed its own nine live controls in the same executable. The no-feature build matched all nine legacy scalar observations even when the new profile was requested. Both candidate packages reproduced independently and passed install and rollback.",
+      "remaining": "Complete native contraction and geometry coverage for the remaining edge, occupied-cell and alternate-screen cases and finish the other product paths.",
       "receipts": [
         "evidence/jtc-uni-003-ember-glow-margin-opt-in-l2-receipt.json",
         "evidence/jtc-uni-003-ember-wgpu-margin-opt-in-l2-receipt.json",
-        "evidence/uni003-frost-in-row-growth-engine-2026-12-01.tar.gz"
+        "evidence/uni003-frost-in-row-growth-engine-2026-12-01.tar.gz",
+        "evidence/uni003-frost-in-row-growth-native-release-2026-12-02.tar.gz"
       ]
     },
     {
@@ -333,8 +334,12 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "GTK Wayland pointer selection/copy and Aether drag recovery over Channel and polling.",
-      "remaining": "Complete reporting, modifiers, wide-cell hit tests and stale geometry cases across consumers."
+      "observed": "GTK Wayland pointer selection/copy and Aether drag recovery over Channel and polling. Published shared core f9594dbe inverts the native GTK affine transform in double precision. The GTK view passed 57 serial non-display component tests, covering integer pixel boundaries, true fractional positions, scaled clipping, shear and rotation. A separately built Anvil 752114af on shared core d918dcbe used the same view source and passed 17 installed native pointer controls each with and without the observer. The exact absolute SGR Y coordinate corrected from 22 to 23 both before and after resizing. The negative and correction bytes are retained.",
+      "remaining": "Finish exact Forge and current GTK product release repins, additional non-GTK modifiers, wide-cell hit tests, and stale geometry cases.",
+      "receipts": [
+        "evidence/in004-gtk-native-affine-pointer-components-2026-12-02.log.gz",
+        "evidence/jtc-in-004-anvil-affine-f64-native-correction-l2-receipt.json"
+      ]
     },
     {
       "case_id": "JTC-IN-005",
@@ -512,14 +517,16 @@
         "L3"
       ],
       "completion": "open",
-      "observed": "Ordinary OpenSSH loopback verified exact PTY bytes and terminfo. The packaged Aether helper kept the same shell, answered a detached query, recovered the snapshot, fenced stale attachments and reaped its PTY over a real non-loopback sshd in separate Docker network namespaces. The current packaged Aether desktop also passed actual X11 WebKit SSH lifecycle over separate namespaces, including native clipboard, exact post-recovery keyboard bytes, attachment and application restart, read-only exit output and child reaping. Released Anvil 17a9b325 and Forge 6922c128 each passed seven native ordinary OpenSSH wire controls over separate client and server network namespaces. A real foreground PTY received exact CPR, physical modifiers and one bracketed Chinese clipboard payload. After the first peer exited, a new remote owner received its own replies and keys. An independent abrupt client termination while the remote alternate screen was active repeated the wire isolation. Both new peers reported that the local terminal still owned an alternate screen. Released Ember 42457357 and Frost 33b58ea1 each repeated the seven ordinary OpenSSH comparisons through real native X11 clients and independent Docker network namespaces. Both abrupt alternate-screen reconnects gave the new owner its first query reply and its own key, and the old wire stopped before the new input. The local mode query reported alternate on both paths. Native Anvil and Forge each launched actual Vim 9.2 over ordinary non-loopback OpenSSH after an explicit primary-screen test reset. Both remote editors painted and saved the exact native UTF-8 clipboard text and the original file suffix. The same host supplied the separate namespaces. Anvil and Forge followed the remote Vim9 save with actual remote tmux 3.2a. Each nested tmux PTY received one native bracketed record, device reply and physical keys. A second real OpenSSH client attached the same original nested process and delivered the next key without changing ownership.",
-      "remaining": "Complete the remaining remote Chinese IME and product variants and verify against an independent physical remote host.",
+      "observed": "Ordinary OpenSSH loopback verified exact PTY bytes and terminfo. The packaged Aether helper kept the same shell, answered a detached query, recovered the snapshot, fenced stale attachments and reaped its PTY over a real non-loopback sshd in separate Docker network namespaces. The current packaged Aether desktop also passed actual X11 WebKit SSH lifecycle over separate namespaces, including native clipboard, exact post-recovery keyboard bytes, attachment and application restart, read-only exit output and child reaping. Released Anvil 17a9b325 and Forge 6922c128 each passed seven native ordinary OpenSSH wire controls over separate client and server network namespaces. A real foreground PTY received exact CPR, physical modifiers and one bracketed Chinese clipboard payload. After the first peer exited, a new remote owner received its own replies and keys. An independent abrupt client termination while the remote alternate screen was active repeated the wire isolation. Both new peers reported that the local terminal still owned an alternate screen. Released Ember 42457357 and Frost 33b58ea1 each repeated the seven ordinary OpenSSH comparisons through real native X11 clients and independent Docker network namespaces. Both abrupt alternate-screen reconnects gave the new owner its first query reply and its own key, and the old wire stopped before the new input. The local mode query reported alternate on both paths. Native Anvil and Forge each launched actual Vim 9.2 over ordinary non-loopback OpenSSH after an explicit primary-screen test reset. Both remote editors painted and saved the exact native UTF-8 clipboard text and the original file suffix. The same host supplied the separate namespaces. Anvil and Forge followed the remote Vim9 save with actual remote tmux 3.2a. Each nested tmux PTY received one native bracketed record, device reply and physical keys. A second real OpenSSH client attached the same original nested process and delivered the next key without changing ownership. Released Anvil 17a9b325, Forge 6922c128, Ember 42457357 and Frost 0ad27dfe each passed six native Fcitx5 checks on a real foreground PTY over ordinary OpenSSH. Preedit and Escape cancellation each produced zero remote bytes. The candidate key produced one exact UTF-8 commit, and physical English and control keys matched the independent wire oracle. Each client and server used distinct network namespaces on the same physical host.",
+      "remaining": "Finish the Aether native ordinary OpenSSH IME variant and verify against an independent physical remote host.",
       "receipts": [
         "evidence/aether-ssh-network-namespaces-receipt.json",
         "evidence/e2e003-gtk-native-ordinary-ssh-namespaces-2026-12-01.tar.gz",
         "evidence/e2e003-ember-frost-ordinary-ssh-namespaces-2026-12-01.tar.gz",
         "evidence/e2e003-gtk-remote-native-vim9-receipts-2026-12-01.tar.gz",
-        "evidence/e2e003-gtk-remote-native-tmux-reattach-2026-12-02.tar.gz"
+        "evidence/e2e003-gtk-remote-native-tmux-reattach-2026-12-02.tar.gz",
+        "evidence/e2e003-gtk-fcitx5-ordinary-ssh-2026-12-02.tar.gz",
+        "evidence/e2e003-winit-fcitx5-ordinary-ssh-2026-12-02.tar.gz"
       ]
     }
   ],
