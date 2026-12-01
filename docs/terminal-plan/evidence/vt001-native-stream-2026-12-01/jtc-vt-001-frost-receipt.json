@@ -1,0 +1,43 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-VT-001",
+  "execution_id": "JTC-VT-001.frost.L0.f95495fe",
+  "level": "L0",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "b7154e35ee5b35ee79d29e214ce9cc7e7d67617a",
+    "frontend": "frost",
+    "frontend_commit": "f95495fed5a0aa9dfbecc9c04483f9f6ee200967",
+    "lock_sha256": "c884cb772ff61c3c1b92425d12a7793c603d8584bf2b9f5e7920472f657bbf61",
+    "binary_sha256": "51ffefa324b04527dee7246000a3533354788f382b513c81f06962b98a6252f5",
+    "harness_sha256": "93641c76fc27e678a11c011e78bc10973b9799b3a3729ef315382643fdcc644f"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "cpuset": "24–29",
+    "toolchain": "rustc 1.97.1 (8bab26f4f 2026-07-14)"
+  },
+  "configuration": {
+    "verification_scope": "L0 exact native app TerminalState facade; no GUI/PTY transport claim",
+    "profile_scope": "FrostLegacy native compatibility scalar cells and NFC composition; no hosted extended-grapheme joining width claim. Explicit native-profile-differences.json records mode/tab defaults."
+  },
+  "inputs": {
+    "corpus_bytes": 303,
+    "prescribed_prefix_checkpoints": 15,
+    "semantic_lanes": 15,
+    "seeded_partitions": 100,
+    "seed_algorithm": "xorshift64 shifts13,7,17; state=seed+1; seeds0..99; chunk1..23"
+  },
+  "command": "Run the mixed fixture on the exact product TerminalState using cargo test --locked in the isolated source archive. See the retained command and source identity.",
+  "expected": "pending wrap; NFC e+acute; both scalar emoji components; red-on-blue bold R; Unicode title after cancelled title; exact DSR wire prefix; restored primary screen; nonempty history; opaque APC payload not printed; recovery suffix",
+  "actual": "3,588 prescribed prefix comparisons passed with the same screen, mode, style, grapheme, history and wire outcomes under 304 two-way cuts, bytewise delivery and 100 seeded multi-part deliveries. Handwritten effects passed.",
+  "artifacts": [
+    {
+      "path": "evidence/vt001-native-stream-2026-12-01/frost.tar.gz",
+      "sha256": "768bdec7f5d0221e02b982b9bddbce8cd67695f59c0233c5cca8b1abad5e4179"
+    }
+  ]
+}

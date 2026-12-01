@@ -398,3 +398,26 @@ no extra bytes or exit callback. A second real PTY kept its identity,
 accepted its own token and returned exit 23. Both original process
 directories disappeared. Eight repeated race executions also passed.
 [Runtime and prepared PTY receipts](evidence/exit-tail-close-2026-12-01/)
+
+## Native mixed terminal stream partitions
+
+JTC-VT-001 is complete at L0. The Hosted fixture is joined by exact
+Ember and Frost TerminalState executions. Each native fixture checks 15
+prefix states through whole feeds, 304 two-way splits, one byte per feed
+and 100 deterministic partitions. Each recorded 3,588 comparisons.
+The separate literal oracle checks effects including cursor and wrap,
+colors, grapheme and scalar policy, history, restored screen and replies.
+The sealed Ember witness also preserves the legacy blink expectation
+failure and the narrow expectation update based on the documented
+cursor style. The native scalar, mode and tab defaults are recorded.
+[Native app receipts and drivers](evidence/vt001-native-stream-2026-12-01/)
+
+## Hosted wide-cell editing and copy
+
+Fourteen Hosted vectors verified wide-glyph head, tail and adjacent
+editing with linked CJK, a joined emoji and a combining mark. The tested
+operations cover overwrite, insertion, deletion, rectangle fills and
+left/right scrolling. Shrink and expansion preserve only valid complete
+glyphs and their annotations. The result survived delta reconstruction
+and its archive copy matched exact UTF-8. The native profile matrix remains
+open. [Hosted wide-cell receipt](evidence/uni004-wide-edit-2026-12-01/)

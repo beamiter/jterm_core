@@ -10,11 +10,12 @@
       "levels": [
         "L0"
       ],
-      "completion": "open",
-      "observed": "Hosted mixed stream with primary and alternate checkpoints, styles, grapheme, mode, history and whole/split/seeded reply checks passed at b7154e35.",
-      "remaining": "Complete corresponding mixed semantic checkpoints for Ember and Frost.",
+      "completion": "complete",
+      "observed": "Hosted mixed semantic checks and both exact native TerminalState mixed streams passed at L0. Native fixtures cover 15 prescribed prefix checkpoints, 304 two-way cuts, bytewise input, 100 seeded partitions and independent effects. Legacy scalar/NFC and default mode/tab policies are explicitly recorded.",
       "receipts": [
-        "evidence/appendix-a-l0-2026-12-01/jtc-vt-001-hosted-receipt.json"
+        "evidence/appendix-a-l0-2026-12-01/jtc-vt-001-hosted-receipt.json",
+        "evidence/vt001-native-stream-2026-12-01/jtc-vt-001-ember-receipt.json",
+        "evidence/vt001-native-stream-2026-12-01/jtc-vt-001-frost-receipt.json"
       ]
     },
     {
@@ -136,8 +137,11 @@
         "L0"
       ],
       "completion": "open",
-      "observed": "Engine wide-cell edits and row provenance regressions.",
-      "remaining": "Record the full independent wide-edit matrix with style/link removal assertions."
+      "observed": "Hosted literal head/tail/neighbor overwrite, insertion, deletion and rectangle vectors passed. Shifts and resize kept surviving emoji clusters, color, links and underline annotations, while removed cells lost their metadata. Validated frame deltas and archived copy matched exact bytes.",
+      "remaining": "Repeat the independent edit and copy matrix under Ember and FrostLegacy native profile semantics.",
+      "receipts": [
+        "evidence/uni004-wide-edit-2026-12-01/jtc-uni-004-hosted-l0-receipt.json"
+      ]
     },
     {
       "case_id": "JTC-HIST-001",

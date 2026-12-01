@@ -1,0 +1,36 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-UNI-004",
+  "execution_id": "JTC-UNI-004.Hosted.L0.c4a2f394",
+  "level": "L0",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "c4a2f394f561f99922a8e3709294ea6f76261ca2",
+    "lock_sha256": "a5e2bb3609e75ff05b4145c5b127b4ca38a99e5cd46cc165340804a6a3e372ec",
+    "binary_sha256": "e501f6352698f349edbe53c48fbd303d70fc53949e4ff4e235db311b37ce55d1",
+    "harness_sha256": "b5f4063d76f0bbf4f1aadc7b626f2d2bfe28a88e7a3658fe78f1e52433f4a3cb"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "toolchain": "rustc 1.86.0 (05f9846f8 2025-03-31)"
+  },
+  "configuration": {
+    "verification_scope": "Hosted production engine initial 3x12, 3x4 clipping, hyperlink and underline colors enabled."
+  },
+  "inputs": {
+    "fixture": "crates/jterm_engine/tests/appendix_a_wide_edit.rs",
+    "stimuli": "CJK head and tail, ZWJ emoji, combining mark and plain neighboring characters with an underline, color and hyperlink."
+  },
+  "command": "taskset -c 16-17 cargo +1.86.0 test --locked --test appendix_a_wide_edit -- --nocapture",
+  "expected": "Wide pairs, hyperlink and style survive exact moves only. Displaced annotations disappear, delta validation is exact and archived copy emits graphemes once.",
+  "actual": "Both tests passed. Fourteen edit vectors at every single partition plus shrink and expansion verified exact physical cells, resource annotations, validated deltas, unaffected rows and copied bytes.",
+  "artifacts": [
+    {
+      "path": "evidence/uni004-wide-edit-2026-12-01/hosted-wire-and-copy.log.gz",
+      "sha256": "b47290021da265bd4f44aa7e60ff41146e2fb0ed46cbee73571b512851df0777"
+    }
+  ]
+}
