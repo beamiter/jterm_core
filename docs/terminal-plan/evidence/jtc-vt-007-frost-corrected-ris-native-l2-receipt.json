@@ -1,0 +1,41 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-VT-007",
+  "execution_id": "JTC-VT-007.FrostLegacy.X11.RIS-corrected.4adb5bba",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "b7154e35ee5b35ee79d29e214ce9cc7e7d67617a",
+    "frontend": "frost",
+    "frontend_commit": "4adb5bbac1855ae3c2e85524f637fa07fd37a36a",
+    "lock_sha256": "c884cb772ff61c3c1b92425d12a7793c603d8584bf2b9f5e7920472f657bbf61",
+    "binary_sha256": "69935360f2f7ee4d701aa2ee8e3de93704a4c69598c1db1ed64b030cdfb304c3",
+    "harness_sha256": "97b0f41fefd17f54c745d6cf07c281d958205539a684c43d220b433bde0c9773"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private Xvfb native X11",
+    "renderer": "Iced GL, software llvmpipe",
+    "font": "isolated app default with exact viewport geometry",
+    "scale": "1"
+  },
+  "configuration": {
+    "verification_scope": "Actual native committed RGB regions and real PTY DSR. Ordinary Frost final-session close and process reaping."
+  },
+  "inputs": {
+    "previous_negative_revision": "f95495fed5a0aa9dfbecc9c04483f9f6ee200967",
+    "fixture": "native synchronization producer and actual resize"
+  },
+  "command": "Run the archived exact-release launcher and native X11 GL fixture on CPUs24–29.",
+  "expected": "RIS removes the old synchronization hold and visibly presents post-reset C before the previous one-second watchdog. Late end retains C. First-begin watchdog and real DSR still work.",
+  "actual": "All native phases passed. The first observed C was 40.009 ms after RIS and 55.249 ms after begin. The repeated-begin watchdog published at 1.041 s. The real terminal closed cleanly and reaped its exact child.",
+  "artifacts": [
+    {
+      "path": "evidence/frost-ris-sync-native-2026-12-01.tar.gz",
+      "sha256": "a8acd2899023bfd5f7d3fef9dac4bb6892b0465e75eff06cf3fba5b22145e35b"
+    }
+  ]
+}

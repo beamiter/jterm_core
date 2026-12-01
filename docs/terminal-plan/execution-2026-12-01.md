@@ -527,3 +527,12 @@ watchdog oracles passed. Production build, native replay and package
 validation follow this candidate independently.
 
 [Candidate and previous-version evidence](evidence/frost-ris-candidate-2026-12-01/)
+
+## Published Frost RIS correction
+
+Frost 4adb5bba published the current C frame 40.009 ms after RIS,
+clearly before the previous watchdog. It also passed the repeated-begin
+one-second timing policy, exact PTY replies, resize, late end and clean
+close. The exact workbench and package transition passed and the new
+master is recorded in the current family manifest.
+[Release record](family-frost-ris-validation-2026-12-01.md) [Current native receipt](evidence/jtc-vt-007-frost-corrected-ris-native-l2-receipt.json)
