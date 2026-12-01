@@ -1748,3 +1748,40 @@ marker, and the real clipboard received exactly that marker. The
 current exact Frost build also passed the actual native Vim9 buffer
 smoke, including edit, save, undo and normal exit.
 [Aether Vim and native history receipt](evidence/jtc-e2e-001-aether-native-vim-save-native-l2-receipt.json)
+
+## Explicit native PTY paste stops
+
+The Linux runtime test at `b06519d3` used the production actor writer
+and a real raw PTY. Seven independent stops covered no opener,
+clear-line only, an incomplete opener, a cut inside a UTF-8
+scalar, an incomplete closer, the closed frame before optional
+submit, and a blocked closing repair. The actor sent only the
+missing framing at the repair boundaries. The blocked cut retained
+the existing prefix and reported an incomplete closer. A reply
+entered its reserved queue slot while the paste was pending, and
+the later key was refused when the host stopped input.
+
+The exact Rust 1.89 suite passed 116 tests. The raw PTY cut results
+and the five-product native paste sessions close JTC-IN-005.
+[Kernel PTY wire captures and exact test identity](evidence/jtc-in-005-real-pty-host-stop-l1-receipt.json)
+
+## Shared GTK image transactions and ownership
+
+Exact Anvil and Forge each passed 23 visible shared alternate-screen
+graphics and PTY controls. Both kept the admitted image through
+invalid replacement, CAN cancellation and synchronized output.
+An independent held timing control showed the old image at about
+113 ms after the batch began. The explicit end exposed the new image
+by 134 ms after the start, within the 250 ms watchdog window. Ordinary multipart completion
+and late continuation after cancellation were verified separately.
+[Mapped GTK X11 pixels and literal Kitty replies](evidence/gtk-native-shared-graphics-res003-2026-12-01.tar.gz)
+
+The independent Hosted runtime ownership test validated decoded A
+through same-ID replacement and pressure eviction. An old frame
+and then a remaining shared raster reference maintained the charge.
+After the last reference released, a refused image operation became
+admissible. A fresh native GTK backing test separately observed
+its leased backing allocation through clearing and offscreen
+retirement until the final painted slice dropped. Aether's encoded
+Channel bytes are a separate copy domain.
+[Typed shared runtime and native GTK backing proof](evidence/hosted-retained-image-ownership-2026-12-01.tar.gz)

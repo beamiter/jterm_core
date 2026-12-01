@@ -1,0 +1,45 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-005",
+  "level": "L1",
+  "profile": "Hosted",
+  "execution_id": "JTC-IN-005.linux.raw-pty-host-stop.b06519d3",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "b06519d373b8ff028b424c936a8acad427b4e283",
+    "lock_sha256": "a90c4c7d19cbe703978d15c7b42c8b69b4f4fca801e8c82b361ead7dd6716117",
+    "harness_sha256": "1f64d4d4434dfb5215f5992f9770d83b98df9bdbca7cbc2ffc0411cd2eb73793",
+    "binary_sha256": "b675d199e195b6df65a5cf72bbe651531d871d1d5f3313f34ecd5660784734c0"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "compiler": "rustc 1.89.0 (29483883e 2025-08-04)"
+  },
+  "configuration": {
+    "scope": "Exact production actor writer and bounded host-stop fence under an actual Linux raw PTY. A test transport limits the actual kernel writes at deterministic offsets."
+  },
+  "inputs": {
+    "cases": 7,
+    "cuts": [
+      0,
+      1,
+      4,
+      9,
+      15,
+      18
+    ],
+    "second_arm": "cut 9 repair blocked",
+    "reserved_reply_bytes": 4
+  },
+  "command": "Run the locked runtime library suite with Rust 1.89, features session-actor and session-actor-test-hooks, and --nocapture.",
+  "expected": "A started bracketed record completes only its framing after host stop when possible. A blocked repair reports incomplete. A reserved reply admits while the first record is in flight, and later q is refused.",
+  "actual": "Every raw PTY capture matched the explicit bytes. The subrecord cuts covered nothing started, clear-line prefix, partial opener, a split UTF-8 scalar, partial closer and a complete frame before submit. The blocked repair left the existing bytes intact and emitted incomplete. The queued reply and later q did not splice into any cut.",
+  "artifacts": [
+    {
+      "path": "evidence/in005-real-pty-host-stop-framing-2026-12-01.tar.gz",
+      "sha256": "5af1c30a2b6575f5fffe7edfb0e81a89f50b946ede78d1ce426510e33c1b3973"
+    }
+  ]
+}
