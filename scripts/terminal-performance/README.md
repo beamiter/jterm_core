@@ -383,7 +383,9 @@ live while a report says `running`. Every raw sample flushes to its trial CSV.
 `acceptance_run=false`.
 
 Each normal round requests 1, 4, 16 and 64 simultaneous real `pty_session::Session`
-instances. The pinned runtime has 32 cleanup leases. The 64-request case verifies
+instances at 120×40 with a fixed 1,000-row history preference. The existing byte
+ceilings remain active, and the row preference can bound retention earlier.
+The pinned runtime has 32 cleanup leases. The 64-request case verifies
 32 created sessions and 32 explicit capacity refusals. Each case observes idle
 and continuous public ASCII/Unicode output with old decoded frames retained.
 The same source-identified executable runs as each PTY child. A raw-input control
@@ -415,3 +417,34 @@ retention can keep RSS above the initial value while ownership ledgers release.
 The live runtime process has no window or renderer. Foreground/background window
 policies, minimized behavior, shape and paint counts, glyph cache resources and
 display presentation require frontend evidence.
+
+## Matched native GTK trials
+
+`gtk-native-experiments.py` opens the real Anvil or Forge executable from each
+successful production-build receipt. It verifies the binary digest and native
+window owner, puts the witness in a 120×40 PTY and runs inside a private X11
+display. Use a Docker runtime that provides Xvfb, GTK, xdotool and ImageMagick,
+plus a Python virtual environment with Pillow. The Python installation backing
+that environment must be visible in the container at the same path.
+
+```sh
+python3 scripts/terminal-performance/gtk-native-experiments.py matrix \
+  --app forge --probe dsr --rounds 10 --samples 1000 \
+  --baseline /path/to/baseline/receipt.json --candidate /path/to/candidate/receipt.json \
+  --venv /path/to/observer-venv --python-root /path/to/observer-python \
+  --image GTK_TEST_RUNTIME --output /tmp/forge-dsr-comparison
+```
+
+For software input-to-pixel trials use `--probe pixel`. For the two-pane
+witness use `--probe flood --workloads ascii sgr unicode --rate 1048576
+--seconds 15`. Adjust rate and duration to the experiment. The foreground
+witness receives input in one pane while the second pane writes public output.
+The driver confirms both PTYs belong to the same native GUI process and
+calibrates the foreground geometry before taking samples.
+
+Each matrix records the build receipts, exact container identity, trial order,
+native window coordinates, raw sample files and the observed failure. Restart
+with the same inputs to keep successful trials and append a separate attempt
+for each failed cell. Use `--round-offset` with a fresh output directory to
+continue the alternating order across separate series. DSR measures the
+PTY response. Pixel and flood probes observe software X11 readback.
