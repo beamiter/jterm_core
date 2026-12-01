@@ -4,12 +4,13 @@ The release candidate uses core `5e8ccc642516810c90622a7f793af10a5d0a3537`.
 This includes the tested GTK palette reuse change and the upstream Eva workspace
 merge. The five product candidates descend from their respective upstream Eva
 merges. The candidate diffs update exact dependency pins and packaging metadata.
+Anvil also repairs a deferred task callback observed during native shutdown.
 [Seven locked production graphs](family-candidate-palette-eva-2026-12-01.json)
 
 | Product | Upstream merge parent | GitHub candidate |
 | --- | --- | --- |
 | Aether | `823a7c4` | `3a6c37ef5edd459c4aa97ee4d6500535d8142b6d` |
-| Anvil | `ce35d87` | `b1bfb803c822c4f0d47307d9a7f768bafb20cd19` |
+| Anvil | `ce35d87` | `8de347ec6692e4b022f64a8aff2ddcf78cbe5c03` |
 | Ember | `cd32689` | `ea8e908888a32cca02cb30e8d52c4c60cae8b9e6` |
 | Forge | `08cf4aa` | `17622daa4f52b97d03ff71f0a31c346e3c63da06` |
 | Frost | `d88471c` | `d2f8edeef914eec0995666ffe4a0020daa093cb8` |
@@ -27,6 +28,14 @@ Eva source. The baseline uses the preceding production core `12644b1b`. The
 candidate uses `5e8ccc6`. The warmed comparison uses ten processes per arm and
 product. Exact native product and package gates are in progress.
 [Last verified five-product package release](family-gtk-accessibility-validation-2026-12-01.md)
+
+The upstream Anvil baseline completed fourteen palette observations, then
+aborted when a deferred `AgentTasksTick` used a closed Relm4 input channel.
+The candidate switches that callback to the fallible input sender. The
+matched Anvil baseline `9a2c68d` carries the same callback change and keeps
+the preceding core pin. The affected Anvil comparison starts again with
+those exact binaries. Forge retains its independently completed samples.
+[Original native shutdown failure](evidence/anvil-deferred-task-close-panic-2026-12-01.tar.gz)
 
 ## Verified first product stage
 

@@ -1,0 +1,37 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-005",
+  "execution_id": "JTC-RES-005.anvil.active-task-timer-close.ce35d87",
+  "level": "L1",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "failed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "12644b1b42986a00c6ec238ba8e951278b409da1",
+    "frontend": "anvil",
+    "frontend_commit": "ce35d8737e76b426e8338b0f4f1082ffa9978e81",
+    "binary_sha256": "9e8c93cbec748e2481252401e16ffe8320b2618ee785a056f920ef6703270bb8",
+    "lock_sha256": "6df73f64de67141b5b0b996ccf66356e86db3462acca128ba7fbc1b735a4546e",
+    "harness_sha256": "822dfdc188933cd5272d96150e0a7dc1a4253708eb1246760083c7866fb88718"
+  },
+  "environment": {
+    "platform": "Linux x86_64 real startup and private X11 GTK"
+  },
+  "configuration": {
+    "scope": "Exact current upstream Anvil baseline, bounded real local PTY in a private Xvfb display."
+  },
+  "inputs": {
+    "fixture": "Seven public terminal corpora and literal OSC4 changes; controlled process teardown."
+  },
+  "command": "Run the archived matched production palette baseline arm through its complete native window shutdown.",
+  "expected": "After all PTY observations, clean window closure retires input callbacks and task timers without a process panic.",
+  "actual": "Fourteen palette observations completed. The Anvil task timer sent AgentTasksTick after the Relm4 component runtime closed, then the process aborted. The fixture recorded a terminal exit and retained the raw trace.",
+  "reason": "The one-shot GLib task timer can retain a sender past window shutdown. The high-level component send panics when the receiver has already closed.",
+  "artifacts": [
+    {
+      "path": "evidence/anvil-deferred-task-close-panic-2026-12-01.tar.gz",
+      "sha256": "6151f48726706c75322493e0500e120b782acf2cb6eeea94b83ae582559e77db"
+    }
+  ]
+}

@@ -343,14 +343,16 @@
       "levels": [
         "L1"
       ],
-      "completion": "complete",
-      "observed": "Exact release-core real PTY tests distinguish execution and adoption failures from child status, retain ordered bounded tails, escalate a TERM-resistant job, and verify wait ownership and close races with a live peer. Exact all-five native products independently verified their teardown routes. Anvil and Forge closed and reaped; Ember preserved active and hidden exit effects on X11 and Wayland; Frost committed its last write before clean close; Aether retained final output locally and as read-only recovery over OpenSSH.",
+      "completion": "open",
+      "observed": "Exact release-core real PTY tests distinguish execution and adoption failures from child status, retain ordered bounded tails, escalate a TERM-resistant job, and verify wait ownership and close races with a live peer. Exact all-five native products independently verified their teardown routes. Anvil and Forge closed and reaped; Ember preserved active and hidden exit effects on X11 and Wayland; Frost committed its last write before clean close; Aether retained final output locally and as read-only recovery over OpenSSH. A newer exact Anvil upstream baseline exposed a deferred AgentTasksTick panic after native window close; the prior release-core PTY and all previous native receipts remain archived.",
       "receipts": [
         "evidence/exit-tail-close-2026-12-01/jtc-res-005-runtime-l1-receipt.json",
         "evidence/exit-tail-close-2026-12-01/jtc-res-005-gtk-l1-receipt.json",
         "evidence/jtc-res-005-runtime-12644b1b-l1-receipt.json",
-        "evidence/jtc-res-005-gtk-12644b1b-l1-receipt.json"
-      ]
+        "evidence/jtc-res-005-gtk-12644b1b-l1-receipt.json",
+        "evidence/jtc-res-005-anvil-task-timer-close-failure-l1-receipt.json"
+      ],
+      "remaining": "Release and independently verify Anvil closure across repeated live task-timer races. Retain the exact upstream failure and the original PTY tail and ownership gates."
     },
     {
       "case_id": "JTC-RES-006",

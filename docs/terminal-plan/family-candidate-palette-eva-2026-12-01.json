@@ -38,7 +38,7 @@
           "jterm_runtime": "5e8ccc642516810c90622a7f793af10a5d0a3537"
         }
       },
-      "commit": "b1bfb803c822c4f0d47307d9a7f768bafb20cd19",
+      "commit": "8de347ec6692e4b022f64a8aff2ddcf78cbe5c03",
       "lock_sha256": {
         "Cargo.lock": "564aec6de2b14e6af1df0e912213b10f198b841cc6a532882671ab58b8c6d723",
         "scripts/link-recovery/Cargo.lock": "8e66f6d1225e764439fd5ba9a13d6a89b45937627bd78ff87ff7332f5aad1cb0"
