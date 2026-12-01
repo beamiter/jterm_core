@@ -433,6 +433,43 @@ The live runtime process has no window or renderer. Foreground/background window
 policies, minimized behavior, shape and paint counts, glyph cache resources and
 display presentation require frontend evidence.
 
+## GTK frontend window resources
+
+`gtk-resource-experiment.py` prepares an independent Anvil/Forge fixture and can
+measure one actual window through idle, mapped output, hidden output and restored
+idle phases. Use a private X11/DBus session, the product's exact executable digest
+and source revisions, and preferably its successful production-build receipt.
+
+```sh
+python3 scripts/terminal-performance/gtk-resource-experiment.py measure \
+  --app anvil --binary /path/to/anvil --binary-sha256 FULL_SHA256 \
+  --source-revision FULL_APP_COMMIT --core-revision FULL_CORE_COMMIT \
+  --build-receipt /path/to/build.json --output /tmp/gtk-resource-profile \
+  --prepare-only
+```
+
+Preparation gives the app child a fresh HOME, an empty working directory, scoped
+XDG directories, an explicit product configuration and GTK settings with
+animations/cursor blink disabled. The operator's environment and home stay unchanged.
+It enables bounded GTK timing and uses a public controlled PTY witness with a
+hidden terminal cursor. Omit `--prepare-only` to execute. Each phase defaults to
+60 seconds after settling. Output continues while the window is hidden. The
+fixture stops output before remapping, verifies a distinct latest-frame color after restoration,
+and requests `WM_DELETE_WINDOW` only after its controlled command has exited.
+A forced close is recorded as failed cleanup.
+
+Raw JSONL retains exact live descendant PID identities, separate per-process
+RSS/PSS, summed scopes, and host thread/FD counts. Observable census churn fails
+the execution. XDamage observations count coalesced dirty notifications for the
+owned X11 window. They do not count frames, measure presentation, or expose font
+cache allocations. Missing extension/timing data stays unavailable. Graceful
+application teardown preserves any emitted `JTERM_GTK_TIMING` summaries.
+
+Six unit checks cover profile isolation, exact build identity, PID/census changes,
+the X11 close packet, complete memory fields and the real controlled PTY witness.
+They launch no frontend measurement workload. Resource acceptance jobs should
+finish first when no disjoint CPU affinity is available.
+
 ## Matched native GTK trials
 
 `gtk-native-experiments.py` opens the real Anvil or Forge executable from each
@@ -471,7 +508,8 @@ identities match, the trial records how many measured foreground keys were
 fully observed inside the active producer interval.
 
 For a calibration against one release, add `--variants candidate --rate 0`.
-The matrix records the controller and active child identities during execution.
+The matrix records the controller and active container identities during execution.
+Use `--cpu-set 0-15` to bind the compositor, app and observer to the same Docker CPU set.
 A trial's timing overlap distinguishes foreground samples observed during the
 producer interval from samples observed after its output ended.
 

@@ -138,6 +138,7 @@ def trial(args):
               'samples_requested': args.samples, 'script_sha256': digest(Path(__file__)),
               'workload': args.workload, 'bytes_per_second': args.rate,
               'duration_seconds': args.seconds, 'font_requested': args.font,
+              'cpu_affinity': sorted(os.sched_getaffinity(0)),
               'scope': 'Xvfb native PTY/parser or software root readback; physical presentation unavailable'}
     environment = os.environ.copy()
     for name, directory in [('HOME', 'home'), ('XDG_CONFIG_HOME', 'config'),
@@ -396,7 +397,7 @@ def matrix_locked(args):
     files = [Path(__file__).name, 'terminal-baseline.py', 'terminal-key-to-pixel.py', 'flood-fixture.py']
     hashes = {name: digest(PERFORMANCE / name) for name in files}
     identity = {'app': args.app, 'probe': args.probe, 'rounds': args.rounds, 'round_offset': args.round_offset, 'samples': args.samples,
-                'workloads': args.workloads, 'variants': args.variants, 'rate': args.rate, 'seconds': args.seconds, 'font': args.font,
+                'workloads': args.workloads, 'variants': args.variants, 'cpu_set': getattr(args, 'cpu_set', None), 'rate': args.rate, 'seconds': args.seconds, 'font': args.font,
                 'image': image, 'builds': builds, 'tools_sha256': hashes,
                 'venv': str(args.venv), 'python_root': str(args.python_root),
                 'observer_python_sha256': digest(args.venv / 'bin/python')}
@@ -433,7 +434,8 @@ def matrix_locked(args):
                 binary = Path(metadata['path'])
                 key = fingerprint([str(args.output), identity, identifier, attempt])
                 container = f'jterm-bench-{key[:32]}'
-                command = ['docker', 'create', '--init', '--name', container,
+                cpu_options = ['--cpuset-cpus', args.cpu_set] if getattr(args, 'cpu_set', None) else []
+                command = ['docker', 'create', *cpu_options, '--init', '--name', container,
                            '--label', f'org.jterm.trial={key}', '--user', f'{os.getuid()}:{os.getgid()}',
                            '-v', str(args.output) + ':' + str(args.output),
                            '-v', str(binary.parent) + ':' + str(binary.parent) + ':ro',
@@ -483,6 +485,7 @@ def main():
     runner.add_argument('--samples', type=int, default=200)
     runner.add_argument('--workloads', nargs='+', choices=['ascii', 'sgr', 'unicode'], default=['ascii', 'sgr', 'unicode'])
     runner.add_argument('--variants', nargs='+', choices=['baseline', 'candidate'], default=['baseline', 'candidate'])
+    runner.add_argument('--cpu-set', help='Docker CPU set for the compositor, application and observer')
     runner.add_argument('--rate', type=int, default=1024 * 1024)
     runner.add_argument('--seconds', type=float, default=15)
     runner.add_argument('--font', default='DejaVu Sans Mono 12')

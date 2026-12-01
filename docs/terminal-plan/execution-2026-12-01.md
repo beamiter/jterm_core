@@ -163,3 +163,14 @@ The standalone 30-minute soak passed separately. Frontend and graphics
 resource coverage remains open.
 
 Archive SHA-256 `be4290995898bfe853a03697f99cfe1fe4f7e23bf1fc2573e541d33b6273e4b9`. [Combined E08 evidence](evidence/runtime-e08-ten-rounds-2026-12-01.tar.gz)
+
+## Anvil window-resource smoke
+
+The prior staged Anvil 90e70e82 build completed mapped idle, mapped output,
+hidden output and restored idle in a private software X11 window. Each
+phase lasted two seconds. The fixture recovered a distinct latest frame,
+recorded live per-PID resources and observed normal application and container
+exit. XDamage observed no notifications in the sampled quiet intervals.
+Per-owner GTK drop timings were unavailable in this smoke.
+
+Archive SHA-256 `ac71cc03591b4f2d79d4c568289257e26f096ff68567f495bced3d18cbf0f064`. [Anvil window smoke observations](evidence/gtk-window-resource-smoke-2026-12-01.tar.gz)

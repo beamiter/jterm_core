@@ -278,8 +278,8 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Ten fully observed E08 runtime rounds and a separate 30-minute soak passed. Recorded scopes cover capacity refusals, borrowed frames, idle wake callbacks and 1,000 create-close cycles.",
-      "remaining": "Complete the requested frontend smoke, renderer resource coverage and cache limits."
+      "observed": "Ten fully observed E08 runtime rounds and a separate 30-minute soak passed. Recorded scopes cover capacity refusals, borrowed frames, idle wake callbacks and 1,000 create-close cycles. A separate short Anvil native-window run covered mapped idle, hidden output, restoration and observed exit.",
+      "remaining": "Finish formal frontend phase durations and graphics/render-cache resource coverage."
     },
     {
       "case_id": "JTC-RES-007",
