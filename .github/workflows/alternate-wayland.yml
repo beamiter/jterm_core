@@ -16,7 +16,7 @@ on:
       - 'crates/jterm_gtk_view/tests/paste_pressure.py'
       - 'crates/jterm_gtk_view/tests/test_keyboard_protocol.py'
       - 'crates/jterm_gtk_view/tests/build-wayland-fixtures.sh'
-      - 'docs/terminal-plan/family-candidate-gtk-accessibility-2026-12-01.json'
+      - 'docs/terminal-plan/family-candidate-palette-eva-2026-12-01.json'
 
 permissions:
   contents: read
@@ -45,7 +45,7 @@ jobs:
           import os
           import re
           from pathlib import Path
-          record = json.loads(Path("docs/terminal-plan/family-candidate-gtk-accessibility-2026-12-01.json").read_text())
+          record = json.loads(Path("docs/terminal-plan/family-candidate-palette-eva-2026-12-01.json").read_text())
           revision = record["repositories"][os.environ["APP"]]["commit"]
           assert re.fullmatch(r"[0-9a-f]{40}", revision), revision
           print(f"revision={revision}")

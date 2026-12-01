@@ -1,0 +1,36 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-005",
+  "execution_id": "JTC-RES-005.anvil.deferred-timer-close.8de347ec",
+  "level": "L1",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "5e8ccc642516810c90622a7f793af10a5d0a3537",
+    "frontend": "anvil",
+    "frontend_commit": "8de347ec6692e4b022f64a8aff2ddcf78cbe5c03",
+    "binary_sha256": "6a81b75e8bb65dff8b63f9d1bdc96d105e233230d7807e9a70fd6cdd6b3785c1",
+    "lock_sha256": "564aec6de2b14e6af1df0e912213b10f198b841cc6a532882671ab58b8c6d723",
+    "harness_sha256": "fced056d187d58a7835af7074047a3229d276d6483ddccc2aeeb8b802b4b8e54"
+  },
+  "environment": {
+    "platform": "Linux x86_64 GTK in private Xvfb processes"
+  },
+  "configuration": {
+    "scope": "Ten fresh production candidate windows with real local PTYs, repeated independently under the same bounded workload as the original task-timer failure."
+  },
+  "inputs": {
+    "fixture": "Seven known palette corpora and actual PTY witness cleanup per process."
+  },
+  "command": "Run the exact corrected baseline and candidate with the archived script. Verify natural window and child completion.",
+  "expected": "Deferred AgentTasksTick delivery never aborts window shutdown after the Relm4 component closes.",
+  "actual": "Ten candidate and ten corrected baseline processes reported exit 0. Every output includes finalized counters and the exact PTY witness. The original close failure remained archived.",
+  "artifacts": [
+    {
+      "path": "evidence/anvil-palette-eva-delivery-2026-12-01.tar.gz",
+      "sha256": "e3d35d15c9a5e98d6bd574c413fe3b8e6b11b4f5ce41ee557b3cead87a8973cb"
+    }
+  ]
+}

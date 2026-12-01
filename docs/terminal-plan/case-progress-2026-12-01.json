@@ -343,16 +343,16 @@
       "levels": [
         "L1"
       ],
-      "completion": "open",
-      "observed": "Exact release-core real PTY tests distinguish execution and adoption failures from child status, retain ordered bounded tails, escalate a TERM-resistant job, and verify wait ownership and close races with a live peer. Exact all-five native products independently verified their teardown routes. Anvil and Forge closed and reaped; Ember preserved active and hidden exit effects on X11 and Wayland; Frost committed its last write before clean close; Aether retained final output locally and as read-only recovery over OpenSSH. A newer exact Anvil upstream baseline exposed a deferred AgentTasksTick panic after native window close; the prior release-core PTY and all previous native receipts remain archived.",
+      "completion": "complete",
+      "observed": "Exact release-core real PTY tests distinguish execution and adoption failures from child status, retain ordered bounded tails, escalate a TERM-resistant job, and verify wait ownership and close races with a live peer. Exact all-five native products independently verified their teardown routes. Anvil and Forge closed and reaped; Ember preserved active and hidden exit effects on X11 and Wayland; Frost committed its last write before clean close; Aether retained final output locally and as read-only recovery over OpenSSH. A newer exact Anvil upstream baseline exposed a deferred AgentTasksTick panic after native window close; the prior release-core PTY and all previous native receipts remain archived. The repaired exact Anvil master passed ten fresh native closures and the separate paired baseline passed ten more with finalized counters and observed PTY witness completion.",
       "receipts": [
         "evidence/exit-tail-close-2026-12-01/jtc-res-005-runtime-l1-receipt.json",
         "evidence/exit-tail-close-2026-12-01/jtc-res-005-gtk-l1-receipt.json",
         "evidence/jtc-res-005-runtime-12644b1b-l1-receipt.json",
         "evidence/jtc-res-005-gtk-12644b1b-l1-receipt.json",
-        "evidence/jtc-res-005-anvil-task-timer-close-failure-l1-receipt.json"
-      ],
-      "remaining": "Release and independently verify Anvil closure across repeated live task-timer races. Retain the exact upstream failure and the original PTY tail and ownership gates."
+        "evidence/jtc-res-005-anvil-task-timer-close-failure-l1-receipt.json",
+        "evidence/jtc-res-005-anvil-task-timer-close-repair-l1-receipt.json"
+      ]
     },
     {
       "case_id": "JTC-RES-006",
@@ -362,8 +362,8 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Ten observed E08 runtime rounds and a 30-minute soak covered capacity refusals, borrowed frames, idle wake callbacks and 1,000 create-close cycles. Exact current Anvil and Forge builds passed four calibrated 60-second native-window phases each, including hidden output, latest-frame recovery and graceful exit. An opt-in Anvil production probe observed individual shape and glyph paint calls with pinned primary and CJK fonts. Ten successful Anvil counter processes also recorded 300 shaping/paint phases, with 297 separately measured memory samples and three explicitly unavailable censuses. The isolated Anvil palette candidate passed ten paired warmed trials and 140 visible palette changes with 48.5–51.1% less observed HarfBuzz shape-thread CPU. The independently controlled GTK conceal reproducer isolated embedded color-glyph painting on both Cairo and NGL while monochrome glyphs respected the same foreground alpha.",
-      "remaining": "Build and verify exact native GTK candidates using the integrated palette path. Exercise changing-output and simultaneous search/paste pressure through all frontends. Complete GTK wake, graphics and retained cache allocation ledgers."
+      "observed": "Ten observed E08 runtime rounds and a 30-minute soak covered capacity refusals, borrowed frames, idle wake callbacks and 1,000 create-close cycles. Exact current Anvil and Forge builds passed four calibrated 60-second native-window phases each, including hidden output, latest-frame recovery and graceful exit. An opt-in Anvil production probe observed individual shape and glyph paint calls with pinned primary and CJK fonts. Ten successful Anvil counter processes also recorded 300 shaping/paint phases, with 297 separately measured memory samples and three explicitly unavailable censuses. The isolated Anvil palette candidate passed ten paired warmed trials and 140 visible palette changes with 48.5–51.1% less observed HarfBuzz shape-thread CPU. The independently controlled GTK conceal reproducer isolated embedded color-glyph painting on both Cairo and NGL while monochrome glyphs respected the same foreground alpha. Current exact Anvil and Forge passed 40 matched native processes and 280 visibly changed palette updates; paired median shape-thread CPU fell 35.69–49.34% and 48.75–51.85% by corpus, respectively.",
+      "remaining": "Exercise changing-output and simultaneous search/paste pressure through all frontends. Complete GTK wake, graphics and retained cache allocation ledgers and the independent color-glyph conceal repair."
     },
     {
       "case_id": "JTC-RES-007",
@@ -412,7 +412,7 @@
   ],
   "follow_up_core": "1637f7761970fce2f066150853e44db6ee2a6629",
   "follow_up_evidence_index": "family-vim-scroll-validation-2026-12-01.md",
-  "latest_core": "12644b1b42986a00c6ec238ba8e951278b409da1",
-  "latest_products": "family-candidate-gtk-accessibility-2026-12-01.json",
-  "latest_evidence_index": "family-gtk-accessibility-validation-2026-12-01.md"
+  "latest_core": "5e8ccc642516810c90622a7f793af10a5d0a3537",
+  "latest_products": "family-candidate-palette-eva-2026-12-01.json",
+  "latest_evidence_index": "family-palette-eva-validation-2026-12-01.md"
 }
