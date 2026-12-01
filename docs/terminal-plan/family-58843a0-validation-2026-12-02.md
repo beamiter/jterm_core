@@ -8,22 +8,46 @@ The exact engine passed 1,197 tests on Rust 1.86. The Linux PTY runtime passed 2
 
 | Product | Candidate | Verification at this revision |
 | --- | --- | --- |
-| Anvil | `18fa8f03` | Locked desktop and helper graphs, host and process bundles, shared source export, Nix source hash and byte-identical Flatpak source regeneration. |
-| Forge | `bd31573b` | Locked desktop and helper graphs, host and process bundles, shared source export, Nix source hash and byte-identical Flatpak source regeneration. |
+| Anvil | `18fa8f03` | Locked desktop and helper graphs, host and process bundles, shared source export, Nix source hash and byte-identical Flatpak source regeneration. Optimized installation, conceal pixels, clipboard and all 17 ordinary native controls passed. |
+| Forge | `bd31573b` | Locked desktop and helper graphs, host and process bundles, shared source export, Nix source hash and byte-identical Flatpak source regeneration. Optimized installation, conceal pixels, clipboard and all 17 ordinary native controls passed. |
 | Ember | `21aba881` | Default and `native-rich-pango` test targets compile with locked dependencies. Ten focused input-owner checks pass, including the first ordinary Enter after typing resumes. The host bundle and shared source export pass. |
 | Frost | `a4b1331e` | Default and `native-grapheme-stable` test targets compile with locked dependencies. All 33 focused checks pass across placement, original-text copy and startup. One check verifies that the released contraction route restores the original styled tail. The 35-file host bundle and shared source export pass. |
 | Aether | `30700ab9` | Locked desktop, bridge and session graphs and all 34 host bundle files pass. This candidate keeps the newer committed workspace base and ports the ordinary IME request-order fix. |
 
 [Native frontend graphs, Flatpak regeneration and component checks](evidence/family-58843a0-native-source-preflight-2026-12-02.tar.gz)
+[Aether exact graph and host bundle preflight](evidence/aether-30700-release-preflight-receipt.json)
 
-Installed-package checks for this exact five-product cut remain release gates.
+Complete installed-package, performance and release checks are still pending for the full five-product cut.
 
-## Installed GTK tests on core `486e634`
+## Installed Frost on core `58843a0`
 
-Private installs of the exact optimized Anvil `3ef88d21` and Forge `8bd38f95` packages passed the mixed-row conceal pixel controls and preserved hidden text when copied through the native clipboard. Package reproduction, upgrade and rollback passed for both. Each product passed all 17 ordinary native pointer and clipboard checks. The initial fixture runs remain archived. Anvil's rerun uses ordinary drag to select the intended range. Forge's rerun uses the independently painted first-cell origin to account for window decorations.
-[Anvil installed receipt](evidence/jtc-res-006-anvil-486e-installed-l1-receipt.json)
-[Forge installed receipt](evidence/jtc-res-006-forge-486e-installed-l1-receipt.json)
+The exact optimized Frost `a4b1331e` package passed six physical wrap scenarios, the runtime-unset legacy control and two contraction journeys on private X11. Native clipboard checks matched the original cluster bytes, and the contraction route restored the styled tail. Two independent twelve-member packages were byte-identical. Private installation, upgrade and rollback kept the configuration and state. The installed package and raw results are archived with their checksums.
+[Frost installed wrap and contraction receipt](evidence/jtc-uni-003-frost-58843a0-installed-combined-l2-receipt.json)
+
+The same installed package passed two ordinary Wayland compositions across a native pane switch at software scales 1 and 1.5. The two foreground PTYs received `你za` and `你qb` respectively. Both preedits stayed out of the PTY. The provided caret rectangle matched the painted marker at scale 1 and was within 0.5 device pixels at 1.5.
+[Frost installed ordinary Wayland receipt](evidence/jtc-in-003-frost-58843a0-normal-wayland-l2-receipt.json)
+
+## Installed GTK tests
+
+On core `58843a0`, exact optimized Anvil `18fa8f03` and Forge `bd31573b` reproduced their packages and passed private installation, upgrade and rollback. Each installed binary matched all 5,670 reference pixels and copied the exact hidden text with zero PTY input. Both passed all 17 normal native controls on the first run. Optimized installed latency trials remain pending.
+[Anvil installed receipt on `58843a0`](evidence/jtc-res-006-anvil-5884-installed-l1-receipt.json)
+[Forge installed receipt on `58843a0`](evidence/jtc-res-006-forge-5884-installed-l1-receipt.json)
+
+On core `486e634`, private installs of optimized Anvil `3ef88d21` and Forge `8bd38f95` passed the mixed-row conceal pixel controls and preserved hidden text when copied through the native clipboard. Package reproduction, upgrade and rollback passed for both. Each product passed all 17 ordinary native pointer and clipboard checks. The initial fixture runs remain archived. Anvil's rerun uses ordinary drag to select the intended range. Forge's rerun uses the independently painted first-cell origin to account for window decorations.
+[Anvil installed receipt on `486e634`](evidence/jtc-res-006-anvil-486e-installed-l1-receipt.json)
+[Forge installed receipt on `486e634`](evidence/jtc-res-006-forge-486e-installed-l1-receipt.json)
+
+## Native Aether WebView cache on core `4905f359`
+
+The Aether `cf02e6ad` source passed 670 frontend tests. Its optimized application exercised the embedded WebKit cache through real foreground PTY image uploads. The 65th small image kept the cache at 64 entries. Sustained small-image replacement reached 65 evictions and 65 Canvas resets. Supported chunked uploads of large images exercised the 32 MiB charge limit with 15 large entries and 31,461,120 charged bytes. Replacing them with fresh small images released all 31,461,120 bytes of their logical charge. With diagnostics off, ordinary image display and clear still worked. Process rendering memory remains a separate measurement.
+[Direct native cache receipt](evidence/jtc-res-006-aether-direct-native-cache-caps-l2-receipt.json)
+
+A separate monolithic large-image transfer missed its expected acknowledgement before the fixture sampled cache or paint state. Its raw result is retained with the successful chunked transfer.
+[Monolithic transfer acknowledgement result](evidence/jtc-res-006-aether-monolithic-large-ack-failed-l2-receipt.json)
+
+Follow-up Aether `f66f8001` ports the default-off diagnostics onto the `30700ab9` release source. Its three production manifests and three lockfiles are byte-identical to that frozen candidate. It passed 671 frontend checks and has its own optimized and installed test gates.
+[Shared-core Aether diagnostic port and frontend results](evidence/aether-f66f800-shared-core-cache-frontend-checks-2026-12-02.tar.gz)
 
 ## Promotion gates
 
-The [case ledger](case-progress-2026-12-01.json) continues to count 28 completed Appendix A cases. `JTC-IN-003` needs the remaining native ownership and physical display coverage. `JTC-RES-006` needs direct Aether WebView cache measurements and the remaining process rendering-cache accounting. Exact package and installed checks belong to their own product and core revisions. The local source freeze has no publication receipt.
+The [case ledger](case-progress-2026-12-01.json) continues to count 28 completed Appendix A cases. `JTC-IN-003` needs the remaining native ownership and physical display coverage. `JTC-RES-006` needs the remaining process rendering-cache accounting and combined pressure qualification. Exact package and installed checks belong to their own product and core revisions. Publication is a subsequent release gate.

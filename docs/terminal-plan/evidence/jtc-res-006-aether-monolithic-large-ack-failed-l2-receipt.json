@@ -1,0 +1,42 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-006",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "required_for_release": false,
+  "source": {
+    "frontend": "aether",
+    "frontend_commit": "cf02e6ad4662be4f512f45aa1fd53c95783a3f97",
+    "core_commit": "4905f35971cfbc01a86afa4c20d85e7d7375e540",
+    "lock_sha256": "fd8e021f01df5e666251eab5236054817fad2b946ebe66b41f5ad63701d437d1",
+    "harness_sha256": "fe61a0ad6bcd50a6aff3a6507bf9349de929a194bef4a543ae37795e14d973e6",
+    "binary_sha256": "60e0ea111c05868fcf2ff229d97fd2a8bf34bba17d8b9e28df1a0ff5fd322470"
+  },
+  "environment": {
+    "display_backend": "Private authenticated Xvfb1920x1200x24,127.0.0.1WebDriver only",
+    "font": "Native default18px monospace,24px line height",
+    "scale": "1",
+    "renderer": "Real embedded release WebKit Canvas2D app, normal local Channel"
+  },
+  "configuration": {
+    "scope": "Exact existing cache policy charge/current entries, admissions/evictions and explicit canvas.width=0 actions from actual bundled app cache. Frozen primitive snapshots hold no resource/Canvas refs. Not physical JS heap, native GC, compositor/GPU bytes or residency.",
+    "retention": "Blank source does not flush shared LRU. Cleanup proves old entries explicitly evicted/reset via normal replacements;64new small entries/2113536logicalB remain intentionally retained. No diagnostic flush or budget override introduced."
+  },
+  "inputs": {
+    "v1": "129successful64x64 uploads/deletes, followed by failed literal ACK boundary on512x512 monolithicAPC",
+    "v2": "1small singleton witness,16supported chunked512x512 uploads/deletes,64fresh small replacements,1normal small upload/delete with diagnostics off"
+  },
+  "command": "Explicit opt-in actual bundled cache diagnostics plus normal UI/real PTY images; exact ACK/CPR and visible Canvas pixel gates at each pair; no frame or input-method event replay.",
+  "artifacts": [
+    {
+      "path": "evidence/res006-aether-bundled-cache-diagnostics-cf02e6a-2026-12-02.tar.gz",
+      "sha256": "9c5131fe1f1542b1c84ad15376cacd94cf59f532f6dc6ec26771fbc1c18a406a"
+    }
+  ],
+  "execution_id": "JTC-RES-006.aether.cf02e6ad.monolithic-large-image-ack",
+  "execution_status": "failed",
+  "reason": "At the first512x512monolithic APC control, the literal response contained onlyCPR and no imageACK at the observed boundary; trial stopped before paint/cache observation. Cause and eventual admission were not measured.",
+  "expected": "Normal large single-control image returns literal i=10000OK plus CPR before the planned byte-pressure measurement.",
+  "actual": "The 1,398,161-byte monolithic input returned only the cursor position report with hex bytes 1b5b333b3552. The fixture stopped at the missing image acknowledgement. Earlier direct entry-cap and reset checks on small images passed. The supported chunked transfer has a separate successful receipt."
+}

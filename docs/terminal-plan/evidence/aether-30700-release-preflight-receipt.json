@@ -1,0 +1,57 @@
+{
+  "schema": "jterm-aether-current-release-preflight/v1",
+  "status": "passed-locked-graphs-only",
+  "source_revision": "30700ab9cda07d84b972d4a56026792893e9e3ce",
+  "base_revision": "b788fb69c42a0cdd6eb3993014dc04b0b4154730",
+  "request_order_original": "e0abc5b4adda67b94c4fcf4fa3cf3d598fefb502",
+  "request_order_port": "8bae4802be16b9a6fd88ea6dc46f1fa22ee29253",
+  "core_revision": "58843a094fb43c0c5ff322f5d01433280a646cfd",
+  "local_ref": "codex/aether-b788-core58843-preflight-20261202",
+  "worktree": "/dev/shm/jtc-aether-b788-release-preflight-20261202",
+  "graphs": {
+    "main": {
+      "jterm_core": "git+https://github.com/beamiter/jterm_core?rev=58843a094fb43c0c5ff322f5d01433280a646cfd#58843a094fb43c0c5ff322f5d01433280a646cfd",
+      "jterm_engine": "git+https://github.com/beamiter/jterm_core?rev=58843a094fb43c0c5ff322f5d01433280a646cfd#58843a094fb43c0c5ff322f5d01433280a646cfd",
+      "jterm_protocol": "git+https://github.com/beamiter/jterm_core?rev=58843a094fb43c0c5ff322f5d01433280a646cfd#58843a094fb43c0c5ff322f5d01433280a646cfd",
+      "jterm_remote_client": "git+https://github.com/beamiter/jterm_core?rev=58843a094fb43c0c5ff322f5d01433280a646cfd#58843a094fb43c0c5ff322f5d01433280a646cfd",
+      "jterm_runtime": "git+https://github.com/beamiter/jterm_core?rev=58843a094fb43c0c5ff322f5d01433280a646cfd#58843a094fb43c0c5ff322f5d01433280a646cfd"
+    },
+    "bridge": {
+      "jterm_engine": "git+https://github.com/beamiter/jterm_core?rev=58843a094fb43c0c5ff322f5d01433280a646cfd#58843a094fb43c0c5ff322f5d01433280a646cfd",
+      "jterm_protocol": "git+https://github.com/beamiter/jterm_core?rev=58843a094fb43c0c5ff322f5d01433280a646cfd#58843a094fb43c0c5ff322f5d01433280a646cfd",
+      "jterm_runtime": "git+https://github.com/beamiter/jterm_core?rev=58843a094fb43c0c5ff322f5d01433280a646cfd#58843a094fb43c0c5ff322f5d01433280a646cfd"
+    },
+    "session": {
+      "jterm_engine": "git+https://github.com/beamiter/jterm_core?rev=58843a094fb43c0c5ff322f5d01433280a646cfd#58843a094fb43c0c5ff322f5d01433280a646cfd",
+      "jterm_runtime": "git+https://github.com/beamiter/jterm_core?rev=58843a094fb43c0c5ff322f5d01433280a646cfd#58843a094fb43c0c5ff322f5d01433280a646cfd"
+    }
+  },
+  "graph_metadata_sha256": {
+    "main": "541b6b4c662a2e263c1e0652b3a378f914bf84cf35ac533a781244829a26697f",
+    "bridge": "0c0ef795c1de620a1cd3005c32605a2657dfd7bc5c75b62443fdc87695a94c7c",
+    "session": "540e1cddf6eafe63b6d8f4fb59614a0f94f18d8ddf814529d0552718a49caf52"
+  },
+  "host_bundle": {
+    "passed": true,
+    "files": 34,
+    "bundle": "withdrawal-resume-v1",
+    "public_companion_base": "9aa569540091524d637a7115b64c587b9177a55b",
+    "public_core_base": "58843a094fb43c0c5ff322f5d01433280a646cfd",
+    "bundle_manifest_sha256": "4c69d38be5edf6b7de5d876fd66b503349e15f8655d562c9221bd9a4db2665a9"
+  },
+  "provenance": {
+    "all_34_frozen_file_digests_unchanged": true,
+    "historical_companion_base_unchanged": true,
+    "convention": "Aether public_core_base is the mutable dependency pin, demonstrated by3ebf4c3b/50dfe536; no independent historical adapter_core field exists. Only current pin refreshed, no frozen source or origin data rewritten."
+  },
+  "not_run": [
+    "Rust app compile/tests on30700",
+    "frontend tests on30700",
+    "new package or native UI on30700"
+  ],
+  "scope": "Fresh committedb788 plus clean request-order cherry-pick and exact3 locked offline graphs. Dirty main and db476 cache lane untouched. This is source/graph preflight, not release qualification.",
+  "artifact": {
+    "path": "evidence/in003-normal-current-and-release-preflight-2026-12-02.tar.gz",
+    "sha256": "a7e32f6288a983c83c24dd9f109b0092b5567169e93fceb27c280698d6a1ddc7"
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-UNI-003",
+  "level": "L2",
+  "execution_id": "JTC-UNI-003.frost.installed-combined-wrap-retraction.a4b1331",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "58843a094fb43c0c5ff322f5d01433280a646cfd",
+    "frontend": "frost",
+    "frontend_commit": "a4b1331e65fc60b85a053e45516056d3a3ef62d8",
+    "lock_sha256": "7301be769d8f269620c4240f0e5f3e4e4ad0585d6804b17d2f8f863f148b3cb8",
+    "harness_sha256": "c6336cdcd513dabda780d9268adb5cde78c2152e44adc9a0728fded9640b0d30",
+    "binary_sha256": "6cb7f65bbc1a31b14c6d75a4f79c7c0061676671846f42d52e44b45daa084e72"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private Xvfb X11",
+    "renderer": "Frost Iced WGPU software GL",
+    "scale": "1",
+    "font": "Configured 24 px monospace and product fallback"
+  },
+  "configuration": {
+    "cargo_features": [
+      "native-grapheme-stable"
+    ],
+    "runtime_profiles": [
+      "reversible-wrap-v1",
+      "in-row-retraction-v1",
+      "unset"
+    ]
+  },
+  "inputs": {
+    "physical_wrap_scenarios": [
+      "wrap-mid",
+      "wrap-bottom",
+      "wrap-keycap",
+      "wrap-ri",
+      "wrap-virgin",
+      "wrap-written-space"
+    ],
+    "ordinary_runtime_unset_control": true,
+    "contraction_scenarios": [
+      "retraction-main",
+      "retraction-edges"
+    ]
+  },
+  "command": "Rehearse private installation and rollback, reproduce and extract the independent package, then run the archived native fixture suite on its installed binary.",
+  "expected": "Physical wrapping restores occupied text and its style, keeps explicit spaces and copies original clusters. The ordinary control keeps legacy placement. Contraction restores the original styled tail and fences old screen owners and refused edge cases.",
+  "artifacts": [
+    {
+      "path": "evidence/uni003-frost-58843a0-installed-combined-profiles-2026-12-02.tar.gz",
+      "sha256": "9b19a82b4dcdfa3d8b968bddd2639490b936fd0fef22a77ed0b265cf29fa82a6"
+    }
+  ],
+  "actual": "All six native physical wrapping scenarios, the runtime-unset control and both contraction journeys passed on one optimized package. Two independent staging runs produced identical twelve-member archives. Private baseline, upgrade and rollback preserved configuration and state."
+}

@@ -1,0 +1,52 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-003",
+  "execution_id": "JTC-IN-003.frost.current-wayland-scale.a4b1331",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "58843a094fb43c0c5ff322f5d01433280a646cfd",
+    "frontend": "frost",
+    "frontend_commit": "a4b1331e65fc60b85a053e45516056d3a3ef62d8",
+    "lock_sha256": "7301be769d8f269620c4240f0e5f3e4e4ad0585d6804b17d2f8f863f148b3cb8",
+    "harness_sha256": "3899f076b84dfae373cb6223de7c3fe6cf3f0fb43c69bfeafc295bd041a534ca",
+    "binary_sha256": "6cb7f65bbc1a31b14c6d75a4f79c7c0061676671846f42d52e44b45daa084e72"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Owned private headless Sway1.7 Wayland",
+    "renderer": "Software WGPU OpenGL/Pixman",
+    "font": "Product default24px",
+    "scale": "Owned software output1→1.5, not physical display",
+    "toolchain": "Existing optimized installed binary; no build this turn"
+  },
+  "configuration": {
+    "scope": "Ordinary current composition and live pane changes on the exact independently extracted optimized package.",
+    "feature": "native-grapheme-stable",
+    "runtime_profile": "reversible-wrap-v1",
+    "limitations": [
+      "Private software Wayland and the standard current-composition helper. Physical output and delayed callback belonging to a previous input owner remain separate scopes."
+    ]
+  },
+  "inputs": {
+    "cases": [
+      "two ordinary current compositions",
+      "ordinary completed-composition pane switches",
+      "software scale change before fresh current composition",
+      "backend cursor rectangle vs painted beam",
+      "independent literal foreground PTY bytes"
+    ]
+  },
+  "command": "Run the archived current-wayland.py fixture with the exact installed receipt in a fresh private Sway session and compare independent painted coordinates.",
+  "expected": "Normal preedit emits no PTY bytes; each current commit emits你 once, normal pane keys route to current owner. Backend rectangle tracks independently measured current caret at software1/1.5.",
+  "actual": "Two visible current preedits and exact commits passed. The foreground PTYs captured 你za and 你qb with zero premature preedit bytes. The independent painted caret comparison gave zero device-pixel error at scale one and a maximum half-pixel error at scale one and a half.",
+  "artifacts": [
+    {
+      "path": "evidence/in003-frost-58843a0-normal-wayland-2026-12-02.tar.gz",
+      "sha256": "9319ca77d1947b595d306ddfe690002ba491ebe41a0210abcda08cf074ee8a7f"
+    }
+  ]
+}

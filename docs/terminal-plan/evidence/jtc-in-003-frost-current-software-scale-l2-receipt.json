@@ -1,0 +1,53 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-003",
+  "execution_id": "JTC-IN-003.frost.current-software-scale.1cb4831",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "b8400929ed906adf086a2860c84b68d4354eace7",
+    "frontend": "frost",
+    "frontend_commit": "1cb4831dbe05e597f3fce21c71f145a2f5c1b817",
+    "lock_sha256": "c3069424fac8c8d67ed0a502af3bfa92f76fa3baba13f9c448182bc0a909736f",
+    "harness_sha256": "3899f076b84dfae373cb6223de7c3fe6cf3f0fb43c69bfeafc295bd041a534ca",
+    "binary_sha256": "04eec946f105ddca40659b94ff41ec8647978ebcfb4ffc5bed6cf2f808e7a386"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Owned private headless Sway1.7 Wayland",
+    "renderer": "Software WGPU OpenGL/Pixman",
+    "font": "Product default24px",
+    "scale": "Owned software output1\u21921.5, not physical display",
+    "toolchain": "Existing optimized installed binary; no build this turn"
+  },
+  "configuration": {
+    "scope": "Direct ordinary current native composition, completed before normal pane/scale changes; no modified callback/protocol handling or replay. Existing exact installed package reused, no new build.",
+    "feature": "native-grapheme-stable",
+    "runtime_profile": "reversible-wrap-v1",
+    "limitations": [
+      "Disposable native input-method-v2 current-composition helper, not full Fcitx/IBus engine matrix.",
+      "No physical display/output feedback, interrupted callbacks, or latest588 Frost package assertion."
+    ]
+  },
+  "inputs": {
+    "cases": [
+      "two ordinary current compositions",
+      "ordinary completed-composition pane switches",
+      "software scale change before fresh current composition",
+      "backend cursor rectangle vs painted beam",
+      "independent literal foreground PTY bytes"
+    ]
+  },
+  "command": "fixtures/current-wayland.py FRESH_OUTPUT EXACT_INSTALLED_RECEIPT; official Smoke compositor, direct binary and current native input-method helper, no transport modifiers.",
+  "expected": "Normal preedit emits no PTY bytes; each current commit emits\u4f60 once, normal pane keys route to current owner. Backend rectangle tracks independently measured current caret at software1/1.5.",
+  "actual": "Two visible current preedits and exact commits passed, final first\u4f60za/second\u4f60qb. Caret scale1 matches0px and scale1.5 within0.5px after independently captured Sway offset. Source/ref release gaps and hardware limitations remain explicit.",
+  "artifacts": [
+    {
+      "path": "evidence/in003-normal-current-and-release-preflight-2026-12-02.tar.gz",
+      "sha256": "a7e32f6288a983c83c24dd9f109b0092b5567169e93fceb27c280698d6a1ddc7"
+    }
+  ]
+}

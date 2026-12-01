@@ -1,0 +1,41 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-006",
+  "level": "L1",
+  "profile": "Hosted",
+  "execution_id": "JTC-RES-006.anvil.installed588.18fa8f03386b",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "58843a094fb43c0c5ff322f5d01433280a646cfd",
+    "frontend_commit": "18fa8f03386ba2f40424d17ef23db8b3774cc691",
+    "lock_sha256": "bcc9b58e38bb8b9f8bb676711828fc84e8b78a381f01c093840a86cd13700c5e",
+    "harness_sha256": "b6bb3fdba0d4ff8afcb4dcc9b8fab1fea26ddd88c4fd3e67f4464e67e7f7457a",
+    "binary_sha256": "5323b15f46467a23e1e4a2485d839268f17d7fbcc07fb2e3be928f751ca89c04"
+  },
+  "environment": {
+    "platform": "Linux x86_64 private X11 software Cairo exact installed package",
+    "build_image": "sha256:d9fb44bfa3d9ea93b3de8656ae8322bb8d007a182fd9a80f1a74ca30b3499768",
+    "runtime_image": "sha256:5a0731099b1511f04f1e49fe18ab38f9181dce52d44b12b57ba9aa8750dbcc92"
+  },
+  "configuration": {
+    "scope": "Exact optimized installed588 anvil SGR8 pixels/clipboard,17 default controls and deterministic package lifecycle.",
+    "limits": "No installed preparation-latency or wholeP05 release acceptance. Dedicated shell/full-grid compatibility mode; default compiled shared-terminal."
+  },
+  "inputs": {
+    "native_controls": 17,
+    "rgb_pixels_compared": 5670,
+    "hidden_copy": "BEGIN SECRET END",
+    "installed_lifecycle_steps": 3
+  },
+  "command": "Archived exact build script,package_accept.py and native harness; locked/offline optimized build and private Xvfb/DBus installed test.",
+  "expected": "Concealed glyphs match independent ordinary-space reference, visible neighbors/paper exact, clipboard retains hidden text; all17 default native controls unchanged.",
+  "actual": "Exact optimized build/package gates pass. All5670 RGB pixels identical; clipboard exact with zeroPTY input;17/17 controls pass without fixture correction.",
+  "artifacts": [
+    {
+      "path": "evidence/anvil-5884-optimized-installed-conceal-controls-2026-12-02.tar.gz",
+      "sha256": "6ff64a28f8fcb6b021be5edebfa84b74c188466123d5bd0353edd89ae80bb5a3"
+    }
+  ]
+}
