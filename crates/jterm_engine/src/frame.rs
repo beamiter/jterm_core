@@ -474,6 +474,11 @@ impl CellFrame {
         self.wrap_provenance
     }
 
+    /// Rows whose last column was skipped when a wide glyph wrapped early.
+    pub fn synthetic_wrap_gaps(&self) -> u128 {
+        self.wrap_provenance.synthetic_gaps
+    }
+
     /// Provenance stamped with the captured row. Raw constructors carry no wrap proof.
     pub fn wrap_margin(&self, row: usize) -> WrapMargin {
         let Some(line) = self.rows.get(row).filter(|line| line.wrapped) else {

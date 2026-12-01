@@ -99,8 +99,8 @@ impl ViewportRequest {
             .transpose()?
             .flatten();
         Ok(Some(ViewportFrame {
+            live_margin_gaps: frame.synthetic_wrap_gaps(),
             frame,
-            live_margin_gaps: terminal.live_margin_gaps(),
             colors,
             extent,
             history,
@@ -230,4 +230,24 @@ fn reverse_video_invalidates_a_colorless_historical_page() {
     let reversed = request.capture(&terminal, false).unwrap().unwrap();
     assert!(reversed.frame.reverse_video());
     assert!(reversed.history.unwrap().page.is_some());
+}
+
+#[cfg(test)]
+#[test]
+fn live_viewport_uses_the_wrap_provenance_of_its_exact_frame() {
+    let mut terminal = Terminal::new(3, 6).unwrap();
+    let request = ViewportRequest {
+        top: None,
+        painted_history: None,
+    };
+    terminal.feed("abcde界Z".as_bytes()).unwrap();
+    let before = request.capture(&terminal, false).unwrap().unwrap();
+    assert_eq!(before.live_margin_gaps, 1);
+    assert_eq!(before.live_margin_gaps, terminal.live_margin_gaps());
+
+    terminal.feed(b"\r\nx\r\ny\r\n").unwrap();
+    let after = request.capture(&terminal, false).unwrap().unwrap();
+    assert_eq!(after.live_margin_gaps, 0);
+    assert_eq!(after.live_margin_gaps, terminal.live_margin_gaps());
+    assert_eq!(before.live_margin_gaps, before.frame.synthetic_wrap_gaps());
 }

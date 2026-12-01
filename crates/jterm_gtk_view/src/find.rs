@@ -359,7 +359,7 @@ impl FindRows<'_> {
                 row += 1;
             }
         }
-        let gaps = self.terminal.live_margin_gaps();
+        let gaps = self.cells.synthetic_wrap_gaps();
         for row in row..rows.end {
             let column = if row == rows.start { first_column } else { 0 };
             let source = RowSource::Live(self.cells, row - self.history_rows, gaps);

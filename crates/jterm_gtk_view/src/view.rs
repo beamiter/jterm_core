@@ -2991,7 +2991,24 @@ fn conceal_keeps_terminal_text_and_suppresses_glyphs_and_decorations() {
             None,
             None,
         );
-        while context.iteration(false) {}
+        // GTK schedules allocation and text layout on a future frame-clock
+        // iteration. Draining ready sources alone can snapshot an unallocated
+        // widget, especially on a fresh headless display.
+        let painted = Rc::new(Cell::new(false));
+        let ready = painted.clone();
+        let clock = window.frame_clock().expect("mapped window frame clock");
+        let signal = clock.connect_after_paint(move |_| ready.set(true));
+        view.widget.queue_draw();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while !painted.get() || view.widget.width() <= 0 || view.widget.height() <= 0 {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "allocated terminal paint"
+            );
+            context.iteration(false);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        clock.disconnect(signal);
     };
     let ink_pixels = || {
         let snapshot = gtk4::Snapshot::new();
