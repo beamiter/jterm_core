@@ -1,0 +1,11 @@
+   Compiling jcompaniond v0.1.0 (/home/runner/work/jterm_core/jterm_core/family/jcompanion/daemon)
+    Finished `test` profile [unoptimized] target(s) in 2.40s
+     Running unittests src/main.rs (family/jcompanion/target/debug/build/jcompaniond/766e466f61ce5b4b/out/jcompaniond-766e466f61ce5b4b)
+
+running 3 tests
+test handoff_recovery::tests::unavailable_workspace_or_replaced_task_does_not_restore_a_draft ... ok
+test handoff_recovery::tests::stale_workspace_probe_cannot_override_a_new_host_report ... ok
+test handoff_recovery::tests::created_evidence_restores_the_draft_on_either_side_of_the_receipt ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 104 filtered out; finished in 0.00s
+

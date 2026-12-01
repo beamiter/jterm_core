@@ -33,6 +33,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import stat
 import time
 import tomllib
@@ -44,6 +45,7 @@ APPS = {"anvil", "forge"}
 SYSTEM_PYTHON = "/usr/bin/python3"
 MAX_INDEX_BYTES = 8 * 1024 * 1024
 FAILURE_MARKER = "EVA_DRAFT_CREATION_REAL_SHELL_FAILURE"
+SHARED_TERMINAL_LABEL = "Shared terminal screen"
 PRIVATE_PATHS = ("HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME")
 
 
@@ -125,9 +127,56 @@ def configure_session(session, app):
                        GTK_IM_MODULE="simple", GTK_USE_PORTAL="0", GDK_SCALE="1", GDK_DPI_SCALE="1",
                        LIBGL_ALWAYS_SOFTWARE="1", SHELL="/bin/bash", LANG="C.UTF-8",
                        PATH=f"{root / 'bin'}:/usr/bin:/bin")
+    integration = _install_shell_integration(session, app, root)
     session.shell_programs[app] = "/bin/bash"
     session._gtk_creation_prepared = app
-    return {"config": str(path), "sha256": digest(path), "shell": "/bin/bash"}
+    return {"config": str(path), "sha256": digest(path), "shell": "/bin/bash",
+            "shell_integration": integration}
+
+
+def _install_shell_integration(session, app, root):
+    """Export the actual frozen app's script; only private Bash loads it."""
+    binary = Path(session.binaries[app]).resolve(strict=True)
+    require(binary.is_file() and binary.is_relative_to(root / "bin")
+            and digest(binary) == session.binary_hashes[app],
+            "shell integration exporter differs from the isolated frozen app")
+    directory = root / "gtk-creation-shell"
+    directory.mkdir(mode=0o700)
+    argv = [str(binary), "--shell-integration", "bash"]
+    exported = session.command(*argv, check=False, timeout=10)
+    script = directory / "shell-integration.bash"
+    script.write_text(exported.stdout)
+    script.chmod(0o600)
+    export_error = directory / "export.stderr"
+    export_error.write_text(exported.stderr)
+    require(exported.returncode == 0, f"shell integration export failed with exit {exported.returncode}")
+    require(0 < script.stat().st_size <= 128 * 1024 and exported.stdout.strip() and "\0" not in exported.stdout,
+            "shell integration export is empty or invalid")
+    syntax_argv = ["/bin/bash", "--noprofile", "--norc", "-n", str(script)]
+    syntax = session.command(*syntax_argv, check=False, timeout=5)
+    syntax_error = directory / "syntax.stderr"
+    syntax_error.write_text(syntax.stderr)
+    require(syntax.returncode == 0, f"shell integration syntax check failed with exit {syntax.returncode}")
+    require(digest(binary) == session.binary_hashes[app], "shell integration exporter changed while running")
+    startup = Path(session.env["HOME"]) / ".bashrc"
+    require(not startup.is_symlink() and startup.resolve().is_relative_to(root),
+            "shell integration Bash startup escaped the private home")
+    startup.write_text(f"source {shlex.quote(str(script))}\n")
+    startup.chmod(0o600)
+    shutil.copyfile(startup, directory / "bashrc")
+    receipt = {"schema": 1, "app": app, "binary": str(binary), "binary_sha256": digest(binary),
+               "integration": {"path": script.name, "sha256": digest(script)},
+               "startup": {"path": "bashrc", "sha256": digest(startup)},
+               "export": {"argv": argv, "exit_code": exported.returncode,
+                          "stdout_sha256": digest(script),
+                          "stderr": {"path": export_error.name, "sha256": digest(export_error)}},
+               "syntax_check": {"argv": syntax_argv, "exit_code": syntax.returncode,
+                                "stderr": {"path": syntax_error.name, "sha256": digest(syntax_error)}}}
+    receipt_path = directory / "export-receipt.json"
+    receipt_path.write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n")
+    session._gtk_creation_shell = {"directory": directory, "receipt_sha256": digest(receipt_path)}
+    return {"path": str(script), "sha256": digest(script), "binary_sha256": digest(binary),
+            "receipt_path": str(receipt_path), "receipt_sha256": digest(receipt_path)}
 
 
 def wait_for(description, check, *, timeout=15):
@@ -235,6 +284,19 @@ class GtkCreationUI:
         require(type(self.pid) is int and self.pid > 0, "missing actual GUI window PID")
         self.directory = self.root / f"creation-ui-{app}-{self.pid}"
         self.directory.mkdir(mode=0o700, exist_ok=False)
+        bootstrap = session._gtk_creation_shell
+        bootstrap_directory = bootstrap["directory"].resolve(strict=True)
+        receipt_path = bootstrap_directory / "export-receipt.json"
+        require(bootstrap_directory.is_relative_to(self.root)
+                and digest(receipt_path) == bootstrap["receipt_sha256"], "private shell integration receipt changed")
+        shell_receipt = json.loads(receipt_path.read_text())
+        for reference in (shell_receipt["integration"], shell_receipt["startup"],
+                          shell_receipt["export"]["stderr"], shell_receipt["syntax_check"]["stderr"]):
+            require(digest(bootstrap_directory / reference["path"]) == reference["sha256"],
+                    "private shell integration artifact changed")
+        shutil.copytree(bootstrap_directory, self.directory / "shell-bootstrap")
+        self.shell_bootstrap = {"path": "shell-bootstrap/export-receipt.json",
+                                "sha256": bootstrap["receipt_sha256"]}
         self.actions = []
         self.screenshots = {}
         self.source = None
@@ -264,6 +326,7 @@ class GtkCreationUI:
         path.write_text(json.dumps({"schema": 1, "app": self.app, "instance": self.instance,
                                    "pid": self.pid, "window": str(self.window), "actions": self.actions,
                                    "screenshots": self.screenshots,
+                                   "shell_bootstrap": getattr(self, "shell_bootstrap", None),
                                    "claim": "native UI observations and inputs; persistence verdict belongs to relay"},
                                   ensure_ascii=False, indent=2) + "\n")
         path.chmod(0o600)
@@ -311,6 +374,14 @@ class GtkCreationUI:
         self._write_receipt()
         return self.screenshots[name]
 
+    def _source_failure_status(self):
+        # Forge's Block layout hides its old exit:N label and exposes a Failed
+        # badge. Its visible label proves failure, not the numeric exit code;
+        # the real command receipt and fresh coordinator fact remain required.
+        label, role, code = ("Failed", "label", None) if self.app == "forge" else ("exit:7", None, 7)
+        observed = self._visible(label, role=role)
+        return {"label": observed["name"], "role": observed["role"], "observed_exit_code": code}
+
     def run_failed_command(self, repository, *, profile=None):
         require(self.source is None, "this UI adapter already submitted its source command")
         repository = Path(repository).resolve(strict=True)
@@ -335,8 +406,9 @@ raise SystemExit(7)
 """)
         script.chmod(0o700)
         self.session.focus(self.instance)
-        terminal = self._visible(role="terminal", focused=True)
-        require(terminal["pid"] == self.pid, "source command terminal changed process")
+        terminal = self._visible(SHARED_TERMINAL_LABEL, focused=True)
+        require(terminal["pid"] == self.pid and terminal["name"] == SHARED_TERMINAL_LABEL
+                and terminal.get("focused") is True, "source command terminal changed process or focus")
         started_at_ms = time.time_ns() // 1_000_000
         command = f"cd -- {shlex.quote(str(repository))} && {shlex.quote(str(script))}"
         self._type(command)
@@ -350,11 +422,13 @@ raise SystemExit(7)
                 and recorded["cwd"] == str(repository) and recorded["intended_exit_code"] == 7,
                 "source helper did not run as a foreground command in the private Bash terminal")
         wait_for("source helper process exit", lambda: not Path(f"/proc/{recorded['pid']}").exists())
-        self._visible("exit:7")
+        ui_status = self._source_failure_status()
         self.source = {"profile": profile, "before": before, "started_at_ms": started_at_ms,
-                       "receipt": recorded, "receipt_path": str(receipt), "repository": str(repository)}
+                       "receipt": recorded, "receipt_path": str(receipt), "repository": str(repository),
+                       "ui_status": ui_status}
         self.screenshot("real-shell-failure")
-        return self._record("source_failure_visible", receipt=recorded, receipt_path=str(receipt), receipt_sha256=digest(receipt))
+        return self._record("source_failure_visible", receipt=recorded, receipt_path=str(receipt),
+                            receipt_sha256=digest(receipt), ui_status=ui_status)
 
     def wait_failed_fact(self, profile=None):
         require(self.source is not None, "execute the real source command before reading its fact")

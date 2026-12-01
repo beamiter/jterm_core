@@ -31,6 +31,9 @@ python3 tests/terminal-family/eva-draft/creation/run.py \
   --shell /path/to/services/jsh \
   --shell-source /path/to/family/jsh \
   --shell-build-receipt /path/to/services/jsh-build.jsonl \
+  --wm /path/to/services/jwm \
+  --wm-source /path/to/family/jwm \
+  --wm-build-receipt /path/to/services/jwm-build.jsonl \
   --inputs tests/terminal-family/eva-draft/inputs.json \
   --output /path/to/new-evidence/anvil
 ```
@@ -39,12 +42,27 @@ The shell Cargo JSONL must retain its adjacent `.identity.json` generated on the
 build runner by `native.write_shell_build_identity`. That sidecar binds the
 original Cargo executable path, actual binary hash, Cargo log hash, and source
 identity; downloading the binary does not require rewriting Cargo's original
-output. Aether also takes `--aether-source`; `--bridge` defaults to that source
+output. The frozen real JWM uses the same receipt mechanism with
+`native.write_wm_build_identity`; its Cargo root features must be exactly
+`backend-x11rb` and `x11-backends`. The private JWM runs GLX and real X11 frame
+sync, with its own Eva, desktop shell and status bar disabled. Evidence records
+the live compositor process, executable hash, private configuration and original
+X11 frame-feedback advertisements. These are real presentation services, not
+injected frontend facts. Aether also takes `--aether-source`; `--bridge` defaults to that source
 tree's `bridge/target/debug/aether-terminal-host`. Rust task row selection uses
 Tesseract (`--ocr` can select its executable). The UI adapters also require the
-existing private desktop dependencies: Xvfb, Metacity, D-Bus, ImageMagick,
+existing private desktop dependencies: Xvfb, the frozen JWM, D-Bus, ImageMagick,
 xdotool, and the relevant GTK accessibility or WebKit driver packages. Ember and
 Frost use Tesseract/Pillow and the private X11 clipboard through `xclip`.
+
+GTK session setup exports the real frozen app's `--shell-integration bash`,
+checks its exit code, binary identity and Bash syntax, then sources it only from
+the private HOME's `.bashrc`. The original script, startup text and export
+receipt are archived under `ui/shell-bootstrap/`. The shared TextView is located
+by its exact accessible label, GUI PID and focus, not by a terminal widget role.
+The xclip writer records stderr to a private file so its background clipboard
+owner cannot hold a launcher stderr pipe open; fresh sentinel and exact Copy
+readback checks remain required.
 
 Output contains one `<case>/<app>-creation-case.json` and raw evidence directory
 per case, plus `<app>-creation.json`. `--case` can select a diagnostic subset.

@@ -1,0 +1,319 @@
+{
+  "schema": "eva-draft-ci-archive/v1",
+  "app": "anvil",
+  "run_id": 46620826189,
+  "job_id": 142555336485,
+  "artifact_id": 15474656835,
+  "artifact_url": "https://github.com/beamiter/jterm_core/actions/runs/46620826189/artifacts/15474656835",
+  "artifact_sha256": "4c70df4494874cb6754e492d00ecaf0f0f2e5d927437c6da845ce296c894abf9",
+  "job_log_sha256": "72fa829e73e82f536b4bb1f8ebe4ae575b4e332b613a239e2a1f57c567f90904",
+  "gate_commit": "3a5a73264bae00ae6152190aa2fa55af3132f5c1",
+  "frozen_inputs": {
+    "repository_path": "tests/terminal-family/eva-draft/inputs.json",
+    "commit": "3a5a73264bae00ae6152190aa2fa55af3132f5c1",
+    "sha256": "928d68e974c1b874dcc038c8c2a5584aa459412976cb469ab8d0b7f75411e077"
+  },
+  "historical_driver_sha256": {
+    "tests/terminal-family/eva-draft/run.py": "65455435448f3709e8456974176e3ea4a816fc389c946cd4d81a93d4d9c98a67",
+    "tests/terminal-family/eva-draft/native.py": "7c79ae5e10962d3fa668fb9b9aa2737cde1cdeaccc9cc36e9a3377cd5f85fd6d",
+    "tests/terminal-family/eva-draft/creation/run.py": "fca90f5ef27d28ae562ad5db81bd30672760b453b735d118f6ad6353c50a3f39",
+    "tests/terminal-family/eva-draft/creation/relay.py": "ad2ed5e099e8ee6f345027397689fe71c8614e95dc3078c2203a306581222a6b",
+    "tests/terminal-family/eva-draft/creation/validate_creation.py": "15d51c7d529fd225a6aff18154ae0245b28b8380c2ace8ae3a18ad2d2c4e079f",
+    "tests/terminal-family/eva-draft/creation/gtk_ui.py": "27695db3e5f59f0f9a8675dba592f6a28fc105bc66ebf7c78b472dff159f1ae2",
+    "tests/terminal-family/eva-draft/creation/rust_ui.py": "bea27d06a11e6ce8f1ed17354df77bed92ffe1444bb7b1171095d09963b041e0",
+    "tests/terminal-family/eva-draft/creation/aether_ui.py": "e333e2c119c9b6cc4d600f5f118b67dd8664d64823631ffea9545b8ec6163f2e"
+  },
+  "source_commits": {
+    "anvil": "8d4b89ce51c4b5d041134bf1695b0d0a4c06a18a",
+    "jcompanion": "9131737eb6af9d4e1b291125701cbf9eaf20d816",
+    "jterm_core": "28c4a20872ee23209e8e759818c0cdd932f0caeb",
+    "jsh": "d9e18fe636d2041fc23dabd7e3d6aa1159cad2e9"
+  },
+  "job_conclusion": "failure",
+  "full_creation_acceptance_passed": false,
+  "results": {
+    "adapter": {
+      "default": {
+        "passed": true,
+        "exit_code": null,
+        "logical_tests": 1,
+        "test_executions": 1,
+        "error": null
+      },
+      "recovery": {
+        "passed": true,
+        "exit_code": null,
+        "logical_tests": 1,
+        "test_executions": 1,
+        "error": null
+      }
+    },
+    "seeded_native": {
+      "passed": false,
+      "historical_strict_gate_replayed": false,
+      "error": "RuntimeError: Timed out waiting for explicit Start Claude on the selected draft",
+      "provider_counts": {
+        "before": {
+          "coordinator_requests": 0,
+          "task_provider_starts": 0
+        },
+        "after": {
+          "coordinator_requests": 0,
+          "task_provider_starts": 0
+        }
+      },
+      "scope": "Seeded durable draft native GUI crash; no real Eva creation UI transaction evidence."
+    },
+    "creation": {
+      "before_forward": {
+        "passed": false,
+        "report": "creation/before_forward/anvil-creation-case.json",
+        "error": "TimeoutError: Timed out waiting for owned GTK control terminal",
+        "reached_save": false,
+        "workspace_save_received": 0,
+        "created_receipts": 0,
+        "relay_events": {
+          "relay_started": 1,
+          "connected": 23,
+          "eva_backend_connected": 1,
+          "disconnected": 23,
+          "gui_bound": 1,
+          "relay_closed": 1
+        },
+        "provider_counts": {
+          "initial": {
+            "coordinator_requests": 0,
+            "task_provider_starts": 0
+          },
+          "final": {
+            "coordinator_requests": 0,
+            "task_provider_starts": 0
+          }
+        },
+        "real_failed_shell_command": false,
+        "fresh_failed_fact": false,
+        "scope_reached": "GUI bound; terminal locator failed before source command was typed"
+      },
+      "after_success_reply": {
+        "passed": false,
+        "report": "creation/after_success_reply/anvil-creation-case.json",
+        "error": "TimeoutError: Timed out waiting for owned GTK control terminal",
+        "reached_save": false,
+        "workspace_save_received": 0,
+        "created_receipts": 0,
+        "relay_events": {
+          "relay_started": 1,
+          "connected": 25,
+          "eva_backend_connected": 1,
+          "disconnected": 25,
+          "gui_bound": 1,
+          "relay_closed": 1
+        },
+        "provider_counts": {
+          "initial": {
+            "coordinator_requests": 0,
+            "task_provider_starts": 0
+          },
+          "final": {
+            "coordinator_requests": 0,
+            "task_provider_starts": 0
+          }
+        },
+        "real_failed_shell_command": false,
+        "fresh_failed_fact": false,
+        "scope_reached": "GUI bound; terminal locator failed before source command was typed"
+      },
+      "after_created": {
+        "passed": false,
+        "report": "creation/after_created/anvil-creation-case.json",
+        "error": "TimeoutError: Timed out waiting for owned GTK control terminal",
+        "reached_save": false,
+        "workspace_save_received": 0,
+        "created_receipts": 0,
+        "relay_events": {
+          "relay_started": 1,
+          "connected": 25,
+          "eva_backend_connected": 1,
+          "disconnected": 25,
+          "gui_bound": 1,
+          "relay_closed": 1
+        },
+        "provider_counts": {
+          "initial": {
+            "coordinator_requests": 0,
+            "task_provider_starts": 0
+          },
+          "final": {
+            "coordinator_requests": 0,
+            "task_provider_starts": 0
+          }
+        },
+        "real_failed_shell_command": false,
+        "fresh_failed_fact": false,
+        "scope_reached": "GUI bound; terminal locator failed before source command was typed"
+      }
+    }
+  },
+  "archive_notes": [
+    "Selected files are byte-equal to original ZIP members. Full screenshots, traces, metadata and build receipts remain in the verified original ZIP. Extract it before full historical validation.",
+    "Creation scope in each raw report is intended scope; all three executions stopped before Save.",
+    "Adapter reports were independently replayed through the exact historical strict gate; Aether seeded native was also independently replayed. GTK seeded native failures are retained."
+  ],
+  "zip_crc_verified": true,
+  "zip_member_count": 96,
+  "files": [
+    {
+      "path": "artifact.zip",
+      "sha256": "4c70df4494874cb6754e492d00ecaf0f0f2e5d927437c6da845ce296c894abf9",
+      "bytes": 644815,
+      "origin": {
+        "kind": "github_actions_artifact",
+        "artifact_id": 15474656835
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "job.log",
+      "sha256": "72fa829e73e82f536b4bb1f8ebe4ae575b4e332b613a239e2a1f57c567f90904",
+      "bytes": 264399,
+      "origin": {
+        "kind": "github_job_log_decoded_utf8",
+        "job_id": 142555336485
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "download-manifest.json",
+      "sha256": "c77b32bf7b6d9efbc01762509557296d2991ef7f0034d49826e12f092f3b2709",
+      "bytes": 17744,
+      "origin": {
+        "kind": "local_download_manifest"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "adapter/anvil-adapter.json",
+      "sha256": "8a0ed25634f730f48ea07bb13221f1ec515b65f0d98d7617802779a285cc19f7",
+      "bytes": 3893,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "adapter/anvil-adapter.json"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "adapter/anvil-default-stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "adapter/anvil-default-stderr.log"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "adapter/anvil-default.log",
+      "sha256": "a6da472669daa06649740c1db679613b9e24238974827f746625b7e29e6cf177",
+      "bytes": 9380,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "adapter/anvil-default.log"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "adapter/anvil-recovery.log",
+      "sha256": "f69113bdd31514bd03b3f36dadd13e995d815dfcde9229eb1cbddc86ab4b2cfd",
+      "bytes": 985,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "adapter/anvil-recovery.log"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "adapter/anvil-recovery-stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "adapter/anvil-recovery-stderr.log"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "creation/after_created/anvil-creation-case.json",
+      "sha256": "25db3b9077e81778f2c9cc1ccc2483f50e119314e8db7e838f1900325e15792a",
+      "bytes": 12118,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "creation/after_created/anvil-creation-case.json"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "creation/after_success_reply/anvil-creation-case.json",
+      "sha256": "d6cbfa8ddabaa05d76457246e2fe202507bfaf120af02ea4b93f746dee5a3cf2",
+      "bytes": 12115,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "creation/after_success_reply/anvil-creation-case.json"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "creation/anvil-creation.json",
+      "sha256": "2e2bf214651ce3cd8547c5f2e2cf638bdf08d41efe230b40b9ee5f7125b83a8d",
+      "bytes": 881,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "creation/anvil-creation.json"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "creation/before_forward/anvil-creation-case.json",
+      "sha256": "de4529b43ef59661d90a57cf0731f577c0f08ed183960d9654773c99e774b511",
+      "bytes": 12110,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "creation/before_forward/anvil-creation-case.json"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "native/anvil-native.json",
+      "sha256": "ece12d6879e1493b9a8f4ded0246d0f62a042ad087978f95d7d6fe41fe7e2715",
+      "bytes": 10054,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "native/anvil-native.json"
+      },
+      "byte_equal_verified": true
+    }
+  ],
+  "retained_in_zip": [
+    {
+      "member": "adapter/anvil-default-metadata.json",
+      "archive": "artifact.zip",
+      "sha256": "40770b2772c35a0e6c56db4656143f98a36814ed4b706e5278f623ee826fd0ed",
+      "bytes": 1672406
+    },
+    {
+      "member": "adapter/anvil-recovery-metadata.json",
+      "archive": "artifact.zip",
+      "sha256": "6faebea8426f0a358b9d581d5265b601049447da34abd08a4c40b37bac105564",
+      "bytes": 1672440
+    }
+  ]
+}

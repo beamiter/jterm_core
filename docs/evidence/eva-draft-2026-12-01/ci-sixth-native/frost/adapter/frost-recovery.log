@@ -1,0 +1,8 @@
+{"argv": ["cargo", "test", "--locked", "--bin", "frost", "--features", "eva-handoff-recovery", "eva_saved_draft_tests", "--", "--nocapture"], "cwd": "/home/runner/work/jterm_core/jterm_core/family/frost"}
+
+running 2 tests
+test agent_task_ui::eva_saved_draft_tests::failure_preserves_fields_and_old_reply_cannot_settle_retry ... ok
+test agent_task_ui::eva_saved_draft_tests::pending_guards_edits_and_success_can_report_created_only_once ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 2360 filtered out; finished in 0.00s
+

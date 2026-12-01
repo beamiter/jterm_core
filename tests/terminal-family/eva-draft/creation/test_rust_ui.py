@@ -1,10 +1,13 @@
-"""Pure guard/locator tests; these do not claim a native GUI execution."""
+"""Guard, locator and isolated subprocess tests; no native GUI execution claim."""
 import copy
 import csv
 import io
 import os
 from pathlib import Path
+import select
+import sys
 import tempfile
+import time
 from types import SimpleNamespace
 import unittest
 from unittest import mock
@@ -139,11 +142,15 @@ class RustGuards(unittest.TestCase):
     def test_clipboard_read_requires_new_exact_unicode_text_on_private_display(self):
         driver = object.__new__(ui.RustCreationUI)
         driver.xclip = "/usr/bin/xclip"
+        driver.directory = self.root
         state, calls = {}, []
         text = "Exact 中文 title\nPreserved multiline goal"
         def install(command, **kwargs):
             state["sentinel"] = kwargs["input"]
             self.assertEqual(kwargs["env"], {"DISPLAY": ":12345"})
+            self.assertEqual(Path(kwargs["stderr"].name), self.root / "clipboard-write.stderr.log")
+            self.assertTrue(kwargs["check"])
+            self.assertEqual(kwargs["timeout"], 5)
         def command(*args, **kwargs):
             calls.append(args)
             return SimpleNamespace(returncode=0, stdout=state["sentinel"] if len(calls) == 1 else text)
@@ -153,6 +160,73 @@ class RustGuards(unittest.TestCase):
             self.assertEqual(driver._copied_text(), text)
         self.assertEqual(len(calls), 2)
         driver._keys.assert_called_once_with("ctrl+a", "ctrl+c")
+
+    @unittest.skipUnless(hasattr(os, "fork") and hasattr(os, "pidfd_open"), "Linux process ownership regression")
+    def test_clipboard_background_owner_keeps_stderr_without_blocking_copy(self):
+        # Model xclip's real fork/exit ownership behavior, without an X server.
+        # The background owner must remain alive until the UI copy occurs; a
+        # stderr PIPE makes the actual _copied_text() time out before that copy.
+        selection, ready, release, pid_path = (self.root / name for name in
+                                              ("selection", "owner-ready", "owner-release", "owner-pid"))
+        executable = self.root / "clipboard-owner"
+        executable.write_text(f"""#!{sys.executable}
+import os, sys, time
+from pathlib import Path
+selection = Path({str(selection)!r})
+ready = Path({str(ready)!r})
+release = Path({str(release)!r})
+pid_path = Path({str(pid_path)!r})
+assert sys.argv[1:] == ['-selection', 'clipboard', '-in']
+selection.write_text(sys.stdin.read())
+pid = os.fork()
+if pid:
+    pid_path.write_text(str(pid))
+    os._exit(0)
+os.write(2, b'background clipboard owner\\n')
+ready.touch()
+deadline = time.monotonic() + 10
+while not release.exists() and time.monotonic() < deadline:
+    time.sleep(.01)
+os._exit(0)
+""")
+        executable.chmod(0o700)
+        driver = object.__new__(ui.RustCreationUI)
+        driver.xclip, driver.directory = str(executable), self.root
+        copied_text = "Exact 中文 title\nPreserved multiline goal"
+        def keys(*args):
+            self.assertEqual(args, ("ctrl+a", "ctrl+c"))
+            deadline = time.monotonic() + 2
+            while not ready.exists() and time.monotonic() < deadline:
+                time.sleep(.01)
+            self.assertTrue(ready.exists(), "real background owner did not start")
+            self.assertFalse(release.exists())
+            self.assertTrue(selection.read_text().startswith("eva-private-clipboard-"))
+            os.kill(int(pid_path.read_text()), 0)
+            selection.write_text(copied_text)
+            release.touch()
+        def command(*args, **kwargs):
+            self.assertEqual(args, (str(executable), "-selection", "clipboard", "-out"))
+            return SimpleNamespace(returncode=0, stdout=selection.read_text())
+        driver._keys = keys
+        driver.session = SimpleNamespace(env={"DISPLAY": ":synthetic-private"}, command=command)
+        try:
+            self.assertEqual(driver._copied_text(), copied_text)
+            self.assertEqual((self.root / "clipboard-write.stderr.log").read_text(),
+                             "background clipboard owner\n")
+        finally:
+            release.touch()
+            if pid_path.exists():
+                try:
+                    pidfd = os.pidfd_open(int(pid_path.read_text()))
+                except ProcessLookupError:
+                    pass
+                else:
+                    try:
+                        poll = select.poll()
+                        poll.register(pidfd, select.POLLIN)
+                        self.assertTrue(poll.poll(2000), "background clipboard owner did not exit")
+                    finally:
+                        os.close(pidfd)
 
     def test_ember_uses_existing_real_block_submit_without_duplicate_enter(self):
         driver = object.__new__(ui.RustCreationUI)

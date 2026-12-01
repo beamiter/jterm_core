@@ -1,0 +1,6 @@
+{"argv": ["cargo", "test", "--locked", "-p", "ember", "--lib", "app::tasks::management_v2_tests::eva_handoff_is_an_ordinary_unsent_draft_and_is_abandoned_once", "--", "--nocapture", "--exact"], "cwd": "/home/runner/work/jterm_core/jterm_core/family/ember"}
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1628 filtered out; finished in 0.00s
+

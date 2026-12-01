@@ -30,6 +30,29 @@ def fixture_environment(root):
     return env
 
 
+def fixture_session(root, app="anvil", *, integration="export EVA_UNIT_RC_MARKER='private startup loaded'\n", exit_code=0):
+    """A real subprocess exporter used only by unit tests, never a product binary."""
+    env = fixture_environment(root)
+    configuration = root / "config" / app
+    configuration.mkdir(mode=0o700)
+    (configuration / "config.toml").write_text('shell = "/bin/sh"\n[remote]\nshell = "retained"\n')
+    (root / "bin").mkdir(mode=0o700)
+    binary = root / "bin" / app
+    binary.write_text(f"#!{sys.executable}\nimport sys\n"
+                      "assert sys.argv[1:] == ['--shell-integration', 'bash']\n"
+                      f"sys.stdout.write({integration!r})\nraise SystemExit({exit_code})\n")
+    binary.chmod(0o700)
+    session = SimpleNamespace(env=env, host_processes={}, shell_programs={},
+                              binaries={app: binary}, binary_hashes={app: gtk.digest(binary)})
+
+    def command(*argv, check=True, timeout=5):
+        return subprocess.run(argv, env=session.env, capture_output=True, text=True,
+                              check=check, timeout=timeout)
+
+    session.command = command
+    return session
+
+
 def node(name="Create task", *, pid=123, text=None):
     return {"pid": pid, "name": name, "role": "push button", "showing": True, "sensitive": True,
             "text": text, "bounds": {"x": 100, "y": 200, "width": 80, "height": 30}}
@@ -48,13 +71,11 @@ class PrivateSessionTests(unittest.TestCase):
     def test_fixture_config_preserves_table_values_and_clears_inherited_desktop(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            env = fixture_environment(root)
+            session = fixture_session(root)
+            env = session.env
             app = root / "config/anvil"
-            app.mkdir(mode=0o700)
-            (app / "config.toml").write_text('shell = "/bin/sh"\n[remote]\nshell = "retained"\n')
             env.update(NO_AT_BRIDGE="1", BASH_ENV="/outside/rc", DISPLAY=":0",
                        DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/1/bus")
-            session = SimpleNamespace(env=env, host_processes={}, shell_programs={})
             receipt = gtk.configure_session(session, "anvil")
             config = gtk.tomllib.loads((app / "config.toml").read_text())
             self.assertEqual(config["shell"], "/bin/bash")
@@ -67,6 +88,34 @@ class PrivateSessionTests(unittest.TestCase):
             for inherited in ("DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "AT_SPI_BUS_ADDRESS", "BASH_ENV", "NO_AT_BRIDGE"):
                 self.assertNotIn(inherited, env)
             self.assertEqual(env["GTK_A11Y"], "atspi")
+
+    def test_private_bash_loads_the_successfully_exported_integration(self):
+        for app in ("anvil", "forge"):
+            with self.subTest(app=app), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                session = fixture_session(root, app)
+                receipt = gtk.configure_session(session, app)
+                startup = root / "user/.bashrc"
+                self.assertTrue(startup.is_file(), "the real private Bash requires its startup integration")
+                loaded = session.command("/bin/bash", "--noprofile", "-ic", 'printf "%s" "$EVA_UNIT_RC_MARKER"')
+                self.assertEqual(loaded.stdout, "private startup loaded")
+                exported = Path(receipt["shell_integration"]["path"])
+                self.assertEqual(exported.read_text(), "export EVA_UNIT_RC_MARKER='private startup loaded'\n")
+                self.assertEqual(receipt["shell_integration"]["sha256"], gtk.digest(exported))
+                self.assertEqual(receipt["shell_integration"]["binary_sha256"], session.binary_hashes[app])
+                self.assertEqual(startup.stat().st_mode & 0o777, 0o600)
+                export_receipt = json.loads((exported.parent / "export-receipt.json").read_text())
+                self.assertEqual(export_receipt["export"]["exit_code"], 0)
+                self.assertEqual(export_receipt["syntax_check"]["exit_code"], 0)
+
+    def test_failed_empty_or_invalid_export_never_installs_bash_startup(self):
+        for integration, exit_code in (("echo unit fixture\n", 19), ("", 0), ("if (\n", 0)):
+            with self.subTest(integration=integration, exit_code=exit_code), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                session = fixture_session(root, integration=integration, exit_code=exit_code)
+                with self.assertRaisesRegex(RuntimeError, "shell integration"):
+                    gtk.configure_session(session, "anvil")
+                self.assertFalse((root / "user/.bashrc").exists())
 
     def test_private_environment_rejects_foreign_home_bus_and_shared_runtime(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -144,6 +193,73 @@ class SourceFactTests(unittest.TestCase):
 
 
 class ControlTests(unittest.TestCase):
+    def test_source_status_matches_visible_app_layout_and_keeps_its_exact_scope(self):
+        for app, expected_label, expected_code in (("anvil", "exit:7", 7), ("forge", "Failed", None)):
+            with self.subTest(app=app):
+                ui = object.__new__(gtk.GtkCreationUI)
+                ui.app, ui.pid = app, 123
+                legacy_exit = node("exit:7")
+                legacy_exit.update(role="label", showing=app == "anvil")
+                developer_status = node("Failed")
+                developer_status.update(role="label", showing=app == "forge")
+
+                def probe(query):
+                    visible = [control for control in (legacy_exit, developer_status)
+                               if control["showing"] and control["name"] == query["name"]
+                               and query.get("role") in (None, control["role"])]
+                    return {"pid": 123, "application_found": True, "nodes": visible}
+
+                def one_probe(description, check, **_):
+                    value = check()
+                    if not value:
+                        raise TimeoutError(description)
+                    return value
+
+                ui._probe_state = Mock(side_effect=probe)
+                with patch.object(gtk, "wait_for", one_probe):
+                    observation = ui._source_failure_status()
+                self.assertEqual(observation["label"], expected_label)
+                self.assertEqual(observation["observed_exit_code"], expected_code)
+                self.assertEqual(ui._probe_state.call_args.args[0]["role"], "label" if app == "forge" else None)
+
+    def test_source_input_targets_the_focused_shared_text_view(self):
+        # The default GTK backend is a TextView, not an AT-SPI terminal role.
+        # Stop immediately before keyboard input; no shell facts are fabricated.
+        class BeforeKeyboard(Exception):
+            pass
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name in ("bin", "repository", "profile", "ui"):
+                (root / name).mkdir()
+            ui = object.__new__(gtk.GtkCreationUI)
+            ui.root, ui.directory, ui.pid, ui.instance, ui.source = root, root / "ui", 123, "original", None
+            ui.session = SimpleNamespace(focus=Mock())
+            screen = node("Shared terminal screen")
+            screen.update(role="text", focused=True)
+
+            def probe(query):
+                matches = (query.get("name") in (None, screen["name"])
+                           and query.get("role") in (None, screen["role"])
+                           and (not query.get("focused") or screen["focused"]))
+                return {"pid": 123, "application_found": True, "nodes": [screen] if matches else []}
+
+            def one_probe(description, check, **_):
+                value = check()
+                if not value:
+                    raise TimeoutError(description)
+                return value
+
+            ui._probe_state = Mock(side_effect=probe)
+            ui._type = Mock(side_effect=BeforeKeyboard)
+            with patch.object(gtk, "wait_for", one_probe), self.assertRaises(BeforeKeyboard):
+                ui.run_failed_command(root / "repository")
+            query = ui._probe_state.call_args.args[0]
+            self.assertEqual(query["name"], "Shared terminal screen")
+            self.assertTrue(query["focused"])
+            self.assertIsNone(query["role"])
+            self.assertIn(str(root / "repository"), ui._type.call_args.args[0])
+
     def test_ambiguous_foreign_hidden_disabled_and_unallocated_controls_are_rejected(self):
         self.assertEqual(gtk.unique_node([node()], 123), node())
         with self.assertRaisesRegex(RuntimeError, "ambiguous"):
@@ -208,15 +324,24 @@ class ControlTests(unittest.TestCase):
     def test_constructor_binds_reopened_window_pid_instead_of_launcher_pid(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            session = SimpleNamespace(env=fixture_environment(root), _gtk_creation_prepared="forge",
-                                      window_pids={"forge-reopened": 321}, windows={"forge-reopened": "987"},
-                                      host_processes={"forge-reopened": SimpleNamespace(pid=999)})
+            session = fixture_session(root, "forge")
+            configured = gtk.configure_session(session, "forge")
+            session.env.update(DISPLAY=":192", DBUS_SESSION_BUS_ADDRESS=f"unix:path={root}/dbus-fixture",
+                               AT_SPI_BUS_ADDRESS=f"unix:path={root}/atspi-fixture")
+            session.window_pids, session.windows = {"forge-reopened": 321}, {"forge-reopened": "987"}
+            session.host_processes = {"forge-reopened": SimpleNamespace(pid=999)}
             with patch.object(gtk.GtkCreationUI, "_assert_live") as live:
                 ui = gtk.GtkCreationUI(session, "forge", instance="forge-reopened")
             self.assertEqual(ui.pid, 321)
             self.assertEqual(ui.window, "987")
             live.assert_called_once()
             self.assertEqual(ui.actions[0]["pid"], 321)
+            exported = ui.directory / "shell-bootstrap/shell-integration.bash"
+            self.assertEqual(gtk.digest(exported), configured["shell_integration"]["sha256"])
+            archived_receipt = json.loads((ui.directory / "ui-actions.json").read_text())["shell_bootstrap"]
+            self.assertEqual(gtk.digest(ui.directory / archived_receipt["path"]), archived_receipt["sha256"])
+            self.assertEqual((ui.directory / "shell-bootstrap/bashrc").read_bytes(),
+                             (root / "user/.bashrc").read_bytes())
 
     def test_absent_draft_requires_registered_gui_accessibility_application(self):
         ui = object.__new__(gtk.GtkCreationUI)

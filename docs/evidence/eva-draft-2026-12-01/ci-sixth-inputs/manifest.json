@@ -1,0 +1,12 @@
+{
+  "run_id": 46620826189,
+  "job_id": 142549869095,
+  "head_commit": "3a5a73264bae00ae6152190aa2fa55af3132f5c1",
+  "job_conclusion": "success",
+  "root_gate_tests_passed": 34,
+  "creation_tool_tests_passed": 60,
+  "total_tool_tests_passed": 94,
+  "scope": "tool unit validation and immutable inputs only; no GUI run is implied",
+  "log": "inputs.log",
+  "sha256": "8080358be4585af089f6ed2c2101ec90fb77e65252bb556f28a45a96a6fdddbd"
+}

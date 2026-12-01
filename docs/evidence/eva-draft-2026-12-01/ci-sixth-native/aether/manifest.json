@@ -1,0 +1,301 @@
+{
+  "schema": "eva-draft-ci-archive/v1",
+  "app": "aether",
+  "run_id": 46620826189,
+  "job_id": 142555336767,
+  "artifact_id": 15474521537,
+  "artifact_url": "https://github.com/beamiter/jterm_core/actions/runs/46620826189/artifacts/15474521537",
+  "artifact_sha256": "83f9dba0ba13aaa6475e3f38a35a4e4d67e7c9b753fcde23aeed367336c232b2",
+  "job_log_sha256": "387d9cc5967bf2b61e6575305e612b6592edf713362db4301b9b42cbe6483195",
+  "gate_commit": "3a5a73264bae00ae6152190aa2fa55af3132f5c1",
+  "frozen_inputs": {
+    "repository_path": "tests/terminal-family/eva-draft/inputs.json",
+    "commit": "3a5a73264bae00ae6152190aa2fa55af3132f5c1",
+    "sha256": "928d68e974c1b874dcc038c8c2a5584aa459412976cb469ab8d0b7f75411e077"
+  },
+  "historical_driver_sha256": {
+    "tests/terminal-family/eva-draft/run.py": "65455435448f3709e8456974176e3ea4a816fc389c946cd4d81a93d4d9c98a67",
+    "tests/terminal-family/eva-draft/native.py": "7c79ae5e10962d3fa668fb9b9aa2737cde1cdeaccc9cc36e9a3377cd5f85fd6d",
+    "tests/terminal-family/eva-draft/creation/run.py": "fca90f5ef27d28ae562ad5db81bd30672760b453b735d118f6ad6353c50a3f39",
+    "tests/terminal-family/eva-draft/creation/relay.py": "ad2ed5e099e8ee6f345027397689fe71c8614e95dc3078c2203a306581222a6b",
+    "tests/terminal-family/eva-draft/creation/validate_creation.py": "15d51c7d529fd225a6aff18154ae0245b28b8380c2ace8ae3a18ad2d2c4e079f",
+    "tests/terminal-family/eva-draft/creation/gtk_ui.py": "27695db3e5f59f0f9a8675dba592f6a28fc105bc66ebf7c78b472dff159f1ae2",
+    "tests/terminal-family/eva-draft/creation/rust_ui.py": "bea27d06a11e6ce8f1ed17354df77bed92ffe1444bb7b1171095d09963b041e0",
+    "tests/terminal-family/eva-draft/creation/aether_ui.py": "e333e2c119c9b6cc4d600f5f118b67dd8664d64823631ffea9545b8ec6163f2e"
+  },
+  "source_commits": {
+    "aether": "6bfef5ee42fb75491be0707766ad8abdf5817530",
+    "jcompanion": "9131737eb6af9d4e1b291125701cbf9eaf20d816",
+    "jterm_core": "28c4a20872ee23209e8e759818c0cdd932f0caeb",
+    "jsh": "d9e18fe636d2041fc23dabd7e3d6aa1159cad2e9"
+  },
+  "job_conclusion": "failure",
+  "full_creation_acceptance_passed": false,
+  "results": {
+    "adapter": {
+      "default": {
+        "passed": true,
+        "exit_code": null,
+        "logical_tests": 3,
+        "test_executions": 3,
+        "error": null
+      },
+      "recovery": {
+        "passed": true,
+        "exit_code": null,
+        "logical_tests": 4,
+        "test_executions": 4,
+        "error": null
+      }
+    },
+    "seeded_native": {
+      "passed": true,
+      "historical_strict_gate_replayed": true,
+      "error": null,
+      "provider_counts": {
+        "before": {
+          "coordinator_requests": 0,
+          "task_provider_starts": 0
+        },
+        "after": {
+          "coordinator_requests": 0,
+          "task_provider_starts": 0
+        }
+      },
+      "scope": "Seeded durable draft native GUI crash; no real Eva creation UI transaction evidence."
+    },
+    "creation": {
+      "before_forward": {
+        "passed": false,
+        "report": "creation/before_forward/aether-creation-case.json",
+        "error": "TimeoutError: Timed out waiting for real coordinator Aether failed command fact",
+        "reached_save": false,
+        "workspace_save_received": 0,
+        "created_receipts": 0,
+        "relay_events": {
+          "relay_started": 1,
+          "gui_bound": 1,
+          "relay_closed": 1
+        },
+        "provider_counts": {
+          "initial": {
+            "coordinator_requests": 0,
+            "task_provider_starts": 0
+          },
+          "final": {
+            "coordinator_requests": 0,
+            "task_provider_starts": 0
+          }
+        },
+        "real_failed_shell_command": true,
+        "fresh_failed_fact": false,
+        "scope_reached": "real exit-7 shell command; no admitted Eva connection; waiting for native presentation feedback"
+      },
+      "after_success_reply": {
+        "passed": false,
+        "report": "creation/after_success_reply/aether-creation-case.json",
+        "error": "TimeoutError: Timed out waiting for real coordinator Aether failed command fact",
+        "reached_save": false,
+        "workspace_save_received": 0,
+        "created_receipts": 0,
+        "relay_events": {
+          "relay_started": 1,
+          "gui_bound": 1,
+          "relay_closed": 1
+        },
+        "provider_counts": {
+          "initial": {
+            "coordinator_requests": 0,
+            "task_provider_starts": 0
+          },
+          "final": {
+            "coordinator_requests": 0,
+            "task_provider_starts": 0
+          }
+        },
+        "real_failed_shell_command": true,
+        "fresh_failed_fact": false,
+        "scope_reached": "real exit-7 shell command; no admitted Eva connection; waiting for native presentation feedback"
+      },
+      "after_created": {
+        "passed": false,
+        "report": "creation/after_created/aether-creation-case.json",
+        "error": "TimeoutError: Timed out waiting for real coordinator Aether failed command fact",
+        "reached_save": false,
+        "workspace_save_received": 0,
+        "created_receipts": 0,
+        "relay_events": {
+          "relay_started": 1,
+          "gui_bound": 1,
+          "relay_closed": 1
+        },
+        "provider_counts": {
+          "initial": {
+            "coordinator_requests": 0,
+            "task_provider_starts": 0
+          },
+          "final": {
+            "coordinator_requests": 0,
+            "task_provider_starts": 0
+          }
+        },
+        "real_failed_shell_command": true,
+        "fresh_failed_fact": false,
+        "scope_reached": "real exit-7 shell command; no admitted Eva connection; waiting for native presentation feedback"
+      }
+    }
+  },
+  "archive_notes": [
+    "Selected files are byte-equal to original ZIP members. Full screenshots, traces, metadata and build receipts remain in the verified original ZIP. Extract it before full historical validation.",
+    "Creation scope in each raw report is intended scope; all three executions stopped before Save.",
+    "Adapter reports were independently replayed through the exact historical strict gate; Aether seeded native was also independently replayed. GTK seeded native failures are retained."
+  ],
+  "zip_crc_verified": true,
+  "zip_member_count": 101,
+  "files": [
+    {
+      "path": "artifact.zip",
+      "sha256": "83f9dba0ba13aaa6475e3f38a35a4e4d67e7c9b753fcde23aeed367336c232b2",
+      "bytes": 833129,
+      "origin": {
+        "kind": "github_actions_artifact",
+        "artifact_id": 15474521537
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "job.log",
+      "sha256": "387d9cc5967bf2b61e6575305e612b6592edf713362db4301b9b42cbe6483195",
+      "bytes": 273249,
+      "origin": {
+        "kind": "github_job_log_decoded_utf8",
+        "job_id": 142555336767
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "adapter/aether-adapter.json",
+      "sha256": "84b92dc5a94b81a3c240a2b873de863b7ab4594218785fb960feadafd4fbb3e1",
+      "bytes": 3834,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "adapter/aether-adapter.json"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "adapter/aether-default-stderr.log",
+      "sha256": "51298e6a16cf04f5882180ce216f8e7bac597b378ee3f5251a383e7f580ad6cb",
+      "bytes": 11269,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "adapter/aether-default-stderr.log"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "adapter/aether-default.log",
+      "sha256": "c4852aa5b7ba8421669c3e9ee2741286f231fdf53313f3586ec8244f63cbd5be",
+      "bytes": 654,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "adapter/aether-default.log"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "adapter/aether-recovery-stderr.log",
+      "sha256": "0ab87385def72acab585275bdb7256ac31543675c25165a5429e87283c13a1a5",
+      "bytes": 308,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "adapter/aether-recovery-stderr.log"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "adapter/aether-recovery.log",
+      "sha256": "5ac7c00b356ae5362918194c6955898c90a8bde5a075495d3d2f11c415246201",
+      "bytes": 799,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "adapter/aether-recovery.log"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "creation/aether-creation.json",
+      "sha256": "c926b4d349c6a574f251e28122384ab317798e31c806a7f747404d637816c6ac",
+      "bytes": 885,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "creation/aether-creation.json"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "creation/after_created/aether-creation-case.json",
+      "sha256": "f63d418b104e63c37824f5cc3b5ccf3792e0e5adaf9d7e9bcaa4ba2b200dcabe",
+      "bytes": 13179,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "creation/after_created/aether-creation-case.json"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "creation/after_success_reply/aether-creation-case.json",
+      "sha256": "9007b9d2f0438494f635184b3394525d863f5bf34dad3e217179e73f2caca503",
+      "bytes": 13176,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "creation/after_success_reply/aether-creation-case.json"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "creation/before_forward/aether-creation-case.json",
+      "sha256": "1129ed093e801e894658c89b593da1e4d622ca13b7c087370cdbf5defe3fe595",
+      "bytes": 13171,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "creation/before_forward/aether-creation-case.json"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "native/aether-native.json",
+      "sha256": "b8f60fab8fa40048704582a0fe04007add335e19fb88fb9fbdff1c5a0d7b264a",
+      "bytes": 17572,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "native/aether-native.json"
+      },
+      "byte_equal_verified": true
+    }
+  ],
+  "retained_in_zip": [
+    {
+      "member": "adapter/aether-default-metadata.json",
+      "archive": "artifact.zip",
+      "sha256": "b026e73e72b056566a121b3bb2b4ffe350ab9e7d7c0366b073a138c5c8ab6af7",
+      "bytes": 2566914
+    },
+    {
+      "member": "adapter/aether-recovery-metadata.json",
+      "archive": "artifact.zip",
+      "sha256": "594d586701fc867e08a897637a5b7a47f4523879abea569dd01b6b9a8a47b31c",
+      "bytes": 2566956
+    }
+  ]
+}

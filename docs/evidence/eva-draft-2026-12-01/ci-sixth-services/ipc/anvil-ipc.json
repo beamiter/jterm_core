@@ -1,0 +1,170 @@
+{
+  "schema": 1,
+  "scope": "Run the coordinator and real session host together with local provider fixtures.",
+  "passed": true,
+  "tests": 8,
+  "app": "anvil",
+  "acceptance_layer": "shared_workspace_coordinator_contract",
+  "draft_command": "SaveEvaDraft",
+  "test_cases": [
+    "test_created_draft_recovers_after_host_loss_and_coordinator_restart",
+    "test_draft_queries_reject_other_project_origin_revision_and_operation",
+    "test_draft_recovers_when_gui_and_daemon_exit_before_created_receipt",
+    "test_duplicate_operation_rolls_back_registration_and_replays_read_only",
+    "test_exact_workspace_evidence_survives_gui_loss_until_workspace_crashes",
+    "test_real_validation_settles_the_same_handoff_after_review",
+    "test_worktree_without_persisted_draft_stays_unknown_after_crash",
+    "test_wrong_origin_revision_keeps_the_task_unknown"
+  ],
+  "failures": [],
+  "observations": [
+    {
+      "test": "test_created_draft_recovers_after_host_loss_and_coordinator_restart",
+      "app": "anvil",
+      "namespace": "anvil:/tmp/eva-ipc-contract-0h81gmmg/config/anvil/config.toml",
+      "draft_command": "SaveEvaDraft",
+      "provider_requests_before_recovery": 1,
+      "provider_requests_after_recovery": 1,
+      "task_provider_starts": 0,
+      "expected_task_provider_starts": 0,
+      "checkpoints": [
+        {
+          "operation_state": "running",
+          "reports": 1,
+          "receipt": null,
+          "task_id": "d06540bc-9bed-467c-a7aa-bc21e6d00da3",
+          "incarnation": "b10a0d96-1b5f-4269-8c23-10911a05fcc7",
+          "sequence": 1,
+          "task_state": "created"
+        },
+        {
+          "operation_state": "running",
+          "reports": 1,
+          "receipt": null,
+          "task_id": "d06540bc-9bed-467c-a7aa-bc21e6d00da3",
+          "incarnation": "b10a0d96-1b5f-4269-8c23-10911a05fcc7",
+          "sequence": 1,
+          "task_state": "created"
+        },
+        {
+          "operation_state": "running",
+          "reports": 3,
+          "receipt": null,
+          "task_id": "d06540bc-9bed-467c-a7aa-bc21e6d00da3",
+          "incarnation": "b10a0d96-1b5f-4269-8c23-10911a05fcc7",
+          "sequence": 1,
+          "task_state": "created"
+        },
+        {
+          "operation_state": "running",
+          "reports": 4,
+          "receipt": null,
+          "task_id": "d06540bc-9bed-467c-a7aa-bc21e6d00da3",
+          "incarnation": "b10a0d96-1b5f-4269-8c23-10911a05fcc7",
+          "sequence": 1,
+          "task_state": "created"
+        },
+        {
+          "operation_state": "running",
+          "reports": 6,
+          "receipt": null,
+          "task_id": "d06540bc-9bed-467c-a7aa-bc21e6d00da3",
+          "incarnation": "5b232edf-fc01-41aa-b35c-bbc12071f175",
+          "sequence": 2,
+          "task_state": "created"
+        }
+      ]
+    },
+    {
+      "test": "test_draft_queries_reject_other_project_origin_revision_and_operation",
+      "app": "anvil",
+      "namespace": "anvil:/tmp/eva-ipc-contract-2iu38zdb/config/anvil/config.toml",
+      "draft_command": "SaveEvaDraft",
+      "provider_requests_before_recovery": 1,
+      "provider_requests_after_recovery": 1,
+      "task_provider_starts": 0,
+      "expected_task_provider_starts": 0,
+      "checkpoints": []
+    },
+    {
+      "test": "test_draft_recovers_when_gui_and_daemon_exit_before_created_receipt",
+      "app": "anvil",
+      "namespace": "anvil:/tmp/eva-ipc-contract-ca1tdv8w/config/anvil/config.toml",
+      "draft_command": "SaveEvaDraft",
+      "provider_requests_before_recovery": 1,
+      "provider_requests_after_recovery": 1,
+      "task_provider_starts": 0,
+      "expected_task_provider_starts": 0,
+      "checkpoints": []
+    },
+    {
+      "test": "test_duplicate_operation_rolls_back_registration_and_replays_read_only",
+      "app": "anvil",
+      "namespace": "anvil:/tmp/eva-ipc-contract-az_csd8j/config/anvil/config.toml",
+      "draft_command": "SaveEvaDraft",
+      "provider_requests_before_recovery": 1,
+      "provider_requests_after_recovery": 1,
+      "task_provider_starts": 0,
+      "expected_task_provider_starts": 0,
+      "checkpoints": [
+        {
+          "operation_state": "running",
+          "reports": 2,
+          "receipt": null,
+          "task_id": "f6ad3026-0f85-434b-88d8-a1bf5c0bab76",
+          "incarnation": "df70e0d0-b304-466d-a27e-57ce886d6329",
+          "sequence": 2,
+          "task_state": "created"
+        }
+      ]
+    },
+    {
+      "test": "test_exact_workspace_evidence_survives_gui_loss_until_workspace_crashes",
+      "app": "anvil",
+      "namespace": "anvil:/tmp/eva-ipc-contract-t74fuup0/config/anvil/config.toml",
+      "draft_command": "SaveEvaDraft",
+      "provider_requests_before_recovery": 1,
+      "provider_requests_after_recovery": 1,
+      "task_provider_starts": 1,
+      "expected_task_provider_starts": 1,
+      "checkpoints": []
+    },
+    {
+      "test": "test_real_validation_settles_the_same_handoff_after_review",
+      "app": "anvil",
+      "namespace": "anvil:/tmp/eva-ipc-contract-58bd0qrt/config/anvil/config.toml",
+      "draft_command": "SaveEvaDraft",
+      "provider_requests_before_recovery": 1,
+      "provider_requests_after_recovery": 1,
+      "task_provider_starts": 1,
+      "expected_task_provider_starts": 1,
+      "checkpoints": []
+    },
+    {
+      "test": "test_worktree_without_persisted_draft_stays_unknown_after_crash",
+      "app": "anvil",
+      "namespace": "anvil:/tmp/eva-ipc-contract-27l8l4nl/config/anvil/config.toml",
+      "draft_command": "SaveEvaDraft",
+      "provider_requests_before_recovery": 1,
+      "provider_requests_after_recovery": 1,
+      "task_provider_starts": 0,
+      "expected_task_provider_starts": 0,
+      "checkpoints": []
+    },
+    {
+      "test": "test_wrong_origin_revision_keeps_the_task_unknown",
+      "app": "anvil",
+      "namespace": "anvil:/tmp/eva-ipc-contract-hhw6872s/config/anvil/config.toml",
+      "draft_command": "SaveEvaDraft",
+      "provider_requests_before_recovery": 1,
+      "provider_requests_after_recovery": 1,
+      "task_provider_starts": 1,
+      "expected_task_provider_starts": 1,
+      "checkpoints": []
+    }
+  ],
+  "gui_processes": false,
+  "real_provider_requests": false,
+  "daemon_sha256": "2fef7976cb29a3387feab052a0040d422930f0c3d53f25afc36e816c347f48b2",
+  "workspace_sha256": "b30de1f29f5737c61431cfe444355a49dcce11cd71897fdec449956f86125ae0"
+}

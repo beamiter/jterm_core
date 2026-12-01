@@ -1,0 +1,3 @@
+   Compiling tauri-terminal-lab v0.0.1 (/home/runner/work/jterm_core/jterm_core/family/aether/src-tauri)
+    Finished `test` profile [unoptimized] target(s) in 9.64s
+     Running unittests src/main.rs (src-tauri/target/debug/build/tauri-terminal-lab/c054b78a5d9ffa36/out/tauri_terminal_lab-c054b78a5d9ffa36)

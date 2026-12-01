@@ -106,7 +106,7 @@ def load_inputs(path):
     for name, value in repos.items():
         validate_identity(value, name)
     auxiliary = inputs.get("auxiliary", {})
-    require(isinstance(auxiliary, dict) and set(auxiliary) <= {"jsh"}, "unknown auxiliary source")
+    require(isinstance(auxiliary, dict) and set(auxiliary) <= {"jsh", "jwm"}, "unknown auxiliary source")
     for name, value in auxiliary.items():
         validate_identity(value, name)
     return inputs
@@ -256,6 +256,8 @@ def freeze(args):
              for name in REPOSITORIES}
     auxiliary = ({"jsh": identity(args.shell_source, "jsh")}
                  if getattr(args, "shell_source", None) is not None else {})
+    if getattr(args, "wm_source", None) is not None:
+        auxiliary["jwm"] = identity(args.wm_source, "jwm")
     if any(row["dirty"] for row in (*repos.values(), *auxiliary.values())) and not args.allow_dirty:
         raise ValueError("Commit source changes before freezing acceptance inputs")
     frozen = {"schema": SCHEMA, "repositories": repos}
@@ -334,7 +336,7 @@ def adapter_commands(app, recovery):
     if app == "ember":
         case = "eva_saved_draft_" if recovery else (
             "app::tasks::management_v2_tests::eva_handoff_is_an_ordinary_unsent_draft_and_is_abandoned_once")
-        return (["cargo", "test", "--locked", "-p", "ember", "--lib", *feature, case,
+        return (["cargo", "test", "--locked", "-p", "ember", "--bin", "ember", *feature, case,
                  "--", "--nocapture", *([] if recovery else ["--exact"])], 2 if recovery else 1)
     if app == "frost":
         case = "eva_saved_draft_tests" if recovery else FROST_DEFAULT_TEST
@@ -499,6 +501,58 @@ def validate_adapter_report(path, record, app, inputs, inputs_path):
             require(type(row.get(key)) is int and row[key] == count, f"adapter {key} differs from log")
 
 
+def validate_auxiliary_reports(path, record, inputs):
+    """Verify the same downloaded helpers for seeded and actual-creation runs."""
+    auxiliary, binaries = inputs.get("auxiliary", {}), record.get("binary_sha256", {})
+    require(record.get("auxiliary_sources", {}) == auxiliary
+            and record.get("auxiliary_sources_after", {}) == auxiliary,
+            "auxiliary sources changed or differ from frozen inputs")
+    native = runpy.run_path(str(Path(__file__).with_name("native.py")))
+    for name, option in (("jsh", "shell"), ("jwm", "wm")):
+        if name not in auxiliary:
+            require(name not in binaries and option + "_build_receipt" not in record,
+                    f"unfrozen {name} was used by the GUI fixture")
+            continue
+        build = record.get(option + "_build_receipt", {})
+        identity = read_json(artifact(path, build.get("identity_artifact")))
+        raw = artifact(path, build)
+        require(isinstance(binaries.get(name), str) and HASH.fullmatch(binaries[name])
+                and identity.get("schema") == "eva-auxiliary-build/v1"
+                and identity.get("source") == build.get("source") == auxiliary[name]
+                and identity.get("cargo_sha256") == build["sha256"]
+                and identity.get("executable_sha256") == build.get("executable_sha256") == binaries[name],
+                f"downloaded {name} is not bound to its original source/build/binary")
+        try:
+            built = native["auxiliary_build_artifact"](raw, identity.get("executable"), name)
+        except RuntimeError as error:
+            raise ValueError(str(error)) from error
+        require(build.get("target") == name and build.get("features") == built["features"]
+                and build.get("package_id") == built["package_id"],
+                f"unexpected {name} build feature or package")
+    if "jwm" not in auxiliary:
+        require("wm_environment" not in record, "unfrozen window-manager environment")
+        return
+    wm = record.get("wm_environment", {})
+    process = wm.get("process", {})
+    expected = {"JWM_COMPOSITOR": "1", "JWM_COMPOSITOR_API": "glx", "JWM_X11_FRAME_SYNC": "1",
+                "LIBGL_ALWAYS_SOFTWARE": "1"}
+    require(wm.get("backend") == "x11rb" and wm.get("compositor") == "glx"
+            and wm.get("frame_sync") is True and wm.get("scope") == "private Xvfb"
+            and wm.get("environment") == expected and process.get("exe_sha256") == binaries["jwm"]
+            and all(type(process.get(key)) is int and process[key] > 0 for key in ("pid", "start_ticks")),
+            "native frame feedback lacks a frozen private JWM process")
+    config = tomllib.loads(artifact(path, wm.get("configuration")).read_text())
+    require(config.get("behavior", {}).get("eva_companion_enabled") is False
+            and config.get("behavior", {}).get("compositor") is True
+            and config.get("desktop_shell", {}).get("enabled") is False
+            and config.get("status_bar", {}).get("show_bar") is False
+            and config.get("status_bar", {}).get("name") == "/bin/false",
+            "private JWM config enabled an additional Eva client or desktop helper")
+    supported = artifact(path, wm.get("supported")).read_text()
+    require({"_NET_WM_FRAME_DRAWN", "_NET_WM_FRAME_TIMINGS"} <= set(supported.replace(",", " ").split()),
+            "private JWM did not advertise native frame feedback")
+
+
 def validate_native_report(path, record, app, inputs, inputs_path):
     validate_header(record, "native", inputs_path, app)
     validate_sources({app: record.get("source")}, (app,), inputs)
@@ -521,30 +575,7 @@ def validate_native_report(path, record, app, inputs, inputs_path):
     binaries = record.get("binary_sha256", {})
     require(all(isinstance(binaries.get(name), str) and HASH.fullmatch(binaries[name])
                 for name in (app, "jcompaniond", "jterm-sessiond")), "native binary identity missing")
-    auxiliary = inputs.get("auxiliary", {})
-    if auxiliary:
-        require(record.get("auxiliary_sources") == auxiliary
-                and record.get("auxiliary_sources_after") == auxiliary,
-                "native auxiliary sources differ from frozen inputs")
-        shell = record.get("shell_build_receipt", {})
-        shell_identity = read_json(artifact(path, shell.get("identity_artifact")))
-        shell_messages = [json.loads(line) for line in artifact(path, shell).read_text().splitlines() if line.strip()]
-        shell_bins = [message for message in shell_messages if message.get("reason") == "compiler-artifact"
-                      and message.get("package_id") == shell.get("package_id")
-                      and message.get("target", {}).get("name") == "jsh"
-                      and "bin" in message.get("target", {}).get("kind", [])
-                      and message.get("executable") and message.get("profile", {}).get("test") is False]
-        require(len(shell_bins) == 1 and shell_bins[0].get("features") == shell.get("features") == []
-                and shell.get("target") == "jsh" and HASH.fullmatch(binaries.get("jsh", ""))
-                and shell_identity.get("schema") == "eva-auxiliary-build/v1"
-                and shell_identity.get("source") == shell.get("source") == auxiliary["jsh"]
-                and shell_identity.get("cargo_sha256") == shell.get("sha256")
-                and shell_identity.get("executable") == shell_bins[0]["executable"]
-                and shell_identity.get("executable_sha256") == binaries["jsh"]
-                and shell.get("executable_sha256") == binaries["jsh"]
-                and [message.get("success") for message in shell_messages
-                     if message.get("reason") == "build-finished"] == [True],
-                "native integrated shell lacks a successful AI-disabled build receipt")
+    validate_auxiliary_reports(path, record, inputs)
     build = record.get("build_receipt", {})
     messages = [json.loads(line) for line in artifact(path, build).read_text().splitlines() if line.strip()]
     target = "tauri-terminal-lab" if app == "aether" else app
@@ -690,6 +721,8 @@ def main():
     child.add_argument("--allow-dirty", action="store_true")
     child.add_argument("--shell-source", type=Path,
                        help="Freeze the real, AI-disabled jsh auxiliary used by native GUI fixtures")
+    child.add_argument("--wm-source", type=Path,
+                       help="Freeze the real JWM used for private X11 frame feedback")
     child.set_defaults(action=freeze)
     child = sub.add_parser("ipc")
     for name in ("family-root", "daemon", "workspace", "output"):

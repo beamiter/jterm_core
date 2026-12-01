@@ -1,6 +1,6 @@
 # 五终端 Eva 草稿崩溃恢复验收
 
-本工具固定源码、Cargo 锁和二进制身份，复用真实 Workspace/协调器恢复测试，并分别执行五端的保存回执边界测试和实际 GUI 的 SIGKILL/重开。全部测试使用私有 profile、临时 Git 项目、模拟提供方及私有 Xvfb/Metacity；不连接当前桌面，不读取真实提供方凭据。
+本工具固定源码、Cargo 锁和二进制身份，复用真实 Workspace/协调器恢复测试，并分别执行五端的保存回执边界测试和实际 GUI 的 SIGKILL/重开。全部测试使用私有 profile、临时 Git 项目、模拟提供方及私有 Xvfb/JWM；不连接当前桌面，不读取真实提供方凭据。
 
 入口是 [`run.py`](run.py)、[`native.py`](native.py)、[`creation/run.py`](creation/run.py) 和 [CI 工作流](../../../.github/workflows/eva-draft.yml)。精确输入见 [`inputs.json`](inputs.json)。机器可读结果和实际运行限制以本次发布的 evidence 报告为准；本说明不预先宣告运行通过。
 
@@ -62,11 +62,12 @@ cargo test --locked --test agent_workspace_host \
 
 ### 1. 准备精确源码
 
-`FAMILY` 是七个干净仓库的父目录：Anvil、Forge、Ember、Frost、Aether、jcompanion 和 jterm_core。从 `inputs.json` 读取每仓完整 commit，检出对应源码；辅助 `jsh` 的身份来自同一文件的 `auxiliary.jsh`，其目录记为 `JSH_SOURCE`，用于真实终端命令事实，构建时关闭 AI 功能。不要用移动中的 master 替换冻结输入后沿用旧结果。
+`FAMILY` 是七个干净仓库的父目录：Anvil、Forge、Ember、Frost、Aether、jcompanion 和 jterm_core。从 `inputs.json` 读取每仓完整 commit，检出对应源码。辅助 `jsh` 的身份来自 `auxiliary.jsh`，其目录记为 `JSH_SOURCE`，用于真实终端命令事实，构建时关闭 AI 功能；真实 X11 compositor 来自 `auxiliary.jwm`，目录记为 `JWM_SOURCE`。不要用移动中的 master 替换冻结输入后沿用旧结果。
 
 ```sh
 python3 tests/terminal-family/eva-draft/run.py freeze \
-  --family-root "$FAMILY" --shell-source "$JSH_SOURCE" --output /tmp/eva-inputs.json
+  --family-root "$FAMILY" --shell-source "$JSH_SOURCE" \
+  --wm-source "$JWM_SOURCE" --output /tmp/eva-inputs.json
 ```
 
 新输入对应新验收。`--allow-dirty` 只便于诊断性快照，严格汇总拒绝 dirty 源码。
@@ -80,6 +81,8 @@ cargo build --locked --manifest-path "$FAMILY/jcompanion/Cargo.toml" --bin jcomp
 cargo build --locked --manifest-path "$FAMILY/jterm_core/Cargo.toml" --bin jterm-sessiond
 cargo build --locked --manifest-path "$JSH_SOURCE/Cargo.toml" --bin jsh \
   --no-default-features --message-format=json > /tmp/jsh-build.jsonl
+cargo build --locked --manifest-path "$JWM_SOURCE/Cargo.toml" --bin jwm \
+  --no-default-features --features backend-x11rb --message-format=json > /tmp/jwm-build.jsonl
 
 python3 tests/terminal-family/eva-draft/run.py ipc \
   --family-root "$FAMILY" --inputs /tmp/eva-inputs.json \
@@ -92,15 +95,17 @@ python3 tests/terminal-family/eva-draft/run.py adapter \
   --output /tmp/eva-evidence/anvil/adapter
 ```
 
-在构建辅助 shell 的同一机器上，记录真实源码、Cargo 日志和二进制的对应关系；把输出的 `/tmp/jsh-build.identity.json` 与原 JSONL 一起保存。跨 CI 作业下载二进制时校验该收据，不能仅凭文件名认定它来自本次构建。
+在构建辅助 shell 和 compositor 的同一机器上，记录真实源码、Cargo 日志和二进制的对应关系；把输出的 `/tmp/jsh-build.identity.json`、`/tmp/jwm-build.identity.json` 与各自原 JSONL 一起保存。跨 CI 作业下载二进制时校验收据，不能仅凭文件名认定它来自本次构建。JWM 根 features 必须恰为 `backend-x11rb` 和其实际依赖 `x11-backends`，jsh 根 features 为空。
 
 ```sh
-python3 - "$JSH_SOURCE" <<'PY'
+python3 - "$JSH_SOURCE" "$JWM_SOURCE" <<'PY'
 from pathlib import Path
 import runpy, sys
 native = runpy.run_path('tests/terminal-family/eva-draft/native.py')
 native['write_shell_build_identity'](Path('/tmp/jsh-build.jsonl'),
     Path(sys.argv[1]) / 'target/debug/jsh', Path(sys.argv[1]))
+native['write_wm_build_identity'](Path('/tmp/jwm-build.jsonl'),
+    Path(sys.argv[2]) / 'target/debug/jwm', Path(sys.argv[2]))
 PY
 ```
 
@@ -108,7 +113,7 @@ PY
 
 ### 3. 原生 GUI 崩溃
 
-需要 Linux pidfd、Xvfb、Metacity、D-Bus、xdotool、ImageMagick、Pillow 和 Tesseract。Aether 还需要 WebKitWebDriver、其 bridge helper 以及真实 WebKit/GTK 依赖。完整 runner 包清单在 CI 工作流中。
+需要 Linux pidfd、Xvfb、冻结的 JWM、D-Bus、xdotool、ImageMagick、Pillow 和 Tesseract。Aether 还需要 WebKitWebDriver、其 bridge helper 以及真实 WebKit/GTK 依赖；GTK 两端需要私有 AT-SPI。完整 runner 包清单在 CI 工作流中。JWM 只在新建的私有显示上运行，使用 GLX 软件渲染与真实 frame sync；其私有配置关闭自身 Eva、桌面 shell 和状态栏，避免成为额外业务宿主。工具核验活动 WM 的 PID/可执行文件和 `_NET_WM_FRAME_DRAWN` / `_NET_WM_FRAME_TIMINGS` 原始属性。
 
 先保存 Cargo 实际构建收据；此处示例为 Ember：
 
@@ -127,6 +132,8 @@ python3 tests/terminal-family/eva-draft/native.py \
   --inputs /tmp/eva-inputs.json --build-receipt /tmp/ember-build.jsonl \
   --shell "$JSH_SOURCE/target/debug/jsh" --shell-source "$JSH_SOURCE" \
   --shell-build-receipt /tmp/jsh-build.jsonl \
+  --wm "$JWM_SOURCE/target/debug/jwm" --wm-source "$JWM_SOURCE" \
+  --wm-build-receipt /tmp/jwm-build.jsonl \
   --restart-coordinator --output /tmp/eva-evidence/ember/native
 ```
 
@@ -141,6 +148,8 @@ Aether 增加 `--aether-source "$FAMILY/aether"`；其桌面和 helper 分别构
 - `after_created`：实际 GUI 已发送 Created 且协调器账本保存原 UUID；重放原 AgentHandoff 字节不得再保存、再发 Created 或调用提供方，随后杀掉并重开。
 
 每个场景先通过真实终端执行本地 `exit 7` 的小程序，读取协调器实际命令事实，再使用现有 fixture transport 产生一次模拟 Eva 决策。它不向协调器写入合成命令事实或 operation，不向 SQLite 写任务。重启前后请求计数须保持 `1 → 1`，任务提供方启动须保持 `0`。模拟提供方的预算允许额外调用发生并被计数，避免靠预算上限掩盖错误重试。
+
+GTK creation 从隔离的实际 app binary 导出 `--shell-integration bash`，核验退出码、二进制哈希和 Bash 语法后，在私有 HOME/.bashrc 中加载，并把原始脚本与回执归档到 `ui/shell-bootstrap/`。实际 shared terminal 按 GUI PID、固定 accessible label 与 focus 定位。Rust UI 的剪贴板 writer stderr 记录到私有文件，避免后台 selection owner 继承管道导致启动器等待；新 sentinel、真实 Copy 和精确文本比对仍是必需条件。
 
 `--restart-mode gui` 可单独诊断只重启 GUI；默认 `both` 会同时 SIGKILL 并重启协调器。`--case` 可选诊断子集，严格创建门禁仍要求五端三个窗口和 `both` 模式。工具不会把该子集、默认适配测试、IPC 或预置草稿重启替代为完整创建记录。
 

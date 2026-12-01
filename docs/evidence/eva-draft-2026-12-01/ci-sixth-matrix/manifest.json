@@ -1,0 +1,23 @@
+{
+  "run_id": 46620826189,
+  "job_id": 142564338342,
+  "artifact_id": 15473728534,
+  "gate_commit": "3a5a73264bae00ae6152190aa2fa55af3132f5c1",
+  "inputs_sha256": "928d68e974c1b874dcc038c8c2a5584aa459412976cb469ab8d0b7f75411e077",
+  "actual_conclusion": "failure",
+  "full_creation_acceptance_passed": false,
+  "files": {
+    "artifact.zip": {
+      "sha256": "cd6c0b39259249d319f25d555215969042516290df953c7a6d025cddc75e3c41",
+      "bytes": 2485
+    },
+    "job.log": {
+      "sha256": "98b03fd476f7ee8f910e92c9623837c2dc73a13c664157fd32c286c7133dca28",
+      "bytes": 48649
+    },
+    "matrix.json": {
+      "sha256": "d9abe95c4387224573eac30cd6502b32adebed2ef2580d2d8a6871868221e111",
+      "bytes": 13356
+    }
+  }
+}

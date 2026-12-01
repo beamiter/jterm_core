@@ -1,0 +1,510 @@
+{
+  "run_id": 46620826189,
+  "job_id": 142555336485,
+  "artifact_id": 15474656835,
+  "head_sha": "3a5a73264bae00ae6152190aa2fa55af3132f5c1",
+  "zip_sha256": "4c70df4494874cb6754e492d00ecaf0f0f2e5d927437c6da845ce296c894abf9",
+  "zip_bytes": 644815,
+  "artifact_metadata": {
+    "id": 15474656835,
+    "name": "eva-draft-anvil-evidence",
+    "size_in_bytes": 644815,
+    "url": "https://api.github.com/repos/beamiter/jterm_core/actions/artifacts/15474656835",
+    "archive_download_url": "https://api.github.com/repos/beamiter/jterm_core/actions/artifacts/15474656835/zip",
+    "expired": false,
+    "created_at": "2026-12-01T10:14:51Z",
+    "expires_at": "2027-03-01T09:52:11Z",
+    "updated_at": "2026-12-01T10:14:51Z",
+    "digest": "sha256:4c70df4494874cb6754e492d00ecaf0f0f2e5d927437c6da845ce296c894abf9",
+    "workflow_run": {
+      "id": 46620826189,
+      "repository_id": 1312049979,
+      "head_repository_id": 1312049979,
+      "head_branch": "master",
+      "head_sha": "3a5a73264bae00ae6152190aa2fa55af3132f5c1"
+    }
+  },
+  "files": [
+    {
+      "path": "adapter/anvil-adapter.json",
+      "sha256": "8a0ed25634f730f48ea07bb13221f1ec515b65f0d98d7617802779a285cc19f7",
+      "size": 3893
+    },
+    {
+      "path": "adapter/anvil-default-metadata.json",
+      "sha256": "40770b2772c35a0e6c56db4656143f98a36814ed4b706e5278f623ee826fd0ed",
+      "size": 1672406
+    },
+    {
+      "path": "adapter/anvil-default-stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "adapter/anvil-default.log",
+      "sha256": "a6da472669daa06649740c1db679613b9e24238974827f746625b7e29e6cf177",
+      "size": 9380
+    },
+    {
+      "path": "adapter/anvil-recovery-metadata.json",
+      "sha256": "6faebea8426f0a358b9d581d5265b601049447da34abd08a4c40b37bac105564",
+      "size": 1672440
+    },
+    {
+      "path": "adapter/anvil-recovery-stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "adapter/anvil-recovery.log",
+      "sha256": "f69113bdd31514bd03b3f36dadd13e995d815dfcde9229eb1cbddc86ab4b2cfd",
+      "size": 985
+    },
+    {
+      "path": "creation/after_created/anvil-creation-case.json",
+      "sha256": "25db3b9077e81778f2c9cc1ccc2483f50e119314e8db7e838f1900325e15792a",
+      "size": 12118
+    },
+    {
+      "path": "creation/after_created/creation-driver.jsonl",
+      "sha256": "515e9bf80c88de7ee873abd65cf8e744911937984cc651f8a4841c88f1789050",
+      "size": 3547
+    },
+    {
+      "path": "creation/after_created/desktop-build.jsonl",
+      "sha256": "5bca1adaa32637fb241df92b5bf3df11bcc1d8d074a48eacb4a8a3617ddaa0ca",
+      "size": 258094
+    },
+    {
+      "path": "creation/after_created/failed.png",
+      "sha256": "628ca783cb1d359d00c432c20cca102eaeac368b8c666281f2b7c02fbfaa9d59",
+      "size": 69264
+    },
+    {
+      "path": "creation/after_created/logs/creation-atspi.log",
+      "sha256": "f189f72a3da3c6d528786989e091509924d1a1b545390fd1d3c461cd441cf1ac",
+      "size": 342
+    },
+    {
+      "path": "creation/after_created/logs/daemon.log",
+      "sha256": "b8532202b96009156ab08cbdbff627e8757be36139ee35b1ba0bd4639d50d8f7",
+      "size": 69
+    },
+    {
+      "path": "creation/after_created/logs/dbus.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/after_created/logs/metacity.log",
+      "sha256": "4e3964a8a6ebdd0e500328511e0cf28e81a3f27fb1fa661f25bbd0333387b5ac",
+      "size": 1176
+    },
+    {
+      "path": "creation/after_created/logs/original.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/after_created/logs/workspace.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/after_created/logs/xvfb.log",
+      "sha256": "b987a262609a3720f450ab6815ed90b2069dd47b7b012959ca19c325aebf5d55",
+      "size": 2348
+    },
+    {
+      "path": "creation/after_created/provider/config.json",
+      "sha256": "bf634f609cd7e91251ada410ac59bf4dc431b4b40434d91940567e2c3fe2a9ee",
+      "size": 505
+    },
+    {
+      "path": "creation/after_created/provider/requests.jsonl",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/after_created/provider/responses.json",
+      "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+      "size": 3
+    },
+    {
+      "path": "creation/after_created/provider/task-starts.jsonl",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/after_created/relay/closed.json",
+      "sha256": "46265266fe9da2ac535a0a82768175d2085b63f9ae422d28ae18bd8bcccac573",
+      "size": 193
+    },
+    {
+      "path": "creation/after_created/relay/config.json",
+      "sha256": "fc1359b8ab932e3b2c305d7736fd17e11313d83e268cc6e6bdd0f7dfdbb29d22",
+      "size": 379
+    },
+    {
+      "path": "creation/after_created/relay/events.jsonl",
+      "sha256": "76ce6f96a3d1a301d950955864ad39ad67dd027dc91d9fa292549e2695c476fc",
+      "size": 9649
+    },
+    {
+      "path": "creation/after_created/relay/ready.json",
+      "sha256": "7b748a7fe75eebd92e4a6bfbfdb315b86e4fa42f4510ecc0b9ffa19a918cca99",
+      "size": 622
+    },
+    {
+      "path": "creation/after_created/relay/relay.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/after_created/shell-build-identity.json",
+      "sha256": "38417fd52e7b3ead4b163b3c3abd8e03bbdfebf1e2d6a035e579b8d2fd2bbca8",
+      "size": 610
+    },
+    {
+      "path": "creation/after_created/shell-build.jsonl",
+      "sha256": "896f5cdce0db1ba4e2931b6d3caecdc5abb7ddf4c652d6668b99c402f8b40fa8",
+      "size": 83819
+    },
+    {
+      "path": "creation/after_created/ui/config.toml",
+      "sha256": "8c88fc688685b041077e0f993810e2fc80d23a970f3394ed1a0273104d49fa06",
+      "size": 177
+    },
+    {
+      "path": "creation/after_created/ui/source-command.py",
+      "sha256": "058b841cd6b2e6707a2dbbe9b1f294d158f4e99b2a70d7e31424340f5b68fb84",
+      "size": 507
+    },
+    {
+      "path": "creation/after_created/ui/ui-actions.json",
+      "sha256": "f391511bc9b039c6cfd45043b7f343720e73fa8377c9356b535b7283a1b6530a",
+      "size": 357
+    },
+    {
+      "path": "creation/after_success_reply/anvil-creation-case.json",
+      "sha256": "d6cbfa8ddabaa05d76457246e2fe202507bfaf120af02ea4b93f746dee5a3cf2",
+      "size": 12115
+    },
+    {
+      "path": "creation/after_success_reply/creation-driver.jsonl",
+      "sha256": "1653335bc7fbad2a73b8f35e8c87d428bb26ae653da5e9692a1f0f6fca682545",
+      "size": 3547
+    },
+    {
+      "path": "creation/after_success_reply/desktop-build.jsonl",
+      "sha256": "5bca1adaa32637fb241df92b5bf3df11bcc1d8d074a48eacb4a8a3617ddaa0ca",
+      "size": 258094
+    },
+    {
+      "path": "creation/after_success_reply/failed.png",
+      "sha256": "628ca783cb1d359d00c432c20cca102eaeac368b8c666281f2b7c02fbfaa9d59",
+      "size": 69264
+    },
+    {
+      "path": "creation/after_success_reply/logs/creation-atspi.log",
+      "sha256": "25ad1a0228f41195cb1c6769639bed698c6090157192582ce417df14889efe3d",
+      "size": 342
+    },
+    {
+      "path": "creation/after_success_reply/logs/daemon.log",
+      "sha256": "b8532202b96009156ab08cbdbff627e8757be36139ee35b1ba0bd4639d50d8f7",
+      "size": 69
+    },
+    {
+      "path": "creation/after_success_reply/logs/dbus.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/after_success_reply/logs/metacity.log",
+      "sha256": "50c04ee1dd9b206ee99db900417de87b57f783d345aa209fcfc1e50912ead613",
+      "size": 1176
+    },
+    {
+      "path": "creation/after_success_reply/logs/original.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/after_success_reply/logs/workspace.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/after_success_reply/logs/xvfb.log",
+      "sha256": "b987a262609a3720f450ab6815ed90b2069dd47b7b012959ca19c325aebf5d55",
+      "size": 2348
+    },
+    {
+      "path": "creation/after_success_reply/provider/config.json",
+      "sha256": "ef14542c69a38d3655db9e27ef4babcd7d691ffcd5db2ca56631f79f10088e84",
+      "size": 505
+    },
+    {
+      "path": "creation/after_success_reply/provider/requests.jsonl",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/after_success_reply/provider/responses.json",
+      "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+      "size": 3
+    },
+    {
+      "path": "creation/after_success_reply/provider/task-starts.jsonl",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/after_success_reply/relay/closed.json",
+      "sha256": "387ec675cec36d7a46965c8a8ab0339f924ea79332d74db8f8081577673090cd",
+      "size": 193
+    },
+    {
+      "path": "creation/after_success_reply/relay/config.json",
+      "sha256": "faaee87407a6ae7f9de77443ab991bb9f1dce427cf104e731cc70205f38a46c4",
+      "size": 379
+    },
+    {
+      "path": "creation/after_success_reply/relay/events.jsonl",
+      "sha256": "7f565cb19ab58d4574468a52ebba8cdb38ea052b9012bb720df4d505da9936b3",
+      "size": 9649
+    },
+    {
+      "path": "creation/after_success_reply/relay/ready.json",
+      "sha256": "b9755a3741a13d4a68f8a530e9ad15583ad8394de5919380493204f0dd627a87",
+      "size": 622
+    },
+    {
+      "path": "creation/after_success_reply/relay/relay.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/after_success_reply/shell-build-identity.json",
+      "sha256": "38417fd52e7b3ead4b163b3c3abd8e03bbdfebf1e2d6a035e579b8d2fd2bbca8",
+      "size": 610
+    },
+    {
+      "path": "creation/after_success_reply/shell-build.jsonl",
+      "sha256": "896f5cdce0db1ba4e2931b6d3caecdc5abb7ddf4c652d6668b99c402f8b40fa8",
+      "size": 83819
+    },
+    {
+      "path": "creation/after_success_reply/ui/config.toml",
+      "sha256": "8c88fc688685b041077e0f993810e2fc80d23a970f3394ed1a0273104d49fa06",
+      "size": 177
+    },
+    {
+      "path": "creation/after_success_reply/ui/source-command.py",
+      "sha256": "02de99a4a62a7294e6230ff141a2b799b1ee8ba89aea0b21a63cdc2c29c2f72e",
+      "size": 507
+    },
+    {
+      "path": "creation/after_success_reply/ui/ui-actions.json",
+      "sha256": "d858eeeca7c3118bd7e42ef2e293967a536de9a376b5a9dbd6eabfcab8bcabf3",
+      "size": 357
+    },
+    {
+      "path": "creation/anvil-creation.json",
+      "sha256": "2e2bf214651ce3cd8547c5f2e2cf638bdf08d41efe230b40b9ee5f7125b83a8d",
+      "size": 881
+    },
+    {
+      "path": "creation/before_forward/anvil-creation-case.json",
+      "sha256": "de4529b43ef59661d90a57cf0731f577c0f08ed183960d9654773c99e774b511",
+      "size": 12110
+    },
+    {
+      "path": "creation/before_forward/creation-driver.jsonl",
+      "sha256": "c8dcfce74c1f8c423da4e63ecde6268a1dab8312050ed657533efe360228d6a7",
+      "size": 3547
+    },
+    {
+      "path": "creation/before_forward/desktop-build.jsonl",
+      "sha256": "5bca1adaa32637fb241df92b5bf3df11bcc1d8d074a48eacb4a8a3617ddaa0ca",
+      "size": 258094
+    },
+    {
+      "path": "creation/before_forward/failed.png",
+      "sha256": "628ca783cb1d359d00c432c20cca102eaeac368b8c666281f2b7c02fbfaa9d59",
+      "size": 69264
+    },
+    {
+      "path": "creation/before_forward/logs/creation-atspi.log",
+      "sha256": "27bc1c36d7e1e45581bc74b9ee60f8419f57a664fdd71e15da6d46ca6050a4cf",
+      "size": 342
+    },
+    {
+      "path": "creation/before_forward/logs/daemon.log",
+      "sha256": "b8532202b96009156ab08cbdbff627e8757be36139ee35b1ba0bd4639d50d8f7",
+      "size": 69
+    },
+    {
+      "path": "creation/before_forward/logs/dbus.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/before_forward/logs/metacity.log",
+      "sha256": "cb65191d2b646b67f4f4daf643595ef70c3d1775cd82ac978b582acad17fe2e6",
+      "size": 1176
+    },
+    {
+      "path": "creation/before_forward/logs/original.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/before_forward/logs/workspace.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/before_forward/logs/xvfb.log",
+      "sha256": "b987a262609a3720f450ab6815ed90b2069dd47b7b012959ca19c325aebf5d55",
+      "size": 2348
+    },
+    {
+      "path": "creation/before_forward/provider/config.json",
+      "sha256": "5d6d90cbeba74fe893dc1da740f5d433b1c0dcf31eba016913f571faca1e2d3e",
+      "size": 505
+    },
+    {
+      "path": "creation/before_forward/provider/requests.jsonl",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/before_forward/provider/responses.json",
+      "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+      "size": 3
+    },
+    {
+      "path": "creation/before_forward/provider/task-starts.jsonl",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/before_forward/relay/closed.json",
+      "sha256": "9a33ca195ad8bbb80993027fb1b6afb05d81137c4de6d1f47674217557d605e0",
+      "size": 193
+    },
+    {
+      "path": "creation/before_forward/relay/config.json",
+      "sha256": "855bb85ebef28d3553578f05a4cabee935b24ec8efad89d9cb5b95c3a20930c6",
+      "size": 379
+    },
+    {
+      "path": "creation/before_forward/relay/events.jsonl",
+      "sha256": "961f678bc5791254caad77b97b37fb231654f0bbf87ce853494a9bd74428de5d",
+      "size": 9003
+    },
+    {
+      "path": "creation/before_forward/relay/ready.json",
+      "sha256": "fddccacee6ba2d6bb3e8269e32e461928bbd54919393418b125fe5947bec555f",
+      "size": 622
+    },
+    {
+      "path": "creation/before_forward/relay/relay.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/before_forward/shell-build-identity.json",
+      "sha256": "38417fd52e7b3ead4b163b3c3abd8e03bbdfebf1e2d6a035e579b8d2fd2bbca8",
+      "size": 610
+    },
+    {
+      "path": "creation/before_forward/shell-build.jsonl",
+      "sha256": "896f5cdce0db1ba4e2931b6d3caecdc5abb7ddf4c652d6668b99c402f8b40fa8",
+      "size": 83819
+    },
+    {
+      "path": "creation/before_forward/ui/config.toml",
+      "sha256": "8c88fc688685b041077e0f993810e2fc80d23a970f3394ed1a0273104d49fa06",
+      "size": 177
+    },
+    {
+      "path": "creation/before_forward/ui/source-command.py",
+      "sha256": "78a8b3dad4a50d235d8449a478abf90aa571221ac7ff941d014a3bd96d8ac865",
+      "size": 507
+    },
+    {
+      "path": "creation/before_forward/ui/ui-actions.json",
+      "sha256": "441e1cc055cf05efb9a4932de36d47941539005f600a9a0722bb117ce0462053",
+      "size": 357
+    },
+    {
+      "path": "native/anvil-native.json",
+      "sha256": "ece12d6879e1493b9a8f4ded0246d0f62a042ad087978f95d7d6fe41fe7e2715",
+      "size": 10054
+    },
+    {
+      "path": "native/desktop-build.jsonl",
+      "sha256": "5bca1adaa32637fb241df92b5bf3df11bcc1d8d074a48eacb4a8a3617ddaa0ca",
+      "size": 258094
+    },
+    {
+      "path": "native/failed.png",
+      "sha256": "503242569087d2f729e6d549260d9111d1b6993e588dce23eb2498907a9ad9d8",
+      "size": 103717
+    },
+    {
+      "path": "native/logs/daemon.log",
+      "sha256": "b8532202b96009156ab08cbdbff627e8757be36139ee35b1ba0bd4639d50d8f7",
+      "size": 69
+    },
+    {
+      "path": "native/logs/dbus.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "native/logs/metacity.log",
+      "sha256": "caa9c81427b3b18e2225d991039f76cc07cd19af3522e2008d5aa5f36d002c87",
+      "size": 18622
+    },
+    {
+      "path": "native/logs/original.log",
+      "sha256": "8ebfed8f9cbddda18117dd38a57ff881e08769c92750ec6452deaf6daca41b58",
+      "size": 228
+    },
+    {
+      "path": "native/logs/workspace.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "native/logs/xvfb.log",
+      "sha256": "b987a262609a3720f450ab6815ed90b2069dd47b7b012959ca19c325aebf5d55",
+      "size": 2348
+    },
+    {
+      "path": "native/native-driver.log",
+      "sha256": "d5494575a492098e1629b7905e0a4c99c8575787d291c0ca970ee2987815a66a",
+      "size": 2435
+    },
+    {
+      "path": "native/provider-config.json",
+      "sha256": "929dbcca850e27649a26c74c18ada8bf0494fe4f42a5e38af50aa4c1f4720c95",
+      "size": 317
+    },
+    {
+      "path": "native/shell-build-identity.json",
+      "sha256": "38417fd52e7b3ead4b163b3c3abd8e03bbdfebf1e2d6a035e579b8d2fd2bbca8",
+      "size": 610
+    },
+    {
+      "path": "native/shell-build.jsonl",
+      "sha256": "896f5cdce0db1ba4e2931b6d3caecdc5abb7ddf4c652d6668b99c402f8b40fa8",
+      "size": 83819
+    }
+  ],
+  "job_log_sha256": "72fa829e73e82f536b4bb1f8ebe4ae575b4e332b613a239e2a1f57c567f90904"
+}

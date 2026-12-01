@@ -244,9 +244,12 @@ class RustCreationUI(GtkCreationUI):
     def _copied_text(self):
         sentinel = f"eva-private-clipboard-{uuid.uuid4()}"
         # xclip owns only this session's Xvfb selection; no user clipboard is read.
-        subprocess.run([self.xclip, "-selection", "clipboard", "-in"], input=sentinel, text=True,
-                       env=self.session.env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                       check=True, timeout=5)
+        # Its background selection owner inherits stderr. A PIPE would keep
+        # communicate() waiting for EOF after the launcher has already exited.
+        with (self.directory / "clipboard-write.stderr.log").open("ab") as errors:
+            subprocess.run([self.xclip, "-selection", "clipboard", "-in"], input=sentinel, text=True,
+                           env=self.session.env, stdout=subprocess.DEVNULL, stderr=errors,
+                           check=True, timeout=5)
         self._keys("ctrl+a", "ctrl+c")
         def copied():
             result = self.session.command(self.xclip, "-selection", "clipboard", "-out", check=False)

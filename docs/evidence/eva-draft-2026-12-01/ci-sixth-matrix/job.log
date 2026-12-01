@@ -1,0 +1,596 @@
+﻿2026-12-01T10:18:19.0396038Z Current runner version: '2.338.2'
+2026-12-01T10:18:19.0422826Z ##[group]Runner Image Provisioner
+2026-12-01T10:18:19.0423653Z Hosted Compute Agent
+2026-12-01T10:18:19.0424200Z Version: 20261111.635
+2026-12-01T10:18:19.0424856Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-01T10:18:19.0425591Z Build Date: 2026-11-11T01:49:01Z
+2026-12-01T10:18:19.0426281Z Worker ID: {8e264be3-36bc-4e15-ab32-652c5bb896b4}
+2026-12-01T10:18:19.0426884Z Region: us-east-1
+2026-12-01T10:18:19.0427455Z Cloud: AWS
+2026-12-01T10:18:19.0428007Z ##[endgroup]
+2026-12-01T10:18:19.0429480Z ##[group]Operating System
+2026-12-01T10:18:19.0430057Z Ubuntu
+2026-12-01T10:18:19.0430573Z 24.04.5
+2026-12-01T10:18:19.0431052Z LTS
+2026-12-01T10:18:19.0431851Z ##[endgroup]
+2026-12-01T10:18:19.0432383Z ##[group]Runner Image
+2026-12-01T10:18:19.0432950Z Image: ubuntu-24.04
+2026-12-01T10:18:19.0433782Z Version: 20261122.23.1
+2026-12-01T10:18:19.0435071Z Included Software: https://github.com/actions/runner-images/blob/ubuntu24/20261122.23/images/ubuntu/Ubuntu2404-Readme.md
+2026-12-01T10:18:19.0436600Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24%2F20261122.23
+2026-12-01T10:18:19.0437545Z ##[endgroup]
+2026-12-01T10:18:19.0438624Z ##[group]GITHUB_TOKEN Permissions
+2026-12-01T10:18:19.0441033Z Contents: read
+2026-12-01T10:18:19.0441918Z Metadata: read
+2026-12-01T10:18:19.0442453Z ##[endgroup]
+2026-12-01T10:18:19.0444746Z Secret source: Actions
+2026-12-01T10:18:19.0445629Z Cache mode: write
+2026-12-01T10:18:19.0446440Z Prepare workflow directory
+2026-12-01T10:18:19.0834658Z Prepare all required actions
+2026-12-01T10:18:19.0911610Z Getting action download info
+2026-12-01T10:18:19.3559481Z Download action repository 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+2026-12-01T10:18:20.8056946Z Download action repository 'actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093' (SHA:d3f86a106a0bac45b974a628896c90dbdf5c8093)
+2026-12-01T10:18:20.9534866Z Download action repository 'actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+2026-12-01T10:18:21.2595221Z Complete job name: acceptance
+2026-12-01T10:18:21.3332607Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+2026-12-01T10:18:21.3334143Z with:
+2026-12-01T10:18:21.3334893Z   persist-credentials: false
+2026-12-01T10:18:21.3335811Z   repository: beamiter/jterm_core
+2026-12-01T10:18:21.3342393Z   token: ***
+2026-12-01T10:18:21.3343177Z   ssh-strict: true
+2026-12-01T10:18:21.3344039Z   ssh-user: git
+2026-12-01T10:18:21.3344792Z   clean: true
+2026-12-01T10:18:21.3345609Z   sparse-checkout-cone-mode: true
+2026-12-01T10:18:21.3346531Z   fetch-depth: 1
+2026-12-01T10:18:21.3347298Z   fetch-tags: false
+2026-12-01T10:18:21.3348136Z   show-progress: true
+2026-12-01T10:18:21.3348966Z   lfs: false
+2026-12-01T10:18:21.3349712Z   submodules: false
+2026-12-01T10:18:21.3350516Z   set-safe-directory: true
+2026-12-01T10:18:21.3351525Z   allow-unsafe-pr-checkout: false
+2026-12-01T10:18:21.3352750Z env:
+2026-12-01T10:18:21.3353475Z   CARGO_BUILD_JOBS: 2
+2026-12-01T10:18:21.3354303Z   CARGO_PROFILE_DEV_DEBUG: 0
+2026-12-01T10:18:21.3355293Z   CARGO_PROFILE_TEST_DEBUG: 0
+2026-12-01T10:18:21.3356169Z   CARGO_TERM_COLOR: never
+2026-12-01T10:18:21.3357063Z   CARGO_NET_GIT_FETCH_WITH_CLI: true
+2026-12-01T10:18:21.3357981Z   RUST_BACKTRACE: 1
+2026-12-01T10:18:21.3358768Z ##[endgroup]
+2026-12-01T10:18:25.0116436Z Syncing repository: beamiter/jterm_core
+2026-12-01T10:18:25.0118080Z ##[group]Getting Git version info
+2026-12-01T10:18:25.0118652Z Working directory is '/home/runner/work/jterm_core/jterm_core'
+2026-12-01T10:18:25.0119407Z [command]/usr/bin/git version
+2026-12-01T10:18:25.3234653Z git version 2.56.1
+2026-12-01T10:18:25.3258539Z ##[endgroup]
+2026-12-01T10:18:25.3264297Z Temporarily overriding HOME='/home/runner/work/_temp/03849e3f-6229-4161-925b-6173299fea14' before making global git config changes
+2026-12-01T10:18:25.3265152Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-01T10:18:25.3266393Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/jterm_core/jterm_core
+2026-12-01T10:18:25.3635364Z Deleting the contents of '/home/runner/work/jterm_core/jterm_core'
+2026-12-01T10:18:25.3638049Z ##[group]Determining repository object format
+2026-12-01T10:18:25.3639724Z ##[endgroup]
+2026-12-01T10:18:25.3640316Z ##[group]Initializing the repository
+2026-12-01T10:18:25.3644219Z [command]/usr/bin/git init /home/runner/work/jterm_core/jterm_core
+2026-12-01T10:18:25.4087510Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-01T10:18:25.4088154Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-01T10:18:25.4088764Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-01T10:18:25.4089117Z hint: call:
+2026-12-01T10:18:25.4089316Z hint:
+2026-12-01T10:18:25.4089638Z hint: 	git config --global init.defaultBranch <name>
+2026-12-01T10:18:25.4089992Z hint:
+2026-12-01T10:18:25.4090973Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-01T10:18:25.4091746Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-01T10:18:25.4092168Z hint:
+2026-12-01T10:18:25.4092495Z hint: 	git branch -m <name>
+2026-12-01T10:18:25.4092768Z hint:
+2026-12-01T10:18:25.4093127Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-01T10:18:25.4093916Z Initialized empty Git repository in /home/runner/work/jterm_core/jterm_core/.git/
+2026-12-01T10:18:25.4101759Z [command]/usr/bin/git remote add origin https://github.com/beamiter/jterm_core
+2026-12-01T10:18:25.4148685Z ##[endgroup]
+2026-12-01T10:18:25.4149256Z ##[group]Disabling automatic garbage collection
+2026-12-01T10:18:25.4151461Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-01T10:18:25.4176198Z ##[endgroup]
+2026-12-01T10:18:25.4176640Z ##[group]Setting up auth
+2026-12-01T10:18:25.4177087Z Removing SSH command configuration
+2026-12-01T10:18:25.4181494Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-01T10:18:25.4221013Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-01T10:18:25.9187641Z Removing HTTP extra header
+2026-12-01T10:18:25.9192925Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-01T10:18:25.9220244Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-01T10:18:25.9369157Z Removing includeIf entries pointing to credentials config files
+2026-12-01T10:18:25.9382239Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-01T10:18:25.9407442Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-01T10:18:25.9567042Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-a8ee2012-efd0-4176-8420-63145ea9a83a.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-01T10:18:25.9596213Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/jterm_core/jterm_core/.git.path /home/runner/work/_temp/git-credentials-a8ee2012-efd0-4176-8420-63145ea9a83a.config
+2026-12-01T10:18:25.9619711Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/jterm_core/jterm_core/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-a8ee2012-efd0-4176-8420-63145ea9a83a.config
+2026-12-01T10:18:25.9643551Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-a8ee2012-efd0-4176-8420-63145ea9a83a.config
+2026-12-01T10:18:25.9667295Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-a8ee2012-efd0-4176-8420-63145ea9a83a.config
+2026-12-01T10:18:25.9701493Z ##[endgroup]
+2026-12-01T10:18:25.9702123Z ##[group]Fetching the repository
+2026-12-01T10:18:25.9706769Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +3a5a73264bae00ae6152190aa2fa55af3132f5c1:refs/remotes/origin/master
+2026-12-01T10:18:27.1690506Z From https://github.com/beamiter/jterm_core
+2026-12-01T10:18:27.1691166Z  * [new ref]         3a5a73264bae00ae6152190aa2fa55af3132f5c1 -> origin/master
+2026-12-01T10:18:27.1722262Z [command]/usr/bin/git branch --list --remote origin/master
+2026-12-01T10:18:27.1752161Z   origin/master
+2026-12-01T10:18:27.1753306Z [command]/usr/bin/git rev-parse refs/remotes/origin/master
+2026-12-01T10:18:27.1763763Z 3a5a73264bae00ae6152190aa2fa55af3132f5c1
+2026-12-01T10:18:27.1765892Z ##[endgroup]
+2026-12-01T10:18:27.1766347Z ##[group]Determining the checkout info
+2026-12-01T10:18:27.1766809Z ##[endgroup]
+2026-12-01T10:18:27.1782181Z [command]/usr/bin/git sparse-checkout disable
+2026-12-01T10:18:27.1829808Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-01T10:18:27.1851484Z ##[group]Checking out the ref
+2026-12-01T10:18:27.1853935Z [command]/usr/bin/git checkout --progress --force -B master refs/remotes/origin/master
+2026-12-01T10:18:27.3697535Z Reset branch 'master'
+2026-12-01T10:18:27.3706308Z branch 'master' set up to track 'origin/master'.
+2026-12-01T10:18:27.3715174Z ##[endgroup]
+2026-12-01T10:18:27.3757226Z [command]/usr/bin/git log -1 --format=%H
+2026-12-01T10:18:27.3778594Z 3a5a73264bae00ae6152190aa2fa55af3132f5c1
+2026-12-01T10:18:27.3786289Z ##[group]Removing auth
+2026-12-01T10:18:27.3786715Z Removing SSH command configuration
+2026-12-01T10:18:27.3788938Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-01T10:18:27.3813708Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-01T10:18:27.3966360Z Removing HTTP extra header
+2026-12-01T10:18:27.3969003Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-01T10:18:27.3992401Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-01T10:18:27.4139278Z Removing includeIf entries pointing to credentials config files
+2026-12-01T10:18:27.4142527Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-01T10:18:27.4166487Z includeif.gitdir:/home/runner/work/jterm_core/jterm_core/.git.path
+2026-12-01T10:18:27.4167088Z includeif.gitdir:/home/runner/work/jterm_core/jterm_core/.git/worktrees/*.path
+2026-12-01T10:18:27.4167687Z includeif.gitdir:/github/workspace/.git.path
+2026-12-01T10:18:27.4167997Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-01T10:18:27.4172600Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/jterm_core/jterm_core/.git.path
+2026-12-01T10:18:27.4189894Z /home/runner/work/_temp/git-credentials-a8ee2012-efd0-4176-8420-63145ea9a83a.config
+2026-12-01T10:18:27.4202276Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/jterm_core/jterm_core/.git.path \/home\/runner\/work\/_temp\/git\-credentials\-a8ee2012\-efd0\-4176\-8420\-63145ea9a83a\.config
+2026-12-01T10:18:27.4227090Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/jterm_core/jterm_core/.git/worktrees/*.path
+2026-12-01T10:18:27.4253503Z /home/runner/work/_temp/git-credentials-a8ee2012-efd0-4176-8420-63145ea9a83a.config
+2026-12-01T10:18:27.4255355Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/jterm_core/jterm_core/.git/worktrees/*.path \/home\/runner\/work\/_temp\/git\-credentials\-a8ee2012\-efd0\-4176\-8420\-63145ea9a83a\.config
+2026-12-01T10:18:27.4276620Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+2026-12-01T10:18:27.4293918Z /github/runner_temp/git-credentials-a8ee2012-efd0-4176-8420-63145ea9a83a.config
+2026-12-01T10:18:27.4299236Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-a8ee2012\-efd0\-4176\-8420\-63145ea9a83a\.config
+2026-12-01T10:18:27.4323237Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-01T10:18:27.4339986Z /github/runner_temp/git-credentials-a8ee2012-efd0-4176-8420-63145ea9a83a.config
+2026-12-01T10:18:27.4345144Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-a8ee2012\-efd0\-4176\-8420\-63145ea9a83a\.config
+2026-12-01T10:18:27.4369110Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-01T10:18:27.4515829Z Removing credentials config '/home/runner/work/_temp/git-credentials-a8ee2012-efd0-4176-8420-63145ea9a83a.config'
+2026-12-01T10:18:27.4521893Z ##[endgroup]
+2026-12-01T10:18:27.4697531Z ##[group]Run actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+2026-12-01T10:18:27.4697971Z with:
+2026-12-01T10:18:27.4698265Z   pattern: eva-draft-*-evidence
+2026-12-01T10:18:27.4698516Z   path: reports
+2026-12-01T10:18:27.4698734Z   merge-multiple: false
+2026-12-01T10:18:27.4699010Z   repository: beamiter/jterm_core
+2026-12-01T10:18:27.4699279Z   run-id: 46620826189
+2026-12-01T10:18:27.4699489Z env:
+2026-12-01T10:18:27.4699708Z   CARGO_BUILD_JOBS: 2
+2026-12-01T10:18:27.4700049Z   CARGO_PROFILE_DEV_DEBUG: 0
+2026-12-01T10:18:27.4700334Z   CARGO_PROFILE_TEST_DEBUG: 0
+2026-12-01T10:18:27.4700604Z   CARGO_TERM_COLOR: never
+2026-12-01T10:18:27.4700864Z   CARGO_NET_GIT_FETCH_WITH_CLI: true
+2026-12-01T10:18:27.4701169Z   RUST_BACKTRACE: 1
+2026-12-01T10:18:27.4701574Z ##[endgroup]
+2026-12-01T10:18:27.6006529Z (node:2242) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-01T10:18:27.6007320Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-01T10:18:27.7204158Z Found 7 artifact(s)
+2026-12-01T10:18:27.7204949Z Filtering artifacts by pattern 'eva-draft-*-evidence'
+2026-12-01T10:18:27.7219414Z Preparing to download the following artifacts:
+2026-12-01T10:18:27.7220621Z - eva-draft-anvil-evidence (ID: 15474656835, Size: 644815, Expected Digest: sha256:4c70df4494874cb6754e492d00ecaf0f0f2e5d927437c6da845ce296c894abf9)
+2026-12-01T10:18:27.7222217Z - eva-draft-aether-evidence (ID: 15474521537, Size: 833129, Expected Digest: sha256:83f9dba0ba13aaa6475e3f38a35a4e4d67e7c9b753fcde23aeed367336c232b2)
+2026-12-01T10:18:27.7223499Z - eva-draft-ember-evidence (ID: 15473958020, Size: 3029021, Expected Digest: sha256:45568fb94f299ef29e481862bb826293694d6ba02c8ab3de24248594815de648)
+2026-12-01T10:18:27.7224764Z - eva-draft-frost-evidence (ID: 15473743151, Size: 2867890, Expected Digest: sha256:a0bcc416a43580472e801527f16494774b5c0ea6b64a0157b6bd6131889ba767)
+2026-12-01T10:18:27.7225979Z - eva-draft-forge-evidence (ID: 15473713494, Size: 613814, Expected Digest: sha256:cd8e9e8e1aee6d40d9ae0e96a311929ae7bdb97499cb42ac8151c3f2f5fd2e29)
+2026-12-01T10:18:27.7227188Z - eva-draft-services-evidence (ID: 15473586325, Size: 14307, Expected Digest: sha256:fb4aae9b44ef477389fd735daefd4fa3b1ef13694f49332e7bdefad1a6847c24)
+2026-12-01T10:18:27.9924612Z Redirecting to blob download url: https://productionresultssa0.blob.core.windows.net/actions-results/46a53874-25e4-8cf8-98cf-7f7c3d86aab9/workflow-job-run-69f02330-2ee1-56c7-808f-1ffb30b6273c/artifacts/09bd783ab0121866f801147d4dc8bb7e7a1cc2cae7f64a2a0aec2e5ce20552f8.zip
+2026-12-01T10:18:27.9925635Z Starting download of artifact to: /home/runner/work/jterm_core/jterm_core/reports/eva-draft-anvil-evidence
+2026-12-01T10:18:28.0513386Z Redirecting to blob download url: https://productionresultssa0.blob.core.windows.net/actions-results/46a53874-25e4-8cf8-98cf-7f7c3d86aab9/workflow-job-run-74eb3f0c-7425-55d7-b1d7-37af60a5a7d7/artifacts/faf703a5eb433ee79df315d9d25100c8f710ffaf62603e583d88108facc7baf0.zip
+2026-12-01T10:18:28.0514943Z Starting download of artifact to: /home/runner/work/jterm_core/jterm_core/reports/eva-draft-forge-evidence
+2026-12-01T10:18:28.0587776Z (node:2242) [DEP0005] DeprecationWarning: Buffer() is deprecated due to security and usability issues. Please use the Buffer.alloc(), Buffer.allocUnsafe(), or Buffer.from() methods instead.
+2026-12-01T10:18:28.0614081Z Redirecting to blob download url: https://productionresultssa0.blob.core.windows.net/actions-results/46a53874-25e4-8cf8-98cf-7f7c3d86aab9/workflow-job-run-957d00d0-2522-5173-9d47-bcb41e7b924c/artifacts/b3429c6d1a0bab2714cef3385093d5e47d9aa09a2879ab807d23792bc0b92278.zip
+2026-12-01T10:18:28.0615781Z Starting download of artifact to: /home/runner/work/jterm_core/jterm_core/reports/eva-draft-ember-evidence
+2026-12-01T10:18:28.0834679Z Redirecting to blob download url: https://productionresultssa0.blob.core.windows.net/actions-results/46a53874-25e4-8cf8-98cf-7f7c3d86aab9/workflow-job-run-ee5fab0d-a5cb-564a-9c72-addb592f4972/artifacts/fa8dd981f706ea2fb6818f300a9404d46d5e141175d4244cbb2ba2816836af21.zip
+2026-12-01T10:18:28.0836339Z Starting download of artifact to: /home/runner/work/jterm_core/jterm_core/reports/eva-draft-frost-evidence
+2026-12-01T10:18:28.0889797Z Redirecting to blob download url: https://productionresultssa0.blob.core.windows.net/actions-results/46a53874-25e4-8cf8-98cf-7f7c3d86aab9/workflow-job-run-b305e487-bb5b-5bc6-ac0c-102cbd17414b/artifacts/7474138892564a30a16e0b5172da2cbbc491deec8d10ae899c6e2d20c2dca78a.zip
+2026-12-01T10:18:28.0891566Z Starting download of artifact to: /home/runner/work/jterm_core/jterm_core/reports/eva-draft-aether-evidence
+2026-12-01T10:18:28.0979201Z Redirecting to blob download url: https://productionresultssa0.blob.core.windows.net/actions-results/46a53874-25e4-8cf8-98cf-7f7c3d86aab9/workflow-job-run-8bd52e2d-20d8-5257-a7c6-bf9f02331e95/artifacts/5e79a016bc26a02fa71b96693ad981533644d37df04a54dfbca662b7743dad5f.zip
+2026-12-01T10:18:28.0981009Z Starting download of artifact to: /home/runner/work/jterm_core/jterm_core/reports/eva-draft-services-evidence
+2026-12-01T10:18:28.1471996Z SHA256 digest of downloaded artifact is fb4aae9b44ef477389fd735daefd4fa3b1ef13694f49332e7bdefad1a6847c24
+2026-12-01T10:18:28.1472865Z Artifact download completed successfully.
+2026-12-01T10:18:28.1670207Z SHA256 digest of downloaded artifact is 4c70df4494874cb6754e492d00ecaf0f0f2e5d927437c6da845ce296c894abf9
+2026-12-01T10:18:28.1670747Z Artifact download completed successfully.
+2026-12-01T10:18:28.1679007Z SHA256 digest of downloaded artifact is cd8e9e8e1aee6d40d9ae0e96a311929ae7bdb97499cb42ac8151c3f2f5fd2e29
+2026-12-01T10:18:28.1679621Z Artifact download completed successfully.
+2026-12-01T10:18:28.2777192Z SHA256 digest of downloaded artifact is 83f9dba0ba13aaa6475e3f38a35a4e4d67e7c9b753fcde23aeed367336c232b2
+2026-12-01T10:18:28.2778057Z Artifact download completed successfully.
+2026-12-01T10:18:28.2779806Z SHA256 digest of downloaded artifact is 45568fb94f299ef29e481862bb826293694d6ba02c8ab3de24248594815de648
+2026-12-01T10:18:28.2780464Z Artifact download completed successfully.
+2026-12-01T10:18:28.2791845Z SHA256 digest of downloaded artifact is a0bcc416a43580472e801527f16494774b5c0ea6b64a0157b6bd6131889ba767
+2026-12-01T10:18:28.2792514Z Artifact download completed successfully.
+2026-12-01T10:18:28.2792950Z Total of 6 artifact(s) downloaded
+2026-12-01T10:18:28.2798660Z Download artifact has finished successfully
+2026-12-01T10:18:28.2938800Z ##[group]Run python3 tests/terminal-family/eva-draft/run.py summarize --reports reports \
+2026-12-01T10:18:28.2939459Z [36;1mpython3 tests/terminal-family/eva-draft/run.py summarize --reports reports \[0m
+2026-12-01T10:18:28.2940231Z [36;1m  --inputs tests/terminal-family/eva-draft/inputs.json --require-native --require-creation --output matrix.json[0m
+2026-12-01T10:18:28.8985438Z shell: /usr/bin/bash -e {0}
+2026-12-01T10:18:28.8986032Z env:
+2026-12-01T10:18:28.8986323Z   CARGO_BUILD_JOBS: 2
+2026-12-01T10:18:28.8986637Z   CARGO_PROFILE_DEV_DEBUG: 0
+2026-12-01T10:18:28.8987154Z   CARGO_PROFILE_TEST_DEBUG: 0
+2026-12-01T10:18:28.8987462Z   CARGO_TERM_COLOR: never
+2026-12-01T10:18:28.8987755Z   CARGO_NET_GIT_FETCH_WITH_CLI: true
+2026-12-01T10:18:28.8988065Z   RUST_BACKTRACE: 1
+2026-12-01T10:18:28.8988345Z ##[endgroup]
+2026-12-01T10:18:29.3658491Z {
+2026-12-01T10:18:29.3659221Z   "schema": "jterm-family-eva-draft/v1",
+2026-12-01T10:18:29.3659693Z   "kind": "matrix",
+2026-12-01T10:18:29.3660225Z   "hosts": {
+2026-12-01T10:18:29.3660537Z     "anvil": {
+2026-12-01T10:18:29.3660862Z       "ipc": true,
+2026-12-01T10:18:29.3661197Z       "adapter_default": true,
+2026-12-01T10:18:29.3661810Z       "adapter_recovery": true,
+2026-12-01T10:18:29.3662189Z       "native_crash": false,
+2026-12-01T10:18:29.3662540Z       "errors": [
+2026-12-01T10:18:29.3662929Z         "native: evidence reports an unsuccessful run"
+2026-12-01T10:18:29.3663312Z       ],
+2026-12-01T10:18:29.3663624Z       "evidence": {
+2026-12-01T10:18:29.3663974Z         "ipc": {
+2026-12-01T10:18:29.3664360Z           "path": "eva-draft-services-evidence/ipc/ipc.json",
+2026-12-01T10:18:29.3664896Z           "sha256": "8da299213932262b9d3f689e6a6efc82d77bea286558735b6e9c72e275fc28ff"
+2026-12-01T10:18:29.3665337Z         },
+2026-12-01T10:18:29.3665658Z         "adapter": {
+2026-12-01T10:18:29.3666022Z           "path": "eva-draft-anvil-evidence/adapter/anvil-adapter.json",
+2026-12-01T10:18:29.3666497Z           "sha256": "8a0ed25634f730f48ea07bb13221f1ec515b65f0d98d7617802779a285cc19f7"
+2026-12-01T10:18:29.3666872Z         }
+2026-12-01T10:18:29.3667139Z       },
+2026-12-01T10:18:29.3667395Z       "default_recovery_enabled": false,
+2026-12-01T10:18:29.3667793Z       "native_creation_crash_windows": "not_measured_by_seeded_draft_restart",
+2026-12-01T10:18:29.3668191Z       "component_gate": true,
+2026-12-01T10:18:29.3668578Z       "passed": false,
+2026-12-01T10:18:29.3669268Z       "native_creation_crash": false
+2026-12-01T10:18:29.3669579Z     },
+2026-12-01T10:18:29.3669827Z     "forge": {
+2026-12-01T10:18:29.3670108Z       "ipc": true,
+2026-12-01T10:18:29.3670377Z       "adapter_default": true,
+2026-12-01T10:18:29.3670683Z       "adapter_recovery": true,
+2026-12-01T10:18:29.3670939Z       "native_crash": false,
+2026-12-01T10:18:29.3671509Z       "errors": [
+2026-12-01T10:18:29.3671808Z         "native: evidence reports an unsuccessful run"
+2026-12-01T10:18:29.3672153Z       ],
+2026-12-01T10:18:29.3672385Z       "evidence": {
+2026-12-01T10:18:29.3672690Z         "ipc": {
+2026-12-01T10:18:29.3673035Z           "path": "eva-draft-services-evidence/ipc/ipc.json",
+2026-12-01T10:18:29.3673485Z           "sha256": "8da299213932262b9d3f689e6a6efc82d77bea286558735b6e9c72e275fc28ff"
+2026-12-01T10:18:29.3673852Z         },
+2026-12-01T10:18:29.3674132Z         "adapter": {
+2026-12-01T10:18:29.3674451Z           "path": "eva-draft-forge-evidence/adapter/forge-adapter.json",
+2026-12-01T10:18:29.3674925Z           "sha256": "8937410e62529c487abc65c00babfd1efa3a3f2d6ae73a8c7246d029bd6ad3c8"
+2026-12-01T10:18:29.3675290Z         }
+2026-12-01T10:18:29.3675562Z       },
+2026-12-01T10:18:29.3675801Z       "default_recovery_enabled": false,
+2026-12-01T10:18:29.3676198Z       "native_creation_crash_windows": "not_measured_by_seeded_draft_restart",
+2026-12-01T10:18:29.3676577Z       "component_gate": true,
+2026-12-01T10:18:29.3676934Z       "passed": false,
+2026-12-01T10:18:29.3677197Z       "native_creation_crash": false
+2026-12-01T10:18:29.3677544Z     },
+2026-12-01T10:18:29.3678109Z     "ember": {
+2026-12-01T10:18:29.3678544Z       "ipc": true,
+2026-12-01T10:18:29.3678869Z       "adapter_default": false,
+2026-12-01T10:18:29.3679187Z       "adapter_recovery": false,
+2026-12-01T10:18:29.3679617Z       "native_crash": true,
+2026-12-01T10:18:29.3679912Z       "errors": [
+2026-12-01T10:18:29.3680239Z         "adapter: evidence reports an unsuccessful run"
+2026-12-01T10:18:29.3680587Z       ],
+2026-12-01T10:18:29.3680886Z       "evidence": {
+2026-12-01T10:18:29.3681207Z         "ipc": {
+2026-12-01T10:18:29.3681753Z           "path": "eva-draft-services-evidence/ipc/ipc.json",
+2026-12-01T10:18:29.3682368Z           "sha256": "8da299213932262b9d3f689e6a6efc82d77bea286558735b6e9c72e275fc28ff"
+2026-12-01T10:18:29.3682960Z         },
+2026-12-01T10:18:29.3683616Z         "native": {
+2026-12-01T10:18:29.3684054Z           "path": "eva-draft-ember-evidence/native/ember-native.json",
+2026-12-01T10:18:29.3684749Z           "sha256": "b3ab14ce295e4b34e4430783e808f0524a5e5e2bba40888bafcc95ea281801a5"
+2026-12-01T10:18:29.3685312Z         }
+2026-12-01T10:18:29.3685637Z       },
+2026-12-01T10:18:29.3685998Z       "default_recovery_enabled": false,
+2026-12-01T10:18:29.3686602Z       "native_creation_crash_windows": "not_measured_by_seeded_draft_restart",
+2026-12-01T10:18:29.3687148Z       "component_gate": false,
+2026-12-01T10:18:29.3687528Z       "passed": false,
+2026-12-01T10:18:29.3688191Z       "native_creation_crash": false
+2026-12-01T10:18:29.3688701Z     },
+2026-12-01T10:18:29.3689049Z     "frost": {
+2026-12-01T10:18:29.3689387Z       "ipc": true,
+2026-12-01T10:18:29.3689750Z       "adapter_default": true,
+2026-12-01T10:18:29.3690151Z       "adapter_recovery": true,
+2026-12-01T10:18:29.3690777Z       "native_crash": true,
+2026-12-01T10:18:29.3691151Z       "errors": [],
+2026-12-01T10:18:29.3691728Z       "evidence": {
+2026-12-01T10:18:29.3692101Z         "ipc": {
+2026-12-01T10:18:29.3692553Z           "path": "eva-draft-services-evidence/ipc/ipc.json",
+2026-12-01T10:18:29.3693220Z           "sha256": "8da299213932262b9d3f689e6a6efc82d77bea286558735b6e9c72e275fc28ff"
+2026-12-01T10:18:29.3693835Z         },
+2026-12-01T10:18:29.3694190Z         "adapter": {
+2026-12-01T10:18:29.3694693Z           "path": "eva-draft-frost-evidence/adapter/frost-adapter.json",
+2026-12-01T10:18:29.3695356Z           "sha256": "abcd0608ea4aecd0cd1675056a38566f1ab74f6f96b6648157e029c9a4683bff"
+2026-12-01T10:18:29.3695973Z         },
+2026-12-01T10:18:29.3696388Z         "native": {
+2026-12-01T10:18:29.3696893Z           "path": "eva-draft-frost-evidence/native/frost-native.json",
+2026-12-01T10:18:29.3697564Z           "sha256": "460a28381c61af6ca0f8f0832d1b0d22662082023dd31bcbc48f47e6878e5963"
+2026-12-01T10:18:29.3698181Z         }
+2026-12-01T10:18:29.3698477Z       },
+2026-12-01T10:18:29.3698835Z       "default_recovery_enabled": false,
+2026-12-01T10:18:29.3699403Z       "native_creation_crash_windows": "not_measured_by_seeded_draft_restart",
+2026-12-01T10:18:29.3699977Z       "component_gate": true,
+2026-12-01T10:18:29.3700422Z       "passed": false,
+2026-12-01T10:18:29.3700829Z       "native_creation_crash": false
+2026-12-01T10:18:29.3701454Z     },
+2026-12-01T10:18:29.3701824Z     "aether": {
+2026-12-01T10:18:29.3702170Z       "ipc": true,
+2026-12-01T10:18:29.3702540Z       "adapter_default": true,
+2026-12-01T10:18:29.3702959Z       "adapter_recovery": true,
+2026-12-01T10:18:29.3703355Z       "native_crash": true,
+2026-12-01T10:18:29.3703749Z       "errors": [],
+2026-12-01T10:18:29.3704155Z       "evidence": {
+2026-12-01T10:18:29.3704510Z         "ipc": {
+2026-12-01T10:18:29.3704951Z           "path": "eva-draft-services-evidence/ipc/ipc.json",
+2026-12-01T10:18:29.3705587Z           "sha256": "8da299213932262b9d3f689e6a6efc82d77bea286558735b6e9c72e275fc28ff"
+2026-12-01T10:18:29.3706134Z         },
+2026-12-01T10:18:29.3706474Z         "adapter": {
+2026-12-01T10:18:29.3706988Z           "path": "eva-draft-aether-evidence/adapter/aether-adapter.json",
+2026-12-01T10:18:29.3707921Z           "sha256": "84b92dc5a94b81a3c240a2b873de863b7ab4594218785fb960feadafd4fbb3e1"
+2026-12-01T10:18:29.3708433Z         },
+2026-12-01T10:18:29.3708801Z         "native": {
+2026-12-01T10:18:29.3709249Z           "path": "eva-draft-aether-evidence/native/aether-native.json",
+2026-12-01T10:18:29.3709998Z           "sha256": "b8f60fab8fa40048704582a0fe04007add335e19fb88fb9fbdff1c5a0d7b264a"
+2026-12-01T10:18:29.3710467Z         }
+2026-12-01T10:18:29.3710802Z       },
+2026-12-01T10:18:29.3711104Z       "default_recovery_enabled": false,
+2026-12-01T10:18:29.3711869Z       "native_creation_crash_windows": "not_measured_by_seeded_draft_restart",
+2026-12-01T10:18:29.3712362Z       "component_gate": true,
+2026-12-01T10:18:29.3712794Z       "passed": false,
+2026-12-01T10:18:29.3713122Z       "native_creation_crash": false
+2026-12-01T10:18:29.3713521Z     }
+2026-12-01T10:18:29.3713807Z   },
+2026-12-01T10:18:29.3714162Z   "passed": false,
+2026-12-01T10:18:29.3714648Z   "inputs_sha256": "928d68e974c1b874dcc038c8c2a5584aa459412976cb469ab8d0b7f75411e077",
+2026-12-01T10:18:29.3715217Z   "repositories": {
+2026-12-01T10:18:29.3715528Z     "anvil": {
+2026-12-01T10:18:29.3715940Z       "commit": "8d4b89ce51c4b5d041134bf1695b0d0a4c06a18a",
+2026-12-01T10:18:29.3716325Z       "dirty": false,
+2026-12-01T10:18:29.3716875Z       "manifest_sha256": "5ca2734a1b934b8f32eb5fc04e53285b77a35641939f58833867cae743e48471",
+2026-12-01T10:18:29.3717572Z       "lock_sha256": "8ceb76eff772a688d7af7c04f60dcf20a4a5361fd15f9f91fe427bac06c3be71",
+2026-12-01T10:18:29.3718185Z       "locked_core_sources": [
+2026-12-01T10:18:29.3718970Z         "git+https://github.com/beamiter/jterm_core.git?rev=e1dcf8937fc5d8c2ba8f10f13da552ab4808107d#e1dcf8937fc5d8c2ba8f10f13da552ab4808107d"
+2026-12-01T10:18:29.3719711Z       ]
+2026-12-01T10:18:29.3719996Z     },
+2026-12-01T10:18:29.3720343Z     "forge": {
+2026-12-01T10:18:29.3720716Z       "commit": "857966c5d30398794657fc9b28047551bafd51de",
+2026-12-01T10:18:29.3721690Z       "dirty": false,
+2026-12-01T10:18:29.3722252Z       "manifest_sha256": "01dc20e54897da2d4295205d94c262aac6329941a3788f45c94b6be4bc315fd1",
+2026-12-01T10:18:29.3723036Z       "lock_sha256": "3082b703fe20c5fe78801818cf206d17605a1c967558775c366a4a9030fc1e90",
+2026-12-01T10:18:29.3723626Z       "locked_core_sources": [
+2026-12-01T10:18:29.3724406Z         "git+https://github.com/beamiter/jterm_core.git?rev=e1dcf8937fc5d8c2ba8f10f13da552ab4808107d#e1dcf8937fc5d8c2ba8f10f13da552ab4808107d"
+2026-12-01T10:18:29.3725112Z       ]
+2026-12-01T10:18:29.3725476Z     },
+2026-12-01T10:18:29.3725800Z     "ember": {
+2026-12-01T10:18:29.3726233Z       "commit": "6be4a1d060a9c6be0697ea3c4048930b69635458",
+2026-12-01T10:18:29.3726702Z       "dirty": false,
+2026-12-01T10:18:29.3727356Z       "manifest_sha256": "71ed18580b27aa54f27f9ede85cbc752ddfae4f0e534ac97379d35a5659131f9",
+2026-12-01T10:18:29.3728082Z       "lock_sha256": "b69755e7b69c7e2eb4ed50fb5f4a60a65dd5565d43e052cacfc78e9d8fbfd7b1",
+2026-12-01T10:18:29.3728682Z       "locked_core_sources": [
+2026-12-01T10:18:29.3729292Z         "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+2026-12-01T10:18:29.3729839Z       ]
+2026-12-01T10:18:29.3730077Z     },
+2026-12-01T10:18:29.3730336Z     "frost": {
+2026-12-01T10:18:29.3730662Z       "commit": "e263cb7175e3ed19663bf48c309d22eecbda5a04",
+2026-12-01T10:18:29.3731007Z       "dirty": false,
+2026-12-01T10:18:29.3731591Z       "manifest_sha256": "24bb5c0b70be32201852cef06fa8a3932ba0184cfaf6e169d3fe0e472ccc6d7e",
+2026-12-01T10:18:29.3732135Z       "lock_sha256": "5ae7e2862d0a4d1e69e845de9f22990a117f004d8e27a4d67f0005cd272b1384",
+2026-12-01T10:18:29.3732561Z       "locked_core_sources": [
+2026-12-01T10:18:29.3733080Z         "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+2026-12-01T10:18:29.3733582Z       ]
+2026-12-01T10:18:29.3733826Z     },
+2026-12-01T10:18:29.3734056Z     "aether": {
+2026-12-01T10:18:29.3734531Z       "commit": "6bfef5ee42fb75491be0707766ad8abdf5817530",
+2026-12-01T10:18:29.3734868Z       "dirty": false,
+2026-12-01T10:18:29.3735263Z       "manifest_sha256": "15b61b8f84b4e3eff7082c2c7f38f34e2cd6152cc24048a3cb4466b0290caf54",
+2026-12-01T10:18:29.3735848Z       "lock_sha256": "bcd135f31511cb1118d7b012e71f4bb988628e278c62be4e4df9bac1f075b334",
+2026-12-01T10:18:29.3736413Z       "locked_core_sources": [
+2026-12-01T10:18:29.3736928Z         "git+https://github.com/beamiter/jterm_core?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+2026-12-01T10:18:29.3737444Z       ]
+2026-12-01T10:18:29.3737702Z     },
+2026-12-01T10:18:29.3737960Z     "jcompanion": {
+2026-12-01T10:18:29.3738275Z       "commit": "9131737eb6af9d4e1b291125701cbf9eaf20d816",
+2026-12-01T10:18:29.3738624Z       "dirty": false,
+2026-12-01T10:18:29.3739046Z       "manifest_sha256": "360c3c75c4a359f175ebeb8b5795d0c3561bee1df6ce2d1020ef7b04e87374f1",
+2026-12-01T10:18:29.3739570Z       "lock_sha256": "f2cb8b75813d4838e1fb6ab78d38dcad38375e84b54b8f04f866f9f704be36af",
+2026-12-01T10:18:29.3739973Z       "locked_core_sources": []
+2026-12-01T10:18:29.3740284Z     },
+2026-12-01T10:18:29.3740535Z     "jterm_core": {
+2026-12-01T10:18:29.3740847Z       "commit": "28c4a20872ee23209e8e759818c0cdd932f0caeb",
+2026-12-01T10:18:29.3741177Z       "dirty": false,
+2026-12-01T10:18:29.3741732Z       "manifest_sha256": "e167cf1333d86203f4823b6432e9647e9e68890ca54e3ee7b103709948e76066",
+2026-12-01T10:18:29.3742233Z       "lock_sha256": "c9d760cd354c770a603242f56a16c1ced5cb6d5817096d74a1d1edb764982515",
+2026-12-01T10:18:29.3742641Z       "locked_core_sources": []
+2026-12-01T10:18:29.3742918Z     }
+2026-12-01T10:18:29.3743184Z   },
+2026-12-01T10:18:29.3743423Z   "errors": [
+2026-12-01T10:18:29.3743843Z     "creation: anvil/before_forward: invalid or unsuccessful actual creation report",
+2026-12-01T10:18:29.3744365Z     "creation: anvil/after_success_reply: invalid or unsuccessful actual creation report",
+2026-12-01T10:18:29.3744921Z     "creation: anvil/after_created: invalid or unsuccessful actual creation report",
+2026-12-01T10:18:29.3745432Z     "creation: forge/before_forward: invalid or unsuccessful actual creation report",
+2026-12-01T10:18:29.3746096Z     "creation: forge/after_success_reply: invalid or unsuccessful actual creation report",
+2026-12-01T10:18:29.3746732Z     "creation: forge/after_created: invalid or unsuccessful actual creation report",
+2026-12-01T10:18:29.3747371Z     "creation: ember/before_forward: invalid or unsuccessful actual creation report",
+2026-12-01T10:18:29.3748026Z     "creation: ember/after_success_reply: invalid or unsuccessful actual creation report",
+2026-12-01T10:18:29.3748680Z     "creation: ember/after_created: invalid or unsuccessful actual creation report",
+2026-12-01T10:18:29.3749338Z     "creation: frost/before_forward: invalid or unsuccessful actual creation report",
+2026-12-01T10:18:29.3749951Z     "creation: frost/after_success_reply: invalid or unsuccessful actual creation report",
+2026-12-01T10:18:29.3750471Z     "creation: frost/after_created: invalid or unsuccessful actual creation report",
+2026-12-01T10:18:29.3750945Z     "creation: aether/before_forward: invalid or unsuccessful actual creation report",
+2026-12-01T10:18:29.3751623Z     "creation: aether/after_success_reply: invalid or unsuccessful actual creation report",
+2026-12-01T10:18:29.3752154Z     "creation: aether/after_created: invalid or unsuccessful actual creation report"
+2026-12-01T10:18:29.3752552Z   ],
+2026-12-01T10:18:29.3752870Z   "required_scope": "component_seeded_and_actual_native_creation",
+2026-12-01T10:18:29.3753268Z   "full_native_creation_acceptance": "failed",
+2026-12-01T10:18:29.3753604Z   "native_creation": {
+2026-12-01T10:18:29.3753910Z     "schema": "jterm-family-eva-draft/v1",
+2026-12-01T10:18:29.3754227Z     "kind": "native_creation_matrix",
+2026-12-01T10:18:29.3754553Z     "passed": false,
+2026-12-01T10:18:29.3754930Z     "inputs_sha256": "928d68e974c1b874dcc038c8c2a5584aa459412976cb469ab8d0b7f75411e077",
+2026-12-01T10:18:29.3755511Z     "required_restart_mode": "both",
+2026-12-01T10:18:29.3755796Z     "apps": {
+2026-12-01T10:18:29.3756078Z       "anvil": {
+2026-12-01T10:18:29.3756348Z         "passed": false,
+2026-12-01T10:18:29.3756629Z         "cases": {
+2026-12-01T10:18:29.3756947Z           "before_forward": {
+2026-12-01T10:18:29.3757266Z             "passed": false,
+2026-12-01T10:18:29.3757600Z             "error": "invalid or unsuccessful actual creation report"
+2026-12-01T10:18:29.3757946Z           },
+2026-12-01T10:18:29.3758209Z           "after_success_reply": {
+2026-12-01T10:18:29.3758538Z             "passed": false,
+2026-12-01T10:18:29.3758865Z             "error": "invalid or unsuccessful actual creation report"
+2026-12-01T10:18:29.3759216Z           },
+2026-12-01T10:18:29.3759467Z           "after_created": {
+2026-12-01T10:18:29.3759773Z             "passed": false,
+2026-12-01T10:18:29.3760098Z             "error": "invalid or unsuccessful actual creation report"
+2026-12-01T10:18:29.3760443Z           }
+2026-12-01T10:18:29.3760684Z         }
+2026-12-01T10:18:29.3760944Z       },
+2026-12-01T10:18:29.3761177Z       "forge": {
+2026-12-01T10:18:29.3761634Z         "passed": false,
+2026-12-01T10:18:29.3761885Z         "cases": {
+2026-12-01T10:18:29.3762172Z           "before_forward": {
+2026-12-01T10:18:29.3762481Z             "passed": false,
+2026-12-01T10:18:29.3762816Z             "error": "invalid or unsuccessful actual creation report"
+2026-12-01T10:18:29.3763161Z           },
+2026-12-01T10:18:29.3763433Z           "after_success_reply": {
+2026-12-01T10:18:29.3763736Z             "passed": false,
+2026-12-01T10:18:29.3764061Z             "error": "invalid or unsuccessful actual creation report"
+2026-12-01T10:18:29.3764411Z           },
+2026-12-01T10:18:29.3764659Z           "after_created": {
+2026-12-01T10:18:29.3764942Z             "passed": false,
+2026-12-01T10:18:29.3765260Z             "error": "invalid or unsuccessful actual creation report"
+2026-12-01T10:18:29.3765614Z           }
+2026-12-01T10:18:29.3765852Z         }
+2026-12-01T10:18:29.3766099Z       },
+2026-12-01T10:18:29.3766336Z       "ember": {
+2026-12-01T10:18:29.3766618Z         "passed": false,
+2026-12-01T10:18:29.3766884Z         "cases": {
+2026-12-01T10:18:29.3767153Z           "before_forward": {
+2026-12-01T10:18:29.3767448Z             "passed": false,
+2026-12-01T10:18:29.3767803Z             "error": "invalid or unsuccessful actual creation report"
+2026-12-01T10:18:29.3768117Z           },
+2026-12-01T10:18:29.3768391Z           "after_success_reply": {
+2026-12-01T10:18:29.3768670Z             "passed": false,
+2026-12-01T10:18:29.3769031Z             "error": "invalid or unsuccessful actual creation report"
+2026-12-01T10:18:29.3769346Z           },
+2026-12-01T10:18:29.3769614Z           "after_created": {
+2026-12-01T10:18:29.3769877Z             "passed": false,
+2026-12-01T10:18:29.3770228Z             "error": "invalid or unsuccessful actual creation report"
+2026-12-01T10:18:29.3770540Z           }
+2026-12-01T10:18:29.3770791Z         }
+2026-12-01T10:18:29.3771015Z       },
+2026-12-01T10:18:29.3771817Z       "frost": {
+2026-12-01T10:18:29.3772079Z         "passed": false,
+2026-12-01T10:18:29.3772374Z         "cases": {
+2026-12-01T10:18:29.3772625Z           "before_forward": {
+2026-12-01T10:18:29.3772950Z             "passed": false,
+2026-12-01T10:18:29.3773263Z             "error": "invalid or unsuccessful actual creation report"
+2026-12-01T10:18:29.3773608Z           },
+2026-12-01T10:18:29.3773840Z           "after_success_reply": {
+2026-12-01T10:18:29.3774161Z             "passed": false,
+2026-12-01T10:18:29.3774481Z             "error": "invalid or unsuccessful actual creation report"
+2026-12-01T10:18:29.3774813Z           },
+2026-12-01T10:18:29.3775062Z           "after_created": {
+2026-12-01T10:18:29.3775437Z             "passed": false,
+2026-12-01T10:18:29.3775760Z             "error": "invalid or unsuccessful actual creation report"
+2026-12-01T10:18:29.3776209Z           }
+2026-12-01T10:18:29.3776459Z         }
+2026-12-01T10:18:29.3776728Z       },
+2026-12-01T10:18:29.3777072Z       "aether": {
+2026-12-01T10:18:29.3777352Z         "passed": false,
+2026-12-01T10:18:29.3777647Z         "cases": {
+2026-12-01T10:18:29.3777922Z           "before_forward": {
+2026-12-01T10:18:29.3778261Z             "passed": false,
+2026-12-01T10:18:29.3778658Z             "error": "invalid or unsuccessful actual creation report"
+2026-12-01T10:18:29.3779007Z           },
+2026-12-01T10:18:29.3779276Z           "after_success_reply": {
+2026-12-01T10:18:29.3779583Z             "passed": false,
+2026-12-01T10:18:29.3779915Z             "error": "invalid or unsuccessful actual creation report"
+2026-12-01T10:18:29.3780231Z           },
+2026-12-01T10:18:29.3780490Z           "after_created": {
+2026-12-01T10:18:29.3780767Z             "passed": false,
+2026-12-01T10:18:29.3781095Z             "error": "invalid or unsuccessful actual creation report"
+2026-12-01T10:18:29.3781581Z           }
+2026-12-01T10:18:29.3781836Z         }
+2026-12-01T10:18:29.3782072Z       }
+2026-12-01T10:18:29.3782321Z     },
+2026-12-01T10:18:29.3782578Z     "errors": [
+2026-12-01T10:18:29.3782930Z       "anvil/before_forward: invalid or unsuccessful actual creation report",
+2026-12-01T10:18:29.3783397Z       "anvil/after_success_reply: invalid or unsuccessful actual creation report",
+2026-12-01T10:18:29.3783862Z       "anvil/after_created: invalid or unsuccessful actual creation report",
+2026-12-01T10:18:29.3784326Z       "forge/before_forward: invalid or unsuccessful actual creation report",
+2026-12-01T10:18:29.3784788Z       "forge/after_success_reply: invalid or unsuccessful actual creation report",
+2026-12-01T10:18:29.3785238Z       "forge/after_created: invalid or unsuccessful actual creation report",
+2026-12-01T10:18:29.3785703Z       "ember/before_forward: invalid or unsuccessful actual creation report",
+2026-12-01T10:18:29.3786150Z       "ember/after_success_reply: invalid or unsuccessful actual creation report",
+2026-12-01T10:18:29.3786600Z       "ember/after_created: invalid or unsuccessful actual creation report",
+2026-12-01T10:18:29.3787032Z       "frost/before_forward: invalid or unsuccessful actual creation report",
+2026-12-01T10:18:29.3787504Z       "frost/after_success_reply: invalid or unsuccessful actual creation report",
+2026-12-01T10:18:29.3787950Z       "frost/after_created: invalid or unsuccessful actual creation report",
+2026-12-01T10:18:29.3788452Z       "aether/before_forward: invalid or unsuccessful actual creation report",
+2026-12-01T10:18:29.3788902Z       "aether/after_success_reply: invalid or unsuccessful actual creation report",
+2026-12-01T10:18:29.3789444Z       "aether/after_created: invalid or unsuccessful actual creation report"
+2026-12-01T10:18:29.3789797Z     ]
+2026-12-01T10:18:29.3790039Z   },
+2026-12-01T10:18:29.3790280Z   "native_creation_limits": {
+2026-12-01T10:18:29.3790716Z     "default_gui_creation_crashes": "not_claimed; default variants have compiled adapter controls",
+2026-12-01T10:18:29.3791225Z     "sqlite_mid_transaction_kill": "not_claimed; cuts bracket the real durable Save",
+2026-12-01T10:18:29.3791891Z     "all_restart_mode_combinations": "not_claimed; GUI plus coordinator restart is required"
+2026-12-01T10:18:29.3792281Z   }
+2026-12-01T10:18:29.3792540Z }
+2026-12-01T10:18:29.3801937Z ##[error]Process completed with exit code 1.
+2026-12-01T10:18:29.3873559Z ##[group]Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+2026-12-01T10:18:29.3873985Z with:
+2026-12-01T10:18:29.3874233Z   name: eva-draft-matrix
+2026-12-01T10:18:29.3874553Z   path: matrix.json
+2026-12-01T10:18:29.3874800Z   if-no-files-found: warn
+2026-12-01T10:18:29.3875094Z   compression-level: 6
+2026-12-01T10:18:29.3875367Z   overwrite: false
+2026-12-01T10:18:29.3875665Z   include-hidden-files: false
+2026-12-01T10:18:29.3875951Z env:
+2026-12-01T10:18:29.3876235Z   CARGO_BUILD_JOBS: 2
+2026-12-01T10:18:29.3876525Z   CARGO_PROFILE_DEV_DEBUG: 0
+2026-12-01T10:18:29.3876833Z   CARGO_PROFILE_TEST_DEBUG: 0
+2026-12-01T10:18:29.3877120Z   CARGO_TERM_COLOR: never
+2026-12-01T10:18:29.3877636Z   CARGO_NET_GIT_FETCH_WITH_CLI: true
+2026-12-01T10:18:29.3877971Z   RUST_BACKTRACE: 1
+2026-12-01T10:18:29.3878246Z ##[endgroup]
+2026-12-01T10:18:29.5118613Z (node:2256) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-01T10:18:29.5120172Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-01T10:18:29.5154190Z With the provided path, there will be 1 file uploaded
+2026-12-01T10:18:29.5163665Z Artifact name is valid!
+2026-12-01T10:18:29.5164555Z Root directory input is valid!
+2026-12-01T10:18:29.7208264Z Beginning upload of artifact content to blob storage
+2026-12-01T10:18:29.7745055Z (node:2256) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-01T10:18:29.7994092Z Uploaded bytes 2485
+2026-12-01T10:18:29.8164932Z Finished uploading artifact content to blob storage!
+2026-12-01T10:18:29.8165813Z SHA256 digest of uploaded artifact zip is cd6c0b39259249d319f25d555215969042516290df953c7a6d025cddc75e3c41
+2026-12-01T10:18:29.8166339Z Finalizing artifact upload
+2026-12-01T10:18:30.1394508Z Artifact eva-draft-matrix.zip successfully finalized. Artifact ID 15473728534
+2026-12-01T10:18:30.1395545Z Artifact eva-draft-matrix has been successfully uploaded! Final size is 2485 bytes. Artifact ID is 15473728534
+2026-12-01T10:18:30.1400327Z Artifact download URL: https://github.com/beamiter/jterm_core/actions/runs/46620826189/artifacts/15473728534
+2026-12-01T10:18:30.1548291Z Post job cleanup.
+2026-12-01T10:18:30.2169509Z [command]/usr/bin/git version
+2026-12-01T10:18:30.2208599Z git version 2.56.1
+2026-12-01T10:18:30.2232073Z Temporarily overriding HOME='/home/runner/work/_temp/d9d93ac5-55fc-4934-9c7b-fcfd7a2f5150' before making global git config changes
+2026-12-01T10:18:30.2233255Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-01T10:18:30.2235618Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/jterm_core/jterm_core
+2026-12-01T10:18:30.2259770Z Removing SSH command configuration
+2026-12-01T10:18:30.2264359Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-01T10:18:30.2288017Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-01T10:18:30.2449339Z Removing HTTP extra header
+2026-12-01T10:18:30.2450161Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-01T10:18:30.2474642Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-01T10:18:30.2634614Z Removing includeIf entries pointing to credentials config files
+2026-12-01T10:18:30.2640437Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-01T10:18:30.2662327Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-01T10:18:30.2955474Z Cleaning up orphan processes
+2026-12-01T10:18:30.3224874Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093, actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

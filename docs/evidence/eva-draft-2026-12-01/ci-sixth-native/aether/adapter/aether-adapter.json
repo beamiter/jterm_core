@@ -1,0 +1,91 @@
+{
+  "schema": "jterm-family-eva-draft/v1",
+  "kind": "adapter",
+  "app": "aether",
+  "source": {
+    "commit": "6bfef5ee42fb75491be0707766ad8abdf5817530",
+    "dirty": false,
+    "manifest_sha256": "15b61b8f84b4e3eff7082c2c7f38f34e2cd6152cc24048a3cb4466b0290caf54",
+    "lock_sha256": "bcd135f31511cb1118d7b012e71f4bb988628e278c62be4e4df9bac1f075b334",
+    "locked_core_sources": [
+      "git+https://github.com/beamiter/jterm_core?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+    ]
+  },
+  "driver_sha256": "65455435448f3709e8456974176e3ea4a816fc389c946cd4d81a93d4d9c98a67",
+  "variants": {
+    "default": {
+      "passed": true,
+      "metadata": {
+        "path": "aether-default-metadata.json",
+        "sha256": "b026e73e72b056566a121b3bb2b4ffe350ab9e7d7c0366b073a138c5c8ab6af7"
+      },
+      "root_package_id": "path+file:///home/runner/work/jterm_core/jterm_core/family/aether/src-tauri#tauri-terminal-lab@0.0.1",
+      "root_manifest_path": "/home/runner/work/jterm_core/jterm_core/family/aether/src-tauri/Cargo.toml",
+      "root_features": [],
+      "resolved_core": [
+        {
+          "id": "git+https://github.com/beamiter/jterm_core?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#0.2.0",
+          "version": "0.2.0",
+          "source": "git+https://github.com/beamiter/jterm_core?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+        }
+      ],
+      "execution": {
+        "exit_code": 0,
+        "error": null,
+        "seconds": 139.2,
+        "log": "aether-default.log",
+        "sha256": "c4852aa5b7ba8421669c3e9ee2741286f231fdf53313f3586ec8244f63cbd5be",
+        "stderr": {
+          "path": "aether-default-stderr.log",
+          "sha256": "51298e6a16cf04f5882180ce216f8e7bac597b378ee3f5251a383e7f580ad6cb"
+        }
+      },
+      "tests": 3,
+      "test_executions": 3
+    },
+    "recovery": {
+      "passed": true,
+      "metadata": {
+        "path": "aether-recovery-metadata.json",
+        "sha256": "594d586701fc867e08a897637a5b7a47f4523879abea569dd01b6b9a8a47b31c"
+      },
+      "root_package_id": "path+file:///home/runner/work/jterm_core/jterm_core/family/aether/src-tauri#tauri-terminal-lab@0.0.1",
+      "root_manifest_path": "/home/runner/work/jterm_core/jterm_core/family/aether/src-tauri/Cargo.toml",
+      "root_features": [
+        "eva-handoff-recovery"
+      ],
+      "resolved_core": [
+        {
+          "id": "git+https://github.com/beamiter/jterm_core?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#0.2.0",
+          "version": "0.2.0",
+          "source": "git+https://github.com/beamiter/jterm_core?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+        }
+      ],
+      "execution": {
+        "exit_code": 0,
+        "error": null,
+        "seconds": 9.737,
+        "log": "aether-recovery.log",
+        "sha256": "5ac7c00b356ae5362918194c6955898c90a8bde5a075495d3d2f11c415246201",
+        "stderr": {
+          "path": "aether-recovery-stderr.log",
+          "sha256": "0ab87385def72acab585275bdb7256ac31543675c25165a5429e87283c13a1a5"
+        }
+      },
+      "tests": 4,
+      "test_executions": 4
+    }
+  },
+  "passed": true,
+  "inputs_sha256": "928d68e974c1b874dcc038c8c2a5584aa459412976cb469ab8d0b7f75411e077",
+  "scope": "production composer/outcome code; GTK widgets for anvil/forge; no GUI crash",
+  "source_after": {
+    "commit": "6bfef5ee42fb75491be0707766ad8abdf5817530",
+    "dirty": false,
+    "manifest_sha256": "15b61b8f84b4e3eff7082c2c7f38f34e2cd6152cc24048a3cb4466b0290caf54",
+    "lock_sha256": "bcd135f31511cb1118d7b012e71f4bb988628e278c62be4e4df9bac1f075b334",
+    "locked_core_sources": [
+      "git+https://github.com/beamiter/jterm_core?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+    ]
+  }
+}

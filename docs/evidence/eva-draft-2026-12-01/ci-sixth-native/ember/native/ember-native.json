@@ -1,0 +1,446 @@
+{
+  "schema": "jterm-family-eva-draft/v1",
+  "kind": "native",
+  "app": "ember",
+  "variant": "recovery",
+  "passed": true,
+  "scope": "Seeded durable draft native GUI crash; no real Eva creation UI transaction evidence.",
+  "acceptance_layer": "seeded_native_gui_restart",
+  "driver_sha256": "7c79ae5e10962d3fa668fb9b9aa2737cde1cdeaccc9cc36e9a3377cd5f85fd6d",
+  "inputs_sha256": "928d68e974c1b874dcc038c8c2a5584aa459412976cb469ab8d0b7f75411e077",
+  "screenshots": [
+    {
+      "role": "before",
+      "path": "before.png",
+      "sha256": "79e84f6d078841157bf2c02ce730880a379563bac55476c7e4109c8459655116"
+    },
+    {
+      "role": "after",
+      "path": "after.png",
+      "sha256": "79e84f6d078841157bf2c02ce730880a379563bac55476c7e4109c8459655116"
+    }
+  ],
+  "logs": [
+    {
+      "path": "logs/daemon-restarted.log",
+      "sha256": "b8532202b96009156ab08cbdbff627e8757be36139ee35b1ba0bd4639d50d8f7"
+    },
+    {
+      "path": "logs/daemon.log",
+      "sha256": "b8532202b96009156ab08cbdbff627e8757be36139ee35b1ba0bd4639d50d8f7"
+    },
+    {
+      "path": "logs/dbus.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "logs/metacity.log",
+      "sha256": "4c81f18633eeead625bcd279ea5df8380441f891e744cda0945ce1cb4684d96c"
+    },
+    {
+      "path": "logs/original.log",
+      "sha256": "8bc7e48e80675582bc4aff7db7efaf8b5a6ca6512130988077026692e451a9fc"
+    },
+    {
+      "path": "logs/reopened.log",
+      "sha256": "e381952c1396947d5446eb9ef95a7894de138c192ac7dc589e8025e4891bf267"
+    },
+    {
+      "path": "logs/workspace.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "logs/xvfb.log",
+      "sha256": "b987a262609a3720f450ab6815ed90b2069dd47b7b012959ca19c325aebf5d55"
+    }
+  ],
+  "workspace_receipts": {
+    "saved": {
+      "snapshot": {
+        "saved_draft": false,
+        "redact_secrets": true,
+        "validation_evidence_redacted": false,
+        "id": "jterm:task:v1:[\"18fab7973af7411389ff38f1e08cd84b\",\"ember:/tmp/eva-native-base-nhzjh51n/eva-native-u2q976jp/config/ember/config.toml\",\"c4ec82d3-8309-463d-914e-8fb10a792028\"]",
+        "namespace": "ember:/tmp/eva-native-base-nhzjh51n/eva-native-u2q976jp/config/ember/config.toml",
+        "incarnation": "aeeb2ff3-2b26-47a6-9f38-b9d4cd23ee23",
+        "sequence": 1,
+        "task": {
+          "id": "c4ec82d3-8309-463d-914e-8fb10a792028",
+          "title": "EvaRestart",
+          "provider": "claude",
+          "status": "created",
+          "repo_root": "/tmp/eva-native-base-nhzjh51n/eva-native-u2q976jp/repo",
+          "worktree_path": "/tmp/eva-native-base-nhzjh51n/eva-native-u2q976jp/managed/draft",
+          "branch": "eva-attention",
+          "base_commit": "ce034baedad002f0ed7f6f1c71812b27dd3ea988",
+          "source": null,
+          "source_context": null,
+          "brief": {
+            "goal": "Review fixture details before starting",
+            "validation": null
+          },
+          "eva_handoff": {
+            "operation_id": "op-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "origin_host_id": "ember-fixture",
+            "project_id": "isolated-alpha",
+            "origin_revision": 1
+          },
+          "runtime_kind": "unassigned",
+          "terminal_session_id": null,
+          "validation": {
+            "status": "not_run",
+            "attempt": 0,
+            "terminal_session_id": null,
+            "exit_code": null,
+            "status_detail": null
+          },
+          "exit_code": null,
+          "status_detail": null,
+          "created_at_ms": 1796120131278,
+          "updated_at_ms": 1796120131278
+        },
+        "view": null,
+        "preparing": false,
+        "live": false,
+        "ownership_locked": false,
+        "interrupted": false,
+        "can_prompt": false,
+        "can_resume": false,
+        "can_start_validation": false,
+        "manual_review": true,
+        "can_continue_in_terminal": false,
+        "exit": null,
+        "events": [],
+        "native_home": null,
+        "provider_home": "/tmp/eva-native-base-nhzjh51n/eva-native-u2q976jp/claude-fixture",
+        "source_profile": "/tmp/eva-native-base-nhzjh51n/eva-native-u2q976jp/claude-fixture",
+        "handoff_pending": false,
+        "terminal": null,
+        "operations": [],
+        "validation": null,
+        "review_baseline": {
+          "head": "ce034baedad002f0ed7f6f1c71812b27dd3ea988",
+          "branch": "eva-attention",
+          "base_commit": "ce034baedad002f0ed7f6f1c71812b27dd3ea988",
+          "fingerprint": "sha256:a318b6ed248ea886202b2854e745fc947fb7abfe83996ec8b4644a276a6aec6e",
+          "status": "",
+          "diff": "",
+          "diff_truncated": false,
+          "status_truncated": false,
+          "untracked_files": 0,
+          "captured_at_ms": 1796120131346,
+          "attribution": "All changes from the task baseline; pre-existing and external edits are not attributed to an Agent. Ignored build output is excluded."
+        }
+      },
+      "control": null
+    },
+    "original_open": {
+      "snapshot": {
+        "saved_draft": false,
+        "redact_secrets": true,
+        "validation_evidence_redacted": false,
+        "id": "jterm:task:v1:[\"18fab7973af7411389ff38f1e08cd84b\",\"ember:/tmp/eva-native-base-nhzjh51n/eva-native-u2q976jp/config/ember/config.toml\",\"c4ec82d3-8309-463d-914e-8fb10a792028\"]",
+        "namespace": "ember:/tmp/eva-native-base-nhzjh51n/eva-native-u2q976jp/config/ember/config.toml",
+        "incarnation": "aeeb2ff3-2b26-47a6-9f38-b9d4cd23ee23",
+        "sequence": 1,
+        "task": {
+          "id": "c4ec82d3-8309-463d-914e-8fb10a792028",
+          "title": "EvaRestart",
+          "provider": "claude",
+          "status": "created",
+          "repo_root": "/tmp/eva-native-base-nhzjh51n/eva-native-u2q976jp/repo",
+          "worktree_path": "/tmp/eva-native-base-nhzjh51n/eva-native-u2q976jp/managed/draft",
+          "branch": "eva-attention",
+          "base_commit": "ce034baedad002f0ed7f6f1c71812b27dd3ea988",
+          "source": null,
+          "source_context": null,
+          "brief": {
+            "goal": "Review fixture details before starting",
+            "validation": null
+          },
+          "eva_handoff": {
+            "operation_id": "op-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "origin_host_id": "ember-fixture",
+            "project_id": "isolated-alpha",
+            "origin_revision": 1
+          },
+          "runtime_kind": "unassigned",
+          "terminal_session_id": null,
+          "validation": {
+            "status": "not_run",
+            "attempt": 0,
+            "terminal_session_id": null,
+            "exit_code": null,
+            "status_detail": null
+          },
+          "exit_code": null,
+          "status_detail": null,
+          "created_at_ms": 1796120131278,
+          "updated_at_ms": 1796120131278
+        },
+        "view": null,
+        "preparing": false,
+        "live": false,
+        "ownership_locked": false,
+        "interrupted": false,
+        "can_prompt": false,
+        "can_resume": false,
+        "can_start_validation": false,
+        "manual_review": true,
+        "can_continue_in_terminal": false,
+        "exit": null,
+        "events": [],
+        "native_home": null,
+        "provider_home": "/tmp/eva-native-base-nhzjh51n/eva-native-u2q976jp/claude-fixture",
+        "source_profile": "/tmp/eva-native-base-nhzjh51n/eva-native-u2q976jp/claude-fixture",
+        "handoff_pending": false,
+        "terminal": null,
+        "operations": [],
+        "validation": null,
+        "review_baseline": {
+          "head": "ce034baedad002f0ed7f6f1c71812b27dd3ea988",
+          "branch": "eva-attention",
+          "base_commit": "ce034baedad002f0ed7f6f1c71812b27dd3ea988",
+          "fingerprint": "sha256:a318b6ed248ea886202b2854e745fc947fb7abfe83996ec8b4644a276a6aec6e",
+          "status": "",
+          "diff": "",
+          "diff_truncated": false,
+          "status_truncated": false,
+          "untracked_files": 0,
+          "captured_at_ms": 1796120131346,
+          "attribution": "All changes from the task baseline; pre-existing and external edits are not attributed to an Agent. Ignored build output is excluded."
+        }
+      },
+      "control": null
+    },
+    "reopened": {
+      "snapshot": {
+        "saved_draft": false,
+        "redact_secrets": true,
+        "validation_evidence_redacted": false,
+        "id": "jterm:task:v1:[\"18fab7973af7411389ff38f1e08cd84b\",\"ember:/tmp/eva-native-base-nhzjh51n/eva-native-u2q976jp/config/ember/config.toml\",\"c4ec82d3-8309-463d-914e-8fb10a792028\"]",
+        "namespace": "ember:/tmp/eva-native-base-nhzjh51n/eva-native-u2q976jp/config/ember/config.toml",
+        "incarnation": "aeeb2ff3-2b26-47a6-9f38-b9d4cd23ee23",
+        "sequence": 1,
+        "task": {
+          "id": "c4ec82d3-8309-463d-914e-8fb10a792028",
+          "title": "EvaRestart",
+          "provider": "claude",
+          "status": "created",
+          "repo_root": "/tmp/eva-native-base-nhzjh51n/eva-native-u2q976jp/repo",
+          "worktree_path": "/tmp/eva-native-base-nhzjh51n/eva-native-u2q976jp/managed/draft",
+          "branch": "eva-attention",
+          "base_commit": "ce034baedad002f0ed7f6f1c71812b27dd3ea988",
+          "source": null,
+          "source_context": null,
+          "brief": {
+            "goal": "Review fixture details before starting",
+            "validation": null
+          },
+          "eva_handoff": {
+            "operation_id": "op-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "origin_host_id": "ember-fixture",
+            "project_id": "isolated-alpha",
+            "origin_revision": 1
+          },
+          "runtime_kind": "unassigned",
+          "terminal_session_id": null,
+          "validation": {
+            "status": "not_run",
+            "attempt": 0,
+            "terminal_session_id": null,
+            "exit_code": null,
+            "status_detail": null
+          },
+          "exit_code": null,
+          "status_detail": null,
+          "created_at_ms": 1796120131278,
+          "updated_at_ms": 1796120131278
+        },
+        "view": null,
+        "preparing": false,
+        "live": false,
+        "ownership_locked": false,
+        "interrupted": false,
+        "can_prompt": false,
+        "can_resume": false,
+        "can_start_validation": false,
+        "manual_review": true,
+        "can_continue_in_terminal": false,
+        "exit": null,
+        "events": [],
+        "native_home": null,
+        "provider_home": "/tmp/eva-native-base-nhzjh51n/eva-native-u2q976jp/claude-fixture",
+        "source_profile": "/tmp/eva-native-base-nhzjh51n/eva-native-u2q976jp/claude-fixture",
+        "handoff_pending": false,
+        "terminal": null,
+        "operations": [],
+        "validation": null,
+        "review_baseline": {
+          "head": "ce034baedad002f0ed7f6f1c71812b27dd3ea988",
+          "branch": "eva-attention",
+          "base_commit": "ce034baedad002f0ed7f6f1c71812b27dd3ea988",
+          "fingerprint": "sha256:a318b6ed248ea886202b2854e745fc947fb7abfe83996ec8b4644a276a6aec6e",
+          "status": "",
+          "diff": "",
+          "diff_truncated": false,
+          "status_truncated": false,
+          "untracked_files": 0,
+          "captured_at_ms": 1796120131346,
+          "attribution": "All changes from the task baseline; pre-existing and external edits are not attributed to an Agent. Ignored build output is excluded."
+        }
+      },
+      "control": null
+    }
+  },
+  "source": {
+    "commit": "6be4a1d060a9c6be0697ea3c4048930b69635458",
+    "dirty": false,
+    "manifest_sha256": "71ed18580b27aa54f27f9ede85cbc752ddfae4f0e534ac97379d35a5659131f9",
+    "lock_sha256": "b69755e7b69c7e2eb4ed50fb5f4a60a65dd5565d43e052cacfc78e9d8fbfd7b1",
+    "locked_core_sources": [
+      "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+    ]
+  },
+  "sources": {
+    "jcompanion": {
+      "commit": "9131737eb6af9d4e1b291125701cbf9eaf20d816",
+      "dirty": false,
+      "manifest_sha256": "360c3c75c4a359f175ebeb8b5795d0c3561bee1df6ce2d1020ef7b04e87374f1",
+      "lock_sha256": "f2cb8b75813d4838e1fb6ab78d38dcad38375e84b54b8f04f866f9f704be36af",
+      "locked_core_sources": []
+    },
+    "jterm_core": {
+      "commit": "28c4a20872ee23209e8e759818c0cdd932f0caeb",
+      "dirty": false,
+      "manifest_sha256": "e167cf1333d86203f4823b6432e9647e9e68890ca54e3ee7b103709948e76066",
+      "lock_sha256": "c9d760cd354c770a603242f56a16c1ced5cb6d5817096d74a1d1edb764982515",
+      "locked_core_sources": []
+    }
+  },
+  "auxiliary_sources": {
+    "jsh": {
+      "commit": "d9e18fe636d2041fc23dabd7e3d6aa1159cad2e9",
+      "dirty": false,
+      "manifest_sha256": "89652bc16d255ea5d0ba6f7515593ab77fbd03db1eb75eeb3d541cbc87ecfe5e",
+      "lock_sha256": "ccb120ae5efe3d0fd5ef2138cdd5870182dd26c2fbcdc473fce30f51648111f8",
+      "locked_core_sources": []
+    }
+  },
+  "shell_build_receipt": {
+    "path": "shell-build.jsonl",
+    "sha256": "896f5cdce0db1ba4e2931b6d3caecdc5abb7ddf4c652d6668b99c402f8b40fa8",
+    "package_id": "path+file:///home/runner/work/jterm_core/jterm_core/family/jsh#0.2.0",
+    "target": "jsh",
+    "features": [],
+    "executable_sha256": "ac4ae8295e5c863fa6e0d8a67b3bfb47149f1c88b4b64e35bc66dfdd98863f83",
+    "source": {
+      "commit": "d9e18fe636d2041fc23dabd7e3d6aa1159cad2e9",
+      "dirty": false,
+      "manifest_sha256": "89652bc16d255ea5d0ba6f7515593ab77fbd03db1eb75eeb3d541cbc87ecfe5e",
+      "lock_sha256": "ccb120ae5efe3d0fd5ef2138cdd5870182dd26c2fbcdc473fce30f51648111f8",
+      "locked_core_sources": []
+    },
+    "identity_artifact": {
+      "path": "shell-build-identity.json",
+      "sha256": "38417fd52e7b3ead4b163b3c3abd8e03bbdfebf1e2d6a035e579b8d2fd2bbca8"
+    }
+  },
+  "build_receipt": {
+    "path": "desktop-build.jsonl",
+    "sha256": "50e2bd11ae62acda747416b25c1fd5b5b8748b84ebd8afaf0b0a815cd982d39e",
+    "package_id": "path+file:///home/runner/work/jterm_core/jterm_core/family/ember#0.4.0",
+    "target": "ember",
+    "features": [
+      "eva-handoff-recovery"
+    ],
+    "executable_sha256": "5e3128e1d9c8d1c5afcc81ab0f7e09922c3a0495dcd074d1cc8501d5d2b9e4cc"
+  },
+  "provider_configuration": {
+    "enabled": false,
+    "fixture_transport_requested": true,
+    "path": "provider-config.json",
+    "sha256": "929dbcca850e27649a26c74c18ada8bf0494fe4f42a5e38af50aa4c1f4720c95",
+    "config_sha256": "929dbcca850e27649a26c74c18ada8bf0494fe4f42a5e38af50aa4c1f4720c95",
+    "real_provider_requests": false
+  },
+  "binary_sha256": {
+    "jcompaniond": "2fef7976cb29a3387feab052a0040d422930f0c3d53f25afc36e816c347f48b2",
+    "ember": "5e3128e1d9c8d1c5afcc81ab0f7e09922c3a0495dcd074d1cc8501d5d2b9e4cc",
+    "jsh": "ac4ae8295e5c863fa6e0d8a67b3bfb47149f1c88b4b64e35bc66dfdd98863f83",
+    "jterm-sessiond": "b30de1f29f5737c61431cfe444355a49dcce11cd71897fdec449956f86125ae0"
+  },
+  "provider_counts": {
+    "before": {
+      "coordinator_requests": 0,
+      "task_provider_starts": 0
+    },
+    "after": {
+      "coordinator_requests": 0,
+      "task_provider_starts": 0
+    }
+  },
+  "original_gui": {
+    "pid": 13960,
+    "start_ticks": 64629,
+    "xid": "4194307",
+    "exe_sha256": "5e3128e1d9c8d1c5afcc81ab0f7e09922c3a0495dcd074d1cc8501d5d2b9e4cc"
+  },
+  "catalog_count": 1,
+  "crash": {
+    "signal": "SIGKILL",
+    "pidfd_exit_observed": true,
+    "pid": 13960,
+    "start_ticks": 64629
+  },
+  "coordinator_restart": {
+    "performed": true,
+    "old_pid": 13881,
+    "new_pid": 14108
+  },
+  "reopened_gui": {
+    "pid": 14111,
+    "start_ticks": 64981,
+    "xid": "4194307",
+    "exe_sha256": "5e3128e1d9c8d1c5afcc81ab0f7e09922c3a0495dcd074d1cc8501d5d2b9e4cc"
+  },
+  "source_after": {
+    "commit": "6be4a1d060a9c6be0697ea3c4048930b69635458",
+    "dirty": false,
+    "manifest_sha256": "71ed18580b27aa54f27f9ede85cbc752ddfae4f0e534ac97379d35a5659131f9",
+    "lock_sha256": "b69755e7b69c7e2eb4ed50fb5f4a60a65dd5565d43e052cacfc78e9d8fbfd7b1",
+    "locked_core_sources": [
+      "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+    ]
+  },
+  "sources_after": {
+    "jcompanion": {
+      "commit": "9131737eb6af9d4e1b291125701cbf9eaf20d816",
+      "dirty": false,
+      "manifest_sha256": "360c3c75c4a359f175ebeb8b5795d0c3561bee1df6ce2d1020ef7b04e87374f1",
+      "lock_sha256": "f2cb8b75813d4838e1fb6ab78d38dcad38375e84b54b8f04f866f9f704be36af",
+      "locked_core_sources": []
+    },
+    "jterm_core": {
+      "commit": "28c4a20872ee23209e8e759818c0cdd932f0caeb",
+      "dirty": false,
+      "manifest_sha256": "e167cf1333d86203f4823b6432e9647e9e68890ca54e3ee7b103709948e76066",
+      "lock_sha256": "c9d760cd354c770a603242f56a16c1ced5cb6d5817096d74a1d1edb764982515",
+      "locked_core_sources": []
+    }
+  },
+  "auxiliary_sources_after": {
+    "jsh": {
+      "commit": "d9e18fe636d2041fc23dabd7e3d6aa1159cad2e9",
+      "dirty": false,
+      "manifest_sha256": "89652bc16d255ea5d0ba6f7515593ab77fbd03db1eb75eeb3d541cbc87ecfe5e",
+      "lock_sha256": "ccb120ae5efe3d0fd5ef2138cdd5870182dd26c2fbcdc473fce30f51648111f8",
+      "locked_core_sources": []
+    }
+  },
+  "execution": {
+    "exit_code": 0,
+    "log": "native-driver.log",
+    "sha256": "4cd08bb7ae415414fa92542ac47218d2f9ed08183c5afc70112d3b6b4ba28149"
+  }
+}

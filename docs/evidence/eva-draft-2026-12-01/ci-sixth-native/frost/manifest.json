@@ -1,0 +1,303 @@
+{
+  "schema": "eva-draft-ci-archive/v1",
+  "app": "frost",
+  "run_id": 46620826189,
+  "job_id": 142555336534,
+  "artifact_id": 15473743151,
+  "artifact_url": "https://github.com/beamiter/jterm_core/actions/runs/46620826189/artifacts/15473743151",
+  "artifact_sha256": "a0bcc416a43580472e801527f16494774b5c0ea6b64a0157b6bd6131889ba767",
+  "job_log_sha256": "d9e259690898270df2e246600d22ff12ccaa83391e56be25b32d8ee80a4ac5d4",
+  "gate_commit": "3a5a73264bae00ae6152190aa2fa55af3132f5c1",
+  "frozen_inputs": {
+    "repository_path": "tests/terminal-family/eva-draft/inputs.json",
+    "commit": "3a5a73264bae00ae6152190aa2fa55af3132f5c1",
+    "sha256": "928d68e974c1b874dcc038c8c2a5584aa459412976cb469ab8d0b7f75411e077"
+  },
+  "historical_driver_sha256": {
+    "tests/terminal-family/eva-draft/run.py": "65455435448f3709e8456974176e3ea4a816fc389c946cd4d81a93d4d9c98a67",
+    "tests/terminal-family/eva-draft/native.py": "7c79ae5e10962d3fa668fb9b9aa2737cde1cdeaccc9cc36e9a3377cd5f85fd6d",
+    "tests/terminal-family/eva-draft/creation/gtk_ui.py": "27695db3e5f59f0f9a8675dba592f6a28fc105bc66ebf7c78b472dff159f1ae2",
+    "tests/terminal-family/eva-draft/creation/relay.py": "ad2ed5e099e8ee6f345027397689fe71c8614e95dc3078c2203a306581222a6b",
+    "tests/terminal-family/eva-draft/creation/run.py": "fca90f5ef27d28ae562ad5db81bd30672760b453b735d118f6ad6353c50a3f39",
+    "tests/terminal-family/eva-draft/creation/rust_ui.py": "bea27d06a11e6ce8f1ed17354df77bed92ffe1444bb7b1171095d09963b041e0",
+    "tests/terminal-family/eva-draft/creation/validate_creation.py": "15d51c7d529fd225a6aff18154ae0245b28b8380c2ace8ae3a18ad2d2c4e079f"
+  },
+  "source_commits": {
+    "frost": "e263cb7175e3ed19663bf48c309d22eecbda5a04",
+    "jcompanion": "9131737eb6af9d4e1b291125701cbf9eaf20d816",
+    "jterm_core": "28c4a20872ee23209e8e759818c0cdd932f0caeb",
+    "jsh": "d9e18fe636d2041fc23dabd7e3d6aa1159cad2e9"
+  },
+  "job_conclusion": "failure",
+  "full_creation_acceptance_passed": false,
+  "results": {
+    "adapter": {
+      "default": {
+        "passed": true,
+        "exit_code": 0,
+        "logical_tests": 1,
+        "test_executions": 2,
+        "error": null
+      },
+      "recovery": {
+        "passed": true,
+        "exit_code": 0,
+        "logical_tests": 2,
+        "test_executions": 2,
+        "error": null
+      }
+    },
+    "seeded_native": {
+      "passed": true,
+      "historical_strict_gate_replayed": true,
+      "scope": "Seeded durable draft native GUI crash; no real Eva creation UI transaction evidence.",
+      "provider_counts": {
+        "before": {
+          "coordinator_requests": 0,
+          "task_provider_starts": 0
+        },
+        "after": {
+          "coordinator_requests": 0,
+          "task_provider_starts": 0
+        }
+      },
+      "catalog_count": 1
+    },
+    "creation": {
+      "before_forward": {
+        "passed": false,
+        "report": "creation/before_forward/frost-creation-case.json",
+        "error": "TimeoutExpired: Command '['/usr/bin/xclip', '-selection', 'clipboard', '-in']' timed out after 5 seconds",
+        "reached_save": false,
+        "workspace_save_received": 0,
+        "created_receipts": 0,
+        "real_failed_shell_command": true,
+        "fresh_failed_fact": true,
+        "eva_connections": 1,
+        "provider_counts": {
+          "initial": {
+            "coordinator_requests": 0,
+            "task_provider_starts": 0
+          },
+          "final": {
+            "coordinator_requests": 0,
+            "task_provider_starts": 0
+          }
+        },
+        "scope_reached": "real failed shell command, fresh fact, Eva connection and typed UI question; stopped at clipboard sentinel before proposal/Save"
+      },
+      "after_success_reply": {
+        "passed": false,
+        "report": "creation/after_success_reply/frost-creation-case.json",
+        "error": "TimeoutExpired: Command '['/usr/bin/xclip', '-selection', 'clipboard', '-in']' timed out after 5 seconds",
+        "reached_save": false,
+        "workspace_save_received": 0,
+        "created_receipts": 0,
+        "real_failed_shell_command": true,
+        "fresh_failed_fact": true,
+        "eva_connections": 1,
+        "provider_counts": {
+          "initial": {
+            "coordinator_requests": 0,
+            "task_provider_starts": 0
+          },
+          "final": {
+            "coordinator_requests": 0,
+            "task_provider_starts": 0
+          }
+        },
+        "scope_reached": "real failed shell command, fresh fact, Eva connection and typed UI question; stopped at clipboard sentinel before proposal/Save"
+      },
+      "after_created": {
+        "passed": false,
+        "report": "creation/after_created/frost-creation-case.json",
+        "error": "TimeoutExpired: Command '['/usr/bin/xclip', '-selection', 'clipboard', '-in']' timed out after 5 seconds",
+        "reached_save": false,
+        "workspace_save_received": 0,
+        "created_receipts": 0,
+        "real_failed_shell_command": true,
+        "fresh_failed_fact": true,
+        "eva_connections": 1,
+        "provider_counts": {
+          "initial": {
+            "coordinator_requests": 0,
+            "task_provider_starts": 0
+          },
+          "final": {
+            "coordinator_requests": 0,
+            "task_provider_starts": 0
+          }
+        },
+        "scope_reached": "real failed shell command, fresh fact, Eva connection and typed UI question; stopped at clipboard sentinel before proposal/Save"
+      }
+    }
+  },
+  "archive_notes": [
+    "All copied source files are byte-equal to the downloaded originals; selected members are also byte-equal to artifact.zip members.",
+    "The archive retains complete original screenshots, traces, service logs and build receipts. Extract artifact.zip to a new directory before validating the complete reports.",
+    "Raw creation report scope describes its intended scenario. In all three actual executions no proposal, Save or Created was observed; the clipboard writer timed out first.",
+    "manifest.json is a generated index; download-manifest.json preserves the prior local download/replay manifest verbatim.",
+    "Cargo metadata text duplicates are retained only as the exact artifact.zip members listed in retained_in_zip; original adapter reports are unchanged and resolve their metadata paths after full ZIP extraction."
+  ],
+  "zip_crc_verified": true,
+  "zip_member_count": 132,
+  "files": [
+    {
+      "path": "artifact.zip",
+      "sha256": "a0bcc416a43580472e801527f16494774b5c0ea6b64a0157b6bd6131889ba767",
+      "bytes": 2867890,
+      "origin": {
+        "kind": "github_actions_artifact",
+        "artifact_id": 15473743151,
+        "url": "https://github.com/beamiter/jterm_core/actions/runs/46620826189/artifacts/15473743151"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "job.log",
+      "sha256": "d9e259690898270df2e246600d22ff12ccaa83391e56be25b32d8ee80a4ac5d4",
+      "bytes": 275182,
+      "origin": {
+        "kind": "github_job_log_decoded_utf8",
+        "job_id": 142555336534,
+        "url": "https://github.com/beamiter/jterm_core/actions/runs/46620826189/job/142555336534"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "download-manifest.json",
+      "sha256": "3acd099601c6ea316ba68851ec6b1a27b3524272019a81afad15466d66a2a020",
+      "bytes": 691,
+      "origin": {
+        "kind": "local_download_and_replay_manifest"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "adapter/frost-adapter.json",
+      "sha256": "abcd0608ea4aecd0cd1675056a38566f1ab74f6f96b6648157e029c9a4683bff",
+      "bytes": 3793,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "adapter/frost-adapter.json"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "adapter/frost-default-stderr.log",
+      "sha256": "d37f496e423eba6c24ea776e78bf9950a802165b624b43e75bba83d5e8d78480",
+      "bytes": 16430,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "adapter/frost-default-stderr.log"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "adapter/frost-default.log",
+      "sha256": "b68509c9058aa189ae4e3f91c52dd4d24c7587c8443f224035eacc8195f721b6",
+      "bytes": 686,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "adapter/frost-default.log"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "adapter/frost-recovery-stderr.log",
+      "sha256": "564608f50297f686ad16c64dc7b9699a3bf131ab1d0b9c5f9b442dff3eda6f49",
+      "bytes": 2026,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "adapter/frost-recovery-stderr.log"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "adapter/frost-recovery.log",
+      "sha256": "e8daa9e036e1d991d7d564fdab953007961586e723ba03181506ba1e261a09dc",
+      "bytes": 542,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "adapter/frost-recovery.log"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "native/frost-native.json",
+      "sha256": "460a28381c61af6ca0f8f0832d1b0d22662082023dd31bcbc48f47e6878e5963",
+      "bytes": 17377,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "native/frost-native.json"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "creation/frost-creation.json",
+      "sha256": "8d5ef42a3c13982d775b5276225a6cfa85c7149c2ba944ef8b310bcadabbc982",
+      "bytes": 881,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "creation/frost-creation.json"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "creation/before_forward/frost-creation-case.json",
+      "sha256": "b5be9fc6848613f5a115f3fce1da5c726b102a56d8ba35f326c111521a16435c",
+      "bytes": 17331,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "creation/before_forward/frost-creation-case.json"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "creation/after_success_reply/frost-creation-case.json",
+      "sha256": "e654e754ae70396bae66af52be34b25c65d651c2700c0d668e7f752cc72f9cf6",
+      "bytes": 17336,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "creation/after_success_reply/frost-creation-case.json"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "creation/after_created/frost-creation-case.json",
+      "sha256": "99ec542739af459817eb6e8c8342bf3eeff2fd8c76d9fb39117e98d46301c1dc",
+      "bytes": 17339,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "creation/after_created/frost-creation-case.json"
+      },
+      "byte_equal_verified": true
+    }
+  ],
+  "retained_in_zip": [
+    {
+      "archive": "artifact.zip",
+      "member": "adapter/frost-default-metadata.json",
+      "sha256": "41dac4e5c2ad8b2902675e3375a880c35a2162265b4727142047b358fb07f893",
+      "bytes": 2924987,
+      "original_copy_byte_equal_verified": true
+    },
+    {
+      "archive": "artifact.zip",
+      "member": "adapter/frost-recovery-metadata.json",
+      "sha256": "4b1f7e15b1d30c4d890e22692914a29bc3b0b5aa5c1e368d3aab220300114ea0",
+      "bytes": 2925029,
+      "original_copy_byte_equal_verified": true
+    }
+  ]
+}

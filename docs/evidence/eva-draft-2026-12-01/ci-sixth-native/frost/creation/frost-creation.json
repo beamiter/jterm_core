@@ -1,0 +1,28 @@
+{
+  "schema": "jterm-family-eva-draft/v1",
+  "kind": "native_creation_app",
+  "app": "frost",
+  "passed": false,
+  "complete_three_cuts": true,
+  "inputs_sha256": "928d68e974c1b874dcc038c8c2a5584aa459412976cb469ab8d0b7f75411e077",
+  "cases": [
+    {
+      "case": "before_forward",
+      "passed": false,
+      "path": "before_forward/frost-creation-case.json",
+      "sha256": "b5be9fc6848613f5a115f3fce1da5c726b102a56d8ba35f326c111521a16435c"
+    },
+    {
+      "case": "after_success_reply",
+      "passed": false,
+      "path": "after_success_reply/frost-creation-case.json",
+      "sha256": "e654e754ae70396bae66af52be34b25c65d651c2700c0d668e7f752cc72f9cf6"
+    },
+    {
+      "case": "after_created",
+      "passed": false,
+      "path": "after_created/frost-creation-case.json",
+      "sha256": "99ec542739af459817eb6e8c8342bf3eeff2fd8c76d9fb39117e98d46301c1dc"
+    }
+  ]
+}

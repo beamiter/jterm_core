@@ -1,0 +1,89 @@
+{
+  "schema": "jterm-family-eva-draft/v1",
+  "kind": "adapter",
+  "app": "ember",
+  "source": {
+    "commit": "6be4a1d060a9c6be0697ea3c4048930b69635458",
+    "dirty": false,
+    "manifest_sha256": "71ed18580b27aa54f27f9ede85cbc752ddfae4f0e534ac97379d35a5659131f9",
+    "lock_sha256": "b69755e7b69c7e2eb4ed50fb5f4a60a65dd5565d43e052cacfc78e9d8fbfd7b1",
+    "locked_core_sources": [
+      "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+    ]
+  },
+  "driver_sha256": "65455435448f3709e8456974176e3ea4a816fc389c946cd4d81a93d4d9c98a67",
+  "variants": {
+    "default": {
+      "passed": false,
+      "metadata": {
+        "path": "ember-default-metadata.json",
+        "sha256": "069d5f63b5a5544302cb813cae51fc51958ab56d84ec2c3d201f492783a44435"
+      },
+      "root_package_id": "path+file:///home/runner/work/jterm_core/jterm_core/family/ember#0.4.0",
+      "root_manifest_path": "/home/runner/work/jterm_core/jterm_core/family/ember/Cargo.toml",
+      "root_features": [],
+      "resolved_core": [
+        {
+          "id": "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#jterm_core@0.2.0",
+          "version": "0.2.0",
+          "source": "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+        }
+      ],
+      "execution": {
+        "exit_code": 0,
+        "error": null,
+        "seconds": 412.853,
+        "log": "ember-default.log",
+        "sha256": "1a05c33756b30d5bd34d2dbcf18c437b4170f5dc732ca406bf7b7e6345cf6ea3",
+        "stderr": {
+          "path": "ember-default-stderr.log",
+          "sha256": "81aec6d1284688ef1cb5212e6c5b979d0d1915422d4d76a2a1c0b0e47936ed8a"
+        }
+      },
+      "error": "expected at least 1 executed tests with no ignored/failed cases; got [('ok', '0', '0', '0')]"
+    },
+    "recovery": {
+      "passed": false,
+      "metadata": {
+        "path": "ember-recovery-metadata.json",
+        "sha256": "82dde30f2f7682a7888955f6a422d70e80744b3ce488c82948fbd390b17ff288"
+      },
+      "root_package_id": "path+file:///home/runner/work/jterm_core/jterm_core/family/ember#0.4.0",
+      "root_manifest_path": "/home/runner/work/jterm_core/jterm_core/family/ember/Cargo.toml",
+      "root_features": [
+        "eva-handoff-recovery"
+      ],
+      "resolved_core": [
+        {
+          "id": "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#jterm_core@0.2.0",
+          "version": "0.2.0",
+          "source": "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+        }
+      ],
+      "execution": {
+        "exit_code": 0,
+        "error": null,
+        "seconds": 17.611,
+        "log": "ember-recovery.log",
+        "sha256": "d63535d568b8581596a21c0d7546dc65f16173a92d0b235335ece7fc5fa6ff89",
+        "stderr": {
+          "path": "ember-recovery-stderr.log",
+          "sha256": "6dca72a45509dfa08cda29c13c800677c09dfb25a6e53beb2c8b37eb846614a3"
+        }
+      },
+      "error": "expected at least 2 executed tests with no ignored/failed cases; got [('ok', '0', '0', '0')]"
+    }
+  },
+  "passed": false,
+  "inputs_sha256": "928d68e974c1b874dcc038c8c2a5584aa459412976cb469ab8d0b7f75411e077",
+  "scope": "production composer/outcome code; GTK widgets for anvil/forge; no GUI crash",
+  "source_after": {
+    "commit": "6be4a1d060a9c6be0697ea3c4048930b69635458",
+    "dirty": false,
+    "manifest_sha256": "71ed18580b27aa54f27f9ede85cbc752ddfae4f0e534ac97379d35a5659131f9",
+    "lock_sha256": "b69755e7b69c7e2eb4ed50fb5f4a60a65dd5565d43e052cacfc78e9d8fbfd7b1",
+    "locked_core_sources": [
+      "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+    ]
+  }
+}

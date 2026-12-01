@@ -1,0 +1,461 @@
+{
+  "schema": "jterm-family-eva-draft/v1",
+  "kind": "native_creation",
+  "app": "ember",
+  "case": "after_success_reply",
+  "variant": "recovery",
+  "restart_mode": "both",
+  "passed": false,
+  "acceptance_layer": "actual_native_creation",
+  "driver_sha256": "fca90f5ef27d28ae562ad5db81bd30672760b453b735d118f6ad6353c50a3f39",
+  "driver_files": {
+    "../native.py": "7c79ae5e10962d3fa668fb9b9aa2737cde1cdeaccc9cc36e9a3377cd5f85fd6d",
+    "../run.py": "65455435448f3709e8456974176e3ea4a816fc389c946cd4d81a93d4d9c98a67",
+    "gtk_ui.py": "27695db3e5f59f0f9a8675dba592f6a28fc105bc66ebf7c78b472dff159f1ae2",
+    "relay.py": "ad2ed5e099e8ee6f345027397689fe71c8614e95dc3078c2203a306581222a6b",
+    "run.py": "fca90f5ef27d28ae562ad5db81bd30672760b453b735d118f6ad6353c50a3f39",
+    "rust_ui.py": "bea27d06a11e6ce8f1ed17354df77bed92ffe1444bb7b1171095d09963b041e0",
+    "validate_creation.py": "15d51c7d529fd225a6aff18154ae0245b28b8380c2ace8ae3a18ad2d2c4e079f"
+  },
+  "inputs_sha256": "928d68e974c1b874dcc038c8c2a5584aa459412976cb469ab8d0b7f75411e077",
+  "scope": {
+    "actual_frontend_save": true,
+    "sqlite_mid_transaction_crash": false,
+    "replay": "not exercised",
+    "real_provider_requests": false
+  },
+  "checkpoints": {},
+  "screenshots": [],
+  "source": {
+    "commit": "6be4a1d060a9c6be0697ea3c4048930b69635458",
+    "dirty": false,
+    "manifest_sha256": "71ed18580b27aa54f27f9ede85cbc752ddfae4f0e534ac97379d35a5659131f9",
+    "lock_sha256": "b69755e7b69c7e2eb4ed50fb5f4a60a65dd5565d43e052cacfc78e9d8fbfd7b1",
+    "locked_core_sources": [
+      "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+    ]
+  },
+  "sources": {
+    "jcompanion": {
+      "commit": "9131737eb6af9d4e1b291125701cbf9eaf20d816",
+      "dirty": false,
+      "manifest_sha256": "360c3c75c4a359f175ebeb8b5795d0c3561bee1df6ce2d1020ef7b04e87374f1",
+      "lock_sha256": "f2cb8b75813d4838e1fb6ab78d38dcad38375e84b54b8f04f866f9f704be36af",
+      "locked_core_sources": []
+    },
+    "jterm_core": {
+      "commit": "28c4a20872ee23209e8e759818c0cdd932f0caeb",
+      "dirty": false,
+      "manifest_sha256": "e167cf1333d86203f4823b6432e9647e9e68890ca54e3ee7b103709948e76066",
+      "lock_sha256": "c9d760cd354c770a603242f56a16c1ced5cb6d5817096d74a1d1edb764982515",
+      "locked_core_sources": []
+    }
+  },
+  "auxiliary_sources": {
+    "jsh": {
+      "commit": "d9e18fe636d2041fc23dabd7e3d6aa1159cad2e9",
+      "dirty": false,
+      "manifest_sha256": "89652bc16d255ea5d0ba6f7515593ab77fbd03db1eb75eeb3d541cbc87ecfe5e",
+      "lock_sha256": "ccb120ae5efe3d0fd5ef2138cdd5870182dd26c2fbcdc473fce30f51648111f8",
+      "locked_core_sources": []
+    }
+  },
+  "build_receipt": {
+    "path": "desktop-build.jsonl",
+    "sha256": "50e2bd11ae62acda747416b25c1fd5b5b8748b84ebd8afaf0b0a815cd982d39e",
+    "package_id": "path+file:///home/runner/work/jterm_core/jterm_core/family/ember#0.4.0",
+    "target": "ember",
+    "features": [
+      "eva-handoff-recovery"
+    ],
+    "executable_sha256": "5e3128e1d9c8d1c5afcc81ab0f7e09922c3a0495dcd074d1cc8501d5d2b9e4cc"
+  },
+  "shell_build_receipt": {
+    "path": "shell-build.jsonl",
+    "sha256": "896f5cdce0db1ba4e2931b6d3caecdc5abb7ddf4c652d6668b99c402f8b40fa8",
+    "package_id": "path+file:///home/runner/work/jterm_core/jterm_core/family/jsh#0.2.0",
+    "target": "jsh",
+    "features": [],
+    "executable_sha256": "ac4ae8295e5c863fa6e0d8a67b3bfb47149f1c88b4b64e35bc66dfdd98863f83",
+    "source": {
+      "commit": "d9e18fe636d2041fc23dabd7e3d6aa1159cad2e9",
+      "dirty": false,
+      "manifest_sha256": "89652bc16d255ea5d0ba6f7515593ab77fbd03db1eb75eeb3d541cbc87ecfe5e",
+      "lock_sha256": "ccb120ae5efe3d0fd5ef2138cdd5870182dd26c2fbcdc473fce30f51648111f8",
+      "locked_core_sources": []
+    },
+    "identity_artifact": {
+      "path": "shell-build-identity.json",
+      "sha256": "38417fd52e7b3ead4b163b3c3abd8e03bbdfebf1e2d6a035e579b8d2fd2bbca8"
+    }
+  },
+  "ui_configuration": {
+    "config": "/tmp/eva-create-jiw2bq5a/eva-native-v85lsbua/config/ember/config.toml",
+    "sha256": "0d86a4b2085e3e987e0ba312a7d7d20b65ec2f605c63aa98a3b13201c5e3a842",
+    "shell": "/tmp/eva-create-jiw2bq5a/eva-native-v85lsbua/bin/jsh",
+    "shell_sha256": "ac4ae8295e5c863fa6e0d8a67b3bfb47149f1c88b4b64e35bc66dfdd98863f83",
+    "terminal_mode": "block"
+  },
+  "binary_sha256": {
+    "jcompaniond": "2fef7976cb29a3387feab052a0040d422930f0c3d53f25afc36e816c347f48b2",
+    "ember": "5e3128e1d9c8d1c5afcc81ab0f7e09922c3a0495dcd074d1cc8501d5d2b9e4cc",
+    "jsh": "ac4ae8295e5c863fa6e0d8a67b3bfb47149f1c88b4b64e35bc66dfdd98863f83",
+    "jterm-sessiond": "b30de1f29f5737c61431cfe444355a49dcce11cd71897fdec449956f86125ae0"
+  },
+  "accessibility": {
+    "method": "captured_window_ocr_and_private_clipboard",
+    "at_spi": false
+  },
+  "workspace_process": {
+    "pid": 14643,
+    "start_ticks": 68007,
+    "exe": "/tmp/eva-create-jiw2bq5a/eva-native-v85lsbua/bin/jterm-sessiond",
+    "exe_sha256": "b30de1f29f5737c61431cfe444355a49dcce11cd71897fdec449956f86125ae0"
+  },
+  "coordinator_original": {
+    "pid": 14646,
+    "start_ticks": 68017,
+    "exe": "/tmp/eva-create-jiw2bq5a/eva-native-v85lsbua/bin/jcompaniond",
+    "exe_sha256": "2fef7976cb29a3387feab052a0040d422930f0c3d53f25afc36e816c347f48b2"
+  },
+  "repository": {
+    "path": "/tmp/eva-create-jiw2bq5a/eva-native-v85lsbua/repository",
+    "head": "a293eeedd055a177a713e0b6eadfb62facde4607"
+  },
+  "private_session": {
+    "root": "/tmp/eva-create-jiw2bq5a/eva-native-v85lsbua",
+    "display": ":0",
+    "runtime": "/tmp/eva-create-jiw2bq5a/eva-native-v85lsbua",
+    "workspace": "/tmp/eva-create-jiw2bq5a/eva-native-v85lsbua/workspace-state"
+  },
+  "provider_counts": {
+    "initial": {
+      "coordinator_requests": 0,
+      "task_provider_starts": 0
+    },
+    "final": {
+      "coordinator_requests": 0,
+      "task_provider_starts": 0
+    }
+  },
+  "original_gui": {
+    "pid": 14658,
+    "start_ticks": 68038,
+    "xid": "4194307",
+    "exe_sha256": "5e3128e1d9c8d1c5afcc81ab0f7e09922c3a0495dcd074d1cc8501d5d2b9e4cc"
+  },
+  "source_command": {
+    "action": "source_failure_executed",
+    "pid": 14658,
+    "monotonic_ns": 686056832765,
+    "receipt": {
+      "pid": 14799,
+      "pgid": 14799,
+      "tty": "/dev/pts/0",
+      "foreground_pgid": 14799,
+      "cwd": "/tmp/eva-create-jiw2bq5a/eva-native-v85lsbua/repository",
+      "ancestors": [
+        {
+          "pid": 14711,
+          "executable": "/tmp/eva-create-jiw2bq5a/eva-native-v85lsbua/bin/jsh",
+          "start_ticks": 68065
+        },
+        {
+          "pid": 14658,
+          "executable": "/tmp/eva-create-jiw2bq5a/eva-native-v85lsbua/bin/ember",
+          "start_ticks": 68038
+        },
+        {
+          "pid": 14277,
+          "executable": "/usr/bin/python3.12",
+          "start_ticks": 65616
+        },
+        {
+          "pid": 14275,
+          "executable": "/usr/bin/bash",
+          "start_ticks": 65616
+        },
+        {
+          "pid": 1964,
+          "executable": "/home/runner/actions-runner/cached/2.338.2/bin/Runner.Worker",
+          "start_ticks": 2271
+        },
+        {
+          "pid": 1944,
+          "executable": "/home/runner/actions-runner/cached/2.338.2/bin/Runner.Listener",
+          "start_ticks": 2045
+        },
+        {
+          "pid": 1882,
+          "executable": "/opt/hca/hosted-compute-agent",
+          "start_ticks": 1897
+        }
+      ],
+      "intended_exit_code": 7
+    },
+    "receipt_path": "/tmp/eva-create-jiw2bq5a/eva-native-v85lsbua/creation-ui-ember-14658/source-command.json",
+    "receipt_sha256": "b364bc90dd9886338dea2a37e6871f7c0c9da0bef0d5b34d303d41289f2ee5fb"
+  },
+  "source_fact": {
+    "boot_id": "3660ab40848cd42d8bd3a5aed290d251",
+    "host_id": "ember-f47c9686-7709-4782-a90a-c6ae8a3c89a9",
+    "host_incarnation": 1,
+    "task_id": "ember-f47c9686-7709-4782-a90a-c6ae8a3c89a9-14658-1796120165707318507-0-1",
+    "project_id": null,
+    "revision": 1,
+    "status": "failed",
+    "observed_at_ms": 1796120170955
+  },
+  "source_dialogue_index": {
+    "path": "source-dialogue-index.json",
+    "sha256": "4f23ed57cfe397f99ff3ef9dfd0b2e0f19a6987d6a274d7f5d5b3f13dbaf93c6"
+  },
+  "mock_decision": {
+    "mode": "offer_help",
+    "utterance": "The command failed. I can prepare an isolated task draft.",
+    "gesture": null,
+    "attention_ref": "task:ember-f47c9686-7709-4782-a90a-c6ae8a3c89a9-14658-1796120165707318507-0-1",
+    "evidence_refs": [
+      "evt:task:ember-f47c9686-7709-4782-a90a-c6ae8a3c89a9-14658-1796120165707318507-0-1:1:failed"
+    ],
+    "proposal": {
+      "kind": "offer_agent_task",
+      "target_ref": "task:ember-f47c9686-7709-4782-a90a-c6ae8a3c89a9-14658-1796120165707318507-0-1",
+      "summary": "EvaCreation"
+    },
+    "memory_candidates": [],
+    "explanation": "The real private terminal reported a failed exit status."
+  },
+  "error": "TimeoutExpired: Command '['/usr/bin/xclip', '-selection', 'clipboard', '-in']' timed out after 5 seconds",
+  "relay_closed": {
+    "relay_pid": 14649,
+    "relay_exit_code": 0,
+    "relay_exit_observed": true,
+    "workspace_socket_restored": true,
+    "kernel_peer_identity_preserved": false,
+    "must_inspect_view_leases_after_exit": true
+  },
+  "ui_evidence": {
+    "path": "ui/ui-actions.json",
+    "sha256": "34af2507c7d3bd85428a83322e3992f0bc4d830a0bf20405653589a1daba1cf0",
+    "pid": 14658,
+    "screenshots": {
+      "real-shell-failure": {
+        "path": "/tmp/eva-create-jiw2bq5a/eva-native-v85lsbua/creation-ui-ember-14658/real-shell-failure.png",
+        "sha256": "f21888c848b60260d7cdadfdb29a524635592c6f226cdc2ec088c4d31a486d26"
+      },
+      "004-ask-eva-palette": {
+        "path": "/tmp/eva-create-jiw2bq5a/eva-native-v85lsbua/creation-ui-ember-14658/004-ask-eva-palette.png",
+        "sha256": "1fd7e2286ae71b2ce19d68dbd9440e62fa0ca3351276e393aaf8126644b3de86"
+      },
+      "eva-work-card": {
+        "path": "/tmp/eva-create-jiw2bq5a/eva-native-v85lsbua/creation-ui-ember-14658/eva-work-card.png",
+        "sha256": "16c727f72075356c6901e0dbdca212e420c6648ec4bd5bae0f6d771afa618738"
+      },
+      "005-eva_message_focused": {
+        "path": "/tmp/eva-create-jiw2bq5a/eva-native-v85lsbua/creation-ui-ember-14658/005-eva_message_focused.png",
+        "sha256": "639e87e69c3f482cfe4deb48bbd9b99afc87de76d9f86eefe49403436132c98a"
+      }
+    }
+  },
+  "provider_error": "provider counters did not remain one mock request and zero task starts",
+  "provider_artifacts": {
+    "requests": {
+      "path": "provider/requests.jsonl",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "task_starts": {
+      "path": "provider/task-starts.jsonl",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "config": {
+      "path": "provider/config.json",
+      "sha256": "3b853e69e85c4245a9b79a5fe948c13d08bf0f2e2fb091a27560509b546d9bca"
+    },
+    "responses": {
+      "path": "provider/responses.json",
+      "sha256": "da4d77ba986557ab79367a8c5d123c2d3cb52d3dc9ccf6d8bc25a82353217314"
+    }
+  },
+  "source_after": {
+    "commit": "6be4a1d060a9c6be0697ea3c4048930b69635458",
+    "dirty": false,
+    "manifest_sha256": "71ed18580b27aa54f27f9ede85cbc752ddfae4f0e534ac97379d35a5659131f9",
+    "lock_sha256": "b69755e7b69c7e2eb4ed50fb5f4a60a65dd5565d43e052cacfc78e9d8fbfd7b1",
+    "locked_core_sources": [
+      "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+    ]
+  },
+  "sources_after": {
+    "jcompanion": {
+      "commit": "9131737eb6af9d4e1b291125701cbf9eaf20d816",
+      "dirty": false,
+      "manifest_sha256": "360c3c75c4a359f175ebeb8b5795d0c3561bee1df6ce2d1020ef7b04e87374f1",
+      "lock_sha256": "f2cb8b75813d4838e1fb6ab78d38dcad38375e84b54b8f04f866f9f704be36af",
+      "locked_core_sources": []
+    },
+    "jterm_core": {
+      "commit": "28c4a20872ee23209e8e759818c0cdd932f0caeb",
+      "dirty": false,
+      "manifest_sha256": "e167cf1333d86203f4823b6432e9647e9e68890ca54e3ee7b103709948e76066",
+      "lock_sha256": "c9d760cd354c770a603242f56a16c1ced5cb6d5817096d74a1d1edb764982515",
+      "locked_core_sources": []
+    }
+  },
+  "auxiliary_sources_after": {
+    "jsh": {
+      "commit": "d9e18fe636d2041fc23dabd7e3d6aa1159cad2e9",
+      "dirty": false,
+      "manifest_sha256": "89652bc16d255ea5d0ba6f7515593ab77fbd03db1eb75eeb3d541cbc87ecfe5e",
+      "lock_sha256": "ccb120ae5efe3d0fd5ef2138cdd5870182dd26c2fbcdc473fce30f51648111f8",
+      "locked_core_sources": []
+    }
+  },
+  "execution": {
+    "exit_code": 1,
+    "log": "creation-driver.jsonl",
+    "sha256": "6a7a1d738c65d1fe73cc8fc1d6503c4690966eb599408e442dd3a4e10b67d6b0"
+  },
+  "artifacts": [
+    {
+      "path": "creation-driver.jsonl",
+      "sha256": "6a7a1d738c65d1fe73cc8fc1d6503c4690966eb599408e442dd3a4e10b67d6b0"
+    },
+    {
+      "path": "desktop-build.jsonl",
+      "sha256": "50e2bd11ae62acda747416b25c1fd5b5b8748b84ebd8afaf0b0a815cd982d39e"
+    },
+    {
+      "path": "failed.png",
+      "sha256": "bdb021a3f30f267cd1f748c93153b2eb70c73a0b0fb8c5b16da70c47096f1ab8"
+    },
+    {
+      "path": "logs/daemon.log",
+      "sha256": "b8532202b96009156ab08cbdbff627e8757be36139ee35b1ba0bd4639d50d8f7"
+    },
+    {
+      "path": "logs/dbus.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "logs/metacity.log",
+      "sha256": "e70dbc169a74a5bc01d35b5ddbb04b3be7eeed29efb7ce595c081f895bf491c5"
+    },
+    {
+      "path": "logs/original.log",
+      "sha256": "ac2373bc1a633b4ca0b934a69abdb2ca34c27c4b1e8469e084b50b6c42bf7ffe"
+    },
+    {
+      "path": "logs/workspace.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "logs/xvfb.log",
+      "sha256": "f172a1b0f5cf2a0d462c51dfc335af1a1dfc8e873cb66f61d018c8b1b35fe416"
+    },
+    {
+      "path": "provider/config.json",
+      "sha256": "3b853e69e85c4245a9b79a5fe948c13d08bf0f2e2fb091a27560509b546d9bca"
+    },
+    {
+      "path": "provider/requests.jsonl",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "provider/responses.json",
+      "sha256": "da4d77ba986557ab79367a8c5d123c2d3cb52d3dc9ccf6d8bc25a82353217314"
+    },
+    {
+      "path": "provider/task-starts.jsonl",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "relay/closed.json",
+      "sha256": "89528e8f59353a9d011f9c9711ffad8d13c1a5fecf8d5b9d974ef0786690982f"
+    },
+    {
+      "path": "relay/config.json",
+      "sha256": "0bc5b07ac38b38572e616e9f532217aa52fa8108127fbbd09db782e1e409e22c"
+    },
+    {
+      "path": "relay/events.jsonl",
+      "sha256": "6ca1a9fb857066c0a679f92e5b20fba7528327d7e7717795a77543942d888dd5"
+    },
+    {
+      "path": "relay/ready.json",
+      "sha256": "c42d02b97d43aa7d43d92c771dd8993366bf4e1c6cb73016371d2dfd8233991e"
+    },
+    {
+      "path": "relay/relay.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "shell-build-identity.json",
+      "sha256": "38417fd52e7b3ead4b163b3c3abd8e03bbdfebf1e2d6a035e579b8d2fd2bbca8"
+    },
+    {
+      "path": "shell-build.jsonl",
+      "sha256": "896f5cdce0db1ba4e2931b6d3caecdc5abb7ddf4c652d6668b99c402f8b40fa8"
+    },
+    {
+      "path": "source-dialogue-index.json",
+      "sha256": "4f23ed57cfe397f99ff3ef9dfd0b2e0f19a6987d6a274d7f5d5b3f13dbaf93c6"
+    },
+    {
+      "path": "ui/004-ask-eva-palette.png",
+      "sha256": "1fd7e2286ae71b2ce19d68dbd9440e62fa0ca3351276e393aaf8126644b3de86"
+    },
+    {
+      "path": "ui/004-ask-eva-palette.tsv",
+      "sha256": "bf5b528bbfb32ad07299067c7a31a4614fefaec807cc0a3835bfa16676c431df"
+    },
+    {
+      "path": "ui/005-eva_message_focused.png",
+      "sha256": "639e87e69c3f482cfe4deb48bbd9b99afc87de76d9f86eefe49403436132c98a"
+    },
+    {
+      "path": "ui/005-eva_message_focused.tsv",
+      "sha256": "11795c33a2a9dbd4fa767dfdd44e6ccf9d5dc40655303dd3d495983aab07b433"
+    },
+    {
+      "path": "ui/config.toml",
+      "sha256": "0d86a4b2085e3e987e0ba312a7d7d20b65ec2f605c63aa98a3b13201c5e3a842"
+    },
+    {
+      "path": "ui/current-ocr.png",
+      "sha256": "5405a7a4f1eb16d9bc1b47ab3915b8e32ee6807984ad441bec1063e45736ad0f"
+    },
+    {
+      "path": "ui/current.png",
+      "sha256": "639e87e69c3f482cfe4deb48bbd9b99afc87de76d9f86eefe49403436132c98a"
+    },
+    {
+      "path": "ui/current.tsv",
+      "sha256": "11795c33a2a9dbd4fa767dfdd44e6ccf9d5dc40655303dd3d495983aab07b433"
+    },
+    {
+      "path": "ui/eva-work-card.png",
+      "sha256": "16c727f72075356c6901e0dbdca212e420c6648ec4bd5bae0f6d771afa618738"
+    },
+    {
+      "path": "ui/observed-dialogue-index.json",
+      "sha256": "4f23ed57cfe397f99ff3ef9dfd0b2e0f19a6987d6a274d7f5d5b3f13dbaf93c6"
+    },
+    {
+      "path": "ui/real-shell-failure.png",
+      "sha256": "f21888c848b60260d7cdadfdb29a524635592c6f226cdc2ec088c4d31a486d26"
+    },
+    {
+      "path": "ui/source-command.json",
+      "sha256": "b364bc90dd9886338dea2a37e6871f7c0c9da0bef0d5b34d303d41289f2ee5fb"
+    },
+    {
+      "path": "ui/source-command.py",
+      "sha256": "5a80586a724c64ac18d4f45543f855384f4cb95ef6198f800a0536a43eead51f"
+    },
+    {
+      "path": "ui/ui-actions.json",
+      "sha256": "34af2507c7d3bd85428a83322e3992f0bc4d830a0bf20405653589a1daba1cf0"
+    }
+  ]
+}

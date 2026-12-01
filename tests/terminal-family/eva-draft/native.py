@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Crash/reopen an actual terminal GUI around one seeded durable Eva draft.
 
-This uses private Xvfb/Metacity, a private bus/profile, the production workspace
+This uses a private Xvfb desktop, a private bus/profile, the production workspace
 service, a disabled coordinator provider, and CLI invocation canaries. It does
 not drive Eva's task-creation UI, press Start, or certify that creation's crash
 transaction. The separate adapter and IPC gates cover those other boundaries.
@@ -21,11 +21,13 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 from types import SimpleNamespace
 
 SCHEMA = "jterm-family-eva-draft/v1"
 APPS = ("anvil", "forge", "ember", "frost", "aether")
 SCOPE = "Seeded durable draft native GUI crash; no real Eva creation UI transaction evidence."
+AUXILIARY_FEATURES = {"jsh": [], "jwm": ["backend-x11rb", "x11-backends"]}
 
 
 def digest(path):
@@ -54,27 +56,37 @@ def build_receipt(path, binary, app, output):
             "features": artifact["features"], "executable_sha256": digest(binary)}
 
 
-def shell_build_artifact(path, executable):
+def auxiliary_build_artifact(path, executable, target):
+    require(target in AUXILIARY_FEATURES, "Unknown auxiliary build target")
     records = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
     artifacts = [row for row in records if row.get("reason") == "compiler-artifact"
-                 and row.get("target", {}).get("name") == "jsh"
+                 and row.get("target", {}).get("name") == target
                  and row.get("executable") == executable
                  and "bin" in row.get("target", {}).get("kind", [])
                  and row.get("profile", {}).get("test") is False]
-    require(len(artifacts) == 1, "Cargo receipt must identify exactly one real jsh executable")
+    require(len(artifacts) == 1, f"Cargo receipt must identify exactly one real {target} executable")
     artifact = artifacts[0]
-    require(artifact.get("features") == [], "The fixture shell must be built with --no-default-features")
+    require(artifact.get("features") == AUXILIARY_FEATURES[target],
+            f"Unexpected {target} features; require its minimal --no-default-features build")
     require([row.get("success") for row in records if row.get("reason") == "build-finished"] == [True],
-            "Cargo did not record a successful jsh build")
+            f"Cargo did not record a successful {target} build")
     return artifact
 
 
-def write_shell_build_identity(path, binary, source):
+def shell_build_artifact(path, executable):
+    return auxiliary_build_artifact(path, executable, "jsh")
+
+
+def wm_build_artifact(path, executable):
+    return auxiliary_build_artifact(path, executable, "jwm")
+
+
+def write_auxiliary_build_identity(path, binary, source, target):
     """Run beside Cargo on the build runner, before uploading immutable bytes."""
     binary = binary.resolve(strict=True)
-    artifact = shell_build_artifact(path, str(binary))
-    identity = runpy.run_path(str(Path(__file__).with_name("run.py")))["identity"](source, "jsh")
-    require(identity["dirty"] is False, "The shell build source is dirty")
+    artifact = auxiliary_build_artifact(path, str(binary), target)
+    identity = runpy.run_path(str(Path(__file__).with_name("run.py")))["identity"](source, target)
+    require(identity["dirty"] is False, f"The {target} build source is dirty")
     receipt = {"schema": "eva-auxiliary-build/v1", "source": identity,
                "cargo_sha256": digest(path), "executable": artifact["executable"],
                "executable_sha256": digest(binary)}
@@ -83,23 +95,39 @@ def write_shell_build_identity(path, binary, source):
     return receipt
 
 
-def shell_build_receipt(path, binary, output):
-    """Bind downloaded shell bytes to the build runner's source and Cargo log."""
+def write_shell_build_identity(path, binary, source):
+    return write_auxiliary_build_identity(path, binary, source, "jsh")
+
+
+def write_wm_build_identity(path, binary, source):
+    return write_auxiliary_build_identity(path, binary, source, "jwm")
+
+
+def auxiliary_build_receipt(path, binary, output, target, stem):
+    """Bind downloaded bytes to the build runner's source and original Cargo log."""
     identity_path = path.with_suffix(".identity.json")
     identity = json.loads(identity_path.read_text())
     require(identity.get("schema") == "eva-auxiliary-build/v1"
             and identity.get("cargo_sha256") == digest(path)
             and identity.get("executable_sha256") == digest(binary),
-            "Downloaded jsh differs from its original build identity")
-    artifact = shell_build_artifact(path, identity.get("executable"))
-    destination = output / "shell-build.jsonl"
+            f"Downloaded {target} differs from its original build identity")
+    artifact = auxiliary_build_artifact(path, identity.get("executable"), target)
+    destination = output / f"{stem}-build.jsonl"
     shutil.copyfile(path, destination)
-    stored_identity = output / "shell-build-identity.json"
+    stored_identity = output / f"{stem}-build-identity.json"
     shutil.copyfile(identity_path, stored_identity)
     return {"path": destination.name, "sha256": digest(destination),
-            "package_id": artifact["package_id"], "target": "jsh", "features": [],
+            "package_id": artifact["package_id"], "target": target, "features": artifact["features"],
             "executable_sha256": digest(binary), "source": identity["source"],
             "identity_artifact": {"path": stored_identity.name, "sha256": digest(stored_identity)}}
+
+
+def shell_build_receipt(path, binary, output):
+    return auxiliary_build_receipt(path, binary, output, "jsh", "shell")
+
+
+def wm_build_receipt(path, binary, output):
+    return auxiliary_build_receipt(path, binary, output, "jwm", "wm")
 
 
 def require(condition, message):
@@ -115,6 +143,57 @@ def wait_for(label, read, timeout=30):
             return value
         time.sleep(.1)
     raise RuntimeError("Timed out waiting for " + label)
+
+
+def private_session_type(base, edit_setting):
+    """Reuse the real private desktop, disabling only JWM's own Eva client."""
+    class Session(base):
+        def launch(self, name, argv, **kwargs):
+            if name == "jwm":
+                config = self.root / "config/jwm/config_x11.toml"
+                require(not config.is_symlink() and config.resolve(strict=True).is_relative_to(self.root.resolve()),
+                        "JWM configuration escaped the private fixture")
+                text = edit_setting(config.read_text(), "behavior", "eva_companion_enabled", "false")
+                parsed = tomllib.loads(text)
+                require(parsed["behavior"]["eva_companion_enabled"] is False
+                        and parsed["behavior"]["compositor"] is True
+                        and parsed["desktop_shell"]["enabled"] is False
+                        and parsed["status_bar"]["show_bar"] is False
+                        and parsed["status_bar"]["name"] == "/bin/false",
+                        "private JWM must provide frame feedback without Eva or desktop helpers")
+                config.write_text(text)
+                config.chmod(0o600)
+                self.wm_config = config
+            process = super().launch(name, argv, **kwargs)
+            if name == "jwm":
+                self.wm_process = process
+            return process
+    return Session
+
+
+def wm_environment_receipt(session, output):
+    require(session.args.wm and session.args.frame_sync, "real JWM frame sync is required")
+    process = session.wm_process
+    require(process.poll() is None, "private JWM exited before the GUI launched")
+    proc = Path(f"/proc/{process.pid}")
+    require((proc / "exe").samefile(session.binaries["jwm"]), "private WM has a foreign executable")
+    fields = (proc / "stat").read_text().rsplit(") ", 1)[1].split()
+    identity = {"pid": process.pid, "start_ticks": int(fields[19]), "exe_sha256": digest(proc / "exe")}
+    require(identity["exe_sha256"] == session.binary_hashes["jwm"], "live JWM binary digest changed")
+    environment = dict(entry.split("=", 1) for entry in (proc / "environ").read_text().split("\0") if "=" in entry)
+    expected = {"JWM_COMPOSITOR": "1", "JWM_COMPOSITOR_API": "glx", "JWM_X11_FRAME_SYNC": "1",
+                "LIBGL_ALWAYS_SOFTWARE": "1"}
+    require(all(environment.get(key) == value for key, value in expected.items()), "private JWM lacks real GLX/frame sync")
+    supported = session.command("xprop", "-root", "_NET_SUPPORTED").stdout
+    require({"_NET_WM_FRAME_DRAWN", "_NET_WM_FRAME_TIMINGS"} <= set(supported.replace(",", " ").split()),
+            "private JWM did not advertise native frame feedback")
+    config, hints = output / "wm-config.toml", output / "wm-supported.txt"
+    shutil.copyfile(session.wm_config, config)
+    hints.write_text(supported)
+    return {"backend": "x11rb", "compositor": "glx", "frame_sync": True, "scope": "private Xvfb",
+            "process": identity, "environment": expected,
+            "configuration": {"path": config.name, "sha256": digest(config)},
+            "supported": {"path": hints.name, "sha256": digest(hints)}}
 
 
 def process_identity(session, instance, app):
@@ -200,7 +279,7 @@ def configure_providers(session, arrange_provider):
     for name in ("claude", "codex", "kimi"):
         write_provider_canary(session.root / "bin" / name, profile / "launches")
     for key in list(session.env):
-        if (key.startswith(("OPENAI_", "ANTHROPIC_", "KIMI_", "MOONSHOT_", "JSH_"))
+        if (key.startswith(("OPENAI_", "ANTHROPIC_", "KIMI_", "MOONSHOT_", "JSH_", "JWM_"))
                 or key.endswith(("_API_KEY", "_ACCESS_TOKEN", "_AUTH_TOKEN"))
                 or key in {"CLAUDE_CODE_OAUTH_TOKEN", "AT_SPI_BUS_ADDRESS", "DISPLAY", "XAUTHORITY",
                            "DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS", "WAYLAND_DISPLAY"}):
@@ -295,9 +374,9 @@ def run(args):
     sys.path.insert(0, str(args.coordinator_source / "tests"))
     sys.dont_write_bytecode = True
     try:
-        from native_windows import NativeSession
+        from native_windows import NativeSession, edit_setting
         from native_eva_attention import prepare_draft, workspace_call
-        from native_eva_task_restart import arrange_provider, open_tasks, screenshot, TITLE
+        from native_eva_task_restart import accessible_controls, arrange_provider, open_tasks, screenshot, TITLE
 
         report["source"] = identity(args.repo, args.app)
         report["sources"] = {"jcompanion": identity(args.coordinator_source, "jcompanion"),
@@ -309,24 +388,31 @@ def run(args):
             frozen = frozen_document["repositories"]
             for name, row in {args.app: report["source"], **report["sources"]}.items():
                 require(row == frozen[name], f"{name} source differs from frozen inputs")
-            if frozen_document.get("auxiliary", {}).get("jsh"):
-                require(all((args.shell, args.shell_source, args.shell_build_receipt)),
-                        "Frozen jsh requires its source, binary and actual build receipt")
-                report["auxiliary_sources"] = {"jsh": identity(args.shell_source, "jsh")}
+            for name, option in (("jsh", "shell"), ("jwm", "wm")):
+                require((name in frozen_document.get("auxiliary", {})) == (getattr(args, option) is not None),
+                        f"{name} binary must match the frozen auxiliary input set")
+            if frozen_document.get("auxiliary"):
+                report["auxiliary_sources"] = {}
+                for name, option, read_receipt in (("jsh", "shell", shell_build_receipt), ("jwm", "wm", wm_build_receipt)):
+                    if name not in frozen_document["auxiliary"]:
+                        continue
+                    binary, source, raw = (getattr(args, option + suffix) for suffix in ("", "_source", "_build_receipt"))
+                    require(all((binary, source, raw)), f"Frozen {name} requires source, binary and actual build receipt")
+                    report["auxiliary_sources"][name] = identity(source, name)
+                    report[option + "_build_receipt"] = read_receipt(raw, binary, output)
+                    require(report[option + "_build_receipt"]["source"] == frozen_document["auxiliary"][name],
+                            f"{name} build identity differs from frozen auxiliary source")
                 require(report["auxiliary_sources"] == frozen_document["auxiliary"],
-                        "The integrated shell differs from frozen auxiliary inputs")
-                report["shell_build_receipt"] = shell_build_receipt(args.shell_build_receipt, args.shell, output)
-                require(report["shell_build_receipt"]["source"] == frozen_document["auxiliary"]["jsh"],
-                        "jsh build identity differs from frozen auxiliary source")
+                        "Auxiliary sources differ from frozen inputs")
         event("inputs", argv=sys.argv, source=report["source"], sources=report["sources"])
         report["build_receipt"] = build_receipt(args.build_receipt, args.binary, args.app, output)
         prior_archive = os.environ.get("EVA_NATIVE_ARCHIVE_DIR")
         os.environ["EVA_NATIVE_ARCHIVE_DIR"] = temporary.name
         try:
-            session = NativeSession(SimpleNamespace(
-                host=[(args.app, args.binary)], daemon=args.daemon, wm=None, shell=args.shell,
-                renderer="cairo", compositor="xrender", screen="1600x1050",
-                frame_sync=False, task_canvas=False, performance_run=True,
+            session = private_session_type(NativeSession, edit_setting)(SimpleNamespace(
+                host=[(args.app, args.binary)], daemon=args.daemon, wm=args.wm, shell=args.shell,
+                renderer="cairo", compositor="glx" if args.wm else "xrender", screen="1600x1050",
+                frame_sync=bool(args.wm), task_canvas=False, performance_run=True,
                 aether_fixtures=(args.aether_source / "scripts/test-two-local-webkit.py"
                                  if args.aether_source else None),
             ))
@@ -373,7 +459,19 @@ def run(args):
         require(report["binary_sha256"]["jcompaniond"] == digest(args.daemon), "Coordinator binary copy changed")
         if args.shell is not None:
             require(report["binary_sha256"]["jsh"] == digest(args.shell), "Integrated shell binary copy changed")
+        if args.wm is not None:
+            require(report["binary_sha256"]["jwm"] == digest(args.wm), "Window manager binary copy changed")
         session.start_display()
+        if args.wm is not None:
+            report["wm_environment"] = wm_environment_receipt(session, output)
+        find_control = None
+        if args.app in {"anvil", "forge"}:
+            # Use the existing enabled native button locator: OCR of the blue
+            # Start button produced false negatives in both GTK failure images.
+            # Initialize only this fixture's AT-SPI bus before launching its GUI.
+            session.env.pop("NO_AT_BRIDGE", None)
+            session.env.pop("AT_SPI_BUS_ADDRESS", None)
+            find_control = accessible_controls(session)
         workspace = session.root / "workspace-state"
         workspace_process = session.launch("workspace", [str(server), "--jterm-session-host"])
         wait_for("private workspace listener", lambda: socket_ready(workspace / "run/host.sock", workspace_process))
@@ -416,7 +514,7 @@ def run(args):
             else:
                 # Returns the genuine Start action after selecting the actual row.
                 # Deliberately retain it uninvoked: recovery grants no launch.
-                open_tasks(session, instance, None, args.ocr)
+                open_tasks(session, instance, find_control, args.ocr)
             return observed
 
         report["original_gui"] = open_draft("original")
@@ -488,9 +586,11 @@ def run(args):
             require(report["source_after"] == report.get("source") and report["sources_after"] == report.get("sources"),
                     "Source identity changed during native acceptance")
             if "auxiliary_sources" in report:
-                report["auxiliary_sources_after"] = {"jsh": identity(args.shell_source, "jsh")}
+                report["auxiliary_sources_after"] = {
+                    name: identity(getattr(args, option + "_source"), name)
+                    for name, option in (("jsh", "shell"), ("jwm", "wm")) if name in report["auxiliary_sources"]}
                 require(report["auxiliary_sources_after"] == report["auxiliary_sources"],
-                        "Integrated shell source changed during native acceptance")
+                        "Auxiliary source changed during native acceptance")
         except Exception as error:
             report["passed"] = False
             report["source_error"] = str(error)
@@ -514,17 +614,19 @@ def main():
     parser.add_argument("--workspace-source", type=Path)
     parser.add_argument("--bridge", type=Path)
     parser.add_argument("--inputs", type=Path)
-    for field in ("shell", "shell-source", "shell-build-receipt"):
+    for field in ("shell", "shell-source", "shell-build-receipt", "wm", "wm-source", "wm-build-receipt"):
         parser.add_argument("--" + field, type=Path)
     parser.add_argument("--ocr", type=Path, default=Path(shutil.which("tesseract")) if shutil.which("tesseract") else None)
     parser.add_argument("--restart-coordinator", action="store_true")
     args = parser.parse_args()
-    for field in ("binary", "workspace", "daemon", "coordinator_source", "repo", "aether_source", "inputs", "workspace_source", "bridge", "build_receipt", "shell", "shell_source", "shell_build_receipt"):
+    for field in ("binary", "workspace", "daemon", "coordinator_source", "repo", "aether_source", "inputs", "workspace_source", "bridge", "build_receipt", "shell", "shell_source", "shell_build_receipt", "wm", "wm_source", "wm_build_receipt"):
         value = getattr(args, field)
         if value is not None:
             setattr(args, field, value.resolve(strict=True))
     if any((args.shell, args.shell_source, args.shell_build_receipt)) and not all((args.shell, args.shell_source, args.shell_build_receipt)):
         parser.error("--shell, --shell-source and --shell-build-receipt are required together")
+    if any((args.wm, args.wm_source, args.wm_build_receipt)) and not all((args.wm, args.wm_source, args.wm_build_receipt)):
+        parser.error("--wm, --wm-source and --wm-build-receipt are required together")
     if args.app == "aether" and args.aether_source is None:
         parser.error("Aether requires --aether-source for its real WebKit driver")
     if args.workspace_source is None:

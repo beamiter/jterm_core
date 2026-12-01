@@ -20,7 +20,7 @@
       ]
     },
     "ember": {
-      "commit": "6be4a1d060a9c6be0697ea3c4048930b69635458",
+      "commit": "73a986182db72e261bd1795f741b2121f5a2c60f",
       "dirty": false,
       "manifest_sha256": "71ed18580b27aa54f27f9ede85cbc752ddfae4f0e534ac97379d35a5659131f9",
       "lock_sha256": "b69755e7b69c7e2eb4ed50fb5f4a60a65dd5565d43e052cacfc78e9d8fbfd7b1",
@@ -54,7 +54,7 @@
       "locked_core_sources": []
     },
     "jterm_core": {
-      "commit": "28c4a20872ee23209e8e759818c0cdd932f0caeb",
+      "commit": "48e8b3fc901165f1768243bf6f19c8e97c112747",
       "dirty": false,
       "manifest_sha256": "e167cf1333d86203f4823b6432e9647e9e68890ca54e3ee7b103709948e76066",
       "lock_sha256": "c9d760cd354c770a603242f56a16c1ced5cb6d5817096d74a1d1edb764982515",
@@ -67,6 +67,13 @@
       "dirty": false,
       "manifest_sha256": "89652bc16d255ea5d0ba6f7515593ab77fbd03db1eb75eeb3d541cbc87ecfe5e",
       "lock_sha256": "ccb120ae5efe3d0fd5ef2138cdd5870182dd26c2fbcdc473fce30f51648111f8",
+      "locked_core_sources": []
+    },
+    "jwm": {
+      "commit": "55a67dc10b9881fead14330b971e45d6a18aa934",
+      "dirty": false,
+      "manifest_sha256": "b3406e111a1bcb91b74ebf866d83ae7c363d20be9d99c00ec338634d222e5876",
+      "lock_sha256": "8bf43eb6e36ac727fb228e2600ef739e7b5a7963856b4afdcab7e079ccac7e04",
       "locked_core_sources": []
     }
   }

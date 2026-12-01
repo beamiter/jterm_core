@@ -1,0 +1,88 @@
+{
+  "scope": "pure tool regressions; no GUI or service acceptance claimed",
+  "recorded_at_utc": "2026-12-01T10:37:56.616175+00:00",
+  "source_base_commit": "48e8b3fc901165f1768243bf6f19c8e97c112747",
+  "working_tool_sha256": {
+    "tests/terminal-family/eva-draft/creation/aether_ui.py": "e333e2c119c9b6cc4d600f5f118b67dd8664d64823631ffea9545b8ec6163f2e",
+    "tests/terminal-family/eva-draft/creation/gtk_ui.py": "9ecda573a4212936ee9fe44913fe078d840741322df94f1556f8dad7482d7296",
+    "tests/terminal-family/eva-draft/creation/relay.py": "ad2ed5e099e8ee6f345027397689fe71c8614e95dc3078c2203a306581222a6b",
+    "tests/terminal-family/eva-draft/creation/run.py": "9cd38604148705d7643c6dbfaf819e59d7ef023d2ccc3c1627b241b40840c11b",
+    "tests/terminal-family/eva-draft/creation/rust_ui.py": "153311dcd8a745c209009343af097b9d08b3c85bb095b9ee881155bf7dbc484d",
+    "tests/terminal-family/eva-draft/creation/test_aether_ui.py": "bfb6a261a2b0f0b2826700bad2cb15c44b1f923e1d657f9c71aee13ea1640c2b",
+    "tests/terminal-family/eva-draft/creation/test_creation.py": "96343f32891809d7e75c742f5211feb95328fa3c0a8ba5c6fb874efc820ee6b0",
+    "tests/terminal-family/eva-draft/creation/test_gtk_ui.py": "421e618db525ce024a0e12cbfc6259c5dfadb3f9b6c8dcd920b9c91c46b2562c",
+    "tests/terminal-family/eva-draft/creation/test_relay.py": "5e209365e044087d9f47336189b682abf7368d51b69c10ed53641cbafc8566a5",
+    "tests/terminal-family/eva-draft/creation/test_rust_ui.py": "b0bc577761b0eea0bf1c5aba9ab9dd9938e35c5c7345de0182abc2411f17af4b",
+    "tests/terminal-family/eva-draft/creation/validate_creation.py": "5bf7b35c42c18beca489677d201aa5edd08291c4809eebf3621a19f09fc1205a",
+    "tests/terminal-family/eva-draft/native.py": "b29922b11594959a7d45b65a50e603136c183346bb5a8292606e417de82a9239",
+    "tests/terminal-family/eva-draft/run.py": "15c320b2ef176dd2d4c67c315b4a532efdcfccacb86762e1a8d794e22923725d",
+    "tests/terminal-family/eva-draft/test_native.py": "b8d3a4def2029234a256cfd1a8e33556967e037d5b0b903b8d40590209884246",
+    "tests/terminal-family/eva-draft/test_run.py": "9e72b4b88293ff83982763be83f0ec1d499ed62376db4a2e85004182a3492b4a"
+  },
+  "inputs_sha256": "4fab4be879526a4ff83f7eb83edc32e068d8eb11a55258f2bc7ea8f646a3a89e",
+  "results": [
+    {
+      "argv": [
+        "python3",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/terminal-family/eva-draft",
+        "-p",
+        "test_*.py",
+        "-v"
+      ],
+      "exit_code": 0,
+      "tests": 39,
+      "seconds": 1.537,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "c846401b3514f33ccde7e22d49c5cd0eb936336e28b7b4c528364377fe2ad0bf"
+    },
+    {
+      "argv": [
+        "python3",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/terminal-family/eva-draft/creation",
+        "-p",
+        "test_*.py",
+        "-v"
+      ],
+      "exit_code": 0,
+      "tests": 66,
+      "seconds": 1.121,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "bbdcd1d2263d25305096b14acc630c0ff5321a2d6ea4c3ac3d008856a79e6a61"
+    },
+    {
+      "argv": [
+        "python3",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "../jcompanion/tests",
+        "-p",
+        "test_native_eva_task_restart.py",
+        "-v"
+      ],
+      "exit_code": 0,
+      "tests": 5,
+      "seconds": 0.124,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "cdc90be04737fc6c563f18b7bf8c48625f812cb0b1632f3387307d6b74adc767"
+    }
+  ],
+  "tests": 110,
+  "passed": true,
+  "log": {
+    "path": "driver-seventh-tests.log",
+    "sha256": "d83366d24a2ae4ef4bfa6668a53f3a2c90a401efc53e0b2c102ba66f0e9e7b8d"
+  }
+}

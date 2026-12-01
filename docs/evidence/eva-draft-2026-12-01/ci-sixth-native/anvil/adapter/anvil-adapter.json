@@ -1,0 +1,96 @@
+{
+  "schema": "jterm-family-eva-draft/v1",
+  "kind": "adapter",
+  "app": "anvil",
+  "source": {
+    "commit": "8d4b89ce51c4b5d041134bf1695b0d0a4c06a18a",
+    "dirty": false,
+    "manifest_sha256": "5ca2734a1b934b8f32eb5fc04e53285b77a35641939f58833867cae743e48471",
+    "lock_sha256": "8ceb76eff772a688d7af7c04f60dcf20a4a5361fd15f9f91fe427bac06c3be71",
+    "locked_core_sources": [
+      "git+https://github.com/beamiter/jterm_core.git?rev=e1dcf8937fc5d8c2ba8f10f13da552ab4808107d#e1dcf8937fc5d8c2ba8f10f13da552ab4808107d"
+    ]
+  },
+  "driver_sha256": "65455435448f3709e8456974176e3ea4a816fc389c946cd4d81a93d4d9c98a67",
+  "variants": {
+    "default": {
+      "passed": true,
+      "metadata": {
+        "path": "anvil-default-metadata.json",
+        "sha256": "40770b2772c35a0e6c56db4656143f98a36814ed4b706e5278f623ee826fd0ed"
+      },
+      "root_package_id": "path+file:///home/runner/work/jterm_core/jterm_core/family/anvil#0.2.0",
+      "root_manifest_path": "/home/runner/work/jterm_core/jterm_core/family/anvil/Cargo.toml",
+      "root_features": [
+        "default",
+        "shared-terminal"
+      ],
+      "resolved_core": [
+        {
+          "id": "git+https://github.com/beamiter/jterm_core.git?rev=e1dcf8937fc5d8c2ba8f10f13da552ab4808107d#jterm_core@0.2.0",
+          "version": "0.2.0",
+          "source": "git+https://github.com/beamiter/jterm_core.git?rev=e1dcf8937fc5d8c2ba8f10f13da552ab4808107d#e1dcf8937fc5d8c2ba8f10f13da552ab4808107d"
+        }
+      ],
+      "execution": {
+        "exit_code": 0,
+        "error": null,
+        "seconds": 328.642,
+        "log": "anvil-default.log",
+        "sha256": "a6da472669daa06649740c1db679613b9e24238974827f746625b7e29e6cf177",
+        "stderr": {
+          "path": "anvil-default-stderr.log",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "tests": 1,
+      "test_executions": 1
+    },
+    "recovery": {
+      "passed": true,
+      "metadata": {
+        "path": "anvil-recovery-metadata.json",
+        "sha256": "6faebea8426f0a358b9d581d5265b601049447da34abd08a4c40b37bac105564"
+      },
+      "root_package_id": "path+file:///home/runner/work/jterm_core/jterm_core/family/anvil#0.2.0",
+      "root_manifest_path": "/home/runner/work/jterm_core/jterm_core/family/anvil/Cargo.toml",
+      "root_features": [
+        "default",
+        "eva-handoff-recovery",
+        "shared-terminal"
+      ],
+      "resolved_core": [
+        {
+          "id": "git+https://github.com/beamiter/jterm_core.git?rev=e1dcf8937fc5d8c2ba8f10f13da552ab4808107d#jterm_core@0.2.0",
+          "version": "0.2.0",
+          "source": "git+https://github.com/beamiter/jterm_core.git?rev=e1dcf8937fc5d8c2ba8f10f13da552ab4808107d#e1dcf8937fc5d8c2ba8f10f13da552ab4808107d"
+        }
+      ],
+      "execution": {
+        "exit_code": 0,
+        "error": null,
+        "seconds": 127.565,
+        "log": "anvil-recovery.log",
+        "sha256": "f69113bdd31514bd03b3f36dadd13e995d815dfcde9229eb1cbddc86ab4b2cfd",
+        "stderr": {
+          "path": "anvil-recovery-stderr.log",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "tests": 1,
+      "test_executions": 1
+    }
+  },
+  "passed": true,
+  "inputs_sha256": "928d68e974c1b874dcc038c8c2a5584aa459412976cb469ab8d0b7f75411e077",
+  "scope": "production composer/outcome code; GTK widgets for anvil/forge; no GUI crash",
+  "source_after": {
+    "commit": "8d4b89ce51c4b5d041134bf1695b0d0a4c06a18a",
+    "dirty": false,
+    "manifest_sha256": "5ca2734a1b934b8f32eb5fc04e53285b77a35641939f58833867cae743e48471",
+    "lock_sha256": "8ceb76eff772a688d7af7c04f60dcf20a4a5361fd15f9f91fe427bac06c3be71",
+    "locked_core_sources": [
+      "git+https://github.com/beamiter/jterm_core.git?rev=e1dcf8937fc5d8c2ba8f10f13da552ab4808107d#e1dcf8937fc5d8c2ba8f10f13da552ab4808107d"
+    ]
+  }
+}

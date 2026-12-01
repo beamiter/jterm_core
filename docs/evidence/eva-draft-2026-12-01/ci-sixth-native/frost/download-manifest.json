@@ -1,0 +1,20 @@
+{
+  "run_id": 46620826189,
+  "job_id": 142555336534,
+  "artifact_id": 15473743151,
+  "app": "frost",
+  "artifact_sha256": "a0bcc416a43580472e801527f16494774b5c0ea6b64a0157b6bd6131889ba767",
+  "artifact_bytes": 2867890,
+  "source": "https://github.com/beamiter/jterm_core/actions/runs/46620826189/artifacts/15473743151",
+  "extracted": "/workspace/scratch/d549f976551b/audit-evidence/run-46620826189-frost/extracted",
+  "job_log_sha256": "d9e259690898270df2e246600d22ff12ccaa83391e56be25b32d8ee80a4ac5d4",
+  "gate_commit": "3a5a73264bae00ae6152190aa2fa55af3132f5c1",
+  "replayed_validation": {
+    "adapter": {
+      "verified": true
+    },
+    "native": {
+      "verified": true
+    }
+  }
+}

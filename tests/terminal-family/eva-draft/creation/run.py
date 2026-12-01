@@ -252,7 +252,9 @@ def source_record(args):
     result = {"source": family.identity(args.repo, args.app),
               "sources": {"jcompanion": family.identity(args.coordinator_source, "jcompanion"),
                           "jterm_core": family.identity(args.workspace_source, "jterm_core")},
-              "auxiliary_sources": {"jsh": family.identity(args.shell_source, "jsh")} if args.shell_source else {}}
+              "auxiliary_sources": {name: family.identity(getattr(args, option + "_source"), name)
+                                    for name, option in (("jsh", "shell"), ("jwm", "wm"))
+                                    if getattr(args, option + "_source") is not None}}
     return result
 
 
@@ -282,7 +284,7 @@ def run_case(args, cut):
     temporary = tempfile.TemporaryDirectory(prefix="eva-create-")
     sys.path.insert(0, str(args.coordinator_source / "tests"))
     try:
-        from native_windows import NativeSession
+        from native_windows import NativeSession, edit_setting
         import native_eva_task_restart as task_ui
         from cognition_contracts import envelope
 
@@ -290,19 +292,21 @@ def run_case(args, cut):
         report.update(source_record(args))
         family.validate_sources({args.app: report["source"], **report["sources"]},
                                 (args.app, "jcompanion", "jterm_core"), inputs)
-        require(report["auxiliary_sources"] == inputs.get("auxiliary", {}), "shell source differs from frozen inputs")
+        require(report["auxiliary_sources"] == inputs.get("auxiliary", {}), "auxiliary sources differ from frozen inputs")
         event("inputs", source=report["source"], sources=report["sources"], auxiliary_sources=report["auxiliary_sources"], argv=sys.argv)
         report["build_receipt"] = native.build_receipt(args.build_receipt, args.binary, args.app, output)
-        if args.shell:
-            report["shell_build_receipt"] = native.shell_build_receipt(args.shell_build_receipt, args.shell, output)
-            require(report["shell_build_receipt"]["source"] == inputs.get("auxiliary", {}).get("jsh"),
-                    "shell build receipt refers to a different frozen source")
+        for name, option, read_receipt in (("jsh", "shell", native.shell_build_receipt), ("jwm", "wm", native.wm_build_receipt)):
+            binary = getattr(args, option)
+            if binary is not None:
+                report[option + "_build_receipt"] = read_receipt(getattr(args, option + "_build_receipt"), binary, output)
+                require(report[option + "_build_receipt"]["source"] == inputs.get("auxiliary", {}).get(name),
+                        f"{name} build receipt refers to a different frozen source")
         prior = os.environ.get("EVA_NATIVE_ARCHIVE_DIR")
         os.environ["EVA_NATIVE_ARCHIVE_DIR"] = temporary.name
         try:
-            session = NativeSession(SimpleNamespace(
-                host=[(args.app, args.binary)], daemon=args.daemon, wm=None, shell=args.shell,
-                renderer="cairo", compositor="xrender", screen="1600x1050", frame_sync=False,
+            session = native.private_session_type(NativeSession, edit_setting)(SimpleNamespace(
+                host=[(args.app, args.binary)], daemon=args.daemon, wm=args.wm, shell=args.shell,
+                renderer="cairo", compositor="glx" if args.wm else "xrender", screen="1600x1050", frame_sync=bool(args.wm),
                 task_canvas=False, performance_run=True,
                 aether_fixtures=(args.aether_source / "scripts/test-two-local-webkit.py" if args.aether_source else None)))
         finally:
@@ -327,7 +331,13 @@ def run_case(args, cut):
             helper.chmod(0o700)
             session.binary_hashes["aether-terminal-host"] = digest(helper)
         report["binary_sha256"] = dict(session.binary_hashes)
+        for name, binary in ((args.app, args.binary), ("jcompaniond", args.daemon),
+                             ("jterm-sessiond", args.workspace), ("jsh", args.shell), ("jwm", args.wm)):
+            if binary is not None:
+                require(report["binary_sha256"][name] == digest(binary), f"private {name} binary copy changed")
         session.start_display()
+        if args.wm is not None:
+            report["wm_environment"] = native.wm_environment_receipt(session, output)
         if hasattr(adapter, "start_accessibility"):
             report["accessibility"] = adapter.start_accessibility(session)
         workspace = session.root / "workspace-state"
@@ -586,7 +596,8 @@ def main():
     parser.add_argument("--app", choices=native.APPS, required=True)
     for field in ("binary", "workspace", "daemon", "coordinator-source", "repo", "output", "build-receipt", "inputs"):
         parser.add_argument("--" + field, type=Path, required=True)
-    for field in ("aether-source", "workspace-source", "bridge", "shell", "shell-source", "shell-build-receipt"):
+    for field in ("aether-source", "workspace-source", "bridge", "shell", "shell-source", "shell-build-receipt",
+                  "wm", "wm-source", "wm-build-receipt"):
         parser.add_argument("--" + field, type=Path)
     parser.add_argument("--ocr", type=Path, default=Path(shutil.which("tesseract")) if shutil.which("tesseract") else None)
     parser.add_argument("--restart-mode", choices=("gui", "both"), default="both")
@@ -607,11 +618,13 @@ def main():
     if args.app != "aether" and args.ocr is None:
         parser.error("reopening a real Rust task row requires --ocr")
     inputs = family.load_inputs(args.inputs)
-    if inputs.get("auxiliary") or args.app in {"ember", "frost", "aether"}:
+    if "jsh" in inputs.get("auxiliary", {}) or args.app in {"ember", "frost", "aether"}:
         if not all((args.shell, args.shell_source, args.shell_build_receipt)):
             parser.error("this input set requires --shell, --shell-source and --shell-build-receipt")
-    if bool(args.shell) != bool(args.shell_source) or bool(args.shell) != bool(args.shell_build_receipt):
-        parser.error("shell binary, source and Cargo receipt must be supplied together")
+    for name, option in (("jsh", "shell"), ("jwm", "wm")):
+        supplied = tuple(getattr(args, option + suffix) for suffix in ("", "_source", "_build_receipt"))
+        if any(supplied) != all(supplied) or (name in inputs.get("auxiliary", {})) != all(supplied):
+            parser.error(f"frozen {name} requires matching --{option}, --{option}-source and --{option}-build-receipt")
     if not hasattr(os, "pidfd_open") or not hasattr(signal, "pidfd_send_signal"):
         parser.error("Linux pidfd support is required")
     cases = args.case or list(CASES)

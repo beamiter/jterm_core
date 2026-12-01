@@ -1,0 +1,6 @@
+{"argv": ["cargo", "test", "--locked", "-p", "ember", "--lib", "--features", "eva-handoff-recovery", "eva_saved_draft_", "--", "--nocapture"], "cwd": "/home/runner/work/jterm_core/jterm_core/family/ember"}
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1628 filtered out; finished in 0.00s
+

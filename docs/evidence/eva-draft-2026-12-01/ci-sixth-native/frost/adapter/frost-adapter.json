@@ -1,0 +1,91 @@
+{
+  "schema": "jterm-family-eva-draft/v1",
+  "kind": "adapter",
+  "app": "frost",
+  "source": {
+    "commit": "e263cb7175e3ed19663bf48c309d22eecbda5a04",
+    "dirty": false,
+    "manifest_sha256": "24bb5c0b70be32201852cef06fa8a3932ba0184cfaf6e169d3fe0e472ccc6d7e",
+    "lock_sha256": "5ae7e2862d0a4d1e69e845de9f22990a117f004d8e27a4d67f0005cd272b1384",
+    "locked_core_sources": [
+      "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+    ]
+  },
+  "driver_sha256": "65455435448f3709e8456974176e3ea4a816fc389c946cd4d81a93d4d9c98a67",
+  "variants": {
+    "default": {
+      "passed": true,
+      "metadata": {
+        "path": "frost-default-metadata.json",
+        "sha256": "41dac4e5c2ad8b2902675e3375a880c35a2162265b4727142047b358fb07f893"
+      },
+      "root_package_id": "path+file:///home/runner/work/jterm_core/jterm_core/family/frost#0.1.0",
+      "root_manifest_path": "/home/runner/work/jterm_core/jterm_core/family/frost/Cargo.toml",
+      "root_features": [],
+      "resolved_core": [
+        {
+          "id": "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#jterm_core@0.2.0",
+          "version": "0.2.0",
+          "source": "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+        }
+      ],
+      "execution": {
+        "exit_code": 0,
+        "error": null,
+        "seconds": 387.385,
+        "log": "frost-default.log",
+        "sha256": "b68509c9058aa189ae4e3f91c52dd4d24c7587c8443f224035eacc8195f721b6",
+        "stderr": {
+          "path": "frost-default-stderr.log",
+          "sha256": "d37f496e423eba6c24ea776e78bf9950a802165b624b43e75bba83d5e8d78480"
+        }
+      },
+      "tests": 1,
+      "test_executions": 2
+    },
+    "recovery": {
+      "passed": true,
+      "metadata": {
+        "path": "frost-recovery-metadata.json",
+        "sha256": "4b1f7e15b1d30c4d890e22692914a29bc3b0b5aa5c1e368d3aab220300114ea0"
+      },
+      "root_package_id": "path+file:///home/runner/work/jterm_core/jterm_core/family/frost#0.1.0",
+      "root_manifest_path": "/home/runner/work/jterm_core/jterm_core/family/frost/Cargo.toml",
+      "root_features": [
+        "eva-handoff-recovery"
+      ],
+      "resolved_core": [
+        {
+          "id": "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#jterm_core@0.2.0",
+          "version": "0.2.0",
+          "source": "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+        }
+      ],
+      "execution": {
+        "exit_code": 0,
+        "error": null,
+        "seconds": 24.66,
+        "log": "frost-recovery.log",
+        "sha256": "e8daa9e036e1d991d7d564fdab953007961586e723ba03181506ba1e261a09dc",
+        "stderr": {
+          "path": "frost-recovery-stderr.log",
+          "sha256": "564608f50297f686ad16c64dc7b9699a3bf131ab1d0b9c5f9b442dff3eda6f49"
+        }
+      },
+      "tests": 2,
+      "test_executions": 2
+    }
+  },
+  "passed": true,
+  "inputs_sha256": "928d68e974c1b874dcc038c8c2a5584aa459412976cb469ab8d0b7f75411e077",
+  "scope": "production composer/outcome code; GTK widgets for anvil/forge; no GUI crash",
+  "source_after": {
+    "commit": "e263cb7175e3ed19663bf48c309d22eecbda5a04",
+    "dirty": false,
+    "manifest_sha256": "24bb5c0b70be32201852cef06fa8a3932ba0184cfaf6e169d3fe0e472ccc6d7e",
+    "lock_sha256": "5ae7e2862d0a4d1e69e845de9f22990a117f004d8e27a4d67f0005cd272b1384",
+    "locked_core_sources": [
+      "git+https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc642516810c90622a7f793af10a5d0a3537"
+    ]
+  }
+}

@@ -1,0 +1,9 @@
+{"argv": ["cargo", "test", "--locked", "--manifest-path", "src-tauri/Cargo.toml", "agent_workspace::native_tasks::tests::", "--", "--nocapture"], "cwd": "/home/runner/work/jterm_core/jterm_core/family/aether"}
+
+running 3 tests
+test agent_workspace::native_tasks::tests::ordinary_draft_without_eva_origin_reaches_native_admission ... ok
+test agent_workspace::native_tasks::tests::task_acceptance_requires_a_matching_result_receipt_from_this_view ... ok
+test agent_workspace::native_tasks::tests::consent_and_exact_view_precede_any_native_host_command ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 67 filtered out; finished in 0.00s
+

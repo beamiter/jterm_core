@@ -1,0 +1,453 @@
+warning: `package.homepage` is redundant with `package.repository`
+  --> vendor/atspi-proxies/Cargo.toml:30:12
+   |
+30 | homepage = "https://github.com/odilia-app/atspi"
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+44 | repository = "https://github.com/odilia-app/atspi"
+   |              -------------------------------------
+   |
+   = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `atspi-proxies` (manifest) generated 1 warning
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.24
+   Compiling quote v1.0.47
+   Compiling libc v0.2.190
+   Compiling syn v3.0.4
+   Compiling cfg-if v1.0.4
+   Compiling bitflags v2.13.2
+   Compiling log v0.4.34
+   Compiling pkg-config v0.3.34
+   Compiling once_cell v1.21.4
+   Compiling smallvec v1.16.2
+   Compiling jobserver v0.1.35
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.11
+   Compiling cc v1.4.4
+   Compiling rustix v1.1.6
+   Compiling linux-raw-sys v0.12.1
+   Compiling serde_core v1.0.229
+   Compiling syn v2.0.119
+   Compiling memchr v2.8.3
+   Compiling libloading v0.8.9
+   Compiling libm v0.2.16
+   Compiling autocfg v1.5.1
+   Compiling bytemuck_derive v1.12.0
+   Compiling bytemuck v1.25.2
+   Compiling foldhash v0.2.0
+   Compiling dlib v0.5.3
+   Compiling serde_derive v1.0.229
+   Compiling wayland-sys v0.31.11
+   Compiling num-traits v0.2.19
+   Compiling cfg_aliases v0.2.2
+   Compiling serde v1.0.229
+   Compiling pin-project-lite v0.2.17
+   Compiling hashbrown v0.17.1
+   Compiling wayland-backend v0.3.17
+   Compiling zerocopy v0.8.56
+   Compiling equivalent v1.0.2
+   Compiling zerocopy-derive v0.8.56
+   Compiling downcast-rs v1.2.1
+   Compiling thiserror v2.0.20
+   Compiling scoped-tls v1.0.1
+   Compiling quick-xml v0.41.0
+   Compiling thiserror-impl v2.0.20
+   Compiling version_check v0.9.5
+   Compiling getrandom v0.4.3
+   Compiling wayland-client v0.31.15
+   Compiling wayland-scanner v0.31.11
+   Compiling crossbeam-utils v0.8.22
+   Compiling uuid v1.26.1
+   Compiling arrayvec v0.7.8
+   Compiling slab v0.4.12
+   Compiling futures-core v0.3.34
+   Compiling winnow v1.0.4
+   Compiling parking_lot_core v0.9.12
+   Compiling polling v3.11.0
+   Compiling static_assertions v1.1.0
+   Compiling scopeguard v1.2.0
+   Compiling allocator-api2 v0.2.21
+   Compiling lock_api v0.4.14
+   Compiling parking_lot v0.12.5
+   Compiling wayland-protocols v0.32.13
+   Compiling futures-io v0.3.34
+   Compiling raw-window-handle v0.6.2
+   Compiling hashbrown v0.16.1
+   Compiling indexmap v2.14.0
+   Compiling getrandom v0.3.4
+   Compiling zmij v1.0.23
+   Compiling khronos_api v3.1.0
+   Compiling unicode-width v0.2.3
+   Compiling zbus_utils v6.1.0
+   Compiling ahash v0.8.12
+   Compiling half v2.7.1
+   Compiling font-types v0.12.6
+   Compiling socket2 v0.6.5
+   Compiling rustix v0.38.44
+   Compiling tracing-core v0.1.36
+   Compiling serde_json v1.0.151
+   Compiling thiserror v1.0.69
+   Compiling itoa v1.0.18
+   Compiling tracing v0.1.44
+   Compiling zruntime v0.2.2
+   Compiling zbus_macros v6.2.1
+   Compiling ordered-stream v0.2.0
+   Compiling polycool v0.4.0
+   Compiling zcheapstr v1.1.0
+   Compiling thiserror-impl v1.0.69
+   Compiling async-trait v0.1.92
+   Compiling serde_repr v0.1.21
+   Compiling x11-dl v2.21.0
+   Compiling parking v2.2.1
+   Compiling linux-raw-sys v0.4.15
+   Compiling xml-rs v0.8.29
+   Compiling siphasher v1.0.3
+   Compiling endi v1.1.1
+   Compiling xcursor v0.3.11
+   Compiling hex v0.4.3
+   Compiling cursor-icon v1.2.0
+   Compiling xkeysym v0.2.1
+   Compiling rustc-hash v1.1.0
+   Compiling either v1.18.0
+   Compiling profiling v1.0.18
+   Compiling gl_generator v0.14.0
+   Compiling zbus v6.2.1
+   Compiling naga-types v30.0.1
+   Compiling wayland-csd-frame v0.3.0
+   Compiling wayland-cursor v0.31.14
+   Compiling kurbo v0.13.1
+   Compiling wayland-protocols-wlr v0.3.12
+   Compiling accesskit v0.24.1
+   Compiling euclid v0.22.14
+   Compiling naga v30.0.1
+   Compiling enumflags2_derive v0.7.12
+   Compiling color v0.3.3
+   Compiling memmap2 v0.9.11
+   Compiling linebender_resource_handle v0.1.1
+   Compiling ash v0.38.0+1.3.281
+   Compiling unicode-segmentation v1.13.3
+   Compiling bit-vec v0.9.1
+   Compiling bit-set v0.10.0
+   Compiling peniko v0.6.1
+   Compiling enumflags2 v0.7.12
+   Compiling guillotiere v0.7.0
+   Compiling calloop v0.13.0
+   Compiling phf_shared v0.13.1
+   Compiling read-fonts v0.41.0
+   Compiling codespan-reporting v0.13.1
+   Compiling gethostname v1.1.0
+   Compiling spirv v0.4.0+sdk-1.4.341.0
+   Compiling crc32fast v1.5.1
+   Compiling smithay-client-toolkit v0.19.2
+   Compiling x11rb-protocol v0.13.2
+   Compiling khronos-egl v6.0.0
+   Compiling unicode-general-category v1.1.0
+   Compiling simd-adler32 v0.3.10
+   Compiling fastrand v2.5.0
+   Compiling as-raw-xcb-connection v1.0.1
+   Compiling fearless_simd v0.4.1
+   Compiling vello_common v0.1.0
+   Compiling x11rb v0.13.2
+   Compiling phf_generator v0.13.1
+   Compiling calloop-wayland-source v0.3.0
+   Compiling atspi-common v0.13.0 (/home/runner/work/jterm_core/jterm_core/family/ember/vendor/atspi-common)
+   Compiling wgpu-types v30.0.1
+   Compiling concurrent-queue v2.5.0
+   Compiling generic-array v0.14.7
+   Compiling winit v0.30.13 (/home/runner/work/jterm_core/jterm_core/family/ember/vendor/winit)
+   Compiling wgpu-hal v30.0.1 (/home/runner/work/jterm_core/jterm_core/family/ember/vendor/wgpu-hal)
+   Compiling emath v0.36.2
+   Compiling aho-corasick v1.1.5
+   Compiling regex-syntax v0.8.11
+   Compiling glow v0.17.0
+   Compiling adler2 v2.0.1
+   Compiling presser v0.3.1
+   Compiling percent-encoding v2.3.2
+   Compiling gpu-allocator v0.28.0
+   Compiling futures-lite v2.6.1
+   Compiling miniz_oxide v0.8.9
+   Compiling regex-automata v0.4.18
+   Compiling ecolor v0.36.2
+   Compiling wgpu-naga-bridge v30.0.1
+   Compiling phf_macros v0.13.1
+   Compiling vello_cpu v0.1.0
+   Compiling skrifa v0.44.0
+   Compiling harfrust v0.12.0
+   Compiling xkbcommon-dl v0.4.2
+   Compiling event-listener v5.4.2
+   Compiling wayland-protocols-plasma v0.3.12
+   Compiling ordered-float v5.5.0
+   Compiling zstd-sys v2.1.2+zstd.1.5.7
+   Compiling synstructure v0.14.0
+   Compiling smol_str v0.2.2
+   Compiling typenum v1.20.1
+   Compiling nohash-hasher v0.2.0
+   Compiling renderdoc-sys v1.1.0
+   Compiling epaint_default_fonts v0.36.2
+   Compiling crossbeam-epoch v0.9.20
+   Compiling dpi v0.1.2
+   Compiling self_cell v1.3.0
+   Compiling epaint v0.36.2
+   Compiling event-listener-strategy v0.5.4
+   Compiling phf v0.13.1
+   Compiling flate2 v1.1.9
+   Compiling regex v1.13.1
+   Compiling atspi-proxies v0.13.0 (/home/runner/work/jterm_core/jterm_core/family/ember/vendor/atspi-proxies)
+   Compiling fdeflate v0.3.7
+   Compiling accesskit_consumer v0.36.0
+   Compiling glutin_egl_sys v0.7.1
+   Compiling glutin_glx_sys v0.6.1
+   Compiling itertools v0.15.0
+   Compiling calloop v0.14.4
+   Compiling wgpu-core v30.0.1
+   Compiling futures-macro v0.3.34
+   Compiling smithay-client-toolkit v0.20.0
+   Compiling byteorder-lite v0.1.0
+   Compiling tinyvec_macros v0.1.1
+   Compiling futures-task v0.3.34
+   Compiling pxfm v0.1.30
+   Compiling crossbeam-deque v0.8.7
+   Compiling vcpkg v0.2.15
+   Compiling anstyle v1.0.14
+   Compiling quick-error v2.0.1
+   Compiling zune-core v0.5.3
+   Compiling litrs v1.0.0
+   Compiling document-features v0.2.12
+   Compiling zune-jpeg v0.5.15
+   Compiling image-webp v0.2.4
+   Compiling libsqlite3-sys v0.39.1
+   Compiling moxcms v0.8.1
+   Compiling futures-util v0.3.34
+   Compiling tinyvec v1.12.0
+   Compiling calloop-wayland-source v0.4.1
+   Compiling egui v0.36.2
+   Compiling accesskit_atspi_common v0.18.1 (/home/runner/work/jterm_core/jterm_core/family/ember/vendor/accesskit_atspi_common)
+   Compiling png v0.18.1
+   Compiling atspi v0.29.0
+   Compiling async-channel v2.5.0
+   Compiling wgpu-core-deps-windows-linux-android v30.0.1
+   Compiling zerofrom-derive v0.1.8
+   Compiling companion-protocol v0.1.0 (/home/runner/work/jterm_core/jterm_core/family/ember/vendor/companion-protocol)
+   Compiling wayland-protocols-misc v0.3.12
+   Compiling wayland-protocols-experimental v20250721.0.1
+   Compiling wgpu v30.0.1
+   Compiling glutin v0.32.3
+   Compiling core_maths v0.1.1
+   Compiling zstd-safe v8.2.0
+   Compiling rayon-core v1.13.0
+   Compiling ttf-parser v0.25.1
+   Compiling zerofrom v0.1.8
+   Compiling accesskit_unix v0.21.1 (/home/runner/work/jterm_core/jterm_core/family/ember/vendor/accesskit_unix)
+   Compiling image v0.25.10
+   Compiling unicode-normalization v0.1.26
+   Compiling block-buffer v0.10.4
+   Compiling crypto-common v0.1.7
+   Compiling yoke-derive v0.8.4
+   Compiling glutin-winit v0.5.0
+   Compiling async-io v2.6.0
+   Compiling alloca v0.4.0
+   Compiling utf8parse v0.2.2
+   Compiling stable_deref_trait v1.2.1
+   Compiling android-build v0.1.4
+   Compiling rustc-hash v2.1.3
+   Compiling ciborium-io v0.2.2
+   Compiling clap_lex v1.1.0
+   Compiling web-time v1.1.0
+   Compiling option-ext v0.2.0
+   Compiling plotters-backend v0.3.7
+   Compiling plotters-svg v0.3.7
+   Compiling dirs-sys v0.5.0
+   Compiling clap_builder v4.6.6
+   Compiling ciborium-ll v0.2.2
+   Compiling type-map v0.5.1
+   Compiling mundy v0.2.3 (/home/runner/work/jterm_core/jterm_core/family/ember/vendor/mundy)
+   Compiling yoke v0.8.3
+   Compiling anstyle-parse v1.0.0
+   Compiling digest v0.10.7
+   Compiling jterm_engine v0.1.0 (https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc64)
+   Compiling arboard v3.6.1
+   Compiling accesskit_winit v0.32.2
+   Compiling smithay-clipboard v0.7.3 (/home/runner/work/jterm_core/jterm_core/family/ember/vendor/smithay-clipboard)
+   Compiling companion-core v0.1.0 (https://github.com/beamiter/jcompanion.git?rev=9aa569540091524d637a7115b64c587b9177a55b#9aa56954)
+   Compiling companion-client v0.1.0 (/home/runner/work/jterm_core/jterm_core/family/ember/vendor/companion-client)
+   Compiling itertools v0.13.0
+   Compiling toml_parser v1.1.3+spec-1.1.0
+   Compiling crossbeam-channel v0.5.17
+   Compiling hashlink v0.12.2
+   Compiling toml_datetime v1.1.1+spec-1.1.0
+   Compiling serde_spanned v1.1.1
+   Compiling thread_local v1.1.10
+   Compiling same-file v1.0.6
+   Compiling anyhow v1.0.104
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling eva-character-atlas v0.1.0 (https://github.com/beamiter/jcompanion.git?rev=9aa569540091524d637a7115b64c587b9177a55b#9aa56954)
+   Compiling cast v0.3.0
+   Compiling fallible-iterator v0.3.0
+   Compiling anstyle-query v1.1.5
+   Compiling foldhash v0.1.5
+   Compiling fallible-streaming-iterator v0.1.9
+   Compiling toml_writer v1.1.2+spec-1.1.0
+   Compiling unsafe-libyaml-norway v0.2.15
+   Compiling ryu v1.0.23
+   Compiling jiff-core v0.1.0
+   Compiling cpufeatures v0.2.17
+   Compiling colorchoice v1.0.5
+   Compiling anstream v1.0.0
+   Compiling jiff v0.2.35
+   Compiling sha2 v0.10.9
+   Compiling serde_norway v0.9.42
+   Compiling toml v1.1.6+spec-1.1.0
+   Compiling rusqlite v0.41.0
+   Compiling hashbrown v0.15.5
+   Compiling criterion-plot v0.8.2
+   Compiling walkdir v2.5.0
+   Compiling fuzzy-matcher v0.3.7
+   Compiling jterm_runtime v0.1.0 (https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc64)
+   Compiling rayon v1.12.0
+   Compiling egui-winit v0.36.1 (/home/runner/work/jterm_core/jterm_core/family/ember/vendor/egui-winit)
+   Compiling egui-wgpu v0.36.2 (/home/runner/work/jterm_core/jterm_core/family/ember/vendor/egui-wgpu)
+   Compiling jterm_protocol v0.1.0 (https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc64)
+   Compiling clap v4.6.6
+   Compiling zstd v0.14.3
+   Compiling read-fonts v0.45.0
+   Compiling ciborium v0.2.2
+   Compiling dirs v7.0.0
+   Compiling plotters v0.3.7
+   Compiling owned_ttf_parser v0.25.1
+   Compiling egui_glow v0.36.1
+   Compiling jagent v0.7.0 (https://github.com/beamiter/jagent.git?rev=f269c3c6afafcf9b6d60b3cccd741649fdb74576#f269c3c6)
+   Compiling env_filter v2.0.0
+   Compiling jterm_remote_client v0.1.0 (https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc64)
+   Compiling tinytemplate v1.2.1
+   Compiling futures-channel v0.3.34
+   Compiling lru v0.19.0
+   Compiling page_size v0.6.0
+   Compiling pollster v1.0.1
+   Compiling ab_glyph_rasterizer v0.1.10
+   Compiling anes v0.1.6
+   Compiling oorandom v11.1.5
+   Compiling criterion v0.8.2
+   Compiling ab_glyph v0.2.32
+   Compiling eframe v0.36.1 (/home/runner/work/jterm_core/jterm_core/family/ember/vendor/eframe)
+   Compiling jterm_core v0.2.0 (https://github.com/beamiter/jterm_core.git?rev=5e8ccc642516810c90622a7f793af10a5d0a3537#5e8ccc64)
+   Compiling env_logger v0.11.11
+   Compiling harfrust v0.14.0
+   Compiling fontdue v0.9.4 (/home/runner/work/jterm_core/jterm_core/family/ember/vendor/fontdue)
+warning: use of deprecated constant `core::f32::MAX`: replaced by the `MAX` associated constant on `f32`
+   --> vendor/fontdue/src/layout.rs:350:66
+    |
+350 |         self.max_width = settings.max_width.unwrap_or(core::f32::MAX);
+    |                                                                  ^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated constant `core::f32::MAX`: replaced by the `MAX` associated constant on `f32`
+   --> vendor/fontdue/src/layout.rs:351:68
+    |
+351 |         self.max_height = settings.max_height.unwrap_or(core::f32::MAX);
+    |                                                                    ^^^
+
+warning: use of deprecated constant `core::f32::MAX`: replaced by the `MAX` associated constant on `f32`
+   --> vendor/fontdue/src/math.rs:279:24
+    |
+279 |             core::f32::MAX
+    |                        ^^^
+
+warning: use of deprecated constant `core::f32::MAX`: replaced by the `MAX` associated constant on `f32`
+   --> vendor/fontdue/src/math.rs:418:34
+    |
+418 |                 xmin: core::f32::MAX,
+    |                                  ^^^
+
+warning: use of deprecated constant `core::f32::MIN`: replaced by the `MIN` associated constant on `f32`
+   --> vendor/fontdue/src/math.rs:419:34
+    |
+419 |                 xmax: core::f32::MIN,
+    |                                  ^^^
+
+warning: use of deprecated constant `core::f32::MAX`: replaced by the `MAX` associated constant on `f32`
+   --> vendor/fontdue/src/math.rs:420:34
+    |
+420 |                 ymin: core::f32::MAX,
+    |                                  ^^^
+
+warning: use of deprecated constant `core::f32::MIN`: replaced by the `MIN` associated constant on `f32`
+   --> vendor/fontdue/src/math.rs:421:34
+    |
+421 |                 ymax: core::f32::MIN,
+    |                                  ^^^
+
+warning: `fontdue` (lib) generated 7 warnings
+   Compiling companion-host v0.1.0 (/home/runner/work/jterm_core/jterm_core/family/ember/vendor/companion-host)
+   Compiling lru v0.18.5
+   Compiling base64 v0.23.1
+   Compiling ember v0.4.0 (/home/runner/work/jterm_core/jterm_core/family/ember)
+warning: unused import: `unicode_normalization::UnicodeNormalization`
+ --> src/terminal/composition_oracles.rs:4:5
+  |
+4 | use unicode_normalization::UnicodeNormalization;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+     --> src/ui.rs:14504:14
+      |
+14504 |         let (mut renderer, _, _) = fixture(false);
+      |              ----^^^^^^^^
+      |              |
+      |              help: remove this `mut`
+      |
+      = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `escape_key` is never read
+   --> src/local_preview_panel.rs:139:5
+    |
+134 | pub struct LocalPreviewPanel {
+    |            ----------------- field in this struct
+...
+139 |     escape_key: CancelKeyLease,
+    |     ^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: methods `open_remote_tree_file`, `set_escape_owner`, and `route_escape` are never used
+   --> src/local_preview_panel.rs:186:19
+    |
+159 | impl LocalPreviewPanel {
+    | ---------------------- methods in this implementation
+...
+186 |     pub(crate) fn open_remote_tree_file(
+    |                   ^^^^^^^^^^^^^^^^^^^^^
+...
+289 |     pub(crate) fn set_escape_owner(&mut self, owns_escape: bool) {
+    |                   ^^^^^^^^^^^^^^^^
+...
+293 |     pub(crate) fn route_escape(
+    |                   ^^^^^^^^^^^^
+
+warning: methods `change_view` and `scroll_after_input` are never used
+   --> src/session.rs:352:19
+    |
+284 | impl Session {
+    | ------------ methods in this implementation
+...
+352 |     pub(crate) fn change_view(
+    |                   ^^^^^^^^^^^
+...
+382 |     pub(crate) fn scroll_after_input(&mut self) {
+    |                   ^^^^^^^^^^^^^^^^^^
+
+warning: method `contains` is never used
+   --> src/ui.rs:696:12
+    |
+691 | impl HeldKittyKeys {
+    | ------------------ method in this implementation
+...
+696 |     pub fn contains(&self, physical: winit::keyboard::PhysicalKey) -> bool {
+    |            ^^^^^^^^
+
+warning: `ember` (lib test) generated 6 warnings (run `cargo fix --lib -p ember --tests` to apply 2 suggestions)
+    Finished `test` profile [unoptimized] target(s) in 6m 52s
+     Running unittests src/lib.rs (target/debug/build/ember/0681839c97771b76/out/ember-0681839c97771b76)

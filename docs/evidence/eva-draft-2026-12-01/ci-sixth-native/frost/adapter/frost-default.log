@@ -1,0 +1,13 @@
+{"argv": ["cargo", "test", "--locked", "--bin", "frost", "eva_handoff_tests::eva_handoff_opens_an_ordinary_visible_draft_and_closing_abandons_it_once", "--", "--nocapture", "--exact"], "cwd": "/home/runner/work/jterm_core/jterm_core/family/frost"}
+
+running 1 test
+
+running 1 test
+test eva_handoff_tests::eva_handoff_opens_an_ordinary_visible_draft_and_closing_abandons_it_once ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2359 filtered out; finished in 3.11s
+
+test eva_handoff_tests::eva_handoff_opens_an_ordinary_visible_draft_and_closing_abandons_it_once ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2359 filtered out; finished in 3.11s
+

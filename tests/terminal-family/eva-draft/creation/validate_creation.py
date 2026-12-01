@@ -82,21 +82,7 @@ def validate_build(path, record, inputs):
             and build.get("executable_sha256") == binaries[record["app"]]
             and [row.get("success") for row in messages if row.get("reason") == "build-finished"] == [True],
             "actual GUI lacks a successful recovery-enabled build receipt")
-    auxiliary = inputs.get("auxiliary", {})
-    require(record.get("auxiliary_sources") == record.get("auxiliary_sources_after") == auxiliary,
-            "auxiliary shell source changed or differs from frozen inputs")
-    if auxiliary:
-        shell = record["shell_build_receipt"]
-        identity = read_json(artifact(path, shell["identity_artifact"]))
-        raw = artifact(path, shell)
-        require(identity.get("schema") == "eva-auxiliary-build/v1"
-                and identity.get("source") == shell.get("source") == auxiliary["jsh"]
-                and identity.get("cargo_sha256") == shell["sha256"]
-                and identity.get("executable_sha256") == shell.get("executable_sha256") == binaries.get("jsh"),
-                "downloaded shell is not bound to its original source/build/binary")
-        built = runner.native.shell_build_artifact(raw, identity.get("executable"))
-        require(shell.get("target") == "jsh" and shell.get("features") == []
-                and built["package_id"] == shell.get("package_id"), "unexpected shell build feature or package")
+    family.validate_auxiliary_reports(path, record, inputs)
 
 
 def validate_relay(path, record):

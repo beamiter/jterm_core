@@ -265,6 +265,18 @@ class CreationEvidenceTests(unittest.TestCase):
         self.assertTrue(archive.record["unit_test_fixture"])
         self.assertEqual((observed["passed"], observed["catalog_count"], observed["task_provider_starts"]), (True, 0, 0))
 
+    def test_creation_cannot_skip_the_frozen_window_manager_receipt(self):
+        archive = self.archive()
+        source = copy.deepcopy(archive.inputs["repositories"]["jcompanion"])
+        archive.inputs["auxiliary"] = {"jwm": source}
+        archive.put("unit-inputs.json", archive.inputs)
+        archive.record.update(auxiliary_sources={"jwm": source}, auxiliary_sources_after={"jwm": source},
+                              inputs_sha256=family.digest(archive.inputs_path))
+        archive.record["binary_sha256"]["jwm"] = "a" * 64
+        archive.refresh()
+        with self.assertRaisesRegex(ValueError, "missing artifact reference"):
+            archive.validate()
+
     def test_complete_created_fixture_accepts_the_reply_forwarding_log_race(self):
         archive = self.archive("after_created")
         created = archive.record["created_event"]["event_id"]

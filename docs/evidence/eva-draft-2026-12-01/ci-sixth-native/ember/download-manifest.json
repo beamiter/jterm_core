@@ -1,0 +1,21 @@
+{
+  "run_id": 46620826189,
+  "job_id": 142555336974,
+  "artifact_id": 15473958020,
+  "app": "ember",
+  "artifact_sha256": "45568fb94f299ef29e481862bb826293694d6ba02c8ab3de24248594815de648",
+  "artifact_bytes": 3029021,
+  "source": "https://github.com/beamiter/jterm_core/actions/runs/46620826189/artifacts/15473958020",
+  "extracted": "/workspace/scratch/d549f976551b/audit-evidence/run-46620826189-ember/extracted",
+  "job_log_sha256": "2e2c05650f5797a39592c2d45b7d83abfe6ddc1ff28f204e69431f700b518565",
+  "gate_commit": "3a5a73264bae00ae6152190aa2fa55af3132f5c1",
+  "replayed_validation": {
+    "adapter": {
+      "verified": false,
+      "error": "evidence reports an unsuccessful run"
+    },
+    "native": {
+      "verified": true
+    }
+  }
+}

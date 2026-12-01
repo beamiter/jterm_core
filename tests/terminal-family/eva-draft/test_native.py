@@ -12,24 +12,26 @@ import subprocess
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest import mock
 
 
 NATIVE = runpy.run_path(str(Path(__file__).with_name("native.py")))
 
 
 class ShellBuildReceiptTests(unittest.TestCase):
-    def fixture(self, root, *, features=()):
-        binary = root / "downloaded-jsh"
+    def fixture(self, root, *, features=(), target="jsh"):
+        binary = root / ("downloaded-" + target)
         binary.write_bytes(b"synthetic bytes for receipt validation only")
-        raw = root / "jsh-build.jsonl"
-        messages = [{"reason": "compiler-artifact", "package_id": "path+file:///builder/jsh#jsh@0.2.0",
-                     "target": {"name": "jsh", "kind": ["bin"]}, "features": list(features),
-                     "profile": {"test": False}, "executable": "/builder/jsh/target/debug/jsh"},
+        raw = root / (target + "-build.jsonl")
+        executable = f"/builder/{target}/target/debug/{target}"
+        messages = [{"reason": "compiler-artifact", "package_id": f"path+file:///builder/{target}#{target}@0.2.0",
+                     "target": {"name": target, "kind": ["bin"]}, "features": list(features),
+                     "profile": {"test": False}, "executable": executable},
                     {"reason": "build-finished", "success": True}]
         raw.write_text("\n".join(json.dumps(row) for row in messages) + "\n")
         identity = {"schema": "eva-auxiliary-build/v1", "source": {"commit": "a" * 40},
                     "cargo_sha256": hashlib.sha256(raw.read_bytes()).hexdigest(),
-                    "executable": "/builder/jsh/target/debug/jsh",
+                    "executable": executable,
                     "executable_sha256": hashlib.sha256(binary.read_bytes()).hexdigest()}
         raw.with_suffix(".identity.json").write_text(json.dumps(identity))
         output = root / "evidence"
@@ -62,6 +64,72 @@ class ShellBuildReceiptTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     NATIVE["shell_build_receipt"](raw, binary, output)
 
+    def test_jwm_requires_real_transitive_feature_closure_and_cross_runner_hashes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            raw, binary, output = self.fixture(Path(directory), target="jwm",
+                                               features=["backend-x11rb", "x11-backends"])
+            receipt = NATIVE["wm_build_receipt"](raw, binary, output)
+            self.assertEqual(receipt["target"], "jwm")
+            self.assertEqual(receipt["features"], ["backend-x11rb", "x11-backends"])
+            self.assertEqual((output / receipt["path"]).read_bytes(), raw.read_bytes())
+            self.assertEqual(receipt["executable_sha256"], NATIVE["digest"](binary))
+            binary.write_bytes(b"foreign window manager")
+            with self.assertRaisesRegex(RuntimeError, "Downloaded jwm differs"):
+                NATIVE["wm_build_receipt"](raw, binary, output)
+
+    def test_jwm_wrong_feature_set_or_nonproduction_cargo_artifact_fails(self):
+        for case in ("explicit-only", "defaults", "test", "duplicate", "failed"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
+                raw, binary, output = self.fixture(Path(directory), target="jwm",
+                                                   features=["backend-x11rb", "x11-backends"])
+                rows = [json.loads(line) for line in raw.read_text().splitlines()]
+                if case == "explicit-only":
+                    rows[0]["features"] = ["backend-x11rb"]
+                elif case == "defaults":
+                    rows[0]["features"].append("default")
+                elif case == "test":
+                    rows[0]["profile"]["test"] = True
+                elif case == "duplicate":
+                    rows.insert(1, rows[0].copy())
+                else:
+                    rows[-1]["success"] = False
+                raw.write_text("\n".join(map(json.dumps, rows)) + "\n")
+                path = raw.with_suffix(".identity.json")
+                identity = json.loads(path.read_text())
+                identity["cargo_sha256"] = NATIVE["digest"](raw)
+                path.write_text(json.dumps(identity))
+                with self.assertRaises(RuntimeError):
+                    NATIVE["wm_build_receipt"](raw, binary, output)
+
+
+class PrivateWindowManagerTests(unittest.TestCase):
+    def test_private_generated_config_disables_only_wm_eva_before_process_launch(self):
+        with tempfile.TemporaryDirectory(prefix="unit-wm-config-") as directory:
+            root = Path(directory)
+            config = root / "config/jwm/config_x11.toml"
+            config.parent.mkdir(parents=True)
+            config.write_text('[behavior]\neva_companion_enabled = true\ncompositor = true\n'
+                              '[desktop_shell]\nenabled = false\n[status_bar]\nshow_bar = false\nname = "/bin/false"\n')
+            def edit(text, section, key, value):
+                self.assertEqual((section, key, value), ("behavior", "eva_companion_enabled", "false"))
+                return text.replace("eva_companion_enabled = true", "eva_companion_enabled = false")
+            class Base:
+                def launch(self, name, argv, **kwargs):
+                    self.launched = (name, argv, config.read_text())
+                    return "unit-process"
+            session = NATIVE["private_session_type"](Base, edit)()
+            session.root = root
+            self.assertEqual(session.launch("jwm", ["unit-jwm", "--backend", "x11rb"]), "unit-process")
+            self.assertIn("eva_companion_enabled = false", session.launched[2])
+            self.assertIn("compositor = true", session.launched[2])
+            self.assertEqual(session.wm_process, "unit-process")
+            self.assertEqual(config.stat().st_mode & 0o777, 0o600)
+            config.write_text(config.read_text().replace("compositor = true", "compositor = false"))
+            with mock.patch.object(Base, "launch") as launch:
+                with self.assertRaisesRegex(RuntimeError, "without Eva or desktop helpers"):
+                    session.launch("jwm", ["unit-jwm"])
+                launch.assert_not_called()
+
 
 class ProviderCanaryTests(unittest.TestCase):
     def test_fixture_cannot_fall_back_to_inherited_desktop_or_shell_paths(self):
@@ -72,6 +140,8 @@ class ProviderCanaryTests(unittest.TestCase):
                          "DBUS_SESSION_BUS_ADDRESS": "unix:path=/foreign/bus", "DBUS_SYSTEM_BUS_ADDRESS": "foreign",
                          "AT_SPI_BUS_ADDRESS": "foreign", "JSH_REAL_HOME": "/foreign/home",
                          "JSH_EXECUTION_JOURNAL_PATH": "/foreign/journal", "JSH_AI_ENABLED": "true",
+                         "JWM_COMPANION_OBSERVER": "1", "JWM_COMPANION_SCENE": "1",
+                         "JWM_EVA_COMPANION": "1", "JWM_EVA_X11_LOSS": "1",
                          "OPENAI_API_KEY": "synthetic-not-a-key", "PATH": "/usr/bin:/bin"}
             session = SimpleNamespace(root=root, env=dict(inherited))
             def arrange(_):

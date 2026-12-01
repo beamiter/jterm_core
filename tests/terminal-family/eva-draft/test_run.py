@@ -187,6 +187,37 @@ class Gate(unittest.TestCase):
         for clock, event in enumerate(events, 1):
             event["monotonic_ns"] = clock
         record["execution"] = self.execution(folder / "native-driver.log", "\n".join(map(json.dumps, events)) + "\n")
+        if self.inputs.get("auxiliary"):
+            auxiliary = self.inputs["auxiliary"]
+            record.update(auxiliary_sources=copy.deepcopy(auxiliary), auxiliary_sources_after=copy.deepcopy(auxiliary))
+            for name, option, features in (("jsh", "shell", []), ("jwm", "wm", ["backend-x11rb", "x11-backends"])):
+                if name not in auxiliary:
+                    continue
+                binary_hash = hashlib.sha256(name.encode()).hexdigest()
+                executable = f"/original-builder/{name}/target/debug/{name}"
+                record["binary_sha256"][name] = binary_hash
+                cargo = [{"reason": "compiler-artifact", "package_id": name,
+                          "target": {"name": name, "kind": ["bin"]}, "features": features,
+                          "profile": {"test": False}, "executable": executable},
+                         {"reason": "build-finished", "success": True}]
+                raw = self.store(folder / f"{option}-build.jsonl", "\n".join(map(json.dumps, cargo)) + "\n")
+                identity = self.store(folder / f"{option}-identity.json", {
+                    "schema": "eva-auxiliary-build/v1", "source": auxiliary[name],
+                    "executable": executable, "executable_sha256": binary_hash, "cargo_sha256": raw["sha256"]})
+                record[option + "_build_receipt"] = {**raw, "source": auxiliary[name], "target": name,
+                    "features": features, "package_id": name, "executable_sha256": binary_hash,
+                    "identity_artifact": identity}
+            if "jwm" in auxiliary:
+                record["wm_environment"] = {"backend": "x11rb", "compositor": "glx", "frame_sync": True,
+                    "scope": "private Xvfb", "process": {"pid": 120, "start_ticks": 5,
+                                                         "exe_sha256": record["binary_sha256"]["jwm"]},
+                    "environment": {"JWM_COMPOSITOR": "1", "JWM_COMPOSITOR_API": "glx",
+                                    "JWM_X11_FRAME_SYNC": "1", "LIBGL_ALWAYS_SOFTWARE": "1"},
+                    "configuration": self.store(folder / "wm-config.toml", '[behavior]\ncompositor = true\n'
+                        'eva_companion_enabled = false\n[desktop_shell]\nenabled = false\n'
+                        '[status_bar]\nshow_bar = false\nname = "/bin/false"\n'),
+                    "supported": self.store(folder / "wm-supported.txt",
+                        '_NET_SUPPORTED(ATOM) = _NET_WM_FRAME_DRAWN, _NET_WM_FRAME_TIMINGS\n')}
         path = folder / f"{app}-native.json"
         gate.write(path, record)
         return path
@@ -390,6 +421,48 @@ Path(args.report).write_text(json.dumps(receipt))
                                             capture_output=True, text=True,
                                             env=os.environ | {key: "wrong" for key in expected})
                     self.assertEqual(json.loads(result.stdout), expected)
+
+    def test_ember_targets_the_binary_and_zero_library_tests_cannot_pass(self):
+        for recovery in (False, True):
+            with self.subTest(recovery=recovery):
+                command, minimum = gate.adapter_commands("ember", recovery)
+                self.assertEqual(command[command.index("--bin") + 1], "ember")
+                self.assertNotIn("--lib", command)
+                self.assertEqual(minimum, 2 if recovery else 1)
+                path = self.root / "empty-library.log"
+                path.write_text("running 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; "
+                                "0 measured; 0 filtered out; finished in 0.00s\n")
+                with self.assertRaises(ValueError):
+                    gate.adapter_result(path, "ember", recovery)
+
+    def test_frozen_private_jwm_and_shell_require_original_artifacts(self):
+        self.inputs["auxiliary"] = {name: copy.deepcopy(self.inputs["repositories"]["jcompanion"])
+                                    for name in ("jsh", "jwm")}
+        gate.write(self.inputs_path, self.inputs)
+        self.assertEqual(set(gate.load_inputs(self.inputs_path)["auxiliary"]), {"jsh", "jwm"})
+        path = self.make_native("aether")
+        record = gate.read_json(path)
+        gate.validate_native_report(path, record, "aether", self.inputs, self.inputs_path)
+        for case in ("missing-receipt", "foreign-source", "foreign-binary", "no-frame-sync", "wm-eva", "missing-hint"):
+            with self.subTest(case=case):
+                changed = copy.deepcopy(record)
+                if case == "missing-receipt":
+                    changed.pop("wm_build_receipt")
+                elif case == "foreign-source":
+                    changed["auxiliary_sources_after"]["jwm"]["commit"] = "f" * 40
+                elif case == "foreign-binary":
+                    changed["binary_sha256"]["jwm"] = "f" * 64
+                elif case == "no-frame-sync":
+                    changed["wm_environment"]["environment"]["JWM_X11_FRAME_SYNC"] = "0"
+                elif case == "wm-eva":
+                    original = path.parent / record["wm_environment"]["configuration"]["path"]
+                    changed["wm_environment"]["configuration"] = self.store(path.parent / "bad-wm-config.toml",
+                        original.read_text().replace("eva_companion_enabled = false", "eva_companion_enabled = true"))
+                else:
+                    changed["wm_environment"]["supported"] = self.store(path.parent / "bad-wm-supported.txt",
+                        "_NET_SUPPORTED(ATOM) = _NET_WM_FRAME_DRAWN\n")
+                with self.assertRaises(ValueError):
+                    gate.validate_native_report(path, changed, "aether", self.inputs, self.inputs_path)
 
     def test_separate_native_stderr_preserves_named_result_and_is_required_evidence(self):
         path = self.make_adapter("forge")

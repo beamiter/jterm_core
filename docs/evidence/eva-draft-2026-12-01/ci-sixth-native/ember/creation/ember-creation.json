@@ -1,0 +1,28 @@
+{
+  "schema": "jterm-family-eva-draft/v1",
+  "kind": "native_creation_app",
+  "app": "ember",
+  "passed": false,
+  "complete_three_cuts": true,
+  "inputs_sha256": "928d68e974c1b874dcc038c8c2a5584aa459412976cb469ab8d0b7f75411e077",
+  "cases": [
+    {
+      "case": "before_forward",
+      "passed": false,
+      "path": "before_forward/ember-creation-case.json",
+      "sha256": "db3ff9ca9ac0832dd660c77d4539dfdc874350a5f0879f6357fc7476ebe0bec2"
+    },
+    {
+      "case": "after_success_reply",
+      "passed": false,
+      "path": "after_success_reply/ember-creation-case.json",
+      "sha256": "a64c80f29ccf744bba7362963119ed5737e9d8911f8f8f2086842307ce9f565e"
+    },
+    {
+      "case": "after_created",
+      "passed": false,
+      "path": "after_created/ember-creation-case.json",
+      "sha256": "aa8826241325726864541e25ae60f6c87c5e9f1c88f69e74960dff498da43be8"
+    }
+  ]
+}

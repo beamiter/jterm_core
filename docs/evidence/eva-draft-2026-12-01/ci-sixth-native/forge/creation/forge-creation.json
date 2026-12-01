@@ -1,0 +1,28 @@
+{
+  "schema": "jterm-family-eva-draft/v1",
+  "kind": "native_creation_app",
+  "app": "forge",
+  "passed": false,
+  "complete_three_cuts": true,
+  "inputs_sha256": "928d68e974c1b874dcc038c8c2a5584aa459412976cb469ab8d0b7f75411e077",
+  "cases": [
+    {
+      "case": "before_forward",
+      "passed": false,
+      "path": "before_forward/forge-creation-case.json",
+      "sha256": "3150f858670257b4711710ec7559552df74c6323aa69a4e6c61fb84d329c72fe"
+    },
+    {
+      "case": "after_success_reply",
+      "passed": false,
+      "path": "after_success_reply/forge-creation-case.json",
+      "sha256": "906ec3250ef09211849a5c5037a48b054b2ca78b226c33bbcb8b5bf1be50e86f"
+    },
+    {
+      "case": "after_created",
+      "passed": false,
+      "path": "after_created/forge-creation-case.json",
+      "sha256": "871ae0420b64abcfe369d8ae244c36c28e6f9e69f5e6d923150813ae602989d7"
+    }
+  ]
+}

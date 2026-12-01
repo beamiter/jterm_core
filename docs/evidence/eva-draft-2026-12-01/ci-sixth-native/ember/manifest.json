@@ -1,0 +1,303 @@
+{
+  "schema": "eva-draft-ci-archive/v1",
+  "app": "ember",
+  "run_id": 46620826189,
+  "job_id": 142555336974,
+  "artifact_id": 15473958020,
+  "artifact_url": "https://github.com/beamiter/jterm_core/actions/runs/46620826189/artifacts/15473958020",
+  "artifact_sha256": "45568fb94f299ef29e481862bb826293694d6ba02c8ab3de24248594815de648",
+  "job_log_sha256": "2e2c05650f5797a39592c2d45b7d83abfe6ddc1ff28f204e69431f700b518565",
+  "gate_commit": "3a5a73264bae00ae6152190aa2fa55af3132f5c1",
+  "frozen_inputs": {
+    "repository_path": "tests/terminal-family/eva-draft/inputs.json",
+    "commit": "3a5a73264bae00ae6152190aa2fa55af3132f5c1",
+    "sha256": "928d68e974c1b874dcc038c8c2a5584aa459412976cb469ab8d0b7f75411e077"
+  },
+  "historical_driver_sha256": {
+    "tests/terminal-family/eva-draft/run.py": "65455435448f3709e8456974176e3ea4a816fc389c946cd4d81a93d4d9c98a67",
+    "tests/terminal-family/eva-draft/native.py": "7c79ae5e10962d3fa668fb9b9aa2737cde1cdeaccc9cc36e9a3377cd5f85fd6d",
+    "tests/terminal-family/eva-draft/creation/gtk_ui.py": "27695db3e5f59f0f9a8675dba592f6a28fc105bc66ebf7c78b472dff159f1ae2",
+    "tests/terminal-family/eva-draft/creation/relay.py": "ad2ed5e099e8ee6f345027397689fe71c8614e95dc3078c2203a306581222a6b",
+    "tests/terminal-family/eva-draft/creation/run.py": "fca90f5ef27d28ae562ad5db81bd30672760b453b735d118f6ad6353c50a3f39",
+    "tests/terminal-family/eva-draft/creation/rust_ui.py": "bea27d06a11e6ce8f1ed17354df77bed92ffe1444bb7b1171095d09963b041e0",
+    "tests/terminal-family/eva-draft/creation/validate_creation.py": "15d51c7d529fd225a6aff18154ae0245b28b8380c2ace8ae3a18ad2d2c4e079f"
+  },
+  "source_commits": {
+    "ember": "6be4a1d060a9c6be0697ea3c4048930b69635458",
+    "jcompanion": "9131737eb6af9d4e1b291125701cbf9eaf20d816",
+    "jterm_core": "28c4a20872ee23209e8e759818c0cdd932f0caeb",
+    "jsh": "d9e18fe636d2041fc23dabd7e3d6aa1159cad2e9"
+  },
+  "job_conclusion": "failure",
+  "full_creation_acceptance_passed": false,
+  "results": {
+    "adapter": {
+      "default": {
+        "passed": false,
+        "exit_code": 0,
+        "logical_tests": 0,
+        "test_executions": 0,
+        "error": "expected at least 1 executed tests with no ignored/failed cases; got [('ok', '0', '0', '0')]"
+      },
+      "recovery": {
+        "passed": false,
+        "exit_code": 0,
+        "logical_tests": 0,
+        "test_executions": 0,
+        "error": "expected at least 2 executed tests with no ignored/failed cases; got [('ok', '0', '0', '0')]"
+      }
+    },
+    "seeded_native": {
+      "passed": true,
+      "historical_strict_gate_replayed": true,
+      "scope": "Seeded durable draft native GUI crash; no real Eva creation UI transaction evidence.",
+      "provider_counts": {
+        "before": {
+          "coordinator_requests": 0,
+          "task_provider_starts": 0
+        },
+        "after": {
+          "coordinator_requests": 0,
+          "task_provider_starts": 0
+        }
+      },
+      "catalog_count": 1
+    },
+    "creation": {
+      "before_forward": {
+        "passed": false,
+        "report": "creation/before_forward/ember-creation-case.json",
+        "error": "TimeoutExpired: Command '['/usr/bin/xclip', '-selection', 'clipboard', '-in']' timed out after 5 seconds",
+        "reached_save": false,
+        "workspace_save_received": 0,
+        "created_receipts": 0,
+        "real_failed_shell_command": true,
+        "fresh_failed_fact": true,
+        "eva_connections": 1,
+        "provider_counts": {
+          "initial": {
+            "coordinator_requests": 0,
+            "task_provider_starts": 0
+          },
+          "final": {
+            "coordinator_requests": 0,
+            "task_provider_starts": 0
+          }
+        },
+        "scope_reached": "real failed shell command, fresh fact, Eva connection and typed UI question; stopped at clipboard sentinel before proposal/Save"
+      },
+      "after_success_reply": {
+        "passed": false,
+        "report": "creation/after_success_reply/ember-creation-case.json",
+        "error": "TimeoutExpired: Command '['/usr/bin/xclip', '-selection', 'clipboard', '-in']' timed out after 5 seconds",
+        "reached_save": false,
+        "workspace_save_received": 0,
+        "created_receipts": 0,
+        "real_failed_shell_command": true,
+        "fresh_failed_fact": true,
+        "eva_connections": 1,
+        "provider_counts": {
+          "initial": {
+            "coordinator_requests": 0,
+            "task_provider_starts": 0
+          },
+          "final": {
+            "coordinator_requests": 0,
+            "task_provider_starts": 0
+          }
+        },
+        "scope_reached": "real failed shell command, fresh fact, Eva connection and typed UI question; stopped at clipboard sentinel before proposal/Save"
+      },
+      "after_created": {
+        "passed": false,
+        "report": "creation/after_created/ember-creation-case.json",
+        "error": "TimeoutExpired: Command '['/usr/bin/xclip', '-selection', 'clipboard', '-in']' timed out after 5 seconds",
+        "reached_save": false,
+        "workspace_save_received": 0,
+        "created_receipts": 0,
+        "real_failed_shell_command": true,
+        "fresh_failed_fact": true,
+        "eva_connections": 1,
+        "provider_counts": {
+          "initial": {
+            "coordinator_requests": 0,
+            "task_provider_starts": 0
+          },
+          "final": {
+            "coordinator_requests": 0,
+            "task_provider_starts": 0
+          }
+        },
+        "scope_reached": "real failed shell command, fresh fact, Eva connection and typed UI question; stopped at clipboard sentinel before proposal/Save"
+      }
+    }
+  },
+  "archive_notes": [
+    "All copied source files are byte-equal to the downloaded originals; selected members are also byte-equal to artifact.zip members.",
+    "The archive retains complete original screenshots, traces, service logs and build receipts. Extract artifact.zip to a new directory before validating the complete reports.",
+    "Raw creation report scope describes its intended scenario. In all three actual executions no proposal, Save or Created was observed; the clipboard writer timed out first.",
+    "manifest.json is a generated index; download-manifest.json preserves the prior local download/replay manifest verbatim.",
+    "Cargo metadata text duplicates are retained only as the exact artifact.zip members listed in retained_in_zip; original adapter reports are unchanged and resolve their metadata paths after full ZIP extraction."
+  ],
+  "zip_crc_verified": true,
+  "zip_member_count": 132,
+  "files": [
+    {
+      "path": "artifact.zip",
+      "sha256": "45568fb94f299ef29e481862bb826293694d6ba02c8ab3de24248594815de648",
+      "bytes": 3029021,
+      "origin": {
+        "kind": "github_actions_artifact",
+        "artifact_id": 15473958020,
+        "url": "https://github.com/beamiter/jterm_core/actions/runs/46620826189/artifacts/15473958020"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "job.log",
+      "sha256": "2e2c05650f5797a39592c2d45b7d83abfe6ddc1ff28f204e69431f700b518565",
+      "bytes": 273608,
+      "origin": {
+        "kind": "github_job_log_decoded_utf8",
+        "job_id": 142555336974,
+        "url": "https://github.com/beamiter/jterm_core/actions/runs/46620826189/job/142555336974"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "download-manifest.json",
+      "sha256": "6a2a6600959217de14d31e2bac357c903d323165e92980f7eaa7b098195f5832",
+      "bytes": 747,
+      "origin": {
+        "kind": "local_download_and_replay_manifest"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "adapter/ember-adapter.json",
+      "sha256": "88ac366ca1fc0339a3f402807e744578ad1d192a044e6009ccb13e85a230b40f",
+      "bytes": 3927,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "adapter/ember-adapter.json"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "adapter/ember-default-stderr.log",
+      "sha256": "81aec6d1284688ef1cb5212e6c5b979d0d1915422d4d76a2a1c0b0e47936ed8a",
+      "bytes": 17349,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "adapter/ember-default-stderr.log"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "adapter/ember-default.log",
+      "sha256": "1a05c33756b30d5bd34d2dbcf18c437b4170f5dc732ca406bf7b7e6345cf6ea3",
+      "bytes": 373,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "adapter/ember-default.log"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "adapter/ember-recovery-stderr.log",
+      "sha256": "6dca72a45509dfa08cda29c13c800677c09dfb25a6e53beb2c8b37eb846614a3",
+      "bytes": 4886,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "adapter/ember-recovery-stderr.log"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "adapter/ember-recovery.log",
+      "sha256": "d63535d568b8581596a21c0d7546dc65f16173a92d0b235335ece7fc5fa6ff89",
+      "bytes": 322,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "adapter/ember-recovery.log"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "native/ember-native.json",
+      "sha256": "b3ab14ce295e4b34e4430783e808f0524a5e5e2bba40888bafcc95ea281801a5",
+      "bytes": 17377,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "native/ember-native.json"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "creation/ember-creation.json",
+      "sha256": "5168b66c975b223d0673f9d66b4822e756740c5118d6827c935930a03d152ee9",
+      "bytes": 881,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "creation/ember-creation.json"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "creation/before_forward/ember-creation-case.json",
+      "sha256": "db3ff9ca9ac0832dd660c77d4539dfdc874350a5f0879f6357fc7476ebe0bec2",
+      "bytes": 17395,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "creation/before_forward/ember-creation-case.json"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "creation/after_success_reply/ember-creation-case.json",
+      "sha256": "a64c80f29ccf744bba7362963119ed5737e9d8911f8f8f2086842307ce9f565e",
+      "bytes": 17400,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "creation/after_success_reply/ember-creation-case.json"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "creation/after_created/ember-creation-case.json",
+      "sha256": "aa8826241325726864541e25ae60f6c87c5e9f1c88f69e74960dff498da43be8",
+      "bytes": 17403,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "creation/after_created/ember-creation-case.json"
+      },
+      "byte_equal_verified": true
+    }
+  ],
+  "retained_in_zip": [
+    {
+      "archive": "artifact.zip",
+      "member": "adapter/ember-default-metadata.json",
+      "sha256": "069d5f63b5a5544302cb813cae51fc51958ab56d84ec2c3d201f492783a44435",
+      "bytes": 2725030,
+      "original_copy_byte_equal_verified": true
+    },
+    {
+      "archive": "artifact.zip",
+      "member": "adapter/ember-recovery-metadata.json",
+      "sha256": "82dde30f2f7682a7888955f6a422d70e80744b3ce488c82948fbd390b17ff288",
+      "bytes": 2725072,
+      "original_copy_byte_equal_verified": true
+    }
+  ]
+}

@@ -1,0 +1,126 @@
+warning: `package.homepage` is redundant with `package.repository`
+  --> vendor/atspi-proxies/Cargo.toml:30:12
+   |
+30 | homepage = "https://github.com/odilia-app/atspi"
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+44 | repository = "https://github.com/odilia-app/atspi"
+   |              -------------------------------------
+   |
+   = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `atspi-proxies` (manifest) generated 1 warning
+warning: use of deprecated constant `core::f32::MAX`: replaced by the `MAX` associated constant on `f32`
+   --> vendor/fontdue/src/layout.rs:350:66
+    |
+350 |         self.max_width = settings.max_width.unwrap_or(core::f32::MAX);
+    |                                                                  ^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated constant `core::f32::MAX`: replaced by the `MAX` associated constant on `f32`
+   --> vendor/fontdue/src/layout.rs:351:68
+    |
+351 |         self.max_height = settings.max_height.unwrap_or(core::f32::MAX);
+    |                                                                    ^^^
+
+warning: use of deprecated constant `core::f32::MAX`: replaced by the `MAX` associated constant on `f32`
+   --> vendor/fontdue/src/math.rs:279:24
+    |
+279 |             core::f32::MAX
+    |                        ^^^
+
+warning: use of deprecated constant `core::f32::MAX`: replaced by the `MAX` associated constant on `f32`
+   --> vendor/fontdue/src/math.rs:418:34
+    |
+418 |                 xmin: core::f32::MAX,
+    |                                  ^^^
+
+warning: use of deprecated constant `core::f32::MIN`: replaced by the `MIN` associated constant on `f32`
+   --> vendor/fontdue/src/math.rs:419:34
+    |
+419 |                 xmax: core::f32::MIN,
+    |                                  ^^^
+
+warning: use of deprecated constant `core::f32::MAX`: replaced by the `MAX` associated constant on `f32`
+   --> vendor/fontdue/src/math.rs:420:34
+    |
+420 |                 ymin: core::f32::MAX,
+    |                                  ^^^
+
+warning: use of deprecated constant `core::f32::MIN`: replaced by the `MIN` associated constant on `f32`
+   --> vendor/fontdue/src/math.rs:421:34
+    |
+421 |                 ymax: core::f32::MIN,
+    |                                  ^^^
+
+warning: `fontdue` (lib) generated 7 warnings
+   Compiling ember v0.4.0 (/home/runner/work/jterm_core/jterm_core/family/ember)
+warning: unused import: `unicode_normalization::UnicodeNormalization`
+ --> src/terminal/composition_oracles.rs:4:5
+  |
+4 | use unicode_normalization::UnicodeNormalization;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+     --> src/ui.rs:14504:14
+      |
+14504 |         let (mut renderer, _, _) = fixture(false);
+      |              ----^^^^^^^^
+      |              |
+      |              help: remove this `mut`
+      |
+      = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `escape_key` is never read
+   --> src/local_preview_panel.rs:139:5
+    |
+134 | pub struct LocalPreviewPanel {
+    |            ----------------- field in this struct
+...
+139 |     escape_key: CancelKeyLease,
+    |     ^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: methods `open_remote_tree_file`, `set_escape_owner`, and `route_escape` are never used
+   --> src/local_preview_panel.rs:186:19
+    |
+159 | impl LocalPreviewPanel {
+    | ---------------------- methods in this implementation
+...
+186 |     pub(crate) fn open_remote_tree_file(
+    |                   ^^^^^^^^^^^^^^^^^^^^^
+...
+289 |     pub(crate) fn set_escape_owner(&mut self, owns_escape: bool) {
+    |                   ^^^^^^^^^^^^^^^^
+...
+293 |     pub(crate) fn route_escape(
+    |                   ^^^^^^^^^^^^
+
+warning: methods `change_view` and `scroll_after_input` are never used
+   --> src/session.rs:352:19
+    |
+284 | impl Session {
+    | ------------ methods in this implementation
+...
+352 |     pub(crate) fn change_view(
+    |                   ^^^^^^^^^^^
+...
+382 |     pub(crate) fn scroll_after_input(&mut self) {
+    |                   ^^^^^^^^^^^^^^^^^^
+
+warning: method `contains` is never used
+   --> src/ui.rs:696:12
+    |
+691 | impl HeldKittyKeys {
+    | ------------------ method in this implementation
+...
+696 |     pub fn contains(&self, physical: winit::keyboard::PhysicalKey) -> bool {
+    |            ^^^^^^^^
+
+warning: `ember` (lib test) generated 6 warnings (run `cargo fix --lib -p ember --tests` to apply 2 suggestions)
+    Finished `test` profile [unoptimized] target(s) in 17.50s
+     Running unittests src/lib.rs (target/debug/build/ember/8d3758b2ffb4e3ac/out/ember-8d3758b2ffb4e3ac)

@@ -1,0 +1,319 @@
+{
+  "schema": "eva-draft-ci-archive/v1",
+  "app": "forge",
+  "run_id": 46620826189,
+  "job_id": 142555336580,
+  "artifact_id": 15473713494,
+  "artifact_url": "https://github.com/beamiter/jterm_core/actions/runs/46620826189/artifacts/15473713494",
+  "artifact_sha256": "cd8e9e8e1aee6d40d9ae0e96a311929ae7bdb97499cb42ac8151c3f2f5fd2e29",
+  "job_log_sha256": "dcd7caf80bc74c3f30c4808abc38d5f78121a02254665532ba136b95ff509949",
+  "gate_commit": "3a5a73264bae00ae6152190aa2fa55af3132f5c1",
+  "frozen_inputs": {
+    "repository_path": "tests/terminal-family/eva-draft/inputs.json",
+    "commit": "3a5a73264bae00ae6152190aa2fa55af3132f5c1",
+    "sha256": "928d68e974c1b874dcc038c8c2a5584aa459412976cb469ab8d0b7f75411e077"
+  },
+  "historical_driver_sha256": {
+    "tests/terminal-family/eva-draft/run.py": "65455435448f3709e8456974176e3ea4a816fc389c946cd4d81a93d4d9c98a67",
+    "tests/terminal-family/eva-draft/native.py": "7c79ae5e10962d3fa668fb9b9aa2737cde1cdeaccc9cc36e9a3377cd5f85fd6d",
+    "tests/terminal-family/eva-draft/creation/run.py": "fca90f5ef27d28ae562ad5db81bd30672760b453b735d118f6ad6353c50a3f39",
+    "tests/terminal-family/eva-draft/creation/relay.py": "ad2ed5e099e8ee6f345027397689fe71c8614e95dc3078c2203a306581222a6b",
+    "tests/terminal-family/eva-draft/creation/validate_creation.py": "15d51c7d529fd225a6aff18154ae0245b28b8380c2ace8ae3a18ad2d2c4e079f",
+    "tests/terminal-family/eva-draft/creation/gtk_ui.py": "27695db3e5f59f0f9a8675dba592f6a28fc105bc66ebf7c78b472dff159f1ae2",
+    "tests/terminal-family/eva-draft/creation/rust_ui.py": "bea27d06a11e6ce8f1ed17354df77bed92ffe1444bb7b1171095d09963b041e0",
+    "tests/terminal-family/eva-draft/creation/aether_ui.py": "e333e2c119c9b6cc4d600f5f118b67dd8664d64823631ffea9545b8ec6163f2e"
+  },
+  "source_commits": {
+    "forge": "857966c5d30398794657fc9b28047551bafd51de",
+    "jcompanion": "9131737eb6af9d4e1b291125701cbf9eaf20d816",
+    "jterm_core": "28c4a20872ee23209e8e759818c0cdd932f0caeb",
+    "jsh": "d9e18fe636d2041fc23dabd7e3d6aa1159cad2e9"
+  },
+  "job_conclusion": "failure",
+  "full_creation_acceptance_passed": false,
+  "results": {
+    "adapter": {
+      "default": {
+        "passed": true,
+        "exit_code": null,
+        "logical_tests": 1,
+        "test_executions": 1,
+        "error": null
+      },
+      "recovery": {
+        "passed": true,
+        "exit_code": null,
+        "logical_tests": 1,
+        "test_executions": 1,
+        "error": null
+      }
+    },
+    "seeded_native": {
+      "passed": false,
+      "historical_strict_gate_replayed": false,
+      "error": "RuntimeError: Timed out waiting for explicit Start Claude on the selected draft",
+      "provider_counts": {
+        "before": {
+          "coordinator_requests": 0,
+          "task_provider_starts": 0
+        },
+        "after": {
+          "coordinator_requests": 0,
+          "task_provider_starts": 0
+        }
+      },
+      "scope": "Seeded durable draft native GUI crash; no real Eva creation UI transaction evidence."
+    },
+    "creation": {
+      "before_forward": {
+        "passed": false,
+        "report": "creation/before_forward/forge-creation-case.json",
+        "error": "TimeoutError: Timed out waiting for owned GTK control terminal",
+        "reached_save": false,
+        "workspace_save_received": 0,
+        "created_receipts": 0,
+        "relay_events": {
+          "relay_started": 1,
+          "connected": 25,
+          "eva_backend_connected": 1,
+          "disconnected": 25,
+          "gui_bound": 1,
+          "relay_closed": 1
+        },
+        "provider_counts": {
+          "initial": {
+            "coordinator_requests": 0,
+            "task_provider_starts": 0
+          },
+          "final": {
+            "coordinator_requests": 0,
+            "task_provider_starts": 0
+          }
+        },
+        "real_failed_shell_command": false,
+        "fresh_failed_fact": false,
+        "scope_reached": "GUI bound; terminal locator failed before source command was typed"
+      },
+      "after_success_reply": {
+        "passed": false,
+        "report": "creation/after_success_reply/forge-creation-case.json",
+        "error": "TimeoutError: Timed out waiting for owned GTK control terminal",
+        "reached_save": false,
+        "workspace_save_received": 0,
+        "created_receipts": 0,
+        "relay_events": {
+          "relay_started": 1,
+          "connected": 25,
+          "eva_backend_connected": 1,
+          "disconnected": 25,
+          "gui_bound": 1,
+          "relay_closed": 1
+        },
+        "provider_counts": {
+          "initial": {
+            "coordinator_requests": 0,
+            "task_provider_starts": 0
+          },
+          "final": {
+            "coordinator_requests": 0,
+            "task_provider_starts": 0
+          }
+        },
+        "real_failed_shell_command": false,
+        "fresh_failed_fact": false,
+        "scope_reached": "GUI bound; terminal locator failed before source command was typed"
+      },
+      "after_created": {
+        "passed": false,
+        "report": "creation/after_created/forge-creation-case.json",
+        "error": "TimeoutError: Timed out waiting for owned GTK control terminal",
+        "reached_save": false,
+        "workspace_save_received": 0,
+        "created_receipts": 0,
+        "relay_events": {
+          "relay_started": 1,
+          "connected": 25,
+          "eva_backend_connected": 1,
+          "disconnected": 25,
+          "gui_bound": 1,
+          "relay_closed": 1
+        },
+        "provider_counts": {
+          "initial": {
+            "coordinator_requests": 0,
+            "task_provider_starts": 0
+          },
+          "final": {
+            "coordinator_requests": 0,
+            "task_provider_starts": 0
+          }
+        },
+        "real_failed_shell_command": false,
+        "fresh_failed_fact": false,
+        "scope_reached": "GUI bound; terminal locator failed before source command was typed"
+      }
+    }
+  },
+  "archive_notes": [
+    "Selected files are byte-equal to original ZIP members. Full screenshots, traces, metadata and build receipts remain in the verified original ZIP. Extract it before full historical validation.",
+    "Creation scope in each raw report is intended scope; all three executions stopped before Save.",
+    "Adapter reports were independently replayed through the exact historical strict gate; Aether seeded native was also independently replayed. GTK seeded native failures are retained."
+  ],
+  "zip_crc_verified": true,
+  "zip_member_count": 96,
+  "files": [
+    {
+      "path": "artifact.zip",
+      "sha256": "cd8e9e8e1aee6d40d9ae0e96a311929ae7bdb97499cb42ac8151c3f2f5fd2e29",
+      "bytes": 613814,
+      "origin": {
+        "kind": "github_actions_artifact",
+        "artifact_id": 15473713494
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "job.log",
+      "sha256": "dcd7caf80bc74c3f30c4808abc38d5f78121a02254665532ba136b95ff509949",
+      "bytes": 260904,
+      "origin": {
+        "kind": "github_job_log_decoded_utf8",
+        "job_id": 142555336580
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "download-manifest.json",
+      "sha256": "5017330fcc50045382e93060eb9eee2acf82f9be6be868b6b6e15d811da7d43a",
+      "bytes": 17744,
+      "origin": {
+        "kind": "local_download_manifest"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "adapter/forge-adapter.json",
+      "sha256": "8937410e62529c487abc65c00babfd1efa3a3f2d6ae73a8c7246d029bd6ad3c8",
+      "bytes": 3893,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "adapter/forge-adapter.json"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "adapter/forge-default-stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "adapter/forge-default-stderr.log"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "adapter/forge-default.log",
+      "sha256": "ff759f0a0a1460d3773fdfc3012a6bfd765d40e3ae7cc99facbee90cd8f833c6",
+      "bytes": 9255,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "adapter/forge-default.log"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "adapter/forge-recovery-stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "adapter/forge-recovery-stderr.log"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "adapter/forge-recovery.log",
+      "sha256": "795182186b0abe4fba5df67f408bb8ceae6cfeeca5d54575b025fed0b9a43375",
+      "bytes": 1640,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "adapter/forge-recovery.log"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "creation/after_created/forge-creation-case.json",
+      "sha256": "871ae0420b64abcfe369d8ae244c36c28e6f9e69f5e6d923150813ae602989d7",
+      "bytes": 12118,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "creation/after_created/forge-creation-case.json"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "creation/after_success_reply/forge-creation-case.json",
+      "sha256": "906ec3250ef09211849a5c5037a48b054b2ca78b226c33bbcb8b5bf1be50e86f",
+      "bytes": 12115,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "creation/after_success_reply/forge-creation-case.json"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "creation/before_forward/forge-creation-case.json",
+      "sha256": "3150f858670257b4711710ec7559552df74c6323aa69a4e6c61fb84d329c72fe",
+      "bytes": 12110,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "creation/before_forward/forge-creation-case.json"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "creation/forge-creation.json",
+      "sha256": "2bc043dc577e6abedd92b6ccd04bd6e8a0a637cb7351de7c9f128d738ad22e18",
+      "bytes": 881,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "creation/forge-creation.json"
+      },
+      "byte_equal_verified": true
+    },
+    {
+      "path": "native/forge-native.json",
+      "sha256": "a1a89d18a698f30b600280d1d81ece207fb3745b18a6c8da216ec91f2033b963",
+      "bytes": 10054,
+      "origin": {
+        "kind": "zip_member",
+        "archive": "artifact.zip",
+        "member": "native/forge-native.json"
+      },
+      "byte_equal_verified": true
+    }
+  ],
+  "retained_in_zip": [
+    {
+      "member": "adapter/forge-default-metadata.json",
+      "archive": "artifact.zip",
+      "sha256": "f3721dbfb9c2530c2d92afef4c91f06b158d11e5229a6236ee13946ecc8ed417",
+      "bytes": 1370302
+    },
+    {
+      "member": "adapter/forge-recovery-metadata.json",
+      "archive": "artifact.zip",
+      "sha256": "8b0902450a082fb488aba7a6f84cf3476f89a0e26648f909157ee262389aebd9",
+      "bytes": 1370336
+    }
+  ]
+}

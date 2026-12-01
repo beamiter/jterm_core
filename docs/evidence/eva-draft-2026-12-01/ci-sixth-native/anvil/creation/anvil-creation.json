@@ -1,0 +1,28 @@
+{
+  "schema": "jterm-family-eva-draft/v1",
+  "kind": "native_creation_app",
+  "app": "anvil",
+  "passed": false,
+  "complete_three_cuts": true,
+  "inputs_sha256": "928d68e974c1b874dcc038c8c2a5584aa459412976cb469ab8d0b7f75411e077",
+  "cases": [
+    {
+      "case": "before_forward",
+      "passed": false,
+      "path": "before_forward/anvil-creation-case.json",
+      "sha256": "de4529b43ef59661d90a57cf0731f577c0f08ed183960d9654773c99e774b511"
+    },
+    {
+      "case": "after_success_reply",
+      "passed": false,
+      "path": "after_success_reply/anvil-creation-case.json",
+      "sha256": "d6cbfa8ddabaa05d76457246e2fe202507bfaf120af02ea4b93f746dee5a3cf2"
+    },
+    {
+      "case": "after_created",
+      "passed": false,
+      "path": "after_created/anvil-creation-case.json",
+      "sha256": "25db3b9077e81778f2c9cc1ccc2483f50e119314e8db7e838f1900325e15792a"
+    }
+  ]
+}

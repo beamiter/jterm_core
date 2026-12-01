@@ -1,0 +1,1514 @@
+﻿2026-12-01T09:58:25.7822313Z Current runner version: '2.338.2'
+2026-12-01T09:58:25.7839337Z ##[group]Runner Image Provisioner
+2026-12-01T09:58:25.7840079Z Hosted Compute Agent
+2026-12-01T09:58:25.7840549Z Version: 20261111.635
+2026-12-01T09:58:25.7841067Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-01T09:58:25.7841622Z Build Date: 2026-11-11T01:49:01Z
+2026-12-01T09:58:25.7842163Z Worker ID: {6769caa3-495b-487a-bddf-73850a64564f}
+2026-12-01T09:58:25.7842714Z Region: us-west-2
+2026-12-01T09:58:25.7843115Z Cloud: AWS
+2026-12-01T09:58:25.7843502Z ##[endgroup]
+2026-12-01T09:58:25.7844480Z ##[group]Operating System
+2026-12-01T09:58:25.7844932Z Ubuntu
+2026-12-01T09:58:25.7845315Z 24.04.5
+2026-12-01T09:58:25.7845669Z LTS
+2026-12-01T09:58:25.7846314Z ##[endgroup]
+2026-12-01T09:58:25.7846718Z ##[group]Runner Image
+2026-12-01T09:58:25.7847193Z Image: ubuntu-24.04
+2026-12-01T09:58:25.7847608Z Version: 20261122.23.1
+2026-12-01T09:58:25.7848601Z Included Software: https://github.com/actions/runner-images/blob/ubuntu24/20261122.23/images/ubuntu/Ubuntu2404-Readme.md
+2026-12-01T09:58:25.7849822Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24%2F20261122.23
+2026-12-01T09:58:25.7850578Z ##[endgroup]
+2026-12-01T09:58:25.7851440Z ##[group]GITHUB_TOKEN Permissions
+2026-12-01T09:58:25.7853143Z Contents: read
+2026-12-01T09:58:25.7853558Z Metadata: read
+2026-12-01T09:58:25.7853946Z ##[endgroup]
+2026-12-01T09:58:25.7855455Z Secret source: Actions
+2026-12-01T09:58:25.7856387Z Cache mode: write
+2026-12-01T09:58:25.7857045Z Prepare workflow directory
+2026-12-01T09:58:25.8119692Z Prepare all required actions
+2026-12-01T09:58:25.8169820Z Getting action download info
+2026-12-01T09:58:26.2930318Z Download action repository 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+2026-12-01T09:58:27.5722557Z Download action repository 'dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c' (SHA:4360b52568e2003a75bf9bc1d59f33a8e3fc893c)
+2026-12-01T09:58:27.7917121Z Download action repository 'actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+2026-12-01T09:58:28.2039517Z Complete job name: services
+2026-12-01T09:58:28.2781807Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+2026-12-01T09:58:28.2783091Z with:
+2026-12-01T09:58:28.2783722Z   path: gate
+2026-12-01T09:58:28.2784461Z   persist-credentials: false
+2026-12-01T09:58:28.2785276Z   repository: beamiter/jterm_core
+2026-12-01T09:58:28.2791835Z   token: ***
+2026-12-01T09:58:28.2792569Z   ssh-strict: true
+2026-12-01T09:58:28.2793242Z   ssh-user: git
+2026-12-01T09:58:28.2793916Z   clean: true
+2026-12-01T09:58:28.2794610Z   sparse-checkout-cone-mode: true
+2026-12-01T09:58:28.2795453Z   fetch-depth: 1
+2026-12-01T09:58:28.2796343Z   fetch-tags: false
+2026-12-01T09:58:28.2797048Z   show-progress: true
+2026-12-01T09:58:28.2797770Z   lfs: false
+2026-12-01T09:58:28.2798420Z   submodules: false
+2026-12-01T09:58:28.2799208Z   set-safe-directory: true
+2026-12-01T09:58:28.2800075Z   allow-unsafe-pr-checkout: false
+2026-12-01T09:58:28.2801065Z env:
+2026-12-01T09:58:28.2801700Z   CARGO_BUILD_JOBS: 2
+2026-12-01T09:58:28.2802500Z   CARGO_PROFILE_DEV_DEBUG: 0
+2026-12-01T09:58:28.2803306Z   CARGO_PROFILE_TEST_DEBUG: 0
+2026-12-01T09:58:28.2804069Z   CARGO_TERM_COLOR: never
+2026-12-01T09:58:28.2804860Z   CARGO_NET_GIT_FETCH_WITH_CLI: true
+2026-12-01T09:58:28.2805669Z   RUST_BACKTRACE: 1
+2026-12-01T09:58:28.2806536Z ##[endgroup]
+2026-12-01T09:58:31.4155457Z Syncing repository: beamiter/jterm_core
+2026-12-01T09:58:31.4156947Z ##[group]Getting Git version info
+2026-12-01T09:58:31.4157456Z Working directory is '/home/runner/work/jterm_core/jterm_core/gate'
+2026-12-01T09:58:31.4158032Z [command]/usr/bin/git version
+2026-12-01T09:58:31.6216530Z git version 2.56.1
+2026-12-01T09:58:31.6231687Z ##[endgroup]
+2026-12-01T09:58:31.6239013Z Temporarily overriding HOME='/home/runner/work/_temp/390286ef-8b0b-4402-b7a4-4c6fca12d4ef' before making global git config changes
+2026-12-01T09:58:31.6240087Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-01T09:58:31.6243238Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/jterm_core/jterm_core/gate
+2026-12-01T09:58:31.6300141Z ##[group]Determining repository object format
+2026-12-01T09:58:31.6300991Z ##[endgroup]
+2026-12-01T09:58:31.6301549Z ##[group]Initializing the repository
+2026-12-01T09:58:31.6304058Z [command]/usr/bin/git init /home/runner/work/jterm_core/jterm_core/gate
+2026-12-01T09:58:31.6456480Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-01T09:58:31.6457034Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-01T09:58:31.6457638Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-01T09:58:31.6457980Z hint: call:
+2026-12-01T09:58:31.6458212Z hint:
+2026-12-01T09:58:31.6458559Z hint: 	git config --global init.defaultBranch <name>
+2026-12-01T09:58:31.6458895Z hint:
+2026-12-01T09:58:31.6459207Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-01T09:58:31.6459658Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-01T09:58:31.6459984Z hint:
+2026-12-01T09:58:31.6460210Z hint: 	git branch -m <name>
+2026-12-01T09:58:31.6460487Z hint:
+2026-12-01T09:58:31.6460815Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-01T09:58:31.6476355Z Initialized empty Git repository in /home/runner/work/jterm_core/jterm_core/gate/.git/
+2026-12-01T09:58:31.6483818Z [command]/usr/bin/git remote add origin https://github.com/beamiter/jterm_core
+2026-12-01T09:58:31.6534498Z ##[endgroup]
+2026-12-01T09:58:31.6534983Z ##[group]Disabling automatic garbage collection
+2026-12-01T09:58:31.6537371Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-01T09:58:31.6561026Z ##[endgroup]
+2026-12-01T09:58:31.6561542Z ##[group]Setting up auth
+2026-12-01T09:58:31.6562220Z Removing SSH command configuration
+2026-12-01T09:58:31.6565449Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-01T09:58:31.6597041Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-01T09:58:31.9435169Z Removing HTTP extra header
+2026-12-01T09:58:31.9440840Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-01T09:58:31.9467655Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-01T09:58:31.9610062Z Removing includeIf entries pointing to credentials config files
+2026-12-01T09:58:31.9620327Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-01T09:58:31.9654546Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-01T09:58:31.9791478Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-b7b92cb3-4e42-49c9-bac9-f9f61e2aeca9.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-01T09:58:31.9818051Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/jterm_core/jterm_core/gate/.git.path /home/runner/work/_temp/git-credentials-b7b92cb3-4e42-49c9-bac9-f9f61e2aeca9.config
+2026-12-01T09:58:31.9840082Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/jterm_core/jterm_core/gate/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-b7b92cb3-4e42-49c9-bac9-f9f61e2aeca9.config
+2026-12-01T09:58:31.9862715Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/gate/.git.path /github/runner_temp/git-credentials-b7b92cb3-4e42-49c9-bac9-f9f61e2aeca9.config
+2026-12-01T09:58:31.9888088Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/gate/.git/worktrees/*.path /github/runner_temp/git-credentials-b7b92cb3-4e42-49c9-bac9-f9f61e2aeca9.config
+2026-12-01T09:58:31.9908395Z ##[endgroup]
+2026-12-01T09:58:31.9908774Z ##[group]Fetching the repository
+2026-12-01T09:58:31.9913993Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +3a5a73264bae00ae6152190aa2fa55af3132f5c1:refs/remotes/origin/master
+2026-12-01T09:58:33.6407948Z From https://github.com/beamiter/jterm_core
+2026-12-01T09:58:33.6408502Z  * [new ref]         3a5a73264bae00ae6152190aa2fa55af3132f5c1 -> origin/master
+2026-12-01T09:58:33.6416714Z [command]/usr/bin/git branch --list --remote origin/master
+2026-12-01T09:58:33.6448386Z   origin/master
+2026-12-01T09:58:33.6453502Z [command]/usr/bin/git rev-parse refs/remotes/origin/master
+2026-12-01T09:58:33.6471697Z 3a5a73264bae00ae6152190aa2fa55af3132f5c1
+2026-12-01T09:58:33.6474554Z ##[endgroup]
+2026-12-01T09:58:33.6475192Z ##[group]Determining the checkout info
+2026-12-01T09:58:33.6476278Z ##[endgroup]
+2026-12-01T09:58:33.6479527Z [command]/usr/bin/git sparse-checkout disable
+2026-12-01T09:58:33.6547521Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-01T09:58:33.6571487Z ##[group]Checking out the ref
+2026-12-01T09:58:33.6574777Z [command]/usr/bin/git checkout --progress --force -B master refs/remotes/origin/master
+2026-12-01T09:58:33.8390911Z Reset branch 'master'
+2026-12-01T09:58:33.8397234Z branch 'master' set up to track 'origin/master'.
+2026-12-01T09:58:33.8404864Z ##[endgroup]
+2026-12-01T09:58:33.8452212Z [command]/usr/bin/git log -1 --format=%H
+2026-12-01T09:58:33.8471595Z 3a5a73264bae00ae6152190aa2fa55af3132f5c1
+2026-12-01T09:58:33.8477834Z ##[group]Removing auth
+2026-12-01T09:58:33.8478396Z Removing SSH command configuration
+2026-12-01T09:58:33.8481192Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-01T09:58:33.8503700Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-01T09:58:33.8653223Z Removing HTTP extra header
+2026-12-01T09:58:33.8656715Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-01T09:58:33.8690894Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-01T09:58:33.8839508Z Removing includeIf entries pointing to credentials config files
+2026-12-01T09:58:33.8841146Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-01T09:58:33.8865300Z includeif.gitdir:/home/runner/work/jterm_core/jterm_core/gate/.git.path
+2026-12-01T09:58:33.8865979Z includeif.gitdir:/home/runner/work/jterm_core/jterm_core/gate/.git/worktrees/*.path
+2026-12-01T09:58:33.8866731Z includeif.gitdir:/github/workspace/gate/.git.path
+2026-12-01T09:58:33.8867254Z includeif.gitdir:/github/workspace/gate/.git/worktrees/*.path
+2026-12-01T09:58:33.8872340Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/jterm_core/jterm_core/gate/.git.path
+2026-12-01T09:58:33.8894924Z /home/runner/work/_temp/git-credentials-b7b92cb3-4e42-49c9-bac9-f9f61e2aeca9.config
+2026-12-01T09:58:33.8901336Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/jterm_core/jterm_core/gate/.git.path \/home\/runner\/work\/_temp\/git\-credentials\-b7b92cb3\-4e42\-49c9\-bac9\-f9f61e2aeca9\.config
+2026-12-01T09:58:33.8930365Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/jterm_core/jterm_core/gate/.git/worktrees/*.path
+2026-12-01T09:58:33.8946412Z /home/runner/work/_temp/git-credentials-b7b92cb3-4e42-49c9-bac9-f9f61e2aeca9.config
+2026-12-01T09:58:33.8952254Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/jterm_core/jterm_core/gate/.git/worktrees/*.path \/home\/runner\/work\/_temp\/git\-credentials\-b7b92cb3\-4e42\-49c9\-bac9\-f9f61e2aeca9\.config
+2026-12-01T09:58:33.8975930Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/gate/.git.path
+2026-12-01T09:58:33.8994342Z /github/runner_temp/git-credentials-b7b92cb3-4e42-49c9-bac9-f9f61e2aeca9.config
+2026-12-01T09:58:33.9000331Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/gate/.git.path \/github\/runner_temp\/git\-credentials\-b7b92cb3\-4e42\-49c9\-bac9\-f9f61e2aeca9\.config
+2026-12-01T09:58:33.9046737Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/gate/.git/worktrees/*.path
+2026-12-01T09:58:33.9047357Z /github/runner_temp/git-credentials-b7b92cb3-4e42-49c9-bac9-f9f61e2aeca9.config
+2026-12-01T09:58:33.9057588Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/gate/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-b7b92cb3\-4e42\-49c9\-bac9\-f9f61e2aeca9\.config
+2026-12-01T09:58:33.9081027Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-01T09:58:33.9222618Z Removing credentials config '/home/runner/work/_temp/git-credentials-b7b92cb3-4e42-49c9-bac9-f9f61e2aeca9.config'
+2026-12-01T09:58:33.9229127Z ##[endgroup]
+2026-12-01T09:58:33.9413735Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+2026-12-01T09:58:33.9414059Z with:
+2026-12-01T09:58:33.9414317Z   repository: beamiter/jterm_core
+2026-12-01T09:58:33.9414600Z   ref: 28c4a20872ee23209e8e759818c0cdd932f0caeb
+2026-12-01T09:58:33.9414860Z   path: family/jterm_core
+2026-12-01T09:58:33.9415119Z   persist-credentials: false
+2026-12-01T09:58:33.9417390Z   token: ***
+2026-12-01T09:58:33.9417610Z   ssh-strict: true
+2026-12-01T09:58:33.9417873Z   ssh-user: git
+2026-12-01T09:58:33.9418133Z   clean: true
+2026-12-01T09:58:33.9418388Z   sparse-checkout-cone-mode: true
+2026-12-01T09:58:33.9418641Z   fetch-depth: 1
+2026-12-01T09:58:33.9418847Z   fetch-tags: false
+2026-12-01T09:58:33.9419088Z   show-progress: true
+2026-12-01T09:58:33.9419301Z   lfs: false
+2026-12-01T09:58:33.9419515Z   submodules: false
+2026-12-01T09:58:33.9419756Z   set-safe-directory: true
+2026-12-01T09:58:33.9420004Z   allow-unsafe-pr-checkout: false
+2026-12-01T09:58:33.9420273Z env:
+2026-12-01T09:58:33.9420557Z   CARGO_BUILD_JOBS: 2
+2026-12-01T09:58:33.9420791Z   CARGO_PROFILE_DEV_DEBUG: 0
+2026-12-01T09:58:33.9421029Z   CARGO_PROFILE_TEST_DEBUG: 0
+2026-12-01T09:58:33.9421289Z   CARGO_TERM_COLOR: never
+2026-12-01T09:58:33.9421526Z   CARGO_NET_GIT_FETCH_WITH_CLI: true
+2026-12-01T09:58:33.9421768Z   RUST_BACKTRACE: 1
+2026-12-01T09:58:33.9422001Z ##[endgroup]
+2026-12-01T09:58:34.0074595Z Syncing repository: beamiter/jterm_core
+2026-12-01T09:58:34.0079020Z ##[group]Getting Git version info
+2026-12-01T09:58:34.0079744Z Working directory is '/home/runner/work/jterm_core/jterm_core/family/jterm_core'
+2026-12-01T09:58:34.0115396Z [command]/usr/bin/git version
+2026-12-01T09:58:34.0148331Z git version 2.56.1
+2026-12-01T09:58:34.0163868Z ##[endgroup]
+2026-12-01T09:58:34.0171941Z Temporarily overriding HOME='/home/runner/work/_temp/2f499a23-5968-4758-8201-829c96cefdaa' before making global git config changes
+2026-12-01T09:58:34.0172541Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-01T09:58:34.0176838Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/jterm_core/jterm_core/family/jterm_core
+2026-12-01T09:58:34.0200011Z ##[group]Determining repository object format
+2026-12-01T09:58:34.0201071Z ##[endgroup]
+2026-12-01T09:58:34.0201526Z ##[group]Initializing the repository
+2026-12-01T09:58:34.0204900Z [command]/usr/bin/git init /home/runner/work/jterm_core/jterm_core/family/jterm_core
+2026-12-01T09:58:34.0228074Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-01T09:58:34.0228847Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-01T09:58:34.0229850Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-01T09:58:34.0230451Z hint: call:
+2026-12-01T09:58:34.0230727Z hint:
+2026-12-01T09:58:34.0231079Z hint: 	git config --global init.defaultBranch <name>
+2026-12-01T09:58:34.0231437Z hint:
+2026-12-01T09:58:34.0231798Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-01T09:58:34.0232334Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-01T09:58:34.0232725Z hint:
+2026-12-01T09:58:34.0233071Z hint: 	git branch -m <name>
+2026-12-01T09:58:34.0233459Z hint:
+2026-12-01T09:58:34.0234276Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-01T09:58:34.0234864Z Initialized empty Git repository in /home/runner/work/jterm_core/jterm_core/family/jterm_core/.git/
+2026-12-01T09:58:34.0236144Z [command]/usr/bin/git remote add origin https://github.com/beamiter/jterm_core
+2026-12-01T09:58:34.0258506Z ##[endgroup]
+2026-12-01T09:58:34.0259066Z ##[group]Disabling automatic garbage collection
+2026-12-01T09:58:34.0260369Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-01T09:58:34.0280148Z ##[endgroup]
+2026-12-01T09:58:34.0280665Z ##[group]Setting up auth
+2026-12-01T09:58:34.0281151Z Removing SSH command configuration
+2026-12-01T09:58:34.0284737Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-01T09:58:34.0306286Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-01T09:58:34.0464920Z Removing HTTP extra header
+2026-12-01T09:58:34.0469877Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-01T09:58:34.0493672Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-01T09:58:34.0651393Z Removing includeIf entries pointing to credentials config files
+2026-12-01T09:58:34.0654714Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-01T09:58:34.0681532Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-01T09:58:34.0838330Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-2da0c2bb-f1e0-4cc4-83c9-b27a1781352b.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-01T09:58:34.0884819Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/jterm_core/jterm_core/family/jterm_core/.git.path /home/runner/work/_temp/git-credentials-2da0c2bb-f1e0-4cc4-83c9-b27a1781352b.config
+2026-12-01T09:58:34.0903955Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/jterm_core/jterm_core/family/jterm_core/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-2da0c2bb-f1e0-4cc4-83c9-b27a1781352b.config
+2026-12-01T09:58:34.0925622Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/family/jterm_core/.git.path /github/runner_temp/git-credentials-2da0c2bb-f1e0-4cc4-83c9-b27a1781352b.config
+2026-12-01T09:58:34.0947201Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/family/jterm_core/.git/worktrees/*.path /github/runner_temp/git-credentials-2da0c2bb-f1e0-4cc4-83c9-b27a1781352b.config
+2026-12-01T09:58:34.0967413Z ##[endgroup]
+2026-12-01T09:58:34.0967849Z ##[group]Fetching the repository
+2026-12-01T09:58:34.0971824Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin 28c4a20872ee23209e8e759818c0cdd932f0caeb
+2026-12-01T09:58:35.1610150Z From https://github.com/beamiter/jterm_core
+2026-12-01T09:58:35.1610574Z  * branch            28c4a20872ee23209e8e759818c0cdd932f0caeb -> FETCH_HEAD
+2026-12-01T09:58:35.1617941Z [command]/usr/bin/git rev-parse --verify --quiet 28c4a20872ee23209e8e759818c0cdd932f0caeb^{object}
+2026-12-01T09:58:35.1639260Z 28c4a20872ee23209e8e759818c0cdd932f0caeb
+2026-12-01T09:58:35.1641638Z ##[endgroup]
+2026-12-01T09:58:35.1642248Z ##[group]Determining the checkout info
+2026-12-01T09:58:35.1642892Z ##[endgroup]
+2026-12-01T09:58:35.1646192Z [command]/usr/bin/git sparse-checkout disable
+2026-12-01T09:58:35.1675617Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-01T09:58:35.1698838Z ##[group]Checking out the ref
+2026-12-01T09:58:35.1702010Z [command]/usr/bin/git checkout --progress --force 28c4a20872ee23209e8e759818c0cdd932f0caeb
+2026-12-01T09:58:35.3456399Z Note: switching to '28c4a20872ee23209e8e759818c0cdd932f0caeb'.
+2026-12-01T09:58:35.3456941Z 
+2026-12-01T09:58:35.3457667Z You are in 'detached HEAD' state. You can look around, make experimental
+2026-12-01T09:58:35.3458246Z changes and commit them, and you can discard any commits you make in this
+2026-12-01T09:58:35.3458807Z state without impacting any branches by switching back to a branch.
+2026-12-01T09:58:35.3459206Z 
+2026-12-01T09:58:35.3459412Z If you want to create a new branch to retain commits you create, you may
+2026-12-01T09:58:35.3459929Z do so (now or later) by using -c with the switch command. Example:
+2026-12-01T09:58:35.3460205Z 
+2026-12-01T09:58:35.3460602Z   git switch -c <new-branch-name>
+2026-12-01T09:58:35.3460810Z 
+2026-12-01T09:58:35.3460967Z Or undo this operation with:
+2026-12-01T09:58:35.3461152Z 
+2026-12-01T09:58:35.3461270Z   git switch -
+2026-12-01T09:58:35.3461485Z 
+2026-12-01T09:58:35.3461761Z Turn off this advice by setting config variable advice.detachedHead to false
+2026-12-01T09:58:35.3462070Z 
+2026-12-01T09:58:35.3462293Z HEAD is now at 28c4a20 Verify GTK native history reflow and saved-search invalidation
+2026-12-01T09:58:35.3464803Z ##[endgroup]
+2026-12-01T09:58:35.3494286Z [command]/usr/bin/git log -1 --format=%H
+2026-12-01T09:58:35.3513286Z 28c4a20872ee23209e8e759818c0cdd932f0caeb
+2026-12-01T09:58:35.3521496Z ##[group]Removing auth
+2026-12-01T09:58:35.3521877Z Removing SSH command configuration
+2026-12-01T09:58:35.3523007Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-01T09:58:35.3546968Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-01T09:58:35.3700085Z Removing HTTP extra header
+2026-12-01T09:58:35.3702755Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-01T09:58:35.3725322Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-01T09:58:35.3869070Z Removing includeIf entries pointing to credentials config files
+2026-12-01T09:58:35.3870947Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-01T09:58:35.3888470Z includeif.gitdir:/home/runner/work/jterm_core/jterm_core/family/jterm_core/.git.path
+2026-12-01T09:58:35.3889383Z includeif.gitdir:/home/runner/work/jterm_core/jterm_core/family/jterm_core/.git/worktrees/*.path
+2026-12-01T09:58:35.3890053Z includeif.gitdir:/github/workspace/family/jterm_core/.git.path
+2026-12-01T09:58:35.3890704Z includeif.gitdir:/github/workspace/family/jterm_core/.git/worktrees/*.path
+2026-12-01T09:58:35.3894547Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/jterm_core/jterm_core/family/jterm_core/.git.path
+2026-12-01T09:58:35.3913577Z /home/runner/work/_temp/git-credentials-2da0c2bb-f1e0-4cc4-83c9-b27a1781352b.config
+2026-12-01T09:58:35.3920626Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/jterm_core/jterm_core/family/jterm_core/.git.path \/home\/runner\/work\/_temp\/git\-credentials\-2da0c2bb\-f1e0\-4cc4\-83c9\-b27a1781352b\.config
+2026-12-01T09:58:35.3949776Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/jterm_core/jterm_core/family/jterm_core/.git/worktrees/*.path
+2026-12-01T09:58:35.3967142Z /home/runner/work/_temp/git-credentials-2da0c2bb-f1e0-4cc4-83c9-b27a1781352b.config
+2026-12-01T09:58:35.3972825Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/jterm_core/jterm_core/family/jterm_core/.git/worktrees/*.path \/home\/runner\/work\/_temp\/git\-credentials\-2da0c2bb\-f1e0\-4cc4\-83c9\-b27a1781352b\.config
+2026-12-01T09:58:35.3995944Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/family/jterm_core/.git.path
+2026-12-01T09:58:35.4012504Z /github/runner_temp/git-credentials-2da0c2bb-f1e0-4cc4-83c9-b27a1781352b.config
+2026-12-01T09:58:35.4018029Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/family/jterm_core/.git.path \/github\/runner_temp\/git\-credentials\-2da0c2bb\-f1e0\-4cc4\-83c9\-b27a1781352b\.config
+2026-12-01T09:58:35.4041505Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/family/jterm_core/.git/worktrees/*.path
+2026-12-01T09:58:35.4058251Z /github/runner_temp/git-credentials-2da0c2bb-f1e0-4cc4-83c9-b27a1781352b.config
+2026-12-01T09:58:35.4062406Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/family/jterm_core/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-2da0c2bb\-f1e0\-4cc4\-83c9\-b27a1781352b\.config
+2026-12-01T09:58:35.4085404Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-01T09:58:35.4228459Z Removing credentials config '/home/runner/work/_temp/git-credentials-2da0c2bb-f1e0-4cc4-83c9-b27a1781352b.config'
+2026-12-01T09:58:35.4234383Z ##[endgroup]
+2026-12-01T09:58:35.4365154Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+2026-12-01T09:58:35.4365538Z with:
+2026-12-01T09:58:35.4365950Z   repository: beamiter/jcompanion
+2026-12-01T09:58:35.4366244Z   ref: 9131737eb6af9d4e1b291125701cbf9eaf20d816
+2026-12-01T09:58:35.4366550Z   path: family/jcompanion
+2026-12-01T09:58:35.4366798Z   persist-credentials: false
+2026-12-01T09:58:35.4368882Z   token: ***
+2026-12-01T09:58:35.4369103Z   ssh-strict: true
+2026-12-01T09:58:35.4369328Z   ssh-user: git
+2026-12-01T09:58:35.4369566Z   clean: true
+2026-12-01T09:58:35.4369801Z   sparse-checkout-cone-mode: true
+2026-12-01T09:58:35.4370064Z   fetch-depth: 1
+2026-12-01T09:58:35.4370323Z   fetch-tags: false
+2026-12-01T09:58:35.4370562Z   show-progress: true
+2026-12-01T09:58:35.4370806Z   lfs: false
+2026-12-01T09:58:35.4371012Z   submodules: false
+2026-12-01T09:58:35.4371240Z   set-safe-directory: true
+2026-12-01T09:58:35.4371507Z   allow-unsafe-pr-checkout: false
+2026-12-01T09:58:35.4371774Z env:
+2026-12-01T09:58:35.4372103Z   CARGO_BUILD_JOBS: 2
+2026-12-01T09:58:35.4372338Z   CARGO_PROFILE_DEV_DEBUG: 0
+2026-12-01T09:58:35.4372604Z   CARGO_PROFILE_TEST_DEBUG: 0
+2026-12-01T09:58:35.4372855Z   CARGO_TERM_COLOR: never
+2026-12-01T09:58:35.4373113Z   CARGO_NET_GIT_FETCH_WITH_CLI: true
+2026-12-01T09:58:35.4373409Z   RUST_BACKTRACE: 1
+2026-12-01T09:58:35.4373624Z ##[endgroup]
+2026-12-01T09:58:35.4973946Z Syncing repository: beamiter/jcompanion
+2026-12-01T09:58:35.4978837Z ##[group]Getting Git version info
+2026-12-01T09:58:35.4979487Z Working directory is '/home/runner/work/jterm_core/jterm_core/family/jcompanion'
+2026-12-01T09:58:35.5018926Z [command]/usr/bin/git version
+2026-12-01T09:58:35.5046680Z git version 2.56.1
+2026-12-01T09:58:35.5062474Z ##[endgroup]
+2026-12-01T09:58:35.5068080Z Temporarily overriding HOME='/home/runner/work/_temp/eb7617e4-fe2d-481e-84e9-d6f745189d52' before making global git config changes
+2026-12-01T09:58:35.5069160Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-01T09:58:35.5072335Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/jterm_core/jterm_core/family/jcompanion
+2026-12-01T09:58:35.5098478Z ##[group]Determining repository object format
+2026-12-01T09:58:35.5103071Z ##[endgroup]
+2026-12-01T09:58:35.5103720Z ##[group]Initializing the repository
+2026-12-01T09:58:35.5104383Z [command]/usr/bin/git init /home/runner/work/jterm_core/jterm_core/family/jcompanion
+2026-12-01T09:58:35.5122444Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-01T09:58:35.5123090Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-01T09:58:35.5123807Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-01T09:58:35.5124276Z hint: call:
+2026-12-01T09:58:35.5124695Z hint:
+2026-12-01T09:58:35.5125027Z hint: 	git config --global init.defaultBranch <name>
+2026-12-01T09:58:35.5125363Z hint:
+2026-12-01T09:58:35.5126078Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-01T09:58:35.5126560Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-01T09:58:35.5126922Z hint:
+2026-12-01T09:58:35.5127141Z hint: 	git branch -m <name>
+2026-12-01T09:58:35.5127372Z hint:
+2026-12-01T09:58:35.5127764Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-01T09:58:35.5128230Z Initialized empty Git repository in /home/runner/work/jterm_core/jterm_core/family/jcompanion/.git/
+2026-12-01T09:58:35.5130244Z [command]/usr/bin/git remote add origin https://github.com/beamiter/jcompanion
+2026-12-01T09:58:35.5153683Z ##[endgroup]
+2026-12-01T09:58:35.5154302Z ##[group]Disabling automatic garbage collection
+2026-12-01T09:58:35.5156362Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-01T09:58:35.5176753Z ##[endgroup]
+2026-12-01T09:58:35.5177318Z ##[group]Setting up auth
+2026-12-01T09:58:35.5177872Z Removing SSH command configuration
+2026-12-01T09:58:35.5181125Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-01T09:58:35.5204985Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-01T09:58:35.5360579Z Removing HTTP extra header
+2026-12-01T09:58:35.5361240Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-01T09:58:35.5381969Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-01T09:58:35.5554182Z Removing includeIf entries pointing to credentials config files
+2026-12-01T09:58:35.5559083Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-01T09:58:35.5585958Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-01T09:58:35.5767540Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-ce4a949b-e8f3-4a39-be35-95ceefefffdd.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-01T09:58:35.5802907Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/jterm_core/jterm_core/family/jcompanion/.git.path /home/runner/work/_temp/git-credentials-ce4a949b-e8f3-4a39-be35-95ceefefffdd.config
+2026-12-01T09:58:35.5824388Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/jterm_core/jterm_core/family/jcompanion/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-ce4a949b-e8f3-4a39-be35-95ceefefffdd.config
+2026-12-01T09:58:35.5849234Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/family/jcompanion/.git.path /github/runner_temp/git-credentials-ce4a949b-e8f3-4a39-be35-95ceefefffdd.config
+2026-12-01T09:58:35.5875216Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/family/jcompanion/.git/worktrees/*.path /github/runner_temp/git-credentials-ce4a949b-e8f3-4a39-be35-95ceefefffdd.config
+2026-12-01T09:58:35.5899782Z ##[endgroup]
+2026-12-01T09:58:35.5900486Z ##[group]Fetching the repository
+2026-12-01T09:58:35.5904932Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin 9131737eb6af9d4e1b291125701cbf9eaf20d816
+2026-12-01T09:58:36.6675340Z From https://github.com/beamiter/jcompanion
+2026-12-01T09:58:36.6675978Z  * branch            9131737eb6af9d4e1b291125701cbf9eaf20d816 -> FETCH_HEAD
+2026-12-01T09:58:36.6683702Z [command]/usr/bin/git rev-parse --verify --quiet 9131737eb6af9d4e1b291125701cbf9eaf20d816^{object}
+2026-12-01T09:58:36.6705602Z 9131737eb6af9d4e1b291125701cbf9eaf20d816
+2026-12-01T09:58:36.6707287Z ##[endgroup]
+2026-12-01T09:58:36.6707774Z ##[group]Determining the checkout info
+2026-12-01T09:58:36.6708526Z ##[endgroup]
+2026-12-01T09:58:36.6711713Z [command]/usr/bin/git sparse-checkout disable
+2026-12-01T09:58:36.6743573Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-01T09:58:36.6765553Z ##[group]Checking out the ref
+2026-12-01T09:58:36.6768406Z [command]/usr/bin/git checkout --progress --force 9131737eb6af9d4e1b291125701cbf9eaf20d816
+2026-12-01T09:58:36.7095837Z Note: switching to '9131737eb6af9d4e1b291125701cbf9eaf20d816'.
+2026-12-01T09:58:36.7096204Z 
+2026-12-01T09:58:36.7096464Z You are in 'detached HEAD' state. You can look around, make experimental
+2026-12-01T09:58:36.7097180Z changes and commit them, and you can discard any commits you make in this
+2026-12-01T09:58:36.7097694Z state without impacting any branches by switching back to a branch.
+2026-12-01T09:58:36.7098073Z 
+2026-12-01T09:58:36.7098258Z If you want to create a new branch to retain commits you create, you may
+2026-12-01T09:58:36.7098680Z do so (now or later) by using -c with the switch command. Example:
+2026-12-01T09:58:36.7098906Z 
+2026-12-01T09:58:36.7099421Z   git switch -c <new-branch-name>
+2026-12-01T09:58:36.7099674Z 
+2026-12-01T09:58:36.7099818Z Or undo this operation with:
+2026-12-01T09:58:36.7099996Z 
+2026-12-01T09:58:36.7100135Z   git switch -
+2026-12-01T09:58:36.7100258Z 
+2026-12-01T09:58:36.7100512Z Turn off this advice by setting config variable advice.detachedHead to false
+2026-12-01T09:58:36.7100762Z 
+2026-12-01T09:58:36.7101005Z HEAD is now at 9131737 Wait for the restarted coordinator to advance the draft recovery ledger
+2026-12-01T09:58:36.7101882Z ##[endgroup]
+2026-12-01T09:58:36.7128763Z [command]/usr/bin/git log -1 --format=%H
+2026-12-01T09:58:36.7148800Z 9131737eb6af9d4e1b291125701cbf9eaf20d816
+2026-12-01T09:58:36.7154708Z ##[group]Removing auth
+2026-12-01T09:58:36.7155012Z Removing SSH command configuration
+2026-12-01T09:58:36.7158328Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-01T09:58:36.7182462Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-01T09:58:36.7331472Z Removing HTTP extra header
+2026-12-01T09:58:36.7333469Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-01T09:58:36.7358270Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-01T09:58:36.7502206Z Removing includeIf entries pointing to credentials config files
+2026-12-01T09:58:36.7504324Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-01T09:58:36.7522399Z includeif.gitdir:/home/runner/work/jterm_core/jterm_core/family/jcompanion/.git.path
+2026-12-01T09:58:36.7523252Z includeif.gitdir:/home/runner/work/jterm_core/jterm_core/family/jcompanion/.git/worktrees/*.path
+2026-12-01T09:58:36.7523887Z includeif.gitdir:/github/workspace/family/jcompanion/.git.path
+2026-12-01T09:58:36.7524530Z includeif.gitdir:/github/workspace/family/jcompanion/.git/worktrees/*.path
+2026-12-01T09:58:36.7528872Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/jterm_core/jterm_core/family/jcompanion/.git.path
+2026-12-01T09:58:36.7547808Z /home/runner/work/_temp/git-credentials-ce4a949b-e8f3-4a39-be35-95ceefefffdd.config
+2026-12-01T09:58:36.7554737Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/jterm_core/jterm_core/family/jcompanion/.git.path \/home\/runner\/work\/_temp\/git\-credentials\-ce4a949b\-e8f3\-4a39\-be35\-95ceefefffdd\.config
+2026-12-01T09:58:36.7579615Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/jterm_core/jterm_core/family/jcompanion/.git/worktrees/*.path
+2026-12-01T09:58:36.7602489Z /home/runner/work/_temp/git-credentials-ce4a949b-e8f3-4a39-be35-95ceefefffdd.config
+2026-12-01T09:58:36.7608817Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/jterm_core/jterm_core/family/jcompanion/.git/worktrees/*.path \/home\/runner\/work\/_temp\/git\-credentials\-ce4a949b\-e8f3\-4a39\-be35\-95ceefefffdd\.config
+2026-12-01T09:58:36.7632042Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/family/jcompanion/.git.path
+2026-12-01T09:58:36.7650080Z /github/runner_temp/git-credentials-ce4a949b-e8f3-4a39-be35-95ceefefffdd.config
+2026-12-01T09:58:36.7654855Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/family/jcompanion/.git.path \/github\/runner_temp\/git\-credentials\-ce4a949b\-e8f3\-4a39\-be35\-95ceefefffdd\.config
+2026-12-01T09:58:36.7679668Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/family/jcompanion/.git/worktrees/*.path
+2026-12-01T09:58:36.7696122Z /github/runner_temp/git-credentials-ce4a949b-e8f3-4a39-be35-95ceefefffdd.config
+2026-12-01T09:58:36.7700091Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/family/jcompanion/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-ce4a949b\-e8f3\-4a39\-be35\-95ceefefffdd\.config
+2026-12-01T09:58:36.7725207Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-01T09:58:36.7866545Z Removing credentials config '/home/runner/work/_temp/git-credentials-ce4a949b-e8f3-4a39-be35-95ceefefffdd.config'
+2026-12-01T09:58:36.7871983Z ##[endgroup]
+2026-12-01T09:58:36.7983303Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+2026-12-01T09:58:36.7983756Z with:
+2026-12-01T09:58:36.7983982Z   repository: beamiter/jsh
+2026-12-01T09:58:36.7984268Z   ref: d9e18fe636d2041fc23dabd7e3d6aa1159cad2e9
+2026-12-01T09:58:36.7984551Z   path: family/jsh
+2026-12-01T09:58:36.7984796Z   persist-credentials: false
+2026-12-01T09:58:36.7987127Z   token: ***
+2026-12-01T09:58:36.7987384Z   ssh-strict: true
+2026-12-01T09:58:36.7987618Z   ssh-user: git
+2026-12-01T09:58:36.7987833Z   clean: true
+2026-12-01T09:58:36.7988073Z   sparse-checkout-cone-mode: true
+2026-12-01T09:58:36.7988350Z   fetch-depth: 1
+2026-12-01T09:58:36.7988570Z   fetch-tags: false
+2026-12-01T09:58:36.7988787Z   show-progress: true
+2026-12-01T09:58:36.7989009Z   lfs: false
+2026-12-01T09:58:36.7989240Z   submodules: false
+2026-12-01T09:58:36.7989486Z   set-safe-directory: true
+2026-12-01T09:58:36.7989774Z   allow-unsafe-pr-checkout: false
+2026-12-01T09:58:36.7990019Z env:
+2026-12-01T09:58:36.7990317Z   CARGO_BUILD_JOBS: 2
+2026-12-01T09:58:36.7990553Z   CARGO_PROFILE_DEV_DEBUG: 0
+2026-12-01T09:58:36.7990813Z   CARGO_PROFILE_TEST_DEBUG: 0
+2026-12-01T09:58:36.7991076Z   CARGO_TERM_COLOR: never
+2026-12-01T09:58:36.7991328Z   CARGO_NET_GIT_FETCH_WITH_CLI: true
+2026-12-01T09:58:36.7991596Z   RUST_BACKTRACE: 1
+2026-12-01T09:58:36.7991799Z ##[endgroup]
+2026-12-01T09:58:36.8618822Z Syncing repository: beamiter/jsh
+2026-12-01T09:58:36.8619543Z ##[group]Getting Git version info
+2026-12-01T09:58:36.8620022Z Working directory is '/home/runner/work/jterm_core/jterm_core/family/jsh'
+2026-12-01T09:58:36.8649972Z [command]/usr/bin/git version
+2026-12-01T09:58:36.8677000Z git version 2.56.1
+2026-12-01T09:58:36.8689705Z ##[endgroup]
+2026-12-01T09:58:36.8695665Z Temporarily overriding HOME='/home/runner/work/_temp/ae4d4247-1f60-4c86-8cb8-ac394bb7985a' before making global git config changes
+2026-12-01T09:58:36.8696731Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-01T09:58:36.8700022Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/jterm_core/jterm_core/family/jsh
+2026-12-01T09:58:36.8724285Z ##[group]Determining repository object format
+2026-12-01T09:58:36.8726062Z ##[endgroup]
+2026-12-01T09:58:36.8726662Z ##[group]Initializing the repository
+2026-12-01T09:58:36.8729912Z [command]/usr/bin/git init /home/runner/work/jterm_core/jterm_core/family/jsh
+2026-12-01T09:58:36.8753337Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-01T09:58:36.8753902Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-01T09:58:36.8755551Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-01T09:58:36.8756398Z hint: call:
+2026-12-01T09:58:36.8756748Z hint:
+2026-12-01T09:58:36.8757081Z hint: 	git config --global init.defaultBranch <name>
+2026-12-01T09:58:36.8757466Z hint:
+2026-12-01T09:58:36.8757835Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-01T09:58:36.8758310Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-01T09:58:36.8758732Z hint:
+2026-12-01T09:58:36.8759108Z hint: 	git branch -m <name>
+2026-12-01T09:58:36.8759449Z hint:
+2026-12-01T09:58:36.8759889Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-01T09:58:36.8760467Z Initialized empty Git repository in /home/runner/work/jterm_core/jterm_core/family/jsh/.git/
+2026-12-01T09:58:36.8761490Z [command]/usr/bin/git remote add origin https://github.com/beamiter/jsh
+2026-12-01T09:58:36.8784703Z ##[endgroup]
+2026-12-01T09:58:36.8785177Z ##[group]Disabling automatic garbage collection
+2026-12-01T09:58:36.8788510Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-01T09:58:36.8810216Z ##[endgroup]
+2026-12-01T09:58:36.8810652Z ##[group]Setting up auth
+2026-12-01T09:58:36.8811149Z Removing SSH command configuration
+2026-12-01T09:58:36.8816771Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-01T09:58:36.8840078Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-01T09:58:36.9024224Z Removing HTTP extra header
+2026-12-01T09:58:36.9027269Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-01T09:58:36.9049467Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-01T09:58:36.9351692Z Removing includeIf entries pointing to credentials config files
+2026-12-01T09:58:36.9352615Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-01T09:58:36.9354144Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-01T09:58:36.9514515Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-39b8bfea-4710-4670-a587-86dcad1724a8.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-01T09:58:36.9541985Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/jterm_core/jterm_core/family/jsh/.git.path /home/runner/work/_temp/git-credentials-39b8bfea-4710-4670-a587-86dcad1724a8.config
+2026-12-01T09:58:36.9564521Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/jterm_core/jterm_core/family/jsh/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-39b8bfea-4710-4670-a587-86dcad1724a8.config
+2026-12-01T09:58:36.9589761Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/family/jsh/.git.path /github/runner_temp/git-credentials-39b8bfea-4710-4670-a587-86dcad1724a8.config
+2026-12-01T09:58:36.9611298Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/family/jsh/.git/worktrees/*.path /github/runner_temp/git-credentials-39b8bfea-4710-4670-a587-86dcad1724a8.config
+2026-12-01T09:58:36.9631404Z ##[endgroup]
+2026-12-01T09:58:36.9631899Z ##[group]Fetching the repository
+2026-12-01T09:58:36.9636407Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin d9e18fe636d2041fc23dabd7e3d6aa1159cad2e9
+2026-12-01T09:58:37.7131003Z From https://github.com/beamiter/jsh
+2026-12-01T09:58:37.7131548Z  * branch            d9e18fe636d2041fc23dabd7e3d6aa1159cad2e9 -> FETCH_HEAD
+2026-12-01T09:58:37.7141272Z [command]/usr/bin/git rev-parse --verify --quiet d9e18fe636d2041fc23dabd7e3d6aa1159cad2e9^{object}
+2026-12-01T09:58:37.7166957Z d9e18fe636d2041fc23dabd7e3d6aa1159cad2e9
+2026-12-01T09:58:37.7169472Z ##[endgroup]
+2026-12-01T09:58:37.7169906Z ##[group]Determining the checkout info
+2026-12-01T09:58:37.7170616Z ##[endgroup]
+2026-12-01T09:58:37.7174994Z [command]/usr/bin/git sparse-checkout disable
+2026-12-01T09:58:37.7205079Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-01T09:58:37.7227812Z ##[group]Checking out the ref
+2026-12-01T09:58:37.7230828Z [command]/usr/bin/git checkout --progress --force d9e18fe636d2041fc23dabd7e3d6aa1159cad2e9
+2026-12-01T09:58:37.7441899Z Note: switching to 'd9e18fe636d2041fc23dabd7e3d6aa1159cad2e9'.
+2026-12-01T09:58:37.7442222Z 
+2026-12-01T09:58:37.7442467Z You are in 'detached HEAD' state. You can look around, make experimental
+2026-12-01T09:58:37.7443054Z changes and commit them, and you can discard any commits you make in this
+2026-12-01T09:58:37.7443618Z state without impacting any branches by switching back to a branch.
+2026-12-01T09:58:37.7443867Z 
+2026-12-01T09:58:37.7444047Z If you want to create a new branch to retain commits you create, you may
+2026-12-01T09:58:37.7444425Z do so (now or later) by using -c with the switch command. Example:
+2026-12-01T09:58:37.7444713Z 
+2026-12-01T09:58:37.7444846Z   git switch -c <new-branch-name>
+2026-12-01T09:58:37.7444990Z 
+2026-12-01T09:58:37.7445314Z Or undo this operation with:
+2026-12-01T09:58:37.7445509Z 
+2026-12-01T09:58:37.7445659Z   git switch -
+2026-12-01T09:58:37.7445952Z 
+2026-12-01T09:58:37.7446212Z Turn off this advice by setting config variable advice.detachedHead to false
+2026-12-01T09:58:37.7446541Z 
+2026-12-01T09:58:37.7446806Z HEAD is now at d9e18fe Preserve output above the interactive prompt on width changes
+2026-12-01T09:58:37.7447888Z ##[endgroup]
+2026-12-01T09:58:37.7474896Z [command]/usr/bin/git log -1 --format=%H
+2026-12-01T09:58:37.7493674Z d9e18fe636d2041fc23dabd7e3d6aa1159cad2e9
+2026-12-01T09:58:37.7499542Z ##[group]Removing auth
+2026-12-01T09:58:37.7499946Z Removing SSH command configuration
+2026-12-01T09:58:37.7502737Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-01T09:58:37.7527902Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-01T09:58:37.7679182Z Removing HTTP extra header
+2026-12-01T09:58:37.7681736Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-01T09:58:37.7705470Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-01T09:58:37.7852139Z Removing includeIf entries pointing to credentials config files
+2026-12-01T09:58:37.7854409Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-01T09:58:37.7873090Z includeif.gitdir:/home/runner/work/jterm_core/jterm_core/family/jsh/.git.path
+2026-12-01T09:58:37.7874010Z includeif.gitdir:/home/runner/work/jterm_core/jterm_core/family/jsh/.git/worktrees/*.path
+2026-12-01T09:58:37.7874549Z includeif.gitdir:/github/workspace/family/jsh/.git.path
+2026-12-01T09:58:37.7875067Z includeif.gitdir:/github/workspace/family/jsh/.git/worktrees/*.path
+2026-12-01T09:58:37.7882849Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/jterm_core/jterm_core/family/jsh/.git.path
+2026-12-01T09:58:37.7898198Z /home/runner/work/_temp/git-credentials-39b8bfea-4710-4670-a587-86dcad1724a8.config
+2026-12-01T09:58:37.7905118Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/jterm_core/jterm_core/family/jsh/.git.path \/home\/runner\/work\/_temp\/git\-credentials\-39b8bfea\-4710\-4670\-a587\-86dcad1724a8\.config
+2026-12-01T09:58:37.7934891Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/jterm_core/jterm_core/family/jsh/.git/worktrees/*.path
+2026-12-01T09:58:37.7953801Z /home/runner/work/_temp/git-credentials-39b8bfea-4710-4670-a587-86dcad1724a8.config
+2026-12-01T09:58:37.7960126Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/jterm_core/jterm_core/family/jsh/.git/worktrees/*.path \/home\/runner\/work\/_temp\/git\-credentials\-39b8bfea\-4710\-4670\-a587\-86dcad1724a8\.config
+2026-12-01T09:58:37.7984111Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/family/jsh/.git.path
+2026-12-01T09:58:37.8002269Z /github/runner_temp/git-credentials-39b8bfea-4710-4670-a587-86dcad1724a8.config
+2026-12-01T09:58:37.8006841Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/family/jsh/.git.path \/github\/runner_temp\/git\-credentials\-39b8bfea\-4710\-4670\-a587\-86dcad1724a8\.config
+2026-12-01T09:58:37.8031572Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/family/jsh/.git/worktrees/*.path
+2026-12-01T09:58:37.8048983Z /github/runner_temp/git-credentials-39b8bfea-4710-4670-a587-86dcad1724a8.config
+2026-12-01T09:58:37.8053743Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/family/jsh/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-39b8bfea\-4710\-4670\-a587\-86dcad1724a8\.config
+2026-12-01T09:58:37.8078688Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-01T09:58:37.8224737Z Removing credentials config '/home/runner/work/_temp/git-credentials-39b8bfea-4710-4670-a587-86dcad1724a8.config'
+2026-12-01T09:58:37.8232160Z ##[endgroup]
+2026-12-01T09:58:37.8394169Z ##[group]Run dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+2026-12-01T09:58:37.8394560Z with:
+2026-12-01T09:58:37.8394831Z   toolchain: stable
+2026-12-01T09:58:37.8395055Z env:
+2026-12-01T09:58:37.8395262Z   CARGO_BUILD_JOBS: 2
+2026-12-01T09:58:37.8395482Z   CARGO_PROFILE_DEV_DEBUG: 0
+2026-12-01T09:58:37.8395931Z   CARGO_PROFILE_TEST_DEBUG: 0
+2026-12-01T09:58:37.8396263Z   CARGO_TERM_COLOR: never
+2026-12-01T09:58:37.8396516Z   CARGO_NET_GIT_FETCH_WITH_CLI: true
+2026-12-01T09:58:37.8396778Z   RUST_BACKTRACE: 1
+2026-12-01T09:58:37.8396994Z ##[endgroup]
+2026-12-01T09:58:37.8454938Z ##[start-action display=Parse toolchain version;id=__dtolnay_rust-toolchain.parse]
+2026-12-01T09:58:37.8498090Z ##[group]Run if [[ -z $toolchain ]]; then
+2026-12-01T09:58:37.8498463Z [36;1mif [[ -z $toolchain ]]; then[0m
+2026-12-01T09:58:37.8498942Z [36;1m  # GitHub does not enforce `required: true` inputs itself. https://github.com/actions/runner/issues/1070[0m
+2026-12-01T09:58:37.8499502Z [36;1m  echo "'toolchain' is a required input" >&2[0m
+2026-12-01T09:58:37.8499793Z [36;1m  exit 1[0m
+2026-12-01T09:58:37.8500117Z [36;1melif [[ $toolchain =~ ^stable' '[0-9]+' '(year|month|week|day)s?' 'ago$ ]]; then[0m
+2026-12-01T09:58:37.8500480Z [36;1m  if [[ Linux == macOS ]]; then[0m
+2026-12-01T09:58:37.8500933Z [36;1m    echo "toolchain=1.$((($(date -v-$(sed 's/stable \([0-9]*\) \(.\).*/\1\2/' <<< $toolchain) +%s)/60/60/24-16569)/7/6))" >> $GITHUB_OUTPUT[0m
+2026-12-01T09:58:37.8501551Z [36;1m  else[0m
+2026-12-01T09:58:37.8501893Z [36;1m    echo "toolchain=1.$((($(date --date "${toolchain#stable }" +%s)/60/60/24-16569)/7/6))" >> $GITHUB_OUTPUT[0m
+2026-12-01T09:58:37.8502323Z [36;1m  fi[0m
+2026-12-01T09:58:37.8502606Z [36;1melif [[ $toolchain =~ ^stable' 'minus' '[0-9]+' 'releases?$ ]]; then[0m
+2026-12-01T09:58:37.8503067Z [36;1m  echo "toolchain=1.$((($(date +%s)/60/60/24-16569)/7/6-${toolchain//[^0-9]/}))" >> $GITHUB_OUTPUT[0m
+2026-12-01T09:58:37.8503457Z [36;1melif [[ $toolchain =~ ^1\.[0-9]+$ ]]; then[0m
+2026-12-01T09:58:37.8503868Z [36;1m  echo "toolchain=1.$((i=${toolchain#1.}, c=($(date +%s)/60/60/24-16569)/7/6, i+9*i*(10*i<=c)+90*i*(100*i<=c)))" >> $GITHUB_OUTPUT[0m
+2026-12-01T09:58:37.8504289Z [36;1melse[0m
+2026-12-01T09:58:37.8504535Z [36;1m  echo "toolchain=$toolchain" >> $GITHUB_OUTPUT[0m
+2026-12-01T09:58:37.8504870Z [36;1mfi[0m
+2026-12-01T09:58:38.3668668Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T09:58:38.3669018Z env:
+2026-12-01T09:58:38.3669301Z   CARGO_BUILD_JOBS: 2
+2026-12-01T09:58:38.3669566Z   CARGO_PROFILE_DEV_DEBUG: 0
+2026-12-01T09:58:38.3669804Z   CARGO_PROFILE_TEST_DEBUG: 0
+2026-12-01T09:58:38.3670076Z   CARGO_TERM_COLOR: never
+2026-12-01T09:58:38.3670317Z   CARGO_NET_GIT_FETCH_WITH_CLI: true
+2026-12-01T09:58:38.3670566Z   RUST_BACKTRACE: 1
+2026-12-01T09:58:38.3670815Z   toolchain: stable
+2026-12-01T09:58:38.3671050Z ##[endgroup]
+2026-12-01T09:58:38.3762483Z ##[end-action id=__dtolnay_rust-toolchain.parse;outcome=success;conclusion=success;duration_ms=530]
+2026-12-01T09:58:38.3773060Z ##[start-action display=Construct rustup command line;id=__dtolnay_rust-toolchain.flags]
+2026-12-01T09:58:38.3795470Z ##[group]Run echo "targets=$(for t in ${targets//,/ }; do echo -n ' --target' $t; done)" >> $GITHUB_OUTPUT
+2026-12-01T09:58:38.3796404Z [36;1mecho "targets=$(for t in ${targets//,/ }; do echo -n ' --target' $t; done)" >> $GITHUB_OUTPUT[0m
+2026-12-01T09:58:38.3796941Z [36;1mecho "components=$(for c in ${components//,/ }; do echo -n ' --component' $c; done)" >> $GITHUB_OUTPUT[0m
+2026-12-01T09:58:38.3797376Z [36;1mecho "downgrade=" >> $GITHUB_OUTPUT[0m
+2026-12-01T09:58:38.3817849Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T09:58:38.3818160Z env:
+2026-12-01T09:58:38.3818382Z   CARGO_BUILD_JOBS: 2
+2026-12-01T09:58:38.3818623Z   CARGO_PROFILE_DEV_DEBUG: 0
+2026-12-01T09:58:38.3818896Z   CARGO_PROFILE_TEST_DEBUG: 0
+2026-12-01T09:58:38.3819149Z   CARGO_TERM_COLOR: never
+2026-12-01T09:58:38.3819533Z   CARGO_NET_GIT_FETCH_WITH_CLI: true
+2026-12-01T09:58:38.3819776Z   RUST_BACKTRACE: 1
+2026-12-01T09:58:38.3820042Z   targets: 
+2026-12-01T09:58:38.3820266Z   components: 
+2026-12-01T09:58:38.3820490Z ##[endgroup]
+2026-12-01T09:58:38.3868256Z ##[end-action id=__dtolnay_rust-toolchain.flags;outcome=success;conclusion=success;duration_ms=9]
+2026-12-01T09:58:38.3870129Z ##[start-action display=Set $CARGO_HOME;id=__dtolnay_rust-toolchain.__run]
+2026-12-01T09:58:38.3883735Z ##[group]Run echo CARGO_HOME=${CARGO_HOME:-"$HOME/.cargo"} >> $GITHUB_ENV
+2026-12-01T09:58:38.3884219Z [36;1mecho CARGO_HOME=${CARGO_HOME:-"$HOME/.cargo"} >> $GITHUB_ENV[0m
+2026-12-01T09:58:38.3901236Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T09:58:38.3901541Z env:
+2026-12-01T09:58:38.3901773Z   CARGO_BUILD_JOBS: 2
+2026-12-01T09:58:38.3902038Z   CARGO_PROFILE_DEV_DEBUG: 0
+2026-12-01T09:58:38.3902284Z   CARGO_PROFILE_TEST_DEBUG: 0
+2026-12-01T09:58:38.3902529Z   CARGO_TERM_COLOR: never
+2026-12-01T09:58:38.3902790Z   CARGO_NET_GIT_FETCH_WITH_CLI: true
+2026-12-01T09:58:38.3903059Z   RUST_BACKTRACE: 1
+2026-12-01T09:58:38.3903290Z ##[endgroup]
+2026-12-01T09:58:38.3941765Z ##[end-action id=__dtolnay_rust-toolchain.__run;outcome=success;conclusion=success;duration_ms=7]
+2026-12-01T09:58:38.3943645Z ##[start-action display=Install rustup if needed;id=__dtolnay_rust-toolchain.__run_2]
+2026-12-01T09:58:38.3961366Z ##[group]Run if ! command -v rustup &>/dev/null; then
+2026-12-01T09:58:38.3961714Z [36;1mif ! command -v rustup &>/dev/null; then[0m
+2026-12-01T09:58:38.3962301Z [36;1m  curl --proto '=https' --tlsv1.2 --retry 10 --retry-connrefused --location --silent --show-error --fail https://sh.rustup.rs | sh -s -- --default-toolchain none -y[0m
+2026-12-01T09:58:38.3962879Z [36;1m  echo "$CARGO_HOME/bin" >> $GITHUB_PATH[0m
+2026-12-01T09:58:38.3963172Z [36;1mfi[0m
+2026-12-01T09:58:38.3979554Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T09:58:38.3979875Z env:
+2026-12-01T09:58:38.3980155Z   CARGO_BUILD_JOBS: 2
+2026-12-01T09:58:38.3980387Z   CARGO_PROFILE_DEV_DEBUG: 0
+2026-12-01T09:58:38.3980678Z   CARGO_PROFILE_TEST_DEBUG: 0
+2026-12-01T09:58:38.3980927Z   CARGO_TERM_COLOR: never
+2026-12-01T09:58:38.3981180Z   CARGO_NET_GIT_FETCH_WITH_CLI: true
+2026-12-01T09:58:38.3981437Z   RUST_BACKTRACE: 1
+2026-12-01T09:58:38.3981662Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T09:58:38.3981899Z ##[endgroup]
+2026-12-01T09:58:38.4016591Z ##[end-action id=__dtolnay_rust-toolchain.__run_2;outcome=success;conclusion=success;duration_ms=7]
+2026-12-01T09:58:38.4018444Z ##[start-action display=Install rustup if needed on windows;id=__dtolnay_rust-toolchain.__run_3]
+2026-12-01T09:58:38.4023798Z ##[end-action id=__dtolnay_rust-toolchain.__run_3;outcome=skipped;conclusion=skipped;duration_ms=0]
+2026-12-01T09:58:38.4032125Z ##[start-action display=rustup toolchain install stable;id=__dtolnay_rust-toolchain.__run_4]
+2026-12-01T09:58:38.4045483Z ##[group]Run rustup toolchain install stable --profile minimal --no-self-update
+2026-12-01T09:58:38.4046375Z [36;1mrustup toolchain install stable --profile minimal --no-self-update[0m
+2026-12-01T09:58:38.4062691Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T09:58:38.4063070Z env:
+2026-12-01T09:58:38.4063281Z   CARGO_BUILD_JOBS: 2
+2026-12-01T09:58:38.4063543Z   CARGO_PROFILE_DEV_DEBUG: 0
+2026-12-01T09:58:38.4063798Z   CARGO_PROFILE_TEST_DEBUG: 0
+2026-12-01T09:58:38.4064056Z   CARGO_TERM_COLOR: never
+2026-12-01T09:58:38.4064308Z   CARGO_NET_GIT_FETCH_WITH_CLI: true
+2026-12-01T09:58:38.4064562Z   RUST_BACKTRACE: 1
+2026-12-01T09:58:38.4064797Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T09:58:38.4065070Z   RUSTUP_PERMIT_COPY_RENAME: 1
+2026-12-01T09:58:38.4065311Z ##[endgroup]
+2026-12-01T09:58:41.2136125Z info: syncing channel updates for stable-x86_64-unknown-linux-gnu
+2026-12-01T09:58:41.4277734Z info: latest update on 2026-11-27 for version 1.100.1 (20ddd0171 2026-11-25)
+2026-12-01T09:58:41.4385386Z info: removing previous version of component rustfmt
+2026-12-01T09:58:41.4406497Z info: removing previous version of component clippy
+2026-12-01T09:58:41.4770654Z info: removing previous version of component cargo
+2026-12-01T09:58:41.5757608Z info: removing previous version of component rust-std
+2026-12-01T09:58:41.5784066Z info: removing previous version of component rustc
+2026-12-01T09:58:41.5838832Z info: downloading 5 components
+2026-12-01T09:58:49.0835456Z 
+2026-12-01T09:58:49.0890458Z   stable-x86_64-unknown-linux-gnu updated - rustc 1.100.1 (20ddd0171 2026-11-25) (from rustc 1.100.0 (0ef1bc386 2026-11-09))
+2026-12-01T09:58:49.0890862Z 
+2026-12-01T09:58:49.0974116Z ##[end-action id=__dtolnay_rust-toolchain.__run_4;outcome=success;conclusion=success;duration_ms=10694]
+2026-12-01T09:58:49.0979202Z ##[start-action display=rustup default stable;id=__dtolnay_rust-toolchain.__run_5]
+2026-12-01T09:58:49.0993424Z ##[group]Run rustup default stable
+2026-12-01T09:58:49.0993739Z [36;1mrustup default stable[0m
+2026-12-01T09:58:49.1017896Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T09:58:49.1018215Z env:
+2026-12-01T09:58:49.1018418Z   CARGO_BUILD_JOBS: 2
+2026-12-01T09:58:49.1018676Z   CARGO_PROFILE_DEV_DEBUG: 0
+2026-12-01T09:58:49.1018946Z   CARGO_PROFILE_TEST_DEBUG: 0
+2026-12-01T09:58:49.1019188Z   CARGO_TERM_COLOR: never
+2026-12-01T09:58:49.1019442Z   CARGO_NET_GIT_FETCH_WITH_CLI: true
+2026-12-01T09:58:49.1019715Z   RUST_BACKTRACE: 1
+2026-12-01T09:58:49.1020104Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T09:58:49.1020345Z ##[endgroup]
+2026-12-01T09:58:49.1094772Z info: using existing install for stable-x86_64-unknown-linux-gnu
+2026-12-01T09:58:49.1098139Z info: default toolchain set to stable-x86_64-unknown-linux-gnu
+2026-12-01T09:58:49.1098446Z 
+2026-12-01T09:58:49.1148074Z   stable-x86_64-unknown-linux-gnu unchanged - rustc 1.100.1 (20ddd0171 2026-11-25)
+2026-12-01T09:58:49.1148382Z 
+2026-12-01T09:58:49.1161691Z ##[end-action id=__dtolnay_rust-toolchain.__run_5;outcome=success;conclusion=success;duration_ms=18]
+2026-12-01T09:58:49.1163762Z ##[start-action display=Create cachekey;id=__dtolnay_rust-toolchain.rustc-version]
+2026-12-01T09:58:49.1306762Z ##[group]Run DATE=$(rustc +stable --version --verbose | sed -ne 's/^commit-date: \(20[0-9][0-9]\)-\([01][0-9]\)-\([0-3][0-9]\)$/\1\2\3/p')
+2026-12-01T09:58:49.1307334Z [36;1mDATE=$(rustc +stable --version --verbose | sed -ne 's/^commit-date: \(20[0-9][0-9]\)-\([01][0-9]\)-\([0-3][0-9]\)$/\1\2\3/p')[0m
+2026-12-01T09:58:49.1307781Z [36;1mHASH=$(rustc +stable --version --verbose | sed -ne 's/^commit-hash: //p')[0m
+2026-12-01T09:58:49.1308121Z [36;1mecho "cachekey=$(echo $DATE$HASH | head -c12)" >> $GITHUB_OUTPUT[0m
+2026-12-01T09:58:49.1327198Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T09:58:49.1327484Z env:
+2026-12-01T09:58:49.1327625Z   CARGO_BUILD_JOBS: 2
+2026-12-01T09:58:49.1327792Z   CARGO_PROFILE_DEV_DEBUG: 0
+2026-12-01T09:58:49.1327967Z   CARGO_PROFILE_TEST_DEBUG: 0
+2026-12-01T09:58:49.1328140Z   CARGO_TERM_COLOR: never
+2026-12-01T09:58:49.1328327Z   CARGO_NET_GIT_FETCH_WITH_CLI: true
+2026-12-01T09:58:49.1328521Z   RUST_BACKTRACE: 1
+2026-12-01T09:58:49.1328687Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T09:58:49.1328866Z ##[endgroup]
+2026-12-01T09:58:49.1557315Z ##[end-action id=__dtolnay_rust-toolchain.rustc-version;outcome=success;conclusion=success;duration_ms=39]
+2026-12-01T09:58:49.1559108Z ##[start-action display=Disable incremental compilation;id=__dtolnay_rust-toolchain.__run_6]
+2026-12-01T09:58:49.1569261Z ##[group]Run if [ -z "${CARGO_INCREMENTAL+set}" ]; then
+2026-12-01T09:58:49.1569531Z [36;1mif [ -z "${CARGO_INCREMENTAL+set}" ]; then[0m
+2026-12-01T09:58:49.1569765Z [36;1m  echo CARGO_INCREMENTAL=0 >> $GITHUB_ENV[0m
+2026-12-01T09:58:49.1569976Z [36;1mfi[0m
+2026-12-01T09:58:49.1588228Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T09:58:49.1588473Z env:
+2026-12-01T09:58:49.1588624Z   CARGO_BUILD_JOBS: 2
+2026-12-01T09:58:49.1588792Z   CARGO_PROFILE_DEV_DEBUG: 0
+2026-12-01T09:58:49.1588972Z   CARGO_PROFILE_TEST_DEBUG: 0
+2026-12-01T09:58:49.1589293Z   CARGO_TERM_COLOR: never
+2026-12-01T09:58:49.1589474Z   CARGO_NET_GIT_FETCH_WITH_CLI: true
+2026-12-01T09:58:49.1589663Z   RUST_BACKTRACE: 1
+2026-12-01T09:58:49.1589830Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T09:58:49.1590006Z ##[endgroup]
+2026-12-01T09:58:49.1625500Z ##[end-action id=__dtolnay_rust-toolchain.__run_6;outcome=success;conclusion=success;duration_ms=6]
+2026-12-01T09:58:49.1627240Z ##[start-action display=Enable colors in Cargo output;id=__dtolnay_rust-toolchain.__run_7]
+2026-12-01T09:58:49.1636982Z ##[group]Run if [ -z "${CARGO_TERM_COLOR+set}" ]; then
+2026-12-01T09:58:49.1637259Z [36;1mif [ -z "${CARGO_TERM_COLOR+set}" ]; then[0m
+2026-12-01T09:58:49.1637504Z [36;1m  echo CARGO_TERM_COLOR=always >> $GITHUB_ENV[0m
+2026-12-01T09:58:49.1637721Z [36;1mfi[0m
+2026-12-01T09:58:49.1653701Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T09:58:49.1653942Z env:
+2026-12-01T09:58:49.1654097Z   CARGO_BUILD_JOBS: 2
+2026-12-01T09:58:49.1654266Z   CARGO_PROFILE_DEV_DEBUG: 0
+2026-12-01T09:58:49.1654454Z   CARGO_PROFILE_TEST_DEBUG: 0
+2026-12-01T09:58:49.1654631Z   CARGO_TERM_COLOR: never
+2026-12-01T09:58:49.1654807Z   CARGO_NET_GIT_FETCH_WITH_CLI: true
+2026-12-01T09:58:49.1654994Z   RUST_BACKTRACE: 1
+2026-12-01T09:58:49.1655164Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T09:58:49.1655344Z   CARGO_INCREMENTAL: 0
+2026-12-01T09:58:49.1655502Z ##[endgroup]
+2026-12-01T09:58:49.1688460Z ##[end-action id=__dtolnay_rust-toolchain.__run_7;outcome=success;conclusion=success;duration_ms=6]
+2026-12-01T09:58:49.1690036Z ##[start-action display=Enable Cargo sparse registry;id=__dtolnay_rust-toolchain.__run_8]
+2026-12-01T09:58:49.1700667Z ##[group]Run # implemented in 1.66, stabilized in 1.68, made default in 1.70
+2026-12-01T09:58:49.1701039Z [36;1m# implemented in 1.66, stabilized in 1.68, made default in 1.70[0m
+2026-12-01T09:58:49.1701514Z [36;1mif [ -z "${CARGO_REGISTRIES_CRATES_IO_PROTOCOL+set}" -o -f "/home/runner/work/_temp"/.implicit_cargo_registries_crates_io_protocol ]; then[0m
+2026-12-01T09:58:49.1702032Z [36;1m  if rustc +stable --version --verbose | grep -q '^release: 1\.6[89]\.'; then[0m
+2026-12-01T09:58:49.1702425Z [36;1m    touch "/home/runner/work/_temp"/.implicit_cargo_registries_crates_io_protocol || true[0m
+2026-12-01T09:58:49.1702795Z [36;1m    echo CARGO_REGISTRIES_CRATES_IO_PROTOCOL=sparse >> $GITHUB_ENV[0m
+2026-12-01T09:58:49.1703154Z [36;1m  elif rustc +stable --version --verbose | grep -q '^release: 1\.6[67]\.'; then[0m
+2026-12-01T09:58:49.1703544Z [36;1m    touch "/home/runner/work/_temp"/.implicit_cargo_registries_crates_io_protocol || true[0m
+2026-12-01T09:58:49.1703900Z [36;1m    echo CARGO_REGISTRIES_CRATES_IO_PROTOCOL=git >> $GITHUB_ENV[0m
+2026-12-01T09:58:49.1704143Z [36;1m  fi[0m
+2026-12-01T09:58:49.1704297Z [36;1mfi[0m
+2026-12-01T09:58:49.1720598Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T09:58:49.1720846Z env:
+2026-12-01T09:58:49.1720999Z   CARGO_BUILD_JOBS: 2
+2026-12-01T09:58:49.1721182Z   CARGO_PROFILE_DEV_DEBUG: 0
+2026-12-01T09:58:49.1721368Z   CARGO_PROFILE_TEST_DEBUG: 0
+2026-12-01T09:58:49.1721587Z   CARGO_TERM_COLOR: never
+2026-12-01T09:58:49.1721775Z   CARGO_NET_GIT_FETCH_WITH_CLI: true
+2026-12-01T09:58:49.1722013Z   RUST_BACKTRACE: 1
+2026-12-01T09:58:49.1722186Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T09:58:49.1722369Z   CARGO_INCREMENTAL: 0
+2026-12-01T09:58:49.1722541Z ##[endgroup]
+2026-12-01T09:58:49.1924617Z ##[end-action id=__dtolnay_rust-toolchain.__run_8;outcome=success;conclusion=success;duration_ms=23]
+2026-12-01T09:58:49.1926468Z ##[start-action display=Work around spurious network errors in curl 8.0;id=__dtolnay_rust-toolchain.__run_9]
+2026-12-01T09:58:49.1937330Z ##[group]Run # https://rust-lang.zulipchat.com/#narrow/stream/246057-t-cargo/topic/timeout.20investigation
+2026-12-01T09:58:49.1937839Z [36;1m# https://rust-lang.zulipchat.com/#narrow/stream/246057-t-cargo/topic/timeout.20investigation[0m
+2026-12-01T09:58:49.1938344Z [36;1mif rustc +stable --version --verbose | grep -q '^release: 1\.7[01]\.'; then[0m
+2026-12-01T09:58:49.1938674Z [36;1m  echo CARGO_HTTP_MULTIPLEXING=false >> $GITHUB_ENV[0m
+2026-12-01T09:58:49.1938917Z [36;1mfi[0m
+2026-12-01T09:58:49.1955130Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T09:58:49.1955374Z env:
+2026-12-01T09:58:49.1955526Z   CARGO_BUILD_JOBS: 2
+2026-12-01T09:58:49.1955859Z   CARGO_PROFILE_DEV_DEBUG: 0
+2026-12-01T09:58:49.1956083Z   CARGO_PROFILE_TEST_DEBUG: 0
+2026-12-01T09:58:49.1956263Z   CARGO_TERM_COLOR: never
+2026-12-01T09:58:49.1956441Z   CARGO_NET_GIT_FETCH_WITH_CLI: true
+2026-12-01T09:58:49.1956631Z   RUST_BACKTRACE: 1
+2026-12-01T09:58:49.1956799Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T09:58:49.1956989Z   CARGO_INCREMENTAL: 0
+2026-12-01T09:58:49.1957146Z ##[endgroup]
+2026-12-01T09:58:49.2072167Z ##[end-action id=__dtolnay_rust-toolchain.__run_9;outcome=success;conclusion=success;duration_ms=14]
+2026-12-01T09:58:49.2074778Z ##[start-action display=rustc +stable --version --verbose;id=__dtolnay_rust-toolchain.__run_10]
+2026-12-01T09:58:49.2085949Z ##[group]Run rustc +stable --version --verbose
+2026-12-01T09:58:49.2086209Z [36;1mrustc +stable --version --verbose[0m
+2026-12-01T09:58:49.2102716Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T09:58:49.2102957Z env:
+2026-12-01T09:58:49.2103110Z   CARGO_BUILD_JOBS: 2
+2026-12-01T09:58:49.2103279Z   CARGO_PROFILE_DEV_DEBUG: 0
+2026-12-01T09:58:49.2103578Z   CARGO_PROFILE_TEST_DEBUG: 0
+2026-12-01T09:58:49.2103761Z   CARGO_TERM_COLOR: never
+2026-12-01T09:58:49.2103940Z   CARGO_NET_GIT_FETCH_WITH_CLI: true
+2026-12-01T09:58:49.2104128Z   RUST_BACKTRACE: 1
+2026-12-01T09:58:49.2104295Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T09:58:49.2104480Z   CARGO_INCREMENTAL: 0
+2026-12-01T09:58:49.2104639Z ##[endgroup]
+2026-12-01T09:58:49.2205967Z rustc 1.100.1 (20ddd0171 2026-11-25)
+2026-12-01T09:58:49.2206306Z binary: rustc
+2026-12-01T09:58:49.2206579Z commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+2026-12-01T09:58:49.2206876Z commit-date: 2026-11-25
+2026-12-01T09:58:49.2207114Z host: x86_64-unknown-linux-gnu
+2026-12-01T09:58:49.2207348Z release: 1.100.1
+2026-12-01T09:58:49.2207554Z LLVM version: 23.1.5
+2026-12-01T09:58:49.2216549Z ##[end-action id=__dtolnay_rust-toolchain.__run_10;outcome=success;conclusion=success;duration_ms=14]
+2026-12-01T09:58:49.2256533Z ##[group]Run python3 -m unittest discover -s family/jcompanion/tests -p 'test_native_eva_task_restart.py' -v
+2026-12-01T09:58:49.2257069Z [36;1mpython3 -m unittest discover -s family/jcompanion/tests -p 'test_native_eva_task_restart.py' -v[0m
+2026-12-01T09:58:49.2274331Z shell: /usr/bin/bash -e {0}
+2026-12-01T09:58:49.2274520Z env:
+2026-12-01T09:58:49.2274720Z   CARGO_BUILD_JOBS: 2
+2026-12-01T09:58:49.2274894Z   CARGO_PROFILE_DEV_DEBUG: 0
+2026-12-01T09:58:49.2275077Z   CARGO_PROFILE_TEST_DEBUG: 0
+2026-12-01T09:58:49.2275275Z   CARGO_TERM_COLOR: never
+2026-12-01T09:58:49.2275450Z   CARGO_NET_GIT_FETCH_WITH_CLI: true
+2026-12-01T09:58:49.2275639Z   RUST_BACKTRACE: 1
+2026-12-01T09:58:49.2275977Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T09:58:49.2276167Z   CARGO_INCREMENTAL: 0
+2026-12-01T09:58:49.2276330Z ##[endgroup]
+2026-12-01T09:58:49.3523860Z test_ember_does_not_toggle_away_its_restored_workspace_navigation (test_native_eva_task_restart.NativeTaskRowTests.test_ember_does_not_toggle_away_its_restored_workspace_navigation) ... ok
+2026-12-01T09:58:49.3525214Z test_ember_keeps_its_left_navigation_restriction (test_native_eva_task_restart.NativeTaskRowTests.test_ember_keeps_its_left_navigation_restriction) ... ok
+2026-12-01T09:58:49.3526634Z test_frost_boundary_matches_default_288_pixel_inspector (test_native_eva_task_restart.NativeTaskRowTests.test_frost_boundary_matches_default_288_pixel_inspector) ... ok
+2026-12-01T09:58:49.3527934Z test_frost_uses_right_inspector_and_ignores_identical_left_or_center_text (test_native_eva_task_restart.NativeTaskRowTests.test_frost_uses_right_inspector_and_ignores_identical_left_or_center_text) ... ok
+2026-12-01T09:58:49.3530053Z test_gtk_rows_and_non_title_controls_keep_existing_matching (test_native_eva_task_restart.NativeTaskRowTests.test_gtk_rows_and_non_title_controls_keep_existing_matching) ... ok
+2026-12-01T09:58:49.3531205Z 
+2026-12-01T09:58:49.3531466Z ----------------------------------------------------------------------
+2026-12-01T09:58:49.3532068Z Ran 5 tests in 0.001s
+2026-12-01T09:58:49.3532220Z 
+2026-12-01T09:58:49.3532300Z OK
+2026-12-01T09:58:49.3655329Z ##[group]Run python3 - <<'PY'
+2026-12-01T09:58:49.3655579Z [36;1mpython3 - <<'PY'[0m
+2026-12-01T09:58:49.3655937Z [36;1mimport json, subprocess[0m
+2026-12-01T09:58:49.3656144Z [36;1mfrom pathlib import Path[0m
+2026-12-01T09:58:49.3656517Z [36;1mrepos=json.loads(Path('gate/tests/terminal-family/eva-draft/inputs.json').read_text())['repositories'][0m
+2026-12-01T09:58:49.3656926Z [36;1mfor app in ('anvil','forge','ember','frost','aether'):[0m
+2026-12-01T09:58:49.3657187Z [36;1m    destination=Path('family')/app[0m
+2026-12-01T09:58:49.3657622Z [36;1m    subprocess.run(['git','clone','--quiet','--no-checkout',f'https://github.com/beamiter/{app}.git',str(destination)],check=True)[0m
+2026-12-01T09:58:49.3658186Z [36;1m    subprocess.run(['git','-C',str(destination),'checkout','--quiet','--detach',repos[app]['commit']],check=True)[0m
+2026-12-01T09:58:49.3658533Z [36;1mPY[0m
+2026-12-01T09:58:49.3681814Z shell: /usr/bin/bash -e {0}
+2026-12-01T09:58:49.3682078Z env:
+2026-12-01T09:58:49.3682401Z   CARGO_BUILD_JOBS: 2
+2026-12-01T09:58:49.3682668Z   CARGO_PROFILE_DEV_DEBUG: 0
+2026-12-01T09:58:49.3682851Z   CARGO_PROFILE_TEST_DEBUG: 0
+2026-12-01T09:58:49.3683032Z   CARGO_TERM_COLOR: never
+2026-12-01T09:58:49.3683208Z   CARGO_NET_GIT_FETCH_WITH_CLI: true
+2026-12-01T09:58:49.3683398Z   RUST_BACKTRACE: 1
+2026-12-01T09:58:49.3683564Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T09:58:49.3683750Z   CARGO_INCREMENTAL: 0
+2026-12-01T09:58:49.3683910Z ##[endgroup]
+2026-12-01T09:59:15.7846107Z ##[group]Run cargo build --locked --manifest-path family/jcompanion/Cargo.toml --bin jcompaniond
+2026-12-01T09:59:15.7846644Z [36;1mcargo build --locked --manifest-path family/jcompanion/Cargo.toml --bin jcompaniond[0m
+2026-12-01T09:59:15.7847082Z [36;1mcargo build --locked --manifest-path family/jterm_core/Cargo.toml --bin jterm-sessiond[0m
+2026-12-01T09:59:15.7847636Z [36;1mcargo build --locked --manifest-path family/jsh/Cargo.toml --bin jsh --no-default-features --message-format=json > family/jsh/jsh-build.jsonl[0m
+2026-12-01T09:59:15.7848091Z [36;1mpython3 - <<'PY'[0m
+2026-12-01T09:59:15.7848269Z [36;1mimport runpy[0m
+2026-12-01T09:59:15.7848446Z [36;1mfrom pathlib import Path[0m
+2026-12-01T09:59:15.7848727Z [36;1mnative=runpy.run_path('gate/tests/terminal-family/eva-draft/native.py')[0m
+2026-12-01T09:59:15.7849097Z [36;1mnative['write_shell_build_identity'](Path('family/jsh/jsh-build.jsonl'),[0m
+2026-12-01T09:59:15.7849465Z [36;1m    Path('family/jsh/target/debug/jsh'),Path('family/jsh'))[0m
+2026-12-01T09:59:15.7849706Z [36;1mPY[0m
+2026-12-01T09:59:15.7873091Z shell: /usr/bin/bash -e {0}
+2026-12-01T09:59:15.7873296Z env:
+2026-12-01T09:59:15.7873452Z   CARGO_BUILD_JOBS: 2
+2026-12-01T09:59:15.7873628Z   CARGO_PROFILE_DEV_DEBUG: 0
+2026-12-01T09:59:15.7873814Z   CARGO_PROFILE_TEST_DEBUG: 0
+2026-12-01T09:59:15.7873993Z   CARGO_TERM_COLOR: never
+2026-12-01T09:59:15.7874171Z   CARGO_NET_GIT_FETCH_WITH_CLI: true
+2026-12-01T09:59:15.7874362Z   RUST_BACKTRACE: 1
+2026-12-01T09:59:15.7874532Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T09:59:15.7874738Z   CARGO_INCREMENTAL: 0
+2026-12-01T09:59:15.7874900Z ##[endgroup]
+2026-12-01T09:59:15.8149131Z     Updating crates.io index
+2026-12-01T09:59:15.8152212Z     Updating git repository `https://github.com/beamiter/jagent.git`
+2026-12-01T09:59:16.4171804Z  Downloading crates ...
+2026-12-01T09:59:16.4680767Z   Downloaded block-buffer v0.10.4
+2026-12-01T09:59:16.4767238Z   Downloaded generic-array v0.14.7
+2026-12-01T09:59:16.4777305Z   Downloaded dlib v0.5.3
+2026-12-01T09:59:16.4795563Z   Downloaded getrandom v0.4.3
+2026-12-01T09:59:16.4813483Z   Downloaded cfg-if v1.0.5
+2026-12-01T09:59:16.4823923Z   Downloaded downcast-rs v1.2.1
+2026-12-01T09:59:16.4855941Z   Downloaded crypto-common v0.1.7
+2026-12-01T09:59:16.4873474Z   Downloaded cpufeatures v0.2.17
+2026-12-01T09:59:16.4892819Z   Downloaded fallible-streaming-iterator v0.1.9
+2026-12-01T09:59:16.4962990Z   Downloaded itoa v1.0.18
+2026-12-01T09:59:16.4971516Z   Downloaded digest v0.10.7
+2026-12-01T09:59:16.4979475Z   Downloaded wayland-sys v0.31.11
+2026-12-01T09:59:16.4986538Z   Downloaded version_check v0.9.5
+2026-12-01T09:59:16.5058489Z   Downloaded scoped-tls v1.0.1
+2026-12-01T09:59:16.5079506Z   Downloaded errno v0.3.15
+2026-12-01T09:59:16.5091889Z   Downloaded foldhash v0.2.0
+2026-12-01T09:59:16.5106485Z   Downloaded fallible-iterator v0.3.0
+2026-12-01T09:59:16.5110893Z   Downloaded find-msvc-tools v0.1.15
+2026-12-01T09:59:16.5117987Z   Downloaded pkg-config v0.3.34
+2026-12-01T09:59:16.5124835Z   Downloaded sha2 v0.10.9
+2026-12-01T09:59:16.5140014Z   Downloaded quote v1.0.47
+2026-12-01T09:59:16.5153712Z   Downloaded shlex v2.0.1
+2026-12-01T09:59:16.5160829Z   Downloaded zmij v1.0.23
+2026-12-01T09:59:16.5172878Z   Downloaded libloading v0.8.9
+2026-12-01T09:59:16.5187482Z   Downloaded unicode-ident v1.0.27
+2026-12-01T09:59:16.5202565Z   Downloaded wayland-scanner v0.31.11
+2026-12-01T09:59:16.5213176Z   Downloaded hashlink v0.12.2
+2026-12-01T09:59:16.5221224Z   Downloaded log v0.4.35
+2026-12-01T09:59:16.5239214Z   Downloaded smallvec v1.16.4
+2026-12-01T09:59:16.5250490Z   Downloaded serde_derive v1.0.229
+2026-12-01T09:59:16.5269394Z   Downloaded serde_core v1.0.229
+2026-12-01T09:59:16.5286619Z   Downloaded bitflags v2.13.2
+2026-12-01T09:59:16.5304511Z   Downloaded uuid v1.26.1
+2026-12-01T09:59:16.5320966Z   Downloaded wayland-client v0.31.15
+2026-12-01T09:59:16.5335671Z   Downloaded proc-macro2 v1.0.107
+2026-12-01T09:59:16.5352934Z   Downloaded wayland-backend v0.3.17
+2026-12-01T09:59:16.5378972Z   Downloaded serde v1.0.229
+2026-12-01T09:59:16.5418051Z   Downloaded memchr v2.8.3
+2026-12-01T09:59:16.5454422Z   Downloaded typenum v1.20.1
+2026-12-01T09:59:16.5478487Z   Downloaded cc v1.10.0
+2026-12-01T09:59:16.5504793Z   Downloaded hashbrown v0.17.1
+2026-12-01T09:59:16.5530831Z   Downloaded regex v1.13.1
+2026-12-01T09:59:16.5556831Z   Downloaded serde_json v1.0.154
+2026-12-01T09:59:16.5589805Z   Downloaded aho-corasick v1.1.5
+2026-12-01T09:59:16.5616362Z   Downloaded rusqlite v0.41.1
+2026-12-01T09:59:16.5649623Z   Downloaded vcpkg v0.2.15
+2026-12-01T09:59:16.5826602Z   Downloaded quick-xml v0.41.0
+2026-12-01T09:59:16.5856918Z   Downloaded syn v3.0.9
+2026-12-01T09:59:16.5909306Z   Downloaded regex-syntax v0.8.11
+2026-12-01T09:59:16.5948427Z   Downloaded rustix v1.1.6
+2026-12-01T09:59:16.6052790Z   Downloaded regex-automata v0.4.18
+2026-12-01T09:59:16.6129274Z   Downloaded libc v0.2.191
+2026-12-01T09:59:16.6316873Z   Downloaded libsqlite3-sys v0.39.1
+2026-12-01T09:59:16.6559233Z   Downloaded linux-raw-sys v0.12.1
+2026-12-01T09:59:16.7089808Z    Compiling proc-macro2 v1.0.107
+2026-12-01T09:59:16.7090214Z    Compiling unicode-ident v1.0.27
+2026-12-01T09:59:16.7368630Z    Compiling quote v1.0.47
+2026-12-01T09:59:16.9605320Z    Compiling memchr v2.8.3
+2026-12-01T09:59:17.2226568Z    Compiling serde_core v1.0.229
+2026-12-01T09:59:17.2989227Z    Compiling zmij v1.0.23
+2026-12-01T09:59:17.3291822Z    Compiling syn v3.0.9
+2026-12-01T09:59:18.3779008Z    Compiling serde_json v1.0.154
+2026-12-01T09:59:18.4154868Z    Compiling serde v1.0.229
+2026-12-01T09:59:18.4212036Z    Compiling serde_derive v1.0.229
+2026-12-01T09:59:18.6073094Z    Compiling itoa v1.0.18
+2026-12-01T09:59:19.1343461Z    Compiling version_check v0.9.5
+2026-12-01T09:59:19.2669832Z    Compiling generic-array v0.14.7
+2026-12-01T09:59:19.3098027Z    Compiling find-msvc-tools v0.1.15
+2026-12-01T09:59:19.3915370Z    Compiling shlex v2.0.1
+2026-12-01T09:59:19.4445234Z    Compiling typenum v1.20.1
+2026-12-01T09:59:19.9929248Z    Compiling cc v1.10.0
+2026-12-01T09:59:20.0276296Z    Compiling companion-protocol v0.1.0 (/home/runner/work/jterm_core/jterm_core/family/jcompanion/crates/companion-protocol)
+2026-12-01T09:59:20.7883413Z    Compiling vcpkg v0.2.15
+2026-12-01T09:59:21.0600859Z    Compiling pkg-config v0.3.34
+2026-12-01T09:59:21.2587817Z    Compiling libsqlite3-sys v0.39.1
+2026-12-01T09:59:21.3415499Z    Compiling aho-corasick v1.1.5
+2026-12-01T09:59:22.0915556Z    Compiling foldhash v0.2.0
+2026-12-01T09:59:22.1343823Z    Compiling regex-syntax v0.8.11
+2026-12-01T09:59:22.6259483Z    Compiling libc v0.2.191
+2026-12-01T09:59:22.7582785Z    Compiling hashbrown v0.17.1
+2026-12-01T09:59:23.0210235Z    Compiling regex-automata v0.4.18
+2026-12-01T09:59:24.5008117Z    Compiling crypto-common v0.1.7
+2026-12-01T09:59:24.5247179Z    Compiling block-buffer v0.10.4
+2026-12-01T09:59:24.5563912Z    Compiling digest v0.10.7
+2026-12-01T09:59:24.6135664Z    Compiling regex v1.13.1
+2026-12-01T09:59:24.7796735Z    Compiling hashlink v0.12.2
+2026-12-01T09:59:25.3498042Z    Compiling companion-core v0.1.0 (/home/runner/work/jterm_core/jterm_core/family/jcompanion/crates/companion-core)
+2026-12-01T09:59:25.5253348Z    Compiling fallible-iterator v0.3.0
+2026-12-01T09:59:25.6712610Z    Compiling cfg-if v1.0.5
+2026-12-01T09:59:25.6830379Z    Compiling smallvec v1.16.4
+2026-12-01T09:59:25.7539071Z    Compiling cpufeatures v0.2.17
+2026-12-01T09:59:25.7665025Z    Compiling fallible-streaming-iterator v0.1.9
+2026-12-01T09:59:25.8038486Z    Compiling bitflags v2.13.2
+2026-12-01T09:59:25.8699086Z    Compiling sha2 v0.10.9
+2026-12-01T09:59:26.0030869Z    Compiling companion-cognition v0.1.0 (/home/runner/work/jterm_core/jterm_core/family/jcompanion/crates/companion-cognition)
+2026-12-01T09:59:26.7286204Z    Compiling companion-client v0.1.0 (/home/runner/work/jterm_core/jterm_core/family/jcompanion/crates/companion-client)
+2026-12-01T09:59:27.6950104Z    Compiling jagent v0.7.0 (https://github.com/beamiter/jagent.git?rev=ed03819213d8253be7687500487993233d13b1a5#ed038192)
+2026-12-01T09:59:29.2965045Z    Compiling companion-openai v0.1.0 (/home/runner/work/jterm_core/jterm_core/family/jcompanion/crates/companion-openai)
+2026-12-01T09:59:29.7676685Z    Compiling companion-voice v0.1.0 (/home/runner/work/jterm_core/jterm_core/family/jcompanion/crates/companion-voice)
+2026-12-01T09:59:37.3627690Z    Compiling rusqlite v0.41.1
+2026-12-01T09:59:37.7680584Z    Compiling companion-memory v0.1.0 (/home/runner/work/jterm_core/jterm_core/family/jcompanion/crates/companion-memory)
+2026-12-01T09:59:38.0503769Z    Compiling jcompaniond v0.1.0 (/home/runner/work/jterm_core/jterm_core/family/jcompanion/daemon)
+2026-12-01T09:59:40.1831263Z     Finished `dev` profile [unoptimized] target(s) in 24.38s
+2026-12-01T09:59:40.2316848Z     Updating git repository `https://github.com/beamiter/jcompanion.git`
+2026-12-01T09:59:40.9381541Z     Updating crates.io index
+2026-12-01T09:59:41.0651026Z  Downloading crates ...
+2026-12-01T09:59:41.1170906Z   Downloaded dirs v7.0.0
+2026-12-01T09:59:41.1268680Z   Downloaded find-msvc-tools v0.1.14
+2026-12-01T09:59:41.1297139Z   Downloaded log v0.4.34
+2026-12-01T09:59:41.1308975Z   Downloaded cfg-if v1.0.4
+2026-12-01T09:59:41.1356043Z   Downloaded option-ext v0.2.0
+2026-12-01T09:59:41.1450523Z   Downloaded dirs-sys v0.5.0
+2026-12-01T09:59:41.1455549Z   Downloaded equivalent v1.0.2
+2026-12-01T09:59:41.1493837Z   Downloaded scopeguard v1.2.0
+2026-12-01T09:59:41.1498813Z   Downloaded serde_spanned v1.1.2
+2026-12-01T09:59:41.1529134Z   Downloaded thread_local v1.1.10
+2026-12-01T09:59:41.1591049Z   Downloaded fuzzy-matcher v0.3.7
+2026-12-01T09:59:41.1625236Z   Downloaded jobserver v0.1.35
+2026-12-01T09:59:41.1633980Z   Downloaded lock_api v0.4.14
+2026-12-01T09:59:41.1640455Z   Downloaded smallvec v1.16.0
+2026-12-01T09:59:41.1647445Z   Downloaded toml_writer v1.1.3+spec-1.1.0
+2026-12-01T09:59:41.1655028Z   Downloaded toml_datetime v1.1.2+spec-1.1.0
+2026-12-01T09:59:41.1662726Z   Downloaded crossbeam-utils v0.8.22
+2026-12-01T09:59:41.1676521Z   Downloaded parking_lot v0.12.5
+2026-12-01T09:59:41.1688841Z   Downloaded once_cell v1.21.4
+2026-12-01T09:59:41.1699412Z   Downloaded parking_lot_core v0.9.12
+2026-12-01T09:59:41.1708417Z   Downloaded ryu v1.0.23
+2026-12-01T09:59:41.1723468Z   Downloaded toml_parser v1.1.5+spec-1.1.0
+2026-12-01T09:59:41.1735211Z   Downloaded zstd-safe v8.2.0
+2026-12-01T09:59:41.1746469Z   Downloaded lru v0.19.0
+2026-12-01T09:59:41.1753379Z   Downloaded toml v1.1.8+spec-1.1.0
+2026-12-01T09:59:41.1774757Z   Downloaded unicode-ident v1.0.24
+2026-12-01T09:59:41.1788917Z   Downloaded zstd v0.14.3
+2026-12-01T09:59:41.1803939Z   Downloaded bitflags v2.13.1
+2026-12-01T09:59:41.1824227Z   Downloaded tinyvec v1.13.3
+2026-12-01T09:59:41.1839523Z   Downloaded unsafe-libyaml-norway v0.2.15
+2026-12-01T09:59:41.1856273Z   Downloaded crossbeam-channel v0.5.17
+2026-12-01T09:59:41.1874172Z   Downloaded serde_norway v0.9.42
+2026-12-01T09:59:41.1889906Z   Downloaded indexmap v2.14.0
+2026-12-01T09:59:41.1909677Z   Downloaded unicode-segmentation v1.13.3
+2026-12-01T09:59:41.1923932Z   Downloaded cc v1.8.0
+2026-12-01T09:59:41.1942871Z   Downloaded unicode-normalization v0.1.26
+2026-12-01T09:59:41.1961509Z   Downloaded rusqlite v0.41.0
+2026-12-01T09:59:41.1995558Z   Downloaded unicode-width v0.2.3
+2026-12-01T09:59:41.2022614Z   Downloaded winnow v1.0.4
+2026-12-01T09:59:41.2062899Z   Downloaded syn v3.0.4
+2026-12-01T09:59:41.2118761Z   Downloaded zstd-sys v2.1.2+zstd.1.5.7
+2026-12-01T09:59:41.2434336Z    Compiling libc v0.2.191
+2026-12-01T09:59:41.2434659Z    Compiling serde_core v1.0.229
+2026-12-01T09:59:41.8342096Z    Compiling proc-macro2 v1.0.107
+2026-12-01T09:59:41.9444059Z    Compiling unicode-ident v1.0.24
+2026-12-01T09:59:41.9699103Z    Compiling quote v1.0.47
+2026-12-01T09:59:42.2788643Z    Compiling jobserver v0.1.35
+2026-12-01T09:59:42.3428382Z    Compiling find-msvc-tools v0.1.14
+2026-12-01T09:59:42.4145520Z    Compiling shlex v2.0.1
+2026-12-01T09:59:42.4663202Z    Compiling cc v1.8.0
+2026-12-01T09:59:42.4995885Z    Compiling pkg-config v0.3.34
+2026-12-01T09:59:42.6942568Z    Compiling syn v3.0.4
+2026-12-01T09:59:43.3621989Z    Compiling serde v1.0.229
+2026-12-01T09:59:43.4282796Z    Compiling memchr v2.8.3
+2026-12-01T09:59:43.7058538Z    Compiling zmij v1.0.23
+2026-12-01T09:59:43.7624031Z    Compiling cfg-if v1.0.4
+2026-12-01T09:59:43.7751874Z    Compiling serde_derive v1.0.229
+2026-12-01T09:59:43.7803104Z    Compiling version_check v0.9.5
+2026-12-01T09:59:43.8816670Z    Compiling itoa v1.0.18
+2026-12-01T09:59:43.9349207Z    Compiling serde_json v1.0.154
+2026-12-01T09:59:43.9706084Z    Compiling generic-array v0.14.7
+2026-12-01T09:59:44.1171127Z    Compiling smallvec v1.16.0
+2026-12-01T09:59:44.1917857Z    Compiling foldhash v0.2.0
+2026-12-01T09:59:44.2332092Z    Compiling hashbrown v0.17.1
+2026-12-01T09:59:45.0321809Z    Compiling zstd-sys v2.1.2+zstd.1.5.7
+2026-12-01T09:59:45.1267201Z    Compiling typenum v1.20.1
+2026-12-01T09:59:45.6236453Z    Compiling parking_lot_core v0.9.12
+2026-12-01T09:59:45.6695838Z    Compiling vcpkg v0.2.15
+2026-12-01T09:59:45.9336876Z    Compiling crossbeam-utils v0.8.22
+2026-12-01T09:59:45.9978689Z    Compiling libsqlite3-sys v0.39.1
+2026-12-01T09:59:46.0851130Z    Compiling aho-corasick v1.1.5
+2026-12-01T09:59:46.8519385Z    Compiling tinyvec v1.13.3
+2026-12-01T09:59:47.0120416Z    Compiling regex-syntax v0.8.11
+2026-12-01T09:59:48.1560551Z    Compiling scopeguard v1.2.0
+2026-12-01T09:59:48.1746147Z    Compiling zstd-safe v8.2.0
+2026-12-01T09:59:48.2087386Z    Compiling getrandom v0.4.3
+2026-12-01T09:59:48.2566090Z    Compiling lock_api v0.4.14
+2026-12-01T09:59:48.3389317Z    Compiling regex-automata v0.4.18
+2026-12-01T09:59:49.8465227Z    Compiling unicode-normalization v0.1.26
+2026-12-01T09:59:50.2968847Z    Compiling block-buffer v0.10.4
+2026-12-01T09:59:50.3290429Z    Compiling crypto-common v0.1.7
+2026-12-01T09:59:50.3513104Z    Compiling companion-protocol v0.1.0 (https://github.com/beamiter/jcompanion.git?rev=9aa569540091524d637a7115b64c587b9177a55b#9aa56954)
+2026-12-01T09:59:51.4478490Z    Compiling unicode-segmentation v1.13.3
+2026-12-01T09:59:51.6149379Z    Compiling winnow v1.0.4
+2026-12-01T09:59:51.7530706Z    Compiling equivalent v1.0.2
+2026-12-01T09:59:51.7660888Z    Compiling unicode-width v0.2.3
+2026-12-01T09:59:51.8144201Z    Compiling option-ext v0.2.0
+2026-12-01T09:59:51.8276178Z    Compiling dirs-sys v0.5.0
+2026-12-01T09:59:51.8988723Z    Compiling jterm_engine v0.1.0 (/home/runner/work/jterm_core/jterm_core/family/jterm_core/crates/jterm_engine)
+2026-12-01T09:59:54.3218442Z    Compiling indexmap v2.14.0
+2026-12-01T09:59:54.4318535Z    Compiling toml_parser v1.1.5+spec-1.1.0
+2026-12-01T09:59:54.6178665Z    Compiling digest v0.10.7
+2026-12-01T09:59:54.6776946Z    Compiling crossbeam-channel v0.5.17
+2026-12-01T09:59:54.6943394Z    Compiling parking_lot v0.12.5
+2026-12-01T09:59:54.8657561Z    Compiling regex v1.13.1
+2026-12-01T09:59:54.9486884Z    Compiling hashlink v0.12.2
+2026-12-01T09:59:55.0314375Z    Compiling thread_local v1.1.10
+2026-12-01T09:59:55.0677195Z    Compiling toml_datetime v1.1.2+spec-1.1.0
+2026-12-01T09:59:55.0958037Z    Compiling serde_spanned v1.1.2
+2026-12-01T09:59:55.1253962Z    Compiling toml_writer v1.1.3+spec-1.1.0
+2026-12-01T09:59:55.1629258Z    Compiling cpufeatures v0.2.17
+2026-12-01T09:59:55.1740501Z    Compiling log v0.4.34
+2026-12-01T09:59:55.1876222Z    Compiling fallible-iterator v0.3.0
+2026-12-01T09:59:55.2260351Z    Compiling unsafe-libyaml-norway v0.2.15
+2026-12-01T09:59:55.3258602Z    Compiling bitflags v2.13.1
+2026-12-01T09:59:55.3864757Z    Compiling fallible-streaming-iterator v0.1.9
+2026-12-01T09:59:55.4244588Z    Compiling ryu v1.0.23
+2026-12-01T09:59:55.4733800Z    Compiling rusqlite v0.41.0
+2026-12-01T09:59:55.5613489Z    Compiling serde_norway v0.9.42
+2026-12-01T09:59:56.0130448Z    Compiling jterm_runtime v0.1.0 (/home/runner/work/jterm_core/jterm_core/family/jterm_core/crates/jterm_runtime)
+2026-12-01T09:59:56.1426243Z warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+2026-12-01T09:59:56.1427480Z   --> crates/jterm_runtime/src/session_actor/timing.rs:13:21
+2026-12-01T09:59:56.1427907Z    |
+2026-12-01T09:59:56.1428318Z 13 |     let _ = counter.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |before| {
+2026-12-01T09:59:56.1428801Z    |                     ^^^^^^^^^^^^
+2026-12-01T09:59:56.1429075Z    |
+2026-12-01T09:59:56.1429317Z    = note: `#[warn(deprecated)]` on by default
+2026-12-01T09:59:56.1429678Z help: replace the use of the deprecated method
+2026-12-01T09:59:56.1429992Z    |
+2026-12-01T09:59:56.1430404Z 13 -     let _ = counter.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |before| {
+2026-12-01T09:59:56.1430987Z 13 +     let _ = counter.try_update(Ordering::Relaxed, Ordering::Relaxed, |before| {
+2026-12-01T09:59:56.1431422Z    |
+2026-12-01T09:59:56.1431577Z 
+2026-12-01T09:59:56.2424778Z    Compiling toml v1.1.8+spec-1.1.0
+2026-12-01T09:59:56.7779471Z warning: `jterm_runtime` (lib) generated 1 warning (run `cargo fix --lib -p jterm_runtime` to apply 1 suggestion)
+2026-12-01T09:59:56.7780089Z    Compiling sha2 v0.10.9
+2026-12-01T09:59:56.8350522Z    Compiling fuzzy-matcher v0.3.7
+2026-12-01T09:59:56.9182073Z    Compiling jagent v0.7.0 (https://github.com/beamiter/jagent.git?rev=f269c3c6afafcf9b6d60b3cccd741649fdb74576#f269c3c6)
+2026-12-01T09:59:56.9914798Z    Compiling uuid v1.26.1
+2026-12-01T09:59:57.1506988Z    Compiling zstd v0.14.3
+2026-12-01T09:59:57.2758095Z    Compiling jterm_protocol v0.1.0 (/home/runner/work/jterm_core/jterm_core/family/jterm_core/crates/jterm_protocol)
+2026-12-01T09:59:58.1476872Z    Compiling dirs v7.0.0
+2026-12-01T09:59:58.1691151Z    Compiling companion-core v0.1.0 (https://github.com/beamiter/jcompanion.git?rev=9aa569540091524d637a7115b64c587b9177a55b#9aa56954)
+2026-12-01T09:59:58.3128210Z    Compiling companion-client v0.1.0 (https://github.com/beamiter/jcompanion.git?rev=9aa569540091524d637a7115b64c587b9177a55b#9aa56954)
+2026-12-01T09:59:58.3656974Z    Compiling jterm_remote_client v0.1.0 (/home/runner/work/jterm_core/jterm_core/family/jterm_core/crates/jterm_remote_client)
+2026-12-01T09:59:58.6333423Z    Compiling lru v0.19.0
+2026-12-01T09:59:58.6878249Z    Compiling eva-character-atlas v0.1.0 (https://github.com/beamiter/jcompanion.git?rev=9aa569540091524d637a7115b64c587b9177a55b#9aa56954)
+2026-12-01T09:59:58.7697861Z    Compiling once_cell v1.21.4
+2026-12-01T09:59:58.8419611Z    Compiling jterm_core v0.2.0 (/home/runner/work/jterm_core/jterm_core/family/jterm_core)
+2026-12-01T10:00:13.2481423Z     Finished `dev` profile [unoptimized] target(s) in 33.03s
+2026-12-01T10:00:13.2837314Z     Updating crates.io index
+2026-12-01T10:00:13.5410298Z  Downloading crates ...
+2026-12-01T10:00:13.6094799Z   Downloaded document-features v0.2.12
+2026-12-01T10:00:13.6143754Z   Downloaded cfg_aliases v0.2.1
+2026-12-01T10:00:13.6181964Z   Downloaded multiversion_no_op v1.0.0
+2026-12-01T10:00:13.6189751Z   Downloaded errno v0.3.14
+2026-12-01T10:00:13.6195432Z   Downloaded nohash-hasher v0.2.0
+2026-12-01T10:00:13.6199597Z   Downloaded rustc_version v0.4.1
+2026-12-01T10:00:13.6204860Z   Downloaded serde_spanned v1.1.1
+2026-12-01T10:00:13.6210360Z   Downloaded signal-hook-mio v0.2.5
+2026-12-01T10:00:13.6272965Z   Downloaded arraydeque v0.5.1
+2026-12-01T10:00:13.6278978Z   Downloaded encoding_rs_io v0.1.8
+2026-12-01T10:00:13.6286599Z   Downloaded glob v0.3.4
+2026-12-01T10:00:13.6294732Z   Downloaded anstyle v1.0.14
+2026-12-01T10:00:13.6303706Z   Downloaded core_detect v1.0.0
+2026-12-01T10:00:13.6311678Z   Downloaded autocfg v1.5.1
+2026-12-01T10:00:13.6319734Z   Downloaded toml_datetime v1.1.1+spec-1.1.0
+2026-12-01T10:00:13.6327250Z   Downloaded aho-corasick v1.1.4
+2026-12-01T10:00:13.6353782Z   Downloaded rustversion v1.0.23
+2026-12-01T10:00:13.6366426Z   Downloaded toml_writer v1.1.2+spec-1.1.0
+2026-12-01T10:00:13.6374328Z   Downloaded signal-hook-registry v1.4.8
+2026-12-01T10:00:13.6381935Z   Downloaded simdutf8 v0.1.5
+2026-12-01T10:00:13.6393705Z   Downloaded convert_case v0.10.0
+2026-12-01T10:00:13.6401758Z   Downloaded litrs v1.0.0
+2026-12-01T10:00:13.6413975Z   Downloaded smallvec v1.15.2
+2026-12-01T10:00:13.6421218Z   Downloaded toml_parser v1.1.3+spec-1.1.0
+2026-12-01T10:00:13.6431284Z   Downloaded log v0.4.33
+2026-12-01T10:00:13.6443340Z   Downloaded bitflags v2.13.0
+2026-12-01T10:00:13.6463078Z   Downloaded num-traits v0.2.19
+2026-12-01T10:00:13.6477600Z   Downloaded semver v1.0.28
+2026-12-01T10:00:13.6490798Z   Downloaded signal-hook v0.3.18
+2026-12-01T10:00:13.6508523Z   Downloaded annotate-snippets v0.12.17
+2026-12-01T10:00:13.6527383Z   Downloaded toml v1.1.6+spec-1.1.0
+2026-12-01T10:00:13.6545050Z   Downloaded derive_more v2.1.1
+2026-12-01T10:00:13.6592361Z   Downloaded derive_more-impl v2.1.1
+2026-12-01T10:00:13.6615483Z   Downloaded mio v1.2.1
+2026-12-01T10:00:13.6640338Z   Downloaded base64 v0.23.1
+2026-12-01T10:00:13.6656164Z   Downloaded indexmap v2.14.2
+2026-12-01T10:00:13.6675586Z   Downloaded crossterm v0.29.0
+2026-12-01T10:00:13.6704239Z   Downloaded serde_json v1.0.151
+2026-12-01T10:00:13.6735345Z   Downloaded granit-parser v2.0.0
+2026-12-01T10:00:13.6776014Z   Downloaded quick-xml v0.42.0
+2026-12-01T10:00:13.6807870Z   Downloaded nix v0.31.3
+2026-12-01T10:00:13.6863912Z   Downloaded syn v2.0.119
+2026-12-01T10:00:13.6913403Z   Downloaded syn v3.0.3
+2026-12-01T10:00:13.6965298Z   Downloaded rustix v1.1.4
+2026-12-01T10:00:13.7069807Z   Downloaded encoding_rs v0.8.42
+2026-12-01T10:00:13.7132329Z   Downloaded regex-automata v0.4.16
+2026-12-01T10:00:13.7207590Z   Downloaded serde-saphyr v2.0.0
+2026-12-01T10:00:13.7387795Z   Downloaded libc v0.2.189
+2026-12-01T10:00:13.7785606Z    Compiling libc v0.2.189
+2026-12-01T10:00:13.7786068Z    Compiling proc-macro2 v1.0.107
+2026-12-01T10:00:13.8917245Z    Compiling serde_core v1.0.229
+2026-12-01T10:00:13.9570358Z    Compiling unicode-ident v1.0.24
+2026-12-01T10:00:13.9850864Z    Compiling quote v1.0.47
+2026-12-01T10:00:14.6451382Z    Compiling cfg-if v1.0.4
+2026-12-01T10:00:14.6586465Z    Compiling rustversion v1.0.23
+2026-12-01T10:00:14.7475348Z    Compiling scopeguard v1.2.0
+2026-12-01T10:00:14.7647854Z    Compiling memchr v2.8.3
+2026-12-01T10:00:15.2053556Z    Compiling zmij v1.0.23
+2026-12-01T10:00:15.2630337Z    Compiling smallvec v1.15.2
+2026-12-01T10:00:15.3449967Z    Compiling encoding_rs v0.8.42
+2026-12-01T10:00:15.3482962Z    Compiling syn v3.0.3
+2026-12-01T10:00:15.3756894Z    Compiling errno v0.3.14
+2026-12-01T10:00:15.4036763Z    Compiling unicode-segmentation v1.13.3
+2026-12-01T10:00:15.5691421Z    Compiling autocfg v1.5.1
+2026-12-01T10:00:15.7048795Z    Compiling parking_lot_core v0.9.12
+2026-12-01T10:00:15.7519504Z    Compiling signal-hook v0.3.18
+2026-12-01T10:00:15.7820070Z    Compiling serde v1.0.229
+2026-12-01T10:00:15.8550851Z    Compiling num-traits v0.2.19
+2026-12-01T10:00:15.8838775Z    Compiling convert_case v0.10.0
+2026-12-01T10:00:15.9783374Z    Compiling signal-hook-registry v1.4.8
+2026-12-01T10:00:16.1896972Z    Compiling aho-corasick v1.1.4
+2026-12-01T10:00:16.4222437Z    Compiling serde_derive v1.0.229
+2026-12-01T10:00:16.9392353Z    Compiling syn v2.0.119
+2026-12-01T10:00:17.7261707Z    Compiling bitflags v2.13.0
+2026-12-01T10:00:17.7993548Z    Compiling serde_json v1.0.151
+2026-12-01T10:00:17.8345326Z    Compiling equivalent v1.0.2
+2026-12-01T10:00:17.8472192Z    Compiling simdutf8 v0.1.5
+2026-12-01T10:00:17.9082511Z    Compiling cfg_aliases v0.2.1
+2026-12-01T10:00:17.9200847Z    Compiling multiversion_no_op v1.0.0
+2026-12-01T10:00:17.9603129Z    Compiling core_detect v1.0.0
+2026-12-01T10:00:17.9912035Z    Compiling hashbrown v0.17.1
+2026-12-01T10:00:17.9946280Z    Compiling rustix v1.1.4
+2026-12-01T10:00:18.0778957Z    Compiling log v0.4.33
+2026-12-01T10:00:18.1299479Z    Compiling regex-syntax v0.8.11
+2026-12-01T10:00:18.2554152Z    Compiling indexmap v2.14.2
+2026-12-01T10:00:18.5638857Z    Compiling mio v1.2.1
+2026-12-01T10:00:18.7814010Z    Compiling derive_more-impl v2.1.1
+2026-12-01T10:00:19.0357755Z    Compiling regex-automata v0.4.16
+2026-12-01T10:00:20.0032174Z    Compiling nix v0.31.3
+2026-12-01T10:00:20.5201088Z    Compiling lock_api v0.4.14
+2026-12-01T10:00:20.5513717Z    Compiling unicode-width v0.2.3
+2026-12-01T10:00:20.5994061Z    Compiling anstyle v1.0.14
+2026-12-01T10:00:20.6035100Z    Compiling option-ext v0.2.0
+2026-12-01T10:00:20.6170259Z    Compiling arraydeque v0.5.1
+2026-12-01T10:00:20.6629859Z    Compiling itoa v1.0.18
+2026-12-01T10:00:20.6757785Z    Compiling winnow v1.0.4
+2026-12-01T10:00:20.7143323Z    Compiling linux-raw-sys v0.12.1
+2026-12-01T10:00:20.8135103Z    Compiling litrs v1.0.0
+2026-12-01T10:00:21.0167724Z    Compiling document-features v0.2.12
+2026-12-01T10:00:21.1828802Z    Compiling toml_parser v1.1.3+spec-1.1.0
+2026-12-01T10:00:21.4479122Z    Compiling granit-parser v2.0.0
+2026-12-01T10:00:21.7128370Z    Compiling annotate-snippets v0.12.17
+2026-12-01T10:00:21.8523427Z    Compiling dirs-sys v0.5.0
+2026-12-01T10:00:21.9289411Z    Compiling parking_lot v0.12.5
+2026-12-01T10:00:22.2313811Z    Compiling signal-hook-mio v0.2.5
+2026-12-01T10:00:22.2606241Z    Compiling regex v1.13.1
+2026-12-01T10:00:22.3564222Z    Compiling encoding_rs_io v0.1.8
+2026-12-01T10:00:22.4048113Z    Compiling derive_more v2.1.1
+2026-12-01T10:00:22.4206097Z    Compiling serde_spanned v1.1.1
+2026-12-01T10:00:22.4319617Z    Compiling toml_datetime v1.1.1+spec-1.1.0
+2026-12-01T10:00:22.4553287Z    Compiling nohash-hasher v0.2.0
+2026-12-01T10:00:22.4746844Z    Compiling toml_writer v1.1.2+spec-1.1.0
+2026-12-01T10:00:22.5319804Z    Compiling base64 v0.23.1
+2026-12-01T10:00:22.5392638Z    Compiling toml v1.1.6+spec-1.1.0
+2026-12-01T10:00:22.6961568Z    Compiling serde-saphyr v2.0.0
+2026-12-01T10:00:23.1406970Z    Compiling crossterm v0.29.0
+2026-12-01T10:00:23.5792282Z    Compiling jagent v0.7.0 (https://github.com/beamiter/jagent.git?rev=5513d173932656f44ee5132c8dc060aacd930e48#5513d173)
+2026-12-01T10:00:25.2391533Z    Compiling dirs v7.0.0
+2026-12-01T10:00:25.2632784Z    Compiling quick-xml v0.42.0
+2026-12-01T10:00:25.2893473Z    Compiling once_cell v1.21.4
+2026-12-01T10:00:25.3565054Z    Compiling glob v0.3.4
+2026-12-01T10:00:25.9017149Z    Compiling jsh v0.2.0 (/home/runner/work/jterm_core/jterm_core/family/jsh)
+2026-12-01T10:00:32.6337736Z     Finished `dev` profile [unoptimized] target(s) in 19.36s
+2026-12-01T10:00:32.7473773Z ##[group]Run set -euo pipefail
+2026-12-01T10:00:32.7474023Z [36;1mset -euo pipefail[0m
+2026-12-01T10:00:32.7474215Z [36;1mmkdir -p evidence/services[0m
+2026-12-01T10:00:32.7474781Z [36;1mcargo test --locked --manifest-path family/jcompanion/Cargo.toml --bin jcompaniond handoff_recovery::tests -- --nocapture 2>&1 | tee evidence/services/coordinator-unit.log[0m
+2026-12-01T10:00:32.7475287Z [36;1mfor test in \[0m
+2026-12-01T10:00:32.7475557Z [36;1m  eva_handoff_draft_recovers_only_the_exact_persisted_association \[0m
+2026-12-01T10:00:32.7476130Z [36;1m  native_terminal_eva_draft_requires_explicit_start_and_recovers_without_a_gui_receipt \[0m
+2026-12-01T10:00:32.7476556Z [36;1m  saved_native_draft_survives_restart_and_launches_once_after_queue_admission; do[0m
+2026-12-01T10:00:32.7477148Z [36;1m  cargo test --locked --manifest-path family/jterm_core/Cargo.toml --test agent_workspace_host "$test" -- --exact --nocapture 2>&1 | tee "evidence/services/$test.log"[0m
+2026-12-01T10:00:32.7477651Z [36;1mdone[0m
+2026-12-01T10:00:32.7477812Z [36;1mpython3 - <<'PY'[0m
+2026-12-01T10:00:32.7477987Z [36;1mimport runpy[0m
+2026-12-01T10:00:32.7478163Z [36;1mfrom pathlib import Path[0m
+2026-12-01T10:00:32.7478446Z [36;1mgate=runpy.run_path('gate/tests/terminal-family/eva-draft/run.py')[0m
+2026-12-01T10:00:32.7478764Z [36;1mfor log in Path('evidence/services').glob('*.log'):[0m
+2026-12-01T10:00:32.7479183Z [36;1m    gate['rust_result'](log, 3 if log.name=='coordinator-unit.log' else 1)[0m
+2026-12-01T10:00:32.7479564Z [36;1mPY[0m
+2026-12-01T10:00:32.7503123Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-01T10:00:32.7503374Z env:
+2026-12-01T10:00:32.7503533Z   CARGO_BUILD_JOBS: 2
+2026-12-01T10:00:32.7503712Z   CARGO_PROFILE_DEV_DEBUG: 0
+2026-12-01T10:00:32.7503898Z   CARGO_PROFILE_TEST_DEBUG: 0
+2026-12-01T10:00:32.7504080Z   CARGO_TERM_COLOR: never
+2026-12-01T10:00:32.7504261Z   CARGO_NET_GIT_FETCH_WITH_CLI: true
+2026-12-01T10:00:32.7504463Z   RUST_BACKTRACE: 1
+2026-12-01T10:00:32.7504629Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T10:00:32.7504810Z   CARGO_INCREMENTAL: 0
+2026-12-01T10:00:32.7504971Z ##[endgroup]
+2026-12-01T10:00:32.7884567Z    Compiling jcompaniond v0.1.0 (/home/runner/work/jterm_core/jterm_core/family/jcompanion/daemon)
+2026-12-01T10:00:35.1623199Z     Finished `test` profile [unoptimized] target(s) in 2.40s
+2026-12-01T10:00:35.1654154Z      Running unittests src/main.rs (family/jcompanion/target/debug/build/jcompaniond/766e466f61ce5b4b/out/jcompaniond-766e466f61ce5b4b)
+2026-12-01T10:00:35.1664110Z 
+2026-12-01T10:00:35.1664271Z running 3 tests
+2026-12-01T10:00:35.1668043Z test handoff_recovery::tests::unavailable_workspace_or_replaced_task_does_not_restore_a_draft ... ok
+2026-12-01T10:00:35.1668508Z test handoff_recovery::tests::stale_workspace_probe_cannot_override_a_new_host_report ... ok
+2026-12-01T10:00:35.1668977Z test handoff_recovery::tests::created_evidence_restores_the_draft_on_either_side_of_the_receipt ... ok
+2026-12-01T10:00:35.1669261Z 
+2026-12-01T10:00:35.1669451Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 104 filtered out; finished in 0.00s
+2026-12-01T10:00:35.1669686Z 
+2026-12-01T10:00:35.2098406Z warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+2026-12-01T10:00:35.2098932Z   --> crates/jterm_runtime/src/session_actor/timing.rs:13:21
+2026-12-01T10:00:35.2099257Z    |
+2026-12-01T10:00:35.2099569Z 13 |     let _ = counter.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |before| {
+2026-12-01T10:00:35.2099893Z    |                     ^^^^^^^^^^^^
+2026-12-01T10:00:35.2100072Z    |
+2026-12-01T10:00:35.2100235Z    = note: `#[warn(deprecated)]` on by default
+2026-12-01T10:00:35.2100468Z help: replace the use of the deprecated method
+2026-12-01T10:00:35.2100671Z    |
+2026-12-01T10:00:35.2100899Z 13 -     let _ = counter.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |before| {
+2026-12-01T10:00:35.2101437Z 13 +     let _ = counter.try_update(Ordering::Relaxed, Ordering::Relaxed, |before| {
+2026-12-01T10:00:35.2101705Z    |
+2026-12-01T10:00:35.2101783Z 
+2026-12-01T10:00:35.2102013Z warning: `jterm_runtime` (lib) generated 1 warning (run `cargo fix --lib -p jterm_runtime` to apply 1 suggestion)
+2026-12-01T10:00:35.2102471Z    Compiling jterm_core v0.2.0 (/home/runner/work/jterm_core/jterm_core/family/jterm_core)
+2026-12-01T10:00:35.8646485Z     Finished `test` profile [unoptimized] target(s) in 0.69s
+2026-12-01T10:00:35.8691664Z      Running tests/agent_workspace_host.rs (family/jterm_core/target/debug/build/jterm_core/89cb5ae656f0bcf1/out/agent_workspace_host-89cb5ae656f0bcf1)
+2026-12-01T10:00:35.8704231Z 
+2026-12-01T10:00:35.8704404Z running 1 test
+2026-12-01T10:00:36.2067678Z test eva_handoff_draft_recovers_only_the_exact_persisted_association ... ok
+2026-12-01T10:00:36.2067938Z 
+2026-12-01T10:00:36.2068134Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 37 filtered out; finished in 0.34s
+2026-12-01T10:00:36.2068367Z 
+2026-12-01T10:00:36.2509101Z warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+2026-12-01T10:00:36.2509582Z   --> crates/jterm_runtime/src/session_actor/timing.rs:13:21
+2026-12-01T10:00:36.2509878Z    |
+2026-12-01T10:00:36.2510178Z 13 |     let _ = counter.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |before| {
+2026-12-01T10:00:36.2510538Z    |                     ^^^^^^^^^^^^
+2026-12-01T10:00:36.2510727Z    |
+2026-12-01T10:00:36.2511086Z    = note: `#[warn(deprecated)]` on by default
+2026-12-01T10:00:36.2511350Z help: replace the use of the deprecated method
+2026-12-01T10:00:36.2511549Z    |
+2026-12-01T10:00:36.2511790Z 13 -     let _ = counter.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |before| {
+2026-12-01T10:00:36.2512150Z 13 +     let _ = counter.try_update(Ordering::Relaxed, Ordering::Relaxed, |before| {
+2026-12-01T10:00:36.2512412Z    |
+2026-12-01T10:00:36.2512496Z 
+2026-12-01T10:00:36.2512724Z warning: `jterm_runtime` (lib) generated 1 warning (run `cargo fix --lib -p jterm_runtime` to apply 1 suggestion)
+2026-12-01T10:00:36.2513112Z     Finished `test` profile [unoptimized] target(s) in 0.03s
+2026-12-01T10:00:36.2537169Z      Running tests/agent_workspace_host.rs (family/jterm_core/target/debug/build/jterm_core/89cb5ae656f0bcf1/out/agent_workspace_host-89cb5ae656f0bcf1)
+2026-12-01T10:00:36.2548912Z 
+2026-12-01T10:00:36.2549115Z running 1 test
+2026-12-01T10:00:36.5361030Z test native_terminal_eva_draft_requires_explicit_start_and_recovers_without_a_gui_receipt ... ok
+2026-12-01T10:00:36.5361359Z 
+2026-12-01T10:00:36.5361550Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 37 filtered out; finished in 0.28s
+2026-12-01T10:00:36.5361818Z 
+2026-12-01T10:00:36.5794573Z warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+2026-12-01T10:00:36.5795215Z   --> crates/jterm_runtime/src/session_actor/timing.rs:13:21
+2026-12-01T10:00:36.5795521Z    |
+2026-12-01T10:00:36.5796059Z 13 |     let _ = counter.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |before| {
+2026-12-01T10:00:36.5796508Z    |                     ^^^^^^^^^^^^
+2026-12-01T10:00:36.5796779Z    |
+2026-12-01T10:00:36.5797011Z    = note: `#[warn(deprecated)]` on by default
+2026-12-01T10:00:36.5797359Z help: replace the use of the deprecated method
+2026-12-01T10:00:36.5797660Z    |
+2026-12-01T10:00:36.5798014Z 13 -     let _ = counter.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |before| {
+2026-12-01T10:00:36.5798599Z 13 +     let _ = counter.try_update(Ordering::Relaxed, Ordering::Relaxed, |before| {
+2026-12-01T10:00:36.5799068Z    |
+2026-12-01T10:00:36.5799190Z 
+2026-12-01T10:00:36.5799532Z warning: `jterm_runtime` (lib) generated 1 warning (run `cargo fix --lib -p jterm_runtime` to apply 1 suggestion)
+2026-12-01T10:00:36.5800142Z     Finished `test` profile [unoptimized] target(s) in 0.03s
+2026-12-01T10:00:36.5822881Z      Running tests/agent_workspace_host.rs (family/jterm_core/target/debug/build/jterm_core/89cb5ae656f0bcf1/out/agent_workspace_host-89cb5ae656f0bcf1)
+2026-12-01T10:00:36.5833137Z 
+2026-12-01T10:00:36.5833289Z running 1 test
+2026-12-01T10:00:37.0867063Z test saved_native_draft_survives_restart_and_launches_once_after_queue_admission ... ok
+2026-12-01T10:00:37.0867358Z 
+2026-12-01T10:00:37.0867543Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 37 filtered out; finished in 0.50s
+2026-12-01T10:00:37.0867773Z 
+2026-12-01T10:00:37.1323949Z ##[group]Run python3 gate/tests/terminal-family/eva-draft/run.py ipc \
+2026-12-01T10:00:37.1324531Z [36;1mpython3 gate/tests/terminal-family/eva-draft/run.py ipc \[0m
+2026-12-01T10:00:37.1324928Z [36;1m  --family-root family \[0m
+2026-12-01T10:00:37.1325326Z [36;1m  --inputs gate/tests/terminal-family/eva-draft/inputs.json \[0m
+2026-12-01T10:00:37.1326481Z [36;1m  --daemon family/jcompanion/target/debug/jcompaniond \[0m
+2026-12-01T10:00:37.1326955Z [36;1m  --workspace family/jterm_core/target/debug/jterm-sessiond \[0m
+2026-12-01T10:00:37.1327363Z [36;1m  --output evidence/ipc[0m
+2026-12-01T10:00:37.1359666Z shell: /usr/bin/bash -e {0}
+2026-12-01T10:00:37.1359972Z env:
+2026-12-01T10:00:37.1360187Z   CARGO_BUILD_JOBS: 2
+2026-12-01T10:00:37.1360446Z   CARGO_PROFILE_DEV_DEBUG: 0
+2026-12-01T10:00:37.1360729Z   CARGO_PROFILE_TEST_DEBUG: 0
+2026-12-01T10:00:37.1361007Z   CARGO_TERM_COLOR: never
+2026-12-01T10:00:37.1361270Z   CARGO_NET_GIT_FETCH_WITH_CLI: true
+2026-12-01T10:00:37.1361600Z   RUST_BACKTRACE: 1
+2026-12-01T10:00:37.1361992Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T10:00:37.1362248Z   CARGO_INCREMENTAL: 0
+2026-12-01T10:00:37.1362473Z ##[endgroup]
+2026-12-01T10:01:29.3331186Z {"passed": true, "report": "/home/runner/work/jterm_core/jterm_core/evidence/ipc/ipc.json"}
+2026-12-01T10:01:29.3438416Z ##[group]Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+2026-12-01T10:01:29.3438735Z with:
+2026-12-01T10:01:29.3438912Z   name: eva-draft-services-evidence
+2026-12-01T10:01:29.3439199Z   path: evidence
+2026-12-01T10:01:29.3439367Z   if-no-files-found: warn
+2026-12-01T10:01:29.3439548Z   compression-level: 6
+2026-12-01T10:01:29.3439714Z   overwrite: false
+2026-12-01T10:01:29.3439876Z   include-hidden-files: false
+2026-12-01T10:01:29.3440049Z env:
+2026-12-01T10:01:29.3440194Z   CARGO_BUILD_JOBS: 2
+2026-12-01T10:01:29.3440365Z   CARGO_PROFILE_DEV_DEBUG: 0
+2026-12-01T10:01:29.3440544Z   CARGO_PROFILE_TEST_DEBUG: 0
+2026-12-01T10:01:29.3440719Z   CARGO_TERM_COLOR: never
+2026-12-01T10:01:29.3440909Z   CARGO_NET_GIT_FETCH_WITH_CLI: true
+2026-12-01T10:01:29.3441098Z   RUST_BACKTRACE: 1
+2026-12-01T10:01:29.3441259Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T10:01:29.3441441Z   CARGO_INCREMENTAL: 0
+2026-12-01T10:01:29.3441602Z ##[endgroup]
+2026-12-01T10:01:29.4724939Z (node:13394) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-01T10:01:29.4725483Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-01T10:01:29.4791501Z With the provided path, there will be 15 files uploaded
+2026-12-01T10:01:29.4795847Z Artifact name is valid!
+2026-12-01T10:01:29.4796239Z Root directory input is valid!
+2026-12-01T10:01:29.8931609Z Beginning upload of artifact content to blob storage
+2026-12-01T10:01:29.9906781Z (node:13394) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-01T10:01:30.4113984Z Uploaded bytes 14307
+2026-12-01T10:01:30.5028655Z Finished uploading artifact content to blob storage!
+2026-12-01T10:01:30.5029342Z SHA256 digest of uploaded artifact zip is fb4aae9b44ef477389fd735daefd4fa3b1ef13694f49332e7bdefad1a6847c24
+2026-12-01T10:01:30.5030006Z Finalizing artifact upload
+2026-12-01T10:01:30.9361570Z Artifact eva-draft-services-evidence.zip successfully finalized. Artifact ID 15473586325
+2026-12-01T10:01:30.9362359Z Artifact eva-draft-services-evidence has been successfully uploaded! Final size is 14307 bytes. Artifact ID is 15473586325
+2026-12-01T10:01:30.9367586Z Artifact download URL: https://github.com/beamiter/jterm_core/actions/runs/46620826189/artifacts/15473586325
+2026-12-01T10:01:30.9492414Z ##[group]Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+2026-12-01T10:01:30.9492713Z with:
+2026-12-01T10:01:30.9492885Z   name: eva-draft-fixture-services
+2026-12-01T10:01:30.9493454Z   path: family/jcompanion/target/debug/jcompaniond
+family/jterm_core/target/debug/jterm-sessiond
+family/jsh/target/debug/jsh
+family/jsh/jsh-build.jsonl
+family/jsh/jsh-build.identity.json
+
+2026-12-01T10:01:30.9494036Z   if-no-files-found: warn
+2026-12-01T10:01:30.9494222Z   compression-level: 6
+2026-12-01T10:01:30.9494394Z   overwrite: false
+2026-12-01T10:01:30.9494564Z   include-hidden-files: false
+2026-12-01T10:01:30.9494751Z env:
+2026-12-01T10:01:30.9494896Z   CARGO_BUILD_JOBS: 2
+2026-12-01T10:01:30.9495070Z   CARGO_PROFILE_DEV_DEBUG: 0
+2026-12-01T10:01:30.9495256Z   CARGO_PROFILE_TEST_DEBUG: 0
+2026-12-01T10:01:30.9495444Z   CARGO_TERM_COLOR: never
+2026-12-01T10:01:30.9495633Z   CARGO_NET_GIT_FETCH_WITH_CLI: true
+2026-12-01T10:01:30.9496003Z   RUST_BACKTRACE: 1
+2026-12-01T10:01:30.9496211Z   CARGO_HOME: /home/runner/.cargo
+2026-12-01T10:01:30.9496402Z   CARGO_INCREMENTAL: 0
+2026-12-01T10:01:30.9496567Z ##[endgroup]
+2026-12-01T10:01:31.0739004Z (node:13408) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-01T10:01:31.0740065Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-01T10:01:31.0808019Z Multiple search paths detected. Calculating the least common ancestor of all paths
+2026-12-01T10:01:31.0809768Z The least common ancestor is /home/runner/work/jterm_core/jterm_core/family. This will be the root directory of the artifact
+2026-12-01T10:01:31.0810359Z With the provided path, there will be 5 files uploaded
+2026-12-01T10:01:31.0816442Z Artifact name is valid!
+2026-12-01T10:01:31.0817084Z Root directory input is valid!
+2026-12-01T10:01:31.4539958Z Beginning upload of artifact content to blob storage
+2026-12-01T10:01:32.3664521Z (node:13408) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-01T10:01:33.5398026Z Uploaded bytes 8388608
+2026-12-01T10:01:34.2618521Z Uploaded bytes 16777216
+2026-12-01T10:01:34.3851054Z Uploaded bytes 18473715
+2026-12-01T10:01:34.4795097Z Finished uploading artifact content to blob storage!
+2026-12-01T10:01:34.4796003Z SHA256 digest of uploaded artifact zip is 5d89b3bdc6ea38dcfe22ca59906495d779c7e2ce6e6c9d640dcddba00337ce8d
+2026-12-01T10:01:34.4796583Z Finalizing artifact upload
+2026-12-01T10:01:34.9151085Z Artifact eva-draft-fixture-services.zip successfully finalized. Artifact ID 15473786112
+2026-12-01T10:01:34.9151679Z Artifact eva-draft-fixture-services has been successfully uploaded! Final size is 18473715 bytes. Artifact ID is 15473786112
+2026-12-01T10:01:34.9154348Z Artifact download URL: https://github.com/beamiter/jterm_core/actions/runs/46620826189/artifacts/15473786112
+2026-12-01T10:01:34.9341114Z Post job cleanup.
+2026-12-01T10:01:34.9987707Z [command]/usr/bin/git version
+2026-12-01T10:01:35.0015615Z git version 2.56.1
+2026-12-01T10:01:35.0039524Z Temporarily overriding HOME='/home/runner/work/_temp/d65727b7-f703-4fb3-91ea-5664b24e21fa' before making global git config changes
+2026-12-01T10:01:35.0040454Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-01T10:01:35.0043386Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/jterm_core/jterm_core/family/jsh
+2026-12-01T10:01:35.0067600Z Removing SSH command configuration
+2026-12-01T10:01:35.0080101Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-01T10:01:35.0104163Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-01T10:01:35.0256993Z Removing HTTP extra header
+2026-12-01T10:01:35.0260737Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-01T10:01:35.0288152Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-01T10:01:35.0446946Z Removing includeIf entries pointing to credentials config files
+2026-12-01T10:01:35.0451131Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-01T10:01:35.0474326Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-01T10:01:35.0764220Z Post job cleanup.
+2026-12-01T10:01:35.1418582Z [command]/usr/bin/git version
+2026-12-01T10:01:35.1460003Z git version 2.56.1
+2026-12-01T10:01:35.1483705Z Temporarily overriding HOME='/home/runner/work/_temp/90693fcd-51b0-4471-8b2b-03db80366136' before making global git config changes
+2026-12-01T10:01:35.1484638Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-01T10:01:35.1487730Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/jterm_core/jterm_core/family/jcompanion
+2026-12-01T10:01:35.1514799Z Removing SSH command configuration
+2026-12-01T10:01:35.1520194Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-01T10:01:35.1546042Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-01T10:01:35.1706484Z Removing HTTP extra header
+2026-12-01T10:01:35.1718218Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-01T10:01:35.1746653Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-01T10:01:35.1924526Z Removing includeIf entries pointing to credentials config files
+2026-12-01T10:01:35.1930319Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-01T10:01:35.1961819Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-01T10:01:35.2253986Z Post job cleanup.
+2026-12-01T10:01:35.2928730Z [command]/usr/bin/git version
+2026-12-01T10:01:35.2967126Z git version 2.56.1
+2026-12-01T10:01:35.3006753Z Temporarily overriding HOME='/home/runner/work/_temp/40465e7f-53c7-47f1-95f9-f30c72620c50' before making global git config changes
+2026-12-01T10:01:35.3007730Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-01T10:01:35.3013823Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/jterm_core/jterm_core/family/jterm_core
+2026-12-01T10:01:35.3020702Z Removing SSH command configuration
+2026-12-01T10:01:35.3025355Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-01T10:01:35.3050495Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-01T10:01:35.3212190Z Removing HTTP extra header
+2026-12-01T10:01:35.3216324Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-01T10:01:35.3241569Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-01T10:01:35.3399395Z Removing includeIf entries pointing to credentials config files
+2026-12-01T10:01:35.3403545Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-01T10:01:35.3426333Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-01T10:01:35.3715159Z Post job cleanup.
+2026-12-01T10:01:35.4327880Z [command]/usr/bin/git version
+2026-12-01T10:01:35.4356371Z git version 2.56.1
+2026-12-01T10:01:35.4378697Z Temporarily overriding HOME='/home/runner/work/_temp/2bc7ef0d-8881-4292-8dc8-d94341b48358' before making global git config changes
+2026-12-01T10:01:35.4379625Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-01T10:01:35.4381264Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/jterm_core/jterm_core/gate
+2026-12-01T10:01:35.4405113Z Removing SSH command configuration
+2026-12-01T10:01:35.4409976Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-01T10:01:35.4434849Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-01T10:01:35.4590177Z Removing HTTP extra header
+2026-12-01T10:01:35.4595342Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-01T10:01:35.4617676Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-01T10:01:35.4784927Z Removing includeIf entries pointing to credentials config files
+2026-12-01T10:01:35.4790576Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-01T10:01:35.4814416Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-01T10:01:35.5083250Z Evaluate and set job outputs
+2026-12-01T10:01:35.5088814Z Set output 'fixture_build'
+2026-12-01T10:01:35.5090388Z Cleaning up orphan processes
+2026-12-01T10:01:35.5308930Z Terminate orphan process: pid (6673) (claude)
+2026-12-01T10:01:35.5360294Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

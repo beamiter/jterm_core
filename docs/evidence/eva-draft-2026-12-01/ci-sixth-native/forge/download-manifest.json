@@ -1,0 +1,510 @@
+{
+  "run_id": 46620826189,
+  "job_id": 142555336580,
+  "artifact_id": 15473713494,
+  "head_sha": "3a5a73264bae00ae6152190aa2fa55af3132f5c1",
+  "zip_sha256": "cd8e9e8e1aee6d40d9ae0e96a311929ae7bdb97499cb42ac8151c3f2f5fd2e29",
+  "zip_bytes": 613814,
+  "artifact_metadata": {
+    "id": 15473713494,
+    "name": "eva-draft-forge-evidence",
+    "size_in_bytes": 613814,
+    "url": "https://api.github.com/repos/beamiter/jterm_core/actions/artifacts/15473713494",
+    "archive_download_url": "https://api.github.com/repos/beamiter/jterm_core/actions/artifacts/15473713494/zip",
+    "expired": false,
+    "created_at": "2026-12-01T10:17:04Z",
+    "expires_at": "2027-03-01T09:52:11Z",
+    "updated_at": "2026-12-01T10:17:04Z",
+    "digest": "sha256:cd8e9e8e1aee6d40d9ae0e96a311929ae7bdb97499cb42ac8151c3f2f5fd2e29",
+    "workflow_run": {
+      "id": 46620826189,
+      "repository_id": 1312049979,
+      "head_repository_id": 1312049979,
+      "head_branch": "master",
+      "head_sha": "3a5a73264bae00ae6152190aa2fa55af3132f5c1"
+    }
+  },
+  "files": [
+    {
+      "path": "adapter/forge-adapter.json",
+      "sha256": "8937410e62529c487abc65c00babfd1efa3a3f2d6ae73a8c7246d029bd6ad3c8",
+      "size": 3893
+    },
+    {
+      "path": "adapter/forge-default-metadata.json",
+      "sha256": "f3721dbfb9c2530c2d92afef4c91f06b158d11e5229a6236ee13946ecc8ed417",
+      "size": 1370302
+    },
+    {
+      "path": "adapter/forge-default-stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "adapter/forge-default.log",
+      "sha256": "ff759f0a0a1460d3773fdfc3012a6bfd765d40e3ae7cc99facbee90cd8f833c6",
+      "size": 9255
+    },
+    {
+      "path": "adapter/forge-recovery-metadata.json",
+      "sha256": "8b0902450a082fb488aba7a6f84cf3476f89a0e26648f909157ee262389aebd9",
+      "size": 1370336
+    },
+    {
+      "path": "adapter/forge-recovery-stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "adapter/forge-recovery.log",
+      "sha256": "795182186b0abe4fba5df67f408bb8ceae6cfeeca5d54575b025fed0b9a43375",
+      "size": 1640
+    },
+    {
+      "path": "creation/after_created/creation-driver.jsonl",
+      "sha256": "6e44599059e634d7ce42bf7cdc98e67fde3ad84cf16b87bba832fcd797273c7f",
+      "size": 3547
+    },
+    {
+      "path": "creation/after_created/desktop-build.jsonl",
+      "sha256": "31a40aec3d74e032819b4f9b5323ca835b4aab57d8c9e36bfc4d542595fd4450",
+      "size": 225989
+    },
+    {
+      "path": "creation/after_created/failed.png",
+      "sha256": "93abc3acdb8afb0a1bfc2c7aea9cde684acb769f1855e24137b5729a0d3bb6cb",
+      "size": 73880
+    },
+    {
+      "path": "creation/after_created/forge-creation-case.json",
+      "sha256": "871ae0420b64abcfe369d8ae244c36c28e6f9e69f5e6d923150813ae602989d7",
+      "size": 12118
+    },
+    {
+      "path": "creation/after_created/logs/creation-atspi.log",
+      "sha256": "1edbf11cb0ce355ef78479f06f9a904fc0e828b25892c96dcab473fd7b6e40a6",
+      "size": 342
+    },
+    {
+      "path": "creation/after_created/logs/daemon.log",
+      "sha256": "b8532202b96009156ab08cbdbff627e8757be36139ee35b1ba0bd4639d50d8f7",
+      "size": 69
+    },
+    {
+      "path": "creation/after_created/logs/dbus.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/after_created/logs/metacity.log",
+      "sha256": "4cb44fb8b7d3e2b234467a8eb7ae39cc2108ddceae4ffff0dcfa2521497ff14c",
+      "size": 1320
+    },
+    {
+      "path": "creation/after_created/logs/original.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/after_created/logs/workspace.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/after_created/logs/xvfb.log",
+      "sha256": "b987a262609a3720f450ab6815ed90b2069dd47b7b012959ca19c325aebf5d55",
+      "size": 2348
+    },
+    {
+      "path": "creation/after_created/provider/config.json",
+      "sha256": "39e27b6d34a0e01923d84a1e036b5dd48a5a30eccea57392bbfab48e88c6f6ee",
+      "size": 505
+    },
+    {
+      "path": "creation/after_created/provider/requests.jsonl",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/after_created/provider/responses.json",
+      "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+      "size": 3
+    },
+    {
+      "path": "creation/after_created/provider/task-starts.jsonl",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/after_created/relay/closed.json",
+      "sha256": "cf15fdb24cb8adb7e3f893fcdb7b45f7d05178cda533854eeedc44ba38d68ac9",
+      "size": 193
+    },
+    {
+      "path": "creation/after_created/relay/config.json",
+      "sha256": "0fa9d6662913bfea03395444b58ca3aaecabd15b18e09b976389ce73211a5e42",
+      "size": 379
+    },
+    {
+      "path": "creation/after_created/relay/events.jsonl",
+      "sha256": "c34a648aaab132ac113e7b0ae31577cdebe07be8b05ae4a20f37e81d90053507",
+      "size": 9649
+    },
+    {
+      "path": "creation/after_created/relay/ready.json",
+      "sha256": "468ba598395b8b0eb09ff587bd792012674fd361f783ff03034b7ac0aec9c8e9",
+      "size": 622
+    },
+    {
+      "path": "creation/after_created/relay/relay.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/after_created/shell-build-identity.json",
+      "sha256": "38417fd52e7b3ead4b163b3c3abd8e03bbdfebf1e2d6a035e579b8d2fd2bbca8",
+      "size": 610
+    },
+    {
+      "path": "creation/after_created/shell-build.jsonl",
+      "sha256": "896f5cdce0db1ba4e2931b6d3caecdc5abb7ddf4c652d6668b99c402f8b40fa8",
+      "size": 83819
+    },
+    {
+      "path": "creation/after_created/ui/config.toml",
+      "sha256": "8c88fc688685b041077e0f993810e2fc80d23a970f3394ed1a0273104d49fa06",
+      "size": 177
+    },
+    {
+      "path": "creation/after_created/ui/source-command.py",
+      "sha256": "e0feefb8b220f5990557aed7b7b5ec47d954021830e13a43d55155124498d019",
+      "size": 507
+    },
+    {
+      "path": "creation/after_created/ui/ui-actions.json",
+      "sha256": "db08ecdcb75ffbc219c9981a25224020254e7a84c00cf02c1d76aac926fafa9b",
+      "size": 357
+    },
+    {
+      "path": "creation/after_success_reply/creation-driver.jsonl",
+      "sha256": "65fa2cab0d9ef7cd248878c6cef14b6272bc44cba56e8ee84ab340a3a59cd1b5",
+      "size": 3547
+    },
+    {
+      "path": "creation/after_success_reply/desktop-build.jsonl",
+      "sha256": "31a40aec3d74e032819b4f9b5323ca835b4aab57d8c9e36bfc4d542595fd4450",
+      "size": 225989
+    },
+    {
+      "path": "creation/after_success_reply/failed.png",
+      "sha256": "93abc3acdb8afb0a1bfc2c7aea9cde684acb769f1855e24137b5729a0d3bb6cb",
+      "size": 73880
+    },
+    {
+      "path": "creation/after_success_reply/forge-creation-case.json",
+      "sha256": "906ec3250ef09211849a5c5037a48b054b2ca78b226c33bbcb8b5bf1be50e86f",
+      "size": 12115
+    },
+    {
+      "path": "creation/after_success_reply/logs/creation-atspi.log",
+      "sha256": "d487443c9c59c9fb8ea22f82211d13ac8b74be6134e6c85e4c98064d768fab13",
+      "size": 342
+    },
+    {
+      "path": "creation/after_success_reply/logs/daemon.log",
+      "sha256": "b8532202b96009156ab08cbdbff627e8757be36139ee35b1ba0bd4639d50d8f7",
+      "size": 69
+    },
+    {
+      "path": "creation/after_success_reply/logs/dbus.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/after_success_reply/logs/metacity.log",
+      "sha256": "f5573360c78e37ab97e9b15f8b5c44fb6e2fad1ac228cea9ae5303d07b68d366",
+      "size": 1320
+    },
+    {
+      "path": "creation/after_success_reply/logs/original.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/after_success_reply/logs/workspace.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/after_success_reply/logs/xvfb.log",
+      "sha256": "b987a262609a3720f450ab6815ed90b2069dd47b7b012959ca19c325aebf5d55",
+      "size": 2348
+    },
+    {
+      "path": "creation/after_success_reply/provider/config.json",
+      "sha256": "aa62566c1389a123f4d34e43c574d9da2a5e35f95f78c5476705f41076a31651",
+      "size": 505
+    },
+    {
+      "path": "creation/after_success_reply/provider/requests.jsonl",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/after_success_reply/provider/responses.json",
+      "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+      "size": 3
+    },
+    {
+      "path": "creation/after_success_reply/provider/task-starts.jsonl",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/after_success_reply/relay/closed.json",
+      "sha256": "a2373de40b94da81752467e945442a52d7c4f4aab757713bb0a6203329663b58",
+      "size": 193
+    },
+    {
+      "path": "creation/after_success_reply/relay/config.json",
+      "sha256": "90222ec249d4eb6c0a7ae6127a035189d4878b1332a16e55ceb3d617507f6eda",
+      "size": 379
+    },
+    {
+      "path": "creation/after_success_reply/relay/events.jsonl",
+      "sha256": "b64a82d740342a97b0f19e85bf1ce39038664103e53601b942406516ae81bf2a",
+      "size": 9649
+    },
+    {
+      "path": "creation/after_success_reply/relay/ready.json",
+      "sha256": "f95db3af2e1f3d5cb9fa0ce43a48fd4fcd9803750d0fe31ceca39d82d6ab6e8e",
+      "size": 622
+    },
+    {
+      "path": "creation/after_success_reply/relay/relay.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/after_success_reply/shell-build-identity.json",
+      "sha256": "38417fd52e7b3ead4b163b3c3abd8e03bbdfebf1e2d6a035e579b8d2fd2bbca8",
+      "size": 610
+    },
+    {
+      "path": "creation/after_success_reply/shell-build.jsonl",
+      "sha256": "896f5cdce0db1ba4e2931b6d3caecdc5abb7ddf4c652d6668b99c402f8b40fa8",
+      "size": 83819
+    },
+    {
+      "path": "creation/after_success_reply/ui/config.toml",
+      "sha256": "8c88fc688685b041077e0f993810e2fc80d23a970f3394ed1a0273104d49fa06",
+      "size": 177
+    },
+    {
+      "path": "creation/after_success_reply/ui/source-command.py",
+      "sha256": "8249fc41cff56f6acad536ccb24ee775261748580f6885689b123a248b03cbdd",
+      "size": 507
+    },
+    {
+      "path": "creation/after_success_reply/ui/ui-actions.json",
+      "sha256": "23d25c0830515286aeff9bd474387ae87e8ad3dd090e982f6bdd354401e04f51",
+      "size": 357
+    },
+    {
+      "path": "creation/before_forward/creation-driver.jsonl",
+      "sha256": "8391ff84ad63d2c57022df5a229a35b82b62654690ee82630936a386cfa6913c",
+      "size": 3547
+    },
+    {
+      "path": "creation/before_forward/desktop-build.jsonl",
+      "sha256": "31a40aec3d74e032819b4f9b5323ca835b4aab57d8c9e36bfc4d542595fd4450",
+      "size": 225989
+    },
+    {
+      "path": "creation/before_forward/failed.png",
+      "sha256": "93abc3acdb8afb0a1bfc2c7aea9cde684acb769f1855e24137b5729a0d3bb6cb",
+      "size": 73880
+    },
+    {
+      "path": "creation/before_forward/forge-creation-case.json",
+      "sha256": "3150f858670257b4711710ec7559552df74c6323aa69a4e6c61fb84d329c72fe",
+      "size": 12110
+    },
+    {
+      "path": "creation/before_forward/logs/creation-atspi.log",
+      "sha256": "15173c51c595e9c59b082c8cd57c4dc21a1286ebc8146e7081d8187b05ee6cae",
+      "size": 342
+    },
+    {
+      "path": "creation/before_forward/logs/daemon.log",
+      "sha256": "b8532202b96009156ab08cbdbff627e8757be36139ee35b1ba0bd4639d50d8f7",
+      "size": 69
+    },
+    {
+      "path": "creation/before_forward/logs/dbus.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/before_forward/logs/metacity.log",
+      "sha256": "f9968d1161d2efb21f2bb1000412b36c41b99d867b2bd32077df6dd77ce59e6e",
+      "size": 1320
+    },
+    {
+      "path": "creation/before_forward/logs/original.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/before_forward/logs/workspace.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/before_forward/logs/xvfb.log",
+      "sha256": "b987a262609a3720f450ab6815ed90b2069dd47b7b012959ca19c325aebf5d55",
+      "size": 2348
+    },
+    {
+      "path": "creation/before_forward/provider/config.json",
+      "sha256": "223ff2d34476759baf7a9445062d7abb1fd6012963225758f5b0dc28132da2a7",
+      "size": 505
+    },
+    {
+      "path": "creation/before_forward/provider/requests.jsonl",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/before_forward/provider/responses.json",
+      "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+      "size": 3
+    },
+    {
+      "path": "creation/before_forward/provider/task-starts.jsonl",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/before_forward/relay/closed.json",
+      "sha256": "6ccdead422b9beccab2ecd117be9751e7954067d16dcc05a0abea730b283046e",
+      "size": 193
+    },
+    {
+      "path": "creation/before_forward/relay/config.json",
+      "sha256": "f2b84e6e984026c38617a8545205a4a0582dbb26c997855fd99b8a6df0b9386d",
+      "size": 379
+    },
+    {
+      "path": "creation/before_forward/relay/events.jsonl",
+      "sha256": "5f9235431899bdd1b0cf8a86ae53d986afaa6395c37bd35f0c8f13cab7c9f6b1",
+      "size": 9649
+    },
+    {
+      "path": "creation/before_forward/relay/ready.json",
+      "sha256": "a44099eb66115aeba5a0bcb4cd7b153df8431f0d3bbc60f08a50305c3b7f1585",
+      "size": 622
+    },
+    {
+      "path": "creation/before_forward/relay/relay.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "creation/before_forward/shell-build-identity.json",
+      "sha256": "38417fd52e7b3ead4b163b3c3abd8e03bbdfebf1e2d6a035e579b8d2fd2bbca8",
+      "size": 610
+    },
+    {
+      "path": "creation/before_forward/shell-build.jsonl",
+      "sha256": "896f5cdce0db1ba4e2931b6d3caecdc5abb7ddf4c652d6668b99c402f8b40fa8",
+      "size": 83819
+    },
+    {
+      "path": "creation/before_forward/ui/config.toml",
+      "sha256": "8c88fc688685b041077e0f993810e2fc80d23a970f3394ed1a0273104d49fa06",
+      "size": 177
+    },
+    {
+      "path": "creation/before_forward/ui/source-command.py",
+      "sha256": "e75425238fe41ba948984579a7abb5d3d89c449408abdb55d870f7e1cfff6575",
+      "size": 507
+    },
+    {
+      "path": "creation/before_forward/ui/ui-actions.json",
+      "sha256": "85eb75d76e3c2e974ff5358d8398ebe30a5d1f608d0c05d4f886ac3c763ef4d6",
+      "size": 357
+    },
+    {
+      "path": "creation/forge-creation.json",
+      "sha256": "2bc043dc577e6abedd92b6ccd04bd6e8a0a637cb7351de7c9f128d738ad22e18",
+      "size": 881
+    },
+    {
+      "path": "native/desktop-build.jsonl",
+      "sha256": "31a40aec3d74e032819b4f9b5323ca835b4aab57d8c9e36bfc4d542595fd4450",
+      "size": 225989
+    },
+    {
+      "path": "native/failed.png",
+      "sha256": "76cf90b892ddc4801256dfc26bec728c9abc3cda2329a8b104c31cfebdd779a2",
+      "size": 95872
+    },
+    {
+      "path": "native/forge-native.json",
+      "sha256": "a1a89d18a698f30b600280d1d81ece207fb3745b18a6c8da216ec91f2033b963",
+      "size": 10054
+    },
+    {
+      "path": "native/logs/daemon.log",
+      "sha256": "b8532202b96009156ab08cbdbff627e8757be36139ee35b1ba0bd4639d50d8f7",
+      "size": 69
+    },
+    {
+      "path": "native/logs/dbus.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "native/logs/metacity.log",
+      "sha256": "9560c1bd385cb51b58a1befea6473804c776ea669f7993f95a963bcb8562eaa4",
+      "size": 15411
+    },
+    {
+      "path": "native/logs/original.log",
+      "sha256": "a47969ec56b0c0e505e2db612555e2ec27adb92a49f05dd771f9249d6c8a4e15",
+      "size": 228
+    },
+    {
+      "path": "native/logs/workspace.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "native/logs/xvfb.log",
+      "sha256": "b987a262609a3720f450ab6815ed90b2069dd47b7b012959ca19c325aebf5d55",
+      "size": 2348
+    },
+    {
+      "path": "native/native-driver.log",
+      "sha256": "07f4acf95c403a84a40bb9d1a38481b57f51a43d7118888a95c18a36152a31e5",
+      "size": 2435
+    },
+    {
+      "path": "native/provider-config.json",
+      "sha256": "929dbcca850e27649a26c74c18ada8bf0494fe4f42a5e38af50aa4c1f4720c95",
+      "size": 317
+    },
+    {
+      "path": "native/shell-build-identity.json",
+      "sha256": "38417fd52e7b3ead4b163b3c3abd8e03bbdfebf1e2d6a035e579b8d2fd2bbca8",
+      "size": 610
+    },
+    {
+      "path": "native/shell-build.jsonl",
+      "sha256": "896f5cdce0db1ba4e2931b6d3caecdc5abb7ddf4c652d6668b99c402f8b40fa8",
+      "size": 83819
+    }
+  ],
+  "job_log_sha256": "dcd7caf80bc74c3f30c4808abc38d5f78121a02254665532ba136b95ff509949"
+}

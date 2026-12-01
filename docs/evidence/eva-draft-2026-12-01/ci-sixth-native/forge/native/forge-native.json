@@ -1,0 +1,254 @@
+{
+  "schema": "jterm-family-eva-draft/v1",
+  "kind": "native",
+  "app": "forge",
+  "variant": "recovery",
+  "passed": false,
+  "scope": "Seeded durable draft native GUI crash; no real Eva creation UI transaction evidence.",
+  "acceptance_layer": "seeded_native_gui_restart",
+  "driver_sha256": "7c79ae5e10962d3fa668fb9b9aa2737cde1cdeaccc9cc36e9a3377cd5f85fd6d",
+  "inputs_sha256": "928d68e974c1b874dcc038c8c2a5584aa459412976cb469ab8d0b7f75411e077",
+  "screenshots": [
+    {
+      "role": "failed",
+      "path": "failed.png",
+      "sha256": "76cf90b892ddc4801256dfc26bec728c9abc3cda2329a8b104c31cfebdd779a2"
+    }
+  ],
+  "logs": [
+    {
+      "path": "logs/daemon.log",
+      "sha256": "b8532202b96009156ab08cbdbff627e8757be36139ee35b1ba0bd4639d50d8f7"
+    },
+    {
+      "path": "logs/dbus.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "logs/metacity.log",
+      "sha256": "9560c1bd385cb51b58a1befea6473804c776ea669f7993f95a963bcb8562eaa4"
+    },
+    {
+      "path": "logs/original.log",
+      "sha256": "a47969ec56b0c0e505e2db612555e2ec27adb92a49f05dd771f9249d6c8a4e15"
+    },
+    {
+      "path": "logs/workspace.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "logs/xvfb.log",
+      "sha256": "b987a262609a3720f450ab6815ed90b2069dd47b7b012959ca19c325aebf5d55"
+    }
+  ],
+  "workspace_receipts": {
+    "saved": {
+      "snapshot": {
+        "saved_draft": false,
+        "redact_secrets": true,
+        "validation_evidence_redacted": false,
+        "id": "jterm:task:v1:[\"18fab7973af7411389ff38f1e08cd84b\",\"forge:/tmp/eva-native-base-sbckb8rr/eva-native-u78ey37a/config/forge/config.toml\",\"0dac79ee-7496-4b45-bea4-841bcf32f518\"]",
+        "namespace": "forge:/tmp/eva-native-base-sbckb8rr/eva-native-u78ey37a/config/forge/config.toml",
+        "incarnation": "f92a387b-1056-42d3-bb28-269e5a2ff603",
+        "sequence": 1,
+        "task": {
+          "id": "0dac79ee-7496-4b45-bea4-841bcf32f518",
+          "title": "EvaRestart",
+          "provider": "claude",
+          "status": "created",
+          "repo_root": "/tmp/eva-native-base-sbckb8rr/eva-native-u78ey37a/repo",
+          "worktree_path": "/tmp/eva-native-base-sbckb8rr/eva-native-u78ey37a/managed/draft",
+          "branch": "eva-attention",
+          "base_commit": "4b96612b6f7458a71bd8853212af80bb969d5267",
+          "source": null,
+          "source_context": null,
+          "brief": {
+            "goal": "Review fixture details before starting",
+            "validation": null
+          },
+          "eva_handoff": {
+            "operation_id": "op-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "origin_host_id": "forge-fixture",
+            "project_id": "isolated-alpha",
+            "origin_revision": 1
+          },
+          "runtime_kind": "unassigned",
+          "terminal_session_id": null,
+          "validation": {
+            "status": "not_run",
+            "attempt": 0,
+            "terminal_session_id": null,
+            "exit_code": null,
+            "status_detail": null
+          },
+          "exit_code": null,
+          "status_detail": null,
+          "created_at_ms": 1796120153163,
+          "updated_at_ms": 1796120153163
+        },
+        "view": null,
+        "preparing": false,
+        "live": false,
+        "ownership_locked": false,
+        "interrupted": false,
+        "can_prompt": false,
+        "can_resume": false,
+        "can_start_validation": false,
+        "manual_review": true,
+        "can_continue_in_terminal": false,
+        "exit": null,
+        "events": [],
+        "native_home": null,
+        "provider_home": "/tmp/eva-native-base-sbckb8rr/eva-native-u78ey37a/claude-fixture",
+        "source_profile": "/tmp/eva-native-base-sbckb8rr/eva-native-u78ey37a/claude-fixture",
+        "handoff_pending": false,
+        "terminal": null,
+        "operations": [],
+        "validation": null,
+        "review_baseline": {
+          "head": "4b96612b6f7458a71bd8853212af80bb969d5267",
+          "branch": "eva-attention",
+          "base_commit": "4b96612b6f7458a71bd8853212af80bb969d5267",
+          "fingerprint": "sha256:434ebd321f63e1a4d1d7731ad6c5376b68c6f045fad2a09f95f99b04569355f4",
+          "status": "",
+          "diff": "",
+          "diff_truncated": false,
+          "status_truncated": false,
+          "untracked_files": 0,
+          "captured_at_ms": 1796120153229,
+          "attribution": "All changes from the task baseline; pre-existing and external edits are not attributed to an Agent. Ignored build output is excluded."
+        }
+      },
+      "control": null
+    }
+  },
+  "source": {
+    "commit": "857966c5d30398794657fc9b28047551bafd51de",
+    "dirty": false,
+    "manifest_sha256": "01dc20e54897da2d4295205d94c262aac6329941a3788f45c94b6be4bc315fd1",
+    "lock_sha256": "3082b703fe20c5fe78801818cf206d17605a1c967558775c366a4a9030fc1e90",
+    "locked_core_sources": [
+      "git+https://github.com/beamiter/jterm_core.git?rev=e1dcf8937fc5d8c2ba8f10f13da552ab4808107d#e1dcf8937fc5d8c2ba8f10f13da552ab4808107d"
+    ]
+  },
+  "sources": {
+    "jcompanion": {
+      "commit": "9131737eb6af9d4e1b291125701cbf9eaf20d816",
+      "dirty": false,
+      "manifest_sha256": "360c3c75c4a359f175ebeb8b5795d0c3561bee1df6ce2d1020ef7b04e87374f1",
+      "lock_sha256": "f2cb8b75813d4838e1fb6ab78d38dcad38375e84b54b8f04f866f9f704be36af",
+      "locked_core_sources": []
+    },
+    "jterm_core": {
+      "commit": "28c4a20872ee23209e8e759818c0cdd932f0caeb",
+      "dirty": false,
+      "manifest_sha256": "e167cf1333d86203f4823b6432e9647e9e68890ca54e3ee7b103709948e76066",
+      "lock_sha256": "c9d760cd354c770a603242f56a16c1ced5cb6d5817096d74a1d1edb764982515",
+      "locked_core_sources": []
+    }
+  },
+  "auxiliary_sources": {
+    "jsh": {
+      "commit": "d9e18fe636d2041fc23dabd7e3d6aa1159cad2e9",
+      "dirty": false,
+      "manifest_sha256": "89652bc16d255ea5d0ba6f7515593ab77fbd03db1eb75eeb3d541cbc87ecfe5e",
+      "lock_sha256": "ccb120ae5efe3d0fd5ef2138cdd5870182dd26c2fbcdc473fce30f51648111f8",
+      "locked_core_sources": []
+    }
+  },
+  "shell_build_receipt": {
+    "path": "shell-build.jsonl",
+    "sha256": "896f5cdce0db1ba4e2931b6d3caecdc5abb7ddf4c652d6668b99c402f8b40fa8",
+    "package_id": "path+file:///home/runner/work/jterm_core/jterm_core/family/jsh#0.2.0",
+    "target": "jsh",
+    "features": [],
+    "executable_sha256": "ac4ae8295e5c863fa6e0d8a67b3bfb47149f1c88b4b64e35bc66dfdd98863f83",
+    "source": {
+      "commit": "d9e18fe636d2041fc23dabd7e3d6aa1159cad2e9",
+      "dirty": false,
+      "manifest_sha256": "89652bc16d255ea5d0ba6f7515593ab77fbd03db1eb75eeb3d541cbc87ecfe5e",
+      "lock_sha256": "ccb120ae5efe3d0fd5ef2138cdd5870182dd26c2fbcdc473fce30f51648111f8",
+      "locked_core_sources": []
+    },
+    "identity_artifact": {
+      "path": "shell-build-identity.json",
+      "sha256": "38417fd52e7b3ead4b163b3c3abd8e03bbdfebf1e2d6a035e579b8d2fd2bbca8"
+    }
+  },
+  "build_receipt": {
+    "path": "desktop-build.jsonl",
+    "sha256": "31a40aec3d74e032819b4f9b5323ca835b4aab57d8c9e36bfc4d542595fd4450",
+    "package_id": "path+file:///home/runner/work/jterm_core/jterm_core/family/forge#0.2.0",
+    "target": "forge",
+    "features": [
+      "default",
+      "eva-handoff-recovery",
+      "shared-terminal"
+    ],
+    "executable_sha256": "f72e7eea348074d2f9fcdfcb53a6429fedaccb1be801b3cace3af9e7fef75e14"
+  },
+  "provider_configuration": {
+    "enabled": false,
+    "fixture_transport_requested": true,
+    "path": "provider-config.json",
+    "sha256": "929dbcca850e27649a26c74c18ada8bf0494fe4f42a5e38af50aa4c1f4720c95",
+    "config_sha256": "929dbcca850e27649a26c74c18ada8bf0494fe4f42a5e38af50aa4c1f4720c95",
+    "real_provider_requests": false
+  },
+  "binary_sha256": {
+    "jcompaniond": "2fef7976cb29a3387feab052a0040d422930f0c3d53f25afc36e816c347f48b2",
+    "forge": "f72e7eea348074d2f9fcdfcb53a6429fedaccb1be801b3cace3af9e7fef75e14",
+    "jsh": "ac4ae8295e5c863fa6e0d8a67b3bfb47149f1c88b4b64e35bc66dfdd98863f83",
+    "jterm-sessiond": "b30de1f29f5737c61431cfe444355a49dcce11cd71897fdec449956f86125ae0"
+  },
+  "provider_counts": {
+    "before": {
+      "coordinator_requests": 0,
+      "task_provider_starts": 0
+    },
+    "after": {
+      "coordinator_requests": 0,
+      "task_provider_starts": 0
+    }
+  },
+  "error": "RuntimeError: Timed out waiting for explicit Start Claude on the selected draft",
+  "source_after": {
+    "commit": "857966c5d30398794657fc9b28047551bafd51de",
+    "dirty": false,
+    "manifest_sha256": "01dc20e54897da2d4295205d94c262aac6329941a3788f45c94b6be4bc315fd1",
+    "lock_sha256": "3082b703fe20c5fe78801818cf206d17605a1c967558775c366a4a9030fc1e90",
+    "locked_core_sources": [
+      "git+https://github.com/beamiter/jterm_core.git?rev=e1dcf8937fc5d8c2ba8f10f13da552ab4808107d#e1dcf8937fc5d8c2ba8f10f13da552ab4808107d"
+    ]
+  },
+  "sources_after": {
+    "jcompanion": {
+      "commit": "9131737eb6af9d4e1b291125701cbf9eaf20d816",
+      "dirty": false,
+      "manifest_sha256": "360c3c75c4a359f175ebeb8b5795d0c3561bee1df6ce2d1020ef7b04e87374f1",
+      "lock_sha256": "f2cb8b75813d4838e1fb6ab78d38dcad38375e84b54b8f04f866f9f704be36af",
+      "locked_core_sources": []
+    },
+    "jterm_core": {
+      "commit": "28c4a20872ee23209e8e759818c0cdd932f0caeb",
+      "dirty": false,
+      "manifest_sha256": "e167cf1333d86203f4823b6432e9647e9e68890ca54e3ee7b103709948e76066",
+      "lock_sha256": "c9d760cd354c770a603242f56a16c1ced5cb6d5817096d74a1d1edb764982515",
+      "locked_core_sources": []
+    }
+  },
+  "auxiliary_sources_after": {
+    "jsh": {
+      "commit": "d9e18fe636d2041fc23dabd7e3d6aa1159cad2e9",
+      "dirty": false,
+      "manifest_sha256": "89652bc16d255ea5d0ba6f7515593ab77fbd03db1eb75eeb3d541cbc87ecfe5e",
+      "lock_sha256": "ccb120ae5efe3d0fd5ef2138cdd5870182dd26c2fbcdc473fce30f51648111f8",
+      "locked_core_sources": []
+    }
+  },
+  "execution": {
+    "exit_code": 1,
+    "log": "native-driver.log",
+    "sha256": "07f4acf95c403a84a40bb9d1a38481b57f51a43d7118888a95c18a36152a31e5"
+  }
+}

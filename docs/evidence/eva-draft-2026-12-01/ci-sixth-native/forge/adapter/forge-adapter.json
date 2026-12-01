@@ -1,0 +1,96 @@
+{
+  "schema": "jterm-family-eva-draft/v1",
+  "kind": "adapter",
+  "app": "forge",
+  "source": {
+    "commit": "857966c5d30398794657fc9b28047551bafd51de",
+    "dirty": false,
+    "manifest_sha256": "01dc20e54897da2d4295205d94c262aac6329941a3788f45c94b6be4bc315fd1",
+    "lock_sha256": "3082b703fe20c5fe78801818cf206d17605a1c967558775c366a4a9030fc1e90",
+    "locked_core_sources": [
+      "git+https://github.com/beamiter/jterm_core.git?rev=e1dcf8937fc5d8c2ba8f10f13da552ab4808107d#e1dcf8937fc5d8c2ba8f10f13da552ab4808107d"
+    ]
+  },
+  "driver_sha256": "65455435448f3709e8456974176e3ea4a816fc389c946cd4d81a93d4d9c98a67",
+  "variants": {
+    "default": {
+      "passed": true,
+      "metadata": {
+        "path": "forge-default-metadata.json",
+        "sha256": "f3721dbfb9c2530c2d92afef4c91f06b158d11e5229a6236ee13946ecc8ed417"
+      },
+      "root_package_id": "path+file:///home/runner/work/jterm_core/jterm_core/family/forge#0.2.0",
+      "root_manifest_path": "/home/runner/work/jterm_core/jterm_core/family/forge/Cargo.toml",
+      "root_features": [
+        "default",
+        "shared-terminal"
+      ],
+      "resolved_core": [
+        {
+          "id": "git+https://github.com/beamiter/jterm_core.git?rev=e1dcf8937fc5d8c2ba8f10f13da552ab4808107d#jterm_core@0.2.0",
+          "version": "0.2.0",
+          "source": "git+https://github.com/beamiter/jterm_core.git?rev=e1dcf8937fc5d8c2ba8f10f13da552ab4808107d#e1dcf8937fc5d8c2ba8f10f13da552ab4808107d"
+        }
+      ],
+      "execution": {
+        "exit_code": 0,
+        "error": null,
+        "seconds": 356.425,
+        "log": "forge-default.log",
+        "sha256": "ff759f0a0a1460d3773fdfc3012a6bfd765d40e3ae7cc99facbee90cd8f833c6",
+        "stderr": {
+          "path": "forge-default-stderr.log",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "tests": 1,
+      "test_executions": 1
+    },
+    "recovery": {
+      "passed": true,
+      "metadata": {
+        "path": "forge-recovery-metadata.json",
+        "sha256": "8b0902450a082fb488aba7a6f84cf3476f89a0e26648f909157ee262389aebd9"
+      },
+      "root_package_id": "path+file:///home/runner/work/jterm_core/jterm_core/family/forge#0.2.0",
+      "root_manifest_path": "/home/runner/work/jterm_core/jterm_core/family/forge/Cargo.toml",
+      "root_features": [
+        "default",
+        "eva-handoff-recovery",
+        "shared-terminal"
+      ],
+      "resolved_core": [
+        {
+          "id": "git+https://github.com/beamiter/jterm_core.git?rev=e1dcf8937fc5d8c2ba8f10f13da552ab4808107d#jterm_core@0.2.0",
+          "version": "0.2.0",
+          "source": "git+https://github.com/beamiter/jterm_core.git?rev=e1dcf8937fc5d8c2ba8f10f13da552ab4808107d#e1dcf8937fc5d8c2ba8f10f13da552ab4808107d"
+        }
+      ],
+      "execution": {
+        "exit_code": 0,
+        "error": null,
+        "seconds": 153.635,
+        "log": "forge-recovery.log",
+        "sha256": "795182186b0abe4fba5df67f408bb8ceae6cfeeca5d54575b025fed0b9a43375",
+        "stderr": {
+          "path": "forge-recovery-stderr.log",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "tests": 1,
+      "test_executions": 1
+    }
+  },
+  "passed": true,
+  "inputs_sha256": "928d68e974c1b874dcc038c8c2a5584aa459412976cb469ab8d0b7f75411e077",
+  "scope": "production composer/outcome code; GTK widgets for anvil/forge; no GUI crash",
+  "source_after": {
+    "commit": "857966c5d30398794657fc9b28047551bafd51de",
+    "dirty": false,
+    "manifest_sha256": "01dc20e54897da2d4295205d94c262aac6329941a3788f45c94b6be4bc315fd1",
+    "lock_sha256": "3082b703fe20c5fe78801818cf206d17605a1c967558775c366a4a9030fc1e90",
+    "locked_core_sources": [
+      "git+https://github.com/beamiter/jterm_core.git?rev=e1dcf8937fc5d8c2ba8f10f13da552ab4808107d#e1dcf8937fc5d8c2ba8f10f13da552ab4808107d"
+    ]
+  }
+}

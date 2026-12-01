@@ -1,0 +1,254 @@
+{
+  "schema": "jterm-family-eva-draft/v1",
+  "kind": "native",
+  "app": "anvil",
+  "variant": "recovery",
+  "passed": false,
+  "scope": "Seeded durable draft native GUI crash; no real Eva creation UI transaction evidence.",
+  "acceptance_layer": "seeded_native_gui_restart",
+  "driver_sha256": "7c79ae5e10962d3fa668fb9b9aa2737cde1cdeaccc9cc36e9a3377cd5f85fd6d",
+  "inputs_sha256": "928d68e974c1b874dcc038c8c2a5584aa459412976cb469ab8d0b7f75411e077",
+  "screenshots": [
+    {
+      "role": "failed",
+      "path": "failed.png",
+      "sha256": "503242569087d2f729e6d549260d9111d1b6993e588dce23eb2498907a9ad9d8"
+    }
+  ],
+  "logs": [
+    {
+      "path": "logs/daemon.log",
+      "sha256": "b8532202b96009156ab08cbdbff627e8757be36139ee35b1ba0bd4639d50d8f7"
+    },
+    {
+      "path": "logs/dbus.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "logs/metacity.log",
+      "sha256": "caa9c81427b3b18e2225d991039f76cc07cd19af3522e2008d5aa5f36d002c87"
+    },
+    {
+      "path": "logs/original.log",
+      "sha256": "8ebfed8f9cbddda18117dd38a57ff881e08769c92750ec6452deaf6daca41b58"
+    },
+    {
+      "path": "logs/workspace.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "logs/xvfb.log",
+      "sha256": "b987a262609a3720f450ab6815ed90b2069dd47b7b012959ca19c325aebf5d55"
+    }
+  ],
+  "workspace_receipts": {
+    "saved": {
+      "snapshot": {
+        "saved_draft": false,
+        "redact_secrets": true,
+        "validation_evidence_redacted": false,
+        "id": "jterm:task:v1:[\"ec2394c37e6aa23d086b95b8589e3d29\",\"anvil:/tmp/eva-native-base-b23jq3_w/eva-native-2ohc0kgr/config/anvil/config.toml\",\"1765f51f-c7e6-45a1-9361-c3e465789304\"]",
+        "namespace": "anvil:/tmp/eva-native-base-b23jq3_w/eva-native-2ohc0kgr/config/anvil/config.toml",
+        "incarnation": "24bdf6b4-d02a-4715-937f-85288239d750",
+        "sequence": 1,
+        "task": {
+          "id": "1765f51f-c7e6-45a1-9361-c3e465789304",
+          "title": "EvaRestart",
+          "provider": "claude",
+          "status": "created",
+          "repo_root": "/tmp/eva-native-base-b23jq3_w/eva-native-2ohc0kgr/repo",
+          "worktree_path": "/tmp/eva-native-base-b23jq3_w/eva-native-2ohc0kgr/managed/draft",
+          "branch": "eva-attention",
+          "base_commit": "6cff0019feca2b931aec8c553e349f4342ed0bc5",
+          "source": null,
+          "source_context": null,
+          "brief": {
+            "goal": "Review fixture details before starting",
+            "validation": null
+          },
+          "eva_handoff": {
+            "operation_id": "op-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "origin_host_id": "anvil-fixture",
+            "project_id": "isolated-alpha",
+            "origin_revision": 1
+          },
+          "runtime_kind": "unassigned",
+          "terminal_session_id": null,
+          "validation": {
+            "status": "not_run",
+            "attempt": 0,
+            "terminal_session_id": null,
+            "exit_code": null,
+            "status_detail": null
+          },
+          "exit_code": null,
+          "status_detail": null,
+          "created_at_ms": 1796120016807,
+          "updated_at_ms": 1796120016807
+        },
+        "view": null,
+        "preparing": false,
+        "live": false,
+        "ownership_locked": false,
+        "interrupted": false,
+        "can_prompt": false,
+        "can_resume": false,
+        "can_start_validation": false,
+        "manual_review": true,
+        "can_continue_in_terminal": false,
+        "exit": null,
+        "events": [],
+        "native_home": null,
+        "provider_home": "/tmp/eva-native-base-b23jq3_w/eva-native-2ohc0kgr/claude-fixture",
+        "source_profile": "/tmp/eva-native-base-b23jq3_w/eva-native-2ohc0kgr/claude-fixture",
+        "handoff_pending": false,
+        "terminal": null,
+        "operations": [],
+        "validation": null,
+        "review_baseline": {
+          "head": "6cff0019feca2b931aec8c553e349f4342ed0bc5",
+          "branch": "eva-attention",
+          "base_commit": "6cff0019feca2b931aec8c553e349f4342ed0bc5",
+          "fingerprint": "sha256:c9c6a6bb201d3fdd0260b63ebaa7e0264111082481d23c9be60663c280663068",
+          "status": "",
+          "diff": "",
+          "diff_truncated": false,
+          "status_truncated": false,
+          "untracked_files": 0,
+          "captured_at_ms": 1796120016861,
+          "attribution": "All changes from the task baseline; pre-existing and external edits are not attributed to an Agent. Ignored build output is excluded."
+        }
+      },
+      "control": null
+    }
+  },
+  "source": {
+    "commit": "8d4b89ce51c4b5d041134bf1695b0d0a4c06a18a",
+    "dirty": false,
+    "manifest_sha256": "5ca2734a1b934b8f32eb5fc04e53285b77a35641939f58833867cae743e48471",
+    "lock_sha256": "8ceb76eff772a688d7af7c04f60dcf20a4a5361fd15f9f91fe427bac06c3be71",
+    "locked_core_sources": [
+      "git+https://github.com/beamiter/jterm_core.git?rev=e1dcf8937fc5d8c2ba8f10f13da552ab4808107d#e1dcf8937fc5d8c2ba8f10f13da552ab4808107d"
+    ]
+  },
+  "sources": {
+    "jcompanion": {
+      "commit": "9131737eb6af9d4e1b291125701cbf9eaf20d816",
+      "dirty": false,
+      "manifest_sha256": "360c3c75c4a359f175ebeb8b5795d0c3561bee1df6ce2d1020ef7b04e87374f1",
+      "lock_sha256": "f2cb8b75813d4838e1fb6ab78d38dcad38375e84b54b8f04f866f9f704be36af",
+      "locked_core_sources": []
+    },
+    "jterm_core": {
+      "commit": "28c4a20872ee23209e8e759818c0cdd932f0caeb",
+      "dirty": false,
+      "manifest_sha256": "e167cf1333d86203f4823b6432e9647e9e68890ca54e3ee7b103709948e76066",
+      "lock_sha256": "c9d760cd354c770a603242f56a16c1ced5cb6d5817096d74a1d1edb764982515",
+      "locked_core_sources": []
+    }
+  },
+  "auxiliary_sources": {
+    "jsh": {
+      "commit": "d9e18fe636d2041fc23dabd7e3d6aa1159cad2e9",
+      "dirty": false,
+      "manifest_sha256": "89652bc16d255ea5d0ba6f7515593ab77fbd03db1eb75eeb3d541cbc87ecfe5e",
+      "lock_sha256": "ccb120ae5efe3d0fd5ef2138cdd5870182dd26c2fbcdc473fce30f51648111f8",
+      "locked_core_sources": []
+    }
+  },
+  "shell_build_receipt": {
+    "path": "shell-build.jsonl",
+    "sha256": "896f5cdce0db1ba4e2931b6d3caecdc5abb7ddf4c652d6668b99c402f8b40fa8",
+    "package_id": "path+file:///home/runner/work/jterm_core/jterm_core/family/jsh#0.2.0",
+    "target": "jsh",
+    "features": [],
+    "executable_sha256": "ac4ae8295e5c863fa6e0d8a67b3bfb47149f1c88b4b64e35bc66dfdd98863f83",
+    "source": {
+      "commit": "d9e18fe636d2041fc23dabd7e3d6aa1159cad2e9",
+      "dirty": false,
+      "manifest_sha256": "89652bc16d255ea5d0ba6f7515593ab77fbd03db1eb75eeb3d541cbc87ecfe5e",
+      "lock_sha256": "ccb120ae5efe3d0fd5ef2138cdd5870182dd26c2fbcdc473fce30f51648111f8",
+      "locked_core_sources": []
+    },
+    "identity_artifact": {
+      "path": "shell-build-identity.json",
+      "sha256": "38417fd52e7b3ead4b163b3c3abd8e03bbdfebf1e2d6a035e579b8d2fd2bbca8"
+    }
+  },
+  "build_receipt": {
+    "path": "desktop-build.jsonl",
+    "sha256": "5bca1adaa32637fb241df92b5bf3df11bcc1d8d074a48eacb4a8a3617ddaa0ca",
+    "package_id": "path+file:///home/runner/work/jterm_core/jterm_core/family/anvil#0.2.0",
+    "target": "anvil",
+    "features": [
+      "default",
+      "eva-handoff-recovery",
+      "shared-terminal"
+    ],
+    "executable_sha256": "86486d72c986d91bac940a96f451cb63abc81cea3eda409f2ebc15eb4ec4a03c"
+  },
+  "provider_configuration": {
+    "enabled": false,
+    "fixture_transport_requested": true,
+    "path": "provider-config.json",
+    "sha256": "929dbcca850e27649a26c74c18ada8bf0494fe4f42a5e38af50aa4c1f4720c95",
+    "config_sha256": "929dbcca850e27649a26c74c18ada8bf0494fe4f42a5e38af50aa4c1f4720c95",
+    "real_provider_requests": false
+  },
+  "binary_sha256": {
+    "jcompaniond": "2fef7976cb29a3387feab052a0040d422930f0c3d53f25afc36e816c347f48b2",
+    "anvil": "86486d72c986d91bac940a96f451cb63abc81cea3eda409f2ebc15eb4ec4a03c",
+    "jsh": "ac4ae8295e5c863fa6e0d8a67b3bfb47149f1c88b4b64e35bc66dfdd98863f83",
+    "jterm-sessiond": "b30de1f29f5737c61431cfe444355a49dcce11cd71897fdec449956f86125ae0"
+  },
+  "provider_counts": {
+    "before": {
+      "coordinator_requests": 0,
+      "task_provider_starts": 0
+    },
+    "after": {
+      "coordinator_requests": 0,
+      "task_provider_starts": 0
+    }
+  },
+  "error": "RuntimeError: Timed out waiting for explicit Start Claude on the selected draft",
+  "source_after": {
+    "commit": "8d4b89ce51c4b5d041134bf1695b0d0a4c06a18a",
+    "dirty": false,
+    "manifest_sha256": "5ca2734a1b934b8f32eb5fc04e53285b77a35641939f58833867cae743e48471",
+    "lock_sha256": "8ceb76eff772a688d7af7c04f60dcf20a4a5361fd15f9f91fe427bac06c3be71",
+    "locked_core_sources": [
+      "git+https://github.com/beamiter/jterm_core.git?rev=e1dcf8937fc5d8c2ba8f10f13da552ab4808107d#e1dcf8937fc5d8c2ba8f10f13da552ab4808107d"
+    ]
+  },
+  "sources_after": {
+    "jcompanion": {
+      "commit": "9131737eb6af9d4e1b291125701cbf9eaf20d816",
+      "dirty": false,
+      "manifest_sha256": "360c3c75c4a359f175ebeb8b5795d0c3561bee1df6ce2d1020ef7b04e87374f1",
+      "lock_sha256": "f2cb8b75813d4838e1fb6ab78d38dcad38375e84b54b8f04f866f9f704be36af",
+      "locked_core_sources": []
+    },
+    "jterm_core": {
+      "commit": "28c4a20872ee23209e8e759818c0cdd932f0caeb",
+      "dirty": false,
+      "manifest_sha256": "e167cf1333d86203f4823b6432e9647e9e68890ca54e3ee7b103709948e76066",
+      "lock_sha256": "c9d760cd354c770a603242f56a16c1ced5cb6d5817096d74a1d1edb764982515",
+      "locked_core_sources": []
+    }
+  },
+  "auxiliary_sources_after": {
+    "jsh": {
+      "commit": "d9e18fe636d2041fc23dabd7e3d6aa1159cad2e9",
+      "dirty": false,
+      "manifest_sha256": "89652bc16d255ea5d0ba6f7515593ab77fbd03db1eb75eeb3d541cbc87ecfe5e",
+      "lock_sha256": "ccb120ae5efe3d0fd5ef2138cdd5870182dd26c2fbcdc473fce30f51648111f8",
+      "locked_core_sources": []
+    }
+  },
+  "execution": {
+    "exit_code": 1,
+    "log": "native-driver.log",
+    "sha256": "d5494575a492098e1629b7905e0a4c99c8575787d291c0ca970ee2987815a66a"
+  }
+}
