@@ -243,7 +243,8 @@ fn uses_emoji_presentation(ch: char) -> bool {
 }
 
 fn color_only(style: Style) -> bool {
-    !style.bold
+    !style.concealed
+        && !style.bold
         && !style.italic
         && style.underline == pango::Underline::None
         && style.underline_color.is_none()
