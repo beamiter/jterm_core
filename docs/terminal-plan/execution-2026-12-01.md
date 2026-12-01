@@ -2917,6 +2917,15 @@ and release measurements remain open.
 [Isolated upstream port source and native fallback controls](evidence/jtc-res-006-gtk-903-owned-linear-l0-receipt.json)
 [Exact local-core build, timings and native controls](evidence/jtc-res-006-gtk-guarded-conceal-integrated-core-l0-receipt.json)
 
+Anvil `3ef88d2` and Forge `8bd38f95` now pin the exact integrated
+`486e634` source in isolated release candidates. All four main
+and helper Cargo graphs resolved with the committed locks. The
+Flatpak update and check passed for each product. Vendor source,
+bundle and Nix archive identities also passed preflight. The
+Anvil optimized application entered immutable compilation.
+Installed product measurement remains a separate gate.
+[Exact Anvil and Forge release graph and package preflight](evidence/gtk-dual-486e-release-graph-preflight-2026-12-02.tar.gz)
+
 ## Aether attachment-generation IME and caret
 
 Exact installed Aether `50dfe536` recovered the same real PTY
