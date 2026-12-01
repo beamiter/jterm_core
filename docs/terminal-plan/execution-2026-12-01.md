@@ -928,6 +928,28 @@ the candidate branch for exact Ember packaging and runtime trials.
 [Shared-engine candidate](https://github.com/beamiter/jterm_core/commit/882cea85151d3909e829dc167d0945b97b5e4a93)
 [Rust 1.86 all-target results](evidence/p06-ember-rich-engine-msrv-2026-12-01.log.gz)
 
+The exact Git-pinned Ember candidate `f3d38d5b` built with `native-rich-pango`
+and passed the 18 native clipboard and CPR cases again in each of Glow and
+WGPU. The independent opaque ZWJ reference matched 177/177 Glow pixels and
+173/177 WGPU pixels, with a maximum one-channel-value difference. The scalar
+run of the same executable produced six exact clipboard results. The
+candidate archive reproduced byte-for-byte and passed the clean install,
+upgrade and rollback transactions. Its SHA-256 is
+`0df3d2bd43e22cdbe53c125dd65b4966132d4a27c9b9cc83a693c7d23423ba7e`.
+[Exact Ember candidate](https://github.com/beamiter/ember/commit/f3d38d5b9fc45150991ca0259c61375e5c5150fa)
+[Exact locked build, renderer and package results](evidence/p06-ember-exact-git-candidate-2026-12-01.tar.gz)
+
+Independent optimized component probes recorded 4,000 frames with four
+initial raster misses per process. Warm median CPU preparation and draw
+submission were 10.987 µs at 32×8 and 153.092 µs at 120×40. Eight concurrent
+contexts stayed within each 32 MiB modeled budget. The renderer explicitly
+refused excess admissions, and both budgets returned to zero after the
+last owner dropped. In a separate two-window native run, the sampled
+application PSS peaks were 186,672,128 and 259,926,016 bytes. These values
+describe CPU preparation, modeled leases and sampled process memory.
+GPU allocation and actual display timing remain separate measurements.
+[Raw component cost and native process samples](evidence/p06-ember-rich-resource-measurements-2026-12-01.tar.gz)
+
 ## Native OSC 8 activation and rejection
 
 The exact packaged Aether binary sent one valid Ctrl-click to a private
