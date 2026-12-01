@@ -939,3 +939,24 @@ candidate tests a bounded handoff when a frontend operation is already
 waiting for the runtime state lock.
 [All baseline and scheduling-candidate attempts](evidence/e04-main-context-candidate-stop-2026-12-01.tar.gz)
 [Reader handoff candidate](https://github.com/beamiter/jterm_core/commit/24f7bf1463a13709364ecf7629359dbf641bb84b)
+
+## E04 reader handoff under Unicode saturation
+
+The reader handoff completed all ten native Forge stop trials in 12.774 to
+23.007 ms, with a median of 15.662 ms. The baseline completed seven of ten
+trials, with a 266.426 ms median and a 2,069.769 ms maximum among the seven.
+Three baseline trials reached the eight-second stop timeout. Every attempt
+verified the producing pane's input ownership before starting the flood. The
+trials alternated executable order and recorded the producer's SIGINT time.
+The measured interval covers synthetic key injection through exit from the
+controlled flood loop. All ten successful candidate trials also reaped the
+producer and returned input to the other pane.
+
+The candidate yields the runtime lock to a waiting frontend operation between
+reader drive cycles. The two executables use the same Forge sources with
+different core pins. The archive includes the effective GTK source diff,
+including the diagnostic status label change, and all twenty raw attempts.
+Sustained peer output and the shared runtime's idle behavior have separate
+release checks in progress.
+[Matched recordings and build receipts](evidence/e04-reader-handoff-candidate-stop-2026-12-01.tar.gz)
+[Exact Forge build source](https://github.com/beamiter/forge/commit/7348e747908301885979e84df663803978b4f826)
