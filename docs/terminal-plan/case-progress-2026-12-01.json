@@ -491,12 +491,13 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "B683 exact component tests require prior start, private identity and foreground ownership, and retire old shell boundary IDs. Exact Aether 934f8b42 received ordinary foreground PTY title, CWD, command markers and success output. Command blocks stayed unavailable and actual CWD was unchanged. A genuine jsh PTY displayed its own CWD, output and exit code as PTY-reported metadata. No card carried over from the previous shell. The same frozen Aether native Workspace accepted a private task channel and restored its pending approval after close and reopen. Wrong task ID, incarnation and generation were refused. Native Decline produced one provider receipt and replay of the consumed approval was refused. The exact Rust 1.89 PTY suite also passed 178 tests and verified bundled Bash, adopted-master geometry and the separate compiled terminfo check.",
+      "observed": "B683 exact component tests require prior start, private identity and foreground ownership, and retire old shell boundary IDs. Exact Aether 934f8b42 received ordinary foreground PTY title, CWD, command markers and success output. Command blocks stayed unavailable and actual CWD was unchanged. A genuine jsh PTY displayed its own CWD, output and exit code as PTY-reported metadata. No card carried over from the previous shell. The same frozen Aether native Workspace accepted a private task channel and restored its pending approval after close and reopen. Wrong task ID, incarnation and generation were refused. Native Decline produced one provider receipt and replay of the consumed approval was refused. The exact Rust 1.89 PTY suite also passed 178 tests and verified bundled Bash, adopted-master geometry and the separate compiled terminfo check. Released Anvil and Forge also verified unmarked ordinary shells and private credential presence for supported bundled Bash. Foreground subprocesses inherited no credential field, metadata remained display-only and actual CWD stayed owned.",
       "remaining": "Repeat authenticated task and replay controls on the remaining native product routes with independent task and metadata ownership.",
       "receipts": [
         "evidence/res007-aether-native-metadata-isolation-2026-12-01.tar.gz",
         "evidence/jtc-res-007-aether-native-private-task-identity-l2-receipt.json",
-        "evidence/res007-runtime-native-bash-and-terminfo-msrv-2026-12-01.tar.gz"
+        "evidence/res007-runtime-native-bash-and-terminfo-msrv-2026-12-01.tar.gz",
+        "evidence/res007-gtk-native-block-private-bash-metadata-2026-12-01.tar.gz"
       ]
     },
     {
@@ -545,11 +546,12 @@
         "L3"
       ],
       "completion": "open",
-      "observed": "Ordinary OpenSSH loopback verified exact PTY bytes and terminfo. The packaged Aether helper kept the same shell, answered a detached query, recovered the snapshot, fenced stale attachments and reaped its PTY over a real non-loopback sshd in separate Docker network namespaces. The current packaged Aether desktop also passed actual X11 WebKit SSH lifecycle over separate namespaces, including native clipboard, exact post-recovery keyboard bytes, attachment and application restart, read-only exit output and child reaping. Released Anvil 17a9b325 and Forge 6922c128 each passed seven native ordinary OpenSSH wire controls over separate client and server network namespaces. A real foreground PTY received exact CPR, physical modifiers and one bracketed Chinese clipboard payload. After the first peer exited, a new remote owner received its own replies and keys. An independent abrupt client termination while the remote alternate screen was active repeated the wire isolation. Both new peers reported that the local terminal still owned an alternate screen.",
-      "remaining": "Verify ordinary OpenSSH against an independent physical remote host and complete across required products the Chinese IME, modifier, clipboard, Vim/tmux and disconnect-in-alternate-screen journeys.",
+      "observed": "Ordinary OpenSSH loopback verified exact PTY bytes and terminfo. The packaged Aether helper kept the same shell, answered a detached query, recovered the snapshot, fenced stale attachments and reaped its PTY over a real non-loopback sshd in separate Docker network namespaces. The current packaged Aether desktop also passed actual X11 WebKit SSH lifecycle over separate namespaces, including native clipboard, exact post-recovery keyboard bytes, attachment and application restart, read-only exit output and child reaping. Released Anvil 17a9b325 and Forge 6922c128 each passed seven native ordinary OpenSSH wire controls over separate client and server network namespaces. A real foreground PTY received exact CPR, physical modifiers and one bracketed Chinese clipboard payload. After the first peer exited, a new remote owner received its own replies and keys. An independent abrupt client termination while the remote alternate screen was active repeated the wire isolation. Both new peers reported that the local terminal still owned an alternate screen. Released Ember 42457357 and Frost 33b58ea1 each repeated the seven ordinary OpenSSH comparisons through real native X11 clients and independent Docker network namespaces. Both abrupt alternate-screen reconnects gave the new owner its first query reply and its own key, and the old wire stopped before the new input. The local mode query reported alternate on both paths.",
+      "remaining": "Run the remaining native Chinese IME and Vim/tmux journeys over SSH, including an independent physical remote host.",
       "receipts": [
         "evidence/aether-ssh-network-namespaces-receipt.json",
-        "evidence/e2e003-gtk-native-ordinary-ssh-namespaces-2026-12-01.tar.gz"
+        "evidence/e2e003-gtk-native-ordinary-ssh-namespaces-2026-12-01.tar.gz",
+        "evidence/e2e003-ember-frost-ordinary-ssh-namespaces-2026-12-01.tar.gz"
       ]
     }
   ],
