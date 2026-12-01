@@ -1083,6 +1083,24 @@ impl Session {
         self.terminal.engine.enable_primary_reflow();
     }
 
+    pub fn set_remote_clipboard_write(
+        &mut self,
+        allowed: bool,
+        is_visual_spoofing: fn(char) -> bool,
+    ) {
+        self.terminal
+            .engine
+            .set_remote_clipboard_write(allowed, is_visual_spoofing);
+    }
+
+    pub fn retire_remote_clipboard_writes(&mut self) {
+        self.terminal.engine.retire_remote_clipboard_writes();
+    }
+
+    pub fn take_remote_clipboard_write(&mut self) -> Option<String> {
+        self.terminal.engine.take_remote_clipboard_write()
+    }
+
     pub fn take_window_updates(&mut self) -> jterm_engine::terminal::WindowUpdates {
         self.terminal.engine.take_window_updates()
     }

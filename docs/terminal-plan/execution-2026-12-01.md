@@ -655,3 +655,24 @@ even with the documented opt-in, and the shared path did not return the
 legacy empty read reply. These are retained acceptance failures for
 the current shared runtime.
 [Raw control, clipboard and wire data](evidence/gtk-osc52-source-policy-gap-2026-12-01.tar.gz)
+
+## Shared-runtime OSC52 core gate
+
+The core now emits a bounded clipboard write only under host opt-in.
+The GTK delivery checks the exact view ticket, policy and mapping
+revision. The path never reads the desktop clipboard. Accepted read
+queries return an empty response in PTY reply order. The 100 KiB
+decoded bound uses an encoded budget for the exact OSC52 prefix.
+Generic OSC still has its original cap. Permission refresh retires
+ambiguous and OSC52 prefixes while preserving unrelated partial title
+and color commands.
+
+The full Rust 1.86 engine suite passed 500 unit tests plus integration
+suites. Native PTY tests observed literal empty read replies and
+ordering. Serial GTK library tests passed 45 cases, with 30 native
+display tests ignored in that invocation. The previous parallel GLib
+ownership failure is retained separately. Product configuration wiring
+and exact native opt-in verification are pending.
+
+Archive SHA-256 `0cfc587625e11b1bbb8391bf51869c0e969b21d15513bf8f78381dd7a1441f80`.
+[Exact core sources and validation](evidence/gtk-shared-osc52-core-2026-12-01.tar.gz)

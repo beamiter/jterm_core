@@ -809,6 +809,7 @@ pub struct Terminal {
     hyperlinks: Option<(HyperlinkPolicy, HyperlinkTable)>,
     graphemes: Option<GraphemeInput>,
     window: Option<WindowState>,
+    remote_clipboard: Option<RemoteClipboard>,
     window_pixels: Option<NativeWindowPixels>,
     device_answers: bool,
     terminal_version_answer: Option<Box<[u8]>>,
@@ -968,6 +969,12 @@ pub struct WindowUpdates {
     pub bell: bool,
 }
 
+struct RemoteClipboard {
+    allowed: bool,
+    is_visual_spoofing: fn(char) -> bool,
+    pending: crate::clipboard::Osc52Clipboard,
+}
+
 #[derive(Default)]
 struct WindowState {
     titles: TitleState,
@@ -1116,6 +1123,7 @@ impl Terminal {
             hyperlinks: None,
             graphemes: None,
             window: None,
+            remote_clipboard: None,
             window_pixels: None,
             device_answers: false,
             terminal_version_answer: None,
@@ -1296,6 +1304,70 @@ impl Terminal {
         if self.alternate_scroll_profile() != before {
             self.retire_mouse_reports();
         }
+    }
+
+    /// Admit OSC52 reads with empty native replies and opt-in writes. The host supplies
+    /// its existing invisible-character policy. Refreshing authorization retires any
+    /// pending write and unfinished OSC52, even when the allowed value is unchanged.
+    pub fn set_remote_clipboard_write(
+        &mut self,
+        allowed: bool,
+        is_visual_spoofing: fn(char) -> bool,
+    ) {
+        self.vt.parser.retire_pending_clipboard_osc();
+        self.vt.parser.enable_clipboard_packets();
+        self.remote_clipboard = Some(RemoteClipboard {
+            allowed,
+            is_visual_spoofing,
+            pending: crate::clipboard::Osc52Clipboard::default(),
+        });
+    }
+
+    /// A presentation boundary retires delayed effects and partial OSC52s without
+    /// changing the host's explicit write policy.
+    pub fn retire_remote_clipboard_writes(&mut self) {
+        self.vt.parser.retire_pending_clipboard_osc();
+        if let Some(state) = &mut self.remote_clipboard {
+            state.pending = crate::clipboard::Osc52Clipboard::default();
+        }
+    }
+
+    /// One latest bounded effect; never performs desktop IO.
+    pub fn take_remote_clipboard_write(&mut self) -> Option<String> {
+        self.remote_clipboard.as_mut()?.pending.take_set()
+    }
+
+    fn clipboard_event(&mut self, packet: crate::osc::OscPacket<'_>) -> Option<Effects> {
+        if packet.code() != crate::osc::OscCode::Clipboard {
+            return None;
+        }
+        let state = self.remote_clipboard.as_mut()?;
+        let mut effects = Effects::new();
+        let Some(value) = packet.text() else {
+            return Some(effects);
+        };
+        let Some((_, data)) = value.split_once(';') else {
+            return Some(effects);
+        };
+        if data == "?" {
+            // Native GTK aliases selection targets to c and never discloses clipboard data.
+            effects.push(Effect::Reply(b"\x1b]52;c;\x1b\\".to_vec()));
+        } else if state.allowed {
+            state.pending.admit(
+                value,
+                packet.terminator(),
+                |data| {
+                    let bytes = crate::kitty_graphics::decode_base64(
+                        data.as_bytes(),
+                        crate::clipboard::MAX_CLIPBOARD_BYTES,
+                    )
+                    .ok()?;
+                    String::from_utf8(bytes).ok()
+                },
+                state.is_visual_spoofing,
+            );
+        }
+        Some(effects)
     }
 
     pub fn take_window_updates(&mut self) -> WindowUpdates {
@@ -2939,6 +3011,9 @@ impl Terminal {
 
     // Apply profile-specific screen operations after shared local dispatch.
     fn reset_terminal(&mut self) {
+        if let Some(state) = &mut self.remote_clipboard {
+            state.pending = crate::clipboard::Osc52Clipboard::default();
+        }
         self.inactive_saved_underline = None;
         self.protected_display_wraps = false;
         let was_reversed = self.vt.protocol.modes().contains(&5);
@@ -3672,6 +3747,7 @@ impl Terminal {
             .window
             .as_mut()
             .and_then(|window| window.handle(event, osc))
+            .or_else(|| self.clipboard_event(osc?))
             .or_else(|| self.color_event(osc?))
             .map_or_else(
                 || {

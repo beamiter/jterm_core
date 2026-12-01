@@ -272,8 +272,8 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Aether X11 passed default OSC 52 refusal. Two exact Ember releases independently passed six native X11 authorization and delayed-selection cases, including close while a query is pending and no callback bytes in a pre-existing peer. Exact Anvil and Forge native shared panes each showed the same omission: valid OSC52 SET was ignored even with the existing write opt-in and BEL/ST queries omitted the legacy empty response. All 24 literal observations retained private clipboard data and following DSR continuity.",
-      "remaining": "Wire shared-runtime OSC52 effects into the actual GTK configuration and attachment policy. Validate permissions, malformed/quota handling, revocation and each native host route.",
+      "observed": "Aether X11 passed default OSC 52 refusal. Two exact Ember releases independently passed six native X11 authorization and delayed-selection cases, including close while a query is pending and no callback bytes in a pre-existing peer. Exact Anvil and Forge native shared panes each showed the same omission: valid OSC52 SET was ignored even with the existing write opt-in and BEL/ST queries omitted the legacy empty response. All 24 literal observations retained private clipboard data and following DSR continuity. The shared core now has strict opt-in write delivery and independent empty replies, with a real PTY test and attachment, visibility and policy-revision fencing.",
+      "remaining": "Wire the tested shared-core authorization API into actual Anvil/Forge config, reload and reattach paths and verify the default/opt-in journeys on rebuilt products. Complete other native policy scopes.",
       "receipts": [
         "evidence/aether-x11-default-osc52-receipt.json",
         "evidence/ember-native-osc52-receipt.json",

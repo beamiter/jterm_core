@@ -1258,6 +1258,13 @@ impl<P: Pty> TerminalPane<P> {
             self.notify(PaneEvent::Output);
         }
         self.notify_window(update.window);
+        if self.view_attached.get() && !self.exited.get() && self.view.widget.is_mapped() {
+            if let Some(effect) = update.clipboard {
+                owner.deliver_remote_clipboard_write(effect, |text| {
+                    self.view.widget.clipboard().set_text(text)
+                });
+            }
+        }
         if let Some(error) = update.failure {
             self.report(&format!("Terminal runtime failure: {error}"));
         }
@@ -1459,6 +1466,24 @@ impl<P: Pty> TerminalPane<P> {
         self.runtime()
             .ok_or("view detach requires a retained runtime")?
             .view_attachment()
+    }
+
+    /// Refresh OSC52 write authorization using the host's existing text-safety predicate.
+    /// Call for every pane at construction and on config changes. Reattaching a view
+    /// requires a fresh authorization; stale attachment tickets cannot grant access.
+    #[cfg(target_os = "linux")]
+    pub fn set_remote_clipboard_write_for(
+        &self,
+        expected: &crate::Attachment,
+        allowed: bool,
+        is_visual_spoofing: fn(char) -> bool,
+    ) -> Result<(), String> {
+        if !self.view_attached.get() || self.exited.get() {
+            return Err("terminal view is not attached".into());
+        }
+        self.runtime()
+            .ok_or("OSC52 policy requires shared runtime")?
+            .set_remote_clipboard_write_for(expected, allowed, is_visual_spoofing)
     }
 
     pub fn view_is_attached(&self) -> bool {
@@ -2979,7 +3004,12 @@ impl<P: Pty> TerminalPane<P> {
             if let Some(session) = weak.upgrade() {
                 session.set_input_focus(session.accepts_ime());
                 #[cfg(target_os = "linux")]
-                session.update_live_viewport();
+                {
+                    session.update_live_viewport();
+                    if let Some(owner) = session.runtime() {
+                        owner.set_clipboard_view_mapped(true);
+                    }
+                }
                 session.connect_frame_clock(automatic_grid);
             }
         });
@@ -2991,6 +3021,7 @@ impl<P: Pty> TerminalPane<P> {
                 #[cfg(target_os = "linux")]
                 if let Some(owner) = session.runtime() {
                     owner.set_live_viewport(false);
+                    owner.set_clipboard_view_mapped(false);
                 }
                 if let Some(search) = session.history_search.get() {
                     search.hide();
@@ -3357,7 +3388,9 @@ mod transcript_tests {
         output.apply(b"\r\nafter unmap").unwrap();
         assert!(!visible_text().contains("after unmap"));
         window.present();
-        wait_for("output after remap", &|| visible_text().contains("after unmap"));
+        wait_for("output after remap", &|| {
+            visible_text().contains("after unmap")
+        });
         window.close();
     }
 

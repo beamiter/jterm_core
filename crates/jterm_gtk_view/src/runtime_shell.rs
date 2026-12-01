@@ -48,6 +48,9 @@ struct State {
     shutdown: bool,
     write_error_reported: bool,
     view_revision: u64,
+    clipboard_revision: u64,
+    clipboard_allowed: bool,
+    clipboard_mapped: bool,
     viewport_request: Option<ViewportRequest>,
     captured_viewport: Option<CapturedViewport>,
     viewport_budget: Arc<RetainedBytesBudget>,
@@ -73,6 +76,12 @@ const LIVE_VIEWPORT: ViewportRequest = ViewportRequest {
     painted_history: None,
 };
 
+pub(crate) struct ClipboardWrite {
+    attachment: crate::Attachment,
+    revision: u64,
+    text: String,
+}
+
 #[derive(Default)]
 pub(crate) struct Update {
     pub output_changed: bool,
@@ -81,6 +90,7 @@ pub(crate) struct Update {
     pub failure: Option<String>,
     pub stopped: bool,
     pub window: WindowUpdates,
+    pub clipboard: Option<ClipboardWrite>,
 }
 
 impl Update {
@@ -92,6 +102,7 @@ impl Update {
             || self.stopped
             || self.window.title.is_some()
             || self.window.bell
+            || self.clipboard.is_some()
     }
 
     fn merge(&mut self, update: Self) {
@@ -106,6 +117,9 @@ impl Update {
             self.window.title = Some(title);
         }
         self.window.bell |= update.window.bell;
+        if update.clipboard.is_some() {
+            self.clipboard = update.clipboard;
+        }
     }
 }
 
@@ -364,6 +378,9 @@ impl RuntimeShell {
                 shutdown: false,
                 write_error_reported: false,
                 view_revision: 0,
+                clipboard_revision: 0,
+                clipboard_allowed: false,
+                clipboard_mapped: false,
                 viewport_request: None,
                 captured_viewport: None,
                 viewport_budget: Arc::clone(process_frame_budget()),
@@ -409,11 +426,77 @@ impl RuntimeShell {
             .as_mut()
             .ok_or("terminal attachment unavailable")?
             .switch(expected, attach)?;
+        state.clipboard_allowed = false;
+        state.clipboard_revision = state.clipboard_revision.wrapping_add(1);
+        state.session.set_remote_clipboard_write(false, |_| false);
         state.viewport_request = None;
         state.captured_viewport = None;
         state.viewport_retry_at = None;
         self.live_viewport.store(false, Ordering::Relaxed);
         Ok(ticket)
+    }
+
+    /// Host authorization belongs to this exact writable view generation. Refreshing
+    /// it always invalidates queued effects and partial OSCs, including same-value refreshes.
+    pub fn set_remote_clipboard_write_for(
+        &self,
+        expected: &crate::Attachment,
+        allowed: bool,
+        is_visual_spoofing: fn(char) -> bool,
+    ) -> Result<(), String> {
+        let mut state = self.lock()?;
+        if state.closed
+            || !state
+                .attachment
+                .as_ref()
+                .is_some_and(|view| view.admits(expected))
+        {
+            return Err("stale terminal clipboard authorization".into());
+        }
+        state.clipboard_revision = state
+            .clipboard_revision
+            .checked_add(1)
+            .ok_or("clipboard authorization exhausted")?;
+        state.clipboard_allowed = allowed;
+        state
+            .session
+            .set_remote_clipboard_write(allowed, is_visual_spoofing);
+        Ok(())
+    }
+
+    pub(crate) fn set_clipboard_view_mapped(&self, mapped: bool) {
+        if let Ok(mut state) = self.lock() {
+            if state.clipboard_mapped != mapped {
+                state.clipboard_mapped = mapped;
+                state.clipboard_revision = state.clipboard_revision.wrapping_add(1);
+                state.session.retire_remote_clipboard_writes();
+            }
+        }
+    }
+
+    pub(crate) fn deliver_remote_clipboard_write(
+        &self,
+        effect: ClipboardWrite,
+        deliver: impl FnOnce(&str),
+    ) -> bool {
+        let Ok(state) = self.lock() else { return false };
+        if state.closed
+            || !state.clipboard_allowed
+            || !state.clipboard_mapped
+            || state.clipboard_revision != effect.revision
+            || !state
+                .attachment
+                .as_ref()
+                .is_some_and(|view| view.admits(&effect.attachment))
+        {
+            return false;
+        }
+        // This Rc-owned API and host policy changes run on the same UI context.
+        // Validation is the delivery linearization point; release the worker mutex
+        // before GDK can synchronously emit reentrant clipboard changed callbacks.
+        drop(state);
+        deliver(&effect.text);
+        true
     }
 
     pub(crate) fn input_for(
@@ -529,6 +612,7 @@ impl RuntimeShell {
         state.session.enable_grapheme_clusters();
         state.session.enable_hyperlinks(hyperlinks);
         state.session.enable_window_updates();
+        state.session.set_remote_clipboard_write(false, |_| false);
         if pixel_mouse {
             state.session.enable_pixel_mouse();
         }
@@ -649,10 +733,14 @@ impl RuntimeShell {
             }
         });
         let grid_changed = pixels.is_none()
-            || state.session.terminal().window_geometry().is_none_or(|old| {
-                (old.rows, old.columns) != (rows, columns)
-            });
-        state.session.resize_with_window_pixels(rows, columns, pixels)?;
+            || state
+                .session
+                .terminal()
+                .window_geometry()
+                .is_none_or(|old| (old.rows, old.columns) != (rows, columns));
+        state
+            .session
+            .resize_with_window_pixels(rows, columns, pixels)?;
         if grid_changed {
             state.view_revision = state.view_revision.wrapping_add(1);
             state.captured_viewport = None;
@@ -771,6 +859,8 @@ impl State {
     fn close(&mut self) {
         if !self.closed {
             self.closed = true;
+            self.clipboard_allowed = false;
+            self.session.set_remote_clipboard_write(false, |_| false);
             self.view_revision = self.view_revision.wrapping_add(1);
             let _ = self.session.close();
         }
@@ -795,6 +885,17 @@ impl State {
             self.view_revision = self.view_revision.wrapping_add(1);
         }
         update.window = self.session.take_window_updates();
+        if let Some(text) = self.session.take_remote_clipboard_write() {
+            if self.clipboard_allowed && self.clipboard_mapped {
+                if let Some(view) = self.attachment.as_ref().filter(|view| view.attached()) {
+                    update.clipboard = Some(ClipboardWrite {
+                        attachment: view.ticket(),
+                        revision: self.clipboard_revision,
+                        text,
+                    });
+                }
+            }
+        }
         if !self.write_error_reported {
             if let Some(error) = self.session.write_error() {
                 update.failure.get_or_insert_with(|| error.to_owned());
@@ -1022,6 +1123,118 @@ fn local_directory(cwd: Option<&str>, available: fn(&str) -> bool) -> Result<Pat
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn osc52_clipboard_effects_reject_peer_stale_policy_detached_and_closed_views() {
+        fn owner() -> Rc<RuntimeShell> {
+            let args = ["/bin/sh", "-c", "sleep 30"].map(OsString::from);
+            RuntimeShell::new(Session::spawn_command(3, 20, &args, None, &[]).unwrap())
+        }
+        let a = owner();
+        let b = owner();
+        a.set_clipboard_view_mapped(true);
+        let first = a.view_attachment().unwrap();
+        assert!(b
+            .set_remote_clipboard_write_for(&first, true, |_| false)
+            .is_err());
+        a.set_remote_clipboard_write_for(&first, true, |_| false)
+            .unwrap();
+        let effect = || ClipboardWrite {
+            attachment: first.clone(),
+            revision: 2,
+            text: "selected".into(),
+        };
+        let mut selected = String::new();
+        assert!(a.deliver_remote_clipboard_write(effect(), |text| {
+            assert!(
+                a.state.try_lock().is_ok(),
+                "GDK callbacks may reenter the runtime"
+            );
+            selected = text.into();
+        }));
+        assert_eq!(selected, "selected");
+        a.set_remote_clipboard_write_for(&first, true, |_| false)
+            .unwrap();
+        assert!(!a.deliver_remote_clipboard_write(effect(), |_| panic!("old policy delivered")));
+        let current = ClipboardWrite {
+            attachment: first.clone(),
+            revision: 3,
+            text: "old".into(),
+        };
+        let detached = a.switch_view(&first, false).unwrap();
+        assert!(!a.deliver_remote_clipboard_write(current, |_| panic!("detached write")));
+        assert!(a
+            .set_remote_clipboard_write_for(&first, true, |_| false)
+            .is_err());
+        let resumed = a.switch_view(&detached, true).unwrap();
+        assert!(!a.lock().unwrap().clipboard_allowed);
+        assert!(a
+            .set_remote_clipboard_write_for(&first, true, |_| false)
+            .is_err());
+        a.set_remote_clipboard_write_for(&resumed, true, |_| false)
+            .unwrap();
+        let hidden = ClipboardWrite {
+            attachment: resumed.clone(),
+            revision: a.lock().unwrap().clipboard_revision,
+            text: "hidden".into(),
+        };
+        a.set_clipboard_view_mapped(false);
+        a.set_clipboard_view_mapped(true);
+        assert!(!a.deliver_remote_clipboard_write(hidden, |_| panic!("remapped stale write")));
+        let current = ClipboardWrite {
+            attachment: resumed,
+            revision: a.lock().unwrap().clipboard_revision,
+            text: "closed".into(),
+        };
+        a.close();
+        assert!(!a.deliver_remote_clipboard_write(current, |_| panic!("closed write")));
+        b.close();
+    }
+
+    #[test]
+    fn osc52_real_pty_empty_reads_and_opt_in_write_effects_are_independent() {
+        for allowed in [false, true] {
+            let args = ["/bin/sh", "-c", "stty raw -echo; printf '\\033]52;c;aGk=\\007\\033]52;p;?\\007\\033[5n'; head -c 13 | od -An -tx1; sleep 30"].map(OsString::from);
+            let a = RuntimeShell::new(Session::spawn_command(3, 40, &args, None, &[]).unwrap());
+            a.set_clipboard_view_mapped(true);
+            let ticket = a.view_attachment().unwrap();
+            a.set_remote_clipboard_write_for(&ticket, allowed, |_| false)
+                .unwrap();
+            let deadline = Instant::now() + Duration::from_secs(3);
+            let mut selected = None;
+            let mut replied = false;
+            while Instant::now() < deadline {
+                let (_, update) = a.lock().unwrap().poll_session();
+                if let Some(effect) = update.clipboard {
+                    assert!(a.deliver_remote_clipboard_write(effect, |text| selected =
+                        Some(text.to_owned())));
+                }
+                replied = a
+                    .inspect(|terminal| {
+                        terminal
+                            .frame()
+                            .unwrap()
+                            .rows()
+                            .iter()
+                            .flat_map(|row| row.cells.iter())
+                            .map(|cell| cell.character)
+                            .collect::<String>()
+                            .contains("1b 5d 35 32 3b 63 3b 1b 5c 1b 5b 30 6e")
+                    })
+                    .unwrap_or(false);
+                if replied {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(5));
+            }
+            assert!(
+                replied,
+                "literal empty OSC52 and DSR must reach the same child"
+            );
+            assert_eq!(selected.as_deref(), allowed.then_some("hi"));
+            a.close();
+        }
+    }
 
     #[test]
     fn updating_pixels_keeps_the_current_grid_snapshot() {

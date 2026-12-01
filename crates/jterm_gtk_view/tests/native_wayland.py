@@ -17,6 +17,7 @@ from native import (
 
 from fullscreen_apps import exercise_fullscreen_apps
 from keyboard_protocol import exercise as exercise_keyboard_protocol
+from osc52_policy import exercise as exercise_osc52_policy
 from paste_pressure import exercise as exercise_paste_pressure
 
 OUTPUT_WIDTH = 1280
@@ -127,6 +128,10 @@ def exercise(args, process, root, env, ime, control, pointer_client, spawn):
         exercise_fullscreen_apps(root, command, key, press, lambda: accessible_text(screen()), copy_word, wait_for)
     if args.keyboard_protocol:
         exercise_keyboard_protocol(root, command, key, wait_for, args.keyboard_client, env)
+
+    if args.osc52_policy:
+        exercise_osc52_policy(root, command, wait_for, env, spawn, args.osc52_write_opt_in, args.osc52_expect_supported)
+        return
 
     if args.paste_pressure:
         def status_text():
@@ -344,6 +349,8 @@ def run(args):
     config = root / f"{args.app}.toml"
     mode = args.structured_pane or "vte"
     contents = f'shell = "/bin/sh"\nterminal_mode = "{mode}"\n'
+    if args.osc52_write_opt_in:
+        contents += "allow_remote_clipboard_write = true\n"
     document = root / "vim-ime.txt"
     if args.vim9:
         contents += f'[vim9]\nnative_buffer = {str(args.vim9 == "native").lower()}\nstatus_bar = true\n'
@@ -411,6 +418,9 @@ def main():
     parser.add_argument("--shared-runtime", action="store_true")
     parser.add_argument("--keyboard-protocol", action="store_true", help="run literal JTC-IN-001 negotiation, repeat and stack vectors")
     parser.add_argument("--paste-pressure", action="store_true", help="targeted native-runtime JTC-IN-005 blocked paste journey")
+    parser.add_argument("--osc52-expect-supported", action="store_true")
+    parser.add_argument("--osc52-policy", action="store_true")
+    parser.add_argument("--osc52-write-opt-in", action="store_true")
     parser.add_argument("--paste-entry", choices=("keyboard", "toolbar"), default="keyboard")
     pane = parser.add_mutually_exclusive_group()
     pane.add_argument("--ordinary-pane", action="store_true", help="use the normal startup terminal")

@@ -344,6 +344,7 @@ pub struct Parser {
     repeat_source: bool,
     bounded: bool,
     apc_bytes: Option<usize>,
+    osc52_bytes: Option<usize>,
     rejected: u64,
     csi_buffers: Option<CsiBuffers>,
 }
@@ -385,6 +386,7 @@ impl Parser {
             repeat_source: false,
             bounded: false,
             apc_bytes: None,
+            osc52_bytes: None,
             rejected: 0,
             csi_buffers: None,
         }
@@ -460,7 +462,34 @@ impl Parser {
         self.apc_bytes = Some(64 * 1024);
     }
 
-    fn string_limit(&self, kind: StringKind) -> usize {
+    pub(crate) fn enable_clipboard_packets(&mut self) {
+        self.osc52_bytes = Some(crate::clipboard::MAX_CLIPBOARD_BYTES * 4 / 3 + 32);
+    }
+
+    /// Retire an unfinished possible OSC52 across an authorization boundary without exposing its tail.
+    pub(crate) fn retire_pending_clipboard_osc(&mut self) {
+        if let State::String {
+            kind: StringKind::Osc,
+            data,
+        } = &self.state
+        {
+            if !data.starts_with(b"52;") && !b"52;".starts_with(data) {
+                return;
+            }
+            let previous_escape = data.last() == Some(&0x1b);
+            self.state = State::DiscardString {
+                kind: StringKind::Osc,
+                previous_escape,
+            };
+            self.capture = None;
+            self.string_carried = false;
+        }
+    }
+
+    fn string_limit(&self, kind: StringKind, prefix: &[u8]) -> usize {
+        if kind == StringKind::Osc && prefix.starts_with(b"52;") {
+            return self.osc52_bytes.unwrap_or(self.limits.pending_bytes);
+        }
         if kind == StringKind::Apc {
             return self.apc_bytes.unwrap_or(self.limits.pending_bytes);
         }
@@ -954,6 +983,9 @@ impl Parser {
                 {
                     let limit = match kind {
                         StringKind::Apc => self.apc_bytes.unwrap_or(self.limits.pending_bytes),
+                        StringKind::Osc if data.starts_with(b"52;") => {
+                            self.osc52_bytes.unwrap_or(self.limits.pending_bytes)
+                        }
                         _ => self.limits.pending_bytes,
                     };
                     let available = limit.saturating_sub(data.len());
@@ -1035,7 +1067,7 @@ impl Parser {
                     // short OSC titles without accepting any unchecked tail.
                     if data.is_empty() {
                         let remaining = &input[at..];
-                        let limit = self.string_limit(kind);
+                        let limit = self.string_limit(kind, remaining);
                         let scan_len = remaining.len().min(limit + 1);
                         if let Some(end) = string_boundary_position(
                             &remaining[..scan_len],
@@ -1100,7 +1132,7 @@ impl Parser {
                             bel_terminated: true
                         });
                     }
-                    if byte != 0x1b && data.len() >= self.string_limit(kind) {
+                    if byte != 0x1b && data.len() >= self.string_limit(kind, &data) {
                         abandoned_apc = kind == StringKind::Apc;
                         at += 1;
                         self.rejected = self.rejected.saturating_add(1);

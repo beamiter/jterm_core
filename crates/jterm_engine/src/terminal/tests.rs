@@ -3758,3 +3758,172 @@ fn certified_growth_suffix_survives_history_copy_projection_and_offsets() {
     assert_eq!(&offsets[0][8..], &[8, 8, 8]);
     assert_eq!(terminal.history_rows(), 0);
 }
+
+#[test]
+fn osc52_reads_are_empty_native_replies_and_writes_require_explicit_policy() {
+    for allowed in [false, true] {
+        for split in 0..=18 {
+            let mut terminal = Terminal::new(3, 20).unwrap();
+            terminal.set_remote_clipboard_write(allowed, |ch| ch == '\u{202e}');
+            let stream = b"\x1b]52;c;aGk=\x07\x1b[5n";
+            let split = split.min(stream.len());
+            let mut reply = terminal.feed(&stream[..split]).unwrap();
+            reply.extend(terminal.feed(&stream[split..]).unwrap());
+            assert_eq!(reply, b"\x1b[0n");
+            assert_eq!(
+                terminal.take_remote_clipboard_write().as_deref(),
+                allowed.then_some("hi")
+            );
+            // Native products alias targets and use ST even for BEL requests.
+            assert_eq!(
+                terminal
+                    .feed(b"\x1b]52;p;?\x07\x1b]52;arbitrary;?\x1b\\\x1b[5n")
+                    .unwrap(),
+                b"\x1b]52;c;\x1b\\\x1b]52;c;\x1b\\\x1b[0n"
+            );
+            assert_eq!(terminal.take_remote_clipboard_write(), None);
+        }
+    }
+}
+
+#[test]
+fn osc52_invalid_write_preserves_latest_bounded_effect_and_query_continuity() {
+    let mut terminal = Terminal::new(3, 20).unwrap();
+    terminal.set_remote_clipboard_write(true, |ch| ch == '\u{202e}');
+    terminal
+        .feed(b"\x1b]52;c;Zmlyc3Q=\x07\x1b]52;p;bGFzdA==\x07")
+        .unwrap();
+    for invalid in ["@@bad@@", "a=Gk", "/w==", "Gx==", "77+9", "4oCu", ""] {
+        terminal
+            .feed(format!("\x1b]52;c;{invalid}\x07").as_bytes())
+            .unwrap();
+    }
+    let decoded_oversize = format!("\x1b]52;c;{}eHg=\x07", "eHh4".repeat(102400 / 3));
+    for chunk in decoded_oversize.as_bytes().chunks(4093) {
+        terminal.feed(chunk).unwrap();
+    }
+    let oversized = [
+        b"\x1b]52;c;".as_slice(),
+        &vec![b'W'; 140000],
+        b"\x07\x1b]52;c;?\x07\x1b[5n",
+    ]
+    .concat();
+    let mut replies = Vec::new();
+    for chunk in oversized.chunks(4000) {
+        replies.extend(terminal.feed(chunk).unwrap());
+    }
+    assert_eq!(replies, b"\x1b]52;c;\x1b\\\x1b[0n");
+    assert_eq!(
+        terminal.take_remote_clipboard_write().as_deref(),
+        Some("last")
+    );
+}
+
+#[test]
+fn osc52_authorization_refresh_fences_partial_and_queued_effects() {
+    let mut terminal = Terminal::new(3, 20).unwrap();
+    terminal.set_remote_clipboard_write(true, |_| false);
+    terminal.feed(b"\x1b]52;c;aGk=\x07\x1b]52;c;").unwrap();
+    terminal.set_remote_clipboard_write(true, |_| false);
+    assert_eq!(terminal.take_remote_clipboard_write(), None);
+    terminal.feed(b"aGk=\x1b\\\x1b[5n").unwrap();
+    assert_eq!(terminal.take_remote_clipboard_write(), None);
+    terminal.feed(b"\x1b]52;c;aGk=\x07").unwrap();
+    terminal.set_remote_clipboard_write(false, |_| false);
+    assert_eq!(terminal.take_remote_clipboard_write(), None);
+    terminal.feed(b"\x1b]52;c;aGk=\x07").unwrap();
+    terminal.set_remote_clipboard_write(true, |_| false);
+    assert_eq!(terminal.take_remote_clipboard_write(), None);
+    terminal.feed(b"\x1b]52;c;aGk=\x07\x1bc").unwrap();
+    assert_eq!(terminal.take_remote_clipboard_write(), None);
+}
+
+#[test]
+fn osc52_full_size_text_and_reply_pressure_remain_bounded() {
+    let mut terminal = Terminal::new(3, 20).unwrap();
+    terminal.set_remote_clipboard_write(true, |_| false);
+    // 4 encoded bytes decode to three ASCII bytes, exactly 100KiB with final padding.
+    let encoded = format!("{}eA==", "eHh4".repeat(102400 / 3));
+    let packet = format!("\x1b]52;c;{encoded}\x1b\\");
+    for chunk in packet.as_bytes().chunks(4093) {
+        terminal.feed(chunk).unwrap();
+    }
+    assert_eq!(
+        terminal.take_remote_clipboard_write().unwrap().len(),
+        102400
+    );
+    let flood = b"\x1b]52;;?\x07".repeat(7000);
+    let replies = terminal.feed_bounded_at(&flood, Instant::now()).unwrap();
+    assert!(replies.bytes.len() <= MAX_FEED_BYTES);
+    assert!(terminal.take_remote_clipboard_write().is_none());
+}
+
+#[test]
+fn osc52_enabled_preserves_generic_osc_limit_at_every_prefix_partition() {
+    for prefix in ["2;", "052;c;", "520;c;", "52x;c;", "4;1;"] {
+        let packet = format!("\x1b]{prefix}{}\x07\x1b[5n", "x".repeat(4100));
+        for split in 0..=12 {
+            let mut terminal = Terminal::new(3, 20).unwrap();
+            terminal.enable_window_updates();
+            terminal.set_remote_clipboard_write(true, |_| false);
+            let before = terminal.vt.parser.rejected_count();
+            let mut replies = terminal.feed(&packet.as_bytes()[..split]).unwrap();
+            replies.extend(terminal.feed(&packet.as_bytes()[split..]).unwrap());
+            assert_eq!(replies, b"\x1b[0n", "{prefix} split {split}");
+            assert_eq!(
+                terminal.vt.parser.rejected_count(),
+                before + 1,
+                "{prefix} split {split}"
+            );
+            assert!(terminal.take_window_updates().title.is_none());
+            assert!(terminal.take_remote_clipboard_write().is_none());
+        }
+    }
+}
+
+#[test]
+fn osc52_policy_refresh_retires_only_possible_clipboard_prefixes() {
+    for prefix in [
+        b"\x1b]".as_slice(),
+        b"\x1b]5",
+        b"\x1b]52",
+        b"\x1b]52;",
+        b"\x1b]52;c;a",
+    ] {
+        let mut terminal = Terminal::new(3, 20).unwrap();
+        terminal.set_remote_clipboard_write(true, |_| false);
+        terminal.feed(prefix).unwrap();
+        terminal.set_remote_clipboard_write(true, |_| false);
+        terminal.feed(b"aGk=\x07\x1b[5n").unwrap();
+        assert!(terminal.take_remote_clipboard_write().is_none());
+    }
+    for (head, tail, title) in [
+        (
+            b"\x1b]2;old".as_slice(),
+            b"title\x07".as_slice(),
+            "oldtitle",
+        ),
+        (b"\x1b]2".as_slice(), b";other\x07".as_slice(), "other"),
+    ] {
+        let mut terminal = Terminal::new(3, 20).unwrap();
+        terminal.enable_window_updates();
+        terminal.set_remote_clipboard_write(true, |_| false);
+        terminal.feed(head).unwrap();
+        terminal.set_remote_clipboard_write(false, |_| false);
+        terminal.feed(tail).unwrap();
+        assert_eq!(terminal.take_window_updates().title.as_deref(), Some(title));
+    }
+}
+
+#[test]
+fn osc52_authorization_refresh_preserves_unrelated_partial_color_query() {
+    let mut terminal = Terminal::new(3, 20).unwrap();
+    terminal.set_color_defaults(TerminalDefaultColors::default());
+    terminal.set_remote_clipboard_write(true, |_| false);
+    terminal.feed(b"\x1b]10;").unwrap();
+    terminal.set_remote_clipboard_write(false, |_| false);
+    assert_eq!(
+        terminal.feed(b"?\x07\x1b[5n").unwrap(),
+        b"\x1b]10;rgb:ffff/ffff/ffff\x07\x1b[0n"
+    );
+}
