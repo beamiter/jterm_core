@@ -899,6 +899,20 @@ actual product renderer and selection routes open.
 [Independent grapheme admission](evidence/p06-native-grapheme-admission-2026-12-01.tar.gz)
 [Native Ember write, history and copy route](evidence/p06-ember-rich-history-route-2026-12-01.tar.gz)
 
+The isolated Ember candidate then returned the expected CPR and exact fresh
+clipboard bytes in all 18 X11 trials. The six grapheme corpora used whole,
+scalar and byte writes to the real foreground PTY. Production Glow painting,
+pointer hit testing and copy shared the original text retained in the
+published viewport. The same binary in its default scalar profile returned
+six exact clipboard results. Both runs used real pointer selection and the
+application copy action.
+
+The candidate remains opt-in. Full UTF-8 reaches Glow's text layout, and the
+current ZWJ glyph records still require an independent joined-pixel check.
+Rich mode currently uses the CPU painter. The configured WGPU path and the
+Frost port remain open.
+[Scoped route, exact build identity and 36 native clipboard records](evidence/p06-ember-rich-native-clipboard-2026-12-01.tar.gz)
+
 ## Native OSC 8 activation and rejection
 
 The exact packaged Aether binary sent one valid Ctrl-click to a private
