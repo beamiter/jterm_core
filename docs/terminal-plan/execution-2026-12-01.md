@@ -328,3 +328,32 @@ wake counts, cache/GPU charges and physical presentation require separate
 evidence.
 
 Archive SHA-256 `eb138c7baf207298026ba352ec84d73715164dbbe9aec597d8708f11a0329239`. [Forge resource samples and identities](evidence/forge-window-resource-calibrated-formal-2026-12-01.tar.gz)
+
+## Deferred wrap and origin margins
+
+JTC-VT-004 is complete at L0. The three engine profiles passed literal
+3×5 screen, cursor and wrap-latch checkpoints. CR, LF and CUP clear or
+redirect the latch as expected. Hosted retains the right-column flag
+through a disabled-wrap overwrite. Ember and FrostLegacy clear it. The
+restricted-bottom-margin wrap preserved the row outside the scrolling
+region. The Rust 1.86 all-target engine suite passed 1069 tests.
+[Engine logs and per-profile receipts](evidence/vt004-wrap-2026-12-01/)
+
+## Aether software tail timing stages
+
+The twenty earlier X11 trials retain 20,000 same-clock input-to-pixel
+stage records. Comparing the median of the ten per-run quantiles, the
+post-flush p99 was 42.38 ms before and 48.60 ms after the pin change.
+Witness write p99 stayed near 0.14 ms. Total p99 was higher in six of the
+ten matched pairs and the median paired change was +0.515 ms. The
+median of the individual baseline p99s was 47.96 ms and the equivalent
+candidate statistic was 55.21 ms.
+
+The measurements locate most of the longest event delays after the PTY
+witness flush. That interval still combines the output handoff, desktop
+rendering and XGetImage observation. The engine and runtime production
+source and Aether web/backend source were unchanged between the two
+recorded builds. Additional timing inside that downstream interval and
+physical measurements remain open.
+
+Archive SHA-256 `7e21fabcb29d40c4ed346c1341ab6cc03b5e5abbe724d07efd88e17538b2dcf3`. [Reproducible stage analysis](evidence/aether-e03-latency-stages-2026-12-01.tar.gz)

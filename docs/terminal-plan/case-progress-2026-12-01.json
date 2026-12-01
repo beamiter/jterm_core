@@ -53,11 +53,13 @@
       "levels": [
         "L0"
       ],
-      "completion": "open",
-      "observed": "Hosted deferred fifth-column wrap, origin-mode query and region isolation passed at b7154e35.",
-      "remaining": "Attach equivalent native-profile latch and margin receipts for Ember and Frost.",
+      "completion": "complete",
+      "observed": "Hosted, Ember and FrostLegacy matched literal 3x5 deferred-wrap, CR/LF/CUP, DECAWM and DECOM margin vectors. Turning wrap back on exercised the declared Hosted versus native latch difference. A bottom-margin wrap shifted only the two declared rows. The Rust 1.86 all-target gate passed.",
       "receipts": [
-        "evidence/appendix-a-l0-2026-12-01/jtc-vt-004-hosted-receipt.json"
+        "evidence/appendix-a-l0-2026-12-01/jtc-vt-004-hosted-receipt.json",
+        "evidence/vt004-wrap-2026-12-01/jtc-vt-004-hosted-receipt.json",
+        "evidence/vt004-wrap-2026-12-01/jtc-vt-004-ember-receipt.json",
+        "evidence/vt004-wrap-2026-12-01/jtc-vt-004-frostlegacy-receipt.json"
       ]
     },
     {

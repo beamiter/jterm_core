@@ -1,0 +1,43 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-VT-004",
+  "execution_id": "JTC-VT-004.hosted.L0.4c6de9a2",
+  "level": "L0",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "4c6de9a2ab0a60793fcfe355c5ca27bec3d40b08",
+    "lock_sha256": "a5e2bb3609e75ff05b4145c5b127b4ca38a99e5cd46cc165340804a6a3e372ec",
+    "binary_sha256": "8622d21455ea1f06020a05ae45b26b4ae16bb1c55539af36356f9f9e80dbf927",
+    "harness_sha256": "c7d7b9eb292e151d11963ace39fd6d502616430e6fc2e2d7221d3167da4d6706"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "toolchain": "rustc 1.86.0 (05f9846f8 2025-03-31)"
+  },
+  "configuration": {
+    "verification_scope": "Compiled production engine; native harness applies the selected profile cursor and region movement through shared APIs.",
+    "grid": "3 rows x 5 columns"
+  },
+  "inputs": {
+    "fixture": "crates/jterm_engine/tests/appendix_a_stream.rs",
+    "stimuli": [
+      "ABCDE then F",
+      "CR and LF at the edge",
+      "CUP",
+      "disable and re-enable DECAWM",
+      "DECOM and a two-row restricted scrolling region"
+    ]
+  },
+  "command": "taskset -c 20-23 cargo +1.86.0 test --locked --all-targets from crates/jterm_engine",
+  "expected": "The fifth character leaves a latch, the sixth wraps. CR/LF/CUP use their literal physical destinations. DECAWM follows the declared profile, and boundary wraps alter only the declared scrolling region.",
+  "actual": "All 1069 tests passed. The prescribed 3x5 physical cursor, latch and screen vectors matched independent literals. Hosted retained its last-column flag while DECAWM was disabled.",
+  "artifacts": [
+    {
+      "path": "evidence/vt004-wrap-2026-12-01/rust-1.86-all-targets.log.gz",
+      "sha256": "7206f942034e10319e1e90227816e9ba097ecad0b53f17cdbb375666635c11dc"
+    }
+  ]
+}
