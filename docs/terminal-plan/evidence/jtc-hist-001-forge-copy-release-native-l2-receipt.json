@@ -1,0 +1,42 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-HIST-001",
+  "level": "L2",
+  "profile": "Hosted",
+  "execution_id": "JTC-HIST-001.forge.X11.copy-release.30cbeba1",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "5f6818596c9e7912e567929bc02a79e639b13276",
+    "frontend": "forge",
+    "frontend_commit": "30cbeba1f50956169d5584b88b612bdcd777bf43",
+    "lock_sha256": "f7fdc2944285feb86daf4c3149ae6a27b952916e00c37e562c00f902fb161dca",
+    "binary_sha256": "f9af09b70c2187c67a9156a4319497e8b5f177ba5fca926ac0bd26fe545ff762",
+    "harness_sha256": "447809163ef08c6b11dfe8c8cb1afd276b3c07d1a6104f9fa9613f404194016b"
+  },
+  "configuration": {
+    "scope": "The exact application binary with a controlled foreground PTY and isolated native X11 clipboard."
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private native X11 Xvfb",
+    "renderer": "GTK native text view in the pinned Linux SDK and software runtime",
+    "font": "Fixture monospace",
+    "scale": "1"
+  },
+  "inputs": {
+    "linear_vectors": 10,
+    "rectangle_scope_probes": 6,
+    "characters": "written spaces, Tab, soft and hard breaks, and wide characters"
+  },
+  "command": "Run the sealed native pointer and copy controller with the exact release build receipt and a fresh display fixture.",
+  "expected": "All ten linear copy vectors preserve written bytes and omit only the expected hard-line allocation padding.",
+  "actual": "All ten linear vectors matched, with exact clipboard bytes before and after archiving. Six rectangle probes remained linear. Repeated package assembly and private installed old, candidate and rollback copies were verified.",
+  "artifacts": [
+    {
+      "path": "evidence/gtk-hard-copy-exact-release-2026-12-01.tar.gz",
+      "sha256": "fc67092aebba6e4ce5a7fa9e5fc8e5a75c2e98410efa6cc9e9a1015dde4a294e"
+    }
+  ]
+}

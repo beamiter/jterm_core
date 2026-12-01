@@ -191,12 +191,15 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Exact copy/rewrap component checks and matched viewport fixture. Published Ember e352c3c2 preserves explicitly written spaces at a retained linear soft wrap. Its exact X11 Block workspace matched 13 of 14 clipboard vectors. The retained soft-wrap rectangle still clips an unwritten two-column suffix preserved by the live rectangle. Ember master 44afc53c then matched all 14 vectors with visible rectangle padding. Anvil and Forge each matched eight of ten exact native linear vectors. Their live hard-break cases included layout blanks that were absent after archive, and their modifier drags were linear. Aether master 4d69b13c matched seven of ten native vectors, with live hard-break clipping and both rectangle arms outstanding. Frost candidate 700f3b0e matched the original 14 vectors and two reverse-linear controls. Four additional mixed-column rectangles exposed a per-row wide-tail gap. Aether master b61bb893 with core dca1d659 subsequently matched all 18 native live and retained clipboard vectors, including hard-line padding, explicit hard- and soft-line spaces, tab cells, and mixed-column wide rectangles in both directions.",
-      "remaining": "Verify mixed-column per-row wide compatibility in exact Frost release. Validate GTK hard-line padding through the exact applications and complete rectangular selection there.",
+      "observed": "Exact copy/rewrap component checks and matched viewport fixture. Published Ember e352c3c2 preserves explicitly written spaces at a retained linear soft wrap. Its exact X11 Block workspace matched 13 of 14 clipboard vectors. The retained soft-wrap rectangle still clips an unwritten two-column suffix preserved by the live rectangle. Ember master 44afc53c then matched all 14 vectors with visible rectangle padding. Anvil and Forge each matched eight of ten exact native linear vectors. Their live hard-break cases included layout blanks that were absent after archive, and their modifier drags were linear. Aether master 4d69b13c matched seven of ten native vectors, with live hard-break clipping and both rectangle arms outstanding. Frost candidate 700f3b0e matched the original 14 vectors and two reverse-linear controls. Four additional mixed-column rectangles exposed a per-row wide-tail gap. Aether master b61bb893 with core dca1d659 subsequently matched all 18 native live and retained clipboard vectors, including hard-line padding, explicit hard- and soft-line spaces, tab cells, and mixed-column wide rectangles in both directions. Frost master 7d75666 then matched all 20 exact vectors after integrating the concurrent upstream commits. Exact Anvil c2f42321 and Forge 30cbeba1 each matched all ten linear vectors after the native hard-line repair and confirmed the old and rolled-back packages still produced the frozen baseline.",
+      "remaining": "Complete actual native rectangular selection for the GTK text-view adapters. Their plain, Alt, and Control+Alt probes currently select the same linear range.",
       "receipts": [
         "evidence/jtc-hist-001-ember-retained-copy-native-l2-receipt.json",
         "evidence/jtc-hist-001-ember-rectangle-padding-native-l2-receipt.json",
-        "evidence/jtc-hist-001-aether-hosted-history-native-l2-receipt.json"
+        "evidence/jtc-hist-001-aether-hosted-history-native-l2-receipt.json",
+        "evidence/jtc-hist-001-anvil-copy-release-native-l2-receipt.json",
+        "evidence/jtc-hist-001-forge-copy-release-native-l2-receipt.json",
+        "evidence/jtc-hist-001-frost-copy-release-native-l2-receipt.json"
       ]
     },
     {

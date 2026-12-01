@@ -1434,3 +1434,35 @@ input the median of trial medians rose from 0.205 to 0.312 ms for anchor
 mapping, and from 5.372 to 6.503 ms for a complete absent search. The
 comparison keeps whole-query cost separate from each cancellable slice.
 [Matched raw samples and timing analysis](evidence/e05-hosted-written-spaces-2026-12-01.tar.gz)
+
+## Frost per-row wide rectangle release
+
+Frost `7d75666` computes rectangle boundaries against each row of the
+selected frame. The exact main build passed the 14 original clipboard
+vectors and all six additional vectors. The added cases included
+reverse linear selection and both drag directions across rows with
+wide characters in different columns. The earlier 700f native
+failures remain in the evidence. The integration preserved the two
+concurrent upstream changes and rebuilt the exact combined binary.
+
+Two independent installer trees yielded the same archive. The private
+upgrade and rollback preserved configuration and state. The archive
+SHA-256 is
+`b1633c521f0a7f62c187692a2f76fa048918b9fa51df2cd22f7cbcccdae98a78`.
+[Exact Frost native and package receipt](evidence/jtc-hist-001-frost-copy-release-native-l2-receipt.json)
+
+## GTK hard-line clipboard releases
+
+Anvil `c2f42321` and Forge `30cbeba1` pin the tested GTK core
+`5f681859`. Both passed all ten native linear copy vectors with
+live and archived rows, including the two previously mismatched
+hard-line suffixes. Package assembly was repeatable, and three
+private installed runs per product reproduced 8, 10 and 8 matching
+linear vectors before upgrade, after upgrade, and after rollback.
+The rectangle probes still use the single linear GTK range.
+
+Core master `3464131d` retains both the Hosted archive and the exact GTK
+candidate as ancestors. Its combined GTK library test completed with 50
+passing and 33 display-specific tests skipped. The separate application
+receipts record the actual displayed and installed paths.
+[Anvil native receipt](evidence/jtc-hist-001-anvil-copy-release-native-l2-receipt.json) [Forge native receipt](evidence/jtc-hist-001-forge-copy-release-native-l2-receipt.json) [Combined library test log](evidence/gtk-hard-copy-integrated-library-2026-12-01.log.gz)

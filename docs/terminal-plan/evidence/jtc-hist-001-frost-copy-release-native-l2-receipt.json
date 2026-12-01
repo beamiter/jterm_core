@@ -1,0 +1,42 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-HIST-001",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "execution_id": "JTC-HIST-001.frost.X11.copy-release.7d75666e",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "5e8ccc642516810c90622a7f793af10a5d0a3537",
+    "frontend": "frost",
+    "frontend_commit": "7d75666e353884173f63f496ba8de7b6e3909528",
+    "lock_sha256": "5ae7e2862d0a4d1e69e845de9f22990a117f004d8e27a4d67f0005cd272b1384",
+    "binary_sha256": "67e028b39eb8d7e506972a815f126d9593c8093fd1e0f198bd50b7cc9680d501",
+    "harness_sha256": "7925e1727824d866e2b59a0636c25990d8b1c72044c487d8a1e2a04d46c964a1"
+  },
+  "configuration": {
+    "scope": "The exact application binary with a controlled foreground PTY and isolated native X11 clipboard."
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private native X11 Xvfb",
+    "renderer": "Native Frost Block workspace using the isolated tested X11 software Vulkan runtime",
+    "font": "Fixture monospace",
+    "scale": "1"
+  },
+  "inputs": {
+    "original_vectors": 14,
+    "extended_vectors": 6,
+    "coordinates": "mixed wide heads and tails on live and retained rows"
+  },
+  "command": "Run the sealed native pointer and copy controller with the exact release build receipt and a fresh display fixture.",
+  "expected": "Both matrices match every linear and rectangular byte vector from the selected native rows.",
+  "actual": "The master source matched all 14 original and six added vectors, including upward and downward mixed-column rectangles. The reproducible install package passed upgrade and rollback.",
+  "artifacts": [
+    {
+      "path": "evidence/frost-mixed-rectangle-release-2026-12-01.tar.gz",
+      "sha256": "799670222e5f1a32e2369355648fc686314a0499c202ea8d6a98d2dc4ae3e341"
+    }
+  ]
+}
