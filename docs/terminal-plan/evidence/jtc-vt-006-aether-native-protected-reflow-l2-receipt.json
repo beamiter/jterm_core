@@ -1,0 +1,40 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-VT-006",
+  "execution_id": "JTC-VT-006.aether.native-protected-reflow.a6c118e1",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "12644b1b42986a00c6ec238ba8e951278b409da1",
+    "frontend": "aether",
+    "frontend_commit": "a6c118e1badfc47c8027ec0a337927b22ab3f8df",
+    "lock_sha256": "346ddb67301f71ef037bd452eba794db12c286ecf7aca11a493e20f73981d47c",
+    "binary_sha256": "6da683a2e0196181a509787cd4f09266579fb783b8818a5b8a1097c0dd792c51",
+    "harness_sha256": "d82782c51f2fef3259ac35d9ffc35580089bf108336ca7e4d84f16a62651071a"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private X11 Xvfb",
+    "renderer": "WebKitGTK Canvas",
+    "font": "fixture production monospace",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "ordinary real local pane, exact approved candidate sources"
+  },
+  "inputs": {
+    "fixture": "archived literal PTY stream with DECSCA, hyperlink, wide and combining text, then actual resize"
+  },
+  "command": "Run the archived exact product observer in a private X11 session with the verified build receipt.",
+  "expected": "Protected glyphs survive reflow and selective erase. Ordinary erase clears them, BCE paints the current background, and edits affect only their physical regions.",
+  "actual": "Thirteen native pixel and PTY steps passed. The real PTY changed from 80 by 24 to 100 by 29. The command palette copied exactly the surviving protected run, including one wide scalar and the original decomposed combining pair.",
+  "artifacts": [
+    {
+      "path": "evidence/aether-clipboard-reflow-delivery-2026-12-01.tar.gz",
+      "sha256": "6c362618d7ba900403a5bc9e1601ae25dfccae5aa2718591266289828f582d43"
+    }
+  ]
+}

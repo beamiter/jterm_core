@@ -1,0 +1,40 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-VT-006",
+  "execution_id": "JTC-VT-006.forge.native-protected-reflow.58b3ed10",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "source": {
+    "core_commit": "12644b1b42986a00c6ec238ba8e951278b409da1",
+    "frontend": "forge",
+    "frontend_commit": "58b3ed109e362e8ab73e58beb07582d1277e170f",
+    "lock_sha256": "796471b321a97955b389b79d9bde145bce07e20c3f01cefd40aea7535cb3fdd7",
+    "binary_sha256": "042530732b60bfce678e3d96ccafde79e0a60024cb2e49d37f55e41f860b69e2",
+    "harness_sha256": "dc62a742350a6a302af3df6c0bae711fd133589014c5a5029303564b13b6b2ca"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private X11 Xvfb",
+    "renderer": "GTK TextView software rendering",
+    "font": "fixture production monospace",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "ordinary real local pane, exact approved candidate sources"
+  },
+  "inputs": {
+    "fixture": "archived literal PTY stream with DECSCA, hyperlink, wide and combining text, then actual resize"
+  },
+  "command": "Run the archived exact product observer in a private X11 session with the verified build receipt.",
+  "expected": "Protected glyphs survive reflow and selective erase. Ordinary erase clears them, BCE paints the current background, and edits affect only their physical regions.",
+  "actual": "Thirteen native pixel and PTY steps passed. After seeding the protected text, the actual PTY changed from 97 by 29 to 79 by 35. Selective erase preserved the styled wide and combining text. Ordinary erase, BCE and character and line insertion/deletion paint checks passed.",
+  "artifacts": [
+    {
+      "path": "evidence/gtk-native-protected-reflow-2026-12-01.tar.gz",
+      "sha256": "ad1bf11082eea6280450011cfd20091d80fe4e697c12fcd0454ce2547fefeeec"
+    }
+  ]
+}

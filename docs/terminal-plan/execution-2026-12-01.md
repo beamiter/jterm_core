@@ -680,8 +680,8 @@ The full Rust 1.86 engine suite passed 500 unit tests plus integration
 suites. Native PTY tests observed literal empty read replies and
 ordering. Serial GTK library tests passed 45 cases, with 30 native
 display tests ignored in that invocation. The previous parallel GLib
-ownership failure is retained separately. Product configuration wiring
-and exact native opt-in verification are pending.
+ownership failure is retained separately. Exact rebuilt Anvil and
+Forge passed the default and opt-in native Wayland checks.
 
 Archive SHA-256 `0cfc587625e11b1bbb8391bf51869c0e969b21d15513bf8f78381dd7a1441f80`.
 [Exact core sources and validation](evidence/gtk-shared-osc52-core-2026-12-01.tar.gz)
@@ -704,6 +704,16 @@ archive codec. Root tests cover ordinary and hidden primary grids,
 styled linked wide text, protected trailing blanks and a width-one
 round trip. The full Rust 1.86 all-target gate passed 1,081 tests.
 [Exact reflow sources and observations](evidence/vt006-protected-reflow-2026-12-01/)
+
+Exact rebuilt Anvil and Forge passed all 13 erase and edit checkpoints
+with a real 98×29 to 80×35 primary-grid reflow after seeding DECSCA. The
+same native fixture reproduced protection loss on the previous Anvil.
+Aether passed the same checks with an 80×24 to 100×29 PTY resize. Its
+native command palette copied the surviving wide and decomposed
+combining text byte-for-byte. The two initial copy observers and the
+diagnostic snapshot button attempt are retained with the successful run.
+[GTK native PTY and pixel observations](evidence/gtk-native-protected-reflow-2026-12-01.tar.gz)
+[Aether native clipboard, build and package evidence](evidence/aether-clipboard-reflow-delivery-2026-12-01.tar.gz)
 
 ## E04 complete first cohort
 

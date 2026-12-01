@@ -88,11 +88,13 @@
         "L0",
         "L2"
       ],
-      "completion": "open",
-      "observed": "Exact Ember and updated Frost passed literal erase, BCE, protected and wide metadata, glyph copy, row identity and owned-range tests. Frost now preserves intact moved output and rejects overwritten, partial or gapped ranges. Exact Ember, Frost and Aether native pixel tests passed. Hosted L0 fixed loss of protection during startup resize observed on Anvil and Forge.",
-      "remaining": "Run native rebuilt GTK erase/protection on the reflow fix, including deliberate resize after seeding protected cells and the stable physical row checks.",
+      "completion": "complete",
+      "observed": "Hosted, Ember and FrostLegacy verified exact erase, BCE, protected and wide metadata, copy, row identity and owned-range behavior. Native pixel checks passed on all five frontends. Exact Anvil, Forge and Aether candidates passed deliberate primary resize after seeding protection. Aether copied the exact surviving wide and combining text through its native clipboard action.",
       "receipts": [
-        "evidence/vt006-protected-reflow-2026-12-01/jtc-vt-006-hosted-protected-reflow-l0-receipt.json"
+        "evidence/vt006-protected-reflow-2026-12-01/jtc-vt-006-hosted-protected-reflow-l0-receipt.json",
+        "evidence/jtc-vt-006-anvil-native-protected-reflow-l2-receipt.json",
+        "evidence/jtc-vt-006-forge-native-protected-reflow-l2-receipt.json",
+        "evidence/jtc-vt-006-aether-native-protected-reflow-l2-receipt.json"
       ]
     },
     {
@@ -276,7 +278,7 @@
       ],
       "completion": "open",
       "observed": "Aether X11 passed default OSC 52 refusal. Two exact Ember releases independently passed six native X11 authorization and delayed-selection cases, including close while a query is pending and no callback bytes in a pre-existing peer. Exact Anvil and Forge native shared panes each showed the same omission: valid OSC52 SET was ignored even with the existing write opt-in and BEL/ST queries omitted the legacy empty response. All 24 literal observations retained private clipboard data and following DSR continuity. The shared core now has strict opt-in write delivery and independent empty replies, with a real PTY test and attachment, visibility and policy-revision fencing.",
-      "remaining": "Wire the tested shared-core authorization API into actual Anvil/Forge config, reload and reattach paths and verify the default/opt-in journeys on rebuilt products. Complete other native policy scopes.",
+      "remaining": "Exact rebuilt Anvil and Forge initial default and opt-in Wayland checks passed. Complete the same-process policy revocation, reattach, selection ownership and other requested native scopes.",
       "receipts": [
         "evidence/aether-x11-default-osc52-receipt.json",
         "evidence/ember-native-osc52-receipt.json",
