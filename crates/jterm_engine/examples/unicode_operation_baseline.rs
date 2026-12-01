@@ -1,0 +1,143 @@
+//! E07 engine parser/grid, frame and exact-copy costs on public Unicode text.
+//! Font shaping, fallback, glyph atlases, IME and presentation are separate scopes.
+
+#[path = "support/operation_clock.rs"]
+mod operation_clock;
+
+use jterm_engine::terminal::Terminal;
+use operation_clock::OperationClock;
+use std::{hint::black_box, sync::Arc};
+
+fn fixture(name: &str) -> (Vec<u8>, String) {
+    let text = match name {
+        "ascii_code" => "pub fn example() { value + 1 } ",
+        "chinese" => "中文终端公开文本 ",
+        "combining" => "e\u{301} a\u{308} n\u{303} ",
+        "emoji_variants" => "♥\u{fe0e} ♥\u{fe0f} ☀\u{fe0e} ☀\u{fe0f} ",
+        "zwj" => "👩\u{200d}💻 👨\u{200d}👩\u{200d}👧\u{200d}👦 👍🏽 ",
+        "flags" => "🇨🇳 🇫🇷 🇯🇵 ",
+        "mixed_styles" => "public 中文 e\u{301} ",
+        _ => unreachable!(),
+    };
+    let repetitions = 4096 / text.len();
+    let expected = text.repeat(repetitions);
+    let input = if name == "mixed_styles" {
+        format!("\x1b[1;31m{text}\x1b[0m").repeat(repetitions)
+    } else {
+        expected.clone()
+    };
+    (input.into_bytes(), expected)
+}
+
+fn record(
+    name: &str,
+    operation: &str,
+    sample: usize,
+    clock: OperationClock,
+    input_bytes: usize,
+    copy_bytes: usize,
+    terminal: &Terminal,
+) {
+    let (wall, cpu) = clock.finish();
+    println!(
+        "{name},{operation},{sample},{wall},{cpu},{input_bytes},{copy_bytes},40,120,{}",
+        terminal.history_retained_bytes()
+    );
+}
+
+fn main() {
+    let smoke = std::env::args().any(|argument| argument == "--smoke");
+    let samples = if smoke { 2 } else { 100 };
+    println!("corpus,operation,sample,nanoseconds,thread_cpu_ns,input_bytes,expected_copy_bytes,rows,cols,retained_history_bytes");
+    for name in [
+        "ascii_code",
+        "chinese",
+        "combining",
+        "emoji_variants",
+        "zwj",
+        "flags",
+        "mixed_styles",
+    ] {
+        let (input, expected) = fixture(name);
+        for sample in 0..samples {
+            let mut terminal = Terminal::new(40, 120).unwrap();
+            terminal.enable_grapheme_clusters();
+            terminal.enable_underline_colors();
+            terminal.enable_primary_reflow();
+            let start = terminal.primary_cursor_anchor().unwrap();
+            let clock = OperationClock::start();
+            black_box(terminal.feed(black_box(&input)).unwrap());
+            record(
+                name,
+                "feed_cold",
+                sample,
+                clock,
+                input.len(),
+                expected.len(),
+                &terminal,
+            );
+            let end = terminal.primary_cursor_anchor().unwrap();
+            assert_eq!(
+                terminal.history_rows(),
+                0,
+                "fixture must remain inside the live grid"
+            );
+
+            let clock = OperationClock::start();
+            let frame = black_box(terminal.frame().unwrap());
+            record(
+                name,
+                "frame_capture",
+                sample,
+                clock,
+                input.len(),
+                expected.len(),
+                &terminal,
+            );
+            let clock = OperationClock::start();
+            let repeated = black_box(terminal.frame().unwrap());
+            record(
+                name,
+                "frame_reuse",
+                sample,
+                clock,
+                input.len(),
+                expected.len(),
+                &terminal,
+            );
+            assert!(Arc::ptr_eq(&frame.shared_rows(), &repeated.shared_rows()));
+
+            let clock = OperationClock::start();
+            let copied = black_box(terminal.primary_text_range(start, end).unwrap());
+            record(
+                name,
+                "copy_exact",
+                sample,
+                clock,
+                input.len(),
+                expected.len(),
+                &terminal,
+            );
+            assert_eq!(
+                copied.as_bytes(),
+                expected.as_bytes(),
+                "Unicode copy changed original scalar bytes"
+            );
+
+            terminal.feed(b"\x1b[2J\x1b[H").unwrap();
+            let clock = OperationClock::start();
+            black_box(terminal.feed(black_box(&input)).unwrap());
+            record(
+                name,
+                "feed_warm",
+                sample,
+                clock,
+                input.len(),
+                expected.len(),
+                &terminal,
+            );
+            let end = terminal.primary_cursor_anchor().unwrap();
+            assert_eq!(terminal.primary_text_range(start, end).unwrap(), expected);
+        }
+    }
+}

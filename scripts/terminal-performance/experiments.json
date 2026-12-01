@@ -66,13 +66,13 @@
       "id": "E05",
       "name": "History search, reflow and exact copy",
       "scope": "history_component_and_native_selection",
-      "entrypoints": [],
+      "entrypoints": ["engine-experiments.py --experiment E05"],
       "preconditions": ["record actual retained history and budget", "fixed seeded corpus includes long soft wraps, explicit spaces, Chinese, combining marks and hyperlinks", "bind results to source anchors and query generation"],
       "parameters": {"trials": 10, "input_lines": [10000, 100000, 1000000], "operations_per_dataset": 100, "operations": ["cold_projection", "hot_projection", "resize", "search_present", "search_absent", "cancel_and_replace", "copy_across_soft_wrap"]},
-      "metrics": ["operation_ns", "cancellable_slice_cpu_ns", "retained_lines", "retained_bytes", "exact_copy_bytes", "anchor_identity", "query_generation"],
+      "metrics": ["nanoseconds", "thread_cpu_ns", "max_search_slice_cpu_ns", "retained_rows", "retained_bytes", "history_budget_bytes", "process_history_current_bytes", "process_history_peak_bytes", "page_bytes", "extent_start", "extent_end"],
       "correctness": ["exact original Unicode and spaces", "anchor mapping and eviction", "stale search result rejection"],
       "target": {"status": "proposed", "cancellable_slice_cpu_ns_max": 4000000},
-      "limitations": ["a dedicated operation probe is required", "evicted history is outside retained-copy guarantees"]
+      "limitations": ["component cancellation drops a cursor before replacement; UI generation rejection needs native evidence", "evicted history is outside retained-copy guarantees"]
     },
     {
       "id": "E06",
@@ -90,7 +90,7 @@
       "id": "E07",
       "name": "Unicode and text rendering cost",
       "scope": "engine_and_renderer_stages",
-      "entrypoints": [],
+      "entrypoints": ["engine-experiments.py --experiment E07"],
       "preconditions": ["fixed corpus seed and proportions", "fixed fonts and fallback configuration", "separate software and hardware renderer receipts", "trace parser, shape/layout, UI update, submit and presentation"],
       "parameters": {"workloads": ["ascii_code", "chinese", "combining", "emoji_variants", "zwj", "flags", "mixed_styles"], "cache_states": ["cold", "warm"], "font_paths": ["primary_hit", "fallback"], "invalidation": ["font_change", "scale_change"]},
       "metrics": ["parser_grid_ns", "shape_layout_ns", "ui_update_ns", "render_submit_ns", "presented_ns", "cache_hits", "cache_misses", "cache_retained_bytes"],

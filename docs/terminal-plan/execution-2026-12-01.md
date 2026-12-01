@@ -52,3 +52,9 @@ The comparison measures repeated cached view capture. It covers neither end-to-e
 
 - [E01 and E06 raw samples, reports, source overlay and harnesses](evidence/component-trials-2026-12-01.tar.gz). SHA-256 `54b1bb2a56797da5dd3a03c5bc2631044ab79da9943180cb9b1d1a23169d776d`.
 - [Viewport comparison fixture, build identities, locks and samples](evidence/viewport-capture-2026-12-01.tar.gz). SHA-256 `54971b981a6e956cb72c2b06dbba4e8b6f4248c0ec37eacd6b5c4e18f4792514`.
+
+E05 ran 10 process trials and 3,000 history operations over 10,000, 100,000 and 1,000,000 input lines. The actual retained physical rows were 12,501, 21,111 and 21,053. Retained charges stayed within 8 MiB. The largest measured search-step thread CPU sample was 0.088557 ms. Whole-query CPU is tracked separately. The probe asserted exact Unicode copy bytes, source anchors, eviction and search cancellation.
+
+E07 ran 10 process trials and 35,000 operations across parser/grid, frame capture and exact copy for seven public Unicode corpora. Rendering, font shaping and IME keep separate scopes.
+
+- [E05 and E07 raw samples, build identities and driver](evidence/history-unicode-trials-2026-12-01.tar.gz). SHA-256 `9f4b996a2e1fc47048ddccaf26639bd5f236989127b694705c0b5b4f5ded8099`.

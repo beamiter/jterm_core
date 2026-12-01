@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and repeat source-identified E01/E06 component experiments on Linux."""
+"""Build and repeat source-identified engine component experiments on Linux."""
 
 import argparse
 import csv
@@ -24,7 +24,22 @@ EXPERIMENTS = {
     'E06': ('frame_publication_baseline', ('rows', 'cols', 'scenario'),
             ('feed_ns', 'capture_ns', 'delta_ns'),
             ('changed_rows', 'shared_rows', 'retained_delivery_bytes', 'full_frame')),
+    'E05': ('history_operation_baseline', ('input_lines', 'corpus', 'operation'),
+            ('nanoseconds', 'thread_cpu_ns'),
+            ('steps', 'matches', 'retained_rows', 'retained_bytes', 'history_budget_bytes',
+             'extent_start', 'extent_end', 'page_bytes', 'process_history_current_bytes',
+             'process_history_peak_bytes', 'max_search_slice_cpu_ns', 'input_bytes',
+             'setup_wall_ns', 'setup_cpu_ns')),
+    'E07': ('unicode_operation_baseline', ('corpus', 'operation', 'rows', 'cols'),
+            ('nanoseconds', 'thread_cpu_ns'),
+            ('input_bytes', 'expected_copy_bytes', 'retained_history_bytes')),
 }
+
+HISTORY_OPERATIONS = ['cold_projection', 'hot_projection', 'resize_and_anchor',
+                      'search_present', 'search_absent', 'cancel_and_replace',
+                      'exact_soft_wrap_copy', 'search_slice', 'anchor_mapping']
+UNICODE_CORPORA = ['ascii_code', 'chinese', 'combining', 'emoji_variants', 'zwj', 'flags', 'mixed_styles']
+UNICODE_OPERATIONS = ['feed_cold', 'frame_capture', 'frame_reuse', 'copy_exact', 'feed_warm']
 
 
 def sha256(path):
@@ -107,19 +122,34 @@ def read_samples(path, experiment, *, smoke=None, instrumented=False):
     if not groups:
         raise ValueError('benchmark produced no samples')
     if smoke is not None:
-        samples = (1 if smoke else 7) if experiment == 'E01' else (4 if smoke else 400)
-        if any(group['samples'] != set(range(samples)) for group in groups.values()):
+        def expected_samples(key):
+            if experiment == 'E01':
+                return 1 if smoke else 7
+            if experiment == 'E06':
+                return 4 if smoke else 400
+            if experiment == 'E07':
+                return 2 if smoke else 100
+            return (1 if smoke else 10) * (2 if key[2] == 'exact_soft_wrap_copy' else 1)
+
+        if any(group['samples'] != set(range(expected_samples(key))) for key, group in groups.items()):
             raise ValueError('benchmark sample coverage is incomplete')
         if experiment == 'E01':
             modes = ['bounded-instrumented'] if instrumented else ['bounded', 'legacy']
             expected = set(itertools.product(
                 ['ascii', 'csi_utf8', 'short_osc', 'dcs_query'], ['ember', 'frost'], modes, ['1', '4096']))
             observed = {key[:4] for key in groups}
-        else:
+        elif experiment == 'E06':
             expected = {tuple(map(str, (rows, cols, scenario)))
                         for rows, cols in [(40, 120), (128, 256)]
                         for scenario in ['query_only', 'cursor_only', 'single_row', 'full_scroll',
                                          'region_scroll', 'palette', 'hyperlink', 'grapheme', 'alternate']}
+            observed = set(groups)
+        elif experiment == 'E05':
+            volumes = ['100', '1000', '10000'] if smoke else ['10000', '100000', '1000000']
+            expected = set(itertools.product(volumes, ['mixed_public'], HISTORY_OPERATIONS))
+            observed = set(groups)
+        else:
+            expected = set(itertools.product(UNICODE_CORPORA, UNICODE_OPERATIONS, ['40'], ['120']))
             observed = set(groups)
         if observed != expected or len(groups) != len(expected):
             raise ValueError('benchmark workload coverage differs from the protocol')
@@ -274,6 +304,9 @@ def main():
             report['sources'][label] = dict(
                 **before, binary_sha256=sha256(binary), build_command=build_command,
                 benchmark_sha256=sha256(source / f'crates/jterm_engine/examples/{example}.rs'),
+                benchmark_support_sha256={
+                    'operation_clock.rs': sha256(source / 'crates/jterm_engine/examples/support/operation_clock.rs')
+                } if args.experiment in ('E05', 'E07') else {},
                 toolchain=dict(rustc=command(['rustc', '-vV'], source),
                                cargo=command(['cargo', '-V'], source)),
                 build_environment={key: os.environ[key] for key in (
@@ -284,8 +317,9 @@ def main():
                     'RUSTC_WORKSPACE_WRAPPER', 'CC', 'AR') if key in os.environ},
                 binary_source_verified=True)
             save()
-        report['matched_benchmark_harness'] = len({source['benchmark_sha256']
-                                                  for source in report['sources'].values()}) == 1
+        report['matched_benchmark_harness'] = len({json.dumps(
+            [source['benchmark_sha256'], source['benchmark_support_sha256']], sort_keys=True)
+            for source in report['sources'].values()}) == 1
         report['matched_toolchain_and_build_environment'] = len({json.dumps(
             [source['toolchain'], source['build_environment']], sort_keys=True)
             for source in report['sources'].values()}) == 1

@@ -51,6 +51,34 @@ class ExperimentTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'sample coverage'):
             MODULE['read_samples'](path, 'E01', smoke=False)
 
+    def test_history_and_unicode_require_every_volume_workload_and_operation(self):
+        for experiment in ['E05', 'E07']:
+            if experiment == 'E05':
+                dimensions = ['input_lines', 'corpus', 'operation']
+                keys = [(volume, 'mixed_public', operation)
+                        for volume in ['100', '1000', '10000']
+                        for operation in MODULE['HISTORY_OPERATIONS']]
+            else:
+                dimensions = ['corpus', 'operation', 'rows', 'cols']
+                keys = [(corpus, operation, '40', '120')
+                        for corpus in MODULE['UNICODE_CORPORA']
+                        for operation in MODULE['UNICODE_OPERATIONS']]
+            rows = []
+            for key in keys:
+                count = (2 if key[2] == 'exact_soft_wrap_copy' else 1) if experiment == 'E05' else 2
+                rows.extend([*key, index, 1000, 800] for index in range(count))
+            path = self.directory / f'{experiment}.csv'
+            with path.open('w', newline='') as output:
+                writer = csv.writer(output)
+                writer.writerow([*dimensions, 'sample', 'nanoseconds', 'thread_cpu_ns'])
+                writer.writerows(rows)
+            self.assertEqual(len(MODULE['read_samples'](path, experiment, smoke=True)), len(keys))
+            with path.open('a') as output:
+                # A duplicate execution row cannot be mistaken for an independent sample.
+                output.write(','.join(map(str, rows[0])) + '\n')
+            with self.assertRaisesRegex(ValueError, 'duplicate'):
+                MODULE['read_samples'](path, experiment, smoke=True)
+
     def test_trial_units_are_retained_and_failed_trial_excluded_from_ratios(self):
         def trial(label, value, status='passed'):
             return dict(source=label, status=status, groups=[dict(

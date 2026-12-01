@@ -295,3 +295,64 @@ last bucket also collecting overflow. Counters saturate at `u64::MAX`. Live atom
 snapshots are approximate across fields. These observations identify queue and
 kernel-write work. Child processing, PTY echo and display presentation retain
 their separate witness scopes.
+
+## History and Unicode operation experiments
+
+E05 and E07 use Linux `CLOCK_THREAD_CPUTIME_ID` alongside Rust `Instant`. Each
+operation records thread CPU nanoseconds and elapsed wall nanoseconds. The CPU
+clock calls add small measurement overhead. Wall time also includes scheduling.
+These examples have separate scopes from the ordinary parser timing baseline.
+
+```sh
+python3 scripts/terminal-performance/engine-experiments.py \
+  --source candidate=/path/to/frozen-checkout \
+  --experiment E05 --trials 10 --timeout 600 --output /tmp/history-operations
+
+python3 scripts/terminal-performance/engine-experiments.py \
+  --source candidate=/path/to/frozen-checkout \
+  --experiment E07 --trials 10 --output /tmp/unicode-operations
+```
+
+E05 generates 10,000, 100,000 and 1,000,000 logical input lines in each process
+trial. The fixed mixed public corpus includes line identities, written trailing
+spaces, Chinese, combining marks, variation selectors, ZWJ emoji, flags, styles,
+hyperlinks and long soft wraps. It keeps the production 8 MiB per-terminal
+compressed-history budget and records actual retained physical rows, absolute
+extent, charged bytes and process history current/peak. Configured row capacity
+can exceed retained capacity. Input generation and setup have their own CPU and
+wall fields, repeated as dataset metadata in operation rows.
+
+Each dataset performs 100 operations in a fixed ten-operation cycle. Each cycle
+captures a cold projection, a primed cached viewport, an alternating 120/80-column
+resize with anchor mapping, a present search, a complete absent search, cursor
+drop and replacement, two exact soft-wrap copies, one bounded search step and
+one anchor mapping. Eight operation groups contain ten samples each, and the
+copy group contains twenty samples. The raw `sequence` column preserves
+interleaving. Copy bytes are checked against the independently generated newest
+long-line string, including its original combining characters and written
+trailing spaces. Search hits validate exact matched bytes. Full absent searches
+continue to their end. Each search step also records CPU duration, retaining the
+maximum step as `max_search_slice_cpu_ns`. Compare that observation with the
+proposed 4 ms cancellable-work target.
+
+Cold projection releases retained viewport storage before capture. Hot projection
+primes and retains the same index/window before timing. Resize uses the existing
+primary reflow policy and checks that the saved physical anchor remains retained.
+Cancellation here drops a component cursor before constructing a new one. UI query
+generation and asynchronous callback rejection retain their native test scope.
+The final fixture release must return process history charges to zero.
+
+E07 runs seven corpora at 120×40, with approximately 4 KiB of original text per
+corpus. Each corpus records 100 samples of cold feed, first frame capture, repeated
+frame capture, exact copy and warm feed. Terminal construction and clearing before
+warm feed are outside those feed intervals. The original expected scalar bytes
+are checked after both feeds. Repeated frames must share cell storage. Workloads
+cover ASCII code, Chinese, combining accents, emoji presentation selectors, ZWJ
+and skin tone, regional flags and mixed styles. The fixture fits the live grid
+and verifies that it produces no archived history.
+
+These E07 measurements cover parser/grid, immutable frame and copy work.
+Font fallback, shape/layout caches, scaling, GPU submit, IME geometry and actual
+presentation require renderer and native measurements. A warm engine feed does
+not establish a font-cache hit. Both operation probes include the supporting
+clock source digest in the comparison identity.
