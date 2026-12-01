@@ -421,3 +421,34 @@ left/right scrolling. Shrink and expansion preserve only valid complete
 glyphs and their annotations. The result survived delta reconstruction
 and its archive copy matched exact UTF-8. The native profile matrix remains
 open. [Hosted wide-cell receipt](evidence/uni004-wide-edit-2026-12-01/)
+
+## Calibrated Aether WebView marker timing
+
+An instrumented run on the exact Aether 6c3b0ae7 and d68e1b86 builds
+matched the PTY witness marker, local Tauri Channel delivery and first
+Canvas color fill. Initial setup failures recorded Canvas fill calls
+without a visible pixel. The failure snapshot locates the left edge
+of the canvas at −373 CSS pixels after the long setup command.
+That places all witness columns outside the visible pane.
+The new driver resets the pane scroll offsets and asserts the screen
+rectangle before every measurement. The original failed observation is
+preserved.
+
+The two matched rounds captured 800 measured events. Every visible
+color transition followed a distinct Channel delivery. Channel arrival
+to first Canvas marker fill had a browser-clock p99 of roughly 1 ms in
+all four trials. Native X11 input-to-readback p99 was 30.36–30.84 ms.
+These opt-in observations cover distinct clock intervals. Canvas fill
+and software readback give no physical presentation timestamp.
+
+Archive SHA-256 `1fc33d02f8e6f8390f31d06d8b8ccd61668c71243cf84921ea2b641e74427ae2`. [Calibrated driver, failures and raw timings](evidence/aether-webview-channel-stages-2026-12-01.tar.gz)
+
+## E04 interim rate-fraction evidence
+
+Six formal half-matrix jobs completed on the previous exact Forge
+comparison. All 60 trials have observed exits, verified artifact hashes
+and 1,000 inputs inside their recorded 60-second producer interval.
+The completed subset covers ASCII at 25%, 50%, 90% and saturation, plus
+SGR at 25% and 50%. The largest candidate p99 in those completed trials
+was 33.09 ms. The remaining rate/workload rows stay active.
+[Interim source identities, raw hashes and per-trial quantiles](evidence/e04-sixty-trials-interim-2026-12-01.json)
