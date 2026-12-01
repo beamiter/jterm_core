@@ -63,8 +63,9 @@ def dsr_witness(args):
         sys.argv = [str(PERFORMANCE / 'terminal-baseline.py'), '--host', args.app,
                     '--host-pid', str(pid), '--revision', args.source_revision,
                     '--binary-sha256', args.binary_sha256, '--samples', str(args.samples),
-                    '--output', str(args.output / 'measurement.json')]
+                    '--output', str(args.output / 'measurement.pending.json')]
         module['main']()
+        (args.output / 'measurement.pending.json').replace(args.output / 'measurement.json')
         deadline = time.monotonic() + 10
         while not (args.output / 'trial-observed').exists() and time.monotonic() < deadline:
             time.sleep(.02)

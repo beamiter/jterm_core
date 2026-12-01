@@ -76,3 +76,11 @@ Archive SHA-256 `95dd5bb41012f8b732cd81cdd46f2f8eb89321384a0f413d4257e67eb742a86
 The native wheel investigation found a typed scroll request rejected after its painted viewport became obsolete. The generic editor error banner reduced the terminal by one row, which triggered a second Vim view change and could switch the paint into compatibility mode. The bridge now sends the current full frame before completing that request with a typed viewport-change outcome. The Rust session retires the exact pending scroll without error chrome. Ordinary editor failures keep their existing error path. Vim still rejects scrolling against an obsolete source identity.
 
 The real Vim wire suite passed 15 tests, including fresh frame ordering and unchanged source view after a refused gesture. The Rust Vim9 suite passed 158 tests, with two optional tests ignored in that invocation. Consumer binaries need verification at the new core pin.
+
+## Two-pane Forge flood pilot
+
+The E04 pilot completed 60 software X11 cells and 12,000 measured foreground keys. Each baseline/candidate arm ran ten trials for each ASCII, dense SGR and Unicode producer, paced at 1 MiB/s for 15 seconds. Both panes belonged to the same verified native Forge process. One baseline SGR calibration attempt stayed in the raw record. Repeating that cell with identical inputs completed the matrix.
+
+Median per-trial p95 in milliseconds was 23.26 to 23.98 for ASCII, 15.94 to 25.87 for dense SGR, and 20.70 to 19.66 for Unicode. The formal rate-fraction and saturation rounds use longer producer intervals and separate resource timing. The complete trial and producer receipts preserve the shared-host load and scope.
+
+The archive SHA-256 is `86ac597afa5a988a3393c68a88725397198a8bd753745c7896bfc9c38c07f630`. [Raw Forge pilot evidence](evidence/forge-flood-pilot-2026-12-01.tar.gz)
