@@ -1395,3 +1395,42 @@ rectangle boundary over a wide tail. The reproducible package passed
 installation, upgrade and rollback. The candidate remains available in
 its release branch while the additional defect is addressed.
 [Frost native controls and package receipts](evidence/frost-native-copy-candidate-control-2026-12-01.tar.gz)
+
+## Aether live and retained clipboard releases
+
+Aether `1660d42c` uses dense frame metadata to clip only a certified
+unwritten suffix at a hard line break. The same live drag changed from
+33 excess spaces to the literal `ABC` newline `DE`. An independent
+case kept both authored spaces before its hard break. All 512 JavaScript
+and 104 Bridge library tests passed. The repeatable Debian package also
+passed installation, upgrade, rollback, and terminfo verification.
+[Hard-line exact-build and package evidence](evidence/aether-hard-copy-release-2026-12-01.tar.gz)
+
+Aether `57560063` added Alt-drag rectangle selection using the coordinates
+of the frozen live frame or the current retained page. Each row resolves
+its own wide boundaries. The exact build passed all eight rectangle
+vectors, including visible padding and upward and downward mixed-width
+drags. Its separate retained hard-line test still exposed the missing
+two written spaces. The archive retains the initial rectangle candidate
+whose gesture needed an explicit canvas focus transition for the native
+copy shortcut.
+[Rectangle native and package evidence](evidence/aether-rectangle-copy-release-2026-12-01.tar.gz)
+
+Core `dca1d659` keeps the authored-space provenance through the Hosted
+archive, projected rows, copied text offsets and streamed search.
+The full engine suite passed 1,084 Rust 1.86 tests. Aether `b61bb893` pinned
+that exact revision and matched all 18 native clipboard vectors. The
+retained hard row now produces the same two written spaces as the live
+row. Both desktop and SSH helper binaries passed an independently
+reproduced Debian package, private upgrade and rollback. The package
+SHA-256 is
+`7f56f876cd6d976ab351691d562884613d3e2aafc04d63d02c3b0edd184b978c`.
+[Exact native acceptance and package receipt](evidence/jtc-hist-001-aether-hosted-history-native-l2-receipt.json)
+
+The matched E05 comparison ran ten independent processes per commit and
+6,000 operations across the three prescribed input sizes. The candidate's
+largest search-slice thread CPU sample was 0.118077 ms. On the 100,000-line
+input the median of trial medians rose from 0.205 to 0.312 ms for anchor
+mapping, and from 5.372 to 6.503 ms for a complete absent search. The
+comparison keeps whole-query cost separate from each cancellable slice.
+[Matched raw samples and timing analysis](evidence/e05-hosted-written-spaces-2026-12-01.tar.gz)

@@ -1,0 +1,45 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-HIST-001",
+  "execution_id": "JTC-HIST-001.aether.X11.hosted-history.b61bb893",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "dca1d659be4a919c91cd857cf7372fc0d2bded90",
+    "frontend": "aether",
+    "frontend_commit": "b61bb8937c6d018da7a0e9c1413de7755c171f06",
+    "lock_sha256": "c63e09e63523729e818559bf05af27846794ea826743a9b4f93cbf6b2089d543",
+    "binary_sha256": "9600d63e46a2e4252e1f62c2929a3d5d06a0c8b456c8f94d11af0249760a6ff0",
+    "harness_sha256": "d71452d4497e7d8df65dfca2d3f647bc41f113bf26205f17df5eb6734cf14445"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private native X11 Xvfb",
+    "font": "Aether bundled monospace",
+    "scale": "1",
+    "renderer": "Native WebKitGTK software canvas"
+  },
+  "configuration": {
+    "scope": "Local Channel, frozen live and history canvases, real pointer drags and native clipboard."
+  },
+  "inputs": {
+    "vectors": 18,
+    "grid": [
+      36,
+      12
+    ],
+    "modifiers": "plain and Alt; reverse mixed-column rectangles"
+  },
+  "command": "Run the archived native/run.sh with the exact locked desktop receipt and a private X11 and D-Bus session.",
+  "expected": "Each live and retained linear and rectangular selection produces the same specified literal bytes.",
+  "actual": "All 18 exact native clipboard vectors matched. The retained hard-line source preserved hex 4a20200a4b. The independent Debian package rebuild, install, upgrade and rollback passed.",
+  "artifacts": [
+    {
+      "path": "evidence/aether-hosted-history-copy-release-2026-12-01.tar.gz",
+      "sha256": "2f93fe1240d880cc55245da34f10c95a06ce54486d05f1d06bd6ea8d6ddaddc6"
+    }
+  ]
+}
