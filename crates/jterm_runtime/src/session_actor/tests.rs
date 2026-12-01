@@ -574,6 +574,27 @@ fn interrupted_bracketed_paste_only_repairs_its_markers() {
 }
 
 #[test]
+fn interrupted_prompt_insert_uses_the_framed_offset_after_clear_line() {
+    let framed = b"\x1b[200~a\rb\x1b[201~";
+    let mut clear_then_paste = vec![0x15];
+    clear_then_paste.extend_from_slice(framed);
+    clear_then_paste.push(b'\r');
+    assert_eq!(paste_closure(&clear_then_paste, 0), None);
+    assert_eq!(paste_closure(&clear_then_paste, 1), None);
+    for written in 1..=framed.len() {
+        assert_eq!(
+            paste_closure(&clear_then_paste, written + 1),
+            paste_closure(framed, written)
+        );
+    }
+    assert_eq!(
+        paste_closure(&clear_then_paste, clear_then_paste.len()),
+        None
+    );
+    assert_eq!(paste_closure(b"\x15unbracketed", 5), None);
+}
+
+#[test]
 fn interrupted_submit_paste_repairs_frame_without_submitting_partial_text() {
     let framed = b"\x1b[200~sample\x1b[201~";
     let submitted = [framed.as_slice(), b"\r"].concat();

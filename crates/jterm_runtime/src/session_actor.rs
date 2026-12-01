@@ -183,6 +183,12 @@ fn drain_exited_pty_output(
 fn paste_closure(bytes: &[u8], written: usize) -> Option<(&[u8], &[u8])> {
     const OPEN: &[u8] = b"\x1b[200~";
     const CLOSE: &[u8] = b"\x1b[201~";
+    // Prompt insertion can send a clear-line byte before the opener. A
+    // stop inside that prefix does not start a bracketed paste.
+    let (bytes, written) = match bytes.strip_prefix(b"\x15") {
+        Some(body) => (body, written.checked_sub(1)?),
+        None => (bytes, written),
+    };
     // Shared paste encoding may append a submit CR after the frame. Repair
     // only the framing, and never execute that submit after a partial paste.
     let framed = bytes.strip_suffix(b"\r").unwrap_or(bytes);
