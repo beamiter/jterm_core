@@ -382,6 +382,21 @@ live while a report says `running`. Every raw sample flushes to its trial CSV.
 `--smoke` uses brief phases and three lifecycle repetitions and records
 `acceptance_run=false`.
 
+If a surrounding exec session terminates a long-running driver, inspect the
+original probe PID before recovering. A separately session-owned probe can remain
+live and continue writing raw samples. Preserve it through completion. A complete
+raw protocol with an unavailable process exit status retains that limitation.
+
+`--resume-from /path/to/earlier/report.json` writes a new execution directory and
+reuses the exact measured executable. It verifies source commit/tree, binary
+digest and protocol, then revalidates each previously successful round against
+its raw digest and observed zero exit status. Unverified rounds are excluded.
+The final `completed_rounds` counts the linked verified earlier rounds and new
+successful rounds. Earlier reports and samples retain their original bytes.
+Run long recovery drivers in a detached process with preserved stdout/stderr and
+PID/start identity, or use shorter supervised execution chunks. Retain the
+driver and helper source bytes with each execution.
+
 Each normal round requests 1, 4, 16 and 64 simultaneous real `pty_session::Session`
 instances at 120×40 with a fixed 1,000-row history preference. The existing byte
 ceilings remain active, and the row preference can bound retention earlier.

@@ -90,6 +90,32 @@ def validate_samples(path, seconds, lifecycle, soak_seconds, soak_only):
                 baseline_probe_threads=baseline_threads, baseline_probe_fds=baseline_fds)
 
 
+def reuse_execution(previous_path, source, protocol):
+    previous = json.loads(previous_path.read_text())
+    identity = HELPERS['source_identity'](source)
+    recorded = previous['source']
+    if identity['source_tree_sha256'] != recorded['source_tree_sha256'] or identity['commit'] != recorded['commit']:
+        raise ValueError('resumed source differs from the measured source')
+    binary = Path(recorded['binary'])
+    if not recorded.get('binary_source_verified') or sha256(binary) != recorded['binary_sha256']:
+        raise ValueError('resumed binary differs from the measured executable')
+    keys = ['seconds_per_state', 'lifecycle_per_trial', 'soak_seconds', 'soak_only', 'requested_sessions', 'capacity']
+    if any(protocol[key] != previous['protocol'][key] for key in keys):
+        raise ValueError('resumed resource protocol differs from the previous execution')
+    completed = []
+    for trial in previous['trials']:
+        if trial['status'] != 'passed':
+            continue
+        raw = previous_path.parent / f"trial-{trial['trial']:02d}" / 'samples.csv'
+        if trial.get('exit_code') != 0 or trial.get('timed_out') or sha256(raw) != trial['raw_sha256']:
+            raise ValueError('previous successful round lacks matching raw data and observed successful exit')
+        summary = validate_samples(raw, protocol['seconds_per_state'], protocol['lifecycle_per_trial'],
+                                   protocol['soak_seconds'], protocol['soak_only'])
+        completed.append(dict(report=str(previous_path), trial=trial['trial'],
+                              raw_sha256=trial['raw_sha256'], exit_code=0, summary=summary))
+    return binary, recorded, completed
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', type=Path, required=True)
@@ -100,6 +126,8 @@ def main():
     parser.add_argument('--soak-seconds', type=float, default=0)
     parser.add_argument('--soak-only', action='store_true')
     parser.add_argument('--smoke', action='store_true')
+    parser.add_argument('--resume-from', type=Path,
+                        help='reuse an exact previously built binary and revalidate completed rounds in a separate new output')
     args = parser.parse_args()
     if platform.system() != 'Linux':
         parser.error('the real PTY and procfs resource protocol currently requires Linux')
@@ -150,20 +178,31 @@ def main():
     try:
         before = HELPERS['source_identity'](args.source)
         manifest = args.source / 'crates/jterm_runtime/Cargo.toml'
-        build = ['cargo', 'build', '--locked', '--release', '--manifest-path', str(manifest),
-                 '--features', 'linux-pty', '--example', 'session_resource_baseline',
-                 '--message-format=json', '--target-dir', str(args.output / 'target')]
-        with (args.output / 'build.jsonl').open('xb') as output, (args.output / 'build.stderr').open('xb') as errors:
-            subprocess.run(build, cwd=args.source, stdout=output, stderr=errors, check=True)
-        if before != HELPERS['source_identity'](args.source):
-            raise ValueError('source changed during build')
-        artifacts = [record['executable'] for line in (args.output / 'build.jsonl').read_text().splitlines()
-                     if (record := json.loads(line)).get('reason') == 'compiler-artifact'
-                     and record['target']['name'] == 'session_resource_baseline' and record.get('executable')]
-        if len(artifacts) != 1:
-            raise ValueError('Cargo did not identify one exact runtime probe executable')
-        binary = Path(artifacts[0])
-        report['source'] = dict(**before, runtime_manifest_sha256=sha256(manifest),
+        if args.resume_from:
+            previous_path = args.resume_from.resolve()
+            binary, recorded, completed = reuse_execution(previous_path, args.source, report['protocol'])
+            report['source'] = dict(recorded)
+            report['resumed_from'] = dict(report=str(previous_path), report_sha256=sha256(previous_path),
+                                          completed_rounds=completed,
+                                          unverified_rounds_excluded=True, binary_reused=True)
+            if not args.smoke and not args.soak_only:
+                report['acceptance_run'] = (len(completed) + args.trials >= 10
+                                             and args.seconds >= 60 and args.lifecycle >= 100)
+        else:
+            build = ['cargo', 'build', '--locked', '--release', '--manifest-path', str(manifest),
+                     '--features', 'linux-pty', '--example', 'session_resource_baseline',
+                     '--message-format=json', '--target-dir', str(args.output / 'target')]
+            with (args.output / 'build.jsonl').open('xb') as output, (args.output / 'build.stderr').open('xb') as errors:
+                subprocess.run(build, cwd=args.source, stdout=output, stderr=errors, check=True)
+            if before != HELPERS['source_identity'](args.source):
+                raise ValueError('source changed during build')
+            artifacts = [record['executable'] for line in (args.output / 'build.jsonl').read_text().splitlines()
+                         if (record := json.loads(line)).get('reason') == 'compiler-artifact'
+                         and record['target']['name'] == 'session_resource_baseline' and record.get('executable')]
+            if len(artifacts) != 1:
+                raise ValueError('Cargo did not identify one exact runtime probe executable')
+            binary = Path(artifacts[0])
+            report['source'] = dict(**before, runtime_manifest_sha256=sha256(manifest),
                                 runtime_lock_sha256=sha256(manifest.with_name('Cargo.lock')),
                                 example_sha256=sha256(args.source / 'crates/jterm_runtime/examples/session_resource_baseline.rs'),
                                 binary_sha256=sha256(binary), binary=str(binary), build_command=build,
@@ -196,6 +235,8 @@ def main():
                     entry.update(status='failed', error=str(error))
             save()
         report['status'] = 'passed' if all(entry['status'] == 'passed' for entry in report['trials']) else 'failed'
+        report['completed_rounds'] = len(report.get('resumed_from', {}).get('completed_rounds', [])) + sum(
+            entry['status'] == 'passed' for entry in report['trials'])
     except (Exception, KeyboardInterrupt) as error:
         reason = f'{type(error).__name__}: {error}'
         report.update(status='failed', error=reason)

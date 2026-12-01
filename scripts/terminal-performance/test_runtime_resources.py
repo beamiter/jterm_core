@@ -1,10 +1,12 @@
 """Resource evidence must retain scope, all capacity attempts and final release."""
 
 import csv
+import json
 from pathlib import Path
 import runpy
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 MODULE = runpy.run_path(str(Path(__file__).with_name('runtime-resources.py')))
@@ -89,6 +91,34 @@ class ResourceReceiptTests(unittest.TestCase):
             self.write(rows)
             with self.subTest(field=field), self.assertRaises(ValueError):
                 self.validate()
+
+    def test_resume_reuses_only_exact_binary_source_protocol_and_observed_success(self):
+        self.write(self.rows())
+        previous = self.path.parent / 'previous.json'
+        directory = self.path.parent / 'trial-00'
+        directory.mkdir()
+        raw = directory / 'samples.csv'
+        raw.write_bytes(self.path.read_bytes())
+        binary = self.path.parent / 'probe'
+        binary.write_bytes(b'exact binary')
+        identity = dict(commit='a' * 40, source_tree_sha256='b' * 64)
+        protocol = dict(seconds_per_state=60, lifecycle_per_trial=100, soak_seconds=0,
+                        soak_only=False, requested_sessions=[1, 4, 16, 64], capacity=32)
+        receipt = dict(source=dict(**identity, binary=str(binary), binary_sha256=MODULE['sha256'](binary),
+                                   binary_source_verified=True), protocol=protocol,
+                       trials=[dict(trial=0, status='passed', exit_code=0, timed_out=False,
+                                    raw_sha256=MODULE['sha256'](raw)),
+                               dict(trial=1, status='running')])
+        previous.write_text(json.dumps(receipt))
+        with patch.dict(MODULE['HELPERS'], source_identity=lambda source: identity):
+            actual, _, completed = MODULE['reuse_execution'](previous, self.path.parent, protocol)
+            self.assertEqual(actual, binary)
+            self.assertEqual(len(completed), 1)
+            with self.assertRaisesRegex(ValueError, 'protocol differs'):
+                MODULE['reuse_execution'](previous, self.path.parent, dict(protocol, seconds_per_state=59))
+            binary.write_bytes(b'changed executable')
+            with self.assertRaisesRegex(ValueError, 'binary differs'):
+                MODULE['reuse_execution'](previous, self.path.parent, protocol)
 
 
 if __name__ == '__main__':
