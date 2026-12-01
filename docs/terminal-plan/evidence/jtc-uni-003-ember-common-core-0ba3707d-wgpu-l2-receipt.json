@@ -1,0 +1,48 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "artifacts": [
+    {
+      "path": "evidence/p08-ember-unified-release-validation-2026-12-01.tar.gz",
+      "sha256": "43eeef220de8311893dd4fb107d6d5c3856bf16ab57e94427ae6479ba47f1705"
+    }
+  ],
+  "case_id": "JTC-UNI-003",
+  "execution_id": "JTC-UNI-003.ember.common-0ba3707d.wgpu",
+  "level": "L2",
+  "source": {
+    "core_commit": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+    "frontend": "ember",
+    "frontend_commit": "4b2ccf12967505f36331c7f9872f6ac68c8acea6",
+    "lock_sha256": "bfbab45b4dab7513e32a3a6ce9ec08da7f09079260360b85ca204a2516a6d66f",
+    "harness_sha256": "a0cb627c0f49fe64650a66eefcdb4c86ed24163cd12ee1e7b21e260906419138",
+    "binary_sha256": "b50482a3ce60a922cf5a67dbcc3a9f4f1f129737018f07767c6ba2a9f7bf5ec1"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private X11 Xvfb",
+    "renderer": "wgpu",
+    "font": "product monospace and Pango rich grapheme fallback",
+    "scale": "1.0, virtual X11 default DPI"
+  },
+  "configuration": {
+    "scope": "Six interior and ending-column WATCH+VS15 contraction vectors with actual held drag update.",
+    "build_feature": "native-rich-pango",
+    "runtime_profile": "EMBER_EXPERIMENTAL_NATIVE_GRAPHEMES=1"
+  },
+  "inputs": {
+    "fragments": [
+      "whole",
+      "scalar",
+      "byte"
+    ],
+    "contracted": "WATCH + VS15",
+    "restored_tail": "e + combining acute"
+  },
+  "command": "taskset -c 12-13 /usr/bin/python3 native_wgpu.py ember --renderer wgpu <exact-build-receipt> <new-output>",
+  "expected": "Correct CPR, one-cell geometry and exact contracted head, restored combining tail and combined copy.",
+  "actual": "All six cases passed each of the five native CPR, placement and exact clipboard checks."
+}

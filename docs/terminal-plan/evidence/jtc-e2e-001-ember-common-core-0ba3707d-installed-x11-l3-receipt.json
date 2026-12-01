@@ -1,0 +1,64 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": true,
+  "artifacts": [
+    {
+      "path": "evidence/p08-ember-unified-release-validation-2026-12-01.tar.gz",
+      "sha256": "43eeef220de8311893dd4fb107d6d5c3856bf16ab57e94427ae6479ba47f1705"
+    }
+  ],
+  "case_id": "JTC-E2E-001",
+  "execution_id": "JTC-E2E-001.ember.common-0ba3707d.installed-x11",
+  "level": "L3",
+  "source": {
+    "core_commit": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+    "frontend": "ember",
+    "frontend_commit": "4b2ccf12967505f36331c7f9872f6ac68c8acea6",
+    "lock_sha256": "bfbab45b4dab7513e32a3a6ce9ec08da7f09079260360b85ca204a2516a6d66f",
+    "harness_sha256": "9ae2aabfedd44718b7472a925664dad1cca73d3fa01209bc5928ae47bb2cdf78",
+    "binary_sha256": "1bd71969518a81f8e2edab5f2d7ea0670a0df87bad6ce825557eae1cd3cf2708"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "private X11 Xvfb 1600x1000x24",
+    "renderer": "egui WGPU GL software",
+    "font": "product monospace 20px",
+    "scale": "1.0, virtual X11 default DPI"
+  },
+  "configuration": {
+    "scope": "Exact installed optimized default-feature Ember, private X11 Block workspace and clean ordinary Bash.",
+    "delivery": "The driver confirms one rendered fzf result before Return and verifies actual peer retirement and restored original PTY geometry before the next command. Earlier differently gated attempts are retained."
+  },
+  "inputs": {
+    "tools": {
+      "vim": {
+        "path": "/usr/local/bin/vim",
+        "sha256": "03ea36971c0b5e8da2ccd8f0beebc4c3b041232a74da0889a5d2d439eb9a49c1"
+      },
+      "less": {
+        "path": "/usr/bin/less",
+        "sha256": "f95851f468afe5c6e287d741153bde008ef26844916f5dfcb916e849ef3ae8bb"
+      },
+      "top": {
+        "path": "/usr/bin/top",
+        "sha256": "1a0e92b0c59a4a626e97df01012a51b2b62c83b643e7dd579f58c1eb2920d905"
+      },
+      "fzf": {
+        "path": "/tmp/jterm-local-tui-tools-20261201/payload/usr/bin/fzf",
+        "sha256": "260675f71e32659458d7bf550d380e5dddb4409403f6dbba788a5ae21875884d"
+      },
+      "strace": {
+        "path": "/usr/bin/strace",
+        "sha256": "38a5c75cb29dd85ddd7780d54f5bf595554d7a1b5c42524b23065f5dc4c4b01d"
+      }
+    },
+    "vimixed_utf8": "native 中文 é ",
+    "history_marker": "JTERMARCHIVEWITNESS73"
+  },
+  "command": "taskset -c 16-17 xvfb-run -n 324 -s '-screen 0 1600x1000x24 -nolisten tcp' dbus-run-session -- /usr/bin/python3 native_combined_focus_ready.py ember <installed-candidate> <new-output>",
+  "expected": "Exact Vim9 file bytes, distant less match and fzf stdout. Original PTY resumes at its pre-split geometry and retained history copies exact bytes.",
+  "actual": "All assertions passed. Vim, less and fzf restored primary pixels. Top resized 20×59 to 24×72, then emitted exact cursor and mode replies. The sibling PTY retired, original PTY returned to 72×24 and the original shell copied the archived marker."
+}

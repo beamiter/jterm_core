@@ -1,0 +1,58 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-HIST-004",
+  "level": "L2",
+  "profile": "Hosted",
+  "execution_id": "JTC-HIST-004.forge.common-0ba3707d.installed-lifecycle.82f6dbbba576",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+    "frontend": "forge",
+    "frontend_commit": "82f6dbbba5764e8768b722dfafbca46879daffdb",
+    "lock_sha256": "d18c9274fe63ce70b59aae91ac970aa8df7b5069d51e4586d71c7cd4405cdcbc",
+    "harness_sha256": "fb6934fcfd48bfb6ab70ca1bcba6fc70a39a67b9bb6daab34cdf1457f65ae485",
+    "binary_sha256": "f725898f3c74c99389a2a7756741840b2b38145948d97b3771f174e828c1f198"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private X11 Xvfb 1600x1100x24",
+    "font": "Exact application defaults; effective fallback font was not separately measured.",
+    "scale": "Default Xvfb logical scale; no scale-transition claim.",
+    "renderer": "GTK Cairo software renderer",
+    "build_image": "sha256:d9fb44bfa3d9ea93b3de8656ae8322bb8d007a182fd9a80f1a74ca30b3499768",
+    "runtime_image": "sha256:5a0731099b1511f04f1e49fe18ab38f9181dce52d44b12b57ba9aa8750dbcc92"
+  },
+  "configuration": {
+    "scope": "Scoped native default scan limit, explicit Continue, original source range and clear revocation in the exact common-core installed candidate. Repeated deterministic packages and private lifecycle are supporting evidence.",
+    "limits": "Public publication, other search cancellation/owner-switch controls, native modified-wheel injection and Nix/Flatpak binary builds are outside this gate."
+  },
+  "inputs": {
+    "foreground_pty_rows": 50000,
+    "native_checks_per_step": 7,
+    "steps": [
+      "install accepted previous candidate",
+      "upgrade exact common candidate",
+      "rollback accepted previous candidate"
+    ],
+    "candidate_checks": [
+      "real-default-budget-partial-and-Continue",
+      "Continue-resumes-to-oldest",
+      "search-and-Continue-do-not-move-visible-anchor",
+      "Continue-keeps-original-range-excludes-new-append",
+      "Find-restarts-and-sees-appended-match",
+      "clear-revokes-paused-token",
+      "complete-End-remains-distinct-from-partial"
+    ]
+  },
+  "command": "python3.12 package_accept_budgeted.py forge --candidate-receipt build-forge/receipt.json --previous-receipt <accepted17a9b325-or-6922c128-receipt> --output packages-forge-native --native --cpus <recorded private CPU pair>. Native fixture, exact image IDs, full source paths and commands are archived.",
+  "expected": "Default bounded search reports partial results, Continue reaches older matches within the original captured extent, new Find sees appended output, clear revokes paused continuation and complete End remains distinct. Installed entry and private user configuration remain coherent through upgrade and rollback.",
+  "actual": "All seven native controls passed at each of install, upgrade and rollback. Both candidate tar builds were byte-identical. Exact release binary, Cargo.lock, BUILDINFO and preserved configuration digests matched at every lifecycle step.",
+  "artifacts": [
+    {
+      "path": "evidence/gtk-common-core-0ba3707d-release-lifecycle-2026-12-01.tar.gz",
+      "sha256": "479fb4315d5f314ab2086658babab5b14235b481081e86130ce6e8bc2ef56e74"
+    }
+  ]
+}

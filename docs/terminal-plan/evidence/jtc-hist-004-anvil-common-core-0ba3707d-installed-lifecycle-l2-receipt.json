@@ -1,0 +1,58 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-HIST-004",
+  "level": "L2",
+  "profile": "Hosted",
+  "execution_id": "JTC-HIST-004.anvil.common-0ba3707d.installed-lifecycle.207c54c998d4",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+    "frontend": "anvil",
+    "frontend_commit": "207c54c998d4823c6195f5071584849759ac531f",
+    "lock_sha256": "0ddab67754785339b89d9ebdfd78f524159d07636de5cc27d71b902a43e2bfad",
+    "harness_sha256": "fb6934fcfd48bfb6ab70ca1bcba6fc70a39a67b9bb6daab34cdf1457f65ae485",
+    "binary_sha256": "c3b7ed6a3c70fac714656a672982cf3729df96422da701184a0a72b56deeef15"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private X11 Xvfb 1600x1100x24",
+    "font": "Exact application defaults; effective fallback font was not separately measured.",
+    "scale": "Default Xvfb logical scale; no scale-transition claim.",
+    "renderer": "GTK Cairo software renderer",
+    "build_image": "sha256:d9fb44bfa3d9ea93b3de8656ae8322bb8d007a182fd9a80f1a74ca30b3499768",
+    "runtime_image": "sha256:5a0731099b1511f04f1e49fe18ab38f9181dce52d44b12b57ba9aa8750dbcc92"
+  },
+  "configuration": {
+    "scope": "Scoped native default scan limit, explicit Continue, original source range and clear revocation in the exact common-core installed candidate. Repeated deterministic packages and private lifecycle are supporting evidence.",
+    "limits": "Public publication, other search cancellation/owner-switch controls, native modified-wheel injection and Nix/Flatpak binary builds are outside this gate."
+  },
+  "inputs": {
+    "foreground_pty_rows": 50000,
+    "native_checks_per_step": 7,
+    "steps": [
+      "install accepted previous candidate",
+      "upgrade exact common candidate",
+      "rollback accepted previous candidate"
+    ],
+    "candidate_checks": [
+      "real-default-budget-partial-and-Continue",
+      "Continue-resumes-to-oldest",
+      "search-and-Continue-do-not-move-visible-anchor",
+      "Continue-keeps-original-range-excludes-new-append",
+      "Find-restarts-and-sees-appended-match",
+      "clear-revokes-paused-token",
+      "complete-End-remains-distinct-from-partial"
+    ]
+  },
+  "command": "python3.12 package_accept_budgeted.py anvil --candidate-receipt build-anvil/receipt.json --previous-receipt <accepted17a9b325-or-6922c128-receipt> --output packages-anvil-native --native --cpus <recorded private CPU pair>. Native fixture, exact image IDs, full source paths and commands are archived.",
+  "expected": "Default bounded search reports partial results, Continue reaches older matches within the original captured extent, new Find sees appended output, clear revokes paused continuation and complete End remains distinct. Installed entry and private user configuration remain coherent through upgrade and rollback.",
+  "actual": "All seven native controls passed at each of install, upgrade and rollback. Both candidate tar builds were byte-identical. Exact release binary, Cargo.lock, BUILDINFO and preserved configuration digests matched at every lifecycle step.",
+  "artifacts": [
+    {
+      "path": "evidence/gtk-common-core-0ba3707d-release-lifecycle-2026-12-01.tar.gz",
+      "sha256": "479fb4315d5f314ab2086658babab5b14235b481081e86130ce6e8bc2ef56e74"
+    }
+  ]
+}

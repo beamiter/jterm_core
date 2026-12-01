@@ -1,0 +1,46 @@
+# Unified core candidate validation
+
+The first local validation batch pins all seven production Cargo graphs
+to core `0ba3707d0a433c3de5e2791ed045c256ae2f65f3`. This core keeps the
+bounded GTK search and Frost physical history normalization, and carries
+Ember's opt-in width transitions and Aether's clipboard and directory APIs.
+The source manifest names immutable Git commits and lockfile hashes. A
+local Git cache supplied the unpublished core objects.
+[Verified family source manifest](family-candidate-unified-2026-12-01.json)
+
+## Core gates
+
+The independent engine passed 1,143 tests with Rust 1.86 and 1,143 with
+stable. The top-level library built with Rust 1.89 and stable. The
+serial stable Linux PTY suite passed 194 tests with one ignored.
+The matched E05 smoke runs passed in both source orders. The reduced
+sample is diagnostic and leaves the formal performance gate open.
+[Core build, test and smoke evidence](evidence/p08-unified-core-component-gates-2026-12-01.tar.gz)
+
+## Exact product results
+
+| Product | First-batch source | Optimized build and private package evidence |
+| --- | --- | --- |
+| Anvil | `207c54c9` | Default build passed. Deterministic tar and installed native search passed at install, upgrade and rollback, totaling 21 controls. [Receipt](evidence/jtc-hist-004-anvil-common-core-0ba3707d-installed-lifecycle-l2-receipt.json) |
+| Forge | `82f6dbbb` | Default build passed. Deterministic tar and installed native search passed at install, upgrade and rollback, totaling 21 controls. [Receipt](evidence/jtc-hist-004-forge-common-core-0ba3707d-installed-lifecycle-l2-receipt.json) |
+| Ember | `4b2ccf12` | Default and rich opt-in optimized builds, repeatable tar packages, isolated clean installs, upgrade and rollback passed. Installed default X11 combination and both rich renderers passed their scoped controls. The slow process-scan issue below blocks promotion of this source. [Evidence](evidence/p08-ember-unified-release-validation-2026-12-01.tar.gz) |
+| Frost | `039cccf7` | Default optimized build and scoped tests ran. Sealed color and title replay gates remain open. The immediate Return control under active Pinyin also needs the follow-up XIM fix and retest. |
+| Aether | `539e8711` | Optimized desktop and helper, Wayland IME and pane journeys, release Debian package and private installer upgrade and rollback passed. This candidate starts at committed `98ee7b7`. Its source excludes the live checkout's uncommitted work. [Evidence](evidence/p08-aether-unified-release-validation-2026-12-01.tar.gz) |
+
+The Aether builds used Rust and Cargo 1.100 as selected by the exported
+frontend. The original outer-directory version capture and the
+corrected source-context receipts are retained.
+
+## Promotion gates
+
+The installed Ember X11 journey passed after the driver witnessed one
+rendered fzf result and verified actual peer retirement and original
+PTY geometry before the next command. A separate deterministic run
+proved drain starvation when an empty process scan exceeds the callback
+budget. The exact package and native results above belong to this
+first batch. Updated Ember and Frost sources require their own build
+and native receipts.
+
+Public release, wider desktop and physical measurement scopes, and
+Frost's sealed replay controls remain open. The native and package
+results are specific to the archived environments.

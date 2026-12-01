@@ -2187,3 +2187,13 @@ their own verification.
 [Forge receipt](evidence/jtc-e2e-001-forge-native-combined-l2-receipt.json)
 [Ember receipt](evidence/jtc-e2e-001-ember-native-combined-l3-receipt.json)
 [Frost receipt](evidence/jtc-e2e-001-frost-native-combined-l3-receipt.json)
+
+## P08 unified local source and package validation
+
+All seven production graphs resolve exact core `0ba3707d`. The
+core passed both independent-engine toolchains and the serial Linux
+PTY tests. Anvil, Forge, Ember and Aether produced optimized binaries,
+validated their private package lifecycles, and passed their measured
+native gates. This batch leaves public promotion open and preserves
+the Ember drain and Frost replay and XIM gaps.
+[Exact candidate and results](family-unified-validation-2026-12-01.md)
