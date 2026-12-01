@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import select
 import sys
+import tempfile
 import time
 
 
@@ -60,12 +61,17 @@ def emit(fd, workload, bytes_per_second, seconds):
         status = 'interrupted'
     finally:
         os.set_blocking(fd, old_blocking)
+    finished = time.monotonic_ns()
+    boot = Path('/proc/sys/kernel/random/boot_id')
+    clock = dict(boot_id=boot.read_text().strip() if boot.exists() else None,
+                 implementation=time.get_clock_info('monotonic').implementation)
     return dict(schema='jterm-public-flood/1', status=status, workload=workload,
                 corpus_unit_sha256=hashlib.sha256(unit).hexdigest(),
                 clock_scope='same-process CLOCK_MONOTONIC',
                 requested_bytes_per_second=bytes_per_second,
                 requested_duration_ns=round(seconds * 1e9),
-                elapsed_ns=time.monotonic_ns() - started,
+                started_monotonic_ns=started, finished_monotonic_ns=finished,
+                clock_identity=clock, elapsed_ns=finished - started,
                 bytes_written=written, write_calls=calls,
                 output_readiness_wait_ns=blocked_ns,
                 interrupted_record_remaining_bytes=len(pending),
@@ -81,13 +87,27 @@ def main():
     args = parser.parse_args()
     if args.bytes_per_second < 0 or not 0 < args.seconds <= 86400:
         parser.error('rate must be nonnegative and seconds must be (0,86400]')
-    with args.report.open('x') as output:
-        try:
-            report = emit(sys.stdout.fileno(), args.workload, args.bytes_per_second, args.seconds)
-        except (Exception, KeyboardInterrupt) as error:
-            report = dict(schema='jterm-public-flood/1', status='failed', error=f'{type(error).__name__}: {error}')
-        json.dump(report, output, indent=2)
-        output.write('\n')
+    if args.report.exists() or args.report.is_symlink():
+        parser.error('the report path already exists')
+    pending = None
+    try:
+        with tempfile.NamedTemporaryFile(mode='w', dir=args.report.parent,
+                                         prefix=f'.{args.report.name}.', delete=False) as output:
+            pending = Path(output.name)
+            try:
+                report = emit(sys.stdout.fileno(), args.workload, args.bytes_per_second, args.seconds)
+            except (Exception, KeyboardInterrupt) as error:
+                report = dict(schema='jterm-public-flood/1', status='failed', error=f'{type(error).__name__}: {error}')
+            json.dump(report, output, indent=2)
+            output.write('\n')
+            output.flush()
+            os.fsync(output.fileno())
+        # A same-directory hard link publishes the closed report atomically and
+        # preserves another writer's result if the destination appeared meanwhile.
+        os.link(pending, args.report)
+    finally:
+        if pending is not None:
+            pending.unlink(missing_ok=True)
     return int(report['status'] == 'failed')
 
 

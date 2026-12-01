@@ -463,3 +463,9 @@ with the same inputs to keep successful trials and append a separate attempt
 for each failed cell. Use `--round-offset` with a fresh output directory to
 continue the alternating order across separate series. DSR measures the
 PTY response. Pixel and flood probes observe software X11 readback.
+
+Use `--rate 0` to measure available producer throughput for each corpus before
+selecting paced fractions. Flood reports publish atomically and retain the
+producer's monotonic start and finish. When the producer and observer clock
+identities match, the trial records how many measured foreground keys were
+fully observed inside the active producer interval.

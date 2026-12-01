@@ -212,11 +212,26 @@ def trial(args):
                 measurement = json.loads((args.output / 'measurement.json').read_text())
             record['measurement_status'] = measurement['status']
             if measurement['status'] != 'ok':
-                raise ValueError(measurement.get('error', 'the measurement failed'))
+                record['measurement_error'] = measurement.get('error', 'the measurement failed')
             if flood:
                 record['flood'] = wait_json(args.output / 'flood.json', time.monotonic() + args.seconds + 20)
                 if record['flood']['status'] != 'completed':
                     raise ValueError('the flood producer did not finish its public workload')
+                if measurement['status'] == 'ok' and record['flood'].get('clock_identity'):
+                    witness = json.loads((args.output / 'pixel-ready').read_text())
+                    if witness.get('clock_identity') != record['flood']['clock_identity']:
+                        raise ValueError('flood and input clocks do not share the recorded identity')
+                    start = record['flood']['started_monotonic_ns']
+                    end = record['flood']['finished_monotonic_ns']
+                    stages = measurement['stage_timing']
+                    inside = sum(start <= row['key_injected_ns'] <= row['pixel_seen_ns'] <= end for row in stages)
+                    record['flood_input_overlap'] = {'measured_samples': len(stages),
+                                                     'inside_producer_interval': inside,
+                                                     'outside_producer_interval': len(stages) - inside}
+                    if inside != len(stages):
+                        raise ValueError('input samples extended outside the recorded flood interval')
+            if measurement['status'] != 'ok':
+                raise ValueError(record['measurement_error'])
             (args.output / 'trial-observed').write_text('go')
             if digest(args.binary) != args.binary_sha256:
                 raise ValueError('the measured binary changed during the trial')

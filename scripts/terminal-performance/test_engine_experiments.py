@@ -7,6 +7,7 @@ import runpy
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 
 MODULE = runpy.run_path(str(Path(__file__).with_name('engine-experiments.py')))
@@ -113,6 +114,35 @@ class ExperimentTests(unittest.TestCase):
             self.assertTrue(item['limitations'])
             self.assertEqual(item['target']['status'], 'proposed')
 
+    def test_flood_report_is_visible_only_after_complete_serialization(self):
+        report = self.directory / 'flood.json'
+        result = {'schema': 'jterm-public-flood/1', 'status': 'completed'}
+
+        def emit(*_):
+            self.assertFalse(report.exists())
+            self.assertEqual(len(list(self.directory.glob('.flood.json.*'))), 1)
+            return result
+
+        arguments = ['flood-fixture.py', '--workload', 'ascii', '--seconds', '.01', '--report', str(report)]
+        with mock.patch.dict(FLOOD['main'].__globals__, {'emit': emit}), mock.patch.object(sys, 'argv', arguments):
+            self.assertEqual(FLOOD['main'](), 0)
+        self.assertEqual(json.loads(report.read_text()), result)
+        self.assertEqual(list(self.directory.glob('.flood.json.*')), [])
+
+    def test_flood_publication_preserves_a_concurrent_report(self):
+        report = self.directory / 'flood.json'
+
+        def emit(*_):
+            report.write_text('another completed observation')
+            return {'status': 'completed'}
+
+        arguments = ['flood-fixture.py', '--workload', 'ascii', '--seconds', '.01', '--report', str(report)]
+        with mock.patch.dict(FLOOD['main'].__globals__, {'emit': emit}), mock.patch.object(sys, 'argv', arguments):
+            with self.assertRaises(FileExistsError):
+                FLOOD['main']()
+        self.assertEqual(report.read_text(), 'another completed observation')
+        self.assertEqual(list(self.directory.glob('.flood.json.*')), [])
+
     def test_flood_preserves_public_unicode_payload_and_restores_fd_mode(self):
         with (self.directory / 'flood').open('wb') as output:
             import os
@@ -124,6 +154,8 @@ class ExperimentTests(unittest.TestCase):
         self.assertEqual(content, unit * (len(content) // len(unit)))
         self.assertEqual(report['bytes_written'], len(content))
         self.assertEqual(report['status'], 'completed')
+        self.assertLessEqual(report['started_monotonic_ns'], report['finished_monotonic_ns'])
+        self.assertEqual(report['elapsed_ns'], report['finished_monotonic_ns'] - report['started_monotonic_ns'])
 
 
 if __name__ == '__main__':
