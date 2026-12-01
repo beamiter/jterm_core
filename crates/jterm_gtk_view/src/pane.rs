@@ -1186,6 +1186,11 @@ impl<P: Pty> TerminalPane<P> {
                     while updates.next().await.is_some() {
                         let Some(pane) = pane.upgrade() else { break };
                         pane.observe_runtime();
+                        drop(pane);
+                        // Under sustained reads the coalesced receiver can
+                        // stay ready. Return to GLib between observations so
+                        // pending input and frame callbacks can dispatch.
+                        glib::timeout_future(std::time::Duration::ZERO).await;
                     }
                 });
             }
