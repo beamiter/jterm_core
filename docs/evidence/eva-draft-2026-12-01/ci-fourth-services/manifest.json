@@ -1,0 +1,271 @@
+{
+  "run_id": 46617282202,
+  "job_id": 142537906060,
+  "head_sha": "2a217b34521a49650bde8378836a569c47dfaa90",
+  "artifact_id": 15470424498,
+  "zip_sha256": "f411aa79dd75f011b5a8fb0e35656724c47a95075ff294a6c3fae3a36eca1fd3",
+  "coordinator_tests": {
+    "passed": 3,
+    "failed": 0,
+    "ignored": 0
+  },
+  "core_process_tests": {
+    "passed": 3,
+    "failed": 0,
+    "ignored": 0
+  },
+  "ipc_tests": {
+    "passed": 39,
+    "failed": 1,
+    "ignored": 0
+  },
+  "apps": {
+    "anvil": {
+      "tests": 8,
+      "passed": 8,
+      "failures": 0,
+      "ignored": 0,
+      "mock_requests": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ]
+      ],
+      "draft_cases_with_zero_starts": 5,
+      "explicit_start_cases_with_one_start": 3,
+      "failure_details": []
+    },
+    "forge": {
+      "tests": 8,
+      "passed": 8,
+      "failures": 0,
+      "ignored": 0,
+      "mock_requests": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ]
+      ],
+      "draft_cases_with_zero_starts": 5,
+      "explicit_start_cases_with_one_start": 3,
+      "failure_details": []
+    },
+    "ember": {
+      "tests": 8,
+      "passed": 7,
+      "failures": 1,
+      "ignored": 0,
+      "mock_requests": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ]
+      ],
+      "draft_cases_with_zero_starts": 5,
+      "explicit_start_cases_with_one_start": 3,
+      "failure_details": [
+        {
+          "test": "test_created_draft_recovers_after_host_loss_and_coordinator_restart (__main__.Recovery.test_created_draft_recovers_after_host_loss_and_coordinator_restart)",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/runner/work/jterm_core/jterm_core/family/jcompanion/tests/handoff_workspace_recovery.py\", line 357, in test_created_draft_recovers_after_host_loss_and_coordinator_restart\n    self.assertGreater(restarted[\"binding\"][\"reports\"], recovered[\"binding\"][\"reports\"])\nAssertionError: 3 not greater than 3\n"
+        }
+      ]
+    },
+    "frost": {
+      "tests": 8,
+      "passed": 8,
+      "failures": 0,
+      "ignored": 0,
+      "mock_requests": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ]
+      ],
+      "draft_cases_with_zero_starts": 5,
+      "explicit_start_cases_with_one_start": 3,
+      "failure_details": []
+    },
+    "aether": {
+      "tests": 8,
+      "passed": 8,
+      "failures": 0,
+      "ignored": 0,
+      "mock_requests": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ]
+      ],
+      "draft_cases_with_zero_starts": 5,
+      "explicit_start_cases_with_one_start": 3,
+      "failure_details": []
+    }
+  },
+  "files": {
+    "evidence/ipc/aether-ipc.json": "6b5a8b716c1d5a6cd58b7ba0975e54a292ace216c0ad96c5e964b0d889afce33",
+    "evidence/ipc/aether-ipc.log": "d346178ce0e1efab0dd3943b312684b86aff5eae61e95056ec6eff47964ebcf2",
+    "evidence/ipc/anvil-ipc.json": "7b1f21a56f806a5280d7a619e7594cfc266fa7759090783b4ffb04ae6425b53d",
+    "evidence/ipc/anvil-ipc.log": "7b1213e3c7ab1defcf1b1f8422c1a2c6b141a71a04e463b17a770c92afc68397",
+    "evidence/ipc/ember-ipc.json": "f32a672cf484c47ea4a0688e6f4f7183f1a122a12c7d9bd40439a68124c42a12",
+    "evidence/ipc/ember-ipc.log": "510595f38bcf26f10e9fc10ab35f1370d02b58e3d4c96e9141c01c15b9d9d346",
+    "evidence/ipc/forge-ipc.json": "ed3c46617850133406744ade6245a126b481f85eb7bf25fc07a84f7f609ec8d0",
+    "evidence/ipc/forge-ipc.log": "23507b44d94a8851881bd32bc845ce698e25403b57db33c15495f92c005ec1cf",
+    "evidence/ipc/frost-ipc.json": "256e06fd94bf5493c366991dcc811ce4570c1c589cf89a2fe0138646952d5172",
+    "evidence/ipc/frost-ipc.log": "216d0bf1123e8109be1dfff933a45fd535be8dffe70b460144a05b25f2a7dacd",
+    "evidence/ipc/ipc.json": "beab6576985814de79420189e8f7e2ca68160d91ad7d88cc14d7b6219958f42c",
+    "evidence/services/coordinator-unit.log": "e545a6cd4fab355cf69b73142c8c7185b991d1e079f8fef6c991b229cbe611e6",
+    "evidence/services/eva_handoff_draft_recovers_only_the_exact_persisted_association.log": "eeec906ce27d1d9cb28c0bf8ee196a7d6ae13119f9346c5c84f0175c57ebea34",
+    "evidence/services/native_terminal_eva_draft_requires_explicit_start_and_recovers_without_a_gui_receipt.log": "38e04c1dc1c4119414732b2e8d5e2c37f2bc2e2c8a2596de29816924481d89ab",
+    "evidence/services/saved_native_draft_survives_restart_and_launches_once_after_queue_admission.log": "441b3a8674f0991ffcb0103e886e8b774d358c200b4f58446461acd23203f1d7"
+  },
+  "strict_gate_passed": false,
+  "strict_gate_rejection": "evidence reports an unsuccessful run",
+  "frozen_inputs": {
+    "path": "frozen-inputs.json",
+    "sha256": "426a85238038e09cbbc2bcf601a071d5e67aa396cd78d1976f3be1bb324f7aa2"
+  },
+  "driver": {
+    "path": "driver.py",
+    "sha256": "65455435448f3709e8456974176e3ea4a816fc389c946cd4d81a93d4d9c98a67"
+  }
+}

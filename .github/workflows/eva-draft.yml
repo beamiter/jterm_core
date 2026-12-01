@@ -65,6 +65,8 @@ jobs:
     needs: inputs
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      fixture_build: ${{ steps.fixture_build.outcome }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -103,6 +105,7 @@ jobs:
               subprocess.run(['git','-C',str(destination),'checkout','--quiet','--detach',repos[app]['commit']],check=True)
           PY
       - name: Build real services with the fixture coordinator
+        id: fixture_build
         run: |
           cargo build --locked --manifest-path family/jcompanion/Cargo.toml --bin jcompaniond
           cargo build --locked --manifest-path family/jterm_core/Cargo.toml --bin jterm-sessiond
@@ -147,6 +150,7 @@ jobs:
           name: eva-draft-services-evidence
           path: evidence
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() && steps.fixture_build.outcome == 'success' }}
         with:
           name: eva-draft-fixture-services
           path: |
@@ -157,6 +161,7 @@ jobs:
             family/jsh/jsh-build.identity.json
 
   adapters:
+    if: ${{ !cancelled() && needs.inputs.result == 'success' && needs.services.outputs.fixture_build == 'success' }}
     needs: [inputs, services]
     strategy:
       fail-fast: false

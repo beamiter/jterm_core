@@ -64,7 +64,7 @@ Anvil / Forge 的实际锁为 `e1dcf8937fc5d8c2ba8f10f13da552ab4808107d`，另�
 
 ### 准备真实创建验收的新输入
 
-包含真实创建工具的新一轮以当前 [inputs.json](../../tests/terminal-family/eva-draft/inputs.json) 为准：五个桌面仍采用上表提交，协调器推进到 `bd9916b23d964c3178e7d67ef69a11a5d3abc1d6`，独立 Workspace 服务源码推进到 `28c4a20872ee23209e8e759818c0cdd932f0caeb`。这些新身份需要重新取得各层实际证据，第二轮归档保持不变。
+包含真实创建工具的新一轮以当前 [inputs.json](../../tests/terminal-family/eva-draft/inputs.json) 为准：五个桌面仍采用上表提交，协调器推进到 `9131737eb6af9d4e1b291125701cbf9eaf20d816`，独立 Workspace 服务源码推进到 `28c4a20872ee23209e8e759818c0cdd932f0caeb`。协调器从 `bd9916b…` 到此提交只修复下述测试启动同步点，生产逻辑未变。各轮身份分别留证，历史归档保持不变。
 
 辅助真实 shell 另列在 `auxiliary.jsh`，冻结为 [`d9e18fe636d2041fc23dabd7e3d6aa1159cad2e9`](https://github.com/beamiter/jsh/commit/d9e18fe636d2041fc23dabd7e3d6aa1159cad2e9)。CI 将用 `cargo build --locked --bin jsh --no-default-features --message-format=json` 构建不含 AI 功能的 jsh，供 Ember、Frost、Aether 的真实终端产生命令完成事实；GTK 两端使用已有 Bash 集成。它不是模型提供方替身，也不写入协调器事实。源码、锁与 manifest 摘要由冻结输入约束；构建作业生成的 `jsh-build.jsonl` 和相邻 `jsh-build.identity.json` 绑定原始 Cargo 可执行文件路径、源码身份、构建日志 SHA-256 和实际二进制 SHA-256。后续作业下载副本时重新校验，不改写原始构建路径来迁就下载目录。此处登记的是新增构建与校验要求，**尚不表示新一轮辅助构建或原生验收已经通过**。[构建与转移说明](../../tests/terminal-family/eva-draft/README.md)和[收据实现](../../tests/terminal-family/eva-draft/native.py)保留可执行步骤。
 
@@ -170,3 +170,13 @@ master [run 46609577827](https://github.com/beamiter/jterm_core/actions/runs/466
 [run 46616078911](https://github.com/beamiter/jterm_core/actions/runs/46616078911) 使用 driver `68d1ea28b01271f1084578ce5111e1cc5bc10b8f`。inputs 作业 `142533591524` 实际执行根工具 **34/34 通过**、creation **56 通过、1 失败**，因此 services 和五端 adapters 均跳过，未产生任何本轮产品恢复结果。[完整原始日志](../evidence/eva-draft-2026-12-01/ci-third-inputs/inputs.log)与[摘要及 SHA-256](../evidence/eva-draft-2026-12-01/ci-third-inputs/manifest.json)单独保存。
 
 失败的纯测试用普通文件模拟 socket inode，删除 proxy 后立即创建 symlink；runner 文件系统复用了刚释放的 inode，测试没有构造出预期的不同身份。现在先将旧 proxy 重命名、保留其 inode，再创建外来 symlink，并显式断言两者身份不同。实际 socket 校验仍要求 socket 类型、当前 uid 和 0600 权限，原有外来节点拒绝逻辑不变。修正后的本地[57 项 creation 重跑日志](../evidence/eva-draft-2026-12-01/ci-third-inputs/fixture-rerun.log)只验证工具；新的 CI 必须重新执行服务及 GUI 场景。
+
+### 第四轮：39/40 IPC，通过结果与重启采样失败分别保留
+
+[run 46617282202](https://github.com/beamiter/jterm_core/actions/runs/46617282202) 使用 driver `2a217b34521a49650bde8378836a569c47dfaa90`，协调器为 `bd9916b23d964c3178e7d67ef69a11a5d3abc1d6`。inputs 实际通过 **34 + 57 项工具测试**；[完整日志及摘要](../evidence/eva-draft-2026-12-01/ci-fourth-inputs/)单列。services 作业 `142537906060` 编译成功，并通过 **5 项定位 helper、3 项协调器恢复、3 项既有核心进程恢复**，随后 IPC 为 **39 通过、1 失败**：Anvil、Forge、Frost、Aether 各 8/8，Ember 7/8。当时工作流仍按 services 总体状态阻断了 adapters，没有实际 GUI 结果。
+
+唯一失败发生在 Created 后重启协调器的报告序号检查：读到 `reports=3`，与重启前相同。源码顺序表明 listener 在 `Log::open` 前绑定；测试的 `start()` 只等待 socket 可连接，随后直接读持久账本，可能在新协调器加载前读到旧 `Running` 行。现在该同步点使用既有完整草稿断言，在 5 秒内等待同一 operation 的报告序号确实推进；若没有恢复仍失败，不重试整个用例。UUID、Created、空成功回执、双服务重启、后续幂等性和提供方计数断言均保留。
+
+原始 [artifact 15470424498](https://github.com/beamiter/jterm_core/actions/runs/46617282202/artifacts/15470424498) 已归档为 [ci-fourth-services](../evidence/eva-draft-2026-12-01/ci-fourth-services/)，附当时 driver、冻结输入和逐文件 SHA-256。原始 ZIP 摘要为 `f411aa79dd75f011b5a8fb0e35656724c47a95075ff294a6c3fae3a36eca1fd3`。四端成功报告及全部源、二进制身份再次核验，整体门禁明确拒绝此失败矩阵；没有改写为 40/40。全部 40 个观测的 mock 请求数为 **1→1**，25 个草稿观测均零任务启动，15 个显式执行观测各启动一次；Ember 失败项的正常计数不使该项变为通过。
+
+工作流现在将成功构建的服务二进制与服务测试结论分开：即使某个 IPC 用例失败，只要构建身份齐备，也继续独立收集五端真实 GUI 证据。严格汇总仍要求服务、适配层、原生重开和十五个创建场景全部通过。

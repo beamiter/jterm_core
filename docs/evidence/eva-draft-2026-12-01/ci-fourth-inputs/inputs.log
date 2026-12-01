@@ -1,0 +1,315 @@
+﻿2026-12-01T09:31:43.2431402Z Current runner version: '2.338.2'
+2026-12-01T09:31:43.2450140Z ##[group]Runner Image Provisioner
+2026-12-01T09:31:43.2450851Z Hosted Compute Agent
+2026-12-01T09:31:43.2451311Z Version: 20261111.635
+2026-12-01T09:31:43.2451777Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-01T09:31:43.2452291Z Build Date: 2026-11-11T01:49:01Z
+2026-12-01T09:31:43.2452805Z Worker ID: {0053759c-87fc-4d2f-ba9f-fde9643d46bb}
+2026-12-01T09:31:43.2453314Z Region: us-east-1
+2026-12-01T09:31:43.2453945Z Cloud: AWS
+2026-12-01T09:31:43.2454353Z ##[endgroup]
+2026-12-01T09:31:43.2455389Z ##[group]Operating System
+2026-12-01T09:31:43.2455863Z Ubuntu
+2026-12-01T09:31:43.2456225Z 24.04.5
+2026-12-01T09:31:43.2456630Z LTS
+2026-12-01T09:31:43.2457020Z ##[endgroup]
+2026-12-01T09:31:43.2457406Z ##[group]Runner Image
+2026-12-01T09:31:43.2457833Z Image: ubuntu-24.04
+2026-12-01T09:31:43.2458225Z Version: 20261122.23.1
+2026-12-01T09:31:43.2459414Z Included Software: https://github.com/actions/runner-images/blob/ubuntu24/20261122.23/images/ubuntu/Ubuntu2404-Readme.md
+2026-12-01T09:31:43.2460511Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24%2F20261122.23
+2026-12-01T09:31:43.2461245Z ##[endgroup]
+2026-12-01T09:31:43.2462030Z ##[group]GITHUB_TOKEN Permissions
+2026-12-01T09:31:43.2463973Z Contents: read
+2026-12-01T09:31:43.2464463Z Metadata: read
+2026-12-01T09:31:43.2464880Z ##[endgroup]
+2026-12-01T09:31:43.2466625Z Secret source: Actions
+2026-12-01T09:31:43.2467287Z Cache mode: write
+2026-12-01T09:31:43.2467908Z Prepare workflow directory
+2026-12-01T09:31:43.2735018Z Prepare all required actions
+2026-12-01T09:31:43.2787492Z Getting action download info
+2026-12-01T09:31:43.5516097Z Download action repository 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+2026-12-01T09:31:44.7682120Z Complete job name: inputs
+2026-12-01T09:31:44.8305032Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+2026-12-01T09:31:44.8305958Z with:
+2026-12-01T09:31:44.8306473Z   persist-credentials: false
+2026-12-01T09:31:44.8306970Z   repository: beamiter/jterm_core
+2026-12-01T09:31:44.8310118Z   token: ***
+2026-12-01T09:31:44.8310563Z   ssh-strict: true
+2026-12-01T09:31:44.8310991Z   ssh-user: git
+2026-12-01T09:31:44.8311421Z   clean: true
+2026-12-01T09:31:44.8311857Z   sparse-checkout-cone-mode: true
+2026-12-01T09:31:44.8312388Z   fetch-depth: 1
+2026-12-01T09:31:44.8312834Z   fetch-tags: false
+2026-12-01T09:31:44.8313263Z   show-progress: true
+2026-12-01T09:31:44.8313903Z   lfs: false
+2026-12-01T09:31:44.8314360Z   submodules: false
+2026-12-01T09:31:44.8314793Z   set-safe-directory: true
+2026-12-01T09:31:44.8315370Z   allow-unsafe-pr-checkout: false
+2026-12-01T09:31:44.8316030Z env:
+2026-12-01T09:31:44.8316428Z   CARGO_BUILD_JOBS: 2
+2026-12-01T09:31:44.8316901Z   CARGO_PROFILE_DEV_DEBUG: 0
+2026-12-01T09:31:44.8317588Z   CARGO_PROFILE_TEST_DEBUG: 0
+2026-12-01T09:31:44.8318132Z   CARGO_TERM_COLOR: never
+2026-12-01T09:31:44.8318616Z   CARGO_NET_GIT_FETCH_WITH_CLI: true
+2026-12-01T09:31:44.8319171Z   RUST_BACKTRACE: 1
+2026-12-01T09:31:44.8319596Z ##[endgroup]
+2026-12-01T09:31:48.2699298Z Syncing repository: beamiter/jterm_core
+2026-12-01T09:31:48.2700856Z ##[group]Getting Git version info
+2026-12-01T09:31:48.2701303Z Working directory is '/home/runner/work/jterm_core/jterm_core'
+2026-12-01T09:31:48.2702058Z [command]/usr/bin/git version
+2026-12-01T09:31:48.5560165Z git version 2.56.1
+2026-12-01T09:31:48.5575633Z ##[endgroup]
+2026-12-01T09:31:48.5585910Z Temporarily overriding HOME='/home/runner/work/_temp/b729f007-b99a-4a6c-8780-c1e7580e14e0' before making global git config changes
+2026-12-01T09:31:48.5586834Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-01T09:31:48.5590668Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/jterm_core/jterm_core
+2026-12-01T09:31:48.6052976Z Deleting the contents of '/home/runner/work/jterm_core/jterm_core'
+2026-12-01T09:31:48.6055646Z ##[group]Determining repository object format
+2026-12-01T09:31:48.6056686Z ##[endgroup]
+2026-12-01T09:31:48.6057160Z ##[group]Initializing the repository
+2026-12-01T09:31:48.6060489Z [command]/usr/bin/git init /home/runner/work/jterm_core/jterm_core
+2026-12-01T09:31:48.6520647Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-01T09:31:48.6521626Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-01T09:31:48.6522331Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-01T09:31:48.6522855Z hint: call:
+2026-12-01T09:31:48.6523983Z hint:
+2026-12-01T09:31:48.6524523Z hint: 	git config --global init.defaultBranch <name>
+2026-12-01T09:31:48.6525013Z hint:
+2026-12-01T09:31:48.6525361Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-01T09:31:48.6525890Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-01T09:31:48.6526290Z hint:
+2026-12-01T09:31:48.6526550Z hint: 	git branch -m <name>
+2026-12-01T09:31:48.6526851Z hint:
+2026-12-01T09:31:48.6527222Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-01T09:31:48.6535723Z Initialized empty Git repository in /home/runner/work/jterm_core/jterm_core/.git/
+2026-12-01T09:31:48.6542739Z [command]/usr/bin/git remote add origin https://github.com/beamiter/jterm_core
+2026-12-01T09:31:48.6599053Z ##[endgroup]
+2026-12-01T09:31:48.6599551Z ##[group]Disabling automatic garbage collection
+2026-12-01T09:31:48.6600910Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-01T09:31:48.6626349Z ##[endgroup]
+2026-12-01T09:31:48.6626825Z ##[group]Setting up auth
+2026-12-01T09:31:48.6627333Z Removing SSH command configuration
+2026-12-01T09:31:48.6630834Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-01T09:31:48.6660867Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-01T09:31:48.9938644Z Removing HTTP extra header
+2026-12-01T09:31:48.9944320Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-01T09:31:48.9970834Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-01T09:31:49.0113467Z Removing includeIf entries pointing to credentials config files
+2026-12-01T09:31:49.0121417Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-01T09:31:49.0144735Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-01T09:31:49.0294106Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-c2316010-4745-4736-a5fa-37739128bbb4.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-01T09:31:49.0321225Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/jterm_core/jterm_core/.git.path /home/runner/work/_temp/git-credentials-c2316010-4745-4736-a5fa-37739128bbb4.config
+2026-12-01T09:31:49.0342860Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/jterm_core/jterm_core/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-c2316010-4745-4736-a5fa-37739128bbb4.config
+2026-12-01T09:31:49.0368857Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-c2316010-4745-4736-a5fa-37739128bbb4.config
+2026-12-01T09:31:49.0391136Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-c2316010-4745-4736-a5fa-37739128bbb4.config
+2026-12-01T09:31:49.0412029Z ##[endgroup]
+2026-12-01T09:31:49.0412452Z ##[group]Fetching the repository
+2026-12-01T09:31:49.0417921Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +2a217b34521a49650bde8378836a569c47dfaa90:refs/remotes/origin/master
+2026-12-01T09:31:50.1027150Z From https://github.com/beamiter/jterm_core
+2026-12-01T09:31:50.1027816Z  * [new ref]         2a217b34521a49650bde8378836a569c47dfaa90 -> origin/master
+2026-12-01T09:31:50.1035647Z [command]/usr/bin/git branch --list --remote origin/master
+2026-12-01T09:31:50.1073195Z   origin/master
+2026-12-01T09:31:50.1079492Z [command]/usr/bin/git rev-parse refs/remotes/origin/master
+2026-12-01T09:31:50.1097973Z 2a217b34521a49650bde8378836a569c47dfaa90
+2026-12-01T09:31:50.1100555Z ##[endgroup]
+2026-12-01T09:31:50.1101048Z ##[group]Determining the checkout info
+2026-12-01T09:31:50.1101669Z ##[endgroup]
+2026-12-01T09:31:50.1103071Z [command]/usr/bin/git sparse-checkout disable
+2026-12-01T09:31:50.1159605Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-01T09:31:50.1181131Z ##[group]Checking out the ref
+2026-12-01T09:31:50.1183007Z [command]/usr/bin/git checkout --progress --force -B master refs/remotes/origin/master
+2026-12-01T09:31:50.2999991Z Reset branch 'master'
+2026-12-01T09:31:50.3007085Z branch 'master' set up to track 'origin/master'.
+2026-12-01T09:31:50.3016372Z ##[endgroup]
+2026-12-01T09:31:50.3058841Z [command]/usr/bin/git log -1 --format=%H
+2026-12-01T09:31:50.3088253Z 2a217b34521a49650bde8378836a569c47dfaa90
+2026-12-01T09:31:50.3101413Z ##[group]Removing auth
+2026-12-01T09:31:50.3101835Z Removing SSH command configuration
+2026-12-01T09:31:50.3111472Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-01T09:31:50.3130639Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-01T09:31:50.3286887Z Removing HTTP extra header
+2026-12-01T09:31:50.3289566Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-01T09:31:50.3312752Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-01T09:31:50.3460754Z Removing includeIf entries pointing to credentials config files
+2026-12-01T09:31:50.3463947Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-01T09:31:50.3500035Z includeif.gitdir:/home/runner/work/jterm_core/jterm_core/.git.path
+2026-12-01T09:31:50.3500813Z includeif.gitdir:/home/runner/work/jterm_core/jterm_core/.git/worktrees/*.path
+2026-12-01T09:31:50.3501371Z includeif.gitdir:/github/workspace/.git.path
+2026-12-01T09:31:50.3501775Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-01T09:31:50.3507047Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/jterm_core/jterm_core/.git.path
+2026-12-01T09:31:50.3529102Z /home/runner/work/_temp/git-credentials-c2316010-4745-4736-a5fa-37739128bbb4.config
+2026-12-01T09:31:50.3536397Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/jterm_core/jterm_core/.git.path \/home\/runner\/work\/_temp\/git\-credentials\-c2316010\-4745\-4736\-a5fa\-37739128bbb4\.config
+2026-12-01T09:31:50.3561597Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/jterm_core/jterm_core/.git/worktrees/*.path
+2026-12-01T09:31:50.3580311Z /home/runner/work/_temp/git-credentials-c2316010-4745-4736-a5fa-37739128bbb4.config
+2026-12-01T09:31:50.3588505Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/jterm_core/jterm_core/.git/worktrees/*.path \/home\/runner\/work\/_temp\/git\-credentials\-c2316010\-4745\-4736\-a5fa\-37739128bbb4\.config
+2026-12-01T09:31:50.3612687Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+2026-12-01T09:31:50.3630786Z /github/runner_temp/git-credentials-c2316010-4745-4736-a5fa-37739128bbb4.config
+2026-12-01T09:31:50.3636195Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-c2316010\-4745\-4736\-a5fa\-37739128bbb4\.config
+2026-12-01T09:31:50.3659505Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-01T09:31:50.3676073Z /github/runner_temp/git-credentials-c2316010-4745-4736-a5fa-37739128bbb4.config
+2026-12-01T09:31:50.3681641Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-c2316010\-4745\-4736\-a5fa\-37739128bbb4\.config
+2026-12-01T09:31:50.3705727Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-01T09:31:50.3852286Z Removing credentials config '/home/runner/work/_temp/git-credentials-c2316010-4745-4736-a5fa-37739128bbb4.config'
+2026-12-01T09:31:50.3860966Z ##[endgroup]
+2026-12-01T09:31:50.4016746Z ##[group]Run python3 -m unittest discover -s tests/terminal-family/eva-draft -p 'test_*.py' -v
+2026-12-01T09:31:50.4017394Z [36;1mpython3 -m unittest discover -s tests/terminal-family/eva-draft -p 'test_*.py' -v[0m
+2026-12-01T09:31:50.4017945Z [36;1mpython3 -m unittest discover -s tests/terminal-family/eva-draft/creation -p 'test_*.py' -v[0m
+2026-12-01T09:31:51.0040116Z shell: /usr/bin/bash -e {0}
+2026-12-01T09:31:51.0040731Z env:
+2026-12-01T09:31:51.0040968Z   CARGO_BUILD_JOBS: 2
+2026-12-01T09:31:51.0041204Z   CARGO_PROFILE_DEV_DEBUG: 0
+2026-12-01T09:31:51.0041507Z   CARGO_PROFILE_TEST_DEBUG: 0
+2026-12-01T09:31:51.0041787Z   CARGO_TERM_COLOR: never
+2026-12-01T09:31:51.0042048Z   CARGO_NET_GIT_FETCH_WITH_CLI: true
+2026-12-01T09:31:51.0042327Z   RUST_BACKTRACE: 1
+2026-12-01T09:31:51.0042571Z ##[endgroup]
+2026-12-01T09:31:51.2391853Z test_clean_environment_provider_launch_is_recorded_once (test_native.ProviderCanaryTests.test_clean_environment_provider_launch_is_recorded_once) ... ok
+2026-12-01T09:31:51.2397123Z test_fixture_cannot_fall_back_to_inherited_desktop_or_shell_paths (test_native.ProviderCanaryTests.test_fixture_cannot_fall_back_to_inherited_desktop_or_shell_paths) ... ok
+2026-12-01T09:31:51.3146632Z test_only_exact_version_probe_is_exempt (test_native.ProviderCanaryTests.test_only_exact_version_probe_is_exempt) ... ok
+2026-12-01T09:31:51.3165563Z test_ai_feature_and_unbound_cargo_identity_cannot_pass (test_native.ShellBuildReceiptTests.test_ai_feature_and_unbound_cargo_identity_cannot_pass) ... ok
+2026-12-01T09:31:51.3173829Z test_downloaded_binary_is_bound_across_different_runner_paths (test_native.ShellBuildReceiptTests.test_downloaded_binary_is_bound_across_different_runner_paths) ... ok
+2026-12-01T09:31:51.3178915Z test_additional_provider_calls_or_task_starts_fail (test_run.Gate.test_additional_provider_calls_or_task_starts_fail) ... ok
+2026-12-01T09:31:51.3298909Z test_bare_success_booleans_do_not_pass_summary (test_run.Gate.test_bare_success_booleans_do_not_pass_summary) ... ok
+2026-12-01T09:31:51.3477053Z test_complete_component_matrix_passes_but_native_is_not_implied (test_run.Gate.test_complete_component_matrix_passes_but_native_is_not_implied) ... ok
+2026-12-01T09:31:51.3480888Z test_complete_ipc_contract_for_all_five_apps (test_run.Gate.test_complete_ipc_contract_for_all_five_apps) ... ok
+2026-12-01T09:31:51.3484563Z test_duplicate_json_keys_are_rejected (test_run.Gate.test_duplicate_json_keys_are_rejected) ... ok
+2026-12-01T09:31:51.3533154Z test_duplicate_results_remain_rejected_for_every_other_adapter_variant (test_run.Gate.test_duplicate_results_remain_rejected_for_every_other_adapter_variant) ... ok
+2026-12-01T09:31:51.3647035Z test_foreign_app_report_is_not_silently_ignored (test_run.Gate.test_foreign_app_report_is_not_silently_ignored) ... ok
+2026-12-01T09:31:51.3762133Z test_foreign_binary_identity_fails_even_with_valid_report_hash (test_run.Gate.test_foreign_binary_identity_fails_even_with_valid_report_hash) ... ok
+2026-12-01T09:31:51.3931720Z test_frost_default_complete_output_cannot_mask_nonzero_exit (test_run.Gate.test_frost_default_complete_output_cannot_mask_nonzero_exit) ... ok
+2026-12-01T09:31:51.3948786Z test_frost_default_records_one_logical_case_and_two_isolated_executions (test_run.Gate.test_frost_default_records_one_logical_case_and_two_isolated_executions) ... ok
+2026-12-01T09:31:51.3977072Z test_frost_default_report_cannot_change_logical_or_execution_counts (test_run.Gate.test_frost_default_report_cannot_change_logical_or_execution_counts) ... ok
+2026-12-01T09:31:51.3991627Z test_frost_default_requires_both_results_and_exactly_two_one_test_summaries (test_run.Gate.test_frost_default_requires_both_results_and_exactly_two_one_test_summaries) ... ok
+2026-12-01T09:31:51.4000709Z test_frozen_inputs_require_all_sources_clean_and_full_shas (test_run.Gate.test_frozen_inputs_require_all_sources_clean_and_full_shas) ... ok
+2026-12-01T09:31:51.4637664Z test_gtk_adapter_commands_export_software_display_environment (test_run.Gate.test_gtk_adapter_commands_export_software_display_environment) ... ok
+2026-12-01T09:31:51.6271800Z test_ipc_relative_family_root_runs_all_five_scripts_from_coordinator (test_run.Gate.test_ipc_relative_family_root_runs_all_five_scripts_from_coordinator) ... ok
+2026-12-01T09:31:51.6291342Z test_metadata_dependency_feature_is_not_root_feature (test_run.Gate.test_metadata_dependency_feature_is_not_root_feature) ... ok
+2026-12-01T09:31:51.6294870Z test_missing_duplicate_or_foreign_ipc_cases_fail (test_run.Gate.test_missing_duplicate_or_foreign_ipc_cases_fail) ... ok
+2026-12-01T09:31:51.6466549Z test_missing_or_duplicate_component_report_fails (test_run.Gate.test_missing_or_duplicate_component_report_fails) ... ok
+2026-12-01T09:31:51.6775290Z test_modified_logs_and_raw_reports_fail_digest_verification (test_run.Gate.test_modified_logs_and_raw_reports_fail_digest_verification) ... ok
+2026-12-01T09:31:51.6779329Z test_named_cases_cannot_be_replaced_by_unrelated_passes (test_run.Gate.test_named_cases_cannot_be_replaced_by_unrelated_passes) ... ok
+2026-12-01T09:31:51.6825829Z test_native_provider_identity_and_snapshot_claims_are_checked (test_run.Gate.test_native_provider_identity_and_snapshot_claims_are_checked) ... ok
+2026-12-01T09:31:51.6829833Z test_paths_cannot_escape_the_evidence_directory (test_run.Gate.test_paths_cannot_escape_the_evidence_directory) ... ok
+2026-12-01T09:31:51.6944612Z test_rehashed_incomplete_process_execution_still_fails (test_run.Gate.test_rehashed_incomplete_process_execution_still_fails) ... ok
+2026-12-01T09:31:51.7334023Z test_seeded_native_restarts_cannot_substitute_for_actual_creation (test_run.Gate.test_seeded_native_restarts_cannot_substitute_for_actual_creation) ... ok
+2026-12-01T09:31:51.7688607Z test_separate_native_stderr_preserves_named_result_and_is_required_evidence (test_run.Gate.test_separate_native_stderr_preserves_named_result_and_is_required_evidence) ... ok
+2026-12-01T09:31:51.7850495Z test_separate_stderr_does_not_mask_nonzero_adapter_exit (test_run.Gate.test_separate_stderr_does_not_mask_nonzero_adapter_exit) ... ok
+2026-12-01T09:31:51.8168617Z test_source_input_and_driver_drift_fail (test_run.Gate.test_source_input_and_driver_drift_fail) ... ok
+2026-12-01T09:31:51.8452504Z test_strict_matrix_needs_unique_native_evidence_and_keeps_scope (test_run.Gate.test_strict_matrix_needs_unique_native_evidence_and_keeps_scope) ... ok
+2026-12-01T09:31:51.8459043Z test_zero_ignored_and_failed_rust_tests_do_not_pass (test_run.Gate.test_zero_ignored_and_failed_rust_tests_do_not_pass) ... ok
+2026-12-01T09:31:51.8459499Z 
+2026-12-01T09:31:51.8459670Z ----------------------------------------------------------------------
+2026-12-01T09:31:51.8460018Z Ran 34 tests in 0.671s
+2026-12-01T09:31:51.8460155Z 
+2026-12-01T09:31:51.8460288Z OK
+2026-12-01T09:31:51.9569062Z test_aether_command_sequence_is_independent_of_context_revision (test_aether_ui.AetherFixtureGuards.test_aether_command_sequence_is_independent_of_context_revision) ... ok
+2026-12-01T09:31:51.9570631Z test_busy_draft_stays_present_and_missing_dom_is_not_proof_of_absence (test_aether_ui.AetherFixtureGuards.test_busy_draft_stays_present_and_missing_dom_is_not_proof_of_absence) ... ok
+2026-12-01T09:31:51.9580526Z test_external_shell_cannot_be_labeled_as_the_private_copy (test_aether_ui.AetherFixtureGuards.test_external_shell_cannot_be_labeled_as_the_private_copy) ... ok
+2026-12-01T09:31:51.9592362Z test_private_jsh_fixture_clears_external_startup_journal_and_provider_overrides (test_aether_ui.AetherFixtureGuards.test_private_jsh_fixture_clears_external_startup_journal_and_provider_overrides) ... ok
+2026-12-01T09:31:51.9700811Z test_complete_before_persistence_fixture_passes_real_validator (test_creation.CreationEvidenceTests.test_complete_before_persistence_fixture_passes_real_validator) ... ok
+2026-12-01T09:31:51.9823301Z test_complete_commit_before_created_fixture_keeps_the_success_reply_held (test_creation.CreationEvidenceTests.test_complete_commit_before_created_fixture_keeps_the_success_reply_held) ... ok
+2026-12-01T09:31:51.9971886Z test_complete_created_fixture_accepts_the_reply_forwarding_log_race (test_creation.CreationEvidenceTests.test_complete_created_fixture_accepts_the_reply_forwarding_log_race) ... ok
+2026-12-01T09:31:52.0138706Z test_created_before_successful_save_reply_is_rejected_even_with_valid_hashes (test_creation.CreationEvidenceTests.test_created_before_successful_save_reply_is_rejected_even_with_valid_hashes) ... ok
+2026-12-01T09:31:52.0470256Z test_duplicate_original_gui_save_and_created_frames_are_rejected (test_creation.CreationEvidenceTests.test_duplicate_original_gui_save_and_created_frames_are_rejected) ... ok
+2026-12-01T09:31:52.0666141Z test_extra_raw_provider_call_and_counter_change_are_rejected (test_creation.CreationEvidenceTests.test_extra_raw_provider_call_and_counter_change_are_rejected) ... ok
+2026-12-01T09:31:52.0719799Z test_incomplete_matrix_cannot_be_reported_as_five_terminal_acceptance (test_creation.CreationEvidenceTests.test_incomplete_matrix_cannot_be_reported_as_five_terminal_acceptance) ... ok
+2026-12-01T09:31:52.0850421Z test_wrong_project_binding_and_foreign_source_identity_are_rejected (test_creation.CreationEvidenceTests.test_wrong_project_binding_and_foreign_source_identity_are_rejected) ... ok
+2026-12-01T09:31:52.0856336Z test_absent_draft_requires_registered_gui_accessibility_application (test_gtk_ui.ControlTests.test_absent_draft_requires_registered_gui_accessibility_application) ... ok
+2026-12-01T09:31:52.0857746Z test_ambiguous_foreign_hidden_disabled_and_unallocated_controls_are_rejected (test_gtk_ui.ControlTests.test_ambiguous_foreign_hidden_disabled_and_unallocated_controls_are_rejected) ... ok
+2026-12-01T09:31:52.0868469Z test_constructor_binds_reopened_window_pid_instead_of_launcher_pid (test_gtk_ui.ControlTests.test_constructor_binds_reopened_window_pid_instead_of_launcher_pid) ... ok
+2026-12-01T09:31:52.0869952Z test_review_rejects_changed_handoff_without_typing_or_clicking_save (test_gtk_ui.ControlTests.test_review_rejects_changed_handoff_without_typing_or_clicking_save) ... ok
+2026-12-01T09:31:52.0873578Z test_save_is_single_native_click_with_no_post_click_query_or_success_claim (test_gtk_ui.ControlTests.test_save_is_single_native_click_with_no_post_click_query_or_success_claim) ... ok
+2026-12-01T09:31:52.0883952Z test_fixture_config_preserves_table_values_and_clears_inherited_desktop (test_gtk_ui.PrivateSessionTests.test_fixture_config_preserves_table_values_and_clears_inherited_desktop) ... ok
+2026-12-01T09:31:52.0892556Z test_private_environment_rejects_foreign_home_bus_and_shared_runtime (test_gtk_ui.PrivateSessionTests.test_private_environment_rejects_foreign_home_bus_and_shared_runtime) ... ok
+2026-12-01T09:31:52.2008593Z test_worker_actual_subprocess_rejects_foreign_target_before_gi_or_input (test_gtk_ui.PrivateSessionTests.test_worker_actual_subprocess_rejects_foreign_target_before_gi_or_input) ... ok
+2026-12-01T09:31:52.2010164Z test_ambiguous_new_failures_and_unknown_schema_fail_closed (test_gtk_ui.SourceFactTests.test_ambiguous_new_failures_and_unknown_schema_fail_closed) ... ok
+2026-12-01T09:31:52.2011587Z test_existing_failure_must_not_be_reused_after_gui_restart (test_gtk_ui.SourceFactTests.test_existing_failure_must_not_be_reused_after_gui_restart) ... ok
+2026-12-01T09:31:52.2012672Z test_only_new_actual_app_shell_failure_is_selected (test_gtk_ui.SourceFactTests.test_only_new_actual_app_shell_failure_is_selected) ... ok
+2026-12-01T09:31:52.2018722Z test_source_index_is_read_only_and_snapshot_preserves_observed_fact (test_gtk_ui.SourceFactTests.test_source_index_is_read_only_and_snapshot_preserves_observed_fact) ... ok
+2026-12-01T09:31:52.2054717Z test_commit_trace_requires_one_real_row_and_monotonic_timing (test_relay.EvidenceAndReplayTests.test_commit_trace_requires_one_real_row_and_monotonic_timing) ... ok
+2026-12-01T09:31:52.2065126Z test_replay_preserves_captured_bytes_and_ignores_partial_event_tail (test_relay.EvidenceAndReplayTests.test_replay_preserves_captured_bytes_and_ignores_partial_event_tail) ... ok
+2026-12-01T09:31:52.2075852Z test_replay_rejects_artifact_directory_escape (test_relay.EvidenceAndReplayTests.test_replay_rejects_artifact_directory_escape) ... ok
+2026-12-01T09:31:52.2084218Z test_replay_rejects_client_created_receipts_and_multiple_frames (test_relay.EvidenceAndReplayTests.test_replay_rejects_client_created_receipts_and_multiple_frames) ... ok
+2026-12-01T09:31:52.2097761Z test_replay_rejects_modified_frame_and_duplicate_source_event (test_relay.EvidenceAndReplayTests.test_replay_rejects_modified_frame_and_duplicate_source_event) ... ok
+2026-12-01T09:31:52.2108432Z test_restore_only_exact_original_and_proxy_inodes (test_relay.EvidenceAndReplayTests.test_restore_only_exact_original_and_proxy_inodes) ... ok
+2026-12-01T09:31:52.2111425Z test_both_protocols_preserve_fragmented_and_coalesced_original_bytes (test_relay.FramingTests.test_both_protocols_preserve_fragmented_and_coalesced_original_bytes) ... ok
+2026-12-01T09:31:52.2112255Z test_duplicate_json_keys_are_not_evidence (test_relay.FramingTests.test_duplicate_json_keys_are_not_evidence) ... ok
+2026-12-01T09:31:52.2113035Z test_newline_preserves_noncanonical_json_spacing_and_crlf (test_relay.FramingTests.test_newline_preserves_noncanonical_json_spacing_and_crlf) ... ok
+2026-12-01T09:31:52.2114003Z test_oversize_zero_and_truncated_frames_are_rejected (test_relay.FramingTests.test_oversize_zero_and_truncated_frames_are_rejected) ... ok
+2026-12-01T09:31:52.2114803Z test_workspace_reader_does_not_parse_or_lose_opaque_attachment_tail (test_relay.FramingTests.test_workspace_reader_does_not_parse_or_lose_opaque_attachment_tail) ... ok
+2026-12-01T09:31:52.2115601Z test_aether_native_save_requires_saved_draft_true (test_relay.SaveBoundaryTests.test_aether_native_save_requires_saved_draft_true) ... ok
+2026-12-01T09:31:52.2321364Z test_after_success_timeout_forwards_save_once_but_withholds_reply (test_relay.SaveBoundaryTests.test_after_success_timeout_forwards_save_once_but_withholds_reply) ... ok
+2026-12-01T09:31:52.2527123Z test_before_forward_timeout_does_not_send_save_or_success (test_relay.SaveBoundaryTests.test_before_forward_timeout_does_not_send_save_or_success) ... ok
+2026-12-01T09:31:52.2534002Z test_closed_descriptor_races_are_ignored_only_after_shutdown (test_relay.SaveBoundaryTests.test_closed_descriptor_races_are_ignored_only_after_shutdown) ... ok
+2026-12-01T09:31:52.2535972Z test_error_reply_is_forwarded_and_never_held_as_success (test_relay.SaveBoundaryTests.test_error_reply_is_forwarded_and_never_held_as_success) ... ok
+2026-12-01T09:31:52.2538116Z test_explicit_release_forwards_original_reply_exactly_once (test_relay.SaveBoundaryTests.test_explicit_release_forwards_original_reply_exactly_once) ... ok
+2026-12-01T09:31:52.2542244Z test_foreign_gui_and_wrong_operation_never_forward_save (test_relay.SaveBoundaryTests.test_foreign_gui_and_wrong_operation_never_forward_save) ... ok
+2026-12-01T09:31:52.2544013Z test_gui_identity_cannot_be_the_driver_or_relay (test_relay.SaveBoundaryTests.test_gui_identity_cannot_be_the_driver_or_relay) ... ok
+2026-12-01T09:31:52.2545128Z test_plain_unbound_draft_cannot_be_an_eva_gate (test_relay.SaveBoundaryTests.test_plain_unbound_draft_cannot_be_an_eva_gate) ... ok
+2026-12-01T09:31:52.2547436Z test_success_requires_exact_binding_task_namespace_and_unstarted_state (test_relay.SaveBoundaryTests.test_success_requires_exact_binding_task_namespace_and_unstarted_state) ... ok
+2026-12-01T09:31:52.2552988Z test_actual_host_task_formats_and_frost_advanced_completion_revision (test_rust_ui.RustGuards.test_actual_host_task_formats_and_frost_advanced_completion_revision) ... ok
+2026-12-01T09:31:52.3063140Z test_clipboard_read_requires_new_exact_unicode_text_on_private_display (test_rust_ui.RustGuards.test_clipboard_read_requires_new_exact_unicode_text_on_private_display) ... ok
+2026-12-01T09:31:52.3082996Z test_configuration_rejects_foreign_home_shell_or_running_gui (test_rust_ui.RustGuards.test_configuration_rejects_foreign_home_shell_or_running_gui) ... ok
+2026-12-01T09:31:52.3104063Z test_configuration_requires_private_frozen_jsh_and_preserves_tables (test_rust_ui.RustGuards.test_configuration_requires_private_frozen_jsh_and_preserves_tables) ... ok
+2026-12-01T09:31:52.3107181Z test_duplicate_and_outside_pixel_targets_fail_closed (test_rust_ui.RustGuards.test_duplicate_and_outside_pixel_targets_fail_closed) ... ok
+2026-12-01T09:31:52.3110696Z test_ember_submit_failure_does_not_fall_back_to_a_second_command (test_rust_ui.RustGuards.test_ember_submit_failure_does_not_fall_back_to_a_second_command) ... ok
+2026-12-01T09:31:52.3113312Z test_ember_uses_existing_real_block_submit_without_duplicate_enter (test_rust_ui.RustGuards.test_ember_uses_existing_real_block_submit_without_duplicate_enter) ... ok
+2026-12-01T09:31:52.3116979Z test_frost_types_then_submits_once_through_real_terminal_key_route (test_rust_ui.RustGuards.test_frost_types_then_submits_once_through_real_terminal_key_route) ... ok
+2026-12-01T09:31:52.3120711Z test_ocr_matches_whole_words_in_one_line_and_scales_coordinates (test_rust_ui.RustGuards.test_ocr_matches_whole_words_in_one_line_and_scales_coordinates) ... ok
+2026-12-01T09:31:52.3123311Z test_save_click_is_once_and_returns_before_persistence_or_other_gui_queries (test_rust_ui.RustGuards.test_save_click_is_once_and_returns_before_persistence_or_other_gui_queries) ... ok
+2026-12-01T09:31:52.3126896Z test_stale_foreign_malformed_and_ambiguous_facts_do_not_bind (test_rust_ui.RustGuards.test_stale_foreign_malformed_and_ambiguous_facts_do_not_bind) ... ok
+2026-12-01T09:31:52.3133029Z test_unreadable_pixels_cannot_claim_draft_absence (test_rust_ui.RustGuards.test_unreadable_pixels_cannot_claim_draft_absence) ... ok
+2026-12-01T09:31:52.3134104Z 
+2026-12-01T09:31:52.3134379Z ----------------------------------------------------------------------
+2026-12-01T09:31:52.3135085Z Ran 57 tests in 0.357s
+2026-12-01T09:31:52.3135325Z 
+2026-12-01T09:31:52.3135619Z OK
+2026-12-01T09:31:52.3323084Z ##[group]Run python3 - <<'PY'
+2026-12-01T09:31:52.3323427Z [36;1mpython3 - <<'PY'[0m
+2026-12-01T09:31:52.3323876Z [36;1mimport json, os, re[0m
+2026-12-01T09:31:52.3324163Z [36;1mfrom pathlib import Path[0m
+2026-12-01T09:31:52.3324565Z [36;1mdata=json.loads(Path('tests/terminal-family/eva-draft/inputs.json').read_text())[0m
+2026-12-01T09:31:52.3324996Z [36;1mapps=('anvil','forge','ember','frost','aether')[0m
+2026-12-01T09:31:52.3325378Z [36;1massert data['schema']=='jterm-family-eva-draft/v1'[0m
+2026-12-01T09:31:52.3325702Z [36;1mrepos=data['repositories'][0m
+2026-12-01T09:31:52.3326045Z [36;1massert set(repos)==set(apps)|{'jterm_core','jcompanion'}[0m
+2026-12-01T09:31:52.3326379Z [36;1mfor name,row in repos.items():[0m
+2026-12-01T09:31:52.3326763Z [36;1m    assert re.fullmatch('[0-9a-f]{40}',row['commit']) and row['dirty'] is False, name[0m
+2026-12-01T09:31:52.3327142Z [36;1mshell=data['auxiliary']['jsh'][0m
+2026-12-01T09:31:52.3327631Z [36;1massert re.fullmatch('[0-9a-f]{40}',shell['commit']) and shell['dirty'] is False[0m
+2026-12-01T09:31:52.3328039Z [36;1mwith open(os.environ['GITHUB_OUTPUT'],'a') as out:[0m
+2026-12-01T09:31:52.3328503Z [36;1m    out.write('matrix='+json.dumps({'include':[{'app':name,'commit':repos[name]['commit']} for name in apps]})+'\n')[0m
+2026-12-01T09:31:52.3329146Z [36;1m    out.write('core='+repos['jterm_core']['commit']+'\n')[0m
+2026-12-01T09:31:52.3329543Z [36;1m    out.write('coordinator='+repos['jcompanion']['commit']+'\n')[0m
+2026-12-01T09:31:52.3329913Z [36;1m    out.write('shell='+shell['commit']+'\n')[0m
+2026-12-01T09:31:52.3330193Z [36;1mPY[0m
+2026-12-01T09:31:52.3354813Z shell: /usr/bin/bash -e {0}
+2026-12-01T09:31:52.3355134Z env:
+2026-12-01T09:31:52.3355394Z   CARGO_BUILD_JOBS: 2
+2026-12-01T09:31:52.3355639Z   CARGO_PROFILE_DEV_DEBUG: 0
+2026-12-01T09:31:52.3355883Z   CARGO_PROFILE_TEST_DEBUG: 0
+2026-12-01T09:31:52.3356162Z   CARGO_TERM_COLOR: never
+2026-12-01T09:31:52.3356469Z   CARGO_NET_GIT_FETCH_WITH_CLI: true
+2026-12-01T09:31:52.3356745Z   RUST_BACKTRACE: 1
+2026-12-01T09:31:52.3356974Z ##[endgroup]
+2026-12-01T09:31:52.3715186Z Post job cleanup.
+2026-12-01T09:31:52.4397036Z [command]/usr/bin/git version
+2026-12-01T09:31:52.4428689Z git version 2.56.1
+2026-12-01T09:31:52.4453132Z Temporarily overriding HOME='/home/runner/work/_temp/37054bba-77f4-4bee-80b6-6779a0ef3586' before making global git config changes
+2026-12-01T09:31:52.4454336Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-01T09:31:52.4457246Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/jterm_core/jterm_core
+2026-12-01T09:31:52.4483183Z Removing SSH command configuration
+2026-12-01T09:31:52.4488049Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-01T09:31:52.4513561Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-01T09:31:52.4682726Z Removing HTTP extra header
+2026-12-01T09:31:52.4683960Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-01T09:31:52.4708810Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-01T09:31:52.4882501Z Removing includeIf entries pointing to credentials config files
+2026-12-01T09:31:52.4887037Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-01T09:31:52.4910602Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-01T09:31:52.5209939Z Evaluate and set job outputs
+2026-12-01T09:31:52.5220919Z Set output 'matrix'
+2026-12-01T09:31:52.5222648Z Set output 'coordinator'
+2026-12-01T09:31:52.5223264Z Set output 'core'
+2026-12-01T09:31:52.5223958Z Set output 'shell'
+2026-12-01T09:31:52.5224690Z Cleaning up orphan processes
