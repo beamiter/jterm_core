@@ -1,0 +1,65 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-003",
+  "execution_id": "JTC-IN-003.ember.real-ibus.font-geometry.f0e6dc19",
+  "level": "L2",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "5e8ccc642516810c90622a7f793af10a5d0a3537",
+    "frontend": "ember",
+    "frontend_commit": "f0e6dc190042330e4b81b6a46c8cbd2d960f3e38",
+    "lock_sha256": "b69755e7b69c7e2eb4ed50fb5f4a60a65dd5565d43e052cacfc78e9d8fbfd7b1",
+    "harness_sha256": "72fe4b8df9ffd44fd34494b679733a7931153caf2b7786bc23a897b35dd4423d",
+    "binary_sha256": "a9e0fc4d0742d55d88fbda8f448bc58fe1348e7f14bbc7935066da4e4a409f9a"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private X11 Xvfb and Openbox with real IBus XIM",
+    "renderer": "egui WGPU software",
+    "font": "Product default fallbacks, 14 to 24 to 14 px",
+    "scale": "1",
+    "input_method": "IBus 1.5.26 with libpinyin 1.12.1"
+  },
+  "configuration": {
+    "scope": "Existing terminal PTY and composition across actual product configuration font changes. Native UI is Block, compatibility terminal_mode config is normal.",
+    "limitations": "Physical cross-output DPI, candidate popup position tolerance, pane owner transfer and attachment generations require independent evidence.",
+    "diagnostic": "Ctrl-plus during composition produced no font resize, retained as diagnostic. Verified run hot-reloaded the private product font config."
+  },
+  "inputs": {
+    "preedit": "nihao",
+    "candidate_key": "1",
+    "second_preedit": "ni",
+    "cancel_key": "Escape",
+    "font_sizes": [
+      14,
+      24,
+      14
+    ],
+    "expected_grid_sizes": [
+      [
+        91,
+        19
+      ],
+      [
+        53,
+        10
+      ],
+      [
+        91,
+        19
+      ]
+    ]
+  },
+  "command": "xvfb-run -a -s \"-screen 0 1280x900x24\" dbus-run-session -- /usr/bin/python3 /tmp/jterm-in003-ember-font-ime-v3/run.py",
+  "expected": "Font change during real preedit changes native PTY geometry and keeps preedit out of PTY input. Candidate 1 commits exact \u4f60\u597d once. Restoring font during next preedit restores geometry, cancellation emits no bytes and English keys keep working.",
+  "actual": "All 15 literal wire checks passed. SIGWINCH records verified grid 91x19 to 53x10 to 91x19. Native logs independently confirm 24px renderer and configuration reload. Screenshots retain visible preedit before/after each font transition.",
+  "artifacts": [
+    {
+      "path": "evidence/jtc-in-003-ember-real-ibus-font-geometry-2026-12-01.tar.gz",
+      "sha256": "5a05d14c35c87080df01f5a45ec99d175f4c04a608f07104cb8334e9f195e8ce"
+    }
+  ]
+}

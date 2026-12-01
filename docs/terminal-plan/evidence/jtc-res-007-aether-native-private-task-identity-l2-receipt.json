@@ -1,0 +1,49 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-007",
+  "execution_id": "JTC-RES-007.aether.X11.private-task-identity.934f8b42",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "dca1d659be4a919c91cd857cf7372fc0d2bded90",
+    "frontend": "aether",
+    "frontend_commit": "934f8b426b20c6ed4e16cb6db52b4fbd8405b7c8",
+    "lock_sha256": "c63e09e63523729e818559bf05af27846794ea826743a9b4f93cbf6b2089d543",
+    "harness_sha256": "3b88a64e226bf9bf82eea9e2dcb751bbc9b2d5cfc0ed46333d596ed3b270c3b0",
+    "binary_sha256": "4f5fe44100d0567398a529c3c4f80c0b6f396d519e658d6779c25e5a38dcc658"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private native X11 Xvfb and WebKitGTK automation",
+    "renderer": "Native WebKitGTK software",
+    "font": "Product default fallbacks",
+    "scale": "1",
+    "runtime": "Real user systemd transient native provider scope"
+  },
+  "configuration": {
+    "scope": "Exact frozen binary. Private Workspace Unix socket and isolated task repository/worktree. Local scripted Codex provider implements real private provider protocol, with fixture-only placeholder profile. Actual native approval view and Decline action.",
+    "limitations": "This path covers wrong task/incarnation/view generation and consumed-approval replay. Ordinary foreground PTY spoofing and PTY-reported jsh metadata have separate evidence."
+  },
+  "inputs": {
+    "wrong_identity_fields": [
+      "task with altered valid UUID",
+      "incarnation",
+      "generation"
+    ],
+    "approval": "Command printf fixture-only",
+    "replay": "Fresh operation ID carrying consumed approval and original sequence after genuine native Decline",
+    "positive_control": "Native close/reopen retains same pending task and explicit decline reaches provider exactly once"
+  },
+  "command": "bash /tmp/jterm-res007-native-identity-20261201/run.sh",
+  "expected": "Wrong identity cannot consume pending approval or control another task. Native close/reopen preserves exact pending approval. Valid native Decline reaches original provider once. Stale approval replay cannot restore it or cause another provider decision.",
+  "actual": "Wrong task, incarnation and generation each returned Stale native task view with pending approval retained and no provider receipt. Native Decline produced exactly one decline receipt. Replay returned Native task evidence changed; review the current snapshot and receipt count stayed one. Original repository stayed unchanged. Provider launched in isolated worktree and real systemd scope.",
+  "artifacts": [
+    {
+      "path": "evidence/aether-native-private-task-identity-2026-12-01.tar.gz",
+      "sha256": "4402cceb03617d485f5eacab0a54e3a12dab4a4d8047cf8740d6be58d04e4757"
+    }
+  ]
+}

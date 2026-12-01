@@ -2025,3 +2025,40 @@ empty. All 13 controls passed. The test tool was built from the
 upstream release with the shipped parser unchanged.
 [Native receipt](evidence/jtc-e2e-002-ember-native-tmux35-passthrough-l3-receipt.json)
 [tmux 3.5a source release](https://github.com/tmux/tmux/releases/tag/3.5a)
+
+## JTC-IN-003 Ember composition through a font change
+
+Exact Ember `f0e6dc19` retained a real IBus XIM preedit while a native
+font change resized the foreground PTY from 91×19 to 53×10. Selecting
+the candidate committed `你好` once. Restoring the original size during
+a second preedit restored the 91×19 grid. Escape cancelled that preedit
+without emitting bytes. All 15 literal wire controls passed. The run
+used font hot reload in one private X11 output. Physical output
+transitions, candidate rectangle tolerances and attachment generations
+remain open.
+[Native receipt](evidence/jtc-in-003-ember-real-ibus-font-geometry-l2-receipt.json)
+
+## JTC-RES-004 Aether Channel ACK identity and recovery
+
+Exact Aether `934f8b42` held an actual consumer ACK while its
+foreground PTY produced 35 frames and returned five literal DSR
+replies. The backend refused ACKs with wrong revision, epoch,
+generation, stream or sequence. A valid ACK displayed the newest
+frame. A malformed delivery injected at the native notification
+boundary paused writes. Snapshot recovery resumed on the original
+PTY through polling. An ACK from the retired attachment left the
+new tab writable. The remaining adapters and subscription budgets
+still require independent coverage.
+[Native receipt](evidence/jtc-res-004-aether-native-cross-epoch-ack-l2-receipt.json)
+
+## JTC-RES-007 Aether private task identity and approval replay
+
+Exact Aether `934f8b42` connected to a private Workspace task host
+and reopened the same pending approval after closing its native
+view. The host refused a validly formatted wrong task ID, wrong
+incarnation and wrong view generation. The actual native decline
+reached the isolated provider once. A fresh request replaying that
+consumed approval was refused, and the provider receipt count
+stayed one. The other native product routes still require their
+own identity and replay controls.
+[Private task receipt](evidence/jtc-res-007-aether-native-private-task-identity-l2-receipt.json)

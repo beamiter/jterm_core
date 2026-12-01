@@ -310,10 +310,11 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Wayland pane/session owner transfer in Anvil, Forge, Ember, Frost and Aether. Aether tested four output scales. Exact Aether preserved the original native local PTY and tab through a 100%→150%→100% software Wayland output move. Native caret geometry was valid and each preedit produced one exact commit.",
-      "remaining": "Complete cross-output and DPI/attachment generation coverage.",
+      "observed": "Wayland pane/session owner transfer in Anvil, Forge, Ember, Frost and Aether. Aether tested four output scales. Exact Aether preserved the original native local PTY and tab through a 100%→150%→100% software Wayland output move. Native caret geometry was valid and each preedit produced one exact commit. Exact Ember f0e6dc19 retained a real IBus composition through font sizes 14→24→14 and actual PTY grids 91×19→53×10→91×19. Fifteen literal input checks passed, including one Chinese commit and silent cancellation.",
+      "remaining": "Complete physical cross-output DPI, candidate rectangle tolerances and attachment generation coverage.",
       "receipts": [
-        "evidence/jtc-in-003-aether-wayland-cross-output-l2-receipt.json"
+        "evidence/jtc-in-003-aether-wayland-cross-output-l2-receipt.json",
+        "evidence/jtc-in-003-ember-real-ibus-font-geometry-l2-receipt.json"
       ]
     },
     {
@@ -416,11 +417,12 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "The earlier engine and actual Aether transport probes are joined by ten exact native WebKit renderer processes. 240 incremental versus full comparisons are byte-identical. Query-only reused rows without painting, invalid updates left the canvas untouched, and a later full alternate-layout snapshot recovered. Exact Aether 934f8b42 also recovered the newest painted frame after a native WebKit stall with 30 actual foreground updates and a valid DSR during the controlled delay. A separate real detach and new attachment recovered the final parked output.",
-      "remaining": "Exercise the full slow/refused ACK, cross-epoch scheduling and budget matrix in actual native sessions across all enabled adapters.",
+      "observed": "The earlier engine and actual Aether transport probes are joined by ten exact native WebKit renderer processes. 240 incremental versus full comparisons are byte-identical. Query-only reused rows without painting, invalid updates left the canvas untouched, and a later full alternate-layout snapshot recovered. Exact Aether 934f8b42 recovered the newest painted frame after a native WebKit stall. A second native run refused wrong revision, epoch, generation, stream and sequence while holding an actual Channel ACK. The foreground PTY emitted 35 frames and answered five DSR queries. Valid release recovered the newest painted frame, a malformed delivery paused writes until same-PTY polling recovery, and a retired attachment ACK left the new tab writable.",
+      "remaining": "Verify the complete in-flight, pending and subscriber budget matrix and repeat native refusal and recovery controls across the remaining enabled adapters.",
       "receipts": [
         "evidence/jtc-res-004-aether-webkit-raster-l2-receipt.json",
-        "evidence/jtc-res-004-aether-slow-webkit-native-l2-receipt.json"
+        "evidence/jtc-res-004-aether-slow-webkit-native-l2-receipt.json",
+        "evidence/jtc-res-004-aether-native-cross-epoch-ack-l2-receipt.json"
       ]
     },
     {
@@ -458,10 +460,11 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "B683 exact component tests require prior start, private identity and foreground ownership, and retire old shell boundary IDs. Exact Aether 934f8b42 received ordinary foreground PTY title, CWD, command markers and success output. Command blocks stayed unavailable and actual CWD was unchanged. A genuine jsh PTY displayed its own CWD, output and exit code as PTY-reported metadata. No card carried over from the previous shell.",
-      "remaining": "Verify private authenticated task-channel metadata, stale approvals and wrong identity on the designated native routes.",
+      "observed": "B683 exact component tests require prior start, private identity and foreground ownership, and retire old shell boundary IDs. Exact Aether 934f8b42 received ordinary foreground PTY title, CWD, command markers and success output. Command blocks stayed unavailable and actual CWD was unchanged. A genuine jsh PTY displayed its own CWD, output and exit code as PTY-reported metadata. No card carried over from the previous shell. The same frozen Aether native Workspace accepted a private task channel and restored its pending approval after close and reopen. Wrong task ID, incarnation and generation were refused. Native Decline produced one provider receipt and replay of the consumed approval was refused.",
+      "remaining": "Repeat authenticated task and replay controls on the remaining native product routes with independent task and metadata ownership.",
       "receipts": [
-        "evidence/res007-aether-native-metadata-isolation-2026-12-01.tar.gz"
+        "evidence/res007-aether-native-metadata-isolation-2026-12-01.tar.gz",
+        "evidence/jtc-res-007-aether-native-private-task-identity-l2-receipt.json"
       ]
     },
     {

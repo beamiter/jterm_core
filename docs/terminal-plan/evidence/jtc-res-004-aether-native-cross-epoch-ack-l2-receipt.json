@@ -1,0 +1,54 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-004",
+  "execution_id": "JTC-RES-004.aether.X11.cross-epoch-ack.934f8b42",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "dca1d659be4a919c91cd857cf7372fc0d2bded90",
+    "frontend": "aether",
+    "frontend_commit": "934f8b426b20c6ed4e16cb6db52b4fbd8405b7c8",
+    "lock_sha256": "c63e09e63523729e818559bf05af27846794ea826743a9b4f93cbf6b2089d543",
+    "harness_sha256": "6078381e373c320065c8fa326e2c46781102235ed7bac39acbb322813b1d2894",
+    "binary_sha256": "4f5fe44100d0567398a529c3c4f80c0b6f396d519e658d6779c25e5a38dcc658"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private native X11 Xvfb with WebKitGTK automation",
+    "renderer": "Native WebKitGTK software canvas",
+    "font": "Fixture monospace",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "Exact frozen product binary, actual local Channel, controlled withheld native consumer callback, independent foreground raw PTY and backend ACK IPC.",
+    "limitations": "Artificial consumer delays and malformed native notification wrappers use a driver hook. Backend rejects actual IPC requests. Remaining adapter resource budgets require their own evidence."
+  },
+  "inputs": {
+    "held_frame_updates": [
+      1,
+      20,
+      12
+    ],
+    "rejected_ack_fields": [
+      "revision",
+      "owner.epoch",
+      "owner.generation",
+      "streamId",
+      "sequence"
+    ],
+    "invalid_native_notification": "sequence plus one",
+    "later_owner": "real new native tab"
+  },
+  "command": "bash /tmp/jterm-aether-res004-cross-epoch-evidence-20261201/run.sh",
+  "expected": "Invalid ACK identity cannot release or advance the held native frame. Real PTY continues and valid ACK delivery catches up to newest content. Bad notification pauses writing before painting; recovery preserves PTY and a retired ACK cannot disturb a new writable tab.",
+  "actual": "All native assertions passed. Five raw PTY runs produced 35 foreground frames with five independent literal ESC[0n replies. Backend rejected wrong revision, epoch, generation, stream and sequence. Valid release showed newest frame. Bad sequence paused native writing, real snapshot recovery used polling on the same PTY, and old attachment ACK was rejected while the new native tab stayed writable.",
+  "artifacts": [
+    {
+      "path": "evidence/aether-native-cross-epoch-ack-2026-12-01.tar.gz",
+      "sha256": "75dc3a218b6c90ee7d0b8a3df292d986c80525eb453d05989717c4f2fa9c4ac0"
+    }
+  ]
+}
