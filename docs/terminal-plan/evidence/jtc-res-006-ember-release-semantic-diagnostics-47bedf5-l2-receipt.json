@@ -1,0 +1,42 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-006",
+  "execution_id": "JTC-RES-006.ember.47bedf59.optimized-release-semantic-diagnostics",
+  "level": "L2",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "frontend": "ember",
+    "frontend_commit": "47bedf595982e30bb10b8261ff44b078a84ed9f3",
+    "core_commit": "edef259c1b7fae1f1391a2a730bb04d0e73329af",
+    "lock_sha256": "f233075e4146acc7986425b11754789f1f16e085bd03e1b976adb34a413c6751",
+    "harness_sha256": "2813fc75c6d2083f6e5f339ca1aa153eed9e1d519019731ca74af142116b24a6",
+    "binary_sha256": "34896e8e4108abb047b6ea6732ff84e9cd5195c480d78849743ada6cf95b4cbd"
+  },
+  "environment": {
+    "display_backend": "Private X11 Xvfb1400x1000x24",
+    "font": "Product default family configured20px with native fallback font logs retained",
+    "scale": "1",
+    "renderer": "Default optimized wgpu Vulkan software llvmpipe"
+  },
+  "configuration": {
+    "scope": "Release-compatible diagnostic integration atop896f/edef, exact immutable optimized default source, native single/split cache controls, normalized package reproduction and actual private installer upgrade/rollback. No resource policy or residency inference."
+  },
+  "inputs": {
+    "single_images": 100,
+    "split_panes": 2,
+    "images_each_split_pane": 100,
+    "installer_sequence": "previous896f\u2192candidate47bedf\u2192previous896f"
+  },
+  "command": "Exact locked --tests typecheck, immutable terminal-family-production-build.py with existing tmpfs target, private install, physical F12 Copy single/split native controls, two installer package constructions and private sentinel-preserving lifecycle.",
+  "expected": "Existing released source/pins remain compatible; F12 reports every GUI renderer cache with known RGBA charges and separate active backing; private normalized packages reproduce and upgrade/rollback preserves config.",
+  "actual": "Final locked --tests check passed after separately committed5test mut bindings. Exact immutable optimized default build passed8m29s, ELF34896e8e4108abb047b6ea6732ff84e9cd5195c480d78849743ada6cf95b4cbd. Native single reports100entries/1638400RGBA bytes; split200/3276800; active backing1638400loaded then0after clear, caches retained. Both exit0. Existing optimized896f reproduces missing split count0. Two6-member normalized installer archives are byte-identical SHA1056a623194542cdc46e1b5e5c31f7e4cab03336212d765a618ce5e71e06550f. Actual previous\u2192candidate\u2192rollback exact hashes and customized config bytes all passed. Broader RES-006 scope remains open.",
+  "artifacts": [
+    {
+      "path": "evidence/res006-ember-release-semantic-diagnostics-47bedf5-2026-12-02.tar.gz",
+      "sha256": "848490185aba6b51c31ec7c644e346786a40caa684f594b3c7277a1dc36edb86"
+    }
+  ]
+}

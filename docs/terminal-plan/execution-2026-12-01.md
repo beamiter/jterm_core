@@ -3240,6 +3240,17 @@ uses the existing cache budget and adds no graphics residency
 measurement.
 [Exact source patch, both native diagnostics, and literal acknowledgements](evidence/jtc-res-006-ember-semantic-cache-diagnostics-729e416-l2-receipt.json)
 
+Optimized Ember `47bedf5` carries the diagnostic onto the exact
+released `896f5067` source and its existing `edef259` core pin.
+The released baseline reproduced the split omission. The candidate
+passed the locked test-target check, exact single and split native
+measurements, and private install, upgrade and rollback with an
+unchanged preferences file. Two normalized installer constructions
+using the same optimized ELF produced identical packages. The
+separate test prerequisite corrects five existing mutable test
+bindings. The exact candidate is retained as a local Ember ref.
+[Optimized release-lane source, native counters and package controls](evidence/jtc-res-006-ember-release-semantic-diagnostics-47bedf5-l2-receipt.json)
+
 ## Released Aether IME geometry and Winit native ownership
 
 Aether `73c53b36` updated the actual GTK3 cursor rectangle
