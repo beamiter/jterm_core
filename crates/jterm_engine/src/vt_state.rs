@@ -31,6 +31,7 @@ enum FrostGraphemePlacement {
     Stable,
     InRowGrowth,
     ReversibleInRow,
+    ReversibleWithWrap,
 }
 
 enum FrostWidthReplay {
@@ -76,6 +77,172 @@ pub trait NativeTerminalHost {
     fn native_effect(&mut self, effect: NativeEffect<'_>);
     fn idle_capture_active(&self) -> bool {
         false
+    }
+    /// Certify before the narrow print and at relocation that this row's
+    /// provisional write has no host-side ownership to retract.
+    fn permits_frost_edge_growth(&self, _row: crate::RawRowId) -> bool {
+        false
+    }
+    /// Opt into a synchronous late wrap on this host. The Wrap and idle
+    /// effects must run the ordinary local operations without reentry or
+    /// independent VT mutation between source restoration and the wide write.
+    fn commit_frost_edge_growth(
+        &mut self,
+        _growth: FrostEdgeGrowth<'_>,
+    ) -> Result<bool, crate::native_graphemes::AdmissionError> {
+        Ok(false)
+    }
+}
+
+/// A single-use late width change in Frost's explicit wrap profile.
+pub struct FrostEdgeGrowth<'a> {
+    input: &'a mut crate::native_graphemes::NativeGraphemeInput,
+    scope: std::num::NonZeroU64,
+    extension: &'a crate::native_graphemes::Extension,
+    track: bool,
+}
+
+impl FrostEdgeGrowth<'_> {
+    /// Preflight both rows, then run one ordinary Frost wrap and graphic
+    /// write. A host outside the atomic contract cannot rewind completed
+    /// history. A failed check after Wrap reports the interruption instead.
+    pub fn commit<H: NativeTerminalHost>(
+        self,
+        host: &mut H,
+    ) -> Result<bool, crate::native_graphemes::AdmissionError> {
+        use crate::native_graphemes::{edge_destination_available, AdmissionError};
+        use crate::screen::RowMutation;
+
+        let context = |t: &VtState| {
+            let s = &t.screen;
+            (
+                t.profile,
+                (s.grid.rows(), s.grid.cols()),
+                (s.use_alt_buffer, s.insert_mode, s.horizontal_margins()),
+                (s.scroll_region_top, s.scroll_region_bottom),
+                t.protocol.modes().contains(&7),
+                (
+                    s.current_fg,
+                    s.current_bg,
+                    s.current_flags,
+                    s.current_hyperlink,
+                    s.last_printed_char,
+                ),
+            )
+        };
+        let terminal = host.native_terminal();
+        let screen = &terminal.screen;
+        let column = screen.cursor_col;
+        let source_row = screen.cursor_row;
+        if terminal.profile != VtProfile::Native(NativeProfile::FrostLegacy)
+            || !terminal.protocol.modes().contains(&7)
+            || screen.has_partial_horizontal_margins()
+            || screen.insert_mode
+            || screen.grid.cols() < 2
+            || column + 1 != screen.grid.cols()
+        {
+            return Ok(false);
+        }
+        let Some(source_id) = screen.grid.raw_row_id(source_row) else {
+            return Ok(false);
+        };
+        let (row, scrolls) = screen.wrap_target();
+        if !scrolls && row == source_row {
+            return Ok(false);
+        }
+        if !self.input.validate_frost_edge_source(screen)? {
+            return Ok(false);
+        }
+        let source_live = if scrolls {
+            (source_row > screen.scroll_region_top).then(|| source_row - 1)
+        } else {
+            Some(source_row)
+        };
+        let target_id = screen.grid.raw_row_id(row);
+        let target_before = (!scrolls).then(|| screen.grid.checkpoint_print(row, 0, 2, false));
+        let expected = context(terminal);
+        if !host.permits_frost_edge_growth(source_id) {
+            return Ok(false);
+        }
+        let Some(head) = self.input.prepare_edge_growth(
+            self.scope,
+            &mut host.native_terminal().screen,
+            self.extension,
+            true,
+        )?
+        else {
+            return Ok(false);
+        };
+
+        let mut op = GraphicWrite::new_translated(
+            GraphicProfile::FrostLegacy,
+            head,
+            head,
+            true,
+            self.track,
+            |_| 2,
+        );
+        let Some(wrap @ GraphicStep::Wrap) = op.step(&mut host.native_terminal().screen) else {
+            unreachable!("preflighted Frost final-column wrap");
+        };
+        host.native_effect(NativeEffect::Graphic(wrap));
+
+        let destination_is_current = |terminal: &VtState| {
+            let screen = &terminal.screen;
+            context(terminal) == expected
+                && (screen.cursor_row, screen.cursor_col, screen.pending_wrap) == (row, 0, false)
+                && edge_destination_available(screen, row, 0, self.extension.text().len())
+        };
+        let terminal = host.native_terminal();
+        let screen = &terminal.screen;
+        let dest_id = screen.grid.raw_row_id(row);
+        if !destination_is_current(terminal)
+            || !dest_id.is_some_and(|id| (Some(id) != target_id) == scrolls)
+            || target_before
+                .as_ref()
+                .is_some_and(|before| !screen.grid.print_checkpoint_matches(row, before))
+            || source_live.is_some_and(|r| screen.grid.raw_row_id(r) != Some(source_id))
+        {
+            return Err(AdmissionError::InterruptedAfterWrap);
+        }
+
+        let mut step = op.step(&mut terminal.screen);
+        if matches!(step, Some(GraphicStep::ObserveIdle { .. })) {
+            let before = terminal.screen.grid.checkpoint_print(row, 0, 2, false);
+            host.native_effect(NativeEffect::Graphic(step.unwrap()));
+            let terminal = host.native_terminal();
+            if !destination_is_current(terminal)
+                || terminal.screen.grid.raw_row_id(row) != dest_id
+                || !terminal.screen.grid.print_checkpoint_matches(row, &before)
+            {
+                return Err(AdmissionError::InterruptedAfterWrap);
+            }
+            step = op.step(&mut terminal.screen);
+        }
+        let Some(GraphicStep::Written { mutation, columns }) = step else {
+            unreachable!("preflighted Frost wide write");
+        };
+        self.input.finish_edge_growth(
+            self.scope,
+            &mut host.native_terminal().screen,
+            &mutation,
+            self.extension.text(),
+        );
+        host.native_effect(NativeEffect::Graphic(GraphicStep::Written {
+            mutation,
+            columns,
+        }));
+        if let Some(row) = source_live {
+            if host.native_terminal().screen.grid.raw_row_id(row) == Some(source_id) {
+                host.native_effect(NativeEffect::Graphic(GraphicStep::Composed(RowMutation {
+                    row,
+                    row_id: source_id,
+                    changed: column..column + 1,
+                    printed: None,
+                })));
+            }
+        }
+        Ok(true)
     }
 }
 impl VtState {
@@ -526,6 +693,24 @@ impl VtState {
             FrostGraphemePlacement::ReversibleInRow,
         )
     }
+    /// Explicit reversible profile with a host-certified final-column wrap.
+    /// Without the capability, the continuation remains a placement proposal.
+    pub fn feed_frost_graphemes_reversible_with_wrap<H: NativeTerminalHost + FrostCsiHost>(
+        host: &mut H,
+        input: &[u8],
+        stream_start: Option<u64>,
+        rich: &mut crate::native_graphemes::NativeGraphemeInput,
+        scope: &mut std::num::NonZeroU64,
+    ) -> crate::native_graphemes::FeedReport {
+        Self::feed_frost_graphemes_policy(
+            host,
+            input,
+            stream_start,
+            rich,
+            scope,
+            FrostGraphemePlacement::ReversibleWithWrap,
+        )
+    }
     fn feed_frost_graphemes_policy<H: NativeTerminalHost + FrostCsiHost>(
         host: &mut H,
         input: &[u8],
@@ -899,6 +1084,37 @@ impl VtState {
             h, input, scope, ch, track, FrostGraphemePlacement::InRowGrowth,
         )
     }
+    fn capture_frost_growth<H: NativeTerminalHost>(
+        host: &mut H,
+        input: &mut crate::native_graphemes::NativeGraphemeInput,
+        scope: std::num::NonZeroU64,
+        translated: char,
+        width: usize,
+        edge: bool,
+    ) -> Option<crate::native_graphemes::Provisional> {
+        let terminal = host.native_terminal();
+        let screen = &terminal.screen;
+        let edge_row = if edge
+            && width == 1
+            && terminal.protocol.modes().contains(&7)
+            // The post-print proof retains one complete source row.
+            && screen.grid.cols() <= 4096
+            && screen.cursor_col + 1 == screen.grid.cols()
+            && !screen.has_partial_horizontal_margins()
+        {
+            screen.grid.raw_row_id(screen.cursor_row)
+        } else {
+            None
+        };
+        let allow_edge = edge_row.is_some_and(|row| host.permits_frost_edge_growth(row));
+        input.checkpoint_frost_growth(
+            scope,
+            &host.native_terminal().screen,
+            translated,
+            width,
+            allow_edge,
+        )
+    }
     fn write_frost_grapheme_policy<H: NativeTerminalHost + FrostCsiHost>(
         h: &mut H,
         input: &mut crate::native_graphemes::NativeGraphemeInput,
@@ -916,7 +1132,8 @@ impl VtState {
             VtProfile::Native(NativeProfile::FrostLegacy)
         );
         let in_row_growth = placement != FrostGraphemePlacement::Stable;
-        let reversible = placement == FrostGraphemePlacement::ReversibleInRow;
+        let edge = placement == FrostGraphemePlacement::ReversibleWithWrap;
+        let reversible = edge || placement == FrostGraphemePlacement::ReversibleInRow;
         let translated = terminal.screen.translate_graphic(ch);
         match input.admit(scope, &terminal.screen, translated) {
             Admission::Extension(extension) => {
@@ -1003,6 +1220,17 @@ impl VtState {
                             }
                         }
                     }
+                    if edge
+                        && extension.width_change() == WidthChange::Grow
+                        && h.commit_frost_edge_growth(FrostEdgeGrowth {
+                            input,
+                            scope,
+                            extension: &extension,
+                            track,
+                        })?
+                    {
+                        return Ok(WriteOutcome::Extended);
+                    }
                     return Ok(WriteOutcome::NeedsPlacement(extension));
                 }
                 let mutation = input.commit_unchanged(scope, &mut terminal.screen, &extension)?;
@@ -1019,11 +1247,6 @@ impl VtState {
         {
             return Err(AdmissionError::InvalidWrite);
         }
-        let mut provisional = if in_row_growth {
-            input.checkpoint_frost_growth(scope, &terminal.screen, translated, width)
-        } else {
-            None
-        };
         let capture_reversible = |input: &mut crate::native_graphemes::NativeGraphemeInput,
                                   terminal: &Self| {
             if reversible {
@@ -1042,11 +1265,17 @@ impl VtState {
             }
         };
         let (mut contraction, mut nowrap) = capture_reversible(input, terminal);
+        let autowrap = terminal.protocol.modes().contains(&7);
+        let mut provisional = if in_row_growth {
+            Self::capture_frost_growth(h, input, scope, translated, width, edge)
+        } else {
+            None
+        };
         let mut op = GraphicWrite::new_translated(
             GraphicProfile::FrostLegacy,
             ch,
             translated,
-            terminal.protocol.modes().contains(&7),
+            autowrap,
             track,
             |_| width,
         );
@@ -1090,12 +1319,7 @@ impl VtState {
                 // The host has committed wrap/scroll and chosen the actual
                 // destination. Snapshot it before the next idle/write step;
                 // future growth may restore this row, never the completed scroll.
-                provisional = input.checkpoint_frost_growth(
-                    scope,
-                    &h.native_terminal().screen,
-                    translated,
-                    width,
-                );
+                provisional = Self::capture_frost_growth(h, input, scope, translated, width, edge);
                 (contraction, nowrap) = capture_reversible(input, h.native_terminal());
             }
             if let Some(written) = written {
@@ -1107,6 +1331,9 @@ impl VtState {
         }
         if in_row_growth {
             input.retain_growth(provisional, &h.native_terminal().screen);
+            if edge && anchored && error.is_none() {
+                input.seal_frost_edge_source(&h.native_terminal().screen);
+            }
         }
         if reversible && anchored && error.is_none() {
             input.retain_frost_reversible(contraction, nowrap, &h.native_terminal().screen);

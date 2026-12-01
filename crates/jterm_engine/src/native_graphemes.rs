@@ -53,6 +53,9 @@ pub enum AdmissionError {
     AnnotationBudget,
     PlacementRequired,
     Exhausted,
+    /// The host changed VT state during a committed late wrap. Never restore
+    /// a source checkpoint across this boundary.
+    InterruptedAfterWrap,
 }
 
 /// A proposal is not a write. A consumer must not silently scalar-write a
@@ -167,6 +170,7 @@ pub(crate) struct Provisional {
     neighbor: Option<TerminalCell>,
     annotations_after: Option<Arc<crate::row_annotations::RowAnnotations>>,
     underline_after: Option<[crate::Color; 2]>,
+    frost_edge_after: Option<crate::grid::PrintCheckpoint>,
 }
 impl NativeGraphemeInput {
     pub(crate) fn checkpoint_frost_growth(
@@ -175,13 +179,17 @@ impl NativeGraphemeInput {
         screen: &ScreenState,
         ch: char,
         width: usize,
+        allow_edge: bool,
     ) -> Option<Provisional> {
         let column = screen.cursor_col;
         let head = screen.grid.get(screen.cursor_row, column);
-        if head.flags.wide()
-            || head.flags.wide_continuation()
-            || column + 2 > screen.write_columns_for(column).end
-        {
+        if head.flags.wide() || head.flags.wide_continuation() {
+            return None;
+        }
+        if column + 2 > screen.write_columns_for(column).end {
+            if allow_edge {
+                return self.checkpoint_growth(scope, screen, ch, width);
+            }
             return None;
         }
         // Frost admits only untouched neighbors, including after a host wrap.
@@ -237,6 +245,7 @@ impl NativeGraphemeInput {
             neighbor,
             annotations_after: None,
             underline_after: None,
+            frost_edge_after: None,
             scope,
             row: screen.cursor_row,
             column,
@@ -267,6 +276,34 @@ impl NativeGraphemeInput {
             }
         }
         self.provisional = checkpoint;
+    }
+
+    pub(crate) fn seal_frost_edge_source(&mut self, screen: &ScreenState) {
+        if let Some(checkpoint) = self.provisional.as_mut().filter(|p| p.neighbor.is_none()) {
+            checkpoint.frost_edge_after = Some(screen.grid.checkpoint_print(
+                checkpoint.row,
+                0,
+                screen.grid.cols(),
+                false,
+            ));
+        }
+    }
+
+    pub(crate) fn validate_frost_edge_source(
+        &mut self,
+        screen: &ScreenState,
+    ) -> Result<bool, AdmissionError> {
+        let Some(checkpoint) = self.provisional.as_ref() else {
+            return Ok(false);
+        };
+        let Some(after) = checkpoint.frost_edge_after.as_ref() else {
+            return Ok(false);
+        };
+        if !screen.grid.print_checkpoint_matches(checkpoint.row, after) {
+            self.invalidate();
+            return Err(AdmissionError::StaleAnchor);
+        }
+        Ok(true)
     }
     pub(crate) fn in_row_growth_columns(
         &mut self,
@@ -440,25 +477,8 @@ impl NativeGraphemeInput {
         }
         let (target, cleared) = screen.wrap_target();
         let start = screen.horizontal_margins().start;
-        if !cleared {
-            // A bounded first slice never overwrites a destination neighbour.
-            for col in start..start + 2 {
-                let cell = screen.grid.get(target, col);
-                if cell.character != ' '
-                    || cell.is_written_space()
-                    || cell.flags.wide()
-                    || cell.flags.wide_continuation()
-                    || !cell.hyperlink_id.is_none()
-                {
-                    return Ok(None);
-                }
-            }
-            if screen.grid.row_annotations(target).is_some_and(|line| {
-                line.has_columns(start..start + 2)
-                    || !line.can_store_after_displacing(start..start + 2, extension.text.len())
-            }) {
-                return Ok(None);
-            }
+        if !cleared && !edge_destination_available(screen, target, start, extension.text.len()) {
+            return Ok(None);
         }
         let head = anchor.cells[0].character;
         let checkpoint = self.provisional.take().unwrap();
@@ -1072,6 +1092,25 @@ impl NativeGraphemeInput {
             printed: Some(anchor.column..anchor.column + anchor.cells.len()),
         })
     }
+}
+
+pub(crate) fn edge_destination_available(
+    screen: &ScreenState,
+    row: usize,
+    start: usize,
+    text_bytes: usize,
+) -> bool {
+    (start..start + 2).all(|col| {
+        let cell = screen.grid.get(row, col);
+        cell.character == ' '
+            && !cell.is_written_space()
+            && !cell.flags.wide()
+            && !cell.flags.wide_continuation()
+            && cell.hyperlink_id.is_none()
+    }) && screen.grid.row_annotations(row).is_none_or(|line| {
+        !line.has_columns(start..start + 2)
+            && line.can_store_after_displacing(start..start + 2, text_bytes)
+    })
 }
 
 #[cfg(test)]
