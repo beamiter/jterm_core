@@ -1,0 +1,47 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-E2E-001",
+  "level": "L3",
+  "profile": "Ember",
+  "execution_id": "JTC-E2E-001.ember.bfeab830.late-vim-query-shell-input",
+  "catalog_status": "planned",
+  "execution_status": "failed",
+  "required_for_release": false,
+  "reason": "An actual Vim termcap response remained unread after the exit keys. Bash Readline later received response text ahead of the correctly typed pager command.",
+  "source": {
+    "frontend": "ember",
+    "frontend_commit": "bfeab830f35bd566a8e4957593bd3a3739a67102",
+    "core_commit": "5e8ccc642516810c90622a7f793af10a5d0a3537",
+    "lock_sha256": "b69755e7b69c7e2eb4ed50fb5f4a60a65dd5565d43e052cacfc78e9d8fbfd7b1",
+    "harness_sha256": "bb239b2c942412a8547216d6669ff6f34e09d559bcc147fcf62d635e4b097566",
+    "binary_sha256": "ed82c63c4a98030af64a4050d94150fa4dd7d0f4670710ca56e9515fe49f9bd2"
+  },
+  "environment": {
+    "platform": "Linux x86-64",
+    "display_backend": "private Xvfb X11 1440x1000x24",
+    "renderer": "egui WGPU Vulkan via Mesa llvmpipe",
+    "scale": "1.0",
+    "font": "JetBrainsMono Nerd Font Mono 20px with configured fallback"
+  },
+  "configuration": {
+    "shell": "isolated bare interactive Bash",
+    "editor": "Vim 9.2",
+    "instrumentation": "forwarding app-only PTY read/write observer and read-only current line in owned Bash"
+  },
+  "inputs": {
+    "keys": [
+      ":wq Return",
+      "less command Return"
+    ],
+    "termcap_query": "XTGETTCAP k2"
+  },
+  "command": "TRIAL=readwrite-owner-v2 taskset -c 16,17 /usr/bin/python3 original_order_readwrite.py",
+  "expected": "Vim saves the exact text, the returned shell receives only the pager command, and the first Return launches the pager.",
+  "actual": "Vim saved and returned to the shell. The exact k2 query was read before :wq. Its reply was written after :wq while Vim still owned the foreground process group. The identical reply payload contaminated the Bash line before its first Return and the pager did not start. The archive also contains separate fresh installed unified diagnostic trials.",
+  "artifacts": [
+    {
+      "path": "evidence/e2e001-ember-vim-shell-reply-boundary-2026-12-02.tar.gz",
+      "sha256": "d840aa050abeca38cfff6783cb9f1c68662ee2fc9ef0310ae429117d340221fa"
+    }
+  ]
+}

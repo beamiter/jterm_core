@@ -2499,3 +2499,22 @@ the earlier GTK and Aether runs close the Appendix A case.
 [Installed default](evidence/jtc-hist-004-frost-unified-68d8ae97-installed-default-l2-receipt.json)
 [Installed stable-width](evidence/jtc-hist-004-frost-unified-68d8ae97-installed-feature-l2-receipt.json)
 [Ember worker](evidence/jtc-hist-004-ember-unified-42fff687-search-worker-l0-receipt.json)
+
+## Ember Vim departure and foreground shell input
+
+The older Ember `bfeab830` bare Bash failure now has a native PTY trace.
+Vim's `k2` termcap query was already read. The terminal wrote its reply
+0.583 ms after the actual `:wq` input. Vim still owned the foreground at
+both writes. The matching reply became a prefix in Bash Readline,
+followed by the correctly typed `less` command. The pager never started.
+
+Three ordinary runs against the exact installed Ember `42fff687`
+reached the pager with only the intended command in Readline. A separate
+controlled fixture emitted an explicit query in true `VimLeavePre`
+and reproduced the failure on that installed binary. The final query
+and `DECSET 1049` reset arrived in one read when Bash was already the
+foreground group. The Co reply entered the next command and blocked
+its first launch. The retirement boundary has to account for queued
+terminal output and the exiting screen, including both observed timings.
+[Historical native failure](evidence/jtc-e2e-001-ember-vim-response-shell-input-failed-l3-receipt.json)
+[Controlled installed native failure](evidence/jtc-e2e-001-ember-unified-vim-exit-query-failed-l3-receipt.json)

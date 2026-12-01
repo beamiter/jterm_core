@@ -1,0 +1,48 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-E2E-001",
+  "level": "L3",
+  "profile": "Ember",
+  "execution_id": "JTC-E2E-001.ember.42fff687.installed-exit-query-shell-input",
+  "catalog_status": "planned",
+  "execution_status": "failed",
+  "required_for_release": true,
+  "reason": "A controlled exit query from actual Vim reached the returned shell on the exact installed unified candidate.",
+  "source": {
+    "frontend": "ember",
+    "frontend_commit": "42fff687f102025bb709796578bdc30bed44d767",
+    "core_commit": "0ba3707d0a433c3de5e2791ed045c256ae2f65f3",
+    "lock_sha256": "bfbab45b4dab7513e32a3a6ce9ec08da7f09079260360b85ca204a2516a6d66f",
+    "harness_sha256": "61e58a152f8b094b0ae94abbe58346c935e3a367ffc71a62c7aa18a6b8f82459",
+    "binary_sha256": "ea5a493cc3798804ac7342ab329eba32bd3f229f4b2e0f48511b9fb737270d84"
+  },
+  "environment": {
+    "platform": "Linux x86-64",
+    "display_backend": "private Xvfb X11 1440x1000x24",
+    "renderer": "egui WGPU Vulkan via Mesa llvmpipe",
+    "scale": "1.0",
+    "font": "JetBrainsMono Nerd Font Mono 20px with configured fallback"
+  },
+  "configuration": {
+    "shell": "isolated bare interactive Bash",
+    "editor": "Vim 9.2",
+    "instrumentation": "forwarding app-only PTY read/write observer and read-only current line in owned Bash",
+    "fixture": "VimLeavePre emits an explicit ordinary XTGETTCAP probe"
+  },
+  "inputs": {
+    "keys": [
+      ":wq Return",
+      "less command Return"
+    ],
+    "exit_termcap_query": "XTGETTCAP Co and TN"
+  },
+  "command": "TRIAL=installed-current-exit-query-v1 taskset -c 16-17 /usr/bin/python3 -B run-exit-query.py",
+  "expected": "Vim saves the exact text, the returned shell receives only the pager command, and the first Return launches the pager.",
+  "actual": "Vim saved and returned normally. The exact exit query and alternate-screen reset arrived in one PTY read. Bash already owned the foreground when the query read and the later Co reply were observed. The matching response text preceded the literal less command in Bash Readline, and the first Return did not launch the pager. Three separate ordinary bare Bash trials reached the pager with only the literal command.",
+  "artifacts": [
+    {
+      "path": "evidence/e2e001-ember-vim-shell-reply-boundary-2026-12-02.tar.gz",
+      "sha256": "d840aa050abeca38cfff6783cb9f1c68662ee2fc9ef0310ae429117d340221fa"
+    }
+  ]
+}

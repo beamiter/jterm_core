@@ -522,8 +522,8 @@
         "L3"
       ],
       "completion": "open",
-      "observed": "Five exact native X11 products pass the combined local PTY journey. Aether 934f8b42, Anvil ff962a18, Forge 5a712644, Ember f0e6dc19 and Frost eb70e1d saved mixed UTF-8 in real Vim9, searched a distant less line, selected exact fzf stdout, resized top and regained the original shell after a native split before copying retained history. GTK AT-SPI recorded text and selection. Ember and Frost verified primary pixels after Vim, less and fzf and literal cursor and mode replies after top. Released Frost 2ca05b47 repeated the full sequence. Exact Ember bfeab830 passed in an OSC133-integrated Bash fixture. Earlier bare Bash controls intermittently failed to deliver a new post-Vim command. Installed optimized Ember 4b2ccf1 on core 0ba3707d passed the complete ordinary Bash X11 journey after the fixture waited for a single rendered fzf result and native peer retirement with restored original PTY geometry. The first ungated fzf run chose the default result. A different ungated attempt issued its next command while peer teardown was still pending. The independently rerun historical bare Bash post-Vim input also succeeded, and its earlier failure remains unlocalized.",
-      "remaining": "Account for the intermittent bare Bash post-Vim input in Ember and verify the remaining desktop paths and unified release candidates.",
+      "observed": "Five exact native X11 products pass the combined local PTY journey. Aether 934f8b42, Anvil ff962a18, Forge 5a712644, Ember f0e6dc19 and Frost eb70e1d saved mixed UTF-8 in real Vim9, searched a distant less line, selected exact fzf stdout, resized top and regained the original shell after a native split before copying retained history. GTK AT-SPI recorded text and selection. Ember and Frost verified primary pixels after Vim, less and fzf and literal cursor and mode replies after top. Released Frost 2ca05b47 repeated the full sequence. Exact Ember bfeab830 passed in an OSC133-integrated Bash fixture. Earlier bare Bash controls intermittently failed to deliver a new post-Vim command. Installed optimized Ember 4b2ccf1 on core 0ba3707d passed the complete ordinary Bash X11 journey after the fixture waited for a single rendered fzf result and native peer retirement with restored original PTY geometry. The first ungated fzf run chose the default result. A different ungated attempt issued its next command while peer teardown was still pending. The independently rerun historical bare Bash post-Vim input also succeeded, and its earlier failure remains unlocalized. A real Ember bfeab830 bare Bash failure is now localized at the PTY write boundary. Vim k2 XTGETTCAP was read first. Its answer was written 0.583 ms after :wq while Vim still owned the foreground. The same answer text prefixed the pager command in Bash Readline, and the pager failed to launch. Three ordinary bare Bash runs of exact installed unified Ember 42fff687 reached the pager with only command bytes. A separate controlled true VimLeavePre query in that installed binary reproduced contamination. The exit query and alternate-screen reset were seen in one PTY read after Bash was already foreground. Its Co response prefixed the literal pager command and the first Enter did not start the pager.",
+      "remaining": "Retire replies issued for the exiting Vim before they can enter the returned shell, with a real wire regression for the controlled exit query and ordinary native behavior. Complete the remaining desktop paths and unified release candidates.",
       "receipts": [
         "evidence/jtc-e2e-001-aether-native-vim-save-native-l2-receipt.json",
         "evidence/e2e001-aether-native-vim-less-fzf-top-2026-12-01.tar.gz",
@@ -535,7 +535,9 @@
         "evidence/e2e001-frost-exact-local-tui-combination-2026-12-01.tar.gz",
         "evidence/e2e001-ember-integrated-native-local-tui-combination-2026-12-01.tar.gz",
         "evidence/jtc-e2e-001-ember-common-core-0ba3707d-installed-x11-l3-receipt.json",
-        "evidence/bare-bash-readonly-audit-2026-12-01.tar.gz"
+        "evidence/bare-bash-readonly-audit-2026-12-01.tar.gz",
+        "evidence/jtc-e2e-001-ember-vim-response-shell-input-failed-l3-receipt.json",
+        "evidence/jtc-e2e-001-ember-unified-vim-exit-query-failed-l3-receipt.json"
       ]
     },
     {
