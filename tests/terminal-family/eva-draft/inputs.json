@@ -47,17 +47,26 @@
       ]
     },
     "jcompanion": {
-      "commit": "c2d71a7e516449ca196b95e48f2b499a3c5a132a",
+      "commit": "bd9916b23d964c3178e7d67ef69a11a5d3abc1d6",
       "dirty": false,
       "manifest_sha256": "360c3c75c4a359f175ebeb8b5795d0c3561bee1df6ce2d1020ef7b04e87374f1",
       "lock_sha256": "f2cb8b75813d4838e1fb6ab78d38dcad38375e84b54b8f04f866f9f704be36af",
       "locked_core_sources": []
     },
     "jterm_core": {
-      "commit": "e4ab60c2f96aff5031703ab1d6899efe6a1db227",
+      "commit": "28c4a20872ee23209e8e759818c0cdd932f0caeb",
       "dirty": false,
       "manifest_sha256": "e167cf1333d86203f4823b6432e9647e9e68890ca54e3ee7b103709948e76066",
       "lock_sha256": "c9d760cd354c770a603242f56a16c1ced5cb6d5817096d74a1d1edb764982515",
+      "locked_core_sources": []
+    }
+  },
+  "auxiliary": {
+    "jsh": {
+      "commit": "d9e18fe636d2041fc23dabd7e3d6aa1159cad2e9",
+      "dirty": false,
+      "manifest_sha256": "89652bc16d255ea5d0ba6f7515593ab77fbd03db1eb75eeb3d541cbc87ecfe5e",
+      "lock_sha256": "ccb120ae5efe3d0fd5ef2138cdd5870182dd26c2fbcdc473fce30f51648111f8",
       "locked_core_sources": []
     }
   }

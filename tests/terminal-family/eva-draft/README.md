@@ -2,17 +2,18 @@
 
 本工具固定源码、Cargo 锁和二进制身份，复用真实 Workspace/协调器恢复测试，并分别执行五端的保存回执边界测试和实际 GUI 的 SIGKILL/重开。全部测试使用私有 profile、临时 Git 项目、模拟提供方及私有 Xvfb/Metacity；不连接当前桌面，不读取真实提供方凭据。
 
-入口是 [`run.py`](run.py)、[`native.py`](native.py) 和 [CI 工作流](../../../.github/workflows/eva-draft.yml)。精确输入见 [`inputs.json`](inputs.json)。机器可读结果和实际运行限制以本次发布的 evidence 报告为准；本说明不预先宣告运行通过。
+入口是 [`run.py`](run.py)、[`native.py`](native.py)、[`creation/run.py`](creation/run.py) 和 [CI 工作流](../../../.github/workflows/eva-draft.yml)。精确输入见 [`inputs.json`](inputs.json)。机器可读结果和实际运行限制以本次发布的 evidence 报告为准；本说明不预先宣告运行通过。
 
-## 三类证据
+## 四类证据
 
 | 层次 | 实际执行内容 | 可以得出的结论 | 不代表什么 |
 | --- | --- | --- | --- |
 | IPC / 持久化 | 真实 `jcompaniond`、`jterm-sessiond`、Unix socket、SQLite、工作树、模拟任务进程；五种宿主 namespace / 草稿命令 | 事务、来源隔离、回执前后恢复、协调器重启、operation 重放、提供方调用计数 | 不把合成宿主 peer 计作 GUI |
 | 前端适配层 | 各仓实际生产 composer / 保存 outcome reducer；分别构建默认和 `eva-handoff-recovery`；GTK 在私有虚拟显示运行真实 widget | pending、失败、迟到结果、重试、Created 的前端边界；根包实际 feature | 不把 reducer 单测计作进程崩溃 |
 | 原生重启 | 打开实际桌面二进制中的已持久化草稿，确认 PID/XID/可执行文件，pidfd 发送 SIGKILL，重开并选中同一草稿 | 真实 GUI 崩溃后可重新找到原草稿，不擅自启动提供方 | 草稿由真实 Workspace API 预置；没有在五个 GUI 的实际创建 UI 内逐点中断事务 |
+| 原生创建 | 真实失败命令 → 一次模拟 Eva 请求 → 实际批准和任务表单 → 原始 Save 帧；在转发前、成功回复交给 GUI 前、Created 后分别 SIGKILL | 实际 GUI 创建链路的三个崩溃窗口；协调器重启；Created 后同 GUI 的旧 operation 精确重放 | 不声称在 SQLite 的 COMMIT 指令中途杀进程，也不声称默认二进制或所有重启模式的组合均已验收 |
 
-严格汇总要求三类证据齐备，仍明确输出 `full_native_creation_acceptance: not_claimed`。这是证据边界，不是跳过用例的通行证。缺少、失败、零测试或被忽略的必需用例均使对应门禁失败。
+`--require-native` 要求前三类，仍输出 `full_native_creation_acceptance: not_claimed`；再加 `--require-creation` 才要求五端全部 15 项原生创建证据。缺少、失败、零测试或被忽略的必需用例均使对应门禁失败。原生创建的精确范围、可选的只重启 GUI 模式及传输代理的身份限制见 [creation 说明](creation/README.md)。
 
 默认构建没有启用 `eva-handoff-recovery`。默认变体证明普通草稿行为及编译兼容；恢复能力的声明只归属于显式 feature 构建。不要把两份产物混用。
 
@@ -61,11 +62,11 @@ cargo test --locked --test agent_workspace_host \
 
 ### 1. 准备精确源码
 
-`FAMILY` 是七个干净仓库的父目录：Anvil、Forge、Ember、Frost、Aether、jcompanion 和 jterm_core。从 `inputs.json` 读取每仓完整 commit，检出对应源码；不要用移动中的 master 替换冻结输入后沿用旧结果。
+`FAMILY` 是七个干净仓库的父目录：Anvil、Forge、Ember、Frost、Aether、jcompanion 和 jterm_core。从 `inputs.json` 读取每仓完整 commit，检出对应源码；辅助 `jsh` 的身份来自同一文件的 `auxiliary.jsh`，其目录记为 `JSH_SOURCE`，用于真实终端命令事实，构建时关闭 AI 功能。不要用移动中的 master 替换冻结输入后沿用旧结果。
 
 ```sh
 python3 tests/terminal-family/eva-draft/run.py freeze \
-  --family-root "$FAMILY" --output /tmp/eva-inputs.json
+  --family-root "$FAMILY" --shell-source "$JSH_SOURCE" --output /tmp/eva-inputs.json
 ```
 
 新输入对应新验收。`--allow-dirty` 只便于诊断性快照，严格汇总拒绝 dirty 源码。
@@ -77,6 +78,8 @@ python3 tests/terminal-family/eva-draft/run.py freeze \
 ```sh
 cargo build --locked --manifest-path "$FAMILY/jcompanion/Cargo.toml" --bin jcompaniond
 cargo build --locked --manifest-path "$FAMILY/jterm_core/Cargo.toml" --bin jterm-sessiond
+cargo build --locked --manifest-path "$JSH_SOURCE/Cargo.toml" --bin jsh \
+  --no-default-features --message-format=json > /tmp/jsh-build.jsonl
 
 python3 tests/terminal-family/eva-draft/run.py ipc \
   --family-root "$FAMILY" --inputs /tmp/eva-inputs.json \
@@ -87,6 +90,18 @@ python3 tests/terminal-family/eva-draft/run.py ipc \
 python3 tests/terminal-family/eva-draft/run.py adapter \
   --app anvil --repo "$FAMILY/anvil" --inputs /tmp/eva-inputs.json \
   --output /tmp/eva-evidence/anvil/adapter
+```
+
+在构建辅助 shell 的同一机器上，记录真实源码、Cargo 日志和二进制的对应关系；把输出的 `/tmp/jsh-build.identity.json` 与原 JSONL 一起保存。跨 CI 作业下载二进制时校验该收据，不能仅凭文件名认定它来自本次构建。
+
+```sh
+python3 - "$JSH_SOURCE" <<'PY'
+from pathlib import Path
+import runpy, sys
+native = runpy.run_path('tests/terminal-family/eva-draft/native.py')
+native['write_shell_build_identity'](Path('/tmp/jsh-build.jsonl'),
+    Path(sys.argv[1]) / 'target/debug/jsh', Path(sys.argv[1]))
+PY
 ```
 
 对五端分别执行 `adapter`。它会运行两份 feature 图和具名测试，并拒绝 Cargo 找不到测试却返回成功的情况。stdout / stderr 分别留存并校验哈希；Frost 的精确默认隔离测试记录 1 项逻辑测试、2 次父子执行，严格核对两个成功摘要和嵌套顺序，其余重复具名结果仍拒绝。Anvil/Forge 复用现有 VTE oracle 的独立测试构建入口；生产 Cargo 锁不引入 VTE。
@@ -110,17 +125,31 @@ python3 tests/terminal-family/eva-draft/native.py \
   --coordinator-source "$FAMILY/jcompanion" \
   --workspace-source "$FAMILY/jterm_core" \
   --inputs /tmp/eva-inputs.json --build-receipt /tmp/ember-build.jsonl \
+  --shell "$JSH_SOURCE/target/debug/jsh" --shell-source "$JSH_SOURCE" \
+  --shell-build-receipt /tmp/jsh-build.jsonl \
   --restart-coordinator --output /tmp/eva-evidence/ember/native
 ```
 
 Aether 增加 `--aether-source "$FAMILY/aether"`；其桌面和 helper 分别构建自 `src-tauri/Cargo.toml`、`bridge/Cargo.toml`。默认 helper 路径可由 `--bridge` 显式指定。所有原生输出目录必须不存在，避免把上次的画面/日志误当本次证据。
 
-### 4. 严格汇总
+### 4. 实际 GUI 创建崩溃
+
+使用同一组冻结源码、二进制和构建收据，将上面 `native.py` 命令换成 `creation/run.py`，将 `--restart-coordinator` 换成 `--restart-mode both`，并指定一个新的输出目录。对五端各执行一次，默认每端运行三个独立 profile：
+
+- `before_forward`：真实 GUI 已创建工作树并发出 Save；Save 仍未送到 Workspace，杀掉 GUI 后必须仍是零任务。
+- `after_success_reply`：真实 Workspace 已 COMMIT，独立查询能读回绑定；成功回复尚未交给 GUI，没有 GUI Created，恢复后只能找回原任务。
+- `after_created`：实际 GUI 已发送 Created 且协调器账本保存原 UUID；重放原 AgentHandoff 字节不得再保存、再发 Created 或调用提供方，随后杀掉并重开。
+
+每个场景先通过真实终端执行本地 `exit 7` 的小程序，读取协调器实际命令事实，再使用现有 fixture transport 产生一次模拟 Eva 决策。它不向协调器写入合成命令事实或 operation，不向 SQLite 写任务。重启前后请求计数须保持 `1 → 1`，任务提供方启动须保持 `0`。模拟提供方的预算允许额外调用发生并被计数，避免靠预算上限掩盖错误重试。
+
+`--restart-mode gui` 可单独诊断只重启 GUI；默认 `both` 会同时 SIGKILL 并重启协调器。`--case` 可选诊断子集，严格创建门禁仍要求五端三个窗口和 `both` 模式。工具不会把该子集、默认适配测试、IPC 或预置草稿重启替代为完整创建记录。
+
+### 5. 严格汇总
 
 ```sh
 python3 tests/terminal-family/eva-draft/run.py summarize \
   --reports /tmp/eva-evidence --inputs /tmp/eva-inputs.json \
-  --require-native --output /tmp/eva-matrix.json
+  --require-native --require-creation --output /tmp/eva-matrix.json
 ```
 
 退出码非零代表必需证据缺失、漂移或失败。去掉 `--require-native` 只检查组件门禁，结果中仍列出原生未测项，不能据此宣布完整原生验收通过。
@@ -137,6 +166,7 @@ python3 tests/terminal-family/eva-draft/run.py summarize \
 
 ```sh
 python3 -m unittest discover -s tests/terminal-family/eva-draft -p 'test_*.py' -v
+python3 -m unittest discover -s tests/terminal-family/eva-draft/creation -p 'test_*.py' -v
 ```
 
 这些测试的临时合成报告只测试验收门禁，绝不进入产品 evidence。

@@ -1,0 +1,269 @@
+{
+  "schema": 1,
+  "scope": "Run the coordinator and real session host together with local provider fixtures.",
+  "passed": true,
+  "tests": 8,
+  "app": "anvil",
+  "acceptance_layer": "shared_workspace_coordinator_contract",
+  "draft_command": "SaveEvaDraft",
+  "test_cases": [
+    "test_created_draft_recovers_after_host_loss_and_coordinator_restart",
+    "test_draft_queries_reject_other_project_origin_revision_and_operation",
+    "test_draft_recovers_when_gui_and_daemon_exit_before_created_receipt",
+    "test_duplicate_operation_rolls_back_registration_and_replays_read_only",
+    "test_exact_workspace_evidence_survives_gui_loss_until_workspace_crashes",
+    "test_real_validation_settles_the_same_handoff_after_review",
+    "test_worktree_without_persisted_draft_stays_unknown_after_crash",
+    "test_wrong_origin_revision_keeps_the_task_unknown"
+  ],
+  "failures": [],
+  "observations": [
+    {
+      "test": "test_created_draft_recovers_after_host_loss_and_coordinator_restart",
+      "app": "anvil",
+      "namespace": "anvil:/tmp/eva-ipc-contract-xpllq2bj/config/anvil/config.toml",
+      "draft_command": "SaveEvaDraft",
+      "provider_requests_before_recovery": 1,
+      "provider_requests_after_recovery": 1,
+      "task_provider_starts": 0,
+      "expected_task_provider_starts": 0,
+      "checkpoints": [
+        {
+          "operation_state": "running",
+          "reports": 1,
+          "receipt": null,
+          "task_id": "8ad23f14-ea8a-4e01-9083-b5467b4051a6",
+          "incarnation": "202486e2-7169-449a-97bc-eff873b17767",
+          "sequence": 1,
+          "task_state": "created"
+        },
+        {
+          "operation_state": "running",
+          "reports": 1,
+          "receipt": null,
+          "task_id": "8ad23f14-ea8a-4e01-9083-b5467b4051a6",
+          "incarnation": "202486e2-7169-449a-97bc-eff873b17767",
+          "sequence": 1,
+          "task_state": "created"
+        },
+        {
+          "operation_state": "running",
+          "reports": 1,
+          "receipt": null,
+          "task_id": "8ad23f14-ea8a-4e01-9083-b5467b4051a6",
+          "incarnation": "202486e2-7169-449a-97bc-eff873b17767",
+          "sequence": 1,
+          "task_state": "created"
+        },
+        {
+          "operation_state": "running",
+          "reports": 1,
+          "receipt": null,
+          "task_id": "8ad23f14-ea8a-4e01-9083-b5467b4051a6",
+          "incarnation": "202486e2-7169-449a-97bc-eff873b17767",
+          "sequence": 1,
+          "task_state": "created"
+        },
+        {
+          "operation_state": "running",
+          "reports": 1,
+          "receipt": null,
+          "task_id": "8ad23f14-ea8a-4e01-9083-b5467b4051a6",
+          "incarnation": "202486e2-7169-449a-97bc-eff873b17767",
+          "sequence": 1,
+          "task_state": "created"
+        },
+        {
+          "operation_state": "running",
+          "reports": 1,
+          "receipt": null,
+          "task_id": "8ad23f14-ea8a-4e01-9083-b5467b4051a6",
+          "incarnation": "202486e2-7169-449a-97bc-eff873b17767",
+          "sequence": 1,
+          "task_state": "created"
+        },
+        {
+          "operation_state": "running",
+          "reports": 1,
+          "receipt": null,
+          "task_id": "8ad23f14-ea8a-4e01-9083-b5467b4051a6",
+          "incarnation": "202486e2-7169-449a-97bc-eff873b17767",
+          "sequence": 1,
+          "task_state": "created"
+        },
+        {
+          "operation_state": "running",
+          "reports": 1,
+          "receipt": null,
+          "task_id": "8ad23f14-ea8a-4e01-9083-b5467b4051a6",
+          "incarnation": "202486e2-7169-449a-97bc-eff873b17767",
+          "sequence": 1,
+          "task_state": "created"
+        },
+        {
+          "operation_state": "running",
+          "reports": 1,
+          "receipt": null,
+          "task_id": "8ad23f14-ea8a-4e01-9083-b5467b4051a6",
+          "incarnation": "202486e2-7169-449a-97bc-eff873b17767",
+          "sequence": 1,
+          "task_state": "created"
+        },
+        {
+          "operation_state": "running",
+          "reports": 1,
+          "receipt": null,
+          "task_id": "8ad23f14-ea8a-4e01-9083-b5467b4051a6",
+          "incarnation": "202486e2-7169-449a-97bc-eff873b17767",
+          "sequence": 1,
+          "task_state": "created"
+        },
+        {
+          "operation_state": "running",
+          "reports": 1,
+          "receipt": null,
+          "task_id": "8ad23f14-ea8a-4e01-9083-b5467b4051a6",
+          "incarnation": "202486e2-7169-449a-97bc-eff873b17767",
+          "sequence": 1,
+          "task_state": "created"
+        },
+        {
+          "operation_state": "running",
+          "reports": 1,
+          "receipt": null,
+          "task_id": "8ad23f14-ea8a-4e01-9083-b5467b4051a6",
+          "incarnation": "202486e2-7169-449a-97bc-eff873b17767",
+          "sequence": 1,
+          "task_state": "created"
+        },
+        {
+          "operation_state": "running",
+          "reports": 1,
+          "receipt": null,
+          "task_id": "8ad23f14-ea8a-4e01-9083-b5467b4051a6",
+          "incarnation": "202486e2-7169-449a-97bc-eff873b17767",
+          "sequence": 1,
+          "task_state": "created"
+        },
+        {
+          "operation_state": "running",
+          "reports": 3,
+          "receipt": null,
+          "task_id": "8ad23f14-ea8a-4e01-9083-b5467b4051a6",
+          "incarnation": "202486e2-7169-449a-97bc-eff873b17767",
+          "sequence": 1,
+          "task_state": "created"
+        },
+        {
+          "operation_state": "running",
+          "reports": 4,
+          "receipt": null,
+          "task_id": "8ad23f14-ea8a-4e01-9083-b5467b4051a6",
+          "incarnation": "202486e2-7169-449a-97bc-eff873b17767",
+          "sequence": 1,
+          "task_state": "created"
+        },
+        {
+          "operation_state": "running",
+          "reports": 6,
+          "receipt": null,
+          "task_id": "8ad23f14-ea8a-4e01-9083-b5467b4051a6",
+          "incarnation": "e0dc361c-0967-448f-bc8c-1dfacc2628eb",
+          "sequence": 2,
+          "task_state": "created"
+        }
+      ]
+    },
+    {
+      "test": "test_draft_queries_reject_other_project_origin_revision_and_operation",
+      "app": "anvil",
+      "namespace": "anvil:/tmp/eva-ipc-contract-z9f77fm6/config/anvil/config.toml",
+      "draft_command": "SaveEvaDraft",
+      "provider_requests_before_recovery": 1,
+      "provider_requests_after_recovery": 1,
+      "task_provider_starts": 0,
+      "expected_task_provider_starts": 0,
+      "checkpoints": []
+    },
+    {
+      "test": "test_draft_recovers_when_gui_and_daemon_exit_before_created_receipt",
+      "app": "anvil",
+      "namespace": "anvil:/tmp/eva-ipc-contract-k3xdq1ai/config/anvil/config.toml",
+      "draft_command": "SaveEvaDraft",
+      "provider_requests_before_recovery": 1,
+      "provider_requests_after_recovery": 1,
+      "task_provider_starts": 0,
+      "expected_task_provider_starts": 0,
+      "checkpoints": []
+    },
+    {
+      "test": "test_duplicate_operation_rolls_back_registration_and_replays_read_only",
+      "app": "anvil",
+      "namespace": "anvil:/tmp/eva-ipc-contract-wj4qd7mr/config/anvil/config.toml",
+      "draft_command": "SaveEvaDraft",
+      "provider_requests_before_recovery": 1,
+      "provider_requests_after_recovery": 1,
+      "task_provider_starts": 0,
+      "expected_task_provider_starts": 0,
+      "checkpoints": [
+        {
+          "operation_state": "running",
+          "reports": 2,
+          "receipt": null,
+          "task_id": "d27c8f51-8d48-423a-a491-deb402da8e90",
+          "incarnation": "c71f3e92-bea6-4703-97f4-b6de1915336d",
+          "sequence": 2,
+          "task_state": "created"
+        }
+      ]
+    },
+    {
+      "test": "test_exact_workspace_evidence_survives_gui_loss_until_workspace_crashes",
+      "app": "anvil",
+      "namespace": "anvil:/tmp/eva-ipc-contract-05l6x3j9/config/anvil/config.toml",
+      "draft_command": "SaveEvaDraft",
+      "provider_requests_before_recovery": 1,
+      "provider_requests_after_recovery": 1,
+      "task_provider_starts": 1,
+      "expected_task_provider_starts": 1,
+      "checkpoints": []
+    },
+    {
+      "test": "test_real_validation_settles_the_same_handoff_after_review",
+      "app": "anvil",
+      "namespace": "anvil:/tmp/eva-ipc-contract-3inwaoz_/config/anvil/config.toml",
+      "draft_command": "SaveEvaDraft",
+      "provider_requests_before_recovery": 1,
+      "provider_requests_after_recovery": 1,
+      "task_provider_starts": 1,
+      "expected_task_provider_starts": 1,
+      "checkpoints": []
+    },
+    {
+      "test": "test_worktree_without_persisted_draft_stays_unknown_after_crash",
+      "app": "anvil",
+      "namespace": "anvil:/tmp/eva-ipc-contract-nn09f_ao/config/anvil/config.toml",
+      "draft_command": "SaveEvaDraft",
+      "provider_requests_before_recovery": 1,
+      "provider_requests_after_recovery": 1,
+      "task_provider_starts": 0,
+      "expected_task_provider_starts": 0,
+      "checkpoints": []
+    },
+    {
+      "test": "test_wrong_origin_revision_keeps_the_task_unknown",
+      "app": "anvil",
+      "namespace": "anvil:/tmp/eva-ipc-contract-4t22s2px/config/anvil/config.toml",
+      "draft_command": "SaveEvaDraft",
+      "provider_requests_before_recovery": 1,
+      "provider_requests_after_recovery": 1,
+      "task_provider_starts": 1,
+      "expected_task_provider_starts": 1,
+      "checkpoints": []
+    }
+  ],
+  "gui_processes": false,
+  "real_provider_requests": false,
+  "daemon_sha256": "2fef7976cb29a3387feab052a0040d422930f0c3d53f25afc36e816c347f48b2",
+  "workspace_sha256": "b30de1f29f5737c61431cfe444355a49dcce11cd71897fdec449956f86125ae0"
+}

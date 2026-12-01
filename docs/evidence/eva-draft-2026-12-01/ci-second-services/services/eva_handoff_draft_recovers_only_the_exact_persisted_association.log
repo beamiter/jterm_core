@@ -1,0 +1,23 @@
+warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+  --> crates/jterm_runtime/src/session_actor/timing.rs:13:21
+   |
+13 |     let _ = counter.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |before| {
+   |                     ^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+   |
+13 -     let _ = counter.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |before| {
+13 +     let _ = counter.try_update(Ordering::Relaxed, Ordering::Relaxed, |before| {
+   |
+
+warning: `jterm_runtime` (lib) generated 1 warning (run `cargo fix --lib -p jterm_runtime` to apply 1 suggestion)
+   Compiling jterm_core v0.2.0 (/home/runner/work/jterm_core/jterm_core/family/jterm_core)
+    Finished `test` profile [unoptimized] target(s) in 0.79s
+     Running tests/agent_workspace_host.rs (family/jterm_core/target/debug/build/jterm_core/89cb5ae656f0bcf1/out/agent_workspace_host-89cb5ae656f0bcf1)
+
+running 1 test
+test eva_handoff_draft_recovers_only_the_exact_persisted_association ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 37 filtered out; finished in 0.69s
+

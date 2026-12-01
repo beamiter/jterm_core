@@ -54,6 +54,54 @@ def build_receipt(path, binary, app, output):
             "features": artifact["features"], "executable_sha256": digest(binary)}
 
 
+def shell_build_artifact(path, executable):
+    records = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    artifacts = [row for row in records if row.get("reason") == "compiler-artifact"
+                 and row.get("target", {}).get("name") == "jsh"
+                 and row.get("executable") == executable
+                 and "bin" in row.get("target", {}).get("kind", [])
+                 and row.get("profile", {}).get("test") is False]
+    require(len(artifacts) == 1, "Cargo receipt must identify exactly one real jsh executable")
+    artifact = artifacts[0]
+    require(artifact.get("features") == [], "The fixture shell must be built with --no-default-features")
+    require([row.get("success") for row in records if row.get("reason") == "build-finished"] == [True],
+            "Cargo did not record a successful jsh build")
+    return artifact
+
+
+def write_shell_build_identity(path, binary, source):
+    """Run beside Cargo on the build runner, before uploading immutable bytes."""
+    binary = binary.resolve(strict=True)
+    artifact = shell_build_artifact(path, str(binary))
+    identity = runpy.run_path(str(Path(__file__).with_name("run.py")))["identity"](source, "jsh")
+    require(identity["dirty"] is False, "The shell build source is dirty")
+    receipt = {"schema": "eva-auxiliary-build/v1", "source": identity,
+               "cargo_sha256": digest(path), "executable": artifact["executable"],
+               "executable_sha256": digest(binary)}
+    destination = path.with_suffix(".identity.json")
+    destination.write_text(json.dumps(receipt, indent=2) + "\n")
+    return receipt
+
+
+def shell_build_receipt(path, binary, output):
+    """Bind downloaded shell bytes to the build runner's source and Cargo log."""
+    identity_path = path.with_suffix(".identity.json")
+    identity = json.loads(identity_path.read_text())
+    require(identity.get("schema") == "eva-auxiliary-build/v1"
+            and identity.get("cargo_sha256") == digest(path)
+            and identity.get("executable_sha256") == digest(binary),
+            "Downloaded jsh differs from its original build identity")
+    artifact = shell_build_artifact(path, identity.get("executable"))
+    destination = output / "shell-build.jsonl"
+    shutil.copyfile(path, destination)
+    stored_identity = output / "shell-build-identity.json"
+    shutil.copyfile(identity_path, stored_identity)
+    return {"path": destination.name, "sha256": digest(destination),
+            "package_id": artifact["package_id"], "target": "jsh", "features": [],
+            "executable_sha256": digest(binary), "source": identity["source"],
+            "identity_artifact": {"path": stored_identity.name, "sha256": digest(stored_identity)}}
+
+
 def require(condition, message):
     if not condition:
         raise RuntimeError(message)
@@ -152,9 +200,10 @@ def configure_providers(session, arrange_provider):
     for name in ("claude", "codex", "kimi"):
         write_provider_canary(session.root / "bin" / name, profile / "launches")
     for key in list(session.env):
-        if (key.startswith(("OPENAI_", "ANTHROPIC_", "KIMI_", "MOONSHOT_"))
+        if (key.startswith(("OPENAI_", "ANTHROPIC_", "KIMI_", "MOONSHOT_", "JSH_"))
                 or key.endswith(("_API_KEY", "_ACCESS_TOKEN", "_AUTH_TOKEN"))
-                or key in {"CLAUDE_CODE_OAUTH_TOKEN", "AT_SPI_BUS_ADDRESS"}):
+                or key in {"CLAUDE_CODE_OAUTH_TOKEN", "AT_SPI_BUS_ADDRESS", "DISPLAY", "XAUTHORITY",
+                           "DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS", "WAYLAND_DISPLAY"}):
             session.env.pop(key)
     codex = session.root / "codex-fixture"
     codex.mkdir(mode=0o700)
@@ -256,16 +305,26 @@ def run(args):
         require(not report["source"]["dirty"] and not any(row["dirty"] for row in report["sources"].values()),
                 "Commit tracked source changes before native acceptance")
         if args.inputs:
-            frozen = json.loads(args.inputs.read_text())["repositories"]
+            frozen_document = json.loads(args.inputs.read_text())
+            frozen = frozen_document["repositories"]
             for name, row in {args.app: report["source"], **report["sources"]}.items():
                 require(row == frozen[name], f"{name} source differs from frozen inputs")
+            if frozen_document.get("auxiliary", {}).get("jsh"):
+                require(all((args.shell, args.shell_source, args.shell_build_receipt)),
+                        "Frozen jsh requires its source, binary and actual build receipt")
+                report["auxiliary_sources"] = {"jsh": identity(args.shell_source, "jsh")}
+                require(report["auxiliary_sources"] == frozen_document["auxiliary"],
+                        "The integrated shell differs from frozen auxiliary inputs")
+                report["shell_build_receipt"] = shell_build_receipt(args.shell_build_receipt, args.shell, output)
+                require(report["shell_build_receipt"]["source"] == frozen_document["auxiliary"]["jsh"],
+                        "jsh build identity differs from frozen auxiliary source")
         event("inputs", argv=sys.argv, source=report["source"], sources=report["sources"])
         report["build_receipt"] = build_receipt(args.build_receipt, args.binary, args.app, output)
         prior_archive = os.environ.get("EVA_NATIVE_ARCHIVE_DIR")
         os.environ["EVA_NATIVE_ARCHIVE_DIR"] = temporary.name
         try:
             session = NativeSession(SimpleNamespace(
-                host=[(args.app, args.binary)], daemon=args.daemon, wm=None, shell=None,
+                host=[(args.app, args.binary)], daemon=args.daemon, wm=None, shell=args.shell,
                 renderer="cairo", compositor="xrender", screen="1600x1050",
                 frame_sync=False, task_canvas=False, performance_run=True,
                 aether_fixtures=(args.aether_source / "scripts/test-two-local-webkit.py"
@@ -277,6 +336,9 @@ def run(args):
             else:
                 os.environ["EVA_NATIVE_ARCHIVE_DIR"] = prior_archive
         profile, coordinator = configure_providers(session, arrange_provider)
+        if args.app == "frost":
+            # Match Frost's existing private native smoke configuration.
+            session.env.update(LIBGL_ALWAYS_SOFTWARE="1", WGPU_BACKEND="vulkan")
         provider_config = output / "provider-config.json"
         shutil.copyfile(coordinator / "provider.json", provider_config)
         report["provider_configuration"] = {
@@ -309,6 +371,8 @@ def run(args):
         require(report["binary_sha256"][args.app] == digest(args.binary), "GUI binary copy changed")
         require(report["binary_sha256"]["jterm-sessiond"] == digest(args.workspace), "Workspace binary copy changed")
         require(report["binary_sha256"]["jcompaniond"] == digest(args.daemon), "Coordinator binary copy changed")
+        if args.shell is not None:
+            require(report["binary_sha256"]["jsh"] == digest(args.shell), "Integrated shell binary copy changed")
         session.start_display()
         workspace = session.root / "workspace-state"
         workspace_process = session.launch("workspace", [str(server), "--jterm-session-host"])
@@ -423,6 +487,10 @@ def run(args):
                                        "jterm_core": identity(args.workspace_source, "jterm_core")}
             require(report["source_after"] == report.get("source") and report["sources_after"] == report.get("sources"),
                     "Source identity changed during native acceptance")
+            if "auxiliary_sources" in report:
+                report["auxiliary_sources_after"] = {"jsh": identity(args.shell_source, "jsh")}
+                require(report["auxiliary_sources_after"] == report["auxiliary_sources"],
+                        "Integrated shell source changed during native acceptance")
         except Exception as error:
             report["passed"] = False
             report["source_error"] = str(error)
@@ -446,13 +514,17 @@ def main():
     parser.add_argument("--workspace-source", type=Path)
     parser.add_argument("--bridge", type=Path)
     parser.add_argument("--inputs", type=Path)
+    for field in ("shell", "shell-source", "shell-build-receipt"):
+        parser.add_argument("--" + field, type=Path)
     parser.add_argument("--ocr", type=Path, default=Path(shutil.which("tesseract")) if shutil.which("tesseract") else None)
     parser.add_argument("--restart-coordinator", action="store_true")
     args = parser.parse_args()
-    for field in ("binary", "workspace", "daemon", "coordinator_source", "repo", "aether_source", "inputs", "workspace_source", "bridge", "build_receipt"):
+    for field in ("binary", "workspace", "daemon", "coordinator_source", "repo", "aether_source", "inputs", "workspace_source", "bridge", "build_receipt", "shell", "shell_source", "shell_build_receipt"):
         value = getattr(args, field)
         if value is not None:
             setattr(args, field, value.resolve(strict=True))
+    if any((args.shell, args.shell_source, args.shell_build_receipt)) and not all((args.shell, args.shell_source, args.shell_build_receipt)):
+        parser.error("--shell, --shell-source and --shell-build-receipt are required together")
     if args.app == "aether" and args.aether_source is None:
         parser.error("Aether requires --aether-source for its real WebKit driver")
     if args.workspace_source is None:

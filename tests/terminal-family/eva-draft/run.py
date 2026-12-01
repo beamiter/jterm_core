@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import subprocess
 import sys
 import time
@@ -103,6 +104,10 @@ def load_inputs(path):
     require(isinstance(repos, dict) and set(repos) == set(REPOSITORIES),
             "frozen inputs must identify all seven repositories")
     for name, value in repos.items():
+        validate_identity(value, name)
+    auxiliary = inputs.get("auxiliary", {})
+    require(isinstance(auxiliary, dict) and set(auxiliary) <= {"jsh"}, "unknown auxiliary source")
+    for name, value in auxiliary.items():
         validate_identity(value, name)
     return inputs
 
@@ -249,9 +254,14 @@ def check_ipc(record, app):
 def freeze(args):
     repos = {name: identity(args.family_root / name, name)
              for name in REPOSITORIES}
-    if any(row["dirty"] for row in repos.values()) and not args.allow_dirty:
+    auxiliary = ({"jsh": identity(args.shell_source, "jsh")}
+                 if getattr(args, "shell_source", None) is not None else {})
+    if any(row["dirty"] for row in (*repos.values(), *auxiliary.values())) and not args.allow_dirty:
         raise ValueError("Commit source changes before freezing acceptance inputs")
-    write(args.output, {"schema": SCHEMA, "repositories": repos})
+    frozen = {"schema": SCHEMA, "repositories": repos}
+    if auxiliary:
+        frozen["auxiliary"] = auxiliary
+    write(args.output, frozen)
     return 0
 
 
@@ -511,6 +521,30 @@ def validate_native_report(path, record, app, inputs, inputs_path):
     binaries = record.get("binary_sha256", {})
     require(all(isinstance(binaries.get(name), str) and HASH.fullmatch(binaries[name])
                 for name in (app, "jcompaniond", "jterm-sessiond")), "native binary identity missing")
+    auxiliary = inputs.get("auxiliary", {})
+    if auxiliary:
+        require(record.get("auxiliary_sources") == auxiliary
+                and record.get("auxiliary_sources_after") == auxiliary,
+                "native auxiliary sources differ from frozen inputs")
+        shell = record.get("shell_build_receipt", {})
+        shell_identity = read_json(artifact(path, shell.get("identity_artifact")))
+        shell_messages = [json.loads(line) for line in artifact(path, shell).read_text().splitlines() if line.strip()]
+        shell_bins = [message for message in shell_messages if message.get("reason") == "compiler-artifact"
+                      and message.get("package_id") == shell.get("package_id")
+                      and message.get("target", {}).get("name") == "jsh"
+                      and "bin" in message.get("target", {}).get("kind", [])
+                      and message.get("executable") and message.get("profile", {}).get("test") is False]
+        require(len(shell_bins) == 1 and shell_bins[0].get("features") == shell.get("features") == []
+                and shell.get("target") == "jsh" and HASH.fullmatch(binaries.get("jsh", ""))
+                and shell_identity.get("schema") == "eva-auxiliary-build/v1"
+                and shell_identity.get("source") == shell.get("source") == auxiliary["jsh"]
+                and shell_identity.get("cargo_sha256") == shell.get("sha256")
+                and shell_identity.get("executable") == shell_bins[0]["executable"]
+                and shell_identity.get("executable_sha256") == binaries["jsh"]
+                and shell.get("executable_sha256") == binaries["jsh"]
+                and [message.get("success") for message in shell_messages
+                     if message.get("reason") == "build-finished"] == [True],
+                "native integrated shell lacks a successful AI-disabled build receipt")
     build = record.get("build_receipt", {})
     messages = [json.loads(line) for line in artifact(path, build).read_text().splitlines() if line.strip()]
     target = "tauri-terminal-lab" if app == "aether" else app
@@ -622,6 +656,26 @@ def summarize(args):
     report["passed"] = not report["errors"] and all(row["passed"] for row in report["hosts"].values())
     report["required_scope"] = "component_and_seeded_native_crash" if args.require_native else "component"
     report["full_native_creation_acceptance"] = "not_claimed"
+    if getattr(args, "require_creation", False):
+        require(args.require_native, "--require-creation also requires --require-native")
+        creation = runpy.run_path(str(Path(__file__).with_name("creation") / "validate_creation.py"))
+        result = creation["validate_matrix"]([args.reports], args.inputs)
+        report["native_creation"] = result
+        report["required_scope"] = "component_seeded_and_actual_native_creation"
+        report["full_native_creation_acceptance"] = (
+            "passed_for_frozen_recovery_binaries_and_both_restart_mode" if result["passed"] else "failed")
+        report["native_creation_limits"] = {
+            "default_gui_creation_crashes": "not_claimed; default variants have compiled adapter controls",
+            "sqlite_mid_transaction_kill": "not_claimed; cuts bracket the real durable Save",
+            "all_restart_mode_combinations": "not_claimed; GUI plus coordinator restart is required",
+        }
+        for app, row in report["hosts"].items():
+            row["native_creation_crash"] = result.get("apps", {}).get(app, {}).get("passed") is True
+            row["passed"] = row["passed"] and row["native_creation_crash"]
+            if row["native_creation_crash"]:
+                row["native_creation_crash_windows"] = list(creation["runner"].CASES)
+        report["errors"].extend("creation: " + message for message in result["errors"])
+        report["passed"] = report["passed"] and result["passed"]
     write(args.output, report)
     print(json.dumps(report, indent=2))
     return int(not report["passed"])
@@ -634,6 +688,8 @@ def main():
     child.add_argument("--family-root", type=Path, required=True)
     child.add_argument("--output", type=Path, required=True)
     child.add_argument("--allow-dirty", action="store_true")
+    child.add_argument("--shell-source", type=Path,
+                       help="Freeze the real, AI-disabled jsh auxiliary used by native GUI fixtures")
     child.set_defaults(action=freeze)
     child = sub.add_parser("ipc")
     for name in ("family-root", "daemon", "workspace", "output"):
@@ -651,6 +707,7 @@ def main():
     child.add_argument("--output", type=Path, required=True)
     child.add_argument("--inputs", type=Path, required=True)
     child.add_argument("--require-native", action="store_true")
+    child.add_argument("--require-creation", action="store_true")
     child.set_defaults(action=summarize)
     args = parser.parse_args()
     try:

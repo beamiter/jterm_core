@@ -191,9 +191,10 @@ class Gate(unittest.TestCase):
         gate.write(path, record)
         return path
 
-    def summarize(self, native=False):
+    def summarize(self, native=False, creation=False):
         output = self.root / "summary.json"
-        args = SimpleNamespace(reports=self.reports, output=output, inputs=self.inputs_path, require_native=native)
+        args = SimpleNamespace(reports=self.reports, output=output, inputs=self.inputs_path,
+                               require_native=native, require_creation=creation)
         with contextlib.redirect_stdout(io.StringIO()):
             code = gate.summarize(args)
         return code, gate.read_json(output)
@@ -471,6 +472,17 @@ os.write(1, b'ok\\n\\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured
         path = self.reports / "frost-native/frost-native.json"
         (path.parent / "duplicate.json").write_text(path.read_text())
         self.assertEqual(self.summarize(native=True)[0], 1)
+
+    def test_seeded_native_restarts_cannot_substitute_for_actual_creation(self):
+        self.make_component()
+        for app in gate.APPS:
+            self.make_native(app)
+        code, report = self.summarize(native=True, creation=True)
+        self.assertEqual(code, 1)
+        self.assertEqual(report["full_native_creation_acceptance"], "failed")
+        self.assertFalse(report["native_creation"]["passed"])
+        self.assertTrue(all(row["component_gate"] and row["native_crash"] and not row["native_creation_crash"]
+                            for row in report["hosts"].values()))
 
     def test_native_provider_identity_and_snapshot_claims_are_checked(self):
         path = self.make_native("aether")

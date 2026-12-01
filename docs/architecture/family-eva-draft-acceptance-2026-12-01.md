@@ -1,8 +1,8 @@
 # 2026-12-01 五终端 Eva 草稿崩溃恢复验收
 
-**当前结论：master CI 实际通过 22 项工具回归、3 项协调器恢复测试、3 项既有核心进程恢复测试和五端共享 IPC 的 40 项用例；完整原生验收尚未通过。** 首轮 Aether 的默认 / 恢复适配层共 7 项通过、真实桌面编译成功，但原生驱动在私有 Xvfb 启动阶段超时。Anvil 编译阻断、Forge 默认测试失败及日志解析问题、Frost 隔离父子测试解析问题均已原样留证；相关修正重新冻结输入后重跑，不将首轮失败改写成通过。本地环境拒绝创建 AF_UNIX socket；进程和 GUI 结果来自隔离 CI runner。
+**当前结论：第二轮 master CI 在其归档输入上实际通过 3 项协调器恢复、3 项既有核心进程恢复和五端共享 IPC 的 40 项用例；五端真实创建的 15 场景验收尚未通过。** 新工具已经接入真实 Eva 提问、批准、任务表单和 Save，并准备以新冻结输入运行 CI；本地纯工具测试不能代替这些 GUI 场景。首轮 Aether 的默认 / 恢复适配层共 7 项通过、真实桌面编译成功，但原生驱动在私有 Xvfb 启动阶段超时。Anvil 编译阻断、Forge 默认测试失败及日志解析问题、Frost 隔离父子测试解析问题均已原样留证；相关修正重新冻结输入后重跑，不将首轮失败改写成通过。本地环境拒绝创建 AF_UNIX socket；进程和 GUI 结果来自隔离 CI runner。
 
-入口：[运行说明](../../tests/terminal-family/eva-draft/README.md) · [组件驱动与严格门禁](../../tests/terminal-family/eva-draft/run.py) · [原生重启驱动](../../tests/terminal-family/eva-draft/native.py) · [冻结输入](../../tests/terminal-family/eva-draft/inputs.json) · [CI 工作流](../../.github/workflows/eva-draft.yml)。
+入口：[运行说明](../../tests/terminal-family/eva-draft/README.md) · [组件驱动与严格门禁](../../tests/terminal-family/eva-draft/run.py) · [原生重启驱动](../../tests/terminal-family/eva-draft/native.py) · [真实创建驱动](../../tests/terminal-family/eva-draft/creation/run.py)与[十五场景门禁](../../tests/terminal-family/eva-draft/creation/validate_creation.py) · [冻结输入](../../tests/terminal-family/eva-draft/inputs.json) · [CI 工作流](../../.github/workflows/eva-draft.yml)。
 
 ## 1. 从发布审查到当前源码
 
@@ -46,11 +46,11 @@ Anvil、Forge、Ember、Frost 的此次新增内容主要是现有 composer / ou
 
 首轮验收驱动提交为 **`6406edfe08261dbf94e5a5197188db378e091287`**。驱动提交、独立服务源码 `64f58652…`、五端产品依赖 `5e8ccc64…` 是三个不同身份，不能互换。报告分别保存源码、锁、driver、二进制及产物摘要；后续 master 推进不能沿用这些冻结结果。
 
-### 下一轮冻结输入
+### 第二轮服务实际执行的冻结输入
 
-当前 [inputs.json](../../tests/terminal-family/eva-draft/inputs.json) 已更新为下列干净源码。它不继承首轮通过结论：
+下表取自第二轮归档的 [frozen-inputs.json](../evidence/eva-draft-2026-12-01/ci-second-services/frozen-inputs.json)。第二轮服务结果由这一份输入及对应 driver 独立产生，不继承首轮通过结论：
 
-| 仓库 | 新一轮冻结提交 | 首轮后变化 |
+| 仓库 | 第二轮冻结提交 | 首轮后变化 |
 | --- | --- | --- |
 | Anvil | `8d4b89ce51c4b5d041134bf1695b0d0a4c06a18a` | 保留上游核心 pin，修复三处测试 `WorkflowArg` 路径 |
 | Forge | `857966c5d30398794657fc9b28047551bafd51de` | 保留上游核心 pin |
@@ -62,19 +62,40 @@ Anvil、Forge、Ember、Frost 的此次新增内容主要是现有 composer / ou
 
 Anvil / Forge 的实际锁为 `e1dcf8937fc5d8c2ba8f10f13da552ab4808107d`，另三端仍为 `5e8ccc642516810c90622a7f793af10a5d0a3537`。不同源码和二进制身份分别留证，不以“最新”掩盖版本差别。
 
-## 4. 三层证据及放行范围
+### 准备真实创建验收的新输入
+
+包含真实创建工具的新一轮以当前 [inputs.json](../../tests/terminal-family/eva-draft/inputs.json) 为准：五个桌面仍采用上表提交，协调器推进到 `bd9916b23d964c3178e7d67ef69a11a5d3abc1d6`，独立 Workspace 服务源码推进到 `28c4a20872ee23209e8e759818c0cdd932f0caeb`。这些新身份需要重新取得各层实际证据，第二轮归档保持不变。
+
+辅助真实 shell 另列在 `auxiliary.jsh`，冻结为 [`d9e18fe636d2041fc23dabd7e3d6aa1159cad2e9`](https://github.com/beamiter/jsh/commit/d9e18fe636d2041fc23dabd7e3d6aa1159cad2e9)。CI 将用 `cargo build --locked --bin jsh --no-default-features --message-format=json` 构建不含 AI 功能的 jsh，供 Ember、Frost、Aether 的真实终端产生命令完成事实；GTK 两端使用已有 Bash 集成。它不是模型提供方替身，也不写入协调器事实。源码、锁与 manifest 摘要由冻结输入约束；构建作业生成的 `jsh-build.jsonl` 和相邻 `jsh-build.identity.json` 绑定原始 Cargo 可执行文件路径、源码身份、构建日志 SHA-256 和实际二进制 SHA-256。后续作业下载副本时重新校验，不改写原始构建路径来迁就下载目录。此处登记的是新增构建与校验要求，**尚不表示新一轮辅助构建或原生验收已经通过**。[构建与转移说明](../../tests/terminal-family/eva-draft/README.md)和[收据实现](../../tests/terminal-family/eva-draft/native.py)保留可执行步骤。
+
+## 4. 四类证据及放行范围
 
 | 层次 | 工具要求执行的内容 | 当前可声明的范围 |
 | --- | --- | --- |
 | 共享 IPC：五端各八项 | 真实协调器、Workspace、Unix socket、SQLite、临时 Git 项目和模拟提供方；按各端 namespace / 保存命令运行 | **40 / 40 已通过**，完整报告和日志已归档。宿主 peer 是合成的，没有启动 GUI |
 | 前端适配层 | 默认与 `eva-handoff-recovery` 两份实际 Cargo 图和具名测试；GTK 用私有显示运行 widget | Aether 7 项通过；Frost 3 项逻辑用例通过但旧门禁拒绝父子同名输出；Forge 恢复 1 项通过而默认 1 项失败；Anvil 编译失败；Ember 尚排队。详见第 6 节 |
 | 原生重启 | 向真实 Workspace 预置草稿，在实际 GUI 选中它；验证 PID/XID/可执行文件，pidfd SIGKILL 后重开同一任务 | Aether 在私有 Xvfb 启动阶段失败，其余未执行；目标是真实 GUI 对已保存草稿的恢复。**不声明已覆盖五端实际创建 UI 内的每个崩溃窗口** |
+| 真实创建与崩溃 | 真实终端失败命令 → 模拟 Eva 回复 → 工作卡批准 → 实际任务表单 → Save；五端各运行三种崩溃边界 | **工具已实现、准备 CI，尚无五端 15 项实际通过结论**。原生创建的结果单列，不由 IPC、预置草稿或纯单元夹具代替 |
 
 四个 Rust 桌面使用 `SaveEvaDraft`，Aether 使用 `SaveNativeDraft` 并保留队列启动语义。默认构建不启用恢复 feature；默认变体只能证明其实际普通草稿行为，不能代表恢复变体。
 
 八项 IPC 用例复用原有恢复工具，覆盖仅有工作树时的中断、提交后回执丢失、Created 后失联、协调器 / Workspace 重启、完整来源不匹配、唯一索引失败后的两表回滚、旧 operation 重放，以及验证后仍等待人工验收。每项记录一次初始模拟 Eva 请求；恢复不得增加请求数。纯草稿任务启动次数应为零，原有执行 / 验证场景只允许那一次显式启动。
 
-严格汇总核验冻结源码、根包 feature、具名测试数、完整日志、产物哈希、提供方计数和原生进程身份。缺少、重复、失败、忽略或零执行的必需证据不能通过。即使三层均齐备，结果仍明确标记 `full_native_creation_acceptance: not_claimed`。
+严格汇总核验冻结源码、根包 feature、具名测试数、完整日志、产物哈希、提供方计数和原生进程身份。缺少、重复、失败、忽略或零执行的必需证据不能通过。仅使用 `--require-native` 时，前三类即使齐备，仍标记 `full_native_creation_acceptance: not_claimed`；新增 `--require-creation` 后，还必须取得同一冻结输入下全部十五项真实创建证据。
+
+### 真实创建的三个切点
+
+[creation 驱动与传输中继](../../tests/terminal-family/eva-draft/creation/README.md)为每个 app、每个切点新建私有 Xvfb、D-Bus、HOME、XDG 目录、profile 和 Git 项目。GTK 使用指定实际 GUI PID 的 AT-SPI 控件与真实键鼠输入；Rust 桌面使用窗口像素、OCR 和私有剪贴板核对文本；Aether 使用现有 WebKit 元素输入。模拟 Eva 回复引用真实命令失败后由产品发给协调器的 task ID、revision 和项目，不构造命令事实，也不直接写 SQLite 或插入生产 hook。
+
+| 场景 | 必须捕获的真实边界 | 崩溃后要求 |
+| --- | --- | --- |
+| `before_forward` | GUI 实际 Save 请求已到中继，尚未转发给 Workspace | 无该任务、无持久化 operation 绑定、无 Created；协调器恢复为未绑定的 `Unknown` |
+| `after_success_reply` | 原始 Save 只转发一次，Workspace 已返回精确成功回执，但回执尚未交给 GUI | 只有一个 `Created` 草稿及原始完整绑定；GUI 未发送 Created，恢复不得误报任务成功或启动提供方 |
+| `after_created` | GUI 已实际发送一次 Created，协调器已记录该任务 UUID | 保留同一任务及未结算 operation；在同一 GUI 重放原始 AgentHandoff 字节，不能增加任务、Created 或提供方调用 |
+
+默认 `--restart-mode both` 对已识别的 GUI 和协调器执行 SIGKILL；关闭并退出原中继、恢复 Workspace socket 后，重启协调器并重开同一私有 profile。持久化场景必须在真实任务 UI 重新选中原任务。中继不保留 GUI 到后端的原始内核 peer 身份，这一限制在收据中明确登记；只读独立连接和原始请求/回复、COMMIT 时钟区间共同校验关联，不能仅凭截图或提供方计数放行。
+
+预期计数是模拟 Eva 请求 **0 → 1 → 1**、任务提供方启动始终 **0**；模拟预算允许八次请求，使错误的额外调用可被观察。创建矩阵要求五端 × 三切点，缺一项即失败。`before_forward` 是服务入口处确定的持久化前切点，**不宣称杀在 SQLite 事务内部**；存储事务回滚由既有核心与 IPC 用例单独验证。原始 handoff 重放发生在同一 GUI 的 Created 之后；不同项目及其他恢复范围仍由共享 IPC 单列，不扩张为新 GUI 旧上下文重放已经通过。
 
 ## 5. 已取得的本地结果
 
@@ -92,9 +113,15 @@ Anvil / Forge 的实际锁为 `e1dcf8937fc5d8c2ba8f10f13da552ab4808107d`，另�
 
 canary 用例运行的是真实本地子进程，不是实际模型提供方。所有测试使用隔离 profile 和合成数据；未使用真实 API key、未发送付费请求、未连接或修改当前桌面。
 
+### 本轮新增纯工具验证
+
+本轮本地执行了 **34 项根工具测试、57 项 creation 测试、5 项协调器原生定位 helper 测试，共 96 项，均通过**；原始[执行日志](../evidence/eva-draft-2026-12-01/local/driver-third-tests.log)与[执行记录](../evidence/eva-draft-2026-12-01/local/driver-third-tests.json)单独归档。它们分别验证原有证据门禁和辅助二进制收据、真实创建驱动的隔离/帧解析/持久化切点判断、原生控件定位的边界。creation 测试中的完整有效档案是明确标记的单元夹具，进程身份、截图和帧均为测试输入，不能计入十五项实际 GUI 验收。纯门禁拒绝额外提供方调用、重复 Save/Created、错误来源或项目、Created 早于成功 Save 回复，以及不足十五项的矩阵；同时容许回复已送出、其转发日志尚未写下时，另一个中继线程先记录 Created 的合法竞争。
+
+两组根目录工具的复现命令是 `python3 -m unittest discover -s tests/terminal-family/eva-draft -p 'test_*.py' -v` 和 `python3 -m unittest discover -s tests/terminal-family/eva-draft/creation -p 'test_*.py' -v`。这些新增数字不改写此前 20 + 2、22 或 30 项执行时点的原始日志；也不表示本地 AF_UNIX 限制已解除。
+
 ## 6. CI 实际结果与剩余范围
 
-本节登记 master [run 46598414926](https://github.com/beamiter/jterm_core/actions/runs/46598414926)，运行 head 为 `a475612a880415b5baae9f568322fba8de21b228`，验收驱动内容来自 `6406edfe08261dbf94e5a5197188db378e091287`。inputs 作业 `142473218565` 和 services 作业 `142479764190` 均已成功。下表记录已实际取得的首轮证据；不沿用旧 staging run 的结果。
+本节先登记 master [run 46598414926](https://github.com/beamiter/jterm_core/actions/runs/46598414926)，运行 head 为 `a475612a880415b5baae9f568322fba8de21b228`，验收驱动内容来自 `6406edfe08261dbf94e5a5197188db378e091287`。inputs 作业 `142473218565` 和 services 作业 `142479764190` 均已成功。下表记录已实际取得的首轮证据；第二轮在下方单列，不覆盖历史失败，也不沿用旧 staging run 的结果。
 
 | 项目 | 实际结果 | 原始证据 / 剩余要求 |
 | --- | --- | --- |
@@ -115,6 +142,18 @@ services 的 [GitHub artifact `15463414142`](https://github.com/beamiter/jterm_c
 40 个独立 IPC 用例各有一次初始模拟 Eva 请求，恢复前后计数均为 **1 → 1**。每端 5 个草稿用例的任务提供方启动均为 **0**；每端另外 3 个显式执行用例各启动 **1** 次，全部与预期相符。合计 25 个草稿用例没有启动任务提供方，15 个显式执行用例没有额外启动。Created 恢复检查点保留同一任务 ID、`created` 状态和空成功回执；Workspace 重启会更新 incarnation 和 sequence。
 
 这些结果证明冻结服务二进制在五端存储合约下的恢复行为，范围为**共享 IPC 和合成宿主 peer**。Aether admission 回归已有上述 7 项适配测试证据；GUI 崩溃业务断言仍未运行。后续补录保留失败、跳过及构建阻断；复现命令和依赖安装要求集中在[运行说明](../../tests/terminal-family/eva-draft/README.md)。
+
+### 第二轮 services：已实际复跑并归档
+
+master [run 46609577827](https://github.com/beamiter/jterm_core/actions/runs/46609577827) 的 services 作业 `142515950239` 已成功；其 head 与 driver commit 均为 `b9dc5e506b3b764e67d0fc51606124bd835ae0ae`。原始 [artifact `15468587765`](https://github.com/beamiter/jterm_core/actions/runs/46609577827/artifacts/15468587765) 归档为 [ci-second-services](../evidence/eva-draft-2026-12-01/ci-second-services/)；15 个原始文件共 **57,747 字节**，ZIP SHA-256 为 `521ac0c8d6f0ea5860d04cacdce51b50e1d20ebe0f868721bd0f03cae93f179a`。其 [manifest](../evidence/eva-draft-2026-12-01/ci-second-services/manifest.json)、[当时 driver](../evidence/eva-draft-2026-12-01/ci-second-services/driver.py)和[当时冻结输入](../evidence/eva-draft-2026-12-01/ci-second-services/frozen-inputs.json)均保留。
+
+| 第二轮实际执行 | 结果 | 原始证据 |
+| --- | --- | --- |
+| 协调器恢复 reducer | **3 / 3 通过** | [coordinator-unit.log](../evidence/eva-draft-2026-12-01/ci-second-services/services/coordinator-unit.log) |
+| 既有核心进程恢复测试 | **3 / 3 通过**，每份日志精确执行 1 项 | [三份核心进程日志](../evidence/eva-draft-2026-12-01/ci-second-services/services/) |
+| 五端共享 IPC | **40 / 40 通过**，每端 8 项 | [汇总](../evidence/eva-draft-2026-12-01/ci-second-services/ipc/ipc.json)和[五端原始报告/日志](../evidence/eva-draft-2026-12-01/ci-second-services/ipc/) |
+
+这次复跑仍是实际服务、Unix socket 和持久化层配合合成宿主 peer 的证据，**不构成五端 GUI 创建通过**。截至本次补录，Anvil / Forge 适配作业已排队，尚无本轮结果。新增十五场景创建工具将随新的冻结协调器、服务与辅助 jsh 输入再次进入 CI；仅准备好驱动、构建任务和纯测试，不登记为实际场景成功。工作流将各层失败分别留证，不让适配层失败自动取代后续桌面构建或真实创建尝试的结果。
 
 ### 首轮发现后的工具修正
 
