@@ -1,0 +1,61 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-UNI-003",
+  "execution_id": "JTC-UNI-003.frost.reversible.installed.f604c20",
+  "level": "L2",
+  "profile": "FrostLegacy",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "461bc51cbf41a204b0f2696733a1d20edbdea736",
+    "frontend": "frost",
+    "frontend_commit": "f604c20a4729ab0bd8639ed7fb99d5fa5f9fca91",
+    "lock_sha256": "6a874683e2d92b4692b83ce3418d6ff9eb2d6cbad1c6b6877d7ab06623685d21",
+    "harness_sha256": "9069b89e7b0f4e89444441b24c1e6f48042b5335a3f0d10c5fbce676aa5b3f1a",
+    "binary_sha256": "d0815796f6ab719fc718ce9d7eb9b8defbf266f383d109e382e2b1bd75672a38"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private native X11 Xvfb and Openbox",
+    "renderer": "Iced WGPU OpenGL software",
+    "font": "Product default fallbacks,24px",
+    "scale": "1",
+    "toolchain": "rustc 1.97.1 (8bab26f4f 2026-07-14)"
+  },
+  "configuration": {
+    "feature": "native-grapheme-stable",
+    "runtime_profiles": [
+      "reversible-width-v1"
+    ],
+    "scope": "Six isolated native X11 real-PTY cases under explicit reversible-width-v1; exact CPR, normal clipboard and software-rendered span, next-row neighbor retention. Private repository installer and portable archive lifecycle. No default/stable/growth native rerun, reflow, general edge wrapping or physical-output claim. Product unit regressions were type checked, not executed.",
+    "limitations": [
+      "Local unpublished exact candidates.",
+      "No live user installation or physical output touched.",
+      "Stable/growth/unset retained existing code and type checks, without native rerun here."
+    ]
+  },
+  "inputs": {
+    "cases": [
+      "penultimate-vs15-awm-on",
+      "penultimate-vs15-awm-off",
+      "final-vs16-awm-on",
+      "final-vs16-awm-off",
+      "final-vs16-occupied-left",
+      "final-vs16-written-left"
+    ],
+    "partitions": [
+      "base scalar and selector separately, no intervening terminal command"
+    ],
+    "geometry": "Native PTY16x38; Xvfb1800x1000, product font24px"
+  },
+  "command": "fixture/run-all.sh installed-receipt.json NEW_OUTPUT_PREFIX; archived production builder and private lifecycle run.sh",
+  "expected": "Penultimate VS15 contracts to one cell and restores former tail Q. No-wrap VS16 shifts left only into unwritten blank. DECAWM-on edge and occupied/written left neighbors retain refusal. Exact CPR/clipboard match each case; Q next-row neighbor retained. Private upgrade/rollback preserves config/state and package binary identity.",
+  "actual": "Six isolated exact optimized installed native cases passed literal CPR, certified selector clipboard positives, tail selection and exact refusal controls. Portable baseline/candidate archives reproduced exactly and all members matched staging; private baseline\u2192candidate\u2192rollback preserved config/state.",
+  "artifacts": [
+    {
+      "path": "evidence/frost-reversible-native-package-proof-2026-12-02.tar.gz",
+      "sha256": "d65b8f0f0929a6b07c04608d2effae855d0b4469e10236903d9e8ed3d4e4eab8"
+    }
+  ]
+}

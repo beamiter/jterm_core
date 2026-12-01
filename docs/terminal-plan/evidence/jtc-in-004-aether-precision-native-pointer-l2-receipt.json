@@ -1,0 +1,43 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-004",
+  "execution_id": "JTC-IN-004.aether.50dfe536.installed-native-pointer",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "frontend": "aether",
+    "frontend_commit": "50dfe536327d33c139ca9aacdcfcf9190c0f7691",
+    "core_commit": "d918dcbea416f2df6d2c2c153a5d089ec0396039",
+    "lock_sha256": "812adcba93aba3090e7500d5749c5ebed1f4b55bf675e9c1143cda6b453757e7",
+    "harness_sha256": "479c40c3b83ff39fd5186d72b908facece44a6fdbf8935395282f48cbb62179e",
+    "binary_sha256": "94dfc325dca2e5229d37f20f4f635f77e813f2cdd955d8e542d82c2958162886"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Authenticated private Xvfb X11 1600x1000x24",
+    "renderer": "Native WebKitGTK Canvas",
+    "font": "Product defaults",
+    "scale": "1"
+  },
+  "configuration": {
+    "scope": "Exact normalized private installed package, native WebKit trusted pointer actions. Independent real foreground raw PTY, measured live canvas rectangles and preserved normal Channel ownership."
+  },
+  "inputs": {
+    "native_pointer_phases": 7,
+    "pre_resize_columns": 86,
+    "post_resize_columns": 72,
+    "pointer_delta_px": 5
+  },
+  "command": "xvfb-run -a dbus-run-session -- /usr/bin/python3 -B application-mouse.py. Separately invoke the exact driver.py with --channel-drag-only.",
+  "expected": "Native SGR pixel press, motion and release use current canvas geometry and clamp a captured out-of-canvas release. A retired press produces no release in the replacement mode or resized PTY. Fresh current input reaches the original shell.",
+  "actual": "All seven native phases passed, including exact pixel and cell reports, right edge clamp, and no old release after actual mode and PTY-size changes. WebKit marked every observed pointer event trusted. Independent native selection was retired on alternate entry and fresh input returned to the same Channel PTY after recovery.",
+  "artifacts": [
+    {
+      "path": "evidence/in004-aether-precision-native-pointer-2026-12-02.tar.gz",
+      "sha256": "804c5483da4acf6f9030f15bccfdc34df75b274cf1dccf37ec054a9ae7488090"
+    }
+  ]
+}

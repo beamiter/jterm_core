@@ -1,0 +1,44 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-E2E-001",
+  "execution_id": "JTC-E2E-001.ember.5c7269f.c2b-native-owner-failure",
+  "level": "L3",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "failed",
+  "required_for_release": false,
+  "reason": "A keyboard cohort orders captured parser work, but the retiring foreground application can still send an unowned reply into the returned Bash receiver under the controlled exit query.",
+  "source": {
+    "frontend": "ember",
+    "frontend_commit": "5c7269fedffaba91fc2814f30bac74ab81fe1981",
+    "core_commit": "c2b74c54fe2568aad0bb29546ce4490c76a1a10b",
+    "lock_sha256": "a853f70fc821c560082cbb7d86b7e393523d52a7e1c4dc216fafcd1cc772b71d",
+    "harness_sha256": "121bc811bffdd4f4de563c473274b27c515166aacd72eea4e892167231c57d40",
+    "binary_sha256": "e51ad51ba4a7d731ddc5b3dfa51e2758af7687e233270938899acf4faf8d389e"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Private authenticated Xvfb X11",
+    "renderer": "Ember WGPU software",
+    "font": "JetBrainsMono Nerd Font Mono with product fallback",
+    "scale": "1.0"
+  },
+  "configuration": {
+    "scope": "Exact privately installed ordinary debug build with keyboard cohorts. The actual exit query is a separate controlled VimLeavePre trial."
+  },
+  "inputs": {
+    "real_vim": "Vim 9.2",
+    "native_probe": "VimLeavePre XTGETTCAP Co and TN",
+    "next_app": "less",
+    "observed_readline_prefix_hex": "312b72343336663d3332333533361b5c"
+  },
+  "command": "Replay both archived exact-c2b installed drivers with native-comparison-receipt.json identity.",
+  "expected": "Fresh intended input launches less after Vim returns and no retiring reply is interpreted as Bash input.",
+  "actual": "Ordinary installed Vim edit/save and first Return to less passed. The separate actual VimLeavePre query still reproduced a late Co reply in the restored Bash Readline buffer and prevented the first Return launching less. The initial positive Co support and both foreground receiver changes are captured in the raw PTY trace.",
+  "artifacts": [
+    {
+      "path": "evidence/ember-native-5c7269f-c2b-comparison-2026-12-02.tar.gz",
+      "sha256": "2eb542bfb1179f3fa143a283025f151d42e1df15cdc08b9d863b40db1585a415"
+    }
+  ]
+}

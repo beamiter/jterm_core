@@ -2954,3 +2954,34 @@ guest and client shared one physical machine. This evidence
 and the earlier native OpenSSH product matrix close
 JTC-E2E-003.
 [Independent kernel, native application wires and cwd controls](evidence/e2e003-native-openssh-independent-kernel-2026-12-02.tar.gz)
+
+## Native Aether pointer epochs and Ember comparison
+
+Exact installed Aether `50dfe536` passed all seven actual native
+WebKit pointer phases. The captured pixel release clamped at the
+painted edge. Held releases emitted no old SGR data after a real
+reporting-mode change or an actual 86-to-72-column PTY resize.
+A separate Channel drag retired its local selection on alternate
+entry and preserved the original PTY through fresh recovery input.
+[Installed Aether pointer evidence](evidence/jtc-in-004-aether-precision-native-pointer-l2-receipt.json)
+
+The exact Ember `5c7269f` keyboard-cohort candidate passed the
+ordinary native Vim return to less. Its controlled VimLeavePre
+fixture reproduced the retiring application's Co reply in Bash.
+Exact combined source `afcb26bc` carries both protections and passed
+all test-target type checks. The installed combined comparison is
+still required.
+[Native cohort comparison and controlled failure](evidence/jtc-e2e-001-ember-c2b-installed-exit-owner-failed-l3-receipt.json)
+[Combined frontend preflight](evidence/p07-ember-afcb-combined-reply-owner-component-2026-12-02.tar.gz)
+
+## Installed Frost reversible width candidate
+
+The exact optimized Frost `f604c20` package passed all six native
+reversible-width controls on core `461bc51`. VS15 contraction
+restored the prior styled Q in both wrap modes. With DECAWM
+disabled, VS16 grew into the final two cells when the left cell
+was unwritten. Occupied and written-space neighbors retained
+their data. Native cursor reports and both head and tail copy
+matched exact expectations. Two independently staged archives
+reproduced, and private upgrade and rollback preserved settings.
+[Installed optimized artifact and exact native bytes](evidence/jtc-uni-003-frost-reversible-native-l2-receipt.json)
