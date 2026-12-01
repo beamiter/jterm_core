@@ -474,3 +474,11 @@ For a calibration against one release, add `--variants candidate --rate 0`.
 The matrix records the controller and active child identities during execution.
 A trial's timing overlap distinguishes foreground samples observed during the
 producer interval from samples observed after its output ended.
+
+The GTK matrix v2 holds an exclusive output-directory lock and freezes its
+four Python tools in the matrix directory. A restarted operator recovers a
+journaled trial by checking the named Docker container and its trial identity.
+Successful attempts are reused after their raw digests are checked. If Docker
+no longer has the recorded container, the matrix preserves that attempt as
+interrupted and gives a retry its own directory. Existing v1 runs retain
+their original frozen driver and output path.

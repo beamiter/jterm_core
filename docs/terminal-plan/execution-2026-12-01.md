@@ -84,3 +84,13 @@ The E04 pilot completed 60 software X11 cells and 12,000 measured foreground key
 Median per-trial p95 in milliseconds was 23.26 to 23.98 for ASCII, 15.94 to 25.87 for dense SGR, and 20.70 to 19.66 for Unicode. The formal rate-fraction and saturation rounds use longer producer intervals and separate resource timing. The complete trial and producer receipts preserve the shared-host load and scope.
 
 The archive SHA-256 is `86ac597afa5a988a3393c68a88725397198a8bd753745c7896bfc9c38c07f630`. [Raw Forge pilot evidence](evidence/forge-flood-pilot-2026-12-01.tar.gz)
+
+## Matrix controller interruption
+
+The isolated Forge DSR recovery probe rejected a concurrent operator. After
+SIGTERM stopped the first controller, the second controller observed the
+same Docker container, collected its exit code 0 and kept the result as
+attempt zero. The first process exit, unchanged container ID, complete raw
+samples and artifact digests are recorded in the archive.
+
+Archive SHA-256 . [Raw Forge recovery evidence](evidence/gtk-matrix-interruption-2026-12-01.tar.gz)

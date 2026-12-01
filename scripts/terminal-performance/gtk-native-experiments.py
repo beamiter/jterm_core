@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run matched GTK DSR, software-pixel and two-pane flood experiments."""
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -8,9 +9,11 @@ from pathlib import Path
 import runpy
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import termios
 import time
 import tty
@@ -250,30 +253,170 @@ def trial(args):
     return int(record['status'] != 'passed')
 
 
+def fingerprint(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def container_state(active):
+    name = active['container_name']
+    result = subprocess.run(['docker', 'inspect', '--type', 'container', name],
+                            capture_output=True, text=True)
+    if result.returncode:
+        if result.returncode == 1 and result.stderr.strip().endswith(f'No such container: {name}'):
+            return None
+        result.check_returncode()
+    (container,) = json.loads(result.stdout)
+    if container['Config']['Labels'].get('org.jterm.trial') != active['fingerprint']:
+        raise ValueError(f'container {name} belongs to a different execution')
+    if active.get('container_id', container['Id']) != container['Id']:
+        raise ValueError(f'container {name} was replaced')
+    return container
+
+
+def finalize(manifest, record, active, state):
+    directory = Path(active['directory'])
+    result = directory / 'trial.json'
+    evidence = active['expected_trial']
+    observed = json.loads(result.read_text()) if result.is_file() else {}
+    row = {'id': active['id'], 'attempt': active['attempt'], 'directory': str(directory),
+           'status': 'interrupted', 'exit_code': None}
+    if state is not None:
+        row['container_id'] = active['container_id']
+        row['exit_code'] = state['ExitCode']
+        row['status'] = 'failed'
+        if not state['ExitCode'] and observed.get('status') == 'passed':
+            if any(observed.get(key) != value for key, value in evidence.items()):
+                raise ValueError(f'trial identity differs in {result}')
+            if json.loads((directory / 'measurement.json').read_text()).get('status') != 'ok':
+                raise ValueError(f'trial has no successful measurement in {directory}')
+            artifacts = ['trial.json', 'measurement.json']
+            if evidence['probe'] == 'flood':
+                artifacts.append('flood.json')
+            row['artifact_sha256'] = {name: digest(directory / name) for name in artifacts}
+            row['status'] = 'passed'
+        record['cleanup'] = active
+    record['trials'].append(row)
+    record.pop('active')
+    save(manifest, record)
+    cleanup_container(manifest, record)
+    return row
+
+
+def cleanup_container(manifest, record):
+    if active := record.get('cleanup'):
+        container = container_state(active)
+        if container:
+            if container['State']['Status'] != 'exited':
+                raise ValueError('recorded trial container has not exited')
+            subprocess.run(['docker', 'rm', container['Id']], check=True, stdout=subprocess.DEVNULL)
+        record.pop('cleanup')
+        save(manifest, record)
+
+
+def finish_active(manifest, record, output):
+    active = record['active']
+    container = container_state(active)
+    if container is None:
+        if active.get('container_id') or Path(active['directory']).exists():
+            # A removed container cannot supply its final exit status.
+            return finalize(manifest, record, active, None)
+        created = subprocess.run(active['command'], capture_output=True, text=True)
+        container = container_state(active)
+        if container is None:
+            created.check_returncode()
+            raise ValueError('created trial container is missing')
+    active['container_id'] = container['Id']
+    save(manifest, record)
+    if container['State']['Status'] == 'created':
+        subprocess.run(['docker', 'start', container['Id']], check=True, stdout=subprocess.DEVNULL)
+        container = container_state(active)
+    if container is not None and container['State']['Status'] == 'running':
+        subprocess.run(['docker', 'wait', container['Id']], check=True, stdout=subprocess.DEVNULL)
+        container = container_state(active)
+    if container is None or container['State']['Status'] != 'exited':
+        raise ValueError('trial exit has not been observed')
+    with (output / f"{active['id']}-attempt-{active['attempt']}.log").open('wb') as log:
+        subprocess.run(['docker', 'logs', container['Id']], stdout=log,
+                       stderr=subprocess.STDOUT, check=True)
+    return finalize(manifest, record, active, container['State'])
+
+
+def completed_trials(record):
+    complete = set()
+    required = {'trial.json', 'measurement.json'}
+    if record['inputs']['probe'] == 'flood':
+        required.add('flood.json')
+    for row in record['trials']:
+        if row['status'] == 'passed' and row['exit_code'] == 0:
+            root = Path(row['directory'])
+            hashes = row['artifact_sha256']
+            if set(hashes) != required or any(
+                digest(root / name) != expected for name, expected in hashes.items()
+            ):
+                raise ValueError(f"recorded artifacts changed for {row['id']}")
+            complete.add(row['id'])
+    return complete
+
+
+def freeze_tools(output, hashes):
+    snapshot = output / 'tools'
+    if not snapshot.exists():
+        with tempfile.TemporaryDirectory(dir=output) as temporary:
+            pending = Path(temporary) / 'tools'
+            pending.mkdir()
+            for name in hashes:
+                shutil.copyfile(PERFORMANCE / name, pending / name)
+            if any(digest(pending / name) != expected for name, expected in hashes.items()):
+                raise ValueError('benchmark tools changed while freezing')
+            pending.rename(snapshot)
+    if any(digest(snapshot / name) != expected for name, expected in hashes.items()):
+        raise ValueError('recorded benchmark tool snapshot changed')
+    return snapshot
+
+
 def matrix(args):
     for name in ['output', 'venv', 'python_root', 'baseline', 'candidate']:
         setattr(args, name, getattr(args, name).resolve())
     args.output.mkdir(parents=True, exist_ok=True)
+    with (args.output / '.matrix.lock').open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise ValueError('this output directory is owned by a live matrix operator') from error
+        return matrix_locked(args)
+
+
+def matrix_locked(args):
     builds = {name: json.loads(path.read_text()) for name, path in [('baseline', args.baseline), ('candidate', args.candidate)]}
     for build in builds.values():
-        if build['status'] != 'passed' or build['project'] != args.app or not SHA.fullmatch(build['source_revision']):
+        if (build['status'] != 'passed' or build['project'] != args.app
+                or not SHA.fullmatch(build['source_revision']) or not SHA.fullmatch(build['core_revision'])):
             raise ValueError('matrix inputs require successful immutable production build receipts')
     image = subprocess.check_output(['docker', 'image', 'inspect', args.image, '--format', '{{.Id}}'], text=True).strip()
+    files = [Path(__file__).name, 'terminal-baseline.py', 'terminal-key-to-pixel.py', 'flood-fixture.py']
+    hashes = {name: digest(PERFORMANCE / name) for name in files}
     identity = {'app': args.app, 'probe': args.probe, 'rounds': args.rounds, 'round_offset': args.round_offset, 'samples': args.samples,
                 'workloads': args.workloads, 'variants': args.variants, 'rate': args.rate, 'seconds': args.seconds, 'font': args.font,
-                'image': image, 'builds': builds, 'script_sha256': digest(Path(__file__))}
+                'image': image, 'builds': builds, 'tools_sha256': hashes,
+                'venv': str(args.venv), 'python_root': str(args.python_root),
+                'observer_python_sha256': digest(args.venv / 'bin/python')}
     manifest = args.output / 'matrix.json'
-    record = {'schema': 'jterm-gtk-native-matrix/v1', 'inputs': identity, 'trials': []}
+    record = {'schema': 'jterm-gtk-native-matrix/v2', 'inputs': identity, 'trials': []}
     if manifest.exists():
         record = json.loads(manifest.read_text())
-        if record['inputs'] != identity:
-            raise ValueError('resume inputs differ from this matrix')
-    identify = runpy.run_path(str(PERFORMANCE / 'terminal-baseline.py'))['process_identity']
+        if record.get('schema') != 'jterm-gtk-native-matrix/v2' or record['inputs'] != identity:
+            raise ValueError('resume requires the original schema and exact matrix inputs')
+    snapshot = freeze_tools(args.output, hashes)
+    identify = runpy.run_path(str(snapshot / 'terminal-baseline.py'))['process_identity']
     record['operator'] = identify(os.getpid())
     record['operator']['command'] = sys.argv
     record['status'] = 'running'
     save(manifest, record)
-    complete = {row['id'] for row in record['trials'] if row['status'] == 'passed' and row['exit_code'] == 0}
+    cleanup_container(manifest, record)
+    if 'active' in record:
+        recovered = finish_active(manifest, record, args.output)
+        print(recovered['id'], recovered['status'], '(recovered)', flush=True)
+    complete = completed_trials(record)
     workloads = args.workloads if args.probe == 'flood' else ['none']
     for round_number in range(args.round_offset, args.round_offset + args.rounds):
         for workload in workloads:
@@ -283,37 +426,40 @@ def matrix(args):
                 identifier = f'{round_number:02d}-{workload}-{variant}'
                 if identifier in complete:
                     continue
-                attempts = sum(row['id'] == identifier for row in record['trials'])
-                directory = args.output / f'{identifier}-attempt-{attempts}'
+                attempt = sum(row['id'] == identifier for row in record['trials'])
+                directory = args.output / f'{identifier}-attempt-{attempt}'
                 build = builds[variant]
-                binary = Path(build['binaries'][args.app]['path'])
-                command = ['docker', 'run', '--rm', '--init', '--user', f'{os.getuid()}:{os.getgid()}',
+                metadata = build['binaries'][args.app]
+                binary = Path(metadata['path'])
+                key = fingerprint([str(args.output), identity, identifier, attempt])
+                container = f'jterm-bench-{key[:32]}'
+                command = ['docker', 'create', '--init', '--name', container,
+                           '--label', f'org.jterm.trial={key}', '--user', f'{os.getuid()}:{os.getgid()}',
                            '-v', str(args.output) + ':' + str(args.output),
                            '-v', str(binary.parent) + ':' + str(binary.parent) + ':ro',
-                           '-v', str(PERFORMANCE) + ':' + str(PERFORMANCE) + ':ro',
+                           '-v', str(snapshot) + ':' + str(snapshot) + ':ro',
                            '-v', str(args.venv) + ':' + str(args.venv) + ':ro',
                            '-v', str(args.python_root) + ':' + str(args.python_root) + ':ro',
-                           '-v', '/usr/bin/xprop:/usr/local/bin/xprop:ro', args.image,
+                           '-v', '/usr/bin/xprop:/usr/local/bin/xprop:ro', image,
                            'xvfb-run', '-a', '-s', '-screen 0 3200x1800x24 -nolisten tcp',
-                           'dbus-run-session', '--', str(args.venv / 'bin/python'), str(Path(__file__)), 'trial',
+                           'dbus-run-session', '--', str(args.venv / 'bin/python'), str(snapshot / Path(__file__).name), 'trial',
                            '--app', args.app, '--probe', args.probe, '--binary', str(binary),
-                           '--binary-sha256', build['binaries'][args.app]['sha256'],
+                           '--binary-sha256', metadata['sha256'],
                            '--source-revision', build['source_revision'], '--core-revision', build['core_revision'],
                            '--output', str(directory), '--samples', str(args.samples), '--workload', workload,
                            '--rate', str(args.rate), '--seconds', str(args.seconds), '--font', args.font]
-                with (args.output / f'{identifier}-attempt-{attempts}.log').open('w') as log:
-                    with subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT) as process:
-                        record['active'] = {'id': identifier, 'attempt': attempts, 'directory': str(directory),
-                                            'child': identify(process.pid), 'command': command}
-                        save(manifest, record)
-                        exit_code = process.wait()
-                row = json.loads((directory / 'trial.json').read_text()) if (directory / 'trial.json').exists() else {'status': 'failed'}
-                record['trials'].append({'id': identifier, 'attempt': attempts, 'directory': str(directory),
-                                         'status': row['status'], 'exit_code': exit_code})
-                record.pop('active', None)
+                expected_trial = {'app': args.app, 'probe': args.probe, 'source_revision': build['source_revision'],
+                                  'core_revision': build['core_revision'], 'binary_sha256': metadata['sha256'],
+                                  'samples_requested': args.samples, 'workload': workload,
+                                  'bytes_per_second': args.rate, 'duration_seconds': args.seconds,
+                                  'font_requested': args.font, 'script_sha256': hashes[Path(__file__).name]}
+                record['active'] = {'id': identifier, 'attempt': attempt, 'directory': str(directory),
+                                    'container_name': container, 'fingerprint': key, 'command': command,
+                                    'expected_trial': expected_trial}
                 save(manifest, record)
+                row = finish_active(manifest, record, args.output)
                 print(identifier, row['status'], flush=True)
-    passed = {row['id'] for row in record['trials'] if row['status'] == 'passed' and row['exit_code'] == 0}
+    passed = completed_trials(record)
     expected = args.rounds * len(workloads) * len(args.variants)
     record['status'] = 'complete' if len(passed) == expected else 'partial'
     save(manifest, record)
@@ -363,8 +509,9 @@ def main():
     args = parser.parse_args()
     if args.command == 'matrix' and (not 1 <= args.rounds <= 100 or args.round_offset < 0 or not 1 <= args.samples <= 10000 or args.rate < 0 or not 0 < args.seconds <= 86400):
         parser.error('invalid rounds, samples, rate or duration')
-    if args.command == 'matrix' and len(set(args.variants)) != len(args.variants):
-        parser.error('each variant can be requested once')
+    if args.command == 'matrix' and (len(set(args.variants)) != len(args.variants)
+                                     or len(set(args.workloads)) != len(args.workloads)):
+        parser.error('each variant and workload can be requested once')
     if args.command != 'dsr-witness' and args.probe == 'dsr' and args.samples < 20:
         parser.error('DSR experiments require at least 20 samples')
     if args.command == 'trial' and args.probe == 'flood' and args.workload == 'none':
