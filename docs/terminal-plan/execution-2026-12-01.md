@@ -647,10 +647,28 @@ separate gates.
 The startup-inclusive series showed an extra paint burst during some combining
 trials. Separate counter and viewport traces place the sidebar change at the
 session-host readiness timeout. All 14 corresponding reference and updated
-whole-window images matched exactly in the trace comparison. No corpus-specific
-fallback was needed for the warmed series. The diagnostic patch remains isolated.
+whole-window images matched exactly in the trace comparison. The warmed
+series used the same optimization across all corpora.
 [Startup-inclusive trials](evidence/p05-palette-v1-startup-included-2026-12-01.tar.gz)
 [Counter and viewport traces](evidence/p05-palette-causality-trace-2026-12-01.tar.gz)
+
+The core now reuses materialized GTK text tags for palette-only changes
+when the retained row and per-tag mapping are stable. Alias merges or
+splits, selection, active caret/preedit, history and other rendering
+changes fall through to the existing draw path. An exact latest-source
+test passed 18 pixel and metadata comparisons, including protected linked
+Unicode, foreground and background, decorations, hit testing and copy.
+Ten optimized component processes measured 140,000 synchronous updates.
+Median `present()` preparation wall time fell 56.7–72.4% across seven
+corpora. That timer ends before the event-loop paint. The active source
+passed 45 ordinary and seven private-display checks.
+[Tested implementation and preparation data](evidence/p05-palette-tested-proposal-2026-12-01.tar.gz)
+[Active source test evidence](evidence/p05-active-head-parity-2026-12-01.tar.gz)
+
+The separate no-palette SGR 8 display test measured 139 ink pixels in both
+the untouched GTK baseline and the candidate. The native product adoption
+and the conceal result have separate verification records.
+[Unchanged conceal baseline and candidate failure](evidence/p05-conceal-prior-baseline-2026-12-01.tar.gz)
 
 ## Native Wayland paste under backpressure
 

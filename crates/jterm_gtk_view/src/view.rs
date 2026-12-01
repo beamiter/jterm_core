@@ -1212,17 +1212,20 @@ impl TerminalView {
         let mut previous = self.presentation.take();
         let same_reverse =
             self.reverse_video.replace(frame.reverse_video()) == frame.reverse_video();
-        let same_appearance =
-            !self.appearance_changed.replace(false) && same_palette && same_reverse;
+        let same_configuration = !self.appearance_changed.replace(false) && same_reverse;
+        let same_appearance = same_configuration && same_palette;
         let buffer = self.widget.buffer();
         let dense_view = (!had_find && buffer == self.screen_buffer && !buffer.has_selection())
             .then_some(&self.widget);
         let current = previous
             .take_if(|previous| {
-                same_appearance
-                    && previous.buffer == buffer
+                previous.buffer == buffer
                     && buffer.line_count() as usize == frame.rows().len()
-                    && previous.update(viewport, &theme, dense_view)
+                    && ((same_appearance && previous.update(viewport, &theme, dense_view))
+                        || (same_configuration
+                            && !same_palette
+                            && self.preedit.text().is_empty()
+                            && previous.recolor(viewport, &theme, dense_view)))
             })
             .unwrap_or_else(|| {
                 // GTK's input-method callback can retain line layout across a
@@ -3729,6 +3732,177 @@ fn remove_tags<'a>(buffer: &gtk4::TextBuffer, tags: impl Iterator<Item = &'a gtk
 }
 
 impl Presentation {
+    /// Keep text and coordinates intact when only a palette changes. A tag may
+    /// be recolored in place only if every use still resolves to one style and
+    /// no two old tags merge. Other cases retain the complete paint path.
+    fn recolor(
+        &mut self,
+        viewport: ViewportRows<'_>,
+        theme: &PaintTheme<'_>,
+        view: Option<&CursorTextView>,
+    ) -> bool {
+        let Some(view) = view else { return false };
+        let Some((before, gaps)) = &self.live else {
+            return false;
+        };
+        let after = viewport.frame;
+        if viewport.history.is_some()
+            || self.history.is_some()
+            || before.stamp().epoch != after.stamp().epoch
+            || before.stamp().layout != after.stamp().layout
+            || before.stamp().screen != after.stamp().screen
+            || before.cols() != after.cols()
+            || before.rows().len() != after.rows().len()
+            || *gaps != viewport.margin_gaps
+            || before.cursor() != after.cursor()
+            || before.cursor().visible
+            || before.cursor_blink() != after.cursor_blink()
+            || self.tags.opaque_paper != Some(theme.background())
+            || self.tags.font.font_desc().as_ref() != Some(&theme.configured.font)
+            || self.buffer != view.buffer()
+            || self.buffer.tag_table().size() as usize != self.tags.owned_count()
+            || self.rows.iter().any(|row| row.dense.is_some())
+            || (0..after.rows().len()).any(|index| {
+                before.synthetic_copy_suffix_start(index)
+                    != after.synthetic_copy_suffix_start(index)
+                    || !before.shares_row_paint_with(index, after, index)
+                    || viewport.row(index).has_image()
+            })
+        {
+            return false;
+        }
+        let Some(placeholder) = self.rows.iter().flat_map(|row| &row.tags).next().cloned() else {
+            self.live = viewport.live_snapshot();
+            return true;
+        };
+        let mut mapping = HashMap::<Style, Style>::new();
+        let mut reverse = HashMap::<Style, Style>::new();
+        let mut text = String::new();
+        let mut targets = HashMap::new();
+        for (index, row) in self.rows.iter().enumerate() {
+            let mut styles = Vec::new();
+            text.clear();
+            let _formatted = format_row(
+                viewport.row(index),
+                theme,
+                viewport.caret(index),
+                &mut targets,
+                &mut text,
+                |length, style| {
+                    styles.push((length, style));
+                    placeholder.clone()
+                },
+            );
+            let Some(mut position) = self.buffer.iter_at_line(index as i32) else {
+                return false;
+            };
+            let mut line_end = position;
+            line_end.forward_to_line_end();
+            if styles.len() != row.tags.len()
+                || self.buffer.text(&position, &line_end, true).as_str() != text
+            {
+                return false;
+            }
+            for ((length, new), old) in styles.into_iter().zip(&row.tags) {
+                let Some(tag) = old.tag.get() else {
+                    return false;
+                };
+                if !position.has_tag(tag)
+                    || self
+                        .tags
+                        .styles
+                        .get(&old.style)
+                        .is_none_or(|entry| !Rc::ptr_eq(entry, old))
+                    || (
+                        old.style.bold,
+                        old.style.italic,
+                        old.style.underline,
+                        old.style.strikethrough,
+                        old.style.overline,
+                    ) != (
+                        new.bold,
+                        new.italic,
+                        new.underline,
+                        new.strikethrough,
+                        new.overline,
+                    )
+                {
+                    return false;
+                }
+                let mut end = position;
+                end.forward_to_tag_toggle(Some(tag));
+                if end.offset() - position.offset() != length || end > line_end {
+                    return false;
+                }
+                position = end;
+                if mapping.get(&old.style).is_some_and(|style| *style != new)
+                    || reverse.get(&new).is_some_and(|style| *style != old.style)
+                {
+                    return false;
+                }
+                mapping.insert(old.style, new);
+                reverse.insert(new, old.style);
+            }
+            if position != line_end {
+                return false;
+            }
+        }
+        if mapping
+            .values()
+            .any(|style| self.tags.styles.contains_key(style) && !mapping.contains_key(style))
+        {
+            return false;
+        }
+        // Validate every range before changing any native tag. Keep each tag's
+        // identity/priority and its font attributes while replacing cache keys.
+        let replacements: HashMap<_, _> = mapping
+            .iter()
+            .map(|(&old, &new)| {
+                let entry = &self.tags.styles[&old];
+                let tag = entry.tag.get().expect("validated materialized style");
+                let replacement = if old == new {
+                    entry.clone()
+                } else {
+                    Rc::new(StyleTag {
+                        style: new,
+                        tag: OnceCell::from(tag.clone()),
+                    })
+                };
+                (old, replacement)
+            })
+            .collect();
+        for (&old, entry) in &replacements {
+            let new = entry.style;
+            let tag = entry.tag.get().expect("retained materialized style");
+            if old.foreground != new.foreground {
+                tag.set_foreground_rgba(Some(&new.foreground));
+            }
+            if old.background != new.background {
+                if self.tags.opaque_paper == Some(new.background) {
+                    tag.set_property("background-set", false);
+                } else {
+                    tag.set_background_rgba(Some(&new.background));
+                }
+            }
+            if old.underline_color != new.underline_color {
+                tag.set_underline_rgba(new.underline_color.as_ref());
+            }
+        }
+        for old in mapping.keys() {
+            self.tags.styles.remove(old);
+        }
+        for row in &mut self.rows {
+            for tag in &mut row.tags {
+                *tag = replacements[&tag.style].clone();
+            }
+        }
+        for entry in replacements.into_values() {
+            self.tags.styles.insert(entry.style, entry);
+        }
+        self.live = viewport.live_snapshot();
+        true
+    }
+
     fn new(
         buffer: gtk4::TextBuffer,
         viewport: ViewportRows<'_>,
@@ -5374,4 +5548,278 @@ fn reverse_theme_preserves_configured_precision_and_physical_overrides() {
         theme.color(Color::Rgb(1, 2, 3), theme.foreground()),
         rgba(1, 2, 3)
     );
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a GTK display"]
+fn palette_reuse_matches_full_rebuild_pixels_and_coordinates() {
+    use std::time::{Duration, Instant};
+    gtk4::init().expect("GTK display");
+    let update = "\x1b]4;200;rgb:e9/ad/29\x07";
+    let mut cases = vec![
+        ("indexed foreground", "\x1b[38;5;200mASCII", update, true, false),
+        ("indexed background", "\x1b[48;5;200mPAPER", update, true, false),
+        ("default foreground", "DEFAULT", "\x1b]10;#11ab71\x07", true, false),
+        ("default background", "DEFAULT", "\x1b]11;#17395b\x07", false, false),
+        ("inverse", "\x1b[7;38;5;200;48;5;201mINVERSE", update, true, false),
+        ("underline ink", "\x1b[4;58;5;200mUNDERLINE", update, true, false),
+        ("font and decorations", "\x1b[1;3;4;9;53;38;5;200mDECORATED", update, true, false),
+        ("protected links", "\x1b[38;5;200m\x1b[1\"q\x1b]8;;https://example.test/erase\x07PPP界e\u{301}PPP\x1b]8;;\x07\x1b[0\"q UUU", update, true, false),
+        ("active selection", "\x1b[38;5;200mSELECT", update, false, true),
+        ("RGB split alias", "\x1b[38;5;200mINDEX \x1b[38;2;228;238;248mRGB", update, false, false),
+        ("RGB merge alias", "\x1b[38;5;200mINDEX \x1b[38;2;233;173;41mRGB", update, false, false),
+        ("default split alias", "DEFAULT \x1b[38;2;255;255;255mRGB", "\x1b]10;#11ab71\x07", false, false),
+        ("indexed split alias", "\x1b[38;5;200mFIRST \x1b[38;5;202mSECOND", update, false, false),
+        ("palette key swap", "\x1b[38;5;200mFIRST \x1b[38;5;201mSECOND", "\x1b]4;200;#17395b\x07\x1b]4;201;#e4eef8\x07", true, false),
+        ("global reverse", "\x1b[38;5;200mREVERSE", "\x1b[?5h\x1b]4;200;#e9ad29\x07", false, false),
+    ];
+    let unicode: Vec<_> = ["中文测试", "e\u{301}o\u{308}", "👩‍👩‍👧‍👦🇺🇳❤️"]
+        .iter()
+        .map(|c| format!("\x1b[38;5;200mINK {c}"))
+        .collect();
+    for body in &unicode {
+        cases.push(("Unicode", body.as_str(), update, true, false));
+    }
+    for (scenario, body, update, reuse, selection) in cases {
+        let run = |force: bool| {
+            let theme = Theme {
+                font: pango::FontDescription::from_string("Monospace 12px"),
+                foreground: gdk::RGBA::WHITE,
+                background: gdk::RGBA::BLACK,
+                palette: default_ansi_palette(),
+                cursor: None,
+            };
+            let view = TerminalView::new(theme);
+            let window = gtk4::Window::builder()
+                .decorated(false)
+                .default_width(600)
+                .default_height(120)
+                .child(&view.widget)
+                .build();
+            window.present();
+            let context = glib::MainContext::default();
+            let paint = || {
+                let clock = view.widget.frame_clock().unwrap();
+                let done = Rc::new(Cell::new(false));
+                let handler = clock.connect_after_paint({
+                    let done = done.clone();
+                    move |_| done.set(true)
+                });
+                view.widget.queue_draw();
+                let deadline = Instant::now() + Duration::from_secs(4);
+                while !done.get() {
+                    assert!(Instant::now() < deadline);
+                    context.iteration(false);
+                }
+                clock.disconnect(handler);
+                let snapshot = gtk4::Snapshot::new();
+                window.snapshot_child(&view.widget, &snapshot);
+                let texture = window
+                    .renderer()
+                    .unwrap()
+                    .render_texture(&snapshot.to_node().unwrap(), None);
+                gdk::TextureDownloader::new(&texture)
+                    .download_bytes()
+                    .0
+                    .to_vec()
+            };
+            let _ = paint();
+            let mut terminal = jterm_engine::terminal::Terminal::new(4, 60).unwrap();
+            terminal.enable_grapheme_clusters();
+            terminal.enable_underline_colors();
+            terminal.enable_hyperlinks(|_, target| target == "https://example.test/erase");
+            terminal.set_color_defaults(jterm_engine::colors::TerminalDefaultColors::default());
+            terminal
+                .feed(
+                    b"\x1b[?25l\x1b]4;200;#e4eef8\x07\x1b]4;201;#17395b\x07\x1b]4;202;#e4eef8\x07",
+                )
+                .unwrap();
+            terminal.feed(body.as_bytes()).unwrap();
+            view.present(
+                &terminal.frame().unwrap(),
+                0,
+                None,
+                terminal.paint_colors().as_ref(),
+            );
+            let before = paint();
+            let buffer = view.widget.buffer();
+            if selection {
+                buffer.select_range(&buffer.iter_at_offset(3), &buffer.start_iter());
+            }
+            let changes = Rc::new(Cell::new(0));
+            buffer.connect_changed({
+                let changes = changes.clone();
+                move |_| changes.set(changes.get() + 1)
+            });
+            terminal.feed(update.as_bytes()).unwrap();
+            view.appearance_changed.set(force);
+            view.present(
+                &terminal.frame().unwrap(),
+                0,
+                None,
+                terminal.paint_colors().as_ref(),
+            );
+            let after = paint();
+            assert!(
+                before != after,
+                "visible palette update {scenario} force={force}"
+            );
+            if !force {
+                assert_eq!(changes.get() == 0, reuse, "safe reuse/fallback {scenario}");
+            }
+            let shown = view.presentation.borrow();
+            let metadata = shown
+                .as_ref()
+                .unwrap()
+                .rows
+                .iter()
+                .map(|row| {
+                    (
+                        row.column_spans
+                            .iter()
+                            .map(|s| (s.start, s.end, s.column, s.width))
+                            .collect::<Vec<_>>(),
+                        row.line_separators.clone(),
+                        row.cursor,
+                        row.blank_tail,
+                        row.uncertain_reference_boundary,
+                        row.unproven_reference_margin,
+                        (row.copy.wrapped, row.copy.margin_gap, row.copy.suffix_start),
+                        row.links.clone(),
+                        row.tags.iter().map(|tag| tag.style).collect::<Vec<_>>(),
+                    )
+                })
+                .collect::<Vec<_>>();
+            let text = buffer
+                .text(&buffer.start_iter(), &buffer.end_iter(), true)
+                .to_string();
+            let positions = (0..view.widget.width())
+                .map(|x| view.text_cell_at(x, 8))
+                .collect::<Vec<_>>();
+            drop(shown);
+            let prior_selection = view.selected_text();
+            buffer.select_range(&buffer.end_iter(), &buffer.start_iter());
+            let copied = view.selected_text();
+            assert!(view.widget.grab_focus());
+            let selected_pixels = paint();
+            let protected = if scenario == "protected links" {
+                buffer.place_cursor(&buffer.start_iter());
+                terminal.feed(b"\x1b[1;1H\x1b[?2K").unwrap();
+                view.present(
+                    &terminal.frame().unwrap(),
+                    0,
+                    None,
+                    terminal.paint_colors().as_ref(),
+                );
+                let value = buffer
+                    .text(&buffer.start_iter(), &buffer.end_iter(), true)
+                    .to_string();
+                assert!(value.contains("PPP界e\u{301}PPP") && !value.contains("UUU"));
+                Some(value)
+            } else {
+                None
+            };
+            window.close();
+            (
+                after,
+                metadata,
+                text,
+                positions,
+                prior_selection,
+                copied,
+                selected_pixels,
+                protected,
+            )
+        };
+        assert!(run(false) == run(true), "{scenario}");
+    }
+}
+
+/// Component preparation only: synchronous present(), excluding engine feed,
+/// event-loop layout/shape/paint and transport. Run an optimized test binary.
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+#[ignore = "manual GTK preparation microbenchmark; requires display"]
+fn palette_reuse_preparation_cost() {
+    use std::time::Instant;
+    gtk4::init().expect("GTK display");
+    let cpu = || -> u64 {
+        std::fs::read_to_string("/proc/thread-self/schedstat")
+            .expect("Linux per-thread scheduler CPU accounting")
+            .split_whitespace()
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap()
+    };
+    for (name, unit, columns) in [
+        ("ascii", "fn x() { a + 1 } ", 17),
+        ("chinese", "中文 ", 5),
+        ("combining", "e\u{301} a\u{308} ", 4),
+        ("emoji", "♥\u{fe0e} ♥\u{fe0f} ", 5),
+        ("zwj", "👩\u{200d}💻 👍🏽 ", 6),
+        ("flags", "🇨🇳 🇫🇷 ", 6),
+        ("mixed", "public 中文 e\u{301} ", 14),
+    ] {
+        let mut terminal = jterm_engine::terminal::Terminal::new(40, 120).unwrap();
+        terminal.enable_grapheme_clusters();
+        terminal.set_color_defaults(Default::default());
+        terminal.feed(b"\x1b[?25l").unwrap();
+        for row in 10..29 {
+            terminal
+                .feed(
+                    format!(
+                        "\x1b[{row};1H\x1b[38;5;200m{}{}\x1b[0m",
+                        if name == "mixed" { "\x1b[1m" } else { "" },
+                        unit.repeat(80 / columns)
+                    )
+                    .as_bytes(),
+                )
+                .unwrap();
+        }
+        terminal.feed(b"\x1b]4;200;#e4eef8\x07").unwrap();
+        let first = (terminal.frame().unwrap(), terminal.paint_colors().unwrap());
+        terminal.feed(b"\x1b]4;200;#e9ad29\x07").unwrap();
+        let second = (terminal.frame().unwrap(), terminal.paint_colors().unwrap());
+        let frames = [first, second];
+        for force in [true, false] {
+            let view = TerminalView::new(Theme {
+                font: pango::FontDescription::from_string("Monospace 12px"),
+                foreground: gdk::RGBA::WHITE,
+                background: gdk::RGBA::BLACK,
+                palette: default_ansi_palette(),
+                cursor: None,
+            });
+            let present = |index: usize| {
+                view.appearance_changed.set(force);
+                view.present(&frames[index].0, 0, None, Some(&frames[index].1));
+            };
+            for index in 0..20 {
+                present(index % 2);
+            }
+            let buffer = view.widget.buffer();
+            let changed = Rc::new(Cell::new(false));
+            let handler = buffer.connect_changed({
+                let changed = changed.clone();
+                move |_| changed.set(true)
+            });
+            present(0);
+            present(1);
+            assert_eq!(changed.get(), force, "benchmark path {name}");
+            buffer.disconnect(handler);
+            let mut wall = Vec::new();
+            let mut thread_cpu = Vec::new();
+            for _ in 0..10 {
+                let start_cpu = cpu();
+                let start = Instant::now();
+                for index in 0..100 {
+                    present(index % 2);
+                }
+                wall.push(start.elapsed().as_nanos() as u64);
+                thread_cpu.push(cpu().saturating_sub(start_cpu));
+            }
+            println!("JTERM_PALETTE_PREP {{\"corpus\":\"{name}\",\"force_rebuild\":{force},\"operations_per_batch\":100,\"wall_ns\":{wall:?},\"scheduler_thread_cpu_ns\":{thread_cpu:?}}}");
+        }
+    }
 }
