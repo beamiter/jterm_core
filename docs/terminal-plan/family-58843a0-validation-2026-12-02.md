@@ -61,9 +61,15 @@ A separate monolithic large-image transfer missed its expected acknowledgement b
 Follow-up Aether `f66f8001` ports the default-off diagnostics onto the `30700ab9` release source. Its three production manifests and three lockfiles are byte-identical to that frozen candidate. It passed 671 frontend checks and has its own optimized and installed test gates.
 [Shared-core Aether diagnostic port and frontend results](evidence/aether-f66f800-shared-core-cache-frontend-checks-2026-12-02.tar.gz)
 
-The exact `f66f8001` desktop then completed the locked offline optimized build on `58843a0`, including its embedded frontend bundle. The two earlier guarded stops are retained with the successful sequential build. The matching helper passed its own locked optimized build at the same source and core. Installation, rollback and native checks remain promotion gates for this follow-up.
+The exact `f66f8001` desktop and matching helper completed locked offline optimized builds on `58843a0`. The desktop embeds the checked frontend bundle. The two earlier guarded stops are retained with the successful sequential build.
 [Aether optimized desktop build and capacity attempts](evidence/p08-aether-f66f800-optimized-desktop-build-2026-12-02.tar.gz)
 [Aether matching optimized helper build](evidence/p08-aether-f66f800-matched-helper-build-2026-12-02.tar.gz)
+
+The official Tauri Debian producer accepted both prebuilt executables and produced two byte-identical normalized packages. The private Debian extraction and the standard user installer both passed the `db476db8` → `f66f8001` → `db476db8` rehearsal with identical preference bytes. From the extracted package, eight local PTYs restored their own working directories and nested layout with newly created shells. The mixed workspace restored one fresh local shell and reattached both surviving SSH owners after the user selected Restore. A second run left one private remote unavailable, retained the saved checkpoint and kept the surviving SSH owner.
+[Official Debian payload, installer and three native restart checks](evidence/p08-aether-f66f800-official-deb-and-native-restore-receipt.json)
+
+That same package passed 420 literal image acknowledgement and cursor controls. Small images reached the 64-entry limit. Chunked large images exercised the 32 MiB byte limit. Replacing the large images released 31,461,120 bytes of their logical charge. The final diagnostic snapshot recorded 145 evictions and 145 Canvas resets. Snapshots stayed disabled by default and ordinary image paint and clear worked with diagnostics off.
+[Aether installed native raster cache receipt on `58843a0`](evidence/jtc-res-006-aether-native-cache-f66f800-core58843-l2-receipt.json)
 
 ## Ember input diagnostics
 
@@ -72,6 +78,9 @@ Ember `215ec554`, based on the frozen `21aba881` candidate, changes two opt-in i
 
 The earlier `21aba881` optimized build stopped at its shared-memory capacity guard during dependency compilation. Its partial target and build output were retained for a sequential run.
 [Ember interrupted build attempt](evidence/ember21-default-capacity-attempt-2026-12-02.tar.gz)
+
+Ember follow-up `2377fc10` reads the existing Fontdue and optional Pango process ledgers from the F12 diagnostics panel. The new rows show current, peak and capacity for each retained cache. The default and rich-feature component tests exercised the exact panel rows and production budget types through admission, refusal and release. The native diagnostic workload on this follow-up remains pending.
+[Ember renderer cache diagnostic component checks](evidence/ember-2377fc1-renderer-cache-charge-component-2026-12-02.tar.gz)
 
 ## Promotion gates
 

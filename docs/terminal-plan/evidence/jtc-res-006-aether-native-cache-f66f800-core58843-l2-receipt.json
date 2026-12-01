@@ -1,0 +1,48 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-RES-006",
+  "execution_id": "JTC-RES-006.aether.f66f8001.core58843.extracted-native-cache-caps",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "frontend": "aether",
+    "frontend_commit": "f66f800192b8dcf23da6ce9905fba75a9a252e6d",
+    "core_commit": "58843a094fb43c0c5ff322f5d01433280a646cfd",
+    "lock_sha256": "41f434686fd6a1764a156473b3ddc4d833aa1d94366a770ed09d851637791eb3",
+    "harness_sha256": "fe61a0ad6bcd50a6aff3a6507bf9349de929a194bef4a543ae37795e14d973e6",
+    "binary_sha256": "2efcc839e6ea5737f2b6f882326372e648cef87df6a78ab272f90c39d1079435"
+  },
+  "environment": {
+    "display_backend": "Private authenticated Xvfb1920x1200x24,127.0.0.1WebDriver",
+    "font": "Default18px monospace,24px line height",
+    "scale": "1",
+    "renderer": "Real extracted optimized WebKit Canvas2D app with matched helper"
+  },
+  "configuration": {
+    "scope": "Actual bundled app raster-cache policy on exact f66/core588 extracted canonical package, with matched compiled helper. Default-off and normal rendering verified; policy unchanged.",
+    "limits": [
+      "Private software X11 and native Canvas pixels.",
+      "Application raster-cache logical charges and explicit Canvas resets.",
+      "Process renderer memory, browser garbage collection and graphics residency remain unmeasured."
+    ]
+  },
+  "inputs": {
+    "normal_image_upload_delete_pairs": 210,
+    "literal_ack_cpr_successes": 420,
+    "entry_limit": 64,
+    "policy_byte_limit": 33554432,
+    "large_image_transport": "supported normal Kitty chunking"
+  },
+  "command": "Canonical prebuilt package producer twice plus normalized reproduction; private previousdb476→f66→db476; execute extracted f66 exact app/helper and normal PTY cache-boundary scenes with explicit opt-in primitive diagnostics.",
+  "expected": "Real singleton counters conserve policy charges and respect64entry/32MiB caps, normal replacements explicitly release old cache charges, default automation/off state remain inert.",
+  "actual": "The immutable desktop and helper built with locked dependencies, and two canonical Debian packages reproduced the normalized payload. Private upgrade and rollback preserved the two binary identities and user preferences. All 420 native image acknowledgements and cursor reports matched. The small-image fixture reached 64 entries and 2,113,536 charged bytes. The chunked large-image fixture reached 15 entries and 31,461,120 charged bytes, then released those large-image charges during ordinary replacement. The final snapshot counted 209 admissions, 145 evictions, 145 Canvas resets and 37,818,624 released logical bytes. The default and explicitly disabled snapshots returned null. Ordinary painting and clearing passed with diagnostics off. The earlier monolithic acknowledgement failure remains recorded.",
+  "artifacts": [
+    {
+      "path": "evidence/res006-aether-native-cache-f66f800-core58843-2026-12-02.tar.gz",
+      "sha256": "588fc4e5dd4b5d3a04b73ca1e5bd07df18f2cd6b25470fb8fb30bc97e0dc7771"
+    }
+  ]
+}

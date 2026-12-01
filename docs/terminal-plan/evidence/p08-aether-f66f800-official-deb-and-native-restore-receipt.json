@@ -1,0 +1,52 @@
+{
+  "schema": "jterm-aether-package-restart-evidence/v1",
+  "status": "passed",
+  "source": "f66f800192b8dcf23da6ce9905fba75a9a252e6d",
+  "core": "58843a094fb43c0c5ff322f5d01433280a646cfd",
+  "baseline": "db476db80de923bd3cee6b2e43fb0e517c15f5f1",
+  "normalized_deb_sha256": "fb92c7b3bf886e869f0f35874b5eb625a7aed6e90f29874d78c23265f313d3cd",
+  "package_files_sha256": {
+    "usr/bin/aether-terminal-host": "51aee51825df26c236568778e14a0004d6c9fe31b7e914c65974e4a5cd7e3136",
+    "usr/bin/tauri-terminal-lab": "2efcc839e6ea5737f2b6f882326372e648cef87df6a78ab272f90c39d1079435",
+    "usr/share/terminfo/j/jterm-256color": "e056e9984e635521ab4023e71c70d836386f6da4886727a1cf2c6c1b3a0261a4"
+  },
+  "installer_preference_preservation": true,
+  "native_tests": [
+    "PRODUCT.LAYOUT_CWD.NATIVE.001",
+    "PRODUCT.MIXED.RESTART.NATIVE.001",
+    "PRODUCT.MIXED.RESTART.MISSING.NATIVE.001"
+  ],
+  "private_package_checks": [
+    "reproduced from the normal Tauri Debian bundle entry using both exact prebuilt executables",
+    "same two executable hashes and terminfo in the actual normalized Debian payload",
+    "isolated Debian extraction and standard user installer each validate baseline, upgrade and rollback"
+  ],
+  "native_checks": {
+    "local": "Eight fresh local PTYs preserved distinct working directories, shell modes, pane identities and nested layout.",
+    "mixed": [
+      "no network or PTY before explicit Restore",
+      "fresh local cwd",
+      "two distinct surviving SSH PTYs",
+      "mixed split geometry and active pane retained",
+      "exact restored SSH pixels",
+      "read-only remote reentry",
+      "draft never executed"
+    ],
+    "missing_remote": [
+      "unavailable remote placeholder",
+      "partial failure preserves exact checkpoint",
+      "surviving SSH PTY retained",
+      "no automatic retry"
+    ]
+  },
+  "environment": {
+    "display": "Private Xvfb X11",
+    "ssh": "Two private loopback OpenSSH services with fixture-only configuration via bubblewrap"
+  },
+  "artifacts": [
+    {
+      "path": "evidence/p08-aether-f66f800-official-deb-and-native-restore-2026-12-02.tar.gz",
+      "sha256": "758f779e24f752198274fce9366b55314812e9a16182d6121530cb9fb95150f9"
+    }
+  ]
+}
