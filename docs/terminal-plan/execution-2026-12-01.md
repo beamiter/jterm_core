@@ -956,10 +956,35 @@ The candidate yields the runtime lock to a waiting frontend operation between
 reader drive cycles. The two executables use the same Forge sources with
 different core pins. The archive includes the effective GTK source diff,
 including the diagnostic status label change, and all twenty raw attempts.
-Sustained peer output and the shared runtime's idle behavior have separate
-release checks in progress.
 [Matched recordings and build receipts](evidence/e04-reader-handoff-candidate-stop-2026-12-01.tar.gz)
 [Exact Forge build source](https://github.com/beamiter/forge/commit/7348e747908301885979e84df663803978b4f826)
+
+With runtime diagnostics disabled, the reader handoff again completed all ten
+stops. The median was 14.682 ms and the maximum was 22.389 ms. The baseline
+completed seven of ten, with a 26.669 ms median and three stop timeouts.
+Three further shared-terminal trials per arm accounted for every fixture
+output byte in the PTY reader, including the tail after hidden output. During
+the settled initial and restored idle windows, neither arm recorded a worker
+CPU tick, worker context switch, or window damage. The same samples recorded
+worker activity and verified the latest frame during the output and remap
+controls.
+[Default-setting stops, worker counters, output accounting and GTK tests](evidence/e04-reader-handoff-default-and-idle-2026-12-01.tar.gz)
+
+Three paired one-minute saturation trials verified 1,000 peer-pane pixel
+observations per arm and corpus. The handoff candidate's highest p95 was
+31.412 ms and its highest p99 was 44.564 ms. In these single pairs, the fixture
+accepted 1.4% fewer ASCII bytes, 6.8% more dense SGR bytes and 9.7% fewer
+Unicode bytes during the measured intervals. The first ASCII baseline attempt
+failed grid calibration and remains in the archive. The replacement pair
+completed on the same CPU set with the order reversed.
+[Verified peer-pane observations and original setup failure](evidence/e04-reader-handoff-peer-pixels-2026-12-01.tar.gz)
+
+The shared GTK library passed 46 ordinary tests and 29 isolated display
+tests, including the shared-runtime real PTY idle and resume test. The
+hosted frame-count test passed all five additional pairs with GTK cursor
+blink and animations disabled. Both sides reproduced the existing 139-pixel
+color glyph conceal failure. The core publishes the bounded reader handoff
+after these checks. Exact Anvil and Forge package gates follow the core cut.
 
 ## E03 exact GTK buffer and Wayland feedback
 
