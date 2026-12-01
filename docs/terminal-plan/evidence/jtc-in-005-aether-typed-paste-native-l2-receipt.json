@@ -1,0 +1,41 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-IN-005",
+  "execution_id": "JTC-IN-005.aether.X11.typed-paste.4d69b13c",
+  "level": "L2",
+  "profile": "Hosted",
+  "catalog_status": "planned",
+  "execution_status": "passed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "ad501c247459fc66ca05e10066becef0a8d2ad8a",
+    "frontend": "aether",
+    "frontend_commit": "4d69b13c8ab6ad553186f647d3278d708f2339bf",
+    "lock_sha256": "cdca4e171f0636cb413bb6fc9bbf2bb00c7b480f720bedf8aca9d8f9d84f2b0f",
+    "binary_sha256": "2c16e50eed738d3aed6541eb37186245305b920ce8a191dd71fa0e07103d0900",
+    "harness_sha256": "f3bd38204c8a3f443cb798161f9ec279ddce50831ed10937c7d690f91f999900"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Isolated native X11 Xvfb and Openbox",
+    "font": "Private fixture monospace",
+    "scale": "1",
+    "renderer": "Native GTK and WebKitGTK software rendering"
+  },
+  "configuration": {
+    "scope": "Exact desktop process with local Channel and bounded typed Session submission. Early and extended hold use the two separately archived drivers."
+  },
+  "inputs": {
+    "payload": "Clipboard review of multiline Unicode and seven admitted maximum sized paste records.",
+    "query": "Native device status report while the foreground PTY reader is paused."
+  },
+  "command": "Run the frozen native-early/run.sh and native-stalled/run.sh in their own private display and PTY fixture.",
+  "expected": "Review Cancel sends zero bytes. Early resume keeps the seven bracketed records and query order. Extended hold repairs a started record, reports interruption and rejects later input.",
+  "actual": "Early resume sent all seven records and the ordered DSR. Extended hold sent three complete records, the DSR and a 3,584-byte fourth prefix followed by ESC[201~. Four openers and four closers were observed. Native health reported the repaired closer and the attempted later ordinary input was absent.",
+  "artifacts": [
+    {
+      "path": "evidence/aether-native-typed-paste-release-2026-12-01.tar.gz",
+      "sha256": "ceaf3b3da5d8a7b4c4cb97cd8553230e63dfc311e9d5b1d9f9e0d6b70f580e57"
+    }
+  ]
+}

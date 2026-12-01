@@ -1282,3 +1282,46 @@ Its tests exercise successful and blocked closing-marker repair for bounded
 and streamed inputs. The Aether adapter needs its own exact rebuild and retest.
 [Native wire records and shared-runtime repair tests](evidence/aether-native-paste-stall-baseline-2026-12-01.tar.gz)
 [Rust 1.89 runtime library results](evidence/runtime-bounded-paste-rust189-2026-12-01.log.gz)
+
+## Aether typed paste release
+
+Aether master `4d69b13c` routes bounded local Channel paste through typed
+runtime admission. Two exact native X11 experiments kept the review cancel
+byte-free and the DSR reply ordered. Early resume delivered seven complete
+records. After the extended hold, the fourth record retained the existing
+3,584-byte prefix and received the six-byte closing marker. Native health
+reported the repair and subsequent input remained blocked.
+
+The locked desktop binary and SSH helper share the same source and core
+pins. The Debian package passed installation, upgrade, workspace schema
+rollback, downgrade and exact terminfo checks. Two staging builds with
+commit-time archive timestamps yielded identical packages and preserved
+all file bytes, modes and ownership from the original Tauri archives.
+The normalized archive SHA-256 is
+`52091dfca4b03b16ae3681bce036057d2d6055c771f69ef7e2c892e8d36f706a`.
+[Native PTY and package receipt](evidence/jtc-in-005-aether-typed-paste-native-l2-receipt.json)
+
+## Ember retained selection copy release
+
+Ember master `e352c3c2` keeps explicitly written spaces when copying a
+retained soft wrap. The selection uses the drawn-space occupancy held by
+the selected frame. Synthetic padding on a linear wrap seam still
+disappears. Native X11 matched 13 of 14 live and retained clipboard vectors,
+including the previously truncated two written spaces and the wide tail
+endpoint cases. The separate retained soft-wrap rectangle still clipped an
+unwritten two-column suffix that was present in the native live rectangle.
+The archive rebuilt byte-for-byte and passed private clean installation,
+upgrade and rollback. Its SHA-256 is
+`11364130c81f81d88706dc3d8ae489ec4947750a6b60c4c31a6470db6f525bc4`.
+[Native clipboard matrix and package receipt](evidence/jtc-hist-001-ember-retained-copy-native-l2-receipt.json)
+
+## Optional Ember grapheme contraction
+
+Exact candidate `22890b99` with core `8ac5728e` contracted VS15 sequences to
+one cell in all six CPR and geometry checks on each of the Glow and WGPU
+routes. Both copied the original bytes when a wider drag included the
+contracted cluster. Their six same-cell drags each left the previous clipboard
+value in place. The original gesture and the excursion-and-return control
+both reached the same terminal cell. The selection code currently requires
+distinct endpoints for an inline drag. The diagnostic remains partial.
+[Native exact-build, geometry and clipboard controls](evidence/ember-rich-contraction-native-partial-2026-12-01.tar.gz)

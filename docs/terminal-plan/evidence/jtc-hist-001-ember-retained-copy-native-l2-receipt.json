@@ -1,0 +1,42 @@
+{
+  "schema": "jterm-terminal-receipt/1",
+  "case_id": "JTC-HIST-001",
+  "execution_id": "JTC-HIST-001.ember.X11.retained-copy.e352c3c2",
+  "level": "L2",
+  "profile": "Ember",
+  "catalog_status": "planned",
+  "execution_status": "failed",
+  "required_for_release": false,
+  "source": {
+    "core_commit": "5e8ccc642516810c90622a7f793af10a5d0a3537",
+    "frontend": "ember",
+    "frontend_commit": "e352c3c288a96a268ae6a46b52598ba3c439d24e",
+    "lock_sha256": "b69755e7b69c7e2eb4ed50fb5f4a60a65dd5565d43e052cacfc78e9d8fbfd7b1",
+    "binary_sha256": "daf4ef13b0b08a82b31d3910c378c0d3970d7f54161ad2ec12dee0f341c637b2",
+    "harness_sha256": "7925e1727824d866e2b59a0636c25990d8b1c72044c487d8a1e2a04d46c964a1"
+  },
+  "environment": {
+    "platform": "Linux x86_64",
+    "display_backend": "Isolated native X11 Xvfb and Openbox",
+    "font": "Private fixture monospace",
+    "scale": "1",
+    "renderer": "Native Block workspace with isolated software Mesa runtime"
+  },
+  "configuration": {
+    "scope": "Native live and retained pointer selection and exact UTF8_STRING clipboard, using plain drag and Alt drag plus Ctrl+Shift+C."
+  },
+  "inputs": {
+    "scenarios": 14,
+    "content": "Hard and soft wraps, two written spaces, wide head and tail, unoccupied rectangle padding."
+  },
+  "command": "Run copy_native.py ember with the exact retained-copy release build receipt and a fresh private output directory.",
+  "expected": "Copy each literal vector identically in live and retained history, including each explicitly written space and the specified rectangle padding.",
+  "actual": "13 of 14 vectors matched. The retained soft-wrapped linear copy preserved both written spaces. The last retained rectangle emitted hex 2020410a5a, with the two unwritten bytes absent.",
+  "artifacts": [
+    {
+      "path": "evidence/ember-retained-copy-release-2026-12-01.tar.gz",
+      "sha256": "56cbdc489681761033a430ae5d72e7b9dc21463cc52647e3a0134feb19cd2075"
+    }
+  ],
+  "reason": "The retained rectangle still clips an unwritten suffix that the same live rectangle keeps. The original literal expectation and the reported mismatch are preserved."
+}

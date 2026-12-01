@@ -164,8 +164,8 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Engine wide grapheme and reversible continuation tests. Exact Ember a7323c24 passed six opt-in native scenarios each on Glow and WGPU covering VS16 growth at the final column and bottom margin, preserving old cell text and retained history.",
-      "remaining": "Complete native variable-width continuation at right margin, scroll and alternate-screen boundaries.",
+      "observed": "Engine wide grapheme and reversible continuation tests. Exact Ember a7323c24 passed six opt-in native scenarios each on Glow and WGPU covering VS16 growth at the final column and bottom margin, preserving old cell text and retained history. Optional Ember 22890b99 contracted VS15 to one cell in all six CPR and geometry scenarios per renderer and copied the combined range accurately in all six. A same-cell native clipboard gesture yielded no selection in either Glow or WGPU.",
+      "remaining": "Complete native single-cell selection of contracted graphemes and variable-width continuation across no-wrap, alternate-screen, and other product paths.",
       "receipts": [
         "evidence/jtc-uni-003-ember-glow-margin-opt-in-l2-receipt.json",
         "evidence/jtc-uni-003-ember-wgpu-margin-opt-in-l2-receipt.json"
@@ -191,8 +191,11 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Exact copy/rewrap component checks and matched viewport fixture.",
-      "remaining": "Complete native live/archive linear and rectangular copy vectors per product."
+      "observed": "Exact copy/rewrap component checks and matched viewport fixture. Published Ember e352c3c2 preserves explicitly written spaces at a retained linear soft wrap. Its exact X11 Block workspace matched 13 of 14 clipboard vectors. The retained soft-wrap rectangle still clips an unwritten two-column suffix preserved by the live rectangle.",
+      "remaining": "Complete native live/archive linear and rectangular copy vectors per product.",
+      "receipts": [
+        "evidence/jtc-hist-001-ember-retained-copy-native-l2-receipt.json"
+      ]
     },
     {
       "case_id": "JTC-HIST-002",
@@ -297,11 +300,12 @@
         "L2"
       ],
       "completion": "open",
-      "observed": "Exact Anvil and Forge native Wayland ordinary shared-runtime panes each passed real keyboard and toolbar Paste, normal delivery and a live blocked-write timeout. Eight observed cases retained exact normalized/bracketed PTY bytes, ordered query replies, independent sibling input and accessible interrupted-closure reporting. Both entry points are now in normal native CI. Exact Aether native X11 kept the pre-submit Cancel action byte-free. Under a stopped reader, seven complete bracketed records and an ordered DSR reply reached the PTY after early resume. A longer hold reached the stalled boundary after three complete records plus a 3,584-byte fourth prefix. Its generic queue route lacked the typed paste closure report, and the shared runtime now exposes bounded typed paste admission.",
+      "observed": "Exact Anvil and Forge native Wayland ordinary shared-runtime panes each passed real keyboard and toolbar Paste, normal delivery and a live blocked-write timeout. Eight observed cases retained exact normalized/bracketed PTY bytes, ordered query replies, independent sibling input and accessible interrupted-closure reporting. Both entry points are now in normal native CI. Exact Aether native X11 kept the pre-submit Cancel action byte-free. Under a stopped reader, seven complete bracketed records and an ordered DSR reply reached the PTY after early resume. A longer hold reached the stalled boundary after three complete records plus a 3,584-byte fourth prefix. Its generic queue route lacked the typed paste closure report, and the shared runtime now exposes bounded typed paste admission. Exact Aether 4d69b13c uses that typed route. Native X11 confirmed the complete early-resume arm, the fourth-record closing marker repair after an extended hold, the visible interruption reason and refusal of subsequent input. Its matching desktop/SSH helper Debian package passed installation, upgrade and rollback.",
       "remaining": "Exercise explicit user cancellation at additional byte boundaries and clipboard read ownership across epochs. Repeat relevant X11, structured and other product routes.",
       "receipts": [
         "evidence/jtc-in-005-anvil-wayland-l2-receipt.json",
-        "evidence/jtc-in-005-forge-wayland-l2-receipt.json"
+        "evidence/jtc-in-005-forge-wayland-l2-receipt.json",
+        "evidence/jtc-in-005-aether-typed-paste-native-l2-receipt.json"
       ]
     },
     {
