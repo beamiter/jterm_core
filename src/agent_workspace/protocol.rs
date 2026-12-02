@@ -81,6 +81,13 @@ pub enum WorkspaceCommand {
         operation: String,
         text: super::native::NativeFollowUpText,
     },
+    DeclineRunningNative {
+        control: super::native::NativeControlLease,
+        epoch: uuid::Uuid,
+        sequence: u64,
+        approval_id: crate::agent_task::ApprovalId,
+        operation: String,
+    },
     DetachNative {
         control: super::native::NativeControlLease,
     },

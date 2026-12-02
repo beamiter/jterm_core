@@ -499,9 +499,7 @@ pub(super) fn run(paths: Paths) -> Result<(), String> {
                                     let snapshot = runtime.snapshot.lock();
                                     snapshot.epoch == epoch
                                         && snapshot.is_running_cli()
-                                        && conversation
-                                            .as_ref()
-                                            .is_none_or(|id| id == &snapshot.id)
+                                        && conversation.as_ref().is_none_or(|id| id == &snapshot.id)
                                 })
                                 .ok_or("No live provider terminal matches this runtime epoch")?;
                             return attach(
@@ -1475,18 +1473,32 @@ fn runtime_loop(
                     reply,
                 } => {
                     let result = if valid_owner(&owner, &client, &epoch, &record.runtime) {
-                        owner
-                            .as_mut()
-                            .and_then(|owner| owner.viewport.as_mut())
-                            .ok_or_else(|| "Workspace viewport lease is unavailable".to_string())
-                            .and_then(|viewport| {
-                                viewport.execute(
-                                    &screen.terminal,
-                                    &record.runtime,
-                                    &actor,
-                                    operation,
-                                )
-                            })
+                        if let WorkspaceViewportOperation::Resize { rows, cols } = &operation {
+                            if !(1..=120).contains(rows)
+                                || !(1..=256).contains(cols)
+                                || owner.as_ref().is_none_or(|owner| owner.viewport.is_none())
+                            {
+                                Err("Invalid Workspace viewport resize".into())
+                            } else {
+                                resize(&actor, &mut screen, &mut record.runtime, *cols, *rows)
+                                    .map(|()| WorkspaceViewportReply::Receipt)
+                            }
+                        } else {
+                            owner
+                                .as_mut()
+                                .and_then(|owner| owner.viewport.as_mut())
+                                .ok_or_else(|| {
+                                    "Workspace viewport lease is unavailable".to_string()
+                                })
+                                .and_then(|viewport| {
+                                    viewport.execute(
+                                        &screen.terminal,
+                                        &record.runtime,
+                                        &actor,
+                                        operation,
+                                    )
+                                })
+                        }
                     } else {
                         Err("Stale Workspace viewport attachment".into())
                     };

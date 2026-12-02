@@ -25,6 +25,10 @@ GIT_URL = re.compile(r'git\s*=\s*"https://github\.com/beamiter/(jagent|jcompanio
 REV = re.compile(r'\brev\s*=\s*"[0-9a-f]{40}"')
 INLINE_DEP = re.compile(r'^\s*[\w.-]+\s*=\s*\{[^}]*\}')
 JAGENT_PATH = re.compile(r'^(jagent\s*=\s*\{[^\n}]*?)path\s*=\s*"../../jagent"')
+POLICY_GIT_PIN = re.compile(
+    r'(?m)^([ \t]*"https://github\.com/beamiter/(jagent|jcompanion|jterm_core)(?:\.git)?\?rev=)'
+    r'[0-9a-f]{40}(?=")'
+)
 NIX_PIN = re.compile(
     r'(?m)^( +# git\+https://github\.com/beamiter/(jagent|jcompanion|jterm_core)\.git\?rev=)'
     r'[0-9a-f]{40}#[0-9a-f]{40}(\n +"[^"]+" = ")sha256-[A-Za-z0-9+/]{43}=(";)'
@@ -99,6 +103,30 @@ def repin(manifest, revisions, *, permit_sibling=False):
     updated = "".join(lines)
     if updated != original:
         manifest.write_text(updated, encoding="utf-8")
+
+
+def repin_dependency_policy(repo, revisions):
+    policy = repo / "deny.toml"
+    if policy.is_file():
+        old = policy.read_text(encoding="utf-8")
+        new = POLICY_GIT_PIN.sub(lambda match: match[1] + revisions[match[2]], old)
+        if new != old:
+            policy.write_text(new, encoding="utf-8")
+
+
+def candidate_locks(repo, name):
+    result = [repo / path for path in locks[name]]
+    for path in ("scripts/link-recovery/Cargo.lock", "scripts/mission-acceptance/harness/Cargo.lock"):
+        if (repo / path).is_file():
+            result.append(repo / path)
+    return result
+
+
+def verify_source_pins(repo, env):
+    for name in ("check-production-core.py", "check-shared-core-pin.py", "verify-provider-sources.py"):
+        probe = repo / "scripts" / name
+        if probe.is_file():
+            subprocess.run([sys.executable, str(probe)], cwd=repo, env=env, check=True, timeout=120)
 
 
 def resolve(repo, path, env, host):
@@ -183,15 +211,16 @@ def stage(root, output):
     for name in PIN_ORDER:
         print(f"Staging {name}", flush=True)
         repo = source / name
-        areas = [repo / path for path in locks[name]]
-        link_recovery = repo / "scripts/link-recovery/Cargo.lock"
-        if link_recovery.is_file():
-            areas.append(link_recovery)
+        areas = candidate_locks(repo, name)
         manifests = [path.with_name("Cargo.toml") for path in areas]
         if name == "jcompanion":
             manifests.extend(repo / path for path in ("daemon/Cargo.toml", "crates/companion-openai/Cargo.toml"))
+        provider_sources = repo / "scripts/verify-provider-sources.py"
+        if provider_sources.is_file():
+            subprocess.run([sys.executable, str(provider_sources)], cwd=repo, env=env, check=True, timeout=120)
         for manifest in manifests:
             repin(manifest, revisions, permit_sibling=manifest == source / "jcompanion/daemon/Cargo.toml")
+        repin_dependency_policy(repo, revisions)
         if name in BASELINE["APP_LOCKS"]:
             companion = source / "jcompanion"
             command = [sys.executable, str(companion / "scripts/vendor-host-adapter.py"), str(source),
@@ -199,6 +228,10 @@ def stage(root, output):
             subprocess.run(command, check=True, timeout=120)
         for path in areas:
             resolve(repo, path, env, host)
+        if provider_sources.is_file():
+            # Source inputs passed the frozen manifest before changing Cargo's graph.
+            subprocess.run([sys.executable, str(provider_sources), "--refresh-hashes"],
+                           cwd=repo, env=env, check=True, timeout=120)
         if name in {"anvil", "forge"}:
             if hashes is None:
                 hashes = {owner: source_hash(source / owner, revisions[owner], output)
@@ -211,9 +244,7 @@ def stage(root, output):
         if name in BASELINE["APP_LOCKS"]:
             subprocess.run([sys.executable, str(repo / "tools/check-host-bundle.py")],
                            cwd=repo, check=True, timeout=120)
-        production_probe = repo / "scripts/check-production-core.py"
-        if production_probe.is_file():
-            subprocess.run([sys.executable, str(production_probe)], cwd=repo, check=True, timeout=120)
+        verify_source_pins(repo, env)
         revisions[name] = commit_candidate(repo, originals[name]["head"])
 
     record = BASELINE["inventory"](source, revisions)
@@ -255,17 +286,15 @@ def verify(directory):
     host = next(line.removeprefix("host: ") for line in rustc.splitlines() if line.startswith("host: "))
     for name in PIN_ORDER:
         repo = source / name
-        for path in locks[name]:
+        for path in candidate_locks(repo, name):
             subprocess.run(["cargo", "metadata", "--offline", "--locked", "--format-version=1",
                             "--filter-platform", host,
-                            "--manifest-path", str((repo / path).with_name("Cargo.toml"))],
+                            "--manifest-path", str(path.with_name("Cargo.toml"))],
                            cwd=repo, env=env, stdout=subprocess.DEVNULL, check=True, timeout=300)
         if name in BASELINE["APP_LOCKS"]:
             subprocess.run([sys.executable, str(repo / "tools/check-host-bundle.py")],
                            cwd=repo, env=env, check=True, timeout=120)
-        probe = repo / "scripts/check-production-core.py"
-        if probe.is_file():
-            subprocess.run([sys.executable, str(probe)], cwd=repo, env=env, check=True, timeout=120)
+        verify_source_pins(repo, env)
         if git(repo, "status", "--porcelain=v1", "--untracked-files=all"):
             raise ValueError(f"{name}: verification changed the candidate")
     print(f"Verified nine clean candidate checkouts and their locked dependency graphs: {directory}")

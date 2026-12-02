@@ -217,14 +217,14 @@ class SourceFactTests(unittest.TestCase):
 
 class ControlTests(unittest.TestCase):
     def test_source_status_matches_visible_app_layout_and_keeps_its_exact_scope(self):
-        for app, expected_label, expected_code in (("anvil", "exit:7", 7), ("forge", "Failed", None)):
+        for app in ("anvil", "forge"):
             with self.subTest(app=app):
                 ui = object.__new__(gtk.GtkCreationUI)
                 ui.app, ui.pid = app, 123
                 legacy_exit = node("exit:7")
-                legacy_exit.update(role="label", showing=app == "anvil")
+                legacy_exit.update(role="label", showing=False)
                 developer_status = node("Failed")
-                developer_status.update(role="label", showing=app == "forge")
+                developer_status.update(role="label", showing=True)
 
                 def probe(query):
                     visible = [control for control in (legacy_exit, developer_status)
@@ -241,9 +241,9 @@ class ControlTests(unittest.TestCase):
                 ui._probe_state = Mock(side_effect=probe)
                 with patch.object(gtk, "wait_for", one_probe):
                     observation = ui._source_failure_status()
-                self.assertEqual(observation["label"], expected_label)
-                self.assertEqual(observation["observed_exit_code"], expected_code)
-                self.assertEqual(ui._probe_state.call_args.args[0]["role"], "label" if app == "forge" else None)
+                self.assertEqual(observation["label"], "Failed")
+                self.assertIsNone(observation["observed_exit_code"])
+                self.assertEqual(ui._probe_state.call_args.args[0]["role"], "label")
 
     def test_source_input_targets_the_focused_shared_text_view(self):
         # The default GTK backend is a TextView, not an AT-SPI terminal role.

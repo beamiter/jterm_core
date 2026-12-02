@@ -83,13 +83,29 @@ impl SelectionCopy {
 
     /// Optional original UTF-8 at selected heads; geometry/newlines retain the
     /// same scalar selection rules. Annotation lifetime is bounded by caller.
-    pub fn push_row_with_text<'a>(&mut self, row: usize, cells: &[TerminalCell], wrapped: bool, mut text_at: impl FnMut(usize) -> Option<&'a str>) {
+    pub fn push_row_with_text<'a>(
+        &mut self,
+        row: usize,
+        cells: &[TerminalCell],
+        wrapped: bool,
+        mut text_at: impl FnMut(usize) -> Option<&'a str>,
+    ) {
         let (start, end) = self.columns_at(row);
         let text_start = self.text.len();
-        for (column, cell) in cells.iter().enumerate().take(end.saturating_add(1)).skip(start) {
-            if cell.flags.wide_continuation() { continue; }
-            if let Some(text) = text_at(column) { self.text.push_str(text); }
-            else { self.text.push(cell.character); }
+        for (column, cell) in cells
+            .iter()
+            .enumerate()
+            .take(end.saturating_add(1))
+            .skip(start)
+        {
+            if cell.flags.wide_continuation() {
+                continue;
+            }
+            if let Some(text) = text_at(column) {
+                self.text.push_str(text);
+            } else {
+                self.text.push(cell.character);
+            }
         }
         if self.spaces == SoftWrapSpaces::Trim
             && !self.rectangular

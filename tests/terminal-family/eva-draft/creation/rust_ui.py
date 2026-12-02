@@ -229,8 +229,10 @@ class RustCreationUI(GtkCreationUI):
         x, y = point
         require(0 <= x < self._width and 0 <= y < self._height, "click escaped the private window")
         evidence = self._archive_scan(label)
+        # Iced consumes cursor motion in its event loop. Give that event a
+        # separate dispatch before pressing, or the preceding editor can retain focus.
         self.session.command("xdotool", "mousemove", "--window", str(self.window), str(x), str(y),
-                             "mousedown", "1", "sleep", ".08", "mouseup", "1")
+                             "sleep", ".15", "mousedown", "1", "sleep", ".08", "mouseup", "1", "sleep", ".15")
         return self._record(label, window_x=x, window_y=y, **evidence)
 
     def _click_label(self, label, action, *, scroll=False):
@@ -250,10 +252,24 @@ class RustCreationUI(GtkCreationUI):
             subprocess.run([self.xclip, "-selection", "clipboard", "-in"], input=sentinel, text=True,
                            env=self.session.env, stdout=subprocess.DEVNULL, stderr=errors,
                            check=True, timeout=5)
-        self._keys("ctrl+a", "ctrl+c")
+        # Iced applies SelectAll through its message reducer. A single fast
+        # Ctrl+A/C sequence can copy the old empty selection before that update.
+        self._keys("ctrl+a")
+        time.sleep(.15)
+        self._keys("ctrl+c")
+        last_copy = time.monotonic()
         def copied():
+            nonlocal last_copy
+            self._assert_live()
             result = self.session.command(self.xclip, "-selection", "clipboard", "-out", check=False)
-            return (result.stdout,) if result.returncode == 0 and result.stdout != sentinel else None
+            if result.returncode == 0 and result.stdout != sentinel:
+                return (result.stdout,)
+            # Copy is read-only; retry only this observation while the fresh
+            # private sentinel remains. Never repeat typing, approval or Save.
+            if time.monotonic() - last_copy >= .25:
+                self._keys("ctrl+c")
+                last_copy = time.monotonic()
+            return None
         value, = wait_for("fresh text copied from the real focused editor", copied)
         return value
 
@@ -351,6 +367,10 @@ raise SystemExit(7)
     def open_work_card(self):
         self.session.focus(self.instance)
         self._keys("ctrl+shift+p")
+        if self.app == "ember":
+            # The shortcut requests the popup. Its editor may appear a frame
+            # later, so focus the visible popup search before sending text.
+            self._click_label("Search commands asks", "ask_eva_palette_focused")
         self._type("Ask Eva")
         self._locate("Open the Eva work card")
         self._record("ask_eva_palette_selected", **self._archive_scan("ask-eva-palette"))
@@ -373,18 +393,77 @@ raise SystemExit(7)
     def approve(self):
         return self._click_label("Approve", "eva_proposal_approve_clicked", scroll=True)
 
+    def _draft_heading(self):
+        if self.app == "frost":
+            # Older supported Frost revisions retain Eva over the inspector
+            # after accepting a handoff. Close only that visibly owned card;
+            # newer revisions already reveal the composer and need no toggle.
+            for psm in (11, 6):
+                self._scan(psm=psm)
+                heading = unique_box(phrase_boxes(self._tsv, HEADINGS[self.app]), self._width, self._height)
+                if heading:
+                    return heading
+                card = unique_box(phrase_boxes(self._tsv, "Ask Eva Enter to send"), self._width, self._height)
+                if card:
+                    close = unique_box(phrase_boxes(self._tsv, "Close", whole_line=True), self._width, self._height)
+                    if close:
+                        self._click_point((round((close[0] + close[2]) / 2), round((close[1] + close[3]) / 2)),
+                                          "eva_card_closed_to_reveal_draft")
+                        break
+        return self._locate(HEADINGS[self.app], scroll=True)
+
+    def _select_provider(self):
+        if self.app != "frost":
+            return self._click_label("Claude", "draft_provider_selected", scroll=True)
+        # Filled Iced buttons can disappear in full-window OCR. Their real
+        # provider row is directly above this unique rendered field label.
+        label = self._locate("Validation command (optional)", scroll=True)
+        from PIL import Image, ImageOps
+        left, top, _, bottom = label
+        region = (max(0, int(left) - 4), max(0, int(top - max(40, (bottom - top) * 3.5))),
+                  self._width, max(1, int(top) - 4))
+        require(region[0] < region[2] and region[1] < region[3], "invalid rendered provider row")
+        image = self.directory / "current.png"
+        processed = self.directory / "provider-row-ocr.png"
+        with Image.open(image) as source:
+            crop = ImageOps.grayscale(source.crop(region)).point(lambda value: 255 if value > 100 else 0)
+            crop.resize((crop.width * 2, crop.height * 2)).save(processed)
+        result = self.session.command(self.ocr, str(processed), "stdout", "--psm", "11",
+                                      "-c", "tessedit_create_tsv=1", timeout=12)
+        boxes = phrase_boxes(result.stdout, "Claude")
+        box = unique_box(boxes, region[2] - region[0], region[3] - region[1])
+        require(box is not None, "rendered Frost provider row did not expose one exact Claude button")
+        evidence = self.directory / "provider-row.tsv"
+        evidence.write_text(result.stdout)
+        self._record("provider_row_observed", region=list(region), threshold=100,
+                     ocr={"path": str(evidence), "sha256": digest(evidence)},
+                     processed={"path": str(processed), "sha256": digest(processed)})
+        return self._click_point((round(region[0] + (box[0] + box[2]) / 2),
+                                  round(region[1] + (box[1] + box[3]) / 2)), "draft_provider_selected")
+
     def review_draft(self, handoff, repository):
         require(isinstance(handoff, dict) and isinstance(handoff.get("operation_id"), str)
                 and handoff["operation_id"] and isinstance(handoff.get("title"), str)
                 and isinstance(handoff.get("goal"), str), "review needs the observed original AgentHandoff")
         repository = Path(repository).resolve(strict=True)
         require(repository.is_dir() and repository.is_relative_to(self.root), "draft repository escaped private session")
-        heading = self._locate(HEADINGS[self.app])
+        heading = self._draft_heading()
+        self._draft_left = heading[0]
+        self._draft_geometry = (self._width, self._height)
         self._scroll_point = (round(min(heading[0] + 120, self._width - 30)), self._height // 2)
         self._editor("Task title" if self.app == "ember" else "Project folder", "task_title_focused", above=self.app == "frost")
         title = self._copied_text()
         require(title == handoff["title"], "actual task title differs from the observed Eva handoff")
-        self._editor("Goal and acceptance criteria" if self.app == "ember" else "Goal", "task_goal_focused")
+        if self.app == "frost":
+            goal_label = self._locate("Goal", whole_line=True, scroll=True)
+            left, top, right, bottom = goal_label
+            # Iced's editor has an inset below its border. A click only 12px
+            # below the small OCR glyph can hit that border and retain title focus.
+            point = (round(min(left + 80, self._width - 20)),
+                     round(bottom + max(24, (bottom - top) * 2)))
+            self._click_point(point, "task_goal_focused")
+        else:
+            self._editor("Goal and acceptance criteria", "task_goal_focused")
         goal = self._copied_text()
         require(goal == handoff["goal"], "actual task goal differs from the observed Eva handoff")
         self._editor("Project directory" if self.app == "ember" else "Project folder", "repository_field_focused")
@@ -392,30 +471,49 @@ raise SystemExit(7)
             self._type(str(repository))  # Ctrl+A from the copy still selects the existing field.
         require(self._copied_text() == str(repository), "actual composer repository differs from private fixture")
         # Provider choice is an explicit draft edit, never a Start action.
-        self._click_label("Claude", "draft_provider_selected", scroll=True)
+        self._select_provider()
         self._locate(SAVE[self.app], scroll=True)
         self.reviewed = handoff["operation_id"]
         self.screenshot("eva-draft-before-save")
         return self._record("exact_handoff_draft_reviewed", operation_id=self.reviewed,
                             title=title, goal=goal, repository=str(repository), provider="claude")
 
-    def draft_visible(self):
+    def draft_visible(self, *, timeout=15):
         # A blank/unreadable capture must not become evidence of absence. Both
         # OCR layouts must show the existing task workspace without its draft.
         workspace = "Agent tasks" if self.app == "ember" else "Agent workspace"
-        observed_workspace = []
-        for psm in (11, 6):
-            self._scan(psm=psm)
-            visible = unique_box(phrase_boxes(self._tsv, HEADINGS[self.app]), self._width, self._height) is not None
-            if self.app == "frost":
-                visible |= unique_box(phrase_boxes(self._tsv, "Continue draft"), self._width, self._height) is not None
-            if visible:
-                self._record("draft_visibility_observed", visible=True, **self._archive_scan("draft-present"))
-                return True
-            observed_workspace.append(unique_box(phrase_boxes(self._tsv, workspace), self._width, self._height) is not None)
-        require(all(observed_workspace), "cannot establish draft absence from an unreadable task workspace")
-        self._record("draft_visibility_observed", visible=False, **self._archive_scan("draft-absent"))
-        return False
+        def in_task_pane(label):
+            boxes = phrase_boxes(self._tsv, label)
+            left = getattr(self, "_draft_left", None)
+            if self.app == "frost" and left is not None:
+                # The library and inspector both say Agent workspace. Use only
+                # the pane revealed and exactly reviewed before the Save click.
+                boxes = [box for box in boxes if box[0] >= left - 4]
+            return unique_box(boxes, self._width, self._height)
+        deadline = time.monotonic() + timeout
+        while True:
+            observed_workspace = []
+            for psm in (11, 6):
+                self._scan(psm=psm)
+                if self.app == "frost":
+                    require(getattr(self, "_draft_left", None) is not None
+                            and getattr(self, "_draft_geometry", None) == (self._width, self._height),
+                            "review the current Frost task pane before observing draft absence")
+                visible = in_task_pane(HEADINGS[self.app]) is not None
+                if self.app == "frost":
+                    visible |= in_task_pane("Continue draft") is not None
+                if visible:
+                    self._record("draft_visibility_observed", visible=True, **self._archive_scan("draft-present"))
+                    return True
+                observed_workspace.append(in_task_pane(workspace) is not None)
+            if all(observed_workspace):
+                self._record("draft_visibility_observed", visible=False, **self._archive_scan("draft-absent"))
+                return False
+            require(time.monotonic() < deadline,
+                    "cannot establish draft absence from an unreadable task workspace")
+            # Frost's transient success toast can occlude the inspector. Wait
+            # for actual readable pixels; a dark/blank frame proves no absence.
+            time.sleep(.1)
 
     def save(self):
         require(self.reviewed is not None and not self.saved, "review the exact Eva draft before its single Save click")

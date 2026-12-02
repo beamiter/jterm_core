@@ -639,7 +639,11 @@ fn feed_growth_partition(
     partition: usize,
 ) -> jterm_engine::native_graphemes::FeedReport {
     feed_partitioned(
-        host, input, scope, text, partition,
+        host,
+        input,
+        scope,
+        text,
+        partition,
         NativeTerminal::feed_frost_graphemes_in_row_growth,
     )
 }
@@ -651,7 +655,11 @@ fn feed_partitioned(
     text: &str,
     partition: usize,
     mut feed: impl FnMut(
-        &mut Host, &[u8], Option<u64>, &mut NativeGraphemeInput, &mut std::num::NonZeroU64,
+        &mut Host,
+        &[u8],
+        Option<u64>,
+        &mut NativeGraphemeInput,
+        &mut std::num::NonZeroU64,
     ) -> jterm_engine::native_graphemes::FeedReport,
 ) -> jterm_engine::native_graphemes::FeedReport {
     let pieces: Vec<&[u8]> = match partition {
@@ -691,7 +699,11 @@ fn reversible_penultimate_contraction_restores_the_former_tail() {
             let mut scope = NativeGraphemeInput::fresh_scope().unwrap();
             assert_eq!(
                 feed_partitioned(
-                    &mut host, &mut input, &mut scope, "☕\u{fe0e}", partition,
+                    &mut host,
+                    &mut input,
+                    &mut scope,
+                    "☕\u{fe0e}",
+                    partition,
                     NativeTerminal::feed_frost_graphemes_reversible_in_row,
                 ),
                 Default::default()
@@ -701,7 +713,9 @@ fn reversible_penultimate_contraction_restores_the_former_tail() {
             assert!(!host.vt.screen.grid.get(0, 2).flags.wide());
             assert_eq!(
                 NativeRichRow::live(&host.vt.screen.grid, 0, 4)
-                    .unwrap().copy_columns(2..4, 64).unwrap(),
+                    .unwrap()
+                    .copy_columns(2..4, 64)
+                    .unwrap(),
                 "☕\u{fe0e}Q"
             );
             assert_eq!(host.events, ["idle", "write", "idle", "write"]);
@@ -723,13 +737,19 @@ fn reversible_nowrap_growth_uses_only_an_unwritten_left_cell() {
             let mut host = Host::new(true);
             host.vt.protocol.modes_mut().remove(&7);
             NativeTerminal::feed_frost(
-                &mut host, format!("\x1b[2;3H{neighbor}\x1b[2;4H").as_bytes(), None,
+                &mut host,
+                format!("\x1b[2;3H{neighbor}\x1b[2;4H").as_bytes(),
+                None,
             );
             let left = *host.vt.screen.grid.get(1, 2);
             let mut input = NativeGraphemeInput::default();
             let mut scope = NativeGraphemeInput::fresh_scope().unwrap();
             let report = feed_partitioned(
-                &mut host, &mut input, &mut scope, "✈\u{fe0f}", partition,
+                &mut host,
+                &mut input,
+                &mut scope,
+                "✈\u{fe0f}",
+                partition,
                 NativeTerminal::feed_frost_graphemes_reversible_in_row,
             );
             assert_eq!(report.unsupported, 0);
@@ -743,11 +763,16 @@ fn reversible_nowrap_growth_uses_only_an_unwritten_left_cell() {
                 assert!(host.vt.screen.grid.get(1, 3).flags.wide_continuation());
                 assert_eq!(
                     NativeRichRow::live(&host.vt.screen.grid, 1, 4)
-                        .unwrap().copy_columns(2..4, 64).unwrap(),
+                        .unwrap()
+                        .copy_columns(2..4, 64)
+                        .unwrap(),
                     "✈\u{fe0f}"
                 );
                 assert!(NativeRichRow::live(&host.vt.screen.grid, 1, 4)
-                    .unwrap().copy_columns(3..4, 64).unwrap().is_empty());
+                    .unwrap()
+                    .copy_columns(3..4, 64)
+                    .unwrap()
+                    .is_empty());
                 assert_eq!(host.echo_columns.last().unwrap(), &(2..4));
                 NativeTerminal::feed_frost(&mut host, b"\x1b[6n", None);
                 assert_eq!(host.replies, [b"\x1b[2;3R".to_vec()]);
@@ -756,7 +781,9 @@ fn reversible_nowrap_growth_uses_only_an_unwritten_left_cell() {
                 assert_eq!(host.vt.screen.grid.get(1, 3).character, '✈');
                 assert_eq!(
                     NativeRichRow::live(&host.vt.screen.grid, 1, 4)
-                        .unwrap().copy_columns(3..4, 64).unwrap(),
+                        .unwrap()
+                        .copy_columns(3..4, 64)
+                        .unwrap(),
                     "✈"
                 );
             }
@@ -771,7 +798,13 @@ fn reversible_contraction_preserves_committed_scroll_and_refuses_callback_writes
     let mut scope = NativeGraphemeInput::fresh_scope().unwrap();
     let feed = NativeTerminal::feed_frost_graphemes_reversible_in_row;
     assert_eq!(
-        feed(&mut host, "ABCDWXYZ☕".as_bytes(), None, &mut input, &mut scope),
+        feed(
+            &mut host,
+            "ABCDWXYZ☕".as_bytes(),
+            None,
+            &mut input,
+            &mut scope
+        ),
         Default::default()
     );
     assert_eq!(host.history.len(), 1);
@@ -779,19 +812,33 @@ fn reversible_contraction_preserves_committed_scroll_and_refuses_callback_writes
     let history_bytes = host.history.retained_bytes();
     let rows = host.vt.screen.grid.row_ids().to_vec();
     host.change_current_row_during_idle = true;
-    let refused = feed(&mut host, "\u{fe0e}".as_bytes(), None, &mut input, &mut scope);
+    let refused = feed(
+        &mut host,
+        "\u{fe0e}".as_bytes(),
+        None,
+        &mut input,
+        &mut scope,
+    );
     assert_eq!(refused.unsupported, 1);
     assert_eq!(host.vt.screen.grid.get(1, 3).character, 'Z');
     assert!(host.vt.screen.grid.get(1, 0).flags.wide());
     assert_eq!(
         NativeRichRow::live(&host.vt.screen.grid, 1, 4)
-            .unwrap().copy_columns(0..2, 64).unwrap(),
+            .unwrap()
+            .copy_columns(0..2, 64)
+            .unwrap(),
         "☕"
     );
     assert_eq!(host.history[0].raw_row_id(), history_id);
     assert_eq!(host.history.retained_bytes(), history_bytes);
     assert_eq!(host.vt.screen.grid.row_ids(), rows);
-    let result = feed(&mut host, "\x1b[2;1H☕\u{fe0e}".as_bytes(), None, &mut input, &mut scope);
+    let result = feed(
+        &mut host,
+        "\x1b[2;1H☕\u{fe0e}".as_bytes(),
+        None,
+        &mut input,
+        &mut scope,
+    );
     // An existing wide pair cannot be a reversible original neighbour.
     assert_eq!(result.needs_placement, 1);
     assert_eq!(host.history.len(), 1);
@@ -807,14 +854,26 @@ fn reversible_contraction_after_wrap_keeps_the_scrolled_owner_and_rows() {
     let mut scope = NativeGraphemeInput::fresh_scope().unwrap();
     let feed = NativeTerminal::feed_frost_graphemes_reversible_in_row;
     assert_eq!(
-        feed(&mut host, "ABCDWXYZ☕".as_bytes(), None, &mut input, &mut scope),
+        feed(
+            &mut host,
+            "ABCDWXYZ☕".as_bytes(),
+            None,
+            &mut input,
+            &mut scope
+        ),
         Default::default()
     );
     let archived_id = host.history[0].raw_row_id();
     let archived_charge = host.history.retained_bytes();
     let ids = host.vt.screen.grid.row_ids().to_vec();
     assert_eq!(
-        feed(&mut host, "\u{fe0e}X".as_bytes(), None, &mut input, &mut scope),
+        feed(
+            &mut host,
+            "\u{fe0e}X".as_bytes(),
+            None,
+            &mut input,
+            &mut scope
+        ),
         Default::default()
     );
     assert_eq!(host.history.len(), 1);
@@ -823,12 +882,16 @@ fn reversible_contraction_after_wrap_keeps_the_scrolled_owner_and_rows() {
     assert_eq!(host.vt.screen.grid.row_ids(), ids);
     assert_eq!(
         NativeRichRow::retained(&host.history[0], 4)
-            .unwrap().copy_columns(0..4, 64).unwrap(),
+            .unwrap()
+            .copy_columns(0..4, 64)
+            .unwrap(),
         "ABCD"
     );
     assert_eq!(
         NativeRichRow::live(&host.vt.screen.grid, 1, 4)
-            .unwrap().copy_columns(0..2, 64).unwrap(),
+            .unwrap()
+            .copy_columns(0..2, 64)
+            .unwrap(),
         "☕\u{fe0e}X"
     );
 }

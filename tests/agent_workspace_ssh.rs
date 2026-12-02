@@ -335,7 +335,10 @@ fn stdio_bridge_rejects_mutation_and_never_autostarts_an_absent_host() {
         },
     ] {
         let response = stdio(&fixture, command);
-        assert!(response["result"]["Err"].as_str().unwrap().contains("read-only"));
+        assert!(response["result"]["Err"]
+            .as_str()
+            .unwrap()
+            .contains("read-only"));
     }
     let response = stdio(&fixture, WorkspaceCommand::Refresh);
     assert!(response["result"]["Err"]

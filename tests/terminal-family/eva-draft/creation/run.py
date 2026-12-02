@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
 import importlib.util
 import json
 import os
@@ -50,6 +51,13 @@ def write_json(path, value):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n")
     path.chmod(0o600)
+
+
+def initial_ui_configuration(path, declared_digest):
+    configured = path.read_bytes()
+    require(hashlib.sha256(configured).hexdigest() == declared_digest,
+            "private UI configuration differs from its prelaunch receipt")
+    return configured
 
 
 def binding_for(handoff):
@@ -429,6 +437,10 @@ def run_case(args, cut):
             target_adapter = module("resume_adapter", HERE / (target_adapter_name + ".py"))
             report["resume_ui_configuration"] = target_adapter.configure_session(session, args.resume_app)
         report["ui_configuration"] = adapter.configure_session(session, args.app)
+        # Some GUIs rewrite their config while closing. Preserve the exact
+        # prepared input before the application can mutate its private file.
+        ui_config = initial_ui_configuration(session.root / "config" / args.app / "config.toml",
+                                             report["ui_configuration"]["sha256"])
         session.env["JTERM_WORKSPACE_NATIVE_TIMING"] = "1"
         server_binary = session.root / "bin/jterm-sessiond"
         shutil.copyfile(args.workspace, server_binary)
@@ -688,7 +700,7 @@ def run_case(args, cut):
                 script = session.root / "bin" / f"eva-draft-source-{ui.pid}"
                 if script.is_file():
                     shutil.copyfile(script, output / "ui/source-command.py")
-                shutil.copyfile(session.root / "config" / args.app / "config.toml", output / "ui/config.toml")
+                (output / "ui/config.toml").write_bytes(ui_config)
             except Exception as error:
                 report["passed"], report["ui_archive_error"] = False, str(error)
         if session is not None:

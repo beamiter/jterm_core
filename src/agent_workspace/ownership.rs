@@ -37,6 +37,23 @@ impl Paths {
         private_dir(&paths.runtime.join("leases"))?;
         Ok(paths)
     }
+    /// Resolve an already-running Workspace without creating state or runtime paths.
+    pub fn existing(state: PathBuf) -> Result<Self, String> {
+        let paths = Self::located(state)?;
+        for path in [&paths.state, &paths.runtime, &paths.runtime.join("leases")] {
+            let metadata =
+                std::fs::symlink_metadata(path).map_err(|_| "Workspace is not available")?;
+            if !metadata.is_dir()
+                || metadata.file_type().is_symlink()
+                || metadata.uid() != unsafe { libc::geteuid() }
+                || metadata.mode() & 0o077 != 0
+            {
+                return Err("Workspace existing directory is not private".into());
+            }
+        }
+        Ok(paths)
+    }
+
     fn located(state: PathBuf) -> Result<Self, String> {
         if !state.is_absolute() {
             return Err("Workspace state directory must be absolute".into());

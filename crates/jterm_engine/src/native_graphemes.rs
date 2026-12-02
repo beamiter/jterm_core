@@ -12,8 +12,8 @@
 //! Native archive, copy, selection and renderer adapters remain unchanged; live
 //! sidecar admission alone does not make any native frontend cluster-aware.
 use crate::{
-    graphic_write::GraphicProfile,
     graphemes,
+    graphic_write::GraphicProfile,
     screen::{RowMutation, ScreenState},
     RawRowId, TerminalCell,
 };
@@ -648,10 +648,14 @@ impl NativeGraphemeInput {
         autowrap: bool,
         profile: GraphicProfile,
     ) -> Result<Option<RowMutation>, AdmissionError> {
-        let mut mutation = self.contract_native_head(scope, screen, extension, autowrap, profile)?;
+        let mut mutation =
+            self.contract_native_head(scope, screen, extension, autowrap, profile)?;
         if let (GraphicProfile::FrostLegacy, Some(mutation)) = (profile, &mut mutation) {
             // Ordinary Frost publication must expose the restored former tail.
-            let printed = mutation.printed.as_ref().expect("contraction rewrites the head");
+            let printed = mutation
+                .printed
+                .as_ref()
+                .expect("contraction rewrites the head");
             mutation.changed.end = mutation.changed.end.max(printed.start + 2);
         }
         Ok(mutation)
@@ -665,7 +669,13 @@ impl NativeGraphemeInput {
         autowrap: bool,
     ) -> Result<Option<RowMutation>, AdmissionError> {
         // The owner transaction republishes the restored tail itself.
-        self.contract_native_head(scope, screen, extension, autowrap, GraphicProfile::FrostLegacy)
+        self.contract_native_head(
+            scope,
+            screen,
+            extension,
+            autowrap,
+            GraphicProfile::FrostLegacy,
+        )
     }
 
     fn contract_native_head(
@@ -676,7 +686,10 @@ impl NativeGraphemeInput {
         autowrap: bool,
         profile: GraphicProfile,
     ) -> Result<Option<RowMutation>, AdmissionError> {
-        if self.contraction_columns(scope, screen, extension)?.is_none() {
+        if self
+            .contraction_columns(scope, screen, extension)?
+            .is_none()
+        {
             return Ok(None);
         }
         let anchor = self.active.as_ref().unwrap();

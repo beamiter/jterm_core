@@ -261,6 +261,18 @@ class CreationEvidenceTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         return UnitArchive(Path(temporary.name), cut)
 
+    def test_private_ui_configuration_receipt_keeps_the_prelaunch_bytes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            config = Path(temporary) / "config.toml"
+            prepared = b"eva_companion_enabled = true\n"
+            config.write_bytes(prepared)
+            expected = runner.digest(config)
+            snapshot = runner.initial_ui_configuration(config, expected)
+            config.write_bytes(prepared + b"window_scale = 1.0\n")
+            self.assertEqual(snapshot, prepared)
+            with self.assertRaisesRegex(RuntimeError, "private UI configuration differs"):
+                runner.initial_ui_configuration(config, expected)
+
     def test_gtk_root_ocr_coordinates_translate_to_owned_client_and_restore_helpers(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

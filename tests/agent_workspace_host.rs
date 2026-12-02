@@ -1882,9 +1882,11 @@ fn native_device_continues_the_exact_running_agent() {
     )
     .unwrap();
     let stored: String = disk
-        .query_row("SELECT snapshot FROM native_jobs WHERE id = ?1", [&id.0], |row| {
-            row.get(0)
-        })
+        .query_row(
+            "SELECT snapshot FROM native_jobs WHERE id = ?1",
+            [&id.0],
+            |row| row.get(0),
+        )
         .unwrap();
     assert!(serde_json::from_str::<serde_json::Value>(&stored)
         .unwrap()
@@ -1918,7 +1920,10 @@ fn native_device_continues_the_exact_running_agent() {
     );
     assert!(request(
         &client,
-        WorkspaceCommand::ReadRunningNative { control: first, epoch }
+        WorkspaceCommand::ReadRunningNative {
+            control: first,
+            epoch
+        }
     )
     .is_err());
     let mut competing = open(epoch);
@@ -2598,7 +2603,11 @@ fn eva_handoff_draft_recovers_only_the_exact_persisted_association() {
         .unwrap()
     };
     let inspect_operation = |binding| {
-        request(&client, WorkspaceCommand::InspectEvaHandoffByOperation { binding }).unwrap()
+        request(
+            &client,
+            WorkspaceCommand::InspectEvaHandoffByOperation { binding },
+        )
+        .unwrap()
     };
     let WorkspaceReply::EvaHandoff {
         evidence: Some(evidence),
@@ -2645,7 +2654,10 @@ fn eva_handoff_draft_recovers_only_the_exact_persisted_association() {
             ),
             "unexpected evidence for {mismatched:?}"
         );
-        assert!(matches!(inspect_operation(mismatched), WorkspaceReply::EvaHandoff { evidence: None }));
+        assert!(matches!(
+            inspect_operation(mismatched),
+            WorkspaceReply::EvaHandoff { evidence: None }
+        ));
     }
     assert!(
         !trace.exists(),
@@ -2676,40 +2688,82 @@ fn native_terminal_eva_draft_requires_explicit_start_and_recovers_without_a_gui_
     };
     let trace = draft.source_profile.join("native-invocations");
     let client = h.client();
-    assert!(request(&client, WorkspaceCommand::SaveEvaDraft { draft: Box::new(draft.clone()) }).is_err());
+    assert!(request(
+        &client,
+        WorkspaceCommand::SaveEvaDraft {
+            draft: Box::new(draft.clone())
+        }
+    )
+    .is_err());
     draft.task.eva_handoff = Some(binding.clone());
-    let save = WorkspaceCommand::SaveEvaDraft { draft: Box::new(draft) };
-    let WorkspaceReply::Native { snapshot, control: None } = request(&client, save.clone()).unwrap() else {
+    let save = WorkspaceCommand::SaveEvaDraft {
+        draft: Box::new(draft),
+    };
+    let WorkspaceReply::Native {
+        snapshot,
+        control: None,
+    } = request(&client, save.clone()).unwrap()
+    else {
         panic!("saving the handoff must not acquire control");
     };
-    assert!(!snapshot.saved_draft && !snapshot.live && !snapshot.preparing && !snapshot.ownership_locked);
+    assert!(
+        !snapshot.saved_draft
+            && !snapshot.live
+            && !snapshot.preparing
+            && !snapshot.ownership_locked
+    );
     assert_eq!(snapshot.task.status, TaskStatus::Created);
-    assert!(matches!(request(&client, save).unwrap(), WorkspaceReply::Native { snapshot: replay, control: None }
-        if replay.id == snapshot.id && replay.sequence == snapshot.sequence));
+    assert!(
+        matches!(request(&client, save).unwrap(), WorkspaceReply::Native { snapshot: replay, control: None }
+        if replay.id == snapshot.id && replay.sequence == snapshot.sequence)
+    );
     drop(client);
     h.host.kill().unwrap();
     h.host.wait().unwrap();
     h.host = Command::new(host_executable())
         .arg("--jterm-session-host")
         .env("JTERM_WORKSPACE_STATE_DIR", &h.state)
-        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
-        .spawn().unwrap();
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
     let client = h.client();
-    let restored = wait_native(&client, &snapshot.id, |value| value.task.status == TaskStatus::Created);
-    assert!(matches!(request(&client, WorkspaceCommand::InspectEvaHandoffByOperation { binding }).unwrap(),
+    let restored = wait_native(&client, &snapshot.id, |value| {
+        value.task.status == TaskStatus::Created
+    });
+    assert!(
+        matches!(request(&client, WorkspaceCommand::InspectEvaHandoffByOperation { binding }).unwrap(),
         WorkspaceReply::EvaHandoff { evidence: Some(evidence) } if evidence.task_id == restored.task.id
-            && evidence.status == Some(TaskStatus::Created)));
+            && evidence.status == Some(TaskStatus::Created))
+    );
     assert!(!trace.exists());
 
-    let WorkspaceReply::Native { control: Some(control), .. } = request(&client, WorkspaceCommand::AttachNative {
-        id: restored.id.clone(), incarnation: restored.incarnation, view: "reopened-eva-draft".into(),
-    }).unwrap() else {
+    let WorkspaceReply::Native {
+        control: Some(control),
+        ..
+    } = request(
+        &client,
+        WorkspaceCommand::AttachNative {
+            id: restored.id.clone(),
+            incarnation: restored.incarnation,
+            view: "reopened-eva-draft".into(),
+        },
+    )
+    .unwrap()
+    else {
         panic!("explicit Start needs the exclusive control lease");
     };
     let start = |share_command_context| WorkspaceCommand::ControlNative {
-        control: control.clone(), operation: uuid::Uuid::new_v4().to_string(),
-        action: Box::new(NativeAction::Resume { context: launch.context.clone(),
-            policy: NativePromptPolicy { share_command_context, redact_secrets: true } }),
+        control: control.clone(),
+        operation: uuid::Uuid::new_v4().to_string(),
+        action: Box::new(NativeAction::Resume {
+            context: launch.context.clone(),
+            policy: NativePromptPolicy {
+                share_command_context,
+                redact_secrets: true,
+            },
+        }),
     };
     assert!(request(&client, start(false)).is_err());
     assert!(!trace.exists());
@@ -2754,9 +2808,13 @@ fn assert_durable_draft_queue_admission(eva: bool) {
     };
     let provider_trace = draft.source_profile.join("native-invocations");
     let save = if eva {
-        WorkspaceCommand::SaveEvaDraft { draft: Box::new(draft.clone()) }
+        WorkspaceCommand::SaveEvaDraft {
+            draft: Box::new(draft.clone()),
+        }
     } else {
-        WorkspaceCommand::SaveNativeDraft { draft: Box::new(draft.clone()) }
+        WorkspaceCommand::SaveNativeDraft {
+            draft: Box::new(draft.clone()),
+        }
     };
     let client = h.client();
     let native_catalog_hint = h.state.join("run/native-catalog.changed");
@@ -2772,7 +2830,10 @@ fn assert_durable_draft_queue_admission(eva: bool) {
     let id = snapshot.id.clone();
     let incarnation = snapshot.incarnation.clone();
     assert!(
-        snapshot.saved_draft == !eva && !snapshot.preparing && !snapshot.live && !snapshot.ownership_locked
+        snapshot.saved_draft == !eva
+            && !snapshot.preparing
+            && !snapshot.live
+            && !snapshot.ownership_locked
     );
     assert!(snapshot.can_launch_authored_draft());
     let mut invalid = (*snapshot).clone();
@@ -2920,10 +2981,10 @@ fn assert_durable_draft_queue_admission(eva: bool) {
         })
     };
     if !eva {
-    assert!(matches!(
-        request(&client, issue(NativeAction::Resume { context: launch.context.clone(), policy: launch.policy })),
-        Err(error) if error.contains("through the task queue")
-    ));
+        assert!(matches!(
+            request(&client, issue(NativeAction::Resume { context: launch.context.clone(), policy: launch.policy })),
+            Err(error) if error.contains("through the task queue")
+        ));
     }
     let current = inspect_native(&client, &id);
     assert!(matches!(
@@ -3950,4 +4011,568 @@ fn remote_validation_acknowledges_stricter_privacy_before_starting_the_command()
             .count(),
         1
     );
+}
+
+// Browser relay tests use the same real host/provider fixture as native clients.
+struct BrowserRelay {
+    child: Child,
+    input: Option<std::process::ChildStdin>,
+    output: std::io::BufReader<std::process::ChildStdout>,
+    next: u32,
+    initial: serde_json::Value,
+}
+impl BrowserRelay {
+    fn open(h: &Harness, epoch: &str) -> Self {
+        let mut child = Command::new(host_executable())
+            .args([
+                "--jterm-browser-terminal",
+                h.state.to_str().unwrap(),
+                epoch,
+                "24",
+                "80",
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let input = child.stdin.take();
+        let output = std::io::BufReader::new(child.stdout.take().unwrap());
+        let mut relay = Self {
+            child,
+            input,
+            output,
+            next: 0,
+            initial: serde_json::Value::Null,
+        };
+        relay.initial = relay.read();
+        assert_eq!(relay.initial["schema"], "jterm-workspace-terminal/v1");
+        assert_eq!(relay.initial["kind"], "attached");
+        relay
+    }
+    fn read(&mut self) -> serde_json::Value {
+        use std::io::BufRead;
+        let mut line = String::new();
+        assert!(
+            self.output.read_line(&mut line).unwrap() > 0,
+            "relay closed without a receipt"
+        );
+        serde_json::from_str(&line).unwrap()
+    }
+    fn send(&mut self, mut request: serde_json::Value) -> serde_json::Value {
+        self.next += 1;
+        request["request_id"] = self.next.into();
+        serde_json::to_writer(self.input.as_mut().unwrap(), &request).unwrap();
+        self.input.as_mut().unwrap().write_all(b"\n").unwrap();
+        self.input.as_mut().unwrap().flush().unwrap();
+        let reply = self.read();
+        assert_eq!(reply["request_id"], self.next);
+        assert_eq!(reply["schema"], "jterm-workspace-terminal/v1");
+        reply["result"].clone()
+    }
+    fn ack_initial(&mut self) {
+        assert_eq!(
+            self.send(
+                serde_json::json!({"operation":"ack","revision":self.initial["frame"]["revision"]})
+            )["kind"],
+            "receipt"
+        );
+    }
+    fn wait_text(&mut self, marker: &str) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let result = self.send(serde_json::json!({"operation":"poll"}));
+            let update = &result["update"]["frame"];
+            if !update.is_null() {
+                let frame = &update["frame"];
+                assert_eq!(frame["session"], self.initial["frame"]["session"]);
+                assert_eq!(frame["epoch"], self.initial["frame"]["epoch"]);
+                let rows = frame["rows"].as_array().unwrap();
+                let found = rows.iter().any(|row| {
+                    let cells = if row.is_array() { row } else { &row["cells"] };
+                    cells
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|c| c["text"].as_str().unwrap_or_default())
+                        .collect::<String>()
+                        .contains(marker)
+                });
+                self.send(serde_json::json!({"operation":"ack","revision":frame["revision"]}));
+                if found {
+                    return;
+                }
+            }
+            assert!(
+                Instant::now() < deadline,
+                "canonical viewport did not show {marker}"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    fn wait_exit(&mut self) -> std::process::ExitStatus {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                return status;
+            }
+            assert!(Instant::now() < deadline, "relay did not retire");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+impl Drop for BrowserRelay {
+    fn drop(&mut self) {
+        self.input.take();
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn browser_detached_fixture() -> (Harness, RuntimeSnapshot) {
+    let h = Harness::new();
+    let mut source = h.attach();
+    source.wait_for("READY");
+    let original = h.runtime();
+    source.input(&[0x1d]);
+    assert_eq!(source.wait_exit(), 0);
+    browser_wait_detached(&h);
+    (h, original)
+}
+fn browser_wait_detached(h: &Harness) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while h.runtime().state == RuntimeState::Attached {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn browser_terminal_reuses_exact_runtime_viewport_input_resize_and_eof_detach() {
+    let (h, original) = browser_detached_fixture();
+    let mut relay = BrowserRelay::open(&h, &original.epoch);
+    assert_eq!(relay.initial["frame"]["version"], 3);
+    assert_eq!(relay.initial.as_object().unwrap().len(), 3);
+    assert_eq!(
+        relay.initial["frame"]["session"],
+        original.epoch.replace('-', "")
+    );
+    relay.ack_initial();
+    assert_eq!(
+        relay.send(serde_json::json!({"operation":"text","text":"browser-input"}))["kind"],
+        "receipt"
+    );
+    relay.send(serde_json::json!({"operation":"key","name":"Enter","shift":false,"alt":false,"ctrl":false}));
+    relay.wait_text("REPLY:browser-input");
+    relay.send(serde_json::json!({"operation":"paste","text":"browser-paste"}));
+    relay.send(serde_json::json!({"operation":"key","name":"Enter","shift":false,"alt":false,"ctrl":false}));
+    relay.wait_text("REPLY:browser-paste");
+    assert_eq!(
+        relay.send(serde_json::json!({"operation":"resize","rows":30,"cols":100}))["kind"],
+        "receipt"
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while (h.runtime().rows, h.runtime().cols) != (30, 100) {
+        assert!(Instant::now() < deadline);
+    }
+    let current = h.runtime();
+    assert_eq!(current.pid, original.pid);
+    assert_eq!(current.epoch, original.epoch);
+    relay.input.take();
+    assert!(relay.wait_exit().success());
+    browser_wait_detached(&h);
+    assert!(process_live(original.pid));
+    assert_eq!(
+        std::fs::read_to_string(&h.trace).unwrap().lines().count(),
+        1
+    );
+    let mut resumed = BrowserRelay::open(&h, &original.epoch);
+    resumed.ack_initial();
+    assert_ne!(
+        resumed.initial["frame"]["epoch"],
+        relay.initial["frame"]["epoch"]
+    );
+    assert_eq!(
+        resumed.send(serde_json::json!({"operation":"detach"}))["kind"],
+        "receipt"
+    );
+    assert!(resumed.wait_exit().success());
+    browser_wait_detached(&h);
+    assert!(process_live(original.pid));
+}
+
+#[test]
+fn browser_terminal_refuses_busy_stale_and_missing_runtime_without_launching() {
+    let h = Harness::new();
+    let mut source = h.attach();
+    source.wait_for("READY");
+    let original = h.runtime();
+    for epoch in [original.epoch.clone(), uuid::Uuid::new_v4().to_string()] {
+        let output = Command::new(host_executable())
+            .args([
+                "--jterm-browser-terminal",
+                h.state.to_str().unwrap(),
+                &epoch,
+                "24",
+                "80",
+            ])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        assert!(!String::from_utf8_lossy(&output.stderr).contains(h.state.to_str().unwrap()));
+    }
+    assert_eq!(h.runtime().pid, original.pid);
+    assert_eq!(h.runtime().state, RuntimeState::Attached);
+    let missing = h.root.join("absent");
+    let output = Command::new(host_executable())
+        .args([
+            "--jterm-browser-terminal",
+            missing.to_str().unwrap(),
+            &original.epoch,
+            "24",
+            "80",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    assert!(!missing.exists());
+    assert_eq!(
+        std::fs::read_to_string(&h.trace).unwrap().lines().count(),
+        1
+    );
+}
+
+#[test]
+fn browser_terminal_invalid_requests_and_unacknowledged_input_release_only_the_view() {
+    let (h, original) = browser_detached_fixture();
+    let requests = [
+        "{\"request_id\":1,\"operation\":\"text\",\"text\":\"must-not-write\"}\n".into(),
+        "{\"request_id\":1,\"operation\":\"poll\",\"runtime_epoch\":\"other\"}\n".into(),
+        "{\"request_id\":1,\"operation\":\"resize\",\"rows\":0,\"cols\":80}\n".into(),
+        "x".repeat(32 * 1024 + 1) + "\n",
+    ];
+    for line in requests {
+        let mut relay = BrowserRelay::open(&h, &original.epoch);
+        relay
+            .input
+            .as_mut()
+            .unwrap()
+            .write_all(line.as_bytes())
+            .unwrap();
+        relay.input.as_mut().unwrap().flush().unwrap();
+        assert!(!relay.wait_exit().success());
+        browser_wait_detached(&h);
+        assert_eq!(h.runtime().pid, original.pid);
+        assert!(process_live(original.pid));
+    }
+    let mut relay = BrowserRelay::open(&h, &original.epoch);
+    relay.ack_initial();
+    relay
+        .input
+        .as_mut()
+        .unwrap()
+        .write_all(b"{\"request_id\":1,\"operation\":\"text\",\"text\":\"duplicate\"}\n")
+        .unwrap();
+    relay.input.as_mut().unwrap().flush().unwrap();
+    assert!(!relay.wait_exit().success());
+    browser_wait_detached(&h);
+    assert_eq!(
+        std::fs::read_to_string(&h.trace).unwrap().lines().count(),
+        1
+    );
+}
+
+struct BrowserNativePipe {
+    child: Child,
+    input: Option<std::process::ChildStdin>,
+    output: std::io::BufReader<std::process::ChildStdout>,
+    next: u32,
+    initial: serde_json::Value,
+}
+impl BrowserNativePipe {
+    fn open(h: &Harness, epoch: uuid::Uuid) -> Self {
+        let mut child = Command::new(host_executable())
+            .args([
+                "--jterm-browser-native",
+                h.state.to_str().unwrap(),
+                &epoch.to_string(),
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let input = child.stdin.take();
+        let output = std::io::BufReader::new(child.stdout.take().unwrap());
+        let mut view = Self {
+            child,
+            input,
+            output,
+            next: 0,
+            initial: serde_json::Value::Null,
+        };
+        view.initial = view.read();
+        assert_eq!(view.initial["schema"], "jterm-workspace-native/v1");
+        assert_eq!(view.initial["kind"], "attached");
+        view
+    }
+    fn read(&mut self) -> serde_json::Value {
+        use std::io::BufRead;
+        let mut line = String::new();
+        assert!(
+            self.output.read_line(&mut line).unwrap() > 0,
+            "native browser closed without a receipt"
+        );
+        serde_json::from_str(&line).unwrap()
+    }
+    fn send(&mut self, mut value: serde_json::Value) -> serde_json::Value {
+        self.next += 1;
+        value["request_id"] = self.next.into();
+        serde_json::to_writer(self.input.as_mut().unwrap(), &value).unwrap();
+        self.input.as_mut().unwrap().write_all(b"\n").unwrap();
+        self.input.as_mut().unwrap().flush().unwrap();
+        let reply = self.read();
+        assert_eq!(reply["request_id"], self.next);
+        assert_eq!(reply["schema"], "jterm-workspace-native/v1");
+        reply["result"].clone()
+    }
+    fn wait_exit(&mut self) -> std::process::ExitStatus {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                return status;
+            }
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+impl Drop for BrowserNativePipe {
+    fn drop(&mut self) {
+        self.input.take();
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[test]
+fn browser_native_existing_task_exact_projection_followup_and_eof_detach() {
+    let h = Harness::new();
+    let launch = native_fixture(&h);
+    let client = h.client();
+    let profile = launch.context.claude_home.clone();
+    let id = task_id(&launch.namespace, &launch.task.id.to_string()).unwrap();
+    let WorkspaceReply::Native {
+        control: Some(original_control),
+        ..
+    } = request(
+        &client,
+        WorkspaceCommand::StartNative {
+            launch: Box::new(launch.clone()),
+        },
+    )
+    .unwrap()
+    else {
+        panic!("control")
+    };
+    let before = wait_native(&client, &id, |s| {
+        s.view
+            .as_ref()
+            .is_some_and(|v| v.agent_text.contains("Preview 1"))
+    });
+    let epoch = before.runtime_epoch.unwrap();
+    let pid = std::fs::read_to_string(profile.join("native-provider.pid")).unwrap();
+    request(
+        &client,
+        WorkspaceCommand::DetachNative {
+            control: original_control.clone(),
+        },
+    )
+    .unwrap();
+    let mut view = BrowserNativePipe::open(&h, epoch);
+    let task = &view.initial["task"];
+    assert_eq!(task.as_object().unwrap().len(), 12);
+    assert_eq!(task["runtime_epoch"], epoch.to_string());
+    assert!(task["revision"].is_string());
+    assert!(task["approvals"].as_array().unwrap().is_empty());
+    assert_eq!(task["approvals_truncated"], false);
+    assert_eq!(
+        std::fs::read_to_string(profile.join("native-provider.pid")).unwrap(),
+        pid
+    );
+    assert!(request(
+        &client,
+        WorkspaceCommand::ControlNative {
+            control: original_control,
+            operation: uuid::Uuid::new_v4().to_string(),
+            action: Box::new(NativeAction::Cancel)
+        }
+    )
+    .is_err());
+    std::fs::write(profile.join("release-1"), "").unwrap();
+    wait_native(&client, &id, |s| s.can_prompt);
+    let current = view.send(serde_json::json!({"operation":"poll"}));
+    assert_eq!(current["kind"], "snapshot");
+    view.send(serde_json::json!({"operation":"follow_up","revision":current["task"]["revision"],"text":"one exact browser follow-up","consent":true}));
+    wait_native(&client, &id, |s| {
+        s.view
+            .as_ref()
+            .is_some_and(|v| v.agent_text.contains("Preview 2"))
+    });
+    std::fs::write(profile.join("release-2"), "").unwrap();
+    let done = wait_native(&client, &id, |s| {
+        s.can_prompt && s.view.as_ref().is_some_and(|v| v.completed_turns == 2)
+    });
+    assert_eq!(done.runtime_epoch, Some(epoch));
+    assert_eq!(done.incarnation, before.incarnation);
+    assert_eq!(
+        done.view.as_ref().unwrap().provider_thread_id,
+        before.view.as_ref().unwrap().provider_thread_id
+    );
+    assert_eq!(
+        std::fs::read_to_string(profile.join("native-invocations"))
+            .unwrap()
+            .lines()
+            .count(),
+        2
+    );
+    view.input.take();
+    assert!(view.wait_exit().success());
+    let mut reopened = BrowserNativePipe::open(&h, epoch);
+    assert_eq!(
+        reopened.send(serde_json::json!({"operation":"detach"}))["kind"],
+        "receipt"
+    );
+    assert!(reopened.wait_exit().success());
+}
+
+#[test]
+fn browser_native_stale_foreign_decline_and_prompt_do_not_reserve_or_dispatch() {
+    use jterm_core::agent_task::ApprovalId;
+    let h = Harness::new();
+    let launch = native_fixture(&h);
+    let client = h.client();
+    let profile = launch.context.claude_home.clone();
+    let id = task_id(&launch.namespace, &launch.task.id.to_string()).unwrap();
+    let WorkspaceReply::Native {
+        control: Some(control),
+        ..
+    } = request(
+        &client,
+        WorkspaceCommand::StartNative {
+            launch: Box::new(launch.clone()),
+        },
+    )
+    .unwrap()
+    else {
+        panic!("control")
+    };
+    let before = wait_native(&client, &id, |s| {
+        s.view
+            .as_ref()
+            .is_some_and(|v| v.agent_text.contains("Preview 1"))
+    });
+    let epoch = before.runtime_epoch.unwrap();
+    for mode in 0..4 {
+        let mut candidate = control.clone();
+        if mode == 2 {
+            candidate.generation = uuid::Uuid::new_v4().to_string();
+        }
+        assert!(request(
+            &client,
+            WorkspaceCommand::DeclineRunningNative {
+                control: candidate,
+                epoch: if mode == 1 {
+                    uuid::Uuid::new_v4()
+                } else {
+                    epoch
+                },
+                sequence: if mode == 0 {
+                    before.sequence + 1
+                } else {
+                    before.sequence
+                },
+                approval_id: ApprovalId::new(),
+                operation: uuid::Uuid::new_v4().to_string()
+            }
+        )
+        .is_err());
+        let current = inspect_native(&client, &id);
+        assert_eq!(current.sequence, before.sequence);
+        assert_eq!(current.operations, before.operations);
+    }
+    let busy = Command::new(host_executable())
+        .args([
+            "--jterm-browser-native",
+            h.state.to_str().unwrap(),
+            &epoch.to_string(),
+        ])
+        .output()
+        .unwrap();
+    assert!(!busy.status.success());
+    assert!(busy.stdout.is_empty());
+    std::fs::write(profile.join("release-1"), "").unwrap();
+    wait_native(&client, &id, |s| s.can_prompt);
+    request(
+        &client,
+        WorkspaceCommand::DetachNative {
+            control: control.clone(),
+        },
+    )
+    .unwrap();
+    let mut view = BrowserNativePipe::open(&h, epoch);
+    let revision = view.initial["task"]["revision"]
+        .as_str()
+        .unwrap()
+        .parse::<u64>()
+        .unwrap();
+    let original = inspect_native(&client, &id);
+    let invalid = serde_json::json!({"request_id":1,"operation":"follow_up","revision":(revision+1).to_string(),"text":"must not dispatch","consent":true});
+    serde_json::to_writer(view.input.as_mut().unwrap(), &invalid).unwrap();
+    view.input.as_mut().unwrap().write_all(b"\n").unwrap();
+    view.input.as_mut().unwrap().flush().unwrap();
+    assert!(!view.wait_exit().success());
+    let after = inspect_native(&client, &id);
+    assert_eq!(after.sequence, original.sequence);
+    assert_eq!(after.operations, original.operations);
+    assert_eq!(
+        std::fs::read_to_string(profile.join("native-invocations"))
+            .unwrap()
+            .lines()
+            .count(),
+        1
+    );
+    let mut fresh = BrowserNativePipe::open(&h, epoch);
+    fresh
+        .input
+        .as_mut()
+        .unwrap()
+        .write_all(b"{\"request_id\":1,\"operation\":\"approve\",\"decision\":\"Approve\"}\n")
+        .unwrap();
+    fresh.input.as_mut().unwrap().flush().unwrap();
+    assert!(!fresh.wait_exit().success());
+    let missing = h.root.join("missing-browser-state");
+    let output = Command::new(host_executable())
+        .args([
+            "--jterm-browser-native",
+            missing.to_str().unwrap(),
+            &epoch.to_string(),
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    assert!(!missing.exists());
+    let wrong = Command::new(host_executable())
+        .args([
+            "--jterm-browser-native",
+            h.state.to_str().unwrap(),
+            &uuid::Uuid::new_v4().to_string(),
+        ])
+        .output()
+        .unwrap();
+    assert!(!wrong.status.success());
+    assert!(wrong.stdout.is_empty());
 }

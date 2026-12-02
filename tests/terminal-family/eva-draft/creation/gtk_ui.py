@@ -453,12 +453,11 @@ class GtkCreationUI:
         return self.screenshots[name]
 
     def _source_failure_status(self):
-        # Forge's Block layout hides its old exit:N label and exposes a Failed
-        # badge. Its visible label proves failure, not the numeric exit code;
-        # the real command receipt and fresh coordinator fact remain required.
-        label, role, code = ("Failed", "label", None) if self.app == "forge" else ("exit:7", None, 7)
-        observed = self._visible(label, role=role)
-        return {"label": observed["name"], "role": observed["role"], "observed_exit_code": code}
+        # Both current GTK Block layouts expose a Failed badge. It proves
+        # visible failure, not a numeric exit code; the foreground command
+        # receipt and fresh coordinator fact remain required independently.
+        observed = self._visible("Failed", role="label")
+        return {"label": observed["name"], "role": observed["role"], "observed_exit_code": None}
 
     def run_failed_command(self, repository, *, profile=None):
         require(self.source is None, "this UI adapter already submitted its source command")

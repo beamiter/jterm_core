@@ -77,8 +77,8 @@ ASCII Organism 的 Minimal、Interactive 和 Command Center 三种模式保留�
 | 验收面 | 当下可运行的证据 | 完整方案所需的证据 |
 | --- | --- | --- |
 | `core-contract-ci` | 公共信封 conformance、jsh journal 到信封测试、独立终端 wire/engine 测试 | 所有协议族的版本、迁移和消费者 conformance |
-| `cross-terminal-ci` | [五端差分](../../.github/workflows/copy-differential.yml)、五端原生草稿交接与 Aether 的 OpenSSH 接管 | 同一运行任务从 Forge 迁到 Aether，五端原生证实审批、待办和上下文沿用，物理输入和布局符合一致语义 |
-| `organism-integration-ci` | jsh 公共事件、Aether 中审批发送真实 jsh 失败输出、Eva 桌面编写与退役 DAG 的独立证据 | 从项目上下文、审阅、Agent DAG、Shell/Vim、执行证据到记忆的一条完整链路 |
+| `cross-terminal-ci` | [五端差分](../../.github/workflows/copy-differential.yml)、五端原生草稿交接、Aether 的 OpenSSH 接管，以及 Forge 宿主管理器到 Aether 适配器的同一运行任务交接 | 在两端原生界面操作同一运行任务，验证五端审批、待办、上下文、物理输入和布局 |
+| `organism-integration-ci` | Aether 在原生界面串联项目上下文、DAG 审阅、jsh、Vim 验证、计划执行回执和已批准项目记忆。计划随后可转交其他原生界面 | 在生产 Provider 和目标发布环境复验同一链路 |
 | `crash-recovery-ci` | [Eva 草稿恢复](../../.github/workflows/eva-draft.yml)、Workspace 租约及 jsh journal 检查 | 在每个提交、调度、付费调用及执行窗口注入崩溃，统计状态正确率与重复执行/调用次数 |
 | `performance-ci` | 解析和帧发布 smoke，以及五端共 1500 个私有软件显示的真实 PTY 像素样本 | 固定版本与硬件采集 P50/P95 输入和帧延迟、滚动吞吐、CPU/GPU、RSS/长期增长、UI 布局、Shell 开销和事件丢失率、Provider 首 token/费用/失败率 |
 
@@ -95,6 +95,8 @@ ASCII Organism 的 Minimal、Interactive 和 Command Center 三种模式保留�
 | 4 性能与跨设备 | 渲染/大型工作区 → 检索/Provider → 远程恢复 → 长时间稳定性 | 真实设备与故障运行、重复性能数据、发布包安装和回退 |
 
 架构协调记录依赖和可并行项，核心、智能、五端各自拥有实现，独立验收使用候选锁。每项任务记录仓库、依赖、协议改动、并发修改风险、验收和回滚。跨仓 PR 顺序是协议、真实依赖顺序中的运行时、五端适配、集成和性能、发布。每批改动交付单元、集成、语义一致性和适用的崩溃/性能证据，更新文档并通过 CI。发布时保留上一版本的锁和产物作为回退点。提交和推送到 Master 以用户明确授权为准。
+
+首批已验收源码经 GitHub API 按依赖顺序发布到九仓 `master`。API 返回的真实提交用于再次生成锁和 GTK 包输入，已按远端提交回读并验证九仓锁定图。后续私有候选以这些已发布提交为基线。[jagent](https://github.com/beamiter/jagent/commit/6d4b1b180314a775affe957b167fba3c2a0b80f8) · [jcompanion](https://github.com/beamiter/jcompanion/commit/400995de94b6eac9badc0ff8c72bca2905668547) · [jterm_core](https://github.com/beamiter/jterm_core/commit/a9017fd3bd105906115531186df813d18f16530b)
 
 ## 可重跑基线
 
@@ -122,7 +124,7 @@ cargo test --locked --test journal_lifecycle_end_to_end
 
 ## 私有锁定候选与第二批运行时验收
 
-jcompanion 现通过正常 IPC 创建、查看和选择 DAG 节点。待选节点绑定待批准提案的 ID、摘要和原上下文。协调器通过现有 handoff 路径发出已批准任务，重启后按原操作读回账本和宿主回执。真实 IPC 验证了同范围内无关提案不会占用节点，未知操作不会重放。终态证明的留存见下节，计划退休仍需接入。同一 daemon 的项目记忆使用已审查修订时间优先检索，正文和来源在同一次查询中绑定。真实 Provider fixture 验证了最早建立条目的最新纠正进入有界上下文。
+jcompanion 现通过正常 IPC 创建、查看和选择 DAG 节点。待选节点绑定待批准提案的 ID、摘要和原上下文。协调器通过现有 handoff 路径发出已批准任务，重启后按原操作读回账本和宿主回执。真实 IPC 验证了同范围内无关提案不会占用节点，未知操作不会重放。同一 daemon 的项目记忆使用已审查修订时间优先检索，正文和来源在同一次查询中绑定。隔离 Provider 测试验证了最早建立条目的最新纠正进入有界上下文。
 
 从九个工作区生成独立的 Git 锁定候选。工具按实际依赖顺序固定 Git 源，生成并核验 Cargo 锁，以及 GTK 的 Nix 源哈希、Flatpak Cargo 源清单和审计源码包。三个共享 Git 源均可用 `candidate.json` 对照具体锁文件。所有候选 Git 提交和生成的发布输入位于指定私有目录。原工作区依赖发布按同一顺序再推进。
 
@@ -152,6 +154,12 @@ Ember 和 Frost 也各完成三轮、每轮 100 次。Ember 的调试构建在�
 
 同一 QA9 构建在私有无头 Wayland 会话中完成 600 次实际按键、PTY 和像素复制的串联观测。三轮 pixman 与三轮 RTX 4090D GLES2 的 P50 区间重叠，分段记录显示主要等待发生在 Canvas 绘制后。硬件路径由实际 EGL、GLES 和 DRM 渲染节点记录确认，物理呈现仍需独立验收。
 
+QA12 Aether 在同样隔离的 Wayland 路径中持续向真实 PTY 写入 Unicode 滚动输出 330 秒，目标速率 128 KiB/s。600 个有效按键到合成器像素读回样本的 P50/P95 为 279/432 毫秒。PTY 输出刷新到像素读回的中位数为 274 毫秒。客户端用 Cairo 绘制，合成器用 RTX 4090D 的 GLES2 和 GBM。物理显示和同版五端对照仍需验收。
+
+随后固定同一 QA12 Aether、文本负载、显示和 CPU 亲和性，以默认、关闭 WebKit 合成、关闭合成、默认的顺序完成四组，每组 60 个样本。两组默认的按键到像素 P95 分别为 494 和 350 毫秒，两个诊断组分别为 94 和 97 毫秒。Canvas 绘制到像素读回的中位数从两组默认的 288 和 198 毫秒降至两组的约 23 毫秒。该结论限定在 Wayland、软件 WebKit 客户端和 NVIDIA 无头合成环境。
+
+保持同一无头合成器和负载，进一步比较客户端渲染器。QA12 强制软件客户端的短程 P50/P95 为 325/411 毫秒，采用平台默认客户端时为 40/55 毫秒。QA14 在平台默认客户端上完成 120 秒、200 个有效按键样本，P50/P95 为 32/52 毫秒，Canvas 到像素读回的中位数为 19 毫秒。应用和合成器分别记录了实际 NVIDIA EGL 上下文，WebKit 进程持有相应渲染设备。该证据覆盖无头合成和像素读回，物理显示及长期稳定性仍待验收。
+
 ## 运行中终端与长期回执
 
 Workspace Host 可以列出正在运行的 CLI 终端，按运行实例的 epoch 接回原 PTY。已占用的输入租约、已退出的实例和不匹配的会话身份会被拒绝。Aether 本地目录保留观察到的 epoch，使用同一接管路径渲染实时视图。连接实际 OpenSSH 服务的隔离回环测试覆盖了输入租约竞争、旧窗口异常退出、原屏幕恢复和交接后输入，整个过程只启动一次 Provider。[接管命令](../agent-workspace-v2.md#continue-a-running-provider-terminal-on-another-device)
@@ -161,6 +169,8 @@ Workspace Host 可以列出正在运行的 CLI 终端，按运行实例的 epoch
 独立 OpenSSH 回环验证了运行中的原生 Agent。第二个终端按任务与运行 epoch 接续同一实例的输出。测试用 Claude 驱动记录了原进程和 Provider 会话身份，明确确认后的后续消息沿用同一会话。旧租约、并发控制、旧序号及已停止实例被拒绝。当前入口是宿主机同账号的交互式终端，物理第二设备和真实 Provider 仍须单独验收。[原生接续命令](../agent-workspace-v2.md#continue-a-running-native-agent-over-ssh)
 
 Aether 的原生任务界面按运行 epoch 接回现有任务。任务到达审阅点后，当前控制视图可确认并发送后续消息，宿主核对同一个 epoch、控制租约和已观察的序号。运行 epoch 只在活动宿主的投影中出现。锁定构建通过 26 项实际 WebKit 原生任务断言，包括 Aether → OpenSSH 终端 → Aether 的控制交接。返回界面后，明确确认的后续消息由同一个 Codex 测试进程和线程接收一次。[Aether 原生任务](../../../aether/README.md#agent-workspace)
+
+QA12 另用 Forge 调用的宿主管理器启动任务，在释放控制后由 Aether 的实际任务适配器接管并发送第二轮消息。接管前后的任务、实例、epoch、测试 Provider 进程和线程身份一致。并发控制和旧租约被拒绝。此验收覆盖共享运行时与适配器。Forge 双窗操作和第二设备验收仍待执行。[接续协议](../agent-workspace-v2.md#continue-a-running-native-agent-over-ssh)
 
 DAG 使用同一权威账本保存计划绑定的终态操作与精确回执。schema 2 升级后先固定现有计划引用，普通历史发生淘汰时归档被计划引用的终态证明。真实 IPC 测试经过 130 次后续派发和重启，确认原验证结果继续支撑依赖投影。独立回退演练验证旧守护进程保持新版账本字节不变，恢复升级前的 schema 2 备份后继续记录。该演练限定在执行账本。[计划运行时](../../../jcompanion/docs/organism-plan-runtime.md)
 
@@ -172,7 +182,17 @@ Aether 的 Eva 工作卡可在当前已验证的项目中编写、发现、审�
 
 在真实桌面验收中，就绪节点先绑定已审阅的 Eva 建议，用户收到回执后再明确批准。随后保存任务草稿，通过队列显式启动，结束原生会话后用真实 Vim 检查工作树。通过验证并显式验收后，原节点凭同一个任务 UUID、operation 和终态检查回执标记完成，依赖节点才就绪。用户再独立审阅并批准，将这些标识和验证结果写入原项目记忆。验收使用隔离的 Provider 测试进程。[执行验收入口](../../../aether/scripts/test-eva-plan-execution.py)
 
-Forge 和 Aether 共用同一计划工作卡。转移码绑定当前计划审阅、接收窗格和项目，认领后计划控制身份变化，原节点的任务绑定和报告权限仍归原执行方。真实 IPC 覆盖一次性认领、审批竞态、活跃任务原地完成，以及接收端绑定新的就绪节点。确实发生转移时计划文件写 schema 3，隔离降级演练确认旧守护进程保留新版文件和账本字节，并能从转移前的匹配备份恢复原回执。[转移协议](../../../jcompanion/docs/organism-plan-runtime.md)
+五端共用同一计划工作卡协议。转移码绑定当前计划审阅、接收窗格和项目，认领后计划控制身份变化，原节点的任务绑定和报告权限仍归原执行方。真实 IPC 覆盖一次性认领、审批竞态、活跃任务原地完成，以及接收端绑定新的就绪节点。确实发生转移时计划文件写 schema 3，隔离降级演练确认旧守护进程保留新版文件和账本字节，并能从转移前的匹配备份恢复原回执。[转移协议](../../../jcompanion/docs/organism-plan-runtime.md)
+
+并排桌面验收从 708×936 的 Aether 视口导出计划，经 Forge 原生工作卡认领并审阅原已完成节点的任务、operation 和验证结果。下一节点保持就绪，源窗格的控制权收回，测试 Provider 启动计数保持一次。独立窄窗回归覆盖工作卡滚动边界、停靠、键盘发送、Escape 焦点恢复以及未发草稿保留。[桌面验收入口](../../../aether/scripts/test-eva-plan-execution.py)
+
+Anvil 接入与 Forge 相同的 GTK 计划控件和共享工作卡。在原生界面验收中，Anvil 保存并审阅双节点计划，也在另一条实际桌面流程中从 708 像素宽的 Aether 窗口认领完成任务和 Vim 验证的计划。接收端显示原任务和 operation 的证据，依赖节点保持就绪，测试进程启动计数保持一次。[原生验收入口](../../../forge/scripts/test-eva-plans-native.py)
+
+Ember 和 Frost 的锁定构建在原生窗口中保存并审阅双节点计划，再用同一审阅摘要明确退役。QA12 的四条独立并排桌面流程分别用 Forge、Anvil、Ember 和 Frost 认领 Aether 交出的已执行计划。Aether 视口宽度分别为 708、708、708 和 816 像素。各端审阅了原任务、operation 和验证证据，依赖节点保持就绪，源窗格控制权已撤销，每条流程仅启动一次测试 Provider。[Ember 桌面脚本](../../../ember/scripts/test-eva-plans-native.py) · [Frost 桌面脚本](../../../frost/scripts/test-eva-plans-native.py)
+
+QA14 使用锁定源码重新构建的五端和独立会话宿主、协调器完成了 15 个原生崩溃恢复场景，覆盖写入前、成功回复后和 Created 回执后三个边界，并在每个场景重启 GUI 和协调器。统一脚本另用该候选复验 Aether 单端流程和四种计划接收。两组验收均保留原始构建与运行回执，Provider 接入使用隔离测试进程。[恢复验收](../../tests/terminal-family/eva-draft/creation/README.md) · [计划交接验收](../../../aether/scripts/test-eva-plan-execution.py)
+
+Forge 的发布配置通过全目标严格 Clippy。条件编译下的原生和旧渲染分支保留原有的复制、粘贴、滚动与查找顺序。独立 VTE 对照清单通过 21 项查找预览测试和 4 项终端查找测试。
 
 Aether 的真实 jsh 终端完成一条退出码为 7 的命令。隔离测试保存了 jsh 执行记录及 Eva 的失败任务证据。用户打开失败输出的审阅预览后，只有显式发送才把同一段字节交给 Provider 测试端点，调用次数为一次。[原生验收入口](../../../aether/scripts/test-eva-jsh-review.py)
 

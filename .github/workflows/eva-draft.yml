@@ -7,6 +7,15 @@ on:
       - tests/terminal-family/eva-draft/**
       - .github/workflows/eva-draft.yml
   workflow_dispatch:
+    inputs:
+      release_inputs:
+        description: Exact JSON inputs for a published release cohort
+        required: false
+        type: string
+      release_inputs_sha256:
+        description: SHA-256 of the supplied release inputs
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -32,6 +41,8 @@ jobs:
       core: ${{ steps.pins.outputs.core }}
       shell: ${{ steps.pins.outputs.shell }}
       wm: ${{ steps.pins.outputs.wm }}
+      payload: ${{ steps.pins.outputs.payload }}
+      digest: ${{ steps.pins.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -42,33 +53,18 @@ jobs:
           python3 -m unittest discover -s tests/terminal-family/eva-draft/creation -p 'test_*.py' -v
       - name: Read immutable source inputs
         id: pins
-        run: |
-          python3 - <<'PY'
-          import json, os, re
-          from pathlib import Path
-          data=json.loads(Path('tests/terminal-family/eva-draft/inputs.json').read_text())
-          apps=('anvil','forge','ember','frost','aether')
-          assert data['schema']=='jterm-family-eva-draft/v1'
-          repos=data['repositories']
-          assert set(repos)==set(apps)|{'jterm_core','jcompanion'}
-          for name,row in repos.items():
-              assert re.fullmatch('[0-9a-f]{40}',row['commit']) and row['dirty'] is False, name
-          shell=data['auxiliary']['jsh']
-          assert re.fullmatch('[0-9a-f]{40}',shell['commit']) and shell['dirty'] is False
-          wm=data['auxiliary']['jwm']
-          assert re.fullmatch('[0-9a-f]{40}',wm['commit']) and wm['dirty'] is False
-          with open(os.environ['GITHUB_OUTPUT'],'a') as out:
-              out.write('matrix='+json.dumps({'include':[{'app':name,'commit':repos[name]['commit']} for name in apps]})+'\n')
-              out.write('core='+repos['jterm_core']['commit']+'\n')
-              out.write('coordinator='+repos['jcompanion']['commit']+'\n')
-              out.write('shell='+shell['commit']+'\n')
-              out.write('wm='+wm['commit']+'\n')
-          PY
+        env:
+          EVA_RELEASE_INPUTS_JSON: ${{ inputs.release_inputs }}
+          EVA_RELEASE_INPUTS_SHA256: ${{ inputs.release_inputs_sha256 }}
+        run: python3 tests/terminal-family/eva-draft/ci_inputs.py prepare
 
   services:
     needs: inputs
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      EVA_FROZEN_INPUTS_PAYLOAD: ${{ needs.inputs.outputs.payload }}
+      EVA_FROZEN_INPUTS_SHA256: ${{ needs.inputs.outputs.digest }}
     outputs:
       fixture_build: ${{ steps.fixture_build.outcome }}
     steps:
@@ -76,6 +72,8 @@ jobs:
         with:
           path: gate
           persist-credentials: false
+      - name: Restore the validated source cohort
+        run: python3 gate/tests/terminal-family/eva-draft/ci_inputs.py restore --output frozen-inputs.json
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: beamiter/jterm_core
@@ -125,7 +123,7 @@ jobs:
           python3 - <<'PY'
           import json, subprocess
           from pathlib import Path
-          repos=json.loads(Path('gate/tests/terminal-family/eva-draft/inputs.json').read_text())['repositories']
+          repos=json.loads(Path('frozen-inputs.json').read_text())['repositories']
           for app in ('anvil','forge','ember','frost','aether'):
               destination=Path('family')/app
               subprocess.run(['git','clone','--quiet','--no-checkout',f'https://github.com/beamiter/{app}.git',str(destination)],check=True)
@@ -170,7 +168,7 @@ jobs:
         run: |
           python3 gate/tests/terminal-family/eva-draft/run.py ipc \
             --family-root family \
-            --inputs gate/tests/terminal-family/eva-draft/inputs.json \
+            --inputs frozen-inputs.json \
             --daemon family/jcompanion/target/debug/jcompaniond \
             --workspace family/jterm_core/target/debug/jterm-sessiond \
             --output evidence/ipc
@@ -201,11 +199,16 @@ jobs:
       matrix: ${{ fromJson(needs.inputs.outputs.matrix) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 55
+    env:
+      EVA_FROZEN_INPUTS_PAYLOAD: ${{ needs.inputs.outputs.payload }}
+      EVA_FROZEN_INPUTS_SHA256: ${{ needs.inputs.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           path: gate
           persist-credentials: false
+      - name: Restore the validated source cohort
+        run: python3 gate/tests/terminal-family/eva-draft/ci_inputs.py restore --output frozen-inputs.json
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: beamiter/${{ matrix.app }}
@@ -268,7 +271,7 @@ jobs:
         run: |
           /usr/bin/python3 gate/tests/terminal-family/eva-draft/run.py adapter \
             --app '${{ matrix.app }}' --repo 'family/${{ matrix.app }}' \
-            --inputs gate/tests/terminal-family/eva-draft/inputs.json --output evidence/adapter
+            --inputs frozen-inputs.json --output evidence/adapter
       - name: Build the real recovery desktop
         id: desktop
         if: ${{ !cancelled() }}
@@ -299,7 +302,7 @@ jobs:
           fi
           /usr/bin/python3 gate/tests/terminal-family/eva-draft/native.py \
             --app "$app" --binary "$binary" --repo "$PWD/family/$app" \
-            --inputs "$PWD/gate/tests/terminal-family/eva-draft/inputs.json" \
+            --inputs "$PWD/frozen-inputs.json" \
             --workspace "$PWD/services/jterm_core/target/debug/jterm-sessiond" \
             --daemon "$PWD/services/jcompanion/target/debug/jcompaniond" \
             --coordinator-source "$PWD/family/jcompanion" \
@@ -322,7 +325,7 @@ jobs:
           fi
           /usr/bin/python3 gate/tests/terminal-family/eva-draft/creation/run.py \
             --app "$app" --binary "$binary" --repo "$PWD/family/$app" \
-            --inputs "$PWD/gate/tests/terminal-family/eva-draft/inputs.json" \
+            --inputs "$PWD/frozen-inputs.json" \
             --workspace "$PWD/services/jterm_core/target/debug/jterm-sessiond" \
             --workspace-source "$PWD/family/jterm_core" \
             --daemon "$PWD/services/jcompanion/target/debug/jcompaniond" \
@@ -343,10 +346,15 @@ jobs:
     if: always() && !cancelled()
     needs: [inputs, services, adapters]
     runs-on: ubuntu-24.04
+    env:
+      EVA_FROZEN_INPUTS_PAYLOAD: ${{ needs.inputs.outputs.payload }}
+      EVA_FROZEN_INPUTS_SHA256: ${{ needs.inputs.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Restore the validated source cohort
+        run: python3 tests/terminal-family/eva-draft/ci_inputs.py restore --output frozen-inputs.json
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           pattern: eva-draft-*-evidence
@@ -354,9 +362,11 @@ jobs:
       - name: Require all five exact adapter, restart, and creation crash receipts
         run: |
           python3 tests/terminal-family/eva-draft/run.py summarize --reports reports \
-            --inputs tests/terminal-family/eva-draft/inputs.json --require-native --require-creation --output matrix.json
+            --inputs frozen-inputs.json --require-native --require-creation --output matrix.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: eva-draft-matrix
-          path: matrix.json
+          path: |
+            matrix.json
+            frozen-inputs.json

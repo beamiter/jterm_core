@@ -1067,7 +1067,12 @@ impl VtState {
     ) -> Result<crate::native_graphemes::WriteOutcome, crate::native_graphemes::AdmissionError>
     {
         Self::write_frost_grapheme_policy(
-            h, input, scope, ch, track, FrostGraphemePlacement::Stable,
+            h,
+            input,
+            scope,
+            ch,
+            track,
+            FrostGraphemePlacement::Stable,
         )
     }
     /// Opt in only after the host handles ordinary Frost idle/echo callbacks.
@@ -1081,7 +1086,12 @@ impl VtState {
     ) -> Result<crate::native_graphemes::WriteOutcome, crate::native_graphemes::AdmissionError>
     {
         Self::write_frost_grapheme_policy(
-            h, input, scope, ch, track, FrostGraphemePlacement::InRowGrowth,
+            h,
+            input,
+            scope,
+            ch,
+            track,
+            FrostGraphemePlacement::InRowGrowth,
         )
     }
     fn capture_frost_growth<H: NativeTerminalHost>(
@@ -1143,12 +1153,19 @@ impl VtState {
                         let replay = match extension.width_change() {
                             WidthChange::Grow => {
                                 if let Some(columns) = input.in_row_growth_columns(
-                                    scope, &terminal.screen, &extension,
+                                    scope,
+                                    &terminal.screen,
+                                    &extension,
                                 )? {
                                     Some((FrostWidthReplay::Grow, columns))
                                 } else if reversible {
                                     input
-                                        .nowrap_growth_columns(scope, &terminal.screen, &extension, wrap)?
+                                        .nowrap_growth_columns(
+                                            scope,
+                                            &terminal.screen,
+                                            &extension,
+                                            wrap,
+                                        )?
                                         .map(|columns| (FrostWidthReplay::NoWrapGrowth, columns))
                                 } else {
                                     None
@@ -1203,12 +1220,22 @@ impl VtState {
                             }
                             let screen = &mut terminal.screen;
                             let mutation = match replay {
-                                FrostWidthReplay::Grow => input.grow_frost_in_row(scope, screen, &extension, wrap)?,
+                                FrostWidthReplay::Grow => {
+                                    input.grow_frost_in_row(scope, screen, &extension, wrap)?
+                                }
                                 FrostWidthReplay::Contract => input.contract_in_row_profile(
-                                    scope, screen, &extension, wrap, GraphicProfile::FrostLegacy,
+                                    scope,
+                                    screen,
+                                    &extension,
+                                    wrap,
+                                    GraphicProfile::FrostLegacy,
                                 )?,
                                 FrostWidthReplay::NoWrapGrowth => input.grow_nowrap_profile(
-                                    scope, screen, &extension, wrap, GraphicProfile::FrostLegacy,
+                                    scope,
+                                    screen,
+                                    &extension,
+                                    wrap,
+                                    GraphicProfile::FrostLegacy,
                                 )?,
                             };
                             if let Some(mutation) = mutation {
@@ -1289,15 +1316,19 @@ impl VtState {
             };
             let checkpoint = if reversible
                 && (provisional.is_some() || contraction.is_some() || nowrap.is_some())
-                && matches!(&effect, GraphicStep::ObserveIdle { .. } | GraphicStep::Written { .. })
-            {
+                && matches!(
+                    &effect,
+                    GraphicStep::ObserveIdle { .. } | GraphicStep::Written { .. }
+                ) {
                 let screen = &h.native_terminal().screen;
                 let row = screen.cursor_row;
                 Some((
                     row,
                     screen.grid.raw_row_id(row),
                     screen.grid.identity_revision(),
-                    screen.grid.checkpoint_print(row, 0, screen.grid.cols(), false),
+                    screen
+                        .grid
+                        .checkpoint_print(row, 0, screen.grid.cols(), false),
                 ))
             } else {
                 None

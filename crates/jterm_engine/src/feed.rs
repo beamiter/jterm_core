@@ -215,7 +215,10 @@ mod tests {
                     (0, Some(Event::Print('\u{fffd}')))
                 );
                 dispatches += 1;
-                assert!(dispatches <= 18, "zero-byte dispatch escaped the step limit");
+                assert!(
+                    dispatches <= 18,
+                    "zero-byte dispatch escaped the step limit"
+                );
                 // Simulate a dispatch callback that repeatedly leaves the
                 // parser with a pending replacement at the same byte offset.
                 assert_eq!(parser.next(b"\xe2").consumed, 1);

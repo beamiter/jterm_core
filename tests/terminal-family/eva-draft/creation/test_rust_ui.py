@@ -16,13 +16,13 @@ import tomllib
 import rust_ui as ui
 
 
-def tsv(lines):
+def tsv(lines, *, left_offsets=None):
     output = io.StringIO()
     writer = csv.writer(output, delimiter="\t", lineterminator="\n")
     writer.writerow(("level", "page_num", "block_num", "par_num", "line_num", "word_num",
                      "left", "top", "width", "height", "conf", "text"))
     for line, words in enumerate(lines, 1):
-        left = 40
+        left = (left_offsets or {}).get(line, 40)
         for number, word in enumerate(words, 1):
             width = max(8, len(word) * 12)
             writer.writerow((5, 1, 1, 1, line, number, left, line * 40, width, 24, 96, word))
@@ -104,6 +104,24 @@ class RustGuards(unittest.TestCase):
         self.assertEqual(ui.phrase_boxes(tsv([["Describe", "the", "Goal"]]), "Goal", whole_line=True), [])
         self.assertEqual(len(ui.phrase_boxes(tsv([["Goal"]]), "Goal", whole_line=True)), 1)
 
+    def test_ember_palette_search_matches_popup_and_waits_before_typing(self):
+        words = tsv([["Search", "commands,", "files,", "tools..."],
+                     ["(Search", "commands...", "(?", "asks", "Al)"]])
+        box, = ui.phrase_boxes(words, "Search commands asks")
+        self.assertEqual(box[1], 40.0)
+        actions = []
+        fixture = SimpleNamespace(
+            app="ember", instance="original", session=SimpleNamespace(focus=lambda *_: None),
+            _keys=lambda *keys: actions.append(keys),
+            _click_label=lambda label, _: actions.append(("focus", label)),
+            _type=lambda text: actions.append(("type", text)),
+            _locate=lambda *args, **kwargs: None,
+            _archive_scan=lambda _: {}, _record=lambda *_: None, screenshot=lambda _: None,
+        )
+        ui.RustCreationUI.open_work_card(fixture)
+        self.assertEqual(actions, [("ctrl+shift+p",), ("focus", "Search commands asks"),
+                                   ("type", "Ask Eva"), ("Return",)])
+
     def test_duplicate_and_outside_pixel_targets_fail_closed(self):
         boxes = ui.phrase_boxes(tsv([["Approve"], ["Approve"]]), "Approve")
         with self.assertRaisesRegex(RuntimeError, "ambiguous"):
@@ -156,10 +174,30 @@ class RustGuards(unittest.TestCase):
             return SimpleNamespace(returncode=0, stdout=state["sentinel"] if len(calls) == 1 else text)
         driver.session = SimpleNamespace(env={"DISPLAY": ":12345"}, command=command)
         driver._keys = mock.Mock()
+        driver._assert_live = mock.Mock()
         with mock.patch.object(ui.subprocess, "run", side_effect=install):
             self.assertEqual(driver._copied_text(), text)
         self.assertEqual(len(calls), 2)
-        driver._keys.assert_called_once_with("ctrl+a", "ctrl+c")
+        self.assertEqual(driver._keys.call_args_list, [mock.call("ctrl+a"), mock.call("ctrl+c")])
+
+    def test_delayed_selection_retries_only_read_only_copy_until_fresh_text(self):
+        driver = object.__new__(ui.RustCreationUI)
+        driver.xclip, driver.directory = "/usr/bin/xclip", self.root
+        driver._assert_live = mock.Mock()
+        state = {"copies": 0}
+        def keys(*values):
+            if values == ("ctrl+c",):
+                state["copies"] += 1
+        def install(command, **kwargs):
+            state["sentinel"] = kwargs["input"]
+        def command(*args, **kwargs):
+            return SimpleNamespace(returncode=0, stdout="Fresh exact goal" if state["copies"] >= 2 else state["sentinel"])
+        driver._keys = mock.Mock(side_effect=keys)
+        driver.session = SimpleNamespace(env={"DISPLAY": ":private"}, command=command)
+        with mock.patch.object(ui.subprocess, "run", side_effect=install):
+            self.assertEqual(driver._copied_text(), "Fresh exact goal")
+        self.assertEqual(driver._keys.call_args_list, [mock.call("ctrl+a"), mock.call("ctrl+c"), mock.call("ctrl+c")])
+        driver._assert_live.assert_called()
 
     @unittest.skipUnless(hasattr(os, "fork") and hasattr(os, "pidfd_open"), "Linux process ownership regression")
     def test_clipboard_background_owner_keeps_stderr_without_blocking_copy(self):
@@ -194,7 +232,9 @@ os._exit(0)
         driver.xclip, driver.directory = str(executable), self.root
         copied_text = "Exact 中文 title\nPreserved multiline goal"
         def keys(*args):
-            self.assertEqual(args, ("ctrl+a", "ctrl+c"))
+            self.assertIn(args, (("ctrl+a",), ("ctrl+c",)))
+            if args == ("ctrl+a",):
+                return
             deadline = time.monotonic() + 2
             while not ready.exists() and time.monotonic() < deadline:
                 time.sleep(.01)
@@ -208,6 +248,7 @@ os._exit(0)
             self.assertEqual(args, (str(executable), "-selection", "clipboard", "-out"))
             return SimpleNamespace(returncode=0, stdout=selection.read_text())
         driver._keys = keys
+        driver._assert_live = mock.Mock()
         driver.session = SimpleNamespace(env={"DISPLAY": ":synthetic-private"}, command=command)
         try:
             self.assertEqual(driver._copied_text(), copied_text)
@@ -280,15 +321,125 @@ os._exit(0)
         with self.assertRaises(RuntimeError):
             driver.save()
 
+    def test_native_click_dispatches_pointer_motion_before_press(self):
+        driver = object.__new__(ui.RustCreationUI)
+        driver._width, driver._height, driver.window = 1400, 1000, 42
+        driver._assert_live = mock.Mock()
+        driver._archive_scan = mock.Mock(return_value={})
+        driver._record = mock.Mock()
+        driver.session = SimpleNamespace(command=mock.Mock())
+        driver._click_point((1180, 374), "task_goal_focused")
+        driver.session.command.assert_called_once_with(
+            "xdotool", "mousemove", "--window", "42", "1180", "374",
+            "sleep", ".15", "mousedown", "1", "sleep", ".08", "mouseup", "1", "sleep", ".15")
+
+    def test_frost_reviews_exact_fields_with_goal_click_inside_editor(self):
+        driver = object.__new__(ui.RustCreationUI)
+        driver.app, driver.root, driver._width, driver._height = "frost", self.root, 1400, 1000
+        repository = self.root / "repository"
+        repository.mkdir()
+        handoff = {"operation_id": "observed-operation", "title": "Exact title", "goal": "Exact multiline\ngoal"}
+        driver._draft_heading = mock.Mock(return_value=(1100, 100, 1250, 120))
+        driver._editor = mock.Mock()
+        driver._locate = mock.Mock(return_value=(1100, 340, 1140, 350))
+        driver._click_point, driver._select_provider = mock.Mock(), mock.Mock()
+        driver._copied_text = mock.Mock(side_effect=[handoff["title"], handoff["goal"], str(repository), str(repository)])
+        driver._type = mock.Mock(side_effect=AssertionError("prefilled exact fields must not be rewritten"))
+        driver.screenshot, driver._record = mock.Mock(), mock.Mock()
+        driver.review_draft(handoff, repository)
+        driver._click_point.assert_called_once_with((1180, 374), "task_goal_focused")
+        driver._select_provider.assert_called_once()
+        driver._type.assert_not_called()
+        self.assertEqual(driver.reviewed, handoff["operation_id"])
+
+    def heading_driver(self, frames):
+        driver = object.__new__(ui.RustCreationUI)
+        driver.app, driver._width, driver._height = "frost", 1400, 1000
+        driver._tsv = ""
+        def scan(**_):
+            driver._tsv = frames.pop(0)
+        driver._scan = mock.Mock(side_effect=scan)
+        driver._click_point = mock.Mock()
+        driver._locate = mock.Mock(return_value=(10, 20, 150, 40))
+        return driver
+
+    def test_current_frost_composer_never_toggles_the_eva_card(self):
+        driver = self.heading_driver([tsv([["New", "project", "task"], ["Ask", "Eva", "Enter", "to", "send"], ["Close"]])])
+        self.assertIsNotNone(driver._draft_heading())
+        driver._click_point.assert_not_called()
+        driver._locate.assert_not_called()
+
+    def test_archived_frost_closes_only_the_observed_eva_card_before_review(self):
+        driver = self.heading_driver([tsv([["Ask", "Eva", "Enter", "to", "send"], ["Close"]])])
+        self.assertEqual(driver._draft_heading(), (10, 20, 150, 40))
+        driver._click_point.assert_called_once()
+        self.assertEqual(driver._click_point.call_args.args[1], "eva_card_closed_to_reveal_draft")
+        driver._locate.assert_called_once_with("New project task", scroll=True)
+
+    def test_unreadable_or_unrelated_close_cannot_hide_another_surface(self):
+        for frames in ([tsv([]), tsv([["Close"]])], [tsv([["Close"]]), tsv([["Close"]])]):
+            with self.subTest(frames=frames):
+                driver = self.heading_driver(frames)
+                driver._draft_heading()
+                driver._click_point.assert_not_called()
+        driver = self.heading_driver([tsv([["Ask", "Eva", "Enter", "to", "send"], ["Close"], ["Close"]])])
+        with self.assertRaisesRegex(RuntimeError, "ambiguous"):
+            driver._draft_heading()
+        driver._click_point.assert_not_called()
+
+    def test_frost_absence_uses_reviewed_task_pane_without_guessing_duplicate_controls(self):
+        driver = object.__new__(ui.RustCreationUI)
+        driver.app, driver._width, driver._height, driver._draft_left = "frost", 1400, 1000, 1000
+        driver._draft_geometry = (1400, 1000)
+        driver._scan, driver._record = mock.Mock(), mock.Mock()
+        driver._archive_scan = mock.Mock(return_value={})
+        driver._tsv = tsv([["Agent", "Workspace"], ["Agent", "workspace"]], left_offsets={2: 2200})
+        self.assertFalse(driver.draft_visible())
+        driver._tsv = tsv([["Agent", "Workspace"], ["Agent", "workspace"], ["Continue", "draft"]],
+                          left_offsets={2: 2200, 3: 2200})
+        self.assertTrue(driver.draft_visible())
+        driver._tsv = tsv([["Agent", "Workspace"], ["Agent", "workspace"], ["Agent", "workspace"]],
+                          left_offsets={2: 2200, 3: 2300})
+        with self.assertRaisesRegex(RuntimeError, "ambiguous"):
+            driver.draft_visible()
+
+    def test_frost_transient_toast_must_clear_before_negative_observation(self):
+        driver = object.__new__(ui.RustCreationUI)
+        driver.app, driver._width, driver._height = "frost", 1400, 1000
+        driver._draft_left, driver._draft_geometry = 1000, (1400, 1000)
+        driver._record, driver._archive_scan = mock.Mock(), mock.Mock(return_value={})
+        frames = [tsv([]), tsv([]),
+                  tsv([["Agent", "workspace"]], left_offsets={1: 2200}),
+                  tsv([["Agent", "workspace"]], left_offsets={1: 2200})]
+        def scan(**_):
+            driver._tsv = frames.pop(0)
+        driver._scan = mock.Mock(side_effect=scan)
+        self.assertFalse(driver.draft_visible())
+        self.assertEqual(driver._scan.call_count, 4)
+        driver._record.assert_called_once_with("draft_visibility_observed", visible=False)
+
+    def test_frost_changed_or_unreviewed_window_geometry_cannot_prove_absence(self):
+        driver = object.__new__(ui.RustCreationUI)
+        driver.app, driver._width, driver._height = "frost", 1400, 1000
+        driver._scan, driver._record = mock.Mock(), mock.Mock()
+        driver._archive_scan = mock.Mock(return_value={})
+        driver._tsv = tsv([["Agent", "workspace"]])
+        with self.assertRaisesRegex(RuntimeError, "review the current"):
+            driver.draft_visible()
+        driver._draft_left, driver._draft_geometry = 1000, (1399, 1000)
+        with self.assertRaisesRegex(RuntimeError, "review the current"):
+            driver.draft_visible()
+
     def test_unreadable_pixels_cannot_claim_draft_absence(self):
         driver = object.__new__(ui.RustCreationUI)
         driver.app, driver._width, driver._height = "frost", 1400, 1000
+        driver._draft_left, driver._draft_geometry = 0, (1400, 1000)
         driver._scan = mock.Mock()
         driver._record = mock.Mock()
         driver._archive_scan = mock.Mock(return_value={})
         driver._tsv = tsv([])
         with self.assertRaisesRegex(RuntimeError, "cannot establish draft absence"):
-            driver.draft_visible()
+            driver.draft_visible(timeout=0)
         driver._tsv = tsv([["Agent", "workspace"]])
         self.assertFalse(driver.draft_visible())
         driver._tsv = tsv([["Agent", "workspace"], ["Continue", "draft"]])

@@ -49,6 +49,10 @@ pub enum WorkspaceViewportOperation {
     Paste {
         text: String,
     },
+    Resize {
+        rows: u16,
+        cols: u16,
+    },
     Detach,
 }
 
@@ -94,7 +98,7 @@ impl WorkspaceViewportAttachment {
             client: client.clone(),
             generation,
         };
-        Self::open(request, &id, client, (rows, cols), generation)
+        Self::open(request, Some(&id), client, (rows, cols), generation, None)
     }
 
     /// Attach a viewport to the exact runtime already observed in the catalog.
@@ -117,28 +121,65 @@ impl WorkspaceViewportAttachment {
             cols,
             generation: Some(generation),
         };
-        Self::open(request, conversation, client, (rows, cols), generation)
+        Self::open(
+            request,
+            Some(conversation),
+            client,
+            (rows, cols),
+            generation,
+            None,
+        )
+    }
+
+    /// Reattach only to the selected running CLI epoch at an existing local endpoint.
+    /// This path never creates directories or starts a Workspace/provider.
+    pub fn reattach_existing(
+        state: &std::path::Path,
+        epoch: uuid::Uuid,
+        rows: u16,
+        cols: u16,
+        generation: u32,
+    ) -> Result<(Self, RuntimeSnapshot, WireFrame), String> {
+        validate_dimensions(rows, cols, generation)?;
+        let client = uuid::Uuid::new_v4().to_string();
+        let request = Request::Reattach {
+            version: PROTOCOL_VERSION,
+            epoch,
+            conversation: None,
+            client: client.clone(),
+            rows,
+            cols,
+            generation: Some(generation),
+        };
+        Self::open(request, None, client, (rows, cols), generation, Some(state))
     }
 
     fn open(
         request: Request,
-        conversation: &ConversationId,
+        conversation: Option<&ConversationId>,
         client: String,
         (rows, cols): (u16, u16),
         generation: u32,
+        existing_state: Option<&std::path::Path>,
     ) -> Result<(Self, RuntimeSnapshot, WireFrame), String> {
         let expected_epoch = match &request {
             Request::Reattach { epoch, .. } => Some(epoch.to_string()),
             _ => None,
         };
-        let paths = if expected_epoch.is_some() {
+        let paths = if let Some(state) = existing_state {
+            Paths::existing(state.to_path_buf())?
+        } else if expected_epoch.is_some() {
             Paths::locate()?
         } else {
             Paths::discover()?
         };
         let mut stream = connect(&paths, expected_epoch.is_none(), None)?;
         stream
-            .set_read_timeout(Some(Duration::from_secs(10)))
+            .set_read_timeout(Some(Duration::from_secs(if existing_state.is_some() {
+                3
+            } else {
+                10
+            })))
             .and_then(|_| stream.set_write_timeout(Some(Duration::from_secs(3))))
             .map_err(|error| error.to_string())?;
         write_frame(&mut stream, &request)?;
@@ -148,7 +189,7 @@ impl WorkspaceViewportAttachment {
             Some(Response::Error(error)) => return Err(error),
             _ => return Err("Session Host did not confirm the viewport attachment".into()),
         };
-        if snapshot.id != *conversation
+        if conversation.is_some_and(|conversation| snapshot.id != *conversation)
             || snapshot.pid == 0
             || uuid::Uuid::parse_str(&snapshot.epoch).is_err()
             || !matches!(
@@ -291,6 +332,9 @@ impl ViewportDelivery {
                         finished: false,
                     },
                 });
+            }
+            Operation::Resize { .. } => {
+                return Err("Viewport resize requires its host coordinator".into())
             }
             Operation::Detach => return Ok(WorkspaceViewportReply::Receipt),
             Operation::Key {

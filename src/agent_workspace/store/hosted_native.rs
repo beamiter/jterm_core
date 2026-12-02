@@ -152,7 +152,9 @@ impl Store {
             "SELECT snapshot FROM native_jobs WHERE json_extract(snapshot,'$.task.eva_handoff.operation_id') = ?1",
             [operation], |row| row.get(0),
         ).optional().map_err(err)?;
-        snapshot.map(|json| serde_json::from_str(&json).map_err(err)).transpose()
+        snapshot
+            .map(|json| serde_json::from_str(&json).map_err(err))
+            .transpose()
     }
 
     pub(in crate::agent_workspace) fn native_catalog(

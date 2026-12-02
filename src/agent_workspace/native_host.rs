@@ -50,7 +50,8 @@ struct Job {
 }
 impl Job {
     fn active_epoch(&self) -> Option<uuid::Uuid> {
-        self.running_epoch.filter(|_| self.snapshot.is_running_native())
+        self.running_epoch
+            .filter(|_| self.snapshot.is_running_native())
     }
 
     fn project(&self) -> NativeSnapshot {
@@ -133,15 +134,20 @@ impl NativeManager {
                         Some(id) => store.native_snapshot(&id)?,
                         None => store.native_snapshot_by_task(task_id)?,
                     };
-                    Ok(eva_handoff_evidence(snapshot.filter(|snapshot| snapshot.task.id == task_id), &binding))
+                    Ok(eva_handoff_evidence(
+                        snapshot.filter(|snapshot| snapshot.task.id == task_id),
+                        &binding,
+                    ))
                 }),
             WorkspaceCommand::InspectEvaHandoffByOperation { binding } => binding
                 .validate()
                 .map_err(|error| error.to_string())
-                .and_then(|()| Ok(eva_handoff_evidence(
-                    store.native_snapshot_by_eva_operation(&binding.operation_id)?,
-                    &binding,
-                ))),
+                .and_then(|()| {
+                    Ok(eva_handoff_evidence(
+                        store.native_snapshot_by_eva_operation(&binding.operation_id)?,
+                        &binding,
+                    ))
+                }),
             WorkspaceCommand::AttachNative {
                 id,
                 incarnation,
@@ -167,11 +173,9 @@ impl NativeManager {
                 sessions.sort_by(|a, b| a.id.0.cmp(&b.id.0));
                 Ok(WorkspaceReply::RunningNative { sessions })
             }
-            WorkspaceCommand::AttachRunningNative {
-                id,
-                epoch,
-                view,
-            } => self.attach_running(id, epoch, view, owner),
+            WorkspaceCommand::AttachRunningNative { id, epoch, view } => {
+                self.attach_running(id, epoch, view, owner)
+            }
             WorkspaceCommand::ReadRunningNative { control, epoch } => (|| {
                 let job = self.owned_running(&control, epoch, &owner)?;
                 Ok(WorkspaceReply::Native {
@@ -209,6 +213,38 @@ impl NativeManager {
                     project_row,
                 )
             })(),
+            WorkspaceCommand::DeclineRunningNative {
+                control,
+                epoch,
+                sequence,
+                approval_id,
+                operation,
+            } => {
+                (|| {
+                    let job = self.owned_running(&control, epoch, &owner)?;
+                    if job.snapshot.sequence != sequence
+                        || !job.snapshot.live
+                        || !job.snapshot.view.as_ref().is_some_and(|view| {
+                            view.pending_approvals
+                                .iter()
+                                .any(|approval| approval.id == approval_id)
+                        })
+                    {
+                        return Err("The native approval changed; review the current snapshot before declining".into());
+                    }
+                    self.control(
+                        control,
+                        operation,
+                        NativeAction::Approval {
+                            id: approval_id,
+                            decision: crate::agent_task::ApprovalDecision::Deny { reason: None },
+                        },
+                        &owner,
+                        store,
+                        project_row,
+                    )
+                })()
+            }
             WorkspaceCommand::DetachNative { control } => self.detach(control, &owner),
             WorkspaceCommand::DetachNativeView { view } => {
                 for job in self.jobs.values_mut() {
@@ -754,8 +790,14 @@ impl NativeManager {
                     if !launch_capacity || job.snapshot.interrupted {
                         return Err("This Eva draft cannot start while the host is busy or a prior run is unresolved".into());
                     }
-                    let current = crate::agent_task::worktree::capture_task_review(&job.snapshot.task)?;
-                    if job.snapshot.review_baseline.as_ref().is_none_or(|previous| previous.fingerprint != current.fingerprint) {
+                    let current =
+                        crate::agent_task::worktree::capture_task_review(&job.snapshot.task)?;
+                    if job
+                        .snapshot
+                        .review_baseline
+                        .as_ref()
+                        .is_none_or(|previous| previous.fingerprint != current.fingerprint)
+                    {
                         return Err("The saved worktree changed. Review its contents and prepare a new draft.".into());
                     }
                     // A host crash after explicit launch intent must recover
@@ -1193,11 +1235,13 @@ fn eva_handoff_evidence(
             incarnation: snapshot.incarnation,
             sequence: snapshot.sequence,
             status: (!snapshot.interrupted).then_some(snapshot.task.status),
-            validation: (!snapshot.interrupted).then_some(if snapshot.validation_evidence_redacted {
-                TaskValidationStatus::Inconclusive
-            } else {
-                snapshot.task.validation.status
-            }),
+            validation: (!snapshot.interrupted).then_some(
+                if snapshot.validation_evidence_redacted {
+                    TaskValidationStatus::Inconclusive
+                } else {
+                    snapshot.task.validation.status
+                },
+            ),
         });
     WorkspaceReply::EvaHandoff { evidence }
 }

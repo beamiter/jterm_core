@@ -22,10 +22,10 @@ jterm_engine = { version = "0.1.0", path = "crates/jterm_engine" }
 jterm_protocol = { version = "0.1.0", path = "crates/jterm_protocol", features = ["engine-projection"] }
 jterm_remote_client = { version = "0.1.0", path = "crates/jterm_remote_client" }
 jterm_runtime = { version = "0.1.0", path = "crates/jterm_runtime", features = ["session-actor"] }
-companion-protocol = { version = "0.1.0", git = "https://github.com/beamiter/jcompanion.git", rev = "400995de94b6eac9badc0ff8c72bca2905668547" }
-companion-core = { version = "0.1.0", git = "https://github.com/beamiter/jcompanion.git", rev = "400995de94b6eac9badc0ff8c72bca2905668547" }
-companion-client = { version = "0.1.0", git = "https://github.com/beamiter/jcompanion.git", rev = "400995de94b6eac9badc0ff8c72bca2905668547" }
-eva-character-atlas = { version = "0.1.0", git = "https://github.com/beamiter/jcompanion.git", rev = "400995de94b6eac9badc0ff8c72bca2905668547" }
+companion-protocol = { version = "0.1.0", git = "https://github.com/beamiter/jcompanion.git", rev = "08b1c2b9fffd82c06976736cd55288c97aa925c9" }
+companion-core = { version = "0.1.0", git = "https://github.com/beamiter/jcompanion.git", rev = "08b1c2b9fffd82c06976736cd55288c97aa925c9" }
+companion-client = { version = "0.1.0", git = "https://github.com/beamiter/jcompanion.git", rev = "08b1c2b9fffd82c06976736cd55288c97aa925c9" }
+eva-character-atlas = { version = "0.1.0", git = "https://github.com/beamiter/jcompanion.git", rev = "08b1c2b9fffd82c06976736cd55288c97aa925c9" }
 # Pin the policy engine so a branch move cannot silently change the contract.
 jagent = { version = "0.7.0", git = "https://github.com/beamiter/jagent.git", rev = "6d4b1b180314a775affe957b167fba3c2a0b80f8" }
 crossbeam-channel = "0.5"

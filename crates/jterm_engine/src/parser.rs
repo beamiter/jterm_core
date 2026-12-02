@@ -886,10 +886,8 @@ impl Parser {
                             if self.frost() {
                                 if at - 1 + expected as usize <= input.len() {
                                     let bytes = &input[at - 1..at - 1 + expected as usize];
-                                    let continuation = bytes[1..]
-                                        .iter()
-                                        .take_while(|&b| b & 0xc0 == 0x80)
-                                        .count();
+                                    let continuation =
+                                        bytes[1..].iter().take_while(|&b| b & 0xc0 == 0x80).count();
                                     if continuation == bytes.len() - 1 {
                                         at += continuation;
                                         let ch = std::str::from_utf8(bytes)
@@ -2070,7 +2068,8 @@ mod hot_path_parity {
                                 // modes against the frozen witness. The
                                 // bounded Frost interruption corrections
                                 // have independent parser_conformance vectors.
-                                if bounded && frost
+                                if bounded
+                                    && frost
                                     && (input == b"\xf0\x9f\0\0X\xc2\0\0Y\xe0\x80\0\0Z"
                                         || input == b"\xe0\x80A\xf0\x9f\x99\x82\xff\xc2Z")
                                 {
@@ -2116,7 +2115,8 @@ mod hot_path_parity {
                                     } else {
                                         b" A\xe0\x80Z"
                                     };
-                                    for chunk in [&input[..split], &input[split..], b"", tail, b""] {
+                                    for chunk in [&input[..split], &input[split..], b"", tail, b""]
+                                    {
                                         trace(&mut n, &mut o, chunk);
                                     }
                                 }

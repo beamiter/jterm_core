@@ -1288,11 +1288,19 @@ fn captured_output_extent_preserves_the_reply_receiver_through_slicing() {
             },
         );
     }
-    assert_eq!(observed, [(b"QU".to_vec(), 0, Some(owner)), (b"ERY".to_vec(), 2, Some(owner))]);
+    assert_eq!(
+        observed,
+        [
+            (b"QU".to_vec(), 0, Some(owner)),
+            (b"ERY".to_vec(), 2, Some(owner))
+        ]
+    );
     assert_eq!(extent.remaining(), Some(0));
     assert!(actor.has_pending_output());
 
-    actor.write_response_owned(owner, b"REPLY".to_vec()).unwrap();
+    actor
+        .write_response_owned(owner, b"REPLY".to_vec())
+        .unwrap();
     actor.write(b"QUIT").unwrap();
     let queue = &actor.write_tx.queue;
     let reply = queue.take().unwrap();

@@ -72,6 +72,17 @@ python3 tests/terminal-family/eva-draft/run.py freeze \
 
 新输入对应新验收。`--allow-dirty` 只便于诊断性快照，严格汇总拒绝 dirty 源码。
 
+### 托管 CI 验收已发布版本
+
+自动触发使用仓库提交的 `inputs.json`。手动运行可以选择一组已发布的不可变提交。用上面的 `freeze` 从这一组干净源码生成输入，再导出工作流需要的两个字段。
+
+```sh
+python3 tests/terminal-family/eva-draft/ci_inputs.py dispatch \
+  --inputs /tmp/eva-inputs.json > /tmp/eva-dispatch-fields.json
+```
+
+`release_inputs` 是原始 JSON 文本，`release_inputs_sha256` 是同一组字节的摘要。手动运行要求五端都锁定输入指定的核心提交。服务、五端和汇总作业分别核对同一份输入摘要，再用实际 checkout 和附件验证源码、锁与运行证据。汇总归档同时保留原始输入和验证结果。
+
 ### 2. 编译并运行组件矩阵
 
 协调器必须使用调试构建，才能启用其已有的模拟 transport；不要给测试提供真实 key。

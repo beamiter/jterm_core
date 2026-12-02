@@ -494,6 +494,7 @@ impl Store {
             | WorkspaceCommand::AttachRunningNative { .. }
             | WorkspaceCommand::ReadRunningNative { .. }
             | WorkspaceCommand::PromptRunningNative { .. }
+            | WorkspaceCommand::DeclineRunningNative { .. }
             | WorkspaceCommand::DetachNative { .. }
             | WorkspaceCommand::DetachNativeView { .. }
             | WorkspaceCommand::ControlNative { .. }

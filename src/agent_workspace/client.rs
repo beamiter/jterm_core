@@ -50,7 +50,7 @@ impl std::fmt::Debug for WorkspaceClient {
 
 impl WorkspaceClient {
     pub fn new() -> Self {
-        Self::worker(None, None)
+        Self::worker(None, None, false)
     }
     /// Explicit endpoint/executable for packaged hosts and integration tests.
     /// Like new(), this starts no process until a command is sent.
@@ -64,6 +64,7 @@ impl WorkspaceClient {
                 executable.as_ref().to_path_buf(),
             )),
             None,
+            false,
         )
     }
     /// Connect only to an already-running host in an isolated state directory.
@@ -72,13 +73,22 @@ impl WorkspaceClient {
         Self::worker(
             Some((state_dir.as_ref().to_path_buf(), std::path::PathBuf::new())),
             None,
+            false,
+        )
+    }
+    /// Existing-only endpoint for read-only projections: never creates directories or starts a host.
+    pub fn for_existing_state_dir(state_dir: impl AsRef<std::path::Path>) -> Self {
+        Self::worker(
+            Some((state_dir.as_ref().to_path_buf(), std::path::PathBuf::new())),
+            None,
+            true,
         )
     }
     /// Observe an explicitly configured remote host. No process starts until
     /// a permitted read-only command is sent, and no operation is retried.
     pub fn with_ssh_host(host: super::WorkspaceSshHost) -> Result<Self, String> {
         host.validate()?;
-        Ok(Self::worker(None, Some(host)))
+        Ok(Self::worker(None, Some(host), false))
     }
     pub fn is_read_only(&self) -> bool {
         self.read_only
@@ -87,8 +97,9 @@ impl WorkspaceClient {
     fn worker(
         endpoint: Option<(std::path::PathBuf, std::path::PathBuf)>,
         ssh: Option<super::WorkspaceSshHost>,
+        existing_only: bool,
     ) -> Self {
-        let read_only = ssh.is_some();
+        let read_only = ssh.is_some() || existing_only;
         let (commands, rx) = bounded::<(u64, WorkspaceCommand)>(32);
         let (tx, events) = bounded(64);
         let reply_wake: Arc<Mutex<Option<WakeSink>>> = Arc::new(Mutex::new(None));
@@ -103,7 +114,11 @@ impl WorkspaceClient {
                         }
                         let (paths, exe, start) = match &endpoint {
                             Some((state, exe)) => (
-                                Paths::at(state.clone())?,
+                                if existing_only {
+                                    Paths::existing(state.clone())?
+                                } else {
+                                    Paths::at(state.clone())?
+                                },
                                 Some(exe.as_path()),
                                 !exe.as_os_str().is_empty(),
                             ),
@@ -140,7 +155,7 @@ impl WorkspaceClient {
     }
     pub fn send(&self, command: WorkspaceCommand) -> Result<u64, String> {
         if self.read_only && !super::ssh::is_read_only_command(&command) {
-            return Err("SSH Workspace is read-only; this operation was not sent".into());
+            return Err("Workspace client is read-only; this operation was not sent".into());
         }
         let request_id = self.next.fetch_add(1, Ordering::Relaxed);
         self.commands.try_send((request_id, command)).map_err(|_| {
@@ -155,8 +170,29 @@ impl WorkspaceClient {
 }
 
 pub(super) fn command_request(
+    stream: UnixStream,
+    command: WorkspaceCommand,
+) -> Result<WorkspaceReply, String> {
+    let timeout = if matches!(&command, WorkspaceCommand::InspectMission { .. }) {
+        120
+    } else if matches!(&command, WorkspaceCommand::InspectResult { .. }) {
+        60
+    } else {
+        10
+    };
+    command_request_with_timeouts(
+        stream,
+        command,
+        Duration::from_secs(timeout),
+        Duration::from_secs(5),
+    )
+}
+
+pub(super) fn command_request_with_timeouts(
     mut stream: UnixStream,
     command: WorkspaceCommand,
+    read_timeout: Duration,
+    write_timeout: Duration,
 ) -> Result<WorkspaceReply, String> {
     let missing_reply = match &command {
         WorkspaceCommand::DeleteCliSession { .. } => {
@@ -168,18 +204,11 @@ pub(super) fn command_request(
         }
         _ => "Session host closed its response",
     };
-    let timeout = if matches!(&command, WorkspaceCommand::InspectMission { .. }) {
-        120
-    } else if matches!(&command, WorkspaceCommand::InspectResult { .. }) {
-        60
-    } else {
-        10
-    };
     stream
-        .set_read_timeout(Some(Duration::from_secs(timeout)))
+        .set_read_timeout(Some(read_timeout))
         .map_err(|e| e.to_string())?;
     stream
-        .set_write_timeout(Some(Duration::from_secs(5)))
+        .set_write_timeout(Some(write_timeout))
         .map_err(|e| e.to_string())?;
     write_frame(
         &mut stream,
@@ -550,7 +579,9 @@ fn print_live_sessions() -> Result<(), String> {
 
 fn reattach_terminal(epoch: uuid::Uuid) -> Result<i32, String> {
     if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
-        return Err("An interactive terminal is required. Use ssh -t for an SSH connection.".into());
+        return Err(
+            "An interactive terminal is required. Use ssh -t for an SSH connection.".into(),
+        );
     }
     let (cols, rows) = terminal_size();
     let client = uuid::Uuid::new_v4().to_string();

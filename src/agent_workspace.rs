@@ -75,9 +75,11 @@ mod mission_host;
 mod mission_workbench;
 mod model;
 mod native;
-mod native_cli;
+mod native_browser;
 #[cfg(target_os = "linux")]
 mod native_catalog_wake;
+mod native_cli;
+pub use native_browser::run_browser_native;
 mod native_handoff;
 mod native_host;
 mod native_validation;
