@@ -139,8 +139,9 @@ impl fmt::Debug for CellFrame {
     }
 }
 
-pub(crate) type UnderlineRows = Arc<[Option<Arc<[UnderlineColorRun]>>]>;
-pub(crate) type AnnotationRows = Arc<[Option<Arc<RowAnnotations>>]>;
+type RowMetadata<T> = Arc<[Option<Arc<T>>]>;
+pub(crate) type UnderlineRows = RowMetadata<[UnderlineColorRun]>;
+pub(crate) type AnnotationRows = RowMetadata<RowAnnotations>;
 
 fn same_shared_table<T: ?Sized>(before: &Option<Arc<T>>, after: &Option<Arc<T>>) -> bool {
     match (before, after) {
@@ -148,6 +149,30 @@ fn same_shared_table<T: ?Sized>(before: &Option<Arc<T>>, after: &Option<Arc<T>>)
         (None, None) => true,
         _ => false,
     }
+}
+
+// The caller validates that all edit/patch indices are in bounds and that
+// each metadata patch belongs to an edited row. A raw row replacement clears
+// its metadata unless the delta explicitly supplies a replacement.
+fn patch_row_metadata<T: ?Sized>(
+    before: Option<&RowMetadata<T>>,
+    edited: &[(usize, Row)],
+    patches: &[(usize, Arc<T>)],
+    row_count: usize,
+) -> Option<RowMetadata<T>> {
+    if patches.is_empty()
+        && before.is_none_or(|table| edited.iter().all(|(index, _)| table[*index].is_none()))
+    {
+        return before.cloned();
+    }
+    let mut table = before.map_or_else(|| vec![None; row_count], |current| current.to_vec());
+    for (index, _) in edited {
+        table[*index] = None;
+    }
+    for (index, patch) in patches {
+        table[*index] = Some(patch.clone());
+    }
+    table.iter().any(Option::is_some).then(|| table.into())
 }
 
 #[inline(never)]
@@ -970,42 +995,23 @@ impl CellFrame {
                 .map(|(before, patch)| patch.unwrap_or(before).clone())
                 .collect()
         };
-        let underline_colors = if delta.rows.is_empty() {
-            self.shared_underline_rows()
-        } else if self.underline_colors.is_some() || !delta.underline_colors.is_empty() {
-            let mut colors = self
-                .underline_colors
-                .as_ref()
-                .map_or_else(|| vec![None; rows.len()], |current| current.to_vec());
-            for (index, _) in &delta.rows {
-                colors[*index] = None;
-            }
-            for (index, runs) in &delta.underline_colors {
-                colors[*index] = Some(runs.clone());
-            }
-            colors.iter().any(Option::is_some).then(|| colors.into())
+        let (underline_colors, annotations) = if edited.is_empty() {
+            (self.shared_underline_rows(), self.shared_annotations())
         } else {
-            None
-        };
-        let annotations = if delta.rows.is_empty() {
-            self.shared_annotations()
-        } else if self.annotations.is_some() || !delta.annotations.is_empty() {
-            let mut annotations = self
-                .annotations
-                .as_ref()
-                .map_or_else(|| vec![None; rows.len()], |current| current.to_vec());
-            for (index, _) in &delta.rows {
-                annotations[*index] = None;
-            }
-            for (index, line) in &delta.annotations {
-                annotations[*index] = Some(line.clone());
-            }
-            annotations
-                .iter()
-                .any(Option::is_some)
-                .then(|| annotations.into())
-        } else {
-            None
+            (
+                patch_row_metadata(
+                    self.underline_colors.as_ref(),
+                    &delta.rows,
+                    &delta.underline_colors,
+                    rows.len(),
+                ),
+                patch_row_metadata(
+                    self.annotations.as_ref(),
+                    &delta.rows,
+                    &delta.annotations,
+                    rows.len(),
+                ),
+            )
         };
         let resources = match &delta.hyperlinks {
             HyperlinkDelta::Inherit => &self.hyperlinks,
@@ -1322,6 +1328,70 @@ fn retained_link_target_is_released_when_its_last_frame_drops() {
     assert!(recorded.upgrade().is_some());
     drop(retained);
     assert!(recorded.upgrade().is_none());
+}
+
+#[cfg(test)]
+#[test]
+fn sparse_delta_shares_untouched_underline_and_cluster_tables() {
+    let mut terminal = crate::terminal::Terminal::new(6, 16).unwrap();
+    terminal.enable_underline_colors();
+    terminal.enable_grapheme_clusters();
+    terminal
+        .feed("\x1b[4;58;5;33munderlined\x1b[0m\x1b[2;1He\u{301}".as_bytes())
+        .unwrap();
+    let before = terminal.frame().unwrap();
+    terminal.feed(b"\x1b[6;1Hupdate").unwrap();
+    let after = terminal.frame().unwrap();
+    let limits = Limits {
+        max_rows: 6,
+        max_cols: 16,
+        max_cells: 96,
+    };
+    let delta = before.delta_to(&after).unwrap();
+    assert_eq!(delta.rows[0].0, 5);
+    assert_eq!(delta.rows.len(), 1);
+    let applied = before.apply(&delta, limits).unwrap();
+    assert_eq!(applied, after);
+    assert!(Arc::ptr_eq(
+        before.underline_colors.as_ref().unwrap(),
+        applied.underline_colors.as_ref().unwrap()
+    ));
+    assert!(Arc::ptr_eq(
+        before.annotations.as_ref().unwrap(),
+        applied.annotations.as_ref().unwrap()
+    ));
+
+    // A replacement restores only explicitly transported metadata. Updating
+    // the underline must not clone the separate, untouched cluster table.
+    terminal.feed(b"\x1b[1;1H\x1b[4;58;5;44mu\x1b[0m").unwrap();
+    let recolored = terminal.frame().unwrap();
+    let delta = applied.delta_to(&recolored).unwrap();
+    let updated = applied.apply(&delta, limits).unwrap();
+    assert_eq!(updated, recolored);
+    assert!(!Arc::ptr_eq(
+        applied.underline_colors.as_ref().unwrap(),
+        updated.underline_colors.as_ref().unwrap()
+    ));
+    assert!(Arc::ptr_eq(
+        applied.annotations.as_ref().unwrap(),
+        updated.annotations.as_ref().unwrap()
+    ));
+
+    let mut stamp = updated.stamp();
+    stamp.revision += 1;
+    let raw = Delta::new(
+        updated.stamp(),
+        stamp,
+        updated.cursor(),
+        vec![
+            (0, updated.rows()[0].clone()),
+            (1, updated.rows()[1].clone()),
+        ],
+    );
+    let stripped = updated.apply(&raw, limits).unwrap();
+    assert_eq!(stripped.rows(), updated.rows());
+    assert!(stripped.underline_colors.is_none());
+    assert!(stripped.annotations.is_none());
 }
 
 #[cfg(test)]
