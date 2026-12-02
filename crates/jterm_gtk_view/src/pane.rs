@@ -118,19 +118,26 @@ enum InputStyle {
 #[derive(Clone, Copy)]
 enum GridSize {
     Allocation,
-    Application { cols: u16, rows: u16 },
+    #[cfg(target_os = "linux")]
+    AlignedOverlay,
+    Application {
+        cols: u16,
+        rows: u16,
+    },
 }
 
 impl GridSize {
     fn dimensions(self) -> (usize, usize) {
         match self {
             Self::Allocation => (INITIAL_ROWS, INITIAL_COLUMNS),
+            #[cfg(target_os = "linux")]
+            Self::AlignedOverlay => (INITIAL_ROWS, INITIAL_COLUMNS),
             Self::Application { cols, rows } => (usize::from(rows), usize::from(cols)),
         }
     }
 
     fn automatic(self) -> bool {
-        matches!(self, Self::Allocation)
+        !matches!(self, Self::Application { .. })
     }
 }
 
@@ -827,6 +834,8 @@ pub struct TerminalPane<P: Pty> {
     event_handler: OnceCell<OnEvent>,
     viewport: glib::WeakRef<gtk4::ScrolledWindow>,
     dimensions: Cell<(usize, usize)>,
+    #[cfg(target_os = "linux")]
+    align_overlay_rows: bool,
     window_pixels: Cell<Option<(u16, u16)>>,
     scrollback: gtk4::Adjustment,
     scroll_top: Cell<Option<ScrollTarget>>,
@@ -919,6 +928,8 @@ impl<P: Pty> TerminalPane<P> {
         )
     }
 
+    /// Attach a runtime for an editor with a native overlay and GTK text chrome.
+    /// Both layers use the same vertical grid.
     #[cfg(target_os = "linux")]
     pub fn with_runtime_embedded(
         runtime: Rc<RuntimeShell>,
@@ -933,7 +944,7 @@ impl<P: Pty> TerminalPane<P> {
             links,
             None,
             InputStyle::Terminal,
-            GridSize::Allocation,
+            GridSize::AlignedOverlay,
         )
     }
 
@@ -1058,6 +1069,8 @@ impl<P: Pty> TerminalPane<P> {
             event_handler: OnceCell::new(),
             viewport: scroll.downgrade(),
             dimensions: Cell::new((rows, columns)),
+            #[cfg(target_os = "linux")]
+            align_overlay_rows: matches!(grid_size, GridSize::AlignedOverlay),
             window_pixels: Cell::new(None),
             scrollback,
             scroll_top: Cell::new(None),
@@ -1430,8 +1443,13 @@ impl<P: Pty> TerminalPane<P> {
         self.invalidate();
     }
 
-    /// Local screen origin and cell size in GTK logical pixels.
+    /// Local screen origin and cell size in GTK logical pixels. For an
+    /// embedded overlay the row stride follows the backing text paragraphs.
     pub fn cell_metrics(&self) -> (i32, i32, i32, i32) {
+        #[cfg(target_os = "linux")]
+        if self.align_overlay_rows {
+            return self.view.text_grid_metrics();
+        }
         self.view.cell_metrics()
     }
 
@@ -1820,7 +1838,10 @@ impl<P: Pty> TerminalPane<P> {
                 ((rows, cols), self.view.grid_pixels(rows, cols))
             }
             #[cfg(target_os = "linux")]
-            Backend::Runtime(_) => self.view.measured_allocation(width, height),
+            Backend::Runtime(_) => {
+                self.view
+                    .measured_allocation(width, height, self.align_overlay_rows)
+            }
         }
     }
 
