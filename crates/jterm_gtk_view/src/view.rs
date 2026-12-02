@@ -113,6 +113,9 @@ mod imp {
             let view = self.obj();
             if let Some(shown) = live_selection(view.upcast_ref()) {
                 if let Some(presentation) = shown.borrow().as_ref() {
+                    if layer == gtk4::TextViewLayer::BelowText {
+                        presentation.snapshot_line_padding(&view, &snapshot);
+                    }
                     presentation.snapshot_dense_rows(&view, &snapshot, layer);
                 }
             }
@@ -4533,6 +4536,97 @@ impl Presentation {
                 .chain(std::iter::once(&self.tags.font))
                 .chain(self.tags.hidden_ink.iter()),
         );
+    }
+
+    // GTK TextTag and Pango backgrounds paint the text band, not the
+    // additional pixels set by pixels-above/below-lines. Extend each
+    // terminal background run into those two strips, without changing the
+    // line metrics or covering glyphs, selections, or the cursor.
+    fn snapshot_line_padding(&self, view: &CursorTextView, snapshot: &gtk4::Snapshot) {
+        let above = view.pixels_above_lines();
+        let below = view.pixels_below_lines();
+        if (above == 0 && below == 0) || self.buffer != view.buffer() {
+            return;
+        }
+        let visible = view.visible_rect();
+        let (first, _) = view.line_at_y(visible.y());
+        let (last, _) = view.line_at_y(visible.y().saturating_add(visible.height()));
+        for row in first.line() as usize..=(last.line() as usize) {
+            let (Some(painted), Some(start)) =
+                (self.rows.get(row), self.buffer.iter_at_line(row as i32))
+            else {
+                continue;
+            };
+            let (y, height) = view.line_yrange(&start);
+            if height <= above + below {
+                continue;
+            }
+            let fill = |from: &gtk4::TextIter, to: &gtk4::TextIter, color: gdk::RGBA| {
+                if self.tags.opaque_paper == Some(color) || color.alpha() == 0.0 {
+                    return;
+                }
+                let left = view.iter_location(from).x();
+                let right = view.iter_location(to).x();
+                if right <= left {
+                    return;
+                }
+                // Opaque underpaint also removes the fractional Pango edge
+                // seam. Translucent runs only extend into the padding to
+                // avoid alpha-compositing their main text band twice.
+                let bands = if color.alpha() == 1.0 {
+                    [(y, height), (0, 0)]
+                } else {
+                    [(y, above), (y + height - below, below)]
+                };
+                for (top, size) in bands {
+                    if size > 0 {
+                        snapshot.append_color(
+                            &color,
+                            &graphene::Rect::new(
+                                left as f32,
+                                top as f32,
+                                (right - left) as f32,
+                                size as f32,
+                            ),
+                        );
+                    }
+                }
+            };
+            let mut end = start;
+            if !end.ends_line() {
+                end.forward_to_line_end();
+            }
+            let mut at = start;
+            if let Some(dense) = &painted.dense {
+                // Dense rows retain color runs outside the GtkTextBuffer.
+                for (style, &length) in painted.tags.iter().zip(dense.run_lengths.iter()) {
+                    let mut next = at;
+                    next.forward_chars(length);
+                    if next > end {
+                        break;
+                    }
+                    fill(&at, &next, style.style.background);
+                    at = next;
+                }
+            } else {
+                while at < end {
+                    let mut next = at;
+                    if !next.forward_to_tag_toggle(None::<&gtk4::TextTag>) || next > end {
+                        next = end;
+                    }
+                    if let Some(color) = at
+                        .tags()
+                        .into_iter()
+                        .filter(|tag| tag.is_background_set())
+                        .max_by_key(|tag| tag.priority())
+                        .and_then(|tag| tag.background_rgba())
+                    {
+                        fill(&at, &next, color);
+                    }
+                    at = next;
+                }
+            }
+        }
     }
 
     fn snapshot_dense_rows(
