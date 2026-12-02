@@ -3415,3 +3415,80 @@ and growth receipts plus the exact core suite complete the local
 JTC-UNI-003 case.
 [Exact installed six-case matrix, legacy profiles, and package proof](evidence/jtc-uni-003-frost-native-physical-wrap-exact-l2-receipt.json)
 [Independent native scroll boundary and original source copy](evidence/jtc-uni-003-frost-physical-wrap-intervening-scroll-l2-receipt.json)
+
+## GTK native conceal and bounded row preparation
+
+The shared GTK view suppresses concealed color-font ink while
+retaining terminal text, selection, paper and permitted
+decorations. The snapshot reuses native horizontal geometry
+only for identical ASCII rows with the same active shaping
+tags, line state and selection. Its inventory is bounded.
+Other rows continue through the original native geometry.
+The native renderer matrix passed 14 checks across Cairo and
+software NGL.
+
+The repeated 32×240 input reduced median geometry and mask
+preparation from 162.536 ms to 22.368 ms in Cairo and from
+153.344 ms to 22.465 ms in NGL. The independent nonrepeating
+32×240 test reduced the same cost from 118.068 ms to
+38.897 ms and from 119.165 ms to 45.175 ms, respectively.
+Both retained the exact pixel reference. Full hidden Cairo
+rows added 0.008 ms in the paired measurements. The figures
+measure the component and its renderer scope.
+[Native pixel references, raw costs and cached-row tests](evidence/p05-gtk-native-conceal-row-cache-2026-12-02.tar.gz)
+
+## Forge native virtual presentation cohorts
+
+Exact Forge `8731b844` recorded 1,288 unique native input,
+PTY, VT, GTK buffer and matching Wayland feedback witnesses.
+The 1,000-input cohort used the compositor's virtual
+60,000 mHz mode. Its PTY-read-to-feedback p95 was
+11.752 ms and p99 was 13.936 ms. Separate requested virtual
+120 and 144 Hz configurations reached their configured mode
+metadata. The feedback records returned zero for the
+refresh-period and presentation flags. The retained timing
+data includes the native pixel instrumentation overhead.
+It distinguishes the post-admission accounting mark from
+entry to the keyboard handler.
+
+Active physical refresh cohorts and calibrated optical
+measurements remain unavailable on this host. The two
+connected DRM outputs were disabled during the audit.
+[Actual virtual modes, frame association and timing distributions](evidence/e03-forge-native-virtual-presentation-cohorts-2026-12-02.tar.gz)
+
+## Published common-core family
+
+The family uses core `a4873dd0`. The merged source combines
+the verified Aether transport and scoped clipboard behavior,
+the shared Linux reply-owner path, the native grapheme
+policies, the GTK pointer geometry and concealed color
+glyphs. The exact combined engine passed 1,176 cases on
+Rust 1.86. Rust 1.89 recorded 199 passing runtime cases and
+three nested child invocations, with one existing optional
+terminfo case ignored.
+
+| Frontend | Published source | Exact release controls |
+| --- | --- | --- |
+| Anvil | `e72a783b` | Native pointer, installed Cairo and NGL conceal and byte-exact copy |
+| Forge | `9411221f` | Native pointer, installed Cairo and NGL conceal and byte-exact copy |
+| Ember | `866aa919` | Bare Bash native application sequence, six receiver modes, optional Glow and WGPU copy and CPR |
+| Frost | `60d406e5` | Native contraction, alternate, committed scroll, margin and default controls |
+| Aether | `e459c884` | Native rectangle and retired owner, local tab from active SSH, 669 frontend tests |
+
+The seven production Cargo graphs resolve the same exact
+core source. Vendored adapter provenance records the adapter
+baseline and frontend pin separately. The Frost package
+restored the previously reviewed bytes of the dialogue-save
+file after an earlier formatting pass changed its recorded
+digest. Both forms have the same canonical Rust formatting.
+
+Seven Linux packages passed the actual release checks. The
+tar packages reproduced byte for byte. Independent Aether
+Debian payload builds reproduced after normalization. The
+Aether private rollout used the verified `73c53b36` package
+for its initial installation and rollback. The version
+manifest records exact source commits and lockfile digests.
+[Verified family source and lock manifest](family-published-2026-12-02.json)
+[Package checksums](family-package-sha256-2026-12-02.txt)
+[Exact common-core native and package evidence](evidence/p08-family-common-release-2026-12-02.tar.gz)
+[Shared Aether transport merge and source checks](evidence/p08-family-shared-aether-transport-merge-2026-12-02.tar.gz)

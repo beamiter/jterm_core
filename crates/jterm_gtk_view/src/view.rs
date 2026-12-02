@@ -122,6 +122,9 @@ mod imp {
             let view = self.obj();
             if let Some(shown) = live_selection(view.upcast_ref()) {
                 if let Some(presentation) = shown.borrow().as_ref() {
+                    if layer == gtk4::TextViewLayer::BelowText {
+                        presentation.snapshot_line_padding(&view, &snapshot);
+                    }
                     presentation.snapshot_dense_rows(&view, &snapshot, layer);
                 }
             }
@@ -296,6 +299,15 @@ impl FontGeometry {
     fn text_height(self, cell_height: i32) -> i32 {
         self.text_height
             .saturating_add(cell_height - self.cell_height)
+    }
+
+    fn fitted_row_height(self, cell_height: i32, align_overlay_rows: bool) -> i32 {
+        let text_height = self.text_height(cell_height);
+        if align_overlay_rows {
+            text_height
+        } else {
+            text_height.max(cell_height)
+        }
     }
 }
 
@@ -1188,15 +1200,15 @@ impl TerminalView {
         &self,
         width: i32,
         height: i32,
+        align_overlay_rows: bool,
     ) -> ((usize, usize), Option<(u16, u16)>) {
         let font = self.font_geometry();
         let cell_height = self.scaled_cell_height(font.cell_height);
-        let text_height = font.text_height(cell_height);
         let (rows, columns) = fitted_grid(
             width,
             height,
             font.space_advance.max(f64::from(font.cell_width)),
-            text_height.max(cell_height),
+            font.fitted_row_height(cell_height, align_overlay_rows),
         );
         let pixels = self.grid_pixels(rows, columns);
         ((rows, columns), pixels)
@@ -1309,6 +1321,20 @@ impl TerminalView {
     pub(crate) fn cell_metrics(&self) -> (i32, i32, i32, i32) {
         let (width, height, _) = self.cell_geometry();
         (MARGIN, MARGIN, width, height)
+    }
+
+    /// The GTK text paragraph stride, including the actual configured padding.
+    /// Embedded Vim draws a native editing overlay but leaves its status line,
+    /// command line and other chrome in the backing GtkTextView.
+    pub(crate) fn text_grid_metrics(&self) -> (i32, i32, i32, i32) {
+        let font = self.font_geometry();
+        let cell_height = self.scaled_cell_height(font.cell_height);
+        (
+            MARGIN,
+            MARGIN,
+            font.cell_width,
+            font.text_height(cell_height),
+        )
     }
 
     pub(crate) fn row_height(&self) -> f64 {
@@ -4579,6 +4605,97 @@ impl Presentation {
         );
     }
 
+    // GTK TextTag and Pango backgrounds paint the text band, not the
+    // additional pixels set by pixels-above/below-lines. Extend each
+    // terminal background run into those two strips, without changing the
+    // line metrics or covering glyphs, selections, or the cursor.
+    fn snapshot_line_padding(&self, view: &CursorTextView, snapshot: &gtk4::Snapshot) {
+        let above = view.pixels_above_lines();
+        let below = view.pixels_below_lines();
+        if (above == 0 && below == 0) || self.buffer != view.buffer() {
+            return;
+        }
+        let visible = view.visible_rect();
+        let (first, _) = view.line_at_y(visible.y());
+        let (last, _) = view.line_at_y(visible.y().saturating_add(visible.height()));
+        for row in first.line() as usize..=(last.line() as usize) {
+            let (Some(painted), Some(start)) =
+                (self.rows.get(row), self.buffer.iter_at_line(row as i32))
+            else {
+                continue;
+            };
+            let (y, height) = view.line_yrange(&start);
+            if height <= above + below {
+                continue;
+            }
+            let fill = |from: &gtk4::TextIter, to: &gtk4::TextIter, color: gdk::RGBA| {
+                if self.tags.opaque_paper == Some(color) || color.alpha() == 0.0 {
+                    return;
+                }
+                let left = view.iter_location(from).x();
+                let right = view.iter_location(to).x();
+                if right <= left {
+                    return;
+                }
+                // Opaque underpaint also removes the fractional Pango edge
+                // seam. Translucent runs only extend into the padding to
+                // avoid alpha-compositing their main text band twice.
+                let bands = if color.alpha() == 1.0 {
+                    [(y, height), (0, 0)]
+                } else {
+                    [(y, above), (y + height - below, below)]
+                };
+                for (top, size) in bands {
+                    if size > 0 {
+                        snapshot.append_color(
+                            &color,
+                            &graphene::Rect::new(
+                                left as f32,
+                                top as f32,
+                                (right - left) as f32,
+                                size as f32,
+                            ),
+                        );
+                    }
+                }
+            };
+            let mut end = start;
+            if !end.ends_line() {
+                end.forward_to_line_end();
+            }
+            let mut at = start;
+            if let Some(dense) = &painted.dense {
+                // Dense rows retain color runs outside the GtkTextBuffer.
+                for (style, &length) in painted.tags.iter().zip(dense.run_lengths.iter()) {
+                    let mut next = at;
+                    next.forward_chars(length);
+                    if next > end {
+                        break;
+                    }
+                    fill(&at, &next, style.style.background);
+                    at = next;
+                }
+            } else {
+                while at < end {
+                    let mut next = at;
+                    if !next.forward_to_tag_toggle(None::<&gtk4::TextTag>) || next > end {
+                        next = end;
+                    }
+                    if let Some(color) = at
+                        .tags()
+                        .into_iter()
+                        .filter(|tag| tag.is_background_set())
+                        .max_by_key(|tag| tag.priority())
+                        .and_then(|tag| tag.background_rgba())
+                    {
+                        fill(&at, &next, color);
+                    }
+                    at = next;
+                }
+            }
+        }
+    }
+
     fn snapshot_dense_rows(
         &self,
         view: &CursorTextView,
@@ -5366,6 +5483,27 @@ fn fitted_grid(width: i32, height: i32, cell_width: f64, cell_height: i32) -> (u
     let columns =
         (f64::from(width.saturating_sub(MARGIN * 2)) / cell_width).clamp(1.0, 256.0) as usize;
     (rows, columns)
+}
+
+#[cfg(test)]
+#[test]
+fn an_embedded_overlay_fits_the_same_rows_gtk_draws() {
+    let font = FontGeometry {
+        cell_width: 10,
+        cell_height: 21,
+        space_advance: 10.0,
+        text_height: 20,
+    };
+    let spaced_cell_height = 24;
+    let gtk_row_height = font.text_height(spaced_cell_height);
+    assert_eq!(gtk_row_height, 23);
+    let available = MARGIN * 2 + 41 * gtk_row_height;
+    let aligned = font.fitted_row_height(spaced_cell_height, true);
+    assert_eq!(aligned, gtk_row_height);
+    assert_eq!(fitted_grid(1600, available, 10.0, aligned).0, 41);
+    let ordinary = font.fitted_row_height(spaced_cell_height, false);
+    assert_eq!(ordinary, spaced_cell_height);
+    assert_eq!(fitted_grid(1600, available, 10.0, ordinary).0, 39);
 }
 
 fn font_row_height(pango_height: i32) -> i32 {
