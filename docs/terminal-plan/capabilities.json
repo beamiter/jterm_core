@@ -69,7 +69,7 @@
       "profile": "Ember",
       "production_path": "egui GPU view and app-owned PTY/history around shared native VT state.",
       "platform": "Linux",
-      "revision": "21aba881d72aa8f1d5eaed42e721a6aa444fa3fa",
+      "revision": "1e28d944786f4137a12ab4fcda52de9e4ff91b72",
       "profile_core_pin": "58843a094fb43c0c5ff322f5d01433280a646cfd",
       "source": {
         "path": "src/terminal/parser.rs",
@@ -88,7 +88,7 @@
       "profile": "FrostLegacy",
       "production_path": "Iced GPU view and app-owned PTY/history around shared native VT state.",
       "platform": "Linux",
-      "revision": "a4b1331e65fc60b85a053e45516056d3a3ef62d8",
+      "revision": "c445f8f113b807f3d5f897a3de2295a93b138a54",
       "profile_core_pin": "58843a094fb43c0c5ff322f5d01433280a646cfd",
       "source": {
         "path": "src/terminal.rs",
@@ -107,7 +107,7 @@
       "profile": "Hosted",
       "production_path": "Experimental Tauri Canvas. Local Channel and SSH relay polling are separate routes.",
       "platform": "Linux",
-      "revision": "30700ab9cda07d84b972d4a56026792893e9e3ce",
+      "revision": "455b6fb3d32dc2807280d2b0b428686ca4a4a583",
       "profile_core_pin": "58843a094fb43c0c5ff322f5d01433280a646cfd",
       "source": {
         "path": "src-tauri/src/local_sessions.rs",

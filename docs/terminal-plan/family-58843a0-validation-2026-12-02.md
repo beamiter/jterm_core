@@ -82,6 +82,20 @@ The earlier `21aba881` optimized build stopped at its shared-memory capacity gua
 Ember follow-up `2377fc10` reads the existing Fontdue and optional Pango process ledgers from the F12 diagnostics panel. The new rows show current, peak and capacity for each retained cache. The default and rich-feature component tests exercised the exact panel rows and production budget types through admission, refusal and release. The native diagnostic workload on this follow-up remains pending.
 [Ember renderer cache diagnostic component checks](evidence/ember-2377fc1-renderer-cache-charge-component-2026-12-02.tar.gz)
 
+## Five-product `master` promotion on core `58843a0`
+
+All five product `master` branches are now aligned on shared core `58843a094fb43c0c5ff322f5d01433280a646cfd` with verified production lockfiles and host bundles, preserving prior local `master` fixes:
+
+| Product | Promoted `master` | Verification in this promotion pass |
+| --- | --- | --- |
+| Anvil | `18fa8f03` | Fast-forward to verified `58843a0` candidate (includes native wheel modifier fix); 41-file host bundle verified. |
+| Forge | `bd31573b` | Fast-forward to verified `58843a0` candidate (includes native wheel modifier fixes); 41-file host bundle verified. |
+| Ember | `1e28d944` | Promoted `2377fc10` (`58843a0` + byte-count IME debug logs + F12 Fontdue/Pango cache ledgers) with local mouse edge-coordinate (`d73f5c5`) and single-cell drag (`1e28d94`) fixes; 35-file host bundle verified; 2,550 binary tests and 20/20 `native-rich-pango` focused checks (Fontdue/Pango cache, IME owner/Enter, mouse edge, single-cell drag) passed. |
+| Frost | `c445f8f1` | Promoted verified `a4b1331e` with local mouse callback identity fence (`c6c0e86`), stale-callback gesture preservation (`93f6b40`) and empty-preedit Return guard (`c445f8f`, retaining both Escape-release and printable-text release); 35-file host bundle verified; 20/20 default and 27/27 `native-grapheme-stable` focused checks passed. |
+| Aether | `455b6fb3` | Rebased `58843a0` core pin (`732392f`), IME geometry request-order fence (`006e0fd`) and opt-in WebView raster cache diagnostics (`455b6fb`) onto `01c0cfe`; 34-file host bundle verified; 705/705 frontend JS tests, 11/11 `session` and 176/176 `bridge` (plus `local_files`) Rust tests passed. |
+
+`scripts/terminal-plan-catalog.py --verify-sources ..` passed across all five promoted `master` revisions and seven production lockfiles.
+
 ## Promotion gates
 
 The [case ledger](case-progress-2026-12-01.json) continues to count 28 completed Appendix A cases. `JTC-IN-003` needs the remaining native ownership and physical display coverage. `JTC-RES-006` needs the remaining process rendering-cache accounting and combined pressure qualification. Exact package and installed checks belong to their own product and core revisions. Publication is a subsequent release gate.
