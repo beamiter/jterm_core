@@ -15,8 +15,10 @@
 
 use jterm_core::execution_journal as journal;
 use jterm_core::parser::{Parser, ParserEvent};
+use organism_contracts::decode_event;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
+use std::process::Command;
 
 /// Captured from a real jsh under a PTY on 2026-09-05. Keeping the literal
 /// bytes rather than reconstructing them is the point: this is the producer's
@@ -161,6 +163,70 @@ fn a_terminal_output_submitted_after_the_shells_finish_reaches_the_record() {
         record.output.as_ref().expect("captured output").text,
         "hello-journal"
     );
+
+    // 6. Consumers get stable, scoped facts from the same owner journal. A
+    // conflicting Finish contributes no outcome, and another session's IDs
+    // do not appear on this session's feed.
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .expect("open fixture journal for append");
+    writeln!(
+        file,
+        r#"{{"event":"start","jsh_execution_version":1,"id":"conflict-test","session_id":"{SESSION_ID}","seq":2,"command":"private command","cwd":"/private","started_at_ms":1788571993500}}"#,
+    )
+    .unwrap();
+    for code in [0, 7] {
+        writeln!(file, r#"{{"event":"finish","jsh_execution_version":1,"id":"conflict-test","exit_code":{code},"duration_ms":2,"cwd_after":"/private","ended_at_ms":1788571993502}}"#).unwrap();
+    }
+    writeln!(file, r#"{{"event":"start","jsh_execution_version":1,"id":"other-private-id","session_id":"other-session","seq":1,"command":"true","cwd":"/","started_at_ms":1788571993490}}"#).unwrap();
+    drop(file);
+
+    let events = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_jterm-sessiond"))
+            .args(["--shell-events", SESSION_ID])
+            .output()
+            .expect("run shell events entrypoint");
+        assert!(output.status.success(), "{:?}", output.stderr);
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let first = events();
+    assert_eq!(events(), first, "reread preserves exact wire identities");
+    for private in [
+        "hello-journal",
+        "/home/yj",
+        "private command",
+        "other-private-id",
+    ] {
+        assert!(!first.contains(private));
+    }
+    let events: Vec<_> = first
+        .lines()
+        .map(|line| decode_event(line).unwrap())
+        .collect();
+    let [start, finish, conflicted_start] = events.as_slice() else {
+        panic!("expected two Starts and one authoritative Finish: {events:?}");
+    };
+    assert_eq!(start.event_type, "OperationStarted");
+    assert_eq!(finish.event_type, "CommandCompleted");
+    assert_eq!(
+        finish.causation_id.as_deref(),
+        Some(start.event_id.as_str())
+    );
+    assert_eq!(
+        start.operation_id.as_deref(),
+        Some(start.correlation_id.as_str())
+    );
+    assert_eq!(start.operation_id, finish.operation_id);
+    assert_eq!(start.correlation_id, finish.correlation_id);
+    assert_eq!(finish.payload["exit_code"], 0);
+    assert_eq!(conflicted_start.event_type, "OperationStarted");
+    assert_ne!(conflicted_start.operation_id, finish.operation_id);
+    assert!(events
+        .iter()
+        .all(|event| event.session_id.as_deref() == Some(SESSION_ID)
+            && event.task_id.is_none()
+            && event.workspace_id.is_none()));
 
     let _ = std::fs::remove_dir_all(&directory);
 }

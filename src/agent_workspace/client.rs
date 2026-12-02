@@ -7,7 +7,7 @@ use crate::agent_sessions::{AgentSession, SessionLaunch};
 use crate::runtime_wake::WakeSink;
 use crossbeam_channel::{bounded, Receiver, Sender};
 use parking_lot::Mutex;
-use std::io::{BufReader, Write};
+use std::io::{BufReader, IsTerminal, Write};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
@@ -18,6 +18,10 @@ use std::time::{Duration, Instant};
 const HOST_FLAG: &str = "--jterm-session-host";
 const ATTACH_FLAG: &str = "--jterm-session-attach";
 const OWNED_ATTACH_FLAG: &str = "--jterm-owned-attach";
+const LIVE_SESSIONS_FLAG: &str = "--jterm-live-sessions";
+const REATTACH_FLAG: &str = "--jterm-reattach";
+const LIVE_NATIVE_FLAG: &str = "--jterm-live-native";
+const CONTINUE_NATIVE_FLAG: &str = "--jterm-continue-native";
 
 /// A bounded asynchronous interface. Constructing this object performs no
 /// filesystem/socket access and starts no daemon. Commands are handled on a
@@ -284,6 +288,66 @@ pub fn run_embedded_if_requested() -> Option<i32> {
         println!("{}", super::local_host_id());
         return Some(0);
     }
+    if flag == LIVE_SESSIONS_FLAG {
+        if args.next().is_some() {
+            eprintln!("Usage: {LIVE_SESSIONS_FLAG}");
+            return Some(2);
+        }
+        return Some(match print_live_sessions() {
+            Ok(()) => 0,
+            Err(error) => {
+                eprintln!("Could not list live Workspace terminals: {error}");
+                1
+            }
+        });
+    }
+    if flag == REATTACH_FLAG {
+        let epoch = args
+            .next()
+            .and_then(|value| value.into_string().ok())
+            .and_then(|value| uuid::Uuid::parse_str(&value).ok());
+        let Some(epoch) = epoch.filter(|_| args.next().is_none()) else {
+            eprintln!("Usage: {REATTACH_FLAG} RUNTIME_EPOCH");
+            return Some(2);
+        };
+        return Some(match reattach_terminal(epoch) {
+            Ok(code) => code,
+            Err(error) => {
+                eprintln!("\r\nWorkspace terminal could not be reattached: {error}\r");
+                1
+            }
+        });
+    }
+    if flag == LIVE_NATIVE_FLAG {
+        if args.next().is_some() {
+            eprintln!("Usage: {LIVE_NATIVE_FLAG}");
+            return Some(2);
+        }
+        return Some(match super::native_cli::print_running() {
+            Ok(()) => 0,
+            Err(error) => {
+                eprintln!("Could not list running native Agents: {error}");
+                1
+            }
+        });
+    }
+    if flag == CONTINUE_NATIVE_FLAG {
+        let epoch = args
+            .next()
+            .and_then(|value| value.into_string().ok())
+            .and_then(|value| uuid::Uuid::parse_str(&value).ok());
+        let Some(epoch) = epoch.filter(|_| args.next().is_none()) else {
+            eprintln!("Usage: {CONTINUE_NATIVE_FLAG} RUNTIME_EPOCH");
+            return Some(2);
+        };
+        return Some(match super::native_cli::continue_session(epoch) {
+            Ok(()) => 0,
+            Err(error) => {
+                eprintln!("Native Agent could not be continued: {error}");
+                1
+            }
+        });
+    }
     if flag == super::api::API_WORKER_FLAG {
         if args.next().is_some() {
             return Some(2);
@@ -471,6 +535,37 @@ fn attach_owned_terminal(terminal: super::native::OwnedTerminalDescriptor) -> Re
     };
     attach_request(request, client, cols, rows, false, true)
 }
+
+fn print_live_sessions() -> Result<(), String> {
+    let stream = connect(&Paths::locate()?, false, None)?;
+    let WorkspaceReply::LiveTerminals { sessions } =
+        command_request(stream, WorkspaceCommand::ListLiveTerminals)?
+    else {
+        return Err("Session host did not return live terminals".into());
+    };
+    let mut output = std::io::stdout().lock();
+    serde_json::to_writer_pretty(&mut output, &sessions).map_err(|error| error.to_string())?;
+    writeln!(output).map_err(|error| error.to_string())
+}
+
+fn reattach_terminal(epoch: uuid::Uuid) -> Result<i32, String> {
+    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+        return Err("An interactive terminal is required. Use ssh -t for an SSH connection.".into());
+    }
+    let (cols, rows) = terminal_size();
+    let client = uuid::Uuid::new_v4().to_string();
+    let request = Request::Reattach {
+        version: PROTOCOL_VERSION,
+        epoch,
+        conversation: None,
+        client: client.clone(),
+        cols,
+        rows,
+        generation: None,
+    };
+    attach_request(request, client, cols, rows, false, false)
+}
+
 fn attach_request(
     request: Request,
     client: String,
@@ -479,7 +574,11 @@ fn attach_request(
     start: bool,
     hold_exited_view: bool,
 ) -> Result<i32, String> {
-    let paths = Paths::discover()?;
+    let paths = if matches!(&request, Request::Reattach { .. }) {
+        Paths::locate()?
+    } else {
+        Paths::discover()?
+    };
     let mut stream = connect(&paths, start, None)?;
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
@@ -497,6 +596,14 @@ fn attach_request(
             Response::Error(error) => return Err(error),
             _ => return Err("Unexpected attachment response".into()),
         };
+    if let Request::Reattach { epoch, .. } = request {
+        if snapshot.epoch != epoch.to_string()
+            || !snapshot.is_running_cli()
+            || snapshot.state != RuntimeState::Attached
+        {
+            return Err("Session host did not attach the requested live runtime".into());
+        }
+    }
     let raw = RawTerminal::enter()?;
     let mut stdout = std::io::stdout();
     stdout

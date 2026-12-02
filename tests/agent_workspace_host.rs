@@ -184,6 +184,35 @@ impl Harness {
             .env("JTERM_WORKSPACE_STATE_DIR", &self.state);
         Terminal::spawn(command)
     }
+    fn reattach(&self, epoch: &str) -> Terminal {
+        let mut command = Command::new(host_executable());
+        command
+            .args(["--jterm-reattach", epoch])
+            .env("JTERM_WORKSPACE_STATE_DIR", &self.state);
+        Terminal::spawn(command)
+    }
+    fn live_sessions(&self) -> Vec<LiveTerminalSession> {
+        let result = Command::new(host_executable())
+            .arg("--jterm-live-sessions")
+            .env("JTERM_WORKSPACE_STATE_DIR", &self.state)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{:?}", result.stderr);
+        serde_json::from_slice(&result.stdout).unwrap()
+    }
+    fn native_device(&self) -> Command {
+        // The optional runner may transport these exact commands over a
+        // separate authenticated SSH connection to the owning OS account.
+        if let Some(runner) = std::env::var_os("JTERM_TEST_NATIVE_DEVICE") {
+            let mut command = Command::new(runner);
+            command.arg(host_executable()).arg(&self.state);
+            command
+        } else {
+            let mut command = Command::new(host_executable());
+            command.env("JTERM_WORKSPACE_STATE_DIR", &self.state);
+            command
+        }
+    }
     fn runtime(&self) -> RuntimeSnapshot {
         match request(
             &self.client(),
@@ -451,10 +480,27 @@ fn cli_deletion_checks_identity_and_refuses_a_running_runtime() {
 #[test]
 fn real_host_survives_client_exit_reattaches_once_and_stops_descendants() {
     let h = Harness::new();
+    let absent = h.root.join("new-state");
+    let no_host = Command::new(host_executable())
+        .arg("--jterm-live-sessions")
+        .env("JTERM_WORKSPACE_STATE_DIR", &absent)
+        .output()
+        .unwrap();
+    assert!(!no_host.status.success());
+    assert!(!absent.exists(), "inspection created workspace state");
+    assert!(h.live_sessions().is_empty());
     let mut first = h.attach();
     first.wait_for("READY");
     let original = h.runtime();
     assert_eq!(original.state, RuntimeState::Attached);
+    let live = h.live_sessions();
+    let [live] = live.as_slice() else {
+        panic!("expected the one real live terminal");
+    };
+    assert_eq!(live.id, original.id);
+    assert_eq!(live.epoch, original.epoch);
+    assert_eq!(live.title, h.session.title);
+    assert_eq!(live.state, RuntimeState::Attached);
     first.wait_for("profile space/.codex");
     first.wait_for("project space");
     first.input(b"hello from first terminal\n");
@@ -469,6 +515,9 @@ fn real_host_survives_client_exit_reattaches_once_and_stops_descendants() {
     let mut duplicate = h.attach();
     duplicate.wait_for("attached to another terminal");
     assert_ne!(duplicate.wait_exit(), 0);
+    let mut competing_device = h.reattach(&live.epoch);
+    competing_device.wait_for("attached to another terminal");
+    assert_ne!(competing_device.wait_exit(), 0);
     assert_eq!(
         std::fs::read_to_string(&h.trace).unwrap().lines().count(),
         1,
@@ -484,7 +533,8 @@ fn real_host_survives_client_exit_reattaches_once_and_stops_descendants() {
     }
     assert_eq!(h.runtime().pid, original.pid);
     assert!(process_live(original.pid));
-    let mut resumed = h.attach();
+    assert_eq!(h.live_sessions()[0].state, RuntimeState::Running);
+    let mut resumed = h.reattach(&live.epoch);
     resumed.wait_for("REPLY:hello from first terminal");
     resumed.input(b"second connection\n");
     resumed.wait_for("REPLY:second connection");
@@ -508,6 +558,17 @@ fn real_host_survives_client_exit_reattaches_once_and_stops_descendants() {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert_eq!(h.runtime().state, RuntimeState::Exited);
+    assert!(
+        h.live_sessions().is_empty(),
+        "an exited process was advertised as live"
+    );
+    let mut stale = h.reattach(&live.epoch);
+    stale.wait_for("No live provider terminal matches this runtime epoch");
+    assert_ne!(stale.wait_exit(), 0);
+    assert_eq!(
+        std::fs::read_to_string(&h.trace).unwrap().lines().count(),
+        1
+    );
     assert!(!process_live(original.pid));
     assert!(!process_live(tool), "TERM-ignoring tool survived Stop");
     last.wait_exit();
@@ -1763,6 +1824,222 @@ fn native_gui_exit_reconnect_exact_turn_and_single_writer_handoff() {
 }
 
 #[test]
+fn native_device_continues_the_exact_running_agent() {
+    let h = Harness::new();
+    let launch = native_fixture(&h);
+    let client = h.client();
+    let profile = launch.context.claude_home.clone();
+    let id = task_id(&launch.namespace, &launch.task.id.to_string()).unwrap();
+    let WorkspaceReply::Native {
+        control: Some(first),
+        ..
+    } = request(
+        &client,
+        WorkspaceCommand::StartNative {
+            launch: Box::new(launch),
+        },
+    )
+    .unwrap()
+    else {
+        panic!("native launch must grant the original view control");
+    };
+    let running = wait_native(&client, &id, |snapshot| {
+        snapshot
+            .view
+            .as_ref()
+            .is_some_and(|view| view.agent_text.contains("Preview 1"))
+    });
+    let original_pid = std::fs::read_to_string(profile.join("native-provider.pid")).unwrap();
+    let original_thread = running
+        .view
+        .as_ref()
+        .unwrap()
+        .provider_thread_id
+        .as_ref()
+        .unwrap();
+    let list = || {
+        let output = h
+            .native_device()
+            .arg("--jterm-live-native")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Vec<RunningNativeSession>>(&output.stdout).unwrap()
+    };
+    let sessions = list();
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].id, id);
+    assert_eq!(sessions[0].incarnation, running.incarnation);
+    let epoch = sessions[0].runtime_epoch;
+    assert_eq!(running.runtime_epoch, Some(epoch));
+    let disk = rusqlite::Connection::open_with_flags(
+        h.state.join("workspace.sqlite3"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let stored: String = disk
+        .query_row("SELECT snapshot FROM native_jobs WHERE id = ?1", [&id.0], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert!(serde_json::from_str::<serde_json::Value>(&stored)
+        .unwrap()
+        .get("runtime_epoch")
+        .is_none());
+    drop(disk);
+    let open = |epoch: uuid::Uuid| {
+        let mut command = h.native_device();
+        command.args(["--jterm-continue-native", &epoch.to_string()]);
+        Terminal::spawn(command)
+    };
+    let mut busy = open(epoch);
+    busy.wait_for("Another live view controls this native execution");
+    assert_eq!(busy.wait_exit(), 1);
+    let mut stale = open(uuid::Uuid::new_v4());
+    stale.wait_for("No running native Agent matches this runtime epoch");
+    assert_eq!(stale.wait_exit(), 1);
+    request(
+        &client,
+        WorkspaceCommand::DetachNative {
+            control: first.clone(),
+        },
+    )
+    .unwrap();
+
+    let mut device = open(epoch);
+    device.wait_for("Preview 1");
+    assert_eq!(
+        std::fs::read_to_string(profile.join("native-provider.pid")).unwrap(),
+        original_pid
+    );
+    assert!(request(
+        &client,
+        WorkspaceCommand::ReadRunningNative { control: first, epoch }
+    )
+    .is_err());
+    let mut competing = open(epoch);
+    competing.wait_for("Another live view controls this native execution");
+    assert_eq!(competing.wait_exit(), 1);
+
+    std::fs::write(profile.join("release-1"), "").unwrap();
+    let ready = wait_native(&client, &id, |snapshot| snapshot.can_prompt);
+    assert_eq!(ready.incarnation, running.incarnation);
+    assert_eq!(ready.runtime_epoch, Some(epoch));
+    assert_eq!(list()[0].runtime_epoch, epoch);
+    device.input(b"show\n");
+    device.wait_for("Ready for a follow-up.");
+    device.input(b"send declined synthetic turn\nn\nshow\n");
+    device.wait_for("Share this follow-up with the Agent");
+    assert_eq!(
+        std::fs::read_to_string(profile.join("native-invocations"))
+            .unwrap()
+            .lines()
+            .count(),
+        1
+    );
+    device.input(b"send approved synthetic turn\ny\n");
+    device.wait_for("Follow-up accepted.");
+    let second_turn = wait_native(&client, &id, |snapshot| {
+        snapshot
+            .view
+            .as_ref()
+            .is_some_and(|view| view.agent_text.contains("Preview 2"))
+    });
+    assert_eq!(
+        second_turn
+            .view
+            .unwrap()
+            .displayed_follow_up_feedback
+            .as_deref(),
+        Some("approved synthetic turn")
+    );
+    device.input(b"show\n");
+    device.wait_for("Preview 2");
+    assert_eq!(
+        std::fs::read_to_string(profile.join("native-invocations"))
+            .unwrap()
+            .lines()
+            .collect::<Vec<_>>(),
+        [
+            format!("--session-id|{original_thread}"),
+            format!("--resume|{original_thread}")
+        ],
+    );
+    device.input(b"detach\n");
+    assert_eq!(device.wait_exit(), 0);
+    std::fs::write(profile.join("release-2"), "").unwrap();
+    let ready = wait_native(&client, &id, |snapshot| {
+        snapshot.can_prompt
+            && snapshot
+                .view
+                .as_ref()
+                .is_some_and(|view| view.completed_turns == 2)
+    });
+    let WorkspaceReply::Native {
+        control: Some(control),
+        ..
+    } = request(
+        &client,
+        WorkspaceCommand::AttachNative {
+            id: id.clone(),
+            incarnation: ready.incarnation.clone(),
+            view: "frontend-after-device".into(),
+        },
+    )
+    .unwrap()
+    else {
+        panic!("explicit device detach must release the controller");
+    };
+    assert!(request(
+        &client,
+        WorkspaceCommand::ReadRunningNative {
+            control: control.clone(),
+            epoch: uuid::Uuid::new_v4(),
+        },
+    )
+    .unwrap_err()
+    .contains("runtime epoch"));
+    assert!(request(
+        &client,
+        WorkspaceCommand::PromptRunningNative {
+            control: control.clone(),
+            epoch,
+            sequence: ready.sequence - 1,
+            operation: uuid::Uuid::new_v4().to_string(),
+            text: NativeFollowUpText("stale synthetic turn".into()),
+        }
+    )
+    .unwrap_err()
+    .contains("native turn changed"));
+    request(
+        &client,
+        WorkspaceCommand::ControlNative {
+            control,
+            operation: uuid::Uuid::new_v4().to_string(),
+            action: Box::new(NativeAction::Finish),
+        },
+    )
+    .unwrap();
+    let stopped = wait_native(&client, &id, |snapshot| !snapshot.ownership_locked);
+    assert!(stopped.runtime_epoch.is_none());
+    assert!(list().is_empty());
+    let mut historical = open(epoch);
+    historical.wait_for("No running native Agent matches this runtime epoch");
+    assert_eq!(historical.wait_exit(), 1);
+    assert_eq!(
+        std::fs::read_to_string(profile.join("native-invocations"))
+            .unwrap()
+            .lines()
+            .count(),
+        2
+    );
+}
+
+#[test]
 fn native_host_crash_preserves_history_and_refuses_surviving_owner() {
     use jterm_core::agent_task::{EvaTaskBinding, TaskBrief};
 
@@ -2444,6 +2721,15 @@ fn native_terminal_eva_draft_requires_explicit_start_and_recovers_without_a_gui_
 
 #[test]
 fn saved_native_draft_survives_restart_and_launches_once_after_queue_admission() {
+    assert_durable_draft_queue_admission(false);
+}
+
+#[test]
+fn eva_native_draft_survives_restart_and_launches_once_after_queue_admission() {
+    assert_durable_draft_queue_admission(true);
+}
+
+fn assert_durable_draft_queue_admission(eva: bool) {
     use jterm_core::agent_task::{NativePromptPolicy, TaskBrief, TaskId, TaskStatus};
 
     let mut h = Harness::new();
@@ -2453,14 +2739,24 @@ fn saved_native_draft_survives_restart_and_launches_once_after_queue_admission()
     task.source_context = None;
     task.brief =
         Some(TaskBrief::new("Queue fixture without provider until explicit launch", None).unwrap());
+    if eva {
+        task.eva_handoff = Some(jterm_core::agent_task::EvaTaskBinding {
+            operation_id: "op-44444444444444444444444444444444".into(),
+            origin_host_id: "native-origin".into(),
+            project_id: Some("project:fixture".into()),
+            origin_revision: 21,
+        });
+    }
     let draft = NativeDraft {
         namespace: launch.namespace.clone(),
         task,
         source_profile: launch.context.claude_home.clone(),
     };
     let provider_trace = draft.source_profile.join("native-invocations");
-    let save = WorkspaceCommand::SaveNativeDraft {
-        draft: Box::new(draft.clone()),
+    let save = if eva {
+        WorkspaceCommand::SaveEvaDraft { draft: Box::new(draft.clone()) }
+    } else {
+        WorkspaceCommand::SaveNativeDraft { draft: Box::new(draft.clone()) }
     };
     let client = h.client();
     let native_catalog_hint = h.state.join("run/native-catalog.changed");
@@ -2476,8 +2772,29 @@ fn saved_native_draft_survives_restart_and_launches_once_after_queue_admission()
     let id = snapshot.id.clone();
     let incarnation = snapshot.incarnation.clone();
     assert!(
-        snapshot.saved_draft && !snapshot.preparing && !snapshot.live && !snapshot.ownership_locked
+        snapshot.saved_draft == !eva && !snapshot.preparing && !snapshot.live && !snapshot.ownership_locked
     );
+    assert!(snapshot.can_launch_authored_draft());
+    let mut invalid = (*snapshot).clone();
+    invalid.review_baseline = None;
+    assert!(!invalid.can_launch_authored_draft());
+    invalid = (*snapshot).clone();
+    invalid.task.runtime_kind = jterm_core::agent_task::TaskRuntimeKind::Native;
+    assert!(!invalid.can_launch_authored_draft());
+    invalid = (*snapshot).clone();
+    invalid.task.brief = None;
+    assert!(!invalid.can_launch_authored_draft());
+    invalid = (*snapshot).clone();
+    invalid.preparing = true;
+    assert!(!invalid.can_launch_authored_draft());
+    if eva {
+        invalid = (*snapshot).clone();
+        invalid.task.eva_handoff.as_mut().unwrap().operation_id = "invalid".into();
+        assert!(!invalid.can_launch_authored_draft());
+        invalid = (*snapshot).clone();
+        invalid.task.eva_handoff = None;
+        assert!(!invalid.can_launch_authored_draft());
+    }
     let WorkspaceReply::Native {
         snapshot: replay,
         control: None,
@@ -2491,6 +2808,7 @@ fn saved_native_draft_survives_restart_and_launches_once_after_queue_admission()
     );
     let mut dependency = draft.clone();
     dependency.task.id = TaskId::new();
+    dependency.task.eva_handoff = None;
     dependency.task.title = "Pending dependency".into();
     let dependency_id = task_id(&dependency.namespace, &dependency.task.id.to_string()).unwrap();
     request(
@@ -2517,7 +2835,29 @@ fn saved_native_draft_survives_restart_and_launches_once_after_queue_admission()
             },
         )
     };
-    set_queue(&client, 0, vec![dependency_id.clone()]).unwrap();
+    request(
+        &client,
+        WorkspaceCommand::QueueUpdate {
+            update: WorkspaceQueueUpdate {
+                expected_revision: 0,
+                change: WorkspaceQueueChange::UpsertBatch {
+                    intents: vec![
+                        WorkspaceQueueIntent {
+                            id: id.clone(),
+                            dependencies: vec![dependency_id.clone()],
+                            location: WorkspaceExecutionLocation::Local,
+                        },
+                        WorkspaceQueueIntent {
+                            id: dependency_id.clone(),
+                            dependencies: vec![],
+                            location: WorkspaceExecutionLocation::Local,
+                        },
+                    ],
+                },
+            },
+        },
+    )
+    .unwrap();
     assert!(!provider_trace.exists());
     drop(client);
 
@@ -2532,7 +2872,7 @@ fn saved_native_draft_survives_restart_and_launches_once_after_queue_admission()
         .spawn()
         .unwrap();
     let client = h.client();
-    let restored = wait_native(&client, &id, |native| native.saved_draft);
+    let restored = wait_native(&client, &id, |native| native.can_launch_authored_draft());
     assert_ne!(restored.incarnation, incarnation);
     assert_eq!(restored.task.status, TaskStatus::Created);
     let WorkspaceReply::Queue { snapshot } =
@@ -2541,7 +2881,13 @@ fn saved_native_draft_survives_restart_and_launches_once_after_queue_admission()
         panic!("queue snapshot")
     };
     assert_eq!(snapshot.revision, 1);
-    assert_eq!(snapshot.entries[0].intent.dependencies, vec![dependency_id]);
+    assert_eq!(snapshot.entries.len(), 2);
+    let queued_draft = snapshot
+        .entries
+        .iter()
+        .find(|entry| entry.intent.id == id)
+        .unwrap();
+    assert_eq!(queued_draft.intent.dependencies, vec![dependency_id]);
     let WorkspaceReply::Native {
         control: Some(control),
         ..
@@ -2573,10 +2919,12 @@ fn saved_native_draft_survives_restart_and_launches_once_after_queue_admission()
             },
         })
     };
+    if !eva {
     assert!(matches!(
         request(&client, issue(NativeAction::Resume { context: launch.context.clone(), policy: launch.policy })),
         Err(error) if error.contains("through the task queue")
     ));
+    }
     let current = inspect_native(&client, &id);
     assert!(matches!(
         request(&client, start(current.sequence, 1, true)),
@@ -2600,6 +2948,7 @@ fn saved_native_draft_survives_restart_and_launches_once_after_queue_admission()
     });
     request(&client, admit).unwrap();
     assert!(!inspect_native(&client, &id).saved_draft);
+    assert!(!inspect_native(&client, &id).can_launch_authored_draft());
     assert_eq!(
         std::fs::read_to_string(&provider_trace)
             .unwrap()

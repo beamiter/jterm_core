@@ -55,7 +55,7 @@ def fixture_session(root, app="anvil", *, integration="export EVA_UNIT_RC_MARKER
 
 def node(name="Create task", *, pid=123, text=None):
     return {"pid": pid, "name": name, "role": "push button", "showing": True, "sensitive": True,
-            "text": text, "bounds": {"x": 100, "y": 200, "width": 80, "height": 30}}
+            "coordinate_space": "window", "window_title": "New project task", "text": text, "bounds": {"x": 100, "y": 200, "width": 80, "height": 30}}
 
 
 def result(**values):
@@ -89,6 +89,27 @@ class PrivateSessionTests(unittest.TestCase):
                 self.assertNotIn(inherited, env)
             self.assertEqual(env["GTK_A11Y"], "atspi")
 
+    def test_two_gtk_products_keep_distinct_exported_bootstraps(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            session = fixture_session(root, "forge")
+            other = root / "bin/anvil"
+            other.write_bytes(session.binaries["forge"].read_bytes())
+            other.chmod(0o700)
+            session.binaries["anvil"] = other
+            session.binary_hashes["anvil"] = gtk.digest(other)
+            config = root / "config/anvil"
+            config.mkdir()
+            (config / "config.toml").write_text('shell = "/bin/sh"\n')
+            first = gtk.configure_session(session, "anvil")
+            second = gtk.configure_session(session, "forge")
+            first_script = Path(first["shell_integration"]["path"])
+            second_script = Path(second["shell_integration"]["path"])
+            self.assertNotEqual(first_script.parent, second_script.parent)
+            self.assertEqual(first_script.read_bytes(), second_script.read_bytes())
+            self.assertEqual(gtk.digest(first_script), first["shell_integration"]["sha256"])
+            self.assertEqual(gtk.digest(second_script), second["shell_integration"]["sha256"])
+
     def test_private_bash_loads_the_successfully_exported_integration(self):
         for app in ("anvil", "forge"):
             with self.subTest(app=app), tempfile.TemporaryDirectory() as temporary:
@@ -98,7 +119,7 @@ class PrivateSessionTests(unittest.TestCase):
                 startup = root / "user/.bashrc"
                 self.assertTrue(startup.is_file(), "the real private Bash requires its startup integration")
                 loaded = session.command("/bin/bash", "--noprofile", "-ic", 'printf "%s" "$EVA_UNIT_RC_MARKER"')
-                self.assertEqual(loaded.stdout, "private startup loaded")
+                self.assertEqual(loaded.stdout.splitlines()[-1], "private startup loaded")
                 exported = Path(receipt["shell_integration"]["path"])
                 self.assertEqual(exported.read_text(), "export EVA_UNIT_RC_MARKER='private startup loaded'\n")
                 self.assertEqual(receipt["shell_integration"]["sha256"], gtk.digest(exported))
@@ -126,6 +147,8 @@ class PrivateSessionTests(unittest.TestCase):
                 gtk.private_environment(dict(env, HOME="/tmp"), display=True)
             with self.assertRaisesRegex(RuntimeError, "DBus socket is outside"):
                 gtk.private_environment(dict(env, DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/1/bus"), display=True)
+            with self.assertRaisesRegex(RuntimeError, "path-based DBus"):
+                gtk.private_environment(dict(env, DBUS_SESSION_BUS_ADDRESS="unix:abstract=/private-looking"), display=True)
             root.chmod(0o755)
             try:
                 with self.assertRaisesRegex(RuntimeError, "0700 runtime"):
@@ -276,8 +299,44 @@ class ControlTests(unittest.TestCase):
             gtk.click_point(disabled)
         unallocated = node()
         unallocated["bounds"]["width"] = 0
-        with self.assertRaisesRegex(RuntimeError, "screen allocation"):
+        with self.assertRaisesRegex(RuntimeError, "window allocation"):
             gtk.click_point(unallocated)
+
+    def test_client_crop_uses_absolute_root_geometry_and_rejects_ambiguous_data(self):
+        text = """xwininfo: Window id: 0x456 "anvil"
+  Absolute upper-left X: 40
+  Absolute upper-left Y: 25
+  Relative upper-left X: 999
+  Relative upper-left Y: 888
+  Width: 1400
+  Height: 1000
+"""
+        self.assertEqual(gtk.client_geometry(text), {"x": 40, "y": 25, "width": 1400, "height": 1000})
+        with self.assertRaisesRegex(RuntimeError, "ambiguous"):
+            gtk.client_geometry(text + "  Width: 10\n")
+        with self.assertRaisesRegex(RuntimeError, "visible area"):
+            gtk.client_geometry(text.replace("Width: 1400", "Width: 0"))
+
+    def test_control_window_matches_the_accessible_parent_title_and_actual_x11_pid(self):
+        ui = object.__new__(gtk.GtkCreationUI)
+        ui.pid = 123
+        names = {"11": "Forge", "12": "New project task"}
+        def command(*args, **kwargs):
+            operation = args[1]
+            if operation == "search":
+                return SimpleNamespace(returncode=0, stdout="11\n12\n")
+            if operation == "getwindowpid":
+                return SimpleNamespace(returncode=0, stdout="123\n")
+            return SimpleNamespace(returncode=0, stdout=names[args[2]] + "\n")
+        ui.session = SimpleNamespace(command=command)
+        self.assertEqual(ui._control_window(node()), "12")
+        names["11"] = names["12"]
+        with self.assertRaisesRegex(RuntimeError, "ambiguous"):
+            ui._control_window(node())
+        wrong_space = node()
+        wrong_space["coordinate_space"] = "screen"
+        with self.assertRaisesRegex(RuntimeError, "window-relative"):
+            gtk.click_point(wrong_space)
 
     def test_save_is_single_native_click_with_no_post_click_query_or_success_claim(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -291,14 +350,20 @@ class ControlTests(unittest.TestCase):
                 events.append("probe")
                 return node()
 
-            def command(*args):
-                self.assertEqual(args, ("xdotool", "mousemove", "140", "215", "click", "1"))
+            def launch(name, argv):
+                self.assertEqual(argv[:4], [gtk.SYSTEM_PYTHON, str(Path(gtk.__file__).resolve()), "--probe", "123"])
+                request = json.loads(argv[4])
+                self.assertEqual(request, {"name": "Create task", "role": "push button",
+                                          "window_title": "New project task", "request_activate": True})
                 events.append("click")
+                return SimpleNamespace(pid=789)
 
             ui._visible = visible
             ui._assert_live = Mock()
+            ui._control_window = Mock(return_value="456")
+            ui._focus_node = Mock()
             ui.screenshot = Mock(side_effect=AssertionError("no screenshot while Save is held"))
-            ui.session = SimpleNamespace(command=command)
+            ui.session = SimpleNamespace(launch=launch)
             receipt = ui.save()
             self.assertEqual(events, ["probe", "click"])
             self.assertIs(receipt["persistence_confirmed"], False)

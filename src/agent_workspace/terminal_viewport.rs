@@ -8,7 +8,7 @@ use super::{
     protocol::{
         read_frame, read_frame_bounded, write_frame, Request, Response, MAX_ATTACHMENT_FRAME_BYTES,
     },
-    RuntimeSnapshot, RuntimeState, PROTOCOL_VERSION,
+    ConversationId, RuntimeSnapshot, RuntimeState, PROTOCOL_VERSION,
 };
 use crate::agent_sessions::AgentSession;
 use crossbeam_channel::{bounded, Receiver};
@@ -82,35 +82,73 @@ impl WorkspaceViewportAttachment {
         cols: u16,
         generation: u32,
     ) -> Result<(Self, RuntimeSnapshot, WireFrame), String> {
-        if generation == 0 || !(1..=120).contains(&rows) || !(1..=256).contains(&cols) {
-            return Err("Workspace viewport dimensions or generation are out of bounds".into());
-        }
+        validate_dimensions(rows, cols, generation)?;
         let mut launch = descriptor(session)?;
         let id = launch.row.id.clone();
         launch.rows = rows;
         launch.cols = cols;
         let client = uuid::Uuid::new_v4().to_string();
-        let mut stream = connect(&Paths::discover()?, true, None)?;
+        let request = Request::AttachViewport {
+            version: PROTOCOL_VERSION,
+            launch: Box::new(launch),
+            client: client.clone(),
+            generation,
+        };
+        Self::open(request, &id, client, (rows, cols), generation)
+    }
+
+    /// Attach a viewport to the exact runtime already observed in the catalog.
+    /// The Session Host rejects a stale epoch without launching a provider.
+    pub fn reattach(
+        conversation: &ConversationId,
+        epoch: uuid::Uuid,
+        rows: u16,
+        cols: u16,
+        generation: u32,
+    ) -> Result<(Self, RuntimeSnapshot, WireFrame), String> {
+        validate_dimensions(rows, cols, generation)?;
+        let client = uuid::Uuid::new_v4().to_string();
+        let request = Request::Reattach {
+            version: PROTOCOL_VERSION,
+            epoch,
+            conversation: Some(conversation.clone()),
+            client: client.clone(),
+            rows,
+            cols,
+            generation: Some(generation),
+        };
+        Self::open(request, conversation, client, (rows, cols), generation)
+    }
+
+    fn open(
+        request: Request,
+        conversation: &ConversationId,
+        client: String,
+        (rows, cols): (u16, u16),
+        generation: u32,
+    ) -> Result<(Self, RuntimeSnapshot, WireFrame), String> {
+        let expected_epoch = match &request {
+            Request::Reattach { epoch, .. } => Some(epoch.to_string()),
+            _ => None,
+        };
+        let paths = if expected_epoch.is_some() {
+            Paths::locate()?
+        } else {
+            Paths::discover()?
+        };
+        let mut stream = connect(&paths, expected_epoch.is_none(), None)?;
         stream
             .set_read_timeout(Some(Duration::from_secs(10)))
             .and_then(|_| stream.set_write_timeout(Some(Duration::from_secs(3))))
             .map_err(|error| error.to_string())?;
-        write_frame(
-            &mut stream,
-            &Request::AttachViewport {
-                version: PROTOCOL_VERSION,
-                launch: Box::new(launch),
-                client: client.clone(),
-                generation,
-            },
-        )?;
+        write_frame(&mut stream, &request)?;
         let mut stream = BufReader::new(stream);
         let (snapshot, frame) = match read_frame::<Response>(&mut stream)? {
             Some(Response::ViewportAttached { snapshot, frame }) => (snapshot, *frame),
             Some(Response::Error(error)) => return Err(error),
             _ => return Err("Session Host did not confirm the viewport attachment".into()),
         };
-        if snapshot.id != id
+        if snapshot.id != *conversation
             || snapshot.pid == 0
             || uuid::Uuid::parse_str(&snapshot.epoch).is_err()
             || !matches!(
@@ -124,6 +162,11 @@ impl WorkspaceViewportAttachment {
             || frame.rows.len() != usize::from(snapshot.rows)
             || (snapshot.state == RuntimeState::Attached
                 && (snapshot.rows, snapshot.cols) != (rows, cols))
+            || expected_epoch.as_ref().is_some_and(|epoch| {
+                &snapshot.epoch != epoch
+                    || !snapshot.is_running_cli()
+                    || snapshot.state != RuntimeState::Attached
+            })
         {
             return Err("Invalid Workspace viewport attachment receipt".into());
         }
@@ -151,6 +194,13 @@ impl WorkspaceViewportAttachment {
             _ => Err("Session Host closed the viewport operation".into()),
         }
     }
+}
+
+fn validate_dimensions(rows: u16, cols: u16, generation: u32) -> Result<(), String> {
+    if generation == 0 || !(1..=120).contains(&rows) || !(1..=256).contains(&cols) {
+        return Err("Workspace viewport dimensions or generation are out of bounds".into());
+    }
+    Ok(())
 }
 
 impl Drop for WorkspaceViewportAttachment {

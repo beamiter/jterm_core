@@ -193,7 +193,7 @@ def validate_case(path, record, inputs, inputs_path):
     require(record.get("variant") == "recovery" and record.get("acceptance_layer") == "actual_native_creation"
             and record.get("inputs_sha256") == digest(inputs_path)
             and record.get("driver_sha256") == digest(HERE / "run.py")
-            and record.get("driver_files") == runner.driver_files(app), "wrong source, driver, feature, or acceptance scope")
+            and record.get("driver_files") == runner.driver_files(app, record.get("cross_adapter", {}).get("target_app")), "wrong source, driver, feature, or acceptance scope")
     require(record.get("scope") == {"actual_frontend_save": True, "sqlite_mid_transaction_crash": False,
             "replay": "same GUI after Created" if cut == "after_created" else "not exercised",
             "real_provider_requests": False}, "unknown native creation claim")
@@ -212,6 +212,8 @@ def validate_case(path, record, inputs, inputs_path):
     events = jsonl(family.execution_log(path, record["execution"]))
     stages = ["inputs", "session_ready", "original_open", "source_failure", "handoff_reviewed", "cut_reached",
               "crashed", "relay_closed", "coordinator_ready", "reopened", "recovered", "provider_final", "completed"]
+    if "cross_adapter" in record:
+        stages.insert(-2, "cross_adapter_adopted")
     require([row["stage"] for row in events] == stages and events[-1].get("passed") is True,
             "actual creation execution trace is incomplete")
     require(all(type(row.get("monotonic_ns")) is int for row in events)
@@ -348,8 +350,32 @@ def validate_case(path, record, inputs, inputs_path):
         require(not trace_rows and "commit_trace" not in record, "pre-persistence crash contains a task commit")
     if cut == "after_created":
         validate_checkpoint(path, record["same_gui_replay"]["checkpoint"], record, True, recovered=True, saved=saved)
+    if "cross_adapter" in record:
+        cross = record["cross_adapter"]
+        target = cross.get("target_app")
+        require(cut != "before_forward" and cross.get("passed") is True
+                and cross.get("source_app") == app and target in family.APPS
+                and target != app, "invalid cross-adapter adoption")
+        family.validate_sources({target: record.get("resume_source")}, (target,), inputs)
+        require(record.get("resume_source_after") == record["resume_source"], "resume source changed")
+        validate_build(path, {**record, "app": target, "build_receipt": record["resume_build_receipt"]}, inputs)
+        process_identity(cross["target_gui"], binaries[target])
+        require(cross["source_gui"] == record["reopened_gui"]
+                and binaries[target] != binaries[app], "adoption did not change executable")
+        closed = cross["source_close"]
+        require(closed["pid"] == cross["source_gui"]["pid"]
+                and closed["start_ticks"] == cross["source_gui"]["start_ticks"]
+                and closed["signal"] == "SIGKILL" and closed["pidfd_exit_observed"] is True,
+                "source adapter did not exit before adoption")
+        validate_checkpoint(path, cross["checkpoint"], record, True, recovered=True, saved=saved)
+        runner.validate_cross_adapter(saved, cross["checkpoint"]["native"]["snapshot"],
+                                      app, target, cross["provider_counts"])
+        require(cross["workspace_id"] == saved["id"] and cross["saved_task_id"] == saved["task"]["id"]
+                and cross["ui"]["workspace_id"] == saved["id"]
+                and cross["ui"]["visible_title"] == saved["task"]["title"], "target UI selected another task")
     screenshots = record["screenshots"]
-    require({item["role"] for item in screenshots} == {"before-save", "reopened"} and len(screenshots) == 2,
+    expected_roles = {"before-save", "reopened"} | ({"cross-adapter"} if "cross_adapter" in record else set())
+    require({item["role"] for item in screenshots} == expected_roles and len(screenshots) == len(expected_roles),
             "native before/reopened screenshots are incomplete")
     for item in screenshots:
         require(artifact(path, item).read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), "screenshot is not an original PNG")

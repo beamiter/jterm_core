@@ -107,8 +107,26 @@ fn valid_task_id(id: &ConversationId) -> Result<(), String> {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum WorkspaceQueueChange {
-    Upsert { intent: WorkspaceQueueIntent },
-    Remove { id: ConversationId },
+    Upsert {
+        intent: WorkspaceQueueIntent,
+    },
+    /// Replace the dependency intents for a graph in one queue revision.
+    UpsertBatch {
+        intents: Vec<WorkspaceQueueIntent>,
+    },
+    Remove {
+        id: ConversationId,
+    },
+}
+
+impl WorkspaceQueueChange {
+    pub(super) fn upserts(&self) -> &[WorkspaceQueueIntent] {
+        match self {
+            Self::Upsert { intent } => std::slice::from_ref(intent),
+            Self::UpsertBatch { intents } => intents,
+            Self::Remove { .. } => &[],
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -243,24 +261,33 @@ impl WorkspaceQueueSnapshot {
         now: u64,
     ) -> Result<(), String> {
         let mut candidate = self.entries.clone();
-        match change {
-            WorkspaceQueueChange::Remove { id } => {
-                valid_task_id(id)?;
-                candidate.retain(|entry| entry.intent.id != *id);
+        if let WorkspaceQueueChange::Remove { id } = change {
+            valid_task_id(id)?;
+            candidate.retain(|entry| entry.intent.id != *id);
+        }
+        if let WorkspaceQueueChange::UpsertBatch { intents } = change {
+            if intents.is_empty() || intents.len() > WORKSPACE_QUEUE_LIMIT {
+                return Err(format!(
+                    "Use between 1 and {WORKSPACE_QUEUE_LIMIT} queue intents"
+                ));
             }
-            WorkspaceQueueChange::Upsert { intent } => {
-                intent.validate()?;
-                if let Some(existing) = candidate
-                    .iter_mut()
-                    .find(|entry| entry.intent.id == intent.id)
-                {
-                    existing.intent = intent.clone();
-                } else {
-                    candidate.push(WorkspaceQueuedIntent {
-                        intent: intent.clone(),
-                        queued_at_ms: now,
-                    });
-                }
+        }
+        let mut changed = BTreeSet::new();
+        for intent in change.upserts() {
+            intent.validate()?;
+            if !changed.insert(&intent.id) {
+                return Err("A queue batch must contain unique task identities".into());
+            }
+            if let Some(existing) = candidate
+                .iter_mut()
+                .find(|entry| entry.intent.id == intent.id)
+            {
+                existing.intent = intent.clone();
+            } else {
+                candidate.push(WorkspaceQueuedIntent {
+                    intent: intent.clone(),
+                    queued_at_ms: now,
+                });
             }
         }
         if candidate.len() > WORKSPACE_QUEUE_LIMIT {
@@ -269,6 +296,8 @@ impl WorkspaceQueueSnapshot {
             ));
         }
         validate_graph(&candidate)?;
+        candidate
+            .sort_by(|a, b| (a.queued_at_ms, &a.intent.id).cmp(&(b.queued_at_ms, &b.intent.id)));
         self.entries = candidate;
         Ok(())
     }

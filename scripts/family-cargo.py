@@ -30,7 +30,7 @@ PROJECTS = (
     "anvil", "ember", "forge", "frost", *AETHER_CRATES,
 )
 CORE_NAMES = {"jterm_core", "jterm_engine", "jterm_protocol", "jterm_runtime",
-              "jterm_gtk_view", "jterm_remote_client"}
+              "jterm_gtk_view", "jterm_remote_client", "organism_contracts"}
 CORE_GIT = "https://github.com/beamiter/jterm_core.git"
 JAGENT_GIT_SOURCE = re.compile(r"git\+https://github\.com/beamiter/jagent(?:\.git)?\?rev=([0-9a-f]{40})#\1")
 
@@ -293,6 +293,7 @@ def main() -> int:
     sources["jterm_protocol"] = sources["jterm_core"] / "crates" / "jterm_protocol"
     sources["jterm_remote_client"] = sources["jterm_core"] / "crates" / "jterm_remote_client"
     sources["jterm_gtk_view"] = sources["jterm_core"] / "crates" / "jterm_gtk_view"
+    sources["organism_contracts"] = sources["jterm_core"] / "crates" / "organism_contracts"
     selected = PROJECTS if args.project == "all" else (args.project,)
     required = {"aether" if project in AETHER_CRATES else project for project in selected}
     if candidate_receipt:
@@ -361,8 +362,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="jterm-family-") as directory:
         root = Path(directory)
         nested_packages = frozenset(
-            package for package in ("jterm_engine", "jterm_runtime", "jterm_protocol",
-                                    "jterm_gtk_view", "jterm_remote_client")
+            package for package in CORE_NAMES - {"jterm_core"}
             if sources[package].parent == sources["jterm_core"] / "crates"
         ) if "jterm_core" in required else frozenset()
         mirror_paths = {

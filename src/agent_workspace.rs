@@ -75,6 +75,7 @@ mod mission_host;
 mod mission_workbench;
 mod model;
 mod native;
+mod native_cli;
 #[cfg(target_os = "linux")]
 mod native_catalog_wake;
 mod native_handoff;
@@ -111,8 +112,9 @@ pub use mission_workbench::MissionWorkbench;
 pub use model::*;
 pub use native::{
     EvaHandoffEvidence, HostedValidationSnapshot, NativeAction, NativeCatalogEntry,
-    NativeControlLease, NativeDraft, NativeLaunch, NativeLaunchContext, NativeReportEvent,
-    NativeSnapshot, NativeTaskMutation, OwnedTerminalDescriptor,
+    NativeControlLease, NativeDraft, NativeFollowUpText, NativeLaunch, NativeLaunchContext,
+    NativeReportEvent, NativeSnapshot, NativeTaskMutation, OwnedTerminalDescriptor,
+    RunningNativeSession,
 };
 #[cfg(target_os = "linux")]
 pub use native_catalog_wake::{watch_native_catalog_hint, NativeCatalogWatch};

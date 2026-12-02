@@ -225,6 +225,8 @@ fn ssh_bridge_reads_exact_remote_catalog_and_search_without_local_activation() {
             title: "Forbidden".into()
         })
         .is_err());
+    assert!(remote.send(WorkspaceCommand::ListLiveTerminals).is_err());
+    assert!(remote.send(WorkspaceCommand::ListRunningNative).is_err());
     assert_eq!(
         std::fs::read(fixture.root.join("attempts")).unwrap(),
         attempts,
@@ -307,6 +309,34 @@ fn stdio_bridge_rejects_mutation_and_never_autostarts_an_absent_host() {
         .unwrap()
         .contains("read-only"));
     assert!(!fixture.state.exists());
+    let control = NativeControlLease {
+        id: ConversationId("fixture".into()),
+        incarnation: uuid::Uuid::new_v4().to_string(),
+        generation: uuid::Uuid::new_v4().to_string(),
+    };
+    for command in [
+        WorkspaceCommand::ListLiveTerminals,
+        WorkspaceCommand::ListRunningNative,
+        WorkspaceCommand::AttachRunningNative {
+            id: control.id.clone(),
+            epoch: uuid::Uuid::new_v4(),
+            view: "remote-catalog".into(),
+        },
+        WorkspaceCommand::ReadRunningNative {
+            control: control.clone(),
+            epoch: uuid::Uuid::new_v4(),
+        },
+        WorkspaceCommand::PromptRunningNative {
+            control,
+            epoch: uuid::Uuid::new_v4(),
+            sequence: 0,
+            operation: uuid::Uuid::new_v4().to_string(),
+            text: NativeFollowUpText("must stay local".into()),
+        },
+    ] {
+        let response = stdio(&fixture, command);
+        assert!(response["result"]["Err"].as_str().unwrap().contains("read-only"));
+    }
     let response = stdio(&fixture, WorkspaceCommand::Refresh);
     assert!(response["result"]["Err"]
         .as_str()

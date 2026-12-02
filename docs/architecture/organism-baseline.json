@@ -1,0 +1,281 @@
+{
+  "repositories": {
+    "aether": {
+      "commit": "24529e21d6f3b3f217ae0352042da16fd088be0f",
+      "locks": {
+        "bridge/Cargo.lock": {
+          "dependencies": {
+            "jterm_core": {
+              "58843a094fb43c0c5ff322f5d01433280a646cfd": [
+                "jterm_engine",
+                "jterm_protocol",
+                "jterm_runtime"
+              ]
+            }
+          },
+          "sha256": "0632d285a9192c7ca02818cb0f5fc96ee284e8ee19f1d75ffe42ae97ab3132f8"
+        },
+        "session/Cargo.lock": {
+          "dependencies": {
+            "jterm_core": {
+              "58843a094fb43c0c5ff322f5d01433280a646cfd": [
+                "jterm_engine",
+                "jterm_runtime"
+              ]
+            }
+          },
+          "sha256": "fd4bd71a3c8d301ccabbd34b0a5b0a6e5c35e6988c5af95871b79741561fd25a"
+        },
+        "src-tauri/Cargo.lock": {
+          "dependencies": {
+            "jagent": {
+              "f269c3c6afafcf9b6d60b3cccd741649fdb74576": [
+                "jagent"
+              ]
+            },
+            "jcompanion": {
+              "9aa569540091524d637a7115b64c587b9177a55b": [
+                "companion-core",
+                "eva-character-atlas"
+              ]
+            },
+            "jterm_core": {
+              "58843a094fb43c0c5ff322f5d01433280a646cfd": [
+                "jterm_core",
+                "jterm_engine",
+                "jterm_protocol",
+                "jterm_remote_client",
+                "jterm_runtime"
+              ]
+            }
+          },
+          "sha256": "41f434686fd6a1764a156473b3ddc4d833aa1d94366a770ed09d851637791eb3"
+        }
+      }
+    },
+    "anvil": {
+      "commit": "cce8ae92f63d07374358113bbf8cc649586e6efb",
+      "locks": {
+        "Cargo.lock": {
+          "dependencies": {
+            "jagent": {
+              "f269c3c6afafcf9b6d60b3cccd741649fdb74576": [
+                "jagent"
+              ]
+            },
+            "jcompanion": {
+              "9aa569540091524d637a7115b64c587b9177a55b": [
+                "companion-core",
+                "eva-character-atlas"
+              ]
+            },
+            "jterm_core": {
+              "58843a094fb43c0c5ff322f5d01433280a646cfd": [
+                "jterm_core",
+                "jterm_engine",
+                "jterm_gtk_view",
+                "jterm_protocol",
+                "jterm_remote_client",
+                "jterm_runtime"
+              ]
+            }
+          },
+          "sha256": "bcc9b58e38bb8b9f8bb676711828fc84e8b78a381f01c093840a86cd13700c5e"
+        }
+      }
+    },
+    "ember": {
+      "commit": "aa3c7a543c19f3bbd7485014f3cfc4d4b962a7cb",
+      "locks": {
+        "Cargo.lock": {
+          "dependencies": {
+            "jagent": {
+              "f269c3c6afafcf9b6d60b3cccd741649fdb74576": [
+                "jagent"
+              ]
+            },
+            "jcompanion": {
+              "9aa569540091524d637a7115b64c587b9177a55b": [
+                "companion-core",
+                "eva-character-atlas"
+              ]
+            },
+            "jterm_core": {
+              "58843a094fb43c0c5ff322f5d01433280a646cfd": [
+                "jterm_core",
+                "jterm_engine",
+                "jterm_protocol",
+                "jterm_remote_client",
+                "jterm_runtime"
+              ]
+            }
+          },
+          "sha256": "edd2b0923cd23ae7e75d901713a0fb590d61cb1f29aaf6c4188fac467c6d240e"
+        }
+      }
+    },
+    "forge": {
+      "commit": "a8fb17e205c854c21630e33032b50c692f51e059",
+      "locks": {
+        "Cargo.lock": {
+          "dependencies": {
+            "jagent": {
+              "f269c3c6afafcf9b6d60b3cccd741649fdb74576": [
+                "jagent"
+              ]
+            },
+            "jcompanion": {
+              "9aa569540091524d637a7115b64c587b9177a55b": [
+                "companion-core",
+                "eva-character-atlas"
+              ]
+            },
+            "jterm_core": {
+              "58843a094fb43c0c5ff322f5d01433280a646cfd": [
+                "jterm_core",
+                "jterm_engine",
+                "jterm_gtk_view",
+                "jterm_protocol",
+                "jterm_remote_client",
+                "jterm_runtime"
+              ]
+            }
+          },
+          "sha256": "ecd2d4d285edb0b3047657c13163de5ad27bd58169150cbb1bc72c41b4a3d791"
+        }
+      }
+    },
+    "frost": {
+      "commit": "bde306ef0537dd235d5bf751a5e1523ce38b1c68",
+      "locks": {
+        "Cargo.lock": {
+          "dependencies": {
+            "jagent": {
+              "f269c3c6afafcf9b6d60b3cccd741649fdb74576": [
+                "jagent"
+              ]
+            },
+            "jcompanion": {
+              "9aa569540091524d637a7115b64c587b9177a55b": [
+                "companion-core",
+                "eva-character-atlas"
+              ]
+            },
+            "jterm_core": {
+              "58843a094fb43c0c5ff322f5d01433280a646cfd": [
+                "jterm_core",
+                "jterm_engine",
+                "jterm_protocol",
+                "jterm_remote_client",
+                "jterm_runtime"
+              ]
+            }
+          },
+          "sha256": "7301be769d8f269620c4240f0e5f3e4e4ad0585d6804b17d2f8f863f148b3cb8"
+        }
+      }
+    },
+    "jagent": {
+      "commit": "7c555e764164be6aeab93271c75be2cb10a9a0a5",
+      "locks": {
+        "Cargo.lock": {
+          "dependencies": {},
+          "sha256": "b6e4af14667e9c296eade52e3d6a0cbac3c788906cfde45d4978355a5554898a"
+        }
+      }
+    },
+    "jcompanion": {
+      "commit": "9131737eb6af9d4e1b291125701cbf9eaf20d816",
+      "locks": {
+        "Cargo.lock": {
+          "dependencies": {
+            "jagent": {
+              "ed03819213d8253be7687500487993233d13b1a5": [
+                "jagent"
+              ]
+            }
+          },
+          "sha256": "f2cb8b75813d4838e1fb6ab78d38dcad38375e84b54b8f04f866f9f704be36af"
+        }
+      }
+    },
+    "jsh": {
+      "commit": "6ba28eeb017841a39a2fb38071c03dc3e1c92128",
+      "locks": {
+        "Cargo.lock": {
+          "dependencies": {
+            "jagent": {
+              "5513d173932656f44ee5132c8dc060aacd930e48": [
+                "jagent"
+              ]
+            }
+          },
+          "sha256": "0d97aedaa3b47082fc25037689b83f481c5fcc81c77980fdde64ed4f275b6ab1"
+        }
+      }
+    },
+    "jterm_core": {
+      "commit": "75201660e659cbf7b0d7a54b3c8cc2a4c2a31941",
+      "locks": {
+        "Cargo.lock": {
+          "dependencies": {
+            "jagent": {
+              "f269c3c6afafcf9b6d60b3cccd741649fdb74576": [
+                "jagent"
+              ]
+            },
+            "jcompanion": {
+              "9aa569540091524d637a7115b64c587b9177a55b": [
+                "companion-client",
+                "companion-core",
+                "companion-protocol",
+                "eva-character-atlas"
+              ]
+            }
+          },
+          "sha256": "c9d760cd354c770a603242f56a16c1ced5cb6d5817096d74a1d1edb764982515"
+        }
+      }
+    }
+  },
+  "schema": "jterm-organism-baseline/1",
+  "shared_pins": {
+    "jagent": {
+      "5513d173932656f44ee5132c8dc060aacd930e48": [
+        "jsh/Cargo.lock"
+      ],
+      "ed03819213d8253be7687500487993233d13b1a5": [
+        "jcompanion/Cargo.lock"
+      ],
+      "f269c3c6afafcf9b6d60b3cccd741649fdb74576": [
+        "aether/src-tauri/Cargo.lock",
+        "anvil/Cargo.lock",
+        "ember/Cargo.lock",
+        "forge/Cargo.lock",
+        "frost/Cargo.lock",
+        "jterm_core/Cargo.lock"
+      ]
+    },
+    "jcompanion": {
+      "9aa569540091524d637a7115b64c587b9177a55b": [
+        "aether/src-tauri/Cargo.lock",
+        "anvil/Cargo.lock",
+        "ember/Cargo.lock",
+        "forge/Cargo.lock",
+        "frost/Cargo.lock",
+        "jterm_core/Cargo.lock"
+      ]
+    },
+    "jterm_core": {
+      "58843a094fb43c0c5ff322f5d01433280a646cfd": [
+        "aether/session/Cargo.lock",
+        "aether/bridge/Cargo.lock",
+        "aether/src-tauri/Cargo.lock",
+        "anvil/Cargo.lock",
+        "ember/Cargo.lock",
+        "forge/Cargo.lock",
+        "frost/Cargo.lock"
+      ]
+    }
+  }
+}

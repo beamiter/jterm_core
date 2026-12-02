@@ -33,6 +33,7 @@ struct ValidationExecution {
 }
 struct Job {
     snapshot: NativeSnapshot,
+    running_epoch: Option<uuid::Uuid>,
     tasks: TaskManager,
     runtime: AgentRuntimeManager,
     policy: NativePromptPolicy,
@@ -46,6 +47,17 @@ struct Job {
         Option<std::sync::mpsc::Receiver<Result<super::native_handoff::PreparedHandoff, String>>>,
     terminal_runtime: Option<super::host::RuntimeHandle>,
     validation: Option<ValidationExecution>,
+}
+impl Job {
+    fn active_epoch(&self) -> Option<uuid::Uuid> {
+        self.running_epoch.filter(|_| self.snapshot.is_running_native())
+    }
+
+    fn project(&self) -> NativeSnapshot {
+        let mut snapshot = safe_snapshot_projection(&self.snapshot);
+        snapshot.runtime_epoch = self.active_epoch();
+        snapshot
+    }
 }
 pub(super) struct NativeManager {
     paths: Paths,
@@ -106,7 +118,9 @@ impl NativeManager {
             WorkspaceCommand::NativeCatalog { after, limit } => {
                 store.native_catalog(after.as_ref(), limit)
             }
-            WorkspaceCommand::InspectNative { id } => Self::inspect(&id, store, None),
+            WorkspaceCommand::InspectNative { id } => {
+                Self::inspect(&id, store, self.jobs.get(&id), None)
+            }
             WorkspaceCommand::InspectEvaHandoff {
                 id,
                 task_id,
@@ -133,6 +147,68 @@ impl NativeManager {
                 incarnation,
                 view,
             } => self.attach(id, incarnation, view, owner, store),
+            WorkspaceCommand::ListRunningNative => {
+                let mut sessions: Vec<_> = self
+                    .jobs
+                    .values()
+                    .filter_map(|job| {
+                        let snapshot = &job.snapshot;
+                        let runtime_epoch = job.active_epoch()?;
+                        Some(RunningNativeSession {
+                            id: snapshot.id.clone(),
+                            incarnation: snapshot.incarnation.clone(),
+                            runtime_epoch,
+                            title: crate::redact::redact_secrets(&snapshot.task.title),
+                            provider: snapshot.task.provider.display_name().into(),
+                            status: snapshot.task.status,
+                        })
+                    })
+                    .collect();
+                sessions.sort_by(|a, b| a.id.0.cmp(&b.id.0));
+                Ok(WorkspaceReply::RunningNative { sessions })
+            }
+            WorkspaceCommand::AttachRunningNative {
+                id,
+                epoch,
+                view,
+            } => self.attach_running(id, epoch, view, owner),
+            WorkspaceCommand::ReadRunningNative { control, epoch } => (|| {
+                let job = self.owned_running(&control, epoch, &owner)?;
+                Ok(WorkspaceReply::Native {
+                    snapshot: Box::new(job.project()),
+                    control: None,
+                })
+            })(),
+            WorkspaceCommand::PromptRunningNative {
+                control,
+                epoch,
+                sequence,
+                operation,
+                text: NativeFollowUpText(text),
+            } => (|| {
+                let job = self.owned_running(&control, epoch, &owner)?;
+                if job.snapshot.sequence != sequence || !job.snapshot.can_prompt {
+                    return Err("The native turn changed or is still busy. Show the current turn before sending.".into());
+                }
+                let policy = NativePromptPolicy {
+                    share_command_context: true,
+                    redact_secrets: true,
+                };
+                crate::agent_task::native::build_native_follow_up_prompt(&text, policy)
+                    .map_err(|error| error.to_string())?;
+                self.control(
+                    control,
+                    operation,
+                    NativeAction::Prompt {
+                        text,
+                        policy,
+                        receipt: None,
+                    },
+                    &owner,
+                    store,
+                    project_row,
+                )
+            })(),
             WorkspaceCommand::DetachNative { control } => self.detach(control, &owner),
             WorkspaceCommand::DetachNativeView { view } => {
                 for job in self.jobs.values_mut() {
@@ -192,7 +268,7 @@ impl NativeManager {
             {
                 return Err("Native draft identity changed".into());
             }
-            return Self::inspect(&id, store, None);
+            return Self::inspect(&id, store, None, None);
         }
         if store.native_draft_count()? >= super::WORKSPACE_QUEUE_LIMIT {
             return Err("The workspace holds at most 256 saved native drafts".into());
@@ -223,19 +299,27 @@ impl NativeManager {
         // Aether's saved drafts continue to require its workspace queue.
         snapshot.saved_draft = !direct_eva_start;
         store.save_new_native_draft(&snapshot)?;
-        Self::inspect(&id, store, None)
+        Self::inspect(&id, store, None, None)
     }
 
     fn inspect(
         id: &super::model::ConversationId,
         store: &Store,
+        job: Option<&Job>,
         control: Option<NativeControlLease>,
     ) -> Result<WorkspaceReply, String> {
         let snapshot = store
             .native_snapshot(id)?
             .ok_or("No hosted native execution for this task")?;
+        let mut snapshot = safe_snapshot_projection(&snapshot);
+        snapshot.runtime_epoch = job
+            .filter(|job| {
+                snapshot.incarnation == job.snapshot.incarnation
+                    && snapshot.sequence == job.snapshot.sequence
+            })
+            .and_then(Job::active_epoch);
         Ok(WorkspaceReply::Native {
-            snapshot: Box::new(safe_snapshot_projection(&snapshot)),
+            snapshot: Box::new(snapshot),
             control,
         })
     }
@@ -261,7 +345,7 @@ impl NativeManager {
                 .and_then(|j| j.controller.as_ref())
                 .filter(|c| c.owner == owner && c.view == launch.view)
                 .map(|c| c.lease.clone());
-            return Self::inspect(&id, store, control);
+            return Self::inspect(&id, store, self.jobs.get(&id), control);
         }
         if self
             .jobs
@@ -335,6 +419,7 @@ impl NativeManager {
             id,
             Job {
                 snapshot: snapshot.clone(),
+                running_epoch: None,
                 tasks,
                 runtime,
                 policy: launch.policy,
@@ -371,15 +456,40 @@ impl NativeManager {
             self.restore_historical(&id, store)?;
         }
         let Some(job) = self.jobs.get_mut(&id) else {
-            return Self::inspect(&id, store, None);
+            return Self::inspect(&id, store, None, None);
         };
+        Self::attach_job(job, id, incarnation, view, owner)
+    }
+    fn attach_running(
+        &mut self,
+        id: super::model::ConversationId,
+        epoch: uuid::Uuid,
+        view: String,
+        owner: Owner,
+    ) -> Result<WorkspaceReply, String> {
+        validate_view(&view)?;
+        let job = self
+            .jobs
+            .get_mut(&id)
+            .filter(|job| job.active_epoch() == Some(epoch))
+            .ok_or("No running native Agent matches this runtime epoch")?;
+        let incarnation = job.snapshot.incarnation.clone();
+        Self::attach_job(job, id, incarnation, view, owner)
+    }
+    fn attach_job(
+        job: &mut Job,
+        id: super::model::ConversationId,
+        incarnation: String,
+        view: String,
+        owner: Owner,
+    ) -> Result<WorkspaceReply, String> {
         if job.snapshot.incarnation != incarnation {
             return Err("Stale native runtime incarnation".into());
         }
         if let Some(controller) = &job.controller {
             if controller.owner == owner && controller.view == view {
                 return Ok(WorkspaceReply::Native {
-                    snapshot: Box::new(safe_snapshot_projection(&job.snapshot)),
+                    snapshot: Box::new(job.project()),
                     control: Some(controller.lease.clone()),
                 });
             }
@@ -400,7 +510,7 @@ impl NativeManager {
             lease: control.clone(),
         });
         Ok(WorkspaceReply::Native {
-            snapshot: Box::new(safe_snapshot_projection(&job.snapshot)),
+            snapshot: Box::new(job.project()),
             control: Some(control),
         })
     }
@@ -455,6 +565,7 @@ impl NativeManager {
             id.clone(),
             Job {
                 snapshot,
+                running_epoch: None,
                 tasks,
                 runtime,
                 policy: NativePromptPolicy {
@@ -485,6 +596,18 @@ impl NativeManager {
             .is_some_and(|c| c.owner == *owner && c.lease == *control)
         {
             return Err("Stale or foreign native control lease".into());
+        }
+        Ok(job)
+    }
+    fn owned_running(
+        &mut self,
+        control: &NativeControlLease,
+        epoch: uuid::Uuid,
+        owner: &Owner,
+    ) -> Result<&mut Job, String> {
+        let job = self.owned(control, owner)?;
+        if job.active_epoch() != Some(epoch) {
+            return Err("No running native Agent matches this runtime epoch".into());
         }
         Ok(job)
     }
@@ -534,7 +657,7 @@ impl NativeManager {
             &job.snapshot.incarnation,
             &operation,
         )? {
-            return Self::inspect(&control.id.clone(), store, Some(control));
+            return Self::inspect(&control.id.clone(), store, Some(job), Some(control));
         }
         job.snapshot.operations.push(operation);
         if job.snapshot.operations.len() > 128 {
@@ -708,11 +831,7 @@ impl NativeManager {
                 policy,
             } => {
                 admit_task_mutation(job, expected_sequence, before_sequence)?;
-                if !job.snapshot.saved_draft
-                    || job.snapshot.task.status != TaskStatus::Created
-                    || job.snapshot.task.runtime_kind != TaskRuntimeKind::Unassigned
-                    || job.snapshot.interrupted
-                {
+                if !job.snapshot.can_launch_authored_draft() {
                     return Err("This exact task is no longer a launchable saved draft".into());
                 }
                 if !launch_capacity {
@@ -962,7 +1081,7 @@ impl NativeManager {
         refresh(job, AgentRuntimePollReport::default(), store)?;
         // Consent/privacy changes must persist even when no runtime projection changed.
         store.save_native(&job.snapshot)?;
-        Self::inspect(&control.id.clone(), store, Some(control))
+        Self::inspect(&control.id.clone(), store, Some(job), Some(control))
     }
     pub fn poll(
         &mut self,
@@ -1098,6 +1217,7 @@ fn initial_snapshot(
         id,
         namespace,
         incarnation: uuid::Uuid::new_v4().to_string(),
+        runtime_epoch: None,
         sequence: 1,
         validation_evidence_redacted: task.validation_command() != projected.validation_command(),
         task: projected,
@@ -1218,6 +1338,11 @@ fn refresh(job: &mut Job, report: AgentRuntimePollReport, store: &Store) -> Resu
     let revision = job.runtime.snapshot_revision(id);
     let preparing = job.runtime.has_preparing(id);
     let live = job.runtime.has_running(id);
+    if live && !job.snapshot.live {
+        job.running_epoch = Some(uuid::Uuid::new_v4());
+    } else if !live {
+        job.running_epoch = None;
+    }
     let mut locked = job.runtime.has_any_activity()
         || job.handoff.is_some()
         || job.terminal_runtime.is_some()
@@ -1585,6 +1710,7 @@ mod historical_projection_tests {
             id: id.clone(),
             namespace: "fixture/history".into(),
             incarnation: uuid::Uuid::new_v4().to_string(),
+            runtime_epoch: None,
             sequence: 1,
             task,
             view: Some(view),

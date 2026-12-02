@@ -42,6 +42,7 @@ pub mod notebook;
 pub mod notebook_text;
 pub mod notify;
 pub mod organism;
+pub use organism_contracts;
 pub mod organism_attention;
 pub mod organism_clock;
 pub mod organism_companion;

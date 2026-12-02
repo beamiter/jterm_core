@@ -41,6 +41,12 @@ const RUNTIME_SCREEN_BYTES: usize = 2 * 1024 * 1024;
 
 enum AttachTarget {
     Provider(Box<ManagedLaunch>),
+    Existing {
+        epoch: uuid::Uuid,
+        conversation: Option<ConversationId>,
+        cols: u16,
+        rows: u16,
+    },
     Owned(super::native::OwnedTerminalDescriptor, u16, u16),
 }
 enum HostRequest {
@@ -418,6 +424,26 @@ pub(super) fn run(paths: Paths) -> Result<(), String> {
                                 snapshot: r.snapshot.lock().clone(),
                             })
                             .ok_or_else(|| "No managed runtime for this conversation".into()),
+                        WorkspaceCommand::ListLiveTerminals => {
+                            let mut sessions = Vec::new();
+                            for runtime in runtimes.values() {
+                                let snapshot = runtime.snapshot.lock().clone();
+                                if !snapshot.is_running_cli() {
+                                    continue;
+                                }
+                                if let Some(row) = store.row(&snapshot.id)? {
+                                    sessions.push(LiveTerminalSession {
+                                        id: row.id,
+                                        epoch: snapshot.epoch,
+                                        title: row.title,
+                                        provider: row.provider,
+                                        state: snapshot.state,
+                                    });
+                                }
+                            }
+                            sessions.sort_by(|left, right| left.id.cmp(&right.id));
+                            Ok(WorkspaceReply::LiveTerminals { sessions })
+                        }
                         WorkspaceCommand::Stop { id } => match runtimes.get(&id) {
                             Some(r) if r.snapshot.lock().state.is_live() => r
                                 .control
@@ -460,6 +486,34 @@ pub(super) fn run(paths: Paths) -> Result<(), String> {
                     }
                     let launch = match target {
                         AttachTarget::Provider(launch) => launch,
+                        AttachTarget::Existing {
+                            epoch,
+                            conversation,
+                            cols,
+                            rows,
+                        } => {
+                            let epoch = epoch.to_string();
+                            let runtime = runtimes
+                                .values()
+                                .find(|runtime| {
+                                    let snapshot = runtime.snapshot.lock();
+                                    snapshot.epoch == epoch
+                                        && snapshot.is_running_cli()
+                                        && conversation
+                                            .as_ref()
+                                            .is_none_or(|id| id == &snapshot.id)
+                                })
+                                .ok_or("No live provider terminal matches this runtime epoch")?;
+                            return attach(
+                                runtime.clone(),
+                                cols,
+                                rows,
+                                client,
+                                output,
+                                closed,
+                                generation,
+                            );
+                        }
                         AttachTarget::Owned(terminal, cols, rows) => {
                             if !terminal.id.0.starts_with("jterm:validation:")
                                 || uuid::Uuid::parse_str(&terminal.epoch).is_err()
@@ -669,6 +723,7 @@ fn connection(mut stream: UnixStream, host: HostSender) -> Result<(), String> {
             write_frame(&mut stream, &Response::Reply(Box::new(result)))
         }
         request @ (Request::Attach { .. }
+        | Request::Reattach { .. }
         | Request::AttachOwned { .. }
         | Request::AttachViewport { .. }) => {
             let (version, target, client, generation) = match request {
@@ -677,6 +732,35 @@ fn connection(mut stream: UnixStream, host: HostSender) -> Result<(), String> {
                     launch,
                     client,
                 } => (version, AttachTarget::Provider(launch), client, None),
+                Request::Reattach {
+                    version,
+                    epoch,
+                    conversation,
+                    client,
+                    cols,
+                    rows,
+                    generation,
+                } => {
+                    if generation.is_some_and(|value| {
+                        value == 0 || !(1..=120).contains(&rows) || !(1..=256).contains(&cols)
+                    }) {
+                        return write_frame(
+                            &mut stream,
+                            &Response::Error("Invalid viewport dimensions or generation".into()),
+                        );
+                    }
+                    (
+                        version,
+                        AttachTarget::Existing {
+                            epoch,
+                            conversation,
+                            cols,
+                            rows,
+                        },
+                        client,
+                        generation,
+                    )
+                }
                 Request::AttachViewport {
                     version,
                     launch,

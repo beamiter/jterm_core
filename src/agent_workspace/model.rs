@@ -234,6 +234,24 @@ pub struct RuntimeSnapshot {
     pub detail: String,
 }
 
+impl RuntimeSnapshot {
+    pub(super) fn is_running_cli(&self) -> bool {
+        self.id.0.starts_with("jterm:cli:v1:")
+            && self.pid != 0
+            && matches!(self.state, RuntimeState::Running | RuntimeState::Attached)
+    }
+}
+
+/// An existing hosted provider terminal and its current runtime identity.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LiveTerminalSession {
+    pub id: ConversationId,
+    pub epoch: String,
+    pub title: String,
+    pub provider: String,
+    pub state: RuntimeState,
+}
+
 /// A validated direct exec descriptor. Environment overrides are restricted
 /// to provider configuration locations; arbitrary commands are not accepted
 /// by the public host protocol.

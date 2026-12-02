@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "event_id": "jsh:session-17:jsh-command-8:8:1796169600081:finish",
+  "event_type": "CommandCompleted",
+  "timestamp": 1796169600123,
+  "producer": "jsh",
+  "session_id": "session-17",
+  "operation_id": "jsh:session-17:jsh-command-8:8:1796169600081",
+  "correlation_id": "jsh:session-17:jsh-command-8:8:1796169600081",
+  "causation_id": "jsh:session-17:jsh-command-8:8:1796169600081:start",
+  "payload": {"exit_code": 0, "duration_ms": 42},
+  "trace_sampled": true
+}

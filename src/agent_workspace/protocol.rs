@@ -64,6 +64,23 @@ pub enum WorkspaceCommand {
         incarnation: String,
         view: String,
     },
+    ListRunningNative,
+    AttachRunningNative {
+        id: ConversationId,
+        epoch: uuid::Uuid,
+        view: String,
+    },
+    ReadRunningNative {
+        control: super::native::NativeControlLease,
+        epoch: uuid::Uuid,
+    },
+    PromptRunningNative {
+        control: super::native::NativeControlLease,
+        epoch: uuid::Uuid,
+        sequence: u64,
+        operation: String,
+        text: super::native::NativeFollowUpText,
+    },
     DetachNative {
         control: super::native::NativeControlLease,
     },
@@ -231,6 +248,8 @@ pub enum WorkspaceCommand {
     Runtime {
         id: ConversationId,
     },
+    /// Ephemeral inventory of existing provider PTYs on this host.
+    ListLiveTerminals,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -245,6 +264,9 @@ pub enum WorkspaceReply {
     NativeCatalog {
         entries: Vec<super::native::NativeCatalogEntry>,
         next_after: Option<ConversationId>,
+    },
+    RunningNative {
+        sessions: Vec<super::native::RunningNativeSession>,
     },
     Api {
         snapshot: super::api::ApiSnapshot,
@@ -299,6 +321,9 @@ pub enum WorkspaceReply {
     Runtime {
         snapshot: RuntimeSnapshot,
     },
+    LiveTerminals {
+        sessions: Vec<LiveTerminalSession>,
+    },
     Ack,
 }
 
@@ -320,6 +345,17 @@ pub(super) enum Request {
         version: u32,
         launch: Box<ManagedLaunch>,
         client: String,
+    },
+    Reattach {
+        version: u32,
+        epoch: uuid::Uuid,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        conversation: Option<ConversationId>,
+        client: String,
+        cols: u16,
+        rows: u16,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        generation: Option<u32>,
     },
     AttachViewport {
         version: u32,

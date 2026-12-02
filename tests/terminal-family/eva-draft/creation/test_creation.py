@@ -12,6 +12,8 @@ from pathlib import Path
 import struct
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 
 HERE = Path(__file__).resolve().parent
@@ -258,6 +260,110 @@ class CreationEvidenceTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory(prefix="unit-only-eva-creation-evidence-")
         self.addCleanup(temporary.cleanup)
         return UnitArchive(Path(temporary.name), cut)
+
+    def test_gtk_root_ocr_coordinates_translate_to_owned_client_and_restore_helpers(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            hosts = [("aether", "source"), ("anvil", "target")]
+            session = SimpleNamespace(root=root, args=SimpleNamespace(host=hosts),
+                windows={"migrated": "456"}, window_pids={"migrated": 123},
+                command=lambda *args, **kwargs: SimpleNamespace(stdout=json.dumps({"pid": 123,
+                    "nodes": [{"pid": 123, "showing": True, "sensitive": True}]})))
+            old_screenshot = lambda *args: None
+            point = [160, 100]
+            old_match = lambda *args, **kwargs: tuple(point)
+            task_ui = SimpleNamespace(TITLE="old-title", START="old-start", screenshot=old_screenshot,
+                                      match_words=old_match)
+            def opened(current, instance, find_control, ocr):
+                self.assertEqual(current.args.host[0][0], "anvil")
+                self.assertEqual(task_ui.START, "Start Codex")
+                task_ui.screenshot(current, "current", "456")
+                self.assertEqual(task_ui.match_words([], "Exact task"), (80, 50))
+                self.assertTrue(find_control(123, "Start Codex"))
+            task_ui.open_tasks = opened
+            def capture(current, instance, prefix):
+                return prefix, {"geometry": {"x": 40, "y": 25, "width": 300, "height": 200},
+                                "root": {"path": "unit-only.png"}}
+            gtk = SimpleNamespace(SYSTEM_PYTHON="unit-python", capture_owned_client=capture,
+                unique_node=lambda nodes, pid: nodes[0])
+            saved = {"id": "same-workspace", "task": {"title": "Exact task", "provider": "codex"}}
+            with patch.object(runner, "module", return_value=gtk):
+                result = runner.open_saved_task(session, "migrated", "anvil", saved, task_ui, "unit-ocr")
+                self.assertFalse(result["start_action_invoked"])
+                point[:] = [0, 0]
+                session.windows["reopened"] = "456"
+                session.window_pids["reopened"] = 123
+                with self.assertRaisesRegex(RuntimeError, "outside the verified"):
+                    runner.open_saved_task(session, "reopened", "anvil", saved, task_ui, "unit-ocr")
+            self.assertIs(task_ui.screenshot, old_screenshot)
+            self.assertIs(task_ui.match_words, old_match)
+            self.assertEqual((task_ui.TITLE, task_ui.START), ("old-title", "old-start"))
+            self.assertIs(session.args.host, hosts)
+
+    def test_cross_adapter_cli_rejects_unit_only_fabricated_reports(self):
+        archive = self.archive("after_created")
+        cross_gate = runner.module("unit_cross_adapter_cli", HERE / "validate_cross_adapter.py")
+        with self.assertRaisesRegex(ValueError, "unit-only fabricated"):
+            cross_gate.validate(archive.path, archive.inputs_path, "anvil", "aether")
+
+    def test_complete_cross_adapter_fixture_validates_both_products_and_same_uuid(self):
+        archive = self.archive("after_created")
+        record = archive.record
+        target_hash = "4" * 64
+        record["binary_sha256"]["aether"] = target_hash
+        record["resume_source"] = copy.deepcopy(archive.inputs["repositories"]["aether"])
+        record["resume_source_after"] = copy.deepcopy(record["resume_source"])
+        record["driver_files"] = runner.driver_files("anvil", "aether")
+        cargo = [{"reason": "compiler-artifact", "package_id": "unit-aether",
+                  "target": {"name": "tauri-terminal-lab", "kind": ["bin"]},
+                  "profile": {"test": False}, "features": ["eva-handoff-recovery"],
+                  "executable": "/unit/aether"}, {"reason": "build-finished", "success": True}]
+        record["resume_build_receipt"] = {
+            **archive.put_jsonl("resume/desktop-build.jsonl", cargo), "package_id": "unit-aether",
+            "target": "tauri-terminal-lab", "features": ["eva-handoff-recovery"],
+            "executable_sha256": target_hash}
+        record["cross_adapter"] = {
+            "passed": True, "source_app": "anvil", "target_app": "aether",
+            "source_gui": copy.deepcopy(record["reopened_gui"]),
+            "source_close": {**record["reopened_gui"], "signal": "SIGKILL", "pidfd_exit_observed": True},
+            "target_gui": {"pid": 1006, "start_ticks": 60, "exe_sha256": target_hash, "xid": "106"},
+            "saved_task_id": "unit-task", "workspace_id": "unit-workspace",
+            "ui": {"workspace_id": "unit-workspace", "visible_title": record["save"]["task"]["title"]},
+            "provider_counts": dict(runner.ONE),
+            "checkpoint": archive.checkpoint("cross-adapter", True, recovered=True)}
+        trace = [json.loads(line) for line in (archive.root / "creation-driver.jsonl").read_text().splitlines()]
+        trace.insert(-2, {"stage": "cross_adapter_adopted", "monotonic_ns": 7750})
+        archive.put_jsonl("creation-driver.jsonl", trace)
+        png = (archive.root / "reopened.png").read_bytes()
+        record["screenshots"].append({"role": "cross-adapter", **archive.put("cross-adapter.png", png)})
+        archive.refresh()
+        self.assertTrue(archive.validate()["passed"])
+        record["cross_adapter"]["target_app"] = "anvil"
+        archive.refresh()
+        with self.assertRaises(ValueError):
+            archive.validate()
+
+    def test_cross_adapter_requires_the_exact_created_task_and_approval_binding(self):
+        archive = self.archive("after_created")
+        saved = archive.native["snapshot"]
+        current = copy.deepcopy(saved)
+        runner.validate_cross_adapter(saved, current, "forge", "aether", runner.ONE)
+        for field, value in (("id", "another-workspace"), ("namespace", "another-profile"),
+                             ("live", True), ("preparing", True), ("ownership_locked", True)):
+            changed = copy.deepcopy(current)
+            changed[field] = value
+            with self.subTest(field=field), self.assertRaises(RuntimeError):
+                runner.validate_cross_adapter(saved, changed, "forge", "aether", runner.ONE)
+        for field, value in (("id", "another-task"), ("status", "running"), ("eva_handoff", None)):
+            changed = copy.deepcopy(current)
+            changed["task"][field] = value
+            with self.subTest(task_field=field), self.assertRaises(RuntimeError):
+                runner.validate_cross_adapter(saved, changed, "forge", "aether", runner.ONE)
+        with self.assertRaisesRegex(RuntimeError, "different products"):
+            runner.validate_cross_adapter(saved, current, "forge", "forge", runner.ONE)
+        with self.assertRaisesRegex(RuntimeError, "another provider"):
+            runner.validate_cross_adapter(saved, current, "forge", "aether",
+                                          {"coordinator_requests": 2, "task_provider_starts": 0})
 
     def test_complete_before_persistence_fixture_passes_real_validator(self):
         archive = self.archive()

@@ -227,6 +227,9 @@ pub struct NativeSnapshot {
     pub id: ConversationId,
     pub namespace: String,
     pub incarnation: String,
+    /// Published by the live host for this run. Durable snapshots omit it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime_epoch: Option<uuid::Uuid>,
     pub sequence: u64,
     pub task: AgentTask,
     pub view: Option<CodexAppServerViewSnapshot>,
@@ -255,6 +258,49 @@ pub struct NativeSnapshot {
     pub review_baseline: Option<crate::agent_task::worktree::WorktreeReviewSnapshot>,
 }
 impl NativeSnapshot {
+    /// An existing native provider under this host's control, including its
+    /// idle review points. Historical tasks and terminal handoffs are excluded.
+    pub fn is_running_native(&self) -> bool {
+        self.live && self.ownership_locked && !self.interrupted && !self.handoff_pending
+    }
+
+    /// A durable authored task which has not consumed native execution authority.
+    /// Eva drafts saved by Rust hosts retain their original direct-Start flag,
+    /// while every adapter can admit them through the reviewed workspace queue.
+    /// This projection grants no launch, consent or queue admission on its own.
+    pub fn can_launch_authored_draft(&self) -> bool {
+        use crate::agent_task::{AgentProvider, TaskRuntimeKind};
+        let provenance = self
+            .task
+            .eva_handoff
+            .as_ref()
+            .map_or(self.saved_draft, |binding| binding.validate().is_ok());
+        provenance
+            && self.task.status == TaskStatus::Created
+            && self.task.runtime_kind == TaskRuntimeKind::Unassigned
+            && matches!(
+                self.task.provider,
+                AgentProvider::Codex | AgentProvider::Claude | AgentProvider::Kimi
+            )
+            && self
+                .task
+                .brief
+                .as_ref()
+                .is_some_and(|brief| brief.validate().is_ok())
+            && self.task.source.is_none()
+            && self.task.source_context.is_none()
+            && self.task.terminal_session_id.is_none()
+            && self.task.validation == Default::default()
+            && self.review_baseline.is_some()
+            && self.source_profile.is_absolute()
+            && !self.preparing
+            && !self.live
+            && !self.ownership_locked
+            && !self.interrupted
+            && !self.handoff_pending
+            && self.terminal.is_none()
+    }
+
     pub fn task_id(&self) -> TaskId {
         self.task.id
     }
@@ -306,6 +352,27 @@ impl NativeSnapshot {
                 RuntimeState::Idle
             },
         }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RunningNativeSession {
+    pub id: ConversationId,
+    pub incarnation: String,
+    pub runtime_epoch: uuid::Uuid,
+    pub title: String,
+    pub provider: String,
+    pub status: TaskStatus,
+}
+
+/// User-authored follow-up text is omitted from command diagnostics.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct NativeFollowUpText(pub String);
+
+impl std::fmt::Debug for NativeFollowUpText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("NativeFollowUpText(..)")
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]

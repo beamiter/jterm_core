@@ -123,6 +123,10 @@ SQLite database. A global revision prevents one view from overwriting another
 view's changes. There are at most 256 entries and 32 dependencies per task.
 The store requires exact catalog task identities, rejects self-dependencies,
 duplicate dependencies and cycles, and applies updates atomically.
+`WorkspaceQueueChange::UpsertBatch` records several existing tasks and their
+dependency edges in one revision. All task identities and the resulting graph
+are checked before any write. A repeated task in the same batch is rejected.
+The original `Upsert` command remains available for single-task edits.
 
 `QueueSnapshot::project(rows)` is read-only. Dependencies are satisfied only by
 explicit task acceptance, including an accepted task subsequently archived.
@@ -182,6 +186,47 @@ and a 75-second deadline. A wrong host, lost connection, malformed reply or
 timeout returns an explicit error and is never retried automatically. Remote
 observation does not enable SSH Agent execution, remote approvals, queue
 mutation, DLC execution or cross-host task migration.
+
+## Continue a running provider terminal on another device
+
+Detach the first window with **Ctrl+]** and connect to the machine that owns
+the Workspace host using your existing SSH account. From any terminal,
+including an Aether SSH shell, list the running provider terminals and select
+the epoch of the session you want to continue.
+
+```sh
+ssh -o StrictHostKeyChecking=yes workstation jterm-sessiond --jterm-live-sessions
+ssh -t -o StrictHostKeyChecking=yes workstation jterm-sessiond --jterm-reattach RUNTIME_EPOCH
+```
+
+The list contains the provider, title, workspace identity, state and runtime
+epoch. Reattachment restores the current screen from the original PTY. The
+host rejects stale epochs and concurrent writers, and requires the previous
+input queue to drain before admission. Closing the SSH connection or pressing
+**Ctrl+]** releases the view and keeps the provider on its original host.
+The same flags work locally with `jterm-sessiond` or a frontend that embeds
+the Workspace dispatcher. An explicit Workspace state directory needs to be
+the same on both terminals.
+
+## Continue a running native Agent over SSH
+
+Release control from the original native task view or exit its frontend.
+In an attached terminal, enter `detach` to release control. Connect to the
+owning machine using the same operating-system account as Workspace. Select
+`runtime_epoch` from the list of running native tasks.
+
+```sh
+ssh -o StrictHostKeyChecking=yes workstation jterm-sessiond --jterm-live-native
+ssh -t -o StrictHostKeyChecking=yes workstation jterm-sessiond --jterm-continue-native RUNTIME_EPOCH
+```
+
+Enter `show` for the latest task status and native output. When the provider
+is ready for a follow-up, enter `send TEXT`, review the redacted text, and
+enter `y` to send it to the attached task. The host checks both the current
+controller and the observed turn sequence. Stopped tasks, stale runtime epochs,
+and sessions with another live controller are refused. Native approvals are
+handled in a task window. `detach` releases control while the host continues
+to own the running Agent. These commands also work in a local terminal.
 
 ## Provider-reported usage
 

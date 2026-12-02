@@ -23,7 +23,7 @@ EVA_RECOVERY_GRAPH = "eva_handoff_recovery_resolved_features"
 CORE_URL = "https://github.com/beamiter/jterm_core"
 SHA = re.compile(r"[0-9a-f]{40}")
 CORE_PACKAGES = {"jterm_core", "jterm_engine", "jterm_runtime", "jterm_protocol",
-                 "jterm_gtk_view", "jterm_remote_client"}
+                 "jterm_gtk_view", "jterm_remote_client", "organism_contracts"}
 APP_LOCKS = {
     "aether": {
         "session/Cargo.lock": {"jterm_engine"},

@@ -36,7 +36,10 @@ import shlex
 import shutil
 import stat
 import time
-import tomllib
+try:
+    import tomllib
+except ModuleNotFoundError:
+    import tomli as tomllib
 from urllib.parse import unquote
 import uuid
 
@@ -140,7 +143,7 @@ def _install_shell_integration(session, app, root):
     require(binary.is_file() and binary.is_relative_to(root / "bin")
             and digest(binary) == session.binary_hashes[app],
             "shell integration exporter differs from the isolated frozen app")
-    directory = root / "gtk-creation-shell"
+    directory = root / ("gtk-creation-shell-" + app)
     directory.mkdir(mode=0o700)
     argv = [str(binary), "--shell-integration", "bash"]
     exported = session.command(*argv, check=False, timeout=10)
@@ -262,12 +265,53 @@ def unique_node(nodes, pid):
     return nodes[0] if nodes else None
 
 
+def client_geometry(text):
+    """Read absolute client geometry, never the parent's relative position."""
+    fields = {}
+    for key, label in (("x", "Absolute upper-left X"), ("y", "Absolute upper-left Y"),
+                       ("width", "Width"), ("height", "Height")):
+        values = re.findall(r"^\s*" + re.escape(label) + r":\s*(-?\d+)\s*$", text, re.MULTILINE)
+        require(len(values) == 1, "missing or ambiguous X11 client geometry")
+        fields[key] = int(values[0])
+    require(fields["width"] > 0 and fields["height"] > 0, "X11 client has no visible area")
+    return fields
+
+
+def capture_owned_client(session, instance, prefix):
+    """Capture actual compositor pixels cropped to the PID-verified client."""
+    from PIL import Image
+    window = str(session.windows[instance])
+    pid = session.window_pids[instance]
+    before = session.command("xdotool", "getwindowpid", window).stdout.strip()
+    require(before == str(pid), "X11 capture window belongs to another process")
+    geometry_text = session.command("xwininfo", "-id", window).stdout
+    geometry = client_geometry(geometry_text)
+    root_image = prefix.with_name(prefix.name + "-root.png")
+    crop_image = prefix.with_name(prefix.name + "-client.png")
+    geometry_path = prefix.with_name(prefix.name + "-geometry.txt")
+    geometry_path.write_text(geometry_text)
+    session.command("import", "-window", "root", str(root_image), timeout=10)
+    after = session.command("xdotool", "getwindowpid", window).stdout.strip()
+    require(after == before, "X11 capture owner changed")
+    with Image.open(root_image) as pixels:
+        x, y, width, height = (geometry[key] for key in ("x", "y", "width", "height"))
+        require(x >= 0 and y >= 0 and x + width <= pixels.width and y + height <= pixels.height,
+                "owned client is outside the private root capture")
+        pixels.crop((x, y, x + width, y + height)).save(crop_image)
+    def ref(path):
+        return {"path": path.name, "sha256": digest(path)}
+    return crop_image, {"window": window, "pid_before": before, "pid_after": after,
+                        "geometry": geometry, "xwininfo": ref(geometry_path),
+                        "root": ref(root_image), "client": ref(crop_image)}
+
+
 def click_point(node):
     require(node.get("sensitive") is True, "native control is not enabled")
+    require(node.get("coordinate_space") == "window", "native control allocation must be window-relative")
     bounds = node.get("bounds", {})
     x, y, width, height = (bounds.get(key) for key in ("x", "y", "width", "height"))
     require(all(type(value) is int for value in (x, y, width, height))
-            and min(x, y) >= 0 and min(width, height) > 0, "native control has no visible screen allocation")
+            and min(x, y) >= 0 and min(width, height) > 0, "native control has no visible window allocation")
     return x + width // 2, y + height // 2
 
 
@@ -352,13 +396,47 @@ class GtkCreationUI:
         query = {"name": name, "kind": kind, "role": role, "focused": focused}
         return wait_for(f"owned GTK control {name or role}", lambda: self._probe(query))
 
+    def _control_window(self, node):
+        title = node.get("window_title")
+        require(isinstance(title, str) and title, "native control lacks its containing window title")
+        found = self.session.command("xdotool", "search", "--onlyvisible", "--pid", str(self.pid), check=False)
+        require(found.returncode == 0, "owned GTK application has no visible X11 window")
+        matches = []
+        for window in found.stdout.split():
+            require(window.isdecimal(), "invalid native X11 window identity")
+            pid = self.session.command("xdotool", "getwindowpid", window, check=False)
+            name = self.session.command("xdotool", "getwindowname", window, check=False)
+            if pid.returncode == 0 and pid.stdout.strip() == str(self.pid) and name.returncode == 0 and name.stdout.strip() == title:
+                matches.append(window)
+        require(len(matches) == 1, "native control window is missing, foreign or ambiguous")
+        return matches[0]
+
+    def _focus_node(self, node, window):
+        self.session.command("xdotool", "windowactivate", "--sync", window)
+        query = {"name": node["name"], "role": node["role"], "focused": True}
+        for _ in range(128):
+            if self._probe(query) is not None:
+                return
+            self._keys("Tab")
+        raise RuntimeError("native Tab traversal did not focus the exact owned GTK editor")
+
     def _click(self, node, *, label):
         self._assert_live()
-        x, y = click_point(node)
-        # Coordinates come from this PID's fresh AT-SPI allocation on the owned
-        # Xvfb. No synchronous AT-SPI activation can wait on the Save handler.
-        self.session.command("xdotool", "mousemove", str(x), str(y), "click", "1")
-        return self._record(label, control=node["name"], role=node["role"], screen_x=x, screen_y=y)
+        require(node.get("sensitive") is True, "native control is not enabled")
+        window = self._control_window(node)
+        button = node["role"] in {"push button", "toggle button"}
+        if button:
+            query = {"name": node["name"], "role": node["role"],
+                     "window_title": node["window_title"], "request_activate": True}
+            worker = self.session.launch("gtk-action-" + str(len(self.actions)),
+                [SYSTEM_PYTHON, str(Path(__file__).resolve()), "--probe", str(self.pid), json.dumps(query)])
+            # AT-SPI performs the button's ordinary activation. Its worker may
+            # wait on Save, so the runner observes the real relay independently.
+            return self._record(label, control=node["name"], role=node["role"], window=window,
+                                activation="atspi-action", worker_pid=worker.pid)
+        self._focus_node(node, window)
+        return self._record(label, control=node["name"], role=node["role"], window=window,
+                            activation="native-tab-focus")
 
     def _keys(self, *keys):
         self.session.command("xdotool", "key", "--clearmodifiers", *keys)
@@ -544,7 +622,7 @@ def _worker(args):
         if not context.iteration(False):
             break
     desktop = Atspi.get_desktop(0)
-    found, applications = [], 0
+    found, matching_nodes, applications = [], [], 0
     buttons = {Atspi.Role.PUSH_BUTTON, Atspi.Role.TOGGLE_BUTTON}
     for index in range(desktop.get_child_count()):
         app = desktop.get_child_at_index(index)
@@ -577,18 +655,44 @@ def _worker(args):
                     continue
                 if query.get("kind") == "editable" and not states.contains(Atspi.StateType.EDITABLE):
                     continue
-                bounds = Atspi.Component.get_extents(node.get_component_iface(), Atspi.CoordType.SCREEN)
+                bounds = Atspi.Component.get_extents(node.get_component_iface(), Atspi.CoordType.WINDOW)
+                window = node
+                for _ in range(64):
+                    parent = window.get_parent()
+                    if parent is None or parent.get_role() == Atspi.Role.APPLICATION:
+                        break
+                    window = parent
+                else:
+                    raise RuntimeError("GTK control parent chain exceeds the fixture limit")
+                if query.get("window_title") is not None and window.get_name() != query["window_title"]:
+                    continue
                 text = None
                 if query.get("kind") == "editable":
                     iface = node.get_text_iface()
                     text = Atspi.Text.get_text(iface, 0, Atspi.Text.get_character_count(iface))
+                matching_nodes.append(node)
                 found.append({"pid": pid, "name": name, "role": role, "showing": True,
                               "sensitive": states.contains(Atspi.StateType.SENSITIVE),
                               "focused": states.contains(Atspi.StateType.FOCUSED), "text": text,
+                              "coordinate_space": "window", "window_title": window.get_name(),
                               "bounds": {key: getattr(bounds, key) for key in ("x", "y", "width", "height")}})
             except GLib.Error:
                 continue  # A destroyed node cannot become an input target.
-    print(json.dumps({"pid": pid, "application_found": applications == 1, "nodes": found}, ensure_ascii=False))
+    activated = False
+    if query.get("request_activate"):
+        require(applications == 1 and len(matching_nodes) == 1 and found[0]["sensitive"],
+                "native activation requires one owned enabled control")
+        target = matching_nodes[0]
+        require(target.get_role() in buttons, "native activation requires a real GTK button")
+        action = target.get_action_iface()
+        require(action is not None and Atspi.Action.get_n_actions(action) == 1,
+                "native button has no unique accessibility action")
+        action_name = Atspi.Action.get_action_name(action, 0)
+        require(action_name in {"click", "activate", "toggle", "press"}, "unexpected native GTK action")
+        activated = bool(Atspi.Action.do_action(action, 0))
+        require(activated, "native GTK button activation was refused")
+    print(json.dumps({"pid": pid, "application_found": applications == 1, "nodes": found,
+                      "activated": activated}, ensure_ascii=False))
 
 
 def main():

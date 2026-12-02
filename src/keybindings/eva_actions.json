@@ -1,0 +1,26 @@
+[
+  {
+    "variant": "Ask",
+    "id": "eva:ask",
+    "title": "Ask Eva",
+    "description": "Open the Eva work card"
+  },
+  {
+    "variant": "ExplainSelection",
+    "id": "eva:explain_selection",
+    "title": "Explain selection with Eva",
+    "description": "Review the current terminal selection for one Eva message"
+  },
+  {
+    "variant": "NeedsYou",
+    "id": "eva:needs_you",
+    "title": "Show what Eva needs from you",
+    "description": "Review tasks waiting for your input in Eva"
+  },
+  {
+    "variant": "PauseCloud",
+    "id": "eva:pause_cloud",
+    "title": "Pause Eva cloud",
+    "description": "Switch Eva to local companion mode"
+  }
+]

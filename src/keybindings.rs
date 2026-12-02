@@ -954,3 +954,6 @@ mod tests {
         }
     }
 }
+
+// Generated from the shared Eva palette action contract.
+include!("keybindings/eva_actions_generated.rs");

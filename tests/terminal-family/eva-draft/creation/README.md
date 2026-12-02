@@ -257,3 +257,52 @@ python3 -m unittest discover -s tests/terminal-family/eva-draft/creation -p test
 ## Proving a new coordinator recovered the ledger
 
 For `both` mode at either persisted cut, a connectable socket is insufficient: the listener can exist before the replacement coordinator loads `operations.json`. After confirming the old process has exited from SIGKILL, and before launching its replacement, the driver archives the exact ledger bytes as `operations/coordinator-killed.json`. Both subsequent checkpoints must retain the same task and complete binding, remain `Running` with no success receipt, and have a report count strictly greater than this post-exit baseline. The independent validator checks the original ledger digest and the exit/capture/launch timestamp order. A stale `Running` row cannot establish recovery. This additional condition does not apply to the unpersisted cut or the `gui` diagnostic mode.
+
+## Cross-terminal adoption
+
+A saved-cut run can additionally open its exact task in another product with
+`--resume-app aether --resume-binary PATH --resume-repo PATH
+--resume-build-receipt PATH`. Supply `--aether-source`, `--bridge` and the frozen
+jsh inputs when Aether is either product. Source and target binaries must have
+real recovery-enabled Cargo receipts and match the frozen input source set.
+The lane selects each product’s existing creation adapter. Ember and Frost require
+the frozen real jsh auxiliary, as Aether does. Select saved cuts
+explicitly with `--case after_created` or `--case after_success_reply`.
+
+After the original approval, Save, crash and same-product recovery, the runner
+kills the source GUI and opens the target product on the same Workspace service.
+The existing target UI selects the saved task. The gate checks the original
+Workspace ID, namespace, full authored task UUID/content and Eva approval binding,
+an unchanged Created state, no execution ownership and the original provider
+counters. A separate screenshot and read-only backend checkpoint retain the
+cross-product evidence. The validator rejects a different task, a recreated UUID,
+a changed origin or a provider invocation. This extension leaves Start unpressed.
+
+The optional lane adds a `cross_adapter` record to each creation report. A saved
+cut run remains a subset of the original three-cut acceptance matrix. Tool unit
+fixtures exercise rejection rules and do not constitute a native UI result.
+
+Validate a single saved-cut lane independently of the full fifteen-case matrix.
+
+```sh
+python3 tests/terminal-family/eva-draft/creation/validate_cross_adapter.py \
+  --report /path/to/forge/after_created/forge-creation-case.json \
+  --inputs /path/to/frozen-inputs.json --source forge --target aether \
+  --output /path/to/cross-adapter-result.json
+```
+
+This command requires coordinator restart, both exact production build receipts,
+and the target adoption record. It rejects unit-only fixtures and historical
+single-product reports that lack a cross-adapter step.
+
+GTK saved-task OCR captures the private root and retains a pixel-exact client
+crop with its actual X11 PID, window ID and absolute geometry. Matched input
+coordinates are translated to that verified client and rejected outside it.
+This retains the actual composited pixels when a small client crop changes OCR
+segmentation. Each capture and translation is archived under
+`saved-task-captures/`.
+
+GTK Start readiness is read from the exact owned accessible button. Ember and
+Frost use their existing rendered-control driver, retaining the actual window
+PNG, OCR TSV and selected provider’s exact Start label under
+`saved-task-controls/`. These readiness probes leave Start uninvoked.

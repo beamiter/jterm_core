@@ -31,6 +31,11 @@ v2 is selected only for a peer that has already advertised v2 support.
 
 ## Shared surfaces
 
+- [Unified Terminal Organism 2.0](docs/architecture/organism-blueprint.md) tracks
+  the nine-repository architecture, dependency baseline, and acceptance plan.
+  `jterm-sessiond --shell-events SESSION_ID` exports the existing private jsh
+  journal as versioned, session-scoped execution facts for local consumers.
+
 - A shared [Agent Workspace](docs/agent-workspace.md) for all four native
   frontends: persistent session navigation, source-qualified identities,
   single-writer SQLite API chats and organization, revision-bound drafts and

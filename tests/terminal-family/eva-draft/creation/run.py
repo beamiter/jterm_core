@@ -35,6 +35,8 @@ family = module("creation_family_support", HERE.parent / "run.py")
 relay_api = module("creation_relay_support", HERE / "relay.py")
 require, digest, wait_for = native.require, native.digest, native.wait_for
 CASES = ("before_forward", "after_success_reply", "after_created")
+ADAPTERS = {"anvil": "gtk_ui", "forge": "gtk_ui", "aether": "aether_ui",
+            "ember": "rust_ui", "frost": "rust_ui"}
 ZERO = {"coordinator_requests": 0, "task_provider_starts": 0}
 ONE = {"coordinator_requests": 1, "task_provider_starts": 0}
 QUESTION = "Prepare an isolated task draft for the failed command. Do not start the task."
@@ -56,9 +58,11 @@ def binding_for(handoff):
             "project_id": context["project_id"], "origin_revision": context["revision"]}
 
 
-def driver_files(app):
-    adapter = "gtk_ui.py" if app in {"anvil", "forge"} else "aether_ui.py" if app == "aether" else "rust_ui.py"
+def driver_files(app, resume_app=None):
+    adapter = ADAPTERS[app] + ".py"
     names = {"run.py", "relay.py", "validate_creation.py", adapter, "gtk_ui.py", "../native.py", "../run.py"}
+    if resume_app:
+        names.add(ADAPTERS[resume_app] + ".py")
     return {name: digest(HERE / name) for name in sorted(names)}
 
 
@@ -255,7 +259,100 @@ def source_record(args):
               "auxiliary_sources": {name: family.identity(getattr(args, option + "_source"), name)
                                     for name, option in (("jsh", "shell"), ("jwm", "wm"))
                                     if getattr(args, option + "_source") is not None}}
+    if getattr(args, "resume_app", None):
+        result["resume_source"] = family.identity(args.resume_repo, args.resume_app)
     return result
+
+
+def validate_cross_adapter(saved, current, source_app, target_app, counts):
+    require(source_app != target_app, "cross-adapter acceptance requires two different products")
+    require(current["id"] == saved["id"], "cross-adapter workspace identity changed")
+    require(current["namespace"] == saved["namespace"], "cross-adapter task namespace changed")
+    require(current["task"] == saved["task"], "cross-adapter task UUID, content or Eva approval binding changed")
+    require(current["task"]["status"] == "created", "cross-adapter adoption started the task")
+    require(not any(current[key] for key in ("live", "preparing", "ownership_locked")),
+            "cross-adapter adoption acquired execution ownership")
+    require(counts == ONE, "cross-adapter adoption invoked another provider")
+
+
+def open_saved_task(session, instance, app, saved, task_ui, ocr):
+    """Select by existing UI, then read the exact GTK Start control without invoking it."""
+    old_title, old_start, old_hosts = task_ui.TITLE, task_ui.START, session.args.host
+    old_screenshot, old_match_words = task_ui.screenshot, task_ui.match_words
+    matched_points = []
+    captures = []
+    capture_dir = session.root / ("saved-task-captures-" + instance)
+    task_ui.TITLE, task_ui.START = saved["task"]["title"], "Start " + saved["task"]["provider"].title()
+    session.args.host = sorted(old_hosts, key=lambda host: host[0] != app)
+    find_control = None
+    rendered_start = None
+    if app in {"anvil", "forge"}:
+        gtk = module("saved_task_gtk_probe", HERE / "gtk_ui.py")
+        expected_pid = session.window_pids[instance]
+        def start_presence(pid, label):
+            require(pid == expected_pid and label == task_ui.START, "GTK Start probe changed its task or GUI owner")
+            result = session.command(gtk.SYSTEM_PYTHON, str(HERE / "gtk_ui.py"), "--probe", str(pid),
+                                     json.dumps({"name": label, "kind": "button"}), timeout=7)
+            response = json.loads(result.stdout)
+            require(response.get("pid") == pid, "GTK Start probe returned a different process")
+            node = gtk.unique_node(response["nodes"], pid)
+            return node if node and node.get("sensitive") is True else None
+        find_control = start_presence
+        capture_dir.mkdir(mode=0o700)
+        def capture_client(current_session, label, window):
+            require(current_session is session and str(window) == str(session.windows[instance]),
+                    "OCR capture changed its owned client")
+            image, receipt = gtk.capture_owned_client(session, instance, capture_dir / f"frame-{len(captures):03d}")
+            captures.append(receipt)
+            return capture_dir / receipt["root"]["path"]
+        def owned_match_words(rows, label, prefer_right=True, *, x_bounds=None):
+            point = old_match_words(rows, label, prefer_right, x_bounds=x_bounds)
+            if point is None:
+                return None
+            require(captures, "OCR input lacks an owned root capture")
+            geometry = captures[-1]["geometry"]
+            # Existing GTK task OCR uses scale 2. Its ordinary click callback
+            # expects client-relative points, while the pixels came from root.
+            scale = 2
+            x, y = point[0] - geometry["x"] * scale, point[1] - geometry["y"] * scale
+            require(0 <= x < geometry["width"] * scale and 0 <= y < geometry["height"] * scale,
+                    "OCR matched outside the verified GTK client")
+            matched_points.append({"label": label, "root_point": point, "client_point": [x, y],
+                                   "scale": scale, "frame": len(captures) - 1})
+            return x, y
+        task_ui.screenshot, task_ui.match_words = capture_client, owned_match_words
+    elif app in {"ember", "frost"}:
+        rust = module("saved_task_rust_probe", HERE / "rust_ui.py")
+        rendered_start = rust.RustCreationUI(session, app, instance=instance, ocr=ocr)
+        directory = session.root / ("saved-task-controls-" + instance)
+        rendered_start.directory.rename(directory)
+        rendered_start.directory = directory
+        expected_pid = session.window_pids[instance]
+        def start_presence(pid, label):
+            require(pid == expected_pid and label == task_ui.START, "rendered Start probe changed its task or GUI owner")
+            try:
+                box = rendered_start._locate(label, timeout=4)
+            except TimeoutError:
+                return None
+            rendered_start._record("saved_start_visible", label=label, bounds=list(box),
+                                   **rendered_start._archive_scan("saved-start"))
+            return {"pid": pid, "label": label, "bounds": list(box)}
+        find_control = start_presence
+    try:
+        task_ui.open_tasks(session, instance, find_control, ocr)
+    finally:
+        task_ui.TITLE, task_ui.START, session.args.host = old_title, old_start, old_hosts
+        task_ui.screenshot, task_ui.match_words = old_screenshot, old_match_words
+        if captures:
+            write_json(capture_dir / "index.json", {"schema": "owned-client-root-crop/v1",
+                "ocr_coordinate_space": "private-root", "frames": captures, "matches": matched_points})
+    return {"workspace_id": saved["id"], "visible_title": saved["task"]["title"],
+            "start_action_visible": True, "start_action_invoked": False,
+            **({"capture_evidence": {"path": "saved-task-captures/" + instance + "/index.json",
+                                     "sha256": digest(capture_dir / "index.json")}} if captures else {}),
+            **({"start_evidence": {"path": "saved-task-controls/" + instance + "/ui-actions.json",
+                                   "sha256": digest(rendered_start.directory / "ui-actions.json")}}
+               if rendered_start is not None else {})}
 
 
 def run_case(args, cut):
@@ -265,7 +362,7 @@ def run_case(args, cut):
     report = {"schema": family.SCHEMA, "kind": "native_creation", "app": args.app, "case": cut,
               "variant": "recovery", "restart_mode": args.restart_mode, "passed": False,
               "acceptance_layer": "actual_native_creation", "driver_sha256": digest(__file__),
-              "driver_files": driver_files(args.app), "inputs_sha256": digest(args.inputs),
+              "driver_files": driver_files(args.app, getattr(args, "resume_app", None)), "inputs_sha256": digest(args.inputs),
               "scope": {"actual_frontend_save": True, "sqlite_mid_transaction_crash": False,
                         "replay": "same GUI after Created" if cut == "after_created" else "not exercised",
                         "real_provider_requests": False}, "checkpoints": {}, "screenshots": []}
@@ -292,6 +389,13 @@ def run_case(args, cut):
         report.update(source_record(args))
         family.validate_sources({args.app: report["source"], **report["sources"]},
                                 (args.app, "jcompanion", "jterm_core"), inputs)
+        if getattr(args, "resume_app", None):
+            family.validate_sources({args.resume_app: report["resume_source"]}, (args.resume_app,), inputs)
+            resume_output = output / "resume"
+            resume_output.mkdir(mode=0o700)
+            report["resume_build_receipt"] = native.build_receipt(
+                args.resume_build_receipt, args.resume_binary, args.resume_app, resume_output)
+            report["resume_build_receipt"]["path"] = "resume/" + report["resume_build_receipt"]["path"]
         require(report["auxiliary_sources"] == inputs.get("auxiliary", {}), "auxiliary sources differ from frozen inputs")
         event("inputs", source=report["source"], sources=report["sources"], auxiliary_sources=report["auxiliary_sources"], argv=sys.argv)
         report["build_receipt"] = native.build_receipt(args.build_receipt, args.binary, args.app, output)
@@ -305,7 +409,8 @@ def run_case(args, cut):
         os.environ["EVA_NATIVE_ARCHIVE_DIR"] = temporary.name
         try:
             session = native.private_session_type(NativeSession, edit_setting)(SimpleNamespace(
-                host=[(args.app, args.binary)], daemon=args.daemon, wm=args.wm, shell=args.shell,
+                host=[(args.app, args.binary)] + ([(args.resume_app, args.resume_binary)]
+                     if getattr(args, "resume_app", None) else []), daemon=args.daemon, wm=args.wm, shell=args.shell,
                 renderer="cairo", compositor="glx" if args.wm else "xrender", screen="1600x1050", frame_sync=bool(args.wm),
                 task_canvas=False, performance_run=True,
                 aether_fixtures=(args.aether_source / "scripts/test-two-local-webkit.py" if args.aether_source else None)))
@@ -317,8 +422,12 @@ def run_case(args, cut):
         profile, coordinator = configure_creation_provider(session, task_ui.arrange_provider)
         if args.app == "frost":
             session.env.update(LIBGL_ALWAYS_SOFTWARE="1", WGPU_BACKEND="vulkan")
-        adapter_name = "gtk_ui" if args.app in {"anvil", "forge"} else "aether_ui" if args.app == "aether" else "rust_ui"
+        adapter_name = ADAPTERS[args.app]
         adapter = module("creation_adapter_" + args.app, HERE / (adapter_name + ".py"))
+        if getattr(args, "resume_app", None):
+            target_adapter_name = ADAPTERS[args.resume_app]
+            target_adapter = module("resume_adapter", HERE / (target_adapter_name + ".py"))
+            report["resume_ui_configuration"] = target_adapter.configure_session(session, args.resume_app)
         report["ui_configuration"] = adapter.configure_session(session, args.app)
         session.env["JTERM_WORKSPACE_NATIVE_TIMING"] = "1"
         server_binary = session.root / "bin/jterm-sessiond"
@@ -331,6 +440,9 @@ def run_case(args, cut):
             helper.chmod(0o700)
             session.binary_hashes["aether-terminal-host"] = digest(helper)
         report["binary_sha256"] = dict(session.binary_hashes)
+        if getattr(args, "resume_app", None):
+            require(report["resume_build_receipt"]["executable_sha256"] == session.binary_hashes[args.resume_app],
+                    "resume GUI changed between build admission and its private copy")
         for name, binary in ((args.app, args.binary), ("jcompaniond", args.daemon),
                              ("jterm-sessiond", args.workspace), ("jsh", args.shell), ("jwm", args.wm)):
             if binary is not None:
@@ -338,8 +450,10 @@ def run_case(args, cut):
         session.start_display()
         if args.wm is not None:
             report["wm_environment"] = native.wm_environment_receipt(session, output)
-        if hasattr(adapter, "start_accessibility"):
-            report["accessibility"] = adapter.start_accessibility(session)
+        accessibility_adapter = adapter if hasattr(adapter, "start_accessibility") else (
+            target_adapter if getattr(args, "resume_app", None) and hasattr(target_adapter, "start_accessibility") else None)
+        if accessibility_adapter is not None:
+            report["accessibility"] = accessibility_adapter.start_accessibility(session)
         workspace = session.root / "workspace-state"
         workspace_process = session.launch("workspace", [str(server_binary), "--jterm-session-host"])
         workspace_socket, eva_socket = workspace / "run/host.sock", session.root / "eva.sock"
@@ -498,14 +612,7 @@ def run_case(args, cut):
             if args.app == "aether":
                 report["reopened_ui"] = native.open_aether_draft(session, saved)
             else:
-                old_title, old_start = task_ui.TITLE, task_ui.START
-                task_ui.TITLE, task_ui.START = saved["task"]["title"], "Start " + saved["task"]["provider"].title()
-                try:
-                    task_ui.open_tasks(session, "reopened", None, args.ocr)
-                finally:
-                    task_ui.TITLE, task_ui.START = old_title, old_start
-                report["reopened_ui"] = {"workspace_id": saved["id"], "visible_title": saved["task"]["title"],
-                                          "start_action_visible": True, "start_action_invoked": False}
+                report["reopened_ui"] = open_saved_task(session, "reopened", args.app, saved, task_ui, args.ocr)
         event("reopened", gui=report["reopened_gui"])
         wait_for("operation after real GUI reopen", lambda: recovered_operation(
             coordinator, binding, expected_id, after_reports=after_reports), timeout=15)
@@ -518,6 +625,47 @@ def run_case(args, cut):
         report["provider_counts"]["after_reopen"] = native.provider_counts(profile, coordinator)
         require(report["provider_counts"]["after_reopen"] == ONE, "crash/restart invoked another provider")
         event("recovered", counts=ONE, catalog_count=len(reopened["catalog"]["entries"]))
+        if getattr(args, "resume_app", None):
+            require(persisted, "cross-adapter adoption needs a saved task")
+            cross = {"source_app": args.app, "target_app": args.resume_app,
+                     "source_gui": report["reopened_gui"], "saved_task_id": saved["task"]["id"],
+                     "workspace_id": saved["id"]}
+            report["cross_adapter"] = cross
+            cross["source_close"] = native.kill_gui(session, "reopened", report["reopened_gui"])
+            if args.resume_app == "aether":
+                session.env["GTK_A11Y"] = "none"
+            elif args.resume_app in {"anvil", "forge"}:
+                startup_receipt = Path(report["resume_ui_configuration"]["shell_integration"]["receipt_path"])
+                require(startup_receipt.resolve().is_relative_to(session.root), "target shell startup escaped private session")
+                startup = startup_receipt.parent / "bashrc"
+                shutil.copyfile(startup, Path(session.env["HOME"]) / ".bashrc")
+                session.env["GTK_A11Y"] = "atspi"
+            else:
+                session.env["GTK_A11Y"] = "none"
+                if args.resume_app == "frost":
+                    session.env.update(LIBGL_ALWAYS_SOFTWARE="1", WGPU_BACKEND="vulkan")
+            def place_adopted_window(index, instance, window):
+                session.command("xdotool", "windowsize", window, "1400", "1000")
+                session.command("xdotool", "windowmove", window, "0", "0")
+                session.focus(instance)
+            session.launch_host(1, instance="migrated", place_window=place_adopted_window)
+            cross["target_gui"] = native.process_identity(session, "migrated", args.resume_app)
+            require(cross["target_gui"]["exe_sha256"] != cross["source_gui"]["exe_sha256"],
+                    "cross-adapter adoption launched the same executable")
+            if args.resume_app == "aether":
+                cross["ui"] = native.open_aether_draft(session, saved)
+            else:
+                cross["ui"] = open_saved_task(session, "migrated", args.resume_app, saved, task_ui, args.ocr)
+            adopted = checkpoint(observer, coordinator, output, "cross-adapter", binding,
+                                 save, args.app, True, saved)
+            cross["checkpoint"] = adopted
+            cross["provider_counts"] = native.provider_counts(profile, coordinator)
+            validate_cross_adapter(saved, adopted["native"]["snapshot"], args.app, args.resume_app, cross["provider_counts"])
+            validate_operation(adopted["operation"], binding, saved["task"]["id"], "running")
+            picture(session, "cross-adapter", "migrated")
+            event("cross_adapter_adopted", source=args.app, target=args.resume_app,
+                  workspace_id=saved["id"], task_id=saved["task"]["id"])
+            cross["passed"] = True
         report["passed"] = True
     except Exception as error:
         report["error"] = f"{type(error).__name__}: {error}"
@@ -569,6 +717,22 @@ def run_case(args, cut):
                     for name, file in (("requests", "requests.jsonl"), ("task_starts", "task-starts.jsonl"),
                                        ("config", "config.json"), ("responses", "responses.json"))
                     if (output / "provider" / file).is_file()}
+            for directory in session.root.glob("saved-task-captures-*"):
+                if directory.is_dir():
+                    instance = directory.name.removeprefix("saved-task-captures-")
+                    copy_tree(directory, output / "saved-task-captures" / instance)
+            for directory in session.root.glob("saved-task-controls-*"):
+                if directory.is_dir():
+                    instance = directory.name.removeprefix("saved-task-controls-")
+                    copy_tree(directory, output / "saved-task-controls" / instance)
+            report["private_bus"] = {"address": session.env.get("DBUS_SESSION_BUS_ADDRESS")}
+            for name in ("bus.conf", "dbus-listener-override.json"):
+                source = session.root / name
+                if source.is_file():
+                    destination = output / "runtime" / name
+                    destination.parent.mkdir(mode=0o700, exist_ok=True)
+                    shutil.copyfile(source, destination)
+                    report["private_bus"][name] = reference(destination, output)
             for log in session.root.glob("*.log"):
                 target = output / "logs" / log.name
                 target.parent.mkdir(mode=0o700, exist_ok=True)
@@ -594,6 +758,9 @@ def run_case(args, cut):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app", choices=native.APPS, required=True)
+    parser.add_argument("--resume-app", choices=native.APPS)
+    for field in ("resume-binary", "resume-repo", "resume-build-receipt"):
+        parser.add_argument("--" + field, type=Path)
     for field in ("binary", "workspace", "daemon", "coordinator-source", "repo", "output", "build-receipt", "inputs"):
         parser.add_argument("--" + field, type=Path, required=True)
     for field in ("aether-source", "workspace-source", "bridge", "shell", "shell-source", "shell-build-receipt",
@@ -611,14 +778,21 @@ def main():
         parser.error("--output must be a new directory")
     if args.workspace_source is None:
         args.workspace_source = (args.coordinator_source.parent / "jterm_core").resolve(strict=True)
-    if args.app == "aether" and args.aether_source is None:
+    if args.resume_app:
+        if args.resume_app == args.app or not all((args.resume_binary, args.resume_repo, args.resume_build_receipt)):
+            parser.error("cross-adapter resume needs a different product and its binary, repository and build receipt")
+        if not args.case or "before_forward" in args.case:
+            parser.error("cross-adapter resume requires explicit saved cuts (--case after_created or after_success_reply)")
+    elif any((args.resume_binary, args.resume_repo, args.resume_build_receipt)):
+        parser.error("resume build inputs require --resume-app")
+    if "aether" in (args.app, args.resume_app) and args.aether_source is None:
         parser.error("Aether requires --aether-source")
-    if args.app == "aether" and args.bridge is None:
+    if "aether" in (args.app, args.resume_app) and args.bridge is None:
         args.bridge = (args.aether_source / "bridge/target/debug/aether-terminal-host").resolve(strict=True)
-    if args.app != "aether" and args.ocr is None:
+    if any(app and app != "aether" for app in (args.app, args.resume_app)) and args.ocr is None:
         parser.error("reopening a real Rust task row requires --ocr")
     inputs = family.load_inputs(args.inputs)
-    if "jsh" in inputs.get("auxiliary", {}) or args.app in {"ember", "frost", "aether"}:
+    if "jsh" in inputs.get("auxiliary", {}) or args.app in {"ember", "frost", "aether"} or args.resume_app in {"ember", "frost", "aether"}:
         if not all((args.shell, args.shell_source, args.shell_build_receipt)):
             parser.error("this input set requires --shell, --shell-source and --shell-build-receipt")
     for name, option in (("jsh", "shell"), ("jwm", "wm")):

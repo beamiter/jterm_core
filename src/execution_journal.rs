@@ -13,7 +13,9 @@
 
 use crossbeam_channel::{bounded, Receiver, Sender, TryRecvError, TrySendError};
 use once_cell::sync::OnceCell;
+use organism_contracts::EventEnvelope;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File, OpenOptions};
@@ -511,6 +513,68 @@ pub fn request_history(session_id: String) -> Result<HistoryLoad, HistoryRequest
             TrySendError::Disconnected(_) => HistoryRequestError::Closed,
         })?;
     Ok(HistoryLoad { receiver })
+}
+
+/// Export the retained shell lifecycle snapshot for one jsh session.
+/// This is a blocking local query for a worker or command-line consumer.
+/// The journal owns the execution identity and decides whether a Finish is
+/// authoritative. A later conflict can remove a previously visible Finish,
+/// so consumers reconcile each snapshot with their old view. The result
+/// contains status metadata only. An unbound command has no task association.
+pub fn shell_events(session_id: &str) -> io::Result<Vec<EventEnvelope>> {
+    if !output_capture_enabled() {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "jsh execution journal is disabled",
+        ));
+    }
+    let history = read_session_history(session_id)?;
+    let mut events = Vec::with_capacity(history.len() * 2);
+    for record in history {
+        // Both journal identifiers exclude ':'. Include the full Start
+        // generation so a reused shell ID cannot refer to an earlier run.
+        let operation_id = format!(
+            "jsh:{session_id}:{}:{}:{}",
+            record.id, record.seq, record.started_at_ms
+        );
+        let started_id = format!("{operation_id}:start");
+        let event = |id, kind: &str, timestamp, payload, cause| {
+            let mut event = EventEnvelope::new(
+                id,
+                kind.to_owned(),
+                timestamp,
+                "jsh".to_owned(),
+                operation_id.clone(),
+                payload,
+            );
+            event.operation_id = Some(operation_id.clone());
+            event.session_id = Some(session_id.to_owned());
+            event.causation_id = cause;
+            event
+                .validate()
+                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+            Ok::<_, io::Error>(event)
+        };
+        events.push(event(
+            started_id.clone(),
+            "OperationStarted",
+            record.started_at_ms,
+            json!({"sequence": record.seq}),
+            None,
+        )?);
+        if let (Some(exit_code), Some(duration_ms), Some(ended_at_ms)) =
+            (record.exit_code, record.duration_ms, record.ended_at_ms)
+        {
+            events.push(event(
+                format!("{operation_id}:finish"),
+                "CommandCompleted",
+                ended_at_ms,
+                json!({"exit_code": exit_code, "duration_ms": duration_ms}),
+                Some(started_id),
+            )?);
+        }
+    }
+    Ok(events)
 }
 
 /// Queue one completed output without blocking the terminal/UI thread.

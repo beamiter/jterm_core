@@ -209,7 +209,7 @@ impl Store {
         Ok(())
     }
 
-    fn row(&self, id: &ConversationId) -> Result<Option<WorkspaceRow>, String> {
+    pub(super) fn row(&self, id: &ConversationId) -> Result<Option<WorkspaceRow>, String> {
         self.db
             .query_row(
                 "SELECT row_json FROM conversations WHERE id=?1",
@@ -490,11 +490,16 @@ impl Store {
             | WorkspaceCommand::InspectEvaHandoff { .. }
             | WorkspaceCommand::InspectEvaHandoffByOperation { .. }
             | WorkspaceCommand::AttachNative { .. }
+            | WorkspaceCommand::ListRunningNative
+            | WorkspaceCommand::AttachRunningNative { .. }
+            | WorkspaceCommand::ReadRunningNative { .. }
+            | WorkspaceCommand::PromptRunningNative { .. }
             | WorkspaceCommand::DetachNative { .. }
             | WorkspaceCommand::DetachNativeView { .. }
             | WorkspaceCommand::ControlNative { .. }
             | WorkspaceCommand::Stop { .. }
             | WorkspaceCommand::Runtime { .. }
+            | WorkspaceCommand::ListLiveTerminals
             | WorkspaceCommand::StartApi { .. }
             | WorkspaceCommand::InspectApi { .. }
             | WorkspaceCommand::ResolveApi { .. }
