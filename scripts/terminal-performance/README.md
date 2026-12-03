@@ -433,34 +433,42 @@ The live runtime process has no window or renderer. Foreground/background window
 policies, minimized behavior, shape and paint counts, glyph cache resources and
 display presentation require frontend evidence.
 
-## GTK frontend window resources
+## Native frontend window resources
 
-`gtk-resource-experiment.py` prepares an independent Anvil/Forge fixture and can
-measure one actual window through idle, mapped output, hidden output and restored
-idle phases. Use a private X11/DBus session, the product's exact executable digest
-and source revisions, and preferably its successful production-build receipt.
+`gtk-resource-experiment.py` measures one native Anvil, Forge, Ember, Frost or
+Aether window through idle, mapped output, hidden output and restored idle
+phases. Use a private X11/DBus session with a fresh outer HOME and XDG tree
+for display helpers. Supply the executable and source digests, and a successful
+build receipt when available.
 
 ```sh
 python3 scripts/terminal-performance/gtk-resource-experiment.py measure \
   --app anvil --binary /path/to/anvil --binary-sha256 FULL_SHA256 \
   --source-revision FULL_APP_COMMIT --core-revision FULL_CORE_COMMIT \
-  --build-receipt /path/to/build.json --output /tmp/gtk-resource-profile \
+  --build-receipt /path/to/build.json --cycles 2 --output /tmp/gtk-resource-profile \
   --prepare-only
 ```
 
 Preparation gives the app child a fresh HOME, an empty working directory, scoped
 XDG directories, an explicit product configuration and GTK settings with
 animations/cursor blink disabled. The operator's environment and home stay unchanged.
-It enables bounded GTK timing and uses a public controlled PTY witness with a
-hidden terminal cursor. Omit `--prepare-only` to execute. Each phase defaults to
-60 seconds after settling. Output continues while the window is hidden. The
-fixture stops output before remapping, verifies a distinct latest-frame color after restoration,
-and requests `WM_DELETE_WINDOW` only after its controlled command has exited.
+The Anvil and Forge profiles enable bounded GTK timing. Each frontend uses the
+same public PTY witness with a hidden terminal cursor. Omit `--prepare-only`
+to execute. Each phase defaults to 60 seconds after settling. Monotonic PTY
+checkpoints count successful public-payload writes during both output phases.
+The fixture stops output before remapping and verifies a distinct latest-frame
+color after restoration. It retains the observed image at each color check
+and the last unmatched image on timeout. It requests `WM_DELETE_WINDOW` only
+after its controlled command has exited.
 A forced close is recorded as failed cleanup.
 
 Raw JSONL retains exact live descendant PID identities, separate per-process
-RSS/PSS, summed scopes, and host thread/FD counts. Observable census churn fails
-the execution. XDamage counts coalesced dirty notifications separately for the
+RSS/PSS, summed scopes, witness checkpoints, and host thread/FD counts.
+Each phase reports PSS and RSS summaries, with restored-idle comparisons
+across repeated cycles. The collector records reparented helpers separately.
+After the GUI exits, it records any owned survivors and then reaps them as
+fixture cleanup. Observable census churn fails the execution. XDamage counts
+coalesced dirty notifications separately for the
 owned window and the private display root. Registration and known application
 marker transitions have separate records from the settled phases. Frame counts,
 presentation and font cache allocations require other measurements. Missing

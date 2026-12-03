@@ -36,7 +36,8 @@ class GtkResourceFixtureTests(unittest.TestCase):
             MODULE['parse_rollup']('Rss: 12 kB\n')
 
     def test_prepared_profile_scopes_child_home_and_disables_cursor_animation(self):
-        args = SimpleNamespace(output=self.directory / 'profile', binary=Path('/bin/true'), font='Mono 12')
+        args = SimpleNamespace(output=self.directory / 'profile', binary=Path('/bin/true'),
+                               font='Mono 12', app='anvil', cycles=2, seconds=60, settle=3)
         operator_home = os.environ.get('HOME')
         environment, command = MODULE['prepare'](args)
         self.assertEqual(environment['HOME'], str(args.output / 'home'))
@@ -50,6 +51,25 @@ class GtkResourceFixtureTests(unittest.TestCase):
         self.assertIn(b'\x1b[?25l', MODULE['marker'](0))
         self.assertNotEqual(MODULE['marker'](0), MODULE['marker'](4))
         self.assertIn('--no-restore', command)
+        self.assertGreater(float(command[-1]), 8 * 60)
+
+    def test_witness_phase_counters_prove_sustained_flood_and_idle_separately(self):
+        start = dict(mode='flood', observed_ns=1_000_000_000,
+                     accepted_output_bytes=95, accepted_payload_bytes=90)
+        end = dict(start, observed_ns=4_000_000_000,
+                   accepted_output_bytes=305, accepted_payload_bytes=300)
+        self.assertEqual(MODULE['phase_payload'](start, end, 'flood'),
+                         dict(elapsed_ns=3_000_000_000, accepted_pty_bytes=210,
+                              accepted_payload_bytes=210))
+        with self.assertRaisesRegex(ValueError, 'unexpected amount'):
+            MODULE['phase_payload'](start, dict(end, accepted_payload_bytes=90), 'flood')
+        with self.assertRaisesRegex(ValueError, 'monotonically'):
+            MODULE['phase_payload'](start, dict(end, accepted_output_bytes=90), 'flood')
+        with self.assertRaisesRegex(ValueError, 'mode differs'):
+            MODULE['phase_payload'](start, end, 'idle')
+        self.assertEqual(MODULE['phase_payload'](
+            dict(start, mode='idle'), dict(end, mode='idle', accepted_payload_bytes=90),
+            'idle')['accepted_payload_bytes'], 0)
 
     def test_build_provenance_rejects_mismatched_source_or_binary(self):
         args = SimpleNamespace(app='anvil', source_revision='a' * 40, core_revision='b' * 40,
