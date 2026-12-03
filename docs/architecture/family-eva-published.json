@@ -55,7 +55,7 @@
             {
               "features": [],
               "name": "jterm_engine",
-              "source": "git+https://github.com/beamiter/jterm_core?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
@@ -63,7 +63,7 @@
                 "engine-projection"
               ],
               "name": "jterm_protocol",
-              "source": "git+https://github.com/beamiter/jterm_core?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
@@ -73,7 +73,7 @@
                 "terminal"
               ],
               "name": "jterm_runtime",
-              "source": "git+https://github.com/beamiter/jterm_core?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
@@ -96,7 +96,7 @@
             {
               "features": [],
               "name": "jterm_engine",
-              "source": "git+https://github.com/beamiter/jterm_core?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
@@ -106,7 +106,7 @@
                 "terminal"
               ],
               "name": "jterm_runtime",
-              "source": "git+https://github.com/beamiter/jterm_core?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             }
           ]
@@ -152,13 +152,13 @@
             {
               "features": [],
               "name": "jterm_core",
-              "source": "git+https://github.com/beamiter/jterm_core?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.2.0"
             },
             {
               "features": [],
               "name": "jterm_engine",
-              "source": "git+https://github.com/beamiter/jterm_core?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
@@ -166,13 +166,13 @@
                 "engine-projection"
               ],
               "name": "jterm_protocol",
-              "source": "git+https://github.com/beamiter/jterm_core?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
               "features": [],
               "name": "jterm_remote_client",
-              "source": "git+https://github.com/beamiter/jterm_core?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
@@ -182,13 +182,13 @@
                 "terminal"
               ],
               "name": "jterm_runtime",
-              "source": "git+https://github.com/beamiter/jterm_core?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
               "features": [],
               "name": "organism_contracts",
-              "source": "git+https://github.com/beamiter/jterm_core?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
@@ -276,13 +276,13 @@
             {
               "features": [],
               "name": "jterm_core",
-              "source": "git+https://github.com/beamiter/jterm_core?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.2.0"
             },
             {
               "features": [],
               "name": "jterm_engine",
-              "source": "git+https://github.com/beamiter/jterm_core?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
@@ -290,13 +290,13 @@
                 "engine-projection"
               ],
               "name": "jterm_protocol",
-              "source": "git+https://github.com/beamiter/jterm_core?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
               "features": [],
               "name": "jterm_remote_client",
-              "source": "git+https://github.com/beamiter/jterm_core?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
@@ -306,13 +306,13 @@
                 "terminal"
               ],
               "name": "jterm_runtime",
-              "source": "git+https://github.com/beamiter/jterm_core?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
               "features": [],
               "name": "organism_contracts",
-              "source": "git+https://github.com/beamiter/jterm_core?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
@@ -329,8 +329,8 @@
       },
       "host_entrypoint_sha256": {
         "client": "d9e79c51d5ac557e6247a1803d18f980994c52c5e48c27eed6ffed0b9d2c236c",
-        "host": "a1a47c3db243d19d6d0da8f6cbe3a02534f634472d32053e69cd2c7c043e4c79",
-        "protocol": "e99e52f4fd67d6a22f86d6c4f7ab7e21c6c588877f4a93d9cec8246ca8a27f98"
+        "host": "4533b69e53cb591b47211b16568e1b04499cda5f07ea9121568fb1b64dfc2de7",
+        "protocol": "7a40504418b983b42a182a54d424b0d75e24476d5efa2454acd14a0de68d5ea5"
       },
       "protocol_version": 1,
       "requested_protocol_feature_ceiling": [
@@ -354,12 +354,12 @@
           "sha256": "376b89eb649b0dc1a570c206e48e77bf04f650666dfba11066343620bd011bda"
         },
         "vendor/companion-host": {
-          "files": 20,
-          "sha256": "74b1eccfdeb53c8badf84b967d5d03fa5da4ae75c9214346b91606efe70341ab"
+          "files": 21,
+          "sha256": "89c2a9671b61b3c832734a92b36bf5242f118feb53228b994df88fcb8d9e3906"
         },
         "vendor/companion-protocol": {
-          "files": 10,
-          "sha256": "6bd751de54c3e73fe1cc9ebd8568fd2fb6a86cb029df18a024206ba1413d5100"
+          "files": 11,
+          "sha256": "f0c631f94bb10b5c6d88a7478a1235afdd76bbffa481af96535b6605345bd334"
         }
       }
     },
@@ -471,19 +471,19 @@
                 "session-parity-tests"
               ],
               "name": "jterm_core",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.2.0"
             },
             {
               "features": [],
               "name": "jterm_engine",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
               "features": [],
               "name": "jterm_gtk_view",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
@@ -491,13 +491,13 @@
                 "engine-projection"
               ],
               "name": "jterm_protocol",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
               "features": [],
               "name": "jterm_remote_client",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
@@ -507,13 +507,13 @@
                 "terminal"
               ],
               "name": "jterm_runtime",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
               "features": [],
               "name": "organism_contracts",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             }
           ],
@@ -615,19 +615,19 @@
                 "session-parity-tests"
               ],
               "name": "jterm_core",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.2.0"
             },
             {
               "features": [],
               "name": "jterm_engine",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
               "features": [],
               "name": "jterm_gtk_view",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
@@ -635,13 +635,13 @@
                 "engine-projection"
               ],
               "name": "jterm_protocol",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
               "features": [],
               "name": "jterm_remote_client",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
@@ -651,13 +651,13 @@
                 "terminal"
               ],
               "name": "jterm_runtime",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
               "features": [],
               "name": "organism_contracts",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             }
           ]
@@ -665,8 +665,8 @@
       },
       "host_entrypoint_sha256": {
         "client": "d9e79c51d5ac557e6247a1803d18f980994c52c5e48c27eed6ffed0b9d2c236c",
-        "host": "a1a47c3db243d19d6d0da8f6cbe3a02534f634472d32053e69cd2c7c043e4c79",
-        "protocol": "e99e52f4fd67d6a22f86d6c4f7ab7e21c6c588877f4a93d9cec8246ca8a27f98"
+        "host": "4533b69e53cb591b47211b16568e1b04499cda5f07ea9121568fb1b64dfc2de7",
+        "protocol": "7a40504418b983b42a182a54d424b0d75e24476d5efa2454acd14a0de68d5ea5"
       },
       "protocol_version": 1,
       "requested_protocol_feature_ceiling": [
@@ -690,16 +690,16 @@
           "sha256": "376b89eb649b0dc1a570c206e48e77bf04f650666dfba11066343620bd011bda"
         },
         "vendor/companion-host": {
-          "files": 20,
-          "sha256": "74b1eccfdeb53c8badf84b967d5d03fa5da4ae75c9214346b91606efe70341ab"
+          "files": 21,
+          "sha256": "89c2a9671b61b3c832734a92b36bf5242f118feb53228b994df88fcb8d9e3906"
         },
         "vendor/companion-process": {
           "files": 5,
           "sha256": "d9844d25346b630f73a50d9e456f17f6dca1909f94d2b38637b37387b6d36ea7"
         },
         "vendor/companion-protocol": {
-          "files": 10,
-          "sha256": "6bd751de54c3e73fe1cc9ebd8568fd2fb6a86cb029df18a024206ba1413d5100"
+          "files": 11,
+          "sha256": "f0c631f94bb10b5c6d88a7478a1235afdd76bbffa481af96535b6605345bd334"
         }
       }
     },
@@ -806,13 +806,13 @@
                 "terminal-session-actor-test-hooks"
               ],
               "name": "jterm_core",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.2.0"
             },
             {
               "features": [],
               "name": "jterm_engine",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
@@ -820,13 +820,13 @@
                 "engine-projection"
               ],
               "name": "jterm_protocol",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
               "features": [],
               "name": "jterm_remote_client",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
@@ -835,13 +835,13 @@
                 "session-actor-test-hooks"
               ],
               "name": "jterm_runtime",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
               "features": [],
               "name": "organism_contracts",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             }
           ],
@@ -933,13 +933,13 @@
                 "terminal-session-actor-test-hooks"
               ],
               "name": "jterm_core",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.2.0"
             },
             {
               "features": [],
               "name": "jterm_engine",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
@@ -947,13 +947,13 @@
                 "engine-projection"
               ],
               "name": "jterm_protocol",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
               "features": [],
               "name": "jterm_remote_client",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
@@ -962,13 +962,13 @@
                 "session-actor-test-hooks"
               ],
               "name": "jterm_runtime",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
               "features": [],
               "name": "organism_contracts",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             }
           ]
@@ -976,8 +976,8 @@
       },
       "host_entrypoint_sha256": {
         "client": "d9e79c51d5ac557e6247a1803d18f980994c52c5e48c27eed6ffed0b9d2c236c",
-        "host": "a1a47c3db243d19d6d0da8f6cbe3a02534f634472d32053e69cd2c7c043e4c79",
-        "protocol": "e99e52f4fd67d6a22f86d6c4f7ab7e21c6c588877f4a93d9cec8246ca8a27f98"
+        "host": "4533b69e53cb591b47211b16568e1b04499cda5f07ea9121568fb1b64dfc2de7",
+        "protocol": "7a40504418b983b42a182a54d424b0d75e24476d5efa2454acd14a0de68d5ea5"
       },
       "protocol_version": 1,
       "requested_protocol_feature_ceiling": [
@@ -1001,12 +1001,12 @@
           "sha256": "376b89eb649b0dc1a570c206e48e77bf04f650666dfba11066343620bd011bda"
         },
         "vendor/companion-host": {
-          "files": 20,
-          "sha256": "74b1eccfdeb53c8badf84b967d5d03fa5da4ae75c9214346b91606efe70341ab"
+          "files": 21,
+          "sha256": "89c2a9671b61b3c832734a92b36bf5242f118feb53228b994df88fcb8d9e3906"
         },
         "vendor/companion-protocol": {
-          "files": 10,
-          "sha256": "6bd751de54c3e73fe1cc9ebd8568fd2fb6a86cb029df18a024206ba1413d5100"
+          "files": 11,
+          "sha256": "f0c631f94bb10b5c6d88a7478a1235afdd76bbffa481af96535b6605345bd334"
         }
       }
     },
@@ -1118,19 +1118,19 @@
                 "session-parity-tests"
               ],
               "name": "jterm_core",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.2.0"
             },
             {
               "features": [],
               "name": "jterm_engine",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
               "features": [],
               "name": "jterm_gtk_view",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
@@ -1138,13 +1138,13 @@
                 "engine-projection"
               ],
               "name": "jterm_protocol",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
               "features": [],
               "name": "jterm_remote_client",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
@@ -1154,13 +1154,13 @@
                 "terminal"
               ],
               "name": "jterm_runtime",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
               "features": [],
               "name": "organism_contracts",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             }
           ],
@@ -1262,19 +1262,19 @@
                 "session-parity-tests"
               ],
               "name": "jterm_core",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.2.0"
             },
             {
               "features": [],
               "name": "jterm_engine",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
               "features": [],
               "name": "jterm_gtk_view",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
@@ -1282,13 +1282,13 @@
                 "engine-projection"
               ],
               "name": "jterm_protocol",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
               "features": [],
               "name": "jterm_remote_client",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
@@ -1298,13 +1298,13 @@
                 "terminal"
               ],
               "name": "jterm_runtime",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
               "features": [],
               "name": "organism_contracts",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             }
           ]
@@ -1312,8 +1312,8 @@
       },
       "host_entrypoint_sha256": {
         "client": "d9e79c51d5ac557e6247a1803d18f980994c52c5e48c27eed6ffed0b9d2c236c",
-        "host": "a1a47c3db243d19d6d0da8f6cbe3a02534f634472d32053e69cd2c7c043e4c79",
-        "protocol": "e99e52f4fd67d6a22f86d6c4f7ab7e21c6c588877f4a93d9cec8246ca8a27f98"
+        "host": "4533b69e53cb591b47211b16568e1b04499cda5f07ea9121568fb1b64dfc2de7",
+        "protocol": "7a40504418b983b42a182a54d424b0d75e24476d5efa2454acd14a0de68d5ea5"
       },
       "protocol_version": 1,
       "requested_protocol_feature_ceiling": [
@@ -1337,16 +1337,16 @@
           "sha256": "376b89eb649b0dc1a570c206e48e77bf04f650666dfba11066343620bd011bda"
         },
         "vendor/companion-host": {
-          "files": 20,
-          "sha256": "74b1eccfdeb53c8badf84b967d5d03fa5da4ae75c9214346b91606efe70341ab"
+          "files": 21,
+          "sha256": "89c2a9671b61b3c832734a92b36bf5242f118feb53228b994df88fcb8d9e3906"
         },
         "vendor/companion-process": {
           "files": 5,
           "sha256": "d9844d25346b630f73a50d9e456f17f6dca1909f94d2b38637b37387b6d36ea7"
         },
         "vendor/companion-protocol": {
-          "files": 10,
-          "sha256": "6bd751de54c3e73fe1cc9ebd8568fd2fb6a86cb029df18a024206ba1413d5100"
+          "files": 11,
+          "sha256": "f0c631f94bb10b5c6d88a7478a1235afdd76bbffa481af96535b6605345bd334"
         }
       }
     },
@@ -1452,13 +1452,13 @@
                 "terminal-session-actor"
               ],
               "name": "jterm_core",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.2.0"
             },
             {
               "features": [],
               "name": "jterm_engine",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
@@ -1466,13 +1466,13 @@
                 "engine-projection"
               ],
               "name": "jterm_protocol",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
               "features": [],
               "name": "jterm_remote_client",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
@@ -1480,13 +1480,13 @@
                 "session-actor"
               ],
               "name": "jterm_runtime",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
               "features": [],
               "name": "organism_contracts",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             }
           ],
@@ -1577,13 +1577,13 @@
                 "terminal-session-actor"
               ],
               "name": "jterm_core",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.2.0"
             },
             {
               "features": [],
               "name": "jterm_engine",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
@@ -1591,13 +1591,13 @@
                 "engine-projection"
               ],
               "name": "jterm_protocol",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
               "features": [],
               "name": "jterm_remote_client",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
@@ -1605,13 +1605,13 @@
                 "session-actor"
               ],
               "name": "jterm_runtime",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             },
             {
               "features": [],
               "name": "organism_contracts",
-              "source": "git+https://github.com/beamiter/jterm_core.git?rev=cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5#cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+              "source": "git+https://github.com/beamiter/jterm_core.git?rev=6fb05f8247343ae58a934f8f7a73cb4bd426fae6#6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
               "version": "0.1.0"
             }
           ]
@@ -1619,8 +1619,8 @@
       },
       "host_entrypoint_sha256": {
         "client": "d9e79c51d5ac557e6247a1803d18f980994c52c5e48c27eed6ffed0b9d2c236c",
-        "host": "a1a47c3db243d19d6d0da8f6cbe3a02534f634472d32053e69cd2c7c043e4c79",
-        "protocol": "e99e52f4fd67d6a22f86d6c4f7ab7e21c6c588877f4a93d9cec8246ca8a27f98"
+        "host": "4533b69e53cb591b47211b16568e1b04499cda5f07ea9121568fb1b64dfc2de7",
+        "protocol": "7a40504418b983b42a182a54d424b0d75e24476d5efa2454acd14a0de68d5ea5"
       },
       "protocol_version": 1,
       "requested_protocol_feature_ceiling": [
@@ -1644,12 +1644,12 @@
           "sha256": "376b89eb649b0dc1a570c206e48e77bf04f650666dfba11066343620bd011bda"
         },
         "vendor/companion-host": {
-          "files": 20,
-          "sha256": "74b1eccfdeb53c8badf84b967d5d03fa5da4ae75c9214346b91606efe70341ab"
+          "files": 21,
+          "sha256": "89c2a9671b61b3c832734a92b36bf5242f118feb53228b994df88fcb8d9e3906"
         },
         "vendor/companion-protocol": {
-          "files": 10,
-          "sha256": "6bd751de54c3e73fe1cc9ebd8568fd2fb6a86cb029df18a024206ba1413d5100"
+          "files": 11,
+          "sha256": "f0c631f94bb10b5c6d88a7478a1235afdd76bbffa481af96535b6605345bd334"
         }
       }
     }
@@ -1664,7 +1664,7 @@
     "native_x11_owner_loss": true,
     "prices": "openai-standard-text-2026-11-30",
     "protocol": 1,
-    "provider_config_source_sha256": "ff4c81433ce0d2588fbe744df9feb6fd34d448f59e9e3e4f233550e55573ec27",
+    "provider_config_source_sha256": "ad7b31e3f5585502f047d2421ed930fc7408b15d997506cbfd915e9158e48bde",
     "stream": true
   },
   "eva_input_revision": 2,
@@ -1672,63 +1672,63 @@
     "aether": {
       "app_core_pins": {
         "bridge/Cargo.lock": {
-          "jterm_engine": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
-          "jterm_protocol": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
-          "jterm_runtime": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5"
+          "jterm_engine": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
+          "jterm_protocol": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
+          "jterm_runtime": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6"
         },
         "session/Cargo.lock": {
-          "jterm_engine": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
-          "jterm_runtime": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5"
+          "jterm_engine": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
+          "jterm_runtime": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6"
         },
         "src-tauri/Cargo.lock": {
-          "jterm_core": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
-          "jterm_engine": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
-          "jterm_protocol": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
-          "jterm_remote_client": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
-          "jterm_runtime": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
-          "organism_contracts": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5"
+          "jterm_core": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
+          "jterm_engine": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
+          "jterm_protocol": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
+          "jterm_remote_client": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
+          "jterm_runtime": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
+          "organism_contracts": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6"
         }
       },
-      "commit": "5f5bd0269d832d5c0066530ac45aafa1069c91c3",
+      "commit": "0dc721f5ae7e93fa7c1c0ae5c08012ec08e0f161",
       "lock_sha256": {
-        "bridge/Cargo.lock": "63e223ee6f9a702dfe7bac062c9c43231ff852d7076d9ce986f1946749711708",
-        "session/Cargo.lock": "5a06fce6b5ee774c6716d04fd44031fa8c4528eaf06efe42c4422829a46ebdc6",
-        "src-tauri/Cargo.lock": "3fcf9314086a4ed11c38fceaa2bf4e28fae6b1b951d82890cbfb7af22fa96f12",
+        "bridge/Cargo.lock": "39f2430feb5bed391692bd65d5e794d4292b079e590f953341c136239be898d7",
+        "session/Cargo.lock": "d0621efb6511d29dc0f913fe942cdb5c61df97bc95b22144c1d613db76a957cc",
+        "src-tauri/Cargo.lock": "dbf5ed17a1f9d4016f3ceffef1e68e35149a2d1352ac5e126e518f841a624781",
         "vendor/wry/Cargo.lock": "fbb3fa5e58ea28eb76db39e2f23c2f5d9f96020c39568f148f952453cb29db12"
       }
     },
     "anvil": {
       "app_core_pins": {
         "Cargo.lock": {
-          "jterm_core": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
-          "jterm_engine": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
-          "jterm_gtk_view": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
-          "jterm_protocol": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
-          "jterm_remote_client": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
-          "jterm_runtime": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
-          "organism_contracts": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5"
+          "jterm_core": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
+          "jterm_engine": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
+          "jterm_gtk_view": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
+          "jterm_protocol": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
+          "jterm_remote_client": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
+          "jterm_runtime": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
+          "organism_contracts": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6"
         }
       },
-      "commit": "f9cd8734f88d478aa561f6677ddcaee876e2b626",
+      "commit": "0b421dccb3f0a5af3ba703e2290bc816a345cd18",
       "lock_sha256": {
-        "Cargo.lock": "16bc3b452572d7e9f26bfb8e717195b01277336ff430f8d83983aa0747136c1c",
-        "scripts/link-recovery/Cargo.lock": "446b81bc42a5ad208c86c59733aaeea9f2d3fb2adb496abc53657bdf25362b2e"
+        "Cargo.lock": "5d5f1d7d641a601b13dd49dcbf0ba949e6f90c90e41355e576e3ca7de92b9c4e",
+        "scripts/link-recovery/Cargo.lock": "8f037e054dcdb0242deba4dd64fa03b4106e6b2b9123a29f7e822940835ce035"
       }
     },
     "ember": {
       "app_core_pins": {
         "Cargo.lock": {
-          "jterm_core": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
-          "jterm_engine": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
-          "jterm_protocol": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
-          "jterm_remote_client": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
-          "jterm_runtime": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
-          "organism_contracts": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5"
+          "jterm_core": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
+          "jterm_engine": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
+          "jterm_protocol": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
+          "jterm_remote_client": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
+          "jterm_runtime": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
+          "organism_contracts": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6"
         }
       },
-      "commit": "6a0f16b6a7a93c22751ae67fc2582c946e09ba9a",
+      "commit": "b644960d41b0b2559410149a7200f8a134c2a5a0",
       "lock_sha256": {
-        "Cargo.lock": "88fbca76ed23549a62fb9eed3081c3db7b8bc64faf91cecd3d95fe7482b25855",
+        "Cargo.lock": "6650cfaba9a56cef71e5cf17a8eb65e7625921c519671985a3ce04613488746b",
         "font-group-harness/Cargo.lock": "e8000e09646b38d742f5bc58f385c713ab4dbd2ec7e930a371220611eb0e392a",
         "tools/eva-render-harness/Cargo.lock": "df7b1b0b5a74003c4efaedc6a07474ac89f4b30cad821a5d99f49cd98a926cc1",
         "tools/native-feedback-harness/Cargo.lock": "e015e232d6ddb3b84cbcb74008c20cf0d4cd019f172f211421656c5b2923b875",
@@ -1743,20 +1743,20 @@
     "forge": {
       "app_core_pins": {
         "Cargo.lock": {
-          "jterm_core": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
-          "jterm_engine": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
-          "jterm_gtk_view": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
-          "jterm_protocol": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
-          "jterm_remote_client": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
-          "jterm_runtime": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
-          "organism_contracts": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5"
+          "jterm_core": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
+          "jterm_engine": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
+          "jterm_gtk_view": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
+          "jterm_protocol": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
+          "jterm_remote_client": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
+          "jterm_runtime": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
+          "organism_contracts": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6"
         }
       },
-      "commit": "a75179a55d361aac47eca6b7e8ad8e473348895a",
+      "commit": "196ea14a3f073eedb6a7bd718955dbb50a5d408b",
       "lock_sha256": {
-        "Cargo.lock": "41925a06d15e168cd862e8692a10bcee15ad0803457ea2a08ff2d7dab21012e4",
+        "Cargo.lock": "b14bb55026234a62d7a917f4bfefa12e8f96a59e5bcc116ffd5215e603ebd26f",
         "prototypes/ascii-organism/Cargo.lock": "a64ef4f10604631b0b0e7c4167802250a5de7970742832f24d377216520c73e2",
-        "scripts/mission-acceptance/harness/Cargo.lock": "17ec55535322edb09ae7dd6db649f3ca73efa5f01a6f719b535f18a5c407961f",
+        "scripts/mission-acceptance/harness/Cargo.lock": "d42457d8c0663fef405e841b68f0d8ec1ad4832249b9578e843d826be9a2976b",
         "scripts/pr19-gtk-cellframe/Cargo.lock": "d5cb45a3267e20848d82cc4f4e57f9ac22080c61bc68d887a8483ab50d898859",
         "tools/eva-native-render/Cargo.lock": "cccb1760041331eff84208a29433b5ad3c815a5e810030632dbbafb52f768d77"
       }
@@ -1764,17 +1764,17 @@
     "frost": {
       "app_core_pins": {
         "Cargo.lock": {
-          "jterm_core": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
-          "jterm_engine": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
-          "jterm_protocol": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
-          "jterm_remote_client": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
-          "jterm_runtime": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
-          "organism_contracts": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5"
+          "jterm_core": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
+          "jterm_engine": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
+          "jterm_protocol": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
+          "jterm_remote_client": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
+          "jterm_runtime": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
+          "organism_contracts": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6"
         }
       },
-      "commit": "6ddb0d638705dcc7e69bea5ce3e6e536727af332",
+      "commit": "4a7ac15ceff98e275a62125b36c7843459d4296d",
       "lock_sha256": {
-        "Cargo.lock": "68a056df1f5d06437b4ddb5bd33232b8995134721ce2c1bf4ed8e102f592bbb8",
+        "Cargo.lock": "e7f1aa3d89258b15a2c507a9c0bb4a6599ff78f70a57831bf1cea19cda2087d5",
         "scripts/provider-acceptance/Cargo.lock": "86a560d8cf6bcd2b22c7f652d9a37f3c2d41d4392e261433ed4688b4dd54c365",
         "tools/native-feedback-harness/Cargo.lock": "e74e8a53ebb72734ae90788868b7f4109f3eac1177e9a0ebe2942f8c94c4ab15",
         "vendor/clipboard_x11/Cargo.lock": "8bdd797e584214d7794e7462730c063303bd6f9800c4c25f5a1d2652fe4b911a",
@@ -1795,14 +1795,14 @@
       }
     },
     "jcompanion": {
-      "commit": "240fe5ac33f34d86906e40ad5baa64fc2a9d90d9",
+      "commit": "7221a3c740294f3b7714e3801ef50488baf47035",
       "lock_sha256": {
-        "Cargo.lock": "b76f3c306ecb42a2c1e392c4e1206091c1b016d0313a06bff2cba3879654d398"
+        "Cargo.lock": "cbf907ee3fe3d72974c4dd1892a62fb551604b2374cbed5bc66b766332945201"
       }
     },
     "jterm_core": {
       "app_core_pins": {},
-      "commit": "cf3d4cd4b8311281b13ff271c3c79f7fd0f850b5",
+      "commit": "6fb05f8247343ae58a934f8f7a73cb4bd426fae6",
       "lock_sha256": {
         "Cargo.lock": "cd40fde16c822217c20084cd6a4f2ae94bc2852dca838fb9000ad45b8ee6f7f8",
         "crates/jterm_engine/Cargo.lock": "a5e2bb3609e75ff05b4145c5b127b4ca38a99e5cd46cc165340804a6a3e372ec",
