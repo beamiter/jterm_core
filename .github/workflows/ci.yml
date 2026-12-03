@@ -98,7 +98,7 @@ jobs:
           done
       - name: Preserve timing and workload receipts
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.1
         with:
           name: organism-performance-smoke
           path: ${{ runner.temp }}/organism-performance
@@ -242,7 +242,7 @@ jobs:
           python3 -c 'import json,sys; rows=json.load(open(sys.argv[1]))["cases"]; assert len(rows)==6 and all(r["status"]=="passed" for r in rows)' "$output/xterm-apps.json"
       - name: Preserve individual observations
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: alternate-screen-evidence
           path: ${{ runner.temp }}/alternate-screen

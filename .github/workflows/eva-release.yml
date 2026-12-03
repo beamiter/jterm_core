@@ -77,7 +77,7 @@ jobs:
             gate+=(--require-common-core --require-eva-recovery-graph)
           fi
           python3 scripts/terminal-family-release.py --root "$candidate" --verify "$EVA_MANIFEST" "${gate[@]}" > "$RUNNER_TEMP/eva-verified.json"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.1
         with:
           name: eva-verified-inputs
           path: ${{ runner.temp }}/eva-verified.json
@@ -140,7 +140,7 @@ jobs:
           jq -e --argjson expected "$expected_cases" '
             .passed == true and .tests > 0 and .tests == (.test_cases | length) and
             (.test_cases | sort) == $expected' "$RUNNER_TEMP/eva-recovery.json"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: eva-workspace-recovery
