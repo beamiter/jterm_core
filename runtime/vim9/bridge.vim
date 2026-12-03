@@ -40,6 +40,10 @@ var sendBatch = ''
 var pendingQuit = 0
 var flushTimer = -1
 var pollTimer = -1
+var inputWakeTimer = -1
+var inputWakeSignature = ''
+var inputWakeDeadline = 0.0
+var inputWakeNegotiation = false
 var previousState = ''
 var diagnosticsKey = ''
 var diagnosticsCache: dict<any> = {items: [], total: 0}
@@ -3800,6 +3804,66 @@ def Changed()
   endif
 enddef
 
+# Vim 9.1 can remain in its character wait with a stale unsafe-S flag after
+# startup terminal capability replies interleave with a physical Escape. A
+# non-remapped <Ignore> only wakes that wait; Vim still owns pending commands
+# and must publish an actual safe state before SafeToChange permits an action.
+# This lifecycle worker is independent of read-only snapshot/render requests.
+def StopInputWake()
+  if inputWakeTimer >= 0
+    timer_stop(inputWakeTimer)
+    inputWakeTimer = -1
+  endif
+  inputWakeSignature = ''
+  inputWakeDeadline = 0.0
+  inputWakeNegotiation = false
+enddef
+
+def WakeStalledInput(_: number)
+  if !authenticated || shuttingDown || workbenchActionDepth > 0
+      || reltimefloat(reltime()) >= inputWakeDeadline
+    StopInputWake()
+    return
+  endif
+  var busy = state('moaSw')
+  if mode(1) !=# 'n' || empty(busy) || busy =~# '[oa]'
+    if inputWakeNegotiation
+      return
+    endif
+    StopInputWake()
+    return
+  endif
+  if busy ==# 'S'
+    var signature = string([win_getid(), bufnr(), b:changedtick, getpos('.'), v:count])
+    if signature ==# inputWakeSignature
+      # A genuine unfinished command may remain unsafe after the no-op.
+      # It must not cause repeated wakeups or authorize an IDE action.
+      if !inputWakeNegotiation
+        StopInputWake()
+      endif
+      return
+    endif
+    inputWakeSignature = signature
+    feedkeys("\<Ignore>", 'n')
+  endif
+enddef
+
+def ArmInputWake(negotiation: bool = false)
+  if !authenticated || shuttingDown || workbenchActionDepth > 0
+    return
+  endif
+  # Authentication, terminal negotiation and real mode transitions arm this worker.
+  # Idle/read-only requests never restart it. A monotonic two-second window
+  # also covers a decoder that continues to report partially queued input.
+  # A new causal event permits a new no-op, but cannot extend an active window.
+  inputWakeSignature = ''
+  inputWakeNegotiation = inputWakeNegotiation || negotiation
+  if inputWakeTimer < 0
+    inputWakeDeadline = reltimefloat(reltime()) + 2.0
+    inputWakeTimer = timer_start(10, WakeStalledInput, {repeat: -1})
+  endif
+enddef
+
 def Poll(_: number)
   # setqflist() itself has no QuickFixCmdPost event.  This bounded, low-rate
   # reconciliation also observes plugin capabilities loaded after VimEnter.
@@ -4579,6 +4643,7 @@ def Receive(_: channel, message: string)
       authenticated = true
       authToken = ''
       WorkbenchLifecycle(true)
+      ArmInputWake(true)
       pollTimer = timer_start(750, Poll, {repeat: -1})
       EmitState(true)
       return
@@ -4593,6 +4658,7 @@ def Receive(_: channel, message: string)
 enddef
 
 def Disconnected(_: channel)
+  StopInputWake()
   var wasConnected = authenticated
   authenticated = false
   if wasConnected
@@ -4614,6 +4680,7 @@ def Disconnected(_: channel)
 enddef
 
 def Leaving()
+  StopInputWake()
   if authenticated
     WorkbenchLifecycle(false)
   endif
@@ -4639,6 +4706,8 @@ augroup JTermVim9Bridge
   autocmd BufLeave * RememberView()
   autocmd BufWipeout * ForgetView(str2nr(expand('<abuf>')))
   autocmd TextChanged,TextChangedI,TextChangedP,CursorMoved,CursorMovedI,ModeChanged * Changed()
+  autocmd ModeChanged * ArmInputWake()
+  autocmd TermResponse * ArmInputWake(true)
   autocmd ModeChanged,ColorScheme * RenderThemeChanged()
   autocmd Syntax,FileType * InvalidateRender()
   # Stock Vim has no universal event for a plugin changing :syntax rules

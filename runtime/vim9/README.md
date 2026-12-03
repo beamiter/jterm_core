@@ -72,6 +72,32 @@ distinguish a live native session from inherited startup environment values.
 The older `g:jterm_vim9_bridge_loaded` marker remains a load/idempotency marker.
 An exception in a user lifecycle autocommand does not break the channel.
 
+The authenticated lifecycle arms a finite input-wakeup worker on startup and
+terminal negotiation events and actual Vim mode transitions. Older Vim 9.1 can retain an unsafe character-wait
+state when startup XTGETTCAP replies interleave with a physical Escape. The
+worker may enqueue one non-remapped `<Ignore>` per unchanged source signature;
+this documented no-op wakes the wait without supplying a command argument.
+Normal action guards still require Vim's actual safe state. Pending counts,
+find commands, operators and plugin input retain their refusals. The worker
+uses a monotonic two-second startup/negotiation window. Outside that window,
+it stops after settlement or an unchanged pending command. Suspension,
+disconnect and exit stop either kind of worker immediately. New events cannot
+extend an active deadline. Snapshot and render queries
+neither arm the worker nor enqueue input.
+
+The Linux startup acceptance test uses the locked production terminal engine
+and its existing frontend DA policy, rather than an editor emulator:
+
+```sh
+cargo build --locked --manifest-path crates/jterm_engine/Cargo.toml --example vim9_terminal_peer
+VIM9_TEST_TERMINAL_PEER="$PWD/crates/jterm_engine/target/debug/examples/vim9_terminal_peer" \
+  python3 -m unittest discover -s runtime/vim9 -p test_startup_input.py -v
+```
+
+Set `VIM9_TEST_VIM` to an explicit Vim binary when comparing runtime versions.
+The fixture measures real file close-write events, pending command retention,
+macro recording, lifecycle cleanup, and zero idle/read-only-query wake calls.
+
 ## Wire protocol
 
 Protocol version 1 is UTF-8 JSON with one object per newline. The native Vim
