@@ -1088,13 +1088,15 @@ mod unconfirmed_tests {
     fn cached() -> Cached {
         let task = uuid::Uuid::new_v4();
         let id = ws::task_id("test", &task.to_string()).unwrap();
-        let mut view = CodexAppServerViewSnapshot::default();
-        view.phase = CodexAppServerPhase::WaitingForApproval;
-        view.agent_text = "Previously observed output".into();
-        view.pending_approvals = serde_json::from_value(serde_json::json!([{
-            "id": uuid::Uuid::new_v4(), "kind": "Command", "item_id": "command",
-            "command": "printf fixture-only", "cwd": "/fixture", "file_paths": [], "file_changes": []
-        }])).unwrap();
+        let view = CodexAppServerViewSnapshot {
+            phase: CodexAppServerPhase::WaitingForApproval,
+            agent_text: "Previously observed output".into(),
+            pending_approvals: serde_json::from_value(serde_json::json!([{
+                "id": uuid::Uuid::new_v4(), "kind": "Command", "item_id": "command",
+                "command": "printf fixture-only", "cwd": "/fixture", "file_paths": [], "file_changes": []
+            }])).unwrap(),
+            ..Default::default()
+        };
         let snapshot: ws::NativeSnapshot = serde_json::from_value(serde_json::json!({
             "id": id, "namespace": "test", "incarnation": "original", "sequence": 7,
             "runtime_epoch": uuid::Uuid::new_v4(),
