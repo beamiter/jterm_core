@@ -329,8 +329,8 @@
       },
       "host_entrypoint_sha256": {
         "client": "d9e79c51d5ac557e6247a1803d18f980994c52c5e48c27eed6ffed0b9d2c236c",
-        "host": "4533b69e53cb591b47211b16568e1b04499cda5f07ea9121568fb1b64dfc2de7",
-        "protocol": "7a40504418b983b42a182a54d424b0d75e24476d5efa2454acd14a0de68d5ea5"
+        "host": "c341b9bb75e18ac02b6ebeea05a9def49c7da339e7b97ec9cd1c37e2621a2879",
+        "protocol": "9dfe18d366ee3ecc2ce0306cda528b4a13700104ea14968877b8efb1178e0084"
       },
       "protocol_version": 1,
       "requested_protocol_feature_ceiling": [
@@ -355,11 +355,11 @@
         },
         "vendor/companion-host": {
           "files": 21,
-          "sha256": "89c2a9671b61b3c832734a92b36bf5242f118feb53228b994df88fcb8d9e3906"
+          "sha256": "293a793f368ba90f5f9bae15a63591b3e6bb0e2ad1cb2277fdfd715a2cb50e32"
         },
         "vendor/companion-protocol": {
           "files": 11,
-          "sha256": "f0c631f94bb10b5c6d88a7478a1235afdd76bbffa481af96535b6605345bd334"
+          "sha256": "07984cbc1171e1028b2206a4d37b4da3a26d213f3d542108cdec3e439189f9f0"
         }
       }
     },
@@ -1689,7 +1689,7 @@
           "organism_contracts": "a0c9eef143adf6b90891ac20b440257b886dc0a3"
         }
       },
-      "commit": "67bcca6c22ce6d81b105b11393ffc42369b118a2",
+      "commit": "d53fb5def810a8d21ad5789596360d2ac1005445",
       "lock_sha256": {
         "bridge/Cargo.lock": "71d419c9e2f08d87bc0bdb422baa040508c55571c55fce4d64a2cdbeae2f442c",
         "session/Cargo.lock": "e620374e0559305897e3bd2facc10e9302feaf66f62b2a7b9c48ca3be3529fa8",
@@ -1795,7 +1795,7 @@
       }
     },
     "jcompanion": {
-      "commit": "7221a3c740294f3b7714e3801ef50488baf47035",
+      "commit": "36c74eb54fc95ec985f6a664ab604ab4de5f990c",
       "lock_sha256": {
         "Cargo.lock": "cbf907ee3fe3d72974c4dd1892a62fb551604b2374cbed5bc66b766332945201"
       }
