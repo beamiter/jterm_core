@@ -354,6 +354,61 @@ pointer click. A replay must retain that image and localization evidence.
 The acceptance scope is the recorded Aether and Forge executables, two Linux
 machines, private X11 desktops and the isolated Codex test fixture.
 
+### Native Wayland pending approval acceptance
+
+A separate same-host run on 2026-12-04 (Asia/Shanghai) completed
+Aether → Forge → Aether with both applications using native Wayland
+`xdg_shell` surfaces. A private headless Sway compositor used Pixman, scale 1
+and `xwayland disable`. Nine recorded application windows include their native
+surface identities, running executable hashes and screenshots. Their process
+environments selected `GDK_BACKEND=wayland` and the owned absolute
+`WAYLAND_DISPLAY` socket.
+
+| Executable | SHA-256 |
+| --- | --- |
+| Aether | `bb3f1557927d6e5330122fcad5a1fbad57dc169344e140557601b9bc9e1a8dc3` |
+| Forge | `1a98c4b7bc7a2114219a2e61cd24d7593059e1dd1d94429b725767ad139261dc` |
+
+Forge displayed the original request and command, held the exclusive lease
+and refused a competing controller. **Close Tasks panel** released the lease
+before the ordinary **Close window** review and normal exit. Aether reopened
+the same task, incarnation and runtime epoch, declined once and sent one
+follow-up through the original Provider PID and thread. The scoped fake Codex
+Provider started once. The official journey and receiver exited with status
+zero. Independent checks found the compositor, driver, receiver, input helper
+and Provider gone, with both private runtime directories removed.
+
+The scratch receiver used PID-scoped AT-SPI actions for real GTK buttons.
+Its task-row selection used the exact rendered title from a compositor
+screenshot and an existing Wayland virtual-pointer helper connected only to
+that private socket. The helper's SHA-256 was
+`0e8e0051218e6dbd289edb987f5e74eda982ac8f6ce49a57e210ee66ca369aef`.
+A scratch adaptation of the GTK probe accepted the owned Wayland socket and
+checked the private directory, DBus session and process identity.
+
+The retained bundle `native-wayland-pending-approval-20261204` contains the
+executed fixture and adapters, input-helper source and provenance, native
+window/environment evidence, approval and close-review UI, official and
+receiver results, independent cleanup receipts and an artifact hash manifest.
+The successful result is in `handoff4`. The evidence covers both applications
+on the same host using private Wayland and the scoped Codex test Provider.
+
+The Aether-only native task journey also passed independently. The recorded
+test-only guard change permits `--native-task-only` with the existing
+Wayland backend. Run the driver in a private session bus with an owned Sway
+compositor and a virtual keyboard seat. [Aether fixture](https://github.com/beamiter/aether/blob/a03ad6e61032e74844ed9db228e929ca1daa6a2f/scripts/test-two-local-webkit.py)
+
+```sh
+env -u DISPLAY -u XAUTHORITY GDK_BACKEND=wayland \
+  WAYLAND_DISPLAY=/absolute/private-runtime/wayland-1 \
+  python3 /path/to/aether/scripts/test-two-local-webkit.py \
+  /path/to/exact-aether --backend wayland --native-task-only
+```
+
+This command runs Aether's standalone native-task acceptance. The recorded
+dual-GUI handoff used the scratch Wayland receiver and its scoped input and
+accessibility setup.
+
 ## Provider-reported usage
 
 Native view snapshots optionally include `AgentUsage`. Codex's audited
