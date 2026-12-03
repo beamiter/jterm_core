@@ -222,3 +222,5 @@ Aether 的发布配置桌面程序与静态桥接程序通过 Debian 包安装�
 Shell 事件订阅同时跟踪日志、目录和锁的修改。真实 PTY 场景覆盖在日志内容未变时撤销目录或锁权限，订阅进程退出，权限恢复后重连并读回相同快照。协调器启动时遇到 FIFO 会及时给出可诊断的结果。私有驻留和操作账本要求由当前用户持有且只允许该用户访问。进程故障场景覆盖七类启动日志，工作区恢复用例在五个应用命名空间中统一验证任务绑定、重复操作和真实 Shell 验证证据。[Shell 订阅验收](../../tests/terminal-family/live-jsh-events.py) · [协调器故障验收](../../../jcompanion/tests/fault_processes.py) · [Workspace 恢复验收](../../../jcompanion/tests/handoff_workspace_recovery.py)
 
 五端记忆面板使用同一套置信度规则。协商通过后显示已评估分数、当前衰减分数和半衰期。设置或清除前需审阅当时的记忆正文、来源、作用域及修订，再单独批准。共享宿主拒绝缺少目标、修订不符或当前连接未协商该能力的审阅。旧协调器仍可使用原有记忆操作。[共享面板逻辑](../../../jcompanion/crates/companion-host/src/work_card.rs) · [协调器置信度验收](../../../jcompanion/tests/memory_confidence_contracts.py)
+
+Eva 发布工作流从当前清单核对五端的生产依赖和 Linux 特性解析，再用清单固定的协调器及工作区宿主执行恢复测试。更新已发布版本时，同批记录到这一清单即可启动该工作流。五端原生草稿崩溃验收另需按发布批次提供含 jsh 和 JWM 的输入。[当前发布清单](family-eva-published.json) · [发布工作流](../../.github/workflows/eva-release.yml) · [原生恢复入口](../../tests/terminal-family/eva-draft/README.md)

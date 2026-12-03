@@ -4,7 +4,7 @@ on:
   push:
     branches: [master]
     paths:
-      - docs/architecture/family-eva-release-candidate-2026-11-30.json
+      - docs/architecture/family-eva-published.json
       - scripts/terminal-family-release.py
       - scripts/test-terminal-family-release.py
       - .github/workflows/eva-release.yml
@@ -14,7 +14,7 @@ on:
         description: Eva manifest path in the selected branch
         required: true
         type: string
-        default: docs/architecture/family-eva-release-candidate-2026-11-30.json
+        default: docs/architecture/family-eva-published.json
       require_common_core:
         description: Require all production graphs to use the recorded core revision
         type: boolean
@@ -31,7 +31,7 @@ jobs:
       core: ${{ steps.pins.outputs.core }}
       coordinator: ${{ steps.pins.outputs.coordinator }}
     env:
-      EVA_MANIFEST: ${{ inputs.manifest || 'docs/architecture/family-eva-release-candidate-2026-11-30.json' }}
+      EVA_MANIFEST: ${{ inputs.manifest || 'docs/architecture/family-eva-published.json' }}
       REQUIRE_COMMON_CORE: ${{ github.event_name == 'push' || inputs.require_common_core }}
       CARGO_NET_GIT_FETCH_WITH_CLI: "true"
     steps:
