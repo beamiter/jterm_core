@@ -489,6 +489,7 @@ impl Store {
             | WorkspaceCommand::InspectNative { .. }
             | WorkspaceCommand::InspectEvaHandoff { .. }
             | WorkspaceCommand::InspectEvaHandoffByOperation { .. }
+            | WorkspaceCommand::InspectEvaHandoffWithShellValidation { .. }
             | WorkspaceCommand::AttachNative { .. }
             | WorkspaceCommand::ListRunningNative
             | WorkspaceCommand::AttachRunningNative { .. }

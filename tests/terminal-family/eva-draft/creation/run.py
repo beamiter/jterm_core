@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import csv
 import hashlib
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -315,6 +317,21 @@ def open_saved_task(session, instance, app, saved, task_ui, ocr):
             return capture_dir / receipt["root"]["path"]
         def owned_match_words(rows, label, prefer_right=True, *, x_bounds=None):
             point = old_match_words(rows, label, prefer_right, x_bounds=x_bounds)
+            if point is None and label == task_ui.TITLE:
+                # Sparse OCR can omit a short navigation title. Retry block
+                # segmentation on these same owned pixels before clicking.
+                from PIL import Image, ImageOps
+                require(captures, "title OCR lacks an owned root capture")
+                original = capture_dir / captures[-1]["root"]["path"]
+                pixels = capture_dir / f"title-ocr-{len(captures) - 1:03d}.png"
+                with Image.open(original) as source:
+                    gray = ImageOps.autocontrast(ImageOps.invert(ImageOps.grayscale(source)))
+                    gray.resize((source.width * 2, source.height * 2)).save(pixels)
+                output = session.command(str(ocr), str(pixels), "stdout", "--psm", "6",
+                                         "-c", "tessedit_create_tsv=1").stdout
+                pixels.with_suffix(".tsv").write_text(output)
+                point = old_match_words(csv.DictReader(io.StringIO(output), delimiter="\t"),
+                                        label, prefer_right, x_bounds=x_bounds)
             if point is None:
                 return None
             require(captures, "OCR input lacks an owned root capture")

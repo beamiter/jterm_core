@@ -394,6 +394,8 @@ pub struct EvaHandoffEvidence {
     /// Created and still needs an explicit launch in the workspace.
     pub status: Option<TaskStatus>,
     pub validation: Option<TaskValidationStatus>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell_validation: Option<super::WorkspaceShellValidationReceipt>,
 }
 
 /// Durable/presentation evidence is separate from the executable evidence held
@@ -559,4 +561,6 @@ pub struct HostedValidationSnapshot {
     pub output_truncated: bool,
     #[serde(default)]
     pub evidence: Option<super::WorkspaceValidationEvidence>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell_validation: Option<super::WorkspaceShellValidationReceipt>,
 }

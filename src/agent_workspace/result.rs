@@ -17,6 +17,21 @@ pub struct WorkspaceValidationEvidence {
     pub detail: Option<String>,
 }
 
+/// The Workspace host pairs an opted-in jsh receipt with its own process exit
+/// and the durable validation admission. The receipt carries status only.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct WorkspaceShellValidationReceipt {
+    pub schema_version: u32,
+    pub origin_operation_id: String,
+    pub validation_operation_id: uuid::Uuid,
+    pub run_id: String,
+    pub validation_attempt: u64,
+    pub started_at_ms: u64,
+    pub completed_at_ms: u64,
+    pub duration_ms: u64,
+    pub exit_code: i32,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct WorkspaceResultReport {
     pub conversation: ConversationId,

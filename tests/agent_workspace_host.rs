@@ -2783,6 +2783,302 @@ fn eva_native_draft_survives_restart_and_launches_once_after_queue_admission() {
     assert_durable_draft_queue_admission(true);
 }
 
+#[test]
+#[ignore = "requires the real Workspace-enabled jsh in JTERM_TEST_WORKSPACE_JSH"]
+fn approved_eva_validation_pairs_real_jsh_with_the_supervised_operation() {
+    use jterm_core::agent_task::{
+        EvaTaskBinding, TaskBrief, TaskStatus, TaskValidationRecipe, TaskValidationStatus,
+    };
+
+    let jsh = std::env::var("JTERM_TEST_WORKSPACE_JSH").expect("absolute path to built jsh");
+    let mut scenarios = vec![
+        (
+            "true",
+            TaskValidationStatus::Passed,
+            Some(0),
+            false,
+            jsh.as_str(),
+            true,
+        ),
+        (
+            "exit 7",
+            TaskValidationStatus::Failed,
+            Some(7),
+            false,
+            jsh.as_str(),
+            true,
+        ),
+        (
+            "exec /bin/true",
+            TaskValidationStatus::Inconclusive,
+            None,
+            false,
+            jsh.as_str(),
+            false,
+        ),
+        (
+            "true",
+            TaskValidationStatus::Inconclusive,
+            None,
+            true,
+            jsh.as_str(),
+            false,
+        ),
+    ];
+    let old_shell = std::env::var("JTERM_TEST_LEGACY_JSH").ok();
+    if let Some(shell) = old_shell.as_deref() {
+        scenarios.push((
+            "true",
+            TaskValidationStatus::Passed,
+            Some(0),
+            false,
+            shell,
+            false,
+        ));
+    }
+    for (suffix, final_status, exit, fail_admission, shell, produces_receipt) in scenarios {
+        let mut h = Harness::new();
+        let mut launch = native_fixture(&h);
+        let count = h.root.join("validation-count");
+        let binding = EvaTaskBinding {
+            operation_id: format!("op-{}", uuid::Uuid::new_v4().simple()),
+            origin_host_id: "current-eva-host".into(),
+            project_id: Some("project:fixture".into()),
+            origin_revision: 81,
+        };
+        launch.task.source = None;
+        launch.task.source_context = None;
+        launch.task.eva_handoff = Some(binding.clone());
+        launch.task.brief = Some(
+            TaskBrief::new(
+                "Verify the exact review recipe once",
+                Some(
+                    TaskValidationRecipe::new(
+                        format!(
+                            "printf 'private-recipe-marker\\n' >> '{}'; {suffix}",
+                            count.display()
+                        ),
+                        shell,
+                    )
+                    .unwrap(),
+                ),
+            )
+            .unwrap(),
+        );
+        let client = h.client();
+        let WorkspaceReply::Native {
+            snapshot: draft,
+            control: None,
+        } = request(
+            &client,
+            WorkspaceCommand::SaveEvaDraft {
+                draft: Box::new(NativeDraft {
+                    namespace: launch.namespace.clone(),
+                    task: launch.task.clone(),
+                    source_profile: launch.context.claude_home.clone(),
+                }),
+            },
+        )
+        .unwrap()
+        else {
+            panic!("saved Eva draft")
+        };
+        let id = draft.id;
+        let proof = |client: &WorkspaceClient| {
+            let WorkspaceReply::EvaHandoff {
+                evidence: Some(evidence),
+            } = request(
+                client,
+                WorkspaceCommand::InspectEvaHandoffWithShellValidation {
+                    binding: binding.clone(),
+                },
+            )
+            .unwrap()
+            else {
+                panic!("Eva must be able to inspect its exact approved operation")
+            };
+            assert_eq!(evidence.task_id, launch.task.id);
+            assert_eq!(evidence.workspace_id, id);
+            evidence
+        };
+        assert!(proof(&client).shell_validation.is_none());
+        let WorkspaceReply::Native {
+            control: Some(control),
+            ..
+        } = request(
+            &client,
+            WorkspaceCommand::AttachNative {
+                id: id.clone(),
+                incarnation: draft.incarnation,
+                view: "native-eva-workspace-receipt".into(),
+            },
+        )
+        .unwrap()
+        else {
+            panic!("explicit draft controller")
+        };
+        let action = |action, operation: uuid::Uuid| WorkspaceCommand::ControlNative {
+            control: control.clone(),
+            operation: operation.to_string(),
+            action: Box::new(action),
+        };
+        request(
+            &client,
+            action(
+                NativeAction::Resume {
+                    context: launch.context.clone(),
+                    policy: launch.policy,
+                },
+                uuid::Uuid::new_v4(),
+            ),
+        )
+        .unwrap();
+        std::fs::write(launch.context.claude_home.join("release-1"), "").unwrap();
+        wait_native(&client, &id, |snapshot| snapshot.can_prompt);
+        request(&client, action(NativeAction::Finish, uuid::Uuid::new_v4())).unwrap();
+        let ready = wait_native(&client, &id, |snapshot| {
+            !snapshot.ownership_locked && snapshot.task.status == TaskStatus::ReadyForReview
+        });
+        let operation = uuid::Uuid::new_v4();
+        let validate = action(
+            NativeAction::Validate {
+                expected_sequence: ready.sequence,
+            },
+            operation,
+        );
+        let db = rusqlite::Connection::open(h.state.join("workspace.sqlite3")).unwrap();
+        let block_receipt_commit = exit == Some(0) && produces_receipt;
+        if block_receipt_commit {
+            db.execute_batch(
+                "CREATE TRIGGER block_validation_receipt BEFORE UPDATE ON native_jobs
+                WHEN json_type(NEW.snapshot, '$.validation.shell_validation') = 'object'
+                BEGIN SELECT RAISE(FAIL, 'injected validation settlement failure'); END;",
+            )
+            .unwrap();
+        }
+        if fail_admission {
+            db.execute_batch(
+                "CREATE TRIGGER fail_validation_admission BEFORE UPDATE ON native_jobs
+                WHEN json_extract(NEW.snapshot, '$.validation.preparing') = 1
+                BEGIN SELECT RAISE(FAIL, 'injected validation admission failure'); END;",
+            )
+            .unwrap();
+            let error = request(&client, validate.clone()).unwrap_err();
+            assert!(
+                error.contains("injected validation admission failure"),
+                "{error}"
+            );
+        } else {
+            request(&client, validate.clone()).unwrap();
+        }
+        if block_receipt_commit {
+            let started = wait_native(&client, &id, |snapshot| {
+                snapshot
+                    .validation
+                    .as_ref()
+                    .is_some_and(|run| run.terminal.is_some())
+            });
+            let terminal = started.validation.unwrap().terminal.unwrap();
+            let deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                if matches!(request(&client, WorkspaceCommand::Runtime { id: terminal.id.clone() }),
+                    Ok(WorkspaceReply::Runtime { snapshot }) if snapshot.cleanup_verified && snapshot.exit_code == Some(0))
+                {
+                    break;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "the original validation PTY never stopped"
+                );
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert!(inspect_native(&client, &id).ownership_locked);
+            assert!(proof(&client).shell_validation.is_none());
+            request(&client, validate.clone()).unwrap();
+            assert_eq!(
+                std::fs::read_to_string(&count).unwrap(),
+                "private-recipe-marker\n"
+            );
+            db.execute_batch("DROP TRIGGER block_validation_receipt;")
+                .unwrap();
+        }
+        let settled = wait_native(&client, &id, |snapshot| {
+            !snapshot.ownership_locked && snapshot.task.validation.status == final_status
+        });
+        assert_eq!(settled.task.validation.exit_code, exit);
+        let evidence = proof(&client);
+        assert_eq!(evidence.validation, Some(final_status));
+        assert_eq!(
+            evidence
+                .shell_validation
+                .as_ref()
+                .map(|receipt| receipt.exit_code),
+            exit.filter(|_| produces_receipt)
+        );
+        if let Some(receipt) = &evidence.shell_validation {
+            assert_eq!(receipt.schema_version, 1);
+            assert_eq!(receipt.origin_operation_id, binding.operation_id);
+            assert_eq!(receipt.validation_operation_id, operation);
+            assert_eq!(receipt.validation_attempt, 1);
+            assert_eq!(receipt.run_id, settled.validation.as_ref().unwrap().run_id);
+            assert!(receipt.started_at_ms > 0 && receipt.completed_at_ms >= receipt.started_at_ms);
+        }
+        let wire = serde_json::to_string(&evidence).unwrap();
+        assert!(!wire.contains("private-recipe-marker") && !wire.contains("sha256:"));
+        let legacy = request(
+            &client,
+            WorkspaceCommand::InspectEvaHandoffByOperation {
+                binding: binding.clone(),
+            },
+        )
+        .unwrap();
+        assert!(!serde_json::to_string(&legacy)
+            .unwrap()
+            .contains("shell_validation"));
+        let wrong_project = EvaTaskBinding {
+            project_id: Some("project:foreign".into()),
+            ..binding.clone()
+        };
+        assert!(matches!(
+            request(
+                &client,
+                WorkspaceCommand::InspectEvaHandoffWithShellValidation {
+                    binding: wrong_project,
+                }
+            )
+            .unwrap(),
+            WorkspaceReply::EvaHandoff { evidence: None }
+        ));
+        request(&client, validate).unwrap();
+        let expected_count = (!fail_admission).then_some("private-recipe-marker\n");
+        assert_eq!(
+            std::fs::read_to_string(&count).ok().as_deref(),
+            expected_count
+        );
+        assert_eq!(proof(&client).shell_validation, evidence.shell_validation);
+        drop(client);
+        h.host.kill().unwrap();
+        h.host.wait().unwrap();
+        h.host = Command::new(host_executable())
+            .arg("--jterm-session-host")
+            .env("JTERM_WORKSPACE_STATE_DIR", &h.state)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let restored = h.client();
+        wait_native(&restored, &id, |snapshot| {
+            snapshot.incarnation != evidence.incarnation
+        });
+        assert_eq!(proof(&restored).shell_validation, evidence.shell_validation);
+        assert_eq!(
+            std::fs::read_to_string(count).ok().as_deref(),
+            expected_count
+        );
+    }
+}
+
 fn assert_durable_draft_queue_admission(eva: bool) {
     use jterm_core::agent_task::{NativePromptPolicy, TaskBrief, TaskId, TaskStatus};
 

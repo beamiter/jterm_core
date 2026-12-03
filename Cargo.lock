@@ -53,7 +53,7 @@ checksum = "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801"
 [[package]]
 name = "companion-client"
 version = "0.1.0"
-source = "git+https://github.com/beamiter/jcompanion.git?rev=08b1c2b9fffd82c06976736cd55288c97aa925c9#08b1c2b9fffd82c06976736cd55288c97aa925c9"
+source = "git+https://github.com/beamiter/jcompanion.git?rev=f730cec5e31b3da34f4e67f81746b1904fc28502#f730cec5e31b3da34f4e67f81746b1904fc28502"
 dependencies = [
  "companion-protocol",
  "libc",
@@ -64,7 +64,7 @@ dependencies = [
 [[package]]
 name = "companion-core"
 version = "0.1.0"
-source = "git+https://github.com/beamiter/jcompanion.git?rev=08b1c2b9fffd82c06976736cd55288c97aa925c9#08b1c2b9fffd82c06976736cd55288c97aa925c9"
+source = "git+https://github.com/beamiter/jcompanion.git?rev=f730cec5e31b3da34f4e67f81746b1904fc28502#f730cec5e31b3da34f4e67f81746b1904fc28502"
 dependencies = [
  "companion-protocol",
  "serde",
@@ -74,7 +74,7 @@ dependencies = [
 [[package]]
 name = "companion-protocol"
 version = "0.1.0"
-source = "git+https://github.com/beamiter/jcompanion.git?rev=08b1c2b9fffd82c06976736cd55288c97aa925c9#08b1c2b9fffd82c06976736cd55288c97aa925c9"
+source = "git+https://github.com/beamiter/jcompanion.git?rev=f730cec5e31b3da34f4e67f81746b1904fc28502#f730cec5e31b3da34f4e67f81746b1904fc28502"
 dependencies = [
  "serde",
  "serde_json",
@@ -154,7 +154,7 @@ checksum = "877a4ace8713b0bcf2a4e7eec82529c029f1d0619886d18145fea96c3ffe5c0f"
 [[package]]
 name = "eva-character-atlas"
 version = "0.1.0"
-source = "git+https://github.com/beamiter/jcompanion.git?rev=08b1c2b9fffd82c06976736cd55288c97aa925c9#08b1c2b9fffd82c06976736cd55288c97aa925c9"
+source = "git+https://github.com/beamiter/jcompanion.git?rev=f730cec5e31b3da34f4e67f81746b1904fc28502#f730cec5e31b3da34f4e67f81746b1904fc28502"
 
 [[package]]
 name = "fallible-iterator"
@@ -483,9 +483,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pkg-config"

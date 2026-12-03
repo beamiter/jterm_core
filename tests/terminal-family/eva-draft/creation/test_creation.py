@@ -312,6 +312,42 @@ class CreationEvidenceTests(unittest.TestCase):
             self.assertEqual((task_ui.TITLE, task_ui.START), ("old-title", "old-start"))
             self.assertIs(session.args.host, hosts)
 
+    def test_gtk_saved_title_retries_block_ocr_on_same_owned_pixels(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            commands = []
+            tsv = "level\ttext\n5\tEvaRestart\n"
+            def command(*args, **kwargs):
+                commands.append(args)
+                return SimpleNamespace(stdout=tsv)
+            session = SimpleNamespace(root=root, args=SimpleNamespace(host=[("anvil", "binary")]),
+                windows={"original": "456"}, window_pids={"original": 123}, command=command)
+            def match(rows, label, *args, **kwargs):
+                return (160, 100) if any(row["text"] == label for row in rows) else None
+            task_ui = SimpleNamespace(TITLE="old-title", START="old-start", screenshot=lambda *args: None,
+                                      match_words=match)
+            def opened(current, instance, find_control, ocr):
+                task_ui.screenshot(current, "current", "456")
+                self.assertEqual(task_ui.match_words([], "EvaRestart"), (80, 50))
+                self.assertIsNone(task_ui.match_words([], "Unrelated control"))
+                self.assertEqual(len(commands), 1)
+            task_ui.open_tasks = opened
+            def capture(current, instance, prefix):
+                Image.new("RGB", (400, 300)).save(prefix.parent / "unit-only.png")
+                return prefix, {"geometry": {"x": 40, "y": 25, "width": 300, "height": 200},
+                                "root": {"path": "unit-only.png"}}
+            gtk = SimpleNamespace(SYSTEM_PYTHON="unit-python", capture_owned_client=capture)
+            saved = {"id": "same-workspace", "task": {"title": "EvaRestart", "provider": "claude"}}
+            with patch.object(runner, "module", return_value=gtk):
+                runner.open_saved_task(session, "original", "anvil", saved, task_ui, "unit-ocr")
+            self.assertEqual(commands[0][0], "unit-ocr")
+            self.assertEqual(commands[0][3:], ("--psm", "6", "-c", "tessedit_create_tsv=1"))
+            pixels = root / "saved-task-captures-original/title-ocr-000.png"
+            with Image.open(pixels) as image:
+                self.assertEqual(image.size, (800, 600))
+            self.assertEqual(pixels.with_suffix(".tsv").read_text(), tsv)
+
     def test_cross_adapter_cli_rejects_unit_only_fabricated_reports(self):
         archive = self.archive("after_created")
         cross_gate = runner.module("unit_cross_adapter_cli", HERE / "validate_cross_adapter.py")

@@ -17,7 +17,7 @@ import termios
 import time
 
 
-def run_shell(binary, directory, environment, session, command):
+def run_shell(binary, directory, environment, session, command, after_paste=None):
     child, terminal = pty.fork()
     if child == 0:
         os.chdir(directory)
@@ -41,6 +41,9 @@ def run_shell(binary, directory, environment, session, command):
                     paste = b"\x1b[200~" + pending.pop(0) + b"\x1b[201~\r"
                     if os.write(terminal, paste) != len(paste):
                         raise RuntimeError(f"Incomplete paste for {session}")
+                    if after_paste is not None:
+                        after_paste()
+                        after_paste = None
                     received = b""
                 else:
                     received = received[-len(ready):]
@@ -79,6 +82,101 @@ def check_events(binary, directory, environment, session, code):
             or start["event_id"] != finish["causation_id"]):
         raise ValueError(f"Execution outcome or correlation disagrees in {session}")
     print(f"{session}: PTY exit {code} and identical replay verified")
+    return events
+
+
+def check_live_feed(jsh, sessiond, directory, environment):
+    session = "organism-a"
+    watcher = subprocess.Popen([sessiond, "--watch-shell-events", session],
+                               env=environment, stdout=subprocess.PIPE)
+    pending = bytearray()
+
+    def snapshot():
+        deadline = time.monotonic() + 10
+        while b"\n" not in pending:
+            remaining = max(0, deadline - time.monotonic())
+            if not select.select([watcher.stdout], [], [], remaining)[0]:
+                raise RuntimeError("Timed out awaiting the shell event snapshot")
+            chunk = os.read(watcher.stdout.fileno(), 8192)
+            if not chunk:
+                raise RuntimeError("The shell event stream exited early")
+            pending.extend(chunk)
+        line, _, rest = pending.partition(b"\n")
+        pending[:] = rest
+        frame = json.loads(line)
+        if frame["schema_version"] != 1 or frame["session_id"] != session:
+            raise ValueError("Unexpected snapshot framing or session")
+        if b"PRIVATE_EVENT_WITNESS" in line or os.fsencode(directory) in line:
+            raise ValueError("A snapshot leaked command text or a local path")
+        return frame["events"]
+
+    gate = Path(directory) / "release-shell"
+
+    def confirm_start_before_release():
+        nonlocal started
+        events = snapshot()
+        if len(events) != 1 or events[0]["event_type"] != "OperationStarted":
+            raise ValueError("A running command must have exactly one Start and no Finish")
+        started = events[0]
+        gate.touch()
+
+    started = None
+    try:
+        if snapshot():
+            raise ValueError("Missing journal must initially project an empty snapshot")
+        run_shell(jsh, directory, environment, session,
+                  b"while [ ! -f release-shell ]; do sleep 0.05; done; printf PRIVATE_EVENT_WITNESS_A; false",
+                  after_paste=confirm_start_before_release)
+        # An intermediate snapshot may precede the shell's final `exit` record.
+        expected = check_events(sessiond, directory, environment, session, 1)
+        events = snapshot()
+        while events != expected:
+            events = snapshot()
+        if events[0] != started or events[1]["causation_id"] != started["event_id"]:
+            raise ValueError("Live projection changed identity between Start and Finish")
+
+        other = "organism-b"
+        run_shell(jsh, directory, environment, other, b"printf PRIVATE_EVENT_WITNESS_B; true")
+        check_events(sessiond, directory, environment, other, 0)
+        if pending or select.select([watcher.stdout], [], [], 0.7)[0]:
+            raise ValueError("A different session must not generate a snapshot update")
+
+        journal = Path(environment["JSH_EXECUTION_JOURNAL_PATH"])
+        records = [json.loads(line) for line in journal.read_text().splitlines()]
+        start, finish = records[:2]
+        if start["session_id"] != session or finish["event"] != "finish" or finish["id"] != start["id"]:
+            raise ValueError("Missing journal fixture for the original command")
+        with journal.open("a") as stream:
+            stream.write(json.dumps(dict(finish, exit_code=7)) + "\n")
+        finish_id = events[1]["event_id"]
+        if snapshot() != [event for event in expected if event["event_id"] != finish_id]:
+            raise ValueError("Conflicted completion was not withdrawn from the live view")
+
+        # Model the owner's atomic file replacement during retention.
+        foreign_ids = {row["id"] for row in records if row.get("session_id") == other}
+        replacement = journal.with_suffix(".compacted")
+        with os.fdopen(os.open(replacement, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as stream:
+            for row in records:
+                if row["id"] in foreign_ids:
+                    stream.write(json.dumps(row) + "\n")
+        os.replace(replacement, journal)
+        if snapshot():
+            raise ValueError("A replaced journal must remove records outside retention")
+        watcher.stdout.close()
+        if watcher.wait(timeout=5) != 0:
+            raise ValueError("Idle watcher failed to exit when its consumer disconnected")
+
+        journal.chmod(0o660)
+        denied = subprocess.run([sessiond, "--watch-shell-events", session],
+                                env=environment, capture_output=True, timeout=5)
+        if denied.returncode != 1 or denied.stdout:
+            raise ValueError("An untrusted journal must fail without publishing an empty snapshot")
+    finally:
+        if watcher.poll() is None:
+            watcher.kill()
+            watcher.wait(timeout=5)
+        watcher.stdout.close()
+    print(f"{session}: live Start, Finish, conflict, retention, disconnect and permissions verified")
 
 
 def main():
@@ -92,12 +190,7 @@ def main():
         environment = {"HOME": directory, "XDG_STATE_HOME": directory, "PATH": os.defpath,
                        "TERM": "xterm-256color", "JSH_EXECUTION_JOURNAL": "1",
                        "JSH_EXECUTION_JOURNAL_PATH": str(Path(directory) / "executions.jsonl")}
-        cases = [("organism-a", b"printf PRIVATE_EVENT_WITNESS_A; false", 1),
-                 ("organism-b", b"printf PRIVATE_EVENT_WITNESS_B; true", 0)]
-        for session, command, _ in cases:
-            run_shell(jsh, directory, environment, session, command)
-        for session, _, code in cases:
-            check_events(sessiond, directory, environment, session, code)
+        check_live_feed(jsh, sessiond, directory, environment)
 
 
 if __name__ == "__main__":

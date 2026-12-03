@@ -1,6 +1,7 @@
 //! Optional standalone entrypoint. Frontends also embed the same dispatcher,
 //! so installing any terminal does not require installing this binary.
 use std::io::{self, Write};
+use std::os::fd::AsRawFd;
 
 #[path = "jterm-sessiond/browser_catalog.rs"]
 mod browser_catalog;
@@ -93,14 +94,22 @@ fn main() {
         }
         return;
     }
-    if flag.is_some_and(|flag| flag == "--shell-events") {
+    let watch_shell = flag
+        .as_ref()
+        .is_some_and(|flag| flag == "--watch-shell-events");
+    if watch_shell || flag.is_some_and(|flag| flag == "--shell-events") {
         let Some(session_id) = args.next().and_then(|id| id.into_string().ok()) else {
             shell_events_usage();
         };
         if args.next().is_some() {
             shell_events_usage();
         }
-        match write_shell_events(&session_id) {
+        let result = if watch_shell {
+            watch_shell_events(session_id)
+        } else {
+            write_shell_events(&session_id)
+        };
+        match result {
             Ok(()) => return,
             Err(error) if error.kind() == io::ErrorKind::BrokenPipe => return,
             Err(error) => {
@@ -115,11 +124,13 @@ fn main() {
     eprintln!("jterm-sessiond: use --jterm-session-host, or launch a session from a jterm Agent Workspace sidebar");
     eprintln!("List running Workspace terminals with --jterm-live-sessions and continue one with --jterm-reattach RUNTIME_EPOCH");
     eprintln!("For local jsh execution facts, use --shell-events SESSION_ID");
+    eprintln!("For a continuous local feed, use --watch-shell-events SESSION_ID");
     std::process::exit(2);
 }
 
 fn shell_events_usage() -> ! {
     eprintln!("Usage: jterm-sessiond --shell-events SESSION_ID");
+    eprintln!("   or: jterm-sessiond --watch-shell-events SESSION_ID");
     std::process::exit(2);
 }
 
@@ -131,6 +142,50 @@ fn write_shell_events(session_id: &str) -> io::Result<()> {
         stdout.write_all(b"\n")?;
     }
     stdout.flush()
+}
+
+fn watch_shell_events(session_id: String) -> io::Result<()> {
+    #[derive(serde::Serialize)]
+    struct Snapshot<'a> {
+        schema_version: u32,
+        session_id: &'a str,
+        events: &'a [organism_contracts::EventEnvelope],
+    }
+
+    let mut watch = jterm_core::execution_journal::ShellEventWatch::open(session_id.clone())?;
+    let stdout = io::stdout().lock();
+    let mut outlet = libc::pollfd {
+        fd: stdout.as_raw_fd(),
+        events: 0,
+        revents: 0,
+    };
+    let mut stdout = io::BufWriter::new(stdout);
+    loop {
+        if let Some(events) = watch.poll()? {
+            serde_json::to_writer(
+                &mut stdout,
+                &Snapshot {
+                    schema_version: 1,
+                    session_id: &session_id,
+                    events,
+                },
+            )?;
+            stdout.write_all(b"\n")?;
+            stdout.flush()?;
+        }
+        // A pipe whose consumer exited wakes poll even with no requested
+        // events. Idle subscriptions therefore do not outlive their reader.
+        // SAFETY: stdout remains open and outlet is valid for one pollfd.
+        let result = unsafe { libc::poll(&mut outlet, 1, 500) };
+        if result < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::Interrupted {
+                return Err(error);
+            }
+        } else if result > 0 {
+            return Ok(());
+        }
+    }
 }
 
 fn browser_catalog_usage() -> ! {

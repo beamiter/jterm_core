@@ -64,7 +64,9 @@ sequenceDiagram
     Eva-->>UI: Verified outcome or recovery state
 ```
 
-这是完整链路的设计。当前 shell 适配读路径 `jterm-sessiond --shell-events SESSION_ID` 从现有 jsh 日志导出指定 session 的逐行 JSON 快照。它包含开始、退出码与时长等状态。其 operation ID 由 shell 会话、命令 ID、序号和开始时间共同确定。每次读取都以现有 journal 的 Start/Finish 为准。后续发现冲突时，新的快照可能撤销该次完成事件，消费者按快照更新当前视图。与已批准 Workspace operation 的关联、持续订阅和协调器消费属于下一层运行时集成。
+`jterm-sessiond --shell-events SESSION_ID` 从现有 jsh 日志导出指定 session 的 Start、退出码和时长，每行一个事件。`jterm-sessiond --watch-shell-events SESSION_ID` 持续订阅同一日志，启动时发送当前快照，随后只在该 session 的事件变化时发送新快照。每行是一个含 `schema_version`、`session_id` 和 `events` 的完整 JSON 对象，当前快照版本为 1。operation ID 由 shell 会话、命令 ID、序号和开始时间共同确定。消费者用每个完整快照替换当前视图，借此反映冲突撤销和保留期淘汰。读日志失败时订阅以错误退出，消费者应将上一份视图视为过期，重连时读入新的完整快照。两个入口均只导出状态元数据，沿用本地 journal 的访问校验。[真实 PTY 验收](../../tests/terminal-family/live-jsh-events.py)
+
+已绑定 Eva 操作的 Workspace 任务可使用支持记录模式的 jsh 执行明确批准的验证配方。宿主先落盘验证操作与尝试编号，再向独立 PTY 传递一次性会话标识和私有日志位置。jsh 独占创建日志，记录命令摘要、起止时间与退出码。宿主读取唯一的 Start/Finish 对，核对配方摘要、工作目录、受监管进程的退出和验证前后的工作树，再持久化状态回执。缺少 Finish、退出码冲突或证据过期都会使该次结果保持未确认。旧版 jsh 保留原有的进程退出判定，缺少关联回执。Eva 通过 `InspectEvaHandoffWithShellValidation` 核对原操作、宿主、项目与修订后读取状态回执。回执不包含命令摘要、路径或输出，任务验收仍由既有操作负责。[真实 Workspace IPC 入口](../../tests/agent_workspace_host.rs)
 
 ## 五端交互与 Organism 3.0
 

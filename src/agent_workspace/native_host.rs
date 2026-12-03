@@ -12,23 +12,28 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 type Owner = (u32, String);
+type FinishedValidation = (
+    Result<crate::agent_task::worktree::WorktreeReviewSnapshot, String>,
+    Result<Option<super::WorkspaceShellValidationReceipt>, String>,
+);
+
 struct Controller {
     owner: Owner,
     view: String,
     lease: NativeControlLease,
 }
 struct ValidationExecution {
+    operation_id: uuid::Uuid,
+    attempt: u64,
     preparing: Option<
         std::sync::mpsc::Receiver<Result<super::native_validation::PreparedValidation, String>>,
     >,
     runtime: Option<super::host::RuntimeHandle>,
+    shell_journal: Option<super::native_validation::ShellValidationJournal>,
     cancelled: bool,
     last_output_sequence: Option<u64>,
-    finishing: Option<
-        std::sync::mpsc::Receiver<
-            Result<crate::agent_task::worktree::WorktreeReviewSnapshot, String>,
-        >,
-    >,
+    finishing: Option<std::sync::mpsc::Receiver<FinishedValidation>>,
+    finished: Option<HostedValidationSnapshot>,
     exit_code: Option<i32>,
 }
 struct Job {
@@ -137,6 +142,7 @@ impl NativeManager {
                     Ok(eva_handoff_evidence(
                         snapshot.filter(|snapshot| snapshot.task.id == task_id),
                         &binding,
+                        false,
                     ))
                 }),
             WorkspaceCommand::InspectEvaHandoffByOperation { binding } => binding
@@ -146,6 +152,17 @@ impl NativeManager {
                     Ok(eva_handoff_evidence(
                         store.native_snapshot_by_eva_operation(&binding.operation_id)?,
                         &binding,
+                        false,
+                    ))
+                }),
+            WorkspaceCommand::InspectEvaHandoffWithShellValidation { binding } => binding
+                .validate()
+                .map_err(|error| error.to_string())
+                .and_then(|()| {
+                    Ok(eva_handoff_evidence(
+                        store.native_snapshot_by_eva_operation(&binding.operation_id)?,
+                        &binding,
+                        true,
                     ))
                 }),
             WorkspaceCommand::AttachNative {
@@ -664,8 +681,11 @@ impl NativeManager {
         store: &mut Store,
         mut project_row: impl FnMut(&mut super::WorkspaceRow),
     ) -> Result<WorkspaceReply, String> {
-        if uuid::Uuid::parse_str(&operation).is_err() {
-            return Err("Invalid native operation identity".into());
+        let operation_id =
+            uuid::Uuid::parse_str(&operation).map_err(|_| "Invalid native operation identity")?;
+        if matches!(action, NativeAction::Validate { .. }) && operation != operation_id.to_string()
+        {
+            return Err("Validation requires the canonical native operation identity".into());
         }
         if matches!(action, NativeAction::Validate { .. })
             && self
@@ -1026,7 +1046,8 @@ impl NativeManager {
                 if job.snapshot.ownership_locked || job.validation.is_some() {
                     return Err("Finish the native/CLI execution before running validation".into());
                 }
-                job.tasks
+                let attempt = job
+                    .tasks
                     .next_validation_attempt(task_id)
                     .map_err(|e| e.to_string())?;
                 // Only raw evidence still held by the authoritative runtime may
@@ -1048,11 +1069,15 @@ impl NativeManager {
                     .bind_validation_session(task_id, run_id.clone())
                     .map_err(|e| e.to_string())?;
                 job.validation = Some(ValidationExecution {
+                    operation_id,
+                    attempt,
                     preparing: Some(rx),
                     runtime: None,
+                    shell_journal: None,
                     cancelled: false,
                     last_output_sequence: None,
                     finishing: None,
+                    finished: None,
                     exit_code: None,
                 });
                 job.snapshot.validation = Some(HostedValidationSnapshot {
@@ -1062,6 +1087,7 @@ impl NativeManager {
                     output: String::new(),
                     output_truncated: false,
                     evidence: None,
+                    shell_validation: None,
                 });
                 job.snapshot.ownership_locked = true;
                 Ok(())
@@ -1226,22 +1252,46 @@ impl NativeManager {
 fn eva_handoff_evidence(
     snapshot: Option<NativeSnapshot>,
     binding: &crate::agent_task::EvaTaskBinding,
+    include_shell: bool,
 ) -> WorkspaceReply {
     let evidence = snapshot
         .filter(|snapshot| snapshot.task.eva_handoff.as_ref() == Some(binding))
-        .map(|snapshot| EvaHandoffEvidence {
-            workspace_id: snapshot.id,
-            task_id: snapshot.task.id,
-            incarnation: snapshot.incarnation,
-            sequence: snapshot.sequence,
-            status: (!snapshot.interrupted).then_some(snapshot.task.status),
-            validation: (!snapshot.interrupted).then_some(
-                if snapshot.validation_evidence_redacted {
-                    TaskValidationStatus::Inconclusive
+        .map(|mut snapshot| {
+            let shell_validation =
+                if include_shell && !snapshot.interrupted && !snapshot.ownership_locked {
+                    let task_validation = &snapshot.task.validation;
+                    snapshot.validation.as_mut().and_then(|run| {
+                        run.shell_validation.take().filter(|receipt| {
+                            receipt.origin_operation_id == binding.operation_id
+                                && receipt.validation_attempt == task_validation.attempt
+                                && receipt.run_id == run.run_id
+                                && task_validation.terminal_session_id.as_deref()
+                                    == Some(receipt.run_id.as_str())
+                                && task_validation.exit_code == Some(receipt.exit_code)
+                                && ((receipt.exit_code == 0
+                                    && task_validation.status == TaskValidationStatus::Passed)
+                                    || (receipt.exit_code != 0
+                                        && task_validation.status == TaskValidationStatus::Failed))
+                        })
+                    })
                 } else {
-                    snapshot.task.validation.status
-                },
-            ),
+                    None
+                };
+            EvaHandoffEvidence {
+                workspace_id: snapshot.id,
+                task_id: snapshot.task.id,
+                incarnation: snapshot.incarnation,
+                sequence: snapshot.sequence,
+                status: (!snapshot.interrupted).then_some(snapshot.task.status),
+                validation: (!snapshot.interrupted).then_some(
+                    if snapshot.validation_evidence_redacted {
+                        TaskValidationStatus::Inconclusive
+                    } else {
+                        snapshot.task.validation.status
+                    },
+                ),
+                shell_validation,
+            }
         });
     WorkspaceReply::EvaHandoff { evidence }
 }
@@ -1514,8 +1564,11 @@ fn poll_validation(
     let Some(mut validation) = job.validation.take() else {
         return false;
     };
+    if let Some(finished) = validation.finished.take() {
+        return publish_finished_validation(job, store, validation, finished);
+    }
     let task_id = job.snapshot.task.id;
-    let Some(mut snapshot) = job.snapshot.validation.take() else {
+    let Some(mut snapshot) = job.snapshot.validation.clone() else {
         job.validation = Some(validation);
         return true;
     };
@@ -1533,6 +1586,19 @@ fn poll_validation(
                     result
                 };
                 match result.and_then(|prepared| {
+                    let durable = store.native_snapshot(&job.snapshot.id)?;
+                    if !durable.is_some_and(|admission| {
+                        admission.incarnation == job.snapshot.incarnation
+                            && admission.ownership_locked
+                            && admission.task.id == task_id
+                            && admission.task.validation.status == TaskValidationStatus::Running
+                            && admission.task.validation.attempt == validation.attempt
+                            && admission.task.validation.terminal_session_id.as_deref()
+                                == Some(snapshot.run_id.as_str())
+                            && admission.operations.contains(&validation.operation_id.to_string())
+                    }) {
+                        return Err("Validation admission was not durably recorded; the command did not start".into());
+                    }
                     if runtimes
                         .values()
                         .filter(|runtime| runtime.snapshot.lock().state.is_live())
@@ -1550,12 +1616,20 @@ fn poll_validation(
                         "jterm:validation:{}:{}",
                         task_id, snapshot.run_id
                     ));
+                    let journal = prepared.shell_journal(
+                        paths,
+                        job.snapshot.task.eva_handoff.as_ref(),
+                        &snapshot.run_id,
+                        validation.operation_id,
+                        validation.attempt,
+                    )?;
                     let runtime = super::native_validation::spawn(
                         paths,
                         id.clone(),
                         prepared,
                         job.lease.clone(),
                         job.context.search_path.as_deref(),
+                        journal.as_ref(),
                     )?;
                     let epoch = runtime.snapshot.lock().epoch.clone();
                     snapshot.terminal = Some(OwnedTerminalDescriptor {
@@ -1566,6 +1640,7 @@ fn poll_validation(
                     });
                     runtimes.insert(id, runtime.clone());
                     validation.runtime = Some(runtime);
+                    validation.shell_journal = journal;
                     Ok(())
                 }) {
                     Ok(()) => {}
@@ -1607,11 +1682,17 @@ fn poll_validation(
                 let task = job.tasks.get(task_id).cloned();
                 let (tx, rx) = std::sync::mpsc::sync_channel(1);
                 if let Some(task) = task {
+                    let shell_journal = validation.shell_journal.take();
+                    let supervised_exit = state.exit_code;
                     if std::thread::Builder::new()
                         .name("jterm-validation-evidence".into())
                         .spawn(move || {
-                            let _ =
-                                tx.send(crate::agent_task::worktree::capture_task_review(&task));
+                            let review = crate::agent_task::worktree::capture_task_review(&task);
+                            let receipt = match shell_journal {
+                                Some(journal) => journal.finish(supervised_exit),
+                                None => Ok(None),
+                            };
+                            let _ = tx.send((review, receipt));
                         })
                         .is_ok()
                     {
@@ -1642,7 +1723,7 @@ fn poll_validation(
     }
     if let Some(receiver) = &validation.finishing {
         match receiver.try_recv() {
-            Ok(result) => {
+            Ok((result, shell_receipt)) => {
                 let unchanged = result
                     .as_ref()
                     .ok()
@@ -1653,11 +1734,26 @@ fn poll_validation(
                     evidence.unchanged_after_run = unchanged;
                     if !unchanged {
                         evidence.detail = Some(result.err().unwrap_or_else(|| "Worktree changed during validation; run it again on the reviewed changes".into()));
+                    } else if let Err(error) = &shell_receipt {
+                        evidence.detail = Some(error.clone());
                     }
                 }
+                let shell_verified = match shell_receipt {
+                    Ok(Some(receipt)) => {
+                        if unchanged && !validation.cancelled {
+                            snapshot.shell_validation = Some(receipt);
+                        }
+                        !validation.cancelled
+                    }
+                    Ok(None) => true,
+                    Err(_) => {
+                        snapshot.output.push_str("\nThe Workspace shell receipt is unconfirmed; no passing result was recorded.");
+                        false
+                    }
+                };
                 job.tasks.handle_terminal_session_exit(
                     &snapshot.run_id,
-                    if unchanged {
+                    if unchanged && shell_verified {
                         validation.exit_code
                     } else {
                         None
@@ -1681,22 +1777,51 @@ fn poll_validation(
             Err(std::sync::mpsc::TryRecvError::Empty) => {}
         }
     }
-    job.snapshot.validation = Some(snapshot);
-    if !completed {
-        job.validation = Some(validation);
+    if completed {
+        return publish_finished_validation(job, store, validation, snapshot);
     }
+    job.validation = Some(validation);
     if changed {
-        job.snapshot.sequence += 1;
-        if let Some(task) = job.tasks.get(task_id) {
-            job.snapshot.task = safe_task_projection(task, projection_policy(job));
-        }
-        job.snapshot.ownership_locked = !completed;
-        job.snapshot.can_prompt = false;
-        job.snapshot.can_resume = false;
-        job.snapshot.can_continue_in_terminal = false;
+        job.snapshot = validation_projection(job, snapshot, true);
         let _ = store.save_native(&job.snapshot);
     }
-    !completed
+    true
+}
+
+fn publish_finished_validation(
+    job: &mut Job,
+    store: &Store,
+    mut validation: ValidationExecution,
+    snapshot: HostedValidationSnapshot,
+) -> bool {
+    let mut next = validation_projection(job, snapshot, false);
+    if store.save_native(&next).is_err() {
+        // Keep the original operation locked and retry persisting its existing
+        // result. Neither the PTY nor its evidence worker may run again.
+        validation.finished = next.validation.take();
+        job.validation = Some(validation);
+        return true;
+    }
+    job.snapshot = next;
+    false
+}
+
+fn validation_projection(
+    job: &Job,
+    snapshot: HostedValidationSnapshot,
+    locked: bool,
+) -> NativeSnapshot {
+    let mut next = job.snapshot.clone();
+    next.validation = Some(snapshot);
+    next.sequence += 1;
+    if let Some(task) = job.tasks.get(next.task.id) {
+        next.task = safe_task_projection(task, projection_policy(job));
+    }
+    next.ownership_locked = locked;
+    next.can_prompt = false;
+    next.can_resume = false;
+    next.can_continue_in_terminal = false;
+    next
 }
 
 fn original_validation_evidence(task: &crate::agent_task::AgentTask) -> bool {

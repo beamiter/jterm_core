@@ -341,6 +341,100 @@ impl PersistedEvent {
     }
 }
 
+pub(crate) struct WorkspaceJournalExit {
+    pub started_at_ms: u64,
+    pub completed_at_ms: u64,
+    pub duration_ms: u64,
+    pub exit_code: i32,
+}
+
+/// A Workspace attempt has its own journal solely for one `jsh -c` process.
+/// A missing file means the installed shell did not record the attempt. Once
+/// a file exists, accept only its complete, unambiguous Start/Finish pair.
+/// This is stricter than the regular, multi-command history projection.
+pub(crate) fn read_workspace_validation(
+    path: &Path,
+    run_id: &str,
+    command_digest: &str,
+    cwd: &str,
+) -> io::Result<Option<WorkspaceJournalExit>> {
+    const LIMIT: usize = 64 * 1024;
+    let invalid = || {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid Workspace shell journal",
+        )
+    };
+    match fs::symlink_metadata(path) {
+        Ok(_) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    }
+    let directory = path.parent().ok_or_else(invalid)?;
+    let _lock = JournalFileLock::acquire(
+        directory,
+        &directory.join(JOURNAL_LOCK_FILE_NAME),
+        JournalLockMode::Shared,
+        false,
+    )?;
+    let mut bytes = Vec::new();
+    open_journal_for_read(path)?
+        .take((LIMIT + 1) as u64)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > LIMIT {
+        return Err(invalid());
+    }
+    let mut lines = bytes
+        .strip_suffix(b"\n")
+        .ok_or_else(invalid)?
+        .split(|byte| *byte == b'\n');
+    let start = lines.next().ok_or_else(invalid)?;
+    let finish = lines.next().ok_or_else(invalid)?;
+    if lines.next().is_some() {
+        return Err(invalid());
+    }
+    let decode = |line: &[u8]| {
+        crate::bounded_json::validate_no_duplicate_members(line).map_err(|_| invalid())?;
+        serde_json::from_slice::<PersistedEvent>(line).map_err(|_| invalid())
+    };
+    let PersistedEvent::Start(start) = decode(start)? else {
+        return Err(invalid());
+    };
+    let PersistedEvent::Finish {
+        jsh_execution_version,
+        id,
+        exit_code,
+        duration_ms,
+        cwd_after,
+        ended_at_ms,
+    } = decode(finish)?
+    else {
+        return Err(invalid());
+    };
+    if start.jsh_execution_version != EXECUTION_JOURNAL_VERSION
+        || jsh_execution_version != EXECUTION_JOURNAL_VERSION
+        || start.id != run_id
+        || id != run_id
+        || start.session_id.as_deref() != Some(run_id)
+        || start.seq != 1
+        || start.command_truncated
+        || start.command != command_digest
+        || start.cwd != cwd
+        || !is_valid_jsh_cwd(&cwd_after)
+        || start.started_at_ms == 0
+        || ended_at_ms < start.started_at_ms
+        || !(0..=255).contains(&exit_code)
+    {
+        return Err(invalid());
+    }
+    Ok(Some(WorkspaceJournalExit {
+        started_at_ms: start.started_at_ms,
+        completed_at_ms: ended_at_ms,
+        duration_ms,
+        exit_code,
+    }))
+}
+
 /// Extract only the fields that make a v1 Start an authoritative lifecycle
 /// barrier. Other Start fields are deliberately skipped here so a wrong type,
 /// unknown member, or oversized semantic value cannot leave an older record
@@ -522,13 +616,94 @@ pub fn request_history(session_id: String) -> Result<HistoryLoad, HistoryRequest
 /// so consumers reconcile each snapshot with their old view. The result
 /// contains status metadata only. An unbound command has no task association.
 pub fn shell_events(session_id: &str) -> io::Result<Vec<EventEnvelope>> {
+    ensure_shell_events_enabled()?;
+    project_shell_events(session_id, read_session_history(session_id)?)
+}
+
+fn ensure_shell_events_enabled() -> io::Result<()> {
     if !output_capture_enabled() {
         return Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "jsh execution journal is disabled",
         ));
     }
-    let history = read_session_history(session_id)?;
+    Ok(())
+}
+
+/// Observe successive authoritative snapshots for one jsh session. The first
+/// successful poll returns the current snapshot, including an empty one. An
+/// idle poll does not take the journal lock. A later snapshot replaces the
+/// previous one, including any Finish revoked by conflicting owner records.
+#[cfg(unix)]
+pub struct ShellEventWatch {
+    session_id: String,
+    path: PathBuf,
+    custom_path: bool,
+    revision: Option<JournalRevision>,
+    events: Vec<EventEnvelope>,
+}
+
+#[cfg(unix)]
+#[derive(PartialEq, Eq)]
+enum JournalRevision {
+    Absent,
+    Present {
+        device: u64,
+        inode: u64,
+        bytes: u64,
+        modified: (i64, i64),
+        changed: (i64, i64),
+    },
+}
+
+#[cfg(unix)]
+impl ShellEventWatch {
+    pub fn open(session_id: String) -> io::Result<Self> {
+        ensure_shell_events_enabled()?;
+        validate_history_session(&session_id)?;
+        let (path, custom_path) = journal_path()?;
+        Ok(Self {
+            session_id,
+            path,
+            custom_path,
+            revision: None,
+            events: Vec::new(),
+        })
+    }
+
+    pub fn poll(&mut self) -> io::Result<Option<&[EventEnvelope]>> {
+        let revision = match fs::symlink_metadata(&self.path) {
+            Ok(meta) => JournalRevision::Present {
+                device: meta.dev(),
+                inode: meta.ino(),
+                bytes: meta.len(),
+                modified: (meta.mtime(), meta.mtime_nsec()),
+                changed: (meta.ctime(), meta.ctime_nsec()),
+            },
+            Err(error) if error.kind() == io::ErrorKind::NotFound => JournalRevision::Absent,
+            Err(error) => return Err(error),
+        };
+        if self.revision.as_ref() == Some(&revision) {
+            return Ok(None);
+        }
+        // Keep the revision sampled before folding. If an append or rename
+        // races this read, its newer revision still triggers a subsequent poll.
+        let history = read_session_history_at(&self.session_id, &self.path, self.custom_path)?;
+        let events = project_shell_events(&self.session_id, history)?;
+        let changed = self.revision.is_none() || events != self.events;
+        self.revision = Some(revision);
+        if changed {
+            self.events = events;
+            return Ok(Some(&self.events));
+        }
+        Ok(None)
+    }
+}
+
+fn project_shell_events(
+    session_id: &str,
+    history: Vec<PersistedExecution>,
+) -> io::Result<Vec<EventEnvelope>> {
     let mut events = Vec::with_capacity(history.len() * 2);
     for record in history {
         // Both journal identifiers exclude ':'. Include the full Start
@@ -1087,14 +1262,27 @@ impl Drop for JournalFileLock {
 }
 
 fn read_session_history(session_id: &str) -> io::Result<Vec<PersistedExecution>> {
+    validate_history_session(session_id)?;
+    let (path, custom_path) = journal_path()?;
+    read_session_history_at(session_id, &path, custom_path)
+}
+
+fn validate_history_session(session_id: &str) -> io::Result<()> {
     if !valid_jsh_session_id(session_id) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "invalid jsh session ID",
         ));
     }
-    let (path, custom_path) = journal_path()?;
-    match fs::symlink_metadata(&path) {
+    Ok(())
+}
+
+fn read_session_history_at(
+    session_id: &str,
+    path: &Path,
+    custom_path: bool,
+) -> io::Result<Vec<PersistedExecution>> {
+    match fs::symlink_metadata(path) {
         Ok(_) => {}
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => return Err(error),
@@ -1105,7 +1293,7 @@ fn read_session_history(session_id: &str) -> io::Result<Vec<PersistedExecution>>
     let lock_path = dir.join(JOURNAL_LOCK_FILE_NAME);
     let _lock = JournalFileLock::acquire(dir, &lock_path, JournalLockMode::Shared, !custom_path)?;
 
-    match read_session_history_file(&path, session_id) {
+    match read_session_history_file(path, session_id) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
         result => result,
     }
@@ -2287,6 +2475,52 @@ mod tests {
         fs::write(path, contents).unwrap();
         #[cfg(unix)]
         fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+
+    #[test]
+    fn workspace_receipt_requires_one_complete_exact_pair() {
+        let directory = TestDir::new("workspace-receipt");
+        let path = directory.0.join("executions.jsonl");
+        let run = "validation-838d1fbd-6001-4340-bff4-9be29c270505";
+        let digest = format!("sha256:{}", "f".repeat(64));
+        let cwd = "/workspace/project";
+        let check = || read_workspace_validation(&path, run, &digest, cwd);
+        assert!(check().unwrap().is_none());
+        let start = json!({"jsh_execution_version": 1, "event": "start", "id": run,
+            "session_id": run, "seq": 1, "command": digest, "cwd": cwd, "started_at_ms": 11});
+        let finish = json!({"jsh_execution_version": 1, "event": "finish", "id": run,
+            "cwd_after": cwd, "exit_code": 7, "duration_ms": 5, "ended_at_ms": 14});
+        write_temporary_journal(&path, format!("{start}\n{finish}\n"));
+        let outcome = check().unwrap().expect("paired shell evidence");
+        assert_eq!(
+            (
+                outcome.started_at_ms,
+                outcome.completed_at_ms,
+                outcome.duration_ms,
+                outcome.exit_code
+            ),
+            (11, 14, 5, 7)
+        );
+        for contents in [
+            format!("{start}\n"),
+            format!("{start}\n{finish}"),
+            format!("{finish}\n{start}\n"),
+            format!("{start}\n{finish}\n{finish}\n"),
+        ] {
+            write_temporary_journal(&path, contents);
+            assert!(check().is_err());
+        }
+        for (key, value) in [
+            ("command", json!("different")),
+            ("cwd", json!("/other")),
+            ("session_id", json!("other-session")),
+            ("seq", json!(2)),
+        ] {
+            let mut unbound = start.clone();
+            unbound[key] = value;
+            write_temporary_journal(&path, format!("{unbound}\n{finish}\n"));
+            assert!(check().is_err());
+        }
     }
 
     #[cfg(unix)]

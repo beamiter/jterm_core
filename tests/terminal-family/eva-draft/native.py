@@ -516,9 +516,12 @@ def run(args):
             if args.app == "aether":
                 report.setdefault("ui_observations", {})[instance] = open_aether_draft(session, saved)
             elif gtk is not None:
-                evidence = saved_task["open_saved_task"](session, instance, args.app, saved, task_ui, args.ocr)
                 capture_dir = session.root / ("saved-task-captures-" + instance)
-                saved_task["copy_tree"](capture_dir, output / "saved-task-captures" / instance)
+                try:
+                    evidence = saved_task["open_saved_task"](session, instance, args.app, saved, task_ui, args.ocr)
+                finally:
+                    if capture_dir.is_dir():
+                        saved_task["copy_tree"](capture_dir, output / "saved-task-captures" / instance)
                 report.setdefault("ui_observations", {})[instance] = evidence
             else:
                 # Returns the genuine Start action after selecting the actual row.

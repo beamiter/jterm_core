@@ -59,6 +59,11 @@ pub enum WorkspaceCommand {
     InspectEvaHandoffByOperation {
         binding: crate::agent_task::EvaTaskBinding,
     },
+    /// Opt in to status-only validation provenance. Older Eva readers can
+    /// keep using the original recovery requests with an unchanged reply.
+    InspectEvaHandoffWithShellValidation {
+        binding: crate::agent_task::EvaTaskBinding,
+    },
     AttachNative {
         id: ConversationId,
         incarnation: String,
