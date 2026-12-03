@@ -33,6 +33,10 @@ class GtkResourceFixtureTests(unittest.TestCase):
     def test_rollup_availability_and_exact_memory_scope(self):
         self.assertEqual(MODULE['parse_rollup']('Rss: 12 kB\nPss: 4 kB\nPss_Dirty: 1 kB\n'),
                          dict(rss_bytes=12288, pss_bytes=4096))
+        self.assertEqual(MODULE['parse_rollup'](
+            'Rss: 12 kB\nPss: 4 kB\nPrivate_Dirty: 3 kB\nPss_Anon: 3 kB\nPss_File: 1 kB\n'),
+            dict(rss_bytes=12288, pss_bytes=4096, private_dirty_bytes=3072,
+                 pss_anon_bytes=3072, pss_file_bytes=1024))
         with self.assertRaisesRegex(ValueError, 'unavailable'):
             MODULE['parse_rollup']('Rss: 12 kB\n')
 
@@ -82,7 +86,8 @@ class GtkResourceFixtureTests(unittest.TestCase):
 
     def test_prepared_profile_scopes_child_home_and_disables_cursor_animation(self):
         args = SimpleNamespace(output=self.directory / 'profile', binary=Path('/bin/true'),
-                               font='Mono 12', app='anvil', cycles=2, seconds=60, settle=3)
+                               font='Mono 12', app='anvil', cycles=2, seconds=60, settle=3,
+                               final_idle_seconds=300)
         operator_home = os.environ.get('HOME')
         environment, command = MODULE['prepare'](args)
         self.assertEqual(environment['HOME'], str(args.output / 'home'))
@@ -96,6 +101,7 @@ class GtkResourceFixtureTests(unittest.TestCase):
         self.assertIn(b'\x1b[?25l', MODULE['marker'](0))
         self.assertNotEqual(MODULE['marker'](0), MODULE['marker'](4))
         self.assertIn('--no-restore', command)
+        self.assertEqual(int(command[command.index('--lifetime') + 1]), 1104)
         self.assertGreater(float(command[-1]), 8 * 60)
 
     def test_witness_phase_counters_prove_sustained_flood_and_idle_separately(self):

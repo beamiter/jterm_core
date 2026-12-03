@@ -119,12 +119,14 @@ class NativeResourceReplayTests(unittest.TestCase):
     def test_attributes_restored_memory_to_sampled_process_births(self):
         restored = self.rows[-1]
         restored["host"]["executable_basename"] = "forge"
+        restored["host"]["private_dirty_bytes"] = 7
         restored["adopted_process_trees"][0]["host"]["executable_basename"] = "observer-helper"
         self.write_samples()
         processes = self.read_recording(self.root)["restored_idle_processes"][0]["processes"]
         self.assertEqual(processes, [
             dict(pid=11, start_ticks="30", role="desktop", sampled_rows=1,
-                 executable_basenames=["forge"], rss_median_bytes=20, pss_median_bytes=14),
+                 executable_basenames=["forge"], rss_median_bytes=20, pss_median_bytes=14,
+                 private_dirty_median_bytes=7),
             dict(pid=12, start_ticks="31", role="pty_witness", sampled_rows=1,
                  executable_basenames=[], rss_median_bytes=10, pss_median_bytes=8),
             dict(pid=13, start_ticks="32", role="helper", sampled_rows=1,
@@ -133,6 +135,12 @@ class NativeResourceReplayTests(unittest.TestCase):
         restored["host"]["executable_basename"] = "/private/forge"
         self.write_samples()
         with self.assertRaisesRegex(ValueError, "invalid process executable basename"):
+            self.read_recording(self.root)
+
+    def test_rejects_short_measured_final_idle_when_recording_declares_longer_hold(self):
+        self.report["final_idle_seconds"] = 5
+        self.write("report.json", self.report)
+        with self.assertRaisesRegex(ValueError, "phase duration differs or is too short"):
             self.read_recording(self.root)
 
     def test_manifest_detects_changed_bytes_even_when_metrics_match(self):

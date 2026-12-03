@@ -159,9 +159,10 @@ def witness(directory, lifetime=7200):
 def parse_rollup(text):
     values = {}
     for line in text.splitlines():
-        if (match := re.fullmatch(r'(Rss|Pss):\s+(\d+) kB', line)):
+        if (match := re.fullmatch(
+                r'(Rss|Pss|Private_Clean|Private_Dirty|Pss_Anon|Pss_File|Pss_Shmem):\s+(\d+) kB', line)):
             values[match[1].lower() + '_bytes'] = int(match[2]) * 1024
-    if set(values) != {'rss_bytes', 'pss_bytes'}:
+    if not {'rss_bytes', 'pss_bytes'} <= values.keys():
         raise ValueError('complete RSS/PSS rollup unavailable')
     return values
 
@@ -414,7 +415,10 @@ def measure_phase(args, case, cycle, phase, mode, generation, samples, observer,
     resources = {}
     count, damaged = 0, 0 if observer.damage is not None else None
     root_damaged = damaged
-    duration = int(args.seconds * 1e9)
+    seconds = args.seconds
+    if cycle == args.cycles and phase == 'restored_idle' and args.final_idle_seconds is not None:
+        seconds = args.final_idle_seconds
+    duration = int(seconds * 1e9)
     while count == 0 or time.monotonic_ns() - start['observed_ns'] < duration:
         if case.poll() is not None:
             raise RuntimeError('frontend exited during its resource phase')
@@ -467,7 +471,8 @@ def prepare(args):
                        EVA_COMPANION_MODE='off', ENV='/dev/null', BASH_ENV='/dev/null')
     environment.pop('WAYLAND_DISPLAY', None)
     environment.pop('SWAYSOCK', None)
-    lifetime = int(args.cycles * len(PHASES) * (args.seconds + args.settle + 30) + 120)
+    final_extension = (args.final_idle_seconds or args.seconds) - args.seconds
+    lifetime = int(args.cycles * len(PHASES) * (args.seconds + args.settle + 30) + final_extension + 120)
     witness = [sys.executable, str(Path(__file__).resolve()), 'witness', str(args.output),
                '--lifetime', str(lifetime)]
     if args.app in GTK_APPS:
@@ -517,6 +522,8 @@ def measure(args):
                   cursor_and_animations=('VT cursor hidden; GTK cursor blink and animations disabled'
                                          if gtk else 'VT cursor hidden in the public PTY witness'),
                   profile_scope='fresh app-child HOME, empty working directory, scoped XDG and explicit config; operator environment unchanged', phases=[])
+    if args.final_idle_seconds is not None:
+        report['final_idle_seconds'] = args.final_idle_seconds
     if args.build_receipt:
         validate_build_record(json.loads(args.build_receipt.read_text()), args)
         report['source_provenance'] = dict(source_revisions='matched successful production-build receipt',
@@ -717,6 +724,8 @@ def main():
     probe.add_argument('--core-revision', required=True)
     probe.add_argument('--output', type=Path, required=True)
     probe.add_argument('--seconds', type=float, default=60)
+    probe.add_argument('--final-idle-seconds', type=float,
+                       help='extend the last restored idle phase and keep sampling after output stops')
     probe.add_argument('--cycles', type=int, default=1)
     probe.add_argument('--settle', type=float, default=3)
     probe.add_argument('--close-timeout', type=float, default=15)
@@ -733,6 +742,7 @@ def main():
             or any(not re.fullmatch('[0-9a-f]{40}', value) for value in [args.source_revision, args.core_revision])):
         parser.error('supply full lowercase binary and source digests')
     if (not 0 < args.seconds <= 3600 or not 1 <= args.cycles <= 100
+            or (args.final_idle_seconds is not None and not args.seconds <= args.final_idle_seconds <= 3600)
             or not 0 <= args.settle <= 60 or not 0 < args.close_timeout <= 60):
         parser.error('invalid resource phase or close interval')
     args.binary, args.output = args.binary.resolve(), args.output.resolve()

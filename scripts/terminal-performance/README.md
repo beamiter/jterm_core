@@ -456,6 +456,8 @@ The Anvil and Forge profiles enable bounded GTK timing. Each frontend uses the
 same public PTY witness with a hidden terminal cursor. Omit `--prepare-only`
 to execute. Each phase defaults to 60 seconds after settling. Monotonic PTY
 checkpoints count successful public-payload writes during both output phases.
+Use `--final-idle-seconds 300` to extend the last restored-idle phase and
+observe memory for five minutes after the public output stops.
 The fixture stops output before remapping and verifies a distinct latest-frame
 color after restoration. It retains the observed image at each color check
 and the last unmatched image on timeout. It requests `WM_DELETE_WINDOW` only
@@ -488,6 +490,8 @@ Replay recomputes phase timing, PTY byte progress, process census totals,
 restored-idle PSS and compares captured window pixels with the expected marker.
 Each restored-idle phase also lists per-process RSS/PSS medians, the number
 of samples for that PID and birth, and any observed executable basenames.
+When the kernel rollup supplies them, the replay includes private clean and
+dirty bytes and proportional anonymous, file and shared-memory bytes.
 Earlier recordings still yield the medians with an empty basename list.
 It checks the final desktop exit, witness and owned helper receipts. New
 successful recordings seal the sampled artifacts in `artifact-manifest.json`.

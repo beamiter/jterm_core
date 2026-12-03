@@ -15,6 +15,7 @@ PHASES = (("idle", "idle"), ("output", "flood"),
           ("hidden_output", "flood"), ("restored_idle", "idle"))
 COLORS = ((17, 223, 87), (229, 39, 137), (47, 119, 233), (231, 177, 23), (151, 67, 219))
 RESOURCES = ("owned_scope_rss_bytes", "owned_scope_pss_bytes", "host_threads", "host_fds")
+ROLLUP_BREAKDOWN = ("private_clean", "private_dirty", "pss_anon", "pss_file", "pss_shmem")
 ACTIVITY = ("xdamage_notifications", "xdamage_private_root_notifications")
 
 
@@ -44,6 +45,9 @@ def process_tree(tree):
         rss, pss = row["rss_bytes"], row["pss_bytes"]
         require(pid not in records and natural(rss) and natural(pss) and pss <= rss,
                 "duplicate process or invalid raw RSS/PSS")
+        for component in ROLLUP_BREAKDOWN:
+            field = f"{component}_bytes"
+            require(field not in row or natural(row[field]), "invalid raw process memory breakdown")
         name = row.get("executable_basename")
         require(name is None or (isinstance(name, str) and name not in {"", ".", ".."}
                                  and "/" not in name and "\0" not in name),
@@ -156,12 +160,17 @@ def restored_process_summary(processes, host_pid, witness_pid):
     for (pid, start_ticks), rows in sorted(processes.items()):
         role = "desktop" if pid == host_pid else "pty_witness" if pid == witness_pid else "helper"
         names = {row["executable_basename"] for row in rows if row.get("executable_basename") is not None}
-        summary.append(dict(
+        process = dict(
             pid=pid, start_ticks=start_ticks, role=role, sampled_rows=len(rows),
             executable_basenames=sorted(names),
             rss_median_bytes=statistics.median(row["rss_bytes"] for row in rows),
             pss_median_bytes=statistics.median(row["pss_bytes"] for row in rows),
-        ))
+        )
+        for component in ROLLUP_BREAKDOWN:
+            field = f"{component}_bytes"
+            if all(field in row for row in rows):
+                process[f"{component}_median_bytes"] = statistics.median(row[field] for row in rows)
+        summary.append(process)
     return summary
 
 
@@ -248,8 +257,11 @@ def read_recording(directory):
     require(witness == report["witness"] and witness["clock_identity"] == report["clock_identity"],
             "native PTY witness or monotonic clock identity differs")
     cycles, seconds = report["cycles"], report["phase_seconds"]
+    final_idle_seconds = report.get("final_idle_seconds", seconds)
     require(natural(cycles) and 0 < cycles <= 100 and 0 < seconds <= 3600,
             "invalid recorded cycle count or phase interval")
+    require(type(final_idle_seconds) in (int, float) and seconds <= final_idle_seconds <= 3600,
+            "invalid final restored idle interval")
     phases = report["phases"]
     require([(row["cycle"], row["phase"]) for row in phases]
             == [(cycle, name) for cycle in range(1, cycles + 1) for name, _ in PHASES],
@@ -268,9 +280,10 @@ def read_recording(directory):
         rows = samples_from(stream)
         for generation, phase in enumerate(phases, 1):
             mode = PHASES[(generation - 1) % len(PHASES)][1]
+            measured_seconds = final_idle_seconds if generation == len(phases) else seconds
             previous, processes = verify_phase(
                 phase, generation, mode, rows, (host["pid"], host["start_ticks"]),
-                (witness["pid"], witness["identity"][1]), seconds, previous,
+                (witness["pid"], witness["identity"][1]), measured_seconds, previous,
                 report["xdamage_status"] == "available",
             )
             if phase["phase"] == "restored_idle":
@@ -308,6 +321,7 @@ def read_recording(directory):
         directory=str(directory), app=report["app"], source_revision=report["source_revision"],
         core_revision=report["core_revision"], binary_sha256=report["binary_sha256"],
         cycles=cycles, phase_seconds=seconds, sampled_rows=sum(phase["samples"] for phase in phases),
+        final_idle_seconds=final_idle_seconds,
         accepted_payload_bytes=sum(phase["accepted_payload_bytes"] for phase in phases),
         peak_owned_rss_bytes=max(phase["resources"]["owned_scope_rss_bytes"]["peak"] for phase in phases),
         peak_owned_pss_bytes=max(phase["resources"]["owned_scope_pss_bytes"]["peak"] for phase in phases),
