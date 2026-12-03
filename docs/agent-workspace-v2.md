@@ -237,6 +237,38 @@ and sessions with another live controller are refused. Native approvals are
 handled in a task window. `detach` releases control while the host continues
 to own the running Agent. These commands also work in a local terminal.
 
+## Continue a pending native approval between desktops
+
+Use Aether and Forge under the same operating-system account and Workspace
+host. Enable `agent_tasks_enabled` in Forge. Close the Aether view holding
+the running task, open **Agent Tasks** in Forge, and select the existing
+task. The pending request and the available decisions appear in its details.
+Use **Close Tasks panel** to release Forge's control. In Aether, select the
+same task under **Native tasks** and choose **Open task** to continue.
+
+The isolated X11 journey uses a scoped Codex fixture. It checks that Forge
+holds the task's exclusive lease while displaying the same pending request,
+then releases the lease and exits through the native window controls. Aether
+reopens the same task, incarnation and runtime epoch, declines once and sends
+one follow-up to the original provider process and thread. The fixture starts
+the provider once.
+
+Run the journey with exact Aether and Forge executables, the receiver from the
+Forge checkout and the AT-SPI helper from this checkout. Set the receiver
+output to a new directory. The fixture uses the local user systemd manager
+for its transient provider scope and a private X11 display for both windows.
+
+```sh
+FORGE_NATIVE_RECEIVER_BINARY=/path/to/forge \
+FORGE_NATIVE_RECEIVER_SHA256=FULL_FORGE_SHA256 \
+FORGE_NATIVE_RECEIVER_GTK_PROBE=/path/to/jterm_core/tests/terminal-family/eva-draft/creation/gtk_ui.py \
+FORGE_NATIVE_RECEIVER_OUTPUT=/path/to/new-receiver-artifacts \
+xvfb-run --auto-servernum --server-args='-screen 0 1600x1100x24 -nolisten tcp' \
+  dbus-run-session -- python3 -B /path/to/aether/scripts/test-two-local-webkit.py \
+  /path/to/tauri-terminal-lab --native-task-only \
+  --native-device-runner /path/to/forge/scripts/test-live-native-task-receiver.py
+```
+
 ## Provider-reported usage
 
 Native view snapshots optionally include `AgentUsage`. Codex's audited
