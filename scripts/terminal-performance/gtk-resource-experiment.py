@@ -172,6 +172,13 @@ def executable_signature(pid):
             executable.st_mtime_ns, executable.st_ctime_ns)
 
 
+def executable_basename(pid):
+    try:
+        return Path(os.readlink(f'/proc/{pid}/exe')).name
+    except (FileNotFoundError, PermissionError):
+        return None
+
+
 def process_sample(pid, identity, *, executable=None):
     if executable is None:
         unchanged = BASELINE['process_identity'](pid) == identity
@@ -187,10 +194,14 @@ def process_sample(pid, identity, *, executable=None):
         expected = (item['parent_pid'], item['start_ticks'])
         if BASELINE['proc_record'](child) != expected:
             raise ValueError('descendant identity changed before PSS sample')
+        name = executable_basename(child)
         values = parse_rollup(Path(f'/proc/{child}/smaps_rollup').read_text())
         if BASELINE['proc_record'](child) != expected:
             raise ValueError('descendant identity changed during PSS sample')
-        records.append(dict(pid=child, parent_pid=expected[0], start_ticks=expected[1], **values))
+        if executable_basename(child) != name:
+            raise ValueError('descendant executable name changed during PSS sample')
+        records.append(dict(pid=child, parent_pid=expected[0], start_ticks=expected[1],
+                            executable_basename=name, **values))
     after = BASELINE['process_tree_rss'](pid, identity)
     keys = lambda value: {(row['pid'], row['parent_pid'], row['start_ticks']) for row in value['processes']}
     if keys(before) != keys(after):

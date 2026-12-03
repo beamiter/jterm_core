@@ -44,6 +44,10 @@ def process_tree(tree):
         rss, pss = row["rss_bytes"], row["pss_bytes"]
         require(pid not in records and natural(rss) and natural(pss) and pss <= rss,
                 "duplicate process or invalid raw RSS/PSS")
+        name = row.get("executable_basename")
+        require(name is None or (isinstance(name, str) and name not in {"", ".", ".."}
+                                 and "/" not in name and "\0" not in name),
+                "invalid process executable basename")
         records[pid] = row
     require(records.get(root) == host, "process-tree host missing from its raw census")
     for pid in records:
@@ -76,6 +80,7 @@ def sample_scope(sample, host, witness):
             "native PTY witness missing from sampled ownership")
     require(all(sample[f"owned_scope_{kind}_bytes"] == totals[f"summed_{kind}_bytes"]
                 for kind in ("rss", "pss")), "reported owned-scope RSS/PSS differs from raw trees")
+    return records
 
 
 def checkpoint(row, generation, mode, previous=None):
@@ -104,6 +109,7 @@ def verify_phase(phase, generation, mode, rows, host, witness, seconds, previous
     damage = dict.fromkeys(ACTIVITY, 0 if damage_available else None)
     latest = start
     last_observer_time = start["observed_ns"]
+    processes = {}
     for index in range(phase["samples"]):
         row = next(rows, None)
         require(row is not None and natural(row["cycle"]) and natural(row["sample"])
@@ -114,7 +120,11 @@ def verify_phase(phase, generation, mode, rows, host, witness, seconds, previous
         require(natural(row["observer_ns"]) and natural(row["observer_sampling_ns"])
                 and last_observer_time <= row["observer_ns"] <= end["requested_ns"]
                 and progress["observed_ns"] <= row["observer_ns"], "sample lies outside its observed phase")
-        sample_scope(row, host, witness)
+        records = sample_scope(row, host, witness)
+        if phase["phase"] == "restored_idle":
+            for pid, process in records.items():
+                key = (pid, process["start_ticks"])
+                processes.setdefault(key, []).append(process)
         for field in RESOURCES:
             values[field].append(row[field])
         for field in ACTIVITY:
@@ -138,7 +148,21 @@ def verify_phase(phase, generation, mode, rows, host, witness, seconds, previous
     require(all(phase[field] == value for field, value in damage.items()), "damage totals differ from raw samples")
     require(phase["resources"] == {field: statistics_for(samples) for field, samples in values.items()},
             "phase resource summaries differ from raw samples")
-    return end
+    return end, processes
+
+
+def restored_process_summary(processes, host_pid, witness_pid):
+    summary = []
+    for (pid, start_ticks), rows in sorted(processes.items()):
+        role = "desktop" if pid == host_pid else "pty_witness" if pid == witness_pid else "helper"
+        names = {row["executable_basename"] for row in rows if row.get("executable_basename") is not None}
+        summary.append(dict(
+            pid=pid, start_ticks=start_ticks, role=role, sampled_rows=len(rows),
+            executable_basenames=sorted(names),
+            rss_median_bytes=statistics.median(row["rss_bytes"] for row in rows),
+            pss_median_bytes=statistics.median(row["pss_bytes"] for row in rows),
+        ))
+    return summary
 
 
 def verify_cleanup(report, witness_done, ack):
@@ -239,13 +263,21 @@ def read_recording(directory):
             yield json.loads(line)
 
     previous = None
+    restored_idle_processes = []
     with artifact("samples.jsonl").open("rb") as stream:
         rows = samples_from(stream)
         for generation, phase in enumerate(phases, 1):
             mode = PHASES[(generation - 1) % len(PHASES)][1]
-            previous = verify_phase(phase, generation, mode, rows, (host["pid"], host["start_ticks"]),
-                                    (witness["pid"], witness["identity"][1]), seconds, previous,
-                                    report["xdamage_status"] == "available")
+            previous, processes = verify_phase(
+                phase, generation, mode, rows, (host["pid"], host["start_ticks"]),
+                (witness["pid"], witness["identity"][1]), seconds, previous,
+                report["xdamage_status"] == "available",
+            )
+            if phase["phase"] == "restored_idle":
+                restored_idle_processes.append(dict(
+                    cycle=phase["cycle"],
+                    processes=restored_process_summary(processes, host["pid"], witness["pid"]),
+                ))
             if mode == "idle":
                 name = f"cycle-{phase['cycle']:02d}-{phase['phase']}.png"
                 matching = [row for row in report["xdamage_positive_controls"]
@@ -281,6 +313,7 @@ def read_recording(directory):
         peak_owned_pss_bytes=max(phase["resources"]["owned_scope_pss_bytes"]["peak"] for phase in phases),
         restored_idle_pss_bytes=[phase["resources"]["owned_scope_pss_bytes"]["median"]
                                  for phase in phases if phase["phase"] == "restored_idle"],
+        restored_idle_processes=restored_idle_processes,
         recorded_manifest_verified=manifest_verified, artifact_sha256=digests,
     )
 

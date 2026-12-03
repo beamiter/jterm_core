@@ -462,8 +462,10 @@ and the last unmatched image on timeout. It requests `WM_DELETE_WINDOW` only
 after its controlled command has exited.
 A forced close is recorded as failed cleanup.
 
-Raw JSONL retains exact live descendant PID identities, separate per-process
-RSS/PSS, summed scopes, witness checkpoints, and host thread/FD counts.
+Raw JSONL retains live descendant PID and birth identities, per-process
+RSS/PSS, summed scopes, witness checkpoints, and host thread/FD counts. The
+collector records each observed executable basename when available, omitting
+executable paths and process arguments.
 Each phase reports PSS and RSS summaries, with restored-idle comparisons
 across repeated cycles. The collector records reparented helpers separately.
 After the GUI exits, it records any owned survivors and then reaps them as
@@ -484,6 +486,9 @@ python3 scripts/terminal-performance/e08-verify-native-resources.py \
 
 Replay recomputes phase timing, PTY byte progress, process census totals,
 restored-idle PSS and compares captured window pixels with the expected marker.
+Each restored-idle phase also lists per-process RSS/PSS medians, the number
+of samples for that PID and birth, and any observed executable basenames.
+Earlier recordings still yield the medians with an empty basename list.
 It checks the final desktop exit, witness and owned helper receipts. New
 successful recordings seal the sampled artifacts in `artifact-manifest.json`.
 Replay emits digests for the artifacts it checked and reports whether it found

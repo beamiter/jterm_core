@@ -107,6 +107,7 @@ class NativeResourceReplayTests(unittest.TestCase):
     def test_replays_raw_census_timing_and_manifest(self):
         unsealed = self.read_recording(self.root)
         self.assertFalse(unsealed["recorded_manifest_verified"])
+        self.assertEqual(unsealed["restored_idle_processes"][0]["processes"][0]["executable_basenames"], [])
         self.seal()
         result = self.read_recording(self.root)
         self.assertTrue(result["recorded_manifest_verified"])
@@ -114,6 +115,25 @@ class NativeResourceReplayTests(unittest.TestCase):
         self.assertEqual(result["peak_owned_pss_bytes"], 32)
         self.assertEqual(result["sampled_rows"], 4)
         self.assertEqual(result["artifact_sha256"], unsealed["artifact_sha256"])
+
+    def test_attributes_restored_memory_to_sampled_process_births(self):
+        restored = self.rows[-1]
+        restored["host"]["executable_basename"] = "forge"
+        restored["adopted_process_trees"][0]["host"]["executable_basename"] = "observer-helper"
+        self.write_samples()
+        processes = self.read_recording(self.root)["restored_idle_processes"][0]["processes"]
+        self.assertEqual(processes, [
+            dict(pid=11, start_ticks="30", role="desktop", sampled_rows=1,
+                 executable_basenames=["forge"], rss_median_bytes=20, pss_median_bytes=14),
+            dict(pid=12, start_ticks="31", role="pty_witness", sampled_rows=1,
+                 executable_basenames=[], rss_median_bytes=10, pss_median_bytes=8),
+            dict(pid=13, start_ticks="32", role="helper", sampled_rows=1,
+                 executable_basenames=["observer-helper"], rss_median_bytes=15, pss_median_bytes=10),
+        ])
+        restored["host"]["executable_basename"] = "/private/forge"
+        self.write_samples()
+        with self.assertRaisesRegex(ValueError, "invalid process executable basename"):
+            self.read_recording(self.root)
 
     def test_manifest_detects_changed_bytes_even_when_metrics_match(self):
         self.seal()

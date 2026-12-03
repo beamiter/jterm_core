@@ -134,6 +134,7 @@ class GtkResourceFixtureTests(unittest.TestCase):
             identity = MODULE['BASELINE']['process_identity'](process.pid)
             snapshot = MODULE['process_sample'](process.pid, identity)
             self.assertEqual(snapshot['host']['pid'], process.pid)
+            self.assertEqual(snapshot['host']['executable_basename'], Path(sys.executable).resolve().name)
             self.assertGreater(snapshot['host']['rss_bytes'], 0)
             self.assertLessEqual(snapshot['host']['pss_bytes'], snapshot['host']['rss_bytes'])
             with self.assertRaisesRegex(ValueError, 'identity changed'):
@@ -144,6 +145,10 @@ class GtkResourceFixtureTests(unittest.TestCase):
             calls = iter([original, changed])
             with patch.dict(MODULE['BASELINE'], process_tree_rss=lambda *args: next(calls)):
                 with self.assertRaisesRegex(ValueError, 'census changed'):
+                    MODULE['process_sample'](process.pid, identity)
+            names = iter(['before', 'after'])
+            with patch.dict(MODULE['process_sample'].__globals__, executable_basename=lambda pid: next(names)):
+                with self.assertRaisesRegex(ValueError, 'executable name changed'):
                     MODULE['process_sample'](process.pid, identity)
         finally:
             process.terminate()
