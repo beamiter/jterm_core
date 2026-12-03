@@ -13,7 +13,7 @@ import struct
 import tempfile
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, Mock, patch
 
 
 HERE = Path(__file__).resolve().parent
@@ -313,9 +313,21 @@ class CreationEvidenceTests(unittest.TestCase):
             self.assertIs(session.args.host, hosts)
 
     def test_gtk_saved_title_retries_block_ocr_on_same_owned_pixels(self):
-        from PIL import Image
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
+            source_image = SimpleNamespace(width=400, height=300)
+            image_context = MagicMock()
+            image_context.__enter__.return_value = source_image
+            image = Mock()
+            image.open.return_value = image_context
+            gray = Mock()
+            resized = Mock()
+            gray.resize.return_value = resized
+            image_ops = Mock()
+            image_ops.grayscale.return_value = gray
+            image_ops.invert.return_value = gray
+            image_ops.autocontrast.return_value = gray
+            pil = SimpleNamespace(Image=image, ImageOps=image_ops)
             commands = []
             tsv = "level\ttext\n5\tEvaRestart\n"
             def command(*args, **kwargs):
@@ -334,18 +346,22 @@ class CreationEvidenceTests(unittest.TestCase):
                 self.assertEqual(len(commands), 1)
             task_ui.open_tasks = opened
             def capture(current, instance, prefix):
-                Image.new("RGB", (400, 300)).save(prefix.parent / "unit-only.png")
+                (prefix.parent / "unit-only.png").write_bytes(b"unit-only owned screenshot")
                 return prefix, {"geometry": {"x": 40, "y": 25, "width": 300, "height": 200},
                                 "root": {"path": "unit-only.png"}}
             gtk = SimpleNamespace(SYSTEM_PYTHON="unit-python", capture_owned_client=capture)
             saved = {"id": "same-workspace", "task": {"title": "EvaRestart", "provider": "claude"}}
-            with patch.object(runner, "module", return_value=gtk):
+            with patch.object(runner, "module", return_value=gtk), patch.dict("sys.modules", {"PIL": pil}):
                 runner.open_saved_task(session, "original", "anvil", saved, task_ui, "unit-ocr")
             self.assertEqual(commands[0][0], "unit-ocr")
             self.assertEqual(commands[0][3:], ("--psm", "6", "-c", "tessedit_create_tsv=1"))
             pixels = root / "saved-task-captures-original/title-ocr-000.png"
-            with Image.open(pixels) as image:
-                self.assertEqual(image.size, (800, 600))
+            image.open.assert_called_once_with(pixels.parent / "unit-only.png")
+            image_ops.grayscale.assert_called_once_with(source_image)
+            image_ops.invert.assert_called_once_with(gray)
+            image_ops.autocontrast.assert_called_once_with(gray)
+            gray.resize.assert_called_once_with((800, 600))
+            resized.save.assert_called_once_with(pixels)
             self.assertEqual(pixels.with_suffix(".tsv").read_text(), tsv)
 
     def test_cross_adapter_cli_rejects_unit_only_fabricated_reports(self):
