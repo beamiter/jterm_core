@@ -22,6 +22,7 @@ use parking_lot::{Condvar, Mutex};
 use std::{
     collections::VecDeque,
     fmt, io,
+    num::NonZeroUsize,
     os::fd::{AsFd, AsRawFd, OwnedFd},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -103,6 +104,12 @@ pub trait SessionTransport: AsFd + Send + 'static {
     }
     /// Limit one reader dispatch for a view with a smaller paint budget.
     fn read_batch_bytes(&self) -> Option<usize> {
+        None
+    }
+    /// Tighten the number of pending output events for a slower consumer.
+    /// The actor retains its existing capacity when absent and clamps larger
+    /// requests to that capacity. Full queues backpressure the reader.
+    fn output_event_capacity(&self) -> Option<NonZeroUsize> {
         None
     }
     fn max_input_queue_wait(&self) -> Option<Duration> {
@@ -309,8 +316,8 @@ fn try_close_paste<T: SessionTransport>(pty: &Mutex<T>, open: &[u8], close: &[u8
     true
 }
 
-/// 事件 channel 容量上限。每个事件最多 ~128KB(BATCH_SIZE_THRESHOLD),
-/// 256 * 128KB ≈ 32MB 为内存上界,既能吸收突发又能阻止无限堆积。
+/// Default pending event ceiling for legacy transports. A batch can include
+/// one read beyond the nominal size threshold.
 const EVENT_CHANNEL_CAP: usize = 256;
 
 /// PTY writer 的硬上限包含等待队列和正在执行的 OS write。OSC 5522 会把
@@ -952,11 +959,16 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
     ) -> Result<Self, String> {
         let child_pid = transport.observe_before_reap_pid();
         // The observe-before-reap reader may emit a whole MiB per event.
-        let event_capacity = if child_pid.is_some() {
+        let default_event_capacity = if child_pid.is_some() {
             4
         } else {
             EVENT_CHANNEL_CAP
         };
+        let event_capacity = transport
+            .output_event_capacity()
+            .map_or(default_event_capacity, |capacity| {
+                capacity.get().min(default_event_capacity)
+            });
         let (event_tx, event_rx) = bounded(event_capacity);
         let (stop_tx, stop_rx) = bounded::<()>(0);
         let owner_writes = returned_output.is_some();

@@ -1415,3 +1415,177 @@ fn captured_extent_orders_derived_reply_before_the_user_intent() {
     assert_eq!(second.bytes.as_slice(), QUIT);
     fenced.write_tx.queue.finish(&second);
 }
+
+struct OutputCapacityTransport {
+    descriptor: std::os::unix::net::UnixStream,
+    capacity: Option<std::num::NonZeroUsize>,
+    alive: Arc<AtomicBool>,
+}
+
+impl AsFd for OutputCapacityTransport {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.descriptor.as_fd()
+    }
+}
+
+impl SessionTransport for OutputCapacityTransport {
+    fn read(&mut self, buffer: &mut [u8]) -> Result<ReadOutcome, String> {
+        use std::io::Read;
+        match self.descriptor.read(buffer) {
+            Ok(0) => Ok(ReadOutcome::Eof),
+            Ok(count) => Ok(ReadOutcome::Data(count)),
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(ReadOutcome::WouldBlock),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
+    fn write(&mut self, bytes: &[u8]) -> Result<WriteOutcome, String> {
+        use std::io::Write;
+        match self.descriptor.write(bytes) {
+            Ok(count) => Ok(WriteOutcome::Written(count)),
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(WriteOutcome::WouldBlock),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
+    fn resize(&mut self, _: usize, _: usize) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn output_event_capacity(&self) -> Option<std::num::NonZeroUsize> {
+        self.capacity
+    }
+
+    fn is_alive(&mut self) -> bool {
+        self.alive.load(Ordering::Acquire)
+    }
+
+    fn try_reap(&mut self) -> Option<i32> {
+        (!self.is_alive()).then_some(23)
+    }
+
+    fn wait_timeout(&mut self, _: u64) -> Result<i32, String> {
+        self.try_reap().ok_or_else(|| "still alive".into())
+    }
+
+    fn signal_terminate(&mut self) {
+        self.alive.store(false, Ordering::Release);
+    }
+
+    fn force_kill_and_reap(&mut self) {
+        self.alive.store(false, Ordering::Release);
+    }
+}
+
+fn output_capacity_transport(
+    capacity: Option<usize>,
+) -> (OutputCapacityTransport, std::os::unix::net::UnixStream) {
+    let (descriptor, peer) = std::os::unix::net::UnixStream::pair().unwrap();
+    descriptor.set_nonblocking(true).unwrap();
+    (
+        OutputCapacityTransport {
+            descriptor,
+            capacity: capacity.map(|value| std::num::NonZeroUsize::new(value).unwrap()),
+            alive: Arc::new(AtomicBool::new(true)),
+        },
+        peer,
+    )
+}
+
+#[test]
+fn output_capacity_tightens_legacy_channel_and_preserves_default_ceiling() {
+    for (requested, expected) in [
+        (None, EVENT_CHANNEL_CAP),
+        (Some(1), 1),
+        (Some(4), 4),
+        (Some(EVENT_CHANNEL_CAP + 1), EVENT_CHANNEL_CAP),
+    ] {
+        let (transport, _peer) = output_capacity_transport(requested);
+        let actor = SessionActor::start(transport, WakeSink::new(|| {})).unwrap();
+        assert_eq!(actor.events().capacity(), Some(expected));
+        actor.stop_workers();
+    }
+}
+
+#[test]
+fn tightened_output_channel_backpressures_without_losing_ordered_tail() {
+    use std::{io::Write, net::Shutdown};
+
+    let (transport, mut peer) = output_capacity_transport(Some(1));
+    // Keep the kernel socket buffer smaller than the test stream too, so the
+    // producer cannot finish merely by buffering the whole body in the kernel.
+    let send_buffer: libc::c_int = 4096;
+    // SAFETY: peer owns a live socket and send_buffer supplies the declared integer option.
+    assert_eq!(
+        unsafe {
+            libc::setsockopt(
+                peer.as_raw_fd(),
+                libc::SOL_SOCKET,
+                libc::SO_SNDBUF,
+                (&send_buffer as *const libc::c_int).cast(),
+                std::mem::size_of_val(&send_buffer) as libc::socklen_t,
+            )
+        },
+        0
+    );
+    let alive = Arc::clone(&transport.alive);
+    let completed = Arc::new(AtomicBool::new(false));
+    let producer_completed = Arc::clone(&completed);
+    let expected: Vec<_> = (0..2 * 1024 * 1024)
+        .map(|index| (index % 251) as u8)
+        .collect();
+    let source = expected.clone();
+    let mut actor = SessionHandle::start_ordered(transport, WakeSink::new(|| {})).unwrap();
+    let producer = thread::spawn(move || {
+        peer.write_all(&source).unwrap();
+        peer.shutdown(Shutdown::Write).unwrap();
+        alive.store(false, Ordering::Release);
+        producer_completed.store(true, Ordering::Release);
+    });
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while actor
+        .write_tx
+        .queue
+        .output_progress
+        .observed
+        .load(Ordering::Acquire)
+        == 0
+    {
+        assert!(
+            Instant::now() < deadline,
+            "reader did not reach the full output channel"
+        );
+        thread::yield_now();
+    }
+    assert!(
+        !completed.load(Ordering::Acquire),
+        "paused consumer did not backpressure its producer"
+    );
+
+    let mut received = Vec::new();
+    loop {
+        let progress = actor.poll_output(
+            8191,
+            || true,
+            |batch, _| received.extend_from_slice(batch.as_bytes()),
+        );
+        if let Some(notice) = progress.notice {
+            assert!(matches!(
+                notice,
+                OutputNotice::Exited { code: Some(23), .. }
+            ));
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "bounded consumer did not finish the ordered tail"
+        );
+        if !progress.has_more {
+            thread::yield_now();
+        }
+    }
+    producer.join().unwrap();
+    assert!(completed.load(Ordering::Acquire));
+    assert_eq!(received, expected);
+    assert!(actor.output_finished());
+}
