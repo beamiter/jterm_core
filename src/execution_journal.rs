@@ -639,7 +639,7 @@ pub struct ShellEventWatch {
     session_id: String,
     path: PathBuf,
     custom_path: bool,
-    revision: Option<JournalRevision>,
+    revision: Option<[JournalRevision; 3]>,
     events: Vec<EventEnvelope>,
 }
 
@@ -672,17 +672,18 @@ impl ShellEventWatch {
     }
 
     pub fn poll(&mut self) -> io::Result<Option<&[EventEnvelope]>> {
-        let revision = match fs::symlink_metadata(&self.path) {
-            Ok(meta) => JournalRevision::Present {
-                device: meta.dev(),
-                inode: meta.ino(),
-                bytes: meta.len(),
-                modified: (meta.mtime(), meta.mtime_nsec()),
-                changed: (meta.ctime(), meta.ctime_nsec()),
-            },
-            Err(error) if error.kind() == io::ErrorKind::NotFound => JournalRevision::Absent,
-            Err(error) => return Err(error),
-        };
+        let parent = self
+            .path
+            .parent()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "journal has no parent"))?;
+        // The directory and sidecar lock are also part of the trust boundary.
+        // Their permissions or identity can change without modifying the
+        // journal, so an idle feed must invalidate on those changes as well.
+        let revision = [
+            journal_revision(&self.path)?,
+            journal_revision(parent)?,
+            journal_revision(&parent.join(JOURNAL_LOCK_FILE_NAME))?,
+        ];
         if self.revision.as_ref() == Some(&revision) {
             return Ok(None);
         }
@@ -697,6 +698,21 @@ impl ShellEventWatch {
             return Ok(Some(&self.events));
         }
         Ok(None)
+    }
+}
+
+#[cfg(unix)]
+fn journal_revision(path: &Path) -> io::Result<JournalRevision> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => Ok(JournalRevision::Present {
+            device: meta.dev(),
+            inode: meta.ino(),
+            bytes: meta.len(),
+            modified: (meta.mtime(), meta.mtime_nsec()),
+            changed: (meta.ctime(), meta.ctime_nsec()),
+        }),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(JournalRevision::Absent),
+        Err(error) => Err(error),
     }
 }
 
@@ -1030,7 +1046,8 @@ fn open_journal_directory_with_policy(dir: &Path, harden: bool) -> io::Result<Fi
     // Only the implicit default (or a directory just created for either
     // source) may be repaired. Check ownership on the opened inode first so a
     // path race or another account's directory can never be chmodded.
-    if harden && metadata.uid() == effective_uid {
+    if harden && metadata.uid() == effective_uid && metadata.permissions().mode() & 0o7777 != 0o700
+    {
         directory.set_permissions(fs::Permissions::from_mode(0o700))?;
     }
     let metadata = directory.metadata()?;
@@ -4664,6 +4681,9 @@ mod tests {
             directory.metadata().unwrap().permissions().mode() & 0o777,
             0o700
         );
+        let private_revision = journal_revision(&root.0).unwrap();
+        open_journal_directory_with_policy(&root.0, true).unwrap();
+        assert!(journal_revision(&root.0).unwrap() == private_revision);
 
         fs::set_permissions(&root.0, fs::Permissions::from_mode(0o770)).unwrap();
         assert!(open_journal_directory_with_policy(&root.0, false).is_err());

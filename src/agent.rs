@@ -91,6 +91,8 @@ impl AgentSession {
 
     /// Restore only snapshots whose proposal ids, statuses, and state form a
     /// state machine that public live transitions could have produced.
+    /// A pending model request restores as a retryable diagnostic. The host
+    /// can read back its authorized result before explicitly rearming ingestion.
     pub fn restore(snapshot: AgentSessionSnapshot) -> Result<Self, AgentSnapshotError> {
         validate_snapshot(&snapshot)?;
         Ok(Self {
@@ -882,7 +884,10 @@ mod tests {
         for max_turns in [1, 100] {
             let mut session = AgentSession::new(max_turns);
             session.submit_user(user.clone()).unwrap();
-            check(&session, AgentState::AwaitingModel);
+            let interrupted = check(&session, AgentState::AwaitingModel);
+            assert_eq!(interrupted.state(), AgentState::Ready);
+            assert!(interrupted.can_retry_model());
+            assert!(interrupted.model_request_token().is_none());
             let ModelOutcome::Proposal { id, .. } = session.accept_model_reply(&run).unwrap()
             else {
                 panic!("expected proposal");
@@ -1018,6 +1023,42 @@ mod tests {
             try_claim_session_file(&path).unwrap(),
             SessionClaim::Vacant
         ));
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+    #[test]
+    fn claimed_pending_model_snapshot_waits_for_explicit_rearm() {
+        let directory = TestDir::new("pending-model-claim");
+        let path = directory.0.join("agent_session.json");
+        let mut session = AgentSession::new(2);
+        session.submit_user("inspect the current task").unwrap();
+        let stale_request = session.model_request_token().unwrap();
+        write_snapshot_file(&path, &session.snapshot().unwrap()).unwrap();
+
+        let SessionClaim::Restored(mut restored) = try_claim_session_file(&path).unwrap() else {
+            panic!("the pending model snapshot must be claimable");
+        };
+        assert_eq!(restored.state(), AgentState::Ready);
+        assert_eq!(restored.turns_used(), 0);
+        assert!(restored.can_retry_model());
+        assert!(restored.model_request_token().is_none());
+        assert!(matches!(
+            try_claim_session_file(&path).unwrap(),
+            SessionClaim::Vacant
+        ));
+
+        let reply = r#"{"action":"done","message":"Result read back from the owner."}"#;
+        assert_eq!(
+            restored.accept_model_reply_for(&stale_request, reply),
+            Err(ModelRequestError::StaleRequest)
+        );
+        restored.retry_model().unwrap();
+        let request = restored.model_request_token().unwrap();
+        assert!(matches!(
+            restored.accept_model_reply_for(&request, reply),
+            Ok(ModelOutcome::Completed(_))
+        ));
+        assert_eq!(restored.turns_used(), 1);
     }
 
     // Compatibility regressions deliberately exercise these deprecated
@@ -1932,7 +1973,15 @@ mod tests {
         ] {
             let value = execution_failure_snapshot_json(failure, detail);
             let restored = AgentSession::restore(decode_snapshot_json(&value)).unwrap();
-            assert_eq!(restored.state(), AgentState::AwaitingModel);
+            assert_eq!(restored.state(), AgentState::Ready);
+            assert!(restored.can_retry_model());
+            assert!(restored.model_request_token().is_none());
+            assert!(matches!(
+                restored.transcript(),
+                [.., Turn::ProtocolError(execution), Turn::ProtocolError(model)]
+                    if execution.contains("command execution") &&
+                        model.contains("model request has an unknown result")
+            ));
             assert!(AgentSession::restore(restored.snapshot().unwrap()).is_ok());
         }
     }

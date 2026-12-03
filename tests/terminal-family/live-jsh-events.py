@@ -171,12 +171,53 @@ def check_live_feed(jsh, sessiond, directory, environment):
                                 env=environment, capture_output=True, timeout=5)
         if denied.returncode != 1 or denied.stdout:
             raise ValueError("An untrusted journal must fail without publishing an empty snapshot")
+        journal.chmod(0o600)
+        check_idle_trust_revocation(sessiond, environment, session)
     finally:
         if watcher.poll() is None:
             watcher.kill()
             watcher.wait(timeout=5)
         watcher.stdout.close()
     print(f"{session}: live Start, Finish, conflict, retention, disconnect and permissions verified")
+
+
+def check_idle_trust_revocation(sessiond, environment, session):
+    journal = Path(environment["JSH_EXECUTION_JOURNAL_PATH"])
+    command = [sessiond, "--watch-shell-events", session]
+    for boundary, private, untrusted in [
+        (journal.parent, 0o700, 0o770),
+        (journal.parent / "executions.lock", 0o600, 0o660),
+    ]:
+        watcher = subprocess.Popen(command, env=environment, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE)
+        try:
+            if not select.select([watcher.stdout], [], [], 5)[0]:
+                raise RuntimeError("Idle trust watcher did not publish its initial snapshot")
+            initial = watcher.stdout.readline()
+            if not initial or json.loads(initial)["session_id"] != session:
+                raise ValueError("Idle trust watcher published an invalid initial snapshot")
+            before = journal.stat()
+            boundary.chmod(untrusted)
+            stdout, stderr = watcher.communicate(timeout=5)
+            if watcher.returncode != 1 or stdout or b"writable" not in stderr:
+                raise ValueError("Idle subscription failed to revoke an untrusted namespace")
+            after = journal.stat()
+            if (before.st_ino, before.st_mtime_ns, before.st_ctime_ns) != (
+                    after.st_ino, after.st_mtime_ns, after.st_ctime_ns):
+                raise ValueError("Trust revocation unexpectedly modified the journal")
+        finally:
+            boundary.chmod(private)
+            if watcher.poll() is None:
+                watcher.kill()
+                watcher.wait(timeout=5)
+            watcher.stdout.close()
+            watcher.stderr.close()
+        # Reconnection reads a fresh authoritative snapshot after trust is restored.
+        recovered = subprocess.check_output([sessiond, "--shell-events", session],
+                                            env=environment, timeout=5)
+        if [json.loads(line) for line in recovered.splitlines()] != json.loads(initial)["events"]:
+            raise ValueError("Trust restoration changed the authoritative event snapshot")
+    print(f"{session}: idle directory and lock revocation, unchanged journal and reconnect verified")
 
 
 def main():
