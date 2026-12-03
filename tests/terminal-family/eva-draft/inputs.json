@@ -2,37 +2,37 @@
   "schema": "jterm-family-eva-draft/v1",
   "repositories": {
     "anvil": {
-      "commit": "1ab4923e6664caefbe8b3af193df9dec186229f5",
+      "commit": "05f8ab7cb48408cb62fab2bc7cf04929ce90e5d6",
       "dirty": false,
       "manifest_sha256": "49e1a5bfff26418b237a27e2aec87bbd83b8e1563885d4fe42eef4fea517f27d",
-      "lock_sha256": "5d39101acbb4abd927b4f4193fc67572e691a20451c125429e9c4fad6ccf5cfd",
+      "lock_sha256": "90f9144155671b50362dd68c6d91b43f21d9481de28c247cc386c22af53f50ec",
       "locked_core_sources": [
         "git+https://github.com/beamiter/jterm_core.git?rev=c07364bc8c5904ccc23c60576216797507b33258#c07364bc8c5904ccc23c60576216797507b33258"
       ]
     },
     "forge": {
-      "commit": "34952d05e50a1dd5a34d40af020909433ab0f362",
+      "commit": "17cc64978a590990072059f91b55c0bc69b134f8",
       "dirty": false,
       "manifest_sha256": "33e0cc0d6f1adc91f729800f49f5a837a20c7e533ea47478a424089493dd31f9",
-      "lock_sha256": "0c81f2fe51d83e116905e3cb51f259801c071c37e393f818be94303f9d38e677",
+      "lock_sha256": "6739c927fa579232041a106e7edfb0b2fef2ba785e275c23d3e22149335b0b4f",
       "locked_core_sources": [
         "git+https://github.com/beamiter/jterm_core.git?rev=c07364bc8c5904ccc23c60576216797507b33258#c07364bc8c5904ccc23c60576216797507b33258"
       ]
     },
     "ember": {
-      "commit": "d8913656ff37748f1e0c5aa184fe728c3a24eaf0",
+      "commit": "d430d3888cbaa15868082a7db186a1fdf42dbb3a",
       "dirty": false,
       "manifest_sha256": "684db6314998a9fb994b26ff6071604d5dfc71a335a29a0fcb49bf57ce1363ea",
-      "lock_sha256": "34815d9ad0675633b0bd688a94f9583c7bf6a204aed0bff200b41ed1fe4a4594",
+      "lock_sha256": "295257c9c1b1af06934ead68229f2a1fb593540c20cd86d92269ab1163afe3fc",
       "locked_core_sources": [
         "git+https://github.com/beamiter/jterm_core.git?rev=c07364bc8c5904ccc23c60576216797507b33258#c07364bc8c5904ccc23c60576216797507b33258"
       ]
     },
     "frost": {
-      "commit": "775cddf7e79b80ba9410a6d7e127d8cdfad4566c",
+      "commit": "4bf6def8b7f03b81ae2d1a2f89d1103c6398074a",
       "dirty": false,
       "manifest_sha256": "7d3b3b3d02bb5547be2f2c188ea5b75d3d784ada2defe5b3ea67a2113f3b1c5e",
-      "lock_sha256": "612a93499d1477c7046acfc1438b9a6457a1351d9d91339153f893359c3e1e3f",
+      "lock_sha256": "69701031865e4c7a72a89fca902d084faf27c308487c35ffab48611a1095f39d",
       "locked_core_sources": [
         "git+https://github.com/beamiter/jterm_core.git?rev=c07364bc8c5904ccc23c60576216797507b33258#c07364bc8c5904ccc23c60576216797507b33258"
       ]
@@ -47,7 +47,7 @@
       ]
     },
     "jcompanion": {
-      "commit": "7cfdfe4b64c46ad756e846fb3da274d572bf3874",
+      "commit": "5eca0049abdec7f058466f264b982a39ab761354",
       "dirty": false,
       "manifest_sha256": "360c3c75c4a359f175ebeb8b5795d0c3561bee1df6ce2d1020ef7b04e87374f1",
       "lock_sha256": "e9bd7e02dc7f0a012af1a05b54a792f97a3cb13049945d001d92839ecc7fa88b",
