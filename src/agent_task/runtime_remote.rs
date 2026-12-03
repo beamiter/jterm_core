@@ -11,6 +11,36 @@ struct Cached {
     snapshot: ws::NativeSnapshot,
     view: Option<Arc<CodexAppServerViewSnapshot>>,
     control: Option<ws::NativeControlLease>,
+    // Only a newly requested Inspect may clear an uncertain transport result.
+    refresh_after: Option<u64>,
+    view_revision: u64,
+}
+impl Cached {
+    fn unconfirm(&mut self, after: u64) -> bool {
+        let already_unconfirmed = self.refresh_after.is_some();
+        self.refresh_after = Some(self.refresh_after.map_or(after, |old| old.max(after)));
+        if already_unconfirmed {
+            return false;
+        }
+        self.control = None;
+        self.snapshot.can_prompt = false;
+        self.snapshot.can_resume = false;
+        self.snapshot.can_start_validation = false;
+        self.snapshot.can_continue_in_terminal = false;
+        if let Some(view) = &mut self.view {
+            let view = Arc::make_mut(view);
+            view.pending_approvals.clear();
+            view.last_error = Some("Host runtime state is unconfirmed. Refresh before acting. No operation was repeated.".into());
+            self.snapshot.view = Some(view.clone());
+        }
+        // This is a local view revision, never a host CAS sequence.
+        self.view_revision = self.view_revision.wrapping_add(1);
+        true
+    }
+    fn accepts_refresh(&self, request_id: u64, pending: &Pending) -> bool {
+        self.refresh_after
+            .is_none_or(|after| request_id > after && matches!(pending, Pending::Inspect(_)))
+    }
 }
 enum Pending {
     Catalog,
@@ -103,6 +133,50 @@ impl NativeRemote {
         self.pending.insert(id, pending);
         Ok(())
     }
+    fn unconfirm(&mut self, task: Option<TaskId>, request_id: u64) -> usize {
+        let after = self
+            .pending
+            .keys()
+            .copied()
+            .max()
+            .unwrap_or(request_id)
+            .max(request_id);
+        let mut changed = 0;
+        for (id, cached) in &mut self.cached {
+            if task.is_none_or(|task| task == *id) {
+                changed += usize::from(cached.unconfirm(after));
+                self.versions.remove(id);
+            }
+        }
+        // An Attach/Policy acknowledgement must not release a deferred action
+        // after authority was lost. Settle its composer receipt immediately;
+        // an already-admitted Prompt remains unknown, never automatically retried.
+        for pending in self.pending.values_mut() {
+            let id = match pending {
+                Pending::Action(id, _) | Pending::Attach(id, _) | Pending::Policy { id, .. } => *id,
+                _ => continue,
+            };
+            if task.is_none_or(|task| task == id) {
+                let (receipt, validation, handoff) = retire_prompt(pending);
+                if validation {
+                    self.validation_requests.remove(&id);
+                }
+                if handoff {
+                    self.handoff_requests.remove(&id);
+                }
+                if let Some(receipt) = receipt {
+                    self.prompt_outcomes.push(NativePromptOutcome {
+                        task_id: id,
+                        receipt,
+                        result: Err(unconfirmed_delivery().into()),
+                    });
+                }
+            }
+        }
+        self.cursor = None;
+        self.catalog_dirty = true;
+        changed
+    }
     pub fn save_eva_draft(
         &mut self,
         task: NewTask,
@@ -184,6 +258,15 @@ impl NativeRemote {
         id: TaskId,
         action: ws::NativeAction,
     ) -> Result<(), AgentRuntimeError> {
+        if self
+            .cached
+            .get(&id)
+            .is_some_and(|cached| cached.refresh_after.is_some())
+        {
+            return Err(AgentRuntimeError::Preparation(
+                "Host runtime state is unconfirmed. Refresh this task before acting".into(),
+            ));
+        }
         let receipt = action_prompt_receipt(&action);
         if matches!(action, ws::NativeAction::Handoff { .. }) {
             self.handoff_requests.insert(id);
@@ -384,10 +467,10 @@ impl NativeRemote {
                 Err(detail) => {
                     // An uncertain operation is never replayed. Catalog/Inspect
                     // are safe to repeat after reconnect and determine the state.
+                    if matches!(pending, Pending::Catalog) || task_id.is_some() {
+                        report.events_drained += self.unconfirm(task_id, request_id);
+                    }
                     if let Some(task_id) = task_id {
-                        if let Some(cached) = self.cached.get_mut(&task_id) {
-                            cached.control = None;
-                        }
                         if matches!(&pending, Pending::Attach(_, None)) {
                             self.attach_blocked.insert(task_id);
                         }
@@ -439,6 +522,33 @@ impl NativeRemote {
                 }
                 Reply::Native { snapshot, control } => {
                     let id = snapshot.task.id;
+                    if self
+                        .cached
+                        .get(&id)
+                        .is_some_and(|cached| !cached.accepts_refresh(request_id, &pending))
+                    {
+                        // A pre-failure reply or an Attach/Action acknowledgement
+                        // cannot make a disconnected view actionable again.
+                        self.versions.remove(&id);
+                        self.catalog_dirty = true;
+                        if let Some(receipt) = pending_prompt_receipt(&pending) {
+                            self.prompt_outcomes.push(NativePromptOutcome {
+                                task_id: id,
+                                receipt,
+                                result: Err(unconfirmed_delivery().into()),
+                            });
+                        }
+                        if matches!(pending, Pending::SaveEvaDraft(..)) {
+                            self.eva_draft_outcomes.push(EvaDraftOutcome {
+                                task_id: id,
+                                result: Err(unconfirmed_delivery().into()),
+                            });
+                        }
+                        // Already-admitted Validate/Handoff tracking survives;
+                        // a fresh Inspect may still confirm its one-time result.
+                        report.events_drained += 1;
+                        continue;
+                    }
                     if let Some(previous_run) = self.validation_requests.get(&id) {
                         if let Some(validation) = &snapshot.validation {
                             // Acquiring a controller can return the previous
@@ -502,6 +612,16 @@ impl NativeRemote {
                             self.handoff_requests.remove(&id);
                         }
                     }
+                    let view_revision = previous.map_or(snapshot.sequence, |cached| {
+                        if cached.snapshot.sequence == snapshot.sequence
+                            && cached.snapshot.incarnation == snapshot.incarnation
+                            && cached.refresh_after.is_none()
+                        {
+                            cached.view_revision
+                        } else {
+                            cached.view_revision.wrapping_add(1)
+                        }
+                    });
                     let view = snapshot.view.clone().map(Arc::new);
                     self.versions.insert(
                         id,
@@ -530,6 +650,8 @@ impl NativeRemote {
                             snapshot: *snapshot,
                             view,
                             control: retained_control,
+                            refresh_after: None,
+                            view_revision,
                         },
                     );
                     if !same {
@@ -760,6 +882,7 @@ impl NativeRemote {
             }) {
                 if let Some(cached) = self.cached.get(&id).filter(|cached| {
                     cached.control.is_none()
+                        && cached.refresh_after.is_none()
                         && !(cached.snapshot.task.status == TaskStatus::Created
                             && cached.snapshot.task.eva_handoff.is_some())
                 }) {
@@ -824,7 +947,7 @@ impl NativeRemote {
         self.cached.get(&id)?.view.clone()
     }
     pub fn revision(&self, id: TaskId) -> Option<u64> {
-        self.cached.get(&id).map(|c| c.snapshot.sequence)
+        self.cached.get(&id).map(|c| c.view_revision)
     }
     pub fn state(&self, id: TaskId) -> Option<&ws::NativeSnapshot> {
         self.cached.get(&id).map(|c| &c.snapshot)
@@ -908,10 +1031,33 @@ fn action_prompt_receipt(action: &ws::NativeAction) -> Option<String> {
         _ => None,
     }
 }
+fn unconfirmed_delivery() -> &'static str {
+    "Host runtime state is unconfirmed. Delivery outcome is unknown. Your draft was kept. Refresh before retrying. No operation was repeated."
+}
+fn retire_prompt(pending: &mut Pending) -> (Option<String>, bool, bool) {
+    match pending {
+        Pending::Action(_, receipt) => (receipt.take(), false, false),
+        Pending::Attach(_, action) | Pending::Policy { action, .. } => {
+            let action = action.take();
+            let validation = matches!(action, Some(ws::NativeAction::Validate { .. }));
+            let handoff = matches!(action, Some(ws::NativeAction::Handoff { .. }));
+            (
+                action.and_then(|action| action_prompt_receipt(&action)),
+                validation,
+                handoff,
+            )
+        }
+        _ => (None, false, false),
+    }
+}
 fn pending_prompt_receipt(pending: &Pending) -> Option<String> {
     match pending {
         Pending::Action(_, receipt) => receipt.clone(),
-        Pending::Attach(_, Some(action)) => action_prompt_receipt(action),
+        Pending::Attach(_, Some(action))
+        | Pending::Policy {
+            action: Some(action),
+            ..
+        } => action_prompt_receipt(action),
         _ => None,
     }
 }
@@ -932,5 +1078,214 @@ fn set_cas_sequence(action: &mut ws::NativeAction, sequence: u64) {
             expected_sequence, ..
         } => *expected_sequence = sequence,
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod unconfirmed_tests {
+    use super::*;
+
+    fn cached() -> Cached {
+        let task = uuid::Uuid::new_v4();
+        let id = ws::task_id("test", &task.to_string()).unwrap();
+        let mut view = CodexAppServerViewSnapshot::default();
+        view.phase = CodexAppServerPhase::WaitingForApproval;
+        view.agent_text = "Previously observed output".into();
+        view.pending_approvals = serde_json::from_value(serde_json::json!([{
+            "id": uuid::Uuid::new_v4(), "kind": "Command", "item_id": "command",
+            "command": "printf fixture-only", "cwd": "/fixture", "file_paths": [], "file_changes": []
+        }])).unwrap();
+        let snapshot: ws::NativeSnapshot = serde_json::from_value(serde_json::json!({
+            "id": id, "namespace": "test", "incarnation": "original", "sequence": 7,
+            "runtime_epoch": uuid::Uuid::new_v4(),
+            "task": {"id": task, "title": "Pending", "provider": "codex", "status": "waiting_for_approval",
+                "repo_root": "/fixture", "worktree_path": "/fixture", "branch": "test", "base_commit": "base",
+                "runtime_kind": "native", "created_at_ms": 0, "updated_at_ms": 0},
+            "view": view, "preparing": false, "live": true, "ownership_locked": true, "interrupted": false,
+            "can_prompt": true, "can_resume": true, "can_start_validation": true, "can_continue_in_terminal": true,
+            "events": [], "provider_home": "/fixture", "source_profile": "/fixture", "handoff_pending": false,
+            "operations": []
+        })).unwrap();
+        let control = serde_json::from_value(serde_json::json!({
+            "id": snapshot.id, "incarnation": snapshot.incarnation, "generation": uuid::Uuid::new_v4()
+        })).unwrap();
+        Cached {
+            view: snapshot.view.clone().map(Arc::new),
+            snapshot,
+            control: Some(control),
+            refresh_after: None,
+            view_revision: 7,
+        }
+    }
+
+    fn remote() -> NativeRemote {
+        // Existing-only, uniquely absent endpoint: no host process or credentials.
+        let endpoint =
+            std::env::temp_dir().join(format!("no-native-host-{}", uuid::Uuid::new_v4()));
+        let mut remote = NativeRemote::with_client(
+            "test".into(),
+            ws::WorkspaceClient::for_existing_state_dir(endpoint),
+        );
+        remote.client.take();
+        remote
+    }
+
+    #[test]
+    fn native_remote_unconfirmed_view_revokes_actions_without_stopping_observed_provider() {
+        let mut c = cached();
+        let original = c.snapshot.clone();
+        let old_view = c.view.clone().unwrap();
+        c.unconfirm(12);
+        assert!(c.control.is_none());
+        assert!(
+            !c.snapshot.can_prompt
+                && !c.snapshot.can_resume
+                && !c.snapshot.can_start_validation
+                && !c.snapshot.can_continue_in_terminal
+        );
+        assert_eq!(c.snapshot.live, original.live);
+        assert_eq!(c.snapshot.ownership_locked, original.ownership_locked);
+        assert_eq!(c.snapshot.interrupted, original.interrupted);
+        assert_eq!(c.snapshot.runtime_epoch, original.runtime_epoch);
+        assert_eq!(c.snapshot.task, original.task);
+        assert!(c.view.as_ref().unwrap().pending_approvals.is_empty());
+        assert!(c
+            .snapshot
+            .view
+            .as_ref()
+            .unwrap()
+            .pending_approvals
+            .is_empty());
+        assert_eq!(c.view.as_ref().unwrap().agent_text, old_view.agent_text);
+        assert!(c
+            .view
+            .as_ref()
+            .unwrap()
+            .last_error
+            .as_ref()
+            .unwrap()
+            .contains("unconfirmed"));
+        assert_eq!(old_view.pending_approvals.len(), 1);
+        assert_ne!(c.view_revision, original.sequence);
+    }
+
+    #[test]
+    fn native_remote_unconfirmed_catalog_revokes_all_and_requires_fresh_inspection() {
+        let mut remote = remote();
+        let first = cached();
+        let first_id = first.snapshot.task.id;
+        let second = cached();
+        let second_id = second.snapshot.task.id;
+        for c in [first, second] {
+            remote.versions.insert(
+                c.snapshot.task.id,
+                (c.snapshot.id.clone(), c.snapshot.incarnation.clone(), 7),
+            );
+            remote.cached.insert(c.snapshot.task.id, c);
+        }
+        remote.pending.insert(20, Pending::Inspect(first_id));
+        assert_eq!(remote.unconfirm(None, 10), 2);
+        assert!(remote.versions.is_empty() && remote.catalog_dirty && remote.cursor.is_none());
+        for id in [first_id, second_id] {
+            let c = &remote.cached[&id];
+            assert!(!c.accepts_refresh(20, &Pending::Inspect(id)));
+            assert!(!c.accepts_refresh(21, &Pending::Attach(id, None)));
+            assert!(!c.accepts_refresh(21, &Pending::Action(id, None)));
+            assert!(c.accepts_refresh(21, &Pending::Inspect(id)));
+            assert!(remote.action(id, ws::NativeAction::Cancel).is_err());
+        }
+    }
+
+    #[test]
+    fn native_remote_unconfirmed_task_failure_keeps_other_task_authority() {
+        let mut remote = remote();
+        let first = cached();
+        let id = first.snapshot.task.id;
+        let other = cached();
+        let other_id = other.snapshot.task.id;
+        remote.cached.insert(id, first);
+        remote.cached.insert(other_id, other);
+        assert_eq!(remote.unconfirm(Some(id), 5), 1);
+        assert!(remote.cached[&id].control.is_none());
+        assert!(remote.cached[&other_id].control.is_some());
+        assert_eq!(
+            remote.cached[&other_id]
+                .view
+                .as_ref()
+                .unwrap()
+                .pending_approvals
+                .len(),
+            1
+        );
+    }
+    #[test]
+    fn native_remote_unconfirmed_settles_queued_composer_receipts_without_replaying() {
+        let mut remote = remote();
+        let cached = cached();
+        let id = cached.snapshot.task.id;
+        let policy = NativePromptPolicy {
+            share_command_context: true,
+            redact_secrets: true,
+        };
+        let prompt = |receipt: &str| ws::NativeAction::Prompt {
+            text: "Draft must stay in the composer".into(),
+            policy,
+            receipt: Some(receipt.into()),
+        };
+        remote
+            .pending
+            .insert(11, Pending::Attach(id, Some(prompt("attach"))));
+        remote
+            .pending
+            .insert(12, Pending::Action(id, Some("action".into())));
+        remote.pending.insert(
+            13,
+            Pending::Policy {
+                id,
+                action: Some(prompt("policy")),
+                baseline: Box::new(cached.snapshot.clone()),
+                policy,
+            },
+        );
+        remote.validation_requests.insert(id, None);
+        remote.handoff_requests.insert(id);
+        remote.cached.insert(id, cached);
+        assert_eq!(remote.unconfirm(None, 10), 1);
+        assert_eq!(remote.prompt_outcomes.len(), 3);
+        for receipt in ["attach", "action", "policy"] {
+            let outcome = remote
+                .prompt_outcomes
+                .iter()
+                .find(|o| o.receipt == receipt)
+                .unwrap();
+            assert_eq!(outcome.task_id, id);
+            let detail = outcome.result.as_ref().unwrap_err();
+            assert!(detail.contains("unknown") && detail.contains("draft was kept"));
+        }
+        // Unrelated already-admitted lifecycle work must remain confirmable.
+        assert!(
+            remote.validation_requests.contains_key(&id) && remote.handoff_requests.contains(&id)
+        );
+        assert!(matches!(remote.pending[&11], Pending::Attach(_, None)));
+        assert!(matches!(remote.pending[&12], Pending::Action(_, None)));
+        assert!(matches!(
+            remote.pending[&13],
+            Pending::Policy { action: None, .. }
+        ));
+        let revision = remote.cached[&id].view_revision;
+        let view = remote.cached[&id].view.clone().unwrap();
+        assert_eq!(remote.unconfirm(None, 14), 0);
+        assert_eq!(remote.prompt_outcomes.len(), 3);
+        assert_eq!(remote.cached[&id].view_revision, revision);
+        assert!(Arc::ptr_eq(
+            remote.cached[&id].view.as_ref().unwrap(),
+            &view
+        ));
+        for request in [11, 12, 13] {
+            let pending = remote.pending.remove(&request).unwrap();
+            assert!(!remote.cached[&id].accepts_refresh(request, &pending));
+            assert!(pending_prompt_receipt(&pending).is_none());
+        }
+        assert!(remote.cached[&id].accepts_refresh(15, &Pending::Inspect(id)));
     }
 }
