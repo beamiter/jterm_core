@@ -1,5 +1,6 @@
 use super::*;
 use crate::agent_workspace::native::{NativeCatalogEntry, NativeSnapshot};
+use crate::agent_workspace::NativeRepairReceipt;
 use std::io::Write;
 use std::os::unix::fs::FileExt;
 
@@ -37,18 +38,29 @@ impl Store {
         &self,
         snapshot: &NativeSnapshot,
     ) -> Result<(), String> {
-        self.persist_native(snapshot, false)
+        self.persist_native(snapshot, false, None)
     }
     pub(in crate::agent_workspace) fn save_new_native_draft(
         &self,
         snapshot: &NativeSnapshot,
     ) -> Result<(), String> {
-        self.persist_native(snapshot, self.trace_native_draft_commit)
+        self.persist_native(snapshot, self.trace_native_draft_commit, None)
+    }
+    pub(in crate::agent_workspace) fn save_native_repair(
+        &self,
+        snapshot: &NativeSnapshot,
+        receipt: &NativeRepairReceipt,
+    ) -> Result<(), String> {
+        if receipt.evidence.target != snapshot.id {
+            return Err("Repair receipt refers to another task".into());
+        }
+        self.persist_native(snapshot, false, Some(receipt))
     }
     fn persist_native(
         &self,
         snapshot: &NativeSnapshot,
         observe_commit: bool,
+        repair: Option<&NativeRepairReceipt>,
     ) -> Result<(), String> {
         let projection = crate::agent_workspace::native::safe_snapshot_projection(snapshot);
         let snapshot = &projection;
@@ -71,6 +83,43 @@ impl Store {
                     .map_err(err)?;
             }
             self.db.execute("INSERT INTO native_jobs(id,task_id,incarnation,sequence,snapshot) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(id) DO UPDATE SET incarnation=excluded.incarnation,sequence=excluded.sequence,snapshot=excluded.snapshot",params![snapshot.id.0,snapshot.task.id.to_string(),snapshot.incarnation,to_i64(snapshot.sequence)?,json]).map_err(err)?;
+            if let Some(receipt) = repair {
+                let json = serde_json::to_string(receipt).map_err(err)?;
+                if receipt.applied {
+                    let mut admitted = receipt.clone();
+                    admitted.applied = false;
+                    let previous = serde_json::to_string(&admitted).map_err(err)?;
+                    let changed = self
+                        .db
+                        .execute(
+                            "UPDATE native_repair_operations SET applied=1,receipt=?3
+                         WHERE conversation_id=?1 AND operation=?2 AND applied=0 AND receipt=?4",
+                            params![snapshot.id.0, receipt.operation, json, previous],
+                        )
+                        .map_err(err)?;
+                    if changed != 1 {
+                        return Err("The admitted repair receipt changed".into());
+                    }
+                    self.db
+                        .execute(
+                            "UPDATE schema_version SET version=6 WHERE version=7
+                         AND NOT EXISTS (SELECT 1 FROM native_repair_operations WHERE applied=0)",
+                            [],
+                        )
+                        .map_err(err)?;
+                } else {
+                    self.db.execute(
+                        "INSERT INTO native_repair_operations(conversation_id,operation,applied,receipt)
+                         VALUES(?1,?2,0,?3)",
+                        params![snapshot.id.0, receipt.operation, json],
+                    ).map_err(err)?;
+                    // Older hosts must not clear the ownership lock of a
+                    // pending repair whose receipt they cannot interpret.
+                    self.db
+                        .execute("UPDATE schema_version SET version=7 WHERE version=6", [])
+                        .map_err(err)?;
+                }
+            }
             if !snapshot.live && !snapshot.preparing && !snapshot.handoff_pending {
                 self.index_native_text(snapshot)?;
             }
@@ -101,6 +150,34 @@ impl Store {
         }
         result
     }
+    pub(in crate::agent_workspace) fn native_repair_receipt(
+        &self,
+        id: &ConversationId,
+        operation: &str,
+    ) -> Result<Option<NativeRepairReceipt>, String> {
+        let json: Option<String> = self.db.query_row(
+            "SELECT receipt FROM native_repair_operations WHERE conversation_id=?1 AND operation=?2",
+            params![id.0, operation],
+            |row| row.get(0),
+        ).optional().map_err(err)?;
+        json.map(|json| serde_json::from_str(&json).map_err(err))
+            .transpose()
+    }
+
+    pub(in crate::agent_workspace) fn has_pending_native_repair(
+        &self,
+        id: &ConversationId,
+    ) -> Result<bool, String> {
+        self.db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM native_repair_operations
+                           WHERE conversation_id=?1 AND applied=0)",
+                [&id.0],
+                |row| row.get(0),
+            )
+            .map_err(err)
+    }
+
     pub(in crate::agent_workspace) fn reserve_native_operation(
         &self,
         id: &ConversationId,
@@ -108,6 +185,20 @@ impl Store {
         operation: &str,
     ) -> Result<bool, String> {
         self.db.execute("INSERT OR IGNORE INTO native_operations(conversation_id,incarnation,operation) VALUES(?1,?2,?3)",params![id.0,incarnation,operation]).map(|count|count==1).map_err(err)
+    }
+    pub(in crate::agent_workspace) fn has_native_operation(
+        &self,
+        id: &ConversationId,
+        operation: &str,
+    ) -> Result<bool, String> {
+        self.db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM native_operations
+                           WHERE conversation_id=?1 AND operation=?2)",
+                params![id.0, operation],
+                |row| row.get(0),
+            )
+            .map_err(err)
     }
     pub(in crate::agent_workspace) fn native_snapshot(
         &self,

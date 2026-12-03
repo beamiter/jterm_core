@@ -1655,6 +1655,7 @@ mod tests {
                 detail: None,
             }),
             validation_current: true,
+            can_review_repair: false,
             validation_status: "Passed".into(),
             validation_output: "model says everything passed".into(),
             validation_output_truncated: false,

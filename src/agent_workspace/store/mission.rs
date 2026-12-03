@@ -13,7 +13,7 @@ pub(super) fn migrate(db: &Connection) -> Result<(), String> {
         CREATE TABLE IF NOT EXISTS workspace_missions (
             id TEXT PRIMARY KEY, revision INTEGER NOT NULL,
             plan_json TEXT NOT NULL, report_json TEXT);
-        UPDATE schema_version SET version=6;
+        UPDATE schema_version SET version=6 WHERE version<6;
         COMMIT;",
     )
     .map_err(err)

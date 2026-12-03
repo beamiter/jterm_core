@@ -47,7 +47,7 @@ fn workspace_schema_version(path: &Path) -> Result<i64, String> {
         let mut rows = statement.query([]).map_err(err)?;
         if let Some(row) = rows.next().map_err(err)? {
             let version: i64 = row.get(0).map_err(err)?;
-            if !(1..=6).contains(&version) {
+            if !(1..=7).contains(&version) {
                 return Err(format!(
                     "Unsupported Agent Workspace database version {version}"
                 ));
@@ -132,6 +132,10 @@ impl Store {
                 conversation_id TEXT NOT NULL REFERENCES native_jobs(id) ON DELETE CASCADE,
                 incarnation TEXT NOT NULL, operation TEXT NOT NULL,
                 PRIMARY KEY(conversation_id,incarnation,operation));
+            CREATE TABLE IF NOT EXISTS native_repair_operations (
+                conversation_id TEXT NOT NULL REFERENCES native_jobs(id) ON DELETE CASCADE,
+                operation TEXT NOT NULL, applied INTEGER NOT NULL, receipt TEXT NOT NULL,
+                PRIMARY KEY(conversation_id,operation));
             COMMIT;",
         )
         .map_err(err)?;
@@ -504,6 +508,8 @@ impl Store {
             | WorkspaceCommand::InspectMission { .. }
             | WorkspaceCommand::NativeCatalog { .. }
             | WorkspaceCommand::InspectNative { .. }
+            | WorkspaceCommand::InspectNativeRepair { .. }
+            | WorkspaceCommand::InspectNativeRepairReceipt { .. }
             | WorkspaceCommand::InspectEvaHandoff { .. }
             | WorkspaceCommand::InspectEvaHandoffByOperation { .. }
             | WorkspaceCommand::InspectEvaHandoffWithShellValidation { .. }
@@ -1093,8 +1099,8 @@ mod tests {
         let version_table = "CREATE TABLE schema_version(version INTEGER NOT NULL);";
         for (schema, reason) in [
             (
-                format!("{version_table} INSERT INTO schema_version VALUES(7)"),
-                "database version 7",
+                format!("{version_table} INSERT INTO schema_version VALUES(8)"),
+                "database version 8",
             ),
             (
                 format!("{version_table} INSERT INTO schema_version VALUES(1),(6)"),
@@ -1128,11 +1134,11 @@ mod tests {
         let db = Connection::open(&path).unwrap();
         db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;
             CREATE TABLE schema_version(version INTEGER NOT NULL); INSERT INTO schema_version VALUES(6);
-            PRAGMA wal_checkpoint(TRUNCATE); UPDATE schema_version SET version=7;").unwrap();
+            PRAGMA wal_checkpoint(TRUNCATE); UPDATE schema_version SET version=8;").unwrap();
         let before = (std::fs::read(&path).unwrap(), std::fs::read(&wal).unwrap());
         assert!(!before.1.is_empty());
         let error = Store::open(&paths).err().unwrap();
-        assert!(error.contains("database version 7"), "{error}");
+        assert!(error.contains("database version 8"), "{error}");
         assert_eq!(
             (std::fs::read(&path).unwrap(), std::fs::read(&wal).unwrap()),
             before

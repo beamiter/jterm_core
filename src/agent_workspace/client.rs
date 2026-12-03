@@ -175,7 +175,14 @@ pub(super) fn command_request(
 ) -> Result<WorkspaceReply, String> {
     let timeout = if matches!(&command, WorkspaceCommand::InspectMission { .. }) {
         120
-    } else if matches!(&command, WorkspaceCommand::InspectResult { .. }) {
+    } else if matches!(
+        &command,
+        WorkspaceCommand::InspectResult { .. } | WorkspaceCommand::InspectNativeRepair { .. }
+    ) || matches!(
+        &command,
+        WorkspaceCommand::ControlNative { action, .. }
+            if matches!(action.as_ref(), super::NativeAction::ApplyReviewedRepair { .. })
+    ) {
         60
     } else {
         10

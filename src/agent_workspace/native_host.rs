@@ -53,6 +53,13 @@ struct Job {
     terminal_runtime: Option<super::host::RuntimeHandle>,
     validation: Option<ValidationExecution>,
 }
+struct RepairApproval<'a> {
+    operation: String,
+    source: &'a super::ConversationId,
+    expected_sequence: u64,
+    review_digest: &'a str,
+}
+
 impl Job {
     fn active_epoch(&self) -> Option<uuid::Uuid> {
         self.running_epoch
@@ -126,6 +133,18 @@ impl NativeManager {
             }
             WorkspaceCommand::InspectNative { id } => {
                 Self::inspect(&id, store, self.jobs.get(&id), None)
+            }
+            WorkspaceCommand::InspectNativeRepairReceipt { target, operation } => {
+                if uuid::Uuid::parse_str(&operation).is_err() {
+                    return Disposition::Handled(Box::new(Err(
+                        "Invalid repair receipt identity".into()
+                    )));
+                }
+                store
+                    .native_repair_receipt(&target, &operation)
+                    .map(|receipt| WorkspaceReply::NativeRepairReceipt {
+                        receipt: receipt.map(Box::new),
+                    })
             }
             WorkspaceCommand::InspectEvaHandoff {
                 id,
@@ -575,6 +594,9 @@ impl NativeManager {
         let mut snapshot = store
             .native_snapshot(id)?
             .ok_or("Native history is unavailable")?;
+        if store.has_pending_native_repair(id)? {
+            return Err("The repair outcome is unconfirmed. Inspect the worktree and repair receipt before making further changes.".into());
+        }
         // No time-based takeover: surviving descendants retain this same
         // open-file-description lease after a host crash.
         let lease=Arc::new(NativeSessionLease::acquire_task(&self.paths,id.clone()).map_err(|e|format!("The previous native process may still own this task: {e}. History remains readable."))?);
@@ -683,6 +705,27 @@ impl NativeManager {
     ) -> Result<WorkspaceReply, String> {
         let operation_id =
             uuid::Uuid::parse_str(&operation).map_err(|_| "Invalid native operation identity")?;
+        if let NativeAction::ApplyReviewedRepair {
+            source,
+            expected_sequence,
+            review_digest,
+        } = &action
+        {
+            if operation != operation_id.to_string() {
+                return Err("Repair requires the canonical native operation identity".into());
+            }
+            return self.apply_reviewed_repair(
+                &control,
+                owner,
+                store,
+                RepairApproval {
+                    operation,
+                    source,
+                    expected_sequence: *expected_sequence,
+                    review_digest,
+                },
+            );
+        }
         if matches!(action, NativeAction::Validate { .. }) && operation != operation_id.to_string()
         {
             return Err("Validation requires the canonical native operation identity".into());
@@ -708,6 +751,12 @@ impl NativeManager {
         let paths = self.paths.clone();
         let job = self.owned(&control, owner)?;
         let before_sequence = job.snapshot.sequence;
+        if store
+            .native_repair_receipt(&control.id, &operation)?
+            .is_some()
+        {
+            return Err("This native operation identity belongs to a reviewed repair.".into());
+        }
         if !store.reserve_native_operation(
             &job.snapshot.id,
             &job.snapshot.incarnation,
@@ -1106,6 +1155,9 @@ impl NativeManager {
                     .complete_after_manual_review(task_id)
                     .map_err(|error| error.to_string())
             }
+            NativeAction::ApplyReviewedRepair { .. } => {
+                unreachable!("repair has a separate durable receipt")
+            }
             NativeAction::MutateTask {
                 expected_sequence,
                 mutation,
@@ -1150,6 +1202,115 @@ impl NativeManager {
         // Consent/privacy changes must persist even when no runtime projection changed.
         store.save_native(&job.snapshot)?;
         Self::inspect(&control.id.clone(), store, Some(job), Some(control))
+    }
+
+    fn apply_reviewed_repair(
+        &mut self,
+        control: &NativeControlLease,
+        owner: &Owner,
+        store: &Store,
+        approval: RepairApproval<'_>,
+    ) -> Result<WorkspaceReply, String> {
+        let RepairApproval {
+            operation,
+            source,
+            expected_sequence,
+            review_digest,
+        } = approval;
+        let job = self.owned(control, owner)?;
+        if let Some(receipt) = store.native_repair_receipt(&control.id, &operation)? {
+            if receipt.evidence.source != *source
+                || receipt.evidence.target_sequence != expected_sequence
+                || receipt.digest != review_digest
+            {
+                return Err(
+                    "Repair operation identity was used for different reviewed evidence.".into(),
+                );
+            }
+            return Ok(WorkspaceReply::NativeRepairReceipt {
+                receipt: Some(Box::new(receipt)),
+            });
+        }
+        if store.has_native_operation(&control.id, &operation)? {
+            return Err("This repair operation identity belongs to another native action.".into());
+        }
+        if review_digest.len() != 64
+            || !review_digest
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        {
+            return Err("Invalid repair review digest.".into());
+        }
+        admit_task_mutation(job, expected_sequence, job.snapshot.sequence)?;
+        let source = store
+            .native_snapshot(source)?
+            .ok_or("The repair task is unavailable.")?;
+        let repair = super::native_repair::prepare(&job.snapshot, &source)?;
+        if repair.review.digest != review_digest {
+            return Err(
+                "Repair evidence changed after review. Inspect both worktrees again.".into(),
+            );
+        }
+        let mut receipt = super::NativeRepairReceipt {
+            operation,
+            evidence: repair.review.evidence,
+            digest: repair.review.digest,
+            applied: false,
+        };
+        let mut admission = job.snapshot.clone();
+        admission.sequence += 1;
+        admission.ownership_locked = true;
+        admission.interrupted = true;
+        admission.can_start_validation = false;
+        admission.can_resume = false;
+        admission.can_continue_in_terminal = false;
+        admission.task.status_detail = Some("Repair outcome is unconfirmed. Inspect the worktree and repair receipt before making further changes.".into());
+        // The receipt and the protected task state commit together before any
+        // Git write. A retry must never run the write a second time.
+        store.save_native_repair(&admission, &receipt)?;
+        job.snapshot = admission;
+        let finished = (|| {
+            let mut task = job
+                .tasks
+                .get(job.snapshot.task.id)
+                .ok_or("Repair target task is unavailable.")?
+                .clone();
+            crate::agent_task::worktree::apply_repair_worktree(
+                &task,
+                &source.task,
+                &repair.target,
+                &repair.source,
+            )?;
+            task.status = TaskStatus::ReadyForReview;
+            task.validation.status = TaskValidationStatus::Inconclusive;
+            task.validation.status_detail =
+                Some("The worktree changed after this attempt. Run validation again.".into());
+            task.status_detail = Some(
+                "Reviewed repair applied. Run fresh validation before accepting the task.".into(),
+            );
+            job.tasks.project_hosted_task(task.clone(), false)?;
+            let mut snapshot = job.snapshot.clone();
+            snapshot.task = safe_task_projection(&task, projection_policy(job));
+            snapshot.sequence += 1;
+            snapshot.interrupted = false;
+            snapshot.ownership_locked = false;
+            snapshot.can_start_validation = validation_available(job, false);
+            receipt.applied = true;
+            store.save_native_repair(&snapshot, &receipt)?;
+            job.snapshot = snapshot;
+            Ok::<(), String>(())
+        })();
+        if let Err(error) = finished {
+            // Keep the durable pending evidence and protected task. A failed
+            // Git command or acknowledgement is not proof of no disk writes.
+            self.jobs.remove(&control.id);
+            return Err(format!(
+                "Repair outcome is unconfirmed. No operation was repeated. {error}"
+            ));
+        }
+        Ok(WorkspaceReply::NativeRepairReceipt {
+            receipt: Some(Box::new(receipt)),
+        })
     }
     pub fn poll(
         &mut self,
@@ -1841,6 +2002,112 @@ fn original_validation_evidence(task: &crate::agent_task::AgentTask) -> bool {
 #[cfg(test)]
 mod historical_projection_tests {
     use super::*;
+
+    #[test]
+    fn pending_repair_survives_host_restart_and_blocks_a_new_controller() {
+        use std::os::unix::fs::DirBuilderExt;
+        let root = std::env::temp_dir().join(format!("pending-repair-{}", uuid::Uuid::new_v4()));
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&root)
+            .unwrap();
+        let paths = Paths::at(root.join("state")).unwrap();
+        let mut tasks = TaskManager::new();
+        let id = tasks
+            .create(crate::agent_task::NewTask {
+                title: "verify fixture".into(),
+                provider: AgentProvider::Codex,
+                repo_root: root.join("repo"),
+                worktree_path: root.join("worktree"),
+                branch: "fixture/verify".into(),
+                base_commit: "a".repeat(40),
+                source_context: None,
+            })
+            .unwrap();
+        let task = tasks.get(id).unwrap();
+        let target = super::super::model::task_id("fixture/repair", &id.to_string()).unwrap();
+        let mut snapshot = initial_snapshot(
+            target.clone(),
+            "fixture/repair".into(),
+            task,
+            root.join("profile"),
+            NativePromptPolicy {
+                share_command_context: false,
+                redact_secrets: true,
+            },
+            None,
+            false,
+        );
+        snapshot.preparing = false;
+        snapshot.interrupted = true;
+        assert!(snapshot.ownership_locked);
+        let receipt = super::super::NativeRepairReceipt {
+            operation: uuid::Uuid::new_v4().to_string(),
+            evidence: super::super::NativeRepairEvidence {
+                target: target.clone(),
+                source: super::super::model::task_id(
+                    "fixture/repair",
+                    &uuid::Uuid::new_v4().to_string(),
+                )
+                .unwrap(),
+                target_sequence: snapshot.sequence,
+                source_sequence: 9,
+                target_incarnation: snapshot.incarnation.clone(),
+                source_incarnation: uuid::Uuid::new_v4().to_string(),
+                target_head: "a".repeat(40),
+                repair_head: "b".repeat(40),
+                target_fingerprint: "sha256:old".into(),
+                source_fingerprint: "sha256:new".into(),
+                target_validation_run_id: "failed".into(),
+                source_validation_run_id: "passed".into(),
+                target_validation_attempt: 2,
+                source_validation_attempt: 1,
+            },
+            digest: "c".repeat(64),
+            applied: false,
+        };
+        {
+            let store = Store::open(&paths).unwrap();
+            store.save_native_repair(&snapshot, &receipt).unwrap();
+        }
+        let db = rusqlite::Connection::open_with_flags(
+            paths.state.join("workspace.sqlite3"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let version: u32 = db
+            .query_row("SELECT version FROM schema_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 7);
+        drop(db);
+        let store = Store::open(&paths).unwrap();
+        let db = rusqlite::Connection::open_with_flags(
+            paths.state.join("workspace.sqlite3"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let version: u32 = db
+            .query_row("SELECT version FROM schema_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 7);
+        drop(db);
+        assert_eq!(
+            store
+                .native_repair_receipt(&target, &receipt.operation)
+                .unwrap(),
+            Some(receipt.clone())
+        );
+        let recovered = store.native_snapshot(&target).unwrap().unwrap();
+        assert_ne!(recovered.incarnation, snapshot.incarnation);
+        assert!(recovered.interrupted && recovered.ownership_locked);
+        let mut manager = NativeManager::new(paths);
+        let error = manager.restore_historical(&target, &store).unwrap_err();
+        assert!(error.contains("repair outcome is unconfirmed"));
+        assert!(manager.jobs.is_empty());
+        drop(store);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn historical_profile_survives_idle_polls_until_an_explicit_restore() {
         use std::os::unix::fs::DirBuilderExt;

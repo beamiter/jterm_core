@@ -124,6 +124,34 @@ evidence is stale. Acceptance rechecks the current fingerprint and exact
 validation command, and retains the existing ownership and lifecycle gates.
 Passing validation and accepting a task remain separate operations.
 
+### Apply a reviewed repair to a failed native task
+
+`InspectNativeRepair { target, source }` previews an accepted repair task
+against a failed validation. Both worktrees must be clean, attached to their
+registered branches and in the same repository. The repair must start from
+the failed task's exact HEAD, advance it, and have current passing validation
+and explicit acceptance. The preview binds both task incarnations, sequences,
+validation attempts, Git heads and fingerprints. It displays the bounded
+repair diff. A result from a capable host advertises this action only for a
+current failed validation.
+
+`ControlNative` with `ApplyReviewedRepair` uses the target's current control
+lease, the reviewed digest and a canonical operation UUID. The host checks
+both worktrees again, then stores a pending receipt and the target ownership
+lock in one database transaction. It checks out the reviewed Git tree and
+advances the target branch with an exact-head compare-and-swap. A successful
+application invalidates the old validation while retaining its attempt
+number. Running fresh validation and accepting the target remain explicit
+actions.
+
+`InspectNativeRepairReceipt { target, operation }` reads the durable outcome
+after a timeout or host restart. An exact repeat of a completed approval
+returns the recorded receipt. A pending receipt keeps the target protected
+for inspection, including when Git exits with an error. The host never
+replays the Git command. Workspace schema version 7 protects pending repairs
+from older hosts that cannot interpret their receipts. Completing the last
+pending repair restores version 6.
+
 ## Task queue and observed resource use
 
 `QueueUpdate` records bounded dependency intent in the same single-writer

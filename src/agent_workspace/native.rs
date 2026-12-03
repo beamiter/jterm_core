@@ -178,6 +178,11 @@ pub enum NativeAction {
         expected_sequence: u64,
         fingerprint: String,
     },
+    ApplyReviewedRepair {
+        source: ConversationId,
+        expected_sequence: u64,
+        review_digest: String,
+    },
     LaunchDraft {
         expected_sequence: u64,
         expected_queue_revision: u64,
@@ -206,6 +211,7 @@ impl std::fmt::Debug for NativeAction {
             Self::UpdateTask { .. } => "UpdateTask",
             Self::Validate { .. } => "Validate",
             Self::AcceptReviewedAt { .. } => "AcceptReviewedAt",
+            Self::ApplyReviewedRepair { .. } => "ApplyReviewedRepair",
             Self::LaunchDraft { .. } => "LaunchDraft",
             Self::MutateTask { .. } => "MutateTask",
         })

@@ -48,6 +48,14 @@ pub enum WorkspaceCommand {
     InspectNative {
         id: ConversationId,
     },
+    InspectNativeRepair {
+        target: ConversationId,
+        source: ConversationId,
+    },
+    InspectNativeRepairReceipt {
+        target: ConversationId,
+        operation: String,
+    },
     /// Resolve the exact durable association without acquiring task control.
     InspectEvaHandoff {
         id: Option<ConversationId>,
@@ -282,6 +290,12 @@ pub enum WorkspaceReply {
     Native {
         snapshot: Box<super::native::NativeSnapshot>,
         control: Option<super::native::NativeControlLease>,
+    },
+    NativeRepairReview {
+        review: Box<super::NativeRepairReview>,
+    },
+    NativeRepairReceipt {
+        receipt: Option<Box<super::NativeRepairReceipt>>,
     },
     NativeCatalog {
         entries: Vec<super::native::NativeCatalogEntry>,

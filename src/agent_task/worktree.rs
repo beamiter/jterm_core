@@ -16,8 +16,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 mod delivery;
+mod repair;
 mod review;
 pub use delivery::{inspect_repository_delivery, RepositoryDeliveryObservation};
+pub(crate) use repair::{apply_repair_worktree, inspect_repair_worktrees};
 pub use review::{capture_repository_review, capture_task_review, WorktreeReviewSnapshot};
 
 pub const GIT_COMMAND_TIMEOUT: Duration = Duration::from_secs(30);

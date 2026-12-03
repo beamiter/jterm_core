@@ -113,6 +113,9 @@ pub struct WorkspaceResultReport {
     pub current: Option<WorktreeReviewSnapshot>,
     pub validation: Option<WorkspaceValidationEvidence>,
     pub validation_current: bool,
+    /// An older host omits this field, keeping the repair controls unavailable.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub can_review_repair: bool,
     pub validation_status: String,
     pub validation_output: String,
     pub validation_output_truncated: bool,
@@ -137,17 +140,9 @@ impl WorkspaceResultReport {
             .validation
             .as_ref()
             .and_then(|value| value.evidence.clone());
-        let validation_current =
-            validation
-                .as_ref()
-                .zip(current.as_ref())
-                .is_some_and(|(evidence, current)| {
-                    evidence.unchanged_after_run
-                        && evidence.fingerprint == current.fingerprint
-                        && evidence.command == snapshot.task.validation_command().unwrap_or("")
-                        && evidence.shell == snapshot.task.validation_shell().unwrap_or("")
-                        && !snapshot.ownership_locked
-                });
+        let validation_current = current
+            .as_ref()
+            .is_some_and(|current| Self::validation_is_current(snapshot, current));
         let validation_status = if snapshot.task.validation.status
             == crate::agent_task::TaskValidationStatus::Passed
             && !validation_current
@@ -165,6 +160,7 @@ impl WorkspaceResultReport {
             current,
             validation,
             validation_current,
+            can_review_repair: validation_current && super::native_repair::failed_target(snapshot),
             validation_status,
             validation_output: snapshot
                 .validation
@@ -177,6 +173,23 @@ impl WorkspaceResultReport {
                 .is_some_and(|value| value.output_truncated),
             error,
         }
+    }
+
+    pub(super) fn validation_is_current(
+        snapshot: &NativeSnapshot,
+        current: &WorktreeReviewSnapshot,
+    ) -> bool {
+        snapshot
+            .validation
+            .as_ref()
+            .and_then(|run| run.evidence.as_ref())
+            .is_some_and(|evidence| {
+                evidence.unchanged_after_run
+                    && evidence.fingerprint == current.fingerprint
+                    && evidence.command == snapshot.task.validation_command().unwrap_or("")
+                    && evidence.shell == snapshot.task.validation_shell().unwrap_or("")
+                    && !snapshot.ownership_locked
+            })
     }
 }
 

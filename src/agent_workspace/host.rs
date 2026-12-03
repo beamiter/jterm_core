@@ -354,6 +354,46 @@ pub(super) fn run(paths: Paths) -> Result<(), String> {
                     }
                     continue;
                 }
+                if let WorkspaceCommand::InspectNativeRepair { target, source } = &command {
+                    let inputs = (|| {
+                        let target = store
+                            .native_snapshot(target)?
+                            .ok_or("The failed task is unavailable.")?;
+                        let source = store
+                            .native_snapshot(source)?
+                            .ok_or("The repair task is unavailable.")?;
+                        Ok::<_, String>((target, source))
+                    })();
+                    match inputs {
+                        Err(error) => {
+                            let _ = reply.try_send(Err(error));
+                        }
+                        Ok((target, source)) => {
+                            if result_workers.load(Ordering::Relaxed) >= 4 {
+                                let _ = reply.try_send(Err("Worktree inspection is busy. Retry after another review finishes.".into()));
+                                continue;
+                            }
+                            result_workers.fetch_add(1, Ordering::Relaxed);
+                            let count = result_workers.clone();
+                            let worker_reply = reply.clone();
+                            if let Err(error) = std::thread::Builder::new()
+                                .name("jterm-repair-review".into())
+                                .spawn(move || {
+                                    let result = super::native_repair::prepare(&target, &source)
+                                        .map(|prepared| WorkspaceReply::NativeRepairReview {
+                                            review: Box::new(prepared.review),
+                                        });
+                                    count.fetch_sub(1, Ordering::Relaxed);
+                                    let _ = worker_reply.try_send(result);
+                                })
+                            {
+                                result_workers.fetch_sub(1, Ordering::Relaxed);
+                                let _ = reply.try_send(Err(error.to_string()));
+                            }
+                        }
+                    }
+                    continue;
+                }
                 let response = (|| {
                     store.reap_abandoned_requests()?;
                     let command = match api.handle(command, owner.clone(), &mut store) {
