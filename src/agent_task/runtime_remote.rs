@@ -5,6 +5,11 @@ use crate::agent_workspace::{self as ws, WorkspaceCommand as Command, WorkspaceR
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
+#[path = "runtime_remote/repair.rs"]
+mod repair;
+pub use repair::HostedRepairView;
+use repair::{RepairPanel, RepairRequest};
+
 const CATALOG_INSPECTIONS: usize = 8;
 
 struct Cached {
@@ -55,6 +60,7 @@ enum Pending {
         baseline: Box<ws::NativeSnapshot>,
         policy: NativePromptPolicy,
     },
+    Repair(Box<RepairRequest>),
     Detach,
 }
 pub(super) struct NativeRemote {
@@ -64,6 +70,8 @@ pub(super) struct NativeRemote {
     cached: HashMap<TaskId, Cached>,
     versions: HashMap<TaskId, (ws::ConversationId, String, u64)>,
     selected: Option<TaskId>,
+    repair_selection: u64,
+    repair_panels: HashMap<TaskId, RepairPanel>,
     validation_requests: HashMap<TaskId, Option<String>>,
     owned_launches: Vec<(TaskId, ws::OwnedTerminalDescriptor)>,
     pending: HashMap<u64, Pending>,
@@ -92,6 +100,8 @@ impl NativeRemote {
             cached: HashMap::new(),
             versions: HashMap::new(),
             selected: None,
+            repair_selection: 0,
+            repair_panels: HashMap::new(),
             validation_requests: HashMap::new(),
             owned_launches: Vec::new(),
             pending: HashMap::new(),
@@ -148,6 +158,7 @@ impl NativeRemote {
                 self.versions.remove(id);
             }
         }
+        self.retire_repair_previews(task);
         // An Attach/Policy acknowledgement must not release a deferred action
         // after authority was lost. Settle its composer receipt immediately;
         // an already-admitted Prompt remains unknown, never automatically retried.
@@ -258,6 +269,11 @@ impl NativeRemote {
         id: TaskId,
         action: ws::NativeAction,
     ) -> Result<(), AgentRuntimeError> {
+        if self.repair_write_pending(id) {
+            return Err(AgentRuntimeError::Preparation(
+                "Wait for the Workspace repair receipt before acting on this task.".into(),
+            ));
+        }
         if self
             .cached
             .get(&id)
@@ -407,6 +423,14 @@ impl NativeRemote {
             let ws::WorkspaceEvent::Reply { request_id, result } = event;
             let Some(pending) = self.pending.remove(&request_id) else {
                 continue;
+            };
+            let pending = match pending {
+                Pending::Repair(request) => {
+                    self.accept_repair_reply(*request, request_id, result);
+                    report.events_drained += 1;
+                    continue;
+                }
+                pending => pending,
             };
             let saved_eva = if let Pending::SaveEvaDraft(id, binding) = &pending {
                 let verified = match &result {
@@ -574,6 +598,12 @@ impl NativeRemote {
                     }
 
                     let previous = self.cached.get(&id);
+                    let repair_revision_changed = previous.is_none_or(|cached| {
+                        cached.refresh_after.is_some()
+                            || cached.snapshot.id != snapshot.id
+                            || cached.snapshot.incarnation != snapshot.incarnation
+                            || cached.snapshot.sequence != snapshot.sequence
+                    });
                     let gained_control = control.is_some()
                         && matches!(&pending, Pending::Start(_) | Pending::Attach(..));
                     let same =
@@ -602,8 +632,12 @@ impl NativeRemote {
                         });
                         continue;
                     }
-                    let retained_control = control
-                        .or_else(|| previous.filter(|_| same).and_then(|c| c.control.clone()));
+                    let retained_control = if snapshot.pending_repair_operation.is_some() {
+                        None
+                    } else {
+                        control
+                            .or_else(|| previous.filter(|_| same).and_then(|c| c.control.clone()))
+                    };
                     if self.handoff_requests.contains(&id) && !snapshot.handoff_pending {
                         if let Some(session) = &snapshot.terminal {
                             self.ready_handoffs.push((id, session.clone()));
@@ -642,6 +676,8 @@ impl NativeRemote {
                         if let Some(victim) = victim {
                             self.detach(victim);
                             self.cached.remove(&victim);
+                            self.repair_panels.remove(&victim);
+                            self.retire_repair_previews(Some(victim));
                         }
                     }
                     self.cached.insert(
@@ -654,6 +690,9 @@ impl NativeRemote {
                             view_revision,
                         },
                     );
+                    if repair_revision_changed {
+                        self.retire_repair_previews(Some(id));
+                    }
                     if !same {
                         self.attach_blocked.remove(&id);
                     }
@@ -867,6 +906,7 @@ impl NativeRemote {
     }
     pub fn select_view(&mut self, selected: Option<TaskId>) {
         if self.selected != selected {
+            self.repair_selection = self.repair_selection.wrapping_add(1);
             if let Some(id) = selected {
                 self.attach_blocked.remove(&id);
             }
@@ -883,6 +923,8 @@ impl NativeRemote {
                 if let Some(cached) = self.cached.get(&id).filter(|cached| {
                     cached.control.is_none()
                         && cached.refresh_after.is_none()
+                        && cached.snapshot.pending_repair_operation.is_none()
+                        && !self.repair_write_pending(id)
                         && !(cached.snapshot.task.status == TaskStatus::Created
                             && cached.snapshot.task.eva_handoff.is_some())
                 }) {
@@ -931,6 +973,10 @@ impl NativeRemote {
         self.any_preparing()
             || self.catalog_pending
             || !self.inspections.is_empty()
+            || self
+                .pending
+                .values()
+                .any(|request| matches!(request, Pending::Repair(_)))
             || self.cached.values().any(|c| {
                 c.snapshot.handoff_pending
                     || (c.snapshot.live
@@ -979,6 +1025,12 @@ impl NativeRemote {
         self.any_preparing() || self.cached.values().any(|c| c.snapshot.ownership_locked)
     }
     pub fn detach(&mut self, id: TaskId) {
+        if self.selected == Some(id) {
+            self.repair_selection = self.repair_selection.wrapping_add(1);
+        }
+        if let Some(panel) = self.repair_panels.get_mut(&id) {
+            panel.retire_previews();
+        }
         if let Some(control) = self.cached.get_mut(&id).and_then(|c| c.control.take()) {
             let _ = self.send(Command::DetachNative { control }, Pending::Detach);
         }
@@ -1085,7 +1137,7 @@ fn set_cas_sequence(action: &mut ws::NativeAction, sequence: u64) {
 mod unconfirmed_tests {
     use super::*;
 
-    fn cached() -> Cached {
+    pub(super) fn cached() -> Cached {
         let task = uuid::Uuid::new_v4();
         let id = ws::task_id("test", &task.to_string()).unwrap();
         let view = CodexAppServerViewSnapshot {
@@ -1120,7 +1172,7 @@ mod unconfirmed_tests {
         }
     }
 
-    fn remote() -> NativeRemote {
+    pub(super) fn remote() -> NativeRemote {
         // Existing-only, uniquely absent endpoint: no host process or credentials.
         let endpoint =
             std::env::temp_dir().join(format!("no-native-host-{}", uuid::Uuid::new_v4()));

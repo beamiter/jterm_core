@@ -24,6 +24,7 @@ use super::{
     AgentStartRequest, AgentTask, ApprovalDecision, ApprovalId, NativeCodexHomeError, TaskId,
     TaskManager, TaskRuntimeKind, TaskStatus, TaskValidationStatus,
 };
+pub use remote::HostedRepairView;
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -573,6 +574,42 @@ impl AgentRuntimeManager {
             .as_mut()
             .ok_or_else(|| AgentRuntimeError::Preparation("This task is not hosted".into()))?
             .mutate_task(id, mutation)
+    }
+    /// The currently selected native task's repair evidence and admission state.
+    pub fn hosted_repair_view(&self, id: TaskId) -> Option<HostedRepairView> {
+        self.remote.as_ref()?.repair_view(id)
+    }
+    pub fn review_hosted_repair(
+        &mut self,
+        target: TaskId,
+        source: TaskId,
+    ) -> Result<(), AgentRuntimeError> {
+        self.repair_runtime()?.review_repair(target, source)
+    }
+    pub fn apply_hosted_repair(
+        &mut self,
+        target: TaskId,
+        digest: &str,
+    ) -> Result<(), AgentRuntimeError> {
+        self.repair_runtime()?.apply_repair(target, digest)
+    }
+    pub fn review_hosted_repair_resolution(
+        &mut self,
+        target: TaskId,
+    ) -> Result<(), AgentRuntimeError> {
+        self.repair_runtime()?.review_repair_resolution(target)
+    }
+    pub fn resolve_hosted_repair(
+        &mut self,
+        target: TaskId,
+        digest: &str,
+    ) -> Result<(), AgentRuntimeError> {
+        self.repair_runtime()?.resolve_repair(target, digest)
+    }
+    fn repair_runtime(&mut self) -> Result<&mut remote::NativeRemote, AgentRuntimeError> {
+        self.remote
+            .as_deref_mut()
+            .ok_or_else(|| AgentRuntimeError::Preparation("This task is not hosted".into()))
     }
     pub fn take_owned_terminal_launches(
         &mut self,

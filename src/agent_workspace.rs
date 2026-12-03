@@ -121,6 +121,7 @@ pub use native::{
 };
 #[cfg(target_os = "linux")]
 pub use native_catalog_wake::{watch_native_catalog_hint, NativeCatalogWatch};
+pub(crate) use native_repair::failed_target as failed_repair_target;
 pub use native_repair::{
     NativeRepairEvidence, NativeRepairReceipt, NativeRepairResolutionOutcome,
     NativeRepairResolutionReview, NativeRepairReview,

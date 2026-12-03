@@ -156,7 +156,7 @@ pub(super) struct PreparedRepair {
     pub source: worktree::WorktreeReviewSnapshot,
 }
 
-pub(super) fn failed_target(snapshot: &NativeSnapshot) -> bool {
+pub(crate) fn failed_target(snapshot: &NativeSnapshot) -> bool {
     !snapshot.interrupted
         && !snapshot.ownership_locked
         && !snapshot.live
