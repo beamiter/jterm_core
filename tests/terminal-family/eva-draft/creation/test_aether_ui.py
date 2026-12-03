@@ -124,6 +124,26 @@ class AetherFixtureGuards(unittest.TestCase):
             instance._attention_button('Apply suggestion',expected='a different reviewed proposal')
         instance.driver.command.assert_not_called()
 
+    def test_repeated_attention_scroll_keeps_native_wheels_and_rechecks_the_button(self):
+        instance = self.approval_driver()
+        instance._read = Mock(return_value=True)
+        instance.window = "owned-window"
+        instance.session = SimpleNamespace(command=Mock())
+        button = self.proposal_button()
+        scroll = {"x": 1236, "y": 508, "direction": 5}
+        instance.driver.execute.side_effect = [[], scroll, [], scroll, [button]]
+        observed = instance._attention_button("Apply suggestion")
+        self.assertEqual(observed["element"], button["element"])
+        self.assertEqual(instance.session.command.call_count, 2)
+        for call in instance.session.command.call_args_list:
+            self.assertEqual(call.args, (
+                "xdotool", "mousemove", "--window", "owned-window", "1236", "508",
+                "click", "--repeat", "3", "--delay", "80", "5",
+            ))
+        self.assertEqual(instance.driver.execute.call_count, 5)
+        instance.driver.command.assert_not_called()
+        instance.driver.click.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

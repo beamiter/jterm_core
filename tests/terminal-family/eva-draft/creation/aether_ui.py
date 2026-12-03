@@ -184,7 +184,9 @@ class AetherCreationUI:
                             and all(type(scroll.get(key)) is int and scroll[key] >= 0 for key in ("x","y")),
                             "Aether attention control did not become visible after bounded native scrolling")
                     self._assert_live()
-                    self.session.command("xdotool", "mousemove", "--sync", "--window", str(self.window),
+                    # Wheel events need the owned hit target, while a pointer
+                    # already parked here need not generate another motion.
+                    self.session.command("xdotool", "mousemove", "--window", str(self.window),
                                          str(scroll["x"]), str(scroll["y"]), "click", "--repeat", "3", "--delay", "80", str(scroll["direction"]))
                     self._record("attention_scrolled", direction=scroll["direction"])
                     scrolled += 1
