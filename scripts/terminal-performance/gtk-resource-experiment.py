@@ -40,13 +40,37 @@ PUBLIC = ('public-gtk-resource 0123456789 中文 e\u0301 👩\u200d💻\r\n' * 6
 
 
 def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    value = hashlib.sha256()
+    with path.open('rb') as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            value.update(chunk)
+    return value.hexdigest()
 
 
 def save(path, value):
     temporary = path.with_suffix(path.suffix + '.next')
     temporary.write_text(json.dumps(value, indent=2) + '\n')
     temporary.replace(path)
+
+
+def write_artifact_manifest(directory, report):
+    if report['status'] != 'passed':
+        raise ValueError('only completed successful recordings can be sealed')
+    names = ['report.json', 'samples.jsonl', 'witness.json', 'witness-done.json', 'ack.json']
+    names.extend(control['color_evidence'] for control in report['xdamage_positive_controls']
+                 if control.get('color_evidence') is not None)
+    for name in names:
+        if (not isinstance(name, str) or not name or name in ('.', '..')
+                or Path(name).name != name or name == 'artifact-manifest.json'):
+            raise ValueError('recording artifacts must use local filenames')
+    files = {}
+    for name in sorted(set(names)):
+        artifact = directory / name
+        if artifact.is_symlink() or not artifact.is_file():
+            raise ValueError(f'recording artifact is missing or not a regular file: {name}')
+        files[name] = digest(artifact)
+    save(directory / 'artifact-manifest.json', dict(
+        schema='jterm-native-resource-artifacts/1', files_sha256=files))
 
 
 def marker(generation):
@@ -465,6 +489,8 @@ def measure(args):
                   harness_sha256=digest(Path(__file__)),
                   native_helper_sha256=digest(DIRECTORY / 'gtk-native-experiments.py'),
                   memory_helper_sha256=digest(DIRECTORY / 'terminal-baseline.py'),
+                  launch_helper_sha256=digest(DIRECTORY / 'native-resource-launch.py'),
+                  process_helper_sha256=digest(DIRECTORY / 'native-resource-processes.py'),
                   scope='one native X11 window and its isolated benchmark process scope',
                   unavailable_scopes=['physical presentation', 'shape-cache allocation ledger', 'GPU allocation ledger'],
                   drawing_scope='separate owned-window and private-X11-root coalesced XDamage notifications; no frame/GPU/physical inference',
@@ -655,6 +681,12 @@ def measure(args):
                 report.update(status='failed', fixture_cleanup_error=str(error))
         try:
             save(path, report)
+            if report['status'] == 'passed':
+                try:
+                    write_artifact_manifest(args.output, report)
+                except (OSError, ValueError) as error:
+                    report.update(status='failed', artifact_manifest_error=str(error))
+                    save(path, report)
         finally:
             signal.signal(signal.SIGTERM, previous_term)
     return int(report['status'] != 'passed')

@@ -475,6 +475,20 @@ presentation and font cache allocations require other measurements. Missing
 extension or timing data stays unavailable. Graceful application teardown
 preserves any emitted `JTERM_GTK_TIMING` summaries.
 
+Verify completed native resource recordings separately from collection:
+
+```sh
+python3 scripts/terminal-performance/e08-verify-native-resources.py \
+  /tmp/anvil-resource-recording /tmp/forge-resource-recording
+```
+
+Replay recomputes phase timing, PTY byte progress, process census totals,
+restored-idle PSS and compares captured window pixels with the expected marker.
+It checks the final desktop exit, witness and owned helper receipts. New
+successful recordings seal the sampled artifacts in `artifact-manifest.json`.
+Replay emits digests for the artifacts it checked and reports whether it found
+and matched a recording-time manifest.
+
 For E03, set `JTERM_GTK_PRESENTATION_TRACE=1` on the exact GTK product
 process running the controlled PTY witness. On graceful teardown each
 runtime owner emits a bounded JSON trace. It records accepted

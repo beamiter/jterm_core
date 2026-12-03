@@ -2,6 +2,7 @@
 
 import ctypes
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -34,6 +35,50 @@ class GtkResourceFixtureTests(unittest.TestCase):
                          dict(rss_bytes=12288, pss_bytes=4096))
         with self.assertRaisesRegex(ValueError, 'unavailable'):
             MODULE['parse_rollup']('Rss: 12 kB\n')
+
+    def test_artifact_manifest_covers_complete_recording_and_exact_color_files(self):
+        report = dict(status='passed', xdamage_positive_controls=[
+            dict(kind='registration_initial_region'),
+            dict(color_evidence='cycle-01-idle.png'),
+            dict(color_evidence='cycle-01-restored_idle.png'),
+            dict(color_evidence='cycle-01-idle.png'),
+        ])
+        contents = {
+            'report.json': json.dumps(report).encode(),
+            'samples.jsonl': b'{"sample":0}\n' * 100_000,
+            'witness.json': b'{"pid":123}\n',
+            'witness-done.json': b'{"status":"passed"}\n',
+            'ack.json': b'{"generation":5}\n',
+            'cycle-01-idle.png': b'initial-image',
+            'cycle-01-restored_idle.png': b'restored-image',
+        }
+        for name, content in contents.items():
+            (self.directory / name).write_bytes(content)
+        (self.directory / 'application.log').write_text('unsealed diagnostic log\n')
+        MODULE['write_artifact_manifest'](self.directory, report)
+        sealed = json.loads((self.directory / 'artifact-manifest.json').read_text())
+        self.assertEqual(sealed, dict(schema='jterm-native-resource-artifacts/1',
+            files_sha256={name: hashlib.sha256(content).hexdigest()
+                          for name, content in sorted(contents.items())}))
+        self.assertFalse((self.directory / 'artifact-manifest.json.next').exists())
+
+    def test_artifact_manifest_rejects_incomplete_or_external_recordings(self):
+        report = dict(status='passed', xdamage_positive_controls=[])
+        with self.assertRaisesRegex(ValueError, 'missing or not a regular file'):
+            MODULE['write_artifact_manifest'](self.directory, report)
+        self.assertFalse((self.directory / 'artifact-manifest.json').exists())
+        for name in ('../external.png', '/tmp/external.png', '.', 'artifact-manifest.json', 12):
+            with self.subTest(name=name):
+                report['xdamage_positive_controls'] = [dict(color_evidence=name)]
+                with self.assertRaisesRegex(ValueError, 'local filenames'):
+                    MODULE['write_artifact_manifest'](self.directory, report)
+        report['xdamage_positive_controls'] = []
+        (self.directory / 'report.json').symlink_to('/dev/null')
+        with self.assertRaisesRegex(ValueError, 'missing or not a regular file'):
+            MODULE['write_artifact_manifest'](self.directory, report)
+        report['status'] = 'running'
+        with self.assertRaisesRegex(ValueError, 'completed successful'):
+            MODULE['write_artifact_manifest'](self.directory, report)
 
     def test_prepared_profile_scopes_child_home_and_disables_cursor_animation(self):
         args = SimpleNamespace(output=self.directory / 'profile', binary=Path('/bin/true'),
