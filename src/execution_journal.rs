@@ -706,50 +706,69 @@ fn project_shell_events(
 ) -> io::Result<Vec<EventEnvelope>> {
     let mut events = Vec::with_capacity(history.len() * 2);
     for record in history {
-        // Both journal identifiers exclude ':'. Include the full Start
-        // generation so a reused shell ID cannot refer to an earlier run.
-        let operation_id = format!(
-            "jsh:{session_id}:{}:{}:{}",
-            record.id, record.seq, record.started_at_ms
-        );
-        let started_id = format!("{operation_id}:start");
-        let event = |id, kind: &str, timestamp, payload, cause| {
-            let mut event = EventEnvelope::new(
-                id,
-                kind.to_owned(),
-                timestamp,
-                "jsh".to_owned(),
-                operation_id.clone(),
-                payload,
-            );
-            event.operation_id = Some(operation_id.clone());
-            event.session_id = Some(session_id.to_owned());
-            event.causation_id = cause;
-            event
-                .validate()
-                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-            Ok::<_, io::Error>(event)
-        };
-        events.push(event(
-            started_id.clone(),
-            "OperationStarted",
+        let finish = record
+            .exit_code
+            .zip(record.duration_ms)
+            .zip(record.ended_at_ms)
+            .map(|((code, duration), end)| (code, duration, end));
+        append_shell_events(
+            &mut events,
+            session_id,
+            &record.id,
+            record.seq,
             record.started_at_ms,
-            json!({"sequence": record.seq}),
-            None,
-        )?);
-        if let (Some(exit_code), Some(duration_ms), Some(ended_at_ms)) =
-            (record.exit_code, record.duration_ms, record.ended_at_ms)
-        {
-            events.push(event(
-                format!("{operation_id}:finish"),
-                "CommandCompleted",
-                ended_at_ms,
-                json!({"exit_code": exit_code, "duration_ms": duration_ms}),
-                Some(started_id),
-            )?);
-        }
+            finish,
+        )?;
     }
     Ok(events)
+}
+
+pub(crate) fn append_shell_events(
+    events: &mut Vec<EventEnvelope>,
+    session_id: &str,
+    execution_id: &str,
+    sequence: u64,
+    started_at_ms: u64,
+    finish: Option<(i32, u64, u64)>,
+) -> io::Result<()> {
+    // Both journal identifiers exclude ':'. Include the full Start
+    // generation so a reused shell ID cannot refer to an earlier run.
+    let operation_id = format!("jsh:{session_id}:{execution_id}:{sequence}:{started_at_ms}");
+    let started_id = format!("{operation_id}:start");
+    let event = |id, kind: &str, timestamp, payload, cause| {
+        let mut event = EventEnvelope::new(
+            id,
+            kind.to_owned(),
+            timestamp,
+            "jsh".to_owned(),
+            operation_id.clone(),
+            payload,
+        );
+        event.operation_id = Some(operation_id.clone());
+        event.session_id = Some(session_id.to_owned());
+        event.causation_id = cause;
+        event
+            .validate()
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        Ok::<_, io::Error>(event)
+    };
+    events.push(event(
+        started_id.clone(),
+        "OperationStarted",
+        started_at_ms,
+        json!({"sequence": sequence}),
+        None,
+    )?);
+    if let Some((exit_code, duration_ms, ended_at_ms)) = finish {
+        events.push(event(
+            format!("{operation_id}:finish"),
+            "CommandCompleted",
+            ended_at_ms,
+            json!({"exit_code": exit_code, "duration_ms": duration_ms}),
+            Some(started_id),
+        )?);
+    }
+    Ok(())
 }
 
 /// Queue one completed output without blocking the terminal/UI thread.

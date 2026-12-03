@@ -32,6 +32,77 @@ pub struct WorkspaceShellValidationReceipt {
     pub exit_code: i32,
 }
 
+impl super::EvaHandoffEvidence {
+    /// Replay owner events for a settled shell validation. The Workspace
+    /// completion cites the journal Finish and links it to both admissions.
+    /// This projection describes one attempt; it does not accept a task.
+    pub(super) fn validation_events(
+        &self,
+        origin: &crate::agent_task::EvaTaskBinding,
+    ) -> Result<Vec<organism_contracts::EventEnvelope>, String> {
+        use crate::agent_task::TaskValidationStatus;
+        use organism_contracts::EventEnvelope;
+
+        origin.validate().map_err(|error| error.to_string())?;
+        let Some(shell) = &self.shell_validation else {
+            return Ok(Vec::new());
+        };
+        let run_uuid = shell.run_id.strip_prefix("validation-").and_then(|id| {
+            uuid::Uuid::parse_str(id)
+                .ok()
+                .filter(|uuid| uuid.to_string() == id)
+        });
+        let status_agrees = match self.validation {
+            Some(TaskValidationStatus::Passed) => shell.exit_code == 0,
+            Some(TaskValidationStatus::Failed) => shell.exit_code != 0,
+            // The host may redact recipe evidence from this projection.
+            Some(TaskValidationStatus::Inconclusive) => true,
+            _ => false,
+        };
+        if shell.schema_version != 1
+            || shell.origin_operation_id != origin.operation_id
+            || run_uuid.is_none()
+            || shell.validation_attempt == 0
+            || shell.started_at_ms == 0
+            || shell.completed_at_ms < shell.started_at_ms
+            || !(0..=255).contains(&shell.exit_code)
+            || self.status.is_none()
+            || !status_agrees
+        {
+            return Err("Invalid bound Workspace shell validation receipt".into());
+        }
+        let mut events = Vec::with_capacity(3);
+        crate::execution_journal::append_shell_events(
+            &mut events,
+            &shell.run_id,
+            &shell.run_id,
+            1,
+            shell.started_at_ms,
+            Some((shell.exit_code, shell.duration_ms, shell.completed_at_ms)),
+        )
+        .map_err(|error| error.to_string())?;
+        let mut completed = EventEnvelope::new(
+            format!(
+                "workspace:{}:{}:finish",
+                shell.run_id, shell.validation_operation_id
+            ),
+            "WorkspaceValidationCompleted".into(),
+            shell.completed_at_ms,
+            "jterm_core".into(),
+            shell.origin_operation_id.clone(),
+            serde_json::json!({"validation_attempt":shell.validation_attempt, "exit_code":shell.exit_code, "duration_ms":shell.duration_ms}),
+        );
+        completed.workspace_id = Some(self.workspace_id.0.clone());
+        completed.session_id = Some(shell.run_id.clone());
+        completed.task_id = Some(self.task_id.to_string());
+        completed.operation_id = Some(shell.validation_operation_id.to_string());
+        completed.causation_id = Some(events[1].event_id.clone());
+        completed.validate().map_err(|error| error.to_string())?;
+        events.push(completed);
+        Ok(events)
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct WorkspaceResultReport {
     pub conversation: ConversationId,
@@ -105,6 +176,73 @@ impl WorkspaceResultReport {
                 .as_ref()
                 .is_some_and(|value| value.output_truncated),
             error,
+        }
+    }
+}
+
+#[cfg(test)]
+mod validation_event_tests {
+    use super::*;
+    use crate::agent_task::EvaTaskBinding;
+    use crate::agent_workspace::EvaHandoffEvidence;
+    use serde_json::{json, Value};
+
+    #[derive(Deserialize)]
+    struct Fixture {
+        binding: EvaTaskBinding,
+        evidence: Value,
+        events: Value,
+    }
+
+    fn fixture() -> Fixture {
+        serde_json::from_str(include_str!(
+            "../../crates/organism_contracts/tests/fixtures/v1/workspace-validation.json"
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn settled_validation_replays_the_frozen_event_chain() {
+        let fixture = fixture();
+        let mut evidence: EvaHandoffEvidence = serde_json::from_value(fixture.evidence).unwrap();
+        for revision in [8, 99] {
+            evidence.sequence = revision;
+            evidence.incarnation = format!("view-{revision}");
+            let events = evidence.validation_events(&fixture.binding).unwrap();
+            assert_eq!(serde_json::to_value(events).unwrap(), fixture.events);
+        }
+    }
+
+    #[test]
+    fn legacy_missing_receipt_has_no_shell_events_and_conflicting_facts_fail() {
+        let fixture = fixture();
+        let mut legacy = fixture.evidence.clone();
+        legacy.as_object_mut().unwrap().remove("shell_validation");
+        let legacy: EvaHandoffEvidence = serde_json::from_value(legacy).unwrap();
+        assert!(legacy
+            .validation_events(&fixture.binding)
+            .unwrap()
+            .is_empty());
+
+        for (key, value) in [
+            ("schema_version", json!(2)),
+            ("validation_attempt", json!(0)),
+            (
+                "origin_operation_id",
+                json!("op-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"),
+            ),
+            ("run_id", json!("legacy-display-name")),
+            ("completed_at_ms", json!(1)),
+            ("exit_code", json!(0)),
+            ("exit_code", json!(256)),
+        ] {
+            let mut bad = fixture.evidence.clone();
+            bad["shell_validation"][key] = value;
+            let evidence: EvaHandoffEvidence = serde_json::from_value(bad).unwrap();
+            assert!(
+                evidence.validation_events(&fixture.binding).is_err(),
+                "{key}"
+            );
         }
     }
 }

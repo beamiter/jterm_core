@@ -15,6 +15,39 @@ fn request(paths: &Paths, command: WorkspaceCommand) -> Result<WorkspaceReply, S
     command_request(connect(paths, false, None)?, command)
 }
 
+pub(super) fn print_validation_events() -> Result<(), String> {
+    const MAX_BINDING_BYTES: u64 = 4096;
+    let mut bytes = Vec::new();
+    io::stdin()
+        .lock()
+        .take(MAX_BINDING_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| error.to_string())?;
+    if bytes.len() as u64 > MAX_BINDING_BYTES {
+        return Err("Workspace binding exceeds 4096 bytes".into());
+    }
+    let binding: crate::agent_task::EvaTaskBinding =
+        serde_json::from_slice(&bytes).map_err(|_| "Expected an Eva handoff binding on stdin")?;
+    binding.validate().map_err(|error| error.to_string())?;
+    let paths = Paths::existing(Paths::locate()?.state)?;
+    let WorkspaceReply::EvaHandoff { evidence } = request(
+        &paths,
+        WorkspaceCommand::InspectEvaHandoffWithShellValidation {
+            binding: binding.clone(),
+        },
+    )?
+    else {
+        return Err("Workspace did not return handoff evidence".into());
+    };
+    let events = match evidence {
+        Some(proof) => proof.validation_events(&binding)?,
+        None => vec![],
+    };
+    let mut output = io::stdout().lock();
+    serde_json::to_writer(&mut output, &events).map_err(|error| error.to_string())?;
+    writeln!(output).map_err(|error| error.to_string())
+}
+
 fn running(paths: &Paths) -> Result<Vec<RunningNativeSession>, String> {
     match request(paths, WorkspaceCommand::ListRunningNative)? {
         WorkspaceReply::RunningNative { sessions } => Ok(sessions),

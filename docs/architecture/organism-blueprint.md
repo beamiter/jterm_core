@@ -68,6 +68,8 @@ sequenceDiagram
 
 已绑定 Eva 操作的 Workspace 任务可使用支持记录模式的 jsh 执行明确批准的验证配方。宿主先落盘验证操作与尝试编号，再向独立 PTY 传递一次性会话标识和私有日志位置。jsh 独占创建日志，记录命令摘要、起止时间与退出码。宿主读取唯一的 Start/Finish 对，核对配方摘要、工作目录、受监管进程的退出和验证前后的工作树，再持久化状态回执。缺少 Finish、退出码冲突或证据过期都会使该次结果保持未确认。旧版 jsh 保留原有的进程退出判定，缺少关联回执。Eva 通过 `InspectEvaHandoffWithShellValidation` 核对原操作、宿主、项目与修订后读取状态回执。回执不包含命令摘要、路径或输出，任务验收仍由既有操作负责。[真实 Workspace IPC 入口](../../tests/agent_workspace_host.rs)
 
+在运行 Workspace 宿主的账户下，可以通过 `jterm-sessiond --jterm-validation-events < binding.json` 复查当前验证尝试。输入为原 Eva 交接绑定，包含 `operation_id`、`origin_host_id`、`project_id` 和 `origin_revision`。输出为一个 JSON 数组。前两条事件保留 jsh 的 Start/Finish 身份，第三条 `WorkspaceValidationCompleted` 以 Finish 为原因，使用验证操作 UUID 作为 operation ID，并用 correlation ID 关联原 Eva 操作。当前尝试缺少已提交的回执或绑定不匹配时输出空数组。宿主重启后重读同一回执会得到相同事件。该入口只连接已运行的本地宿主。[固定回放样本](../../crates/organism_contracts/tests/fixtures/v1/workspace-validation.json)
+
 ## 五端交互与 Organism 3.0
 
 各端沿用本地渲染和输入法。共享命令入口识别同一动作 ID、标题、描述、作用域和状态，布局选择由产品决定。验收覆盖 Eva 对话、Agent 管理、Task、项目上下文、历史、记忆、文件引用、审批、通知、任务恢复和迁移。体验标准覆盖键盘、鼠标、IME、缩放、可访问焦点和响应反馈。先用 Anvil/Forge 的原生动作做基准，再在 Ember/Frost 与 Aether 的实际 UI 复验同一场景。
@@ -172,7 +174,7 @@ Workspace Host 可以列出正在运行的 CLI 终端，按运行实例的 epoch
 
 Aether 的原生任务界面按运行 epoch 接回现有任务。任务到达审阅点后，当前控制视图可确认并发送后续消息，宿主核对同一个 epoch、控制租约和已观察的序号。运行 epoch 只在活动宿主的投影中出现。锁定构建通过 26 项实际 WebKit 原生任务断言，包括 Aether → OpenSSH 终端 → Aether 的控制交接。返回界面后，明确确认的后续消息由同一个 Codex 测试进程和线程接收一次。[Aether 原生任务](../../../aether/README.md#agent-workspace)
 
-QA12 另用 Forge 调用的宿主管理器启动任务，在释放控制后由 Aether 的实际任务适配器接管并发送第二轮消息。接管前后的任务、实例、epoch、测试 Provider 进程和线程身份一致。并发控制和旧租约被拒绝。此验收覆盖共享运行时与适配器。Forge 双窗操作和第二设备验收仍待执行。[接续协议](../agent-workspace-v2.md#continue-a-running-native-agent-over-ssh)
+QA12 另用 Forge 调用的宿主管理器启动任务，在释放控制后由 Aether 的实际任务适配器接管并发送第二轮消息。接管前后的任务、实例、epoch、测试 Provider 进程和线程身份一致。并发控制和旧租约被拒绝。此验收覆盖共享运行时与适配器。该轮覆盖同机连接，后续独立设备的断线接力验收见下文。[接续协议](../agent-workspace-v2.md#continue-a-running-native-agent-over-ssh)
 
 DAG 使用同一权威账本保存计划绑定的终态操作与精确回执。schema 2 升级后先固定现有计划引用，普通历史发生淘汰时归档被计划引用的终态证明。真实 IPC 测试经过 130 次后续派发和重启，确认原验证结果继续支撑依赖投影。独立回退演练验证旧守护进程保持新版账本字节不变，恢复升级前的 schema 2 备份后继续记录。该演练限定在执行账本。[计划运行时](../../../jcompanion/docs/organism-plan-runtime.md)
 
@@ -201,3 +203,14 @@ Aether 的真实 jsh 终端完成一条退出码为 7 的命令。隔离测试�
 Forge → Anvil、Ember、Frost 的实际界面验收均保留相同的任务 UUID、Workspace ID 和来源绑定。驱动在私有显示中保留真实窗口证据，并校验目标实际选中及显式启动动作可见。这三个方向和 Forge ↔ Aether 的两个方向均通过 GUI 与协调器重启后的未启动草稿验收。各回执标明对应的锁定二进制和源版本。
 
 已审批的步骤型经验可作为 `Procedure` 进入项目记忆。用户提交及 Eva 建议沿用绑定正文、类别、范围和来源的审查流程。新版九仓候选的五端宿主包同步了同一协议。候选守护进程的真实 IPC 验证审批后的步骤可进入当前项目的 Provider 上下文。该候选的 Aether Debian 包通过安装、升级、回滚和工作区备份恢复。
+
+
+## 2026-12-03 冻结提交验收
+
+九仓的 `master` 已按依赖顺序回读。八个分支快进，jagent 保持已验收的 `6d4b1b18`。五端使用同一 jterm_core 提交 `a1f3486b`。Aether 的 `f73ee7f2` 包含 GLib 上游修复，并移除了 GTK 宏和 Tauri 配置宏带入的两项停止维护的依赖。Aether 的三份锁文件在无例外配置下通过严格审计。全部 11 份生产锁通过各仓既有策略，核验了 1,020 个注册表版本的校验和及撤回状态。Ember 和 Frost 另有既有的维护状态例外。[Aether 安全修复](https://github.com/beamiter/aether/commit/f73ee7f203e4f302fb99c8e51f8c7b8e6e829ca1) · [本次精确输入的五端托管验收](https://github.com/beamiter/jterm_core/actions/runs/47044340751)
+
+Aether 的发布配置桌面程序与静态桥接程序通过 Debian 包安装、从前一包升级和回滚。原生窗口确认持有的前台 jsh 输出可见，并在重启后从目录重开同一条审核过的 jsh 验证配方。真实 OpenAI Responses 验收独立运行了 6 次请求，全部返回 HTTP 200。按返回用量和冻结单价估算为 0.000667 美元。[验收入口与用量口径](../../../jcompanion/docs/responses-acceptance.md)
+
+两台独立 Linux 主机用 OpenSSH 接续同一个已运行的测试 Provider。中断传输后，第二台设备重新取得控制权，保留同一 PID、PTY、运行期标识和输入输出。观测到一次 Provider 启动，同时争用控制权的请求被拒绝。该项证据覆盖命令行和实际网络断线重连。另一次测试在两台设备的独立私有桌面上分别启动同一冻结 Forge 程序，两个原生工作卡显示同一个运行任务和输出。第一窗确认关闭并退出后，第二窗重新选择任务取得控制权，重复认领被拒绝。第二窗的停止按钮终止了原进程，宿主确认子进程已回收。全程测试 Provider 只启动一次。[工作区接续协议](../agent-workspace-v2.md#continue-a-running-native-agent-over-ssh)
+
+同一台主机上，以这批五端发布构建、120 × 40 终端、相同四核亲和性和独立软件 Xvfb 桌面各执行三轮，每轮 100 次按键。每端三轮的按键至可见像素 P95 范围为 Anvil 17–27 毫秒、Forge 14–31 毫秒、Frost 86–207 毫秒、Aether 137–214 毫秒、Ember 789–896 毫秒。Ember 的 300 个分段样本中，按键到 PTY 读取的中位数为 249 毫秒，输出刷新到像素读回的中位数为 537 毫秒。测量覆盖终端实际 PTY 和窗口像素，物理显示器呈现时刻仍需单独采集。在同一个 Ember 二进制和软件显示路径上，通过已有配置切换到 Glow 后再测 3 × 100 次，三轮 P95 为 196–201 毫秒。两组数据均限定在此软件渲染环境。[像素观测器](../../scripts/terminal-performance/terminal-key-to-pixel.py)

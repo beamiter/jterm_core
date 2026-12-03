@@ -2901,6 +2901,26 @@ fn approved_eva_validation_pairs_real_jsh_with_the_supervised_operation() {
             assert_eq!(evidence.workspace_id, id);
             evidence
         };
+        let export = |binding: &EvaTaskBinding| {
+            let mut child = Command::new(HOST)
+                .arg("--jterm-validation-events")
+                .env("JTERM_WORKSPACE_STATE_DIR", &h.state)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            serde_json::to_writer(child.stdin.take().unwrap(), binding).unwrap();
+            let output = child.wait_with_output().unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            serde_json::from_slice::<Vec<organism_contracts::EventEnvelope>>(&output.stdout)
+                .unwrap()
+        };
+        assert!(export(&binding).is_empty());
         assert!(proof(&client).shell_validation.is_none());
         let WorkspaceReply::Native {
             control: Some(control),
@@ -3023,6 +3043,37 @@ fn approved_eva_validation_pairs_real_jsh_with_the_supervised_operation() {
             assert_eq!(receipt.run_id, settled.validation.as_ref().unwrap().run_id);
             assert!(receipt.started_at_ms > 0 && receipt.completed_at_ms >= receipt.started_at_ms);
         }
+        let events = export(&binding);
+        if produces_receipt {
+            let [start, finish, bound] = events.as_slice() else {
+                panic!("expected three linked events")
+            };
+            let shell = evidence.shell_validation.as_ref().unwrap();
+            let source_id = format!("jsh:{0}:{0}:1:{1}", shell.run_id, shell.started_at_ms);
+            assert_eq!(start.event_id, format!("{source_id}:start"));
+            assert_eq!(finish.event_id, format!("{source_id}:finish"));
+            assert_eq!(start.timestamp, shell.started_at_ms);
+            assert_eq!(finish.timestamp, shell.completed_at_ms);
+            assert_eq!(finish.causation_id.as_ref(), Some(&start.event_id));
+            assert_eq!(bound.causation_id.as_ref(), Some(&finish.event_id));
+            assert_eq!(bound.correlation_id, binding.operation_id);
+            assert_eq!(bound.operation_id, Some(operation.to_string()));
+            assert_eq!(bound.task_id, Some(launch.task.id.to_string()));
+            assert_eq!(bound.workspace_id.as_deref(), Some(id.0.as_str()));
+            assert_eq!(bound.session_id.as_deref(), Some(shell.run_id.as_str()));
+            assert_eq!(bound.payload["exit_code"], shell.exit_code);
+            assert_eq!(
+                bound.payload["validation_attempt"],
+                shell.validation_attempt
+            );
+            for event in &events {
+                event.validate().unwrap();
+            }
+            let encoded = serde_json::to_string(&events).unwrap();
+            assert!(!encoded.contains("private-recipe-marker") && !encoded.contains("sha256:"));
+        } else {
+            assert!(events.is_empty());
+        }
         let wire = serde_json::to_string(&evidence).unwrap();
         assert!(!wire.contains("private-recipe-marker") && !wire.contains("sha256:"));
         let legacy = request(
@@ -3039,6 +3090,7 @@ fn approved_eva_validation_pairs_real_jsh_with_the_supervised_operation() {
             project_id: Some("project:foreign".into()),
             ..binding.clone()
         };
+        assert!(export(&wrong_project).is_empty());
         assert!(matches!(
             request(
                 &client,
@@ -3072,6 +3124,7 @@ fn approved_eva_validation_pairs_real_jsh_with_the_supervised_operation() {
             snapshot.incarnation != evidence.incarnation
         });
         assert_eq!(proof(&restored).shell_validation, evidence.shell_validation);
+        assert_eq!(export(&binding), events);
         assert_eq!(
             std::fs::read_to_string(count).ok().as_deref(),
             expected_count

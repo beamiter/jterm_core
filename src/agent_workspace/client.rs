@@ -360,6 +360,19 @@ pub fn run_embedded_if_requested() -> Option<i32> {
             }
         });
     }
+    if flag == "--jterm-validation-events" {
+        if args.next().is_some() || std::io::stdin().is_terminal() {
+            eprintln!("Usage: --jterm-validation-events < eva-handoff-binding.json");
+            return Some(2);
+        }
+        return Some(match super::native_cli::print_validation_events() {
+            Ok(()) => 0,
+            Err(error) => {
+                eprintln!("Could not inspect validation events: {error}");
+                1
+            }
+        });
+    }
     if flag == CONTINUE_NATIVE_FLAG {
         let epoch = args
             .next()
