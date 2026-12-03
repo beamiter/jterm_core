@@ -1,5 +1,5 @@
 //! Consumer boundary regression: delayed callbacks must not mutate a new task.
-use jterm_core::agent::{AgentSession, ModelOutcome, ModelRequestError};
+use jterm_core::agent::{AgentSession, AgentState, ModelOutcome, ModelRequestError};
 
 const REPLY: &str = r#"{"action":"run","command":"pwd"}"#;
 
@@ -44,7 +44,27 @@ fn cross_session_and_restore_keep_tokens_process_local() {
     original.submit_user("inspect").unwrap();
     let old = original.model_request_token().unwrap();
     let mut restored = AgentSession::restore(original.snapshot().unwrap()).unwrap();
+    assert_eq!(restored.state(), AgentState::Ready);
+    assert!(restored.can_retry_model());
+    assert!(restored.model_request_token().is_none());
+    assert_eq!(restored.turns_used(), original.turns_used());
+    let suspended = restored.snapshot().unwrap().to_json().unwrap();
+    assert_eq!(
+        restored.accept_model_reply_for(&old, REPLY),
+        Err(ModelRequestError::StaleRequest)
+    );
+    assert_eq!(
+        restored.model_failed_for(&old, "late"),
+        Err(ModelRequestError::StaleRequest)
+    );
+    assert_eq!(restored.snapshot().unwrap().to_json().unwrap(), suspended);
+    assert!(old.is_active());
+
+    // Rearming permits local ingestion after the owner reconciles the
+    // interrupted request. The session transition performs no transport I/O.
+    restored.retry_model().unwrap();
     let current = restored.model_request_token().unwrap();
+    assert_eq!(restored.turns_used(), original.turns_used());
     assert_eq!(
         restored.accept_model_reply_for(&old, REPLY),
         Err(ModelRequestError::StaleRequest)
