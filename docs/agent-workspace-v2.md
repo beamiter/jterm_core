@@ -302,6 +302,58 @@ The Aether fixture creates the live task and checks continuation after the
 receiver exits. Use Ember `b644960` or a descendant so clicking the visible
 task title selects its task. [Aether fixture](https://github.com/beamiter/aether/blob/4ac9a88912cb88fc90de0fd2bffc576fe8335e7d/scripts/test-two-local-webkit.py) · [Ember task-title selection fix](https://github.com/beamiter/ember/commit/b644960d41b0b2559410149a7200f8a134c2a5a0)
 
+### Two-device pending approval acceptance
+
+A separate acceptance run on 2026-12-04 (Asia/Shanghai) continued one pending
+approval from Aether through Forge on a second Linux machine and back to
+Aether. Both machines used private X11 desktops. Distinct boot and machine
+identity hashes and the receiver's running executable hash were recorded.
+The fixture kept the scoped Codex test Provider and Workspace authority on
+the first machine. The second machine accessed the task's private Workspace
+UNIX socket through strict OpenSSH reverse forwarding. [Aether fixture at `0dc721f`](https://github.com/beamiter/aether/blob/0dc721f5ae7e93fa7c1c0ae5c08012ec08e0f161/scripts/test-two-local-webkit.py)
+
+Forge displayed the original pending request and command, held the exclusive
+lease and rejected a competing controller. **Close Tasks panel** released its
+lease before the receiver exited normally. Aether then reopened the same task,
+incarnation and runtime epoch, declined once and sent one follow-up to the same
+Provider PID and thread. Only one Provider process started. The remote GUI
+exited with status zero, and its private runtime and socket were removed.
+
+The retained acceptance bundle is named
+`two-device-pending-approval-20261204`. It includes `final-receipt.json`,
+`official-result.json`, `receiver/report.json`, `cleanup-verification.json`,
+the executed scratch scripts, both machines' window evidence and
+`artifact-sha256.json`. Its exact executable SHA-256 values were:
+
+| Executable | SHA-256 |
+| --- | --- |
+| Aether | `2b7066992dc10785365e77398c983f17b7b86b92f9ecab098077e3c13132d14b` |
+| Forge | `1a98c4b7bc7a2114219a2e61cd24d7593059e1dd1d94429b725767ad139261dc` |
+
+This run used a dedicated scratch adapter. A two-device replay adapter must
+accept an explicit SSH destination, trusted `known_hosts` file, receiver
+artifact and full expected digest. Keep `BatchMode=yes` and
+`StrictHostKeyChecking=yes`, disable agent and X11 forwarding, and use a fresh
+private remote directory. Create both the Workspace directory and its `run`
+directory with mode `0700`; `mkdir -p -m 700` alone can leave intermediate
+directories with unsuitable permissions. Forward the owned `run/host.sock`
+to a fresh socket path on the receiver.
+
+Prepare the compatible receiver and UI helper before the fixture enters its
+90-second `--native-device-runner` callback. The callback receives the local
+Aether executable, local Workspace state directory and canonical task ID as
+its three arguments. Keep fixture/source checks, Provider launch accounting,
+unchanged pending-request checks and authoritative competing/released lease
+witnesses on the first machine. Run only the receiver GUI, private Xvfb and
+DBus on the second machine. The receiver needs its GTK libraries and Python
+GI/AT-SPI helpers available.
+Remote AT-SPI label coordinates were unusable, so the adapter located the
+rendered task title by processing its screenshot locally before a native
+pointer click. A replay must retain that image and localization evidence.
+
+The acceptance scope is the recorded Aether and Forge executables, two Linux
+machines, private X11 desktops and the isolated Codex test fixture.
+
 ## Provider-reported usage
 
 Native view snapshots optionally include `AgentUsage`. Codex's audited
