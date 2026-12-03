@@ -10,6 +10,7 @@ import importlib.util
 import json
 from pathlib import Path
 import struct
+import subprocess
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -311,6 +312,34 @@ class CreationEvidenceTests(unittest.TestCase):
             self.assertIs(task_ui.match_words, old_match)
             self.assertEqual((task_ui.TITLE, task_ui.START), ("old-title", "old-start"))
             self.assertIs(session.args.host, hosts)
+
+    def test_saved_rust_start_retries_expired_ocr_and_requires_fresh_visible_control(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            directory = root / "initial-ui"
+            directory.mkdir()
+            (directory / "ui-actions.json").write_text("{}")
+            hosts = [("frost", "source")]
+            session = SimpleNamespace(root=root, args=SimpleNamespace(host=hosts),
+                                      window_pids={"reopened": 123})
+            rendered = Mock(directory=directory)
+            rendered._locate.side_effect = [subprocess.TimeoutExpired("tesseract", 1.2),
+                                           (10, 20, 80, 40)]
+            rendered._archive_scan.return_value = {}
+            task_ui = SimpleNamespace(TITLE="old-title", START="old-start",
+                                      screenshot=Mock(), match_words=Mock())
+            def opened(current, instance, find_control, ocr):
+                self.assertIsNone(find_control(123, "Start Claude"))
+                rendered._archive_scan.assert_not_called()
+                self.assertEqual(find_control(123, "Start Claude")["bounds"], [10, 20, 80, 40])
+            task_ui.open_tasks = opened
+            saved = {"id": "workspace", "task": {"title": "Exact task", "provider": "claude"}}
+            with patch.object(runner, "module", return_value=SimpleNamespace(
+                    RustCreationUI=Mock(return_value=rendered))):
+                result = runner.open_saved_task(session, "reopened", "frost", saved, task_ui, "ocr")
+            self.assertFalse(result["start_action_invoked"])
+            rendered._record.assert_called_once()
+            self.assertEqual((task_ui.TITLE, task_ui.START), ("old-title", "old-start"))
 
     def test_gtk_saved_title_retries_block_ocr_on_same_owned_pixels(self):
         with tempfile.TemporaryDirectory() as temporary:

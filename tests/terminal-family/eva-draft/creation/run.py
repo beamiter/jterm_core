@@ -357,7 +357,9 @@ def open_saved_task(session, instance, app, saved, task_ui, ocr):
             require(pid == expected_pid and label == task_ui.START, "rendered Start probe changed its task or GUI owner")
             try:
                 box = rendered_start._locate(label, timeout=4)
-            except TimeoutError:
+            except (TimeoutError, subprocess.TimeoutExpired):
+                # A short presence poll may exhaust its OCR budget while the
+                # task pane is still settling. Let open_tasks capture it again.
                 return None
             rendered_start._record("saved_start_visible", label=label, bounds=list(box),
                                    **rendered_start._archive_scan("saved-start"))
