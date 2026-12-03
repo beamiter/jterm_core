@@ -54,6 +54,11 @@ impl Store {
         if receipt.evidence.target != snapshot.id {
             return Err("Repair receipt refers to another task".into());
         }
+        if snapshot.ownership_locked != receipt.is_pending()
+            || snapshot.interrupted != receipt.is_pending()
+        {
+            return Err("The repair receipt and task protection state disagree.".into());
+        }
         self.persist_native(snapshot, false, Some(receipt))
     }
     fn persist_native(
@@ -85,16 +90,23 @@ impl Store {
             self.db.execute("INSERT INTO native_jobs(id,task_id,incarnation,sequence,snapshot) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(id) DO UPDATE SET incarnation=excluded.incarnation,sequence=excluded.sequence,snapshot=excluded.snapshot",params![snapshot.id.0,snapshot.task.id.to_string(),snapshot.incarnation,to_i64(snapshot.sequence)?,json]).map_err(err)?;
             if let Some(receipt) = repair {
                 let json = serde_json::to_string(receipt).map_err(err)?;
-                if receipt.applied {
+                if !receipt.is_pending() {
                     let mut admitted = receipt.clone();
                     admitted.applied = false;
+                    admitted.resolved_unapplied = false;
+                    admitted.resolution_digest = None;
                     let previous = serde_json::to_string(&admitted).map_err(err)?;
+                    let outcome = match (receipt.applied, receipt.resolved_unapplied) {
+                        (true, false) => 1,
+                        (false, true) if receipt.resolution_digest.is_some() => 2,
+                        _ => return Err("Invalid repair receipt outcome".into()),
+                    };
                     let changed = self
                         .db
                         .execute(
-                            "UPDATE native_repair_operations SET applied=1,receipt=?3
-                         WHERE conversation_id=?1 AND operation=?2 AND applied=0 AND receipt=?4",
-                            params![snapshot.id.0, receipt.operation, json, previous],
+                            "UPDATE native_repair_operations SET applied=?3,receipt=?4
+                         WHERE conversation_id=?1 AND operation=?2 AND applied=0 AND receipt=?5",
+                            params![snapshot.id.0, receipt.operation, outcome, json, previous],
                         )
                         .map_err(err)?;
                     if changed != 1 {
@@ -108,6 +120,14 @@ impl Store {
                         )
                         .map_err(err)?;
                 } else {
+                    if receipt.resolution_digest.is_some()
+                        || self.has_pending_native_repair(&snapshot.id)?
+                    {
+                        return Err(
+                            "The task already has a pending repair or the receipt is inconsistent."
+                                .into(),
+                        );
+                    }
                     self.db.execute(
                         "INSERT INTO native_repair_operations(conversation_id,operation,applied,receipt)
                          VALUES(?1,?2,0,?3)",
@@ -127,7 +147,10 @@ impl Store {
         })();
         if result.is_ok() {
             let before = if observe_commit { monotonic_ns() } else { None };
-            self.db.execute_batch("COMMIT").map_err(err)?;
+            if let Err(error) = self.db.execute_batch("COMMIT") {
+                let _ = self.db.execute_batch("ROLLBACK");
+                return Err(err(error));
+            }
             let commit = before.and_then(|before| Some((before, monotonic_ns()?)));
             // Clients still verify the revision and facts through the
             // authenticated Workspace socket.
@@ -168,13 +191,21 @@ impl Store {
         &self,
         id: &ConversationId,
     ) -> Result<bool, String> {
+        Ok(self.pending_native_repair_operation(id)?.is_some())
+    }
+
+    pub(in crate::agent_workspace) fn pending_native_repair_operation(
+        &self,
+        id: &ConversationId,
+    ) -> Result<Option<String>, String> {
         self.db
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM native_repair_operations
-                           WHERE conversation_id=?1 AND applied=0)",
+                "SELECT operation FROM native_repair_operations
+                 WHERE conversation_id=?1 AND applied=0",
                 [&id.0],
                 |row| row.get(0),
             )
+            .optional()
             .map_err(err)
     }
 

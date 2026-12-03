@@ -1,7 +1,9 @@
-//! Reviewed, clean fast-forward transfer. The caller owns both task leases and
-//! a durable pending intent before apply; errors never roll back or replay.
+//! Reviewed, clean fast-forward transfer. The caller holds the target lease and
+//! a durable pending intent before apply. Source commits are immutable and
+//! rechecked; errors never roll back or replay.
 use super::*;
 use crate::agent_task::{pinned_dir::PinnedDirectory, AgentTask};
+use std::os::fd::{AsRawFd, BorrowedFd};
 use std::os::unix::fs::MetadataExt;
 
 const MAX_REPAIR_FILES: usize = 64;
@@ -280,6 +282,7 @@ pub(crate) fn apply_repair_worktree(
     source: &AgentTask,
     target_review: &WorktreeReviewSnapshot,
     source_review: &WorktreeReviewSnapshot,
+    lease: BorrowedFd<'_>,
 ) -> Result<(), String> {
     let mut pair = Pair::open(target, source)?;
     let (before, repair) = pair.capture(target, source)?;
@@ -290,15 +293,16 @@ pub(crate) fn apply_repair_worktree(
     pair.verify(target, source)?;
     // No merge driver, hook, cherry-pick, or display-diff interpretation.
     // Once this starts, any failure is an interrupted effect for the caller.
-    checked(
+    checked_mutation(
         &pair.target,
         &pair.target_dir,
         &["read-tree", "-m", "-u", &before.head, &repair.head],
         "repair read-tree",
+        lease,
     )?;
     same_directory(&pair.target_dir, &target.worktree_path)?;
     let branch = format!("refs/heads/{}", target.branch);
-    checked(
+    checked_mutation(
         &pair.target,
         &pair.target_dir,
         &[
@@ -309,6 +313,7 @@ pub(crate) fn apply_repair_worktree(
             &before.head,
         ],
         "repair target ref compare-and-swap",
+        lease,
     )?;
     pair.verify(target, source)?;
     let after = pair
@@ -321,14 +326,196 @@ pub(crate) fn apply_repair_worktree(
     Ok(())
 }
 
+/// The parent's task lease remains CLOEXEC; duplicate only in the child so
+/// recovery cannot acquire the lease while a surviving Git writer still runs.
+fn inherit_repair_lease(command: &mut Command, lease: BorrowedFd<'_>) {
+    use std::os::unix::process::CommandExt;
+    let fd = lease.as_raw_fd();
+    // SAFETY: fcntl is async-signal-safe and the borrowed descriptor remains
+    // open through spawn. Only the forked child's descriptor table is changed.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::fcntl(fd, libc::F_DUPFD, 3) < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+}
+fn checked_mutation(
+    service: &WorktreeService,
+    pin: &PinnedDirectory,
+    args: &[&str],
+    label: &str,
+    lease: BorrowedFd<'_>,
+) -> Result<Vec<u8>, String> {
+    let mut command = base_git_command(&service.git, &pin.proc_path());
+    command.args(args);
+    inherit_repair_lease(&mut command, lease);
+    let output = service
+        .run(command, label, MAX_GIT_STDOUT_BYTES)
+        .map_err(|e| e.to_string())?;
+    if output.stdout.truncated || output.stderr.truncated {
+        return Err(format!("{label} exceeded the output budget"));
+    }
+    service
+        .require_success(label, output)
+        .map(|r| r.stdout.bytes)
+        .map_err(|e| e.to_string())
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct RepairResolutionObservation {
+    pub head: String,
+    pub fingerprint: String,
+    pub applied: bool,
+}
+fn no_git_locks(
+    service: &WorktreeService,
+    pin: &PinnedDirectory,
+    branch: &str,
+) -> Result<(), String> {
+    let branch = format!("refs/heads/{branch}");
+    for name in ["index", "HEAD", branch.as_str(), "packed-refs"] {
+        let path = service
+            .git_text(
+                git_command(
+                    &service.git,
+                    &pin.proc_path(),
+                    ["rev-parse", "--path-format=absolute", "--git-path", name],
+                ),
+                "repair resolution lock path",
+            )
+            .map_err(|e| e.to_string())?;
+        let lock = PathBuf::from(format!("{path}.lock"));
+        match fs::symlink_metadata(&lock) {
+            Ok(_) => {
+                return Err(
+                    "Git operation is still in progress. Repair resolution is unavailable.".into(),
+                )
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("Cannot inspect Git repair lock: {e}")),
+        }
+    }
+    Ok(())
+}
+
+fn strict_clean(service: &WorktreeService, pin: &PinnedDirectory) -> Result<(), String> {
+    for flag in ["-v", "-f"] {
+        let rows = checked(
+            service,
+            pin,
+            &["ls-files", flag, "-z"],
+            "repair resolution index flags",
+        )?;
+        if rows
+            .split(|b| *b == 0)
+            .filter(|row| !row.is_empty())
+            .any(|row| !row.starts_with(b"H "))
+        {
+            return Err("Repair resolution requires an ordinary fully observed Git index".into());
+        }
+    }
+    let status = checked(
+        service,
+        pin,
+        &[
+            "-c",
+            "core.ignoreStat=false",
+            "-c",
+            "core.filemode=true",
+            "-c",
+            "core.trustctime=true",
+            "-c",
+            "core.checkStat=default",
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=all",
+            "--ignore-submodules=none",
+        ],
+        "repair resolution strict status",
+    )?;
+    if !status.is_empty() {
+        return Err(
+            "Repair worktree has mixed or unreviewed changes. Outcome remains unconfirmed.".into(),
+        );
+    }
+    Ok(())
+}
+
+/// Read-only observation, never a retry, rollback or task-authority grant.
+/// A read-only preview grants no writer authority. Authoritative confirmation
+/// holds the original NativeSessionLease while it re-observes this evidence.
+/// Only the original exact clean preimage or the exact clean repaired HEAD
+/// can resolve an interrupted write. Everything else remains unconfirmed.
+pub(crate) fn inspect_repair_resolution_worktree(
+    target: &AgentTask,
+    evidence: &crate::agent_workspace::NativeRepairEvidence,
+) -> Result<RepairResolutionObservation, String> {
+    let service = service(target)?;
+    let pin = PinnedDirectory::open(&target.worktree_path)?;
+    let verify = || -> Result<(), String> {
+        same_directory(&pin, &target.worktree_path)?;
+        service
+            .verify_active_task_worktree_through(
+                &target.repo_root,
+                &target.worktree_path,
+                pin.proc_path(),
+                &target.branch,
+            )
+            .map_err(|e| e.to_string())?;
+        service
+            .reject_external_checkout_filters(&target.repo_root)
+            .map_err(|e| e.to_string())?;
+        service
+            .reject_external_checkout_filters(&pin.proc_path())
+            .map_err(|e| e.to_string())?;
+        no_git_locks(&service, &pin, &target.branch)
+    };
+    verify()?;
+    let original = validate_object_id(evidence.target_head.clone()).map_err(|e| e.to_string())?;
+    let repaired = validate_object_id(evidence.repair_head.clone()).map_err(|e| e.to_string())?;
+    if original == repaired {
+        return Err("Repair preimage and postimage are not distinct".into());
+    }
+    strict_clean(&service, &pin)?;
+    let observed = service
+        .capture_task_review(target)
+        .map_err(|e| e.to_string())?;
+    strict_clean(&service, &pin)?;
+    verify()?;
+    if !observed.status.is_empty() || observed.untracked_files != 0 || observed.status_truncated {
+        return Err(
+            "Repair worktree has mixed or unreviewed changes. Outcome remains unconfirmed.".into(),
+        );
+    }
+    let applied =
+        if observed.head == original && observed.fingerprint == evidence.target_fingerprint {
+            false
+        } else if observed.head == repaired {
+            true
+        } else {
+            return Err("Repair worktree does not match a known reviewed outcome".into());
+        };
+    Ok(RepairResolutionObservation {
+        head: observed.head,
+        fingerprint: observed.fingerprint,
+        applied,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::fd::AsFd;
     struct Fixture {
         root: PathBuf,
         repo: PathBuf,
         target: AgentTask,
         source: AgentTask,
+        lease: crate::agent_workspace::NativeSessionLease,
     }
     fn git(path: &Path, args: &[&str]) -> String {
         let git = trusted_git_path().unwrap();
@@ -385,11 +572,19 @@ mod tests {
                 &source.worktree_path,
                 &["commit", "--no-gpg-sign", "-m", "repair"],
             );
+            let lease = crate::agent_workspace::NativeSessionLease::acquire_at(
+                root.join("lease-state"),
+                crate::agent_sessions::SessionProvider::Codex,
+                &root.join("profile"),
+                "repair-fixture",
+            )
+            .unwrap();
             Self {
                 root,
                 repo,
                 target,
                 source,
+                lease,
             }
         }
     }
@@ -405,7 +600,7 @@ mod tests {
         let (target, mut source) = inspect_repair_worktrees(&f.target, &f.source).unwrap();
         assert_eq!(before, git(&f.target.worktree_path, &["rev-parse", "HEAD"]));
         source.diff = "redacted display, deliberately not an applicable patch".into();
-        apply_repair_worktree(&f.target, &f.source, &target, &source).unwrap();
+        apply_repair_worktree(&f.target, &f.source, &target, &source, f.lease.as_fd()).unwrap();
         assert_eq!(
             fs::read_to_string(f.target.worktree_path.join("tracked.txt")).unwrap(),
             "repaired\n"
@@ -419,7 +614,9 @@ mod tests {
             "verify"
         );
         assert!(git(&f.target.worktree_path, &["status", "--porcelain"]).is_empty());
-        assert!(apply_repair_worktree(&f.target, &f.source, &target, &source).is_err());
+        assert!(
+            apply_repair_worktree(&f.target, &f.source, &target, &source, f.lease.as_fd()).is_err()
+        );
     }
     #[test]
     fn reviewed_repair_refuses_dirty_or_changed_inputs_before_write() {
@@ -430,7 +627,9 @@ mod tests {
             "external edit\n",
         )
         .unwrap();
-        assert!(apply_repair_worktree(&f.target, &f.source, &target, &source).is_err());
+        assert!(
+            apply_repair_worktree(&f.target, &f.source, &target, &source, f.lease.as_fd()).is_err()
+        );
         assert_eq!(
             fs::read_to_string(f.target.worktree_path.join("tracked.txt")).unwrap(),
             "external edit\n"
@@ -502,7 +701,9 @@ mod tests {
             fs::read_to_string(f.target.worktree_path.join("tracked.txt")).unwrap(),
             "repaired\n"
         );
-        assert!(apply_repair_worktree(&f.target, &f.source, &target, &source).is_err());
+        assert!(
+            apply_repair_worktree(&f.target, &f.source, &target, &source, f.lease.as_fd()).is_err()
+        );
         assert_eq!(
             git(&f.target.worktree_path, &["rev-parse", "HEAD"]),
             target.head
@@ -530,7 +731,7 @@ mod tests {
             fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
         }
         let (target, source) = inspect_repair_worktrees(&f.target, &f.source).unwrap();
-        apply_repair_worktree(&f.target, &f.source, &target, &source).unwrap();
+        apply_repair_worktree(&f.target, &f.source, &target, &source, f.lease.as_fd()).unwrap();
         assert!(!sentinel.exists());
         let f = Fixture::new();
         git(&f.repo, &["config", "extensions.worktreeConfig", "true"]);
@@ -545,5 +746,165 @@ mod tests {
         );
         assert!(inspect_repair_worktrees(&f.target, &f.source).is_err());
         assert!(!f.target.worktree_path.join("MUST_NOT_RUN").exists());
+    }
+    fn resolution_evidence(f: &Fixture) -> crate::agent_workspace::NativeRepairEvidence {
+        let (target, source) = inspect_repair_worktrees(&f.target, &f.source).unwrap();
+        crate::agent_workspace::NativeRepairEvidence {
+            target: crate::agent_workspace::task_id("fixture", &f.target.id.to_string()).unwrap(),
+            source: crate::agent_workspace::task_id("fixture", &f.source.id.to_string()).unwrap(),
+            target_sequence: 1,
+            source_sequence: 2,
+            target_incarnation: "target".into(),
+            source_incarnation: "source".into(),
+            target_head: target.head,
+            repair_head: source.head,
+            target_fingerprint: target.fingerprint,
+            source_fingerprint: source.fingerprint,
+            target_validation_run_id: "failed".into(),
+            source_validation_run_id: "passed".into(),
+            target_validation_attempt: 1,
+            source_validation_attempt: 1,
+        }
+    }
+    #[test]
+    fn reviewed_repair_resolution_observes_only_exact_clean_preimage_or_postimage() {
+        let f = Fixture::new();
+        let evidence = resolution_evidence(&f);
+        let index = PathBuf::from(git(
+            &f.target.worktree_path,
+            &["rev-parse", "--git-path", "index"],
+        ));
+        let bytes = fs::read(&index).unwrap();
+        let original = inspect_repair_resolution_worktree(&f.target, &evidence).unwrap();
+        assert!(!original.applied);
+        assert_eq!(original.head, evidence.target_head);
+        assert_eq!(original.fingerprint, evidence.target_fingerprint);
+        assert_eq!(
+            fs::read(&index).unwrap(),
+            bytes,
+            "read-only observation rewrote index"
+        );
+        let (target, source) = inspect_repair_worktrees(&f.target, &f.source).unwrap();
+        apply_repair_worktree(&f.target, &f.source, &target, &source, f.lease.as_fd()).unwrap();
+        let applied = inspect_repair_resolution_worktree(&f.target, &evidence).unwrap();
+        assert!(applied.applied);
+        assert_eq!(applied.head, evidence.repair_head);
+    }
+    #[test]
+    fn reviewed_repair_resolution_refuses_mixed_index_and_target_ref_locks() {
+        let f = Fixture::new();
+        let evidence = resolution_evidence(&f);
+        for name in ["index", "refs/heads/verify", "packed-refs", "HEAD"] {
+            let path = git(
+                &f.target.worktree_path,
+                &["rev-parse", "--path-format=absolute", "--git-path", name],
+            );
+            let lock = PathBuf::from(format!("{path}.lock"));
+            fs::write(&lock, b"in progress").unwrap();
+            assert!(inspect_repair_resolution_worktree(&f.target, &evidence).is_err());
+            fs::remove_file(lock).unwrap();
+        }
+        let pair = Pair::open(&f.target, &f.source).unwrap();
+        checked(
+            &pair.target,
+            &pair.target_dir,
+            &[
+                "read-tree",
+                "-m",
+                "-u",
+                &evidence.target_head,
+                &evidence.repair_head,
+            ],
+            "mixed fixture",
+        )
+        .unwrap();
+        assert!(inspect_repair_resolution_worktree(&f.target, &evidence).is_err());
+        assert_eq!(
+            git(&f.target.worktree_path, &["rev-parse", "HEAD"]),
+            evidence.target_head
+        );
+        assert_eq!(
+            fs::read_to_string(f.target.worktree_path.join("tracked.txt")).unwrap(),
+            "repaired\n"
+        );
+    }
+    #[test]
+    fn reviewed_repair_resolution_rejects_hidden_dirty_flags_and_filemode() {
+        let f = Fixture::new();
+        let evidence = resolution_evidence(&f);
+        git(
+            &f.target.worktree_path,
+            &["update-index", "--assume-unchanged", "tracked.txt"],
+        );
+        fs::write(f.target.worktree_path.join("tracked.txt"), "hidden edit\n").unwrap();
+        assert!(inspect_repair_resolution_worktree(&f.target, &evidence).is_err());
+        git(
+            &f.target.worktree_path,
+            &["update-index", "--no-assume-unchanged", "tracked.txt"],
+        );
+        git(&f.target.worktree_path, &["checkout", "--", "tracked.txt"]);
+        git(
+            &f.target.worktree_path,
+            &["update-index", "--skip-worktree", "tracked.txt"],
+        );
+        assert!(inspect_repair_resolution_worktree(&f.target, &evidence).is_err());
+        git(
+            &f.target.worktree_path,
+            &["update-index", "--no-skip-worktree", "tracked.txt"],
+        );
+        git(&f.repo, &["config", "core.filemode", "false"]);
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(
+            f.target.worktree_path.join("tracked.txt"),
+            fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+        assert!(git(&f.target.worktree_path, &["status", "--porcelain"]).is_empty());
+        assert!(inspect_repair_resolution_worktree(&f.target, &evidence).is_err());
+    }
+    #[test]
+    fn reviewed_repair_git_child_keeps_original_task_lease_until_actual_exit() {
+        let f = Fixture::new();
+        let state = f.root.join("extra-lease-state");
+        let home = f.root.join("profile");
+        let acquire = || {
+            crate::agent_workspace::NativeSessionLease::acquire_at(
+                &state,
+                crate::agent_sessions::SessionProvider::Codex,
+                &home,
+                "git-holder",
+            )
+        };
+        let lease = acquire().unwrap();
+        let fd = lease.as_fd().as_raw_fd();
+        assert_ne!(
+            unsafe { libc::fcntl(fd, libc::F_GETFD) } & libc::FD_CLOEXEC,
+            0
+        );
+        let git = trusted_git_path().unwrap();
+        let mut command = base_git_command(&git, &f.target.worktree_path);
+        command
+            .args(["hash-object", "--stdin"])
+            .stdin(Stdio::piped());
+        inherit_repair_lease(&mut command, lease.as_fd());
+        let mut child = command.spawn().unwrap();
+        assert_ne!(
+            unsafe { libc::fcntl(fd, libc::F_GETFD) } & libc::FD_CLOEXEC,
+            0,
+            "parent descriptor must remain CLOEXEC"
+        );
+        drop(lease);
+        let blocked = acquire().is_err();
+        drop(child.stdin.take());
+        let end = Instant::now() + Duration::from_secs(5);
+        while child.try_wait().unwrap().is_none() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        if child.try_wait().unwrap().is_none() {
+            child.kill().unwrap();
+        }
+        child.wait().unwrap();
+        assert!(blocked, "surviving Git lost the original task lease");
+        assert!(acquire().is_ok());
     }
 }

@@ -56,6 +56,15 @@ pub enum WorkspaceCommand {
         target: ConversationId,
         operation: String,
     },
+    InspectNativeRepairResolution {
+        target: ConversationId,
+        operation: Option<String>,
+    },
+    ResolveNativeRepair {
+        target: ConversationId,
+        operation: String,
+        review_digest: String,
+    },
     /// Resolve the exact durable association without acquiring task control.
     InspectEvaHandoff {
         id: Option<ConversationId>,
@@ -296,6 +305,9 @@ pub enum WorkspaceReply {
     },
     NativeRepairReceipt {
         receipt: Option<Box<super::NativeRepairReceipt>>,
+    },
+    NativeRepairResolution {
+        review: Box<super::NativeRepairResolutionReview>,
     },
     NativeCatalog {
         entries: Vec<super::native::NativeCatalogEntry>,

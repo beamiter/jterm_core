@@ -177,7 +177,10 @@ pub(super) fn command_request(
         120
     } else if matches!(
         &command,
-        WorkspaceCommand::InspectResult { .. } | WorkspaceCommand::InspectNativeRepair { .. }
+        WorkspaceCommand::InspectResult { .. }
+            | WorkspaceCommand::InspectNativeRepair { .. }
+            | WorkspaceCommand::InspectNativeRepairResolution { .. }
+            | WorkspaceCommand::ResolveNativeRepair { .. }
     ) || matches!(
         &command,
         WorkspaceCommand::ControlNative { action, .. }

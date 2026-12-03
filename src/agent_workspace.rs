@@ -121,7 +121,10 @@ pub use native::{
 };
 #[cfg(target_os = "linux")]
 pub use native_catalog_wake::{watch_native_catalog_hint, NativeCatalogWatch};
-pub use native_repair::{NativeRepairEvidence, NativeRepairReceipt, NativeRepairReview};
+pub use native_repair::{
+    NativeRepairEvidence, NativeRepairReceipt, NativeRepairResolutionOutcome,
+    NativeRepairResolutionReview, NativeRepairReview,
+};
 pub use overview::WorkspaceOverview;
 pub use ownership::NativeSessionLease;
 pub use projection::{

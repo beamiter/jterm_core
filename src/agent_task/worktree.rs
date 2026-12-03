@@ -19,7 +19,9 @@ mod delivery;
 mod repair;
 mod review;
 pub use delivery::{inspect_repository_delivery, RepositoryDeliveryObservation};
-pub(crate) use repair::{apply_repair_worktree, inspect_repair_worktrees};
+pub(crate) use repair::{
+    apply_repair_worktree, inspect_repair_resolution_worktree, inspect_repair_worktrees,
+};
 pub use review::{capture_repository_review, capture_task_review, WorktreeReviewSnapshot};
 
 pub const GIT_COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
@@ -1493,13 +1495,15 @@ fn run_command_with_timeout(
         #[cfg(target_os = "linux")]
         // SAFETY: the closure calls only async-signal-safe libc operations
         // before exec. PDEATHSIG prevents a mutating Git child from surviving
-        // an abrupt the app process exit after its worker thread is detached.
+        // an abrupt app process exit after its worker thread is detached.
+        let parent_pid = std::process::id() as libc::pid_t;
+        #[cfg(target_os = "linux")]
         unsafe {
-            command.pre_exec(|| {
+            command.pre_exec(move || {
                 if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
                     return Err(io::Error::last_os_error());
                 }
-                if libc::getppid() == 1 {
+                if libc::getppid() != parent_pid {
                     return Err(io::Error::from_raw_os_error(libc::ECHILD));
                 }
                 Ok(())

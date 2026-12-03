@@ -510,6 +510,8 @@ impl Store {
             | WorkspaceCommand::InspectNative { .. }
             | WorkspaceCommand::InspectNativeRepair { .. }
             | WorkspaceCommand::InspectNativeRepairReceipt { .. }
+            | WorkspaceCommand::InspectNativeRepairResolution { .. }
+            | WorkspaceCommand::ResolveNativeRepair { .. }
             | WorkspaceCommand::InspectEvaHandoff { .. }
             | WorkspaceCommand::InspectEvaHandoffByOperation { .. }
             | WorkspaceCommand::InspectEvaHandoffWithShellValidation { .. }

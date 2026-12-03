@@ -236,6 +236,9 @@ pub struct NativeSnapshot {
     /// Published by the live host for this run. Durable snapshots omit it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runtime_epoch: Option<uuid::Uuid>,
+    /// Derived from the durable receipt for a protected worktree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_repair_operation: Option<String>,
     pub sequence: u64,
     pub task: AgentTask,
     pub view: Option<CodexAppServerViewSnapshot>,

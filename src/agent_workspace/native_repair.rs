@@ -1,4 +1,5 @@
 //! Host-owned evidence for an explicit fast-forward between native tasks.
+use super::store::Store;
 use super::{ConversationId, NativeSnapshot, WorkspaceResultReport};
 use crate::agent_task::{worktree, TaskStatus, TaskValidationStatus};
 use serde::{Deserialize, Serialize};
@@ -35,8 +36,118 @@ pub struct NativeRepairReceipt {
     pub operation: String,
     pub evidence: NativeRepairEvidence,
     pub digest: String,
-    /// False records an admitted operation whose outcome is unconfirmed.
     pub applied: bool,
+    /// True after explicit confirmation of a fully untouched target.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub resolved_unapplied: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolution_digest: Option<String>,
+}
+
+impl NativeRepairReceipt {
+    pub fn is_pending(&self) -> bool {
+        !self.applied && !self.resolved_unapplied
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NativeRepairResolutionOutcome {
+    Applied,
+    NotApplied,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NativeRepairResolutionReview {
+    pub receipt: NativeRepairReceipt,
+    pub observed_head: String,
+    pub observed_fingerprint: String,
+    pub current_incarnation: String,
+    pub current_sequence: u64,
+    pub outcome: NativeRepairResolutionOutcome,
+    pub digest: String,
+}
+
+pub(super) fn pending_resolution_input(
+    store: &Store,
+    target: &ConversationId,
+    operation: Option<&str>,
+) -> Result<(NativeSnapshot, NativeRepairReceipt), String> {
+    let operation = match operation {
+        Some(operation) if uuid::Uuid::parse_str(operation).is_ok() => operation.to_string(),
+        Some(_) => return Err("Invalid repair resolution identity.".into()),
+        None => store
+            .pending_native_repair_operation(target)?
+            .ok_or("No pending repair exists for this task.")?,
+    };
+    let receipt = store
+        .native_repair_receipt(target, &operation)?
+        .filter(NativeRepairReceipt::is_pending)
+        .ok_or("No pending repair exists for this operation.")?;
+    let snapshot = store
+        .native_snapshot(target)?
+        .ok_or("The protected task is unavailable.")?;
+    Ok((snapshot, receipt))
+}
+
+pub(super) fn prepare_resolution(
+    snapshot: &NativeSnapshot,
+    receipt: NativeRepairReceipt,
+    owner: &(u32, String),
+) -> Result<NativeRepairResolutionReview, String> {
+    if !receipt.is_pending()
+        || snapshot.id != receipt.evidence.target
+        || snapshot.sequence <= receipt.evidence.target_sequence
+        || !snapshot.ownership_locked
+        || !snapshot.interrupted
+        || snapshot.live
+        || snapshot.preparing
+        || snapshot.handoff_pending
+        || snapshot.task.validation.status != TaskValidationStatus::Failed
+        || !snapshot
+            .task
+            .validation
+            .exit_code
+            .is_some_and(|code| code > 0)
+        || snapshot.task.validation.attempt != receipt.evidence.target_validation_attempt
+        || snapshot.task.validation.terminal_session_id.as_deref()
+            != Some(receipt.evidence.target_validation_run_id.as_str())
+        || !snapshot.validation.as_ref().is_some_and(|validation| {
+            !validation.preparing && validation.run_id == receipt.evidence.target_validation_run_id
+        })
+    {
+        return Err("The protected task no longer matches the admitted repair.".into());
+    }
+    let observed = worktree::inspect_repair_resolution_worktree(&snapshot.task, &receipt.evidence)?;
+    let outcome = if observed.applied {
+        NativeRepairResolutionOutcome::Applied
+    } else {
+        NativeRepairResolutionOutcome::NotApplied
+    };
+    let digest = digest(&(
+        "jterm-native-repair-resolution-v1",
+        owner,
+        &snapshot.incarnation,
+        snapshot.sequence,
+        &receipt,
+        &observed.head,
+        &observed.fingerprint,
+        outcome,
+    ))?;
+    Ok(NativeRepairResolutionReview {
+        receipt,
+        observed_head: observed.head,
+        observed_fingerprint: observed.fingerprint,
+        current_incarnation: snapshot.incarnation.clone(),
+        current_sequence: snapshot.sequence,
+        outcome,
+        digest,
+    })
+}
+
+fn digest(evidence: &impl Serialize) -> Result<String, String> {
+    let json = serde_json::to_vec(evidence).map_err(|error| error.to_string())?;
+    Ok(format!("{:x}", Sha256::digest(json)))
 }
 
 pub(super) struct PreparedRepair {
@@ -152,10 +263,7 @@ pub(super) fn prepare(
         target_validation_attempt: target.task.validation.attempt,
         source_validation_attempt: source.task.validation.attempt,
     };
-    let digest = format!(
-        "{:x}",
-        Sha256::digest(serde_json::to_vec(&evidence).map_err(|error| error.to_string())?)
-    );
+    let digest = digest(&evidence)?;
     Ok(PreparedRepair {
         review: NativeRepairReview {
             evidence,
