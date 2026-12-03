@@ -6,13 +6,18 @@ from collections import defaultdict
 import json
 from pathlib import Path
 import re
+import runpy
 
+
+FEEDBACK = runpy.run_path(str(Path(__file__).with_name('presentation_feedback.py')))
+decode_presented = FEEDBACK['decode_presented']
+hardware_timing_reported = FEEDBACK['hardware_timing_reported']
 
 REQUEST = re.compile(r'-> wp_presentation@(\d+)\.feedback\(wl_surface@(\d+), new id wp_presentation_feedback@(\d+)\)')
 COMMIT = re.compile(r'-> wl_surface@(\d+)\.commit\(\)')
 CLOCK = re.compile(r'\bwp_presentation@(\d+)\.clock_id\((\d+)\)')
 OUTPUT = re.compile(r'\bwp_presentation_feedback@(\d+)\.sync_output\(wl_output@(\d+)\)')
-PRESENTED = re.compile(r'\bwp_presentation_feedback@(\d+)\.presented\((\d+(?:,\s*\d+){6})\)')
+PRESENTED = re.compile(r'\bwp_presentation_feedback@(\d+)\.presented\(([^)]*)\)')
 DISCARDED = re.compile(r'\bwp_presentation_feedback@(\d+)\.discarded\(\)')
 
 
@@ -59,11 +64,15 @@ def extract(lines):
                 raise ValueError(f'line {line_number}: feedback has no observed surface commit')
             event['outcome_line'] = line_number
             if present:
-                hi, lo, nano, refresh, seq_hi, seq_lo, flags = map(int, present[2].split(','))
-                if nano >= 1_000_000_000:
-                    raise ValueError(f'line {line_number}: feedback nanoseconds out of range')
-                event.update(status='presented', timestamp_ns=((hi << 32) | lo) * 1_000_000_000 + nano,
-                             refresh_ns=refresh or None, sequence=(seq_hi << 32) | seq_lo, flags=flags)
+                try:
+                    decoded = decode_presented([int(value) for value in present[2].split(',')])
+                except ValueError as error:
+                    raise ValueError(f'line {line_number}: {error}') from error
+                event.update(decoded)
+                event.update(status='presented', refresh_ns=decoded['refresh_ns'] or None,
+                             hardware_clock=bool(decoded['flags'] & FEEDBACK['HW_CLOCK']),
+                             hardware_completion=bool(decoded['flags'] & FEEDBACK['HW_COMPLETION']),
+                             hardware_timing_reported=hardware_timing_reported(decoded['flags']))
             else:
                 event['status'] = 'discarded'
 

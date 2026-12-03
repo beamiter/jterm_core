@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Verify a private Forge input-to-submitted-pixels Wayland recording."""
+"""Verify Forge input, submitted pixels and matched Wayland presentation."""
 
 import argparse
+from collections import defaultdict
 import json
 from pathlib import Path
+
+from presentation_feedback import decode_presented, hardware_timing_reported
 
 
 def require(condition, message):
@@ -50,17 +53,40 @@ def presented_commits(protocol, app_pid):
                 if row['name'] == 'presented':
                     require('commit' in transaction, 'feedback presented before a surface commit')
                     transaction['presented'] = row
+                    transaction['timing'] = decode_presented(row['args'])
                     presented.append(transaction)
     require(clocks == [1], 'the product connection did not establish CLOCK_MONOTONIC')
     return presented
 
 
-def presentation_ns(row):
-    high, low, nanos, *_ = row['args']
-    return ((high << 32) + low) * 1_000_000_000 + nanos
+def latency_percentiles(values):
+    ordered = sorted(values)
+    return {
+        f'p{level}_ns': ordered[(len(ordered) * level + 99) // 100 - 1]
+        for level in (50, 95, 99)
+    }
 
 
-def verify(root, protocol=None, gdk=None):
+def output_statistics(inputs):
+    by_output = defaultdict(list)
+    for item in inputs:
+        by_output[item['output_object']].append(item)
+    return [{
+        'output_object': output,
+        'samples': len(items),
+        'hardware_timing_samples': sum(item['hardware_timing_reported'] for item in items),
+        'requested_to_presented': latency_percentiles(
+            item['presented_ns'] - item['requested_ns'] for item in items),
+        'admitted_to_presented': latency_percentiles(
+            item['presented_ns'] - item['admitted_ns'] for item in items),
+        'pty_read_to_presented': latency_percentiles(
+            item['presented_ns'] - item['pty_read_ns'] for item in items),
+        'commit_to_presented': latency_percentiles(
+            item['presented_ns'] - item['commit_ns'] for item in items),
+    } for output, items in sorted(by_output.items())]
+
+
+def verify(root, protocol=None, gdk=None, *, require_hardware_timing=False):
     identity = read(root / 'identity.json')
     build = identity['build']
     require(build['status'] == 'passed' and build['project'] == 'forge', 'missing successful Forge build')
@@ -81,7 +107,12 @@ def verify(root, protocol=None, gdk=None):
     require(total_bytes == timing['pty_bytes'] > 0, 'the PTY reader did not account for every fixture byte')
     protocol = events(root / 'protocol.jsonl') if protocol is None else protocol
     gdk = events(root / 'gdk-timings.jsonl') if gdk is None else gdk
-    commits = presented_commits(protocol, identity['app_pid'])
+    commits = defaultdict(list)
+    for transaction in presented_commits(protocol, identity['app_pid']):
+        commit = transaction['commit']
+        if commit.get('marker_valid') and commit.get('marker') is not None:
+            key = (commit['marker'], transaction['timing']['timestamp_ns'] // 1000)
+            commits[key].append(transaction)
     verified = []
     for expected, echo, admission in zip(past, echoed, inputs):
         marker = expected['marker']
@@ -95,9 +126,7 @@ def verify(root, protocol=None, gdk=None):
                         and row['presentation_time_us'] == frame['presented_us']]
             if len(readings) != 1:
                 continue
-            matches.extend((frame, tx) for tx in commits if tx['commit'].get('marker') == marker
-                           and tx['commit'].get('marker_valid')
-                           and presentation_ns(tx['presented']) // 1000 == frame['presented_us'])
+            matches.extend((frame, tx) for tx in commits.get((marker, frame['presented_us']), ()))
         require(len(matches) == 1, f'input {revision} has no unique prepared frame and compositor outcome')
         frame, tx = matches[0]
         commit, feedback = tx['commit'], tx['presented']
@@ -106,33 +135,44 @@ def verify(root, protocol=None, gdk=None):
                 'the submitted pixel readback has an unexpected palette or width')
         decoded = sum(1 << index for index, pixel in enumerate(samples) if pixel == [250, 250, 250])
         require(decoded == marker, 'the submitted pixel readback does not encode the expected marker')
-        presented = presentation_ns(feedback)
+        presentation = tx['timing']
+        presented = presentation['timestamp_ns']
         admitted = admission['admitted_us'] * 1000
         require(expected['requested_ns'] <= min(admitted, echo['pty_read_ns'])
                 and echo['pty_read_ns'] <= echo['before_write_ns'] <= commit['ns'] <= presented
                 and admitted <= commit['ns'], 'input, PTY, commit and presentation clock ordering differs')
         require(tx.get('output_object', 0) > 0, 'the compositor did not associate an output')
+        hardware_timing = hardware_timing_reported(presentation['flags'])
+        if require_hardware_timing:
+            require(hardware_timing,
+                    f'input {revision} is missing hardware timestamp or completion feedback')
         verified.append({'input_revision': revision, 'key': expected['key'], 'marker': hex(marker),
                          'vt_stamp': {key: frame[key] for key in ('epoch', 'layout', 'revision', 'screen')},
                          'frame_counter': frame['frame_counter'], 'surface': commit['id'],
                          'commit_serial': commit['commit'], 'attached_buffer': commit['buffer'],
                          'feedback_object': feedback['id'], 'output_object': tx['output_object'],
-                         'refresh_ns': feedback['args'][3], 'feedback_flags': feedback['args'][-1],
+                         'refresh_ns': presentation['refresh_ns'], 'feedback_flags': presentation['flags'],
+                         'presentation_sequence': presentation['sequence'],
+                         'hardware_timing_reported': hardware_timing,
+                         'requested_ns': expected['requested_ns'],
                          'admitted_ns': admitted, 'pty_read_ns': echo['pty_read_ns'],
                          'commit_ns': commit['ns'], 'presented_ns': presented})
     require(len({(item['surface'], item['commit_serial']) for item in verified}) == len(verified),
             'distinct input markers were assigned to the same surface commit')
     return {'status': 'passed', 'clock': 'CLOCK_MONOTONIC', 'source_revision': build['source_revision'],
             'core_revision': build['core_revision'], 'binary_sha256': build['binaries']['forge']['sha256'],
-            'scope': 'synthetic private Wayland keys, native foreground PTY, actual software compositor feedback',
-            'pty_bytes': total_bytes, 'inputs': verified}
+            'scope': 'synthetic Wayland keys, native foreground PTY, matched compositor feedback',
+            'pty_bytes': total_bytes, 'inputs': verified,
+            'output_statistics': output_statistics(verified)}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('recording', type=Path)
+    parser.add_argument('--require-hardware-timing', action='store_true',
+                        help='require hardware timestamp and completion flags for every matched frame')
     args = parser.parse_args()
-    result = verify(args.recording)
+    result = verify(args.recording, require_hardware_timing=args.require_hardware_timing)
     print(json.dumps(result, indent=2))
 
 

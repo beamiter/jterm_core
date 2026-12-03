@@ -493,8 +493,19 @@ The private Forge marker fixture validates one foreground PTY key, one VT
 revision, one GDK frame, decoded pixels in the submitted shared-memory
 buffer, and the matching compositor outcome for each input. Replay the
 archived `run` directory with `python3 scripts/terminal-performance/e03-verify-wayland-markers.py /path/to/run`.
-The result retains the feedback flags and reported refresh duration. The
-archived run used software buffers on a private compositor.
+The result retains the feedback flags and reported refresh duration. It reports
+nearest-rank P50, P95 and P99 in nanoseconds for each observed output, with
+sample counts and separate input-request, admission, PTY-read and buffer-commit
+starting points. Request timing includes the fixture's input delivery path.
+Admission starts at the application's observed input watermark. Output object
+IDs belong to a single client recording.
+
+Use `--require-hardware-timing` when the evaluation requires both a hardware
+timestamp and hardware completion for every matched frame. The archived
+software run passes the marker and presentation checks. Its feedback carries
+neither hardware flag. Hardware timing, the physical output used for the
+recording, and calibrated optical timing are separate evidence.
+[Wayland presentation feedback flags](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/main/stable/presentation-time/presentation-time.xml)
 [Reproducible fixture, protocol records and verifier inputs](../../docs/terminal-plan/evidence/e03-forge-native-key-feedback-2026-12-01.tar.gz)
 
 ## Native GTK keyboard on X11
