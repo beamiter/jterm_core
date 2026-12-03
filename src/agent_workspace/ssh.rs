@@ -240,7 +240,9 @@ fn read_only_kind(command: &WorkspaceCommand) -> Option<ReadOnlyKind> {
         WorkspaceCommand::CatalogPage { .. } => ReadOnlyKind::CatalogPage,
         WorkspaceCommand::Search { .. } => ReadOnlyKind::Search,
         WorkspaceCommand::ReadSearchDocument { .. } => ReadOnlyKind::SearchDocument,
-        WorkspaceCommand::ReadContext { .. } => ReadOnlyKind::Context,
+        WorkspaceCommand::ReadContext { .. } | WorkspaceCommand::ReadReviewedContext { .. } => {
+            ReadOnlyKind::Context
+        }
         WorkspaceCommand::InspectResult { .. } => ReadOnlyKind::Result,
         WorkspaceCommand::QueueSnapshot => ReadOnlyKind::Queue,
         _ => return None,
@@ -480,6 +482,16 @@ mod tests {
         assert!(!is_read_only_command(&WorkspaceCommand::CreateChat {
             title: "No".into()
         }));
+        assert!(is_read_only_command(
+            &WorkspaceCommand::ReadReviewedContext {
+                id: super::super::ConversationId("task".into()),
+                expected_revision: 1,
+                expected_cwd: "/project".into(),
+                expected_mission: "mission".into(),
+                expected_mission_revision: 1,
+                expected_incarnation: "run".into(),
+            }
+        ));
         assert!(!is_read_only_command(&WorkspaceCommand::QueueUpdate {
             update: super::super::WorkspaceQueueUpdate {
                 expected_revision: 0,

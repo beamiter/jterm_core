@@ -147,6 +147,16 @@ pub enum WorkspaceCommand {
     ReadContext {
         id: ConversationId,
     },
+    /// Read a saved packet only while its conversation and all source anchors
+    /// still match the preview. This never creates a task or starts a provider.
+    ReadReviewedContext {
+        id: ConversationId,
+        expected_revision: u64,
+        expected_cwd: String,
+        expected_mission: String,
+        expected_mission_revision: u64,
+        expected_incarnation: String,
+    },
     SaveContext {
         id: ConversationId,
         expected_revision: u64,

@@ -83,13 +83,66 @@ impl Store {
         expected: u64,
         target: &str,
     ) -> Result<WorkspaceHandoff, String> {
+        let context = self.checked_context(id, expected)?;
+        let row = self
+            .row(id)?
+            .ok_or("Source conversation no longer exists")?;
+        context.handoff(target, &row.title, &row.cwd)
+    }
+    pub(super) fn read_reviewed_context(
+        &self,
+        id: &ConversationId,
+        expected: u64,
+        expected_cwd: &str,
+        expected_mission: &str,
+        expected_mission_revision: u64,
+        expected_incarnation: &str,
+    ) -> Result<WorkspaceContext, String> {
+        if expected == 0 {
+            return Err("Save the materials before reviewing them with Eva".into());
+        }
+        let row = self
+            .row(id)?
+            .ok_or("Source conversation no longer exists")?;
+        if row.archived || row.cwd != expected_cwd {
+            return Err("Source conversation scope changed; reload its current materials".into());
+        }
+        let mission = self.read_mission(expected_mission)?;
+        let snapshot = self
+            .native_snapshot(id)?
+            .ok_or("Source task no longer exists")?;
+        if mission.revision != expected_mission_revision
+            || mission.revision == 0
+            || snapshot.incarnation != expected_incarnation
+            || !mission
+                .repositories
+                .iter()
+                .flat_map(|repo| &repo.tasks)
+                .any(|link| {
+                    link.conversation == *id
+                        && link.task_id == snapshot.task.id
+                        && link.run_id == snapshot.incarnation
+                        && link.source_sequence <= snapshot.sequence
+                })
+        {
+            return Err(
+                "Project membership or task run changed; review the current project".into(),
+            );
+        }
+        self.checked_context(id, expected)
+    }
+    fn checked_context(
+        &self,
+        id: &ConversationId,
+        expected: u64,
+    ) -> Result<WorkspaceContext, String> {
         let context = self.read_context(id)?;
         if context.revision != expected {
             return Err(
-                "Materials changed; preview the current packet before creating a new conversation"
-                    .into(),
+                "Materials changed; preview the current saved packet before continuing".into(),
             );
         }
+        context.validate()?;
         for material in &context.materials {
             if let Some(source) = &material.source {
                 self.read_search_document(
@@ -99,10 +152,7 @@ impl Store {
                 )?;
             }
         }
-        let row = self
-            .row(id)?
-            .ok_or("Source conversation no longer exists")?;
-        context.handoff(target, &row.title, &row.cwd)
+        Ok(context)
     }
 }
 

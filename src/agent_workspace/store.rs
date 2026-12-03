@@ -256,6 +256,23 @@ impl Store {
             WorkspaceCommand::ReadContext { id } => Ok(WorkspaceReply::Context {
                 context: self.read_context(&id)?,
             }),
+            WorkspaceCommand::ReadReviewedContext {
+                id,
+                expected_revision,
+                expected_cwd,
+                expected_mission,
+                expected_mission_revision,
+                expected_incarnation,
+            } => Ok(WorkspaceReply::Context {
+                context: self.read_reviewed_context(
+                    &id,
+                    expected_revision,
+                    &expected_cwd,
+                    &expected_mission,
+                    expected_mission_revision,
+                    &expected_incarnation,
+                )?,
+            }),
             WorkspaceCommand::SaveContext {
                 id,
                 expected_revision,

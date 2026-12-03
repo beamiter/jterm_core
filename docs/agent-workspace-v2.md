@@ -83,6 +83,14 @@ remaining work, constraints and selected materials. A packet holds at most
 conversation, event and revision references. Reading history does not add it
 to a packet automatically.
 
+`ReadReviewedContext` returns the saved packet after checking its exact
+revision, conversation working directory, Mission identity and revision, and
+the current task incarnation linked by that Mission. All recorded source
+event revisions are rechecked by the Workspace owner. The request supports
+the full 64 KiB material budget. A frontend can request this immediately before
+preview and again before explicit submission, and compare the returned packet
+with the preview the user approved.
+
 `BuildHandoff` produces a previewable draft for a **new** target conversation.
 It does not transfer provider thread IDs, credentials, control leases,
 approvals or runnable tool calls. The draft must fit the existing 16 KiB task
@@ -175,7 +183,8 @@ Source-qualified conversation IDs are returned unchanged; frontends keep this
 catalog in a separate remote view and never activate it through a local runtime.
 
 Both client and helper allow only `Refresh`, `CatalogPage`, `Search`,
-`ReadSearchDocument`, `ReadContext`, `InspectResult` and `QueueSnapshot`.
+`ReadSearchDocument`, `ReadContext`, `ReadReviewedContext`, `InspectResult` and
+`QueueSnapshot`.
 Mutation and provider control are rejected before the local SSH process is
 started and again at the remote helper. The helper connects only to an
 already-running same-user remote host; it creates no host or database. SSH

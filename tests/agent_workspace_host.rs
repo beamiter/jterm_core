@@ -3487,6 +3487,225 @@ fn workspace_v2_search_and_handoff_preserve_exact_evidence_without_starting_a_pr
 }
 
 #[test]
+fn reviewed_context_checks_saved_revision_owner_scope_and_current_source_without_dispatch() {
+    use jterm_core::agent_task::TaskBrief;
+    let h = Harness::new();
+    let client = h.client();
+    let launch = native_fixture(&h);
+    let mut task = launch.task.clone();
+    task.source = None;
+    task.source_context = None;
+    task.brief = Some(TaskBrief::new("Review saved project materials", None).unwrap());
+    let WorkspaceReply::Native { snapshot, .. } = request(
+        &client,
+        WorkspaceCommand::SaveNativeDraft {
+            draft: Box::new(NativeDraft {
+                namespace: launch.namespace.clone(),
+                task,
+                source_profile: launch.context.claude_home.clone(),
+            }),
+        },
+    )
+    .unwrap() else {
+        panic!("native draft")
+    };
+    let id = snapshot.id.clone();
+    let cwd = snapshot.row().cwd;
+    let mut repository =
+        WorkspaceMissionRepository::new("beamiter/fixture", &launch.task.repo_root).unwrap();
+    repository.tasks.push(WorkspaceMissionTaskRef {
+        conversation: id.clone(),
+        task_id: snapshot.task.id,
+        run_id: snapshot.incarnation.clone(),
+        source_sequence: snapshot.sequence,
+    });
+    let mut mission = WorkspaceMission::new("Current project", "Review its materials");
+    mission.repositories.push(repository);
+    let WorkspaceReply::Mission { mission, .. } = request(
+        &client,
+        WorkspaceCommand::SaveMission {
+            expected_revision: 0,
+            mission,
+        },
+    )
+    .unwrap() else {
+        panic!("saved project")
+    };
+    let read = |revision, cwd: String| WorkspaceCommand::ReadReviewedContext {
+        id: id.clone(),
+        expected_revision: revision,
+        expected_cwd: cwd,
+        expected_mission: mission.id.clone(),
+        expected_mission_revision: mission.revision,
+        expected_incarnation: snapshot.incarnation.clone(),
+    };
+    assert!(request(&client, read(0, cwd.clone())).is_err());
+    let mut document = WorkspaceTextDocument {
+        conversation: id.clone(),
+        event_id: "external:reviewed-material".into(),
+        revision: "source-v1".into(),
+        source: SearchSource::ImportedHistory,
+        message_sequence: None,
+        text: "Exact reviewed source".into(),
+        truncated: false,
+    };
+    request(
+        &client,
+        WorkspaceCommand::IndexText {
+            documents: vec![document.clone()],
+        },
+    )
+    .unwrap();
+    let mut context = WorkspaceContext::empty(id.clone());
+    context.materials.push(WorkspaceMaterial {
+        id: "material".into(),
+        label: "Project evidence".into(),
+        kind: MaterialKind::ConversationExcerpt,
+        text: document.text.clone(),
+        source: Some(WorkspaceMaterialSource {
+            conversation: id.clone(),
+            event_id: document.event_id.clone(),
+            revision: document.revision.clone(),
+        }),
+        truncated: false,
+    });
+    context.constraints = "x".repeat(
+        WORKSPACE_CONTEXT_BYTES
+            - context.materials[0].label.len()
+            - context.materials[0].text.len(),
+    );
+    let WorkspaceReply::Context { context: saved } = request(
+        &client,
+        WorkspaceCommand::SaveContext {
+            id: id.clone(),
+            expected_revision: 0,
+            context,
+        },
+    )
+    .unwrap() else {
+        panic!("saved context")
+    };
+    assert!(request(&client, read(1, format!("{cwd}/other-project"))).is_err());
+    assert!(request(&client, read(2, cwd.clone())).is_err());
+    let mut wrong_run = read(1, cwd.clone());
+    if let WorkspaceCommand::ReadReviewedContext {
+        expected_incarnation,
+        ..
+    } = &mut wrong_run
+    {
+        *expected_incarnation = "another-run".into();
+    }
+    assert!(request(&client, wrong_run).is_err());
+    let foreign = WorkspaceMission::new("Another project", "Other materials");
+    let WorkspaceReply::Mission {
+        mission: foreign, ..
+    } = request(
+        &client,
+        WorkspaceCommand::SaveMission {
+            expected_revision: 0,
+            mission: foreign,
+        },
+    )
+    .unwrap()
+    else {
+        panic!("foreign project")
+    };
+    let mut wrong_project = read(1, cwd.clone());
+    if let WorkspaceCommand::ReadReviewedContext {
+        expected_mission, ..
+    } = &mut wrong_project
+    {
+        *expected_mission = foreign.id;
+    }
+    assert!(request(&client, wrong_project).is_err());
+    let mut wrong_project_revision = read(1, cwd.clone());
+    if let WorkspaceCommand::ReadReviewedContext {
+        expected_mission_revision,
+        ..
+    } = &mut wrong_project_revision
+    {
+        *expected_mission_revision += 1;
+    }
+    assert!(request(&client, wrong_project_revision).is_err());
+    let WorkspaceReply::Context { context: reviewed } =
+        request(&client, read(1, cwd.clone())).unwrap()
+    else {
+        panic!("reviewed context")
+    };
+    assert_eq!(reviewed, saved);
+    // An updated source event invalidates the saved packet even though its
+    // own revision has not changed. It must be reviewed again by its owner.
+    document.revision = "source-v2".into();
+    document.text = "Changed source evidence".into();
+    request(
+        &client,
+        WorkspaceCommand::IndexText {
+            documents: vec![document],
+        },
+    )
+    .unwrap();
+    assert!(request(&client, read(1, cwd.clone())).is_err());
+    let mut unlinked = mission.clone();
+    unlinked.repositories[0].tasks.clear();
+    request(
+        &client,
+        WorkspaceCommand::SaveMission {
+            expected_revision: mission.revision,
+            mission: unlinked,
+        },
+    )
+    .unwrap();
+    assert!(matches!(request(&client, read(1, cwd.clone())),
+        Err(error) if error.contains("Project membership")));
+    let WorkspaceReply::Native {
+        control: Some(control),
+        snapshot: current,
+    } = request(
+        &client,
+        WorkspaceCommand::AttachNative {
+            id: id.clone(),
+            incarnation: snapshot.incarnation.clone(),
+            view: "context-review".into(),
+        },
+    )
+    .unwrap()
+    else {
+        panic!("task control")
+    };
+    request(
+        &client,
+        WorkspaceCommand::ControlNative {
+            control,
+            operation: uuid::Uuid::new_v4().to_string(),
+            action: Box::new(NativeAction::MutateTask {
+                expected_sequence: current.sequence,
+                mutation: NativeTaskMutation::Archive,
+            }),
+        },
+    )
+    .unwrap();
+    assert!(matches!(request(&client, read(1, cwd)),
+        Err(error) if error.contains("scope changed")));
+    assert!(!h.trace.exists(), "Reading materials started a provider");
+    assert!(!launch
+        .context
+        .claude_home
+        .join("native-invocations")
+        .exists());
+    let WorkspaceReply::CatalogPage { total, .. } = request(
+        &client,
+        WorkspaceCommand::CatalogPage {
+            before: None,
+            limit: 10,
+        },
+    )
+    .unwrap() else {
+        panic!("catalog")
+    };
+    assert_eq!(total, 1, "Reading materials created a conversation");
+}
+
+#[test]
 fn validation_result_is_bound_to_current_worktree_and_stale_acceptance_is_rejected() {
     use jterm_core::agent_task::{TaskStatus, TaskValidationStatus};
     let h = Harness::new();
