@@ -5,6 +5,7 @@ import io
 import os
 from pathlib import Path
 import select
+import subprocess
 import sys
 import tempfile
 import time
@@ -61,6 +62,116 @@ class RustGuards(unittest.TestCase):
         (directory / "config.toml").write_text('shell = "/bin/sh"\n[unrelated]\nvalue = "retained"\n')
         return SimpleNamespace(root=self.root, env=env, host_processes={}, binaries={"jsh": jsh}, shell_programs={})
 
+    def test_toolbar_selector_uses_only_unique_owned_top_right_pixels(self):
+        # The helper fixture emits scale2 coordinates; multiply by2 to represent
+        # the toolbar's actual scale4 OCR, retaining its real line structure.
+        data = tsv([["Eva"]], left_offsets={1: 6000})
+        self.assertEqual(ui.toolbar_eva_box(data, 1600, 1050), (1500, 10, 1509, 16))
+        with self.assertRaisesRegex(RuntimeError, "no unique Eva"):
+            ui.toolbar_eva_box(tsv([["Eva"]]), 1600, 1050)
+        duplicate = tsv([["Eva"], ["Eva"]], left_offsets={1: 6000, 2: 6100})
+        with self.assertRaisesRegex(RuntimeError, "ambiguous"):
+            ui.toolbar_eva_box(duplicate, 1600, 1050)
+        below = tsv([[] for _ in range(8)] + [["Eva"]], left_offsets={9: 6000})
+        with self.assertRaisesRegex(RuntimeError, "no unique Eva"):
+            ui.toolbar_eva_box(below, 1600, 1050)
+
+    def test_saved_frost_row_requires_exact_reviewed_title_and_adjacent_created(self):
+        ready = tsv([["EvaCreation"], ["Claude", "Created"], ["Ready", "to", "start"], ["Start", "Claude"]], left_offsets={1:2600, 2:2600, 3:2600, 4:2600})
+        self.assertTrue(ui.frost_saved_row_ready(ready, "EvaCreation", 1600, 1050, 1300, "claude"))
+        self.assertFalse(ui.frost_saved_row_ready(ready, "Other task", 1600, 1050, 1300, "claude"))
+        sidebar = tsv([["EvaCreation"], ["Claude", "Created"]])
+        self.assertFalse(ui.frost_saved_row_ready(sidebar, "EvaCreation", 1600, 1050, 1300, "claude"))
+        distant = tsv([["EvaCreation"]]+[[] for _ in range(8)]+[["State", "Created"]], left_offsets={1:2600, 10:2600})
+        self.assertFalse(ui.frost_saved_row_ready(distant, "EvaCreation", 1600, 1050, 1300, "claude"))
+        busy = ready + tsv([["Creating", "worktree"]], left_offsets={1:2600}).split("\n",1)[1]
+        self.assertFalse(ui.frost_saved_row_ready(busy, "EvaCreation", 1600, 1050, 1300, "claude"))
+
+    def test_saved_frost_row_rejects_out_of_window_status_and_missing_start_controls(self):
+        ready = tsv([["EvaCreation"], ["Claude", "Created"], ["Ready", "to", "start"], ["Start", "Claude"]], left_offsets={1:2600,2:2600,3:2600,4:2600})
+        missing_start = tsv([["EvaCreation"], ["Claude", "Created"], ["Ready", "to", "start"]], left_offsets={1:2600,2:2600,3:2600})
+        self.assertFalse(ui.frost_saved_row_ready(missing_start, "EvaCreation", 1600, 1050, 1300, "claude"))
+        outside = ready.replace("\t2682\t80", "\t3202\t80")
+        with self.assertRaisesRegex(RuntimeError, "outside"):
+            ui.frost_saved_row_ready(outside, "EvaCreation", 1600, 1050, 1300, "claude")
+        self.assertFalse(ui.frost_saved_row_ready(ready, "EvaCreation", 1600, 1050, 1300, "codex"))
+
+    def test_saved_ember_row_requires_exact_body_title_adjacent_provider_created(self):
+        ready = tsv([["EvaCreation"], ["Claude", "Created"], ["Ready", "to", "start"], ["Start", "Claude"]], left_offsets={1:800,2:800,3:800,4:800})
+        self.assertTrue(ui.ember_saved_row_ready(ready, "EvaCreation", 1600, 1050, "claude"))
+        self.assertFalse(ui.ember_saved_row_ready(ready, "Other", 1600, 1050, "claude"))
+        self.assertFalse(ui.ember_saved_row_ready(ready, "EvaCreation", 1600, 1050, "codex"))
+        sidebar = tsv([["EvaCreation"], ["Claude", "Created"], ["Ready", "to", "start"], ["Start", "Claude"]])
+        self.assertFalse(ui.ember_saved_row_ready(sidebar, "EvaCreation", 1600, 1050, "claude"))
+        for label in (["New", "Agent", "task"], ["Preparing", "the", "isolated", "task"], ["Create", "isolated", "task"]):
+            busy = ready + tsv([label], left_offsets={1:800}).split("\n",1)[1]
+            self.assertFalse(ui.ember_saved_row_ready(busy, "EvaCreation", 1600, 1050, "claude"))
+        self.assertFalse(ui.ember_saved_row_ready("", "EvaCreation", 1600, 1050, "claude"))
+        missing = tsv([["EvaCreation"], ["Claude", "Created"], ["Ready", "to", "start"]], left_offsets={1:800,2:800,3:800})
+        self.assertFalse(ui.ember_saved_row_ready(missing, "EvaCreation", 1600, 1050, "claude"))
+        duplicate = tsv([["EvaCreation"], ["Claude", "Created"], ["Ready", "to", "start"], ["Start", "Claude"], ["EvaCreation"], ["Claude", "Created"], ["Ready", "to", "start"], ["Start", "Claude"]], left_offsets={i:800 for i in range(1,9)})
+        with self.assertRaisesRegex(RuntimeError, "ambiguous"):
+            ui.ember_saved_row_ready(duplicate, "EvaCreation", 1600, 1050, "claude")
+
+    def test_ember_save_wait_reuses_archived_second_scan_without_new_capture(self):
+        driver = object.__new__(ui.RustCreationUI)
+        driver.app, driver.saved = "ember", True
+        driver._width, driver._height = 1600, 1050
+        driver._tsv = tsv([["EvaCreation"], ["Claude", "Created"], ["Ready", "to", "start"], ["Start", "Claude"]], left_offsets={1:800,2:800,3:800,4:800})
+        driver.draft_visible = mock.Mock(side_effect=[True, False])
+        driver._scan, driver._record = mock.Mock(), mock.Mock()
+        driver._archive_scan = mock.Mock(return_value={})
+        with mock.patch.object(ui.time, "sleep"):
+            self.assertIs(driver.wait_for_saved_draft_absence("EvaCreation", "claude"), False)
+        driver._scan.assert_not_called()
+        self.assertEqual(driver.draft_visible.call_count, 2)
+        driver._record.assert_called_once()
+
+    def test_toolbar_click_archive_preserves_raw_ocr_scale_and_full_frame(self):
+        driver = object.__new__(ui.RustCreationUI)
+        driver.directory = self.root
+        (self.root / "current.png").write_bytes(b"owned full frame")
+        (self.root / "current.tsv").write_text(tsv([["Eva"]]))
+        driver.actions, driver.screenshots = [], {}
+        driver._current_ocr_scale, driver._ocr_crop = 4, (0,0,1600,80)
+        proof = driver._archive_scan("toolbar")
+        self.assertEqual(proof["ocr"]["scale"], 4)
+        self.assertEqual(proof["ocr"]["crop_bounds"], [0,0,1600,80])
+        self.assertEqual(Path(proof["image"]["path"]).read_bytes(), b"owned full frame")
+
+    def test_frost_save_wait_observes_real_absence_and_ready_title_before_replay(self):
+        driver = object.__new__(ui.RustCreationUI)
+        driver.app, driver.saved = "frost", True
+        driver._width, driver._height, driver._draft_left = 1600, 1050, 1300
+        driver._tsv = tsv([["EvaCreation"], ["Claude", "Created"], ["Ready", "to", "start"], ["Start", "Claude"]], left_offsets={1:2600, 2:2600, 3:2600, 4:2600})
+        driver.draft_visible = mock.Mock(side_effect=[True, True, False])
+        driver._scan, driver._record = mock.Mock(), mock.Mock()
+        driver._archive_scan = mock.Mock(return_value={})
+        with mock.patch.object(ui.time, "sleep"):
+            self.assertIs(driver.wait_for_saved_draft_absence("EvaCreation", "claude"), False)
+        self.assertEqual(driver.draft_visible.call_count, 3)
+        driver._record.assert_called_once_with("successful_save_ui_observed", draft_visible=False,
+                                               saved_title="EvaCreation", saved_provider="claude", created_row=True)
+        driver._scan.assert_not_called()
+        driver.saved = False
+        with self.assertRaisesRegex(RuntimeError, "single Save"):
+            driver.wait_for_saved_draft_absence("EvaCreation", "claude")
+        driver.app, driver.saved = "foreign", True
+        with self.assertRaisesRegex(RuntimeError, "Rust Save"):
+            driver.wait_for_saved_draft_absence("EvaCreation", "claude")
+
+    def test_frost_save_wait_cannot_promote_absence_without_ready_saved_task(self):
+        driver = object.__new__(ui.RustCreationUI)
+        driver.app, driver.saved = "frost", True
+        driver._width, driver._height, driver._draft_left = 1600, 1050, 1300
+        driver._tsv = tsv([["Agent", "workspace"]], left_offsets={1:2600})
+        driver.draft_visible, driver._scan = mock.Mock(return_value=False), mock.Mock()
+        driver._record = mock.Mock()
+        with mock.patch.object(ui.time, "monotonic", side_effect=[0,0,0,16]), mock.patch.object(ui.time,"sleep"):
+            with self.assertRaisesRegex(TimeoutError, "successful Save"):
+                driver.wait_for_saved_draft_absence("EvaCreation", "claude")
+        driver._record.assert_not_called()
+
     def test_configuration_requires_private_frozen_jsh_and_preserves_tables(self):
         inherited = dict(os.environ)
         for app in ("ember", "frost"):
@@ -79,6 +190,38 @@ class RustGuards(unittest.TestCase):
                     self.assertNotIn(key, session.env)
                 self.assertFalse(any(key.startswith("JSH_") for key in session.env))
         self.assertEqual(dict(os.environ), inherited)
+
+    def test_dual_rust_preparation_keeps_receiver_when_source_is_prepared_last(self):
+        session = self.session("frost")
+        (self.root / "config/ember").mkdir()
+        (self.root / "config/ember/config.toml").write_text('shell = "/bin/sh"\n')
+        # This is run_case's real ordering: receiver, source, then GUI launch.
+        ui.configure_session(session, "frost")
+        ui.configure_session(session, "ember")
+        self.assertEqual(session._rust_creation_prepared_apps, {"ember", "frost"})
+        self.assertEqual(session.shell_programs, {app: str(session.binaries["jsh"])
+                                                for app in ("ember", "frost")})
+        session.window_pids = {"source": 101, "receiver": 202}
+        session.windows = {"source": "owned-source", "receiver": "owned-receiver"}
+        with mock.patch.object(ui, "private_environment", return_value=self.root), \
+             mock.patch.object(ui.shutil, "which", side_effect=lambda name: "/usr/bin/" + name), \
+             mock.patch.object(ui.RustCreationUI, "_assert_live", autospec=True) as live, \
+             mock.patch.object(ui.RustCreationUI, "_record"):
+            source = ui.RustCreationUI(session, "ember", instance="source")
+            receiver = ui.RustCreationUI(session, "frost", instance="receiver")
+        self.assertEqual((source.pid, receiver.pid), (101, 202))
+        self.assertEqual((source.window, receiver.window), ("owned-source", "owned-receiver"))
+        self.assertEqual([call.args[0] for call in live.call_args_list], [source, receiver],
+                         "both adapters must still perform their existing live ownership checks")
+
+    def test_other_prepared_rust_app_never_admits_an_unprepared_app(self):
+        session = self.session("frost")
+        ui.configure_session(session, "frost")
+        with mock.patch.object(ui.RustCreationUI, "_assert_live") as live:
+            with self.assertRaisesRegex(RuntimeError, "prepare this private Rust app"):
+                ui.RustCreationUI(session, "ember")
+        live.assert_not_called()
+        self.assertEqual(session._rust_creation_prepared_apps, {"frost"})
 
     def test_configuration_rejects_foreign_home_shell_or_running_gui(self):
         for corruption in ("home", "shell", "running"):
@@ -104,23 +247,68 @@ class RustGuards(unittest.TestCase):
         self.assertEqual(ui.phrase_boxes(tsv([["Describe", "the", "Goal"]]), "Goal", whole_line=True), [])
         self.assertEqual(len(ui.phrase_boxes(tsv([["Goal"]]), "Goal", whole_line=True)), 1)
 
-    def test_ember_palette_search_matches_popup_and_waits_before_typing(self):
-        words = tsv([["Search", "commands,", "files,", "tools..."],
-                     ["(Search", "commands...", "(?", "asks", "Al)"]])
-        box, = ui.phrase_boxes(words, "Search commands asks")
-        self.assertEqual(box[1], 40.0)
-        actions = []
-        fixture = SimpleNamespace(
-            app="ember", instance="original", session=SimpleNamespace(focus=lambda *_: None),
-            _keys=lambda *keys: actions.append(keys),
-            _click_label=lambda label, _: actions.append(("focus", label)),
-            _type=lambda text: actions.append(("type", text)),
-            _locate=lambda *args, **kwargs: None,
-            _archive_scan=lambda _: {}, _record=lambda *_: None, screenshot=lambda _: None,
-        )
-        ui.RustCreationUI.open_work_card(fixture)
-        self.assertEqual(actions, [("ctrl+shift+p",), ("focus", "Search commands asks"),
-                                   ("type", "Ask Eva"), ("Return",)])
+    def test_ocr_timeout_recaptures_and_publishes_only_the_completed_sample(self):
+        frames = [self.root / "first.png", self.root / "fresh.png"]
+        result = tsv([["Create", "isolated", "task"]])
+        driver = object.__new__(ui.RustCreationUI)
+        driver.directory, driver.ocr, driver._scan_number = self.root, "/usr/bin/tesseract", 0
+        driver._prepare_ocr_frame = mock.Mock(side_effect=frames)
+        driver._record = mock.Mock()
+        driver.session = SimpleNamespace(command=mock.Mock(side_effect=[
+            subprocess.TimeoutExpired([driver.ocr, str(frames[0])], 12),
+            SimpleNamespace(stdout=result),
+        ]))
+
+        driver._scan(psm=6, deadline=time.monotonic() + 2)
+
+        self.assertEqual(driver._prepare_ocr_frame.call_count, 2)
+        for call, frame in zip(driver.session.command.call_args_list, frames):
+            self.assertEqual(call.args[:5], (driver.ocr, str(frame), "stdout", "--psm", "6"))
+            self.assertGreater(call.kwargs["timeout"], 0)
+            self.assertLessEqual(call.kwargs["timeout"], 2)
+        driver._record.assert_called_once_with("rendered_ocr_timeout", psm=6, retry=True)
+        self.assertEqual(driver._scan_number, 1)
+        self.assertEqual((self.root / "current.tsv").read_text(), result)
+        self.assertEqual(len(ui.phrase_boxes(driver._tsv, "Create isolated task")), 1)
+
+    def test_ocr_timeout_twice_stops_without_publishing_observation(self):
+        driver = object.__new__(ui.RustCreationUI)
+        driver.directory, driver.ocr, driver._scan_number = self.root, "/usr/bin/tesseract", 0
+        driver._prepare_ocr_frame = mock.Mock(return_value=self.root / "frame.png")
+        driver._record = mock.Mock()
+        driver.session = SimpleNamespace(command=mock.Mock(
+            side_effect=subprocess.TimeoutExpired([driver.ocr, "frame.png"], 12),
+        ))
+
+        with self.assertRaises(subprocess.TimeoutExpired):
+            driver._scan()
+
+        self.assertEqual(driver._prepare_ocr_frame.call_count, 2)
+        self.assertEqual(driver._scan_number, 0)
+        self.assertFalse((self.root / "current.tsv").exists())
+        self.assertEqual(driver._record.call_args_list, [
+            mock.call("rendered_ocr_timeout", psm=11, retry=True),
+            mock.call("rendered_ocr_timeout", psm=11, retry=False),
+        ])
+
+    def test_both_rust_frontends_open_the_owned_native_eva_toolbar(self):
+        for app in ui.APPS:
+            with self.subTest(app=app):
+                actions = []
+                fixture = SimpleNamespace(
+                    app=app, instance="original",
+                    session=SimpleNamespace(focus=lambda instance: actions.append(("focus", instance))),
+                    _open_native_eva_toolbar=lambda: actions.append(("click", "Eva")),
+                    _scroll_point=(12, 15),
+                    _locate=lambda label, *, scroll: actions.append(("locate", label, scroll)),
+                    screenshot=lambda label: actions.append(("screenshot", label)),
+                )
+                ui.RustCreationUI.open_work_card(fixture)
+                self.assertEqual(actions, [
+                    ("focus", "original"), ("click", "Eva"),
+                    ("locate", "Ask Eva Enter to send", True), ("screenshot", "eva-work-card"),
+                ])
+                self.assertIsNone(fixture._scroll_point)
 
     def test_duplicate_and_outside_pixel_targets_fail_closed(self):
         boxes = ui.phrase_boxes(tsv([["Approve"], ["Approve"]]), "Approve")
@@ -315,11 +503,30 @@ os._exit(0)
         result = driver.save()
         self.assertEqual(result["operation_id"], "observed-operation")
         self.assertIs(result["persistence_confirmed"], False)
-        driver._locate.assert_called_once_with("Create task", scroll=True)
+        driver._locate.assert_called_once_with("Create task", scroll=True, task_pane=True)
         driver._click_point.assert_called_once_with((70, 55), "create_task_clicked")
         driver._scan.assert_not_called()
         with self.assertRaises(RuntimeError):
             driver.save()
+
+    def test_frost_save_tries_both_layouts_within_the_reviewed_pane(self):
+        driver = object.__new__(ui.RustCreationUI)
+        driver.app, driver.reviewed, driver.saved = "frost", "observed-operation", False
+        driver._width, driver._height = 1400, 1050
+        frames = iter([tsv([]), tsv([["Create", "task"]])])
+
+        def scan(**_):
+            driver._tsv = next(frames)
+
+        driver._scan = mock.Mock(side_effect=scan)
+        driver._click_point = mock.Mock(return_value={"action": "create_task_clicked"})
+        with mock.patch.object(ui.time, "sleep"):
+            driver.save()
+        self.assertEqual(
+            [(call.kwargs["psm"], call.kwargs["task_pane"]) for call in driver._scan.call_args_list],
+            [(11, True), (6, True)],
+        )
+        driver._click_point.assert_called_once()
 
     def test_native_click_dispatches_pointer_motion_before_press(self):
         driver = object.__new__(ui.RustCreationUI)
@@ -349,6 +556,7 @@ os._exit(0)
         driver.review_draft(handoff, repository)
         driver._click_point.assert_called_once_with((1180, 374), "task_goal_focused")
         driver._select_provider.assert_called_once()
+        driver._locate.assert_called_with("Create task", scroll=True, task_pane=True)
         driver._type.assert_not_called()
         self.assertEqual(driver.reviewed, handoff["operation_id"])
 
@@ -446,6 +654,74 @@ os._exit(0)
         self.assertTrue(driver.draft_visible())
         driver._tsv = tsv([["New", "project", "task"]])
         self.assertTrue(driver.draft_visible())
+
+
+    def test_reviewed_frost_crop_keeps_full_pane_and_rejects_geometry_drift(self):
+        self.assertEqual(ui.reviewed_task_pane_bounds("frost", (1600, 1048), (1600, 1048), 1304),
+                         (1300, 0, 1600, 1048))
+        for app, geometry, left in [("ember", (1600, 1048), 1304),
+                                    ("frost", (1600, 1000), 1304),
+                                    ("frost", None, 1304), ("frost", (1600, 1048), None),
+                                    ("frost", (1600, 1048), True), ("frost", (1600, 1048), 4),
+                                    ("frost", (1600, 1048), 1600),
+                                    ("frost", (1600, 1048), float("nan"))]:
+            with self.subTest(app=app, geometry=geometry, left=left):
+                with self.assertRaisesRegex(RuntimeError, "current Frost task pane"):
+                    ui.reviewed_task_pane_bounds(app, (1600, 1048), geometry, left)
+
+    def cropped_absence_driver(self, frames):
+        driver = object.__new__(ui.RustCreationUI)
+        driver.app, driver._width, driver._height = "frost", 1600, 1048
+        driver._draft_left, driver._draft_geometry = 1304, (1600, 1048)
+        driver._record, driver._archive_scan = mock.Mock(), mock.Mock(return_value={})
+        def scan(**kwargs):
+            self.assertTrue(kwargs["task_pane"])
+            driver._tsv = ui.window_aligned_ocr(frames.pop(0), (1300, 0))
+        driver._scan = mock.Mock(side_effect=scan)
+        return driver
+
+    def test_cropped_absence_requires_both_positive_modes(self):
+        header = tsv([["Agent", "workspace"]], left_offsets={1: 14})
+        driver = self.cropped_absence_driver([header, header])
+        self.assertFalse(driver.draft_visible())
+        self.assertEqual([call.kwargs["psm"] for call in driver._scan.call_args_list], [11, 6])
+        boxes = ui.phrase_boxes(driver._tsv, "Agent workspace")
+        self.assertEqual(boxes[0][0], 1307)
+        for frames in ([tsv([]), tsv([])], [header, tsv([])]):
+            with self.subTest(frames=frames):
+                driver = self.cropped_absence_driver(list(frames))
+                with self.assertRaisesRegex(RuntimeError, "cannot establish draft absence"):
+                    driver.draft_visible(timeout=0)
+
+    def test_cropped_duplicate_workspace_or_draft_still_fails_closed(self):
+        for words in [[["Agent", "workspace"], ["Agent", "workspace"]],
+                      [["New", "project", "task"], ["New", "project", "task"]],
+                      [["Continue", "draft"], ["Continue", "draft"]]]:
+            with self.subTest(words=words):
+                driver = self.cropped_absence_driver([tsv(words)])
+                with self.assertRaisesRegex(RuntimeError, "ambiguous"):
+                    driver.draft_visible()
+
+    def test_cropped_exposed_draft_or_continue_never_reports_absence(self):
+        for heading in [["New", "project", "task"], ["Continue", "draft"]]:
+            with self.subTest(heading=heading):
+                driver = self.cropped_absence_driver([tsv([["Agent", "workspace"], heading])])
+                self.assertTrue(driver.draft_visible())
+                driver._record.assert_called_once()
+                self.assertTrue(driver._record.call_args.kwargs["visible"])
+
+    def test_crop_evidence_records_origin_and_window_coordinates(self):
+        driver = object.__new__(ui.RustCreationUI)
+        driver.directory, driver.actions, driver.screenshots = self.root, [], {}
+        driver._ocr_crop = (1300, 0, 1600, 1048)
+        (self.root / "current.png").write_bytes(b"owned complete window screenshot")
+        aligned = ui.window_aligned_ocr(tsv([["Agent", "workspace"]]), (1300, 0))
+        (self.root / "current.tsv").write_text(aligned)
+        result = driver._archive_scan("draft-absent")
+        self.assertEqual(result["ocr"]["crop_origin"], [1300, 0])
+        self.assertEqual(result["ocr"]["crop_bounds"], [1300, 0, 1600, 1048])
+        self.assertEqual(result["ocr"]["coordinate_space"], "window")
+        self.assertEqual(Path(result["ocr"]["path"]).read_text(), aligned)
 
 
 if __name__ == "__main__":

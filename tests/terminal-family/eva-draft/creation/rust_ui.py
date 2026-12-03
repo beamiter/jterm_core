@@ -72,7 +72,11 @@ def configure_session(session, app, *, shell=None):
                        SHELL=str(jsh), LANG="C.UTF-8", LC_ALL="C.UTF-8",
                        PATH=f"{root / 'bin'}:/usr/bin:/bin")
     session.shell_programs[app] = str(jsh)
-    session._rust_creation_prepared = app
+    # Cross-adapter runs prepare the receiver first and then the source,
+    # before launching either GUI. Keep each successful preparation rather
+    # than letting the source erase the receiver's admission marker.
+    session._rust_creation_prepared_apps = (
+        getattr(session, "_rust_creation_prepared_apps", frozenset()) | {app})
     return {"config": str(path), "sha256": digest(path), "shell": str(jsh),
             "shell_sha256": digest(jsh), "terminal_mode": "block"}
 
@@ -123,6 +127,85 @@ def unique_box(boxes, width, height):
     return boxes[0]
 
 
+def toolbar_eva_box(tsv, width, height):
+    """The actual native Eva button, only in the captured owned top toolbar."""
+    require(width > 0 and height >= 80, "owned Rust frontend window cannot contain its toolbar")
+    boxes = [box for box in phrase_boxes(tsv, "Eva", scale=4)
+             if box[0] > width * .6 and box[3] < 80]
+    box = unique_box(boxes, width, 80)
+    require(box is not None, "the owned native toolbar has no unique Eva entry")
+    return box
+
+
+def frost_saved_row_ready(tsv, title, width, height, pane_left, provider):
+    """Exact saved title and its Created line in the reviewed pane, not the library."""
+    require(isinstance(title, str) and title.strip(), "missing exact saved Frost title")
+    providers = {"claude": "Claude", "codex": "Codex", "kimi": "Kimi", "opencode": "OpenCode"}
+    require(provider in providers, "unknown saved Frost provider")
+    def inside(label, *, whole_line=False):
+        boxes = [box for box in phrase_boxes(tsv, label, whole_line=whole_line)
+                 if box[0] >= pane_left - 4]
+        for box in boxes:
+            unique_box([box], width, height)
+        return boxes
+    if any(inside(label) for label in ("New project task", "Continue draft", "Creating worktree")):
+        return False
+    title_box = unique_box(inside(title, whole_line=True), width, height)
+    if title_box is None:
+        return False
+    left, _, _, bottom = title_box
+    row_gap = max(40, (title_box[3] - title_box[1]) * 4)
+    return (any(box[0] >= left - 4 and bottom <= box[1] <= bottom + row_gap
+                for box in inside("Created"))
+            and bool(inside("Ready to start"))
+            and bool(inside("Start " + providers[provider])))
+
+
+def ember_saved_row_ready(tsv, title, width, height, provider):
+    """The exact Created row in Ember's task body, excluding library/Eva text."""
+    require(isinstance(title, str) and title.strip(), "missing exact saved Ember title")
+    providers = {"claude": "Claude", "codex": "Codex", "kimi": "Kimi", "opencode": "OpenCode"}
+    require(provider in providers, "unknown saved Ember provider")
+    if any(phrase_boxes(tsv, label) for label in
+           ("New Agent task", "Preparing the isolated task", "Create isolated task")):
+        return False
+    # PSM6 can put the task title and unrelated Eva prose in one OCR line.
+    # Restrict words to the real central task body before whole-line matching.
+    rows = list(csv.DictReader(io.StringIO(tsv), delimiter="\t"))
+    if not rows:
+        return False
+    output = io.StringIO()
+    writer = csv.DictWriter(output, fieldnames=list(rows[0]), delimiter="\t", lineterminator="\n")
+    writer.writeheader()
+    for row in rows:
+        if row.get("level") == "5":
+            left = int(row["left"]) / 2
+            right = (int(row["left"]) + int(row["width"])) / 2
+            if left < width * .2 or right > width * .78:
+                continue
+        writer.writerow(row)
+    body = output.getvalue()
+    def boxes(label, **options):
+        found = phrase_boxes(body, label, **options)
+        for box in found:
+            unique_box([box], width, height)
+        return found
+    candidates = []
+    for title_box in boxes(title, whole_line=True):
+        left, _, _, bottom = title_box
+        gap = max(40, (title_box[3] - title_box[1]) * 4)
+        status = [box for box in boxes("Created")
+                  if box[0] >= left - 4 and bottom <= box[1] <= bottom + gap]
+        if any(abs(p[1] - st[1]) <= 4 for st in status for p in boxes(providers[provider])):
+            candidates.append(title_box)
+    selected = unique_box(candidates, width, height)
+    if selected is None:
+        return False
+    return (any(selected[3] <= box[1] <= selected[3] + 320 for box in boxes("Ready to start"))
+            and any(selected[3] <= box[1] <= selected[3] + 320
+                    for box in boxes("Start " + providers[provider])))
+
+
 def editor_point(box, width, height, *, above=False):
     """Adjacent editors use their freshly rendered production field label."""
     left, top, right, bottom = unique_box([box], width, height)
@@ -164,10 +247,33 @@ def fresh_failed_fact(document, app, before, started_at_ms):
     return dict(candidates[0]) if candidates else None
 
 
+def reviewed_task_pane_bounds(app, size, reviewed_geometry, left):
+    width, height = size
+    require(app == "frost" and reviewed_geometry == size
+            and type(left) in (int, float) and 4 < left < width,
+            "review the current Frost task pane before observing draft absence")
+    return (int(left) - 4, 0, width, height)
+
+
+def window_aligned_ocr(tsv, origin):
+    """Keep cropped OCR boxes in the original window coordinate system."""
+    reader = csv.DictReader(io.StringIO(tsv), delimiter="\t")
+    require(reader.fieldnames is not None and {"left", "top"} <= set(reader.fieldnames),
+            "cropped OCR did not contain pixel coordinates")
+    output = io.StringIO()
+    writer = csv.DictWriter(output, fieldnames=reader.fieldnames, delimiter="\t", lineterminator="\n")
+    writer.writeheader()
+    for row in reader:
+        row["left"] = str(int(row["left"]) + origin[0] * 2)
+        row["top"] = str(int(row["top"]) + origin[1] * 2)
+        writer.writerow(row)
+    return output.getvalue()
+
+
 class RustCreationUI(GtkCreationUI):
     """Reuse the stdlib private-process/action receipts, never the GTK probe."""
     def __init__(self, session, app, *, instance=None, ocr=None):
-        require(app in APPS and getattr(session, "_rust_creation_prepared", None) == app,
+        require(app in APPS and app in getattr(session, "_rust_creation_prepared_apps", frozenset()),
                 "prepare this private Rust app before creating its UI adapter")
         self.session, self.app, self.instance = session, app, instance or app
         self.root = private_environment(session.env, display=True)
@@ -183,20 +289,56 @@ class RustCreationUI(GtkCreationUI):
         self._assert_live()
         self._record("bound_owned_gui", window=str(self.window), input_method="native_keys_and_pixel_located_clicks")
 
-    def _scan(self, *, psm=11):
+    def _prepare_ocr_frame(self, timeout, *, task_pane=False):
         from PIL import Image, ImageOps
         self._assert_live()
         image, processed = self.directory / "current.png", self.directory / "current-ocr.png"
-        self.session.command("import", "-window", str(self.window), str(image), timeout=15)
+        self.session.command("import", "-window", str(self.window), str(image), timeout=timeout)
         with Image.open(image) as source:
             self._width, self._height = source.size
+            self._ocr_crop = None
+            self._current_ocr_scale = 2
+            if task_pane:
+                # Keep the entire reviewed right pane, including its header,
+                # full height and right edge. This is not a label-only crop.
+                self._ocr_crop = reviewed_task_pane_bounds(
+                    self.app, source.size, getattr(self, "_draft_geometry", None),
+                    getattr(self, "_draft_left", None))
+                source = source.crop(self._ocr_crop)
             gray = ImageOps.autocontrast(ImageOps.invert(ImageOps.grayscale(source)))
             gray.resize((source.width * 2, source.height * 2)).save(processed)
-        result = self.session.command(self.ocr, str(processed), "stdout", "--psm", str(psm),
-                                      "-c", "tessedit_create_tsv=1", timeout=12)
-        self._tsv = result.stdout
-        (self.directory / "current.tsv").write_text(self._tsv)
-        self._scan_number += 1
+        return processed
+
+    def _scan(self, *, psm=11, deadline=None, task_pane=False):
+        # Use the existing capture and recognition budgets. A timed-out
+        # recognition can be sampled once more, from a fresh owned window frame.
+        scan_deadline = time.monotonic() + 27
+        if deadline is not None:
+            scan_deadline = min(scan_deadline, deadline)
+        for attempt in range(2):
+            capture_timeout = min(15, scan_deadline - time.monotonic())
+            if capture_timeout <= 0:
+                raise TimeoutError("Window OCR budget expired before a fresh capture")
+            processed = self._prepare_ocr_frame(capture_timeout, task_pane=task_pane)
+            ocr_timeout = min(12, scan_deadline - time.monotonic())
+            if ocr_timeout <= 0:
+                raise TimeoutError("Window OCR budget expired before recognition")
+            try:
+                result = self.session.command(self.ocr, str(processed), "stdout", "--psm", str(psm),
+                                              "-c", "tessedit_create_tsv=1", timeout=ocr_timeout)
+            except subprocess.TimeoutExpired:
+                retry = attempt == 0 and time.monotonic() < scan_deadline
+                self._record("rendered_ocr_timeout", psm=psm, retry=retry)
+                if not retry:
+                    raise
+                continue
+            self._tsv = result.stdout
+            crop = getattr(self, "_ocr_crop", None)
+            if crop is not None:
+                self._tsv = window_aligned_ocr(self._tsv, crop[:2])
+            (self.directory / "current.tsv").write_text(self._tsv)
+            self._scan_number += 1
+            return
 
     def _archive_scan(self, label):
         name = f"{len(self.actions):03d}-{label}"
@@ -204,12 +346,17 @@ class RustCreationUI(GtkCreationUI):
         shutil.copyfile(self.directory / "current.png", image)
         shutil.copyfile(self.directory / "current.tsv", data)
         self.screenshots[name] = {"path": str(image), "sha256": digest(image)}
-        return {"image": self.screenshots[name], "ocr": {"path": str(data), "sha256": digest(data), "scale": 2}}
+        ocr = {"path": str(data), "sha256": digest(data),
+               "scale": getattr(self, "_current_ocr_scale", 2)}
+        crop = getattr(self, "_ocr_crop", None)
+        if crop is not None:
+            ocr.update(crop_origin=list(crop[:2]), crop_bounds=list(crop), coordinate_space="window")
+        return {"image": self.screenshots[name], "ocr": ocr}
 
-    def _locate(self, label, *, whole_line=False, scroll=False, timeout=25):
+    def _locate(self, label, *, whole_line=False, scroll=False, timeout=25, task_pane=False):
         deadline, attempt = time.monotonic() + timeout, 0
         while time.monotonic() < deadline:
-            self._scan(psm=11 if attempt % 2 == 0 else 6)
+            self._scan(psm=11 if attempt % 2 == 0 else 6, deadline=deadline, task_pane=task_pane)
             box = unique_box(phrase_boxes(self._tsv, label, whole_line=whole_line), self._width, self._height)
             if box:
                 return box
@@ -320,6 +467,9 @@ while parent > 1 and len(ancestors) < 16:
     proc = Path(f'/proc/{{parent}}')
     fields = (proc / 'stat').read_text().rsplit(') ', 1)[1].split()
     ancestors.append(dict(pid=parent, executable=os.readlink(proc / 'exe'), start_ticks=int(fields[19])))
+    # The bound GUI is the last owner the gate needs to prove.
+    if parent == {self.pid}:
+        break
     parent = int(fields[1])
 time.sleep(.25)
 Path({str(receipt)!r}).write_text(json.dumps(dict(pid=os.getpid(), pgid=os.getpgrp(),
@@ -364,17 +514,40 @@ raise SystemExit(7)
         self._record("failed_fact_observed", fact=fact, index_snapshot=str(path), sha256=digest(path))
         return fact
 
+    def _open_native_eva_toolbar(self):
+        from PIL import Image, ImageOps
+        # Use the visible native Eva action shared by both Rust frontends.
+        # Capture and click both recheck the live owned PID/executable/runtime.
+        self._assert_live()
+        image = self.directory / "current.png"
+        self.session.command("import", "-window", str(self.window), str(image), timeout=15)
+        crop = self.directory / "eva-toolbar.png"
+        data = self.directory / "eva-toolbar.tsv"
+        with Image.open(image) as source:
+            self._width, self._height = source.size
+            require(self._height >= 80, "owned Rust frontend window cannot contain its toolbar")
+            pixels = ImageOps.invert(ImageOps.grayscale(source.crop((0, 0, source.width, 80))))
+            pixels.point(lambda value: 0 if value < 150 else 255).resize((source.width * 4, 320)).save(crop)
+        result = self.session.command(self.ocr, str(crop), "stdout", "--psm", "11",
+                                      "-c", "tessedit_create_tsv=1", timeout=12)
+        data.write_text(result.stdout)
+        full_frame = self.directory / "eva-toolbar-full-frame.png"
+        shutil.copyfile(image, full_frame)
+        (self.directory / "current.tsv").write_text(result.stdout)
+        self._current_ocr_scale = 4
+        self._ocr_crop = (0, 0, self._width, 80)
+        left, top, right, bottom = toolbar_eva_box(result.stdout, self._width, self._height)
+        self._record("native_eva_toolbar_observed", box=[left, top, right, bottom],
+                     full_frame={"path": str(full_frame), "sha256": digest(full_frame)},
+                     image={"path": str(crop), "sha256": digest(crop)},
+                     ocr={"path": str(data), "sha256": digest(data), "scale": 4},
+                     crop_bounds=[0, 0, self._width, 80])
+        self._click_point((round((left + right) / 2), round((top + bottom) / 2)),
+                          "open_native_eva_toolbar")
+
     def open_work_card(self):
         self.session.focus(self.instance)
-        self._keys("ctrl+shift+p")
-        if self.app == "ember":
-            # The shortcut requests the popup. Its editor may appear a frame
-            # later, so focus the visible popup search before sending text.
-            self._click_label("Search commands asks", "ask_eva_palette_focused")
-        self._type("Ask Eva")
-        self._locate("Open the Eva work card")
-        self._record("ask_eva_palette_selected", **self._archive_scan("ask-eva-palette"))
-        self._keys("Return")
+        self._open_native_eva_toolbar()
         self._scroll_point = None
         self._locate("Ask Eva Enter to send", scroll=True)
         self.screenshot("eva-work-card")
@@ -472,7 +645,9 @@ raise SystemExit(7)
         require(self._copied_text() == str(repository), "actual composer repository differs from private fixture")
         # Provider choice is an explicit draft edit, never a Start action.
         self._select_provider()
-        self._locate(SAVE[self.app], scroll=True)
+        # Frost's task pane and the adjacent terminal can share a text line in
+        # full-window recognition. Only the pane we just reviewed owns Save.
+        self._locate(SAVE[self.app], scroll=True, task_pane=self.app == "frost")
         self.reviewed = handoff["operation_id"]
         self.screenshot("eva-draft-before-save")
         return self._record("exact_handoff_draft_reviewed", operation_id=self.reviewed,
@@ -494,7 +669,7 @@ raise SystemExit(7)
         while True:
             observed_workspace = []
             for psm in (11, 6):
-                self._scan(psm=psm)
+                self._scan(psm=psm, task_pane=self.app == "frost", deadline=deadline)
                 if self.app == "frost":
                     require(getattr(self, "_draft_left", None) is not None
                             and getattr(self, "_draft_geometry", None) == (self._width, self._height),
@@ -515,9 +690,31 @@ raise SystemExit(7)
             # for actual readable pixels; a dark/blank frame proves no absence.
             time.sleep(.1)
 
+    def wait_for_saved_draft_absence(self, saved_title, saved_provider):
+        require(self.app in ("ember", "frost") and self.saved,
+                "observe successful Rust Save only after its exact single Save click")
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            # Share one existing observation budget with strict absence and the
+            # fresh exact-title/Created check. Never extend it with another wait.
+            remaining = deadline - time.monotonic()
+            if not self.draft_visible(timeout=remaining):
+                # Use the fresh second layout from the strict absence check,
+                # which already captured and archived the complete task pane.
+                ready = (frost_saved_row_ready(self._tsv, saved_title, self._width, self._height, self._draft_left, saved_provider)
+                         if self.app == "frost" else ember_saved_row_ready(
+                             self._tsv, saved_title, self._width, self._height, saved_provider))
+                if ready:
+                    self._record("successful_save_ui_observed", draft_visible=False,
+                                 saved_title=saved_title, saved_provider=saved_provider, created_row=True,
+                                 **self._archive_scan("save-completed-before-replay"))
+                    return False
+            time.sleep(.1)
+        raise TimeoutError("Timed out waiting for Rust successful Save UI completion")
+
     def save(self):
         require(self.reviewed is not None and not self.saved, "review the exact Eva draft before its single Save click")
-        left, top, right, bottom = self._locate(SAVE[self.app], scroll=True)
+        left, top, right, bottom = self._locate(SAVE[self.app], scroll=True, task_pane=self.app == "frost")
         self.saved = True
         receipt = self._click_point((round((left + right) / 2), round((top + bottom) / 2)), "create_task_clicked")
         # No post-click GUI observation: the relay may intentionally hold Save.

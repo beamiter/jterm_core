@@ -91,12 +91,16 @@ fn measure(rows: usize, cols: usize, scenario: &str, reps: usize) {
     let elapsed = start.elapsed().as_nanos();
     let allocations = ALLOCS.load(Relaxed);
     let bytes = BYTES.load(Relaxed);
-    let allocation_calls = COUNT_ALLOCATIONS
-        .then(|| allocations.to_string())
-        .unwrap_or_default();
-    let requested_bytes = COUNT_ALLOCATIONS
-        .then(|| bytes.to_string())
-        .unwrap_or_default();
+    let allocation_calls = if COUNT_ALLOCATIONS {
+        allocations.to_string()
+    } else {
+        String::new()
+    };
+    let requested_bytes = if COUNT_ALLOCATIONS {
+        bytes.to_string()
+    } else {
+        String::new()
+    };
     println!(
         "{rows},{cols},{scenario},{},{reps},{elapsed},{allocation_calls},{requested_bytes}",
         delta.rows.len()

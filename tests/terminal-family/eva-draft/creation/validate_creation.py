@@ -176,8 +176,8 @@ def validate_relay(path, record):
                 and replay[0]["bytes_changed"] is False
                 and frames[replay[0]["event_id"]] == frames[handoffs[0]["event_id"]]
                 and result["created_frames"] == 1 and result["observation_seconds"] >= 1
-                and type(result["draft_visible_before"]) is bool
-                and result["draft_visible_after"] == result["draft_visible_before"], "old-operation replay is not exact or changed the composer")
+                and result["draft_visible_before"] is False and result["draft_visible_after"] is False,
+                "old-operation replay is not exact or did not preserve the settled composer state")
         require(replay[0]["monotonic_ns"] > created[0]["monotonic_ns"], "replay happened before Created")
     else:
         require(not replay, "unexpected replay at a held crash cut")

@@ -386,7 +386,9 @@ def run_case(args, cut):
         report["screenshots"].append({"role": name, **reference(path, output)})
 
     session = relay = ui = profile = coordinator = None
-    temporary = tempfile.TemporaryDirectory(prefix="eva-create-")
+    # Leave room for the nested desktop's Workspace Unix socket while keeping
+    # its state and task worktrees inside the same owned runtime directory.
+    temporary = tempfile.TemporaryDirectory(prefix="ec-")
     sys.path.insert(0, str(args.coordinator_source / "tests"))
     try:
         from native_windows import NativeSession, edit_setting
@@ -566,8 +568,15 @@ def run_case(args, cut):
                     and report["commit_trace"]["after_ns"] <= replied["monotonic_ns"],
                     "commit trace belongs to a different native revision or follows its Save reply")
         if cut == "after_created":
+            # The one Created receipt is already durable. Let the original
+            # GUI finish its own Save before using it as the replay baseline.
+            if args.app in {"ember", "frost"}:
+                visibility_before = ui.wait_for_saved_draft_absence(
+                    save["task"]["title"], save["task"]["provider"])
+            else:
+                wait_for("normal Save UI completion", lambda: not ui.draft_visible())
+                visibility_before = False
             # Same GUI, exact old server bytes. No synthetic host receipt is sent.
-            visibility_before = ui.draft_visible()
             replayed = relay.replay_handoff(handoff_event)
             deadline = time.monotonic() + 1.2
             while time.monotonic() < deadline:

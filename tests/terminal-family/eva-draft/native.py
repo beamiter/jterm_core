@@ -376,7 +376,8 @@ def run(args):
     try:
         from native_windows import NativeSession, edit_setting
         from native_eva_attention import prepare_draft, workspace_call
-        from native_eva_task_restart import accessible_controls, arrange_provider, open_tasks, screenshot, TITLE
+        import native_eva_task_restart as task_ui
+        from native_eva_task_restart import arrange_provider, open_tasks, screenshot, TITLE
 
         report["source"] = identity(args.repo, args.app)
         report["sources"] = {"jcompanion": identity(args.coordinator_source, "jcompanion"),
@@ -432,16 +433,22 @@ def run(args):
             "path": provider_config.name, "sha256": digest(provider_config),
             "config_sha256": digest(provider_config), "real_provider_requests": False,
         }
+        gtk = None
+        if args.app in {"anvil", "forge"}:
+            # Use the same private native controls as the actual creation gate.
+            # The coordinator's standalone driver resolves AT-SPI through a
+            # sibling checkout, which may not be the frozen Workspace source.
+            directory = Path(__file__).with_name("creation")
+            gtk = runpy.run_path(str(directory / "gtk_ui.py"))
+            gtk["configure_session"](session, args.app)
+            saved_task = runpy.run_path(str(directory / "run.py"))
         settings = session.root / "config" / args.app / "config.toml"
-        with settings.open("a") as config:
+        if gtk is None and args.app != "aether":
             # Enable the private task UI so a regression cannot hide behind a
             # disabled Start control. All executable providers are canaries;
             # the coordinator's cloud provider stays disabled.
-            if args.app != "aether":
+            with settings.open("a") as config:
                 config.write("ai_enabled = true\nai_share_command_context = true\n")
-            if args.app in {"anvil", "forge"}:
-                config.write("agent_tasks_enabled = true\n")
-            if args.app in {"ember", "frost"}:
                 config.write("experimental_task_sidebar = true\n")
         server = session.root / "bin/jterm-sessiond"
         shutil.copyfile(args.workspace, server)
@@ -464,15 +471,12 @@ def run(args):
         session.start_display()
         if args.wm is not None:
             report["wm_environment"] = wm_environment_receipt(session, output)
-        find_control = None
-        if args.app in {"anvil", "forge"}:
-            # Use the existing enabled native button locator: OCR of the blue
-            # Start button produced false negatives in both GTK failure images.
-            # Initialize only this fixture's AT-SPI bus before launching its GUI.
-            session.env.pop("NO_AT_BRIDGE", None)
-            session.env.pop("AT_SPI_BUS_ADDRESS", None)
-            find_control = accessible_controls(session)
-        workspace = session.root / "workspace-state"
+        if gtk is not None:
+            report["accessibility"] = gtk["start_accessibility"](session)
+        # The desktop root is already nested inside the private archive. Keep
+        # the Workspace state next to it so the local socket stays short.
+        workspace = Path(temporary.name) / "workspace"
+        session.env["JTERM_WORKSPACE_STATE_DIR"] = str(workspace)
         workspace_process = session.launch("workspace", [str(server), "--jterm-session-host"])
         wait_for("private workspace listener", lambda: socket_ready(workspace / "run/host.sock", workspace_process))
         session.daemon = session.launch("daemon", [str(session.binaries["jcompaniond"]), str(coordinator)])
@@ -511,10 +515,15 @@ def run(args):
             observed = process_identity(session, instance, args.app)
             if args.app == "aether":
                 report.setdefault("ui_observations", {})[instance] = open_aether_draft(session, saved)
+            elif gtk is not None:
+                evidence = saved_task["open_saved_task"](session, instance, args.app, saved, task_ui, args.ocr)
+                capture_dir = session.root / ("saved-task-captures-" + instance)
+                saved_task["copy_tree"](capture_dir, output / "saved-task-captures" / instance)
+                report.setdefault("ui_observations", {})[instance] = evidence
             else:
                 # Returns the genuine Start action after selecting the actual row.
                 # Deliberately retain it uninvoked: recovery grants no launch.
-                open_tasks(session, instance, find_control, args.ocr)
+                open_tasks(session, instance, None, args.ocr)
             return observed
 
         report["original_gui"] = open_draft("original")

@@ -475,7 +475,7 @@ fn optional_growth_fails_closed_after_idle_source_mutation_and_keeps_new_content
     );
     assert_eq!(h.vt.screen.grid.get(0, 3).character, 'Z');
     assert!(!h.vt.screen.grid.get(0, 0).flags.wide());
-    assert_eq!(h.echo_columns, [0..1]);
+    assert_eq!(h.echo_columns.as_slice(), std::slice::from_ref(&(0..1)));
     assert!(NativeTerminal::write_frost_grapheme_in_row_growth(
         &mut h, &mut input, scope, '\u{fe0f}', true
     )

@@ -33,8 +33,9 @@ CASES = {
 REPOSITORIES = (*APPS, "jcompanion", "jterm_core")
 HASH = re.compile(r"[0-9a-f]{64}")
 COMMIT = re.compile(r"[0-9a-f]{40}")
-FROST_DEFAULT_TEST = (
+FROST_COMPATIBILITY_TEST = (
     "eva_handoff_tests::eva_handoff_opens_an_ordinary_visible_draft_and_closing_abandons_it_once")
+RECOVERY_FEATURE = "eva-handoff-recovery"
 
 
 def require(condition, message):
@@ -189,17 +190,17 @@ def adapter_result(log, app, recovery):
         # case while retaining both executions. All other cases keep the normal
         # duplicate-name rejection in rust_result.
         text = re.sub(r"\x1b\[[0-9;]*m", "", log.read_text())
-        named = f"test {FROST_DEFAULT_TEST} ... ok"
+        named = f"test {FROST_COMPATIBILITY_TEST} ... ok"
         names = re.findall(r"^test (?!result:).*$", text, re.M)
-        require(names == [named, named], "Frost default requires exactly its parent and child named results")
+        require(names == [named, named], "Frost compatibility requires exactly its parent and child named results")
         summaries = re.findall(r"^test result:.*$", text, re.M)
         summary = (r"test result: ok\. 1 passed; 0 failed; 0 ignored; 0 measured; "
                    r"\d+ filtered out; finished in \d+\.\d+s")
         require(len(summaries) == 2 and all(re.fullmatch(summary, row) for row in summaries),
-                "Frost default requires exactly two successful one-test summaries")
+                "Frost compatibility requires exactly two successful one-test summaries")
         events = re.findall(r"^(?:running \d+ tests?|test (?!result:).+|test result:.*)$", text, re.M)
         require(events == ["running 1 test", "running 1 test", named, summaries[0], named, summaries[1]],
-                "Frost default lacks the complete nested parent/child execution")
+                "Frost compatibility lacks the complete nested parent/child execution")
         return {"tests": 1, "test_executions": 2}
     _, minimum = adapter_commands(app, recovery)
     count = rust_result(log, minimum, adapter_tests(app, recovery))
@@ -321,8 +322,20 @@ def ipc(args):
     return int(not report["passed"])
 
 
-def adapter_commands(app, recovery):
-    feature = ["--features", "eva-handoff-recovery"] if recovery else []
+def recovery_is_default(features):
+    return RECOVERY_FEATURE in features.get("default", [])
+
+
+def adapter_feature_args(app, recovery, default_recovery_enabled):
+    if recovery:
+        return [] if default_recovery_enabled else ["--features", RECOVERY_FEATURE]
+    if app in {"anvil", "forge"}:
+        return ["--no-default-features", "--features", "shared-terminal"]
+    return ["--no-default-features"]
+
+
+def adapter_commands(app, recovery, default_recovery_enabled=False):
+    feature = adapter_feature_args(app, recovery, default_recovery_enabled)
     if app in {"anvil", "forge"}:
         case = ("eva_draft_pending_save_requires_its_own_completion" if recovery else
                 "agent_management_v3_composer_creates_only_an_explicit_draft")
@@ -339,7 +352,7 @@ def adapter_commands(app, recovery):
         return (["cargo", "test", "--locked", "-p", "ember", "--bin", "ember", *feature, case,
                  "--", "--nocapture", *([] if recovery else ["--exact"])], 2 if recovery else 1)
     if app == "frost":
-        case = "eva_saved_draft_tests" if recovery else FROST_DEFAULT_TEST
+        case = "eva_saved_draft_tests" if recovery else FROST_COMPATIBILITY_TEST
         return (["cargo", "test", "--locked", "--bin", "frost", *feature, case,
                  "--", "--nocapture", *([] if recovery else ["--exact"])], 2 if recovery else 1)
     return (["cargo", "test", "--locked", "--manifest-path", "src-tauri/Cargo.toml", *feature,
@@ -361,7 +374,7 @@ def adapter_tests(app, recovery):
         return ({"agent_task_ui::eva_saved_draft_tests::" + name for name in (
             "failure_preserves_fields_and_old_reply_cannot_settle_retry",
             "pending_guards_edits_and_success_can_report_created_only_once")} if recovery else
-            {FROST_DEFAULT_TEST})
+            {FROST_COMPATIBILITY_TEST})
     names = {"ordinary_draft_without_eva_origin_reaches_native_admission",
              "consent_and_exact_view_precede_any_native_host_command",
              "task_acceptance_requires_a_matching_result_receipt_from_this_view"}
@@ -393,13 +406,16 @@ def adapter(args):
     out.mkdir(parents=True, exist_ok=True)
     source = check_source(repo, args.app, args.inputs)
     manifest = repo / ("src-tauri/Cargo.toml" if args.app == "aether" else "Cargo.toml")
+    default_recovery_enabled = recovery_is_default(tomllib.loads(manifest.read_text())["features"])
     record = {"schema": SCHEMA, "kind": "adapter", "app": args.app, "source": source,
               "driver_sha256": digest(__file__), "variants": {}, "passed": False,
               "inputs_sha256": digest(args.inputs) if args.inputs else None,
+              "default_recovery_enabled": default_recovery_enabled,
               "scope": "production composer/outcome code; GTK widgets for anvil/forge; no GUI crash"}
-    for variant in ("default", "recovery"):
+    for variant in ("compatibility", "recovery"):
         row = {"passed": False}
-        feature = ["--features", "eva-handoff-recovery"] if variant == "recovery" else []
+        recovery = variant == "recovery"
+        feature = adapter_feature_args(args.app, recovery, default_recovery_enabled)
         try:
             metadata = subprocess.check_output([
                 "cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform",
@@ -408,9 +424,7 @@ def adapter(args):
             root = next(package for package in graph["packages"]
                         if Path(package["manifest_path"]).resolve() == manifest.resolve())
             features, core = graph_proof(graph, root["id"])
-            enabled = "eva-handoff-recovery" in features
-            if enabled != (variant == "recovery"):
-                raise ValueError("root package feature does not match requested variant")
+            validate_adapter_features(args.app, recovery, root, features, default_recovery_enabled)
             require([package["source"] for package in core] == source["locked_core_sources"],
                     "resolved core differs from frozen lock")
             metadata_file = out / f"{args.app}-{variant}-metadata.json"
@@ -418,7 +432,7 @@ def adapter(args):
             row["metadata"] = {"path": metadata_file.name, "sha256": digest(metadata_file)}
             row["root_package_id"], row["root_manifest_path"] = root["id"], root["manifest_path"]
             row["root_features"], row["resolved_core"] = features, core
-            command, _ = adapter_commands(args.app, enabled)
+            command, _ = adapter_commands(args.app, recovery, default_recovery_enabled)
             # Native libraries write directly to stderr while libtest is midway
             # through a named stdout result. Preserve both streams separately.
             execution = run(command, repo, out / f"{args.app}-{variant}.log", timeout=2700,
@@ -426,7 +440,7 @@ def adapter(args):
             row["execution"] = execution
             if execution["exit_code"] != 0:
                 raise ValueError("compiled adapter test failed")
-            row.update(adapter_result(out / execution["log"], args.app, enabled))
+            row.update(adapter_result(out / execution["log"], args.app, recovery))
             row["passed"] = True
         except (ValueError, OSError, KeyError, TypeError, StopIteration, subprocess.SubprocessError) as exc:
             row["error"] = str(exc)
@@ -474,12 +488,26 @@ def validate_ipc_report(path, record, app, inputs, inputs_path):
             and len(re.findall(r"^OK$", text, re.M)) == 1, "IPC log did not complete the full suite")
 
 
+def validate_adapter_features(app, recovery, root, features, default_recovery_enabled):
+    require(recovery_is_default(root["features"]) == default_recovery_enabled,
+            "adapter manifest recovery default differs from the report")
+    require((RECOVERY_FEATURE in features) == recovery, "wrong root recovery feature")
+    if not recovery:
+        require("default" not in features, "compatibility adapter resolved default features")
+    elif default_recovery_enabled:
+        require("default" in features, "production recovery adapter did not resolve default features")
+    if app in {"anvil", "forge"}:
+        require("shared-terminal" in features, "GTK adapter did not resolve the shared renderer")
+
+
 def validate_adapter_report(path, record, app, inputs, inputs_path):
     validate_header(record, "adapter", inputs_path, app)
     validate_sources({app: record.get("source")}, (app,), inputs)
     require(record.get("source_after") == record["source"], "source changed during adapter execution")
+    default_recovery_enabled = record.get("default_recovery_enabled")
+    require(type(default_recovery_enabled) is bool, "adapter report lacks a recovery default")
     variants = record.get("variants")
-    require(isinstance(variants, dict) and set(variants) == {"default", "recovery"},
+    require(isinstance(variants, dict) and set(variants) == {"compatibility", "recovery"},
             "missing or additional adapter build variant")
     for variant, row in variants.items():
         require(row.get("passed") is True, f"{variant}: adapter run did not pass")
@@ -495,10 +523,11 @@ def validate_adapter_report(path, record, app, inputs, inputs_path):
                 "adapter feature/core claims differ from actual metadata")
         require([package["source"] for package in core] == record["source"]["locked_core_sources"],
                 "adapter resolved a different core from the frozen lock")
-        enabled = variant == "recovery"
-        require(("eva-handoff-recovery" in features) == enabled, "wrong root recovery feature")
-        for key, count in adapter_result(log, app, enabled).items():
+        recovery = variant == "recovery"
+        validate_adapter_features(app, recovery, roots[0], features, default_recovery_enabled)
+        for key, count in adapter_result(log, app, recovery).items():
             require(type(row.get(key)) is int and row[key] == count, f"adapter {key} differs from log")
+    return default_recovery_enabled
 
 
 def validate_auxiliary_reports(path, record, inputs):
@@ -551,6 +580,31 @@ def validate_auxiliary_reports(path, record, inputs):
     supported = artifact(path, wm.get("supported")).read_text()
     require({"_NET_WM_FRAME_DRAWN", "_NET_WM_FRAME_TIMINGS"} <= set(supported.replace(",", " ").split()),
             "private JWM did not advertise native frame feedback")
+
+
+def validate_gtk_draft_observations(path, record, saved, original, reopened):
+    observations = record.get("ui_observations", {})
+    require(set(observations) == {"original", "reopened"}, "missing native GTK draft observations")
+    for instance, process in (("original", original), ("reopened", reopened)):
+        observation = observations[instance]
+        require(observation.get("workspace_id") == saved["id"]
+                and observation.get("visible_title") == saved["task"].get("title")
+                and observation.get("start_action_visible") is True
+                and observation.get("start_action_invoked") is False,
+                "GTK did not observe the exact saved draft and its uninvoked Start control")
+        index = artifact(path, observation.get("capture_evidence"))
+        capture = read_json(index)
+        require(capture.get("schema") == "owned-client-root-crop/v1", "unknown GTK draft capture")
+        matches = [match for match in capture["matches"] if match.get("label") == saved["task"]["title"]]
+        frames = capture["frames"]
+        require(len(matches) == 1 and type(matches[0].get("frame")) is int
+                and 0 <= matches[0]["frame"] < len(frames), "missing exact GTK draft row capture")
+        frame = frames[matches[0]["frame"]]
+        require(frame.get("window") == str(process["xid"])
+                and frame.get("pid_before") == frame.get("pid_after") == str(process["pid"]),
+                "GTK draft row capture has a foreign GUI owner")
+        for key in ("xwininfo", "root", "client"):
+            artifact(index, frame.get(key))
 
 
 def validate_native_report(path, record, app, inputs, inputs_path):
@@ -637,6 +691,8 @@ def validate_native_report(path, record, app, inputs, inputs_path):
             and sequences == sorted(sequences), "native workspace sequence regressed")
     require(type(record.get("catalog_count")) is int and record["catalog_count"] == 1,
             "native restart duplicated or lost the task")
+    if app in {"anvil", "forge"}:
+        validate_gtk_draft_observations(path, record, saved, original, reopened)
     images = record.get("screenshots", [])
     require(len(images) == 2 and {image.get("role") for image in images} == {"before", "after"},
             "both native window observations are required")
@@ -661,7 +717,7 @@ def summarize(args):
         except (ValueError, OSError) as exc:
             report["errors"].append(f"{path.name}: {exc}")
     for app in APPS:
-        row = {"ipc": False, "adapter_default": False, "adapter_recovery": False,
+        row = {"ipc": False, "adapter_compatibility": False, "adapter_recovery": False,
                "native_crash": False, "errors": [], "evidence": {},
                "default_recovery_enabled": False,
                "native_creation_crash_windows": "not_measured_by_seeded_draft_restart"}
@@ -673,15 +729,16 @@ def summarize(args):
             try:
                 require(len(matches) == 1, f"expected exactly one {kind} report; found {len(matches)}")
                 path, record = matches[0]
-                validator(path, record, app, inputs, args.inputs)
+                accepted_default = validator(path, record, app, inputs, args.inputs)
                 row["evidence"][kind] = {"path": str(path.relative_to(args.reports)), "sha256": digest(path)}
                 if kind == "adapter":
-                    row["adapter_default"] = row["adapter_recovery"] = True
+                    row["adapter_compatibility"] = row["adapter_recovery"] = True
+                    row["default_recovery_enabled"] = accepted_default
                 else:
                     row["native_crash" if kind == "native" else "ipc"] = True
             except (ValueError, OSError, KeyError, TypeError, AttributeError) as exc:
                 row["errors"].append(f"{kind}: {exc}")
-        row["component_gate"] = row["ipc"] and row["adapter_default"] and row["adapter_recovery"]
+        row["component_gate"] = row["ipc"] and row["adapter_compatibility"] and row["adapter_recovery"]
         row["passed"] = row["component_gate"] and not row["errors"] and (row["native_crash"] or not args.require_native)
         report["hosts"][app] = row
     report["passed"] = not report["errors"] and all(row["passed"] for row in report["hosts"].values())
@@ -696,7 +753,7 @@ def summarize(args):
         report["full_native_creation_acceptance"] = (
             "passed_for_frozen_recovery_binaries_and_both_restart_mode" if result["passed"] else "failed")
         report["native_creation_limits"] = {
-            "default_gui_creation_crashes": "not_claimed; default variants have compiled adapter controls",
+            "compatibility_gui_creation_crashes": "not_claimed; compatibility variants have adapter controls",
             "sqlite_mid_transaction_kill": "not_claimed; cuts bracket the real durable Save",
             "all_restart_mode_combinations": "not_claimed; GUI plus coordinator restart is required",
         }

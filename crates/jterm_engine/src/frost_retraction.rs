@@ -163,6 +163,10 @@ impl SourceGuard {
             && s.grid.print_checkpoint_matches(self.row, &self.source)
     }
 }
+#[allow(
+    clippy::large_enum_variant,
+    reason = "Each input retains only one rollback slot; keep its checkpoint inline instead of adding per-write boxing"
+)]
 enum Slot<C> {
     Ready {
         ticket: PrintTicket,
@@ -304,6 +308,10 @@ pub fn write<H: RetractionHost>(
         if t.screen.grid.cols() > MAX_SOURCE_COLUMNS {
             denied = Some(Refusal::SourceBudget)
         } else {
+            #[allow(
+                deprecated,
+                reason = "fetch_update preserves the Rust 1.86 MSRV; try_update requires a newer compiler"
+            )]
             let n = NEXT_PRINT
                 .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
                 .ok()

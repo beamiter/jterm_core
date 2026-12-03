@@ -57,6 +57,17 @@ def verify_source_inputs(source, expected):
             raise ValueError(f'the immutable production source changed during the build: {name}')
 
 
+def extract_production_source(archive, source):
+    subprocess.run(['tar', '-xf', '-', '-C', str(source)], input=archive, check=True)
+    # Git archives use commit times, which can predate a reused Cargo target
+    # even when the source differs. The export is private, so give its inputs
+    # current timestamps without changing their content, mode, or link targets.
+    for path in source.rglob('*'):
+        if not path.is_symlink():
+            os.utime(path, follow_symlinks=False)
+    os.utime(source)
+
+
 def production_graph(metadata, revision):
     nodes = {node['id']: node for node in metadata['resolve']['nodes']}
     packages = {}
@@ -91,7 +102,7 @@ def build(args):
     source = output / 'source'
     source.mkdir()
     archive = RELEASE['git'](repository, 'archive', '--format=tar', args.source_revision)
-    subprocess.run(['tar', '-xf', '-', '-C', str(source)], input=archive, check=True)
+    extract_production_source(archive, source)
     immutable_inputs = source_inputs(source)
     cargo_root = source / area
     manifest, lock = cargo_root / 'Cargo.toml', cargo_root / 'Cargo.lock'
@@ -159,6 +170,7 @@ def build(args):
             command += ['--bin', binary]
         record['command'] = command
         binaries = {}
+        cached = set()
         with (output / 'build.jsonl').open('w') as messages, (output / 'build.log').open('w') as log:
             with subprocess.Popen(command, cwd=cargo_root, env=environment, stdout=subprocess.PIPE,
                                   stderr=log, text=True) as process:
@@ -170,16 +182,22 @@ def build(args):
                     if message.get('reason') == 'compiler-artifact' and message.get('package_id') == root:
                         executable = message.get('executable')
                         if executable:
+                            name = message['target']['name']
+                            if message.get('fresh') is not False:
+                                cached.add(name)
+                                continue
                             path = Path(executable)
                             retained = output / 'binaries' / path.name
                             retained.parent.mkdir(exist_ok=True)
                             shutil.copy2(path, retained)
-                            binaries[message['target']['name']] = {
+                            binaries[name] = {
                                 'path': str(retained), 'build_path': str(path), 'sha256': sha256(retained),
                             }
                 record['exit_code'] = process.wait()
         if record['exit_code']:
             raise ValueError('production Cargo build failed; inspect build.log')
+        if cached:
+            raise ValueError('Cargo reused a cached production executable: ' + ', '.join(sorted(cached)))
         if binary and binary not in binaries:
             raise ValueError('Cargo did not report the requested production binary')
         if any(sha256(cargo_root / name) != digest for name, digest in inputs.items()):

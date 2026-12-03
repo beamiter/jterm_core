@@ -9,13 +9,13 @@
 | 层次 | 实际执行内容 | 可以得出的结论 | 不代表什么 |
 | --- | --- | --- | --- |
 | IPC / 持久化 | 真实 `jcompaniond`、`jterm-sessiond`、Unix socket、SQLite、工作树、模拟任务进程；五种宿主 namespace / 草稿命令 | 事务、来源隔离、回执前后恢复、协调器重启、operation 重放、提供方调用计数 | 不把合成宿主 peer 计作 GUI |
-| 前端适配层 | 各仓实际生产 composer / 保存 outcome reducer；分别构建默认和 `eva-handoff-recovery`；GTK 在私有虚拟显示运行真实 widget | pending、失败、迟到结果、重试、Created 的前端边界；根包实际 feature | 不把 reducer 单测计作进程崩溃 |
+| 前端适配层 | 各仓实际生产 composer / 保存 outcome reducer；分别构建兼容和恢复变体；GTK 在私有虚拟显示运行真实 widget | pending、失败、迟到结果、重试、Created 的前端边界；根包实际 feature | 不把 reducer 单测计作进程崩溃 |
 | 原生重启 | 打开实际桌面二进制中的已持久化草稿，确认 PID/XID/可执行文件，pidfd 发送 SIGKILL，重开并选中同一草稿 | 真实 GUI 崩溃后可重新找到原草稿，不擅自启动提供方 | 草稿由真实 Workspace API 预置；没有在五个 GUI 的实际创建 UI 内逐点中断事务 |
-| 原生创建 | 真实失败命令 → 一次模拟 Eva 请求 → 实际批准和任务表单 → 原始 Save 帧；在转发前、成功回复交给 GUI 前、Created 后分别 SIGKILL | 实际 GUI 创建链路的三个崩溃窗口；协调器重启；Created 后同 GUI 的旧 operation 精确重放 | 不声称在 SQLite 的 COMMIT 指令中途杀进程，也不声称默认二进制或所有重启模式的组合均已验收 |
+| 原生创建 | 真实失败命令 → 一次模拟 Eva 请求 → 实际批准和任务表单 → 原始 Save 帧；在转发前、成功回复交给 GUI 前、Created 后分别 SIGKILL | 实际 GUI 创建链路的三个崩溃窗口；协调器重启；Created 后同 GUI 的旧 operation 精确重放 | 证据限于冻结的二进制及实测重启模式；三个切点位于 SQLite 提交边界前后 |
 
 `--require-native` 要求前三类，仍输出 `full_native_creation_acceptance: not_claimed`；再加 `--require-creation` 才要求五端全部 15 项原生创建证据。缺少、失败、零测试或被忽略的必需用例均使对应门禁失败。原生创建的精确范围、可选的只重启 GUI 模式及传输代理的身份限制见 [creation 说明](creation/README.md)。
 
-默认构建没有启用 `eva-handoff-recovery`。默认变体证明普通草稿行为及编译兼容；恢复能力的声明只归属于显式 feature 构建。不要把两份产物混用。
+兼容变体使用 `--no-default-features` 验证普通草稿行为。Anvil 与 Forge 在此变体中显式保留 `shared-terminal`。恢复变体直接使用候选的生产默认配置；冻结的历史版本尚未默认启用恢复时，门禁为该版本显式传入 `eva-handoff-recovery`。报告记录默认配置和 Cargo 实际解析的根包特性。
 
 ## 验收不变量
 
@@ -120,7 +120,7 @@ native['write_wm_build_identity'](Path('/tmp/jwm-build.jsonl'),
 PY
 ```
 
-对五端分别执行 `adapter`。它会运行两份 feature 图和具名测试，并拒绝 Cargo 找不到测试却返回成功的情况。stdout / stderr 分别留存并校验哈希；Frost 的精确默认隔离测试记录 1 项逻辑测试、2 次父子执行，严格核对两个成功摘要和嵌套顺序，其余重复具名结果仍拒绝。Anvil/Forge 复用现有 VTE oracle 的独立测试构建入口；生产 Cargo 锁不引入 VTE。
+对五端分别执行 `adapter`。它会运行两份 feature 图和具名测试，并拒绝 Cargo 找不到测试却返回成功的情况。stdout / stderr 分别留存并校验哈希。Frost 的兼容变体隔离测试记录 1 项逻辑测试、2 次父子执行，严格核对两个成功摘要和嵌套顺序，其余重复具名结果仍拒绝。Anvil/Forge 复用现有 VTE oracle 的独立测试构建入口；生产 Cargo 锁不引入 VTE。
 
 ### 3. 原生 GUI 崩溃
 
@@ -162,7 +162,7 @@ Aether 增加 `--aether-source "$FAMILY/aether"`；其桌面和 helper 分别构
 
 GTK creation 从隔离的实际 app binary 导出 `--shell-integration bash`，核验退出码、二进制哈希和 Bash 语法后，在私有 HOME/.bashrc 中加载，并把原始脚本与回执归档到 `ui/shell-bootstrap/`。实际 shared terminal 按 GUI PID、固定 accessible label 与 focus 定位。Rust UI 的剪贴板 writer stderr 记录到私有文件，避免后台 selection owner 继承管道导致启动器等待；新 sentinel、真实 Copy 和精确文本比对仍是必需条件。
 
-`--restart-mode gui` 可单独诊断只重启 GUI；默认 `both` 会同时 SIGKILL 并重启协调器。`--case` 可选诊断子集，严格创建门禁仍要求五端三个窗口和 `both` 模式。工具不会把该子集、默认适配测试、IPC 或预置草稿重启替代为完整创建记录。
+`--restart-mode gui` 可单独诊断只重启 GUI；默认 `both` 会同时 SIGKILL 并重启协调器。`--case` 可选诊断子集，严格创建门禁仍要求五端三个窗口和 `both` 模式。工具不会把该子集、适配测试、IPC 或预置草稿重启替代为完整创建记录。
 
 ### 5. 严格汇总
 

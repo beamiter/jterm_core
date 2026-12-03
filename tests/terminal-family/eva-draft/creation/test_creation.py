@@ -402,6 +402,13 @@ class CreationEvidenceTests(unittest.TestCase):
         self.assertLess(created, delivered)
         self.assertEqual(archive.validate()["catalog_count"], 1)
 
+    def test_created_replay_rejects_a_visible_composer_as_its_baseline(self):
+        proof = self.archive("after_created")
+        proof.record["same_gui_replay"].update(draft_visible_before=True, draft_visible_after=True)
+        proof.refresh()
+        with self.assertRaisesRegex(ValueError, "settled composer state"):
+            proof.validate()
+
     def test_complete_commit_before_created_fixture_keeps_the_success_reply_held(self):
         archive = self.archive("after_success_reply")
         self.assertEqual(archive.validate()["catalog_count"], 1)

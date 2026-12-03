@@ -20,7 +20,7 @@ gate = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(gate)
 
 
-def frost_default_output():
+def frost_compatibility_output():
     # Libtest tail observed in CI run 46598414926, artifact 15466072466:
     # the existing isolated-profile child inherits the parent's stdout.
     name = "eva_handoff_tests::eva_handoff_opens_an_ordinary_visible_draft_and_closing_abandons_it_once"
@@ -103,19 +103,24 @@ class Gate(unittest.TestCase):
         gate.write(folder / "ipc.json", record)
         return folder / "ipc.json"
 
-    def make_adapter(self, app):
+    def make_adapter(self, app, default_recovery_enabled=False):
         folder = self.reports / app
         record = self.header("adapter", app)
         source = copy.deepcopy(self.inputs["repositories"][app])
-        record.update(source=source, source_after=copy.deepcopy(source), variants={})
-        for variant in ("default", "recovery"):
+        record.update(source=source, source_after=copy.deepcopy(source), variants={},
+                      default_recovery_enabled=default_recovery_enabled)
+        renderer = ["shared-terminal"] if app in {"anvil", "forge"} else []
+        defaults = renderer + ([gate.RECOVERY_FEATURE] if default_recovery_enabled else [])
+        defined = {"default": defaults} if defaults else {}
+        for variant in ("compatibility", "recovery"):
             enabled = variant == "recovery"
             root = f"path+file:///fixture/{app}#{app}@1.0.0"
             core_id = self.core_source + "#jterm_core@1.0.0"
             manifest = f"/fixture/{app}/" + ("src-tauri/Cargo.toml" if app == "aether" else "Cargo.toml")
-            features = ["eva-handoff-recovery"] if enabled else []
+            features = sorted(renderer + ([gate.RECOVERY_FEATURE] if enabled else [])
+                              + (["default"] if enabled and defaults else []))
             graph = {"packages": [
-                {"id": root, "name": app, "manifest_path": manifest},
+                {"id": root, "name": app, "manifest_path": manifest, "features": defined},
                 {"id": core_id, "name": "jterm_core", "version": "1.0.0", "source": self.core_source}],
                 "resolve": {"nodes": [
                     {"id": root, "features": features, "deps": [{"pkg": core_id}]},
@@ -126,7 +131,7 @@ class Gate(unittest.TestCase):
             text += f"\ntest result: ok. {len(names)} passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n"
             executions = len(names)
             if app == "frost" and not enabled:
-                text, executions = frost_default_output(), 2
+                text, executions = frost_compatibility_output(), 2
             execution = self.execution(folder / f"{app}-{variant}.log", text)
             execution["stderr"] = self.store(folder / f"{app}-{variant}-stderr.log", "")
             record["variants"][variant] = {
@@ -161,11 +166,27 @@ class Gate(unittest.TestCase):
         config = self.store(folder / "provider-config.json", {"enabled": False, "max_requests_per_session": 0})
         record["provider_configuration"] = {**config, "real_provider_requests": False, "fixture_transport_requested": True}
         snapshot = {"id": "task-identity", "incarnation": "workspace-incarnation", "sequence": 1,
-                    "task": {"id": "task-uuid", "status": "created", "eva_handoff": {"operation_id": "op-fixture"}},
+                    "task": {"id": "task-uuid", "title": "Fixture Native Draft", "status": "created",
+                             "eva_handoff": {"operation_id": "op-fixture"}},
                     "live": False, "preparing": False, "ownership_locked": False,
                     "interrupted": False, "saved_draft": app == "aether"}
         record["workspace_receipts"] = {name: {"snapshot": copy.deepcopy(snapshot), "control": None}
                                         for name in ("saved", "original_open", "reopened")}
+        if app in {"anvil", "forge"}:
+            record["ui_observations"] = {}
+            for instance, gui in (("original", original), ("reopened", reopened)):
+                captures = folder / "saved-task-captures" / instance
+                frame = {"window": gui["xid"], "pid_before": str(gui["pid"]), "pid_after": str(gui["pid"])}
+                for key in ("xwininfo", "root", "client"):
+                    frame[key] = self.store(captures / (key + ".fixture"), f"synthetic {instance} {key}")
+                index = captures / "index.json"
+                evidence = self.store(index, {"schema": "owned-client-root-crop/v1", "frames": [frame],
+                                               "matches": [{"label": snapshot["task"]["title"], "frame": 0}]})
+                record["ui_observations"][instance] = {
+                    "workspace_id": snapshot["id"], "visible_title": snapshot["task"]["title"],
+                    "start_action_visible": True, "start_action_invoked": False,
+                    "capture_evidence": {**evidence, "path": str(index.relative_to(folder))},
+                }
         record["screenshots"] = [{"role": role, **self.store(folder / f"{role}.png", f"synthetic {role} image")}
                                   for role in ("before", "after")]
         record["logs"] = [self.store(folder / "workspace.log", "synthetic service log\n")]
@@ -330,10 +351,10 @@ Path(args.report).write_text(json.dumps(receipt))
         with self.assertRaises(ValueError):
             gate.rust_result(path, 1, {"required_case"})
 
-    def test_frost_default_records_one_logical_case_and_two_isolated_executions(self):
+    def test_frost_compatibility_records_one_logical_case_and_two_isolated_executions(self):
         path = self.make_adapter("frost")
         record = gate.read_json(path)
-        log = path.parent / record["variants"]["default"]["execution"]["log"]
+        log = path.parent / record["variants"]["compatibility"]["execution"]["log"]
         self.assertEqual(gate.adapter_result(log, "frost", False), {"tests": 1, "test_executions": 2})
         gate.validate_adapter_report(path, record, "frost", self.inputs, self.inputs_path)
         with self.assertRaisesRegex(ValueError, "duplicate named tests"):
@@ -341,10 +362,10 @@ Path(args.report).write_text(json.dumps(receipt))
         command, _ = gate.adapter_commands("frost", False)
         self.assertNotIn("FROST_EVA_HANDOFF_TEST_CHILD", " ".join(command))
 
-    def test_frost_default_requires_both_results_and_exactly_two_one_test_summaries(self):
+    def test_frost_compatibility_requires_both_results_and_exactly_two_one_test_summaries(self):
         path = self.root / "frost.log"
-        text = frost_default_output()
-        named = f"test {gate.FROST_DEFAULT_TEST} ... ok\n"
+        text = frost_compatibility_output()
+        named = f"test {gate.FROST_COMPATIBILITY_TEST} ... ok\n"
         summary = next(line + "\n" for line in text.splitlines() if line.startswith("test result:"))
         cases = {
             "only child": "running 1 test\n" + named + summary,
@@ -352,7 +373,7 @@ Path(args.report).write_text(json.dumps(receipt))
             "missing summary": text.replace(summary, "", 1),
             "extra duplicate": text + named + summary,
             "extra unrelated name": text.replace(named, "test unrelated ... ok\n" + named, 1),
-            "wrong name": text.replace(gate.FROST_DEFAULT_TEST, "unrelated", 1),
+            "wrong name": text.replace(gate.FROST_COMPATIBILITY_TEST, "unrelated", 1),
             "failed named result": text.replace(named, named.replace("ok\n", "FAILED\n"), 1),
             "failed summary": text.replace("ok. 1 passed; 0 failed", "FAILED. 0 passed; 1 failed", 1),
             "extra failure summary": text + "test result: FAILED. 0 passed; 1 failed; 0 ignored;\n",
@@ -376,33 +397,33 @@ Path(args.report).write_text(json.dumps(receipt))
             for recovery in (False, True):
                 if app == "frost" and not recovery:
                     continue
-                variant = "recovery" if recovery else "default"
+                variant = "recovery" if recovery else "compatibility"
                 log = path.parent / record["variants"][variant]["execution"]["log"]
                 log.write_text(log.read_text() * 2)
                 with self.subTest(app=app, variant=variant):
                     with self.assertRaisesRegex(ValueError, "duplicate named tests"):
                         gate.adapter_result(log, app, recovery)
 
-    def test_frost_default_report_cannot_change_logical_or_execution_counts(self):
+    def test_frost_compatibility_report_cannot_change_logical_or_execution_counts(self):
         path = self.make_adapter("frost")
         original = gate.read_json(path)
         for key, value in (("tests", 2), ("test_executions", 1), ("test_executions", True),
                            ("test_executions", None)):
             with self.subTest(key=key, value=value):
                 record = copy.deepcopy(original)
-                record["variants"]["default"][key] = value
+                record["variants"]["compatibility"][key] = value
                 with self.assertRaisesRegex(ValueError, "differs from log"):
                     gate.validate_adapter_report(path, record, "frost", self.inputs, self.inputs_path)
 
-    def test_frost_default_complete_output_cannot_mask_nonzero_exit(self):
+    def test_frost_compatibility_complete_output_cannot_mask_nonzero_exit(self):
         path = self.make_adapter("frost")
         record = gate.read_json(path)
-        stdout, stderr = path.parent / "frost-default.log", path.parent / "frost-default-stderr.log"
-        command = [sys.executable, "-c", f"import sys; print({frost_default_output()!r}); sys.exit(101)"]
+        stdout, stderr = path.parent / "frost-compatibility.log", path.parent / "frost-compatibility-stderr.log"
+        command = [sys.executable, "-c", f"import sys; print({frost_compatibility_output()!r}); sys.exit(101)"]
         execution = gate.run(command, self.root, stdout, stderr_log=stderr)
         self.assertEqual(execution["exit_code"], 101)
         self.assertEqual(gate.adapter_result(stdout, "frost", False), {"tests": 1, "test_executions": 2})
-        record["variants"]["default"]["execution"] = execution
+        record["variants"]["compatibility"]["execution"] = execution
         with self.assertRaisesRegex(ValueError, "execution did not finish successfully"):
             gate.validate_adapter_report(path, record, "frost", self.inputs, self.inputs_path)
 
@@ -421,6 +442,36 @@ Path(args.report).write_text(json.dumps(receipt))
                                             capture_output=True, text=True,
                                             env=os.environ | {key: "wrong" for key in expected})
                     self.assertEqual(json.loads(result.stdout), expected)
+
+    def test_recovery_default_is_exercised_by_ordinary_cargo_for_all_five_apps(self):
+        self.make_ipc()
+        for app in gate.APPS:
+            with self.subTest(app=app):
+                compatibility, _ = gate.adapter_commands(app, False, True)
+                self.assertIn("--no-default-features", compatibility)
+                self.assertEqual("shared-terminal" in compatibility, app in {"anvil", "forge"})
+                normal, _ = gate.adapter_commands(app, True, True)
+                self.assertNotIn("--features", normal)
+                self.assertNotIn("--no-default-features", normal)
+                historical, _ = gate.adapter_commands(app, True, False)
+                self.assertIn(gate.RECOVERY_FEATURE, historical)
+                self.make_adapter(app, default_recovery_enabled=True)
+        code, report = self.summarize()
+        self.assertEqual(code, 0, report)
+        self.assertTrue(all(row["default_recovery_enabled"] for row in report["hosts"].values()))
+
+    def test_default_recovery_claim_requires_declared_and_resolved_default(self):
+        path = self.make_adapter("aether", default_recovery_enabled=True)
+        record = gate.read_json(path)
+        row = record["variants"]["recovery"]
+        graph_path = path.parent / row["metadata"]["path"]
+        graph = gate.read_json(graph_path)
+        graph["resolve"]["nodes"][0]["features"].remove("default")
+        gate.write(graph_path, graph)
+        row["root_features"].remove("default")
+        row["metadata"]["sha256"] = gate.digest(graph_path)
+        with self.assertRaisesRegex(ValueError, "did not resolve default features"):
+            gate.validate_adapter_report(path, record, "aether", self.inputs, self.inputs_path)
 
     def test_ember_targets_the_binary_and_zero_library_tests_cannot_pass(self):
         for recovery in (False, True):
@@ -546,6 +597,25 @@ os.write(1, b'ok\\n\\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured
         (path.parent / "duplicate.json").write_text(path.read_text())
         self.assertEqual(self.summarize(native=True)[0], 1)
 
+    def test_gtk_seeded_restart_requires_owned_draft_capture_and_its_pixels(self):
+        path = self.make_native("forge")
+        record = gate.read_json(path)
+        gate.validate_native_report(path, record, "forge", self.inputs, self.inputs_path)
+        evidence = record["ui_observations"]["reopened"]["capture_evidence"]
+        index = path.parent / evidence["path"]
+        capture = gate.read_json(index)
+        capture["frames"][0]["pid_after"] = "999"
+        gate.write(index, capture)
+        evidence["sha256"] = gate.digest(index)
+        with self.assertRaisesRegex(ValueError, "foreign GUI owner"):
+            gate.validate_native_report(path, record, "forge", self.inputs, self.inputs_path)
+        capture["frames"][0]["pid_after"] = str(record["reopened_gui"]["pid"])
+        gate.write(index, capture)
+        evidence["sha256"] = gate.digest(index)
+        (index.parent / capture["frames"][0]["root"]["path"]).unlink()
+        with self.assertRaisesRegex(ValueError, "missing or escaped artifact"):
+            gate.validate_native_report(path, record, "forge", self.inputs, self.inputs_path)
+
     def test_seeded_native_restarts_cannot_substitute_for_actual_creation(self):
         self.make_component()
         for app in gate.APPS:
@@ -578,7 +648,7 @@ os.write(1, b'ok\\n\\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured
         self.make_component()
         path = self.reports / "anvil/anvil-adapter.json"
         record = gate.read_json(path)
-        record["variants"] = {"default": {"passed": True}, "recovery": {"passed": True}}
+        record["variants"] = {"compatibility": {"passed": True}, "recovery": {"passed": True}}
         gate.write(path, record)
         self.assertEqual(self.summarize()[0], 1)
 

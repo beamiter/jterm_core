@@ -3,6 +3,7 @@
 from copy import deepcopy
 import hashlib
 import importlib.util
+import io
 import json
 from pathlib import Path
 import runpy
@@ -10,6 +11,7 @@ import shutil
 import subprocess
 import struct
 import sys
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -20,12 +22,45 @@ import zlib
 SCRIPT = Path(__file__).with_name("terminal-family-release.py")
 GATE = runpy.run_path(str(SCRIPT))
 CANDIDATE = runpy.run_path(str(SCRIPT.with_name("terminal-family-eva-candidate.py")))
+PRODUCTION_BUILD = runpy.run_path(str(SCRIPT.with_name("terminal-family-production-build.py")))
 RUNNER = CANDIDATE["RUNNER"]
 REVISION = "a" * 40
 CORE = GATE["CORE_URL"]
 
 
 class CandidateGateTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("cargo"), "Cargo is needed for warm-cache verification")
+    def test_exported_source_rebuilds_with_an_older_archive_timestamp(self):
+        extract = PRODUCTION_BUILD["extract_production_source"]
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            target = root / "target"
+            for text in ("earlier", "current"):
+                source = root / text
+                source.mkdir()
+                data = io.BytesIO()
+                with tarfile.open(fileobj=data, mode="w") as archive:
+                    for name, content in {
+                        "Cargo.toml": '[package]\nname="warm-export"\nversion="0.1.0"\nedition="2021"\n',
+                        "src/main.rs": f'fn main() {{ println!("{text}"); }}\n',
+                    }.items():
+                        payload = content.encode()
+                        info = tarfile.TarInfo(name)
+                        info.mode = 0o644
+                        info.mtime = 1
+                        info.size = len(payload)
+                        archive.addfile(info, io.BytesIO(payload))
+                extract(data.getvalue(), source)
+                self.assertGreater((source / "src/main.rs").stat().st_mtime, 1)
+                log = subprocess.check_output(
+                    ["cargo", "build", "--offline", "--target-dir", str(target), "--message-format=json"],
+                    cwd=source, stderr=subprocess.PIPE, text=True,
+                )
+                artifact, = [row for row in map(json.loads, log.splitlines())
+                             if row.get("reason") == "compiler-artifact" and row.get("executable")]
+                self.assertFalse(artifact["fresh"], text)
+                self.assertEqual(subprocess.check_output([artifact["executable"]], text=True).strip(), text)
+
     def test_freeze_preserves_clean_core_commit_and_captures_dirty_frontend(self):
         git = GATE["git"]
         with tempfile.TemporaryDirectory() as scratch:
@@ -118,6 +153,18 @@ class CandidateGateTests(unittest.TestCase):
         for capability in ("dialogue", "continuous_context", "stream", "handoff", "memory_sources",
                            "host_restart_recovery", "native_x11_owner_loss"):
             self.assertTrue(wired[capability], capability)
+
+        pending_adapter = native_adapter.replace(
+            "from_env_delegating_with_x11(app, capability, xid, wake)",
+            "from_env_delegating_pending_x11(app, capability, wake)",
+        )
+        self.assertEqual(support(pending_adapter, host, protocol, provider, cargo, versions),
+                         (ceiling, wired))
+        no_claim = host.replace("client.send(Request::X11LossClaim { window_xid })?;", "")
+        pending_ceiling, pending_wired = support(
+            pending_adapter, no_claim, protocol, provider, cargo, versions)
+        self.assertNotIn("X11LossV1", pending_ceiling)
+        self.assertFalse(pending_wired["native_x11_owner_loss"])
 
         # The Work-role fallback still emits the original request. The native
         # constructor does not change where this feature is negotiated.

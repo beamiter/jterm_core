@@ -267,7 +267,7 @@ jobs:
             libxdo-dev libssl-dev webkit2gtk-driver dbus-x11 xvfb xauth metacity \
             xdotool x11-utils xclip imagemagick tesseract-ocr fonts-dejavu python3-pil \
             python3-gi gir1.2-atspi-2.0 at-spi2-core
-      - name: Run exact default and recovery adapter tests
+      - name: Run exact compatibility and recovery adapter tests
         run: |
           /usr/bin/python3 gate/tests/terminal-family/eva-draft/run.py adapter \
             --app '${{ matrix.app }}' --repo 'family/${{ matrix.app }}' \
@@ -277,13 +277,32 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: family/${{ matrix.app }}
         run: |
+          manifest=Cargo.toml
+          binary='${{ matrix.app }}'
           if [ '${{ matrix.app }}' = aether ]; then
             npm ci --ignore-scripts
             cargo build --locked --manifest-path bridge/Cargo.toml --bin aether-terminal-host
-            cargo build --locked --manifest-path src-tauri/Cargo.toml --features eva-handoff-recovery --message-format=json > ../../desktop-build.jsonl
-          else
-            cargo build --locked --features eva-handoff-recovery --bin '${{ matrix.app }}' --message-format=json > ../../desktop-build.jsonl
+            manifest=src-tauri/Cargo.toml
+            binary=tauri-terminal-lab
           fi
+          explicit_recovery=$(/usr/bin/python3 - "$manifest" <<'PY'
+          from pathlib import Path
+          import runpy
+          import sys
+          import tomllib
+
+          gate = runpy.run_path("../../gate/tests/terminal-family/eva-draft/run.py")
+          features = tomllib.loads(Path(sys.argv[1]).read_text())["features"]
+          if not gate["recovery_is_default"](features):
+              print(gate["RECOVERY_FEATURE"])
+          PY
+          )
+          features=()
+          if [ -n "$explicit_recovery" ]; then
+            features=(--features "$explicit_recovery")
+          fi
+          cargo build --locked --manifest-path "$manifest" --bin "$binary" \
+            "${features[@]}" --message-format=json > ../../desktop-build.jsonl
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         if: ${{ !cancelled() && steps.desktop.outcome == 'success' }}
         with:

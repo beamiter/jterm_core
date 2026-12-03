@@ -9,7 +9,13 @@ use std::{
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
+#[allow(
+    deprecated,
+    reason = "fetch_update preserves the Rust 1.89 MSRV; try_update requires a newer compiler"
+)]
 fn add(counter: &AtomicU64, value: u64) {
+    // Atomic::try_update is unavailable on the runtime's Rust 1.89 MSRV.
+    #[allow(deprecated)]
     let _ = counter.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |before| {
         Some(before.saturating_add(value))
     });

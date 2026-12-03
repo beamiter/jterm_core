@@ -207,7 +207,8 @@ def eva_adapter_support(adapter, host, protocol, provider_card, cargo_features, 
     if not protocol_features:
         raise ValueError("companion-host feature list was not found")
     advertised = re.findall(r"HostFeature::(\w+)", protocol_features[1])
-    native_constructor = not legacy and bool(re.search(r"\bSharedHost::from_env_delegating_with_x11\s*\(", adapter))
+    native_constructor = not legacy and bool(re.search(
+        r"\bSharedHost::from_env_delegating_(?:with_x11|pending_x11)\s*\(", adapter))
     delegating = ("SharedHost::from_env_delegating(" in adapter if legacy else
                   native_constructor or bool(re.search(r"\bSharedHost::from_env_delegating\s*\(", adapter)))
     if not delegating:

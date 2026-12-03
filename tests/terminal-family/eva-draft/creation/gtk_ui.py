@@ -392,8 +392,10 @@ class GtkCreationUI:
     def _probe(self, query):
         return unique_node(self._probe_state(query)["nodes"], self.pid)
 
-    def _visible(self, name=None, *, kind=None, role=None, focused=False):
+    def _visible(self, name=None, *, kind=None, role=None, focused=False, sibling_label=None):
         query = {"name": name, "kind": kind, "role": role, "focused": focused}
+        if sibling_label is not None:
+            query["sibling_label"] = sibling_label
         return wait_for(f"owned GTK control {name or role}", lambda: self._probe(query))
 
     def _control_window(self, node):
@@ -428,6 +430,8 @@ class GtkCreationUI:
         if button:
             query = {"name": node["name"], "role": node["role"],
                      "window_title": node["window_title"], "request_activate": True}
+            if node.get("sibling_label") is not None:
+                query["sibling_label"] = node["sibling_label"]
             worker = self.session.launch("gtk-action-" + str(len(self.actions)),
                 [SYSTEM_PYTHON, str(Path(__file__).resolve()), "--probe", str(self.pid), json.dumps(query)])
             # AT-SPI performs the button's ordinary activation. Its worker may
@@ -654,6 +658,32 @@ def _worker(args):
                     continue
                 if query.get("kind") == "editable" and not states.contains(Atspi.StateType.EDITABLE):
                     continue
+                sibling_evidence = None
+                wanted = query.get("sibling_label")
+                if wanted is not None:
+                    require(isinstance(wanted, str) and 0 < len(wanted.encode("utf-8")) <= 256,
+                            "invalid sibling label selector")
+                    parent = node.get_parent()
+                    if parent is None:
+                        continue
+                    require(parent.get_child_count() <= 128, "unexpectedly large control parent")
+                    siblings = []
+                    for child_index in range(parent.get_child_count()):
+                        sibling = parent.get_child_at_index(child_index)
+                        if sibling is not None and sibling.get_role() == Atspi.Role.LABEL \
+                                and sibling.get_name() == wanted \
+                                and sibling.get_state_set().contains(Atspi.StateType.SHOWING) \
+                                and sibling.get_process_id() == pid:
+                            siblings.append(sibling)
+                    require(len(siblings) <= 1, "ambiguous shown sibling label")
+                    if not siblings:
+                        continue
+                    anchor = siblings[0]
+                    anchor_bounds = Atspi.Component.get_extents(anchor.get_component_iface(), Atspi.CoordType.WINDOW)
+                    sibling_evidence = {"pid": pid, "name": anchor.get_name(),
+                        "role": anchor.get_role_name(), "showing": True,
+                        "same_parent": True, "parent_role": parent.get_role_name(),
+                        "bounds": {key: getattr(anchor_bounds, key) for key in ("x", "y", "width", "height")}}
                 bounds = Atspi.Component.get_extents(node.get_component_iface(), Atspi.CoordType.WINDOW)
                 window = node
                 for _ in range(64):
@@ -674,7 +704,8 @@ def _worker(args):
                               "sensitive": states.contains(Atspi.StateType.SENSITIVE),
                               "focused": states.contains(Atspi.StateType.FOCUSED), "text": text,
                               "coordinate_space": "window", "window_title": window.get_name(),
-                              "bounds": {key: getattr(bounds, key) for key in ("x", "y", "width", "height")}})
+                              "bounds": {key: getattr(bounds, key) for key in ("x", "y", "width", "height")},
+                              "sibling_label": query.get("sibling_label"), "sibling_label_evidence": sibling_evidence})
             except GLib.Error:
                 continue  # A destroyed node cannot become an input target.
     activated = False

@@ -283,6 +283,32 @@ class ControlTests(unittest.TestCase):
             self.assertIsNone(query["role"])
             self.assertIn(str(root / "repository"), ui._type.call_args.args[0])
 
+    def test_optional_sibling_selector_preserves_legacy_queries(self):
+        ui = object.__new__(gtk.GtkCreationUI)
+        ui._probe = Mock(return_value=node("Start Codex"))
+        ui._visible("Start Codex", role="push button")
+        self.assertNotIn("sibling_label", ui._probe.call_args.args[0])
+        ui._visible("Start Codex", role="push button", sibling_label="Ready to start")
+        self.assertEqual(ui._probe.call_args.args[0]["sibling_label"], "Ready to start")
+
+    def test_native_activation_worker_revalidates_same_sibling_scope(self):
+        ui = object.__new__(gtk.GtkCreationUI)
+        ui.pid, ui.actions = 123, []
+        ui._assert_live = Mock()
+        ui._control_window = Mock(return_value="11")
+        ui._record = Mock()
+        ui.session = SimpleNamespace(launch=Mock(return_value=SimpleNamespace(pid=456)))
+        target = node("Start Codex")
+        target["sibling_label"] = "Ready to start"
+        ui._click(target, label="start")
+        argv = ui.session.launch.call_args.args[1]
+        self.assertEqual(argv[-2], "123")
+        query = json.loads(argv[-1])
+        self.assertTrue(query["request_activate"])
+        self.assertEqual(query["sibling_label"], "Ready to start")
+        self.assertEqual(query["name"], target["name"])
+        self.assertEqual(query["window_title"], target["window_title"])
+
     def test_ambiguous_foreign_hidden_disabled_and_unallocated_controls_are_rejected(self):
         self.assertEqual(gtk.unique_node([node()], 123), node())
         with self.assertRaisesRegex(RuntimeError, "ambiguous"):

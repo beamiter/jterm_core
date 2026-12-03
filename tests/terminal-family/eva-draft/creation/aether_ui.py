@@ -6,12 +6,14 @@ reads the real page and its controls; no Tauri command or operation is injected.
 The coordinator index is read after a real foreground command exits with 7.
 """
 import json
+import hashlib
 import os
 from pathlib import Path
 import re
 import shlex
 import time
 import uuid
+from urllib.parse import quote
 
 from gtk_ui import (digest, fact_key, private_environment, read_index, require,
                     update_config, wait_for)
@@ -132,20 +134,109 @@ class AetherCreationUI:
         self.driver.click(selector, trace_hit=True)
         return self._record(action, selector=selector)
 
-    def _attention_button(self, text):
+    def _attention_button(self, text, *, expected=None):
+        reopened = 0
+        scrolled = 0
         def locate():
+            nonlocal reopened, scrolled
+            if self._read("#eva-attention", "open") is False:
+                require(reopened < 3, "Aether attention disclosure did not remain open")
+                self._click("#eva-attention > summary", "attention_opened")
+                reopened += 1
             result = self.driver.execute("""
                 const root = document.querySelector('#eva-attention-items');
                 if (!root) return [];
                 return Array.from(root.querySelectorAll('article')).flatMap((article, ai) =>
-                    Array.from(article.querySelectorAll('button')).flatMap((button, bi) =>
-                        button.textContent.trim() === arguments[0] && !button.disabled && button.getClientRects().length ?
-                        [{selector: `#eva-attention-items article:nth-of-type(${ai+1}) button:nth-of-type(${bi+1})`,
-                          text: button.textContent.trim()}] : []));
+                    Array.from(article.querySelectorAll('button')).flatMap((button, bi) => {
+                        if (button.textContent.trim() !== arguments[0] || button.disabled) return [];
+                        for (let parent = button.parentElement; parent; parent = parent.parentElement) {
+                            if (parent.hidden || parent instanceof HTMLDetailsElement && !parent.open) return [];
+                        }
+                        const rect = button.getBoundingClientRect();
+                        const left = Math.max(0, rect.left), right = Math.min(innerWidth, rect.right);
+                        const top = Math.max(0, rect.top), bottom = Math.min(innerHeight, rect.bottom);
+                        if (!(left < right && top < bottom)) return [];
+                        const hit = document.elementFromPoint(Math.floor((left+right)/2), Math.floor((top+bottom)/2));
+                        if (!hit || !button.contains(hit)) return [];
+                        return [{selector: `#eva-attention-items article:nth-of-type(${ai+1}) button:nth-of-type(${bi+1})`,
+                            text: button.textContent.trim(), article: article.textContent.trim(), element: button}];
+                    }));
             """, [text])
             require(len(result) <= 1, "ambiguous Aether attention button")
-            return result[0] if result else None
-        return wait_for(f"Aether {text} button", locate)
+            if not result:
+                scroll = self.driver.execute("""
+                    const card = document.querySelector('#eva-card');
+                    const root = document.querySelector('#eva-attention-items');
+                    const matches = [...(root?.querySelectorAll('button') ?? [])].filter(button =>
+                        button.textContent.trim() === arguments[0] && !button.disabled && button.getClientRects().length);
+                    if (!card || matches.length !== 1) return null;
+                    const rect = matches[0].getBoundingClientRect(), box = card.getBoundingClientRect();
+                    const top = Math.max(0,box.top), bottom = Math.min(innerHeight,box.bottom);
+                    const direction = rect.bottom > bottom ? 5 : rect.top < top ? 4 : null;
+                    if (direction === null) return null;
+                    const x = Math.floor(Math.max(0,box.left)+4);
+                    const y = Math.floor((top+bottom)/2);
+                    const hit = document.elementFromPoint(x,y);
+                    return hit?.closest('#eva-card') === card ? {x,y,direction} : null;
+                """, [text])
+                if scroll is not None:
+                    require(scrolled < 8 and scroll.get("direction") in (4,5)
+                            and all(type(scroll.get(key)) is int and scroll[key] >= 0 for key in ("x","y")),
+                            "Aether attention control did not become visible after bounded native scrolling")
+                    self._assert_live()
+                    self.session.command("xdotool", "mousemove", "--sync", "--window", str(self.window),
+                                         str(scroll["x"]), str(scroll["y"]), "click", "--repeat", "3", "--delay", "80", str(scroll["direction"]))
+                    self._record("attention_scrolled", direction=scroll["direction"])
+                    scrolled += 1
+                return None
+            button = result[0]
+            require(isinstance(button.get("article"), str) and len(button["article"]) <= 16384,
+                    "Aether proposal text is unavailable or unbounded")
+            identity = hashlib.sha256(json.dumps([button["text"], button["article"]], ensure_ascii=False).encode()).hexdigest()
+            require(expected is None or identity == expected, "Aether attention proposal changed before approval")
+            button["identity"] = identity
+            return button
+        try:
+            return wait_for(f"Aether {text} button with an open disclosure and native hit target", locate)
+        except Exception:
+            try:
+                observation = self.driver.execute("""
+                    const card=document.querySelector('#eva-card'), details=document.querySelector('#eva-attention');
+                    return {open:details?.open, card:card && {rect:[card.getBoundingClientRect().top,card.getBoundingClientRect().bottom],scroll:card.scrollTop,height:card.scrollHeight},
+                        buttons:[...(document.querySelector('#eva-attention-items')?.querySelectorAll('button') ?? [])].slice(0,20).map(button=>({
+                            text:button.textContent.trim(),disabled:button.disabled,rect:[button.getBoundingClientRect().left,button.getBoundingClientRect().top,button.getBoundingClientRect().width,button.getBoundingClientRect().height]}))};
+                """)
+                self._record("attention_readiness_unavailable", observation=observation)
+            except Exception:
+                pass
+            raise
+
+    def _approve_once(self, button):
+        require(not getattr(self, "_proposal_apply_sent", False), "Aether proposal approval was already attempted")
+        self._assert_live()
+        reference = button.get("element")
+        require(isinstance(reference, dict) and set(reference) == {"element-6066-11e4-a52e-4f735466cecf"},
+                "Aether approval lacks an exact native element reference")
+        ready = self.driver.execute("""
+            const button = arguments[0];
+            if (!(button instanceof HTMLButtonElement) || !button.isConnected || button.disabled ||
+                button.textContent.trim() !== arguments[1] || button.closest('article')?.textContent.trim() !== arguments[2]) return false;
+            for (let parent = button.parentElement; parent; parent = parent.parentElement) {
+                if (parent.hidden || parent instanceof HTMLDetailsElement && !parent.open) return false;
+            }
+            const rect = button.getBoundingClientRect();
+            const left = Math.max(0,rect.left), right = Math.min(innerWidth,rect.right);
+            const top = Math.max(0,rect.top), bottom = Math.min(innerHeight,rect.bottom);
+            if (!(left < right && top < bottom)) return false;
+            return button.contains(document.elementFromPoint(Math.floor((left+right)/2),Math.floor((top+bottom)/2)));
+        """, [reference, button["text"], button["article"]])
+        require(ready is True, "Aether exact proposal lost visible native approval readiness")
+        self._proposal_apply_sent = True
+        self._record("eva_proposal_approval_attempted", selector=button["selector"], proposal_sha256=button["identity"])
+        path = "/element/" + quote(reference["element-6066-11e4-a52e-4f735466cecf"], safe="")
+        # One native WebDriver Apply click. Never retry an uncertain approval.
+        self.driver.command("POST", path + "/click", {})
+        return self._record("eva_proposal_approve_clicked", selector=button["selector"], proposal_sha256=button["identity"])
 
     def run_failed_command(self, repository, *, profile=None):
         require(self.source is None, "source command already submitted")
@@ -218,11 +309,11 @@ raise SystemExit(7)
         return self._click("#eva-send", "eva_question_sent")
 
     def approve(self):
-        if not self._read("#eva-attention", "open"):
-            self._click("#eva-attention > summary", "attention_opened")
+        require(not getattr(self, "_proposal_apply_sent", False), "Aether proposal approval was already attempted")
         button = self._attention_button("Apply suggestion")
         self.screenshot("eva-proposal-before-approval")
-        return self._click(button["selector"], "eva_proposal_approve_clicked")
+        button = self._attention_button("Apply suggestion", expected=button["identity"])
+        return self._approve_once(button)
 
     def review_draft(self, handoff, repository):
         require(isinstance(handoff, dict) and isinstance(handoff.get("operation_id"), str)

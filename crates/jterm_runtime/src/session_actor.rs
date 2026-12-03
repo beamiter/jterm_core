@@ -171,13 +171,17 @@ struct OutputExtentProgress {
 }
 
 impl OutputExtentProgress {
+    #[allow(
+        deprecated,
+        reason = "fetch_update preserves the Rust 1.89 MSRV; try_update requires a newer compiler"
+    )]
     fn add(&self, counter: &AtomicU64, bytes: usize) -> bool {
-        if counter
-            .fetch_update(Ordering::Release, Ordering::Relaxed, |value| {
-                value.checked_add(bytes as u64)
-            })
-            .is_err()
-        {
+        // Atomic::try_update is unavailable on the runtime's Rust 1.89 MSRV.
+        #[allow(deprecated)]
+        let result = counter.fetch_update(Ordering::Release, Ordering::Relaxed, |value| {
+            value.checked_add(bytes as u64)
+        });
+        if result.is_err() {
             self.overflowed.store(true, Ordering::Release);
             false
         } else {

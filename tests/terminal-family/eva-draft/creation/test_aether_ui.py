@@ -65,5 +65,65 @@ class AetherFixtureGuards(unittest.TestCase):
         self.assertEqual(driver._record.call_count, 1)
 
 
+    def approval_driver(self, ready=True):
+        instance = object.__new__(ui.AetherCreationUI)
+        instance._assert_live = Mock()
+        instance._record = Mock()
+        instance.driver = SimpleNamespace(execute=Mock(return_value=ready), command=Mock(), click=Mock())
+        return instance
+
+    def proposal_button(self):
+        return {"selector":"#eva-attention-items article:nth-of-type(1) button:nth-of-type(1)",
+                "text":"Apply suggestion", "article":"Exact fixture proposal Apply suggestion Decline",
+                "identity":"reviewed-proposal", "element":{"element-6066-11e4-a52e-4f735466cecf":"native-node"}}
+
+    def test_approval_uses_one_native_element_click_without_retry_helper(self):
+        instance = self.approval_driver()
+        instance._approve_once(self.proposal_button())
+        instance.driver.command.assert_called_once_with("POST","/element/native-node/click",{})
+        instance.driver.click.assert_not_called()
+        with self.assertRaisesRegex(RuntimeError,"already attempted"):
+            instance._approve_once(self.proposal_button())
+        self.assertEqual(instance.driver.command.call_count,1)
+
+    def test_uncertain_native_approval_failure_cannot_be_replayed(self):
+        instance = self.approval_driver()
+        instance.driver.command.side_effect = RuntimeError("uncertain native transport")
+        with self.assertRaisesRegex(RuntimeError,"uncertain"):
+            instance._approve_once(self.proposal_button())
+        with self.assertRaisesRegex(RuntimeError,"already attempted"):
+            instance._approve_once(self.proposal_button())
+        self.assertEqual(instance.driver.command.call_count,1)
+
+    def test_lost_visibility_or_invalid_element_sends_no_approval(self):
+        instance = self.approval_driver(ready=False)
+        with self.assertRaisesRegex(RuntimeError,"lost visible"):
+            instance._approve_once(self.proposal_button())
+        instance.driver.command.assert_not_called()
+        button=self.proposal_button();button['element']={'wrong-reference':'native-node'}
+        with self.assertRaisesRegex(RuntimeError,"exact native element"):
+            instance._approve_once(button)
+        instance.driver.command.assert_not_called()
+
+    def test_closed_disclosure_is_opened_with_real_summary_input_before_observation(self):
+        instance = self.approval_driver()
+        instance._read=Mock(return_value=False)
+        instance._click=Mock()
+        button=self.proposal_button()
+        instance.driver.execute.return_value=[button]
+        observed=instance._attention_button('Apply suggestion')
+        instance._click.assert_called_once_with('#eva-attention > summary','attention_opened')
+        self.assertEqual(observed['element'],button['element'])
+        instance.driver.command.assert_not_called()
+
+    def test_changed_proposal_is_rejected_before_native_approval(self):
+        instance=self.approval_driver()
+        instance._read=Mock(return_value=True)
+        instance.driver.execute.return_value=[self.proposal_button()]
+        with self.assertRaisesRegex(RuntimeError,'proposal changed'):
+            instance._attention_button('Apply suggestion',expected='a different reviewed proposal')
+        instance.driver.command.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
