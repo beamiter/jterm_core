@@ -285,7 +285,7 @@ def validate_cross_adapter(saved, current, source_app, target_app, counts):
     require(counts == ONE, "cross-adapter adoption invoked another provider")
 
 
-def open_saved_task(session, instance, app, saved, task_ui, ocr):
+def open_saved_task(session, instance, app, saved, task_ui, ocr, *, reviewed_ui=None):
     """Select by existing UI, then read the exact GTK Start control without invoking it."""
     old_title, old_start, old_hosts = task_ui.TITLE, task_ui.START, session.args.host
     old_screenshot, old_match_words = task_ui.screenshot, task_ui.match_words
@@ -352,11 +352,17 @@ def open_saved_task(session, instance, app, saved, task_ui, ocr):
         directory = session.root / ("saved-task-controls-" + instance)
         rendered_start.directory.rename(directory)
         rendered_start.directory = directory
+        reviewed_frost_pane = app == "frost" and getattr(reviewed_ui, "app", None) == "frost"
+        if reviewed_frost_pane:
+            # Reuse only the pane bounds reviewed before Save. Every poll still
+            # captures the new owned window and checks its current geometry.
+            rendered_start._draft_left = reviewed_ui._draft_left
+            rendered_start._draft_geometry = reviewed_ui._draft_geometry
         expected_pid = session.window_pids[instance]
         def start_presence(pid, label):
             require(pid == expected_pid and label == task_ui.START, "rendered Start probe changed its task or GUI owner")
             try:
-                box = rendered_start._locate(label, timeout=4)
+                box = rendered_start._locate(label, timeout=4, task_pane=reviewed_frost_pane)
             except (TimeoutError, subprocess.TimeoutExpired):
                 # A short presence poll may exhaust its OCR budget while the
                 # task pane is still settling. Let open_tasks capture it again.
@@ -652,7 +658,8 @@ def run_case(args, cut):
             if args.app == "aether":
                 report["reopened_ui"] = native.open_aether_draft(session, saved)
             else:
-                report["reopened_ui"] = open_saved_task(session, "reopened", args.app, saved, task_ui, args.ocr)
+                report["reopened_ui"] = open_saved_task(
+                    session, "reopened", args.app, saved, task_ui, args.ocr, reviewed_ui=ui)
         event("reopened", gui=report["reopened_gui"])
         wait_for("operation after real GUI reopen", lambda: recovered_operation(
             coordinator, binding, expected_id, after_reports=after_reports), timeout=15)

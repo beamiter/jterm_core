@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 import unittest
 from types import SimpleNamespace
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock, Mock, call, patch
 
 
 HERE = Path(__file__).resolve().parent
@@ -334,10 +334,16 @@ class CreationEvidenceTests(unittest.TestCase):
                 self.assertEqual(find_control(123, "Start Claude")["bounds"], [10, 20, 80, 40])
             task_ui.open_tasks = opened
             saved = {"id": "workspace", "task": {"title": "Exact task", "provider": "claude"}}
+            reviewed = SimpleNamespace(app="frost", _draft_left=1304, _draft_geometry=(1600, 1048))
             with patch.object(runner, "module", return_value=SimpleNamespace(
                     RustCreationUI=Mock(return_value=rendered))):
-                result = runner.open_saved_task(session, "reopened", "frost", saved, task_ui, "ocr")
+                result = runner.open_saved_task(
+                    session, "reopened", "frost", saved, task_ui, "ocr", reviewed_ui=reviewed)
             self.assertFalse(result["start_action_invoked"])
+            self.assertEqual(rendered._draft_left, 1304)
+            self.assertEqual(rendered._draft_geometry, (1600, 1048))
+            self.assertEqual(rendered._locate.call_args_list,
+                             [call("Start Claude", timeout=4, task_pane=True)] * 2)
             rendered._record.assert_called_once()
             self.assertEqual((task_ui.TITLE, task_ui.START), ("old-title", "old-start"))
 
