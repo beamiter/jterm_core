@@ -64,6 +64,7 @@
 mod actions;
 mod api;
 mod api_host;
+mod archived_failure;
 mod cargo_validation;
 mod cli_catalog;
 mod client;
@@ -112,6 +113,7 @@ pub use api::{
     ApiControlLease, ApiLaunch, ApiObservation, ApiObservationToken, ApiRequest, ApiSnapshot,
     ApiState, HostedApiClient,
 };
+pub use archived_failure::{review_archived_failure, ArchivedFailureReview};
 pub use cli_catalog::WorkspaceCliCatalogIndex;
 pub use client::{
     managed_launch, managed_session_running, owned_terminal_launch, run_embedded_if_requested,
