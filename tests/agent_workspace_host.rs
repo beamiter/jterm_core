@@ -5466,3 +5466,365 @@ fn project_working_set_reads_empty_projects_and_rejects_unsafe_roots_without_lau
         "read-only observation started a host or created state"
     );
 }
+
+fn project_terminal_claim(
+    root: &std::path::Path,
+    revision: &str,
+    conversation: &ConversationId,
+    epoch: &str,
+) -> WorkspaceCommand {
+    WorkspaceCommand::InspectProjectTerminal {
+        root: root.to_string_lossy().into_owned(),
+        revision: revision.into(),
+        conversation: conversation.clone(),
+        epoch: epoch.into(),
+    }
+}
+
+fn project_terminal_first_row(snapshot: &ProjectTerminalSnapshot) -> String {
+    snapshot
+        .frame
+        .rows
+        .first()
+        .unwrap()
+        .iter()
+        .map(|cell| cell.text.as_str())
+        .collect()
+}
+
+fn wait_project_terminal_row(
+    client: &WorkspaceClient,
+    root: &std::path::Path,
+    revision: &str,
+    conversation: &ConversationId,
+    epoch: &str,
+    marker: &str,
+) -> ProjectTerminalSnapshot {
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        let reply = request(
+            client,
+            project_terminal_claim(root, revision, conversation, epoch),
+        );
+        if let Ok(WorkspaceReply::ProjectTerminal { snapshot }) = reply {
+            if project_terminal_first_row(&snapshot).starts_with(marker) {
+                return *snapshot;
+            }
+        }
+        assert!(
+            Instant::now() < deadline,
+            "selected original terminal did not paint {marker:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn project_terminal_preview_reads_exact_original_screen_without_writer_authority() {
+    use jterm_core::agent_task::TaskBrief;
+    let mut h = Harness::new();
+    let mut native = native_fixture(&h);
+    native.task.source = None;
+    native.task.source_context = None;
+    native.task.brief =
+        Some(TaskBrief::new("Saved task is not a project CLI screen", None).unwrap());
+    let project = native.task.repo_root.clone();
+    let sibling = h.root.join("native-repo-sibling");
+    let changed = project.join("changed cwd");
+    std::fs::create_dir(&sibling).unwrap();
+    std::fs::create_dir(&changed).unwrap();
+    let codex = h.root.join("bin/codex");
+    std::fs::write(
+        &codex,
+        r##"#!/bin/sh
+trap 'exit 0' TERM
+printf 'boot %s %s\n' "$$" "$$" >> "$JTERM_TEST_TRACE"
+printf 'READY %s\n' "$$"
+while IFS= read -r line; do
+ case "$line" in
+  SCREEN:*) printf '\033[2J\033[H%s\n' "${line#SCREEN:}" ;;
+  CD:*) cd "${line#CD:}" || exit 31; printf 'CWD:%s\n' "$PWD" ;;
+  *) printf 'REPLY:%s\n' "$line" ;;
+ esac
+done
+"##,
+    )
+    .unwrap();
+    std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o700)).unwrap();
+    h.session.cwd = project.clone();
+    let mut second = h.session.clone();
+    second.id = uuid::Uuid::new_v4().to_string();
+    second.source = h
+        .session
+        .source
+        .with_file_name(format!("{}.jsonl", second.id));
+    second.title = "Second project screen".into();
+    std::fs::write(&second.source, b"{}\n").unwrap();
+    let mut outside = second.clone();
+    outside.id = uuid::Uuid::new_v4().to_string();
+    outside.source = h
+        .session
+        .source
+        .with_file_name(format!("{}.jsonl", outside.id));
+    outside.cwd = sibling.clone();
+    std::fs::write(&outside.source, b"{}\n").unwrap();
+    let client = h.client();
+    let WorkspaceReply::Native {
+        snapshot: saved,
+        control: None,
+    } = request(
+        &client,
+        WorkspaceCommand::SaveNativeDraft {
+            draft: Box::new(NativeDraft {
+                namespace: native.namespace.clone(),
+                task: native.task.clone(),
+                source_profile: native.context.claude_home.clone(),
+            }),
+        },
+    )
+    .unwrap()
+    else {
+        panic!("saved authored task");
+    };
+    let mut first = attach_project_fixture(&h, &h.session);
+    first.wait_for("READY");
+    let mut other = attach_project_fixture(&h, &second);
+    other.wait_for("READY");
+    let mut foreign = attach_project_fixture(&h, &outside);
+    foreign.wait_for("READY");
+    first.input(b"SCREEN:ORIGINAL_FIRST_SCREEN\n");
+    first.wait_for("ORIGINAL_FIRST_SCREEN");
+    other.input(b"SCREEN:ORIGINAL_SECOND_SCREEN\n");
+    other.wait_for("ORIGINAL_SECOND_SCREEN");
+    foreign.input(b"SCREEN:SIBLING_ONLY_SCREEN\n");
+    foreign.wait_for("SIBLING_ONLY_SCREEN");
+    let first_id = session_id(&h.session).unwrap();
+    let second_id = session_id(&second).unwrap();
+    let outside_id = session_id(&outside).unwrap();
+    let runtime =
+        |id: &ConversationId| match request(&client, WorkspaceCommand::Runtime { id: id.clone() })
+            .unwrap()
+        {
+            WorkspaceReply::Runtime { snapshot } => snapshot,
+            other => panic!("runtime reply: {other:?}"),
+        };
+    let original = runtime(&first_id);
+    let second_runtime = runtime(&second_id);
+    let outside_runtime = runtime(&outside_id);
+    let working = inspect_project_working_set(&client, &project);
+    let trace = std::fs::read_to_string(&h.trace).unwrap();
+    assert_eq!(trace.lines().count(), 3);
+    let initial = wait_project_terminal_row(
+        &client,
+        &project,
+        &working.revision,
+        &first_id,
+        &original.epoch,
+        "ORIGINAL_FIRST_SCREEN",
+    );
+    assert_eq!(initial.host_id, local_host_id());
+    assert_eq!(initial.root, project.to_string_lossy());
+    assert_eq!(initial.revision, working.revision);
+    assert_eq!(initial.conversation, first_id);
+    assert_eq!(initial.epoch, original.epoch);
+    assert_eq!(initial.frame.session, original.epoch.replace('-', ""));
+    assert_eq!(
+        initial.frame.epoch, 1,
+        "preview uses paint-only fixed generation"
+    );
+    assert_eq!(
+        (initial.frame.cols, initial.frame.rows.len()),
+        (original.cols as usize, original.rows as usize)
+    );
+    assert!(!project_terminal_first_row(&initial).contains("SECOND"));
+    assert_eq!(runtime(&first_id).state, RuntimeState::Attached);
+    let second_frame = wait_project_terminal_row(
+        &client,
+        &project,
+        &working.revision,
+        &second_id,
+        &second_runtime.epoch,
+        "ORIGINAL_SECOND_SCREEN",
+    );
+    assert!(!project_terminal_first_row(&second_frame).contains("FIRST"));
+    // This input travels through the pre-existing writer, never the preview API.
+    first.input(b"SCREEN:FIRST_WRITER_STILL_WORKS\n");
+    first.wait_for("FIRST_WRITER_STILL_WORKS");
+    let updated = wait_project_terminal_row(
+        &client,
+        &project,
+        &working.revision,
+        &first_id,
+        &original.epoch,
+        "FIRST_WRITER_STILL_WORKS",
+    );
+    assert_ne!(updated.frame.rows, initial.frame.rows);
+    assert_eq!(
+        inspect_project_working_set(&client, &project).revision,
+        working.revision,
+        "screen content must not impersonate a working-set metadata change"
+    );
+
+    for command in [
+        project_terminal_claim(
+            &project,
+            &working.revision,
+            &first_id,
+            &uuid::Uuid::new_v4().to_string(),
+        ),
+        project_terminal_claim(
+            &project,
+            &working.revision,
+            &ConversationId("foreign-conversation".into()),
+            &original.epoch,
+        ),
+        project_terminal_claim(
+            &project,
+            &working.revision,
+            &outside_id,
+            &outside_runtime.epoch,
+        ),
+        project_terminal_claim(&project, &working.revision, &saved.id, &original.epoch),
+    ] {
+        assert!(
+            request(&client, command).is_err(),
+            "invalid selected screen was accepted"
+        );
+    }
+    let sibling_set = inspect_project_working_set(&client, &sibling);
+    assert!(request(
+        &client,
+        project_terminal_claim(&sibling, &sibling_set.revision, &first_id, &original.epoch)
+    )
+    .is_err());
+    first.input(format!("CD:{}\n", changed.display()).as_bytes());
+    first.wait_for(&format!("CWD:{}", changed.display()));
+    let moved = inspect_project_working_set(&client, &project);
+    assert_ne!(moved.revision, working.revision);
+    assert!(
+        request(
+            &client,
+            project_terminal_claim(&project, &working.revision, &first_id, &original.epoch)
+        )
+        .is_err(),
+        "old reviewed working-set revision remained actionable"
+    );
+    first.input(b"SCREEN:FIRST_AFTER_REAL_CWD_CHANGE\n");
+    first.wait_for("FIRST_AFTER_REAL_CWD_CHANGE");
+    let before_detach = wait_project_terminal_row(
+        &client,
+        &project,
+        &moved.revision,
+        &first_id,
+        &original.epoch,
+        "FIRST_AFTER_REAL_CWD_CHANGE",
+    );
+    let geometry = (runtime(&first_id).cols, runtime(&first_id).rows);
+    first.child.reap_after_group_kill().unwrap();
+    drop(first);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while runtime(&first_id).state == RuntimeState::Attached {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let detached = wait_project_terminal_row(
+        &client,
+        &project,
+        &moved.revision,
+        &first_id,
+        &original.epoch,
+        "FIRST_AFTER_REAL_CWD_CHANGE",
+    );
+    assert_eq!(detached, before_detach);
+    assert_eq!(runtime(&first_id).pid, original.pid);
+    assert_eq!(runtime(&first_id).epoch, original.epoch);
+    assert_eq!(
+        runtime(&first_id).state,
+        RuntimeState::Running,
+        "preview acquired an attachment lease"
+    );
+    assert_eq!((runtime(&first_id).cols, runtime(&first_id).rows), geometry);
+    assert_eq!(std::fs::read_to_string(&h.trace).unwrap(), trace);
+    assert!(!native
+        .context
+        .claude_home
+        .join("native-invocations")
+        .exists());
+
+    let bridge = h.root.join("terminal-preview-ssh");
+    let calls = h.root.join("terminal-preview-ssh-calls");
+    let expected = serde_json::json!([
+        "-T",
+        "-oBatchMode=yes",
+        "-oStrictHostKeyChecking=yes",
+        "-oConnectTimeout=10",
+        "-oServerAliveInterval=5",
+        "-oServerAliveCountMax=2",
+        "-oClearAllForwardings=yes",
+        "-oForwardAgent=no",
+        "-oForwardX11=no",
+        "-oPermitLocalCommand=no",
+        "--",
+        "fixture-host",
+        host_executable(),
+        "--jterm-command-stdio"
+    ]);
+    let quote = |path: &std::path::Path| serde_json::to_string(&path.to_string_lossy()).unwrap();
+    std::fs::write(&bridge, format!("#!/usr/bin/python3\nimport os,sys\nassert sys.argv[1:] == {expected}\nwith open({},'a') as f:f.write('read\\n')\nos.environ['JTERM_WORKSPACE_STATE_DIR']={}\nos.execv({},[{},'--jterm-command-stdio'])\n",quote(&calls),quote(&h.state),quote(&host_executable()),quote(&host_executable()))).unwrap();
+    std::fs::set_permissions(&bridge, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let config = WorkspaceSshHost::new("fixture-host", host_executable(), local_host_id())
+        .unwrap()
+        .with_ssh_executable(&bridge)
+        .unwrap();
+    let remote = WorkspaceClient::with_ssh_host(config).unwrap();
+    let remote_frame = wait_project_terminal_row(
+        &remote,
+        &project,
+        &moved.revision,
+        &first_id,
+        &original.epoch,
+        "FIRST_AFTER_REAL_CWD_CHANGE",
+    );
+    assert_eq!(remote_frame, detached);
+    let attempts = std::fs::read_to_string(&calls).unwrap();
+    assert!(request(
+        &remote,
+        WorkspaceCommand::Stop {
+            id: first_id.clone()
+        }
+    )
+    .is_err());
+    assert_eq!(std::fs::read_to_string(&calls).unwrap(), attempts);
+    assert_eq!(runtime(&first_id).pid, original.pid);
+    assert_eq!(runtime(&first_id).state, RuntimeState::Running);
+    assert_eq!((runtime(&first_id).cols, runtime(&first_id).rows), geometry);
+    request(
+        &client,
+        WorkspaceCommand::Stop {
+            id: first_id.clone(),
+        },
+    )
+    .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while runtime(&first_id).state.is_live() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(runtime(&first_id).state, RuntimeState::Exited);
+    let exited_set = inspect_project_working_set(&client, &project);
+    assert!(request(
+        &client,
+        project_terminal_claim(&project, &exited_set.revision, &first_id, &original.epoch)
+    )
+    .is_err());
+    assert!(request(
+        &remote,
+        project_terminal_claim(&project, &exited_set.revision, &first_id, &original.epoch)
+    )
+    .is_err());
+    assert_eq!(
+        std::fs::read_to_string(&h.trace).unwrap(),
+        trace,
+        "read-only preview relaunched an exited provider"
+    );
+}

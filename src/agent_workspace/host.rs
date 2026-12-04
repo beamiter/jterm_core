@@ -173,6 +173,10 @@ pub(super) enum Control {
         operation: WorkspaceViewportOperation,
         reply: Sender<Result<WorkspaceViewportReply, String>>,
     },
+    ObserveViewport {
+        epoch: String,
+        reply: Sender<Result<jterm_protocol::terminal::WireFrame, String>>,
+    },
     Detach {
         client: String,
         epoch: String,
@@ -434,30 +438,30 @@ pub(super) fn run(paths: Paths) -> Result<(), String> {
                     }
                     continue;
                 }
-                if let WorkspaceCommand::InspectProjectWorkingSet { root } = &command {
+                if matches!(
+                    &command,
+                    WorkspaceCommand::InspectProjectWorkingSet { .. }
+                        | WorkspaceCommand::InspectProjectTerminal { .. }
+                ) {
                     let result = if result_workers.load(Ordering::Relaxed) >= 4 {
                         Err("Workspace inspection is busy. Retry after another inspection finishes.".into())
                     } else {
-                        super::project_working_set::Inputs::capture(
-                            root, &store, &native, &runtimes,
+                        super::project_working_set::Inspection::capture(
+                            &command, &store, &native, &runtimes,
                         )
                     };
                     match result {
                         Err(error) => {
                             let _ = reply.try_send(Err(error));
                         }
-                        Ok(inputs) => {
+                        Ok(inspection) => {
                             result_workers.fetch_add(1, Ordering::Relaxed);
                             let count = result_workers.clone();
                             let worker_reply = reply.clone();
                             if let Err(error) = std::thread::Builder::new()
-                                .name("jterm-project-working-set".into())
+                                .name("jterm-project-inspection".into())
                                 .spawn(move || {
-                                    let reply = inputs.observe().map(|snapshot| {
-                                        WorkspaceReply::ProjectWorkingSet {
-                                            snapshot: Box::new(snapshot),
-                                        }
-                                    });
+                                    let reply = inspection.observe();
                                     count.fetch_sub(1, Ordering::Relaxed);
                                     let _ = worker_reply.try_send(reply);
                                 })
@@ -1618,6 +1622,14 @@ fn runtime_loop(
                         Err("Stale Workspace viewport attachment".into())
                     };
                     let _ = reply.try_send(result);
+                }
+                Control::ObserveViewport { epoch, reply } => {
+                    let observed = super::terminal_viewport::observe_live_viewport(
+                        &record.runtime,
+                        &epoch,
+                        &screen.terminal,
+                    );
+                    let _ = reply.try_send(observed);
                 }
                 Control::Detach { client, epoch }
                     if valid_owner(&owner, &client, &epoch, &record.runtime) =>

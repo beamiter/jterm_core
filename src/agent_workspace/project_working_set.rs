@@ -1,10 +1,14 @@
 //! A read-only observation of an existing owner's project working set.
 mod cwd;
+mod terminal;
+pub(super) use terminal::PreviewTarget;
+pub use terminal::ProjectTerminalSnapshot;
 
 use super::host::RuntimeHandle;
 use super::native_host::NativeManager;
 use super::store::Store;
 use super::{local_host_id, ConversationId, ConversationKind, RuntimeSnapshot};
+use super::{WorkspaceCommand, WorkspaceReply};
 use crate::review_input;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -15,6 +19,64 @@ const PATH_BYTES: usize = 4096;
 const TITLE_BYTES: usize = 256;
 const CONVERSATION_BYTES: usize = 8192;
 pub(super) const MAX_ENTRIES: usize = 64;
+
+pub(super) enum Inspection {
+    WorkingSet(Inputs),
+    Terminal(terminal::Preview),
+}
+
+impl Inspection {
+    pub(super) fn capture(
+        command: &WorkspaceCommand,
+        store: &Store,
+        native: &NativeManager,
+        runtimes: &HashMap<ConversationId, RuntimeHandle>,
+    ) -> Result<Self, String> {
+        match command {
+            WorkspaceCommand::InspectProjectWorkingSet { root } => {
+                Inputs::capture(root, store, native, runtimes).map(Self::WorkingSet)
+            }
+            WorkspaceCommand::InspectProjectTerminal {
+                root,
+                revision,
+                conversation,
+                epoch,
+            } => {
+                let target = PreviewTarget::new(root, revision, conversation, epoch)?;
+                let runtime = runtimes
+                    .get(conversation)
+                    .cloned()
+                    .ok_or("The selected project terminal is unavailable")?;
+                let inputs = Inputs::capture(root, store, native, runtimes)?;
+                Ok(Self::Terminal(terminal::Preview {
+                    target,
+                    runtime,
+                    inputs,
+                }))
+            }
+            _ => Err("Expected a read-only project inspection".into()),
+        }
+    }
+
+    pub(super) fn observe(self) -> Result<WorkspaceReply, String> {
+        match self {
+            Self::WorkingSet(inputs) => {
+                inputs
+                    .observe()
+                    .map(|snapshot| WorkspaceReply::ProjectWorkingSet {
+                        snapshot: Box::new(snapshot),
+                    })
+            }
+            Self::Terminal(preview) => {
+                preview
+                    .observe()
+                    .map(|snapshot| WorkspaceReply::ProjectTerminal {
+                        snapshot: Box::new(snapshot),
+                    })
+            }
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

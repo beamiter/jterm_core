@@ -293,12 +293,22 @@ pub enum WorkspaceCommand {
     InspectProjectWorkingSet {
         root: String,
     },
+    /// Read a single visible frame of an exact reviewed, running provider PTY.
+    InspectProjectTerminal {
+        root: String,
+        revision: String,
+        conversation: ConversationId,
+        epoch: String,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum WorkspaceReply {
     ProjectWorkingSet {
         snapshot: Box<super::ProjectWorkingSet>,
+    },
+    ProjectTerminal {
+        snapshot: Box<super::ProjectTerminalSnapshot>,
     },
     EvaHandoff {
         evidence: Option<super::native::EvaHandoffEvidence>,

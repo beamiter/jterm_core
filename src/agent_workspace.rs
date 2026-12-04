@@ -130,8 +130,8 @@ pub use native_repair::{
 pub use overview::WorkspaceOverview;
 pub use ownership::NativeSessionLease;
 pub use project_working_set::{
-    normalize_project_working_set_root, ProjectWorkingSet, ProjectWorkingSetEntry,
-    ProjectWorkingSetState,
+    normalize_project_working_set_root, ProjectTerminalSnapshot, ProjectWorkingSet,
+    ProjectWorkingSetEntry, ProjectWorkingSetState,
 };
 pub use projection::{
     workspace_attention_counts, WorkspaceAttention, WorkspaceCapabilities, WorkspaceFacts,

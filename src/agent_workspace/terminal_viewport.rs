@@ -254,6 +254,41 @@ fn wire_session(snapshot: &RuntimeSnapshot) -> String {
     snapshot.epoch.replace('-', "")
 }
 
+/// Sample the managed worker's current canonical visible frame without taking
+/// attachment ownership or advancing delivery/acknowledgement state.
+pub(super) fn observe_live_viewport(
+    snapshot: &RuntimeSnapshot,
+    epoch: &str,
+    terminal: &Terminal,
+) -> Result<WireFrame, String> {
+    if !snapshot.is_running_cli()
+        || snapshot.cleanup_verified
+        || snapshot.epoch != epoch
+        || uuid::Uuid::parse_str(epoch)
+            .ok()
+            .is_none_or(|parsed| parsed.to_string() != epoch)
+        || !super::ownership::process_matches(snapshot.pid, &snapshot.process_start)
+    {
+        return Err("Live managed viewport identity is unavailable or stale".into());
+    }
+    if terminal.publication_held() {
+        return Err("Managed viewport publication is held by synchronized output".into());
+    }
+    let frame = terminal.frame()?;
+    let mut observed = engine_projection::from_engine(&frame, &wire_session(snapshot), 1)?;
+    for cell in observed.rows.iter_mut().flatten() {
+        if cell.width != 0 && cell.rendition & wire::RENDITION_CONCEALED != 0 {
+            cell.text = " ".into();
+        }
+    }
+    if terminal.publication_held()
+        || !super::ownership::process_matches(snapshot.pid, &snapshot.process_start)
+    {
+        return Err("Live managed viewport changed while being observed".into());
+    }
+    Ok(observed)
+}
+
 pub(super) struct ViewportDelivery {
     generation: u32,
     accepted: Option<CellFrame>,
@@ -504,6 +539,113 @@ mod tests {
     use super::*;
     use crate::agent_workspace::ConversationId;
     use parking_lot::Mutex;
+
+    fn observation_snapshot() -> RuntimeSnapshot {
+        RuntimeSnapshot {
+            cleanup_verified: false,
+            id: ConversationId("jterm:cli:v1:viewport-observation-test".into()),
+            state: RuntimeState::Running,
+            pid: std::process::id(),
+            process_start: super::super::ownership::process_start(std::process::id()).unwrap(),
+            epoch: uuid::Uuid::new_v4().to_string(),
+            event_sequence: 17,
+            cols: 16,
+            rows: 2,
+            exit_code: None,
+            detail: String::new(),
+        }
+    }
+
+    #[test]
+    fn observation_projects_current_visible_frame_without_advancing_runtime_or_revision() {
+        let snapshot = observation_snapshot();
+        let before_runtime = serde_json::to_value(&snapshot).unwrap();
+        let mut terminal = Terminal::new_host_viewport(2, 16).unwrap();
+        terminal.feed(b"visible").unwrap();
+        let before = terminal.frame().unwrap();
+        let expected =
+            engine_projection::from_engine(&before, &wire_session(&snapshot), 1).unwrap();
+        for _ in 0..2 {
+            let observed = observe_live_viewport(&snapshot, &snapshot.epoch, &terminal).unwrap();
+            assert_eq!(
+                serde_json::to_value(observed).unwrap(),
+                serde_json::to_value(&expected).unwrap()
+            );
+        }
+        assert_eq!(terminal.frame().unwrap().stamp(), before.stamp());
+        assert_eq!(serde_json::to_value(&snapshot).unwrap(), before_runtime);
+    }
+
+    #[test]
+    fn observation_blanks_only_concealed_heads_preserving_wide_geometry_and_rendition() {
+        let snapshot = observation_snapshot();
+        let mut terminal = Terminal::new_host_viewport(2, 16).unwrap();
+        terminal.feed("\x1b[8mSECRET界\x1b[0mV".as_bytes()).unwrap();
+        let frame = terminal.frame().unwrap();
+        let unmasked = engine_projection::from_engine(&frame, &wire_session(&snapshot), 1).unwrap();
+        assert_eq!(unmasked.rows[0][0].text, "S");
+        assert_eq!(unmasked.rows[0][6].text, "界");
+        assert_eq!(unmasked.rows[0][6].width, 2);
+        assert_eq!(unmasked.rows[0][7].width, 0);
+        let observed = observe_live_viewport(&snapshot, &snapshot.epoch, &terminal).unwrap();
+        let mut expected = unmasked.clone();
+        for cell in expected.rows.iter_mut().flatten() {
+            if cell.width != 0 && cell.rendition & wire::RENDITION_CONCEALED != 0 {
+                cell.text = " ".into();
+            }
+        }
+        assert_eq!(observed.rows[0][0].text, " ");
+        assert_eq!(observed.rows[0][6].text, " ");
+        assert_eq!(observed.rows[0][8].text, "V");
+        assert_eq!(
+            serde_json::to_value(observed).unwrap(),
+            serde_json::to_value(expected).unwrap()
+        );
+        assert_eq!(terminal.frame().unwrap().stamp(), frame.stamp());
+    }
+
+    #[test]
+    fn observation_refuses_stale_identity_non_cli_and_publication_held_frames() {
+        let snapshot = observation_snapshot();
+        let mut terminal = Terminal::new_host_viewport(2, 16).unwrap();
+        assert!(observe_live_viewport(&snapshot, "stale", &terminal).is_err());
+        let mut stale = snapshot.clone();
+        stale.process_start.push('0');
+        assert!(observe_live_viewport(&stale, &stale.epoch, &terminal).is_err());
+        stale = snapshot.clone();
+        stale.epoch = stale.epoch.replace('-', "");
+        assert!(observe_live_viewport(&stale, &stale.epoch, &terminal).is_err());
+        stale = snapshot.clone();
+        stale.id = ConversationId("jterm:task:v1:viewport-observation-test".into());
+        assert!(observe_live_viewport(&stale, &stale.epoch, &terminal).is_err());
+        stale = snapshot.clone();
+        stale.cleanup_verified = true;
+        assert!(observe_live_viewport(&stale, &stale.epoch, &terminal).is_err());
+        for state in [
+            RuntimeState::Idle,
+            RuntimeState::Stopping,
+            RuntimeState::Exited,
+            RuntimeState::Failed,
+        ] {
+            stale = snapshot.clone();
+            stale.state = state;
+            assert!(observe_live_viewport(&stale, &stale.epoch, &terminal).is_err());
+        }
+        // Pin the simulated feed clock ahead so scheduler pauses cannot expire
+        // the model's ordinary 250ms synchronized-publication safety deadline.
+        terminal
+            .feed_bounded_at(
+                b"\x1b[?2026hheld",
+                std::time::Instant::now() + Duration::from_secs(60),
+            )
+            .unwrap();
+        assert!(terminal.publication_held());
+        assert!(observe_live_viewport(&snapshot, &snapshot.epoch, &terminal).is_err());
+        assert!(
+            terminal.publication_held(),
+            "observation must not release publication"
+        );
+    }
 
     #[test]
     fn completed_pty_accepts_in_flight_ack_before_offering_final_viewport() {

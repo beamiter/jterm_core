@@ -109,7 +109,7 @@ impl WorkspaceSshHost {
     ) -> Result<WorkspaceReply, String> {
         self.validate()?;
         let expected_reply = read_only_kind(&command).ok_or_else(read_only_error)?;
-        let working_root = working_set_root(&command)?;
+        let project = project_observation(&command)?;
         let mut ssh = Command::new(&self.ssh_executable);
         ssh.args([
             "-T",
@@ -157,7 +157,7 @@ impl WorkspaceSshHost {
             transport.finish()?;
             match response.result {
                 Ok(reply) if expected_reply.matches(&reply) => {
-                    verify_working_set(&reply, &self.expected_host_id, working_root.as_deref())?;
+                    verify_project_observation(&reply, &self.expected_host_id, project.as_ref())?;
                     Ok(reply)
                 }
                 Ok(_) => Err(
@@ -224,6 +224,7 @@ enum ReadOnlyKind {
     Result,
     Queue,
     ProjectWorkingSet,
+    ProjectTerminal,
 }
 impl ReadOnlyKind {
     fn matches(self, reply: &WorkspaceReply) -> bool {
@@ -240,6 +241,10 @@ impl ReadOnlyKind {
                     Self::ProjectWorkingSet,
                     WorkspaceReply::ProjectWorkingSet { .. }
                 )
+                | (
+                    Self::ProjectTerminal,
+                    WorkspaceReply::ProjectTerminal { .. }
+                )
         )
     }
 }
@@ -255,6 +260,7 @@ fn read_only_kind(command: &WorkspaceCommand) -> Option<ReadOnlyKind> {
         WorkspaceCommand::InspectResult { .. } => ReadOnlyKind::Result,
         WorkspaceCommand::QueueSnapshot => ReadOnlyKind::Queue,
         WorkspaceCommand::InspectProjectWorkingSet { .. } => ReadOnlyKind::ProjectWorkingSet,
+        WorkspaceCommand::InspectProjectTerminal { .. } => ReadOnlyKind::ProjectTerminal,
         _ => return None,
     })
 }
@@ -262,27 +268,47 @@ pub(super) fn is_read_only_command(command: &WorkspaceCommand) -> bool {
     read_only_kind(command).is_some()
 }
 
-fn working_set_root(command: &WorkspaceCommand) -> Result<Option<String>, String> {
+enum ProjectObservation {
+    WorkingSet(String),
+    Terminal(super::project_working_set::PreviewTarget),
+}
+
+fn project_observation(command: &WorkspaceCommand) -> Result<Option<ProjectObservation>, String> {
     match command {
         WorkspaceCommand::InspectProjectWorkingSet { root } => {
-            super::normalize_project_working_set_root(root).map(Some)
+            super::normalize_project_working_set_root(root)
+                .map(ProjectObservation::WorkingSet)
+                .map(Some)
         }
+        WorkspaceCommand::InspectProjectTerminal {
+            root,
+            revision,
+            conversation,
+            epoch,
+        } => super::project_working_set::PreviewTarget::new(root, revision, conversation, epoch)
+            .map(ProjectObservation::Terminal)
+            .map(Some),
         _ => Ok(None),
     }
 }
 
-fn verify_working_set(
+fn verify_project_observation(
     reply: &WorkspaceReply,
     host_id: &str,
-    requested_root: Option<&str>,
+    project: Option<&ProjectObservation>,
 ) -> Result<(), String> {
-    if let Some(root) = requested_root {
-        let WorkspaceReply::ProjectWorkingSet { snapshot } = reply else {
-            return Err("Workspace returned an unexpected project working set reply".into());
-        };
-        snapshot.validate_for(host_id, root)?;
+    match (project, reply) {
+        (
+            Some(ProjectObservation::WorkingSet(root)),
+            WorkspaceReply::ProjectWorkingSet { snapshot },
+        ) => snapshot.validate_for(host_id, root),
+        (
+            Some(ProjectObservation::Terminal(target)),
+            WorkspaceReply::ProjectTerminal { snapshot },
+        ) => target.verify(snapshot, host_id),
+        (None, _) => Ok(()),
+        _ => Err("Workspace returned an unexpected project inspection reply".into()),
     }
-    Ok(())
 }
 
 /// One stdin command, one stdout response. Both endpoints enforce the same
@@ -311,14 +337,14 @@ pub(super) fn run_stdio() -> Result<(), String> {
             return Err("Invalid remote workspace request identity".into());
         }
         let expected = read_only_kind(&request.command).ok_or_else(read_only_error)?;
-        let working_root = working_set_root(&request.command)?;
+        let project = project_observation(&request.command)?;
         let paths = super::ownership::Paths::locate()?;
         let stream = super::client::connect(&paths, false, None)?;
         let reply = super::client::command_request(stream, request.command)?;
         if !expected.matches(&reply) {
             return Err("Workspace host returned an unexpected read-only reply".into());
         }
-        verify_working_set(&reply, &host_id, working_root.as_deref())?;
+        verify_project_observation(&reply, &host_id, project.as_ref())?;
         Ok(reply)
     })();
     write_frame(
