@@ -3,7 +3,7 @@ use crate::{
     archived_text::{ArchiveAnnotationBuilder, ArchiveAnnotations, ArchiveStyle},
     block_contract::{classify_completed, CompletedBlockOutcome, CompletionProvenance},
     parser::{Event, StringKind},
-    shell_markers::{self, ShellMarker},
+    shell_markers::{self, CommandMeta, ShellMarker},
 };
 use std::{collections::VecDeque, ops::Range};
 use unicode_width::UnicodeWidthChar;
@@ -94,6 +94,7 @@ pub struct CommandBlock {
     pub execution_id: String,
     pub shell_session: Option<String>,
     pub shell_sequence: Option<u64>,
+    pub shell_started_at_ms: Option<u64>,
     pub command: String,
     pub cwd: Option<String>,
     pub outcome: CompletedBlockOutcome,
@@ -101,6 +102,21 @@ pub struct CommandBlock {
     pub output: Result<String, OutputUnavailable>,
     pub output_annotations: Option<ArchiveAnnotations>,
     pub output_source: Option<CommandOutputSource>,
+}
+
+impl CommandBlock {
+    /// Recover the metadata from this block's original Start marker.
+    pub fn start_metadata(&self) -> CommandMeta {
+        CommandMeta {
+            id: Some(self.execution_id.clone()),
+            session_id: self.shell_session.clone(),
+            seq: self.shell_sequence,
+            started_at_ms: self.shell_started_at_ms,
+            command: Some(self.command.clone()),
+            cwd: self.cwd.clone(),
+            ..CommandMeta::default()
+        }
+    }
 }
 
 #[derive(Default)]
@@ -115,6 +131,7 @@ struct Active {
     execution_id: String,
     shell_session: Option<String>,
     shell_sequence: Option<u64>,
+    shell_started_at_ms: Option<u64>,
     command: String,
     cwd: Option<String>,
     output: Result<String, OutputUnavailable>,
@@ -362,6 +379,7 @@ impl CommandBlocks {
                                 execution_id,
                                 shell_session: meta.session_id,
                                 shell_sequence: meta.seq,
+                                shell_started_at_ms: meta.started_at_ms,
                                 command,
                                 cwd: meta.cwd,
                                 output: Ok(String::new()),
@@ -408,6 +426,7 @@ impl CommandBlocks {
                     execution_id: active.execution_id,
                     shell_session: active.shell_session,
                     shell_sequence: active.shell_sequence,
+                    shell_started_at_ms: active.shell_started_at_ms,
                     outcome: classify_completed(Some(&active.command), exit),
                     command: active.command,
                     cwd: active.cwd,

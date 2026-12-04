@@ -11,6 +11,9 @@
 //! The implicit default directory is restored to `0700` after verifying its
 //! owner, while an existing custom namespace is never repaired in place.
 
+mod review;
+pub use review::{read_project_execution, ExecutionReviewRef};
+
 use crossbeam_channel::{bounded, Receiver, Sender, TryRecvError, TrySendError};
 use once_cell::sync::OnceCell;
 use organism_contracts::EventEnvelope;

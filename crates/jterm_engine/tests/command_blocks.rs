@@ -5,8 +5,8 @@ use jterm_engine::{
 };
 
 const START: &[u8] =
-    b"\x1b]133;A\x07PROMPT\x1b]133;B\x07ECHOED COMMAND\r\n\x1b]133;C;id=one;seq=1;cmdline_url=printf%20sample;cwd_url=%2Ftmp\x07";
-const END: &[u8] = b"\x1b]133;D;7;id=one\x1b\\";
+    b"\x1b]133;A\x07PROMPT\x1b]133;B\x07ECHOED COMMAND\r\n\x1b]133;C;id=one;session_id=local-one;seq=1;started_at_ms=101;cmdline_url=printf%20sample;cwd_url=%2Ftmp\x07";
+const END: &[u8] = b"\x1b]133;D;7;id=one;session_id=other;seq=999;started_at_ms=999\x1b\\";
 
 #[test]
 fn submitting_a_line_revokes_recall_until_the_next_complete_prompt() {
@@ -60,6 +60,11 @@ fn real_feed_markers_survive_every_fragment_boundary_without_capturing_prompt_or
         let block = &blocks[0];
         assert_eq!(block.sequence, 1);
         assert_eq!(block.shell_sequence, Some(1));
+        let metadata = block.start_metadata();
+        assert_eq!(metadata.id.as_deref(), Some("one"));
+        assert_eq!(metadata.session_id.as_deref(), Some("local-one"));
+        assert_eq!(metadata.seq, Some(1));
+        assert_eq!(metadata.started_at_ms, Some(101));
         assert_eq!(block.execution_id, "one");
         assert_eq!(block.command, "printf sample");
         assert_eq!(block.cwd.as_deref(), Some("/tmp"));
