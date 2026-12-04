@@ -54,7 +54,7 @@ impl VendoredScript {
             Ok(None) | Err(_) => false,
         };
         if !current_matches {
-            crate::atomic_file::write_atomic(&path, self.source.as_bytes())?;
+            crate::atomic_file::write_executable_atomic(&path, self.source.as_bytes())?;
         }
 
         let file = self.open_cached(&path)?.ok_or_else(|| {

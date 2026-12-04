@@ -217,6 +217,7 @@ fn os_string_to_cstring(value: &OsStr) -> io::Result<std::ffi::CString> {
 fn create_unique_temp_at(
     parent: &File,
     destination_name: &OsStr,
+    access: libc::c_int,
 ) -> io::Result<(File, std::ffi::CString)> {
     use std::os::fd::{AsRawFd, FromRawFd};
 
@@ -230,7 +231,7 @@ fn create_unique_temp_at(
             libc::openat(
                 parent.as_raw_fd(),
                 temp_name.as_ptr(),
-                libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                access | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
                 0o600,
             )
         };
@@ -348,6 +349,88 @@ pub fn write_atomic(path: &Path, contents: &[u8]) -> io::Result<()> {
     write_atomic_detailed(path, contents).into_result()
 }
 
+/// Publish an executable without holding a writable descriptor in the parent.
+///
+/// On Linux, a concurrent fork can retain a writable descriptor until its
+/// child execs, even with CLOEXEC. An executable published during that window
+/// would fail to launch with ETXTBSY. The short-lived writer opens the pinned
+/// temporary inode from its own process, and exits before publication.
+#[cfg(target_os = "linux")]
+pub(crate) fn write_executable_atomic(path: &Path, contents: &[u8]) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let parent = destination_parent(path)?;
+    create_parent_directories(parent)?;
+    let directory = open_parent_directory(parent)?;
+    let name = path
+        .file_name()
+        .expect("destination_parent validates the file name");
+    write_unix_atomic(directory, name, libc::O_RDONLY, |file| {
+        write_in_child(file, contents)?;
+        file.set_permissions(std::fs::Permissions::from_mode(0o700))
+    })?
+    .into_result()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn write_executable_atomic(path: &Path, contents: &[u8]) -> io::Result<()> {
+    write_atomic(path, contents)
+}
+
+#[cfg(target_os = "linux")]
+fn write_in_child(file: &File, contents: &[u8]) -> io::Result<()> {
+    use std::net::Shutdown;
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::net::UnixStream;
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+
+    // Duplicate the read-only descriptor above stdin, stdout and stderr.
+    // The child will reopen that exact inode for writing after exec.
+    // SAFETY: file owns a live descriptor; F_DUPFD_CLOEXEC returns an owned fd.
+    let descriptor = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 3) };
+    if descriptor < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: fcntl returned a fresh descriptor, with CLOEXEC set.
+    let inherited = unsafe { File::from_raw_fd(descriptor) };
+    let (mut source, input) = UnixStream::pair()?;
+    let mut writer = Command::new("/bin/sh");
+    writer
+        .args(["-c", "exec cat > \"$1\"", "jterm-script-writer"])
+        .arg(format!("/proc/self/fd/{descriptor}"))
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin:/run/current-system/sw/bin")
+        .stdin(Stdio::from(OwnedFd::from(input)))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    // SAFETY: the child only performs the async-signal-safe fcntl call to
+    // retain the descriptor across its own exec. The parent keeps CLOEXEC.
+    unsafe {
+        writer.pre_exec(move || {
+            if libc::fcntl(descriptor, libc::F_SETFD, 0) < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut child = writer.spawn()?;
+    drop(inherited);
+    let written = source.write_all(contents);
+    // A write shutdown delivers EOF even if a concurrent fork inherited
+    // the socket descriptor. Closing a piped stdin alone would not.
+    let closed = source.shutdown(Shutdown::Write);
+    let status = child.wait()?;
+    written?;
+    closed?;
+    if !status.success() {
+        return Err(io::Error::other(format!(
+            "script writer exited with {status}"
+        )));
+    }
+    Ok(())
+}
+
 /// Replace a file while retaining post-publication durability failures.
 /// Pre-publication errors leave the semantic update unapplied. On Unix the
 /// pending receipt keeps the exact directory used by renameat alive. Non-Unix
@@ -371,24 +454,8 @@ fn write_atomic_detailed_impl(path: &Path, contents: &[u8]) -> io::Result<Atomic
         let destination_name = path
             .file_name()
             .expect("destination_parent validates the file name");
-        let (mut file, temp_name) = create_unique_temp_at(&parent_directory, destination_name)?;
-        let mut cleanup = TempFileGuard::new(&parent_directory, temp_name);
-
-        file.write_all(contents)?;
-        file.sync_all()?;
-        drop(file);
-
-        rename_at(&parent_directory, &cleanup.name, destination_name)?;
-        cleanup.commit();
-
-        // Persist the replacement directory entry, not just the new file data.
-        drop(cleanup);
-        let receipt = DurabilityReceipt {
-            directory: parent_directory,
-        };
-        Ok(match receipt.sync() {
-            Ok(()) => AtomicWriteOutcome::Durable,
-            Err(error) => AtomicWriteOutcome::PublishedDurabilityPending { error, receipt },
+        write_unix_atomic(parent_directory, destination_name, libc::O_WRONLY, |file| {
+            file.write_all(contents)
         })
     }
     #[cfg(not(unix))]
@@ -405,6 +472,29 @@ fn write_atomic_detailed_impl(path: &Path, contents: &[u8]) -> io::Result<Atomic
         sync_parent(parent)?;
         Ok(AtomicWriteOutcome::Durable)
     }
+}
+
+#[cfg(unix)]
+fn write_unix_atomic(
+    directory: File,
+    name: &OsStr,
+    access: libc::c_int,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<AtomicWriteOutcome> {
+    let (mut file, temp_name) = create_unique_temp_at(&directory, name, access)?;
+    let mut cleanup = TempFileGuard::new(&directory, temp_name);
+    write(&mut file)?;
+    file.sync_all()?;
+    drop(file);
+
+    rename_at(&directory, &cleanup.name, name)?;
+    cleanup.commit();
+    drop(cleanup);
+    let receipt = DurabilityReceipt { directory };
+    Ok(match receipt.sync() {
+        Ok(()) => AtomicWriteOutcome::Durable,
+        Err(error) => AtomicWriteOutcome::PublishedDurabilityPending { error, receipt },
+    })
 }
 
 #[cfg(test)]
@@ -488,7 +578,8 @@ mod tests {
         let destination = root.0.join("state.json");
         let parent = open_parent_directory(&root.0).unwrap();
         let (file, temp_name) =
-            create_unique_temp_at(&parent, destination.file_name().unwrap()).unwrap();
+            create_unique_temp_at(&parent, destination.file_name().unwrap(), libc::O_WRONLY)
+                .unwrap();
         // SAFETY: `file` owns a live descriptor and F_GETFD only reads its flags.
         let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFD) };
         assert!(flags >= 0);
@@ -549,7 +640,8 @@ mod tests {
         std::fs::set_permissions(&original, std::fs::Permissions::from_mode(0o700)).unwrap();
 
         let destination = OsStr::new("state.json");
-        let (mut file, temp_name) = create_unique_temp_at(&parent, destination).unwrap();
+        let (mut file, temp_name) =
+            create_unique_temp_at(&parent, destination, libc::O_WRONLY).unwrap();
         let mut cleanup = TempFileGuard::new(&parent, temp_name);
         file.write_all(b"trusted").unwrap();
         file.sync_all().unwrap();
