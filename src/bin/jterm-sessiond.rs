@@ -15,6 +15,30 @@ fn main() {
     let flag = args.next();
     if flag
         .as_ref()
+        .is_some_and(|flag| flag == "--jterm-browser-project-native")
+    {
+        let parsed = (|| {
+            let state = std::path::PathBuf::from(args.next()?);
+            (args.next().is_none() && state.is_absolute()).then_some(state)
+        })();
+        let Some(state) = parsed else {
+            eprintln!("Usage: jterm-sessiond --jterm-browser-project-native ABSOLUTE_STATE_DIR");
+            std::process::exit(2);
+        };
+        if jterm_core::agent_workspace::run_browser_project_native(
+            &state,
+            io::stdin().lock(),
+            io::stdout().lock(),
+        )
+        .is_err()
+        {
+            eprintln!("jterm-sessiond: browser project Agent unavailable or request rejected");
+            std::process::exit(1);
+        }
+        return;
+    }
+    if flag
+        .as_ref()
         .is_some_and(|flag| flag == "--jterm-browser-project")
     {
         let parsed = (|| {

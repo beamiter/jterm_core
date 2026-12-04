@@ -79,7 +79,7 @@ mod native_browser;
 #[cfg(target_os = "linux")]
 mod native_catalog_wake;
 mod native_cli;
-pub use native_browser::run_browser_native;
+pub use native_browser::{run_browser_native, run_browser_project_native};
 mod native_handoff;
 mod native_host;
 mod native_repair;
@@ -130,8 +130,8 @@ pub use native_repair::{
 pub use overview::WorkspaceOverview;
 pub use ownership::NativeSessionLease;
 pub use project_working_set::{
-    normalize_project_working_set_root, ProjectTerminalSnapshot, ProjectTerminalTarget,
-    ProjectWorkingSet, ProjectWorkingSetEntry, ProjectWorkingSetState,
+    normalize_project_working_set_root, ProjectNativeTarget, ProjectTerminalSnapshot,
+    ProjectTerminalTarget, ProjectWorkingSet, ProjectWorkingSetEntry, ProjectWorkingSetState,
 };
 pub use projection::{
     workspace_attention_counts, WorkspaceAttention, WorkspaceCapabilities, WorkspaceFacts,

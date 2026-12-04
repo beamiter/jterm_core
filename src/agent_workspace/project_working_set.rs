@@ -1,6 +1,9 @@
 //! A read-only observation of an existing owner's project working set.
 mod cwd;
+mod native;
 mod terminal;
+pub(super) use native::ProjectNativeAdmission;
+pub use native::ProjectNativeTarget;
 pub(super) use terminal::{ProjectAttachmentAdmission, ProjectTerminalTarget as PreviewTarget};
 pub use terminal::{ProjectTerminalSnapshot, ProjectTerminalTarget};
 

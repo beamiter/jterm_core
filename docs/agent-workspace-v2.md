@@ -250,6 +250,16 @@ bounded JSON `ProjectTerminalTarget` line on stdin, then uses the existing
 explicit existing state directory. The gateway is responsible for authorizing
 the project root and the paired browser before invoking these local helpers.
 
+`--jterm-browser-project-native ABSOLUTE_STATE_DIR` accepts one bounded
+`ProjectNativeTarget` JSON line with `root`, `revision`, `conversation` and
+`epoch`. It then uses the existing `jterm-workspace-native/v1` task projection
+and Poll, Decline, FollowUp and Detach operations. The owning host verifies
+the reviewed project fingerprint and selected live task before granting its
+existing native control lease. It checks the registered repository, worktree,
+branch, base commit and runtime incarnation again when the prepared attachment
+returns to the owner. Declines and follow-ups retain their current task sequence
+checks and follow-up sharing consent.
+
 Detach the first window with **Ctrl+]** and connect to the machine that owns
 the Workspace host using your existing SSH account. From any terminal,
 including an Aether SSH shell, list the running provider terminals and select

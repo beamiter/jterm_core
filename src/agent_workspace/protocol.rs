@@ -87,6 +87,10 @@ pub enum WorkspaceCommand {
         view: String,
     },
     ListRunningNative,
+    AttachProjectNative {
+        target: super::ProjectNativeTarget,
+        view: String,
+    },
     AttachRunningNative {
         id: ConversationId,
         epoch: uuid::Uuid,

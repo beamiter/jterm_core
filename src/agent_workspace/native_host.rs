@@ -79,6 +79,43 @@ pub(super) struct NativeManager {
     next_poll: usize,
 }
 impl NativeManager {
+    pub(super) fn project_attachment_snapshot(
+        &self,
+        id: &super::ConversationId,
+    ) -> Result<NativeSnapshot, String> {
+        self.jobs
+            .get(id)
+            .filter(|job| job.active_epoch().is_some())
+            .map(Job::project)
+            .ok_or_else(|| "The selected project Agent is unavailable".into())
+    }
+
+    pub(super) fn attach_project(
+        &mut self,
+        admission: super::project_working_set::ProjectNativeAdmission,
+        view: String,
+        owner: Owner,
+        store: &Store,
+    ) -> Result<WorkspaceReply, String> {
+        let target = &admission.target;
+        if !process_matches(owner.0, &owner.1) {
+            return Err("The project Agent view closed before attachment".into());
+        }
+        if store
+            .row(target.conversation())?
+            .is_none_or(|row| row.archived)
+        {
+            return Err("The selected project Agent was removed from the active project".into());
+        }
+        let current = self.project_attachment_snapshot(target.conversation())?;
+        let registered = store
+            .native_snapshot(target.conversation())?
+            .ok_or("The selected project Agent registration disappeared")?;
+        admission.validate_current(&current, &registered)?;
+        let epoch =
+            uuid::Uuid::parse_str(target.epoch()).map_err(|_| "Invalid native project epoch")?;
+        self.attach_running(target.conversation().clone(), epoch, view, owner)
+    }
     pub(super) fn project_working_epoch(&self, id: &super::ConversationId) -> Option<uuid::Uuid> {
         self.jobs.get(id).and_then(Job::active_epoch)
     }

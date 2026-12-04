@@ -55,6 +55,12 @@ enum AttachTarget {
     Owned(super::native::OwnedTerminalDescriptor, u16, u16),
 }
 enum HostRequest {
+    ProjectNativePrepared(
+        Box<super::project_working_set::ProjectNativeAdmission>,
+        String,
+        (u32, String),
+        Sender<Result<WorkspaceReply, String>>,
+    ),
     MissionInspected(
         super::WorkspaceMission,
         super::WorkspaceMissionReport,
@@ -273,11 +279,81 @@ pub(super) fn run(paths: Paths) -> Result<(), String> {
             }
         }
         match rx.try_recv() {
+            Ok(HostRequest::ProjectNativePrepared(admission, view, owner, reply)) => {
+                let result = native.attach_project(*admission, view, owner, &store);
+                let _ = reply.try_send(result);
+            }
             Ok(HostRequest::MissionInspected(mission, report, reply)) => {
                 let result = store.record_mission_report(mission, report);
                 let _ = reply.try_send(result);
             }
             Ok(HostRequest::Command(command, owner, reply)) => {
+                if let WorkspaceCommand::AttachProjectNative { target, view } = &command {
+                    let captured = (|| {
+                        target.validate()?;
+                        if result_workers.load(Ordering::Relaxed) >= 4 {
+                            return Err(
+                                "Project inspection is busy. Retry after another review finishes."
+                                    .into(),
+                            );
+                        }
+                        let original = native.project_attachment_snapshot(target.conversation())?;
+                        let inputs = super::project_working_set::Inputs::capture(
+                            target.root(),
+                            &store,
+                            &native,
+                            &runtimes,
+                        )?;
+                        Ok::<_, String>((original, inputs))
+                    })();
+                    match captured {
+                        Err(error) => {
+                            let _ = reply.try_send(Err(error));
+                        }
+                        Ok((original, inputs)) => {
+                            result_workers.fetch_add(1, Ordering::Relaxed);
+                            let count = result_workers.clone();
+                            let completion = tx.clone();
+                            let worker_reply = reply.clone();
+                            let target = target.clone();
+                            let view = view.clone();
+                            if let Err(error) = std::thread::Builder::new()
+                                .name("jterm-project-native-attach".into())
+                                .spawn(move || {
+                                    let result =
+                                        super::project_working_set::ProjectNativeAdmission::prepare(
+                                            target, original, inputs,
+                                        );
+                                    count.fetch_sub(1, Ordering::Relaxed);
+                                    match result {
+                                        Ok(admission) => {
+                                            if completion
+                                                .try_send(HostRequest::ProjectNativePrepared(
+                                                    Box::new(admission),
+                                                    view,
+                                                    owner,
+                                                    worker_reply.clone(),
+                                                ))
+                                                .is_err()
+                                            {
+                                                let _ = worker_reply.try_send(Err(
+                                                    "Workspace attachment queue is busy".into(),
+                                                ));
+                                            }
+                                        }
+                                        Err(error) => {
+                                            let _ = worker_reply.try_send(Err(error));
+                                        }
+                                    }
+                                })
+                            {
+                                result_workers.fetch_sub(1, Ordering::Relaxed);
+                                let _ = reply.try_send(Err(error.to_string()));
+                            }
+                        }
+                    }
+                    continue;
+                }
                 if let WorkspaceCommand::InspectMission { id } = &command {
                     let inputs = (|| {
                         let mission = store.read_mission(id)?;

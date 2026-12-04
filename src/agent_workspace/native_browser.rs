@@ -2,7 +2,8 @@
 use super::client::{command_request_with_timeouts, connect};
 use super::ownership::Paths;
 use super::{
-    NativeControlLease, NativeFollowUpText, NativeSnapshot, WorkspaceCommand, WorkspaceReply,
+    NativeControlLease, NativeFollowUpText, NativeSnapshot, ProjectNativeTarget, WorkspaceCommand,
+    WorkspaceReply,
 };
 use crate::agent_task::ApprovalId;
 use serde::{Deserialize, Serialize};
@@ -151,6 +152,7 @@ impl Attachment {
         };
         if snapshot.id != self.control.id
             || snapshot.incarnation != self.control.incarnation
+            || Uuid::parse_str(&self.control.generation).is_err()
             || snapshot.runtime_epoch != Some(self.epoch)
             || !snapshot.is_running_native()
             || control
@@ -208,6 +210,51 @@ pub fn run_browser_native(
     relay(state, epoch, &mut input, &mut output)
         .map_err(|_| "Browser native task unavailable or request unconfirmed".into())
 }
+
+/// Continue one native task selected from a current reviewed project observation.
+pub fn run_browser_project_native(
+    state: &Path,
+    mut input: impl BufRead,
+    mut output: impl Write,
+) -> Result<(), String> {
+    let result = (|| {
+        let mut line = Vec::new();
+        let length = (&mut input)
+            .take((32 * 1024 + 1) as u64)
+            .read_until(b'\n', &mut line)
+            .map_err(|_| ())?;
+        if length == 0 || line.len() > 32 * 1024 || !line.ends_with(b"\n") {
+            return Err(());
+        }
+        let target: ProjectNativeTarget = serde_json::from_slice(&line).map_err(|_| ())?;
+        target.validate().map_err(|_| ())?;
+        let epoch = Uuid::parse_str(target.epoch()).map_err(|_| ())?;
+        let paths = Paths::existing(state.to_path_buf()).map_err(|_| ())?;
+        let reply = request(
+            &paths,
+            WorkspaceCommand::AttachProjectNative {
+                target: target.clone(),
+                view: Uuid::new_v4().to_string(),
+            },
+        )?;
+        let WorkspaceReply::Native {
+            snapshot,
+            control: Some(control),
+        } = reply
+        else {
+            return Err(());
+        };
+        let attachment = Attachment {
+            paths,
+            control,
+            epoch,
+            detached: false,
+        };
+        target.validate_snapshot(&snapshot).map_err(|_| ())?;
+        relay_attachment(attachment, snapshot, &mut input, &mut output)
+    })();
+    result.map_err(|_| "Browser project Agent unavailable or request unconfirmed".into())
+}
 fn relay(
     state: &Path,
     epoch: Uuid,
@@ -242,7 +289,7 @@ fn relay(
     else {
         return Err(());
     };
-    let mut attachment = Attachment {
+    let attachment = Attachment {
         paths,
         control,
         epoch,
@@ -254,6 +301,16 @@ fn relay(
     {
         return Err(());
     }
+    relay_attachment(attachment, snapshot, input, output)
+}
+
+fn relay_attachment(
+    mut attachment: Attachment,
+    snapshot: Box<NativeSnapshot>,
+    input: &mut impl BufRead,
+    output: &mut impl Write,
+) -> Result<(), ()> {
+    let epoch = attachment.epoch;
     let snapshot = attachment.validate(WorkspaceReply::Native {
         snapshot,
         control: None,
@@ -358,5 +415,26 @@ mod tests {
                 .0
                 .contains("synthetic-private-browser-value")
         );
+    }
+
+    #[test]
+    fn project_native_first_line_is_bounded_and_never_creates_a_missing_host() {
+        let state =
+            std::env::temp_dir().join(format!("jterm-native-project-test-{}", Uuid::new_v4()));
+        let target = serde_json::json!({"root":"/tmp/project","revision":"a".repeat(64),"conversation":"jterm:task:v1:test","epoch":Uuid::new_v4().to_string()});
+        for value in [
+            target.clone(),
+            serde_json::json!({"root":"/tmp/project","operation":"start"}),
+            serde_json::json!({"padding":"x".repeat(32*1024)}),
+        ] {
+            let mut bytes = serde_json::to_vec(&value).unwrap();
+            bytes.push(b'\n');
+            let mut output = Vec::new();
+            assert!(run_browser_project_native(&state, bytes.as_slice(), &mut output).is_err());
+            assert!(!state.exists());
+            assert!(output.is_empty());
+        }
+        let bytes = serde_json::to_vec(&target).unwrap();
+        assert!(run_browser_project_native(&state, bytes.as_slice(), Vec::new()).is_err());
     }
 }

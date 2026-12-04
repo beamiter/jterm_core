@@ -520,6 +520,7 @@ impl Store {
             | WorkspaceCommand::AttachNative { .. }
             | WorkspaceCommand::ListRunningNative
             | WorkspaceCommand::AttachRunningNative { .. }
+            | WorkspaceCommand::AttachProjectNative { .. }
             | WorkspaceCommand::ReadRunningNative { .. }
             | WorkspaceCommand::PromptRunningNative { .. }
             | WorkspaceCommand::DeclineRunningNative { .. }
