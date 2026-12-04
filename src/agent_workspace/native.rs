@@ -411,6 +411,33 @@ pub struct EvaHandoffEvidence {
     pub shell_validation: Option<super::WorkspaceShellValidationReceipt>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub validation_finding: Option<super::WorkspaceValidationFinding>,
+    /// SHA-256 of the exact persisted TaskBrief.goal, only on explicit opt-in.
+    /// This identifies saved input; it is not evidence that a provider obeyed it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_saved_goal_digest"
+    )]
+    pub saved_goal_digest: Option<String>,
+}
+
+fn deserialize_saved_goal_digest<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    let value = Option::<String>::deserialize(deserializer)?;
+    if value.as_deref().is_some_and(|digest| {
+        !digest.strip_prefix("sha256:").is_some_and(|hash| {
+            hash.len() == 64
+                && hash
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        })
+    }) {
+        return Err(serde::de::Error::custom(
+            "Invalid saved Workspace goal digest",
+        ));
+    }
+    Ok(value)
 }
 
 /// Durable/presentation evidence is separate from the executable evidence held

@@ -240,19 +240,12 @@ impl NativeManager {
                         None,
                     ))
                 }),
-            WorkspaceCommand::InspectEvaHandoffWithValidationFindings { binding } => binding
-                .validate()
-                .map_err(|error| error.to_string())
-                .and_then(|()| {
-                    let snapshot = store.native_snapshot_by_eva_operation(&binding.operation_id)?;
-                    let finding = snapshot
-                        .as_ref()
-                        .filter(|snapshot| snapshot.task.eva_handoff.as_ref() == Some(&binding))
-                        .and_then(|snapshot| {
-                            store.native_validation_analysis(&snapshot.id).ok()?.finding
-                        });
-                    Ok(eva_handoff_evidence(snapshot, &binding, true, finding))
-                }),
+            WorkspaceCommand::InspectEvaHandoffWithValidationFindings { binding } => {
+                inspect_eva_handoff_with_findings(store, &binding, false)
+            }
+            WorkspaceCommand::InspectEvaHandoffWithPreparedGoal { binding } => {
+                inspect_eva_handoff_with_findings(store, &binding, true)
+            }
             WorkspaceCommand::InspectEvaRepairApplications { pairs } => {
                 store.inspect_eva_repair_applications(&pairs)
             }
@@ -1539,6 +1532,24 @@ impl NativeManager {
         let _ = refresh(job, report, store);
     }
 }
+fn inspect_eva_handoff_with_findings(
+    store: &Store,
+    binding: &crate::agent_task::EvaTaskBinding,
+    prepared_goal: bool,
+) -> Result<WorkspaceReply, String> {
+    binding.validate().map_err(|error| error.to_string())?;
+    let snapshot = store.native_snapshot_by_eva_operation(&binding.operation_id)?;
+    let finding = snapshot
+        .as_ref()
+        .filter(|snapshot| snapshot.task.eva_handoff.as_ref() == Some(binding))
+        .and_then(|snapshot| store.native_validation_analysis(&snapshot.id).ok()?.finding);
+    Ok(if prepared_goal {
+        eva_handoff_with_prepared_goal(snapshot, binding, finding)
+    } else {
+        eva_handoff_evidence(snapshot, binding, true, finding)
+    })
+}
+
 fn eva_handoff_evidence(
     snapshot: Option<NativeSnapshot>,
     binding: &crate::agent_task::EvaTaskBinding,
@@ -1588,9 +1599,34 @@ fn eva_handoff_evidence(
                 ),
                 shell_validation,
                 validation_finding,
+                saved_goal_digest: None,
             }
         });
     WorkspaceReply::EvaHandoff { evidence }
+}
+
+/// Derive the digest from the very same owned persisted snapshot as the status
+/// tuple. Do not consult live prompts, a caller-supplied goal, or display text.
+fn eva_handoff_with_prepared_goal(
+    snapshot: Option<NativeSnapshot>,
+    binding: &crate::agent_task::EvaTaskBinding,
+    finding: Option<super::WorkspaceValidationFinding>,
+) -> WorkspaceReply {
+    use sha2::{Digest, Sha256};
+    let digest = snapshot
+        .as_ref()
+        .filter(|snapshot| snapshot.task.eva_handoff.as_ref() == Some(binding))
+        .and_then(|snapshot| snapshot.task.brief.as_ref())
+        .filter(|brief| brief.validate().is_ok())
+        .map(|brief| format!("sha256:{:x}", Sha256::digest(brief.goal.as_bytes())));
+    let mut reply = eva_handoff_evidence(snapshot, binding, true, finding);
+    if let WorkspaceReply::EvaHandoff {
+        evidence: Some(evidence),
+    } = &mut reply
+    {
+        evidence.saved_goal_digest = digest;
+    }
+    reply
 }
 
 fn initial_snapshot(
@@ -2483,6 +2519,241 @@ mod historical_projection_tests {
                 .is_err());
             assert!(manager.jobs[&id].handoff.is_none());
         }
+        drop(manager);
+        drop(store);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod prepared_goal_evidence_tests {
+    use super::*;
+    use crate::agent_task::{EvaTaskBinding, NewTask, TaskBrief};
+    use sha2::{Digest, Sha256};
+    fn binding() -> EvaTaskBinding {
+        EvaTaskBinding {
+            operation_id: format!("op-{}", "a".repeat(32)),
+            origin_host_id: "fixture-host".into(),
+            project_id: Some("mission:fixture".into()),
+            origin_revision: 7,
+        }
+    }
+    fn snapshot(goal: &str) -> NativeSnapshot {
+        let mut tasks = TaskManager::new();
+        let id = tasks
+            .create(NewTask {
+                title: "private title must not escape".into(),
+                provider: AgentProvider::Codex,
+                repo_root: "/fixture/repo".into(),
+                worktree_path: "/fixture/worktree".into(),
+                branch: "fixture/goal".into(),
+                base_commit: "a".repeat(40),
+                source_context: None,
+            })
+            .unwrap();
+        let mut task = tasks.get(id).unwrap().clone();
+        task.brief = Some(TaskBrief::new(goal, None).unwrap());
+        task.eva_handoff = Some(binding());
+        initial_snapshot(
+            super::super::model::task_id("fixture/goal", &id.to_string()).unwrap(),
+            "fixture/goal".into(),
+            &task,
+            "/fixture/profile".into(),
+            NativePromptPolicy {
+                share_command_context: false,
+                redact_secrets: true,
+            },
+            None,
+            true,
+        )
+    }
+    fn evidence(reply: WorkspaceReply) -> Option<EvaHandoffEvidence> {
+        let WorkspaceReply::EvaHandoff { evidence } = reply else {
+            panic!("wrong evidence reply");
+        };
+        evidence
+    }
+    #[test]
+    fn prepared_goal_digest_binds_exact_saved_goal_and_complete_origin_without_text() {
+        let original = snapshot("Plan role: testing\nPlan task: Verify 界");
+        let first = evidence(eva_handoff_with_prepared_goal(
+            Some(original.clone()),
+            &binding(),
+            None,
+        ))
+        .unwrap();
+        assert_eq!(
+            first.saved_goal_digest.as_deref(),
+            Some(
+                format!(
+                    "sha256:{:x}",
+                    Sha256::digest(original.task.brief.as_ref().unwrap().goal.as_bytes())
+                )
+                .as_str()
+            )
+        );
+        let encoded = serde_json::to_string(&first).unwrap();
+        assert!(!encoded.contains("Verify 界"));
+        assert!(!encoded.contains("private title"));
+        assert!(first.shell_validation.is_none() && first.validation_finding.is_none());
+        let mut changed = original.clone();
+        changed.task.brief = Some(TaskBrief::new("A different benign saved goal", None).unwrap());
+        let second = evidence(eva_handoff_with_prepared_goal(
+            Some(changed),
+            &binding(),
+            None,
+        ))
+        .unwrap();
+        assert_ne!(first.saved_goal_digest, second.saved_goal_digest);
+        assert_eq!(
+            (first.task_id, first.incarnation, first.sequence),
+            (second.task_id, second.incarnation, second.sequence)
+        );
+        let mut absent = original.clone();
+        absent.task.brief = None;
+        assert!(evidence(eva_handoff_with_prepared_goal(
+            Some(absent),
+            &binding(),
+            None
+        ))
+        .unwrap()
+        .saved_goal_digest
+        .is_none());
+        for variant in 0..4 {
+            let mut wrong = binding();
+            match variant {
+                0 => wrong.operation_id = format!("op-{}", "b".repeat(32)),
+                1 => wrong.origin_host_id = "other-host".into(),
+                2 => wrong.project_id = Some("mission:other".into()),
+                _ => wrong.origin_revision += 1,
+            }
+            assert!(evidence(eva_handoff_with_prepared_goal(
+                Some(original.clone()),
+                &wrong,
+                None
+            ))
+            .is_none());
+        }
+    }
+    #[test]
+    fn prepared_goal_legacy_projection_keeps_exact_original_wire_bytes() {
+        let snapshot = snapshot("This goal is not returned by legacy queries");
+        let wire = [
+            "{\"EvaHandoff\":{\"evidence\":{\"workspace_id\":".to_owned(),
+            serde_json::to_string(&snapshot.id).unwrap(),
+            ",\"task_id\":".into(),
+            serde_json::to_string(&snapshot.task.id).unwrap(),
+            ",\"incarnation\":".into(),
+            serde_json::to_string(&snapshot.incarnation).unwrap(),
+            ",\"sequence\":1,\"status\":".into(),
+            serde_json::to_string(&snapshot.task.status).unwrap(),
+            ",\"validation\":".into(),
+            serde_json::to_string(&snapshot.task.validation.status).unwrap(),
+            "}}}".into(),
+        ]
+        .concat();
+        for include_shell in [false, true] {
+            let legacy =
+                eva_handoff_evidence(Some(snapshot.clone()), &binding(), include_shell, None);
+            assert_eq!(serde_json::to_vec(&legacy).unwrap(), wire.as_bytes());
+        }
+    }
+    #[test]
+    fn prepared_goal_reply_digest_type_is_strict_and_old_payloads_still_decode() {
+        let projected = evidence(eva_handoff_with_prepared_goal(
+            Some(snapshot("Goal")),
+            &binding(),
+            None,
+        ))
+        .unwrap();
+        let value = serde_json::to_value(&projected).unwrap();
+        for digest in [
+            "sha256:bad".to_owned(),
+            "a".repeat(64),
+            format!("sha256:{}", "A".repeat(64)),
+            format!("sha256:{}", "a".repeat(65)),
+        ] {
+            let mut bad = value.clone();
+            bad["saved_goal_digest"] = digest.into();
+            assert!(serde_json::from_value::<EvaHandoffEvidence>(bad).is_err());
+        }
+        let mut old = value;
+        old.as_object_mut().unwrap().remove("saved_goal_digest");
+        assert!(serde_json::from_value::<EvaHandoffEvidence>(old)
+            .unwrap()
+            .saved_goal_digest
+            .is_none());
+        let encoded = serde_json::to_value(WorkspaceCommand::InspectEvaHandoffWithPreparedGoal {
+            binding: binding(),
+        })
+        .unwrap();
+        assert_eq!(encoded.as_object().unwrap().len(), 1);
+        let decoded: WorkspaceCommand = serde_json::from_value(encoded).unwrap();
+        assert!(matches!(
+            decoded,
+            WorkspaceCommand::InspectEvaHandoffWithPreparedGoal { .. }
+        ));
+    }
+    #[test]
+    fn prepared_goal_command_reads_the_reopened_authoritative_store_without_control() {
+        use std::os::unix::fs::DirBuilderExt;
+        let root =
+            std::env::temp_dir().join(format!("prepared-goal-store-{}", uuid::Uuid::new_v4()));
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&root)
+            .unwrap();
+        let paths = Paths::at(root.join("state")).unwrap();
+        let saved = snapshot("The locally persisted alternate goal");
+        {
+            let store = Store::open(&paths).unwrap();
+            store.save_native(&saved).unwrap();
+        }
+        let mut store = Store::open(&paths).unwrap();
+        let mut manager = NativeManager::new(paths);
+        let result = manager.handle(
+            WorkspaceCommand::InspectEvaHandoffWithPreparedGoal { binding: binding() },
+            (0, "read-only-fixture".into()),
+            &mut store,
+            |_| {},
+        );
+        let Disposition::Handled(result) = result else {
+            panic!("new command was not routed");
+        };
+        let proof = evidence((*result).unwrap()).unwrap();
+        assert_eq!(
+            proof.saved_goal_digest,
+            Some(format!(
+                "sha256:{:x}",
+                Sha256::digest(saved.task.brief.as_ref().unwrap().goal.as_bytes())
+            ))
+        );
+        let legacy = manager.handle(
+            WorkspaceCommand::InspectEvaHandoffWithValidationFindings { binding: binding() },
+            (0, "read-only-fixture".into()),
+            &mut store,
+            |_| {},
+        );
+        let Disposition::Handled(legacy) = legacy else {
+            panic!("legacy command was not routed");
+        };
+        assert!(evidence((*legacy).unwrap())
+            .unwrap()
+            .saved_goal_digest
+            .is_none());
+        let mut invalid = binding();
+        invalid.operation_id = "invalid".into();
+        let result = manager.handle(
+            WorkspaceCommand::InspectEvaHandoffWithPreparedGoal { binding: invalid },
+            (0, "read-only-fixture".into()),
+            &mut store,
+            |_| {},
+        );
+        let Disposition::Handled(result) = result else {
+            panic!("invalid command was not routed");
+        };
+        assert!(result.is_err());
+        assert!(!manager.has_work());
         drop(manager);
         drop(store);
         std::fs::remove_dir_all(root).unwrap();

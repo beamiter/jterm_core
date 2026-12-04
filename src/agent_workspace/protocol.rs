@@ -85,6 +85,11 @@ pub enum WorkspaceCommand {
     InspectEvaHandoffWithValidationFindings {
         binding: crate::agent_task::EvaTaskBinding,
     },
+    /// Opt in to the exact locally saved goal's digest, never its text. Old
+    /// status-only queries retain their original wire shape and permissions.
+    InspectEvaHandoffWithPreparedGoal {
+        binding: crate::agent_task::EvaTaskBinding,
+    },
     InspectEvaRepairApplications {
         pairs: Vec<super::EvaRepairApplicationPair>,
     },
