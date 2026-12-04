@@ -521,6 +521,7 @@ impl Store {
             | WorkspaceCommand::InspectEvaHandoffByOperation { .. }
             | WorkspaceCommand::InspectEvaHandoffWithShellValidation { .. }
             | WorkspaceCommand::InspectEvaHandoffWithValidationFindings { .. }
+            | WorkspaceCommand::InspectEvaRepairApplications { .. }
             | WorkspaceCommand::AttachNative { .. }
             | WorkspaceCommand::ListRunningNative
             | WorkspaceCommand::AttachRunningNative { .. }

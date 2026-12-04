@@ -136,6 +136,7 @@ pub use native::{
 pub use native_catalog_wake::{watch_native_catalog_hint, NativeCatalogWatch};
 pub(crate) use native_repair::failed_target as failed_repair_target;
 pub use native_repair::{
+    EvaRepairApplication, EvaRepairApplicationConfirmation, EvaRepairApplicationPair,
     NativeRepairEvidence, NativeRepairReceipt, NativeRepairResolutionOutcome,
     NativeRepairResolutionReview, NativeRepairReview,
 };

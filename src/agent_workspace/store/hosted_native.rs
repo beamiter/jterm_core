@@ -280,6 +280,66 @@ impl Store {
             .transpose()
     }
 
+    /// A metadata-only lookup; it never acquires control or inspects/writes Git.
+    pub(in crate::agent_workspace) fn inspect_eva_repair_applications(
+        &self,
+        pairs: &[crate::agent_workspace::EvaRepairApplicationPair],
+    ) -> Result<WorkspaceReply, String> {
+        if pairs.len() > 128 || pairs.iter().any(|pair| !pair.valid()) {
+            return Err("Invalid Eva repair application batch".into());
+        }
+        let mut applications = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for pair in pairs {
+            let Some(target) =
+                self.native_snapshot_by_eva_operation(&pair.target_binding.operation_id)?
+            else {
+                continue;
+            };
+            let Some(source) =
+                self.native_snapshot_by_eva_operation(&pair.source_binding.operation_id)?
+            else {
+                continue;
+            };
+            if target.id == source.id
+                || target.task.id != pair.target_task_id
+                || source.task.id != pair.source_task_id
+                || target.task.eva_handoff.as_ref() != Some(&pair.target_binding)
+                || source.task.eva_handoff.as_ref() != Some(&pair.source_binding)
+            {
+                continue;
+            }
+            let encoded: Option<String> = self.db.query_row(
+                "SELECT receipt FROM native_repair_operations
+                 WHERE conversation_id=?1 AND applied=1 AND json_valid(receipt)
+                 AND json_extract(receipt,'$.evidence.source')=?2
+                 AND (json_extract(receipt,'$.evidence.target_validation_attempt')>?3
+                      OR (json_extract(receipt,'$.evidence.target_validation_attempt')=?3
+                          AND json_extract(receipt,'$.evidence.target_validation_run_id')=?4))
+                 ORDER BY json_extract(receipt,'$.evidence.target_sequence') DESC, rowid DESC LIMIT 1",
+                params![target.id.0, source.id.0, to_i64(pair.failed_validation_attempt)?, pair.failed_validation_run_id],
+                |row| row.get(0),
+            ).optional().map_err(err)?;
+            let Some(encoded) = encoded.filter(|value| value.len() <= 16 * 1024) else {
+                continue;
+            };
+            let Ok(receipt) = serde_json::from_str::<NativeRepairReceipt>(&encoded) else {
+                continue;
+            };
+            if let Some(application) = crate::agent_workspace::native_repair::application(
+                pair, &target.id, &source.id, receipt,
+            ) {
+                if seen.insert((
+                    application.repair_operation_id.clone(),
+                    application.target_task_id.to_string(),
+                )) {
+                    applications.push(application);
+                }
+            }
+        }
+        Ok(WorkspaceReply::EvaRepairApplications { applications })
+    }
+
     pub(in crate::agent_workspace) fn has_pending_native_repair(
         &self,
         id: &ConversationId,
@@ -521,6 +581,218 @@ mod working_set_tests {
             .map(|task| task.id.0.as_str())
             .collect::<Vec<_>>();
         assert_eq!(ids, ["z-live", "y-busy", "x-interrupted"]);
+        drop(store);
+        std::fs::remove_dir_all(path).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod repair_application_tests {
+    use super::*;
+    use crate::agent_task::{AgentProvider, EvaTaskBinding, NewTask, TaskId, TaskManager};
+    use crate::agent_workspace::{EvaRepairApplicationPair, NativeRepairEvidence};
+    use sha2::{Digest, Sha256};
+
+    fn binding(letter: char) -> EvaTaskBinding {
+        EvaTaskBinding {
+            operation_id: format!("op-{}", letter.to_string().repeat(32)),
+            origin_host_id: "host".into(),
+            project_id: Some("project".into()),
+            origin_revision: 1,
+        }
+    }
+    fn task(store: &Store, id: &str, binding: EvaTaskBinding) -> TaskId {
+        let mut tasks = TaskManager::new();
+        let task_id = tasks
+            .create(NewTask {
+                title: "private title".into(),
+                provider: AgentProvider::Codex,
+                repo_root: "/private/repo".into(),
+                worktree_path: "/private/worktree".into(),
+                branch: "fixture".into(),
+                base_commit: "a".repeat(40),
+                source_context: None,
+            })
+            .unwrap();
+        let mut task = tasks.get(task_id).unwrap().clone();
+        task.eva_handoff = Some(binding);
+        let snapshot = serde_json::json!({"id":id,"namespace":"fixture","incarnation":uuid::Uuid::new_v4().to_string(),
+            "sequence":100,"task":task,"view":null,"preparing":false,"live":false,"ownership_locked":false,
+            "interrupted":false,"can_prompt":false,"can_resume":false,"can_continue_in_terminal":false,
+            "exit":null,"events":[],"native_home":null,"provider_home":"/private/home","source_profile":"/private/profile",
+            "handoff_pending":false,"terminal":null,"operations":[]});
+        store
+            .db
+            .execute(
+                "INSERT INTO conversations(id,row_json) VALUES(?1,'{}')",
+                [id],
+            )
+            .unwrap();
+        store.db.execute("INSERT INTO native_jobs(id,task_id,incarnation,sequence,snapshot) VALUES(?1,?2,'fixture',100,?3)",
+            params![id, task_id.to_string(), snapshot.to_string()]).unwrap();
+        task_id
+    }
+    fn fixture() -> (Store, std::path::PathBuf, EvaRepairApplicationPair) {
+        let path =
+            std::env::temp_dir().join(format!("repair-application-{}", uuid::Uuid::new_v4()));
+        let paths = Paths::at(path.clone()).unwrap();
+        let store = Store::open(&paths).unwrap();
+        let target_binding = binding('a');
+        let source_binding = binding('b');
+        let pair = EvaRepairApplicationPair {
+            target_task_id: task(&store, "target", target_binding.clone()),
+            source_task_id: task(&store, "source", source_binding.clone()),
+            target_binding,
+            source_binding,
+            failed_validation_run_id: format!("validation-{}", uuid::Uuid::new_v4()),
+            failed_validation_attempt: 2,
+        };
+        (store, path, pair)
+    }
+    fn receipt(pair: &EvaRepairApplicationPair, sequence: u64) -> NativeRepairReceipt {
+        let evidence = NativeRepairEvidence {
+            target: ConversationId("target".into()),
+            source: ConversationId("source".into()),
+            target_sequence: sequence,
+            source_sequence: 10,
+            target_incarnation: uuid::Uuid::new_v4().to_string(),
+            source_incarnation: uuid::Uuid::new_v4().to_string(),
+            target_head: "a".repeat(40),
+            repair_head: "b".repeat(40),
+            target_fingerprint: format!("sha256:{}", "a".repeat(64)),
+            source_fingerprint: format!("sha256:{}", "b".repeat(64)),
+            target_validation_run_id: pair.failed_validation_run_id.clone(),
+            source_validation_run_id: format!("validation-{}", uuid::Uuid::new_v4()),
+            target_validation_attempt: 2,
+            source_validation_attempt: 1,
+        };
+        NativeRepairReceipt {
+            operation: uuid::Uuid::new_v4().to_string(),
+            digest: format!(
+                "{:x}",
+                Sha256::digest(serde_json::to_vec(&evidence).unwrap())
+            ),
+            evidence,
+            applied: true,
+            resolved_unapplied: false,
+            resolution_digest: None,
+        }
+    }
+    fn save(store: &Store, receipt: &NativeRepairReceipt, applied: i32) {
+        store.db.execute("INSERT INTO native_repair_operations(conversation_id,operation,applied,receipt) VALUES('target',?1,?2,?3)",
+            params![receipt.operation, applied, serde_json::to_string(receipt).unwrap()]).unwrap();
+    }
+    fn rows(
+        store: &Store,
+        pairs: &[EvaRepairApplicationPair],
+    ) -> Vec<crate::agent_workspace::EvaRepairApplication> {
+        let WorkspaceReply::EvaRepairApplications { applications } =
+            store.inspect_eva_repair_applications(pairs).unwrap()
+        else {
+            panic!("wrong reply")
+        };
+        applications
+    }
+    #[test]
+    fn latest_exact_application_is_read_only_and_does_not_expose_snapshot_contents() {
+        let (store, path, pair) = fixture();
+        let old = receipt(&pair, 10);
+        save(&store, &old, 1);
+        let mut latest = receipt(&pair, 20);
+        latest.resolution_digest = Some("c".repeat(64));
+        save(&store, &latest, 1);
+        let before: i64 = store
+            .db
+            .query_row("SELECT total_changes()", [], |row| row.get(0))
+            .unwrap();
+        let observed = rows(&store, &[pair.clone(), pair]);
+        assert_eq!(observed.len(), 1);
+        assert_eq!(observed[0].application_id, latest.operation);
+        assert_eq!(
+            observed[0].confirmation,
+            crate::agent_workspace::EvaRepairApplicationConfirmation::ReconciledPostimage
+        );
+        let encoded = serde_json::to_string(&observed).unwrap();
+        assert!(!encoded.contains("private"));
+        assert!(!encoded.contains("diff"));
+        let after: i64 = store
+            .db
+            .query_row("SELECT total_changes()", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(before, after);
+        drop(store);
+        std::fs::remove_dir_all(path).unwrap();
+    }
+    #[test]
+    fn wrong_binding_task_and_failed_attempt_cannot_reveal_receipts() {
+        let (store, path, pair) = fixture();
+        save(&store, &receipt(&pair, 10), 1);
+        let mut changed = pair.clone();
+        changed.source_binding.origin_revision += 1;
+        assert!(rows(&store, &[changed]).is_empty());
+        let mut changed = pair.clone();
+        changed.target_task_id = TaskId::new();
+        assert!(rows(&store, &[changed]).is_empty());
+        let mut changed = pair.clone();
+        changed.failed_validation_run_id = format!("validation-{}", uuid::Uuid::new_v4());
+        assert!(rows(&store, &[changed]).is_empty());
+        let mut changed = pair.clone();
+        changed.failed_validation_attempt = 3;
+        assert!(rows(&store, &[changed]).is_empty());
+        let mut foreign = pair.clone();
+        foreign.source_binding.project_id = Some("foreign".into());
+        assert!(store.inspect_eva_repair_applications(&[foreign]).is_err());
+        assert!(store
+            .inspect_eva_repair_applications(&vec![pair; 129])
+            .is_err());
+        drop(store);
+        std::fs::remove_dir_all(path).unwrap();
+    }
+    #[test]
+    fn a_later_reviewed_target_attempt_is_allowed_and_unprojected_pairs_stay_local() {
+        let (store, path, pair) = fixture();
+        let mut later = receipt(&pair, 20);
+        later.evidence.target_validation_attempt = 3;
+        later.evidence.target_validation_run_id = format!("validation-{}", uuid::Uuid::new_v4());
+        later.digest = format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_vec(&later.evidence).unwrap())
+        );
+        save(&store, &later, 1);
+        let observed = rows(&store, std::slice::from_ref(&pair));
+        assert_eq!(observed.len(), 1);
+        assert_eq!(observed[0].target_validation_attempt, 3);
+        assert_eq!(
+            observed[0].confirmation,
+            crate::agent_workspace::EvaRepairApplicationConfirmation::WorkspaceApplied
+        );
+        let mut unprojected = pair;
+        unprojected.target_binding.project_id = None;
+        unprojected.source_binding.project_id = None;
+        assert!(unprojected.valid());
+        unprojected.source_binding.origin_host_id = "foreign-host".into();
+        assert!(!unprojected.valid());
+        drop(store);
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn pending_unapplied_and_malformed_applied_rows_are_not_confirmations() {
+        let (store, path, pair) = fixture();
+        let mut pending = receipt(&pair, 10);
+        pending.applied = false;
+        save(&store, &pending, 0);
+        assert!(rows(&store, std::slice::from_ref(&pair)).is_empty());
+        let mut malformed = receipt(&pair, 20);
+        malformed.digest = "d".repeat(64);
+        save(&store, &malformed, 1);
+        assert!(rows(&store, std::slice::from_ref(&pair)).is_empty());
+        let mut unapplied = receipt(&pair, 30);
+        unapplied.applied = false;
+        unapplied.resolved_unapplied = true;
+        unapplied.resolution_digest = Some("e".repeat(64));
+        save(&store, &unapplied, 2);
+        assert!(rows(&store, &[pair]).is_empty());
         drop(store);
         std::fs::remove_dir_all(path).unwrap();
     }

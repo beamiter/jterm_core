@@ -274,3 +274,135 @@ pub(super) fn prepare(
         source: source_review,
     })
 }
+
+/// Exact, read-only association supplied by Eva's approved repair journal.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EvaRepairApplicationPair {
+    pub target_binding: crate::agent_task::EvaTaskBinding,
+    pub target_task_id: crate::agent_task::TaskId,
+    pub source_binding: crate::agent_task::EvaTaskBinding,
+    pub source_task_id: crate::agent_task::TaskId,
+    pub failed_validation_run_id: String,
+    pub failed_validation_attempt: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EvaRepairApplicationConfirmation {
+    WorkspaceApplied,
+    ReconciledPostimage,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EvaRepairApplication {
+    pub repair_operation_id: String,
+    pub target_task_id: crate::agent_task::TaskId,
+    pub source_task_id: crate::agent_task::TaskId,
+    pub application_id: String,
+    pub review_digest: String,
+    pub target_head: String,
+    pub repair_head: String,
+    pub target_validation_run_id: String,
+    pub source_validation_run_id: String,
+    pub target_validation_attempt: u64,
+    pub source_validation_attempt: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolution_digest: Option<String>,
+    pub confirmation: EvaRepairApplicationConfirmation,
+}
+
+fn lower_hex(value: &str, lengths: &[usize]) -> bool {
+    lengths.contains(&value.len())
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+fn canonical_uuid(value: &str) -> bool {
+    uuid::Uuid::parse_str(value).is_ok_and(|id| id.to_string() == value)
+}
+fn validation_run(value: &str) -> bool {
+    value
+        .strip_prefix("validation-")
+        .is_some_and(canonical_uuid)
+}
+impl EvaRepairApplicationPair {
+    pub(super) fn valid(&self) -> bool {
+        self.target_binding.validate().is_ok()
+            && self.source_binding.validate().is_ok()
+            && self.target_task_id != self.source_task_id
+            && self.target_binding.operation_id != self.source_binding.operation_id
+            && self.target_binding.project_id == self.source_binding.project_id
+            && (self.target_binding.project_id.is_some()
+                || self.target_binding.origin_host_id == self.source_binding.origin_host_id)
+            && self.failed_validation_attempt > 0
+            && validation_run(&self.failed_validation_run_id)
+    }
+}
+
+pub(super) fn application(
+    pair: &EvaRepairApplicationPair,
+    target: &ConversationId,
+    source: &ConversationId,
+    receipt: NativeRepairReceipt,
+) -> Option<EvaRepairApplication> {
+    let evidence = &receipt.evidence;
+    if !pair.valid()
+        || !receipt.applied
+        || receipt.resolved_unapplied
+        || !canonical_uuid(&receipt.operation)
+        || evidence.target != *target
+        || evidence.source != *source
+        || target == source
+        || evidence.target_sequence == 0
+        || evidence.source_sequence == 0
+        || !canonical_uuid(&evidence.target_incarnation)
+        || !canonical_uuid(&evidence.source_incarnation)
+        || !lower_hex(&evidence.target_head, &[40, 64])
+        || !lower_hex(&evidence.repair_head, &[40, 64])
+        || evidence.target_head.len() != evidence.repair_head.len()
+        || evidence.target_head == evidence.repair_head
+        || !evidence
+            .target_fingerprint
+            .strip_prefix("sha256:")
+            .is_some_and(|value| lower_hex(value, &[64]))
+        || !evidence
+            .source_fingerprint
+            .strip_prefix("sha256:")
+            .is_some_and(|value| lower_hex(value, &[64]))
+        || !validation_run(&evidence.target_validation_run_id)
+        || !validation_run(&evidence.source_validation_run_id)
+        || evidence.target_validation_attempt < pair.failed_validation_attempt
+        || (evidence.target_validation_attempt == pair.failed_validation_attempt
+            && evidence.target_validation_run_id != pair.failed_validation_run_id)
+        || evidence.source_validation_attempt == 0
+        || !lower_hex(&receipt.digest, &[64])
+        || digest(evidence).ok().as_ref() != Some(&receipt.digest)
+        || receipt
+            .resolution_digest
+            .as_ref()
+            .is_some_and(|value| !lower_hex(value, &[64]))
+    {
+        return None;
+    }
+    Some(EvaRepairApplication {
+        repair_operation_id: pair.source_binding.operation_id.clone(),
+        target_task_id: pair.target_task_id,
+        source_task_id: pair.source_task_id,
+        application_id: receipt.operation,
+        review_digest: receipt.digest,
+        target_head: evidence.target_head.clone(),
+        repair_head: evidence.repair_head.clone(),
+        target_validation_run_id: evidence.target_validation_run_id.clone(),
+        source_validation_run_id: evidence.source_validation_run_id.clone(),
+        target_validation_attempt: evidence.target_validation_attempt,
+        source_validation_attempt: evidence.source_validation_attempt,
+        confirmation: if receipt.resolution_digest.is_some() {
+            EvaRepairApplicationConfirmation::ReconciledPostimage
+        } else {
+            EvaRepairApplicationConfirmation::WorkspaceApplied
+        },
+        resolution_digest: receipt.resolution_digest,
+    })
+}

@@ -85,6 +85,9 @@ pub enum WorkspaceCommand {
     InspectEvaHandoffWithValidationFindings {
         binding: crate::agent_task::EvaTaskBinding,
     },
+    InspectEvaRepairApplications {
+        pairs: Vec<super::EvaRepairApplicationPair>,
+    },
     AttachNative {
         id: ConversationId,
         incarnation: String,
@@ -324,6 +327,9 @@ pub enum WorkspaceReply {
     },
     ProjectTerminal {
         snapshot: Box<super::ProjectTerminalSnapshot>,
+    },
+    EvaRepairApplications {
+        applications: Vec<super::EvaRepairApplication>,
     },
     EvaHandoff {
         evidence: Option<super::native::EvaHandoffEvidence>,

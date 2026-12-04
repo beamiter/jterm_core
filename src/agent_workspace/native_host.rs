@@ -253,6 +253,9 @@ impl NativeManager {
                         });
                     Ok(eva_handoff_evidence(snapshot, &binding, true, finding))
                 }),
+            WorkspaceCommand::InspectEvaRepairApplications { pairs } => {
+                store.inspect_eva_repair_applications(&pairs)
+            }
             WorkspaceCommand::AttachNative {
                 id,
                 incarnation,
