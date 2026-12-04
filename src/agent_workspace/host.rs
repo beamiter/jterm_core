@@ -66,6 +66,10 @@ enum HostRequest {
         super::WorkspaceMissionReport,
         Sender<Result<WorkspaceReply, String>>,
     ),
+    ProjectDependenciesInspected(
+        Result<super::ProjectDependencyReport, String>,
+        Sender<Result<WorkspaceReply, String>>,
+    ),
     Command(
         WorkspaceCommand,
         (u32, String),
@@ -287,6 +291,18 @@ pub(super) fn run(paths: Paths) -> Result<(), String> {
                 let result = store.record_mission_report(mission, report);
                 let _ = reply.try_send(result);
             }
+            Ok(HostRequest::ProjectDependenciesInspected(report, reply)) => {
+                let result = report.and_then(|report| {
+                    let current = store.read_mission(&report.project_id)?;
+                    if current.revision != report.mission_revision {
+                        return Err("Mission changed during dependency inspection".into());
+                    }
+                    Ok(WorkspaceReply::ProjectDependencies {
+                        report: Box::new(report),
+                    })
+                });
+                let _ = reply.try_send(result);
+            }
             Ok(HostRequest::Command(command, owner, reply)) => {
                 if let WorkspaceCommand::AttachProjectNative { target, view } = &command {
                     let captured = (|| {
@@ -395,6 +411,45 @@ pub(super) fn run(paths: Paths) -> Result<(), String> {
                                         let _ = worker_reply.try_send(Err(format!(
                                             "Mission inspection could not be persisted: {error}"
                                         )));
+                                    }
+                                })
+                            {
+                                result_workers.fetch_sub(1, Ordering::Relaxed);
+                                let _ = reply.try_send(Err(error.to_string()));
+                            }
+                        }
+                    }
+                    continue;
+                }
+                if let WorkspaceCommand::InspectProjectDependencies { project_id } = &command {
+                    let mission = if !super::project_dependency_report::mission_id_valid(project_id)
+                    {
+                        Err("A saved Mission identity is required for dependency inspection".into())
+                    } else if result_workers.load(Ordering::Relaxed) >= 4 {
+                        Err("Workspace inspection is busy. Retry after another inspection finishes.".into())
+                    } else {
+                        store.read_mission(project_id)
+                    };
+                    match mission {
+                        Err(error) => {
+                            let _ = reply.try_send(Err(error));
+                        }
+                        Ok(mission) => {
+                            result_workers.fetch_add(1, Ordering::Relaxed);
+                            let count = result_workers.clone();
+                            let completion = tx.clone();
+                            let worker_reply = reply.clone();
+                            if let Err(error) = std::thread::Builder::new()
+                                .name("jterm-mission-dependencies".into())
+                                .spawn(move || {
+                                    let report = super::project_dependency_report::observe(&mission);
+                                    count.fetch_sub(1, Ordering::Relaxed);
+                                    if completion.try_send(HostRequest::ProjectDependenciesInspected(
+                                        report, worker_reply.clone(),
+                                    )).is_err() {
+                                        let _ = worker_reply.try_send(Err(
+                                            "Workspace could not confirm the dependency observation".into(),
+                                        ));
                                     }
                                 })
                             {

@@ -68,6 +68,7 @@ mod cli_catalog;
 mod client;
 mod context;
 pub mod controllers;
+mod dependency_check;
 mod host;
 mod mission;
 mod mission_attention;
@@ -79,6 +80,7 @@ mod native_browser;
 #[cfg(target_os = "linux")]
 mod native_catalog_wake;
 mod native_cli;
+mod project_dependency_report;
 pub use native_browser::{run_browser_native, run_browser_project_native};
 mod native_handoff;
 mod native_host;
@@ -110,6 +112,10 @@ pub use client::{
     WorkspaceClient,
 };
 pub use context::*;
+pub use dependency_check::{
+    inspect_project_dependencies, DependencyCheckState, DependencyIssue, DependencyIssueKind,
+    DependencyUnavailableReason, ProjectDependencyCheck,
+};
 pub use mission::*;
 pub use mission_attention::*;
 pub use mission_workbench::MissionWorkbench;
@@ -129,6 +135,7 @@ pub use native_repair::{
 };
 pub use overview::WorkspaceOverview;
 pub use ownership::NativeSessionLease;
+pub use project_dependency_report::{ProjectDependencyReport, ProjectDependencyRepository};
 pub use project_working_set::{
     normalize_project_working_set_root, ProjectNativeTarget, ProjectTerminalSnapshot,
     ProjectTerminalTarget, ProjectWorkingSet, ProjectWorkingSetEntry, ProjectWorkingSetState,

@@ -5828,3 +5828,128 @@ done
         "read-only preview relaunched an exited provider"
     );
 }
+#[test]
+fn mission_dependencies_distinguish_valid_independent_pins_from_a_changed_lock() {
+    let h = Harness::new();
+    let client = h.client();
+    let first = h.root.join("dependency-first");
+    let second = h.root.join("dependency-second");
+    let pin_a = "a".repeat(40);
+    let pin_b = "b".repeat(40);
+    let source = |root: &std::path::Path, declared: &str, locked: &str| {
+        std::fs::create_dir_all(root).unwrap();
+        std::fs::write(
+            root.join("Cargo.toml"),
+            format!(
+                "[package]\nname = 'fixture'\nversion = '0.1.0'\n[dependencies]\njterm_core = {{git='https://github.com/beamiter/jterm_core.git',rev='{declared}'}}\n"
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("Cargo.lock"),
+            format!(
+                "version = 4\n[[package]]\nname = 'jterm_core'\nversion = '0.2.0'\nsource = 'git+https://github.com/beamiter/jterm_core.git?rev={locked}#{locked}'\n"
+            ),
+        )
+        .unwrap();
+    };
+    source(&first, &pin_a, &pin_a);
+    source(&second, &pin_b, &pin_b);
+    for root in [&first, &second] {
+        assert!(Command::new("git")
+            .args(["init", "-q"])
+            .arg(root)
+            .status()
+            .unwrap()
+            .success());
+    }
+    let mut mission = WorkspaceMission::new(
+        "Dependency observation",
+        "Inspect only declared repositories",
+    );
+    mission.repositories = vec![
+        WorkspaceMissionRepository::new("fixture/first", &first).unwrap(),
+        WorkspaceMissionRepository::new("fixture/second", &second).unwrap(),
+    ];
+    let WorkspaceReply::Mission { mission, .. } = request(
+        &client,
+        WorkspaceCommand::SaveMission {
+            expected_revision: 0,
+            mission,
+        },
+    )
+    .unwrap() else {
+        panic!("saved Mission");
+    };
+    let inspect = || {
+        let WorkspaceReply::ProjectDependencies { report } = request(
+            &client,
+            WorkspaceCommand::InspectProjectDependencies {
+                project_id: mission.id.clone(),
+            },
+        )
+        .unwrap() else {
+            panic!("dependency report");
+        };
+        report
+    };
+    let clean = inspect();
+    assert_eq!(clean.project_id, mission.id);
+    assert_eq!(clean.mission_revision, mission.revision);
+    assert_eq!(clean.repositories.len(), 2);
+    assert!(clean
+        .repositories
+        .iter()
+        .all(|entry| entry.state == DependencyCheckState::Healthy && entry.issue_count == 0));
+    assert_eq!(
+        inspect(),
+        clean,
+        "unchanged inputs must preserve their fingerprint"
+    );
+    source(&second, &pin_b, &pin_a);
+    let conflict = inspect();
+    assert_eq!(
+        conflict.repositories[0].state,
+        DependencyCheckState::Healthy
+    );
+    assert_eq!(
+        conflict.repositories[1].state,
+        DependencyCheckState::Conflict
+    );
+    assert!(conflict.repositories[1].issue_count > 0);
+    assert_ne!(conflict.revision, clean.revision);
+    source(&second, &pin_b, &pin_b);
+    assert_eq!(inspect(), clean);
+    assert!(request(
+        &client,
+        WorkspaceCommand::InspectProjectDependencies {
+            project_id: WorkspaceMission::new_id()
+        },
+    )
+    .is_err());
+    let WorkspaceReply::Mission {
+        mission: unchanged, ..
+    } = request(
+        &client,
+        WorkspaceCommand::ReadMission {
+            id: mission.id.clone(),
+        },
+    )
+    .unwrap()
+    else {
+        panic!("unchanged Mission");
+    };
+    assert_eq!(unchanged, mission);
+    let WorkspaceReply::Catalog { rows } = request(&client, WorkspaceCommand::Refresh).unwrap()
+    else {
+        panic!("catalog");
+    };
+    assert!(
+        rows.is_empty(),
+        "dependency inspection must not create tasks"
+    );
+    assert!(
+        !h.trace.exists(),
+        "dependency inspection must not launch providers"
+    );
+}

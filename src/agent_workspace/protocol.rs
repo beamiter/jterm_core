@@ -205,6 +205,10 @@ pub enum WorkspaceCommand {
     InspectMission {
         id: String,
     },
+    /// Read dependency contracts in the exact saved Mission's repositories.
+    InspectProjectDependencies {
+        project_id: String,
+    },
     InspectResult {
         id: ConversationId,
     },
@@ -308,6 +312,9 @@ pub enum WorkspaceCommand {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum WorkspaceReply {
+    ProjectDependencies {
+        report: Box<super::ProjectDependencyReport>,
+    },
     ProjectWorkingSet {
         snapshot: Box<super::ProjectWorkingSet>,
     },

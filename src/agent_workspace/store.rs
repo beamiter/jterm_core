@@ -531,6 +531,7 @@ impl Store {
             | WorkspaceCommand::Runtime { .. }
             | WorkspaceCommand::ListLiveTerminals
             | WorkspaceCommand::InspectProjectWorkingSet { .. }
+            | WorkspaceCommand::InspectProjectDependencies { .. }
             | WorkspaceCommand::InspectProjectTerminal { .. }
             | WorkspaceCommand::StartApi { .. }
             | WorkspaceCommand::InspectApi { .. }
