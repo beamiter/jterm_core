@@ -393,6 +393,15 @@ pub struct AppliedAgentTurn {
     pub status: TaskStatus,
 }
 
+/// Recent host-confirmed progress for one native runtime incarnation.
+/// The run identity prevents a restarted host's event epoch from aliasing an
+/// earlier process. Repeated inspection of the same cursor is a heartbeat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HostedNativeTaskProgress {
+    pub runtime_epoch: uuid::Uuid,
+    pub cursor: super::NativeTaskProgress,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AgentRuntimePollReport {
     pub preparations_finished: usize,
@@ -502,6 +511,11 @@ impl AgentRuntimeManager {
             .as_ref()?
             .state(task_id)
             .map(|snapshot| snapshot.row())
+    }
+    /// A recent receipt from the owning session host, without provider text.
+    /// Local TaskManager progress is available through its separate accessor.
+    pub fn hosted_native_task_progress(&self, task_id: TaskId) -> Option<HostedNativeTaskProgress> {
+        self.remote.as_ref()?.native_task_progress(task_id)
     }
     pub fn conversation_id(
         &self,

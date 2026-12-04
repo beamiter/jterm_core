@@ -11,6 +11,8 @@ pub use repair::HostedRepairView;
 use repair::{RepairPanel, RepairRequest};
 
 const CATALOG_INSPECTIONS: usize = 8;
+const PROGRESS_REFRESH: Duration = Duration::from_secs(5);
+const PROGRESS_FRESHNESS: Duration = Duration::from_secs(10);
 
 struct Cached {
     snapshot: ws::NativeSnapshot,
@@ -19,6 +21,7 @@ struct Cached {
     // Only a newly requested Inspect may clear an uncertain transport result.
     refresh_after: Option<u64>,
     view_revision: u64,
+    observed_at: Instant,
 }
 impl Cached {
     fn unconfirm(&mut self, after: u64) -> bool {
@@ -531,7 +534,12 @@ impl NativeRemote {
                                 incarnation != &entry.incarnation || *sequence != entry.sequence
                             },
                         );
-                        if changed
+                        let refresh_progress =
+                            self.cached.get(&entry.task_id).is_some_and(|cached| {
+                                cached.snapshot.native_progress.is_some()
+                                    && cached.observed_at.elapsed() >= PROGRESS_REFRESH
+                            });
+                        if (changed || refresh_progress)
                             && !self.inspections.contains(&entry.task_id)
                             && self
                                 .send(
@@ -688,6 +696,7 @@ impl NativeRemote {
                             control: retained_control,
                             refresh_after: None,
                             view_revision,
+                            observed_at: Instant::now(),
                         },
                     );
                     if repair_revision_changed {
@@ -998,6 +1007,29 @@ impl NativeRemote {
     pub fn state(&self, id: TaskId) -> Option<&ws::NativeSnapshot> {
         self.cached.get(&id).map(|c| &c.snapshot)
     }
+    pub fn native_task_progress(&self, id: TaskId) -> Option<HostedNativeTaskProgress> {
+        let cached = self.cached.get(&id)?;
+        let snapshot = &cached.snapshot;
+        if cached.refresh_after.is_some()
+            || cached.observed_at.elapsed() >= PROGRESS_FRESHNESS
+            || !snapshot.is_running_native()
+            || !matches!(
+                snapshot.task.status,
+                TaskStatus::Starting | TaskStatus::Working
+            )
+            || snapshot.task.runtime_kind != super::TaskRuntimeKind::Native
+        {
+            return None;
+        }
+        let cursor = snapshot.native_progress?;
+        if cursor.task_id != id {
+            return None;
+        }
+        Some(HostedNativeTaskProgress {
+            runtime_epoch: snapshot.runtime_epoch?,
+            cursor,
+        })
+    }
     pub fn exit(&self, id: TaskId) -> Option<&CodexAppServerExitReport> {
         self.state(id)?.exit.as_ref()
     }
@@ -1169,6 +1201,7 @@ mod unconfirmed_tests {
             control: Some(control),
             refresh_after: None,
             view_revision: 7,
+            observed_at: Instant::now(),
         }
     }
 
@@ -1182,6 +1215,41 @@ mod unconfirmed_tests {
         );
         remote.client.take();
         remote
+    }
+
+    #[test]
+    fn hosted_progress_requires_current_live_confirmed_owner_evidence() {
+        let mut remote = remote();
+        let mut cached = cached();
+        let id = cached.snapshot.task.id;
+        let cursor: crate::agent_task::NativeTaskProgress =
+            serde_json::from_value(serde_json::json!({
+                "task_id": id, "epoch": 1, "sequence": 9,
+            }))
+            .unwrap();
+        cached.snapshot.task.status = TaskStatus::Working;
+        cached.snapshot.native_progress = Some(cursor);
+        let runtime_epoch = cached.snapshot.runtime_epoch.unwrap();
+        remote.cached.insert(id, cached);
+        let expected = HostedNativeTaskProgress {
+            runtime_epoch,
+            cursor,
+        };
+        assert_eq!(remote.native_task_progress(id), Some(expected));
+        // Reading an unchanged cache cannot refresh the observation lifetime.
+        remote.cached.get_mut(&id).unwrap().observed_at = Instant::now() - PROGRESS_FRESHNESS;
+        assert_eq!(remote.native_task_progress(id), None);
+        remote.cached.get_mut(&id).unwrap().observed_at = Instant::now();
+        assert_eq!(remote.native_task_progress(id), Some(expected));
+        remote.cached.get_mut(&id).unwrap().unconfirm(8);
+        assert_eq!(remote.native_task_progress(id), None);
+        remote.cached.get_mut(&id).unwrap().refresh_after = None;
+        remote.cached.get_mut(&id).unwrap().snapshot.interrupted = true;
+        assert_eq!(remote.native_task_progress(id), None);
+        let snapshot = &mut remote.cached.get_mut(&id).unwrap().snapshot;
+        snapshot.interrupted = false;
+        snapshot.runtime_epoch = None;
+        assert_eq!(remote.native_task_progress(id), None);
     }
 
     #[test]

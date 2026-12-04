@@ -70,6 +70,9 @@ impl Job {
     fn project(&self) -> NativeSnapshot {
         let mut snapshot = safe_snapshot_projection(&self.snapshot);
         snapshot.runtime_epoch = self.active_epoch();
+        snapshot.native_progress = snapshot
+            .runtime_epoch
+            .and_then(|_| self.tasks.native_task_progress(snapshot.task.id));
         snapshot
     }
 }
@@ -440,6 +443,9 @@ impl NativeManager {
                     && snapshot.sequence == job.snapshot.sequence
             })
             .and_then(Job::active_epoch);
+        snapshot.native_progress = snapshot
+            .runtime_epoch
+            .and_then(|_| job?.tasks.native_task_progress(snapshot.task.id));
         Ok(WorkspaceReply::Native {
             snapshot: Box::new(snapshot),
             control,
@@ -1572,6 +1578,7 @@ fn initial_snapshot(
         namespace,
         incarnation: uuid::Uuid::new_v4().to_string(),
         runtime_epoch: None,
+        native_progress: None,
         pending_repair_operation: None,
         sequence: 1,
         validation_evidence_redacted: task.validation_command() != projected.validation_command(),
@@ -2310,6 +2317,7 @@ mod historical_projection_tests {
             namespace: "fixture/history".into(),
             incarnation: uuid::Uuid::new_v4().to_string(),
             runtime_epoch: None,
+            native_progress: None,
             pending_repair_operation: None,
             sequence: 1,
             task,

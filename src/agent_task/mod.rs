@@ -124,13 +124,13 @@ pub use query::{dashboard_query_error, DashboardQuery};
 #[allow(unused_imports)]
 pub use runtime::{
     AgentRuntimeCompletion, AgentRuntimeError, AgentRuntimeIssue, AgentRuntimeManager,
-    AgentRuntimePollReport, AppliedAgentTurn, EvaDraftOutcome, HostedRepairView,
-    NativePromptOutcome,
+    AgentRuntimePollReport, AppliedAgentTurn, EvaDraftOutcome, HostedNativeTaskProgress,
+    HostedRepairView, NativePromptOutcome,
 };
 #[allow(unused_imports)]
 pub use task::{
-    AgentProvider, AgentTask, EvaTaskBinding, NewTask, TaskError, TaskId, TaskManager,
-    TaskRuntimeKind, TaskSource, TaskStatus, TaskTerminalRole, TaskValidationState,
+    AgentProvider, AgentTask, EvaTaskBinding, NativeTaskProgress, NewTask, TaskError, TaskId,
+    TaskManager, TaskRuntimeKind, TaskSource, TaskStatus, TaskTerminalRole, TaskValidationState,
     TaskValidationStatus,
 };
 pub use usage::{AgentUsage, AgentUsageScope, AgentUsageSource};

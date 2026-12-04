@@ -606,9 +606,21 @@ pub struct TaskManager {
 struct NativeEventStreamState {
     stream: AgentEventStream,
     next_sequence: u64,
+    progress_sequence: u64,
     session_started: bool,
     active_turn: Option<AgentTurnId>,
     review_point_reached: bool,
+}
+
+/// Local evidence of accepted native activity while a task is working.
+/// A new stream starts at sequence zero, which is an observation baseline.
+/// Consumers must establish a new baseline when the epoch changes. This
+/// cursor contains no provider text and is never restored from persisted tasks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NativeTaskProgress {
+    pub task_id: TaskId,
+    pub epoch: AgentEventEpoch,
+    pub sequence: u64,
 }
 
 impl TaskManager {
@@ -815,6 +827,22 @@ impl TaskManager {
     pub fn has_active_agent_event_stream(&self, task_id: TaskId) -> bool {
         self.native_event_streams.contains_key(&task_id)
             || self.remote_native_active.contains(&task_id)
+    }
+
+    /// Observe accepted work activity for the exact local stream incarnation.
+    /// Paused human/approval waits, review points, terminal tasks and remote
+    /// projections have no active work cursor. Repeated reads are observations.
+    pub fn native_task_progress(&self, task_id: TaskId) -> Option<NativeTaskProgress> {
+        let task = self.get(task_id)?;
+        if !matches!(task.status, TaskStatus::Starting | TaskStatus::Working) {
+            return None;
+        }
+        let stream = self.native_event_streams.get(&task_id)?;
+        Some(NativeTaskProgress {
+            task_id,
+            epoch: stream.stream.epoch(),
+            sequence: stream.progress_sequence,
+        })
     }
 
     /// Return the product-level attention state for one task.
@@ -1102,6 +1130,7 @@ impl TaskManager {
             NativeEventStreamState {
                 stream: stream.clone(),
                 next_sequence: 1,
+                progress_sequence: 0,
                 session_started: false,
                 active_turn,
                 review_point_reached,
@@ -1285,6 +1314,25 @@ impl TaskManager {
         } else if let Some(active) = self.native_event_streams.get_mut(&task_id) {
             active.next_sequence = next_sequence;
             active.session_started |= is_session_started;
+            if next == TaskStatus::Working
+                && matches!(
+                    &kind,
+                    AgentEventKind::TurnStarted { .. }
+                        | AgentEventKind::WorkResumed { .. }
+                        | AgentEventKind::TextDelta
+                        | AgentEventKind::ReasoningDelta
+                        | AgentEventKind::PlanUpdated
+                        | AgentEventKind::CommandStarted
+                        | AgentEventKind::CommandOutput
+                        | AgentEventKind::CommandFinished
+                        | AgentEventKind::FileChanged
+                        | AgentEventKind::DiffUpdated
+                        | AgentEventKind::ToolStarted
+                        | AgentEventKind::ToolFinished
+                )
+            {
+                active.progress_sequence = sequence;
+            }
             match &kind {
                 AgentEventKind::TurnStarted { turn_id } => active.active_turn = Some(*turn_id),
                 AgentEventKind::TurnCompleted { .. } => {
@@ -2976,6 +3024,134 @@ mod tests {
             ))
             .unwrap();
         assert_eq!(manager.get(id).unwrap().status, TaskStatus::ReadyForReview);
+    }
+
+    #[test]
+    fn native_progress_advances_only_after_accepted_work_events() {
+        let mut manager = TaskManager::new();
+        let id = manager.create(new_task("progress evidence")).unwrap();
+        assert_eq!(manager.native_task_progress(id), None);
+        let stream = manager.start_agent_event_stream(id).unwrap();
+        let baseline = NativeTaskProgress {
+            task_id: id,
+            epoch: stream.epoch(),
+            sequence: 0,
+        };
+        assert_eq!(manager.native_task_progress(id), Some(baseline));
+        manager
+            .apply_agent_event(stream.event(1, session_started(), None))
+            .unwrap();
+        assert_eq!(manager.native_task_progress(id), Some(baseline));
+        let turn = AgentTurnId::new();
+        manager
+            .apply_agent_event(stream.event(2, turn_started(turn), None))
+            .unwrap();
+        let started = manager.native_task_progress(id).unwrap();
+        assert_eq!(started.sequence, 2);
+        for (sequence, kind) in [
+            (3, AgentEventKind::UsageUpdated),
+            (4, AgentEventKind::Error { fatal: false }),
+        ] {
+            manager
+                .apply_agent_event(stream.event(sequence, kind, None))
+                .unwrap();
+            assert_eq!(manager.native_task_progress(id), Some(started));
+        }
+        assert!(manager
+            .apply_agent_event(stream.event(6, AgentEventKind::CommandOutput, None))
+            .is_err());
+        assert_eq!(manager.native_task_progress(id), Some(started));
+        manager
+            .apply_agent_event(stream.event(5, AgentEventKind::CommandOutput, None))
+            .unwrap();
+        let progressed = manager.native_task_progress(id).unwrap();
+        assert_eq!(progressed.sequence, 5);
+        assert!(manager
+            .apply_agent_event(stream.event(5, AgentEventKind::CommandOutput, None))
+            .is_err());
+        assert_eq!(manager.native_task_progress(id), Some(progressed));
+        assert_eq!(manager.native_task_progress(id), Some(progressed));
+
+        // Persisted/projected task data carries no live provider cursor.
+        let serialized = serde_json::to_string(manager.get(id).unwrap()).unwrap();
+        let restored: AgentTask = serde_json::from_str(&serialized).unwrap();
+        let mut projection = TaskManager::new();
+        projection.project_hosted_task(restored, true).unwrap();
+        assert!(projection.has_active_agent_event_stream(id));
+        assert_eq!(projection.native_task_progress(id), None);
+    }
+
+    #[test]
+    fn native_progress_is_unavailable_during_human_wait_and_review() {
+        let mut manager = TaskManager::new();
+        let id = manager.create(new_task("wait progress")).unwrap();
+        let stream = manager.start_agent_event_stream(id).unwrap();
+        let turn = AgentTurnId::new();
+        for (sequence, kind) in [
+            (1, session_started()),
+            (2, turn_started(turn)),
+            (3, approval_requested(turn)),
+            (4, AgentEventKind::CommandOutput),
+        ] {
+            manager
+                .apply_agent_event(stream.event(sequence, kind, None))
+                .unwrap();
+        }
+        assert_eq!(manager.native_task_progress(id), None);
+        manager
+            .apply_agent_event(stream.event(5, work_resumed(turn), None))
+            .unwrap();
+        assert_eq!(manager.native_task_progress(id).unwrap().sequence, 5);
+        manager
+            .apply_agent_event(stream.event(6, input_requested(turn), None))
+            .unwrap();
+        assert_eq!(manager.native_task_progress(id), None);
+        manager
+            .apply_agent_event(stream.event(7, work_resumed(turn), None))
+            .unwrap();
+        assert_eq!(manager.native_task_progress(id).unwrap().sequence, 7);
+        manager
+            .apply_agent_event(stream.event(8, turn_completed(turn), None))
+            .unwrap();
+        assert_eq!(manager.native_task_progress(id), None);
+        manager
+            .apply_agent_event(stream.event(9, AgentEventKind::TextDelta, None))
+            .unwrap();
+        assert_eq!(manager.native_task_progress(id), None);
+    }
+
+    #[test]
+    fn replacement_progress_establishes_a_new_baseline_and_rejects_old_events() {
+        let mut manager = TaskManager::new();
+        let id = manager.create(new_task("replace progress")).unwrap();
+        let old = manager.start_agent_event_stream(id).unwrap();
+        let turn = AgentTurnId::new();
+        for (sequence, kind) in [
+            (1, session_started()),
+            (2, turn_started(turn)),
+            (3, AgentEventKind::FileChanged),
+        ] {
+            manager
+                .apply_agent_event(old.event(sequence, kind, None))
+                .unwrap();
+        }
+        let previous = manager.native_task_progress(id).unwrap();
+        let replacement = manager.replace_agent_event_stream_after_stop(&old).unwrap();
+        let baseline = manager.native_task_progress(id).unwrap();
+        assert_ne!(baseline.epoch, previous.epoch);
+        assert_eq!(baseline.sequence, 0);
+        assert!(manager
+            .apply_agent_event(old.event(4, AgentEventKind::FileChanged, None))
+            .is_err());
+        assert_eq!(manager.native_task_progress(id), Some(baseline));
+        manager
+            .apply_agent_event(replacement.event(1, session_started(), None))
+            .unwrap();
+        assert_eq!(manager.native_task_progress(id), Some(baseline));
+        manager
+            .apply_agent_event(replacement.event(2, AgentEventKind::TextDelta, None))
+            .unwrap();
+        assert_eq!(manager.native_task_progress(id).unwrap().sequence, 2);
     }
 
     #[test]

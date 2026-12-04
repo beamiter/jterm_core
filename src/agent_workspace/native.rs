@@ -236,6 +236,10 @@ pub struct NativeSnapshot {
     /// Published by the live host for this run. Durable snapshots omit it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runtime_epoch: Option<uuid::Uuid>,
+    /// Live accepted activity from this host's native reducer. Durable and
+    /// historical projections omit it; it grants no execution authority.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native_progress: Option<crate::agent_task::NativeTaskProgress>,
     /// Derived from the durable receipt for a protected worktree.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_repair_operation: Option<String>,
@@ -443,6 +447,7 @@ pub(crate) fn safe_task_projection(task: &AgentTask, policy: NativePromptPolicy)
 }
 pub(crate) fn safe_snapshot_projection(snapshot: &NativeSnapshot) -> NativeSnapshot {
     let mut safe = snapshot.clone();
+    safe.native_progress = None;
     let policy = NativePromptPolicy {
         share_command_context: false,
         redact_secrets: snapshot.redact_secrets,
