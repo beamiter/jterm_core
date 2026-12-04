@@ -31,6 +31,7 @@ pub struct WorkspaceClient {
     events: Receiver<WorkspaceEvent>,
     next: Arc<AtomicU64>,
     read_only: bool,
+    local_native_inspection: bool,
     reply_wake: Arc<Mutex<Option<WakeSink>>>,
 }
 
@@ -56,6 +57,16 @@ impl WorkspaceClient {
     /// creating Workspace paths.
     pub fn existing() -> Self {
         Self::worker(None, None, true)
+    }
+    /// Observe native snapshots from the already-running local Workspace.
+    /// InspectNative reads the task without acquiring a control lease.
+    pub fn existing_native_observer() -> Self {
+        Self::existing().permit_local_native_inspection()
+    }
+
+    fn permit_local_native_inspection(mut self) -> Self {
+        self.local_native_inspection = true;
+        self
     }
     /// Explicit endpoint/executable for packaged hosts and integration tests.
     /// Like new(), this starts no process until a command is sent.
@@ -155,6 +166,7 @@ impl WorkspaceClient {
             events,
             next: Arc::new(AtomicU64::new(1)),
             read_only,
+            local_native_inspection: false,
             reply_wake,
         }
     }
@@ -162,7 +174,9 @@ impl WorkspaceClient {
         *self.reply_wake.lock() = Some(wake);
     }
     pub fn send(&self, command: WorkspaceCommand) -> Result<u64, String> {
-        if self.read_only && !super::ssh::is_read_only_command(&command) {
+        let local_native_read = self.local_native_inspection
+            && matches!(&command, WorkspaceCommand::InspectNative { .. });
+        if self.read_only && !local_native_read && !super::ssh::is_read_only_command(&command) {
             return Err("Workspace client is read-only; this operation was not sent".into());
         }
         let request_id = self.next.fetch_add(1, Ordering::Relaxed);
@@ -830,6 +844,69 @@ mod tests {
     use super::*;
     use crate::agent_task::{AgentProvider, EvaTaskBinding, NewTask, TaskBrief, TaskManager};
     use crate::agent_workspace::NativeDraft;
+
+    #[test]
+    fn native_observer_inspects_an_existing_local_host_without_acquiring_control() {
+        use std::os::unix::net::UnixListener;
+
+        let state =
+            std::env::temp_dir().join(format!("jterm-native-observer-{}", uuid::Uuid::new_v4()));
+        let paths = Paths::at(state.clone()).unwrap();
+        let listener = UnixListener::bind(&paths.socket).unwrap();
+        let id = task_id("eva:fixture", &uuid::Uuid::new_v4().to_string()).unwrap();
+        let command = WorkspaceCommand::InspectNative { id: id.clone() };
+        assert!(!super::super::ssh::is_read_only_command(&command));
+        let generic = WorkspaceClient::for_existing_state_dir(&state);
+        assert!(generic.send(command.clone()).is_err());
+        let observer = generic.permit_local_native_inspection();
+        assert!(observer.is_read_only());
+        assert!(observer
+            .send(WorkspaceCommand::DetachNativeView {
+                view: "fixture".into()
+            })
+            .is_err());
+        let request_id = observer.send(command).unwrap();
+        let server = std::thread::spawn(move || {
+            let mut stream = listener.accept().unwrap().0;
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            assert!(matches!(
+                read_frame::<Request>(&mut BufReader::new(&stream)).unwrap(),
+                Some(Request::Command {
+                    version: PROTOCOL_VERSION,
+                    command: WorkspaceCommand::InspectNative { id: requested },
+                }) if requested == id
+            ));
+            write_frame(
+                &mut stream,
+                &Response::Reply(Box::new(Err("fixture observed".into()))),
+            )
+            .unwrap();
+        });
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            if let Some(WorkspaceEvent::Reply {
+                request_id: received,
+                result,
+            }) = observer.poll().into_iter().next()
+            {
+                assert_eq!(received, request_id);
+                assert_eq!(result.unwrap_err(), "fixture observed");
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "observation did not reach the existing host"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        server.join().unwrap();
+        if !paths.runtime.starts_with(&state) {
+            std::fs::remove_dir_all(paths.runtime).unwrap();
+        }
+        std::fs::remove_dir_all(state).unwrap();
+    }
 
     #[test]
     fn save_eva_draft_eof_explains_how_to_continue() {
