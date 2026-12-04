@@ -422,6 +422,18 @@ struct SessionScan {
 /// Signal every live process whose session is `session_leader`, excluding the
 /// leader itself, and report what the sweep saw.
 fn signal_session_members(session_leader: i32, signal: c_int) -> SessionScan {
+    signal_session_members_with_reader(session_leader, signal, process_stat_result)
+}
+
+fn vanished_session_member(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::NotFound || error.raw_os_error() == Some(libc::ESRCH)
+}
+
+fn signal_session_members_with_reader(
+    session_leader: i32,
+    signal: c_int,
+    mut read_member: impl FnMut(i32) -> io::Result<crate::process_stat::ProcessStat>,
+) -> SessionScan {
     let mut scan = SessionScan::default();
     let Ok(entries) = std::fs::read_dir("/proc") else {
         return scan;
@@ -446,9 +458,9 @@ fn signal_session_members(session_leader: i32, signal: c_int) -> SessionScan {
         if member == session_leader {
             continue;
         }
-        let observed = match process_stat_result(member) {
+        let observed = match read_member(member) {
             Ok(observed) => observed,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) if vanished_session_member(&error) => continue,
             Err(_) => {
                 scan.complete = false;
                 continue;
@@ -471,9 +483,9 @@ fn signal_session_members(session_leader: i32, signal: c_int) -> SessionScan {
             // this process at all.
             match open_pidfd(member) {
                 Ok(pidfd) => {
-                    let current = match process_stat_result(member) {
+                    let current = match read_member(member) {
                         Ok(current) => current,
-                        Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                        Err(error) if vanished_session_member(&error) => continue,
                         Err(_) => {
                             scan.complete = false;
                             scan.failed_members += 1;
@@ -494,12 +506,12 @@ fn signal_session_members(session_leader: i32, signal: c_int) -> SessionScan {
                     // Count a still-live member so the bounded final drain keeps
                     // retrying. Never fall back to kill(raw_pid): doing so would
                     // recreate the PID-reuse race this path exists to prevent.
-                    match process_stat_result(member) {
+                    match read_member(member) {
                         Ok(current) if current.session == session_leader && current.is_live() => {
                             scan.live_members += 1;
                             scan.failed_members += 1;
                         }
-                        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                        Err(error) if vanished_session_member(&error) => {}
                         Err(_) => {
                             scan.complete = false;
                             scan.failed_members += 1;
@@ -1048,6 +1060,39 @@ mod lifecycle_tests {
     use std::os::unix::process::ExitStatusExt;
     use std::process::{Child, Command};
     use std::time::{Duration, Instant};
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn member_stat_reaped_after_open_does_not_invalidate_session_census() {
+        use std::io::Read;
+        let mut child = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+        let pid = child.id() as i32;
+        let mut stat = std::fs::File::open(format!("/proc/{pid}/stat")).unwrap();
+        let mut exercised = false;
+        // This impossible session cannot match any live member, so the probe
+        // never signals another process. The reader schedules the real procfs
+        // disappearance after enumeration and open, before reading stat.
+        let scan = signal_session_members_with_reader(i32::MAX, libc::SIGKILL, |member| {
+            if member != pid {
+                return process_stat_result(member);
+            }
+            exercised = true;
+            child.kill().unwrap();
+            child.wait().unwrap();
+            let error = stat.read_to_string(&mut String::new()).unwrap_err();
+            assert_eq!(error.raw_os_error(), Some(libc::ESRCH));
+            Err(error)
+        });
+        assert!(exercised, "the census must visit the disposable process");
+        assert!(
+            scan.complete,
+            "a vanished member is not an incomplete census"
+        );
+        assert_eq!((scan.live_members, scan.failed_members), (0, 0));
+        for kind in [io::ErrorKind::InvalidData, io::ErrorKind::PermissionDenied] {
+            assert!(!vanished_session_member(&io::Error::from(kind)));
+        }
+    }
 
     /// A child that outlives the test only if the test fails.
     #[allow(clippy::zombie_processes)] // Each test decides who reaps.
