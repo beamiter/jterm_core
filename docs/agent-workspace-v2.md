@@ -226,8 +226,9 @@ mutation, DLC execution or cross-host task migration.
 
 ## Continue a running provider terminal on another device
 
-In Aether's **Agent Workspace → Project working set**, select a verified SSH
-host and review its absolute project root. **View terminal screen** reads one
+In the client's **Remote Workspace** or Aether's **Agent Workspace**, select
+a verified SSH host and review its absolute root in **Project working set**.
+**View terminal screen** reads one
 frame. **Continue terminal here** asks the owning host for keyboard control of
 that exact running terminal. If an existing view has control, detach that view
 first. The host checks the reviewed project revision, selected conversation,
@@ -267,6 +268,26 @@ input queue to drain before admission. Closing the SSH connection or pressing
 The same flags work locally with `jterm-sessiond` or a frontend that embeds
 the Workspace dispatcher. An explicit Workspace state directory needs to be
 the same on both terminals.
+
+### Verify five-client project continuity
+
+Run the clients in order from Anvil through Forge, Ember, Frost and
+the Aether browser against the same two original provider PTYs on the owning
+machine. Before each handoff, confirm that the previous client released
+control and that its exact reply appears in the next client's reviewed view.
+Send a distinct witness to each terminal and retain its complete reply.
+Collect independent owning-host observations at the start and end of each
+client leg, including the project revision, process birth, PTY, runtime epoch
+and provider launch trace.
+
+The offline verifier checks the retained native and owning-host observations
+against the bundle's `artifact-sha256.json`. Supply a trusted manifest digest
+when verifying a bundle received from another machine.
+
+```sh
+python3 scripts/terminal-family-project-continuity.py EVIDENCE_DIRECTORY \
+  --manifest-sha256 EXPECTED_SHA256
+```
 
 ## Continue a running native Agent over SSH
 
