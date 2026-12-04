@@ -5,7 +5,7 @@ use super::{
     NativeControlLease, NativeFollowUpText, NativeSnapshot, ProjectNativeTarget, WorkspaceCommand,
     WorkspaceReply,
 };
-use crate::agent_task::ApprovalId;
+use crate::agent_task::{ApprovalId, CodexAppServerApproval, CodexAppServerApprovalKind};
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, Read, Write};
 use std::path::Path;
@@ -34,6 +34,11 @@ enum Request {
         revision: String,
         approval_id: ApprovalId,
     },
+    ReviewApproval {
+        request_id: u32,
+        revision: String,
+        approval_id: ApprovalId,
+    },
     Detach {
         request_id: u32,
     },
@@ -44,6 +49,7 @@ impl Request {
             Self::Poll { request_id }
             | Self::FollowUp { request_id, .. }
             | Self::Decline { request_id, .. }
+            | Self::ReviewApproval { request_id, .. }
             | Self::Detach { request_id } => *request_id,
         }
     }
@@ -69,6 +75,137 @@ struct Approval {
     id: ApprovalId,
     kind: String,
     summary: String,
+}
+
+#[derive(Serialize)]
+struct ApprovalReview {
+    id: ApprovalId,
+    revision: String,
+    kind: String,
+    command: Option<String>,
+    cwd: Option<String>,
+    reason: Option<String>,
+    files: Vec<ApprovalFile>,
+    complete: bool,
+    digest: Option<String>,
+}
+
+#[derive(Serialize)]
+struct ApprovalFile {
+    path: String,
+    kind: String,
+    diff: String,
+    move_path: Option<String>,
+}
+
+fn review_field(value: &str, limit: usize, multiline: bool, complete: &mut bool) -> String {
+    let (rendered, cut) = display(value, limit, multiline);
+    *complete &= !cut && rendered == value;
+    rendered
+}
+
+fn optional_review_field(
+    value: Option<&str>,
+    limit: usize,
+    multiline: bool,
+    complete: &mut bool,
+) -> Option<String> {
+    value.map(|value| review_field(value, limit, multiline, complete))
+}
+
+fn approval_review(
+    approval: &CodexAppServerApproval,
+    control: &NativeControlLease,
+    epoch: Uuid,
+    sequence: u64,
+) -> Result<ApprovalReview, ()> {
+    let mut complete = approval.file_changes.len() <= 16;
+    let command = optional_review_field(approval.command.as_deref(), 8192, true, &mut complete);
+    let cwd = optional_review_field(approval.cwd.as_deref(), 4096, false, &mut complete);
+    let reason = optional_review_field(approval.reason.as_deref(), 4096, true, &mut complete);
+    match approval.kind {
+        CodexAppServerApprovalKind::Command => {
+            complete &= approval
+                .command
+                .as_ref()
+                .is_some_and(|value| !value.trim().is_empty())
+                && approval
+                    .cwd
+                    .as_ref()
+                    .is_some_and(|value| !value.trim().is_empty())
+                && approval.file_changes.is_empty()
+                && approval.file_paths.is_empty();
+        }
+        CodexAppServerApprovalKind::FileChange => {
+            complete &= !approval.file_changes.is_empty()
+                && approval.file_paths.len() == approval.file_changes.len()
+                && approval
+                    .file_paths
+                    .iter()
+                    .zip(&approval.file_changes)
+                    .all(|(path, change)| path == &change.path);
+        }
+    }
+    let files = approval
+        .file_changes
+        .iter()
+        .take(16)
+        .map(|change| {
+            complete &= !change.path.trim().is_empty()
+                && !change.kind.trim().is_empty()
+                && change
+                    .move_path
+                    .as_ref()
+                    .is_none_or(|path| !path.trim().is_empty());
+            ApprovalFile {
+                path: review_field(&change.path, 2048, false, &mut complete),
+                kind: review_field(&change.kind, 64, false, &mut complete),
+                diff: review_field(&change.diff, 8192, true, &mut complete),
+                move_path: optional_review_field(
+                    change.move_path.as_deref(),
+                    2048,
+                    false,
+                    &mut complete,
+                ),
+            }
+        })
+        .collect();
+    let digest = if complete {
+        use sha2::{Digest, Sha256};
+        let bytes = serde_json::to_vec(&(
+            "browser-native-approval-review-v1",
+            control,
+            epoch,
+            sequence,
+            approval,
+        ))
+        .map_err(|_| ())?;
+        Some(format!("{:x}", Sha256::digest(bytes)))
+    } else {
+        None
+    };
+    Ok(ApprovalReview {
+        id: approval.id,
+        revision: sequence.to_string(),
+        kind: approval.kind.label().into(),
+        command,
+        cwd,
+        reason,
+        files,
+        complete,
+        digest,
+    })
+}
+
+fn select_approval(
+    approvals: &[CodexAppServerApproval],
+    actual: u64,
+    expected: u64,
+    id: ApprovalId,
+) -> Option<&CodexAppServerApproval> {
+    (actual == expected)
+        .then(|| approvals.iter().find(|approval| approval.id == id))
+        .flatten()
 }
 
 fn display(text: &str, limit: usize, multiline: bool) -> (String, bool) {
@@ -338,6 +475,7 @@ fn relay_attachment(
             return Err(());
         }
         previous = id;
+        let mut reviewed = None;
         let command = match operation {
             Request::Detach { .. } => {
                 attachment.detach()?;
@@ -351,6 +489,17 @@ fn relay_attachment(
                 control: attachment.control.clone(),
                 epoch,
             },
+            Request::ReviewApproval {
+                revision: expected,
+                approval_id,
+                ..
+            } => {
+                reviewed = Some((revision(&expected)?, approval_id));
+                WorkspaceCommand::ReadRunningNative {
+                    control: attachment.control.clone(),
+                    epoch,
+                }
+            }
             Request::FollowUp {
                 revision: expected,
                 text,
@@ -381,9 +530,26 @@ fn relay_attachment(
             },
         };
         let snapshot = attachment.validate(request(&attachment.paths, command)?)?;
+        let approval = reviewed.and_then(|(expected, approval_id)| {
+            snapshot.view.as_ref().and_then(|view| {
+                select_approval(
+                    &view.pending_approvals,
+                    snapshot.sequence,
+                    expected,
+                    approval_id,
+                )
+            })
+        });
+        let result = if let Some(approval) = approval {
+            serde_json::json!({"kind":"approval_review", "approval":approval_review(
+                approval, &attachment.control, epoch, snapshot.sequence,
+            )?})
+        } else {
+            serde_json::json!({"kind":"snapshot","task":project(&snapshot,epoch)})
+        };
         write(
             output,
-            &serde_json::json!({"schema":SCHEMA,"request_id":id,"result":{"kind":"snapshot","task":project(&snapshot,epoch)}}),
+            &serde_json::json!({"schema":SCHEMA,"request_id":id,"result":result}),
         )?;
     }
 }
@@ -391,6 +557,216 @@ fn relay_attachment(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn command_approval() -> CodexAppServerApproval {
+        CodexAppServerApproval {
+            id: ApprovalId::new(),
+            kind: CodexAppServerApprovalKind::Command,
+            item_id: "recorded-item".into(),
+            command: Some("printf reviewed".into()),
+            cwd: Some("/project/worktree".into()),
+            reason: Some("Review this request".into()),
+            file_paths: Vec::new(),
+            file_changes: Vec::new(),
+        }
+    }
+
+    fn control() -> NativeControlLease {
+        NativeControlLease {
+            id: super::super::ConversationId("jterm:task:v1:approval-review".into()),
+            incarnation: "recorded-run".into(),
+            generation: Uuid::new_v4().to_string(),
+        }
+    }
+
+    #[test]
+    fn approval_review_request_and_revision_selection_are_exact() {
+        let approval = command_approval();
+        let request = serde_json::json!({"operation":"review_approval", "request_id":4,
+            "revision":"7", "approval_id":approval.id});
+        let decoded: Request = serde_json::from_value(request.clone()).unwrap();
+        assert_eq!(decoded.id(), 4);
+        for (field, value) in [
+            ("command", serde_json::json!("replacement")),
+            ("decision", serde_json::json!("accept")),
+            ("revision", serde_json::json!(7)),
+            ("approval_id", serde_json::json!("invalid")),
+        ] {
+            let mut invalid = request.clone();
+            invalid[field] = value;
+            assert!(serde_json::from_value::<Request>(invalid).is_err());
+        }
+        let approvals = [approval.clone()];
+        assert_eq!(
+            select_approval(&approvals, 7, 7, approval.id),
+            Some(&approval)
+        );
+        assert!(select_approval(&approvals, 8, 7, approval.id).is_none());
+        assert!(select_approval(&approvals, 7, 7, ApprovalId::new()).is_none());
+        assert!(select_approval(&[], 7, 7, approval.id).is_none());
+    }
+
+    #[test]
+    fn complete_approval_review_digest_binds_frozen_content_and_attachment() {
+        let approval = command_approval();
+        let control = control();
+        let epoch = Uuid::new_v4();
+        let first = approval_review(&approval, &control, epoch, 7).unwrap();
+        assert!(first.complete);
+        assert_eq!(first.revision, "7");
+        assert_eq!(first.kind, "Command");
+        assert_eq!(first.command, approval.command);
+        let digest = first.digest.unwrap();
+        assert_eq!(digest.len(), 64);
+        assert!(digest
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)));
+        assert_eq!(
+            approval_review(&approval, &control, epoch, 7)
+                .unwrap()
+                .digest
+                .as_deref(),
+            Some(digest.as_str())
+        );
+        assert_ne!(
+            approval_review(&approval, &control, epoch, 8)
+                .unwrap()
+                .digest
+                .as_deref(),
+            Some(digest.as_str())
+        );
+        assert_ne!(
+            approval_review(&approval, &control, Uuid::new_v4(), 7)
+                .unwrap()
+                .digest
+                .as_deref(),
+            Some(digest.as_str())
+        );
+        let mut reattached = control.clone();
+        reattached.generation = Uuid::new_v4().to_string();
+        assert_ne!(
+            approval_review(&approval, &reattached, epoch, 7)
+                .unwrap()
+                .digest
+                .as_deref(),
+            Some(digest.as_str())
+        );
+        let mut changed = approval;
+        changed.command = Some("printf changed".into());
+        assert_ne!(
+            approval_review(&changed, &control, epoch, 7)
+                .unwrap()
+                .digest
+                .as_deref(),
+            Some(digest.as_str())
+        );
+    }
+
+    #[test]
+    fn approval_review_withholds_digest_for_missing_redacted_or_cut_details() {
+        let control = control();
+        let epoch = Uuid::new_v4();
+        for (command, cwd, reason) in [
+            (None, Some("/project".into()), None),
+            (Some("printf reviewed".into()), None, None),
+            (Some(" ".into()), Some("/project".into()), None),
+            (Some("x".repeat(8193)), Some("/project".into()), None),
+            (Some("printf reviewed".into()), Some("x".repeat(4097)), None),
+            (
+                Some("printf reviewed".into()),
+                Some("/project".into()),
+                Some("x".repeat(4097)),
+            ),
+            (
+                Some("API_TOKEN=synthetic-private-browser-review".into()),
+                Some("/project".into()),
+                None,
+            ),
+            (
+                Some("printf \u{202e}reviewed".into()),
+                Some("/project".into()),
+                None,
+            ),
+        ] {
+            let mut approval = command_approval();
+            approval.command = command;
+            approval.cwd = cwd;
+            approval.reason = reason;
+            let review = approval_review(&approval, &control, epoch, 7).unwrap();
+            assert!(!review.complete);
+            assert!(review.digest.is_none());
+            let encoded = serde_json::to_string(&review).unwrap();
+            assert!(!encoded.contains("synthetic-private-browser-review"));
+            assert!(!encoded.contains('\u{202e}'));
+            assert!(review
+                .command
+                .as_ref()
+                .is_none_or(|value| value.len() <= 8192));
+            assert!(review.cwd.as_ref().is_none_or(|value| value.len() <= 4096));
+            assert!(review
+                .reason
+                .as_ref()
+                .is_none_or(|value| value.len() <= 4096));
+        }
+    }
+
+    #[test]
+    fn file_approval_review_keeps_exact_recorded_changes_and_marks_limits() {
+        use crate::agent_task::CodexAppServerApprovalFileChange;
+        let control = control();
+        let epoch = Uuid::new_v4();
+        let mut approval = command_approval();
+        approval.kind = CodexAppServerApprovalKind::FileChange;
+        approval.command = None;
+        approval.cwd = None;
+        let file = CodexAppServerApprovalFileChange {
+            path: "src/lib.rs".into(),
+            kind: "update".into(),
+            diff: "+reviewed\n".into(),
+            move_path: None,
+        };
+        approval.file_paths = vec![file.path.clone()];
+        approval.file_changes = vec![file.clone()];
+        let complete = approval_review(&approval, &control, epoch, 7).unwrap();
+        assert!(complete.complete);
+        assert!(complete.digest.is_some());
+        assert_eq!(complete.kind, "File change");
+        assert_eq!(complete.files[0].diff, file.diff);
+        for oversized in 0..5 {
+            let mut changed = approval.clone();
+            match oversized {
+                0 => changed.file_changes[0].path = "p".repeat(2049),
+                1 => changed.file_changes[0].kind = "k".repeat(65),
+                2 => changed.file_changes[0].diff = "d".repeat(8193),
+                3 => changed.file_changes[0].move_path = Some("p".repeat(2049)),
+                _ => {
+                    changed.file_changes[0].path =
+                        "API_TOKEN=synthetic-private-browser-review".into()
+                }
+            }
+            changed.file_paths = changed
+                .file_changes
+                .iter()
+                .map(|change| change.path.clone())
+                .collect();
+            let review = approval_review(&changed, &control, epoch, 7).unwrap();
+            assert!(!review.complete);
+            assert!(review.digest.is_none());
+            assert!(review.files[0].path.len() <= 2048);
+            assert!(review.files[0].kind.len() <= 64);
+            assert!(review.files[0].diff.len() <= 8192);
+            assert!(review.files[0]
+                .move_path
+                .as_ref()
+                .is_none_or(|path| path.len() <= 2048));
+        }
+        approval.file_changes = vec![file.clone(); 17];
+        approval.file_paths = vec![file.path; 17];
+        let review = approval_review(&approval, &control, epoch, 7).unwrap();
+        assert_eq!(review.files.len(), 16);
+        assert!(!review.complete);
+        assert!(review.digest.is_none());
+    }
     #[test]
     fn revision_and_operation_contract_are_strict() {
         for invalid in ["", "01", "+1", "1.0", "-1", "18446744073709551616"] {
