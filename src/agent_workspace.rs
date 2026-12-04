@@ -87,6 +87,7 @@ mod native_validation;
 mod native_view;
 mod overview;
 mod ownership;
+mod project_working_set;
 mod projection;
 mod protocol;
 mod query;
@@ -128,6 +129,10 @@ pub use native_repair::{
 };
 pub use overview::WorkspaceOverview;
 pub use ownership::NativeSessionLease;
+pub use project_working_set::{
+    normalize_project_working_set_root, ProjectWorkingSet, ProjectWorkingSetEntry,
+    ProjectWorkingSetState,
+};
 pub use projection::{
     workspace_attention_counts, WorkspaceAttention, WorkspaceCapabilities, WorkspaceFacts,
     WorkspacePresentation, WorkspacePrimaryAction,

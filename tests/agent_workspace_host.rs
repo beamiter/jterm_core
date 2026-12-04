@@ -5144,3 +5144,325 @@ fn browser_native_stale_foreign_decline_and_prompt_do_not_reserve_or_dispatch() 
     assert!(!wrong.status.success());
     assert!(wrong.stdout.is_empty());
 }
+
+fn inspect_project_working_set(
+    client: &WorkspaceClient,
+    root: &std::path::Path,
+) -> ProjectWorkingSet {
+    match request(
+        client,
+        WorkspaceCommand::InspectProjectWorkingSet {
+            root: root.to_string_lossy().into_owned(),
+        },
+    )
+    .unwrap()
+    {
+        WorkspaceReply::ProjectWorkingSet { snapshot } => *snapshot,
+        other => panic!("Expected project working set: {other:?}"),
+    }
+}
+
+fn attach_project_fixture(h: &Harness, session: &AgentSession) -> Terminal {
+    let launch = managed_launch(session).unwrap();
+    let mut command = Command::new(host_executable());
+    command
+        .args(launch.args)
+        .current_dir(launch.cwd)
+        .env("JTERM_WORKSPACE_STATE_DIR", &h.state);
+    Terminal::spawn(command)
+}
+
+#[test]
+fn project_working_set_observes_actual_cwd_and_detached_original_runtimes_without_execution() {
+    use jterm_core::agent_task::TaskBrief;
+    let mut h = Harness::new();
+    let mut native = native_fixture(&h);
+    native.task.source = None;
+    native.task.source_context = None;
+    native.task.brief = Some(TaskBrief::new("Review the saved project working set", None).unwrap());
+    let project = native.task.repo_root.clone();
+    let worktree = native.task.worktree_path.clone();
+    let task_id = native.task.id;
+    let sibling = h.root.join("native-repo-sibling");
+    let changed = project.join("changed cwd");
+    std::fs::create_dir(&sibling).unwrap();
+    std::fs::create_dir(&changed).unwrap();
+    // Each managed provider is a real process whose cwd the kernel can observe.
+    // CD is fixture input, not an API shortcut or a catalog-only cwd update.
+    let codex = h.root.join("bin/codex");
+    std::fs::write(
+        &codex,
+        r##"#!/bin/sh
+trap 'exit 0' TERM
+printf 'boot %s %s\n' "$$" "$$" >> "$JTERM_TEST_TRACE"
+printf 'READY %s\n' "$$"
+while IFS= read -r line; do
+ case "$line" in
+  CD:*) cd "${line#CD:}" || exit 31; printf 'CWD:%s\n' "$PWD" ;;
+  *) printf 'REPLY:%s\n' "$line" ;;
+ esac
+done
+"##,
+    )
+    .unwrap();
+    std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o700)).unwrap();
+    h.session.cwd = project.clone();
+    h.session.title = "Original project provider".into();
+    let mut second = h.session.clone();
+    second.id = uuid::Uuid::new_v4().to_string();
+    second.source = h
+        .session
+        .source
+        .with_file_name(format!("{}.jsonl", second.id));
+    second.title = "Moved into project".into();
+    second.cwd = sibling.clone();
+    std::fs::write(&second.source, b"{}\n").unwrap();
+    let mut unrelated = second.clone();
+    unrelated.id = uuid::Uuid::new_v4().to_string();
+    unrelated.source = h
+        .session
+        .source
+        .with_file_name(format!("{}.jsonl", unrelated.id));
+    unrelated.title = "Unrelated sibling provider".into();
+    std::fs::write(&unrelated.source, b"{}\n").unwrap();
+    let client = h.client();
+    let WorkspaceReply::Native {
+        snapshot: draft,
+        control: None,
+    } = request(
+        &client,
+        WorkspaceCommand::SaveNativeDraft {
+            draft: Box::new(NativeDraft {
+                namespace: native.namespace.clone(),
+                task: native.task.clone(),
+                source_profile: native.context.claude_home.clone(),
+            }),
+        },
+    )
+    .unwrap()
+    else {
+        panic!("Expected saved task without control");
+    };
+    let native_before = serde_json::to_value(inspect_native(&client, &draft.id)).unwrap();
+    assert_eq!(draft.task.id, task_id);
+    assert!(!draft.live && !draft.preparing && !draft.ownership_locked);
+    let mut first_terminal = attach_project_fixture(&h, &h.session);
+    first_terminal.wait_for("READY");
+    let mut second_terminal = attach_project_fixture(&h, &second);
+    second_terminal.wait_for("READY");
+    let mut sibling_terminal = attach_project_fixture(&h, &unrelated);
+    sibling_terminal.wait_for("READY");
+    first_terminal.input(format!("CD:{}\n", changed.display()).as_bytes());
+    first_terminal.wait_for(&format!("CWD:{}", changed.display()));
+    second_terminal.input(format!("CD:{}\n", project.display()).as_bytes());
+    second_terminal.wait_for(&format!("CWD:{}", project.display()));
+    let first_id = session_id(&h.session).unwrap();
+    let second_id = session_id(&second).unwrap();
+    let sibling_id = session_id(&unrelated).unwrap();
+    let runtime =
+        |id: &ConversationId| match request(&client, WorkspaceCommand::Runtime { id: id.clone() })
+            .unwrap()
+        {
+            WorkspaceReply::Runtime { snapshot } => snapshot,
+            other => panic!("Expected runtime: {other:?}"),
+        };
+    let first_runtime = runtime(&first_id);
+    let second_runtime = runtime(&second_id);
+    assert_eq!(
+        std::fs::read_link(format!("/proc/{}/cwd", first_runtime.pid)).unwrap(),
+        changed
+    );
+    assert_eq!(
+        std::fs::read_link(format!("/proc/{}/cwd", second_runtime.pid)).unwrap(),
+        project
+    );
+    let trace = std::fs::read_to_string(&h.trace).unwrap();
+    assert_eq!(trace.lines().count(), 3);
+    let initial = inspect_project_working_set(&client, &project);
+    assert_eq!(
+        initial.root,
+        std::fs::canonicalize(&project).unwrap().to_string_lossy()
+    );
+    assert_eq!(initial.host_id, local_host_id());
+    assert!(!initial.truncated);
+    assert_eq!(
+        initial.entries.len(),
+        3,
+        "two original PTYs and one registered saved task"
+    );
+    for (id, cwd, epoch) in [
+        (&first_id, &changed, first_runtime.epoch.as_str()),
+        (&second_id, &project, second_runtime.epoch.as_str()),
+    ] {
+        let entry = initial
+            .entries
+            .iter()
+            .find(|entry| &entry.conversation == id)
+            .unwrap();
+        assert_eq!(entry.kind, ConversationKind::Cli);
+        assert_eq!(entry.state, ProjectWorkingSetState::Running);
+        assert_eq!(entry.cwd.as_deref(), Some(cwd.to_str().unwrap()));
+        assert_eq!(entry.epoch.as_deref(), Some(epoch));
+        assert!(entry.epoch.is_some());
+    }
+    assert!(!initial
+        .entries
+        .iter()
+        .any(|entry| entry.conversation == sibling_id));
+    let task = initial
+        .entries
+        .iter()
+        .find(|entry| entry.conversation == draft.id)
+        .unwrap();
+    assert_eq!(task.kind, ConversationKind::Task);
+    assert_eq!(task.state, ProjectWorkingSetState::Saved);
+    assert_eq!(task.worktree.as_deref(), Some(worktree.to_str().unwrap()));
+    assert!(task.epoch.is_none());
+    assert_eq!(
+        inspect_project_working_set(&client, &project).revision,
+        initial.revision
+    );
+    let trailing = std::path::PathBuf::from(format!("{}/", project.display()));
+    assert_eq!(
+        inspect_project_working_set(&client, &trailing).revision,
+        initial.revision
+    );
+    let other = inspect_project_working_set(&client, &sibling);
+    assert_eq!(other.entries.len(), 1);
+    assert_eq!(other.entries[0].conversation, sibling_id);
+    assert_eq!(other.entries[0].kind, ConversationKind::Cli);
+
+    first_terminal.child.reap_after_group_kill().unwrap();
+    second_terminal.child.reap_after_group_kill().unwrap();
+    drop(first_terminal);
+    drop(second_terminal);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while runtime(&first_id).state == RuntimeState::Attached
+        || runtime(&second_id).state == RuntimeState::Attached
+    {
+        assert!(
+            Instant::now() < deadline,
+            "frontend attachment did not detach"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let detached = inspect_project_working_set(&client, &project);
+    assert_eq!(
+        serde_json::to_value(&detached).unwrap(),
+        serde_json::to_value(&initial).unwrap()
+    );
+    assert_eq!(runtime(&first_id).pid, first_runtime.pid);
+    assert_eq!(runtime(&second_id).pid, second_runtime.pid);
+    assert_eq!(runtime(&first_id).epoch, first_runtime.epoch);
+    assert_eq!(runtime(&second_id).epoch, second_runtime.epoch);
+    assert_eq!(
+        serde_json::to_value(inspect_native(&client, &draft.id)).unwrap(),
+        native_before
+    );
+    assert!(!native
+        .context
+        .claude_home
+        .join("native-invocations")
+        .exists());
+    assert_eq!(std::fs::read_to_string(&h.trace).unwrap(), trace);
+
+    // Exercise the actual restricted JSON/stdio SSH path without a network.
+    let bridge = h.root.join("working-set-ssh");
+    let bridge_calls = h.root.join("working-set-ssh-calls");
+    let expected = serde_json::json!([
+        "-T",
+        "-oBatchMode=yes",
+        "-oStrictHostKeyChecking=yes",
+        "-oConnectTimeout=10",
+        "-oServerAliveInterval=5",
+        "-oServerAliveCountMax=2",
+        "-oClearAllForwardings=yes",
+        "-oForwardAgent=no",
+        "-oForwardX11=no",
+        "-oPermitLocalCommand=no",
+        "--",
+        "fixture-host",
+        host_executable(),
+        "--jterm-command-stdio"
+    ]);
+    let quote = |path: &std::path::Path| serde_json::to_string(&path.to_string_lossy()).unwrap();
+    std::fs::write(&bridge, format!("#!/usr/bin/python3\nimport os,sys\nassert sys.argv[1:] == {expected}\nwith open({},'a') as f:f.write('read\\n')\nos.environ['JTERM_WORKSPACE_STATE_DIR']={}\nos.execv({},[{},'--jterm-command-stdio'])\n", quote(&bridge_calls), quote(&h.state), quote(&host_executable()), quote(&host_executable()))).unwrap();
+    std::fs::set_permissions(&bridge, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let config = WorkspaceSshHost::new("fixture-host", host_executable(), &initial.host_id)
+        .unwrap()
+        .with_ssh_executable(&bridge)
+        .unwrap();
+    let remote = WorkspaceClient::with_ssh_host(config).unwrap();
+    let observed = inspect_project_working_set(&remote, &project);
+    assert_eq!(
+        serde_json::to_value(&observed).unwrap(),
+        serde_json::to_value(&detached).unwrap()
+    );
+    let attempts = std::fs::read_to_string(&bridge_calls).unwrap();
+    assert!(request(
+        &remote,
+        WorkspaceCommand::DetachNativeView {
+            view: "forbidden-working-set-observer".into()
+        }
+    )
+    .is_err());
+    assert_eq!(
+        std::fs::read_to_string(&bridge_calls).unwrap(),
+        attempts,
+        "mutation must be refused before the SSH helper runs"
+    );
+    assert_eq!(std::fs::read_to_string(&h.trace).unwrap(), trace);
+    assert_eq!(runtime(&first_id).pid, first_runtime.pid);
+    assert_eq!(runtime(&second_id).pid, second_runtime.pid);
+}
+
+#[test]
+fn project_working_set_reads_empty_projects_and_rejects_unsafe_roots_without_launching() {
+    let h = Harness::new();
+    let client = h.client();
+    let empty = inspect_project_working_set(&client, &h.session.cwd);
+    assert!(empty.entries.is_empty());
+    assert_eq!(
+        inspect_project_working_set(&client, &h.session.cwd).revision,
+        empty.revision
+    );
+    for root in [
+        "".to_owned(),
+        ".".into(),
+        "relative/project".into(),
+        "/".into(),
+        format!("{}/../project space", h.session.cwd.display()),
+        format!("{}\n", h.session.cwd.display()),
+    ] {
+        assert!(
+            request(
+                &client,
+                WorkspaceCommand::InspectProjectWorkingSet { root: root.clone() }
+            )
+            .is_err(),
+            "unsafe root accepted: {root:?}"
+        );
+    }
+    // Root syntax is validated without a local filesystem existence requirement,
+    // which also keeps restricted remote observations independent of local paths.
+    for root in [h.root.join("missing-project"), h.session.source.clone()] {
+        assert!(inspect_project_working_set(&client, &root)
+            .entries
+            .is_empty());
+    }
+    assert!(!h.trace.exists());
+    assert!(h.live_sessions().is_empty());
+    let absent = h.root.join("absent-observation-state");
+    let observer = WorkspaceClient::for_existing_state_dir(&absent);
+    assert!(request(
+        &observer,
+        WorkspaceCommand::InspectProjectWorkingSet {
+            root: h.session.cwd.to_string_lossy().into_owned()
+        }
+    )
+    .is_err());
+    assert!(
+        !absent.exists(),
+        "read-only observation started a host or created state"
+    );
+}

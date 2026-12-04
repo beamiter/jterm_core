@@ -289,10 +289,17 @@ pub enum WorkspaceCommand {
     },
     /// Ephemeral inventory of existing provider PTYs on this host.
     ListLiveTerminals,
+    /// Observe one existing project on the owning host.
+    InspectProjectWorkingSet {
+        root: String,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum WorkspaceReply {
+    ProjectWorkingSet {
+        snapshot: Box<super::ProjectWorkingSet>,
+    },
     EvaHandoff {
         evidence: Option<super::native::EvaHandoffEvidence>,
     },

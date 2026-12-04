@@ -79,6 +79,10 @@ pub(super) struct NativeManager {
     next_poll: usize,
 }
 impl NativeManager {
+    pub(super) fn project_working_epoch(&self, id: &super::ConversationId) -> Option<uuid::Uuid> {
+        self.jobs.get(id).and_then(Job::active_epoch)
+    }
+
     pub fn new(paths: Paths) -> Self {
         Self {
             paths,

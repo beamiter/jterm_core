@@ -434,6 +434,41 @@ pub(super) fn run(paths: Paths) -> Result<(), String> {
                     }
                     continue;
                 }
+                if let WorkspaceCommand::InspectProjectWorkingSet { root } = &command {
+                    let result = if result_workers.load(Ordering::Relaxed) >= 4 {
+                        Err("Workspace inspection is busy. Retry after another inspection finishes.".into())
+                    } else {
+                        super::project_working_set::Inputs::capture(
+                            root, &store, &native, &runtimes,
+                        )
+                    };
+                    match result {
+                        Err(error) => {
+                            let _ = reply.try_send(Err(error));
+                        }
+                        Ok(inputs) => {
+                            result_workers.fetch_add(1, Ordering::Relaxed);
+                            let count = result_workers.clone();
+                            let worker_reply = reply.clone();
+                            if let Err(error) = std::thread::Builder::new()
+                                .name("jterm-project-working-set".into())
+                                .spawn(move || {
+                                    let reply = inputs.observe().map(|snapshot| {
+                                        WorkspaceReply::ProjectWorkingSet {
+                                            snapshot: Box::new(snapshot),
+                                        }
+                                    });
+                                    count.fetch_sub(1, Ordering::Relaxed);
+                                    let _ = worker_reply.try_send(reply);
+                                })
+                            {
+                                result_workers.fetch_sub(1, Ordering::Relaxed);
+                                let _ = reply.try_send(Err(error.to_string()));
+                            }
+                        }
+                    }
+                    continue;
+                }
                 let response = (|| {
                     store.reap_abandoned_requests()?;
                     let command = match api.handle(command, owner.clone(), &mut store) {

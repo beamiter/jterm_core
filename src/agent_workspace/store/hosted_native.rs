@@ -21,6 +21,50 @@ fn monotonic_ns() -> Option<u64> {
 }
 
 impl Store {
+    pub(in crate::agent_workspace) fn project_working_tasks(
+        &self,
+        root: &str,
+        limit: usize,
+    ) -> Result<Vec<crate::agent_workspace::project_working_set::TaskObservation>, String> {
+        use crate::agent_workspace::project_working_set::TaskObservation;
+        // Lexicographic range matching an absolute path component boundary.
+        // Slash precedes ASCII zero, so similarly named sibling roots cannot match.
+        let descendants = format!("{root}/");
+        let upper = format!("{root}0");
+        let mut statement = self.db.prepare(
+            "SELECT n.id,
+                    COALESCE(json_extract(c.row_json,'$.title'), json_extract(n.snapshot,'$.task.title')),
+                    json_extract(n.snapshot,'$.task.repo_root'),
+                    json_extract(n.snapshot,'$.task.worktree_path'),
+                    COALESCE(json_extract(n.snapshot,'$.interrupted'), 0) AS interrupted,
+                    (COALESCE(json_extract(n.snapshot,'$.ownership_locked'), 0)
+                     OR COALESCE(json_extract(n.snapshot,'$.preparing'), 0)
+                     OR COALESCE(json_extract(n.snapshot,'$.live'), 0)
+                     OR COALESCE(json_extract(n.snapshot,'$.handoff_pending'), 0)) AS busy
+             FROM native_jobs n JOIN conversations c ON c.id=n.id
+             WHERE (json_extract(n.snapshot,'$.task.repo_root') = ?1 OR
+                    (json_extract(n.snapshot,'$.task.repo_root') >= ?2 AND
+                     json_extract(n.snapshot,'$.task.repo_root') < ?3))
+                   AND NOT COALESCE(json_extract(c.row_json,'$.archived'), 0)
+                   AND json_extract(n.snapshot,'$.task.status') <> 'archived'
+             ORDER BY (COALESCE(json_extract(n.snapshot,'$.live'), 0) AND NOT interrupted) DESC,
+                      (busy AND NOT interrupted) DESC, interrupted DESC, n.id LIMIT ?4",
+        ).map_err(err)?;
+        let rows = statement
+            .query_map(params![root, descendants, upper, limit as i64], |row| {
+                Ok(TaskObservation {
+                    id: ConversationId(row.get(0)?),
+                    title: row.get(1)?,
+                    repository: row.get(2)?,
+                    worktree: row.get(3)?,
+                    interrupted: row.get(4)?,
+                    busy: row.get(5)?,
+                })
+            })
+            .map_err(err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(err)
+    }
+
     pub(in crate::agent_workspace) fn native_draft_count(&self) -> Result<usize, String> {
         self.db
             .query_row(
@@ -384,5 +428,51 @@ impl Store {
             self.save_native(&snapshot)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod working_set_tests {
+    use super::*;
+
+    #[test]
+    fn project_working_task_limit_protects_current_activity_from_older_history() {
+        let path =
+            std::env::temp_dir().join(format!("working-task-{}", uuid::Uuid::new_v4().simple()));
+        let paths = Paths::at(path.clone()).unwrap();
+        let store = Store::open(&paths).unwrap();
+        for (id, repository, live, locked, interrupted) in [
+            ("a-saved", "/project", false, false, false),
+            ("b-saved", "/project/nested", false, false, false),
+            ("c-foreign-live", "/project-other", true, true, false),
+            ("x-interrupted", "/project", false, true, true),
+            ("y-busy", "/project", false, true, false),
+            ("z-live", "/project/nested", true, true, false),
+        ] {
+            let row = serde_json::json!({"title": id, "archived": false});
+            let snapshot = serde_json::json!({
+                "task": {"title": id,"repo_root":repository,"worktree_path":"/managed/task","status":"ready_for_review"},
+                "live":live, "ownership_locked":locked,"interrupted":interrupted,
+            });
+            store
+                .db
+                .execute(
+                    "INSERT INTO conversations(id,row_json) VALUES(?1,?2)",
+                    params![id, row.to_string()],
+                )
+                .unwrap();
+            store.db.execute(
+                "INSERT INTO native_jobs(id,task_id,incarnation,sequence,snapshot) VALUES(?1,?1,'test',1,?2)",
+                params![id,snapshot.to_string()]
+            ).unwrap();
+        }
+        let observed = store.project_working_tasks("/project", 3).unwrap();
+        let ids = observed
+            .iter()
+            .map(|task| task.id.0.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(ids, ["z-live", "y-busy", "x-interrupted"]);
+        drop(store);
+        std::fs::remove_dir_all(path).unwrap();
     }
 }

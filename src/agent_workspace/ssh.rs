@@ -109,6 +109,7 @@ impl WorkspaceSshHost {
     ) -> Result<WorkspaceReply, String> {
         self.validate()?;
         let expected_reply = read_only_kind(&command).ok_or_else(read_only_error)?;
+        let working_root = working_set_root(&command)?;
         let mut ssh = Command::new(&self.ssh_executable);
         ssh.args([
             "-T",
@@ -155,7 +156,10 @@ impl WorkspaceSshHost {
             }
             transport.finish()?;
             match response.result {
-                Ok(reply) if expected_reply.matches(&reply) => Ok(reply),
+                Ok(reply) if expected_reply.matches(&reply) => {
+                    verify_working_set(&reply, &self.expected_host_id, working_root.as_deref())?;
+                    Ok(reply)
+                }
                 Ok(_) => Err(
                     "Remote workspace returned an unexpected reply; no local action was taken"
                         .into(),
@@ -219,6 +223,7 @@ enum ReadOnlyKind {
     Context,
     Result,
     Queue,
+    ProjectWorkingSet,
 }
 impl ReadOnlyKind {
     fn matches(self, reply: &WorkspaceReply) -> bool {
@@ -231,6 +236,10 @@ impl ReadOnlyKind {
                 | (Self::Context, WorkspaceReply::Context { .. })
                 | (Self::Result, WorkspaceReply::Result { .. })
                 | (Self::Queue, WorkspaceReply::Queue { .. })
+                | (
+                    Self::ProjectWorkingSet,
+                    WorkspaceReply::ProjectWorkingSet { .. }
+                )
         )
     }
 }
@@ -245,11 +254,35 @@ fn read_only_kind(command: &WorkspaceCommand) -> Option<ReadOnlyKind> {
         }
         WorkspaceCommand::InspectResult { .. } => ReadOnlyKind::Result,
         WorkspaceCommand::QueueSnapshot => ReadOnlyKind::Queue,
+        WorkspaceCommand::InspectProjectWorkingSet { .. } => ReadOnlyKind::ProjectWorkingSet,
         _ => return None,
     })
 }
 pub(super) fn is_read_only_command(command: &WorkspaceCommand) -> bool {
     read_only_kind(command).is_some()
+}
+
+fn working_set_root(command: &WorkspaceCommand) -> Result<Option<String>, String> {
+    match command {
+        WorkspaceCommand::InspectProjectWorkingSet { root } => {
+            super::normalize_project_working_set_root(root).map(Some)
+        }
+        _ => Ok(None),
+    }
+}
+
+fn verify_working_set(
+    reply: &WorkspaceReply,
+    host_id: &str,
+    requested_root: Option<&str>,
+) -> Result<(), String> {
+    if let Some(root) = requested_root {
+        let WorkspaceReply::ProjectWorkingSet { snapshot } = reply else {
+            return Err("Workspace returned an unexpected project working set reply".into());
+        };
+        snapshot.validate_for(host_id, root)?;
+    }
+    Ok(())
 }
 
 /// One stdin command, one stdout response. Both endpoints enforce the same
@@ -278,12 +311,14 @@ pub(super) fn run_stdio() -> Result<(), String> {
             return Err("Invalid remote workspace request identity".into());
         }
         let expected = read_only_kind(&request.command).ok_or_else(read_only_error)?;
+        let working_root = working_set_root(&request.command)?;
         let paths = super::ownership::Paths::locate()?;
         let stream = super::client::connect(&paths, false, None)?;
         let reply = super::client::command_request(stream, request.command)?;
         if !expected.matches(&reply) {
             return Err("Workspace host returned an unexpected read-only reply".into());
         }
+        verify_working_set(&reply, &host_id, working_root.as_deref())?;
         Ok(reply)
     })();
     write_frame(

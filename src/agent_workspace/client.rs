@@ -52,6 +52,11 @@ impl WorkspaceClient {
     pub fn new() -> Self {
         Self::worker(None, None, false)
     }
+    /// Observe the default local endpoint without starting the host or
+    /// creating Workspace paths.
+    pub fn existing() -> Self {
+        Self::worker(None, None, true)
+    }
     /// Explicit endpoint/executable for packaged hosts and integration tests.
     /// Like new(), this starts no process until a command is sent.
     pub fn with_host_executable(
@@ -122,6 +127,9 @@ impl WorkspaceClient {
                                 Some(exe.as_path()),
                                 !exe.as_os_str().is_empty(),
                             ),
+                            None if existing_only => {
+                                (Paths::existing(Paths::locate()?.state)?, None, false)
+                            }
                             None => (Paths::discover()?, None, true),
                         };
                         let stream = connect(&paths, start, exe)?;
