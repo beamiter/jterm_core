@@ -234,7 +234,7 @@ a formatted UUID allocation per row. UUID numeric order equals the previous
 canonical text order; title/project modes still cache their case-folded text
 keys. No task state, query bounds, repository identity or action gate changes.
 
-## Cargo validation findings
+## Validation findings
 
 An approved jsh validation recipe may request Cargo JSON messages. Workspace
 keeps the approved command intact and checks the complete captured output against
@@ -252,6 +252,19 @@ recipe, selected executable identities, and suite. A subsequent complete run
 reports a regression for test cases that passed in that baseline and failed in
 the new run. Only the finding kind, count and baseline attempt are carried in
 the status-only projection.
+
+An approved validation can also name a pytest JUnit report under its working
+directory, or request Node's TAP reporter for a flat set of tests.
+
+```sh
+python3 -m pytest --junitxml=target/pytest.xml tests/example_test.py
+node --test --test-reporter=tap example.test.cjs
+```
+
+Use an ignored output directory for the JUnit report so the reviewed worktree
+stays stable. Workspace opens the named report under the task's pinned directory
+and checks its identity, contents, and consistency with the process result. For
+Node, the complete TAP summary and assertion diagnostics establish test failure.
 
 ## Core validation (2026-10-24)
 

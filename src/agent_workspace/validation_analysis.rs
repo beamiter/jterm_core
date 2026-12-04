@@ -1,8 +1,5 @@
-//! Private validation history and status-only findings for an approved Cargo recipe.
-use super::{
-    cargo_validation::CargoObservation, WorkspaceShellValidationReceipt,
-    WorkspaceValidationEvidence,
-};
+//! Private validation history and status-only findings for approved tool runs.
+use super::{WorkspaceShellValidationReceipt, WorkspaceValidationEvidence};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -15,6 +12,18 @@ use std::{
 
 const MAX_CASES: usize = 512;
 const MAX_FINDING_COUNT: u32 = 1024;
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum ValidationObservation {
+    CompilationFailed {
+        errors: u32,
+    },
+    Tests {
+        suite: String,
+        passed: Vec<String>,
+        failed: Vec<String>,
+    },
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -67,7 +76,7 @@ struct Baseline {
 
 #[derive(Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(in crate::agent_workspace) struct CargoValidationState {
+pub(in crate::agent_workspace) struct ValidationAnalysis {
     baseline: Option<Baseline>,
     pub finding: Option<WorkspaceValidationFinding>,
 }
@@ -79,17 +88,19 @@ fn digest(value: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-impl CargoValidationState {
+impl ValidationAnalysis {
     pub(super) fn record(
         &mut self,
         recipe: String,
         receipt: &WorkspaceShellValidationReceipt,
-        observation: CargoObservation,
+        observation: ValidationObservation,
     ) {
         use WorkspaceValidationFindingKind::*;
         let (kind, count, baseline_attempt) = match observation {
-            CargoObservation::CompilationFailed { errors } => (CompilationFailed, errors, None),
-            CargoObservation::Tests {
+            ValidationObservation::CompilationFailed { errors } => {
+                (CompilationFailed, errors, None)
+            }
+            ValidationObservation::Tests {
                 suite,
                 mut passed,
                 failed,
@@ -207,6 +218,49 @@ pub(super) fn recipe_key(
     Some(format!("{:x}", key.finalize()))
 }
 
+pub(super) fn runner_recipe_key(
+    evidence: &WorkspaceValidationEvidence,
+    search_path: Option<&str>,
+    runner: &str,
+    program: &str,
+    environment: &[&str],
+) -> Option<String> {
+    let inherited_path = env::var_os("PATH");
+    let path = search_path.map(OsStr::new).or(inherited_path.as_deref());
+    let executable = crate::host::resolve_executable(program, path, Some(&evidence.cwd))
+        .ok()?
+        .canonicalize()
+        .ok()?;
+    let metadata = fs::metadata(&executable).ok()?;
+    let mut key = Sha256::new();
+    let mut add = |bytes: &[u8]| {
+        key.update((bytes.len() as u64).to_be_bytes());
+        key.update(bytes);
+    };
+    add(runner.as_bytes());
+    for value in [&evidence.command, &evidence.cwd, &evidence.shell] {
+        add(value.as_bytes());
+    }
+    add(path.unwrap_or_default().as_bytes());
+    add(executable.as_os_str().as_bytes());
+    for value in [
+        metadata.dev(),
+        metadata.ino(),
+        metadata.len(),
+        metadata.mtime() as u64,
+        metadata.mtime_nsec() as u64,
+    ] {
+        add(&value.to_be_bytes());
+    }
+    for variable in environment {
+        add(env::var_os(variable)
+            .as_deref()
+            .unwrap_or_default()
+            .as_bytes());
+    }
+    Some(format!("{:x}", key.finalize()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -231,24 +285,24 @@ mod tests {
         let suite = "b".repeat(64);
         let passed_case = "c".repeat(64);
         let other_case = "d".repeat(64);
-        let mut state = CargoValidationState::default();
+        let mut state = ValidationAnalysis::default();
         state.record(
             recipe.clone(),
             &receipt(1, 0),
-            CargoObservation::Tests {
+            ValidationObservation::Tests {
                 suite: suite.clone(),
                 passed: vec![passed_case.clone()],
                 failed: vec![],
             },
         );
         let encoded = serde_json::to_vec(&state).unwrap();
-        let mut state: CargoValidationState = serde_json::from_slice(&encoded).unwrap();
+        let mut state: ValidationAnalysis = serde_json::from_slice(&encoded).unwrap();
         assert!(state.valid());
         let current = receipt(2, 101);
         state.record(
             recipe.clone(),
             &current,
-            CargoObservation::Tests {
+            ValidationObservation::Tests {
                 suite: suite.clone(),
                 passed: vec![],
                 failed: vec![passed_case.clone(), other_case],
@@ -262,7 +316,7 @@ mod tests {
         state.record(
             "e".repeat(64),
             &receipt(3, 101),
-            CargoObservation::Tests {
+            ValidationObservation::Tests {
                 suite,
                 passed: vec![],
                 failed: vec![passed_case],

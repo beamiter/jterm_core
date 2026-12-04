@@ -1,5 +1,6 @@
 //! Conservative classification of an explicitly selected Cargo JSON run.
 //! The caller verifies the unchanged recipe, shell receipt and output bounds.
+use super::validation_analysis::ValidationObservation;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path};
@@ -8,21 +9,14 @@ const MAX_OUTPUT: usize = 1024 * 1024;
 const MAX_CASES: usize = 512;
 const MAX_NAME: usize = 512;
 
-#[derive(Debug, PartialEq, Eq)]
-pub(super) enum CargoObservation {
-    CompilationFailed {
-        errors: u32,
-    },
-    Tests {
-        suite: String,
-        passed: Vec<String>,
-        failed: Vec<String>,
-    },
-}
-
 struct Invocation<'a> {
     operation: &'a str,
     target: Option<Target<'a>>,
+}
+
+pub(super) fn program(command: &str) -> Option<&str> {
+    invocation(command)?;
+    command.split_ascii_whitespace().next()
 }
 #[derive(Clone, Copy)]
 enum Target<'a> {
@@ -39,7 +33,11 @@ struct Harness {
 
 /// Accept only a bounded, complete transcript from one simple Cargo command.
 /// Unsupported shell syntax or tool output remains unclassified.
-pub(super) fn observe(command: &str, output: &[u8], exit_code: i32) -> Option<CargoObservation> {
+pub(super) fn observe(
+    command: &str,
+    output: &[u8],
+    exit_code: i32,
+) -> Option<ValidationObservation> {
     let invocation = invocation(command)?;
     if output.len() > MAX_OUTPUT || !output.ends_with(b"\n") {
         return None;
@@ -114,7 +112,7 @@ pub(super) fn observe(command: &str, output: &[u8], exit_code: i32) -> Option<Ca
         return (errors > 0
             && exit_code != 0
             && lines[index + 1..].iter().all(|line| line.trim().is_empty()))
-        .then_some(CargoObservation::CompilationFailed { errors });
+        .then_some(ValidationObservation::CompilationFailed { errors });
     }
     if errors != 0 || invocation.operation != "test" {
         return None;
@@ -325,7 +323,7 @@ fn test_result(
     target: Target<'_>,
     lines: &[&str],
     exit_code: i32,
-) -> Option<CargoObservation> {
+) -> Option<ValidationObservation> {
     let mut lines = lines
         .iter()
         .copied()
@@ -455,7 +453,7 @@ fn test_result(
             .map(|(name, _)| digest(&["cargo-test-case-v1", name]))
             .collect()
     };
-    Some(CargoObservation::Tests {
+    Some(ValidationObservation::Tests {
         suite,
         passed: select(CaseStatus::Passed),
         failed: select(CaseStatus::Failed),
@@ -530,10 +528,10 @@ mod tests {
     fn compile_and_test_failures_with_the_same_exit_code_remain_distinct() {
         assert_eq!(
             observe(COMMAND, compiler_failure().as_bytes(), 101),
-            Some(CargoObservation::CompilationFailed { errors: 1 })
+            Some(ValidationObservation::CompilationFailed { errors: 1 })
         );
         assert!(
-            matches!(observe(COMMAND, failed().as_bytes(), 101), Some(CargoObservation::Tests { passed, failed, .. }) if passed.is_empty() && failed.len() == 1)
+            matches!(observe(COMMAND, failed().as_bytes(), 101), Some(ValidationObservation::Tests { passed, failed, .. }) if passed.is_empty() && failed.len() == 1)
         );
         assert_eq!(observe("cargo test --lib", failed().as_bytes(), 101), None);
     }
@@ -544,12 +542,12 @@ mod tests {
         let failure = format!("{progress}{}", compiler_failure());
         assert_eq!(
             observe(COMMAND, failure.as_bytes(), 101),
-            Some(CargoObservation::CompilationFailed { errors: 1 })
+            Some(ValidationObservation::CompilationFailed { errors: 1 })
         );
         let tests = passed().replacen("\n{", &format!("\n{progress}{{"), 1);
         assert!(matches!(
             observe(COMMAND, tests.as_bytes(), 0),
-            Some(CargoObservation::Tests { .. })
+            Some(ValidationObservation::Tests { .. })
         ));
         let unexpected = format!("arbitrary line replacement\r{}", compiler_failure());
         assert_eq!(observe(COMMAND, unexpected.as_bytes(), 101), None);
@@ -557,7 +555,7 @@ mod tests {
 
     #[test]
     fn stable_libtest_success_and_failure_share_a_suite_and_hash_private_names() {
-        let Some(CargoObservation::Tests {
+        let Some(ValidationObservation::Tests {
             suite: before,
             passed,
             failed: initial_failed,
@@ -565,7 +563,7 @@ mod tests {
         else {
             panic!("missing passed suite");
         };
-        let Some(CargoObservation::Tests {
+        let Some(ValidationObservation::Tests {
             suite: after,
             passed: later_passed,
             failed,
@@ -598,7 +596,7 @@ mod tests {
                 transcript.as_bytes(),
                 0
             ),
-            Some(CargoObservation::Tests { .. })
+            Some(ValidationObservation::Tests { .. })
         ));
         assert_eq!(
             observe(
@@ -731,7 +729,7 @@ mod tests {
         let crlf = passed().replace('\n', "\r\n");
         assert!(matches!(
             observe(COMMAND, crlf.as_bytes(), 0),
-            Some(CargoObservation::Tests { .. })
+            Some(ValidationObservation::Tests { .. })
         ));
     }
 }

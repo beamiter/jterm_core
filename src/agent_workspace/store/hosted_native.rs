@@ -1,6 +1,6 @@
 use super::*;
-use crate::agent_workspace::cargo_validation_state::CargoValidationState;
 use crate::agent_workspace::native::{NativeCatalogEntry, NativeSnapshot};
+use crate::agent_workspace::validation_analysis::ValidationAnalysis;
 use crate::agent_workspace::NativeRepairReceipt;
 use std::io::Write;
 use std::os::unix::fs::FileExt;
@@ -86,10 +86,10 @@ impl Store {
         self.persist_native(snapshot, false, None, None)
     }
 
-    pub(in crate::agent_workspace) fn native_cargo_validation(
+    pub(in crate::agent_workspace) fn native_validation_analysis(
         &self,
         id: &ConversationId,
-    ) -> Result<CargoValidationState, String> {
+    ) -> Result<ValidationAnalysis, String> {
         let encoded: Option<String> = self
             .db
             .query_row(
@@ -100,14 +100,14 @@ impl Store {
             .optional()
             .map_err(err)?;
         let Some(encoded) = encoded else {
-            return Ok(CargoValidationState::default());
+            return Ok(ValidationAnalysis::default());
         };
         if encoded.len() > 64 * 1024 {
-            return Err("Cargo validation history exceeds its size budget".into());
+            return Err("tool validation history exceeds its size budget".into());
         }
-        let state: CargoValidationState = serde_json::from_str(&encoded).map_err(err)?;
+        let state: ValidationAnalysis = serde_json::from_str(&encoded).map_err(err)?;
         if !state.valid() {
-            return Err("Invalid Cargo validation history".into());
+            return Err("Invalid tool validation history".into());
         }
         Ok(state)
     }
@@ -115,7 +115,7 @@ impl Store {
     pub(in crate::agent_workspace) fn save_native_validation(
         &self,
         snapshot: &NativeSnapshot,
-        analysis: Option<&CargoValidationState>,
+        analysis: Option<&ValidationAnalysis>,
     ) -> Result<(), String> {
         self.persist_native(snapshot, false, None, analysis)
     }
@@ -145,7 +145,7 @@ impl Store {
         snapshot: &NativeSnapshot,
         observe_commit: bool,
         repair: Option<&NativeRepairReceipt>,
-        analysis: Option<&CargoValidationState>,
+        analysis: Option<&ValidationAnalysis>,
     ) -> Result<(), String> {
         let projection = crate::agent_workspace::native::safe_snapshot_projection(snapshot);
         let snapshot = &projection;
@@ -171,7 +171,7 @@ impl Store {
             if let Some(analysis) = analysis {
                 let json = serde_json::to_string(analysis).map_err(err)?;
                 if json.len() > 64 * 1024 || !analysis.valid() {
-                    return Err("Invalid Cargo validation history".into());
+                    return Err("Invalid tool validation history".into());
                 }
                 self.db
                     .execute(

@@ -16,7 +16,7 @@ type Owner = (u32, String);
 type FinishedValidation = (
     Result<crate::agent_task::worktree::WorktreeReviewSnapshot, String>,
     Result<Option<super::WorkspaceShellValidationReceipt>, String>,
-    Option<(String, super::cargo_validation::CargoObservation)>,
+    Option<(String, super::validation_analysis::ValidationObservation)>,
 );
 
 struct Controller {
@@ -32,8 +32,8 @@ struct ValidationExecution {
     >,
     runtime: Option<super::host::RuntimeHandle>,
     shell_journal: Option<super::native_validation::ShellValidationJournal>,
-    cargo_recipe_key: Option<String>,
-    cargo_state: Option<super::cargo_validation_state::CargoValidationState>,
+    tool_probe: Option<super::validation_tools::Probe>,
+    analysis: Option<super::validation_analysis::ValidationAnalysis>,
     cancelled: bool,
     last_output_sequence: Option<u64>,
     finishing: Option<std::sync::mpsc::Receiver<FinishedValidation>>,
@@ -249,7 +249,7 @@ impl NativeManager {
                         .as_ref()
                         .filter(|snapshot| snapshot.task.eva_handoff.as_ref() == Some(&binding))
                         .and_then(|snapshot| {
-                            store.native_cargo_validation(&snapshot.id).ok()?.finding
+                            store.native_validation_analysis(&snapshot.id).ok()?.finding
                         });
                     Ok(eva_handoff_evidence(snapshot, &binding, true, finding))
                 }),
@@ -1198,8 +1198,8 @@ impl NativeManager {
                     preparing: Some(rx),
                     runtime: None,
                     shell_journal: None,
-                    cargo_recipe_key: None,
-                    cargo_state: None,
+                    tool_probe: None,
+                    analysis: None,
                     cancelled: false,
                     last_output_sequence: None,
                     finishing: None,
@@ -1897,7 +1897,7 @@ fn poll_validation(
                 } else {
                     result
                 };
-                match result.and_then(|prepared| {
+                match result.and_then(|mut prepared| {
                     let durable = store.native_snapshot(&job.snapshot.id)?;
                     if !durable.is_some_and(|admission| {
                         admission.incarnation == job.snapshot.incarnation
@@ -1923,10 +1923,6 @@ fn poll_validation(
                         runtimes.retain(|_, runtime| runtime.snapshot.lock().state.is_live());
                     }
                     let cwd = prepared.prepared.cwd.clone();
-                    validation.cargo_recipe_key = super::cargo_validation_state::recipe_key(
-                        &prepared.evidence,
-                        job.context.search_path.as_deref(),
-                    );
                     snapshot.evidence = Some(prepared.evidence.clone());
                     let id = super::model::ConversationId(format!(
                         "jterm:validation:{}:{}",
@@ -1939,6 +1935,13 @@ fn poll_validation(
                         validation.operation_id,
                         validation.attempt,
                     )?;
+                    validation.tool_probe = journal.as_ref().and_then(|_| {
+                        super::validation_tools::Probe::prepare(
+                            &prepared.evidence,
+                            job.context.search_path.as_deref(),
+                            prepared.report.take(),
+                        )
+                    });
                     let runtime = super::native_validation::spawn(
                         paths,
                         id.clone(),
@@ -1998,24 +2001,12 @@ fn poll_validation(
                 let task = job.tasks.get(task_id).cloned();
                 let (tx, rx) = std::sync::mpsc::sync_channel(1);
                 if let Some(task) = task {
-                    let cargo_capture = validation.shell_journal.as_ref().and_then(|_| {
-                        let evidence = snapshot.evidence.as_ref()?;
-                        let key = validation.cargo_recipe_key.as_ref()?;
-                        let current = super::cargo_validation_state::recipe_key(
-                            evidence,
+                    let captured = validation.tool_probe.take().and_then(|probe| {
+                        probe.capture(
+                            snapshot.evidence.as_ref()?,
                             job.context.search_path.as_deref(),
-                        )?;
-                        if &current != key {
-                            return None;
-                        }
-                        let capture = runtime.output.lock();
-                        (!capture.truncated).then(|| {
-                            (
-                                current,
-                                evidence.command.clone(),
-                                capture.raw.iter().copied().collect::<Vec<_>>(),
-                            )
-                        })
+                            runtime,
+                        )
                     });
                     let shell_journal = validation.shell_journal.take();
                     let supervised_exit = state.exit_code;
@@ -2027,14 +2018,11 @@ fn poll_validation(
                                 Some(journal) => journal.finish(supervised_exit),
                                 None => Ok(None),
                             };
-                            let cargo_observation =
-                                cargo_capture.and_then(|(key, command, raw)| {
-                                    let exit = receipt.as_ref().ok()?.as_ref()?.exit_code;
-                                    let observation =
-                                        super::cargo_validation::observe(&command, &raw, exit)?;
-                                    Some((key, observation))
-                                });
-                            let _ = tx.send((review, receipt, cargo_observation));
+                            let tool_observation = captured.and_then(|capture| {
+                                let exit = receipt.as_ref().ok()?.as_ref()?.exit_code;
+                                capture.observe(exit)
+                            });
+                            let _ = tx.send((review, receipt, tool_observation));
                         })
                         .is_ok()
                     {
@@ -2065,7 +2053,7 @@ fn poll_validation(
     }
     if let Some(receiver) = &validation.finishing {
         match receiver.try_recv() {
-            Ok((result, shell_receipt, cargo_observation)) => {
+            Ok((result, shell_receipt, tool_observation)) => {
                 let unchanged = result
                     .as_ref()
                     .ok()
@@ -2083,12 +2071,12 @@ fn poll_validation(
                 let shell_verified = match shell_receipt {
                     Ok(Some(receipt)) => {
                         if unchanged && !validation.cancelled {
-                            if let Some((key, observation)) = cargo_observation {
+                            if let Some((key, observation)) = tool_observation {
                                 let mut history = store
-                                    .native_cargo_validation(&job.snapshot.id)
+                                    .native_validation_analysis(&job.snapshot.id)
                                     .unwrap_or_default();
                                 history.record(key, &receipt, observation);
-                                validation.cargo_state = Some(history);
+                                validation.analysis = Some(history);
                             }
                             snapshot.shell_validation = Some(receipt);
                         }
@@ -2145,7 +2133,7 @@ fn publish_finished_validation(
 ) -> bool {
     let mut next = validation_projection(job, snapshot, false);
     if store
-        .save_native_validation(&next, validation.cargo_state.as_ref())
+        .save_native_validation(&next, validation.analysis.as_ref())
         .is_err()
     {
         // Keep the original operation locked and retry persisting its existing

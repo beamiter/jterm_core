@@ -65,7 +65,6 @@ mod actions;
 mod api;
 mod api_host;
 mod cargo_validation;
-mod cargo_validation_state;
 mod cli_catalog;
 mod client;
 mod context;
@@ -82,7 +81,12 @@ mod native_browser;
 #[cfg(target_os = "linux")]
 mod native_catalog_wake;
 mod native_cli;
+mod node_validation;
 mod project_dependency_report;
+mod pytest_validation;
+mod validation_analysis;
+mod validation_report;
+mod validation_tools;
 pub use native_browser::{run_browser_native, run_browser_project_native};
 mod native_handoff;
 mod native_host;
@@ -108,7 +112,6 @@ pub use api::{
     ApiControlLease, ApiLaunch, ApiObservation, ApiObservationToken, ApiRequest, ApiSnapshot,
     ApiState, HostedApiClient,
 };
-pub use cargo_validation_state::{WorkspaceValidationFinding, WorkspaceValidationFindingKind};
 pub use cli_catalog::WorkspaceCliCatalogIndex;
 pub use client::{
     managed_launch, managed_session_running, owned_terminal_launch, run_embedded_if_requested,
@@ -163,6 +166,7 @@ pub use terminal_viewport::{
     WorkspaceViewportAttachment, WorkspaceViewportOperation, WorkspaceViewportPoll,
     WorkspaceViewportReply,
 };
+pub use validation_analysis::{WorkspaceValidationFinding, WorkspaceValidationFindingKind};
 
 /// Host wire version. Mission commands are additive: legacy commands remain
 /// usable with a live V2 host, which does not know the new command variants.

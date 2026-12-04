@@ -24,6 +24,7 @@ pub(super) struct PreparedValidation {
     pub argv: Vec<String>,
     pub evidence: super::WorkspaceValidationEvidence,
     records_shell: bool,
+    pub report: Option<super::validation_report::FreshReport>,
 }
 
 pub(super) struct ShellValidationJournal {
@@ -164,11 +165,22 @@ pub(super) fn prepare(task: &AgentTask) -> Result<PreparedValidation, String> {
         unchanged_after_run: false,
         detail: None,
     };
+    let report = if family == "jsh" && task.eva_handoff.is_some() {
+        super::pytest_validation::recipe(&prepared.command).and_then(|recipe| {
+            super::validation_report::FreshReport::prepare(
+                prepared.pinned_cwd.as_fd(),
+                recipe.report,
+            )
+        })
+    } else {
+        None
+    };
     Ok(PreparedValidation {
         prepared,
         argv,
         evidence,
         records_shell: family == "jsh",
+        report,
     })
 }
 
