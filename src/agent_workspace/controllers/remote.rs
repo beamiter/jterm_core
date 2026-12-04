@@ -30,6 +30,7 @@ enum Pending {
 #[derive(Default)]
 pub struct RemoteWorkspace {
     client: Option<WorkspaceClient>,
+    host: Option<WorkspaceSshHost>,
     pending: HashMap<u64, Pending>,
     epoch: u64,
     search_epoch: u64,
@@ -62,8 +63,11 @@ impl RemoteWorkspace {
             std::path::Path::new(executable.trim()),
             expected_host_id.trim(),
         );
-        match config.and_then(WorkspaceClient::with_ssh_host) {
-            Ok(client) => {
+        match config.and_then(|host| {
+            WorkspaceClient::with_ssh_host(host.clone()).map(|client| (host, client))
+        }) {
+            Ok((host, client)) => {
+                self.host = Some(host);
                 self.client = Some(client);
                 self.notice = Some(
                     "Checking the remote host identity and loading its read-only catalog…".into(),
@@ -76,6 +80,7 @@ impl RemoteWorkspace {
     pub fn disconnect(&mut self) {
         self.epoch = self.epoch.wrapping_add(1);
         self.client = None;
+        self.host = None;
         self.pending.clear();
         self.connected = false;
         self.loading = false;
@@ -91,6 +96,11 @@ impl RemoteWorkspace {
         self.selected_hit = None;
         self.document = None;
         self.notice = None;
+    }
+
+    /// The configured host once a read-only catalog response verified its identity.
+    pub fn project_host(&self) -> Option<WorkspaceSshHost> {
+        self.connected.then(|| self.host.clone()).flatten()
     }
     pub fn query(&self) -> &str {
         &self.query

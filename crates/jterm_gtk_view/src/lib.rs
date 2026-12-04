@@ -3,6 +3,7 @@
 
 mod attachment;
 pub use jterm_protocol::terminal::Attachment;
+pub use jterm_protocol::terminal::RENDITION_CONCEALED;
 mod command;
 mod document;
 mod find;
@@ -32,6 +33,8 @@ mod view;
 mod viewport;
 #[cfg(target_os = "linux")]
 mod workspace_wake;
+mod workspace_viewport;
+pub use workspace_viewport::{WorkspaceViewport, WorkspaceViewportInput};
 
 #[cfg(target_os = "linux")]
 pub use workspace_wake::WorkspaceChangeWatch;

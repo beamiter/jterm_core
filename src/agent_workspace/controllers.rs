@@ -3,6 +3,7 @@
 
 pub mod cli_sessions;
 pub mod context;
+pub mod project;
 pub mod remote;
 pub mod review;
 pub mod scope;
