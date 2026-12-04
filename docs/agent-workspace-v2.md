@@ -240,6 +240,15 @@ mode over the same verified SSH alias. It accepts only the selected terminal's
 viewport operations on that connection. The host continues to enforce a
 single writer and the initial frame acknowledgement before it accepts input.
 
+The browser gateway can inspect one configured project with
+`jterm-sessiond --jterm-browser-project ABSOLUTE_STATE_DIR ABSOLUTE_ROOT`.
+This returns the validated project working set from an existing host.
+`--jterm-browser-project-terminal ABSOLUTE_STATE_DIR ROWS COLS` accepts one
+bounded JSON `ProjectTerminalTarget` line on stdin, then uses the existing
+`jterm-workspace-terminal/v1` viewport messages. Both modes use only the
+explicit existing state directory. The gateway is responsible for authorizing
+the project root and the paired browser before invoking these local helpers.
+
 Detach the first window with **Ctrl+]** and connect to the machine that owns
 the Workspace host using your existing SSH account. From any terminal,
 including an Aether SSH shell, list the running provider terminals and select

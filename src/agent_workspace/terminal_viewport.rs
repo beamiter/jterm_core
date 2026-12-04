@@ -139,6 +139,28 @@ impl WorkspaceViewportAttachment {
         cols: u16,
         generation: u32,
     ) -> Result<(Self, RuntimeSnapshot, WireFrame), String> {
+        Self::open_project(target, rows, cols, generation, None)
+    }
+
+    /// Attach a reviewed project terminal at a private, already-existing endpoint.
+    /// The state directory and host must already exist.
+    pub fn reattach_project_existing(
+        state: &std::path::Path,
+        target: &super::project_working_set::ProjectTerminalTarget,
+        rows: u16,
+        cols: u16,
+        generation: u32,
+    ) -> Result<(Self, RuntimeSnapshot, WireFrame), String> {
+        Self::open_project(target, rows, cols, generation, Some(state))
+    }
+
+    fn open_project(
+        target: &super::project_working_set::ProjectTerminalTarget,
+        rows: u16,
+        cols: u16,
+        generation: u32,
+        existing_state: Option<&std::path::Path>,
+    ) -> Result<(Self, RuntimeSnapshot, WireFrame), String> {
         target.validate()?;
         validate_dimensions(rows, cols, generation)?;
         let client = uuid::Uuid::new_v4().to_string();
@@ -156,7 +178,7 @@ impl WorkspaceViewportAttachment {
             client,
             (rows, cols),
             generation,
-            None,
+            existing_state,
         )?;
         target.validate_attachment(&snapshot, &frame, rows, cols, generation)?;
         Ok((attachment, snapshot, frame))

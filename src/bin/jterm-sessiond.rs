@@ -5,12 +5,66 @@ use std::os::fd::AsRawFd;
 
 #[path = "jterm-sessiond/browser_catalog.rs"]
 mod browser_catalog;
+#[path = "jterm-sessiond/browser_project.rs"]
+mod browser_project;
 #[path = "jterm-sessiond/browser_terminal.rs"]
 mod browser_terminal;
 
 fn main() {
     let mut args = std::env::args_os().skip(1);
     let flag = args.next();
+    if flag
+        .as_ref()
+        .is_some_and(|flag| flag == "--jterm-browser-project")
+    {
+        let parsed = (|| {
+            let state = std::path::PathBuf::from(args.next()?);
+            let root = args.next()?.into_string().ok()?;
+            (args.next().is_none() && state.is_absolute()).then_some((state, root))
+        })();
+        let Some((state, root)) = parsed else {
+            eprintln!(
+                "Usage: jterm-sessiond --jterm-browser-project ABSOLUTE_STATE_DIR ABSOLUTE_ROOT"
+            );
+            std::process::exit(2);
+        };
+        let result = browser_project::read(&state, &root)
+            .map_err(|_| ())
+            .and_then(|snapshot| browser_project::write(&snapshot, io::stdout().lock()));
+        if result.is_err() {
+            eprintln!("jterm-sessiond: browser project unavailable");
+            std::process::exit(1);
+        }
+        return;
+    }
+    if flag
+        .as_ref()
+        .is_some_and(|flag| flag == "--jterm-browser-project-terminal")
+    {
+        let parsed = (|| {
+            let state = std::path::PathBuf::from(args.next()?);
+            let rows = args.next()?.into_string().ok()?.parse().ok()?;
+            let cols = args.next()?.into_string().ok()?.parse().ok()?;
+            (args.next().is_none() && state.is_absolute()).then_some((state, rows, cols))
+        })();
+        let Some((state, rows, cols)) = parsed else {
+            eprintln!("Usage: jterm-sessiond --jterm-browser-project-terminal ABSOLUTE_STATE_DIR ROWS COLS");
+            std::process::exit(2);
+        };
+        if browser_terminal::run_project(
+            &state,
+            rows,
+            cols,
+            io::stdin().lock(),
+            io::stdout().lock(),
+        )
+        .is_err()
+        {
+            eprintln!("jterm-sessiond: browser project terminal unavailable or request rejected");
+            std::process::exit(1);
+        }
+        return;
+    }
     if flag
         .as_ref()
         .is_some_and(|flag| flag == "--jterm-browser-native")
