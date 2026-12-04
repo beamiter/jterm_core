@@ -45,7 +45,8 @@ impl Store {
              FROM native_jobs n JOIN conversations c ON c.id=n.id
              WHERE (json_extract(n.snapshot,'$.task.repo_root') = ?1 OR
                     (json_extract(n.snapshot,'$.task.repo_root') >= ?2 AND
-                     json_extract(n.snapshot,'$.task.repo_root') < ?3))
+                     json_extract(n.snapshot,'$.task.repo_root') < ?3) OR
+                    json_extract(n.snapshot,'$.task.worktree_path') = ?1)
                    AND NOT COALESCE(json_extract(c.row_json,'$.archived'), 0)
                    AND json_extract(n.snapshot,'$.task.status') <> 'archived'
              ORDER BY (COALESCE(json_extract(n.snapshot,'$.live'), 0) AND NOT interrupted) DESC,
@@ -543,6 +544,65 @@ impl Store {
 #[cfg(test)]
 mod working_set_tests {
     use super::*;
+
+    #[test]
+    fn project_working_task_admits_only_the_exact_managed_worktree() {
+        let path = std::env::temp_dir().join(format!(
+            "working-task-exact-worktree-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let paths = Paths::at(path.clone()).unwrap();
+        let store = Store::open(&paths).unwrap();
+        for (id, repository, worktree) in [
+            ("a-exact", "/source/repository", "/managed/task"),
+            ("b-sibling", "/source/repository", "/managed/task-other"),
+            ("c-child", "/source/repository", "/managed/task/child"),
+            ("d-alias", "/source/repository", "/managed/alias/../task"),
+            (
+                "z-repository",
+                "/managed/task/nested-repository",
+                "/other/worktree",
+            ),
+        ] {
+            let snapshot = serde_json::json!({
+                "id":id,"task":{"title":id,"repo_root":repository,
+                    "worktree_path":worktree,"status":"ready_for_review"}
+            });
+            store
+                .db
+                .execute(
+                    "INSERT INTO conversations(id,row_json) VALUES(?1,?2)",
+                    params![
+                        id,
+                        serde_json::json!({"title":id,"archived":false}).to_string()
+                    ],
+                )
+                .unwrap();
+            store
+                .db
+                .execute(
+                    "INSERT INTO native_jobs(id,task_id,incarnation,sequence,snapshot) VALUES(?1,?1,'test',1,?2)",
+                    params![id, snapshot.to_string()],
+                )
+                .unwrap();
+        }
+        let observed = store.project_working_tasks("/managed/task", 10).unwrap();
+        assert_eq!(
+            observed
+                .iter()
+                .map(|entry| entry.id.0.as_str())
+                .collect::<Vec<_>>(),
+            ["a-exact", "z-repository"]
+        );
+        let parent = store.project_working_tasks("/managed", 10).unwrap();
+        assert!(!parent.iter().any(|entry| entry.id.0 == "a-exact"));
+        assert!(store
+            .project_working_tasks("/managed/task-alias", 10)
+            .unwrap()
+            .is_empty());
+        drop(store);
+        std::fs::remove_dir_all(path).unwrap();
+    }
 
     #[test]
     fn project_working_task_limit_protects_current_activity_from_older_history() {

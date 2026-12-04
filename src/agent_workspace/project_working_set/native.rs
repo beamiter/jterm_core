@@ -1,6 +1,6 @@
 use super::{
     canonical_epoch, normalize_project_working_set_root, valid_conversation, Inputs,
-    ProjectWorkingSet, ProjectWorkingSetState,
+    ProjectMissionScope, ProjectWorkingSet, ProjectWorkingSetState,
 };
 use crate::agent_task::pinned_dir::PinnedDirectory;
 use crate::agent_workspace::{ConversationId, ConversationKind, NativeSnapshot};
@@ -16,6 +16,8 @@ pub struct ProjectNativeTarget {
     revision: String,
     conversation: ConversationId,
     epoch: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mission: Option<ProjectMissionScope>,
 }
 
 impl ProjectNativeTarget {
@@ -40,6 +42,7 @@ impl ProjectNativeTarget {
             revision: revision.into(),
             conversation: conversation.clone(),
             epoch: epoch.into(),
+            mission: None,
         })
     }
 
@@ -47,6 +50,19 @@ impl ProjectNativeTarget {
         let checked = Self::new(&self.root, &self.revision, &self.conversation, &self.epoch)?;
         if checked.root != self.root {
             return Err("Use the reviewed canonical project root".into());
+        }
+        if let Some(mission) = &self.mission {
+            mission.validate()?;
+        }
+        Ok(())
+    }
+    pub(in crate::agent_workspace) fn validate_mission(
+        &self,
+        store: &crate::agent_workspace::store::Store,
+        snapshot: Option<&NativeSnapshot>,
+    ) -> Result<(), String> {
+        if let Some(mission) = &self.mission {
+            mission.native(store, &self.root, &self.conversation, snapshot)?;
         }
         Ok(())
     }
@@ -70,7 +86,8 @@ impl ProjectNativeTarget {
                 != Some(&self.epoch)
             || !snapshot.is_running_native()
             || snapshot.interrupted
-            || !snapshot.task.repo_root.starts_with(&self.root)
+            || (!snapshot.task.repo_root.starts_with(&self.root)
+                && snapshot.task.worktree_path != Path::new(&self.root))
         {
             return Err("The selected project Agent changed or is no longer running".into());
         }

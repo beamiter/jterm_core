@@ -5,6 +5,8 @@ use std::os::fd::AsRawFd;
 
 #[path = "jterm-sessiond/browser_catalog.rs"]
 mod browser_catalog;
+#[path = "jterm-sessiond/browser_mission.rs"]
+mod browser_mission;
 #[path = "jterm-sessiond/browser_project.rs"]
 mod browser_project;
 #[path = "jterm-sessiond/browser_terminal.rs"]
@@ -13,6 +15,31 @@ mod browser_terminal;
 fn main() {
     let mut args = std::env::args_os().skip(1);
     let flag = args.next();
+    if flag
+        .as_ref()
+        .is_some_and(|flag| flag == "--jterm-browser-mission")
+    {
+        let parsed = (|| {
+            let state = std::path::PathBuf::from(args.next()?);
+            let id = args.next()?.into_string().ok()?;
+            (args.next().is_none() && state.is_absolute() && browser_mission::valid_id(&id))
+                .then_some((state, id))
+        })();
+        let Some((state, id)) = parsed else {
+            eprintln!(
+                "Usage: jterm-sessiond --jterm-browser-mission ABSOLUTE_STATE_DIR MISSION_ID"
+            );
+            std::process::exit(2);
+        };
+        let result = browser_mission::read(&state, &id)
+            .map_err(|_| ())
+            .and_then(|mission| browser_mission::write(&mission, io::stdout().lock()));
+        if result.is_err() {
+            eprintln!("jterm-sessiond: browser Mission unavailable");
+            std::process::exit(1);
+        }
+        return;
+    }
     if flag
         .as_ref()
         .is_some_and(|flag| flag == "--jterm-browser-project-native")

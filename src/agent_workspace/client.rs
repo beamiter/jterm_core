@@ -100,6 +100,20 @@ impl WorkspaceClient {
             true,
         )
     }
+    /// Read one saved Mission on the existing local, same-user host.
+    pub fn read_existing_mission(
+        state_dir: &std::path::Path,
+        id: &str,
+    ) -> Result<super::WorkspaceMission, String> {
+        let paths = Paths::existing(state_dir.into())?;
+        let stream = connect(&paths, false, None)?;
+        match command_request(stream, WorkspaceCommand::ReadMission { id: id.into() })? {
+            WorkspaceReply::Mission { mission, .. } if mission.id == id && mission.revision > 0 => {
+                Ok(mission)
+            }
+            _ => Err("Workspace did not return the saved Mission".into()),
+        }
+    }
     /// Observe an explicitly configured remote host. No process starts until
     /// a permitted read-only command is sent, and no operation is retried.
     pub fn with_ssh_host(host: super::WorkspaceSshHost) -> Result<Self, String> {

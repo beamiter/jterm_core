@@ -10,7 +10,10 @@ pub use terminal::{ProjectTerminalSnapshot, ProjectTerminalTarget};
 use super::host::RuntimeHandle;
 use super::native_host::NativeManager;
 use super::store::Store;
-use super::{local_host_id, ConversationId, ConversationKind, RuntimeSnapshot};
+use super::{
+    local_host_id, ConversationId, ConversationKind, NativeSnapshot, RuntimeSnapshot,
+    WorkspaceMission, WorkspaceMissionRepository,
+};
 use super::{WorkspaceCommand, WorkspaceReply};
 use crate::review_input;
 use serde::{Deserialize, Serialize};
@@ -22,6 +25,104 @@ const PATH_BYTES: usize = 4096;
 const TITLE_BYTES: usize = 256;
 const CONVERSATION_BYTES: usize = 8192;
 pub(super) const MAX_ENTRIES: usize = 64;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ProjectMissionScope {
+    id: String,
+    revision: String,
+}
+
+impl ProjectMissionScope {
+    fn validate(&self) -> Result<u64, String> {
+        let valid_id = self.id.strip_prefix("mission:").is_some_and(|id| {
+            uuid::Uuid::parse_str(id).is_ok_and(|parsed| parsed.to_string() == id)
+        });
+        let revision = self
+            .revision
+            .parse::<u64>()
+            .ok()
+            .filter(|revision| *revision != 0 && revision.to_string() == self.revision);
+        if !valid_id {
+            return Err("Select an exact saved Mission identity".into());
+        }
+        revision.ok_or_else(|| "Select a canonical positive Mission revision".into())
+    }
+
+    fn repository<'a>(
+        &self,
+        mission: &'a WorkspaceMission,
+        root: &str,
+    ) -> Result<&'a WorkspaceMissionRepository, String> {
+        let revision = self.validate()?;
+        mission.validate()?;
+        if mission.id != self.id || mission.revision != revision {
+            return Err("Mission changed; review its current repositories again".into());
+        }
+        let root = Path::new(root);
+        if root.canonicalize().map_err(|error| error.to_string())? != root {
+            return Err("Use the Mission repository's canonical physical directory".into());
+        }
+        mission
+            .repositories
+            .iter()
+            .find(|repository| repository.path == root)
+            .ok_or_else(|| "The selected directory is outside the saved Mission".into())
+    }
+
+    fn native(
+        &self,
+        store: &Store,
+        root: &str,
+        conversation: &ConversationId,
+        snapshot: Option<&NativeSnapshot>,
+    ) -> Result<(), String> {
+        self.validate()?;
+        let mission = store.read_mission(&self.id)?;
+        let repository = self.repository(&mission, root)?;
+        let linked = repository.tasks.iter().any(|task| {
+            task.conversation == *conversation
+                && snapshot.is_none_or(|snapshot| {
+                    task.task_id == snapshot.task.id
+                        && task.run_id == snapshot.incarnation
+                        && task.source_sequence <= snapshot.sequence
+                        && snapshot.id == *conversation
+                        && (snapshot.task.repo_root == Path::new(root)
+                            || snapshot.task.worktree_path == Path::new(root))
+                })
+        });
+        if !linked {
+            return Err("The selected Agent run is outside the saved Mission repository".into());
+        }
+        Ok(())
+    }
+
+    fn admission(&self, store: &Store, root: &str) -> Result<MissionAdmission, String> {
+        self.validate()?;
+        let mission = store.read_mission(&self.id)?;
+        self.repository(&mission, root)?;
+        Ok(MissionAdmission {
+            scope: self.clone(),
+            database: store.mission_database_path(),
+            root: root.into(),
+        })
+    }
+}
+
+/// Host-derived scope rechecked in the PTY worker immediately before lease installation.
+pub(super) struct MissionAdmission {
+    scope: ProjectMissionScope,
+    database: PathBuf,
+    root: String,
+}
+
+impl MissionAdmission {
+    pub(super) fn validate_current(&self) -> Result<(), String> {
+        let mission = Store::read_existing_mission(&self.database, &self.scope.id)?;
+        self.scope.repository(&mission, &self.root)?;
+        Ok(())
+    }
+}
 
 pub(super) enum Inspection {
     WorkingSet(Inputs),
@@ -280,7 +381,7 @@ impl Inputs {
             .take(MAX_ENTRIES)
             .filter_map(|task| {
                 if !valid_physical_path(&task.repository)
-                    || !Path::new(&task.repository).starts_with(&root)
+                    || (!Path::new(&task.repository).starts_with(&root) && task.worktree != root)
                     || !valid_physical_path(&task.worktree)
                     || !valid_conversation(&task.id)
                 {
@@ -399,6 +500,45 @@ fn display_title(value: &str, fallback: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mission_scope_requires_exact_canonical_identity_and_decimal_revision() {
+        let id = format!("mission:{}", uuid::Uuid::new_v4());
+        let valid = serde_json::json!({"id":id,"revision":"1"});
+        assert_eq!(
+            serde_json::from_value::<ProjectMissionScope>(valid.clone())
+                .unwrap()
+                .validate()
+                .unwrap(),
+            1
+        );
+        for revision in ["", "0", "01", "+1", "1 ", "-1", "18446744073709551616"] {
+            let mut value = valid.clone();
+            value["revision"] = serde_json::json!(revision);
+            assert!(serde_json::from_value::<ProjectMissionScope>(value)
+                .unwrap()
+                .validate()
+                .is_err());
+        }
+        for malformed in [
+            "mission:other",
+            "other",
+            "mission:00000000000000000000000000000000",
+        ] {
+            let mut value = valid.clone();
+            value["id"] = serde_json::json!(malformed);
+            assert!(serde_json::from_value::<ProjectMissionScope>(value)
+                .unwrap()
+                .validate()
+                .is_err());
+        }
+        let mut value = valid.clone();
+        value["revision"] = serde_json::json!(1);
+        assert!(serde_json::from_value::<ProjectMissionScope>(value).is_err());
+        let mut value = valid;
+        value["root"] = serde_json::json!("/foreign");
+        assert!(serde_json::from_value::<ProjectMissionScope>(value).is_err());
+    }
 
     #[test]
     fn host_roots_are_absolute_bounded_and_component_normalized() {

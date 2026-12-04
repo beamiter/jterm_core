@@ -1,6 +1,6 @@
 use super::{
     canonical_epoch, cwd, normalize_project_working_set_root, valid_conversation, Inputs,
-    ProjectWorkingSet, ProjectWorkingSetState,
+    MissionAdmission, ProjectMissionScope, ProjectWorkingSet, ProjectWorkingSetState,
 };
 use crate::agent_workspace::host::{Control, RuntimeHandle};
 use crate::agent_workspace::{ConversationId, ConversationKind, RuntimeSnapshot};
@@ -42,6 +42,8 @@ pub struct ProjectTerminalTarget {
     revision: String,
     conversation: ConversationId,
     epoch: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mission: Option<ProjectMissionScope>,
 }
 
 impl ProjectTerminalTarget {
@@ -68,6 +70,7 @@ impl ProjectTerminalTarget {
             revision: revision.into(),
             conversation: conversation.clone(),
             epoch: epoch.into(),
+            mission: None,
         })
     }
 
@@ -77,7 +80,20 @@ impl ProjectTerminalTarget {
         if checked.root != self.root {
             return Err("The project terminal target requires a canonical project root".into());
         }
+        if let Some(mission) = &self.mission {
+            mission.validate()?;
+        }
         Ok(())
+    }
+
+    pub(in crate::agent_workspace) fn mission_admission(
+        &self,
+        store: &crate::agent_workspace::store::Store,
+    ) -> Result<Option<MissionAdmission>, String> {
+        self.mission
+            .as_ref()
+            .map(|mission| mission.admission(store, &self.root))
+            .transpose()
     }
 
     pub fn root(&self) -> &str {
@@ -255,6 +271,7 @@ pub(in crate::agent_workspace) struct ProjectAttachmentAdmission {
     directory: String,
     pid: u32,
     process_start: String,
+    mission: Option<Box<MissionAdmission>>,
 }
 
 impl ProjectAttachmentAdmission {
@@ -262,6 +279,7 @@ impl ProjectAttachmentAdmission {
         target: ProjectTerminalTarget,
         runtime: &RuntimeHandle,
         inputs: Inputs,
+        mission: Option<MissionAdmission>,
     ) -> Result<Self, String> {
         let reviewed = inputs.observe()?;
         let directory = target.reviewed_directory(&reviewed)?.to_owned();
@@ -279,6 +297,7 @@ impl ProjectAttachmentAdmission {
             directory,
             pid: snapshot.pid,
             process_start: snapshot.process_start,
+            mission: mission.map(Box::new),
         })
     }
 
@@ -287,6 +306,9 @@ impl ProjectAttachmentAdmission {
         &self,
         snapshot: &RuntimeSnapshot,
     ) -> Result<(), String> {
+        if let Some(mission) = &self.mission {
+            mission.validate_current()?;
+        }
         if !self.target.matches_runtime(snapshot)
             || snapshot.pid != self.pid
             || snapshot.process_start != self.process_start
@@ -417,6 +439,7 @@ mod tests {
             directory: directory.into(),
             pid: snapshot.pid,
             process_start: snapshot.process_start.clone(),
+            mission: None,
         };
         admission.validate_runtime(&snapshot).unwrap();
         let mut changed = snapshot.clone();

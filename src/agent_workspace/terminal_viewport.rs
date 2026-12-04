@@ -481,111 +481,127 @@ pub(super) fn viewport_connection(
     closed: Arc<AtomicBool>,
 ) -> Result<(), String> {
     use WorkspaceViewportOperation as Operation;
-    let initial = events
-        .recv_timeout(Duration::from_secs(3))
-        .map_err(|_| "Session Host viewport attachment is unavailable")?;
-    let mut offered = match &initial {
-        Response::ViewportAttached { frame, .. } => Some(frame.revision),
-        _ => return Err("Missing initial Workspace viewport".into()),
-    };
-    write_frame(stream.get_mut(), &initial)?;
-    stream
-        .get_mut()
-        .set_read_timeout(None)
-        .map_err(|error| error.to_string())?;
     let epoch = runtime.snapshot.lock().epoch.clone();
-    let mut accepted = None;
-
-    while let Some(Request::Viewport {
-        client: sender,
-        epoch: owner,
-        operation,
-    }) = read_frame_bounded::<Request>(&mut stream, MAX_ATTACHMENT_FRAME_BYTES)?
-    {
-        if sender != client || owner != epoch {
-            return Err("Stale Workspace viewport attachment".into());
-        }
-        if matches!(operation, Operation::Detach) {
-            closed.store(true, Ordering::Relaxed);
-            let _ = runtime.control.try_send(Control::Detach { client, epoch });
-            return write_frame(
-                stream.get_mut(),
-                &Response::Viewport(Ok(Box::new(WorkspaceViewportReply::Receipt))),
-            );
-        }
-        let mut result = if runtime.snapshot.lock().state.is_live() {
-            let (reply, receipt) = bounded(1);
-            runtime
-                .control
-                .try_send(Control::Viewport {
+    let detach = || {
+        if !closed.swap(true, Ordering::Relaxed) {
+            // Wake the owner even if its PTY is idle and the socket failed
+            // before the browser could send an explicit Detach request.
+            let _ = runtime.control.send_timeout(
+                Control::Detach {
                     client: client.clone(),
                     epoch: epoch.clone(),
-                    operation: operation.clone(),
-                    reply,
-                })
-                .map_err(|_| "Workspace viewport is busy or closed".to_string())
-                .and_then(|()| {
-                    receipt.recv_timeout(Duration::from_secs(3)).map_err(|_| {
-                        "Session Host did not confirm the viewport operation".to_string()
-                    })
-                })
-                .and_then(|result| result)
-        } else {
-            Err("Workspace viewport has closed".into())
+                },
+                Duration::from_millis(100),
+            );
+        }
+    };
+    let result = (|| {
+        let initial = events
+            .recv_timeout(Duration::from_secs(3))
+            .map_err(|_| "Session Host viewport attachment is unavailable")?;
+        let mut offered = match &initial {
+            Response::ViewportAttached { frame, .. } => Some(frame.revision),
+            _ => return Err("Missing initial Workspace viewport".into()),
         };
-        if result.is_err() {
-            let snapshot = runtime.snapshot.lock().clone();
-            if snapshot.state == RuntimeState::Exited {
-                result = match operation {
-                    Operation::Poll => retained_viewport(
-                        &runtime.output.lock(),
-                        &snapshot,
-                        generation,
-                    )
-                    .map(|frame| {
-                        let awaiting_ack = offered.is_some();
-                        let frame = (!awaiting_ack && accepted != Some(frame.revision))
-                            .then_some(Update::Snapshot { frame });
-                        let status = match snapshot.exit_code {
-                            Some(code) => format!("Workspace provider exited with status {code}."),
-                            None => "Workspace provider exited.".into(),
-                        };
-                        WorkspaceViewportReply::Polled {
-                            update: WorkspaceViewportPoll {
-                                frame,
-                                writable: false,
-                                status,
-                                finished: !awaiting_ack,
-                            },
-                        }
-                    }),
-                    Operation::Ack { revision }
-                        if offered == Some(revision)
-                            || (offered.is_none() && accepted == Some(revision)) =>
-                    {
-                        Ok(WorkspaceViewportReply::Receipt)
-                    }
-                    _ => result,
-                };
-            } else if let Ok(Response::Error(error)) = events.try_recv() {
-                result = Err(error);
-            }
-        }
-        if let (Operation::Ack { revision }, Ok(WorkspaceViewportReply::Receipt)) =
-            (&operation, &result)
+        write_frame(stream.get_mut(), &initial)?;
+        stream
+            .get_mut()
+            .set_read_timeout(None)
+            .map_err(|error| error.to_string())?;
+        let mut accepted = None;
+
+        while let Some(Request::Viewport {
+            client: sender,
+            epoch: owner,
+            operation,
+        }) = read_frame_bounded::<Request>(&mut stream, MAX_ATTACHMENT_FRAME_BYTES)?
         {
-            accepted = Some(*revision);
-            offered = None;
-        }
-        if let Ok(WorkspaceViewportReply::Polled { update }) = &result {
-            if let Some(frame) = &update.frame {
-                offered = Some(frame.revision());
+            if sender != client || owner != epoch {
+                return Err("Stale Workspace viewport attachment".into());
             }
+            if matches!(operation, Operation::Detach) {
+                detach();
+                return write_frame(
+                    stream.get_mut(),
+                    &Response::Viewport(Ok(Box::new(WorkspaceViewportReply::Receipt))),
+                );
+            }
+            let mut result = if runtime.snapshot.lock().state.is_live() {
+                let (reply, receipt) = bounded(1);
+                runtime
+                    .control
+                    .try_send(Control::Viewport {
+                        client: client.clone(),
+                        epoch: epoch.clone(),
+                        operation: operation.clone(),
+                        reply,
+                    })
+                    .map_err(|_| "Workspace viewport is busy or closed".to_string())
+                    .and_then(|()| {
+                        receipt.recv_timeout(Duration::from_secs(3)).map_err(|_| {
+                            "Session Host did not confirm the viewport operation".to_string()
+                        })
+                    })
+                    .and_then(|result| result)
+            } else {
+                Err("Workspace viewport has closed".into())
+            };
+            if result.is_err() {
+                let snapshot = runtime.snapshot.lock().clone();
+                if snapshot.state == RuntimeState::Exited {
+                    result = match operation {
+                        Operation::Poll => {
+                            retained_viewport(&runtime.output.lock(), &snapshot, generation).map(
+                                |frame| {
+                                    let awaiting_ack = offered.is_some();
+                                    let frame = (!awaiting_ack && accepted != Some(frame.revision))
+                                        .then_some(Update::Snapshot { frame });
+                                    let status = match snapshot.exit_code {
+                                        Some(code) => {
+                                            format!("Workspace provider exited with status {code}.")
+                                        }
+                                        None => "Workspace provider exited.".into(),
+                                    };
+                                    WorkspaceViewportReply::Polled {
+                                        update: WorkspaceViewportPoll {
+                                            frame,
+                                            writable: false,
+                                            status,
+                                            finished: !awaiting_ack,
+                                        },
+                                    }
+                                },
+                            )
+                        }
+                        Operation::Ack { revision }
+                            if offered == Some(revision)
+                                || (offered.is_none() && accepted == Some(revision)) =>
+                        {
+                            Ok(WorkspaceViewportReply::Receipt)
+                        }
+                        _ => result,
+                    };
+                } else if let Ok(Response::Error(error)) = events.try_recv() {
+                    result = Err(error);
+                }
+            }
+            if let (Operation::Ack { revision }, Ok(WorkspaceViewportReply::Receipt)) =
+                (&operation, &result)
+            {
+                accepted = Some(*revision);
+                offered = None;
+            }
+            if let Ok(WorkspaceViewportReply::Polled { update }) = &result {
+                if let Some(frame) = &update.frame {
+                    offered = Some(frame.revision());
+                }
+            }
+            write_frame(stream.get_mut(), &Response::Viewport(result.map(Box::new)))?;
         }
-        write_frame(stream.get_mut(), &Response::Viewport(result.map(Box::new)))?;
-    }
-    let _ = runtime.control.try_send(Control::Detach { client, epoch });
-    Ok(())
+        Ok(())
+    })();
+    detach();
+    result
 }
 
 #[cfg(test)]
@@ -593,6 +609,7 @@ mod tests {
     use super::*;
     use crate::agent_workspace::ConversationId;
     use parking_lot::Mutex;
+    use std::io::Write;
 
     fn observation_snapshot() -> RuntimeSnapshot {
         RuntimeSnapshot {
@@ -608,6 +625,54 @@ mod tests {
             exit_code: None,
             detail: String::new(),
         }
+    }
+
+    #[test]
+    fn failed_viewport_connection_wakes_the_idle_writer() {
+        let snapshot = observation_snapshot();
+        let frame = Terminal::new_host_viewport(2, 16).unwrap().frame().unwrap();
+        let initial = engine_projection::from_engine(&frame, &wire_session(&snapshot), 1).unwrap();
+        let (control, controls) = bounded(1);
+        let (output, events) = bounded(1);
+        let runtime = RuntimeHandle {
+            control,
+            snapshot: Arc::new(Mutex::new(snapshot.clone())),
+            output: Arc::new(Mutex::new(RuntimeOutput::default())),
+        };
+        output
+            .send(Response::ViewportAttached {
+                snapshot: snapshot.clone(),
+                frame: Box::new(initial),
+            })
+            .unwrap();
+        let (client, server) = UnixStream::pair().unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let closed = Arc::new(AtomicBool::new(false));
+        let connection_closed = closed.clone();
+        let worker = std::thread::spawn(move || {
+            viewport_connection(
+                BufReader::new(server),
+                runtime,
+                "view".into(),
+                1,
+                events,
+                connection_closed,
+            )
+        });
+        let mut client = BufReader::new(client);
+        assert!(matches!(
+            read_frame::<Response>(&mut client),
+            Ok(Some(Response::ViewportAttached { .. }))
+        ));
+        client.get_mut().write_all(b"{\n").unwrap();
+        assert!(worker.join().unwrap().is_err());
+        assert!(closed.load(Ordering::Relaxed));
+        assert!(matches!(
+            controls.try_recv(),
+            Ok(Control::Detach { client, epoch }) if client == "view" && epoch == snapshot.epoch
+        ));
     }
 
     #[test]

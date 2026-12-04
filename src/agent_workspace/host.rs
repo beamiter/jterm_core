@@ -284,7 +284,12 @@ pub(super) fn run(paths: Paths) -> Result<(), String> {
         }
         match rx.try_recv() {
             Ok(HostRequest::ProjectNativePrepared(admission, view, owner, reply)) => {
-                let result = native.attach_project(*admission, view, owner, &store);
+                let result = (|| {
+                    let current =
+                        native.project_attachment_snapshot(admission.target.conversation())?;
+                    admission.target.validate_mission(&store, Some(&current))?;
+                    native.attach_project(*admission, view, owner, &store)
+                })();
                 let _ = reply.try_send(result);
             }
             Ok(HostRequest::MissionInspected(mission, report, reply)) => {
@@ -307,6 +312,7 @@ pub(super) fn run(paths: Paths) -> Result<(), String> {
                 if let WorkspaceCommand::AttachProjectNative { target, view } = &command {
                     let captured = (|| {
                         target.validate()?;
+                        target.validate_mission(&store, None)?;
                         if result_workers.load(Ordering::Relaxed) >= 4 {
                             return Err(
                                 "Project inspection is busy. Retry after another review finishes."
@@ -314,6 +320,7 @@ pub(super) fn run(paths: Paths) -> Result<(), String> {
                             );
                         }
                         let original = native.project_attachment_snapshot(target.conversation())?;
+                        target.validate_mission(&store, Some(&original))?;
                         let inputs = super::project_working_set::Inputs::capture(
                             target.root(),
                             &store,
@@ -745,6 +752,7 @@ pub(super) fn run(paths: Paths) -> Result<(), String> {
             )) => {
                 let captured = (|| {
                     target.validate()?;
+                    let mission = target.mission_admission(&store)?;
                     if closed.load(Ordering::Relaxed) {
                         return Err("Attachment closed before Session Host admitted it".into());
                     }
@@ -764,13 +772,13 @@ pub(super) fn run(paths: Paths) -> Result<(), String> {
                         &native,
                         &runtimes,
                     )?;
-                    Ok((runtime, inputs))
+                    Ok((runtime, inputs, mission))
                 })();
                 match captured {
                     Err(error) => {
                         let _ = reply.try_send(Err(error));
                     }
-                    Ok((runtime, inputs)) => {
+                    Ok((runtime, inputs, mission)) => {
                         result_workers.fetch_add(1, Ordering::Relaxed);
                         let count = result_workers.clone();
                         let worker_reply = reply.clone();
@@ -778,7 +786,7 @@ pub(super) fn run(paths: Paths) -> Result<(), String> {
                             .name("jterm-project-connection".into())
                             .spawn(move || {
                                 let result = super::project_working_set::ProjectAttachmentAdmission::prepare(
-                                    target, &runtime, inputs,
+                                    target, &runtime, inputs, mission,
                                 ).and_then(|admission| {
                                     attach_with_project(
                                         runtime, cols, rows, client, output, closed, generation,

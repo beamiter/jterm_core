@@ -20,6 +20,39 @@ pub(super) fn migrate(db: &Connection) -> Result<(), String> {
 }
 
 impl Store {
+    pub(in crate::agent_workspace) fn mission_database_path(&self) -> std::path::PathBuf {
+        self.paths.state.join("workspace.sqlite3")
+    }
+
+    /// Read the committed Mission at final asynchronous attachment admission.
+    /// The path is captured from the owning Store, never supplied by a client.
+    pub(in crate::agent_workspace) fn read_existing_mission(
+        path: &std::path::Path,
+        id: &str,
+    ) -> Result<WorkspaceMission, String> {
+        use std::os::unix::fs::MetadataExt;
+        let metadata = std::fs::symlink_metadata(path).map_err(err)?;
+        if !metadata.is_file()
+            || metadata.uid() != unsafe { libc::geteuid() }
+            || metadata.mode() & 0o077 != 0
+        {
+            return Err("Mission store is unavailable for attachment".into());
+        }
+        let db =
+            Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(err)?;
+        db.busy_timeout(Duration::from_millis(250)).map_err(err)?;
+        check_text(id, 128, "Mission identity")?;
+        let value: Option<String> = db
+            .query_row(
+                "SELECT plan_json FROM workspace_missions WHERE id=?1",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(err)?;
+        serde_json::from_str(&value.ok_or("Mission no longer exists")?).map_err(err)
+    }
+
     pub(in crate::agent_workspace) fn mission_list(&self) -> Result<WorkspaceReply, String> {
         let mut statement = self
             .db
@@ -182,6 +215,49 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn project_mission_admission_rechecks_committed_revision_before_terminal_attach() {
+        if crate::agent_workspace::isolated_lease_test(
+            "agent_workspace::store::mission::tests::project_mission_admission_rechecks_committed_revision_before_terminal_attach",
+        ) {
+            return;
+        }
+        let paths = Paths::at(
+            std::env::temp_dir().join(format!("jterm-mission-admission-{}", uuid::Uuid::new_v4())),
+        )
+        .unwrap();
+        let root = paths.state.join("repository");
+        std::fs::create_dir(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+        let mut store = Store::open(&paths).unwrap();
+        let mut mission = WorkspaceMission::new("Restore project", "Inspect existing activity");
+        mission.repositories.push(
+            crate::agent_workspace::WorkspaceMissionRepository::new("fixture/project", &root)
+                .unwrap(),
+        );
+        let WorkspaceReply::Mission { mission, .. } = store.save_mission(0, mission).unwrap()
+        else {
+            panic!("saved Mission");
+        };
+        let target = serde_json::json!({
+            "root":root,"revision":"a".repeat(64),
+            "conversation":"jterm:cli:v1:mission-guard", "epoch":uuid::Uuid::new_v4().to_string(),
+            "mission":{"id":mission.id,"revision":mission.revision.to_string()}
+        });
+        let target: crate::agent_workspace::ProjectTerminalTarget =
+            serde_json::from_value(target).unwrap();
+        target.validate().unwrap();
+        let admission = target.mission_admission(&store).unwrap().unwrap();
+        admission.validate_current().unwrap();
+        let mut changed = mission.clone();
+        changed.title = "Updated Mission".into();
+        store.save_mission(mission.revision, changed).unwrap();
+        assert!(target.mission_admission(&store).is_err());
+        assert!(admission.validate_current().is_err());
+        drop(store);
+        let _ = std::fs::remove_dir_all(paths.state);
+    }
 
     #[test]
     fn mission_cas_survives_reopen_without_creating_runtime_jobs() {
