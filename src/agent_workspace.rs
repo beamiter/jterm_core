@@ -64,6 +64,8 @@
 mod actions;
 mod api;
 mod api_host;
+mod cargo_validation;
+mod cargo_validation_state;
 mod cli_catalog;
 mod client;
 mod context;
@@ -106,6 +108,7 @@ pub use api::{
     ApiControlLease, ApiLaunch, ApiObservation, ApiObservationToken, ApiRequest, ApiSnapshot,
     ApiState, HostedApiClient,
 };
+pub use cargo_validation_state::{WorkspaceValidationFinding, WorkspaceValidationFindingKind};
 pub use cli_catalog::WorkspaceCliCatalogIndex;
 pub use client::{
     managed_launch, managed_session_running, owned_terminal_launch, run_embedded_if_requested,

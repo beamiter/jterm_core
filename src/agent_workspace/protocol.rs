@@ -81,6 +81,10 @@ pub enum WorkspaceCommand {
     InspectEvaHandoffWithShellValidation {
         binding: crate::agent_task::EvaTaskBinding,
     },
+    /// Inspect status-only findings for the current verified validation attempt.
+    InspectEvaHandoffWithValidationFindings {
+        binding: crate::agent_task::EvaTaskBinding,
+    },
     AttachNative {
         id: ConversationId,
         incarnation: String,

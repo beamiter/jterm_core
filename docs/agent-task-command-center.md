@@ -234,6 +234,25 @@ a formatted UUID allocation per row. UUID numeric order equals the previous
 canonical text order; title/project modes still cache their case-folded text
 keys. No task state, query bounds, repository identity or action gate changes.
 
+## Cargo validation findings
+
+An approved jsh validation recipe may request Cargo JSON messages. Workspace
+keeps the approved command intact and checks the complete captured output against
+the supervised exit and jsh receipt. These recipes enable the supported build
+and single-suite test observations.
+
+```sh
+cargo check --message-format=json --color=never
+cargo test --lib --message-format=json --color=never -- --color=never
+```
+
+Workspace can identify compiler errors from Cargo's diagnostic and build events.
+A complete passing test suite provides a local baseline for the same task,
+recipe, selected executable identities, and suite. A subsequent complete run
+reports a regression for test cases that passed in that baseline and failed in
+the new run. Only the finding kind, count and baseline attempt are carried in
+the status-only projection.
+
 ## Core validation (2026-10-24)
 
 The Agent domain regression suite passed **254 tests** with one host-dependent

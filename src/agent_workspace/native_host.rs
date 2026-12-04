@@ -16,6 +16,7 @@ type Owner = (u32, String);
 type FinishedValidation = (
     Result<crate::agent_task::worktree::WorktreeReviewSnapshot, String>,
     Result<Option<super::WorkspaceShellValidationReceipt>, String>,
+    Option<(String, super::cargo_validation::CargoObservation)>,
 );
 
 struct Controller {
@@ -31,6 +32,8 @@ struct ValidationExecution {
     >,
     runtime: Option<super::host::RuntimeHandle>,
     shell_journal: Option<super::native_validation::ShellValidationJournal>,
+    cargo_recipe_key: Option<String>,
+    cargo_state: Option<super::cargo_validation_state::CargoValidationState>,
     cancelled: bool,
     last_output_sequence: Option<u64>,
     finishing: Option<std::sync::mpsc::Receiver<FinishedValidation>>,
@@ -212,6 +215,7 @@ impl NativeManager {
                         snapshot.filter(|snapshot| snapshot.task.id == task_id),
                         &binding,
                         false,
+                        None,
                     ))
                 }),
             WorkspaceCommand::InspectEvaHandoffByOperation { binding } => binding
@@ -222,6 +226,7 @@ impl NativeManager {
                         store.native_snapshot_by_eva_operation(&binding.operation_id)?,
                         &binding,
                         false,
+                        None,
                     ))
                 }),
             WorkspaceCommand::InspectEvaHandoffWithShellValidation { binding } => binding
@@ -232,7 +237,21 @@ impl NativeManager {
                         store.native_snapshot_by_eva_operation(&binding.operation_id)?,
                         &binding,
                         true,
+                        None,
                     ))
+                }),
+            WorkspaceCommand::InspectEvaHandoffWithValidationFindings { binding } => binding
+                .validate()
+                .map_err(|error| error.to_string())
+                .and_then(|()| {
+                    let snapshot = store.native_snapshot_by_eva_operation(&binding.operation_id)?;
+                    let finding = snapshot
+                        .as_ref()
+                        .filter(|snapshot| snapshot.task.eva_handoff.as_ref() == Some(&binding))
+                        .and_then(|snapshot| {
+                            store.native_cargo_validation(&snapshot.id).ok()?.finding
+                        });
+                    Ok(eva_handoff_evidence(snapshot, &binding, true, finding))
                 }),
             WorkspaceCommand::AttachNative {
                 id,
@@ -1179,6 +1198,8 @@ impl NativeManager {
                     preparing: Some(rx),
                     runtime: None,
                     shell_journal: None,
+                    cargo_recipe_key: None,
+                    cargo_state: None,
                     cancelled: false,
                     last_output_sequence: None,
                     finishing: None,
@@ -1519,6 +1540,7 @@ fn eva_handoff_evidence(
     snapshot: Option<NativeSnapshot>,
     binding: &crate::agent_task::EvaTaskBinding,
     include_shell: bool,
+    validation_finding: Option<super::WorkspaceValidationFinding>,
 ) -> WorkspaceReply {
     let evidence = snapshot
         .filter(|snapshot| snapshot.task.eva_handoff.as_ref() == Some(binding))
@@ -1543,6 +1565,11 @@ fn eva_handoff_evidence(
                 } else {
                     None
                 };
+            let validation_finding = validation_finding.filter(|finding| {
+                shell_validation
+                    .as_ref()
+                    .is_some_and(|receipt| finding.matches(receipt))
+            });
             EvaHandoffEvidence {
                 workspace_id: snapshot.id,
                 task_id: snapshot.task.id,
@@ -1557,6 +1584,7 @@ fn eva_handoff_evidence(
                     },
                 ),
                 shell_validation,
+                validation_finding,
             }
         });
     WorkspaceReply::EvaHandoff { evidence }
@@ -1895,6 +1923,10 @@ fn poll_validation(
                         runtimes.retain(|_, runtime| runtime.snapshot.lock().state.is_live());
                     }
                     let cwd = prepared.prepared.cwd.clone();
+                    validation.cargo_recipe_key = super::cargo_validation_state::recipe_key(
+                        &prepared.evidence,
+                        job.context.search_path.as_deref(),
+                    );
                     snapshot.evidence = Some(prepared.evidence.clone());
                     let id = super::model::ConversationId(format!(
                         "jterm:validation:{}:{}",
@@ -1966,6 +1998,25 @@ fn poll_validation(
                 let task = job.tasks.get(task_id).cloned();
                 let (tx, rx) = std::sync::mpsc::sync_channel(1);
                 if let Some(task) = task {
+                    let cargo_capture = validation.shell_journal.as_ref().and_then(|_| {
+                        let evidence = snapshot.evidence.as_ref()?;
+                        let key = validation.cargo_recipe_key.as_ref()?;
+                        let current = super::cargo_validation_state::recipe_key(
+                            evidence,
+                            job.context.search_path.as_deref(),
+                        )?;
+                        if &current != key {
+                            return None;
+                        }
+                        let capture = runtime.output.lock();
+                        (!capture.truncated).then(|| {
+                            (
+                                current,
+                                evidence.command.clone(),
+                                capture.raw.iter().copied().collect::<Vec<_>>(),
+                            )
+                        })
+                    });
                     let shell_journal = validation.shell_journal.take();
                     let supervised_exit = state.exit_code;
                     if std::thread::Builder::new()
@@ -1976,7 +2027,14 @@ fn poll_validation(
                                 Some(journal) => journal.finish(supervised_exit),
                                 None => Ok(None),
                             };
-                            let _ = tx.send((review, receipt));
+                            let cargo_observation =
+                                cargo_capture.and_then(|(key, command, raw)| {
+                                    let exit = receipt.as_ref().ok()?.as_ref()?.exit_code;
+                                    let observation =
+                                        super::cargo_validation::observe(&command, &raw, exit)?;
+                                    Some((key, observation))
+                                });
+                            let _ = tx.send((review, receipt, cargo_observation));
                         })
                         .is_ok()
                     {
@@ -2007,7 +2065,7 @@ fn poll_validation(
     }
     if let Some(receiver) = &validation.finishing {
         match receiver.try_recv() {
-            Ok((result, shell_receipt)) => {
+            Ok((result, shell_receipt, cargo_observation)) => {
                 let unchanged = result
                     .as_ref()
                     .ok()
@@ -2025,6 +2083,13 @@ fn poll_validation(
                 let shell_verified = match shell_receipt {
                     Ok(Some(receipt)) => {
                         if unchanged && !validation.cancelled {
+                            if let Some((key, observation)) = cargo_observation {
+                                let mut history = store
+                                    .native_cargo_validation(&job.snapshot.id)
+                                    .unwrap_or_default();
+                                history.record(key, &receipt, observation);
+                                validation.cargo_state = Some(history);
+                            }
                             snapshot.shell_validation = Some(receipt);
                         }
                         !validation.cancelled
@@ -2079,7 +2144,10 @@ fn publish_finished_validation(
     snapshot: HostedValidationSnapshot,
 ) -> bool {
     let mut next = validation_projection(job, snapshot, false);
-    if store.save_native(&next).is_err() {
+    if store
+        .save_native_validation(&next, validation.cargo_state.as_ref())
+        .is_err()
+    {
         // Keep the original operation locked and retry persisting its existing
         // result. Neither the PTY nor its evidence worker may run again.
         validation.finished = next.validation.take();

@@ -409,6 +409,8 @@ pub struct EvaHandoffEvidence {
     pub validation: Option<TaskValidationStatus>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shell_validation: Option<super::WorkspaceShellValidationReceipt>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub validation_finding: Option<super::WorkspaceValidationFinding>,
 }
 
 /// Durable/presentation evidence is separate from the executable evidence held

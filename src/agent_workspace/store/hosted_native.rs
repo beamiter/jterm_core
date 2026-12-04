@@ -1,4 +1,5 @@
 use super::*;
+use crate::agent_workspace::cargo_validation_state::CargoValidationState;
 use crate::agent_workspace::native::{NativeCatalogEntry, NativeSnapshot};
 use crate::agent_workspace::NativeRepairReceipt;
 use std::io::Write;
@@ -82,13 +83,47 @@ impl Store {
         &self,
         snapshot: &NativeSnapshot,
     ) -> Result<(), String> {
-        self.persist_native(snapshot, false, None)
+        self.persist_native(snapshot, false, None, None)
+    }
+
+    pub(in crate::agent_workspace) fn native_cargo_validation(
+        &self,
+        id: &ConversationId,
+    ) -> Result<CargoValidationState, String> {
+        let encoded: Option<String> = self
+            .db
+            .query_row(
+                "SELECT analysis FROM native_cargo_validation WHERE id=?1",
+                [&id.0],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(err)?;
+        let Some(encoded) = encoded else {
+            return Ok(CargoValidationState::default());
+        };
+        if encoded.len() > 64 * 1024 {
+            return Err("Cargo validation history exceeds its size budget".into());
+        }
+        let state: CargoValidationState = serde_json::from_str(&encoded).map_err(err)?;
+        if !state.valid() {
+            return Err("Invalid Cargo validation history".into());
+        }
+        Ok(state)
+    }
+
+    pub(in crate::agent_workspace) fn save_native_validation(
+        &self,
+        snapshot: &NativeSnapshot,
+        analysis: Option<&CargoValidationState>,
+    ) -> Result<(), String> {
+        self.persist_native(snapshot, false, None, analysis)
     }
     pub(in crate::agent_workspace) fn save_new_native_draft(
         &self,
         snapshot: &NativeSnapshot,
     ) -> Result<(), String> {
-        self.persist_native(snapshot, self.trace_native_draft_commit, None)
+        self.persist_native(snapshot, self.trace_native_draft_commit, None, None)
     }
     pub(in crate::agent_workspace) fn save_native_repair(
         &self,
@@ -103,13 +138,14 @@ impl Store {
         {
             return Err("The repair receipt and task protection state disagree.".into());
         }
-        self.persist_native(snapshot, false, Some(receipt))
+        self.persist_native(snapshot, false, Some(receipt), None)
     }
     fn persist_native(
         &self,
         snapshot: &NativeSnapshot,
         observe_commit: bool,
         repair: Option<&NativeRepairReceipt>,
+        analysis: Option<&CargoValidationState>,
     ) -> Result<(), String> {
         let projection = crate::agent_workspace::native::safe_snapshot_projection(snapshot);
         let snapshot = &projection;
@@ -132,6 +168,19 @@ impl Store {
                     .map_err(err)?;
             }
             self.db.execute("INSERT INTO native_jobs(id,task_id,incarnation,sequence,snapshot) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(id) DO UPDATE SET incarnation=excluded.incarnation,sequence=excluded.sequence,snapshot=excluded.snapshot",params![snapshot.id.0,snapshot.task.id.to_string(),snapshot.incarnation,to_i64(snapshot.sequence)?,json]).map_err(err)?;
+            if let Some(analysis) = analysis {
+                let json = serde_json::to_string(analysis).map_err(err)?;
+                if json.len() > 64 * 1024 || !analysis.valid() {
+                    return Err("Invalid Cargo validation history".into());
+                }
+                self.db
+                    .execute(
+                        "INSERT INTO native_cargo_validation(id,analysis) VALUES(?1,?2)
+                     ON CONFLICT(id) DO UPDATE SET analysis=excluded.analysis",
+                        params![snapshot.id.0, json],
+                    )
+                    .map_err(err)?;
+            }
             if let Some(receipt) = repair {
                 let json = serde_json::to_string(receipt).map_err(err)?;
                 if !receipt.is_pending() {

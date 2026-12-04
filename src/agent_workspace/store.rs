@@ -130,6 +130,9 @@ impl Store {
                 WHERE json_extract(snapshot, '$.task.eva_handoff.operation_id') IS NOT NULL;
             CREATE INDEX IF NOT EXISTS native_jobs_project_root
                 ON native_jobs (json_extract(snapshot, '$.task.repo_root'), id);
+            CREATE TABLE IF NOT EXISTS native_cargo_validation (
+                id TEXT PRIMARY KEY REFERENCES native_jobs(id) ON DELETE CASCADE,
+                analysis TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS native_operations (
                 conversation_id TEXT NOT NULL REFERENCES native_jobs(id) ON DELETE CASCADE,
                 incarnation TEXT NOT NULL, operation TEXT NOT NULL,
@@ -517,6 +520,7 @@ impl Store {
             | WorkspaceCommand::InspectEvaHandoff { .. }
             | WorkspaceCommand::InspectEvaHandoffByOperation { .. }
             | WorkspaceCommand::InspectEvaHandoffWithShellValidation { .. }
+            | WorkspaceCommand::InspectEvaHandoffWithValidationFindings { .. }
             | WorkspaceCommand::AttachNative { .. }
             | WorkspaceCommand::ListRunningNative
             | WorkspaceCommand::AttachRunningNative { .. }
