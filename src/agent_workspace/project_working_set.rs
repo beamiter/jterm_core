@@ -1,8 +1,8 @@
 //! A read-only observation of an existing owner's project working set.
 mod cwd;
 mod terminal;
-pub(super) use terminal::PreviewTarget;
-pub use terminal::ProjectTerminalSnapshot;
+pub(super) use terminal::{ProjectAttachmentAdmission, ProjectTerminalTarget as PreviewTarget};
+pub use terminal::{ProjectTerminalSnapshot, ProjectTerminalTarget};
 
 use super::host::RuntimeHandle;
 use super::native_host::NativeManager;

@@ -422,6 +422,14 @@ pub(super) enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         generation: Option<u32>,
     },
+    ReattachProject {
+        version: u32,
+        target: super::project_working_set::ProjectTerminalTarget,
+        client: String,
+        cols: u16,
+        rows: u16,
+        generation: u32,
+    },
     AttachViewport {
         version: u32,
         launch: Box<ManagedLaunch>,

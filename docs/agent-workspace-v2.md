@@ -211,8 +211,8 @@ Source-qualified conversation IDs are returned unchanged; frontends keep this
 catalog in a separate remote view and never activate it through a local runtime.
 
 Both client and helper allow only `Refresh`, `CatalogPage`, `Search`,
-`ReadSearchDocument`, `ReadContext`, `ReadReviewedContext`, `InspectResult` and
-`QueueSnapshot`.
+`ReadSearchDocument`, `ReadContext`, `ReadReviewedContext`, `InspectResult`,
+`QueueSnapshot`, `InspectProjectWorkingSet` and `InspectProjectTerminal`.
 Mutation and provider control are rejected before the local SSH process is
 started and again at the remote helper. The helper connects only to an
 already-running same-user remote host; it creates no host or database. SSH
@@ -225,6 +225,20 @@ observation does not enable SSH Agent execution, remote approvals, queue
 mutation, DLC execution or cross-host task migration.
 
 ## Continue a running provider terminal on another device
+
+In Aether's **Agent Workspace → Project working set**, select a verified SSH
+host and review its absolute project root. **View terminal screen** reads one
+frame. **Continue terminal here** asks the owning host for keyboard control of
+that exact running terminal. If an existing view has control, detach that view
+first. The host checks the reviewed project revision, selected conversation,
+runtime epoch and live working directory. The original PTY keeps running on
+the same host. **Detach terminal** releases keyboard control. If the connection
+closes, review the project and explicitly reconnect before sending more input.
+
+The interactive path uses the fixed `--jterm-project-terminal-stdio` executable
+mode over the same verified SSH alias. It accepts only the selected terminal's
+viewport operations on that connection. The host continues to enforce a
+single writer and the initial frame acknowledgement before it accepts input.
 
 Detach the first window with **Ctrl+]** and connect to the machine that owns
 the Workspace host using your existing SSH account. From any terminal,

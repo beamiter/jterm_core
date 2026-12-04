@@ -1,8 +1,10 @@
-//! Explicit SSH observation of an already-running remote workspace host.
-//! There is no remote launch, control, mutation or automatic reconnect/retry.
-//! Query text travels only in a bounded JSON stdin frame after host identity
-//! and protocol verification. The SSH command line is fixed except for the
-//! validated alias and executable pathname.
+//! Authenticated SSH access to an already-running remote Workspace host.
+//! The command channel serves bounded read-only observations. A separate
+//! project-terminal channel acquires the exact reviewed runtime's viewport.
+//! Both verify host identity before sending data and use fixed remote modes.
+
+pub(super) mod terminal;
+pub use terminal::RemoteWorkspaceViewportAttachment;
 
 use super::protocol::{read_frame, write_frame, MAX_FRAME_BYTES};
 use super::{WorkspaceCommand, WorkspaceReply, PROTOCOL_VERSION};
@@ -15,6 +17,7 @@ use std::process::{ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::{Duration, Instant};
 
 pub(super) const COMMAND_STDIO_FLAG: &str = "--jterm-command-stdio";
+pub(super) const TERMINAL_STDIO_FLAG: &str = "--jterm-project-terminal-stdio";
 pub(super) const HOST_ID_FLAG: &str = "--jterm-workspace-host-id";
 const SSH_TIMEOUT: Duration = Duration::from_secs(75);
 const HELLO_LIMIT: usize = 8192;
@@ -98,18 +101,7 @@ impl WorkspaceSshHost {
         Ok(())
     }
 
-    pub(super) fn request(&self, command: WorkspaceCommand) -> Result<WorkspaceReply, String> {
-        self.request_with_timeout(command, SSH_TIMEOUT)
-    }
-
-    fn request_with_timeout(
-        &self,
-        command: WorkspaceCommand,
-        timeout: Duration,
-    ) -> Result<WorkspaceReply, String> {
-        self.validate()?;
-        let expected_reply = read_only_kind(&command).ok_or_else(read_only_error)?;
-        let project = project_observation(&command)?;
+    fn command(&self, flag: &str) -> Command {
         let mut ssh = Command::new(&self.ssh_executable);
         ssh.args([
             "-T",
@@ -126,11 +118,27 @@ impl WorkspaceSshHost {
             self.alias.as_str(),
         ])
         .arg(&self.remote_executable)
-        .arg(COMMAND_STDIO_FLAG)
+        .arg(flag)
         .env_remove("JTERM_WORKSPACE_STATE_DIR")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+        ssh
+    }
+
+    pub(super) fn request(&self, command: WorkspaceCommand) -> Result<WorkspaceReply, String> {
+        self.request_with_timeout(command, SSH_TIMEOUT)
+    }
+
+    fn request_with_timeout(
+        &self,
+        command: WorkspaceCommand,
+        timeout: Duration,
+    ) -> Result<WorkspaceReply, String> {
+        self.validate()?;
+        let expected_reply = read_only_kind(&command).ok_or_else(read_only_error)?;
+        let project = project_observation(&command)?;
+        let mut ssh = self.command(COMMAND_STDIO_FLAG);
         let mut transport = SshTransport::spawn(&mut ssh, timeout)?;
         let result = (|| {
             let hello: RemoteHello = transport.read(HELLO_LIMIT)?;
@@ -445,6 +453,11 @@ impl SshTransport {
         }
     }
     fn write(&mut self, request: &RemoteRequest) -> Result<(), String> {
+        self.write_message(request)?;
+        self.input.take();
+        Ok(())
+    }
+    fn write_message(&mut self, request: &impl Serialize) -> Result<(), String> {
         let mut bytes = serde_json::to_vec(request).map_err(|error| error.to_string())?;
         bytes.push(b'\n');
         if bytes.len() > MAX_FRAME_BYTES {
@@ -477,7 +490,6 @@ impl SshTransport {
                 }
             }
         }
-        self.input.take();
         Ok(())
     }
     fn finish(&mut self) -> Result<(), String> {

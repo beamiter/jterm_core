@@ -131,6 +131,37 @@ impl WorkspaceViewportAttachment {
         )
     }
 
+    /// Connect to the exact existing CLI while its reviewed project remains current.
+    /// The host never launches a provider or returns a historical screen here.
+    pub fn reattach_project(
+        target: &super::project_working_set::ProjectTerminalTarget,
+        rows: u16,
+        cols: u16,
+        generation: u32,
+    ) -> Result<(Self, RuntimeSnapshot, WireFrame), String> {
+        target.validate()?;
+        validate_dimensions(rows, cols, generation)?;
+        let client = uuid::Uuid::new_v4().to_string();
+        let request = Request::ReattachProject {
+            version: PROTOCOL_VERSION,
+            target: target.clone(),
+            client: client.clone(),
+            rows,
+            cols,
+            generation,
+        };
+        let (attachment, snapshot, frame) = Self::open(
+            request,
+            Some(target.conversation()),
+            client,
+            (rows, cols),
+            generation,
+            None,
+        )?;
+        target.validate_attachment(&snapshot, &frame, rows, cols, generation)?;
+        Ok((attachment, snapshot, frame))
+    }
+
     /// Reattach only to the selected running CLI epoch at an existing local endpoint.
     /// This path never creates directories or starts a Workspace/provider.
     pub fn reattach_existing(
@@ -164,6 +195,7 @@ impl WorkspaceViewportAttachment {
     ) -> Result<(Self, RuntimeSnapshot, WireFrame), String> {
         let expected_epoch = match &request {
             Request::Reattach { epoch, .. } => Some(epoch.to_string()),
+            Request::ReattachProject { target, .. } => Some(target.epoch().to_owned()),
             _ => None,
         };
         let paths = if let Some(state) = existing_state {

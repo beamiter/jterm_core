@@ -328,6 +328,18 @@ pub fn run_embedded_if_requested() -> Option<i32> {
             }
         });
     }
+    if flag == super::ssh::TERMINAL_STDIO_FLAG {
+        if args.next().is_some() {
+            return Some(2);
+        }
+        return Some(match super::ssh::terminal::run_stdio() {
+            Ok(()) => 0,
+            Err(error) => {
+                eprintln!("Remote project terminal: {error}");
+                1
+            }
+        });
+    }
     if flag == super::ssh::HOST_ID_FLAG {
         if args.next().is_some() {
             return Some(2);

@@ -130,8 +130,8 @@ pub use native_repair::{
 pub use overview::WorkspaceOverview;
 pub use ownership::NativeSessionLease;
 pub use project_working_set::{
-    normalize_project_working_set_root, ProjectTerminalSnapshot, ProjectWorkingSet,
-    ProjectWorkingSetEntry, ProjectWorkingSetState,
+    normalize_project_working_set_root, ProjectTerminalSnapshot, ProjectTerminalTarget,
+    ProjectWorkingSet, ProjectWorkingSetEntry, ProjectWorkingSetState,
 };
 pub use projection::{
     workspace_attention_counts, WorkspaceAttention, WorkspaceCapabilities, WorkspaceFacts,
@@ -146,7 +146,7 @@ pub use queue::{
 };
 pub use result::*;
 pub use search::*;
-pub use ssh::WorkspaceSshHost;
+pub use ssh::{RemoteWorkspaceViewportAttachment, WorkspaceSshHost};
 pub(crate) use store::filter_deleted_cli_sessions;
 pub use terminal_attachment::{WorkspaceTerminalAttachment, WorkspaceTerminalEvent};
 pub use terminal_viewport::{

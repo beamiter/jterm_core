@@ -47,6 +47,11 @@ enum AttachTarget {
         cols: u16,
         rows: u16,
     },
+    Project {
+        target: super::project_working_set::ProjectTerminalTarget,
+        cols: u16,
+        rows: u16,
+    },
     Owned(super::native::OwnedTerminalDescriptor, u16, u16),
 }
 enum HostRequest {
@@ -152,6 +157,7 @@ pub(super) enum Control {
         cols: u16,
         rows: u16,
         generation: Option<u32>,
+        project: Option<super::project_working_set::ProjectAttachmentAdmission>,
         ack: Sender<Result<(), String>>,
     },
     Input {
@@ -598,6 +604,66 @@ pub(super) fn run(paths: Paths) -> Result<(), String> {
                 })();
                 let _ = reply.try_send(response);
             }
+            Ok(HostRequest::Attach(
+                AttachTarget::Project { target, cols, rows },
+                client,
+                output,
+                closed,
+                generation,
+                reply,
+            )) => {
+                let captured = (|| {
+                    target.validate()?;
+                    if closed.load(Ordering::Relaxed) {
+                        return Err("Attachment closed before Session Host admitted it".into());
+                    }
+                    if generation.is_none() || result_workers.load(Ordering::Relaxed) >= 4 {
+                        return Err(
+                            "Project connection is busy. Retry after another inspection finishes."
+                                .into(),
+                        );
+                    }
+                    let runtime = runtimes
+                        .get(target.conversation())
+                        .cloned()
+                        .ok_or("The selected project terminal is unavailable")?;
+                    let inputs = super::project_working_set::Inputs::capture(
+                        target.root(),
+                        &store,
+                        &native,
+                        &runtimes,
+                    )?;
+                    Ok((runtime, inputs))
+                })();
+                match captured {
+                    Err(error) => {
+                        let _ = reply.try_send(Err(error));
+                    }
+                    Ok((runtime, inputs)) => {
+                        result_workers.fetch_add(1, Ordering::Relaxed);
+                        let count = result_workers.clone();
+                        let worker_reply = reply.clone();
+                        if let Err(error) = std::thread::Builder::new()
+                            .name("jterm-project-connection".into())
+                            .spawn(move || {
+                                let result = super::project_working_set::ProjectAttachmentAdmission::prepare(
+                                    target, &runtime, inputs,
+                                ).and_then(|admission| {
+                                    attach_with_project(
+                                        runtime, cols, rows, client, output, closed, generation,
+                                        Some(admission),
+                                    )
+                                });
+                                count.fetch_sub(1, Ordering::Relaxed);
+                                let _ = worker_reply.try_send(result);
+                            })
+                        {
+                            result_workers.fetch_sub(1, Ordering::Relaxed);
+                            let _ = reply.try_send(Err(error.to_string()));
+                        }
+                    }
+                }
+            }
             Ok(HostRequest::Attach(target, client, output, closed, generation, reply)) => {
                 let result = (|| {
                     if closed.load(Ordering::Relaxed) {
@@ -631,6 +697,7 @@ pub(super) fn run(paths: Paths) -> Result<(), String> {
                                 generation,
                             );
                         }
+                        AttachTarget::Project { .. } => unreachable!(),
                         AttachTarget::Owned(terminal, cols, rows) => {
                             if !terminal.id.0.starts_with("jterm:validation:")
                                 || uuid::Uuid::parse_str(&terminal.epoch).is_err()
@@ -713,11 +780,31 @@ fn attach(
     closed: Arc<AtomicBool>,
     generation: Option<u32>,
 ) -> Result<RuntimeHandle, String> {
+    attach_with_project(
+        runtime, cols, rows, client, output, closed, generation, None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn attach_with_project(
+    runtime: RuntimeHandle,
+    cols: u16,
+    rows: u16,
+    client: String,
+    output: Sender<Response>,
+    closed: Arc<AtomicBool>,
+    generation: Option<u32>,
+    project: Option<super::project_working_set::ProjectAttachmentAdmission>,
+) -> Result<RuntimeHandle, String> {
     let snapshot = runtime.snapshot.lock().clone();
+    if project.is_some() && !snapshot.is_running_cli() {
+        return Err("The selected project terminal is no longer running".into());
+    }
     if !snapshot.state.is_live() {
         attach_exited(&runtime, snapshot, &output, generation)?;
         return Ok(runtime);
     }
+    let scoped = project.is_some();
     let (ack, rx) = bounded(1);
     if runtime
         .control
@@ -728,12 +815,13 @@ fn attach(
             cols,
             rows,
             generation,
+            project,
             ack,
         })
         .is_err()
     {
         let snapshot = runtime.snapshot.lock().clone();
-        if snapshot.state.is_live() {
+        if scoped || snapshot.state.is_live() {
             return Err("The PTY is registered but its attachment queue is busy".into());
         }
         attach_exited(&runtime, snapshot, &output, generation)?;
@@ -742,7 +830,7 @@ fn attach(
             Ok(result) => result?,
             Err(crossbeam_channel::RecvTimeoutError::Disconnected) => {
                 let snapshot = runtime.snapshot.lock().clone();
-                if snapshot.state.is_live() {
+                if scoped || snapshot.state.is_live() {
                     return Err("The PTY is registered but its attachment closed".into());
                 }
                 attach_exited(&runtime, snapshot, &output, generation)?;
@@ -841,6 +929,7 @@ fn connection(mut stream: UnixStream, host: HostSender) -> Result<(), String> {
         }
         request @ (Request::Attach { .. }
         | Request::Reattach { .. }
+        | Request::ReattachProject { .. }
         | Request::AttachOwned { .. }
         | Request::AttachViewport { .. }) => {
             let (version, target, client, generation) = match request {
@@ -876,6 +965,30 @@ fn connection(mut stream: UnixStream, host: HostSender) -> Result<(), String> {
                         },
                         client,
                         generation,
+                    )
+                }
+                Request::ReattachProject {
+                    version,
+                    target,
+                    client,
+                    cols,
+                    rows,
+                    generation,
+                } => {
+                    if let Err(error) = target.validate() {
+                        return write_frame(&mut stream, &Response::Error(error));
+                    }
+                    if generation == 0 || !(1..=120).contains(&rows) || !(1..=256).contains(&cols) {
+                        return write_frame(
+                            &mut stream,
+                            &Response::Error("Invalid viewport dimensions or generation".into()),
+                        );
+                    }
+                    (
+                        version,
+                        AttachTarget::Project { target, cols, rows },
+                        client,
+                        Some(generation),
                     )
                 }
                 Request::AttachViewport {
@@ -1480,6 +1593,7 @@ fn runtime_loop(
                     cols,
                     rows,
                     generation,
+                    project,
                     ack,
                 } => {
                     if closed.load(Ordering::Relaxed) {
@@ -1496,6 +1610,16 @@ fn runtime_loop(
                     {
                         let _ = ack.try_send(Err("The session is stopping or its input queue is unavailable. Retry after it settles.".into()));
                         continue;
+                    }
+                    if let Some(project) = &project {
+                        if let Err(error) = project.validate_runtime(&record.runtime) {
+                            let _ = ack.try_send(Err(error));
+                            continue;
+                        }
+                        if screen.terminal.publication_held() {
+                            let _ = ack.try_send(Err("The selected terminal is holding a synchronized screen update. Retry after it settles.".into()));
+                            continue;
+                        }
                     }
                     if let Err(error) = resize(&actor, &mut screen, &mut record.runtime, cols, rows)
                     {
