@@ -246,6 +246,7 @@ fn color_only(style: Style) -> bool {
     !style.concealed
         && !style.bold
         && !style.italic
+        && !style.fixed_space
         && style.underline == pango::Underline::None
         && style.underline_color.is_none()
         && !style.strikethrough

@@ -924,6 +924,7 @@ struct Style {
     background: gdk::RGBA,
     bold: bool,
     italic: bool,
+    fixed_space: bool,
     underline: pango::Underline,
     underline_color: Option<gdk::RGBA>,
     strikethrough: bool,
@@ -2186,6 +2187,7 @@ impl TerminalView {
             background,
             bold: cell.flags.bold(),
             italic: cell.flags.italic(),
+            fixed_space: false,
             underline,
             underline_color: underline_color
                 .filter(|_| underline != pango::Underline::None)
@@ -2683,6 +2685,72 @@ fn copy_joins_soft_wraps_and_keeps_explicit_newlines_and_spaces() {
         }),
         "👩‍💻-  continuation\nnext"
     );
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a GTK display"]
+fn mixed_width_rows_keep_terminal_font_for_column_padding() {
+    gtk4::init().expect("GTK display");
+    let view = TerminalView::new(Theme {
+        font: pango::FontDescription::from_string("DejaVu Sans Mono 11"),
+        foreground: gdk::RGBA::WHITE,
+        background: gdk::RGBA::BLACK,
+        palette: default_ansi_palette(),
+        cursor: None,
+    });
+    let window = gtk4::Window::builder()
+        .default_width(700)
+        .default_height(200)
+        .child(&view.widget)
+        .build();
+    window.present();
+
+    let gap = " ".repeat(24);
+    let reference = format!("50 Hz AB{gap}SONIC");
+    let mixed = format!("50 Hz 回放{gap}SONIC");
+    let mut terminal = jterm_engine::terminal::Terminal::new(4, 60).unwrap();
+    terminal
+        .feed(format!("\x1b[?25l\x1b[1m{reference}\r\n{mixed}\x1b[0m").as_bytes())
+        .unwrap();
+    let present = |terminal: &jterm_engine::terminal::Terminal| {
+        view.present(
+            &terminal.frame().unwrap(),
+            terminal.live_margin_gaps(),
+            None,
+            None,
+        );
+        while glib::MainContext::default().iteration(false) {}
+    };
+    let assert_padding = |reference_row, mixed_row| {
+        let buffer = view.widget.buffer();
+        let first_space = "50 Hz 回放".chars().count() as i32;
+        let after_gap = first_space + gap.len() as i32;
+        let gap_width = |row| {
+            let x = |offset| {
+                let at = buffer.iter_at_line_offset(row, offset).unwrap();
+                view.widget.iter_location(&at).x()
+            };
+            x(after_gap) - x(first_space)
+        };
+        assert!((gap_width(mixed_row) - gap_width(reference_row)).abs() <= 1);
+        let start = buffer.iter_at_line(mixed_row).unwrap();
+        let mut end = start;
+        end.forward_to_line_end();
+        assert_eq!(buffer.text(&start, &end, true).trim_end(), mixed);
+    };
+
+    present(&terminal);
+    assert_padding(0, 1);
+    terminal
+        .feed(format!("\x1b[1;1H\x1b[2K\x1b[1m{mixed}\x1b[0m").as_bytes())
+        .unwrap();
+    terminal
+        .feed(format!("\x1b[2;1H\x1b[2K\x1b[1m{reference}\x1b[0m").as_bytes())
+        .unwrap();
+    present(&terminal);
+    assert_padding(1, 0);
+    window.close();
 }
 
 #[cfg(test)]
@@ -4407,12 +4475,14 @@ impl Presentation {
                     || (
                         old.style.bold,
                         old.style.italic,
+                        old.style.fixed_space,
                         old.style.underline,
                         old.style.strikethrough,
                         old.style.overline,
                     ) != (
                         new.bold,
                         new.italic,
+                        new.fixed_space,
                         new.underline,
                         new.strikethrough,
                         new.overline,
@@ -5330,6 +5400,17 @@ fn format_row(
     let mut underline_colors = source.underline_colors().iter().peekable();
     let mut clusters = source.clusters();
     let mut next_cluster = clusters.next();
+    // Pango can shape spaces next to wide text with its fallback font.
+    // Keep column gaps in the configured terminal font without disabling
+    // fallback for the wide glyphs or styling unused cells at the row end.
+    let fixed_spaces_end = if row.cells.iter().any(|cell| cell.flags.wide()) {
+        row.cells
+            .iter()
+            .rposition(|cell| cell.character != ' ')
+            .unwrap_or_default()
+    } else {
+        0
+    };
     for (column, cell) in row.cells.iter().enumerate() {
         if cell.flags.wide_continuation() {
             continue;
@@ -5356,6 +5437,13 @@ fn format_row(
             .map(|color| color.color);
         let block_cursor =
             caret.is_some_and(|cursor| cursor.visible && cursor.shape == CursorShape::Block);
+        while next_cluster.is_some_and(|(at, _)| at < column) {
+            next_cluster = clusters.next();
+        }
+        let cluster = next_cluster
+            .filter(|(at, _)| *at == column)
+            .map(|(_, text)| text);
+        let fixed_space = column < fixed_spaces_end && cell.character == ' ' && cluster.is_none();
         let same_key = if cache_styles {
             let key = (
                 cell.foreground,
@@ -5363,6 +5451,7 @@ fn format_row(
                 cell.flags,
                 underline_color,
                 block_cursor,
+                fixed_space,
             );
             if previous_key == Some(key) {
                 style_misses = 0;
@@ -5385,7 +5474,8 @@ fn format_row(
         // Matching inputs continue the current run without comparing RGBA
         // values and decorations again.
         if !same_key {
-            let style = TerminalView::style(theme, cell, underline_color, block_cursor);
+            let mut style = TerminalView::style(theme, cell, underline_color, block_cursor);
+            style.fixed_space = fixed_space;
             if let Some(old_style) = previous.filter(|old| *old != style) {
                 if let Some(lengths) = result.conceal_lengths.as_mut() {
                     lengths.push(offset - run_offset);
@@ -5395,12 +5485,6 @@ fn format_row(
             }
             previous = Some(style);
         }
-        while next_cluster.is_some_and(|(at, _)| at < column) {
-            next_cluster = clusters.next();
-        }
-        let cluster = next_cluster
-            .filter(|(at, _)| *at == column)
-            .map(|(_, text)| text);
         let length = if let Some(cluster) = cluster {
             next_cluster = clusters.next();
             let mut length = 0;
@@ -5631,6 +5715,9 @@ fn native_style_tag(style: Style, opaque_paper: Option<gdk::RGBA>) -> gtk4::Text
             pango::Overline::None
         })
         .build();
+    if style.fixed_space {
+        tag.set_fallback(false);
+    }
     // The view already supplies opaque paper. Painting it again in a
     // following run can cover the antialiased edge of a decoration.
     if opaque_paper != Some(style.background) {
