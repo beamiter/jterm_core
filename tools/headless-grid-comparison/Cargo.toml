@@ -1,0 +1,11 @@
+[package]
+name = "jterm-alacritty-grid-pilot"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+alacritty_terminal = { version = "=0.26.0", default-features = false }
+jterm_engine = { path = "../../crates/jterm_engine" }
+
+[workspace]

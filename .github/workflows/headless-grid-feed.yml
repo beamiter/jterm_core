@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/headless-grid-feed.yml'
       - 'crates/jterm_engine/examples/grid_feed_pilot.rs'
+      - 'tools/headless-grid-comparison/**'
   workflow_dispatch:
 
 permissions:
@@ -36,6 +37,18 @@ jobs:
           "$exe" --corpus | sha256sum > "$receipts/corpus.sha256"
           "$exe" | tee "$receipts/samples.csv"
           test "$(wc -l < "$receipts/samples.csv")" -eq 33
+      - name: Compare with Alacritty 0.26.0 in alternating pairs
+        run: |
+          set -euo pipefail
+          receipts="$RUNNER_TEMP/grid-feed-pilot"
+          "$RUNNER_TEMP/grid-feed-target/release/examples/grid_feed_pilot" --corpus > "$RUNNER_TEMP/grid-feed.bin"
+          printf '%s  %s\n' 341514f286f9eaf326339d58fe3f7b24c735d5424b171084c0c28873bdb55fe2 "$RUNNER_TEMP/grid-feed.bin" | sha256sum -c -
+          manifest=tools/headless-grid-comparison/Cargo.toml
+          cargo generate-lockfile --manifest-path "$manifest"
+          cp tools/headless-grid-comparison/Cargo.lock "$receipts/alacritty-comparison.Cargo.lock"
+          cargo build --locked --release --manifest-path "$manifest" --target-dir "$RUNNER_TEMP/grid-feed-target"
+          "$RUNNER_TEMP/grid-feed-target/release/jterm-alacritty-grid-pilot" "$RUNNER_TEMP/grid-feed.bin" | tee "$receipts/alacritty-pairs.csv"
+          test "$(wc -l < "$receipts/alacritty-pairs.csv")" -eq 33
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: headless-grid-feed-pilot

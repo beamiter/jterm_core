@@ -21,7 +21,7 @@ fn corpus() -> Vec<u8> {
     input
 }
 
-fn sample(input: &[u8]) -> (u128, usize) {
+pub(crate) fn sample(input: &[u8]) -> (u128, usize) {
     let mut terminal = Terminal::new(ROWS, COLS).unwrap();
     terminal.set_history_row_limit(LINES + ROWS);
 
