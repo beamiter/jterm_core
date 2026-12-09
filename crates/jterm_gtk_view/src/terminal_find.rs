@@ -82,7 +82,7 @@ impl<P: Pty> TerminalFind<P> {
                     state.query = Some(query);
                     state.origin = self.source.find_origin();
                 }
-                self.rebuild();
+                self.rebuild(true);
             }
             Err(error) => self.report(TerminalFindStatus::Error(format!(
                 "Invalid search pattern: {error}"
@@ -121,7 +121,9 @@ impl<P: Pty> TerminalFind<P> {
             if let Some(controller) = weak.upgrade() {
                 controller.refresh_pending.set(false);
                 if controller.state.borrow().query.is_some() && !controller.is_current() {
-                    controller.rebuild();
+                    // New output refreshes the matches without taking over a
+                    // history viewport the user may have scrolled elsewhere.
+                    controller.rebuild(false);
                 }
             }
         });
@@ -140,7 +142,7 @@ impl<P: Pty> TerminalFind<P> {
             return;
         }
         if !self.is_current() {
-            self.rebuild();
+            self.rebuild(false);
             if !self.is_current() {
                 return;
             }
@@ -157,10 +159,10 @@ impl<P: Pty> TerminalFind<P> {
             (current + 1) % count
         });
         drop(state);
-        self.reveal();
+        self.present(true);
     }
 
-    fn rebuild(&self) {
+    fn rebuild(&self, reveal_current: bool) {
         let Some(query) = self.state.borrow().query.clone() else {
             return;
         };
@@ -236,20 +238,21 @@ impl<P: Pty> TerminalFind<P> {
         state.current = current;
         state.truncated = truncated;
         drop(state);
-        self.reveal();
+        self.present(reveal_current);
     }
 
-    fn reveal(&self) {
+    fn present(&self, reveal_current: bool) {
         let state = self.state.borrow();
         let Some(frame) = &state.frame else { return };
-        let visible = state.current.map_or_else(
-            || {
-                self.source
-                    .highlight_find(frame, state.matches.clone(), None)
-            },
-            |current| self.source.show_find(frame, state.matches.clone(), current),
-        );
-        let status = if visible {
+        let presented = match state.current {
+            Some(current) if reveal_current => {
+                self.source.show_find(frame, state.matches.clone(), current)
+            }
+            current => self
+                .source
+                .highlight_find(frame, state.matches.clone(), current),
+        };
+        let status = if presented {
             TerminalFindStatus::Results {
                 current: state.current.map_or(0, |index| index + 1),
                 total: state.matches.len(),
@@ -379,6 +382,8 @@ done
 printf 'live needle echo echo\n'
 IFS= read -r first
 printf 'appended after find\n'
+IFS= read -r second
+printf 'new matching needle\n'
 IFS= read -r last"#
                 .into(),
         ];
@@ -488,20 +493,36 @@ IFS= read -r last"#
             tagged_text().as_deref() == Some("needle") && screen_text().contains("archived needle")
         });
         phase.set("output while archived match is current");
-        pane.write_input(b"continue\n".to_vec()).unwrap();
+        let previous_stamp = find.state.borrow().frame.as_ref().unwrap().0.stamp;
+        // Wake the fixture without going through the widget's keyboard path,
+        // which intentionally returns a historical viewport to live input.
+        assert!(runtime.input(|_| Ok(b"continue\n".to_vec())).unwrap());
         wait(&|| {
-            tagged_text().as_deref() == Some("needle")
+            find.state
+                .borrow()
+                .frame
+                .as_ref()
+                .is_some_and(|frame| frame.0.stamp != previous_stamp)
+                && tagged_text().as_deref() == Some("needle")
                 && screen_text().contains("archived needle")
                 && matches!(find.status(), TerminalFindStatus::Results { total: 2, .. })
         });
-        // Let the output refresh run before testing a different PCRE2 pattern.
-        let deadline = Instant::now() + Duration::from_millis(150);
-        while Instant::now() < deadline {
-            context.iteration(false);
-            std::thread::sleep(Duration::from_millis(2));
-        }
-        assert_eq!(tagged_text().as_deref(), Some("needle"));
-        assert!(screen_text().contains("archived needle"));
+        phase.set("output while reading a different history page");
+        pane.scroll(40);
+        wait(&|| {
+            let text = screen_text();
+            text.contains("row 50") && !text.contains("needle")
+        });
+        let scrolled_page = screen_text();
+        let scrolled_origin = find.source.find_origin();
+        assert!(runtime.input(|_| Ok(b"another update\n".to_vec())).unwrap());
+        wait(&|| matches!(find.status(), TerminalFindStatus::Results { total: 3, .. }));
+        assert!(find.source.find_origin() == scrolled_origin);
+        assert_eq!(screen_text(), scrolled_page);
+        assert!(tagged_text().is_none());
+        phase.set("explicit Next after reading history");
+        find.next();
+        wait(&|| tagged_text().as_deref() == Some("needle"));
         phase.set("lookahead query");
         find.set_query("echo(?= echo)", true, true);
         wait(&|| tagged_text().as_deref() == Some("echo") && screen_text().contains("live needle"));
@@ -513,7 +534,7 @@ IFS= read -r last"#
         assert!(tagged_text().is_none());
         phase.set("case-insensitive query");
         find.set_query("NEEDLE", false, false);
-        wait(&|| matches!(find.status(), TerminalFindStatus::Results { total: 2, .. }));
+        wait(&|| matches!(find.status(), TerminalFindStatus::Results { total: 3, .. }));
         find.clear();
         assert_eq!(find.status(), TerminalFindStatus::Idle);
         assert!(tagged_text().is_none());

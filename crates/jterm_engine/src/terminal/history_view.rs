@@ -322,19 +322,20 @@ impl Terminal {
 
     /// Read an archive window without decoding its paint resources. Preserve
     /// the boundary to a following row when search will append a newer prefix.
-    pub(crate) fn history_search_text(
+    pub(crate) fn history_search_text_into(
         &self,
         rows: Range<usize>,
         following_row: bool,
         max_bytes: usize,
-    ) -> Option<(u64, String)> {
+        text: &mut String,
+        row_text: &mut String,
+    ) -> Option<u64> {
         debug_assert!(rows.end <= self.history_rows());
         let row_count = rows.len();
-        let mut text = String::new();
-        let mut row_text = String::new();
+        text.clear();
         let mut padding = 0;
         for (index, line) in self.history.range(rows).enumerate() {
-            let (row, trailing) = format_archive_row(line, &mut row_text);
+            let (row, trailing) = format_archive_row(line, row_text);
             if !row.is_empty() {
                 if text.len() + padding + row.len() > max_bytes {
                     return None;
@@ -361,7 +362,25 @@ impl Terminal {
             return None;
         }
         text.extend(std::iter::repeat_n(' ', padding));
-        Some((self.revision, text))
+        Some(self.revision)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn history_search_text(
+        &self,
+        rows: Range<usize>,
+        following_row: bool,
+        max_bytes: usize,
+    ) -> Option<(u64, String)> {
+        let mut text = String::new();
+        let revision = self.history_search_text_into(
+            rows,
+            following_row,
+            max_bytes,
+            &mut text,
+            &mut String::new(),
+        )?;
+        Some((revision, text))
     }
 
     /// Index the retained archive at the current width. The caller owns the

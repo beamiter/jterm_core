@@ -199,6 +199,9 @@ pub struct HistorySearch {
     // A match crossing a window boundary must start in the current window.
     newer_prefix: String,
     window: Option<Window>,
+    // Reused across archive windows and retries at a smaller byte limit.
+    spare_text: String,
+    row_text: String,
 }
 
 impl HistorySearch {
@@ -216,6 +219,8 @@ impl HistorySearch {
             offset: 0,
             newer_prefix: String::new(),
             window: None,
+            spare_text: String::new(),
+            row_text: String::new(),
         })
     }
 
@@ -250,12 +255,14 @@ impl HistorySearch {
             let total_rows = (extent.end - extent.start) as usize - newer_rows;
             let end = total_rows.saturating_sub(self.offset);
             if end == 0 {
-                let (revision, _) = terminal
-                    .history_search_text(
+                let revision = terminal
+                    .history_search_text_into(
                         0..0,
                         self.offset > 0,
                         self.max_window_bytes
                             .saturating_sub(self.newer_prefix.len()),
+                        &mut self.spare_text,
+                        &mut self.row_text,
                     )
                     .expect("empty history range is bounded");
                 self.source.get_or_insert(SearchSource { extent, revision });
@@ -274,7 +281,7 @@ impl HistorySearch {
                 .next_power_of_two()
                 .min(SEARCH_ROWS)
                 .min(row_limit);
-            let (revision, row_count, mut text) = loop {
+            let (revision, row_count) = loop {
                 let remaining_rows = row_limit.saturating_sub(work.rows);
                 if remaining_rows == 0 {
                     return Ok(WorkStep::Limited(work));
@@ -282,10 +289,14 @@ impl HistorySearch {
                 limit = limit.min(remaining_rows);
                 let start = end.saturating_sub(limit);
                 work.rows = work.rows.saturating_add(end - start);
-                if let Some((revision, text)) =
-                    terminal.history_search_text(start..end, self.offset > 0, max_bytes)
-                {
-                    break (revision, end - start, text);
+                if let Some(revision) = terminal.history_search_text_into(
+                    start..end,
+                    self.offset > 0,
+                    max_bytes,
+                    &mut self.spare_text,
+                    &mut self.row_text,
+                ) {
+                    break (revision, end - start);
                 }
                 if limit == 1 {
                     if cap < self.max_window_bytes {
@@ -299,6 +310,7 @@ impl HistorySearch {
             if row_count == 0 {
                 return Ok(WorkStep::Progress(HistorySearchProgress::End, work));
             }
+            let mut text = std::mem::take(&mut self.spare_text);
             let owned_bytes = text.len();
             text.push_str(&self.newer_prefix);
             let prefix = char_boundary_before(&text, text.len().min(self.query.len() - 1));
@@ -348,7 +360,18 @@ impl HistorySearch {
             ));
         }
         let remaining = self.offset < window.total_rows;
-        self.window = None;
+        let finished = self.window.take();
+        if remaining {
+            if let Some(Window {
+                text: WindowText::Owned(text),
+                ..
+            }) = finished
+            {
+                self.spare_text = text;
+            }
+        } else {
+            self.row_text = String::new();
+        }
         Ok(WorkStep::Progress(
             if remaining {
                 HistorySearchProgress::More

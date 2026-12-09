@@ -53,6 +53,27 @@ pub struct FindMatch {
     pub(crate) end: FindPoint,
 }
 
+impl FindMatch {
+    /// Prove an exact historical match survived into a later snapshot. The
+    /// trailing projected row can still be extended by a soft-wrapped line.
+    pub fn same_retained_occurrence(&self, later: &Self) -> bool {
+        let old = &self.frame.0;
+        let new = &later.frame.0;
+        old.owner.strong_count() > 0
+            && old.owner.ptr_eq(&new.owner)
+            && old.stamp.screen == Screen::Primary
+            && new.stamp.screen == old.stamp.screen
+            && new.stamp.epoch == old.stamp.epoch
+            && new.stamp.layout == old.stamp.layout
+            && new.stamp.revision >= old.stamp.revision
+            && new.history_start == old.history_start
+            && new.history_end >= old.history_end
+            && self.end.row < old.history_rows.min(new.history_rows).saturating_sub(1)
+            && self.start == later.start
+            && self.end == later.end
+    }
+}
+
 pub struct FindSnapshot {
     pub frame: FindFrame,
     pub windows: Vec<FindWindow>,
@@ -369,6 +390,47 @@ impl FindRows<'_> {
         }
         Some((window, true))
     }
+}
+
+#[cfg(test)]
+#[test]
+fn historical_find_identity_requires_the_same_retained_coordinates() {
+    let owner = Rc::new(());
+    let mut terminal = Terminal::new(2, 20).unwrap();
+    terminal
+        .feed(b"target\r\nother\r\ntarget\r\ngap\r\nend")
+        .unwrap();
+    let hits = |terminal: &Terminal, owner: &Rc<()>| {
+        capture(
+            terminal,
+            Rc::downgrade(owner),
+            FindRegion::Transcript,
+            None,
+            4096,
+            &mut || false,
+        )
+        .unwrap()
+        .windows
+        .into_iter()
+        .flat_map(|window| {
+            window
+                .text()
+                .match_indices("target")
+                .map(|(offset, text)| window.match_at(offset..offset + text.len()).unwrap())
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>()
+    };
+    let before = hits(&terminal, &owner);
+    assert!(before[0].same_retained_occurrence(&before[0]));
+    assert!(!before[1].same_retained_occurrence(&before[1]));
+    terminal.feed(b"\r\nmore\r\noutput").unwrap();
+    let after = hits(&terminal, &owner);
+    assert!(before[0].same_retained_occurrence(&after[0]));
+    assert!(!before[0].same_retained_occurrence(&after[1]));
+    assert!(!before[0].same_retained_occurrence(&hits(&terminal, &Rc::new(()))[0]));
+    terminal.set_history_row_limit(3);
+    assert!(!before[0].same_retained_occurrence(&hits(&terminal, &owner)[0]));
 }
 
 #[cfg(test)]

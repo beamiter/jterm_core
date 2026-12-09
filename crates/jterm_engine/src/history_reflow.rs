@@ -30,6 +30,7 @@ pub(crate) struct ProjectedHistoryRow {
 
 /// Source ordinals fit because projection admits at most 65,536 source rows.
 #[derive(Clone, Copy)]
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 pub(crate) struct StoredProjectedRow {
     source_row: u16,
     column: u16,
@@ -144,7 +145,12 @@ pub struct HistoryLayout {
 #[derive(Default)]
 pub(crate) struct HistoryLayoutCache {
     current: Weak<HistoryLayout>,
-    retained: Option<(Arc<HistoryLayout>, RetainedBytes)>,
+    retained: Option<RetainedLayout>,
+}
+
+enum RetainedLayout {
+    Current(Arc<HistoryLayout>, RetainedBytes),
+    Retired(HistoryLayout, RetainedBytes),
 }
 
 impl HistoryLayoutCache {
@@ -160,21 +166,41 @@ impl HistoryLayoutCache {
             .upgrade()
             .filter(|layout| layout.extent == extent && layout.columns == columns)
             .unwrap_or_else(|| {
-                self.release_retained();
-                let layout = Arc::new(HistoryLayout::new(history, extent, columns));
+                let next = match self.retained.take() {
+                    Some(RetainedLayout::Retired(layout, _lease)) => {
+                        layout.refresh(history, extent, columns)
+                    }
+                    _ => HistoryLayout::new(history, extent, columns),
+                };
+                let layout = Arc::new(next);
                 self.current = Arc::downgrade(&layout);
                 layout
             });
         if self.retained.is_none() && !layout.is_empty() {
             self.retained = retention
                 .and_then(|budget| budget.reserve(layout.index_bytes()))
-                .map(|lease| (Arc::clone(&layout), lease));
+                .map(|lease| RetainedLayout::Current(Arc::clone(&layout), lease));
         }
         layout
     }
 
     pub(crate) fn release_retained(&mut self) {
         self.retained = None;
+    }
+
+    pub(crate) fn retire_for_output(&mut self) {
+        let Some(RetainedLayout::Current(layout, lease)) = self
+            .retained
+            .take_if(|retained| matches!(retained, RetainedLayout::Current(..)))
+        else {
+            return;
+        };
+        // An active reader keeps its exact snapshot. A cache-only layout can
+        // instead reuse its index once new rows have arrived.
+        self.retained = Arc::into_inner(layout).map(|mut layout| {
+            layout.viewport = Mutex::default();
+            RetainedLayout::Retired(layout, lease)
+        });
     }
 }
 
@@ -196,6 +222,62 @@ impl HistoryLayout {
             projected,
             viewport: Mutex::default(),
         }
+    }
+
+    fn refresh(
+        mut self,
+        history: &VecDeque<ScrollbackLine>,
+        extent: Range<u64>,
+        columns: usize,
+    ) -> Self {
+        if self.columns != columns
+            || columns == 1
+            || extent.start < self.extent.start
+            || extent.start >= self.extent.end
+            || extent.end <= self.extent.end
+            || history.len() > MAX_PROJECTED_ROWS
+        {
+            return Self::new(history, extent, columns);
+        }
+        let Some(rows) = &mut self.projected else {
+            return Self::new(history, extent, columns);
+        };
+
+        // New output can continue the last logical line, so reflow it from
+        // the preceding hard break. If eviction cuts another logical line
+        // at the front, its old projection cannot be used at the new origin.
+        let shared_rows = (self.extent.end - extent.start) as usize;
+        let Some(last_break) = history
+            .range(..shared_rows)
+            .rposition(|line| !line.is_wrapped)
+        else {
+            return Self::new(history, extent, columns);
+        };
+        let tail_start = last_break + 1;
+        let dropped = (extent.start - self.extent.start) as usize;
+        let first = rows.partition_point(|row| usize::from(row.source_row) < dropped);
+        if dropped != 0
+            && (first == 0
+                || rows[first - 1].wrapped
+                || rows
+                    .get(first)
+                    .is_none_or(|row| usize::from(row.source_row) != dropped || row.column != 0))
+        {
+            return Self::new(history, extent, columns);
+        }
+        let end = rows.partition_point(|row| usize::from(row.source_row) < dropped + tail_start);
+        rows.truncate(end);
+        if first != 0 {
+            rows.drain(..first);
+            for row in rows.iter_mut() {
+                row.source_row -= dropped as u16;
+            }
+        }
+        if Self::project_from(history, extent.start, columns, tail_start, rows).is_none() {
+            self.projected = None;
+        }
+        self.extent = extent;
+        self
     }
 
     pub fn len(&self) -> usize {
@@ -284,24 +366,30 @@ impl HistoryLayout {
             history.len()
         };
         let mut rows = Vec::with_capacity(capacity);
+        Self::project_from(history, first, columns, 0, &mut rows)?;
+        debug_assert!(columns != 1 || rows.len() == capacity);
+        Some(rows)
+    }
+
+    fn project_from(
+        history: &VecDeque<ScrollbackLine>,
+        first: u64,
+        columns: usize,
+        start_index: usize,
+        rows: &mut Vec<StoredProjectedRow>,
+    ) -> Option<()> {
         let mut start = None;
         let mut used = 0;
         let mut wrapped_tail = false;
-        let mut group_start = 0;
+        let mut group_start = rows.len();
         let mut group_uncertain = false;
-        for (index, line) in history.iter().enumerate() {
-            let row = first + index as u64;
+        for (index, line) in history.range(start_index..).enumerate() {
+            let row = first + (start_index + index) as u64;
             let length = source_columns(line);
             group_uncertain |= line.has_uncertain_reference_boundary();
             if columns > 1 && start.is_none() && !line.is_wrapped && length <= columns {
                 // A complete logical line needs no wrapping or continuation checks.
-                push_projected(
-                    &mut rows,
-                    first,
-                    HistoryAnchor { row, column: 0 },
-                    length,
-                    false,
-                )?;
+                push_projected(rows, first, HistoryAnchor { row, column: 0 }, length, false)?;
                 rows[group_start].uncertain_reference = group_uncertain;
                 group_start = rows.len();
                 group_uncertain = false;
@@ -372,7 +460,7 @@ impl HistoryLayout {
                     // Keep the last fragment pending for a soft wrap. With
                     // cells left in this source row, the boundary is known.
                     if column < length {
-                        push_projected(&mut rows, first, start.take()?, used, true)?;
+                        push_projected(rows, first, start.take()?, used, true)?;
                         start = Some(HistoryAnchor {
                             row,
                             column: column as u16,
@@ -382,7 +470,7 @@ impl HistoryLayout {
                 }
             }
             if !line.is_wrapped {
-                push_projected(&mut rows, first, start.take()?, used, false)?;
+                push_projected(rows, first, start.take()?, used, false)?;
                 used = 0;
                 if group_uncertain {
                     for row in &mut rows[group_start..] {
@@ -395,15 +483,14 @@ impl HistoryLayout {
             wrapped_tail = line.is_wrapped;
         }
         if let Some(anchor) = start {
-            push_projected(&mut rows, first, anchor, used, wrapped_tail)?;
+            push_projected(rows, first, anchor, used, wrapped_tail)?;
             if group_uncertain {
                 for row in &mut rows[group_start..] {
                     row.uncertain_reference = true;
                 }
             }
         }
-        debug_assert!(columns != 1 || rows.len() == capacity);
-        Some(rows)
+        Some(())
     }
 
     fn single_column_rows(history: &VecDeque<ScrollbackLine>) -> Option<usize> {
@@ -719,6 +806,62 @@ fn index_retention_is_bounded_and_a_new_width_releases_its_predecessor() {
     drop(narrow);
     assert!(narrow_weak.upgrade().is_none());
     assert_eq!(budget.usage().retained_bytes, 0);
+}
+
+#[test]
+fn refreshing_retained_projection_matches_rebuilding_after_growth_and_eviction() {
+    let line = |text: &str, wrapped| {
+        let cells: Vec<_> = text
+            .chars()
+            .map(|character| TerminalCell {
+                character,
+                ..TerminalCell::default()
+            })
+            .collect();
+        ScrollbackLine::compress(&cells, wrapped)
+    };
+    let mut appended = line("long suffix", false);
+    appended.mark_uncertain_reference_boundary();
+    let original = VecDeque::from([
+        line("hi", true),
+        line("there", false),
+        line("normal", false),
+        line("start", true),
+    ]);
+    let origin = 1u64 << 48;
+    let budget = Arc::new(RetainedBytesBudget::new(64 * 1024));
+    for columns in [1, 4, 24] {
+        for dropped in 0..=original.len() {
+            for held_by_reader in [false, true] {
+                let mut history = original.clone();
+                let extent = origin..origin + history.len() as u64;
+                let mut cache = HistoryLayoutCache::default();
+                let old = cache.read(&history, extent.clone(), columns, Some(&budget));
+                let weak = Arc::downgrade(&old);
+                let index_bytes = old.index_bytes();
+                let reader = held_by_reader.then_some(old);
+                cache.retire_for_output();
+                assert_eq!(weak.upgrade().is_some(), held_by_reader);
+                let retained = if held_by_reader { 0 } else { index_bytes };
+                assert_eq!(budget.usage().retained_bytes, retained);
+                history.drain(..dropped);
+                history.push_back(appended.clone());
+                history.push_back(line("last", false));
+                let next_extent = origin + dropped as u64..extent.end + 2;
+                let next = cache.read(&history, next_extent.clone(), columns, Some(&budget));
+                let rebuilt = HistoryLayout::new(&history, next_extent, columns);
+                assert_eq!(next.projected, rebuilt.projected);
+                assert_eq!(budget.usage().retained_bytes, next.index_bytes());
+                if let Some(old) = reader {
+                    assert_eq!(old.extent, extent);
+                    assert_eq!(
+                        old.projected,
+                        HistoryLayout::new(&original, extent, columns).projected
+                    );
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]

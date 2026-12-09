@@ -527,18 +527,38 @@ impl<P: Pty> EmbeddedTerminal<P> {
             return false;
         }
         self.pane.paint();
-        let is_visible = || {
-            self.pane.painted_find_top(frame).is_some_and(|top| {
-                (top..top + self.pane.dimensions.get().0).contains(&found.start.row)
-            })
+        let history_rows = frame.0.history_rows;
+        let rows = self.pane.dimensions.get().0;
+        let visible_from = |top| (top..top + rows).contains(&found.start.row);
+        let painted_top = self.pane.painted_find_top(frame);
+        let is_visible = || self.pane.painted_find_top(frame).is_some_and(visible_from);
+        let history_layout = || {
+            if painted_top.is_some() {
+                if let Some(layout) = self.pane.history_rail.borrow().layout.clone() {
+                    return Some(layout);
+                }
+            }
+            self.pane
+                .inspect(|terminal| terminal.history_layout().ok())
+                .ok()
+                .flatten()
         };
-        if !is_visible() {
-            let top = if found.start.row < frame.0.history_rows {
-                let Some(anchor) = self
-                    .pane
-                    .inspect(|terminal| terminal.history_layout().ok()?.anchor_at(found.start.row))
-                    .ok()
-                    .flatten()
+        // The worker can still be fetching a different viewport. Preserve
+        // the requested position only if that window will contain this hit.
+        let requested_top = match self.pane.scroll_top.get() {
+            Some(target) if frame.0.stamp.screen == Screen::Primary => {
+                history_layout().map(|layout| target.row(&layout))
+            }
+            _ => Some(history_rows),
+        };
+        if !requested_top.is_some_and(visible_from) {
+            // If the old frame is already showing this hit, ask for its
+            // original window instead of moving the hit to the first row.
+            let reveal_top = painted_top
+                .filter(|top| visible_from(*top))
+                .unwrap_or(found.start.row);
+            let top = if reveal_top < history_rows {
+                let Some(anchor) = history_layout().and_then(|layout| layout.anchor_at(reveal_top))
                 else {
                     return false;
                 };
@@ -3727,6 +3747,101 @@ mod transcript_tests {
         terminal.pane.paint();
         assert_eq!(terminal.painted_primary_cursor_row(), None);
         assert!(!blank(29, 5));
+        window.close();
+    }
+
+    #[test]
+    #[ignore = "requires a GTK display"]
+    fn find_replaces_pending_viewport_when_reversing_direction() {
+        gtk4::init().unwrap();
+        let theme = Theme {
+            font: pango::FontDescription::from_string("Monospace 12"),
+            foreground: gdk::RGBA::WHITE,
+            background: gdk::RGBA::BLACK,
+            palette: crate::default_ansi_palette(),
+            cursor: None,
+        };
+        let links = LinkActions {
+            admit: |_, _| false,
+            find_plain: None,
+            attach_opener: |_| Box::new(|_| {}),
+        };
+        let (widget, terminal, output) = attach_test(16, 4, theme, links);
+        let content = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        let entry = gtk4::Entry::new();
+        content.append(&entry);
+        content.append(&widget);
+        let window = gtk4::Window::builder().child(&content).build();
+        window.present();
+        entry.grab_focus();
+        let focus = gtk4::prelude::RootExt::focus(&window);
+        output
+            .apply(b"before\r\nfind-archived\r\n1\r\n2\r\n3\r\n4\r\n5\r\n6\r\nfind-live")
+            .unwrap();
+        terminal.pane.paint();
+
+        let snapshot = terminal
+            .find_snapshot(FindRegion::Transcript, 8192, &mut || false)
+            .unwrap();
+        let hits: Rc<[FindMatch]> = snapshot
+            .windows
+            .iter()
+            .flat_map(|window| {
+                window
+                    .text()
+                    .match_indices("find-")
+                    .map(|(offset, text)| window.match_at(offset..offset + text.len()).unwrap())
+            })
+            .collect();
+        assert_eq!(hits.len(), 2);
+        let frame = &snapshot.frame;
+        let archive = hits
+            .iter()
+            .position(|hit| hit.start.row < frame.0.history_rows)
+            .unwrap();
+        let live = 1 - archive;
+        let archived_top = terminal
+            .pane
+            .inspect(|state| state.history_layout().unwrap().anchor_at(0).unwrap())
+            .map(ScrollTarget::Source)
+            .unwrap();
+        let assert_screen = |expected| {
+            let buffer = terminal.pane.screen().buffer();
+            let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true);
+            assert!(text.contains(expected), "visible terminal: {text:?}");
+            let tag = buffer
+                .tag_table()
+                .lookup("jterm-screen-find-current")
+                .unwrap();
+            let mut iter = buffer.start_iter();
+            while !iter.is_end() && !iter.has_tag(&tag) {
+                iter.forward_char();
+            }
+            assert_eq!(iter.char(), 'f');
+            assert!(!buffer.has_selection());
+            assert_eq!(gtk4::prelude::RootExt::focus(&window), focus);
+        };
+
+        // Hold the mounted frame still while the intended viewport changes,
+        // as when the runtime has yet to deliver a requested frame.
+        terminal.pane.view_attached.set(false);
+        terminal.pane.set_scroll_top(Some(archived_top));
+        assert!(terminal.show_find(frame, hits.clone(), live));
+        assert!(terminal.pane.scroll_top.get().is_none());
+        terminal.pane.view_attached.set(true);
+        terminal.pane.paint();
+        assert_screen("find-live");
+
+        terminal.pane.set_scroll_top(Some(archived_top));
+        assert!(terminal.show_find(frame, hits.clone(), archive));
+        assert_screen("find-archived");
+        terminal.pane.view_attached.set(false);
+        terminal.pane.set_scroll_top(None);
+        assert!(terminal.show_find(frame, hits, archive));
+        assert!(terminal.pane.scroll_top.get() == Some(archived_top));
+        terminal.pane.view_attached.set(true);
+        terminal.pane.paint();
+        assert_screen("before");
         window.close();
     }
 

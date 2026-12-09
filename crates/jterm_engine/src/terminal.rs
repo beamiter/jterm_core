@@ -2183,7 +2183,9 @@ impl Terminal {
         if self.history_row_limit == 0 {
             return;
         }
-        self.discard_history_viewport();
+        if let Ok(cache) = self.retained_layout.get_mut() {
+            cache.retire_for_output();
+        }
         let row_id = line.raw_row_id();
         let retained = self
             .history
