@@ -6842,26 +6842,6 @@ fn hard_live_copy_preserves_written_spaces_and_frozen_presentation() {
 fn hard_break_erase_copy_round_trips_exact_xterm_bytes() {
     gtk4::init().expect("private GTK display");
     let context = glib::MainContext::default();
-    let view = TerminalView::new(Theme {
-        font: pango::FontDescription::from_string("Monospace 12"),
-        foreground: gdk::RGBA::WHITE,
-        background: gdk::RGBA::BLACK,
-        palette: default_ansi_palette(),
-        cursor: None,
-    });
-    let window = gtk4::Window::builder()
-        .default_width(400)
-        .default_height(180)
-        .child(&view.widget)
-        .build();
-    window.present();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
-    while !view.widget.is_mapped() {
-        assert!(std::time::Instant::now() < deadline, "view did not map");
-        context.iteration(false);
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    }
-
     for (label, packets, expected) in [
         ("el0", &b"ABCDEFGHI\x1b[1;2H\x1b[K"[..], "A\nI"),
         ("ech", &b"ABCDEFGHI\x1b[1;2H\x1b[X"[..], "A CDEFGH\nI"),
@@ -6872,6 +6852,28 @@ fn hard_break_erase_copy_round_trips_exact_xterm_bytes() {
             "A       \nI",
         ),
     ] {
+        // Each fresh engine starts its publication stamps from the same origin.
+        // Do not feed two engine sessions into a view that caches one stream.
+        let view = TerminalView::new(Theme {
+            font: pango::FontDescription::from_string("Monospace 12"),
+            foreground: gdk::RGBA::WHITE,
+            background: gdk::RGBA::BLACK,
+            palette: default_ansi_palette(),
+            cursor: None,
+        });
+        let window = gtk4::Window::builder()
+            .default_width(400)
+            .default_height(180)
+            .child(&view.widget)
+            .build();
+        window.present();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
+        while !view.widget.is_mapped() {
+            assert!(std::time::Instant::now() < deadline, "view did not map");
+            context.iteration(false);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+
         let mut terminal = jterm_engine::terminal::Terminal::new(4, 8).unwrap();
         terminal.feed(b"\x1b[?25l").unwrap();
         terminal.feed(packets).unwrap();
@@ -6897,8 +6899,8 @@ fn hard_break_erase_copy_round_trips_exact_xterm_bytes() {
             .expect("native clipboard read")
             .expect("native clipboard text");
         assert_eq!(observed.as_bytes(), expected.as_bytes(), "{label}");
+        window.close();
     }
-    window.close();
 }
 
 #[cfg(test)]
