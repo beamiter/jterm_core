@@ -1,0 +1,73 @@
+//! Headless release pilot: parser plus real grid/scrollback mutation, not view projection.
+use jterm_engine::terminal::Terminal;
+use std::time::Instant;
+
+const ROWS: usize = 24;
+const COLS: usize = 80;
+const LINES: usize = 2048;
+const CHUNK: usize = 4096;
+const SAMPLES: usize = 32;
+
+fn line(i: usize) -> String {
+    format!("jterm-bench-{i:05} ASCII 0123456789 abcdefghijklmnopqrstuvwxyz")
+}
+
+fn corpus() -> Vec<u8> {
+    let mut input = Vec::new();
+    for i in 0..LINES {
+        input.extend_from_slice(line(i).as_bytes());
+        input.extend_from_slice(b"\r\n");
+    }
+    input
+}
+
+fn sample(input: &[u8]) -> (u128, usize) {
+    let mut terminal = Terminal::new(ROWS, COLS).unwrap();
+    terminal.set_history_row_limit(LINES + ROWS);
+
+    let start = Instant::now();
+    for bytes in input.chunks(CHUNK) {
+        assert!(terminal.feed(bytes).unwrap().is_empty());
+    }
+    let elapsed_ns = start.elapsed().as_nanos();
+
+    // Validate equivalent work before publishing any timing row.
+    let history = LINES - ROWS + 1;
+    assert_eq!(terminal.history_rows(), history);
+    for i in [0, history / 2, history - 1] {
+        let page = terminal.history_page(history - 1 - i, 1).unwrap();
+        let expected = line(i);
+        assert_eq!(
+            page.selection_text(0, 0, 0, expected.len()).unwrap(),
+            expected
+        );
+    }
+    let frame = terminal.frame().unwrap();
+    assert_eq!(frame.cols(), COLS);
+    assert_eq!(frame.rows().len(), ROWS);
+    assert_eq!(frame.cursor().paint_position(), (ROWS - 1, 0));
+    let last = line(LINES - 1);
+    let actual: String = frame.rows()[ROWS - 2].cells[..last.len()]
+        .iter()
+        .map(|cell| cell.character)
+        .collect();
+    assert_eq!(actual, last);
+    (elapsed_ns, history)
+}
+
+fn main() {
+    let input = corpus();
+    if std::env::args().nth(1).as_deref() == Some("--corpus") {
+        use std::io::Write;
+        std::io::stdout().lock().write_all(&input).unwrap();
+        return;
+    }
+    for _ in 0..3 {
+        sample(&input);
+    }
+    println!("sample,input_bytes,feed_ns,retained_rows");
+    for i in 0..SAMPLES {
+        let (ns, rows) = sample(&input);
+        println!("{i},{},{ns},{rows}", input.len());
+    }
+}
