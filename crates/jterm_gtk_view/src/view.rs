@@ -6835,6 +6835,72 @@ fn hard_live_copy_preserves_written_spaces_and_frozen_presentation() {
     assert_eq!(view.selected_text().as_deref(), Some("A       \nB"));
 }
 
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a private GTK display and clipboard"]
+fn hard_break_erase_copy_round_trips_exact_xterm_bytes() {
+    gtk4::init().expect("private GTK display");
+    let context = glib::MainContext::default();
+    let view = TerminalView::new(Theme {
+        font: pango::FontDescription::from_string("Monospace 12"),
+        foreground: gdk::RGBA::WHITE,
+        background: gdk::RGBA::BLACK,
+        palette: default_ansi_palette(),
+        cursor: None,
+    });
+    let window = gtk4::Window::builder()
+        .default_width(400)
+        .default_height(180)
+        .child(&view.widget)
+        .build();
+    window.present();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
+    while !view.widget.is_mapped() {
+        assert!(std::time::Instant::now() < deadline, "view did not map");
+        context.iteration(false);
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+
+    for (label, packets, expected) in [
+        ("el0", &b"ABCDEFGHI\x1b[1;2H\x1b[K"[..], "A\nI"),
+        ("ech", &b"ABCDEFGHI\x1b[1;2H\x1b[X"[..], "A CDEFGH\nI"),
+        ("authored blanks", &b"A  \r\nI"[..], "A  \nI"),
+        (
+            "colored erase",
+            &b"ABCDEFGHI\x1b[1;2H\x1b[41m\x1b[K"[..],
+            "A       \nI",
+        ),
+    ] {
+        let mut terminal = jterm_engine::terminal::Terminal::new(4, 8).unwrap();
+        terminal.feed(b"\x1b[?25l").unwrap();
+        terminal.feed(packets).unwrap();
+        let frame = terminal.frame().unwrap();
+        assert_eq!(frame.cols(), 8, "{label}");
+        assert!(!frame.rows()[0].wrapped, "{label}");
+        let buffer = view.widget.buffer();
+        buffer.place_cursor(&buffer.start_iter());
+        view.present(&frame, terminal.live_margin_gaps(), None, None);
+        buffer.select_range(
+            &buffer.iter_at_line_offset(0, 0).unwrap(),
+            &buffer.iter_at_line_offset(1, 1).unwrap(),
+        );
+        let selected = view.selected_text().expect("nonempty GTK selection");
+        assert_eq!(selected.as_bytes(), expected.as_bytes(), "{label}");
+        // Test this production view selection followed by a native GDK handoff,
+        // not the product's keyboard/focus controller or external clipboard client.
+        let clipboard = view.widget.clipboard();
+        clipboard.set_text("copy-test-sentinel");
+        clipboard.set_text(&selected);
+        let observed = context
+            .block_on(clipboard.read_text_future())
+            .expect("native clipboard read")
+            .expect("native clipboard text");
+        assert_eq!(observed.as_bytes(), expected.as_bytes(), "{label}");
+    }
+    window.close();
+}
+
 #[cfg(test)]
 mod rectangle_copy_tests {
     use super::*;
