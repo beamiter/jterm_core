@@ -22,6 +22,11 @@ fn corpus() -> Vec<u8> {
 }
 
 pub(crate) fn sample(input: &[u8]) -> (u128, usize) {
+    sample_lines(input, LINES)
+}
+
+pub(crate) fn sample_lines(input: &[u8], lines: usize) -> (u128, usize) {
+    assert_eq!(input.len(), lines * (line(0).len() + 2));
     let mut terminal = Terminal::new(ROWS, COLS).unwrap();
     terminal.set_history_row_limit(LINES + ROWS);
 
@@ -32,7 +37,7 @@ pub(crate) fn sample(input: &[u8]) -> (u128, usize) {
     let elapsed_ns = start.elapsed().as_nanos();
 
     // Validate equivalent work before publishing any timing row.
-    let history = LINES - ROWS + 1;
+    let history = lines - ROWS + 1;
     assert_eq!(terminal.history_rows(), history);
     for i in [0, history / 2, history - 1] {
         let page = terminal.history_page(history - 1 - i, 1).unwrap();
@@ -46,7 +51,7 @@ pub(crate) fn sample(input: &[u8]) -> (u128, usize) {
     assert_eq!(frame.cols(), COLS);
     assert_eq!(frame.rows().len(), ROWS);
     assert_eq!(frame.cursor().paint_position(), (ROWS - 1, 0));
-    let last = line(LINES - 1);
+    let last = line(lines - 1);
     let actual: String = frame.rows()[ROWS - 2].cells[..last.len()]
         .iter()
         .map(|cell| cell.character)

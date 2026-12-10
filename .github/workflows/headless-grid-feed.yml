@@ -49,6 +49,8 @@ jobs:
           cargo build --locked --release --manifest-path "$manifest" --target-dir "$RUNNER_TEMP/grid-feed-target"
           "$RUNNER_TEMP/grid-feed-target/release/jterm-alacritty-grid-pilot" "$RUNNER_TEMP/grid-feed.bin" | tee "$receipts/alacritty-pairs.csv"
           test "$(wc -l < "$receipts/alacritty-pairs.csv")" -eq 33
+          "$RUNNER_TEMP/grid-feed-target/release/jterm-alacritty-grid-pilot" "$RUNNER_TEMP/grid-feed.bin" --history-boundary | tee "$receipts/alacritty-history-boundary.csv"
+          test "$(wc -l < "$receipts/alacritty-history-boundary.csv")" -eq 65
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: headless-grid-feed-pilot
