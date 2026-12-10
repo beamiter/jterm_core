@@ -1,0 +1,135 @@
+name: Ghostty vs exact JTerm baseline and candidate
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/ghostty-grid-candidate.yml'
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - name: Build and verify the signed libghostty-vt release
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends minisign pkg-config
+          work="$RUNNER_TEMP/ghostty-grid"
+          mkdir -p "$work/receipt" "$work/pkg"
+          cd "$work"
+          printf '%s\n' "$GITHUB_SHA" > receipt/source.txt
+          url=https://release.files.ghostty.org/libghostty-vt/1.0.2
+          for name in SHA256SUMS SHA256SUMS.minisig libghostty-vt-1.0.2.tar.gz libghostty-vt-1.0.2-deps.tar.gz; do
+            curl --fail --silent --show-error --location --retry 2 --max-time 120 "$url/$name" -o "$name"
+          done
+          minisign -V -P RWQlAjJC23149WL2sEpT/l0QKy7hMIFhYdQOFy0Z7z7PbneUgvlsnYcV -m SHA256SUMS
+          for name in libghostty-vt-1.0.2.tar.gz libghostty-vt-1.0.2-deps.tar.gz; do
+            grep -E "^[[:xdigit:]]{64}  ${name//./\\.}$" SHA256SUMS > "$name.sha"
+            sha256sum -c "$name.sha"
+            tar -xzf "$name"
+          done
+          cp SHA256SUMS SHA256SUMS.minisig receipt/
+          curl --fail --silent --show-error --location --retry 2 --max-time 120 https://ziglang.org/download/0.17.0/zig-x86_64-linux-0.17.0.tar.xz -o zig.tar.xz
+          printf '%s  %s\n' 1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026 zig.tar.xz | sha256sum -c -
+          tar -xJf zig.tar.xz
+          cd libghostty-vt-1.0.2
+          zig="$work/zig-x86_64-linux-0.17.0/zig"
+          "$zig" version | tee "$work/receipt/zig.txt"
+          ZIG_GLOBAL_CACHE_DIR="$work/zig-cache" "$zig" build --prefix "$work/pkg" \
+            --system "$work/libghostty-vt-1.0.2-deps" -Doptimize=ReleaseFast -Dcpu=baseline
+      - name: Validate exact corpus, scrollback limits, and raw cells
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/ghostty-grid"
+          cargo build --locked --release --manifest-path crates/jterm_engine/Cargo.toml --example grid_feed_pilot --target-dir "$work/jterm-target"
+          "$work/jterm-target/release/examples/grid_feed_pilot" --corpus > "$work/corpus.bin"
+          printf '%s  %s\n' 341514f286f9eaf326339d58fe3f7b24c735d5424b171084c0c28873bdb55fe2 "$work/corpus.bin" | sha256sum -c -
+          export PKG_CONFIG_PATH="$work/pkg/lib/pkgconfig"
+          test "$(pkg-config --modversion libghostty-vt)" = 1.0.2
+          cc -std=c11 -O2 -Wall -Wextra -Werror tools/ghostty-grid-preflight/probe.c \
+            $(pkg-config --cflags --libs libghostty-vt) -o "$work/probe"
+          LD_LIBRARY_PATH="$work/pkg/lib" ldd "$work/probe" | tee "$work/receipt/ldd.txt"
+          grep -F "$work/pkg/lib/libghostty-vt" "$work/receipt/ldd.txt"
+          LD_LIBRARY_PATH="$work/pkg/lib" "$work/probe" "$work/corpus.bin" 2>&1 | tee "$work/receipt/native.txt"
+      - name: Compare both exact JTerm builds with one signed Ghostty on one host
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/ghostty-grid"
+          repository="$PWD"
+          baseline=8221ee558a79404f86fcd5dec5d8a736b56dbd1c
+          candidate=29f2496a671d56a0270dfec815397288418a1b32
+          git diff --exit-code "$baseline" "$candidate" -- crates/jterm_engine/Cargo.toml crates/jterm_engine/Cargo.lock
+          test "$(git diff --name-only "$baseline" "$candidate" -- crates/jterm_engine/src)" = crates/jterm_engine/src/terminal.rs
+          export PKG_CONFIG_PATH="$work/pkg/lib/pkgconfig"
+          export JTERM_GHOSTTY_FIXTURE="$work"
+          export JTERM_GHOSTTY_LIB="$work/pkg/lib"
+          export LD_LIBRARY_PATH="$work/pkg/lib"
+          cc -std=c11 -O2 -Wall -Wextra -Werror -DGHOSTTY_PAIR_LIBRARY \
+            $(pkg-config --cflags libghostty-vt) -c tools/ghostty-grid-preflight/probe.c -o "$work/probe.o"
+          ar rcs "$work/libjterm_ghostty_probe.a" "$work/probe.o"
+          { printf 'baseline=%s\ncandidate=%s\n' "$baseline" "$candidate"; rustc -Vv; uname -a; lscpu; } > "$work/receipt/host.txt"
+          for arm in baseline candidate; do
+            src="$work/$arm-src"
+            git worktree add --detach "$src" "${!arm}"
+            dest="$src/tools/ghostty-grid-preflight"
+            mkdir -p "$dest"
+            for f in Cargo.toml build.rs probe.c; do
+              cp "$repository/tools/ghostty-grid-preflight/$f" "$dest/$f"
+            done
+            mkdir -p "$dest/src"
+            cp "$repository/tools/ghostty-grid-preflight/src/main.rs" "$dest/src/main.rs"
+            # The comparator includes this diagnostic corpus generator by
+            # path; it is not part of master or either runtime library build.
+            example=crates/jterm_engine/examples/grid_feed_pilot.rs
+            mkdir -p "$src/crates/jterm_engine/examples"
+            if [ -f "$src/$example" ]; then
+              cmp "$repository/$example" "$src/$example"
+            else
+              cp "$repository/$example" "$src/$example"
+            fi
+            if [ "$arm" = baseline ]; then
+              cargo generate-lockfile --manifest-path "$dest/Cargo.toml"
+              cp "$dest/Cargo.lock" "$work/receipt/pair.Cargo.lock"
+            else
+              cp "$work/receipt/pair.Cargo.lock" "$dest/Cargo.lock"
+            fi
+            cargo build --locked --release --manifest-path "$dest/Cargo.toml" --target-dir "$work/$arm-target"
+            exe="$work/$arm-target/release/jterm-ghostty-grid-pair"
+            ldd "$exe" > "$work/receipt/$arm-ldd.txt"
+            grep -F "$work/pkg/lib/libghostty-vt" "$work/receipt/$arm-ldd.txt"
+            sha256sum "$exe" >> "$work/receipt/binary-sha256.txt"
+            for mode in hot scroll; do
+              "$exe" "$work/corpus.bin" "--mixed-corpus-$mode" > "$work/$arm-$mode.bin"
+              test "$(wc -c < "$work/$arm-$mode.bin")" -eq 161792
+            done
+          done
+          sha256sum "$work/pkg/lib/libghostty-vt.so.1" >> "$work/receipt/binary-sha256.txt"
+          ! cmp -s "$work/baseline-target/release/jterm-ghostty-grid-pair" "$work/candidate-target/release/jterm-ghostty-grid-pair"
+          for mode in hot scroll; do
+            cmp "$work/baseline-$mode.bin" "$work/candidate-$mode.bin"
+            sha256sum "$work/baseline-$mode.bin" >> "$work/receipt/mixed-corpus.sha256"
+          done
+          index=0
+          for arm in baseline candidate candidate baseline candidate baseline baseline candidate; do
+            exe="$work/$arm-target/release/jterm-ghostty-grid-pair"
+            receipt="$work/receipt/$index-$arm-mixed.csv"
+            "$exe" "$work/corpus.bin" --mixed-cost > "$receipt"
+            test "$(wc -l < "$receipt")" -eq 65
+            index=$((index + 1))
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: ghostty-exact-baseline-candidate
+          path: ${{ runner.temp }}/ghostty-grid/receipt
+          if-no-files-found: error
