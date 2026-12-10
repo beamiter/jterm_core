@@ -25,8 +25,20 @@ jobs:
           manifest=crates/jterm_engine/Cargo.toml
           grid=crates/jterm_engine/src/grid.rs
           baseline=fab49b5794f9e6f162519bdaf22f30164072e1b9
-          test "$(git rev-parse "HEAD^1:$grid")" = "$baseline"
-          git show "HEAD^1:$grid" > "$work/base-grid"
+          test "$(git rev-parse "HEAD^1:$grid")" = 2669eb55656f0f3cdc2b846a9ace0f7ca048d619
+          python3 - "$grid" "$work/base-grid" <<'PY'
+          from pathlib import Path
+          import sys
+
+          candidate = Path(sys.argv[1]).read_bytes()
+          old = b"""        // The literal path can tag spaces in its existing branchless store loop.
+                  // Keep the old no-space specialization in the mapped path.
+                  if !MAPPED || track_spaces || bytes.contains(&b' ') {"""
+          assert candidate.count(old) == 1
+          original = candidate.replace(old, b"        if track_spaces || bytes.contains(&b' ') {")
+          Path(sys.argv[2]).write_bytes(original)
+          PY
+          test "$(git hash-object "$work/base-grid")" = "$baseline"
           cp "$grid" "$work/candidate-grid"
           { git rev-parse HEAD HEAD^1 HEAD^2; git hash-object "$work/base-grid" "$grid"; rustc -Vv; lscpu; } > "$work/receipt/source.txt"
           cargo test --locked --manifest-path "$manifest" --target-dir "$work/candidate"
@@ -40,7 +52,7 @@ jobs:
           "$work/candidate/release/examples/grid_feed_pilot" --corpus > "$work/corpus.bin"
           printf '%s  %s\n' 341514f286f9eaf326339d58fe3f7b24c735d5424b171084c0c28873bdb55fe2 "$work/corpus.bin" | sha256sum -c -
           python3 tools/bench-paired-ascii-write.py "$work/corpus.bin" "$base" "$candidate" | tee "$work/receipt/paired.csv"
-          test "$(wc -l < "$work/receipt/paired.csv")" -eq 129
+          test "$(wc -l < "$work/receipt/paired.csv")" -eq 769
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

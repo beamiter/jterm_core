@@ -11,10 +11,11 @@ fn main() {
         _ => panic!("expected hot or scroll"),
     };
     let samples: usize = args.next().expect("sample count").parse().unwrap();
-    let no_spaces = match args.next().as_deref() {
-        None | Some("mixed") => false,
-        Some("no-space") => true,
-        _ => panic!("expected mixed or no-space"),
+    let (no_spaces, styled) = match args.next().as_deref() {
+        None | Some("mixed") => (false, false),
+        Some("no-space") => (true, false),
+        Some("styled") => (false, true),
+        _ => panic!("expected mixed, no-space or styled"),
     };
     assert!((1..=256).contains(&samples) && args.next().is_none());
     assert_eq!(source.len(), 129_024);
@@ -33,11 +34,23 @@ fn main() {
             row[62] = b'\r';
         }
     }
+    if styled {
+        let mut decorated = Vec::with_capacity(161_792);
+        for row in input.chunks_exact(63) {
+            decorated.extend_from_slice("\x1b[1mA \x1b[0m界e\u{301}".as_bytes());
+            decorated.extend_from_slice(row);
+        }
+        assert_eq!(decorated.len(), 161_792);
+        input = decorated;
+    }
     let (row, blank, cursor) = if hot_row { (0, 1, 0) } else { (22, 23, 23) };
     let mut feed_ns = 0u128;
     for _ in 0..samples {
         let mut terminal = Terminal::new(24, 80).unwrap();
         terminal.set_history_row_limit(0);
+        if styled {
+            terminal.enable_grapheme_clusters();
+        }
         let start = Instant::now();
         for bytes in input.chunks(4096) {
             assert!(terminal.feed(bytes).unwrap().is_empty());
@@ -49,9 +62,20 @@ fn main() {
         assert_eq!(frame.cursor().paint_position(), (cursor, 0));
         let expected = &input[input.len() - 63..input.len() - 2];
         let cells = &frame.rows()[row].cells;
-        assert!(cells[..61].iter().zip(expected)
+        let offset = if styled {
+            assert_eq!((cells[0].character, cells[1].character), ('A', ' '));
+            assert!(cells[0].flags.bold() && cells[1].flags.bold());
+            assert_eq!(cells[2].character, '界');
+            assert!(cells[2].flags.wide() && cells[3].flags.wide_continuation());
+            assert_eq!(frame.cluster_text(row, 4), Some("e\u{301}"));
+            assert!(!cells[5].flags.bold());
+            5
+        } else {
+            0
+        };
+        assert!(cells[offset..offset + 61].iter().zip(expected)
             .all(|(cell, byte)| cell.character == char::from(*byte)));
-        assert!(cells[61..].iter().all(|cell| cell.character == ' '));
+        assert!(cells[offset + 61..].iter().all(|cell| cell.character == ' '));
         assert!(frame.rows()[blank].cells.iter().all(|cell| cell.character == ' '));
     }
     println!("verified mode={} samples={samples} bytes={} history=0", if hot_row { "hot" } else { "scroll" }, input.len());
