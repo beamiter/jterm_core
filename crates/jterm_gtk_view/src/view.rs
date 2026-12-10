@@ -293,6 +293,7 @@ struct FontGeometry {
     cell_height: i32,
     space_advance: f64,
     text_height: i32,
+    fallback_sample_height: i32,
 }
 
 impl FontGeometry {
@@ -306,7 +307,10 @@ impl FontGeometry {
         if align_overlay_rows {
             text_height
         } else {
-            text_height.max(cell_height)
+            text_height.max(cell_height).max(
+                self.fallback_sample_height
+                    .saturating_add(cell_height - self.cell_height),
+            )
         }
     }
 }
@@ -1305,11 +1309,23 @@ impl TerminalView {
                     .max(1.0) as i32,
             )
         };
+        // A conservative experiment for the ordinary runtime TextView: a
+        // configured monospace face can need a taller paragraph when GTK
+        // selects a fallback for mixed text. Reserve the sampled envelope
+        // before PTY sizing rather than changing rows as output changes.
+        // Embedded editing overlays still need their existing advance.
+        let fallback_sample_height = {
+            let layout = pango::Layout::new(&context);
+            layout.set_font_description(Some(&theme.font));
+            layout.set_text("A 界e\u{301}");
+            layout.pixel_size().1
+        };
         let dimensions = FontGeometry {
             cell_width,
             cell_height,
             space_advance,
             text_height,
+            fallback_sample_height,
         };
         self.font_geometry.replace(Some(CachedFontGeometry {
             serial: context.serial(),
@@ -5571,12 +5587,29 @@ fn fitted_grid(width: i32, height: i32, cell_width: f64, cell_height: i32) -> (u
 
 #[cfg(test)]
 #[test]
+fn a_taller_fallback_sample_only_reduces_the_ordinary_grid() {
+    let font = FontGeometry {
+        cell_width: 8,
+        cell_height: 16,
+        space_advance: 8.0,
+        text_height: 17,
+        fallback_sample_height: 20,
+    };
+    assert_eq!(font.fitted_row_height(16, false), 20);
+    assert_eq!(font.fitted_row_height(16, true), 17);
+    assert_eq!(font.fitted_row_height(18, false), 22);
+    assert_eq!(font.fitted_row_height(18, true), 19);
+}
+
+#[cfg(test)]
+#[test]
 fn an_embedded_overlay_fits_the_same_rows_gtk_draws() {
     let font = FontGeometry {
         cell_width: 10,
         cell_height: 21,
         space_advance: 10.0,
         text_height: 20,
+        fallback_sample_height: 20,
     };
     let spaced_cell_height = 24;
     let gtk_row_height = font.text_height(spaced_cell_height);
