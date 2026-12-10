@@ -18,6 +18,7 @@ SENTINEL = "JTERM-FIXED-GRID 界e\u0301".encode()
 
 
 RESIZED = "JTERM-FIXED-RESIZED 界e\u0301".encode()
+REFLOW = ("JTERM-REFLOW-HEAD:" + "A" * 66 + "界e\u0301-尾:JTERM-REFLOW-END").encode()
 
 
 def wait(label, check, seconds=10):
@@ -65,6 +66,20 @@ def producer(root):
                          for i in range(ws["rows"] - 3))
         stream.write(b"\x1b[2J\x1b[H" + mixed + RESIZED + marker)
         stream.flush()
+        wait("no retained-line phase requested", (root / "width-setup").is_file)
+        stream.write(b"\x1b[2J\x1b[H" + REFLOW)
+        stream.flush()
+        (root / "width-tx-hex.txt").write_text(REFLOW.hex())
+        wait("no external width resize requested", (root / "width-request").is_file)
+
+        def narrow_size():
+            current = winsize()
+            return current if current["cols"] < ws["cols"] and current["rows"] == ws["rows"] else None
+
+        width_ws = wait("PTY did not narrow", narrow_size)
+        (root / "width-tty.json").write_text(json.dumps(width_ws))
+        # Deliberately never write to the PTY again; the visible two rows
+        # can only come from retained bytes and its resize reflow.
         time.sleep(12)
 
 
@@ -149,9 +164,38 @@ def main(binary, evidence):
                 result = frame_and_copy(child, window, root, evidence, True)
                 assert result["geometry"]["lens_height"] == 550, result
                 assert result["geometry"]["rows"] < initial["geometry"]["rows"], result
-                (evidence / "summary.json").write_text(json.dumps([initial, result], indent=2) + "\n")
+                # End the previous copy selection through normal input before
+                # asking the producer for the one retained logical line.
+                subprocess.run(["xdotool", "windowfocus", window, "key", "a"], check=True, timeout=5)
+                (root / "width-setup").touch()
+
+                def reflow_frame(name):
+                    path = root / name
+                    wait(name + " missing", path.is_file)
+                    data = path.read_bytes()
+                    (evidence / name).write_bytes(data)
+                    header, body = data.split(b"\n", 1)
+                    assert b"".join(body.splitlines()) == REFLOW, body
+                    return list(map(int, header.split()))
+
+                wide = reflow_frame("reflow-wide.txt")
+                assert wide == [121, 29, 1000, 1], wide
+                (root / "width-request").touch()
+                subprocess.run(["xdotool", "windowsize", "--sync", window, "520", "550"],
+                               check=True, timeout=4)
+                narrow = reflow_frame("reflow-narrow.txt")
+                wait("missing width PTY ioctl", (root / "width-tty.json").is_file)
+                tty = json.loads((root / "width-tty.json").read_text())
+                assert narrow == [tty["cols"], tty["rows"], 520, 2], (narrow, tty)
+                assert narrow[0] < 121 and narrow[1] == 29
+                assert bytes.fromhex((root / "width-tx-hex.txt").read_text()) == REFLOW
+                retained = {"phase": "retained_width_reflow", "wide": wide, "narrow": narrow,
+                            "pty_winsize": tty, "logical_line_hex": REFLOW.hex()}
+                print(json.dumps(retained), flush=True)
+                (evidence / "summary.json").write_text(json.dumps([initial, result, retained], indent=2) + "\n")
             finally:
-                for name in ("initial-tty.json", "resized-tty.json", "tty-resize-observed.jsonl"):
+                for name in ("initial-tty.json", "resized-tty.json", "tty-resize-observed.jsonl",
+                             "width-tty.json", "width-tx-hex.txt"):
                     if (root / name).is_file():
                         (evidence / name).write_bytes((root / name).read_bytes())
                 if child.poll() is None:

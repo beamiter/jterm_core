@@ -161,6 +161,31 @@ fn update_overlay(pane: &TerminalPane<RuntimeOnly>, overlay: &FixedOverlay, root
     glib::ControlFlow::Break
 }
 
+// Diagnostic: inspect the native GTK text widget after the real PTY emitted
+// one line. The width change itself cannot re-emit any bytes.
+fn width_receipt(pane: &TerminalPane<RuntimeOnly>, root: &std::path::Path,
+                 width: i32, narrow: bool) -> bool {
+    if (narrow && width != 520) || (!narrow && width != 1000) || !pane.grid_matches_allocation() {
+        return false;
+    }
+    let buffer = pane.screen().buffer();
+    let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true);
+    let Some(start) = text.find("JTERM-REFLOW-HEAD:") else { return false };
+    let text = &text[start..];
+    let Some(end) = text.find(":JTERM-REFLOW-END") else { return false };
+    let text = &text[..end + ":JTERM-REFLOW-END".len()];
+    let physical_lines = text.lines().count();
+    if physical_lines != if narrow { 2 } else { 1 } {
+        return false;
+    }
+    let (cols, rows) = pane.grid_size();
+    let name = if narrow { "reflow-narrow.txt" } else { "reflow-wide.txt" };
+    let pending = root.join("reflow-receipt.tmp");
+    std::fs::write(&pending, format!("{cols} {rows} {width} {physical_lines}\n{text}")).unwrap();
+    std::fs::rename(pending, root.join(name)).unwrap();
+    true
+}
+
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
     assert_eq!(args.len(), 2, "synthetic Python producer path plus private root");
@@ -236,7 +261,24 @@ fn main() {
         let private = root.clone();
         let mut painted_initial = false;
         let mut last_status = String::new();
+        let mut painted_resized = false;
+        let mut width_ready = false;
         glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
+            if painted_resized {
+                if !private.join("width-setup").is_file() {
+                    return glib::ControlFlow::Continue;
+                }
+                if !width_ready {
+                    overlay.set_opacity(0.0);
+                    overlay.set_can_target(false);
+                    width_ready = width_receipt(&probe, &private, overlay.width(), false);
+                } else if private.join("width-request").is_file()
+                    && width_receipt(&probe, &private, overlay.width(), true)
+                {
+                    return glib::ControlFlow::Break;
+                }
+                return glib::ControlFlow::Continue;
+            }
             if painted_initial && !private.join("resize-request").is_file() {
                 return glib::ControlFlow::Continue;
             }
@@ -247,7 +289,10 @@ fn main() {
                 painted_initial = true;
                 return glib::ControlFlow::Continue;
             }
-            state
+            if state == glib::ControlFlow::Break {
+                painted_resized = true;
+            }
+            glib::ControlFlow::Continue
         });
         window.connect_close_request(move |_| { pane.stop(); glib::Propagation::Proceed });
         window.present();
