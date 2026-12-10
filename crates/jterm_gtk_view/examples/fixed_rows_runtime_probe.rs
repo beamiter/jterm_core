@@ -1,0 +1,171 @@
+//! Diagnostic only: project actual RuntimeShell rows onto a fixed GTK surface.
+use gtk4::glib;
+use gtk4::prelude::*;
+use gtk4::{gdk, pango};
+use jterm_gtk_view::{default_ansi_palette, LinkActions, RuntimeShell, TerminalPane, Theme};
+use std::{ffi::CString, path::PathBuf, rc::Rc};
+
+struct RuntimeOnly;
+impl jterm_gtk_view::Pty for RuntimeOnly {
+    fn write(&self, _: &[u8]) -> Result<(), String> { unreachable!() }
+    fn resize(&self, _: u16, _: u16) -> Result<(), String> { unreachable!() }
+    fn stop(&self) -> Result<(), String> { unreachable!() }
+    fn start_reader(
+        &self,
+        _: impl FnMut(Vec<u8>) + 'static,
+        _: impl FnOnce(jterm_gtk_view::PtyExit) + 'static,
+    ) -> Result<(), String> {
+        unreachable!()
+    }
+}
+
+mod fixed_overlay {
+    use gtk4::{glib, prelude::*, subclass::prelude::*};
+
+    #[derive(Default)]
+    pub struct Imp {
+        pub rows: std::cell::RefCell<Vec<(gtk4::pango::Layout, f32)>>,
+        pub marker: std::cell::Cell<Option<(i32, gtk4::gdk::RGBA)>>,
+        pub pitch: std::cell::Cell<i32>,
+        pub marker_width: std::cell::Cell<f32>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for Imp {
+        const NAME: &'static str = "JtermFixedRowProbe";
+        type Type = super::FixedOverlay;
+        type ParentType = gtk4::Widget;
+    }
+    impl ObjectImpl for Imp {}
+    impl WidgetImpl for Imp {
+        fn snapshot(&self, snapshot: &gtk4::Snapshot) {
+            let widget = self.obj();
+            snapshot.append_color(
+                &gtk4::gdk::RGBA::BLACK,
+                &gtk4::graphene::Rect::new(0.0, 0.0, widget.width() as f32, widget.height() as f32),
+            );
+            let pitch = self.pitch.get() as f32;
+            if let Some((row, color)) = self.marker.get() {
+                snapshot.append_color(
+                    &color,
+                    &gtk4::graphene::Rect::new(6.0, 6.0 + row as f32 * pitch, self.marker_width.get(), pitch),
+                );
+            }
+            for (row, (layout, shift)) in self.rows.borrow().iter().enumerate() {
+                snapshot.save();
+                snapshot.translate(&gtk4::graphene::Point::new(6.0, 6.0 + row as f32 * pitch + shift));
+                snapshot.append_layout(layout, &gtk4::gdk::RGBA::WHITE);
+                snapshot.restore();
+            }
+        }
+    }
+}
+
+glib::wrapper! {
+    pub struct FixedOverlay(ObjectSubclass<fixed_overlay::Imp>)
+        @extends gtk4::Widget,
+        @implements gtk4::Accessible, gtk4::Buildable, gtk4::ConstraintTarget;
+}
+
+fn update_overlay(pane: &TerminalPane<RuntimeOnly>, overlay: &FixedOverlay, root: &std::path::Path,
+                  font: &pango::FontDescription) -> glib::ControlFlow {
+    use gtk4::subclass::prelude::ObjectSubclassIsExt;
+    let (cols, rows) = pane.grid_size();
+    if !pane.grid_matches_allocation() || cols < 40 || rows < 24 {
+        return glib::ControlFlow::Continue;
+    }
+    if !root.join("ready").is_file() {
+        std::fs::write(root.join("ready"), format!("{cols} {rows}")).unwrap();
+    }
+    let buffer = pane.screen().buffer();
+    if !buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).contains("JTERM-FIXED-GRID") {
+        return glib::ControlFlow::Continue;
+    }
+    let imp = overlay.imp();
+    let unit = pane.screen().create_pango_layout(Some(" "));
+    unit.set_font_description(Some(font));
+    let pitch = unit.pixel_size().1;
+    let cell_width = unit.pixel_size().0;
+    let mut layouts = Vec::new();
+    let mut marker = None;
+    let mut supported = true;
+    for row in 0..i32::from(rows) {
+        let Some(start) = buffer.iter_at_line(row) else { break };
+        let mut end = start;
+        end.forward_to_line_end();
+        let text = buffer.text(&start, &end, true);
+        let layout = pane.screen().create_pango_layout(Some(&text));
+        layout.set_font_description(Some(font));
+        let (ink, _) = layout.pixel_extents();
+        if ink.height() > pitch {
+            supported = false;
+            break;
+        }
+        let shift = 0.clamp(-ink.y(), pitch - ink.height() - ink.y());
+        if let Some(background) = start.tags().into_iter().filter_map(|t| t.background_rgba())
+            .find(|c| c.red() > 0.8 && c.green() < 0.25 && c.blue() > 0.50)
+        {
+            marker = Some((row, background));
+        }
+        layouts.push((layout, shift as f32));
+    }
+    if !supported || marker.is_none() || layouts.len() != usize::from(rows) {
+        return glib::ControlFlow::Continue;
+    }
+    imp.pitch.set(pitch);
+    imp.marker_width.set(36.0 * cell_width as f32);
+    imp.marker.set(marker);
+    imp.rows.replace(layouts);
+    overlay.queue_draw();
+    let receipt = format!("cols={cols} rows={rows} pitch={pitch} marker_row={} lens_height={}\n",
+        marker.unwrap().0, overlay.height());
+    std::fs::write(root.join("frame-receipt"), receipt).unwrap();
+    glib::ControlFlow::Break
+}
+
+fn main() {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    assert_eq!(args.len(), 2, "synthetic Python producer path plus private root");
+    let root = PathBuf::from(&args[1]);
+    let app = gtk4::Application::builder()
+        .application_id("io.github.beamiter.FixedRuntimeGridProbe")
+        .flags(gtk4::gio::ApplicationFlags::NON_UNIQUE).build();
+    app.connect_activate(move |app| {
+        let argv = vec!["/usr/bin/python3".into(), args[0].clone(), args[1].clone()];
+        let runtime = RuntimeShell::spawn_program(
+            &argv, &root, vec![CString::new(format!("HOME={}", root.display())).unwrap()],
+        ).unwrap();
+        let font = pango::FontDescription::from_string("Monospace 10");
+        let (widget, pane): (_, Rc<TerminalPane<RuntimeOnly>>) = TerminalPane::<RuntimeOnly>::with_runtime(
+            runtime,
+            Theme { font: font.clone(), foreground: gdk::RGBA::WHITE, background: gdk::RGBA::BLACK,
+                    palette: default_ansi_palette(), cursor: None },
+            |s, _| s.into(),
+            LinkActions { admit: |_, _| false, find_plain: None, attach_opener: |_| Box::new(|_| {}) },
+            |_| {},
+        ).unwrap();
+        let holder = gtk4::Overlay::new();
+        holder.set_child(Some(&widget));
+        let overlay: FixedOverlay = glib::Object::new();
+        overlay.set_hexpand(true);
+        overlay.set_vexpand(true);
+        overlay.set_can_target(false);
+        holder.add_overlay(&overlay);
+        overlay.set_opacity(0.0);
+        let window = gtk4::ApplicationWindow::builder().application(app)
+            .title("Fixed runtime grid probe").default_width(1000).default_height(700)
+            .child(&holder).build();
+        let probe = pane.clone();
+        let private = root.clone();
+        glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
+            let state = update_overlay(&probe, &overlay, &private, &font);
+            if state == glib::ControlFlow::Break {
+                overlay.set_opacity(1.0);
+            }
+            state
+        });
+        window.connect_close_request(move |_| { pane.stop(); glib::Propagation::Proceed });
+        window.present();
+    });
+    app.run_with_args(&["fixed-runtime-grid-probe"]);
+}
