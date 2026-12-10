@@ -10,6 +10,7 @@ const PAIRS: usize = 32;
 unsafe extern "C" {
     fn jterm_ghostty_create(retain_history: c_int) -> *mut c_void;
     fn jterm_ghostty_verify(terminal: *mut c_void, retain_history: c_int, hot_row: c_int) -> usize;
+    fn jterm_ghostty_verify_mixed(terminal: *mut c_void, hot_row: c_int) -> usize;
     fn ghostty_terminal_vt_write(terminal: *mut c_void, data: *const u8, len: usize);
     fn ghostty_terminal_free(terminal: *mut c_void);
 }
@@ -61,6 +62,16 @@ fn main() {
     let input = fs::read(env::args_os().nth(1).expect("verified corpus path")).unwrap();
     assert_eq!(input.len(), 129_024);
     assert_eq!(input.len().div_ceil(CHUNK), 32);
+    if env::args_os().nth(2).as_deref() == Some(std::ffi::OsStr::new("--mixed-cost")) {
+        mixed_cost(&input);
+        return;
+    }
+    if matches!(env::args().nth(2).as_deref(), Some("--mixed-corpus-hot" | "--mixed-corpus-scroll")) {
+        use std::io::Write;
+        let hot = env::args().nth(2).as_deref() == Some("--mixed-corpus-hot");
+        std::io::stdout().lock().write_all(&mixed_corpus(&input, hot)).unwrap();
+        return;
+    }
     if env::args_os().nth(2).as_deref() == Some(std::ffi::OsStr::new("--hot-row-cost")) {
         hot_row_cost(&input);
         return;
@@ -171,5 +182,82 @@ fn hot_row_cost(input: &[u8]) {
     for (i, slot, hot_row, ghostty_first, jt, gt) in receipts {
         let first = if ghostty_first { "Ghostty" } else { "JTerm" };
         println!("{i},{slot},{hot_row},{first},{},{jt},{gt},0", input.len());
+    }
+}
+
+fn mixed_corpus(ascii: &[u8], hot: bool) -> Vec<u8> {
+    let mut out = Vec::with_capacity(161_792);
+    for row in ascii.chunks_exact(63) {
+        assert_eq!(&row[61..], b"\r\n");
+        out.extend_from_slice("\x1b[1mA \x1b[0m界e\u{301}".as_bytes());
+        out.extend_from_slice(&row[..61]);
+        out.extend_from_slice(if hot { b"\r\r" } else { b"\r\n" });
+    }
+    assert_eq!(out.len(), 161_792);
+    out
+}
+
+fn jterm_mixed(input: &[u8], hot: bool) -> (u128, usize) {
+    let mut term = jterm_engine::terminal::Terminal::new(24, 80).unwrap();
+    term.set_history_row_limit(0);
+    term.enable_grapheme_clusters();
+    let start = Instant::now();
+    for chunk in input.chunks(CHUNK) {
+        assert!(term.feed(chunk).unwrap().is_empty());
+    }
+    let elapsed = start.elapsed().as_nanos();
+    let count = term.history_rows();
+    assert_eq!(count, 0);
+    let frame = term.frame().unwrap();
+    let (row, blank, cursor) = if hot { (0, 1, 0) } else { (22, 23, 23) };
+    assert_eq!((frame.rows().len(), frame.cols()), (24, 80));
+    assert_eq!(frame.cursor().paint_position(), (cursor, 0));
+    let cells = &frame.rows()[row].cells;
+    assert_eq!((cells[0].character, cells[1].character), ('A', ' '));
+    assert!(cells[0].flags.bold() && cells[1].flags.bold());
+    assert_eq!(cells[2].character, '界');
+    assert!(cells[2].flags.wide() && cells[3].flags.wide_continuation());
+    assert_eq!(frame.cluster_text(row, 4), Some("e\u{301}"));
+    assert!(!cells[5].flags.bold());
+    assert!(cells[5..66].iter().zip(&input[input.len()-63..input.len()-2])
+        .all(|(cell, byte)| cell.character == char::from(*byte)));
+    assert!(cells[66..].iter().all(|cell| cell.character == ' '));
+    assert!(frame.rows()[blank].cells.iter().all(|cell| cell.character == ' '));
+    (elapsed, count)
+}
+
+fn ghostty_mixed(input: &[u8], hot: bool) -> (u128, usize) {
+    let mut term = Ghostty::new(false);
+    let start = Instant::now();
+    for chunk in input.chunks(CHUNK) {
+        term.feed(chunk);
+    }
+    let elapsed = start.elapsed().as_nanos();
+    // The live handle is uniquely owned and not mutated during grid verification.
+    let count = unsafe { jterm_ghostty_verify_mixed(term.0.as_ptr(), c_int::from(hot)) };
+    (elapsed, count)
+}
+
+fn mixed_cost(source: &[u8]) {
+    let variants = [mixed_corpus(source, false), mixed_corpus(source, true)];
+    for (i, input) in variants.iter().enumerate() {
+        let _ = jterm_mixed(input, i == 1);
+        let _ = ghostty_mixed(input, i == 1);
+    }
+    println!("pair,slot,hot_row,first,input_bytes,jterm_ns,ghostty_ns,retained_rows");
+    for pair in 0..PAIRS {
+        for slot in 0..2 {
+            let variant = slot ^ ((pair / 2) % 2);
+            let hot = variant == 1;
+            let input = &variants[variant];
+            let (j, g, first) = if pair % 2 == 0 {
+                (jterm_mixed(input, hot), ghostty_mixed(input, hot), "JTerm")
+            } else {
+                let g = ghostty_mixed(input, hot);
+                (jterm_mixed(input, hot), g, "Ghostty")
+            };
+            assert_eq!((j.1, g.1), (0, 0));
+            println!("{pair},{slot},{hot},{first},{},{},{},0", input.len(), j.0, g.0);
+        }
     }
 }
