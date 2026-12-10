@@ -93,6 +93,16 @@ fn update_overlay(pane: &TerminalPane<RuntimeOnly>, overlay: &FixedOverlay, root
         status("waiting for height 550");
         return glib::ControlFlow::Continue;
     }
+    if resized && pane.has_selection() {
+        // A production text selection deliberately pins the presentation.
+        // Preserve it during resize; the test will release it via real input.
+        let held = root.join("resize-selection-held");
+        if !held.is_file() {
+            std::fs::write(held, "").unwrap();
+        }
+        status("selection pins the previous frame");
+        return glib::ControlFlow::Continue;
+    }
     let token = if resized { "JTERM-FIXED-RESIZED" } else { "JTERM-FIXED-GRID" };
     let buffer = pane.screen().buffer();
     if !buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).contains(token) {

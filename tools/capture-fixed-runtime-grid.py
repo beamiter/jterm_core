@@ -137,6 +137,15 @@ def main(binary, evidence):
                 bounds = subprocess.check_output(["xdotool", "getwindowgeometry", "--shell", window],
                                                  text=True, timeout=3)
                 (evidence / "resized-x11-geometry.txt").write_text(bounds)
+                wait("selection did not remain pinned during the resize",
+                     (root / "resize-selection-held").is_file)
+                wait("PTY did not observe the resized window while selection was held",
+                     (root / "resized-tty.json").is_file)
+                assert not (root / "resize-frame-receipt").exists(), "live paint replaced a selection"
+                # Ordinary terminal input ends selection through TerminalPane.
+                # A lowercase ASCII key is neither a test shortcut nor a GTK
+                # app command. The producer uses synthetic data only.
+                subprocess.run(["xdotool", "windowfocus", window, "key", "a"], check=True, timeout=5)
                 result = frame_and_copy(child, window, root, evidence, True)
                 assert result["geometry"]["lens_height"] == 550, result
                 assert result["geometry"]["rows"] < initial["geometry"]["rows"], result
