@@ -22,7 +22,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-4-dev libpcre2-dev xvfb xauth xdotool imagemagick python3-pil dbus
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libpcre2-dev xvfb xauth xdotool imagemagick python3-pil dbus fonts-noto-cjk
           work="$RUNNER_TEMP/gtk-short-ascii"
           mkdir -p "$work/receipt"
           baseline=cdb2c622d525c96771579730d3c27ef9fcdacc1f
@@ -30,6 +30,9 @@ jobs:
           git worktree add --detach "$work/baseline" "$baseline"
           { git rev-parse HEAD HEAD^1 HEAD^2; git -C "$work/baseline" rev-parse HEAD; rustc -Vv; lscpu; } > "$work/receipt/source.txt"
           manifest=crates/jterm_gtk_view/Cargo.toml
+          source=crates/jterm_gtk_view/examples/native_rectangle_probe.rs
+          cp "$source" "$work/baseline/$source"
+          cmp "$source" "$work/baseline/$source"
           cargo build --locked --release --manifest-path "$manifest" --target-dir "$work/candidate" --example native_rectangle_probe
           cargo build --locked --release --manifest-path "$work/baseline/$manifest" --target-dir "$work/base" --example native_rectangle_probe
           a="$work/base/release/examples/native_rectangle_probe"

@@ -85,6 +85,23 @@ fn main() {
             let path=control_root.join("control");
             if let Ok(action)=std::fs::read_to_string(&path) {
                 std::fs::remove_file(&path).unwrap();
+                if action.trim() == "diagnose-follow-output" {
+                    let snapshot = || {
+                        let buffer = control.screen().buffer();
+                        let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true);
+                        let adjustment = control.screen().vadjustment();
+                        let scroll = adjustment.map(|a| (a.value(), a.upper(), a.page_size()));
+                        format!("grid={:?} scroll={scroll:?} text={text:?}", control.grid_size())
+                    };
+                    let before = snapshot();
+                    control.follow_output();
+                    let after = snapshot();
+                    std::fs::write(
+                        control_root.join("control-result"),
+                        format!("before: {before}\nafter: {after}\n"),
+                    ).unwrap();
+                    return glib::ControlFlow::Continue;
+                }
                 let before=control.selected_text();
                 let result=match action.trim() {
                     "detach"=>{

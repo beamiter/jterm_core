@@ -154,6 +154,21 @@ def exercise(binary, label, directory, prefix):
                     ]
                 except Exception as capture_error:
                     report["capture_failure"] = str(capture_error)
+            if window is not None and child.poll() is None and seq >= 0:
+                try:
+                    result = root / "control-result"
+                    atomic(root / "control", "diagnose-follow-output")
+                    poll("GTK live viewport diagnostic receipt", result.is_file, child)
+                    prefix.with_suffix(".viewport.txt").write_text(result.read_text())
+                    time.sleep(.2)
+                    after, pixels = colors(window)
+                    after.save(prefix.with_suffix(".follow-output.png"))
+                    report["after_follow_output_marker_counts"] = [
+                        [list(rgb), dict((color, n) for n, color in pixels).get(rgb, 0)]
+                        for rgb in COLORS
+                    ]
+                except Exception as follow_error:
+                    report["follow_output_diagnostic_failure"] = str(follow_error)
             prefix.with_suffix(".failure.json").write_text(json.dumps(report, indent=2) + "\n")
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
