@@ -59,7 +59,7 @@ jobs:
             $(pkg-config --cflags --libs libghostty-vt) -o "$work/probe"
           LD_LIBRARY_PATH="$work/pkg/lib" ldd "$work/probe" | tee "$work/receipt/ldd.txt"
           grep -F "$work/pkg/lib/libghostty-vt" "$work/receipt/ldd.txt"
-          LD_LIBRARY_PATH="$work/pkg/lib" "$work/probe" "$work/corpus.bin" | tee "$work/receipt/native.txt"
+          LD_LIBRARY_PATH="$work/pkg/lib" "$work/probe" "$work/corpus.bin" 2>&1 | tee "$work/receipt/native.txt"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

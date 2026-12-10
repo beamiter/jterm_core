@@ -30,13 +30,18 @@ int main(int argc, char **argv) {
     GhosttyTerminal term;
     assert(ghostty_terminal_new(NULL, &term, cols, rows) == GHOSTTY_SUCCESS);
     const size_t line_cap = lines + rows;
-    const size_t byte_cap = SIZE_MAX;
+    const size_t finite_bytes = 64 * 1024 * 1024;
+    const size_t unlimited_bytes = SIZE_MAX;
     assert(ghostty_terminal_set(term, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, &line_cap) == GHOSTTY_SUCCESS);
-    assert(ghostty_terminal_set(term, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &byte_cap) == GHOSTTY_SUCCESS);
+    assert(ghostty_terminal_set(term, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &finite_bytes) == GHOSTTY_SUCCESS);
     size_t returned_lines = 0, returned_bytes = 0;
-    assert(ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_SCROLLBACK_MAX_LINES, &returned_lines) == GHOSTTY_SUCCESS);
     assert(ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_SCROLLBACK_MAX_BYTES, &returned_bytes) == GHOSTTY_SUCCESS);
-    assert(returned_lines == line_cap && returned_bytes == byte_cap);
+    assert(returned_bytes == finite_bytes);
+    assert(ghostty_terminal_set(term, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &unlimited_bytes) == GHOSTTY_SUCCESS);
+    /* Unlimited is an optional value, not a numeric readback of SIZE_MAX. */
+    assert(ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_SCROLLBACK_MAX_BYTES, &returned_bytes) == GHOSTTY_NO_VALUE);
+    assert(ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_SCROLLBACK_MAX_LINES, &returned_lines) == GHOSTTY_SUCCESS);
+    assert(returned_lines == line_cap);
     uint8_t data[chunk_size];
     size_t count, bytes = 0, chunks = 0;
     while ((count = fread(data, 1, sizeof data, in)) != 0) {
@@ -59,9 +64,9 @@ int main(int argc, char **argv) {
     check_row(term, GHOSTTY_POINT_TAG_HISTORY, (uint32_t)(history / 2), history / 2);
     check_row(term, GHOSTTY_POINT_TAG_HISTORY, (uint32_t)(history - 1), history - 1);
     check_row(term, GHOSTTY_POINT_TAG_ACTIVE, rows - 2, lines - 1);
-    printf("bytes=%zu chunks=%zu history=%zu cols=%u rows=%u cursor=%u,%u row_cap=%zu byte_cap=%zu\n",
+    printf("bytes=%zu chunks=%zu history=%zu cols=%u rows=%u cursor=%u,%u row_cap=%zu byte_cap=unlimited\n",
            bytes, chunks, history, (unsigned)actual_cols, (unsigned)actual_rows,
-           (unsigned)cursor_x, (unsigned)cursor_y, returned_lines, returned_bytes);
+           (unsigned)cursor_x, (unsigned)cursor_y, returned_lines);
     ghostty_terminal_free(term);
     return 0;
 }
