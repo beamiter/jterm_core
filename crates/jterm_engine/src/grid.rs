@@ -128,9 +128,15 @@ impl GridCells {
         Self { storage, start: 0 }
     }
 
-    fn scroll_spare(visible: usize, expanded: bool) -> usize {
+    fn scroll_spare(visible: usize, expanded: bool, full_up: bool) -> usize {
         const MAX_SPARE_BYTES: usize = 64 * 1024;
-        let headroom = if expanded { visible } else { visible / 4 };
+        let headroom = match (expanded, full_up) {
+            // Once sustained full-screen scrolling is observed, compact less
+            // often without enlarging the existing maximum memory budget.
+            (true, true) => visible.saturating_mul(2),
+            (true, false) => visible,
+            (false, _) => visible / 4,
+        };
         headroom.min(MAX_SPARE_BYTES / std::mem::size_of::<TerminalCell>())
     }
 
@@ -140,7 +146,8 @@ impl GridCells {
         let visible = end - start;
         let next_end = end + count;
         if next_end > self.storage.capacity() {
-            let reserved_end = visible + Self::scroll_spare(visible, start != 0);
+            let full_up = region.start == 0 && region.end == visible;
+            let reserved_end = visible + Self::scroll_spare(visible, start != 0, full_up);
             if next_end > reserved_end
                 || self.storage.try_reserve_exact(reserved_end - end).is_err()
             {
@@ -185,7 +192,7 @@ impl GridCells {
             // scrolls can consume it just as upward scrolls consume the tail.
             let end = self.storage.len();
             let mut spare = self.storage.capacity() - visible;
-            let requested = Self::scroll_spare(visible, spare != 0);
+            let requested = Self::scroll_spare(visible, spare != 0, false);
             if spare < requested
                 && requested > count
                 && self
@@ -2927,7 +2934,7 @@ fn scroll_storage_preserves_flat_access_through_compaction_and_resize() {
         ..TerminalCell::default()
     };
     let mut reclaimed = false;
-    for step in 0..rows * 2 {
+    for step in 0..rows * 3 {
         let before = grid.cells.start;
         grid.scroll_up_by(1, blank);
         reclaimed |= grid.cells.start < before;
@@ -2984,7 +2991,7 @@ fn full_screen_scroll_storage_grows_after_the_initial_reserve_fills() {
         assert_eq!(grid.cells.storage.capacity(), visible + visible / 4);
     }
 
-    let capped_spare = visible.min(64 * 1024 / std::mem::size_of::<TerminalCell>());
+    let capped_spare = (2 * visible).min(64 * 1024 / std::mem::size_of::<TerminalCell>());
     for _ in 0..rows * 2 {
         grid.scroll_up_by(1, blank);
         assert_eq!(grid.cells.storage.capacity(), visible + capped_spare);
