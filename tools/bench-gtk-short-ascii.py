@@ -1,12 +1,15 @@
 """Visually verify styled and Unicode scrollback updates on an owned GTK/PTY."""
 import argparse
+import fcntl
 import hashlib
 import io
 import json
 import os
 from pathlib import Path
 import re
+import struct
 import subprocess
+import termios
 import sys
 import tempfile
 import time
@@ -22,8 +25,9 @@ LINES = (
 
 def payload(seq):
     r, g, b = COLORS[seq % 2]
+    label = "ascii" if seq == 0 else "界e\u0301"
     trail = (
-        f"\x1b[?25l\x1b[1mA \x1b[0m界e\u0301 visible sample {seq:02}\r\n"
+        f"\x1b[?25l\x1b[1mA \x1b[0m{label} visible sample {seq:02}\r\n"
         f"\x1b[48;2;{r};{g};{b}m"
     ).encode()
     return LINES[seq % len(LINES)] * ROWS + trail + b" " * 36 + b"\x1b[0m\r\n"
@@ -33,6 +37,13 @@ def atomic(path, data):
     staging = path.with_suffix(".tmp")
     staging.write_text(data, encoding="ascii")
     staging.replace(path)
+
+
+def tty_geometry():
+    payload = fcntl.ioctl(sys.stdout.fileno(), termios.TIOCGWINSZ, bytes(8))
+    rows, columns, width_px, height_px = struct.unpack("=HHHH", payload)
+    assert rows > 0 and columns > 0
+    return dict(rows=rows, columns=columns, width_px=width_px, height_px=height_px)
 
 
 def producer(root):
@@ -46,10 +57,15 @@ def producer(root):
         data = payload(seq)
         with open(sys.stdout.fileno(), "wb", closefd=False) as out:
             out.write(data)
+        atomic(root / f"tty-{seq}.json", json.dumps(tty_geometry()))
         atomic(root / f"written-{seq}", hashlib.sha256(data).hexdigest())
     deadline = time.monotonic() + 45
+    check = root / "measure-resized-tty"
     while not (root / "stop").exists():
         assert time.monotonic() < deadline
+        if check.exists():
+            check.unlink()
+            atomic(root / "tty-resized.json", json.dumps(tty_geometry()))
         time.sleep(.01)
 
 
@@ -115,6 +131,16 @@ def exercise(binary, label, directory, prefix):
                     return None
 
             window = poll("exact owned GTK window", window_id, child)
+            def geometry(label):
+                receipt = root / "control-result"
+                receipt.unlink(missing_ok=True)
+                atomic(root / "control", "snapshot-geometry")
+                poll("GTK geometry receipt " + label, receipt.is_file, child)
+                report = receipt.read_text()
+                assert "grid=" in report and " visible=" in report, report
+                prefix.with_suffix("." + label + ".geometry.txt").write_text(report)
+                return report.partition(" rows(")[0].strip()
+
             measurements = []
             for seq in range(ROUNDS):
                 start = time.monotonic_ns()
@@ -127,10 +153,34 @@ def exercise(binary, label, directory, prefix):
                 poll("PTY write receipt", receipt.is_file, child)
                 expected = payload(seq)
                 assert receipt.read_text() == hashlib.sha256(expected).hexdigest()
-                proof.update(memory(child.pid), sequence=seq, warmup=seq == 0, pty_bytes=len(expected))
+                tty = json.loads((root / f"tty-{seq}.json").read_text())
+                proof.update(memory(child.pid), sequence=seq, warmup=seq == 0,
+                             pty_bytes=len(expected), tty_geometry=tty)
                 measurements.append(proof)
+                if seq == 0:
+                    proof["geometry"] = geometry("ascii")
+                elif seq == 1:
+                    proof["geometry"] = geometry("mixed")
+                elif seq == 2:
+                    proof["geometry"] = geometry("sparse-fallback")
             command("xdotool", "windowsize", window, "760", "520")
             resized = poll("same last marker after resize", lambda: witness(window, COLORS[0], (760, 520), prefix.with_suffix(".resized.png")), child)
+            resized["geometry"] = geometry("resized")
+            fitted = re.search(r"grid=\((\d+), (\d+)\)", resized["geometry"])
+            assert fitted, resized["geometry"]
+            target = tuple(map(int, fitted.groups()))
+            def resized_tty():
+                result = root / "tty-resized.json"
+                if result.exists():
+                    tty = json.loads(result.read_text())
+                    if (tty["columns"], tty["rows"]) == target:
+                        return tty
+                    result.unlink()
+                request = root / "measure-resized-tty"
+                if not request.exists():
+                    atomic(request, "1")
+                return None
+            resized["tty_geometry"] = poll("PTY reached resized grid", resized_tty, child)
             return dict(order_label=label, main_process_memory_kib=memory(child.pid), resize=resized,
                         measurements=measurements)
         except Exception as error:
@@ -157,6 +207,7 @@ def exercise(binary, label, directory, prefix):
             if window is not None and child.poll() is None and seq >= 0:
                 try:
                     result = root / "control-result"
+                    result.unlink(missing_ok=True)
                     atomic(root / "control", "diagnose-follow-output")
                     poll("GTK live viewport diagnostic receipt", result.is_file, child)
                     prefix.with_suffix(".viewport.txt").write_text(result.read_text())
