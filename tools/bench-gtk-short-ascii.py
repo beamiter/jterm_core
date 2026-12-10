@@ -100,9 +100,12 @@ def exercise(binary, label, directory, prefix):
     env = dict(os.environ, GDK_BACKEND="x11", GSK_RENDERER="cairo", GTK_A11Y="none",
                HOME=str(directory), XDG_CONFIG_HOME=str(directory), XDG_CACHE_HOME=str(directory))
     root = directory.resolve()
-    with (root / "gtk.log").open("wb") as log:
+    log_path = prefix.with_suffix(".gtk.log")
+    with log_path.open("wb") as log:
         child = subprocess.Popen([str(binary), str(Path(__file__).resolve()), str(root)], env=env,
                                  stdout=log, stderr=log)
+        window = None
+        seq = -1
         try:
             def window_id():
                 try:
@@ -130,8 +133,29 @@ def exercise(binary, label, directory, prefix):
             resized = poll("same last marker after resize", lambda: witness(window, COLORS[0], (760, 520), prefix.with_suffix(".resized.png")), child)
             return dict(order_label=label, main_process_memory_kib=memory(child.pid), resize=resized,
                         measurements=measurements)
-        except Exception:
-            print((root / "gtk.log").read_text(errors="replace")[-4000:], file=sys.stderr)
+        except Exception as error:
+            report = {
+                "role": label,
+                "sequence": seq,
+                "failure": str(error),
+                "completed_writes": {
+                    p.name: p.read_text() for p in sorted(root.glob("written-*"))
+                    if not p.name.endswith(".tmp")
+                },
+                "expected_sha256": hashlib.sha256(payload(seq)).hexdigest() if seq >= 0 else None,
+            }
+            if window is not None and child.poll() is None:
+                try:
+                    image, pixels = colors(window)
+                    image.save(prefix.with_suffix(".failure.png"))
+                    report["marker_counts"] = [
+                        [list(rgb), dict((color, n) for n, color in pixels).get(rgb, 0)]
+                        for rgb in COLORS
+                    ]
+                except Exception as capture_error:
+                    report["capture_failure"] = str(capture_error)
+            prefix.with_suffix(".failure.json").write_text(json.dumps(report, indent=2) + "\n")
+            print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
         finally:
             atomic(root / "stop", "1")
