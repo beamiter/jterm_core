@@ -2597,7 +2597,18 @@ impl Terminal {
     }
 
     fn print_ascii(&mut self, bytes: &[u8]) {
+        // Deliver single-byte PTY chunks without evaluating batch or insert
+        // eligibility. Use the same scalar path and repeat bookkeeping.
+        if let [byte] = bytes {
+            self.print(char::from(*byte));
+            return;
+        }
         if bytes.len() < 4 || self.vt.screen.insert_mode {
+            // A two- or three-cell burst between rendition changes can still
+            // use the guarded in-row path; insert-mode semantics stay scalar.
+            if bytes.len() >= 2 && !self.vt.screen.insert_mode && self.try_print_ascii_row(bytes) {
+                return;
+            }
             for &byte in bytes {
                 self.print(char::from(byte));
             }
