@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'tools/gtk-fixed-row-probe.c'
+      - 'tools/gtk-fixed-row-capture.py'
       - '.github/workflows/gtk-fixed-row-probe.yml'
 permissions:
   contents: read
@@ -17,11 +18,19 @@ jobs:
       - name: Install isolated native GTK inputs
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-4-dev xvfb xauth dbus fonts-dejavu-core fonts-noto-cjk
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev xvfb xauth dbus fonts-dejavu-core fonts-noto-cjk xdotool imagemagick python3-pil
       - name: Compare real TextView geometry and selection
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           cc -Wall -Wextra -Werror -std=c17 -o "$RUNNER_TEMP/gtk-fixed-row-probe" tools/gtk-fixed-row-probe.c $(pkg-config --cflags --libs gtk4)
-          GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none timeout 20s xvfb-run -a dbus-run-session -- "$RUNNER_TEMP/gtk-fixed-row-probe"
+          mkdir -p "$RUNNER_TEMP/gtk-row-ink"
+          GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none timeout 35s xvfb-run -a dbus-run-session -- \
+            /usr/bin/python3 tools/gtk-fixed-row-capture.py "$RUNNER_TEMP/gtk-fixed-row-probe" "$RUNNER_TEMP/gtk-row-ink"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: gtk-fixed-row-ink
+          path: ${{ runner.temp }}/gtk-row-ink
+          if-no-files-found: error

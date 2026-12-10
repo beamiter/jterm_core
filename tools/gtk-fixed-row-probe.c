@@ -20,6 +20,29 @@ static int natural[count];
 static GtkTextTag *tags[count];
 static int result = 1;
 static int phase;
+static const char *const ink[count] = {
+    "#cc0000", "#0066cc", "#008833", "#883399", "#bb5500",
+};
+
+/* Optional native capture rendezvous. Only the diagnostic workflow sets it. */
+static gboolean captured(const char *stage) {
+    const char *dir = g_getenv("JTERM_GTK_ROW_PROBE_WAIT_DIR");
+    if (dir == NULL)
+        return TRUE;
+    gchar *ready_name = g_strconcat(stage, ".ready", NULL);
+    gchar *go_name = g_strconcat(stage, ".continue", NULL);
+    gchar *ready = g_build_filename(dir, ready_name, NULL);
+    gchar *go = g_build_filename(dir, go_name, NULL);
+    if (!g_file_test(ready, G_FILE_TEST_EXISTS) &&
+        !g_file_set_contents(ready, "paint ready\n", -1, NULL))
+        g_error("cannot publish capture state for %s", stage);
+    const gboolean proceed = g_file_test(go, G_FILE_TEST_EXISTS);
+    g_free(go);
+    g_free(ready);
+    g_free(go_name);
+    g_free(ready_name);
+    return proceed;
+}
 
 static gboolean inspect(gpointer data) {
     GtkApplication *app = data;
@@ -42,6 +65,8 @@ static gboolean inspect(gpointer data) {
         }
         if (natural[1] <= natural[0] || natural[3] <= natural[2])
             g_error("fixture font did not exercise taller mixed fallback");
+        if (!captured("natural"))
+            return G_SOURCE_CONTINUE;
         for (int row = 1; row < count; row += 2) {
             GtkTextIter start, end;
             gtk_text_buffer_get_iter_at_line(buffer, &start, row);
@@ -70,6 +95,8 @@ static gboolean inspect(gpointer data) {
         const int wanted = (row % 2 == 0) ? natural[row] : natural[0];
         fits = fits && exact && hit_correct && height[row] == wanted;
     }
+    if (!captured("tagged"))
+        return G_SOURCE_CONTINUE;
     GtkTextIter start, end, selected_start, selected_end;
     gtk_text_buffer_get_iter_at_line(buffer, &start, 1);
     end = start;
@@ -91,6 +118,7 @@ static gboolean inspect(gpointer data) {
 static void activate(GtkApplication *app, gpointer data) {
     (void)data;
     GtkWidget *window = gtk_application_window_new(app);
+    gtk_window_set_title(GTK_WINDOW(window), "GTK fallback row feasibility");
     gtk_window_set_default_size(GTK_WINDOW(window), 640, 400);
     view = GTK_TEXT_VIEW(gtk_text_view_new());
     gtk_text_view_set_wrap_mode(view, GTK_WRAP_NONE);
@@ -108,6 +136,14 @@ static void activate(GtkApplication *app, gpointer data) {
     gtk_text_buffer_get_bounds(buffer, &start, &end);
     GtkTextTag *font = gtk_text_buffer_create_tag(buffer, NULL, "font", "Monospace 10", NULL);
     gtk_text_buffer_apply_tag(buffer, font, &start, &end);
+    for (int row = 0; row < count; ++row) {
+        gtk_text_buffer_get_iter_at_line(buffer, &start, row);
+        end = start;
+        gtk_text_iter_forward_to_line_end(&end);
+        GtkTextTag *paint = gtk_text_buffer_create_tag(buffer, NULL,
+            "foreground", ink[row], NULL);
+        gtk_text_buffer_apply_tag(buffer, paint, &start, &end);
+    }
     gtk_window_present(GTK_WINDOW(window));
     g_timeout_add(300, inspect, app);
 }
