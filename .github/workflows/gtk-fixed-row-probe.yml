@@ -1,0 +1,27 @@
+name: GTK fixed text row feasibility
+on:
+  pull_request:
+    paths:
+      - 'tools/gtk-fixed-row-probe.c'
+      - '.github/workflows/gtk-fixed-row-probe.yml'
+permissions:
+  contents: read
+jobs:
+  native-row-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install isolated native GTK inputs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev xvfb xauth dbus fonts-dejavu-core fonts-noto-cjk
+      - name: Compare real TextView geometry and selection
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cc -Wall -Wextra -Werror -std=c17 -o "$RUNNER_TEMP/gtk-fixed-row-probe" tools/gtk-fixed-row-probe.c $(pkg-config --cflags --libs gtk4)
+          GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none timeout 20s xvfb-run -a dbus-run-session -- "$RUNNER_TEMP/gtk-fixed-row-probe"
