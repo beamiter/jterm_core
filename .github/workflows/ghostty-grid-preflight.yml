@@ -87,6 +87,13 @@ jobs:
           test "$(wc -l < "$work/receipt/history-cost.csv")" -eq 65
           "$exe" "$work/corpus.bin" --hot-row-cost | tee "$work/receipt/hot-row-cost.csv"
           test "$(wc -l < "$work/receipt/hot-row-cost.csv")" -eq 65
+          for mode in hot scroll; do
+            "$exe" "$work/corpus.bin" "--mixed-corpus-$mode" > "$work/mixed-$mode.bin"
+            test "$(wc -c < "$work/mixed-$mode.bin")" -eq 161792
+            sha256sum "$work/mixed-$mode.bin" >> "$work/receipt/mixed-corpus.sha256"
+          done
+          "$exe" "$work/corpus.bin" --mixed-cost | tee "$work/receipt/mixed-cost.csv"
+          test "$(wc -l < "$work/receipt/mixed-cost.csv")" -eq 65
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
