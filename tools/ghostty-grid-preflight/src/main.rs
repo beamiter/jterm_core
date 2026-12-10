@@ -9,7 +9,7 @@ const PAIRS: usize = 32;
 
 unsafe extern "C" {
     fn jterm_ghostty_create(retain_history: c_int) -> *mut c_void;
-    fn jterm_ghostty_verify(terminal: *mut c_void, retain_history: c_int) -> usize;
+    fn jterm_ghostty_verify(terminal: *mut c_void, retain_history: c_int, hot_row: c_int) -> usize;
     fn ghostty_terminal_vt_write(terminal: *mut c_void, data: *const u8, len: usize);
     fn ghostty_terminal_free(terminal: *mut c_void);
 }
@@ -29,9 +29,9 @@ impl Ghostty {
         unsafe { ghostty_terminal_vt_write(self.0.as_ptr(), bytes.as_ptr(), bytes.len()) };
     }
 
-    fn verify(&self) -> usize {
+    fn verify(&self, hot_row: bool) -> usize {
         // The C fixture uses short-lived grid references only during readback.
-        unsafe { jterm_ghostty_verify(self.0.as_ptr(), c_int::from(self.1)) }
+        unsafe { jterm_ghostty_verify(self.0.as_ptr(), c_int::from(self.1), c_int::from(hot_row)) }
     }
 }
 
@@ -43,19 +43,28 @@ impl Drop for Ghostty {
 }
 
 fn ghostty(input: &[u8], retain_history: bool) -> (u128, usize) {
+    ghostty_mode(input, retain_history, false)
+}
+
+fn ghostty_mode(input: &[u8], retain_history: bool, hot_row: bool) -> (u128, usize) {
+    assert!(!hot_row || !retain_history);
     let mut terminal = Ghostty::new(retain_history);
     let start = Instant::now();
     for chunk in input.chunks(CHUNK) {
         terminal.feed(chunk);
     }
     let elapsed = start.elapsed().as_nanos();
-    (elapsed, terminal.verify())
+    (elapsed, terminal.verify(hot_row))
 }
 
 fn main() {
     let input = fs::read(env::args_os().nth(1).expect("verified corpus path")).unwrap();
     assert_eq!(input.len(), 129_024);
     assert_eq!(input.len().div_ceil(CHUNK), 32);
+    if env::args_os().nth(2).as_deref() == Some(std::ffi::OsStr::new("--hot-row-cost")) {
+        hot_row_cost(&input);
+        return;
+    }
     if env::args_os().nth(2).as_deref() == Some(std::ffi::OsStr::new("--history-cost")) {
         history_cost(&input);
         return;
@@ -114,5 +123,53 @@ fn history_cost(input: &[u8]) {
     for (i, slot, retain, ghostty_first, jt, gt, history) in receipts {
         let first = if ghostty_first { "Ghostty" } else { "JTerm" };
         println!("{i},{slot},{retain},{first},{},{jt},{gt},{history}", input.len());
+    }
+}
+
+fn hot_row_cost(input: &[u8]) {
+    const LINE_BYTES: usize = 63;
+    const LINES: usize = 2048;
+    let mut redraw = input.to_vec();
+    for (source, derived) in input.chunks_exact(LINE_BYTES).zip(redraw.chunks_exact_mut(LINE_BYTES)) {
+        assert!(source[..LINE_BYTES - 2].iter().all(|b| (b' '..=b'~').contains(b)));
+        assert_eq!(&source[LINE_BYTES - 2..], b"\r\n");
+        derived[LINE_BYTES - 1] = b'\r';
+    }
+    assert_eq!(input.len(), LINES * LINE_BYTES);
+    assert_eq!(input.len().div_ceil(CHUNK), redraw.len().div_ceil(CHUNK));
+    let changed = input.iter().zip(&redraw).filter(|(a, b)| a != b).count();
+    assert_eq!(changed, LINES);
+
+    let measure = |hot_row, ghostty_first| {
+        let bytes = if hot_row { redraw.as_slice() } else { input };
+        let sample_jterm = || jterm::sample_mode(bytes, LINES, false, hot_row);
+        let sample_ghostty = || ghostty_mode(bytes, false, hot_row);
+        let (jt, gt) = if ghostty_first {
+            let gt = sample_ghostty();
+            (sample_jterm(), gt)
+        } else {
+            (sample_jterm(), sample_ghostty())
+        };
+        assert_eq!((jt.1, gt.1), (0, 0));
+        (jt.0, gt.0)
+    };
+    for i in 0..4 {
+        for slot in 0..2 {
+            measure((slot ^ (i / 2)) == 1, i % 2 != 0);
+        }
+    }
+    let mut receipts = Vec::with_capacity(PAIRS * 2);
+    for i in 0..PAIRS {
+        for slot in 0..2 {
+            let hot_row = (slot ^ ((i / 2) % 2)) == 1;
+            let ghostty_first = i % 2 != 0;
+            let (jt, gt) = measure(hot_row, ghostty_first);
+            receipts.push((i, slot, hot_row, ghostty_first, jt, gt));
+        }
+    }
+    println!("pair,slot,hot_row,first,input_bytes,jterm_ns,ghostty_ns,retained_rows");
+    for (i, slot, hot_row, ghostty_first, jt, gt) in receipts {
+        let first = if ghostty_first { "Ghostty" } else { "JTerm" };
+        println!("{i},{slot},{hot_row},{first},{},{jt},{gt},0", input.len());
     }
 }
