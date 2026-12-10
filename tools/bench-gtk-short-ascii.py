@@ -199,9 +199,16 @@ def main():
         results = []
         for index, (role, binary) in enumerate((("base", args.base), ("candidate", args.candidate),
                                                 ("candidate", args.candidate), ("base", args.base))):
-            result = exercise(binary, role, Path(scratch) / str(index), args.receipt.parent / f"{index}-{role}")
+            try:
+                result = exercise(binary, role, Path(scratch) / str(index),
+                                  args.receipt.parent / f"{index}-{role}")
+            except Exception as error:
+                result = dict(order_label=role, failure=str(error))
             results.append(result)
             args.receipt.write_text(json.dumps(results, indent=2) + "\n")
+    failures = [entry for entry in results if "failure" in entry]
+    if failures:
+        raise RuntimeError(f"{len(failures)} native sessions failed: {failures}")
     before, after, second_after, second_before = results
     for control, candidate in ((before, after), (second_before, second_after)):
         pairs = zip(control["measurements"], candidate["measurements"], strict=True)

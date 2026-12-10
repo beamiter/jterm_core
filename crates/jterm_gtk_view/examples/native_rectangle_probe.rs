@@ -89,11 +89,35 @@ fn main() {
                 std::fs::remove_file(&path).unwrap();
                 if action.trim() == "diagnose-follow-output" {
                     let snapshot = || {
-                        let buffer = control.screen().buffer();
+                        let screen = control.screen();
+                        let buffer = screen.buffer();
                         let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true);
-                        let adjustment = control.screen().vadjustment();
-                        let scroll = adjustment.map(|a| (a.value(), a.upper(), a.page_size()));
-                        format!("grid={:?} scroll={scroll:?} text={text:?}", control.grid_size())
+                        let scroll = screen
+                            .vadjustment()
+                            .map(|a| (a.value(), a.upper(), a.page_size()));
+                        let visible = screen.visible_rect();
+                        let rows = (0..buffer.line_count())
+                            .filter_map(|row| {
+                                let start = buffer.iter_at_line(row)?;
+                                let mut end = start;
+                                end.forward_to_line_end();
+                                let line = buffer.text(&start, &end, true);
+                                let (y, height) = screen.line_yrange(&start);
+                                Some((
+                                    row,
+                                    y,
+                                    height,
+                                    !line.is_ascii(),
+                                    line.contains("visible sample"),
+                                ))
+                            })
+                            .collect::<Vec<_>>();
+                        format!(
+                            "grid={:?} cell={:?} visible={visible:?} scroll={scroll:?} \
+                             rows(row,y,height,non_ascii,marker)={rows:?} text={text:?}",
+                            control.grid_size(),
+                            control.cell_metrics()
+                        )
                     };
                     let before = snapshot();
                     control.follow_output();
