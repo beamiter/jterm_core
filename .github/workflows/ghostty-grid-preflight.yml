@@ -60,6 +60,29 @@ jobs:
           LD_LIBRARY_PATH="$work/pkg/lib" ldd "$work/probe" | tee "$work/receipt/ldd.txt"
           grep -F "$work/pkg/lib/libghostty-vt" "$work/receipt/ldd.txt"
           LD_LIBRARY_PATH="$work/pkg/lib" "$work/probe" "$work/corpus.bin" 2>&1 | tee "$work/receipt/native.txt"
+      - name: Measure Ghostty and JTerm in one release process
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/ghostty-grid"
+          export PKG_CONFIG_PATH="$work/pkg/lib/pkgconfig"
+          export JTERM_GHOSTTY_FIXTURE="$work"
+          export JTERM_GHOSTTY_LIB="$work/pkg/lib"
+          export LD_LIBRARY_PATH="$work/pkg/lib"
+          cc -std=c11 -O2 -Wall -Wextra -Werror -DGHOSTTY_PAIR_LIBRARY \
+            $(pkg-config --cflags libghostty-vt) -c tools/ghostty-grid-preflight/probe.c -o "$work/probe.o"
+          ar rcs "$work/libjterm_ghostty_probe.a" "$work/probe.o"
+          manifest=tools/ghostty-grid-preflight/Cargo.toml
+          cargo generate-lockfile --manifest-path "$manifest"
+          cp tools/ghostty-grid-preflight/Cargo.lock "$work/receipt/pair.Cargo.lock"
+          cargo build --locked --release --manifest-path "$manifest" --target-dir "$work/jterm-target"
+          exe="$work/jterm-target/release/jterm-ghostty-grid-pair"
+          ldd "$exe" | tee "$work/receipt/pair-ldd.txt"
+          grep -F "$work/pkg/lib/libghostty-vt" "$work/receipt/pair-ldd.txt"
+          sha256sum "$exe" "$work/pkg/lib/libghostty-vt.so.1" > "$work/receipt/binary-sha256.txt"
+          { rustc -Vv; uname -a; lscpu; } > "$work/receipt/host.txt"
+          "$exe" "$work/corpus.bin" | tee "$work/receipt/pairs.csv"
+          test "$(wc -l < "$work/receipt/pairs.csv")" -eq 33
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
