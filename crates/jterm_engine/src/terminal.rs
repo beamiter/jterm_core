@@ -2598,6 +2598,12 @@ impl Terminal {
 
     fn print_ascii(&mut self, bytes: &[u8]) {
         if bytes.len() < 4 || self.vt.screen.insert_mode {
+            // A two- or three-cell burst between rendition changes can still
+            // use the guarded in-row path. Do not charge single-byte prints
+            // or insert mode for work that cannot be batched.
+            if bytes.len() >= 2 && !self.vt.screen.insert_mode && self.try_print_ascii_row(bytes) {
+                return;
+            }
             for &byte in bytes {
                 self.print(char::from(byte));
             }
