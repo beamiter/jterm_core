@@ -24,11 +24,15 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          mkdir -p "$RUNNER_TEMP/gtk-native-width-copy"
           cargo build --locked --manifest-path crates/jterm_gtk_view/Cargo.toml --release --example native_width_copy_probe
-          GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none timeout 35s xvfb-run -a -s '-screen 0 1280x1024x24' dbus-run-session -- \
-            python3 tools/capture-native-width-copy.py \
-              crates/jterm_gtk_view/target/release/examples/native_width_copy_probe "$RUNNER_TEMP/gtk-native-width-copy"
+          for scenario in control wide-pair-boundary; do
+            evidence="$RUNNER_TEMP/gtk-native-width-copy/$scenario"
+            mkdir -p "$evidence"
+            JTERM_REFLOW_CASE="$scenario" GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none \
+              timeout 35s xvfb-run -a -s '-screen 0 1280x1024x24' dbus-run-session -- \
+              python3 tools/capture-native-width-copy.py \
+                crates/jterm_gtk_view/target/release/examples/native_width_copy_probe "$evidence"
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

@@ -11,7 +11,19 @@ import tempfile
 import termios
 import time
 
-REFLOW = ("JTERM-REFLOW-HEAD:" + "A" * 66 + "界e\u0301-尾:JTERM-REFLOW-END").encode()
+PREFIX = "JTERM-REFLOW-HEAD:"
+TAIL = "界e\u0301-尾:JTERM-REFLOW-END"
+
+
+def source_for(case):
+    if case == "control":
+        left = PREFIX + "A" * 66
+    elif case == "wide-pair-boundary":
+        # At width 61 there is one column left, too little for the next glyph.
+        left = PREFIX + "A" * (60 - len(PREFIX))
+    else:
+        raise ValueError(case)
+    return left.encode(), TAIL.encode()
 
 
 def wait(label, check, seconds=10):
@@ -35,8 +47,9 @@ def producer(root):
     before = winsize()
     assert (before["cols"], before["rows"]) == (121, 29), before
     (root / "wide-tty.json").write_text(json.dumps(before))
+    source = (root / "source.bin").read_bytes()
     with os.fdopen(os.dup(1), "wb") as stream:
-        stream.write(b"\x1b[2J\x1b[H" + REFLOW)
+        stream.write(b"\x1b[2J\x1b[H" + source)
         stream.flush()
     wait("no width change", (root / "width-request").is_file)
 
@@ -52,6 +65,10 @@ def producer(root):
 def exercise(binary, evidence):
     with tempfile.TemporaryDirectory(prefix="jterm-native-width-") as tmp:
         root = Path(tmp)
+        case = os.environ.get("JTERM_REFLOW_CASE", "control")
+        left, tail = source_for(case)
+        source = left + tail
+        (root / "source.bin").write_bytes(source)
         env = dict(os.environ, HOME=tmp, XDG_CONFIG_HOME=tmp, XDG_CACHE_HOME=tmp)
         with (evidence / "gtk.log").open("wb") as log:
             process = subprocess.Popen([str(binary), str(Path(__file__).resolve()), tmp],
@@ -70,7 +87,14 @@ def exercise(binary, evidence):
                     data = path.read_bytes()
                     (evidence / name).write_bytes(data)
                     header, body = data.split(b"\n", 1)
-                    assert b"".join(body.splitlines()) == REFLOW, body
+                    rows = body.split(b"\n")
+                    if name == "reflow-narrow.txt" and case == "wide-pair-boundary":
+                        # Only a single visual spacer in the last unused cell
+                        # of row one is allowed; it must not enter clipboard text.
+                        assert len(rows) == 2 and rows[0] in (left, left + b" "), rows
+                        assert rows[1] == tail, rows
+                    else:
+                        assert b"".join(rows) == source, body
                     return list(map(int, header.split()))
 
                 window = wait("no visible window", live_window)
@@ -96,11 +120,11 @@ def exercise(binary, evidence):
                     result = subprocess.run(["xclip", "-selection", "clipboard", "-o"],
                                             capture_output=True, timeout=2)
                     (evidence / "clipboard.bin").write_bytes(result.stdout)
-                    return result.stdout if result.stdout == REFLOW else None
+                    return result.stdout if result.stdout == source else None
 
                 copy = wait("cross-line clipboard did not match", pasted, seconds=3)
                 result = {"wide": wide, "narrow": narrow, "pty": tty, "pointer": pointer,
-                          "source_hex": REFLOW.hex(), "clipboard_hex": copy.hex()}
+                          "case": case, "source_hex": source.hex(), "clipboard_hex": copy.hex()}
                 print(json.dumps(result))
                 (evidence / "result.json").write_text(json.dumps(result, indent=2) + "\n")
             finally:
