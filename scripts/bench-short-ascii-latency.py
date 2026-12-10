@@ -14,7 +14,9 @@ ap.add_argument("base")
 ap.add_argument("candidate")
 ap.add_argument("corpus")
 ap.add_argument("output", type=Path)
-ap.add_argument("--tail-focus", action="store_true")
+focus = ap.add_mutually_exclusive_group()
+focus.add_argument("--tail-focus", action="store_true")
+focus.add_argument("--hot-focus", action="store_true")
 a = ap.parse_args()
 cpu = min(os.sched_getaffinity(0))
 os.sched_setaffinity(0, {cpu})
@@ -24,8 +26,11 @@ cases = [(mode, layout, False) for mode in ("hot", "scroll") for layout in layou
 cases += [(mode, "ascii-plain", True) for mode in ("hot", "scroll")]
 if a.tail_focus:
     cases = [("scroll", "unicode-bold", False), ("hot", "ascii-plain", True), ("scroll", "ascii-bold", False)]
-pairs, control_pairs = (96, 96) if a.tail_focus else (32, 16)
-rng = random.Random(60617 if a.tail_focus else 56813)
+if a.hot_focus:
+    cases = [("hot", "unicode-bold", False), ("hot", "ascii-bold", False),
+             ("hot", "unicode-plain", False), ("scroll", "unicode-plain", False)]
+pairs, control_pairs = (64, 64) if a.hot_focus else ((96, 96) if a.tail_focus else (32, 16))
+rng = random.Random(30857 if a.hot_focus else (60617 if a.tail_focus else 56813))
 samples = 9
 
 
@@ -77,7 +82,7 @@ for case in cases:
             base_p95_ns=p95(base), other_p95_ns=p95(other),
             paired_median_delta_pct=100 * statistics.median(c / b - 1 for b, c in zip(base, other)),
         )
-        if a.tail_focus:
+        if a.tail_focus or a.hot_focus:
             # Paired resampling of process medians; exploratory interval,
             # not a correction for post-selection or runner-to-runner drift.
             bootstrap = random.Random(5783)

@@ -1,4 +1,4 @@
-name: JTerm short ASCII release latency tail follow-up
+name: JTerm short ASCII hot-row latency follow-up
 on:
   pull_request:
     paths:
@@ -44,10 +44,10 @@ jobs:
           python3 scripts/bench-short-ascii-latency.py \
             "$work/build-base/release/examples/crossed_feed_latency" \
             "$work/build-candidate/release/examples/crossed_feed_latency" \
-            "$work/corpus.bin" "$work/receipt" --tail-focus
+            "$work/corpus.bin" "$work/receipt" --hot-focus
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: jterm-short-burst-tail-follow-up
+          name: jterm-short-burst-hot-row-follow-up
           path: ${{ runner.temp }}/jterm-latency/receipt
           if-no-files-found: warn
