@@ -68,21 +68,35 @@ glib::wrapper! {
 }
 
 fn update_overlay(pane: &TerminalPane<RuntimeOnly>, overlay: &FixedOverlay, root: &std::path::Path,
-                  font: &pango::FontDescription, resized: bool) -> glib::ControlFlow {
+                  font: &pango::FontDescription, resized: bool, last: &mut String) -> glib::ControlFlow {
     use gtk4::subclass::prelude::ObjectSubclassIsExt;
     let (cols, rows) = pane.grid_size();
-    if !pane.grid_matches_allocation() || cols < 40 || rows < 24 {
+    let allocation_matches = pane.grid_matches_allocation();
+    let height = overlay.height();
+    let mut status = |phase: &str| {
+        if resized {
+            let text = format!("{phase}: grid={cols}x{rows} overlay_height={height} allocation_matches={allocation_matches}");
+            if text != *last {
+                eprintln!("resize-probe {text}");
+                *last = text;
+            }
+        }
+    };
+    if !allocation_matches || cols < 40 || rows < 24 {
+        status("waiting for valid grid");
         return glib::ControlFlow::Continue;
     }
     if !root.join("ready").is_file() {
         std::fs::write(root.join("ready"), format!("{cols} {rows}")).unwrap();
     }
-    if resized && overlay.height() != 550 {
+    if resized && height != 550 {
+        status("waiting for height 550");
         return glib::ControlFlow::Continue;
     }
     let token = if resized { "JTERM-FIXED-RESIZED" } else { "JTERM-FIXED-GRID" };
     let buffer = pane.screen().buffer();
     if !buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).contains(token) {
+        status("waiting for resized PTY bytes");
         return glib::ControlFlow::Continue;
     }
     let imp = overlay.imp();
@@ -118,6 +132,7 @@ fn update_overlay(pane: &TerminalPane<RuntimeOnly>, overlay: &FixedOverlay, root
         layouts.push((layout, shift as f32));
     }
     if !supported || marker.is_none() || selection_row.is_none() || layouts.len() != usize::from(rows) {
+        status(&format!("layout rejected support={supported} layouts={} marker={marker:?} selection={selection_row:?}", layouts.len()));
         return glib::ControlFlow::Continue;
     }
     imp.pitch.set(pitch);
@@ -210,11 +225,12 @@ fn main() {
         let probe = pane.clone();
         let private = root.clone();
         let mut painted_initial = false;
+        let mut last_status = String::new();
         glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
             if painted_initial && !private.join("resize-request").is_file() {
                 return glib::ControlFlow::Continue;
             }
-            let state = update_overlay(&probe, &overlay, &private, &font, painted_initial);
+            let state = update_overlay(&probe, &overlay, &private, &font, painted_initial, &mut last_status);
             if state == glib::ControlFlow::Break && !painted_initial {
                 overlay.set_opacity(1.0);
                 overlay.set_can_target(true);

@@ -48,8 +48,15 @@ def producer(root):
         stream.flush()
         wait("no external window resize requested", (root / "resize-request").is_file)
 
+        previous = None
+
         def shrunken_tty():
+            nonlocal previous
             ws = winsize()
+            if ws != previous:
+                with (root / "tty-resize-observed.jsonl").open("a") as log:
+                    log.write(json.dumps(ws) + "\n")
+                previous = ws
             return ws if 24 <= ws["rows"] < initial["rows"] and ws["cols"] == initial["cols"] else None
 
         ws = wait("TIOCGWINSZ did not observe height-only shrink", shrunken_tty)
@@ -127,11 +134,17 @@ def main(binary, evidence):
                 (root / "resize-request").touch()
                 subprocess.run(["xdotool", "windowsize", "--sync", window, "1000", "550"],
                                check=True, timeout=4)
+                bounds = subprocess.check_output(["xdotool", "getwindowgeometry", "--shell", window],
+                                                 text=True, timeout=3)
+                (evidence / "resized-x11-geometry.txt").write_text(bounds)
                 result = frame_and_copy(child, window, root, evidence, True)
                 assert result["geometry"]["lens_height"] == 550, result
                 assert result["geometry"]["rows"] < initial["geometry"]["rows"], result
                 (evidence / "summary.json").write_text(json.dumps([initial, result], indent=2) + "\n")
             finally:
+                for name in ("initial-tty.json", "resized-tty.json", "tty-resize-observed.jsonl"):
+                    if (root / name).is_file():
+                        (evidence / name).write_bytes((root / name).read_bytes())
                 if child.poll() is None:
                     child.terminate()
                     child.wait(timeout=5)
