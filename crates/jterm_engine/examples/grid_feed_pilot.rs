@@ -30,6 +30,13 @@ pub(crate) fn sample_lines(input: &[u8], lines: usize) -> (u128, usize) {
 }
 
 pub(crate) fn sample_history(input: &[u8], lines: usize, retain_history: bool) -> (u128, usize) {
+    sample_mode(input, lines, retain_history, false)
+}
+
+pub(crate) fn sample_mode(
+    input: &[u8], lines: usize, retain_history: bool, hot_row: bool,
+) -> (u128, usize) {
+    assert!(!hot_row || !retain_history);
     assert_eq!(input.len(), lines * (line(0).len() + 2));
     let mut terminal = Terminal::new(ROWS, COLS).unwrap();
     terminal.set_history_row_limit(if retain_history { LINES + ROWS } else { 0 });
@@ -56,15 +63,16 @@ pub(crate) fn sample_history(input: &[u8], lines: usize, retain_history: bool) -
     let frame = terminal.frame().unwrap();
     assert_eq!(frame.cols(), COLS);
     assert_eq!(frame.rows().len(), ROWS);
-    assert_eq!(frame.cursor().paint_position(), (ROWS - 1, 0));
+    let (content_row, blank_row, cursor_y) = if hot_row { (0, 1, 0) } else { (ROWS - 2, ROWS - 1, ROWS - 1) };
+    assert_eq!(frame.cursor().paint_position(), (cursor_y, 0));
     let last = line(lines - 1);
-    let actual: String = frame.rows()[ROWS - 2].cells[..last.len()]
+    let actual: String = frame.rows()[content_row].cells[..last.len()]
         .iter()
         .map(|cell| cell.character)
         .collect();
     assert_eq!(actual, last);
     assert!(
-        frame.rows()[ROWS - 1]
+        frame.rows()[blank_row]
             .cells
             .iter()
             .all(|cell| cell.character == ' ')

@@ -47,7 +47,7 @@ GhosttyTerminal jterm_ghostty_create(int retain_history) {
     return term;
 }
 
-size_t jterm_ghostty_verify(GhosttyTerminal term, int retain_history) {
+size_t jterm_ghostty_verify(GhosttyTerminal term, int retain_history, int hot_row) {
     size_t history;
     uint16_t actual_cols, actual_rows, cursor_x, cursor_y;
     assert(ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_COLS, &actual_cols) == GHOSTTY_SUCCESS);
@@ -56,7 +56,8 @@ size_t jterm_ghostty_verify(GhosttyTerminal term, int retain_history) {
     assert(ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_CURSOR_X, &cursor_x) == GHOSTTY_SUCCESS);
     assert(ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &cursor_y) == GHOSTTY_SUCCESS);
     assert(actual_cols == cols && actual_rows == rows && history == (retain_history ? lines - rows + 1 : 0));
-    assert(cursor_x == 0 && cursor_y == rows - 1);
+    assert(!hot_row || !retain_history);
+    assert(cursor_x == 0 && cursor_y == (hot_row ? 0 : rows - 1));
     if (retain_history) {
         check_row(term, GHOSTTY_POINT_TAG_HISTORY, 0, 0);
         check_row(term, GHOSTTY_POINT_TAG_HISTORY, (uint32_t)(history / 2), history / 2);
@@ -65,14 +66,14 @@ size_t jterm_ghostty_verify(GhosttyTerminal term, int retain_history) {
     for (uint16_t x = 0; x < cols; ++x) {
         GhosttyGridRef ref = {0};
         GhosttyCell cell;
-        GhosttyPoint point = { .tag = GHOSTTY_POINT_TAG_ACTIVE, .value = { .coordinate = { .x = x, .y = rows - 1 } } };
+        GhosttyPoint point = { .tag = GHOSTTY_POINT_TAG_ACTIVE, .value = { .coordinate = { .x = x, .y = hot_row ? 1 : rows - 1 } } };
         uint32_t codepoint = 0;
         assert(ghostty_terminal_grid_ref(term, point, &ref) == GHOSTTY_SUCCESS);
         assert(ghostty_grid_ref_cell(&ref, &cell) == GHOSTTY_SUCCESS);
         assert(ghostty_cell_get(cell, GHOSTTY_CELL_DATA_CODEPOINT, &codepoint) == GHOSTTY_SUCCESS);
         assert(codepoint == 0 || codepoint == ' ');
     }
-    check_row(term, GHOSTTY_POINT_TAG_ACTIVE, rows - 2, lines - 1);
+    check_row(term, GHOSTTY_POINT_TAG_ACTIVE, hot_row ? 0 : rows - 2, lines - 1);
     return history;
 }
 
@@ -91,7 +92,7 @@ int main(int argc, char **argv) {
     }
     assert(!ferror(in) && fclose(in) == 0);
     assert(bytes == 129024 && chunks == 32);
-    size_t history = jterm_ghostty_verify(term, 1);
+    size_t history = jterm_ghostty_verify(term, 1, 0);
     printf("bytes=%zu chunks=%zu history=%zu cols=%u rows=%u cursor=0,23 row_cap=%u byte_cap=unlimited\n",
            bytes, chunks, history, (unsigned)cols, (unsigned)rows, (unsigned)(lines + rows));
     ghostty_terminal_free(term);

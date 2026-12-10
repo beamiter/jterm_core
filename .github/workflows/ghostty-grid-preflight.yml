@@ -85,6 +85,8 @@ jobs:
           test "$(wc -l < "$work/receipt/pairs.csv")" -eq 33
           "$exe" "$work/corpus.bin" --history-cost | tee "$work/receipt/history-cost.csv"
           test "$(wc -l < "$work/receipt/history-cost.csv")" -eq 65
+          "$exe" "$work/corpus.bin" --hot-row-cost | tee "$work/receipt/hot-row-cost.csv"
+          test "$(wc -l < "$work/receipt/hot-row-cost.csv")" -eq 65
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
