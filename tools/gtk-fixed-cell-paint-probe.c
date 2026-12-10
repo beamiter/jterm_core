@@ -11,6 +11,13 @@ static const char *const colors[] = {
     "#cc0000", "#0066cc", "#008833", "#883399", "#bb5500"
 };
 enum { rows = G_N_ELEMENTS(text) };
+static const char *const styled[rows] = {
+    "ASCII baseline",
+    "<b>A 界e&#769; bold</b>",
+    "<i>ASCII italic</i>",
+    "<u>B 界a&#769;</u> + <s>wide</s>",
+    "A שלום <b>é</b>",
+};
 static GtkWidget *area;
 static PangoLayout *layouts[rows];
 static PangoRectangle ink[rows], logical[rows];
@@ -71,9 +78,15 @@ static void activate(GtkApplication *app, gpointer data) {
     area = gtk_drawing_area_new();
     gtk_window_set_child(GTK_WINDOW(window), area);
     PangoFontDescription *font = pango_font_description_from_string("Monospace 10");
+    const gboolean use_styles =
+        g_strcmp0(g_getenv("JTERM_GTK_FIXED_CELL_CASE"), "styled") == 0;
     for (int row = 0; row < rows; ++row) {
-        layouts[row] = gtk_widget_create_pango_layout(area, text[row]);
+        layouts[row] = gtk_widget_create_pango_layout(area, NULL);
         pango_layout_set_font_description(layouts[row], font);
+        if (use_styles)
+            pango_layout_set_markup(layouts[row], styled[row], -1);
+        else
+            pango_layout_set_text(layouts[row], text[row], -1);
         pango_layout_get_pixel_extents(layouts[row], &ink[row], &logical[row]);
     }
     pango_font_description_free(font);

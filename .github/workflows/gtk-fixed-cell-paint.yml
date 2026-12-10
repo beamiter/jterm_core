@@ -10,6 +10,10 @@ jobs:
   native:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        fixture: [mixed, styled]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -26,11 +30,12 @@ jobs:
           proof="$RUNNER_TEMP/fixed-cell-paint"
           mkdir -p "$proof"
           cc -Wall -Wextra -Werror -std=c17 -o "$RUNNER_TEMP/fixed-cell-probe" tools/gtk-fixed-cell-paint-probe.c $(pkg-config --cflags --libs gtk4 pangocairo)
-          GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none timeout 35s xvfb-run -a dbus-run-session -- \
+          GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none JTERM_GTK_FIXED_CELL_CASE='${{ matrix.fixture }}' \
+            timeout 35s xvfb-run -a dbus-run-session -- \
             /usr/bin/python3 tools/gtk-fixed-row-capture.py "$RUNNER_TEMP/fixed-cell-probe" "$proof"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: gtk-fixed-cell-paint
+          name: gtk-fixed-cell-paint-${{ matrix.fixture }}
           path: ${{ runner.temp }}/fixed-cell-paint
           if-no-files-found: error
