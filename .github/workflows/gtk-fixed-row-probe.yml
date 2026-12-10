@@ -26,7 +26,8 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           cc -Wall -Wextra -Werror -std=c17 -o "$RUNNER_TEMP/gtk-fixed-row-probe" tools/gtk-fixed-row-probe.c $(pkg-config --cflags --libs gtk4)
           mkdir -p "$RUNNER_TEMP/gtk-row-ink"
-          GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none timeout 35s xvfb-run -a dbus-run-session -- \
+          GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none JTERM_GTK_ROW_PROBE_SNAP_BASELINE=1 \
+            timeout 35s xvfb-run -a dbus-run-session -- \
             /usr/bin/python3 tools/gtk-fixed-row-capture.py "$RUNNER_TEMP/gtk-fixed-row-probe" "$RUNNER_TEMP/gtk-row-ink"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()

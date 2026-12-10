@@ -74,6 +74,12 @@ static gboolean inspect(gpointer data) {
             gtk_text_iter_forward_line(&end);
             tags[row] = gtk_text_buffer_create_tag(buffer, NULL,
                 "line-height", (double)natural[0] / natural[row], NULL);
+            /* A three-pixel contraction centers glyphs at a half-pixel
+             * translation. Try one compensating half-pixel rise and measure
+             * the result; do not assume that GTK keeps the line height. */
+            if (g_getenv("JTERM_GTK_ROW_PROBE_SNAP_BASELINE") != NULL &&
+                ((natural[row] - natural[0]) % 2) != 0)
+                g_object_set(tags[row], "rise", PANGO_SCALE / 2, NULL);
             gtk_text_buffer_apply_tag(buffer, tags[row], &start, &end);
         }
         phase = 1;
