@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Native GTK reflow with one source write and a real two-row clipboard selection."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+import termios
+import time
+
+REFLOW = ("JTERM-REFLOW-HEAD:" + "A" * 66 + "界e\u0301-尾:JTERM-REFLOW-END").encode()
+
+
+def wait(label, check, seconds=10):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if result := check():
+            return result
+        time.sleep(.025)
+    raise RuntimeError(label)
+
+
+def winsize():
+    rows, cols, xpixels, ypixels = struct.unpack("HHHH", fcntl.ioctl(
+        1, termios.TIOCGWINSZ, b"\0" * 8))
+    return {"rows": rows, "cols": cols, "xpixels": xpixels, "ypixels": ypixels}
+
+
+def producer(root):
+    wait("GTK grid was not ready", (root / "ready").is_file)
+    assert os.isatty(1)
+    before = winsize()
+    assert (before["cols"], before["rows"]) == (121, 29), before
+    (root / "wide-tty.json").write_text(json.dumps(before))
+    with os.fdopen(os.dup(1), "wb") as stream:
+        stream.write(b"\x1b[2J\x1b[H" + REFLOW)
+        stream.flush()
+    wait("no width change", (root / "width-request").is_file)
+
+    def narrowed():
+        now = winsize()
+        return now if now["cols"] < before["cols"] and now["rows"] == before["rows"] else None
+
+    (root / "narrow-tty.json").write_text(json.dumps(wait("PTY did not shrink", narrowed)))
+    # Retain a live PTY without re-emitting the logical line.
+    time.sleep(12)
+
+
+def exercise(binary, evidence):
+    with tempfile.TemporaryDirectory(prefix="jterm-native-width-") as tmp:
+        root = Path(tmp)
+        env = dict(os.environ, HOME=tmp, XDG_CONFIG_HOME=tmp, XDG_CACHE_HOME=tmp)
+        with (evidence / "gtk.log").open("wb") as log:
+            process = subprocess.Popen([str(binary), str(Path(__file__).resolve()), tmp],
+                                       env=env, stdout=log, stderr=subprocess.STDOUT)
+            try:
+                def live_window():
+                    assert process.poll() is None
+                    found = subprocess.run(["xdotool", "search", "--onlyvisible", "--pid",
+                                            str(process.pid), "--name", "^Native width copy probe$"],
+                                           text=True, capture_output=True, timeout=2)
+                    return found.stdout.strip() if found.returncode == 0 else None
+
+                def frame(name):
+                    path = root / name
+                    wait(name + " missing", path.is_file)
+                    data = path.read_bytes()
+                    (evidence / name).write_bytes(data)
+                    header, body = data.split(b"\n", 1)
+                    assert b"".join(body.splitlines()) == REFLOW, body
+                    return list(map(int, header.split()))
+
+                window = wait("no visible window", live_window)
+                wide = frame("reflow-wide.txt")
+                assert wide == [121, 29, 1000, 1], wide
+                (root / "width-request").touch()
+                subprocess.run(["xdotool", "windowsize", "--sync", window, "520", "550"],
+                               check=True, timeout=4)
+                narrow = frame("reflow-narrow.txt")
+                wait("missing PTY receipt", (root / "narrow-tty.json").is_file)
+                tty = json.loads((root / "narrow-tty.json").read_text())
+                assert narrow == [61, 29, 520, 2] and (tty["cols"], tty["rows"]) == (61, 29)
+                pointer = list(map(int, (root / "reflow-pointer.txt").read_text().split()))
+                x1, y1, x2, y2 = pointer
+                assert 0 <= x1 < 520 and 0 <= x2 < 520 and 0 <= y1 < y2 < 550
+                subprocess.run(["xdotool", "windowfocus", window, "mousemove", "--window", window,
+                                str(x1), str(y1), "mousedown", "1", "sleep", ".08",
+                                "mousemove", "--window", window, str(x2), str(y2),
+                                "sleep", ".08", "mouseup", "1", "key", "ctrl+shift+c"],
+                               check=True, timeout=6)
+
+                def pasted():
+                    result = subprocess.run(["xclip", "-selection", "clipboard", "-o"],
+                                            capture_output=True, timeout=2)
+                    (evidence / "clipboard.bin").write_bytes(result.stdout)
+                    return result.stdout if result.stdout == REFLOW else None
+
+                copy = wait("cross-line clipboard did not match", pasted, seconds=3)
+                result = {"wide": wide, "narrow": narrow, "pty": tty, "pointer": pointer,
+                          "source_hex": REFLOW.hex(), "clipboard_hex": copy.hex()}
+                print(json.dumps(result))
+                (evidence / "result.json").write_text(json.dumps(result, indent=2) + "\n")
+            finally:
+                for name in ("wide-tty.json", "narrow-tty.json", "reflow-pointer.txt"):
+                    path = root / name
+                    if path.is_file():
+                        (evidence / name).write_bytes(path.read_bytes())
+                if process.poll() is None:
+                    process.terminate()
+                    process.wait(timeout=5)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 2:
+        producer(Path(sys.argv[1]))
+    else:
+        exercise(*(Path(s).resolve(strict=True) for s in sys.argv[1:]))
