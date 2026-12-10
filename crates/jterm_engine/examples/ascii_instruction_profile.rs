@@ -2,6 +2,12 @@
 use jterm_engine::terminal::Terminal;
 use std::{env, fs, time::Instant};
 
+fn scheduler_sample() -> [u64; 2] {
+    let report = fs::read_to_string("/proc/thread-self/schedstat").unwrap();
+    let mut fields = report.split_ascii_whitespace();
+    [fields.next().unwrap().parse().unwrap(), fields.next().unwrap().parse().unwrap()]
+}
+
 fn main() {
     let mut args = env::args().skip(1);
     let source = fs::read(args.next().expect("corpus pathname")).unwrap();
@@ -45,6 +51,8 @@ fn main() {
     }
     let (row, blank, cursor) = if hot_row { (0, 1, 0) } else { (22, 23, 23) };
     let mut feed_ns = 0u128;
+    let scheduler = env::var_os("JTERM_BENCH_SCHEDSTAT").is_some();
+    let before = scheduler.then(scheduler_sample);
     for _ in 0..samples {
         let mut terminal = Terminal::new(24, 80).unwrap();
         terminal.set_history_row_limit(0);
@@ -78,6 +86,10 @@ fn main() {
         assert!(cells[offset + 61..].iter().all(|cell| cell.character == ' '));
         assert!(frame.rows()[blank].cells.iter().all(|cell| cell.character == ' '));
     }
+    let after = scheduler.then(scheduler_sample);
     println!("verified mode={} samples={samples} bytes={} history=0", if hot_row { "hot" } else { "scroll" }, input.len());
     println!("feed_ns={feed_ns}");
+    if let (Some(before), Some(after)) = (before, after) {
+        println!("scheduled_cpu_ns={},runnable_wait_ns={}", after[0] - before[0], after[1] - before[1]);
+    }
 }
