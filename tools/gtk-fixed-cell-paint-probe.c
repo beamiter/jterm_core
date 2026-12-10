@@ -2,6 +2,7 @@
 #include <gtk/gtk.h>
 #include <pango/pangocairo.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 static const char *const text[] = {
     "ASCII top", "A 界e\314\201 mixed", "ASCII between",
@@ -78,12 +79,15 @@ static void activate(GtkApplication *app, gpointer data) {
     area = gtk_drawing_area_new();
     gtk_window_set_child(GTK_WINDOW(window), area);
     PangoFontDescription *font = pango_font_description_from_string("Monospace 10");
-    const gboolean use_styles =
-        g_strcmp0(g_getenv("JTERM_GTK_FIXED_CELL_CASE"), "styled") == 0;
+    const char *fixture = g_getenv("JTERM_GTK_FIXED_CELL_CASE");
+    const gboolean use_styles = g_strcmp0(fixture, "styled") == 0;
+    const gboolean expect_overflow = g_strcmp0(fixture, "overflow") == 0;
     for (int row = 0; row < rows; ++row) {
         layouts[row] = gtk_widget_create_pango_layout(area, NULL);
         pango_layout_set_font_description(layouts[row], font);
-        if (use_styles)
+        if (expect_overflow && row == 1)
+            pango_layout_set_markup(layouts[row], "<span size='24576'>A 界e&#769;</span>", -1);
+        else if (use_styles)
             pango_layout_set_markup(layouts[row], styled[row], -1);
         else
             pango_layout_set_text(layouts[row], text[row], -1);
@@ -94,14 +98,18 @@ static void activate(GtkApplication *app, gpointer data) {
     if (pitch <= 0 || logical[1].height <= pitch || logical[3].height <= pitch)
         g_error("the chosen glyphs did not trigger the taller fallback");
     for (int row = 0; row < rows; ++row) {
-        if (ink[row].height > pitch)
-            g_error("row %d ink cannot fit the original pitch; need an overflow policy", row);
+        if (ink[row].height > pitch) {
+            fprintf(stderr, "CELL_INK_OVERFLOW row=%d ink=%d pitch=%d\n", row, ink[row].height, pitch);
+            exit(78);
+        }
         const int floor = -ink[row].y;
         const int ceil = pitch - ink[row].height - ink[row].y;
         offsets[row] = CLAMP(0, floor, ceil);
         printf("row=%d logical=%d ink_y=%d ink_h=%d pitch=%d integer_shift=%d\n",
                row, logical[row].height, ink[row].y, ink[row].height, pitch, offsets[row]);
     }
+    if (expect_overflow)
+        g_error("overflow negative control unexpectedly fit");
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(area), paint, NULL, NULL);
     gtk_window_present(GTK_WINDOW(window));
     g_timeout_add(300, advance, app);

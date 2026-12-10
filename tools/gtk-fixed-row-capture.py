@@ -31,10 +31,12 @@ def ink(path):
     norms = [sum(value * value for value in vec) for vec in directions]
     with Image.open(path) as raw:
         image = raw.convert("RGB")
-        assert image.getpixel((500, 300)) == (255, 255, 255)
+        assert image.getpixel((image.width * 3 // 4, image.height * 3 // 4)) == (255, 255, 255)
         by_color = [[] for _ in COLORS]
-        for y in range(115):
-            for x in range(128):
+        scale = int(os.environ.get("GDK_SCALE", "1"))
+        assert scale in (1, 2), scale
+        for y in range(115 * scale):
+            for x in range(128 * scale):
                 rgb = image.getpixel((x, y))
                 delta = tuple(255 - value for value in rgb)
                 if max(delta) < 12:

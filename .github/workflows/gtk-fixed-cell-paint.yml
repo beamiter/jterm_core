@@ -13,7 +13,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fixture: [mixed, styled]
+        include:
+          - fixture: mixed
+            scale: 1
+          - fixture: styled
+            scale: 1
+          - fixture: styled
+            scale: 2
+          - fixture: overflow
+            scale: 1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -30,12 +38,21 @@ jobs:
           proof="$RUNNER_TEMP/fixed-cell-paint"
           mkdir -p "$proof"
           cc -Wall -Wextra -Werror -std=c17 -o "$RUNNER_TEMP/fixed-cell-probe" tools/gtk-fixed-cell-paint-probe.c $(pkg-config --cflags --libs gtk4 pangocairo)
-          GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none JTERM_GTK_FIXED_CELL_CASE='${{ matrix.fixture }}' \
+          export GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none
+          export JTERM_GTK_FIXED_CELL_CASE='${{ matrix.fixture }}' GDK_SCALE='${{ matrix.scale }}'
+          if [[ $JTERM_GTK_FIXED_CELL_CASE == overflow ]]; then
+            status=0
+            timeout 20s xvfb-run -a dbus-run-session -- "$RUNNER_TEMP/fixed-cell-probe" >"$proof/overflow.log" 2>&1 || status=$?
+            cat "$proof/overflow.log"
+            test "$status" -eq 78
+            grep -Eq '^CELL_INK_OVERFLOW row=1 ink=[0-9]+ pitch=[0-9]+$' "$proof/overflow.log"
+          else
             timeout 35s xvfb-run -a dbus-run-session -- \
-            /usr/bin/python3 tools/gtk-fixed-row-capture.py "$RUNNER_TEMP/fixed-cell-probe" "$proof"
+              /usr/bin/python3 tools/gtk-fixed-row-capture.py "$RUNNER_TEMP/fixed-cell-probe" "$proof"
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: gtk-fixed-cell-paint-${{ matrix.fixture }}
+          name: gtk-fixed-cell-paint-${{ matrix.fixture }}-${{ matrix.scale }}x
           path: ${{ runner.temp }}/fixed-cell-paint
           if-no-files-found: error
