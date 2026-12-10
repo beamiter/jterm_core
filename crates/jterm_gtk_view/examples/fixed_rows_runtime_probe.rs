@@ -164,14 +164,15 @@ fn update_overlay(pane: &TerminalPane<RuntimeOnly>, overlay: &FixedOverlay, root
 // Diagnostic: inspect the native GTK text widget after the real PTY emitted
 // one line. The width change itself cannot re-emit any bytes.
 fn width_receipt(pane: &TerminalPane<RuntimeOnly>, root: &std::path::Path,
-                 width: i32, narrow: bool) -> bool {
+                 window: &gtk4::ApplicationWindow, width: i32, narrow: bool) -> bool {
     if (narrow && width != 520) || (!narrow && width != 1000) || !pane.grid_matches_allocation() {
         return false;
     }
     let buffer = pane.screen().buffer();
-    let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true);
-    let Some(start) = text.find("JTERM-REFLOW-HEAD:") else { return false };
-    let text = &text[start..];
+    let screen = pane.screen();
+    let full = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true);
+    let Some(start) = full.find("JTERM-REFLOW-HEAD:") else { return false };
+    let text = &full[start..];
     let Some(end) = text.find(":JTERM-REFLOW-END") else { return false };
     let text = &text[..end + ":JTERM-REFLOW-END".len()];
     let physical_lines = text.lines().count();
@@ -179,6 +180,26 @@ fn width_receipt(pane: &TerminalPane<RuntimeOnly>, root: &std::path::Path,
         return false;
     }
     let (cols, rows) = pane.grid_size();
+    if narrow {
+        let start_offset = full[..start].chars().count() as i32;
+        let end_offset = start_offset + text.chars().count() as i32;
+        let point = |offset| {
+            let iter = buffer.iter_at_offset(offset);
+            let bounds = screen.iter_location(&iter);
+            let (x, y) = screen.buffer_to_window_coords(
+                gtk4::TextWindowType::Widget,
+                bounds.x(),
+                bounds.y() + bounds.height() / 2,
+            );
+            screen.compute_point(window, &gtk4::graphene::Point::new(x as f32, y as f32))
+        };
+        let (Some(a), Some(b)) = (point(start_offset), point(end_offset)) else { return false };
+        if b.y() <= a.y() {
+            return false;
+        }
+        std::fs::write(root.join("reflow-pointer.txt"), format!("{} {} {} {}\n",
+            a.x().round(), a.y().round(), b.x().round(), b.y().round())).unwrap();
+    }
     let name = if narrow { "reflow-narrow.txt" } else { "reflow-wide.txt" };
     let pending = root.join("reflow-receipt.tmp");
     std::fs::write(&pending, format!("{cols} {rows} {width} {physical_lines}\n{text}")).unwrap();
@@ -263,17 +284,21 @@ fn main() {
         let mut last_status = String::new();
         let mut painted_resized = false;
         let mut width_ready = false;
+        let native_window = window.downgrade();
         glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
             if painted_resized {
                 if !private.join("width-setup").is_file() {
                     return glib::ControlFlow::Continue;
                 }
+                let Some(native_window) = native_window.upgrade() else {
+                    return glib::ControlFlow::Break;
+                };
                 if !width_ready {
                     overlay.set_opacity(0.0);
                     overlay.set_can_target(false);
-                    width_ready = width_receipt(&probe, &private, overlay.width(), false);
+                    width_ready = width_receipt(&probe, &private, &native_window, overlay.width(), false);
                 } else if private.join("width-request").is_file()
-                    && width_receipt(&probe, &private, overlay.width(), true)
+                    && width_receipt(&probe, &private, &native_window, overlay.width(), true)
                 {
                     return glib::ControlFlow::Break;
                 }

@@ -189,13 +189,29 @@ def main(binary, evidence):
                 assert narrow == [tty["cols"], tty["rows"], 520, 2], (narrow, tty)
                 assert narrow[0] < 121 and narrow[1] == 29
                 assert bytes.fromhex((root / "width-tx-hex.txt").read_text()) == REFLOW
+                x1, y1, x2, y2 = map(int, (root / "reflow-pointer.txt").read_text().split())
+                assert 0 <= x1 < 520 and 0 <= x2 < 520 and 0 <= y1 < y2 < 550
+                subprocess.run(["xdotool", "windowfocus", window, "mousemove", "--window", window,
+                                str(x1), str(y1), "mousedown", "1", "sleep", ".08",
+                                "mousemove", "--window", window, str(x2), str(y2),
+                                "sleep", ".08", "mouseup", "1", "key", "ctrl+shift+c"],
+                               check=True, timeout=6)
+
+                def retained_copy():
+                    read = subprocess.run(["xclip", "-selection", "clipboard", "-o"],
+                                          capture_output=True, timeout=2)
+                    (evidence / "reflow-clipboard.bin").write_bytes(read.stdout)
+                    return read.stdout if read.stdout == REFLOW else None
+
+                copy = wait("native wrapped-line clipboard mismatch", retained_copy, seconds=3)
                 retained = {"phase": "retained_width_reflow", "wide": wide, "narrow": narrow,
-                            "pty_winsize": tty, "logical_line_hex": REFLOW.hex()}
+                            "pty_winsize": tty, "logical_line_hex": REFLOW.hex(),
+                            "clipboard_hex": copy.hex(), "pointer": [x1, y1, x2, y2]}
                 print(json.dumps(retained), flush=True)
                 (evidence / "summary.json").write_text(json.dumps([initial, result, retained], indent=2) + "\n")
             finally:
                 for name in ("initial-tty.json", "resized-tty.json", "tty-resize-observed.jsonl",
-                             "width-tty.json", "width-tx-hex.txt"):
+                             "width-tty.json", "width-tx-hex.txt", "reflow-pointer.txt"):
                     if (root / name).is_file():
                         (evidence / name).write_bytes((root / name).read_bytes())
                 if child.poll() is None:
