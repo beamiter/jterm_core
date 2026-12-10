@@ -14,6 +14,7 @@ ap.add_argument("base")
 ap.add_argument("candidate")
 ap.add_argument("corpus")
 ap.add_argument("output", type=Path)
+ap.add_argument("--tail-focus", action="store_true")
 a = ap.parse_args()
 cpu = min(os.sched_getaffinity(0))
 os.sched_setaffinity(0, {cpu})
@@ -21,7 +22,10 @@ roles = {"base": a.base, "candidate": a.candidate, "control": a.base}
 layouts = {"ascii-plain": 139264, "ascii-bold": 155648, "unicode-plain": 145408, "unicode-bold": 161792}
 cases = [(mode, layout, False) for mode in ("hot", "scroll") for layout in layouts]
 cases += [(mode, "ascii-plain", True) for mode in ("hot", "scroll")]
-rng = random.Random(56813)
+if a.tail_focus:
+    cases = [("scroll", "unicode-bold", False), ("hot", "ascii-plain", True), ("scroll", "ascii-bold", False)]
+pairs, control_pairs = (96, 96) if a.tail_focus else (32, 16)
+rng = random.Random(60617 if a.tail_focus else 56813)
 samples = 9
 
 
@@ -46,11 +50,11 @@ def p95(values):
 a.output.mkdir(parents=True, exist_ok=True)
 rows = []
 with (a.output / "paired.jsonl").open("w") as f:
-    for i in range(32):
+    for i in range(pairs):
         order = cases[:]
         rng.shuffle(order)
         for mode_case in order:
-            for compared in (["base", "control"] if i < 16 else [], ["base", "candidate"]):
+            for compared in (["base", "control"] if i < control_pairs else [], ["base", "candidate"]):
                 if not compared:
                     continue
                 if (i + cases.index(mode_case)) % 2:
@@ -64,7 +68,7 @@ summary = []
 for case in cases:
     for candidate in ("candidate", "control"):
         selected = [r for r in rows if r["case"] == case and candidate in r["values"]]
-        assert len(selected) == (32 if candidate == "candidate" else 16)
+        assert len(selected) == (pairs if candidate == "candidate" else control_pairs)
         base = [r["values"]["base"]["median_ns"] for r in selected]
         other = [r["values"][candidate]["median_ns"] for r in selected]
         row = dict(
@@ -73,6 +77,17 @@ for case in cases:
             base_p95_ns=p95(base), other_p95_ns=p95(other),
             paired_median_delta_pct=100 * statistics.median(c / b - 1 for b, c in zip(base, other)),
         )
+        if a.tail_focus:
+            # Paired resampling of process medians; exploratory interval,
+            # not a correction for post-selection or runner-to-runner drift.
+            bootstrap = random.Random(5783)
+            deltas = []
+            for _ in range(4000):
+                ids = bootstrap.choices(range(len(base)), k=len(base))
+                deltas.append(100 * (p95([other[i] for i in ids]) / p95([base[i] for i in ids]) - 1))
+            deltas.sort()
+            row["p95_delta_pct"] = 100 * (row["other_p95_ns"] / row["base_p95_ns"] - 1)
+            row["p95_paired_bootstrap_pct"] = [deltas[99], deltas[3899]]
         summary.append(row)
         print(json.dumps(row))
 (a.output / "summary.json").write_text(json.dumps(dict(cpu=cpu, warmup=2, per_process=samples, cases=summary), indent=2) + "\n")
