@@ -23,10 +23,7 @@ static void check_row(GhosttyTerminal term, GhosttyPointTag tag, uint32_t y, siz
     }
 }
 
-int main(int argc, char **argv) {
-    assert(argc == 2);
-    FILE *in = fopen(argv[1], "rb");
-    assert(in);
+GhosttyTerminal jterm_ghostty_create(void) {
     GhosttyTerminal term;
     assert(ghostty_terminal_new(NULL, &term, cols, rows) == GHOSTTY_SUCCESS);
     const size_t line_cap = lines + rows;
@@ -42,15 +39,10 @@ int main(int argc, char **argv) {
     assert(ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_SCROLLBACK_MAX_BYTES, &returned_bytes) == GHOSTTY_NO_VALUE);
     assert(ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_SCROLLBACK_MAX_LINES, &returned_lines) == GHOSTTY_SUCCESS);
     assert(returned_lines == line_cap);
-    uint8_t data[chunk_size];
-    size_t count, bytes = 0, chunks = 0;
-    while ((count = fread(data, 1, sizeof data, in)) != 0) {
-        ghostty_terminal_vt_write(term, data, count);
-        bytes += count;
-        ++chunks;
-    }
-    assert(!ferror(in) && fclose(in) == 0);
-    assert(bytes == 129024 && chunks == 32);
+    return term;
+}
+
+size_t jterm_ghostty_verify(GhosttyTerminal term) {
     size_t history;
     uint16_t actual_cols, actual_rows, cursor_x, cursor_y;
     assert(ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_COLS, &actual_cols) == GHOSTTY_SUCCESS);
@@ -64,9 +56,28 @@ int main(int argc, char **argv) {
     check_row(term, GHOSTTY_POINT_TAG_HISTORY, (uint32_t)(history / 2), history / 2);
     check_row(term, GHOSTTY_POINT_TAG_HISTORY, (uint32_t)(history - 1), history - 1);
     check_row(term, GHOSTTY_POINT_TAG_ACTIVE, rows - 2, lines - 1);
-    printf("bytes=%zu chunks=%zu history=%zu cols=%u rows=%u cursor=%u,%u row_cap=%zu byte_cap=unlimited\n",
-           bytes, chunks, history, (unsigned)actual_cols, (unsigned)actual_rows,
-           (unsigned)cursor_x, (unsigned)cursor_y, returned_lines);
+    return history;
+}
+
+#ifndef GHOSTTY_PAIR_LIBRARY
+int main(int argc, char **argv) {
+    assert(argc == 2);
+    FILE *in = fopen(argv[1], "rb");
+    assert(in);
+    GhosttyTerminal term = jterm_ghostty_create();
+    uint8_t data[chunk_size];
+    size_t count, bytes = 0, chunks = 0;
+    while ((count = fread(data, 1, sizeof data, in)) != 0) {
+        ghostty_terminal_vt_write(term, data, count);
+        bytes += count;
+        ++chunks;
+    }
+    assert(!ferror(in) && fclose(in) == 0);
+    assert(bytes == 129024 && chunks == 32);
+    size_t history = jterm_ghostty_verify(term);
+    printf("bytes=%zu chunks=%zu history=%zu cols=%u rows=%u cursor=0,23 row_cap=%u byte_cap=unlimited\n",
+           bytes, chunks, history, (unsigned)cols, (unsigned)rows, (unsigned)(lines + rows));
     ghostty_terminal_free(term);
     return 0;
 }
+#endif
