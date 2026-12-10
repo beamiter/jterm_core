@@ -2709,7 +2709,23 @@ mod prepared_goal_evidence_tests {
             let store = Store::open(&paths).unwrap();
             store.save_native(&saved).unwrap();
         }
-        let mut store = Store::open(&paths).unwrap();
+        // A parallel test can fork just before our first Store drops. Its
+        // inherited CLOEXEC descriptor can briefly keep the advisory lock
+        // alive until that child execs. The directory is unique to this test;
+        // wait only for this transient lock conflict, never another error.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let mut store = loop {
+            match Store::open(&paths) {
+                Ok(store) => break store,
+                Err(error)
+                    if error == "This session already has a live input owner"
+                        && std::time::Instant::now() < deadline =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                Err(error) => panic!("failed to reopen private fixture store: {error}"),
+            }
+        };
         let mut manager = NativeManager::new(paths);
         let result = manager.handle(
             WorkspaceCommand::InspectEvaHandoffWithPreparedGoal { binding: binding() },
