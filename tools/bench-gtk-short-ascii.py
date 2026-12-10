@@ -173,6 +173,7 @@ def exercise(binary, label, directory, prefix):
             if window is not None and child.poll() is None and seq >= 0:
                 try:
                     result = root / "control-result"
+                    result.unlink(missing_ok=True)
                     atomic(root / "control", "diagnose-follow-output")
                     poll("GTK live viewport diagnostic receipt", result.is_file, child)
                     prefix.with_suffix(".viewport.txt").write_text(result.read_text())
