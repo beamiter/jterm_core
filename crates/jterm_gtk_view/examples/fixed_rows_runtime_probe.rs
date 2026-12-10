@@ -9,7 +9,7 @@ struct RuntimeOnly;
 impl jterm_gtk_view::Pty for RuntimeOnly {
     fn write(&self, _: &[u8]) -> Result<(), String> { unreachable!() }
     fn resize(&self, _: u16, _: u16) -> Result<(), String> { unreachable!() }
-    fn stop(&self) -> Result<(), String> { unreachable!() }
+    fn stop(&self) { unreachable!() }
     fn start_reader(
         &self,
         _: impl FnMut(Vec<u8>) + 'static,
@@ -25,7 +25,7 @@ mod fixed_overlay {
     #[derive(Default)]
     pub struct Imp {
         pub rows: std::cell::RefCell<Vec<(gtk4::pango::Layout, f32)>>,
-        pub marker: std::cell::Cell<Option<(i32, gtk4::gdk::RGBA)>>,
+        pub marker: std::cell::RefCell<Option<(i32, gtk4::gdk::RGBA)>>,
         pub pitch: std::cell::Cell<i32>,
         pub marker_width: std::cell::Cell<f32>,
     }
@@ -45,10 +45,10 @@ mod fixed_overlay {
                 &gtk4::graphene::Rect::new(0.0, 0.0, widget.width() as f32, widget.height() as f32),
             );
             let pitch = self.pitch.get() as f32;
-            if let Some((row, color)) = self.marker.get() {
+            if let Some((row, color)) = self.marker.borrow().as_ref() {
                 snapshot.append_color(
-                    &color,
-                    &gtk4::graphene::Rect::new(6.0, 6.0 + row as f32 * pitch, self.marker_width.get(), pitch),
+                    color,
+                    &gtk4::graphene::Rect::new(6.0, 6.0 + *row as f32 * pitch, self.marker_width.get(), pitch),
                 );
             }
             for (row, (layout, shift)) in self.rows.borrow().iter().enumerate() {
@@ -114,11 +114,12 @@ fn update_overlay(pane: &TerminalPane<RuntimeOnly>, overlay: &FixedOverlay, root
     }
     imp.pitch.set(pitch);
     imp.marker_width.set(36.0 * cell_width as f32);
-    imp.marker.set(marker);
+    let marker_row = marker.as_ref().unwrap().0;
+    imp.marker.replace(marker);
     imp.rows.replace(layouts);
     overlay.queue_draw();
     let receipt = format!("cols={cols} rows={rows} pitch={pitch} marker_row={} lens_height={}\n",
-        marker.unwrap().0, overlay.height());
+        marker_row, overlay.height());
     std::fs::write(root.join("frame-receipt"), receipt).unwrap();
     glib::ControlFlow::Break
 }
