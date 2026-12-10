@@ -1,9 +1,9 @@
-name: Native GTK short ASCII candidate
+name: Experimental GTK fallback row budget
 on:
   pull_request:
     paths:
       - '.github/workflows/native-gtk-short-ascii.yml'
-      - 'tools/bench-gtk-short-ascii.py'
+      - 'crates/jterm_gtk_view/src/view.rs'
 permissions:
   contents: read
 jobs:
@@ -25,8 +25,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends libgtk-4-dev libpcre2-dev xvfb xauth xdotool imagemagick python3-pil dbus fontconfig fonts-noto-cjk
           work="$RUNNER_TEMP/gtk-short-ascii"
           mkdir -p "$work/receipt"
-          baseline=cdb2c622d525c96771579730d3c27ef9fcdacc1f
-          test "$(git rev-parse HEAD^1)" = 29f2496a671d56a0270dfec815397288418a1b32
+          baseline=0074b5c64437869d76d245ecb387fe8dded6ad7f
+          test "$(git rev-parse HEAD^1)" = "$baseline"
           git worktree add --detach "$work/baseline" "$baseline"
           { git rev-parse HEAD HEAD^1 HEAD^2; git -C "$work/baseline" rev-parse HEAD; rustc -Vv; lscpu; } > "$work/receipt/source.txt"
           manifest=crates/jterm_gtk_view/Cargo.toml
@@ -35,6 +35,7 @@ jobs:
           cmp "$source" "$work/baseline/$source"
           cargo build --locked --release --manifest-path "$manifest" --target-dir "$work/candidate" --example native_rectangle_probe
           cargo build --locked --release --manifest-path "$work/baseline/$manifest" --target-dir "$work/base" --example native_rectangle_probe
+          cargo test --locked --release --manifest-path "$manifest" --target-dir "$work/candidate" --lib a_taller_fallback_sample_only_reduces_the_ordinary_grid
           a="$work/base/release/examples/native_rectangle_probe"
           b="$work/candidate/release/examples/native_rectangle_probe"
           sha256sum "$a" "$b" > "$work/receipt/binary.sha256"
