@@ -26,9 +26,13 @@ pub(crate) fn sample(input: &[u8]) -> (u128, usize) {
 }
 
 pub(crate) fn sample_lines(input: &[u8], lines: usize) -> (u128, usize) {
+    sample_history(input, lines, true)
+}
+
+pub(crate) fn sample_history(input: &[u8], lines: usize, retain_history: bool) -> (u128, usize) {
     assert_eq!(input.len(), lines * (line(0).len() + 2));
     let mut terminal = Terminal::new(ROWS, COLS).unwrap();
-    terminal.set_history_row_limit(LINES + ROWS);
+    terminal.set_history_row_limit(if retain_history { LINES + ROWS } else { 0 });
 
     let start = Instant::now();
     for bytes in input.chunks(CHUNK) {
@@ -37,15 +41,17 @@ pub(crate) fn sample_lines(input: &[u8], lines: usize) -> (u128, usize) {
     let elapsed_ns = start.elapsed().as_nanos();
 
     // Validate equivalent work before publishing any timing row.
-    let history = lines - ROWS + 1;
+    let history = if retain_history { lines - ROWS + 1 } else { 0 };
     assert_eq!(terminal.history_rows(), history);
-    for i in [0, history / 2, history - 1] {
-        let page = terminal.history_page(history - 1 - i, 1).unwrap();
-        let expected = line(i);
-        assert_eq!(
-            page.selection_text(0, 0, 0, expected.len()).unwrap(),
-            expected
-        );
+    if retain_history {
+        for i in [0, history / 2, history - 1] {
+            let page = terminal.history_page(history - 1 - i, 1).unwrap();
+            let expected = line(i);
+            assert_eq!(
+                page.selection_text(0, 0, 0, expected.len()).unwrap(),
+                expected
+            );
+        }
     }
     let frame = terminal.frame().unwrap();
     assert_eq!(frame.cols(), COLS);
@@ -57,6 +63,12 @@ pub(crate) fn sample_lines(input: &[u8], lines: usize) -> (u128, usize) {
         .map(|cell| cell.character)
         .collect();
     assert_eq!(actual, last);
+    assert!(
+        frame.rows()[ROWS - 1]
+            .cells
+            .iter()
+            .all(|cell| cell.character == ' ')
+    );
     (elapsed_ns, history)
 }
 
