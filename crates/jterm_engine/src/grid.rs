@@ -1125,7 +1125,9 @@ impl TerminalGrid {
     ) {
         rendition.flags.set_wide(false);
         rendition.flags.set_wide_continuation(false);
-        if track_spaces || bytes.contains(&b' ') {
+        // The literal path can tag spaces in its existing branchless store loop.
+        // Keep the old no-space specialization in the mapped path.
+        if !MAPPED || track_spaces || bytes.contains(&b' ') {
             let mut space = rendition;
             space.character = ' ';
             if track_spaces {
