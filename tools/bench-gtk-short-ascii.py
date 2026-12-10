@@ -22,8 +22,9 @@ LINES = (
 
 def payload(seq):
     r, g, b = COLORS[seq % 2]
+    label = "ascii" if seq == 0 else "界e\u0301"
     trail = (
-        f"\x1b[?25l\x1b[1mA \x1b[0m界e\u0301 visible sample {seq:02}\r\n"
+        f"\x1b[?25l\x1b[1mA \x1b[0m{label} visible sample {seq:02}\r\n"
         f"\x1b[48;2;{r};{g};{b}m"
     ).encode()
     return LINES[seq % len(LINES)] * ROWS + trail + b" " * 36 + b"\x1b[0m\r\n"
@@ -115,6 +116,16 @@ def exercise(binary, label, directory, prefix):
                     return None
 
             window = poll("exact owned GTK window", window_id, child)
+            def geometry(label):
+                receipt = root / "control-result"
+                receipt.unlink(missing_ok=True)
+                atomic(root / "control", "snapshot-geometry")
+                poll("GTK geometry receipt " + label, receipt.is_file, child)
+                report = receipt.read_text()
+                assert "grid=" in report and " visible=" in report, report
+                prefix.with_suffix("." + label + ".geometry.txt").write_text(report)
+                return report.partition(" rows(")[0].strip()
+
             measurements = []
             for seq in range(ROUNDS):
                 start = time.monotonic_ns()
@@ -129,8 +140,13 @@ def exercise(binary, label, directory, prefix):
                 assert receipt.read_text() == hashlib.sha256(expected).hexdigest()
                 proof.update(memory(child.pid), sequence=seq, warmup=seq == 0, pty_bytes=len(expected))
                 measurements.append(proof)
+                if seq == 0:
+                    proof["geometry"] = geometry("ascii")
+                elif seq == 1:
+                    proof["geometry"] = geometry("mixed")
             command("xdotool", "windowsize", window, "760", "520")
             resized = poll("same last marker after resize", lambda: witness(window, COLORS[0], (760, 520), prefix.with_suffix(".resized.png")), child)
+            resized["geometry"] = geometry("resized")
             return dict(order_label=label, main_process_memory_kib=memory(child.pid), resize=resized,
                         measurements=measurements)
         except Exception as error:

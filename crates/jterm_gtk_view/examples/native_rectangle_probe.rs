@@ -87,7 +87,7 @@ fn main() {
             let path=control_root.join("control");
             if let Ok(action)=std::fs::read_to_string(&path) {
                 std::fs::remove_file(&path).unwrap();
-                if action.trim() == "diagnose-follow-output" {
+                if matches!(action.trim(), "diagnose-follow-output" | "snapshot-geometry") {
                     let snapshot = || {
                         let screen = control.screen();
                         let buffer = screen.buffer();
@@ -120,12 +120,17 @@ fn main() {
                         )
                     };
                     let before = snapshot();
-                    control.follow_output();
-                    let after = snapshot();
-                    std::fs::write(
-                        control_root.join("control-result"),
-                        format!("before: {before}\nafter: {after}\n"),
-                    ).unwrap();
+                    let report = if action.trim() == "diagnose-follow-output" {
+                        control.follow_output();
+                        let after = snapshot();
+                        format!("before: {before}\nafter: {after}\n")
+                    } else {
+                        before + "\n"
+                    };
+                    let receipt = control_root.join("control-result");
+                    let staging = control_root.join("control-result.tmp");
+                    std::fs::write(&staging, report).unwrap();
+                    std::fs::rename(&staging, &receipt).unwrap();
                     return glib::ControlFlow::Continue;
                 }
                 let before=control.selected_text();
