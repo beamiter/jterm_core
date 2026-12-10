@@ -88,6 +88,15 @@ jobs:
             done
             mkdir -p "$dest/src"
             cp "$repository/tools/ghostty-grid-preflight/src/main.rs" "$dest/src/main.rs"
+            # The comparator includes this diagnostic corpus generator by
+            # path; it is not part of master or either runtime library build.
+            example=crates/jterm_engine/examples/grid_feed_pilot.rs
+            mkdir -p "$src/crates/jterm_engine/examples"
+            if [ -f "$src/$example" ]; then
+              cmp "$repository/$example" "$src/$example"
+            else
+              cp "$repository/$example" "$src/$example"
+            fi
             if [ "$arm" = baseline ]; then
               cargo generate-lockfile --manifest-path "$dest/Cargo.toml"
               cp "$dest/Cargo.lock" "$work/receipt/pair.Cargo.lock"
