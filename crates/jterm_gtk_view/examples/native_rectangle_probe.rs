@@ -47,7 +47,9 @@ fn main() {
         let (widget, pane) = TerminalPane::<RuntimeOnly>::with_runtime(
             runtime,
             Theme {
-                font: pango::FontDescription::from_string("Monospace 10"),
+                font: pango::FontDescription::from_string(
+                    &std::env::var("JTERM_NATIVE_PROBE_FONT").unwrap_or_else(|_| "Monospace 10".into()),
+                ),
                 foreground: gdk::RGBA::WHITE,
                 background: gdk::RGBA::BLACK,
                 palette: default_ansi_palette(),
@@ -85,6 +87,47 @@ fn main() {
             let path=control_root.join("control");
             if let Ok(action)=std::fs::read_to_string(&path) {
                 std::fs::remove_file(&path).unwrap();
+                if action.trim() == "diagnose-follow-output" {
+                    let snapshot = || {
+                        let screen = control.screen();
+                        let buffer = screen.buffer();
+                        let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true);
+                        let scroll = screen
+                            .vadjustment()
+                            .map(|a| (a.value(), a.upper(), a.page_size()));
+                        let visible = screen.visible_rect();
+                        let rows = (0..buffer.line_count())
+                            .filter_map(|row| {
+                                let start = buffer.iter_at_line(row)?;
+                                let mut end = start;
+                                end.forward_to_line_end();
+                                let line = buffer.text(&start, &end, true);
+                                let (y, height) = screen.line_yrange(&start);
+                                Some((
+                                    row,
+                                    y,
+                                    height,
+                                    !line.is_ascii(),
+                                    line.contains("visible sample"),
+                                ))
+                            })
+                            .collect::<Vec<_>>();
+                        format!(
+                            "grid={:?} cell={:?} visible={visible:?} scroll={scroll:?} \
+                             rows(row,y,height,non_ascii,marker)={rows:?} text={text:?}",
+                            control.grid_size(),
+                            control.cell_metrics()
+                        )
+                    };
+                    let before = snapshot();
+                    control.follow_output();
+                    let after = snapshot();
+                    std::fs::write(
+                        control_root.join("control-result"),
+                        format!("before: {before}\nafter: {after}\n"),
+                    ).unwrap();
+                    return glib::ControlFlow::Continue;
+                }
                 let before=control.selected_text();
                 let result=match action.trim() {
                     "detach"=>{
