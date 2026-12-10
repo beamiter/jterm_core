@@ -22,7 +22,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-4-dev libpcre2-dev xvfb xauth xdotool imagemagick python3-pil dbus fonts-noto-cjk
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libpcre2-dev xvfb xauth xdotool imagemagick python3-pil dbus fontconfig fonts-noto-cjk
           work="$RUNNER_TEMP/gtk-short-ascii"
           mkdir -p "$work/receipt"
           baseline=cdb2c622d525c96771579730d3c27ef9fcdacc1f
@@ -38,8 +38,19 @@ jobs:
           a="$work/base/release/examples/native_rectangle_probe"
           b="$work/candidate/release/examples/native_rectangle_probe"
           sha256sum "$a" "$b" > "$work/receipt/binary.sha256"
+          family='Noto Sans Mono CJK SC'
+          fc-match -f '%{family}\n' "$family" | tee "$work/receipt/cjk-font.txt"
+          grep -Fq "$family" "$work/receipt/cjk-font.txt"
+          mkdir "$work/receipt/default-font" "$work/receipt/cjk-primary"
+          default_result=0
+          cjk_result=0
           JTERM_PRIVATE_SCROLL_X11=1 xvfb-run -a -s '-screen 0 1280x1024x24' dbus-run-session -- \
-            /usr/bin/python3 tools/bench-gtk-short-ascii.py "$a" "$b" "$work/receipt/gtk-scroll.json"
+            /usr/bin/python3 tools/bench-gtk-short-ascii.py "$a" "$b" "$work/receipt/default-font/gtk-scroll.json" || default_result=$?
+          JTERM_NATIVE_PROBE_FONT="$family 10" JTERM_PRIVATE_SCROLL_X11=1 \
+            xvfb-run -a -s '-screen 0 1280x1024x24' dbus-run-session -- \
+            /usr/bin/python3 tools/bench-gtk-short-ascii.py "$a" "$b" "$work/receipt/cjk-primary/gtk-scroll.json" || cjk_result=$?
+          printf 'default_font=%s\ncjk_primary=%s\n' "$default_result" "$cjk_result" | tee "$work/receipt/results.txt"
+          test "$default_result" -eq 0 && test "$cjk_result" -eq 0
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

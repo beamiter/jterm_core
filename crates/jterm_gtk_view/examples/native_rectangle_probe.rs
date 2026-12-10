@@ -47,7 +47,9 @@ fn main() {
         let (widget, pane) = TerminalPane::<RuntimeOnly>::with_runtime(
             runtime,
             Theme {
-                font: pango::FontDescription::from_string("Monospace 10"),
+                font: pango::FontDescription::from_string(
+                    &std::env::var("JTERM_NATIVE_PROBE_FONT").unwrap_or_else(|_| "Monospace 10".into()),
+                ),
                 foreground: gdk::RGBA::WHITE,
                 background: gdk::RGBA::BLACK,
                 palette: default_ansi_palette(),
