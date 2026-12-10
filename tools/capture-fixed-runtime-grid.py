@@ -11,6 +11,7 @@ import time
 from PIL import Image
 
 MAGENTA = (227, 45, 151)
+SENTINEL = "JTERM-FIXED-GRID 界e\u0301".encode()
 
 
 def producer(root):
@@ -24,7 +25,7 @@ def producer(root):
     text = b""
     for i in range(2048):
         text += f"A 界e\u0301 mixed row {i:04d}\r\n".encode()
-    text += b"JTERM-FIXED-GRID\r\n\x1b[48;2;227;45;151m" + b" " * 36 + b"\x1b[0m\r\n"
+    text += SENTINEL + b"\r\n\x1b[48;2;227;45;151m" + b" " * 36 + b"\x1b[0m\r\n"
     with os.fdopen(os.dup(1), "wb") as stream:
         stream.write(text)
     time.sleep(30)
@@ -60,8 +61,23 @@ def main(binary, evidence):
                     image = raw.convert("RGB")
                     counts = image.getcolors(maxcolors=image.width * image.height)
                     marker = next((count for count, rgb in counts if rgb == MAGENTA), 0)
-                print(json.dumps({"geometry": sizes, "exact_marker_pixels": marker}))
                 assert marker >= 3500, marker
+                y = 6 + int(sizes["selection_row"]) * int(sizes["pitch"]) + 8
+                subprocess.run(["xdotool", "windowfocus", window, "mousemove", "--window",
+                                window, "24", str(y), "click", "1", "key", "ctrl+shift+c"],
+                               check=True, timeout=5)
+                copied = b""
+                for _ in range(40):
+                    read = subprocess.run(["xclip", "-selection", "clipboard", "-o"],
+                                          capture_output=True, timeout=2)
+                    copied = read.stdout
+                    if copied == SENTINEL:
+                        break
+                    time.sleep(.05)
+                (evidence / "clipboard.bin").write_bytes(copied)
+                assert copied == SENTINEL, (copied, SENTINEL)
+                print(json.dumps({"geometry": sizes, "exact_marker_pixels": marker,
+                                  "clipboard_hex": copied.hex()}))
             finally:
                 if child.poll() is None:
                     child.terminate()

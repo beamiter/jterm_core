@@ -19,7 +19,7 @@ jobs:
       - name: Install private native GTK dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-4-dev libpcre2-dev xvfb xauth dbus fonts-dejavu-core fonts-noto-cjk xdotool imagemagick python3-pil
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libpcre2-dev xvfb xauth dbus fonts-dejavu-core fonts-noto-cjk xdotool xclip imagemagick python3-pil
       - name: Verify the real PTY marker on an experimental fixed surface
         run: |
           set -euo pipefail

@@ -88,12 +88,16 @@ fn update_overlay(pane: &TerminalPane<RuntimeOnly>, overlay: &FixedOverlay, root
     let cell_width = unit.pixel_size().0;
     let mut layouts = Vec::new();
     let mut marker = None;
+    let mut selection_row = None;
     let mut supported = true;
     for row in 0..i32::from(rows) {
         let Some(start) = buffer.iter_at_line(row) else { break };
         let mut end = start;
         end.forward_to_line_end();
         let text = buffer.text(&start, &end, true);
+        if text.contains("JTERM-FIXED-GRID") {
+            selection_row = Some(row);
+        }
         let layout = pane.screen().create_pango_layout(Some(&text));
         layout.set_font_description(Some(font));
         let (ink, _) = layout.pixel_extents();
@@ -109,7 +113,7 @@ fn update_overlay(pane: &TerminalPane<RuntimeOnly>, overlay: &FixedOverlay, root
         }
         layouts.push((layout, shift as f32));
     }
-    if !supported || marker.is_none() || layouts.len() != usize::from(rows) {
+    if !supported || marker.is_none() || selection_row.is_none() || layouts.len() != usize::from(rows) {
         return glib::ControlFlow::Continue;
     }
     imp.pitch.set(pitch);
@@ -118,8 +122,9 @@ fn update_overlay(pane: &TerminalPane<RuntimeOnly>, overlay: &FixedOverlay, root
     imp.marker.replace(marker);
     imp.rows.replace(layouts);
     overlay.queue_draw();
-    let receipt = format!("cols={cols} rows={rows} pitch={pitch} marker_row={} lens_height={}\n",
-        marker_row, overlay.height());
+    let selected = selection_row.unwrap();
+    let receipt = format!("cols={cols} rows={rows} pitch={pitch} marker_row={marker_row} selection_row={selected} lens_height={}\n",
+        overlay.height());
     std::fs::write(root.join("frame-receipt"), receipt).unwrap();
     glib::ControlFlow::Break
 }
@@ -153,15 +158,55 @@ fn main() {
         overlay.set_can_target(false);
         holder.add_overlay(&overlay);
         overlay.set_opacity(0.0);
+        // Diagnostic only: use the displayed row map (not the taller
+        // TextView paragraph positions) for a whole-row selection.
+        let pick = gtk4::GestureClick::new();
+        pick.set_button(1);
+        let fixed = overlay.clone();
+        let selection = pane.clone();
+        pick.connect_pressed(move |_, _, x, y| {
+            use gtk4::subclass::prelude::ObjectSubclassIsExt;
+            let inner = fixed.imp();
+            let pitch = f64::from(inner.pitch.get());
+            if x < 6.0 || y < 6.0 || pitch <= 0.0 {
+                return;
+            }
+            let row = ((y - 6.0) / pitch).floor() as i32;
+            if row as usize >= inner.rows.borrow().len() {
+                return;
+            }
+            let buffer = selection.screen().buffer();
+            let Some(start) = buffer.iter_at_line(row) else { return };
+            let mut end = start;
+            end.forward_to_line_end();
+            selection.focus();
+            buffer.select_range(&start, &end);
+        });
+        overlay.add_controller(pick);
         let window = gtk4::ApplicationWindow::builder().application(app)
             .title("Fixed runtime grid probe").default_width(1000).default_height(700)
             .child(&holder).build();
+        let keys = gtk4::EventControllerKey::new();
+        keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        let copied = pane.clone();
+        keys.connect_key_pressed(move |_, key, _, mods| {
+            if mods.contains(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK)
+                && matches!(key, gdk::Key::c | gdk::Key::C)
+            {
+                copied.copy();
+                glib::Propagation::Stop
+            } else {
+                glib::Propagation::Proceed
+            }
+        });
+        window.add_controller(keys);
         let probe = pane.clone();
         let private = root.clone();
         glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
             let state = update_overlay(&probe, &overlay, &private, &font);
             if state == glib::ControlFlow::Break {
                 overlay.set_opacity(1.0);
+                overlay.set_can_target(true);
             }
             state
         });
