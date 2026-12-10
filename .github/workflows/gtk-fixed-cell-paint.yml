@@ -1,0 +1,36 @@
+name: GTK fixed-cell native ink experiment
+on:
+  pull_request:
+    paths:
+      - 'tools/gtk-fixed-cell-paint-probe.c'
+      - '.github/workflows/gtk-fixed-cell-paint.yml'
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install native GTK and fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev xvfb xauth dbus fonts-dejavu-core fonts-noto-cjk xdotool imagemagick python3-pil
+      - name: Compare warm rendered ink at natural and fixed integral pitch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          proof="$RUNNER_TEMP/fixed-cell-paint"
+          mkdir -p "$proof"
+          cc -Wall -Wextra -Werror -std=c17 -o "$RUNNER_TEMP/fixed-cell-probe" tools/gtk-fixed-cell-paint-probe.c $(pkg-config --cflags --libs gtk4 pangocairo)
+          GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none timeout 35s xvfb-run -a dbus-run-session -- \
+            /usr/bin/python3 tools/gtk-fixed-row-capture.py "$RUNNER_TEMP/fixed-cell-probe" "$proof"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: gtk-fixed-cell-paint
+          path: ${{ runner.temp }}/fixed-cell-paint
+          if-no-files-found: error
