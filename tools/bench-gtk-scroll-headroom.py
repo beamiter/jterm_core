@@ -1,0 +1,156 @@
+"""Owned Xvfb/GTK PTY cadence and process high-water memory diagnostic."""
+import argparse
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+COLORS = ((227, 45, 151), (36, 207, 121))
+ROUNDS = 9
+ROWS = 2048
+LINE = b"scroll fixture 0123456789 abcdefghijklmnopqrstuvwxyz\r\n"
+
+
+def atomic(path, data):
+    staging = path.with_suffix(".tmp")
+    staging.write_text(data, encoding="ascii")
+    staging.replace(path)
+
+
+def producer(root):
+    assert os.isatty(sys.stdout.fileno())
+    for seq in range(ROUNDS):
+        signal = root / "advance"
+        deadline = time.monotonic() + 45
+        while not signal.exists() or signal.read_text() != str(seq):
+            assert time.monotonic() < deadline, f"no request for round {seq}"
+            time.sleep(.002)
+        r, g, b = COLORS[seq % 2]
+        prefix = f"\x1b[48;2;{r};{g};{b}m".encode()
+        data = LINE * ROWS + prefix + b" " * 36 + b"\x1b[0m\r\n"
+        with open(sys.stdout.fileno(), "wb", closefd=False) as out:
+            out.write(data)
+        atomic(root / f"written-{seq}", hashlib.sha256(data).hexdigest())
+    deadline = time.monotonic() + 45
+    while not (root / "stop").exists():
+        assert time.monotonic() < deadline
+        time.sleep(.01)
+
+
+def command(*argv, timeout=5):
+    return subprocess.check_output(argv, timeout=timeout)
+
+
+def poll(desc, check, child):
+    end = time.monotonic() + 15
+    while time.monotonic() < end:
+        assert child.poll() is None, f"GTK process exited while {desc}"
+        result = check()
+        if result:
+            return result
+        time.sleep(.01)
+    raise RuntimeError(f"Timed out: {desc}")
+
+
+def colors(window):
+    from PIL import Image
+    image = Image.open(io.BytesIO(command("import", "-window", window, "png:-"))).convert("RGB")
+    return image.size, image.getcolors(image.width * image.height)
+
+
+def witness(window, wanted, expect_size):
+    size, pixels = colors(window)
+    if expect_size is not None and size != expect_size:
+        return None
+    count = dict((rgb, n) for n, rgb in pixels)
+    other = COLORS[1 - COLORS.index(wanted)]
+    if count.get(wanted, 0) > 180 and count.get(other, 0) < 20:
+        return {"exact_marker_pixels": count[wanted], "width": size[0], "height": size[1]}
+    return None
+
+
+def memory(pid):
+    status = Path(f"/proc/{pid}/status").read_text()
+    return {name: int(re.search(rf"(?m)^{name}:\s+(\d+) kB$", status)[1])
+            for name in ("VmRSS", "VmHWM")}
+
+
+def exercise(binary, label, directory):
+    directory.mkdir()
+    env = dict(os.environ, GDK_BACKEND="x11", GSK_RENDERER="cairo", GTK_A11Y="none",
+               HOME=str(directory), XDG_CONFIG_HOME=str(directory), XDG_CACHE_HOME=str(directory))
+    root = directory.resolve()
+    with (root / "gtk.log").open("wb") as log:
+        child = subprocess.Popen([str(binary), str(Path(__file__).resolve()), str(root)], env=env,
+                                 stdout=log, stderr=log)
+        try:
+            def window_id():
+                try:
+                    return command("xdotool", "search", "--onlyvisible", "--pid", str(child.pid),
+                                   "--name", "^Native rectangle prototype$").decode().splitlines()[0]
+                except (subprocess.CalledProcessError, IndexError):
+                    return None
+
+            window = poll("exact owned GTK window", window_id, child)
+            measurements = []
+            for seq in range(ROUNDS):
+                start = time.monotonic_ns()
+                atomic(root / "advance", str(seq))
+                wanted = COLORS[seq % 2]
+                proof = poll(f"native painted marker {seq}", lambda: witness(window, wanted, None), child)
+                proof["visible_after_ns"] = time.monotonic_ns() - start
+                receipt = root / f"written-{seq}"
+                poll("PTY write receipt", receipt.is_file, child)
+                r, g, b = wanted
+                expected = LINE * ROWS + f"\x1b[48;2;{r};{g};{b}m".encode() + b" " * 36 + b"\x1b[0m\r\n"
+                assert receipt.read_text() == hashlib.sha256(expected).hexdigest()
+                proof.update(memory(child.pid), sequence=seq, warmup=seq == 0, pty_bytes=len(expected))
+                measurements.append(proof)
+            command("xdotool", "windowsize", window, "760", "520")
+            resized = poll("same last marker after resize", lambda: witness(window, COLORS[0], (760, 520)), child)
+            return dict(order_label=label, main_process_memory_kib=memory(child.pid), resize=resized,
+                        measurements=measurements)
+        except Exception:
+            print((root / "gtk.log").read_text(errors="replace")[-4000:], file=sys.stderr)
+            raise
+        finally:
+            atomic(root / "stop", "1")
+            child.terminate()
+            try:
+                child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait(timeout=5)
+
+
+def main():
+    if len(sys.argv) == 2:
+        producer(Path(sys.argv[1]))
+        return
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("base", type=lambda p: Path(p).resolve())
+    parser.add_argument("candidate", type=lambda p: Path(p).resolve())
+    parser.add_argument("receipt", type=Path)
+    args = parser.parse_args()
+    assert os.environ.get("JTERM_PRIVATE_SCROLL_X11") == "1"
+    assert os.environ.get("DISPLAY") and os.environ.get("DBUS_SESSION_BUS_ADDRESS")
+    for role, executable in (("base", args.base), ("candidate", args.candidate)):
+        assert executable.is_file() and os.access(executable, os.X_OK), role
+    with tempfile.TemporaryDirectory(prefix="jterm-gtk-scroll-") as scratch:
+        results = []
+        for index, (role, binary) in enumerate((("base", args.base), ("candidate", args.candidate),
+                                                ("candidate", args.candidate), ("base", args.base))):
+            result = exercise(binary, role, Path(scratch) / str(index))
+            results.append(result)
+            args.receipt.write_text(json.dumps(results, indent=2) + "\n")
+    print(json.dumps(results))
+
+
+if __name__ == "__main__":
+    main()
