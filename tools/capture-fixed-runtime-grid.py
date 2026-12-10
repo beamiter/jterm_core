@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Check the exact real GTK window paints the final marked PTY row."""
 from pathlib import Path
+import fcntl
 import json
 import os
+import struct
 import subprocess
 import sys
 import tempfile
+import termios
 import time
 
 from PIL import Image
@@ -14,21 +17,93 @@ MAGENTA = (227, 45, 151)
 SENTINEL = "JTERM-FIXED-GRID 界e\u0301".encode()
 
 
+RESIZED = "JTERM-FIXED-RESIZED 界e\u0301".encode()
+
+
+def wait(label, check, seconds=10):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if found := check():
+            return found
+        time.sleep(.025)
+    raise RuntimeError(label)
+
+
+def winsize():
+    rows, cols, xpixels, ypixels = struct.unpack("HHHH", fcntl.ioctl(
+        1, termios.TIOCGWINSZ, b"\0" * 8))
+    return {"rows": rows, "cols": cols, "xpixels": xpixels, "ypixels": ypixels}
+
+
 def producer(root):
-    for _ in range(600):
-        if (root / "ready").is_file():
-            break
-        time.sleep(.02)
-    else:
-        raise RuntimeError("GTK grid never reached an allocation")
+    wait("GTK grid never reached an allocation", (root / "ready").is_file)
     assert os.isatty(1)
-    text = b""
-    for i in range(2048):
-        text += f"A 界e\u0301 mixed row {i:04d}\r\n".encode()
-    text += SENTINEL + b"\r\n\x1b[48;2;227;45;151m" + b" " * 36 + b"\x1b[0m\r\n"
+    initial = winsize()
+    assert initial["rows"] >= 24 and initial["cols"] >= 40, initial
+    (root / "initial-tty.json").write_text(json.dumps(initial))
+    marker = b"\r\n\x1b[48;2;227;45;151m" + b" " * 36 + b"\x1b[0m"
+    text = b"".join(f"A 界e\u0301 mixed row {i:04d}\r\n".encode() for i in range(2048))
     with os.fdopen(os.dup(1), "wb") as stream:
-        stream.write(text)
-    time.sleep(30)
+        stream.write(text + SENTINEL + marker + b"\r\n")
+        stream.flush()
+        wait("no external window resize requested", (root / "resize-request").is_file)
+
+        def shrunken_tty():
+            ws = winsize()
+            return ws if 24 <= ws["rows"] < initial["rows"] and ws["cols"] == initial["cols"] else None
+
+        ws = wait("TIOCGWINSZ did not observe height-only shrink", shrunken_tty)
+        (root / "resized-tty.json").write_text(json.dumps(ws))
+        mixed = b"".join(f"B 界e\u0301 resized row {i:04d}\r\n".encode()
+                         for i in range(ws["rows"] - 3))
+        stream.write(b"\x1b[2J\x1b[H" + mixed + RESIZED + marker)
+        stream.flush()
+        time.sleep(12)
+
+
+def frame_and_copy(child, window, root, evidence, resized):
+    receipt = "resize-frame-receipt" if resized else "frame-receipt"
+    phase = "resized" if resized else "initial"
+
+    def receipt_for_live_window():
+        assert child.poll() is None
+        stamp = root / receipt
+        return stamp.read_text() if stamp.is_file() else None
+
+    text = wait(f"real PTY snapshot missing for {phase}", receipt_for_live_window)
+    (evidence / (phase + "-frame.txt")).write_text(text)
+    sizes = {k: int(v) for k, v in (field.split("=") for field in text.split())}
+    tty = json.loads((root / (phase + "-tty.json")).read_text())
+    assert (sizes["cols"], sizes["rows"]) == (tty["cols"], tty["rows"]), (sizes, tty)
+    assert sizes["pitch"] == 17 and sizes["selection_row"] + 1 == sizes["marker_row"], sizes
+    assert sizes["rows"] - 2 == sizes["marker_row"], sizes
+    time.sleep(.2)
+    path = evidence / (phase + "-frame.png")
+    subprocess.run(["import", "-window", window, str(path)], check=True, timeout=4)
+    with Image.open(path) as raw:
+        image = raw.convert("RGB")
+        y = 6 + sizes["marker_row"] * sizes["pitch"]
+        assert y + sizes["pitch"] <= image.height, (y, image.height)
+        expected = image.crop((0, y, image.width, y + sizes["pitch"]))
+        marker_pixels = sum(rgb == MAGENTA for rgb in expected.getdata())
+    assert marker_pixels >= 3500, (phase, marker_pixels)
+    y = 6 + sizes["selection_row"] * sizes["pitch"] + 8
+    subprocess.run(["xdotool", "windowfocus", window, "mousemove", "--window",
+                    window, "24", str(y), "click", "1", "key", "ctrl+shift+c"],
+                   check=True, timeout=5)
+    target = RESIZED if resized else SENTINEL
+
+    def byte_match():
+        read = subprocess.run(["xclip", "-selection", "clipboard", "-o"],
+                              capture_output=True, timeout=2)
+        (evidence / (phase + "-clipboard.bin")).write_bytes(read.stdout)
+        return read.stdout if read.stdout == target else None
+
+    copied = wait(f"{phase} clipboard mismatch", byte_match, seconds=3)
+    result = {"phase": phase, "geometry": sizes, "pty_winsize": tty,
+              "exact_marker_pixels_in_row": marker_pixels, "clipboard_hex": copied.hex()}
+    print(json.dumps(result), flush=True)
+    return result
 
 
 def main(binary, evidence):
@@ -39,45 +114,23 @@ def main(binary, evidence):
             child = subprocess.Popen([str(binary), str(Path(__file__).resolve()), tmp],
                                      env=env, stdout=log, stderr=subprocess.STDOUT)
             try:
-                for _ in range(225):
-                    assert child.poll() is None
-                    stamp = root / "frame-receipt"
-                    if stamp.is_file() and stamp.stat().st_size > 0:
-                        break
-                    time.sleep(.05)
-                else:
-                    raise RuntimeError("real PTY marker not found in fixed-row snapshot")
-                text = stamp.read_text()
-                (evidence / "frame.txt").write_text(text)
-                sizes = dict(v.split("=") for v in text.split())
-                assert int(sizes["rows"]) == 38 and int(sizes["pitch"]) == 17, sizes
-                window = subprocess.check_output(
-                    ["xdotool", "search", "--onlyvisible", "--pid", str(child.pid),
-                     "--name", "^Fixed runtime grid probe$"], text=True, timeout=3).strip()
-                time.sleep(.2)
-                path = evidence / "actual-frame.png"
-                subprocess.run(["import", "-window", window, str(path)], check=True, timeout=4)
-                with Image.open(path) as raw:
-                    image = raw.convert("RGB")
-                    counts = image.getcolors(maxcolors=image.width * image.height)
-                    marker = next((count for count, rgb in counts if rgb == MAGENTA), 0)
-                assert marker >= 3500, marker
-                y = 6 + int(sizes["selection_row"]) * int(sizes["pitch"]) + 8
-                subprocess.run(["xdotool", "windowfocus", window, "mousemove", "--window",
-                                window, "24", str(y), "click", "1", "key", "ctrl+shift+c"],
-                               check=True, timeout=5)
-                copied = b""
-                for _ in range(40):
-                    read = subprocess.run(["xclip", "-selection", "clipboard", "-o"],
-                                          capture_output=True, timeout=2)
-                    copied = read.stdout
-                    if copied == SENTINEL:
-                        break
-                    time.sleep(.05)
-                (evidence / "clipboard.bin").write_bytes(copied)
-                assert copied == SENTINEL, (copied, SENTINEL)
-                print(json.dumps({"geometry": sizes, "exact_marker_pixels": marker,
-                                  "clipboard_hex": copied.hex()}))
+                def find_window():
+                    search = subprocess.run(
+                        ["xdotool", "search", "--onlyvisible", "--pid", str(child.pid),
+                         "--name", "^Fixed runtime grid probe$"], capture_output=True,
+                         text=True, timeout=3)
+                    return search.stdout.strip() if search.returncode == 0 else None
+
+                window = wait("No GTK X11 window", find_window)
+                initial = frame_and_copy(child, window, root, evidence, False)
+                assert initial["geometry"]["rows"] == 38, initial
+                (root / "resize-request").touch()
+                subprocess.run(["xdotool", "windowsize", "--sync", window, "1000", "550"],
+                               check=True, timeout=4)
+                result = frame_and_copy(child, window, root, evidence, True)
+                assert result["geometry"]["lens_height"] == 550, result
+                assert result["geometry"]["rows"] < initial["geometry"]["rows"], result
+                (evidence / "summary.json").write_text(json.dumps([initial, result], indent=2) + "\n")
             finally:
                 if child.poll() is None:
                     child.terminate()

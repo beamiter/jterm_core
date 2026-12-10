@@ -68,7 +68,7 @@ glib::wrapper! {
 }
 
 fn update_overlay(pane: &TerminalPane<RuntimeOnly>, overlay: &FixedOverlay, root: &std::path::Path,
-                  font: &pango::FontDescription) -> glib::ControlFlow {
+                  font: &pango::FontDescription, resized: bool) -> glib::ControlFlow {
     use gtk4::subclass::prelude::ObjectSubclassIsExt;
     let (cols, rows) = pane.grid_size();
     if !pane.grid_matches_allocation() || cols < 40 || rows < 24 {
@@ -77,8 +77,12 @@ fn update_overlay(pane: &TerminalPane<RuntimeOnly>, overlay: &FixedOverlay, root
     if !root.join("ready").is_file() {
         std::fs::write(root.join("ready"), format!("{cols} {rows}")).unwrap();
     }
+    if resized && overlay.height() != 550 {
+        return glib::ControlFlow::Continue;
+    }
+    let token = if resized { "JTERM-FIXED-RESIZED" } else { "JTERM-FIXED-GRID" };
     let buffer = pane.screen().buffer();
-    if !buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).contains("JTERM-FIXED-GRID") {
+    if !buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).contains(token) {
         return glib::ControlFlow::Continue;
     }
     let imp = overlay.imp();
@@ -95,7 +99,7 @@ fn update_overlay(pane: &TerminalPane<RuntimeOnly>, overlay: &FixedOverlay, root
         let mut end = start;
         end.forward_to_line_end();
         let text = buffer.text(&start, &end, true);
-        if text.contains("JTERM-FIXED-GRID") {
+        if text.contains(token) {
             selection_row = Some(row);
         }
         let layout = pane.screen().create_pango_layout(Some(&text));
@@ -125,7 +129,10 @@ fn update_overlay(pane: &TerminalPane<RuntimeOnly>, overlay: &FixedOverlay, root
     let selected = selection_row.unwrap();
     let receipt = format!("cols={cols} rows={rows} pitch={pitch} marker_row={marker_row} selection_row={selected} lens_height={}\n",
         overlay.height());
-    std::fs::write(root.join("frame-receipt"), receipt).unwrap();
+    let name = if resized { "resize-frame-receipt" } else { "frame-receipt" };
+    let pending = root.join("frame-receipt.tmp");
+    std::fs::write(&pending, receipt).unwrap();
+    std::fs::rename(pending, root.join(name)).unwrap();
     glib::ControlFlow::Break
 }
 
@@ -202,11 +209,17 @@ fn main() {
         window.add_controller(keys);
         let probe = pane.clone();
         let private = root.clone();
+        let mut painted_initial = false;
         glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
-            let state = update_overlay(&probe, &overlay, &private, &font);
-            if state == glib::ControlFlow::Break {
+            if painted_initial && !private.join("resize-request").is_file() {
+                return glib::ControlFlow::Continue;
+            }
+            let state = update_overlay(&probe, &overlay, &private, &font, painted_initial);
+            if state == glib::ControlFlow::Break && !painted_initial {
                 overlay.set_opacity(1.0);
                 overlay.set_can_target(true);
+                painted_initial = true;
+                return glib::ControlFlow::Continue;
             }
             state
         });
