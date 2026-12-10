@@ -349,3 +349,78 @@ fn hosted_rep_requires_an_adjacent_input_graphic() {
         }
     }
 }
+
+#[test]
+fn short_bursts_match_scalar_feeds_across_modes_and_extensions() {
+    let setups = [
+        b"".as_slice(),
+        b"\x1b[1;3H",
+        b"\x1b[?7l\x1b[2;7H",
+        b"\x1b[4h\x1b[2;3H",
+        b"\x1b(0\x1b[2;3H",
+        b"\x1b[1;8H",
+        b"\x1b[3;1H",
+        b"\x1b[?1049h",
+    ];
+    let bursts = ["A ", "Ab", "Ab ", "A1", "a\x1b[1mAb\x1b[0mqq", "界ab"];
+    let endings = ["", "\u{301}", "\u{fe0f}\u{20e3}", "\x1b[3b", "\r\nz"];
+    for setup in setups {
+        for burst in bursts {
+            for ending in endings {
+                let seed = || {
+                    let mut terminal = Terminal::new(3, 8).unwrap();
+                    terminal.enable_grapheme_clusters();
+                    terminal.enable_underline_colors();
+                    terminal.enable_hyperlinks(|_, _| true);
+                    terminal.track_printed_spaces();
+                    terminal.feed("old\r\nx界xy".as_bytes()).unwrap();
+                    terminal.feed(setup).unwrap();
+                    terminal
+                        .feed(b"\x1b[1;4:3;58;5;33m\x1b]8;;https://example.test/short\x07")
+                        .unwrap();
+                    terminal
+                };
+                let input = format!("{burst}{ending}");
+                let mut scalar = seed();
+                let mut batched = seed();
+                for byte in input.as_bytes() {
+                    assert!(scalar.feed(std::slice::from_ref(byte)).unwrap().is_empty());
+                }
+                assert!(batched.feed(input.as_bytes()).unwrap().is_empty());
+                let (expected, actual) = (scalar.frame().unwrap(), batched.frame().unwrap());
+                let case = format!("{setup:?} {input:?}");
+                assert_eq!(actual.cursor(), expected.cursor(), "{case}");
+                assert_eq!(actual.rows(), expected.rows(), "{case}");
+                assert_eq!(batched.visible_text(), scalar.visible_text(), "{case}");
+                assert_eq!(
+                    batched.unsupported_count(),
+                    scalar.unsupported_count(),
+                    "{case}"
+                );
+                for row in 0..3 {
+                    assert_eq!(
+                        actual.underline_color_runs(row),
+                        expected.underline_color_runs(row),
+                        "{case}"
+                    );
+                    for col in 0..8 {
+                        assert_eq!(
+                            actual.cluster_text(row, col),
+                            expected.cluster_text(row, col),
+                            "{case}"
+                        );
+                    }
+                }
+                assert_eq!(batched.history_extent(), scalar.history_extent(), "{case}");
+                let (before, after) = (
+                    scalar.history_page(0, 8).unwrap(),
+                    batched.history_page(0, 8).unwrap(),
+                );
+                assert_eq!(after.text, before.text, "{case}");
+                for row in 0..after.row_count {
+                    assert_eq!(after.row(row), before.row(row), "{case}");
+                }
+            }
+        }
+    }
+}
