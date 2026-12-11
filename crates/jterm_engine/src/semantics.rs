@@ -1410,6 +1410,11 @@ fn edit_frost_legacy_line(
         }
         _ => unreachable!("Frost line editing selector"),
     }
+    // EL0 and ECH end a logical continuation without moving the cursor
+    // or discarding the physical pending-wrap state used by FrostLegacy.
+    if cmd == b'X' || (cmd == b'K' && first.unwrap_or(0) == 0) {
+        screen.grid.row_wrapped[row] = false;
+    }
     Some(RowMutation {
         row,
         row_id: screen.grid.row_id(row),

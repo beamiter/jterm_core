@@ -688,6 +688,33 @@ mod precise_content_tests {
         assert_eq!(metadata.screen.grid.get(0, 0).character, 'A');
     }
     #[test]
+    fn frost_legacy_el0_and_ech_break_only_logical_row_wrap() {
+        for (command, value, wrapped) in [
+            ('K', 0, false),
+            ('X', 1, false),
+            ('K', 1, true),
+            ('K', 2, true),
+            ('@', 1, true),
+            ('P', 1, true),
+        ] {
+            let mut host = Host::new(false);
+            let raw = value.to_string();
+            execute(&mut host, &[value], raw.as_bytes(), command, None, b"");
+
+            assert!(host.screen.grid.row_wrapped[0]);
+            assert_eq!(host.screen.grid.row_wrapped[1], wrapped);
+            assert!(host.screen.grid.row_wrapped[2]);
+            assert!(host.screen.pending_wrap);
+            assert_eq!((host.screen.cursor_row, host.screen.cursor_col), (1, 3));
+            assert_eq!(host.screen.grid.get(2, 0).character, 'C');
+            assert_eq!(host.mutations.len(), 1);
+            if matches!(command, 'K' | 'X') {
+                assert_eq!(host.screen.grid.get(1, 3).background, Color::Blue);
+            }
+        }
+    }
+
+    #[test]
     fn line_erase_and_edit_callbacks_include_only_requested_content_and_wide_repairs() {
         for (command, param, expected) in [
             ('K', 0, 3..8),
