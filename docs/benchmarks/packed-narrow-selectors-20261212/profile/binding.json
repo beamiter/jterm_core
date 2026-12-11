@@ -1,0 +1,9 @@
+{
+  "cpu": 24,
+  "capture_repeats": 12288,
+  "history_limit": 360,
+  "payload_sha256": "ff79b4e1594b70e91ae100da35453af48568b10c1fee7a8577fe62d54f45f5b4",
+  "projection_sha256": "76268443554cdfdae01073c988272ad2f80a77919dadff6977f6a6408d42716a",
+  "previous_sha256": "f2534e0d43130a46c95eebc69ed1e7334ce288a12b77b8825f8be73e2cee1a48",
+  "final_sha256": "a67e34ac3dca2cda5fe39f72d6e0dc9d302169b33e72973bc603b0c5735af8a6"
+}

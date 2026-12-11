@@ -1,0 +1,137 @@
+--- a/src/parser.rs
++++ b/src/parser.rs
+@@ -657,12 +657,16 @@
+     /// Include a standalone ASCII graphic after an admitted short SGR.
+     /// An upcoming escape proves that no additional text or LF can join it.
+     #[inline]
+-    pub(crate) fn take_hosted_sgr_cell(&mut self, tail: &[u8]) -> bool {
+-        if !matches!(tail, [b' '..=b'~', 0x1b, ..]) || !self.ascii_batching {
+-            return false;
+-        }
+-        self.consume_hosted_ground_text(1);
+-        true
++    pub(crate) fn take_hosted_sgr_ascii(&mut self, tail: &[u8]) -> usize {
++        if !self.ascii_batching {
++            return 0;
++        }
++        let len = printable_ascii_prefix(tail);
++        if len == 0 || tail.get(len) != Some(&0x1b) {
++            return 0;
++        }
++        self.consume_hosted_ground_text(len);
++        len
+     }
+ 
+     #[inline]
+--- a/src/terminal.rs
++++ b/src/terminal.rs
+@@ -4549,11 +4549,12 @@
+                             self.underline_pen.as_mut(),
+                         );
+                         self.vt.parser.set_repeat_source(false);
+-                        if self.command_blocks.is_none()
+-                            && self.vt.parser.take_hosted_sgr_cell(&input[consumed..])
+-                        {
+-                            return consumed
+-                                + self.print_hosted_sgr_cells(&input[consumed..], &mut [0; 12]);
++                        if self.command_blocks.is_none() {
++                            let len = self.vt.parser.take_hosted_sgr_ascii(&input[consumed..]);
++                            if len != 0 {
++                                return consumed + self.print_hosted_sgr_cells(
++                                    &input[consumed..], len, &mut [0; 12]);
++                            }
+                         }
+                         return consumed;
+                     }
+@@ -4583,11 +4584,12 @@
+                             self.underline_pen.as_mut(),
+                         );
+                         self.vt.parser.set_repeat_source(false);
+-                        if self.command_blocks.is_none()
+-                            && self.vt.parser.take_hosted_sgr_cell(&input[consumed..])
+-                        {
+-                            consumed +=
+-                                self.print_hosted_sgr_cells(&input[consumed..], &mut params);
++                        if self.command_blocks.is_none() {
++                            let len = self.vt.parser.take_hosted_sgr_ascii(&input[consumed..]);
++                            if len != 0 {
++                                consumed += self.print_hosted_sgr_cells(
++                                    &input[consumed..], len, &mut params);
++                            }
+                         }
+                         if let Some((start, end)) = replay_start {
+                             if consumed <= end {
+@@ -4653,54 +4655,42 @@
+     }
+ 
+     #[inline(never)]
+-    fn print_hosted_sgr_cells(&mut self, mut tail: &[u8], params: &mut [u16]) -> usize {
+-        let mut consumed = 1;
+-        while let Some(extra) = self.try_print_before_short_sgr(tail, params) {
++    fn print_hosted_sgr_cells(&mut self, mut tail: &[u8], mut len: usize, params: &mut [u16]) -> usize {
++        let mut consumed = len;
++        while let Some(extra) = self.try_print_before_short_sgr(tail, len, params) {
+             consumed += extra;
+-            tail = &tail[1 + extra..];
+-            if !self.vt.parser.take_hosted_sgr_cell(tail) {
++            tail = &tail[len + extra..];
++            len = self.vt.parser.take_hosted_sgr_ascii(tail);
++            if len == 0 {
+                 return consumed;
+             }
+-            consumed += 1;
+-        }
+-        if self.vt.screen.insert_mode || !self.try_print_ascii_row::<false>(&tail[..1]) {
+-            self.print(char::from(tail[0]));
+-        }
++            consumed += len;
++        }
++        self.print_ascii(&tail[..len]);
+         consumed
+     }
+ 
+     #[inline(never)]
+-    fn try_print_before_short_sgr(&mut self, tail: &[u8], params: &mut [u16]) -> Option<usize> {
+-        let [byte @ (b'#' | b'*' | b'0'..=b'9'), 0x1b, b'[', body @ ..] = tail else {
++    fn try_print_before_short_sgr(&mut self, tail: &[u8], len: usize, params: &mut [u16]) -> Option<usize> {
++        let [0x1b, b'[', body @ ..] = &tail[len..] else {
+             return None;
+         };
+         let graphemes = self.graphemes.as_mut()?;
+         debug_assert!(graphemes.active.is_none() && graphemes.provisional.is_none());
+         let screen = &self.vt.screen;
+         let limit = screen.write_column_limit();
+-        if screen.pending_wrap
+-            || screen.insert_mode
+-            || screen.cursor_col >= limit
+-            || !screen.ascii_graphics()
+-            || screen.single_shift_pending()
+-            || screen.grid.has_print_checkpoint_metadata(screen.cursor_row)
+-        {
++        if screen.pending_wrap || screen.insert_mode || screen.cursor_col + len > limit
++            || !screen.ascii_graphics() || screen.single_shift_pending()
++            || screen.grid.has_print_checkpoint_metadata(screen.cursor_row) {
+             return None;
+         }
+-
+-        // Only a fully admitted rendition change proves that this graphic
+-        // cannot grow with later input. Paint using the preceding rendition.
+         let (raw, count) = self.vt.parser.take_hosted_sgr(body, params)?;
+-        let ch = char::from(*byte);
+-        let (row, printed) = self.vt.screen.write_hosted_fitting_graphic(ch, 1, limit);
++        let (row, start) = (self.vt.screen.cursor_row, self.vt.screen.cursor_col);
++        self.vt.screen.write_hosted_ascii_in_row::<false>(&tail[..len], limit);
+         graphemes.clear_last_cluster();
+-        self.apply_row_underline(row, printed);
+-        self.vt.screen.last_printed_char = Some(ch);
+-        semantics::apply_hosted_short_sgr(
+-            &mut self.vt.screen,
+-            &params[..count],
+-            self.underline_pen.as_mut(),
+-        );
++        self.apply_row_underline(row, start..start + len);
++        self.vt.screen.last_printed_char = Some(char::from(tail[len - 1]));
++        semantics::apply_hosted_short_sgr(&mut self.vt.screen, &params[..count], self.underline_pen.as_mut());
+         Some(raw.len() + 3)
+     }
+ 

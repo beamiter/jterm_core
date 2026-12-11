@@ -1,0 +1,45 @@
+{
+  "base_revision": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "reconstruction": "Extract crates/jterm_engine at the base revision. Decompress and apply emoji-cow-baseline.patch.gz for BASELINE, then decompress and apply emoji-cow-delta.patch.gz for JTERM. A fresh patch application matched the measured source file for file.",
+  "source_scope": "The baseline includes the cold-boundary, mode 2027 codepoint attachment and Kitty PC101 fixes. The measured delta is the unique-row partial annotation overwrite.",
+  "engine_build": "RUSTFLAGS=\"-C target-cpu=native\" cargo build --locked --release --manifest-path crates/jterm_engine/Cargo.toml --example native_peer_ingest",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6",
+  "binary_sha256": {
+    "jterm": "de3627c252972e4b5cd17eb93a6f84dfd66277143de47fb9fac9d28bbd236eb3",
+    "baseline": "1a610dd6a5476668513b851386260fe73f5d210ab5f605d4404539c055f2b358",
+    "ghostty": "14c21994ace7c0c637c0370f3076c7feb33a0fab6adad00c805d236b3c11335e"
+  },
+  "reference_provenance": "emoji-triad-provenance.json identifies the same signed libghostty-vt 1.1.0 adapter.",
+  "files": {
+    "emoji-cow-baseline.patch.gz": {
+      "sha256": "65238915741deb9d3105a9d19510687406889b08dd6f9a01b9e5d689993db21a",
+      "gzip_sha256": "2a3a87ffe45020a2897533b933d40c6793f32801ecfa05dfbc2eda967cfb743d"
+    },
+    "emoji-cow-delta.patch.gz": {
+      "sha256": "c68449bdaf69fb73068a43bcdbbbf5d38aa9c9b5256bcef79ab002181e9f406a",
+      "gzip_sha256": "71be0f4ef7142750834a6c4023113199ab18eb092286a489632f6e69474ef95b"
+    },
+    "emoji-cow-runner.py.gz": {
+      "sha256": "8df93ec6a09e89d5b70cf9f34cc4812f8586afaab17635e31af912de9972d101",
+      "gzip_sha256": "f38f65982b839886e0119dcfaa65b4ffcaf9094db4c06a1353396c336173c68a"
+    },
+    "emoji-cow-ab.json": {
+      "sha256": "bffbaab2276503d7d9da8f7c5756723f1b209a0486339d6c310e3f72b9d1e50e"
+    },
+    "ghostty-1.1.0-emoji-cow.json": {
+      "sha256": "975011b7665b098d900b7f2e0e65c826b2d41871b8e7a58958d13d7adab3cbea"
+    },
+    "emoji-cow-underline-peer.json": {
+      "sha256": "3028bd132e260609bb4a7029105cfc5463963a85c680b6d643b3a8e321bb5630"
+    },
+    "emoji-cow-rendition-v1.json": {
+      "sha256": "152fc5bf19d6dd585e5d36e23e5385e64222daf11368c5c916f87b462f25a402"
+    }
+  },
+  "replay_commands": {
+    "emoji-cow-ab.json": "env -u JTERM_BENCH_UNDERLINE_COLORS python3 RUNNER --jterm JTERM --baseline BASELINE --cpu 13 --trials 10 --mib 24 --extended-history --dense-cjk --archive-variability --complex-unicode --output emoji-cow-ab.json",
+    "ghostty-1.1.0-emoji-cow.json": "env -u JTERM_BENCH_UNDERLINE_COLORS python3 RUNNER --jterm JTERM --ghostty GHOSTTY --cpu 14 --trials 10 --mib 24 --extended-history --dense-cjk --archive-variability --complex-unicode --output ghostty-1.1.0-emoji-cow.json",
+    "emoji-cow-underline-peer.json": "JTERM_BENCH_UNDERLINE_COLORS=1 python3 RUNNER --jterm JTERM --ghostty GHOSTTY --cpu 14 --trials 12 --mib 32 --extended-history --complex-unicode --workload high-cardinality-emoji-redraw --workload changing-emoji-redraw --workload mixed-emoji-redraw --workload mixed-emoji-history --workload singleton-annotation-redraw --output emoji-cow-underline-peer.json",
+    "emoji-cow-rendition-v1.json": "Generate workloads(True, True, True, True) from RUNNER. Set JTERM_BENCH_UNDERLINE_COLORS=1, then run each peer with each corpus path, enough repeats for 2 MiB, the recorded history count and --rendition-v1. Check receipt fields 2 through 5."
+  }
+}

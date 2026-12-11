@@ -1,0 +1,50 @@
+{
+  "variant": "native",
+  "command": [
+    "/tmp/jterm-kitty-compression/bin/kitty",
+    "--config",
+    "NONE",
+    "-o",
+    "linux_display_server=x11",
+    "-o",
+    "enable_audio_bell=no",
+    "-o",
+    "confirm_os_window_close=0",
+    "-o",
+    "map=shift+page_up scroll_page_up",
+    "-o",
+    "map=shift+page_down scroll_page_down",
+    "--title",
+    "named-history-native",
+    "/usr/bin/python3",
+    "/tmp/jterm-named-history/history-child.py",
+    "/tmp/jterm-named-history/history-native-retransmit",
+    "retransmit"
+  ],
+  "captures": [
+    {
+      "stage": "text-baseline",
+      "pure_green_pixels": 0
+    },
+    {
+      "stage": "history-before",
+      "pure_green_pixels": 8192
+    },
+    {
+      "stage": "live-after",
+      "pure_green_pixels": 0
+    },
+    {
+      "stage": "history-after",
+      "pure_green_pixels": 0
+    },
+    {
+      "stage": "gone-live",
+      "pure_green_pixels": 0
+    },
+    {
+      "stage": "history-after-clear",
+      "pure_green_pixels": 0
+    }
+  ]
+}

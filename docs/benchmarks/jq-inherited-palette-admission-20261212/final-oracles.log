@@ -1,0 +1,12 @@
+   Compiling jterm_engine v0.1.0 (/tmp/jterm-jq-admission/candidate-engine)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.91s
+     Running unittests src/lib.rs (/tmp/jterm-jq-admission/test-target/debug/deps/jterm_engine-fa7254ca71a40b4c)
+
+running 4 tests
+test frame::cursor_only_delta_admits_resource_replacement_and_inherited_targets ... ok
+test terminal::tests::inherited_jq_palette_lines_preserve_raw_pen_history_and_command_sources ... ok
+test terminal::tests::inherited_palette_control_only_line_falls_back_before_paint ... ok
+test terminal::tests::inherited_palette_preflight_rejects_invalid_anchor_and_carry_without_mutation ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 696 filtered out; finished in 3.27s
+

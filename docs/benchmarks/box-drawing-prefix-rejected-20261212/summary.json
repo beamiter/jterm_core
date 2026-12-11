@@ -1,0 +1,37 @@
+{
+  "status": "isolated/rejected in final integrated gates; withdrawn from production by parent",
+  "scope": "Isolated boxdrawing loop/outlined/prefix designs, before root archive composition and final source formatting.",
+  "head": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "timing": "12 alternating8MiB actual-app pairs;12\u00d716MiB controls; native/ordinary; CPUs6(P),20(E).",
+  "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6\n",
+  "binaries": {
+    "git-baseline": "f0311d4b4356ddb10afa37b7645e34b19cac7ca9e170472259234ce6bf19a27d",
+    "git-box-guarded": "b96e2bcfe7f92c883e79d5d9ccd8a4e86d710ef89579d7a9afb6ce993d08487c",
+    "git-box-outlined": "5f56d87d27daadebc8c3cc02c15274303eea77cdb216887190a448e9b8f369a4",
+    "git-box-prefix": "52e23faa98b32076654bf375265365c5209339e84560fee84d083c8d89b195f4",
+    "ordinary-baseline": "dcbf2848d56876ec4fbe83e54627e46972f3148675b283b4c6e12c914d279728",
+    "ordinary-prefix": "7d0e89aa3775aa6768407159c66d459bb14f7383f8ef7da3cd633eeb5b5f9f1d"
+  },
+  "focused_validation": {
+    "fixed_box_scalars": 128,
+    "box_to_box_ascii_boundary_pairs": 28544,
+    "library_tests": 693,
+    "prefix_split_integration": "passed2.57s",
+    "all_target_clippy": "passed -D warnings",
+    "msrv": "Rust1.86 all-target passed"
+  },
+  "root_reported_integration": {
+    "scope": "Reported by parent; final combined source/receipts authoritative in parent evidence, not reconstructed by this isolated package.",
+    "E22_repeat_percent": {
+      "changing_utf8": -13.67,
+      "changing_styled_utf8": -7.06,
+      "mixed_emoji": -5.68
+    },
+    "caller_gate_trial_percent": {
+      "changing_utf8": -18.94,
+      "changing_styled_utf8": -9.7
+    }
+  },
+  "coverage_gap": "Isolated final performance panel covered repeated UTF8, not both changing sustained UTF8 variants or mixed emoji; this gap was reported before final decision."
+}

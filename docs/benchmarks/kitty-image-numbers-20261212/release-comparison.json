@@ -1,0 +1,403 @@
+{
+  "graphics_stages": 12,
+  "painted_stages": 6,
+  "comparison": "Every native/prior-Hosted/final-Hosted graphics envelope equal; every aligned painted patch RGB byte equal. Nonpainted controls have no source colors; this does not infer zero-area crop rendering behavior.",
+  "records": [
+    {
+      "stage": "upload-old",
+      "graphics_envelopes_equal": true,
+      "patches": {
+        "native": {
+          "bounds": null,
+          "extent": null,
+          "rgb_sha256": null
+        },
+        "prior_hosted": {
+          "bounds": null,
+          "extent": null,
+          "rgb_sha256": null
+        },
+        "release_hosted": {
+          "bounds": null,
+          "extent": null,
+          "rgb_sha256": null
+        }
+      }
+    },
+    {
+      "stage": "upload-new",
+      "graphics_envelopes_equal": true,
+      "patches": {
+        "native": {
+          "bounds": null,
+          "extent": null,
+          "rgb_sha256": null
+        },
+        "prior_hosted": {
+          "bounds": null,
+          "extent": null,
+          "rgb_sha256": null
+        },
+        "release_hosted": {
+          "bounds": null,
+          "extent": null,
+          "rgb_sha256": null
+        }
+      }
+    },
+    {
+      "stage": "put-new",
+      "graphics_envelopes_equal": true,
+      "patches": {
+        "native": {
+          "bounds": [
+            0,
+            2,
+            64,
+            66
+          ],
+          "extent": [
+            64,
+            64
+          ],
+          "rgb_sha256": "59c13786c967982ce10495634f8428d4907f55fb2b3cc46205a283f2fee39945"
+        },
+        "prior_hosted": {
+          "bounds": [
+            6,
+            40,
+            70,
+            104
+          ],
+          "extent": [
+            64,
+            64
+          ],
+          "rgb_sha256": "59c13786c967982ce10495634f8428d4907f55fb2b3cc46205a283f2fee39945"
+        },
+        "release_hosted": {
+          "bounds": [
+            6,
+            40,
+            70,
+            104
+          ],
+          "extent": [
+            64,
+            64
+          ],
+          "rgb_sha256": "59c13786c967982ce10495634f8428d4907f55fb2b3cc46205a283f2fee39945"
+        }
+      }
+    },
+    {
+      "stage": "soft-delete",
+      "graphics_envelopes_equal": true,
+      "patches": {
+        "native": {
+          "bounds": null,
+          "extent": null,
+          "rgb_sha256": null
+        },
+        "prior_hosted": {
+          "bounds": null,
+          "extent": null,
+          "rgb_sha256": null
+        },
+        "release_hosted": {
+          "bounds": null,
+          "extent": null,
+          "rgb_sha256": null
+        }
+      }
+    },
+    {
+      "stage": "put-new-again",
+      "graphics_envelopes_equal": true,
+      "patches": {
+        "native": {
+          "bounds": [
+            0,
+            2,
+            64,
+            66
+          ],
+          "extent": [
+            64,
+            64
+          ],
+          "rgb_sha256": "59c13786c967982ce10495634f8428d4907f55fb2b3cc46205a283f2fee39945"
+        },
+        "prior_hosted": {
+          "bounds": [
+            6,
+            40,
+            70,
+            104
+          ],
+          "extent": [
+            64,
+            64
+          ],
+          "rgb_sha256": "59c13786c967982ce10495634f8428d4907f55fb2b3cc46205a283f2fee39945"
+        },
+        "release_hosted": {
+          "bounds": [
+            6,
+            40,
+            70,
+            104
+          ],
+          "extent": [
+            64,
+            64
+          ],
+          "rgb_sha256": "59c13786c967982ce10495634f8428d4907f55fb2b3cc46205a283f2fee39945"
+        }
+      }
+    },
+    {
+      "stage": "hard-delete",
+      "graphics_envelopes_equal": true,
+      "patches": {
+        "native": {
+          "bounds": null,
+          "extent": null,
+          "rgb_sha256": null
+        },
+        "prior_hosted": {
+          "bounds": null,
+          "extent": null,
+          "rgb_sha256": null
+        },
+        "release_hosted": {
+          "bounds": null,
+          "extent": null,
+          "rgb_sha256": null
+        }
+      }
+    },
+    {
+      "stage": "fallback-old",
+      "graphics_envelopes_equal": true,
+      "patches": {
+        "native": {
+          "bounds": [
+            0,
+            2,
+            64,
+            66
+          ],
+          "extent": [
+            64,
+            64
+          ],
+          "rgb_sha256": "ba1897db6a16522aca021433abf095ed845bacf941a6257e4b9a33ce98b85f45"
+        },
+        "prior_hosted": {
+          "bounds": [
+            6,
+            40,
+            70,
+            104
+          ],
+          "extent": [
+            64,
+            64
+          ],
+          "rgb_sha256": "ba1897db6a16522aca021433abf095ed845bacf941a6257e4b9a33ce98b85f45"
+        },
+        "release_hosted": {
+          "bounds": [
+            6,
+            40,
+            70,
+            104
+          ],
+          "extent": [
+            64,
+            64
+          ],
+          "rgb_sha256": "ba1897db6a16522aca021433abf095ed845bacf941a6257e4b9a33ce98b85f45"
+        }
+      }
+    },
+    {
+      "stage": "upload-newest",
+      "graphics_envelopes_equal": true,
+      "patches": {
+        "native": {
+          "bounds": [
+            0,
+            2,
+            64,
+            66
+          ],
+          "extent": [
+            64,
+            64
+          ],
+          "rgb_sha256": "ba1897db6a16522aca021433abf095ed845bacf941a6257e4b9a33ce98b85f45"
+        },
+        "prior_hosted": {
+          "bounds": [
+            6,
+            40,
+            70,
+            104
+          ],
+          "extent": [
+            64,
+            64
+          ],
+          "rgb_sha256": "ba1897db6a16522aca021433abf095ed845bacf941a6257e4b9a33ce98b85f45"
+        },
+        "release_hosted": {
+          "bounds": [
+            6,
+            40,
+            70,
+            104
+          ],
+          "extent": [
+            64,
+            64
+          ],
+          "rgb_sha256": "ba1897db6a16522aca021433abf095ed845bacf941a6257e4b9a33ce98b85f45"
+        }
+      }
+    },
+    {
+      "stage": "replace-old-id",
+      "graphics_envelopes_equal": true,
+      "patches": {
+        "native": {
+          "bounds": null,
+          "extent": null,
+          "rgb_sha256": null
+        },
+        "prior_hosted": {
+          "bounds": null,
+          "extent": null,
+          "rgb_sha256": null
+        },
+        "release_hosted": {
+          "bounds": null,
+          "extent": null,
+          "rgb_sha256": null
+        }
+      }
+    },
+    {
+      "stage": "put-latest",
+      "graphics_envelopes_equal": true,
+      "patches": {
+        "native": {
+          "bounds": [
+            0,
+            2,
+            64,
+            66
+          ],
+          "extent": [
+            64,
+            64
+          ],
+          "rgb_sha256": "a082b04bb190f948569cd21e63a52ed85f6188f5544541c89752486c5bf3e56a"
+        },
+        "prior_hosted": {
+          "bounds": [
+            6,
+            40,
+            70,
+            104
+          ],
+          "extent": [
+            64,
+            64
+          ],
+          "rgb_sha256": "a082b04bb190f948569cd21e63a52ed85f6188f5544541c89752486c5bf3e56a"
+        },
+        "release_hosted": {
+          "bounds": [
+            6,
+            40,
+            70,
+            104
+          ],
+          "extent": [
+            64,
+            64
+          ],
+          "rgb_sha256": "a082b04bb190f948569cd21e63a52ed85f6188f5544541c89752486c5bf3e56a"
+        }
+      }
+    },
+    {
+      "stage": "delete-latest",
+      "graphics_envelopes_equal": true,
+      "patches": {
+        "native": {
+          "bounds": null,
+          "extent": null,
+          "rgb_sha256": null
+        },
+        "prior_hosted": {
+          "bounds": null,
+          "extent": null,
+          "rgb_sha256": null
+        },
+        "release_hosted": {
+          "bounds": null,
+          "extent": null,
+          "rgb_sha256": null
+        }
+      }
+    },
+    {
+      "stage": "put-inherited",
+      "graphics_envelopes_equal": true,
+      "patches": {
+        "native": {
+          "bounds": [
+            0,
+            2,
+            64,
+            66
+          ],
+          "extent": [
+            64,
+            64
+          ],
+          "rgb_sha256": "ab20517e34e8680ae0b7ed57580d1bcf315aadc35467dbba5081eb5e8f809589"
+        },
+        "prior_hosted": {
+          "bounds": [
+            6,
+            40,
+            70,
+            104
+          ],
+          "extent": [
+            64,
+            64
+          ],
+          "rgb_sha256": "ab20517e34e8680ae0b7ed57580d1bcf315aadc35467dbba5081eb5e8f809589"
+        },
+        "release_hosted": {
+          "bounds": [
+            6,
+            40,
+            70,
+            104
+          ],
+          "extent": [
+            64,
+            64
+          ],
+          "rgb_sha256": "ab20517e34e8680ae0b7ed57580d1bcf315aadc35467dbba5081eb5e8f809589"
+        }
+      }
+    }
+  ]
+}

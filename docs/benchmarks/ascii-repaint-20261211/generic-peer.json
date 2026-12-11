@@ -1,0 +1,160 @@
+{
+  "scope": "native VT ingestion with matched retained row counts",
+  "status": "passed",
+  "reference": "ghostty",
+  "binary_sha256": {
+    "jterm": "b3878a9ecb377b44245efe151104df57928be3f2b93d9dda40eb4349e6ebdf04",
+    "ghostty": "14c21994ace7c0c637c0370f3076c7feb33a0fab6adad00c805d236b3c11335e"
+  },
+  "runner_sha256": "72dfe6c0f3d1208a0e11aa8270414152043cd8e3803fd38a9f08114887af4644",
+  "cpu": 28,
+  "smt_siblings": [],
+  "cpu_model": "Intel(R) Core(TM) i9-14900K",
+  "governor": "powersave",
+  "system": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+  "columns": 120,
+  "rows": 40,
+  "chunk_bytes": 4096,
+  "trials": 12,
+  "requested_mib": 24,
+  "without_history": false,
+  "jterm_underline_colors": false,
+  "workloads": {
+    "ascii-redraw": {
+      "payload_sha256": "a017db8890e1756198693b8c223898d789f499d566f9ec4b22da1b3bad56d402",
+      "payload_bytes": 22728,
+      "repeats": 1108,
+      "measured_bytes": 25182624,
+      "history_rows": 0,
+      "timings_ns": {
+        "jterm": [
+          34703147,
+          31330881,
+          31296029,
+          31959330,
+          32561512,
+          32376120,
+          32032846,
+          29247279,
+          32936006,
+          34415851,
+          33599544,
+          28276175
+        ],
+        "ghostty": [
+          37440771,
+          34669975,
+          32822154,
+          34179923,
+          37540364,
+          39245755,
+          36687324,
+          36292556,
+          35833767,
+          35006726,
+          34923833,
+          33094242
+        ]
+      },
+      "child_process_cpu_ns": {
+        "jterm": [
+          17403000,
+          17110000,
+          17464000,
+          17384000,
+          17265000,
+          16965000,
+          17261000,
+          17178000,
+          17369000,
+          17174000,
+          17262000,
+          17107000
+        ],
+        "ghostty": [
+          18792000,
+          18967000,
+          18949000,
+          18932000,
+          18789000,
+          18578000,
+          18663000,
+          18735000,
+          18687000,
+          18648000,
+          18881000,
+          18717000
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3076,
+          3112,
+          3072,
+          3124,
+          3148,
+          3100,
+          3124,
+          3100,
+          3108,
+          3068,
+          3104,
+          3128
+        ],
+        "ghostty": [
+          3244,
+          3204,
+          3428,
+          3256,
+          3376,
+          3348,
+          3292,
+          3428,
+          3492,
+          3372,
+          3348,
+          3256
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 69,
+          "pending_wrap": 0,
+          "cells": "d4c70ac64bfc184d"
+        },
+        "ghostty": {
+          "row": 39,
+          "col": 69,
+          "pending_wrap": 0,
+          "cells": "d4c70ac64bfc184d"
+        }
+      },
+      "smt_sibling_ticks": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "mib_per_second": {
+        "jterm": 745.7353601520516,
+        "ghostty": 678.0309032721053
+      },
+      "cpu_mib_per_second": {
+        "jterm": 1391.3056066109912,
+        "ghostty": 1280.0352696149464
+      },
+      "median_paired_cpu_throughput_ratio": 1.088659234271965,
+      "median_paired_throughput_ratio": 1.0972783626427471
+    }
+  },
+  "ghostty_version": "1.1.0"
+}

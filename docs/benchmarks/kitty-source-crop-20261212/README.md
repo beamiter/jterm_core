@@ -1,0 +1,5 @@
+Hosted direct inline graphics now support nonempty source crops without copying image pixels. Placements hold an immutable source rectangle and share the original RGBA resource; later whole-image placement still uses the full uploaded image. GTK transforms the original texture under the existing row clip.
+
+The pinned Kitty 0.51.1 native PTY and GTK screenshot producer exercise whole image, bottom-right crop, asymmetric right-half crop, and two-row scroll. The crop contains only the selected colors, and scrolling removes the upper green half while retaining exactly the lower yellow half. Pixel bounds/counts appear in `pixel-metrics.json`; different font cell metrics preclude byte-identical screenshots.
+
+Every input split, chunked display, inferred dimensions, overflow clipping, immutable resource identity and unsupported/empty replacement preservation are covered by three focused regressions. Existing clear lifecycle, delete replies, feature query, missing-put and zlib regressions remain green. See `provenance.json` for exact hashes, supported scope and omissions.

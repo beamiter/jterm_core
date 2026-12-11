@@ -1,0 +1,16 @@
+{
+  "scope": "Actual VTE demo GTK3 GUI with a real child PTY; per-query replies observed for0.5s",
+  "reference_version": "0.84.1",
+  "command": "xvfb-run -a /nix/store/4pkbr9qhdlmyng6rgxhc30d8zx18dg6v-vte-0.84.1/bin/vte-2.91 --geometry=120x40 --font='Monospace 11' -- python3 witness.py --output queries.json",
+  "binary_sha256": "e8650cff9d9b64073671c6611244ec138bec7c6b70723830b40f2486da7dc337",
+  "limitations": "Empty reply establishes no response within window. Xvfb hosts the GUI, no presentation latency measurement. Source revision identified by Nix package closure; no broad conformance claim.",
+  "ingest_scope": "Seven alternating process pairs, taskset CPU12, 25,090,000 ASCII bytes per process, 4096-byte chunks, no history, exact cursor/default-attribute hash matched14/14 observations",
+  "ingest_limitation": "libvte_feed queues work asynchronously and adapter pumps GLib in1ms intervals until OSC window-title marker. jterm feed updates synchronously. This is component ingestion plus adapter scheduling, not a standalone parser speed ratio.",
+  "ingest_command": "xvfb-run -a taskset -c 12 python3 compare.py --native /tmp/jterm-cert-inline.E8JekW/target/release/examples/native_peer_ingest --libvte /nix/store/i42bchhvvdmzhvi5rqk45zgcf0crz3v8-jterm-libvte-current-peer/bin/libvte-peer --output samples.csv",
+  "adapter_store": "/nix/store/i42bchhvvdmzhvi5rqk45zgcf0crz3v8-jterm-libvte-current-peer",
+  "native_source": "Exact pre-inline current certified-ASCII build captured by docs/benchmarks/native-vt-20261211/ghostty-1.1.0-certified-ascii.json and certified-ascii-engine.patch.gz",
+  "native_sha256": "98076c62bb6257c9d8dbf6b77fa2b5c82157eaf6647e18e9aae604eedfa6168a",
+  "adapter_source": "../../../scripts/terminal-performance/libvte-peer.c",
+  "compare_sha256": "5cc79224b8860e03966d909e5e46acb48d96ffad150aaef4cc640a0c1cfb59c5",
+  "native_source_patch_sha256": "a7eecec8df16d529f3b161ea09cc29f9cf626385e623b66438b21a6b5dd45b25"
+}

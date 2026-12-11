@@ -1,0 +1,55 @@
+{
+  "cpu": 8,
+  "rows": 40,
+  "columns": 120,
+  "feed_chunk": 4096,
+  "repeats": 15,
+  "bytes": 8784375,
+  "ghostty": "signed libghostty-vt1.1.0; requested MAX_LINES is page-granular estimate",
+  "native": "frozen fused-ordinary snapshot; not a claim about latest current source",
+  "identities": {
+    "payload": {
+      "path": "/tmp/jterm-git-styled-changing/git-output.bin",
+      "sha256": "8f6e8f2ec9d56065810f9f558ebfeaedcbeb9dfe414878c67e70e5631d2748f8"
+    },
+    "native_matrix_elf": {
+      "path": "/tmp/jterm-rgb-block.Yy3sQP/git-matrix-fused",
+      "sha256": "5d163365985c71e8f3780cd9690c3d780b29f97d7f72d536e0a012189d5c733e"
+    },
+    "native_rlib": {
+      "path": "/tmp/jterm-rgb-block.Yy3sQP/fused-ordinary-target/release/deps/libjterm_engine-24d28fb23d93c543.rlib",
+      "sha256": "b1630e50a6313bcb1c3f7268a16fbbf6a76ba43cc0c1076369525fe79a2c2962"
+    },
+    "ghostty_matrix_elf": {
+      "path": "/tmp/styled-retention-cpu-ghostty",
+      "sha256": "5ae0ef115168f0426a4a857958ba6e070fd9ed4dd36815e01c05089be1a46e70"
+    },
+    "ghostty_library": {
+      "path": "/tmp/ghostty-vt-prefix/lib/libghostty-vt.a",
+      "sha256": "1249f13f69caa3c87b30b08c3642ddedb820ebed16cd2484204d5fe6be4996b6"
+    },
+    "trajectory_native": {
+      "path": "/tmp/jterm-retention-trajectory/native",
+      "sha256": "1a845afe0e92e01581366857a159788c9fc0041f869209b45e1f7233520aa7d7"
+    },
+    "trajectory_ghostty": {
+      "path": "/tmp/jterm-retention-trajectory/ghostty",
+      "sha256": "053854188b01370c0d06d72e984bbeae388d0f7e70732c9bcb8edad58b302b5e"
+    }
+  },
+  "artifact_sha256": {
+    "ghostty64.csv": "b81b20b58ded15501489fab9657c00ac35d210e29b6c8c114c4b6594e3634337",
+    "ghostty360.csv": "b81b20b58ded15501489fab9657c00ac35d210e29b6c8c114c4b6594e3634337",
+    "ghostty550.csv": "590b883082d99c957a793a5ce6c14c1b86e9fb089273637263bce780ef535392",
+    "native360.csv": "86bbc8e72360ba3e07065a22937971f3ae900ccc399f796656d7d153fa72a28f",
+    "README.md": "0f175f18d2356668e8b5a61ee74e2e5cacf3eaf759aab5d988a3ec7ffeb3a81c",
+    "summary.json": "5e5619dfe436e3690c54405f0f93a6a193b00315d7dfc8ad732ea3a59c5286b7",
+    "checkpoints.json.gz": "817e579aecf3d2a710c0b53294fc2dbad024210f36924945b6a9303f22c1d992",
+    "ghostty720.csv": "9cba30683eff14dc28cd5977976a09de5028849dd8f952ff618bf26d3e061099",
+    "mean-depth-control.json.gz": "180e7540415e2685a0b3874d71f062ea3a390ed018f20ec27128d4ca0fd9c18e",
+    "ghostty512.csv": "c22dcbbab12b10482da2ecdd9e4afc0be1e9cb0b0a11da224d6ac6dff18d5e89",
+    "engine-source.tar.gz": "5ab20c1da4c6a87500962b4b6194db7b917050e35c6df607d2b05ccead4fff0f",
+    "native.rs": "304d47183af034f149df0748caf8566af900b161c158a9aaf14680596529b80e",
+    "ghostty.c": "f3260edb292f8aed5a850858a7caf1c4e3bb9455b68c83becfab3028cbbb99e5"
+  }
+}

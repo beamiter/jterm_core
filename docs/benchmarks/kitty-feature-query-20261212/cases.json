@@ -1,0 +1,9 @@
+[
+ {"id":"T","controls":"a=q,i=71,e=T,U=1,C=1"},
+ {"id":"f","controls":"a=q,i=72,e=f,r=1,X=1"},
+ {"id":"raw-zlib","controls":"a=q,i=73,e=t,o=z,f=24"},
+ {"id":"file","controls":"a=q,i=74,e=t,t=f"},
+ {"id":"place-fields","controls":"a=q,i=75,e=T,w=10,h=10,z=2,p=2,c=3,r=4,C=1"},
+ {"id":"query-action","controls":"a=q,i=76,e=q,f=100"},
+ {"id":"payload-ignored","controls":"a=q,i=77,e=T,C=1","data":"not-base64"}
+]

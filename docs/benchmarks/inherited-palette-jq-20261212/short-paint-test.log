@@ -1,0 +1,9 @@
+   Compiling jterm_engine v0.1.0 (/tmp/jterm-jq-archive-3trreerz/short-paint/crates/jterm_engine)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 12.00s
+     Running unittests src/lib.rs (/tmp/jterm-jq-archive-3trreerz/short-paint-test-target/debug/deps/jterm_engine-fa7254ca71a40b4c)
+
+running 1 test
+test grid::ascii_archive_tests::short_certified_spans_match_the_general_cell_writer ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 699 filtered out; finished in 0.00s
+

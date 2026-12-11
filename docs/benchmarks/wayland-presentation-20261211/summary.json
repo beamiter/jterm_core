@@ -1,0 +1,36 @@
+{
+  "hosted": {
+    "presented": 32,
+    "discarded": 1,
+    "pending": 0,
+    "clock_ids": [
+      null
+    ],
+    "surface_commits": {
+      "9": 34
+    },
+    "trace_sha256": "0dfac9e79b037706b073bf6aa85013fb21ec12b654c5ba6102eb1d84454b754c"
+  },
+  "ghostty": {
+    "presented": 36,
+    "discarded": 1,
+    "pending": 0,
+    "clock_ids": [
+      1
+    ],
+    "surface_commits": {
+      "9": 39
+    },
+    "trace_sha256": "91a7ff1b17ecd1fb4a3a17697fbce94404adb1329e87a7d72952103c540c6a32"
+  },
+  "vte": {
+    "presented": 0,
+    "discarded": 0,
+    "pending": 0,
+    "clock_ids": [],
+    "surface_commits": {
+      "31": 50
+    },
+    "trace_sha256": "4b510f900fde3e72854a05340c9754db87aa8d928358ad8bd748b2e9a5f19442"
+  }
+}

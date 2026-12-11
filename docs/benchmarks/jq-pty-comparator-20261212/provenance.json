@@ -1,0 +1,100 @@
+{
+  "baseline_scope": {
+    "source": "packed-narrow-selectors-20261212/final-engine.tar.gz",
+    "source_sha256": "748d82886c2bde42935ed03182e826b3bbc315cea9c7d81fe5ff68b4812278c7",
+    "jterm_sha256": "a67e34ac3dca2cda5fe39f72d6e0dc9d302169b33e72973bc603b0c5735af8a6"
+  },
+  "identities": {
+    "ordinary": {
+      "path": "/tmp/jterm-jq-app/jterm-current",
+      "sha256": "a67e34ac3dca2cda5fe39f72d6e0dc9d302169b33e72973bc603b0c5735af8a6"
+    },
+    "native": {
+      "path": "/tmp/jterm-jq-app/jterm-native",
+      "sha256": "ff6db66113762c8ba30af6e5b5917bbe7ced927f4c6112cf6f8b095e8a4a62d8"
+    },
+    "native_engine_rlib": {
+      "path": "/tmp/jterm-narrow-palette-tkkop8uo/packed-final-native-target/release/deps/libjterm_engine-b79175e47dca4556.rlib",
+      "sha256": "2171dccbb26d37723a3278758a98f87e025cdc6b42c52912463df80ab98d5e1d"
+    },
+    "published_native_ingest": {
+      "path": "/tmp/jterm-narrow-palette-tkkop8uo/packed-final-native-target/release/examples/native_peer_ingest",
+      "sha256": "381b8f847f6ab6c0e576be9b7015d21293b3bb0045a57c8167bc72c16c7f9bcd"
+    },
+    "native_depth": {
+      "path": "/tmp/jterm-jq-app/jterm-depth",
+      "sha256": "9f3ce99141e7db42bbf63969ae410e70cacf6ad3ecb6bb2c3abe33739d3f0092"
+    },
+    "ghostty_depth": {
+      "path": "/tmp/jterm-git-worddiff/ghostty-depth",
+      "sha256": "df6976f7fd7abe0b42cab39af6d1b8891c1afb44da499305c4644c13b713afe2"
+    },
+    "ghostty": {
+      "path": "/tmp/jterm-ghostty-tip-audit/ghostty-tip",
+      "sha256": "15c46e5c2033c02bda3d204dfc73f94c14260fc967daf42b9a4f08e822febf69"
+    },
+    "libvte": {
+      "path": "/nix/store/sz7gyy4p0gcxv20c4km8dmvnjjr8qlas-jterm-libvte-unicode-peer/bin/libvte-peer",
+      "sha256": "425d582363492a64804f589cdaafa767066fd9cfd20b2e0f9490324dcce11c56"
+    }
+  },
+  "application": {
+    "command": [
+      "/usr/bin/jq",
+      "--color-output",
+      "--sort-keys",
+      ".",
+      "/tmp/jterm-jq-app/capture/input.json"
+    ],
+    "jq_version": "jq-1.6",
+    "jq_sha256": "1e775f443628162cda0119a29fbc22867c63aab4296d025a0ac64e6d1be492f3",
+    "input_sha256": "f3cc28354018b55883f0bd642264955aad780380e80057543f36117eeb2df758",
+    "output_sha256": "5b5dd8062dcd688e9a8e408e9062a59d560c90fbd0255051b30d04e5ffab0a8d",
+    "bytes": 290638,
+    "records": 256,
+    "exit_status": 0,
+    "terminal": {
+      "rows": 40,
+      "columns": 120,
+      "TERM": "xterm-256color",
+      "locale": "C.UTF-8",
+      "JQ_COLORS": "unset",
+      "line_discipline": "normal PTY ONLCR; no byte rewriting"
+    }
+  },
+  "native_adapter_build": "rustc --edition=2021 -C opt-level=3 -C target-cpu=native packed-narrow adapter.rs --extern jterm_engine=published_native_rlib -L dependency=published_native_deps",
+  "native_library_binding": "published native_peer_ingest381b8f847f6ab6c0e576be9b7015d21293b3bb0045a57c8167bc72c16c7f9bcd matches authoritative packed-narrow provenance; same exact frozen target library used",
+  "ghostty_reference": "../ghostty-tip-20261212/provenance.json: signed official1.1.1-dev+90c6085,VTsrc identical1.1.0",
+  "vte_scope": "actual0.84.1 normal realized GTK3 widget/privateXvfb,orderedGLib barrier;no equivalentpublicstyleprojection",
+  "profile": {
+    "cpu": 18,
+    "repeats": 1024,
+    "bytes": 297613312,
+    "samples": 4124,
+    "scope": "ordinarya67e34ac feed-window2clocks,projectionexcluded",
+    "full_projected_state_matches_29_repeat_receipt": true
+  },
+  "retention_scope": "Jterm/VTE360,Ghosttyrequest550 actual504;fullcommon360+live40projectedparity;sampledmean359.626Jvs357.491G",
+  "source_edits": "none; evidence/probe tooling only",
+  "artifact_sha256": {
+    "profile-cumulative.txt": "9b1c14c5d50cd3e3dea6b30b254322f7ca58f22ae8eabb27ead20276ebbbc7b6",
+    "peers-e18.json.gz": "1ef9ad6689a872f681f2a9e650dc8864d6e527528859a45abee09c4732bbec4b",
+    "jterm-trajectory.json": "f65ab5f36a5fd8035d3a8c44e21dbabfba698800147180dacf68d3b7d6d9ed8b",
+    "jterm-depth-360.csv": "229e26afbaf032aaf6c222fce8b6a5fa89fed9f4b3688cb5464b7f6f17bed3f9",
+    "scope.json": "437a25007f9d2369b7b9d7af1b837313a09e6dc6f32aad5171c353c321570d6e",
+    "four-peer-p8.json.gz": "f52ec347a313166f170510c3ab5219cdc0d8a9734ec8e96164481e18104f5211",
+    "capture.py": "ef75b0503fd99bfd4b990cd0abfd07427caffdf1568ad7788bc2592f4665dbaf",
+    "application-capture.zip": "f28fada3dbf1a6262ac80ee00d489bf1231c8f33a3bfa0a09fc62fe45329c233",
+    "ghostty-trajectories.json": "c65c92b1a12d0cfa36df67388db15d353d0fafa41bc254ab62c8484fcf0b15dc",
+    "compare.py": "47b2a91f3d84d402c410ca0e5abf7c02fc66720a5975c711e167747eb43303d6",
+    "README.md": "9dcae7f47edb06562079da6e9e76740f9b6cdc240a3148dd7f240b8ae347c2fb",
+    "summary.json": "66d27a290e10dc3eb2687ffd7d312eb6d8893dd027699393f134e4d46ae957d1",
+    "four-peer-e18.json.gz": "fe7ea7dcfee6ff0cfc21939b5149b1b92121e438bca39b14776f4614e6fb0232",
+    "peers-p8.json.gz": "2c1173646062414f2132fa112e43262f9d54ab9ed6d457afbb6325aad72ab0ac",
+    "profile.stdout.gz": "e984f819bc8958cfc18f5f3f619c00ad93bbd1a2d9bd3f304d613436f3dbc911",
+    "ghostty-depth-550.csv": "e3434767cfc322a7123b1b86dcf29030acd23ebdd64e2cb8a75f14f629ad0c32",
+    "profile-window.json": "89ec64ed1f0aab66c3c2c925141e2a2908246e3adc31aca31e93c6ec44482ebb",
+    "pilot.json.gz": "68a8b53115f611773e26575d1ad034b1b696a8ee69e934f2a1f66f8b8f1f866c",
+    "jq360.prof.gz": "c6dbb4290435a53204b08b5e47f5549ff2c5b29d86475a8018016af96c3bc4a4"
+  }
+}

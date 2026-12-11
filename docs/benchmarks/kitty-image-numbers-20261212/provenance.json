@@ -1,0 +1,43 @@
+{
+  "release_marker": "IMAGE_NUMBER_FROZEN_20261212_A",
+  "scope": "Hosted direct t/T/p supports positive I image numbers. Upload uses smallest free positive active-screen image ID. Number lookup selects newest resource birth; explicit-ID overwrite retains prior number alias and birth. n removes selected represented placement; N releases selected binding so older same-number resources can become lookup results.",
+  "limits": "Existing direct transport, raw RGB/RGBA, bounded zlib/PNG, max32 resources and4MiB pixel limits unchanged. Admission and eviction code unchanged. Tests cover ID allocation before eviction, lower-ID reuse, active-plane namespaces and reset. No recency-driven retention change.",
+  "reference": {
+    "native": "Kitty0.51.1 executable/release pins in ../kitty-graphics-zlib-20261212/research.json",
+    "lookup": "https://github.com/kovidgoyal/kitty/blob/v0.51.1/kitty/graphics.c#L223",
+    "allocation": "https://github.com/kovidgoyal/kitty/blob/v0.51.1/kitty/graphics.c#L664",
+    "deletion": "https://github.com/kovidgoyal/kitty/blob/v0.51.1/kitty/graphics.c#L2748",
+    "client": "https://github.com/kovidgoyal/kitty/blob/v0.51.1/kittens/tui/images.py#L405",
+    "tag_client_source_sha256": "7fd1d2f7f271302c2ab405b407e74a992d3b51d6e51cdf84ea013a2aefead7e3",
+    "actual_client_archive_sha256": "b80c461ec2e624e649ffa556dead43f554aa883bac4a6100570180bbec52e532",
+    "actual_client_module": "python-lib.bypy.frozen/kittens/tui/images.pyc"
+  },
+  "exact_native_gtk_envelopes": {
+    "sequence": 10,
+    "zero_and_birth_ordering": 9,
+    "pending": 6,
+    "quiet": 24,
+    "total": 49
+  },
+  "pending": "I-only data query, conflicting positive identity and n/N feature query preserve numbered upload assembly; final implicit chunk inherits allocated i and I.",
+  "raster": "Twelve actual native/GTK stages use packets emitted by pinned GraphicsCommand for RGB24/zlib, RGBA/zlib and PNG. All six painted64x64 RGB patches match byte-for-byte. Blank stages have no source colors; no zero-area/invisible interpretation is inferred.",
+  "public_legacy": "Public parse_command identity mutual exclusion is unchanged, including i=0 with I>0. Only private Hosted parsing defers validation until zero normalization.",
+  "rejection_policy_difference": "Hosted preserves existing last-good validation behavior: malformed uploads are not committed and older valid number lookup remains usable. Native retains a newest unloaded failed entry (ENODATA then put ENOENT) until retry. Both reuse the same free ID for valid retry. This difference is deliberate and not malformed-transfer parity; see rejection-native.json/rejection-hosted.json.",
+  "omissions": "No external transport, placement-ID/multiple-overlap support, empty-source rendering or perpendicular-spill admission. Existing represented-placement/history editing policies remain unchanged.",
+  "checks": {
+    "new_tests": 5,
+    "focused_integration_tests": 36,
+    "graphics_library_tests": 64,
+    "strict_engine_all_targets_clippy": "passed",
+    "gtk_build": "passed"
+  },
+  "source_sha256": {
+    "crates/jterm_engine/src/kitty_graphics.rs": "9716cd59cfd40c0638e13c6f53713e415f6aab60014fd76609c9d57f8b6b1918",
+    "crates/jterm_engine/src/kitty_graphics/inline.rs": "363384b364b029a62c58cbeb040c703b6b71e409f7090f8f4c44a87ecfc7214f",
+    "crates/jterm_engine/src/kitty_graphics/feature_query.rs": "3a5a01b286bac2b92922e24676d04d27c3579cb6062375227d5dd5c44a16d1c7",
+    "crates/jterm_engine/tests/kitty_image_numbers.rs": "6838d39677ae6b0846d5b2b2abaeb61f1446fbfb70c79ba34862d5f04f99683d"
+  },
+  "gtk_binary_sha256": "8823ef00a42dab8f06c13fde0554447a973a1df6474506e48f72184c2579f92d",
+  "before": "Actual pre-feature Hosted GTK baseline is preserved in before-gtk-report.json and before-gtk-pixels: numbered uploads/puts are refused and the expected number-selected rasters do not appear.",
+  "verification_source_note": "Hashes identify the original verified image-number source freeze. Any later root layout-only birth-counter optimization requires its own final binary/replay receipt; semantic evidence here is not silently relabeled."
+}

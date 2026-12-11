@@ -1,0 +1,39 @@
+--- a/crates/jterm_engine/src/grid/compact_wide.rs
++++ b/crates/jterm_engine/src/grid/compact_wide.rs
+@@ -1787,6 +1787,36 @@
+         assert!(cache.alternate_templates.iter().all(Option::is_none));
+         assert!(cache.ascii_template.is_none());
+     }
++    #[test]
++    fn template_scalar_offsets_patch_every_wide_column_past_one_byte_offsets() {
++        let mut cells = vec![TerminalCell::DEFAULT; INLINE_COLUMNS];
++        for (index, pair) in cells.chunks_exact_mut(2).enumerate() {
++            pair[0].character = if index % 2 == 0 { '界' } else { '🙂' };
++            pair[0].flags.set_wide(true);
++            pair[0].foreground = Color::Rgb(33, 77, 121);
++            pair[1].flags.set_wide_continuation(true);
++            pair[1].foreground = pair[0].foreground;
++        }
++        for wrapped in [false, true] {
++            let expected = fresh(&cells, wrapped);
++            let mut cache = WideArchiveCache::default();
++            for _ in 0..3 {
++                cache.observe(&cells, &expected, ARCHIVE_SCRATCH_LIMIT, cells.len());
++            }
++            let template = cache.template.as_ref().unwrap();
++            assert!(template.text_offsets[INLINE_COLUMNS - 1] > u16::from(u8::MAX));
++            for column in (0..INLINE_COLUMNS).step_by(2) {
++                let mut next = cells.clone();
++                next[column].character = if next[column].character.len_utf8() == 3 {
++                    '前'
++                } else {
++                    '🚀'
++                };
++                assert_same(&cache.reuse(&next, wrapped, next.len()).unwrap(), &fresh(&next, wrapped));
++            }
++        }
++    }
++
+ }
+ 
+ #[cfg(test)]

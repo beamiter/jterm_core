@@ -1,0 +1,23 @@
+{
+  "base_revision": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "engine_patch": "inline-cluster-engine.patch.gz",
+  "engine_patch_sha256": "497b226c3d564055128ce234366bb937025b24c08bfc2408e364091e72e2785f",
+  "engine_patch_gzip_sha256": "a29c75050b14bd71d406926f17fcea883e48c521cff809eca48ce50fe62bcb1c",
+  "build_command": "RUSTFLAGS=\"-C target-cpu=native\" cargo build --locked --release --manifest-path crates/jterm_engine/Cargo.toml --example native_peer_ingest",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6",
+  "binary_sha256": {
+    "jterm": "b22f54555342158113cb27a628943bace573308c035af10e20b584b739fd4a22",
+    "ghostty": "11c0d55dc1c67563498aff6595bc6f3cf5270780c6b518c5122568f4781c771c"
+  },
+  "reference_provenance": "certified-ascii-provenance.json identifies the same signed Ghostty adapter",
+  "replay_command": "python3 scripts/terminal-performance/native-peer-ingest.py --jterm /path/to/native_peer_ingest --ghostty /path/to/ghostty-peer-1.1.0 --cpu 14 --trials 10 --mib 16 --extended-history --dense-cjk --archive-variability --complex-unicode --output /tmp/ghostty-1.1.0-inline-cluster.json",
+  "paired_reports": {
+    "inline-cluster-ab.json": "Short combining runs inline against previous certified ASCII candidate, Rust target-cpu=native",
+    "wide-patch-storage-ab.json": "Fixed-array wide-archive patch list in isolation",
+    "wide-patch-storage-repeat.json": "Repeat of the fixed-array wide-archive target workloads",
+    "inline-cluster-generic-ab.json": "Combined candidate against previous certified ASCII source, generic release flags"
+  },
+  "allocation_probe": "Decompress inline-cluster-allocation-probe.rs.gz into crates/jterm_engine/examples/count_history_allocations.rs and build the frozen engines with the same compiler flags. Counters record feed calls to alloc and realloc and requested byte totals. Timing from instrumented executables is excluded.",
+  "allocation_probe_sha256": "053043eb0117fa48124a18b01bc4e9c9310164f4fdbc6cec0b38e619c0153476",
+  "allocation_baseline": "certified-ascii-engine.patch.gz"
+}

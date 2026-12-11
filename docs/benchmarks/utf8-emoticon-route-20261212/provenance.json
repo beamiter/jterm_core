@@ -1,0 +1,50 @@
+{
+  "measured_binary_sha256": {
+    "base": "04df588df9a692add2ad3c0192d41c6949e048c3c9ba3bee1628cde7f749905f",
+    "fixed-emoticon": "0fe27acf0d542b3ef480952fdf01e9655eaa511b498502d207debd053f601940",
+    "rejected-range": "275b966b3b0dee2bda462970b741e66d904aeea9d7fc25803c164798d05730a2",
+    "emoticon-route-only": "fda456305d3261d8a817a252581b8e1d7fe78a5382b5356044d3178d9bd8bd2b",
+    "inline-ascii": "51f7eb9c9ea8ae4244ebcacbf1a4e2c78f1842a85980011dc4f89120c8cf6feb",
+    "inline-wide": "f7f5a5a8d902e163d33dfb1115285dd2b26161250dff38a871a51d2e6912b87f",
+    "wide-admission": "0c75111b7f49f557b4df3065623af938271c9e97883afb1a42a58d51b9739ae5"
+  },
+  "integrated_source_sha256": {
+    "src/graphemes.rs": "fa601aab6d993bc4666489eca62db7986e8eb14a7ec99c986e9007ee7a12ac75",
+    "src/terminal.rs": "036f6ac625089fdce4b3bc3a3705e6b8dc162740c18122248407e03adf3402fa",
+    "tests/wide_ascii_fusion.rs": "410e4d35301ec8ff4920053f3ab095093d6e561183721c668bf14f668ce3bbaa"
+  },
+  "build": "env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS CARGO_TARGET_DIR=PRIVATE_TARGET cargo build --locked --offline --release --manifest-path ENGINE/Cargo.toml --lib; rustc --edition=2021 -C opt-level=3 styled-app-native.rs --extern jterm_engine=RLIB -L dependency=DEPS -o ADAPTER",
+  "measurement": "12alternatingpairs percontrol,8MiBtarget,CPU8/18; focusedcomplexemoji24pairs16MiB; processCPU timer excludesstateprojection",
+  "real_inputs": {
+    "main": "../git-styled-history-20261211/application-capture.zip git-output.bin",
+    "worddiff": "../git-worddiff-20261212/git-output.bin"
+  },
+  "adoption_scope": "root approved apply for combinedmeasurement/testing, not finaladoption based only isolatednumbers",
+  "rejected_candidate": "80scalar range rejected dueU+1F610 VS15shrinking1col; proof retained",
+  "artifact_sha256": {
+    "production-proof.log": "0c2cee5176cb086da2e52f76ef78063d3f7099513002bd1b642c38aae1ea2b78",
+    "measured-base-engine.tar.gz": "61b35b28a4df4b8c47bdaa3684d2174d3970bbfc29e5bddd5b91f152150c5c3d",
+    "controls-p8-final.json.gz": "b469cfdac46be84c9067fd40562276205c201a4d177e57a32d4a5928c09d530b",
+    "rejected-range-proof.log": "f74d8bf61cf569049a8f5dc338fb8e435e515d81cfc0192e500618e214dc59a7",
+    "production-regressions.log": "abfbf07e0e180db57383760f733bdfabac8e937b6a3a1631e02be2ee3334dc91",
+    "applied-formatted.patch": "53cfda85b3d5784a42993ebc778647341917e8afa6448cc210d3283891edc071",
+    "controls-e18.json.gz": "f747dd1418571003333083e9598df9a3898f5dffcb15a430a982bc5f0c9fc608",
+    "measured-candidate-engine.tar.gz": "a2c17b2bf5b502a8680fc09c156209ac92060828fb7fbe1c60a368ddcb87eb3c",
+    "README.md": "f331ceecda5e58744bb29470e218e7366759239c7331a43bb9ac388168cf08e4",
+    "summary.json": "b88ba6d0f66044c564d0efa590736ad084425c82f247f20cd46111b12f5c1fa6",
+    "proof-final.log": "52d49d0021d86bf68c51e68632e69c794e081f4efe70eef7c5bc64da7c0ce6c9",
+    "route-real-p8.json.gz": "0f287dbbc6b76c083c98b861f7b0d297731b860f7915bb73db2fba3cdd5af131",
+    "route-mixed-e18.json.gz": "39d39c0c3fde874f47963f70cade59f5d702b59b65bbd95d5eff2a5b11ea9770",
+    "screen.json": "e422971e24dd658086dc814c80d022bd799e2d89655d80025f9598d93836f0c3",
+    "mixed-repeat-e18.json.gz": "02174ff8f38a5eda700a7efb0acdff5b5a5bda6e29d0da30fa818dbac2610535",
+    "candidate.patch": "66864cad3d97671333c53242f41ecb0f8d75537d554eeb5103bceb641ccaf1bf",
+    "regressions-final.log": "4c9a5282bfc58a055e92b01b9db4e12398e6c608c4fbcfb9838efd7a324aa857",
+    "control-inputs.tar.gz": "1d5fe5eb98e41fe1f0b6a93855cd95673e548ea5ba08199371d8584d24416adb"
+  },
+  "validation": {
+    "integration_tests": 96,
+    "exhaustive_proof_tests": 1,
+    "total": 97,
+    "scope": "sharedformattedproduction source, logs retained"
+  }
+}

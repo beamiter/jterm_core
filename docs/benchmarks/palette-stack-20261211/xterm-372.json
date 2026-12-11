@@ -1,0 +1,138 @@
+{
+  "scope": "XTerm372 real PTY observations for saved palette index/default semantics, plus exact Hosted-versus-XTerm372 fg/bg/cursor/palette1/stack/CPR comparison with whole and one-byte writes.",
+  "reference_version": "XTerm(372), Ubuntu package372-1ubuntu1",
+  "reference_sha256": "ae45344610ce92dee119fe8c10399cc395db9c441e2b2a15f385a16ae98be5d5",
+  "reference_packages": {
+    "libutempter0_1.2.1-2build2_amd64.deb": "2c723c398879c7502cac4bdba4b2369e99c0bd822fc57158ffd07b1346f1ba91",
+    "xterm_372-1ubuntu1_amd64.deb": "360cabbf6213ef532cdbf59d5162e78b5de2d566f86298c26f0849c2491b5c89"
+  },
+  "current_source": "https://github.com/ThomasDickey/xterm-snapshots/blob/85dc52ac8bce1f0f9567cf4b5b3a64450e767e5f/misc.c",
+  "current_source_sha256": "2bff464e883091ca82dae625818374dfe2b45215d40584edcb4adcf1135c0b86",
+  "interpretation": {
+    "bare_push": "Save at current position and advance it, up to10; advance high-water mark.",
+    "explicit_zero_push": "Save at current position, then select position0.",
+    "indexed_push": "Save at index\u22121 and select index, keeping high-water mark.",
+    "indexed_pop": "Restore index\u22121 and select index\u22121 if the slot exists.",
+    "empty_list_fields": "Each empty field uses the omitted/default operation.",
+    "lifetime": "Saved slots and positions survive screen switches, DECSTR and RIS."
+  },
+  "reset_scope": "Raw reference observations after RIS are retained for palette-stack positions. Existing dynamic-color reset policy is outside the paired color-restore assertion.",
+  "reference_operations": [
+    {
+      "case": "initial",
+      "operation_hex": "",
+      "response_hex": "1b5d31303b7267623a666666662f666666662f666666661b5c1b5d31313b7267623a303030302f303030302f303030301b5c1b5d31323b7267623a666666662f303030302f303030301b5c1b5d343b313b7267623a303130312f303230322f303330331b5c1b5b3f303b302351",
+      "response_repr": "b'\\x1b]10;rgb:ffff/ffff/ffff\\x1b\\\\\\x1b]11;rgb:0000/0000/0000\\x1b\\\\\\x1b]12;rgb:ffff/0000/0000\\x1b\\\\\\x1b]4;1;rgb:0101/0202/0303\\x1b\\\\\\x1b[?0;0#Q'"
+    },
+    {
+      "case": "push",
+      "operation_hex": "1b5b2350",
+      "response_hex": "1b5d31303b7267623a666666662f666666662f666666661b5c1b5d31313b7267623a303030302f303030302f303030301b5c1b5d31323b7267623a666666662f303030302f303030301b5c1b5d343b313b7267623a303130312f303230322f303330331b5c1b5b3f313b312351",
+      "response_repr": "b'\\x1b]10;rgb:ffff/ffff/ffff\\x1b\\\\\\x1b]11;rgb:0000/0000/0000\\x1b\\\\\\x1b]12;rgb:ffff/0000/0000\\x1b\\\\\\x1b]4;1;rgb:0101/0202/0303\\x1b\\\\\\x1b[?1;1#Q'"
+    },
+    {
+      "case": "mutate",
+      "operation_hex": "1b5d31303b236162636465661b5c1b5d343b313b233131323233331b5c",
+      "response_hex": "1b5d31303b7267623a616261622f636463642f656665661b5c1b5d31313b7267623a303030302f303030302f303030301b5c1b5d31323b7267623a666666662f303030302f303030301b5c1b5d343b313b7267623a313131312f323232322f333333331b5c1b5b3f313b312351",
+      "response_repr": "b'\\x1b]10;rgb:abab/cdcd/efef\\x1b\\\\\\x1b]11;rgb:0000/0000/0000\\x1b\\\\\\x1b]12;rgb:ffff/0000/0000\\x1b\\\\\\x1b]4;1;rgb:1111/2222/3333\\x1b\\\\\\x1b[?1;1#Q'"
+    },
+    {
+      "case": "push-zero",
+      "operation_hex": "1b5b302350",
+      "response_hex": "1b5d31303b7267623a616261622f636463642f656665661b5c1b5d31313b7267623a303030302f303030302f303030301b5c1b5d31323b7267623a666666662f303030302f303030301b5c1b5d343b313b7267623a313131312f323232322f333333331b5c1b5b3f303b312351",
+      "response_repr": "b'\\x1b]10;rgb:abab/cdcd/efef\\x1b\\\\\\x1b]11;rgb:0000/0000/0000\\x1b\\\\\\x1b]12;rgb:ffff/0000/0000\\x1b\\\\\\x1b]4;1;rgb:1111/2222/3333\\x1b\\\\\\x1b[?0;1#Q'"
+    },
+    {
+      "case": "mutate-again",
+      "operation_hex": "1b5d31303b233131323233331b5c",
+      "response_hex": "1b5d31303b7267623a313131312f323232322f333333331b5c1b5d31313b7267623a303030302f303030302f303030301b5c1b5d31323b7267623a666666662f303030302f303030301b5c1b5d343b313b7267623a313131312f323232322f333333331b5c1b5b3f303b312351",
+      "response_repr": "b'\\x1b]10;rgb:1111/2222/3333\\x1b\\\\\\x1b]11;rgb:0000/0000/0000\\x1b\\\\\\x1b]12;rgb:ffff/0000/0000\\x1b\\\\\\x1b]4;1;rgb:1111/2222/3333\\x1b\\\\\\x1b[?0;1#Q'"
+    },
+    {
+      "case": "pop-zero",
+      "operation_hex": "1b5b302351",
+      "response_hex": "1b5d31303b7267623a313131312f323232322f333333331b5c1b5d31313b7267623a303030302f303030302f303030301b5c1b5d31323b7267623a666666662f303030302f303030301b5c1b5d343b313b7267623a313131312f323232322f333333331b5c1b5b3f303b312351",
+      "response_repr": "b'\\x1b]10;rgb:1111/2222/3333\\x1b\\\\\\x1b]11;rgb:0000/0000/0000\\x1b\\\\\\x1b]12;rgb:ffff/0000/0000\\x1b\\\\\\x1b]4;1;rgb:1111/2222/3333\\x1b\\\\\\x1b[?0;1#Q'"
+    },
+    {
+      "case": "indexed-store3",
+      "operation_hex": "1b5b332350",
+      "response_hex": "1b5d31303b7267623a313131312f323232322f333333331b5c1b5d31313b7267623a303030302f303030302f303030301b5c1b5d31323b7267623a666666662f303030302f303030301b5c1b5d343b313b7267623a313131312f323232322f333333331b5c1b5b3f333b312351",
+      "response_repr": "b'\\x1b]10;rgb:1111/2222/3333\\x1b\\\\\\x1b]11;rgb:0000/0000/0000\\x1b\\\\\\x1b]12;rgb:ffff/0000/0000\\x1b\\\\\\x1b]4;1;rgb:1111/2222/3333\\x1b\\\\\\x1b[?3;1#Q'"
+    },
+    {
+      "case": "indexed-mutate",
+      "operation_hex": "1b5d31303b233333343435351b5c",
+      "response_hex": "1b5d31303b7267623a333333332f343434342f353535351b5c1b5d31313b7267623a303030302f303030302f303030301b5c1b5d31323b7267623a666666662f303030302f303030301b5c1b5d343b313b7267623a313131312f323232322f333333331b5c1b5b3f333b312351",
+      "response_repr": "b'\\x1b]10;rgb:3333/4444/5555\\x1b\\\\\\x1b]11;rgb:0000/0000/0000\\x1b\\\\\\x1b]12;rgb:ffff/0000/0000\\x1b\\\\\\x1b]4;1;rgb:1111/2222/3333\\x1b\\\\\\x1b[?3;1#Q'"
+    },
+    {
+      "case": "indexed-restore3",
+      "operation_hex": "1b5b332351",
+      "response_hex": "1b5d31303b7267623a313131312f323232322f333333331b5c1b5d31313b7267623a303030302f303030302f303030301b5c1b5d31323b7267623a666666662f303030302f303030301b5c1b5d343b313b7267623a313131312f323232322f333333331b5c1b5b3f323b312351",
+      "response_repr": "b'\\x1b]10;rgb:1111/2222/3333\\x1b\\\\\\x1b]11;rgb:0000/0000/0000\\x1b\\\\\\x1b]12;rgb:ffff/0000/0000\\x1b\\\\\\x1b]4;1;rgb:1111/2222/3333\\x1b\\\\\\x1b[?2;1#Q'"
+    },
+    {
+      "case": "pop-default",
+      "operation_hex": "1b5b2351",
+      "response_hex": "1b5d31303b7267623a616261622f636463642f656665661b5c1b5d31313b7267623a303030302f303030302f303030301b5c1b5d31323b7267623a666666662f303030302f303030301b5c1b5d343b313b7267623a313131312f323232322f333333331b5c1b5b3f313b312351",
+      "response_repr": "b'\\x1b]10;rgb:abab/cdcd/efef\\x1b\\\\\\x1b]11;rgb:0000/0000/0000\\x1b\\\\\\x1b]12;rgb:ffff/0000/0000\\x1b\\\\\\x1b]4;1;rgb:1111/2222/3333\\x1b\\\\\\x1b[?1;1#Q'"
+    },
+    {
+      "case": "overflow",
+      "operation_hex": "1b5b23501b5b23501b5b23501b5b23501b5b23501b5b23501b5b23501b5b23501b5b23501b5b23501b5b23501b5b2350",
+      "response_hex": "1b5d31303b7267623a616261622f636463642f656665661b5c1b5d31313b7267623a303030302f303030302f303030301b5c1b5d31323b7267623a666666662f303030302f303030301b5c1b5d343b313b7267623a313131312f323232322f333333331b5c1b5b3f31303b31302351",
+      "response_repr": "b'\\x1b]10;rgb:abab/cdcd/efef\\x1b\\\\\\x1b]11;rgb:0000/0000/0000\\x1b\\\\\\x1b]12;rgb:ffff/0000/0000\\x1b\\\\\\x1b]4;1;rgb:1111/2222/3333\\x1b\\\\\\x1b[?10;10#Q'"
+    },
+    {
+      "case": "ris",
+      "operation_hex": "1b63",
+      "response_hex": "1b5d31303b7267623a616261622f636463642f656665661b5c1b5d31313b7267623a303030302f303030302f303030301b5c1b5d31323b7267623a666666662f303030302f303030301b5c1b5d343b313b7267623a636463642f303030302f303030301b5c1b5b3f31303b31302351",
+      "response_repr": "b'\\x1b]10;rgb:abab/cdcd/efef\\x1b\\\\\\x1b]11;rgb:0000/0000/0000\\x1b\\\\\\x1b]12;rgb:ffff/0000/0000\\x1b\\\\\\x1b]4;1;rgb:cdcd/0000/0000\\x1b\\\\\\x1b[?10;10#Q'"
+    },
+    {
+      "case": "soft-reset",
+      "operation_hex": "1b5b2170",
+      "response_hex": "1b5d31303b7267623a616261622f636463642f656665661b5c1b5d31313b7267623a303030302f303030302f303030301b5c1b5d31323b7267623a666666662f303030302f303030301b5c1b5d343b313b7267623a636463642f303030302f303030301b5c1b5b3f31303b31302351",
+      "response_repr": "b'\\x1b]10;rgb:abab/cdcd/efef\\x1b\\\\\\x1b]11;rgb:0000/0000/0000\\x1b\\\\\\x1b]12;rgb:ffff/0000/0000\\x1b\\\\\\x1b]4;1;rgb:cdcd/0000/0000\\x1b\\\\\\x1b[?10;10#Q'"
+    }
+  ],
+  "reference_empty_fields": [
+    {
+      "case": "initial",
+      "operation_hex": "",
+      "response_hex": "1b5d31303b7267623a666666662f666666662f666666661b5c1b5d31313b7267623a303030302f303030302f303030301b5c1b5d31323b7267623a666666662f303030302f303030301b5c1b5d343b313b7267623a303130312f303230322f303330331b5c1b5b3f303b302351",
+      "response_repr": "b'\\x1b]10;rgb:ffff/ffff/ffff\\x1b\\\\\\x1b]11;rgb:0000/0000/0000\\x1b\\\\\\x1b]12;rgb:ffff/0000/0000\\x1b\\\\\\x1b]4;1;rgb:0101/0202/0303\\x1b\\\\\\x1b[?0;0#Q'"
+    },
+    {
+      "case": "empty-fields-push",
+      "operation_hex": "1b5b3b2350",
+      "response_hex": "1b5d31303b7267623a666666662f666666662f666666661b5c1b5d31313b7267623a303030302f303030302f303030301b5c1b5d31323b7267623a666666662f303030302f303030301b5c1b5d343b313b7267623a303130312f303230322f303330331b5c1b5b3f323b322351",
+      "response_repr": "b'\\x1b]10;rgb:ffff/ffff/ffff\\x1b\\\\\\x1b]11;rgb:0000/0000/0000\\x1b\\\\\\x1b]12;rgb:ffff/0000/0000\\x1b\\\\\\x1b]4;1;rgb:0101/0202/0303\\x1b\\\\\\x1b[?2;2#Q'"
+    },
+    {
+      "case": "empty-fields-pop",
+      "operation_hex": "1b5b3b2351",
+      "response_hex": "1b5d31303b7267623a666666662f666666662f666666661b5c1b5d31313b7267623a303030302f303030302f303030301b5c1b5d31323b7267623a666666662f303030302f303030301b5c1b5d343b313b7267623a303130312f303230322f303330331b5c1b5b3f303b322351",
+      "response_repr": "b'\\x1b]10;rgb:ffff/ffff/ffff\\x1b\\\\\\x1b]11;rgb:0000/0000/0000\\x1b\\\\\\x1b]12;rgb:ffff/0000/0000\\x1b\\\\\\x1b]4;1;rgb:0101/0202/0303\\x1b\\\\\\x1b[?0;2#Q'"
+    }
+  ],
+  "paired_pty_status": "passed",
+  "paired_pty_shapes": [
+    "whole",
+    "one-byte"
+  ],
+  "reproduction_test": "cargo test --manifest-path crates/jterm_runtime/Cargo.toml --features linux-pty --test appendix_a_pty palette_stack_restores_theme_colors_and_preserves_pty_paint -- --nocapture",
+  "paired_pty_replies": {
+    "xterm372": [
+      "1b5b3f313b3123511b5d31303b7267623a313131312f323232322f333333331b5c1b5d31313b7267623a323232322f333333332f343434341b5c1b5d31323b7267623a333333332f343434342f353535351b5c1b5d343b313b7267623a343434342f353535352f363636361b5c1b5b3f303b3123511b5b323b3452",
+      "1b5b3f313b3123511b5d31303b7267623a313131312f323232322f333333331b5c1b5d31313b7267623a323232322f333333332f343434341b5c1b5d31323b7267623a333333332f343434342f353535351b5c1b5d343b313b7267623a343434342f353535352f363636361b5c1b5b3f303b3123511b5b323b3452"
+    ],
+    "hosted": [
+      "1b5b3f313b3123511b5d31303b7267623a313131312f323232322f333333331b5c1b5d31313b7267623a323232322f333333332f343434341b5c1b5d31323b7267623a333333332f343434342f353535351b5c1b5d343b313b7267623a343434342f353535352f363636361b5c1b5b3f303b3123511b5b323b3452",
+      "1b5b3f313b3123511b5d31303b7267623a313131312f323232322f333333331b5c1b5d31313b7267623a323232322f333333332f343434341b5c1b5d31323b7267623a333333332f343434342f353535351b5c1b5d343b313b7267623a343434342f353535352f363636361b5c1b5b3f303b3123511b5b323b3452"
+    ]
+  },
+  "reference_initialization_hex": "1b5d31303b236666666666661b5c1b5d31313b233030303030301b5c1b5d31323b236666303030301b5c1b5d343b313b233031303230331b5c",
+  "reference_query_hex": "1b5d31303b3f1b5c1b5d31313b3f1b5c1b5d31323b3f1b5c1b5d343b313b3f1b5c1b5b2352"
+}

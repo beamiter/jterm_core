@@ -1,0 +1,122 @@
+{
+  "status": "passed",
+  "scope": "Explicit empty OSC52 SET for the Hosted CLIPBOARD path, including write authority, local ownership and a different X client.",
+  "reference_version": "XTerm(372), Ubuntu package372-1ubuntu1",
+  "reference_binary_sha256": "ae45344610ce92dee119fe8c10399cc395db9c441e2b2a15f385a16ae98be5d5",
+  "reference_source": "https://github.com/ThomasDickey/xterm-snapshots/blob/85dc52ac8bce1f0f9567cf4b5b3a64450e767e5f/misc.c",
+  "specification": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
+  "xterm_arguments": [
+    "-xrm",
+    "XTerm*allowWindowOps:true",
+    "-geometry",
+    "40x5"
+  ],
+  "reference_local_owned": [
+    {
+      "terminator": "bel",
+      "set_hex": "1b5d35323b633b5530564652413d3d07",
+      "query_hex": "1b5d35323b633b3f071b5b356e",
+      "reply_hex": "1b5d35323b633b5530564652413d3d071b5b306e",
+      "xclip_returncode": 0,
+      "xclip_stdout_hex": "53454544",
+      "xclip_stderr": ""
+    },
+    {
+      "terminator": "bel",
+      "set_hex": "1b5d35323b633b07",
+      "query_hex": "1b5d35323b633b3f071b5b356e",
+      "reply_hex": "1b5d35323b633b1b5b306e07",
+      "xclip_returncode": 1,
+      "xclip_stdout_hex": "",
+      "xclip_stderr": "Error: target STRING not available\n"
+    },
+    {
+      "terminator": "st",
+      "set_hex": "1b5d35323b633b5530564652413d3d1b5c",
+      "query_hex": "1b5d35323b633b3f1b5c1b5b356e",
+      "reply_hex": "1b5d35323b633b5530564652413d3d1b5c1b5b306e",
+      "xclip_returncode": 0,
+      "xclip_stdout_hex": "53454544",
+      "xclip_stderr": ""
+    },
+    {
+      "terminator": "st",
+      "set_hex": "1b5d35323b633b1b5c",
+      "query_hex": "1b5d35323b633b3f1b5c1b5b356e",
+      "reply_hex": "1b5d35323b633b1b5b306e1b5c",
+      "xclip_returncode": 1,
+      "xclip_stdout_hex": "",
+      "xclip_stderr": "Error: target STRING not available\n"
+    }
+  ],
+  "reference_foreign_owned": [
+    {
+      "terminator": "bel",
+      "set_hex": "1b5d35323b633b07",
+      "before_hex": "464f524549474e",
+      "after_hex": "464f524549474e",
+      "after_code": 0,
+      "after_stderr": "",
+      "owner_alive_after": true
+    },
+    {
+      "terminator": "st",
+      "set_hex": "1b5d35323b633b1b5c",
+      "before_hex": "464f524549474e",
+      "after_hex": "464f524549474e",
+      "after_code": 0,
+      "after_stderr": "",
+      "owner_alive_after": true
+    }
+  ],
+  "gtk": {
+    "version": "4.14.5",
+    "backend": "X11, private Xvfb, Cairo",
+    "sdk_image": "sha256:d9fb44bfa3d9ea93b3de8656ae8322bb8d007a182fd9a80f1a74ca30b3499768",
+    "cases": [
+      {
+        "write_authorized": false,
+        "foreign_x_client": false,
+        "local_selection_released": false,
+        "denied_read_frame": "exact"
+      },
+      {
+        "write_authorized": false,
+        "foreign_x_client": true,
+        "local_selection_released": false,
+        "denied_read_frame": "exact"
+      },
+      {
+        "write_authorized": true,
+        "foreign_x_client": false,
+        "local_selection_released": true,
+        "denied_read_frame": "exact"
+      },
+      {
+        "write_authorized": true,
+        "foreign_x_client": true,
+        "local_selection_released": false,
+        "denied_read_frame": "exact"
+      }
+    ],
+    "local_release_observation": "GdkClipboard.content is None; read_text returns GIO error1, Format text/plain not supported.",
+    "foreign_owner_setup": "Second GdkDisplay/X11 client connection publishes FOREIGN; original connection reads it and has no local provider before the SET.",
+    "test_binary_sha256": "8f65bce81b090cf3cd0a515f74dd7ca73d92d47265a9885ace9e2dba9ac71719",
+    "log": "gtk.log.gz"
+  },
+  "authorization": "Write authorization and view-generation checks gate empty SET effects. The witness checks read refusal independently with exact OSC52 empty-ST plus DSR bytes.",
+  "reference_query_ordering": "XTerm372 empty-selection query returns its terminator asynchronously after the separately emitted DSR response in the raw capture. The ownership comparison uses xclip text availability.",
+  "source_sha256": {
+    "jterm_engine/src/terminal.rs": "f2936bf63ed3379ecc86f8f9d6f7c6c61854d780b30e28da73a216f441e6271f",
+    "jterm_gtk_view/src/pane.rs": "5f3199d39018212b7656c01c767d92f17a4636c8041f1c334632a85729922291",
+    "jterm_gtk_view/tests/osc52_empty.rs": "37a4f4c1610c81c7b97422ff75b70e9272ab8221ca1c0f76dea6eb9cdca80548"
+  },
+  "reproduction_test": "taskset -c 10 xvfb-run -a env GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --test osc52_empty -- --ignored --nocapture",
+  "tests": {
+    "engine_focused": 3,
+    "engine_full": 1418,
+    "runtime_appendix_pty": 27,
+    "gtk_native_scenarios": 4
+  },
+  "reproduction_environment": "GTK4.14.5 SDK image identified above, or an environment satisfying the crate GTK4.12+ build requirement."
+}

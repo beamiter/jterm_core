@@ -1,0 +1,17 @@
+{
+  "scope": "Mapped actual Hosted TerminalView with GTK4.14.5 Cairo on private Xvfb; downloaded GSK render_texture RGBA, no physical compositor presentation proof",
+  "command": "cargo test --locked --offline --manifest-path crates/jterm_gtk_view/Cargo.toml --lib rendition_peer -- --ignored --nocapture --test-threads=1",
+  "environment": {
+    "GDK_BACKEND": "x11",
+    "GSK_RENDERER": "cairo",
+    "GTK_A11Y": "none",
+    "JTERM_RENDITION_PIXELS_DIR": "/target/rendition-pixels"
+  },
+  "container_image": "five-gtk-sdk:ubuntu24-2ccc048",
+  "container_identity": "sha256:d9fb44bfa3d9ea93b3de8656ae8322bb8d007a182fd9a80f1a74ca30b3499768",
+  "test_binary_sha256": "7fa1d9e7d5b2fc5b202f93da238b4f019508b189f66f4373f8fa88fc650b456c",
+  "test_module_sha256": "f2d99f4b006e5be17191d00919174c63336663ff8bf002f735b7ea0dfd5fde51",
+  "renderer_positive_controls": "Removing wide lead bold/italic/curly changes pixels. Inverse blank foreground affects paper both selected and unselected.",
+  "results": "Eight equal pairs and six different positive controls, each500x130. Every assertion passed. Equal pairs compare520,000pixel coordinates, total910,000coordinates across14pair comparisons.",
+  "test_limits": "Synthetic CellFrame storage transformations isolate raw-vs-explicit representation in actual TerminalView. No RuntimeShell PTY exercised in this test. Cross-engine pixel equality was not tested."
+}

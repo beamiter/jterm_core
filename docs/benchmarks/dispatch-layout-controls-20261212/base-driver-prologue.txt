@@ -1,0 +1,29 @@
+
+/tmp/jterm-dispatch-split/base-ordinary:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+00000000000a7290 <_RINvNtCs5TnaSbKOipT_12jterm_engine4feed15drive_feed_withNtNtB4_8terminal8TerminalNtNtCscdodAO9FK5_5alloc6string6StringNCNvMsc_BU_BS_15feed_bounded_ats_0NCB1U_s0_0NCB1U_s1_0EB4_>:
+   a7290:	55                   	push   %rbp
+   a7291:	41 57                	push   %r15
+   a7293:	41 56                	push   %r14
+   a7295:	41 55                	push   %r13
+   a7297:	41 54                	push   %r12
+   a7299:	53                   	push   %rbx
+   a729a:	48 81 ec c8 02 00 00 	sub    $0x2c8,%rsp
+   a72a1:	4c 89 cb             	mov    %r9,%rbx
+   a72a4:	45 89 c4             	mov    %r8d,%r12d
+   a72a7:	49 89 cd             	mov    %rcx,%r13
+   a72aa:	48 89 d5             	mov    %rdx,%rbp
+   a72ad:	49 89 f6             	mov    %rsi,%r14
+   a72b0:	48 89 7c 24 48       	mov    %rdi,0x48(%rsp)
+   a72b5:	48 b8 07 00 00 00 00 	movabs $0x8000000000000007,%rax
+   a72bc:	00 00 80 
+   a72bf:	c6 86 81 0c 00 00 01 	movb   $0x1,0xc81(%rsi)
+   a72c6:	48                   	rex.W
+   a72c7:	c7                   	.byte 0xc7
+   a72c8:	86 70 0c             	xchg   %dh,0xc(%rax)
+   a72cb:	00 00                	add    %al,(%rax)
+   a72cd:	00 00                	add    %al,(%rax)
+	...

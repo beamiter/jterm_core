@@ -1,0 +1,9 @@
+   Compiling jterm_engine v0.1.0 (/tmp/jterm-repeat-styled-03chr0yg/extent/jterm_engine)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.92s
+     Running unittests src/lib.rs (/tmp/jterm-repeat-styled-03chr0yg/extent/jterm_engine/target/debug/deps/jterm_engine-fa7254ca71a40b4c)
+
+running 1 test
+test grid::ascii_archive_tests::replay_extent_guard_matches_scanned_span_after_mutations ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 695 filtered out; finished in 0.01s
+

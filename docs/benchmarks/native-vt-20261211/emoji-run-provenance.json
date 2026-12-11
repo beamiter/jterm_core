@@ -1,0 +1,53 @@
+{
+  "base_revision": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "reconstruction": "Extract crates/jterm_engine at the base revision. Decompress and apply emoji-run-baseline.patch.gz for BASELINE, then decompress and apply emoji-run-delta.patch.gz for JTERM. A fresh patch application was compared file-for-file with the measured source.",
+  "source_scope": "The measured native snapshot isolates the emoji ingestion changes. The concurrent Hosted clipboard change and the experimental annotated archive representation are outside this snapshot.",
+  "engine_build": "RUSTFLAGS=\"-C target-cpu=native\" cargo build --locked --release --manifest-path crates/jterm_engine/Cargo.toml --example native_peer_ingest",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6",
+  "binary_sha256": {
+    "jterm": "d2b210b8cfa4f2aec5ebe1decf39680502dd7278f942051d36d59becdacf9f59",
+    "baseline": "2466f22d3b2655f152c9e3f6049e02cfb0e6f509c162d13fc6f6f26f63a44a62",
+    "ghostty": "14c21994ace7c0c637c0370f3076c7feb33a0fab6adad00c805d236b3c11335e"
+  },
+  "reference_provenance": "emoji-triad-provenance.json identifies the same signed libghostty-vt 1.1.0 adapter.",
+  "files": {
+    "emoji-run-baseline.patch.gz": {
+      "sha256": "60739bc0b484445e0340e38b7c81ff24181071ac28bd5a5ec949f04726ea325c",
+      "gzip_sha256": "3a1bfbe1d617ebe98a63ce35acdbae9def26b324681513e0feba7791ea2ccbb8"
+    },
+    "emoji-run-delta.patch.gz": {
+      "sha256": "69b4801878ea0ba9bf8664725e94f39824184a0f97321a6f9694952ab0221946",
+      "gzip_sha256": "0aa2fc525134c6270e1ef86c764618f066faa34e6ffb5858825bee7a4fec0dac"
+    },
+    "emoji-run-runner.py.gz": {
+      "sha256": "8df93ec6a09e89d5b70cf9f34cc4812f8586afaab17635e31af912de9972d101",
+      "gzip_sha256": "f38f65982b839886e0119dcfaa65b4ffcaf9094db4c06a1353396c336173c68a"
+    },
+    "emoji-run-ab.json": {
+      "sha256": "6121004ae0e33ff2b04251e0e378a88d427e5cb2f4770b9cc8aa6313b0724647"
+    },
+    "ghostty-1.1.0-emoji-run.json": {
+      "sha256": "350f37887bd99d5573909d457159978d81c6d1dc8aaca1553eb61fb5b72a9560"
+    },
+    "emoji-run-underline-ab.json": {
+      "sha256": "eeeec7ee6b5ad93a7852473fc3622426273c4d80056f024bebaa12044317b454"
+    },
+    "emoji-run-underline-peer.json": {
+      "sha256": "64f54baa7258355a192a8e009d7dec8694b25e6710e081d88e5aef783fa69c51"
+    },
+    "emoji-run-sustained.json": {
+      "sha256": "5de05056bd0191f5ab80e34d7c9ddbf0b1d10dbd2b53529ac453dd11884cc76b"
+    },
+    "emoji-run-rendition-v1.json": {
+      "sha256": "6d1ec68335dc2326332d0ac64b61a7595af8df12d7c1595809f725715fe4b204"
+    }
+  },
+  "replay_commands": {
+    "emoji-run-ab.json": "env -u JTERM_BENCH_UNDERLINE_COLORS python3 RUNNER --jterm JTERM --baseline BASELINE --cpu 13 --trials 10 --mib 16 --extended-history --dense-cjk --archive-variability --complex-unicode --output emoji-run-ab.json",
+    "ghostty-1.1.0-emoji-run.json": "env -u JTERM_BENCH_UNDERLINE_COLORS python3 RUNNER --jterm JTERM --ghostty GHOSTTY --cpu 14 --trials 10 --mib 16 --extended-history --dense-cjk --archive-variability --complex-unicode --output ghostty-1.1.0-emoji-run.json",
+    "emoji-run-underline-ab.json": "JTERM_BENCH_UNDERLINE_COLORS=1 python3 RUNNER --jterm JTERM --baseline BASELINE --cpu 13 --trials 12 --mib 24 --extended-history --complex-unicode --workload mixed-emoji-history --workload mixed-emoji-redraw --workload changing-emoji-redraw --workload high-cardinality-emoji-redraw --workload singleton-annotation-redraw --workload cluster-history --workload retained-unicode --output emoji-run-underline-ab.json",
+    "emoji-run-underline-peer.json": "JTERM_BENCH_UNDERLINE_COLORS=1 python3 RUNNER --jterm JTERM --ghostty GHOSTTY --cpu 14 --trials 12 --mib 24 --extended-history --complex-unicode --workload mixed-emoji-history --workload mixed-emoji-redraw --workload changing-emoji-redraw --workload high-cardinality-emoji-redraw --workload retained-unicode --output emoji-run-underline-peer.json",
+    "emoji-run-sustained.json": "JTERM_BENCH_UNDERLINE_COLORS=1 python3 RUNNER --jterm JTERM --baseline BASELINE --cpu 13 --trials 10 --mib 24 --complex-unicode --sustained-history --workload sustained-history-mixed-emoji --workload sustained-history-clusters --output emoji-run-sustained.json",
+    "emoji-run-rendition-v1.json": "Generate workloads(True, True, True, True) from RUNNER. Set JTERM_BENCH_UNDERLINE_COLORS=1, then run each peer with each corpus path, enough repeats for 2 MiB, the recorded history count and --rendition-v1. Check receipt fields 2 through 5."
+  }
+}

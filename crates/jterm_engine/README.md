@@ -137,6 +137,17 @@ carry is capped. Oversized OSC/DCS drop behavior remains batch-dependent, while
 oversized APC is discarded through its terminator. Do not describe the parser
 as globally bounded or every overflow case as fragmentation-invariant.
 
+Hosted sessions answer default or zero DA1 with `CSI ? 62 ; 22 c` (VT220
+with color text), DA2 with `CSI > 1 ; 0 ; 0 c` (VT220, unspecified firmware
+and cartridge), and DA3 with an anonymous unit ID. DECID (`ESC Z`) uses the
+DA1 answer. Replies honor the negotiated seven/eight-bit control width.
+Embedded and family PTY runtime profiles use `enable_hosted_device_answers()`
+to enable interactive reports and XTVERSION with this identity. Standalone
+runtime output uses the default device attributes and its existing version policy.
+The historical `enable_device_answers()` compatibility API retains its VT100
+DA1 answer. Ember and Frost retain their native device identities.
+The identities follow the [xterm device attribute wire format](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html).
+
 The diagnostic `snapshot()` allocates a compatibility view for tests; it is
 not a shadow state owner or a production feed path.
 

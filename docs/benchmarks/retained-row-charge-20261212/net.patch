@@ -1,0 +1,91 @@
+--- a/src/retained_history.rs
++++ b/src/retained_history.rs
+@@ -282,22 +282,24 @@
+ 
+ impl RetainedHistory<ScrollbackLine> {
+     pub(crate) fn retain_latest_line(&mut self, row: ScrollbackLine, row_limit: usize) -> bool {
+-        if self.rows.len() == row_limit
+-            && self.bytes <= self.byte_limit
+-            && self
+-                .rows
+-                .front()
+-                .is_some_and(|oldest| oldest.retained_bytes() == row.retained_bytes())
+-        {
+-            // Transfer an equal charge to the new tail without touching the
+-            // process counter. Both the owner and process totals stay bounded.
+-            let oldest = self.rows.pop_front();
+-            self.rows.push_back(row);
+-            drop(oldest);
+-            true
+-        } else {
+-            self.retain_latest(row, row_limit, drop)
+-        }
++        if self.rows.len() == row_limit {
++            if let Some(oldest) = self.rows.front() {
++                let old = oldest.retained_bytes();
++                let new = row.retained_bytes();
++                let bytes = self.bytes - old;
++                if new <= self.byte_limit.saturating_sub(bytes)
++                    && self.process.try_charge(new.saturating_sub(old))
++                {
++                    // Transfer the old charge, reserving only any increase.
++                    drop(self.rows.pop_front());
++                    self.rows.push_back(row);
++                    self.bytes = bytes + new;
++                    self.process.release(old.saturating_sub(new));
++                    return true;
++                }
++            }
++        }
++        self.retain_latest(row, row_limit, drop)
+     }
+ 
+     /// Explicit native-text physical normalization. Legacy callers continue to
+@@ -608,6 +610,47 @@
+     }
+ 
+     #[test]
++    fn replacing_different_charges_matches_sequential_admission() {
++        let line = |character, width| {
++            ScrollbackLine::compress(
++                &vec![TerminalCell { character, ..TerminalCell::default() }; width],
++                false,
++            )
++        };
++        let short = line('s', 1).retained_bytes();
++        let long = line('l', 96).retained_bytes();
++        assert!(short < long);
++        for local in [short + long, 2 * long] {
++            for shared in [local, local + long, 2 * local] {
++                let actual_budget = Arc::new(HistoryBudget::new(shared));
++                let expected_budget = Arc::new(HistoryBudget::new(shared));
++                let mut actual = RetainedHistory::with_process_budget(local, Arc::clone(&actual_budget));
++                let mut expected = RetainedHistory::with_process_budget(local, Arc::clone(&expected_budget));
++                let mut actual_peer = actual.empty_sibling();
++                let mut expected_peer = expected.empty_sibling();
++                assert!(actual_peer.push_back(line('p', 1)));
++                assert!(expected_peer.push_back(line('p', 1)));
++                for (index, (width, rows)) in [
++                    (1, 2), (96, 2), (96, 2), (1, 2), (64, 2), (128, 2),
++                    (256, 2), (96, 2), (1, 2), (96, 1), (1, 0), (64, 3),
++                    (96, 3), (1, 3), (1, 3), (32, 3),
++                ].into_iter().enumerate() {
++                    let character = char::from(b'a' + index as u8);
++                    let old = expected.retain_latest(line(character, width), rows, drop);
++                    let new = actual.retain_latest_line(line(character, width), rows);
++                    assert_eq!(new, old);
++                    assert_eq!(actual.retained_bytes(), expected.retained_bytes());
++                    assert_eq!(actual_budget.usage(), expected_budget.usage());
++                    assert!(actual.iter().map(ScrollbackLine::decompress).eq(expected.iter().map(ScrollbackLine::decompress)));
++                    assert_eq!(actual_peer.retained_bytes(), short);
++                }
++                drop(actual);
++                assert_eq!(actual_budget.usage().retained_bytes, short);
++            }
++        }
++    }
++
++    #[test]
+     fn reversible_prefixes_keep_one_charge_and_restore_at_full_capacity() {
+         let budget = Arc::new(HistoryBudget::new(12));
+         let mut live = RetainedHistory::with_process_budget(12, Arc::clone(&budget));

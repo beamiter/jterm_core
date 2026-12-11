@@ -8,8 +8,8 @@ use jterm_engine::{
     history_reflow::HistoryAnchor,
     hyperlink::HyperlinkPolicy,
     input::{
-        KeyboardLocks, KittyEventType, KittyKeyReport, Modifiers, KITTY_DISAMBIGUATE,
-        KITTY_REPORT_ALL_KEYS, KITTY_REPORT_EVENT_TYPES,
+        KeyboardLocks, KittyEventType, KittyKeyReport, Modifiers, KITTY_REPORT_ALL_KEYS,
+        KITTY_REPORT_EVENT_TYPES,
     },
     mouse::{MouseEncoding, MouseInput, MousePosition, MouseTracking},
     terminal::{Terminal, TranscriptAnchor, WindowUpdates},
@@ -874,7 +874,7 @@ pub struct TerminalPane<P: Pty> {
     scroll_update: Cell<bool>,
     wheel_rows: Cell<f64>,
     pointer: Cell<PointerState>,
-    pointer_wheel: Cell<f64>,
+    pointer_wheel: Cell<(f64, f64)>,
     painted_history: Cell<Option<HistoricalWindow>>,
     dirty: Cell<bool>,
     #[cfg(target_os = "linux")]
@@ -1109,7 +1109,7 @@ impl<P: Pty> TerminalPane<P> {
             scroll_update: Cell::new(false),
             wheel_rows: Cell::new(0.0),
             pointer: Cell::new(PointerState::default()),
-            pointer_wheel: Cell::new(0.0),
+            pointer_wheel: Cell::new((0.0, 0.0)),
             painted_history: Cell::new(None),
             dirty: Cell::new(true),
             #[cfg(target_os = "linux")]
@@ -1307,7 +1307,18 @@ impl<P: Pty> TerminalPane<P> {
         if self.view_attached.get() && !self.exited.get() && self.view.widget.is_mapped() {
             if let Some(effect) = update.clipboard {
                 owner.deliver_remote_clipboard_write(effect, |text| {
-                    self.view.widget.clipboard().set_text(text)
+                    let clipboard = self.view.widget.clipboard();
+                    if text.is_empty() {
+                        if clipboard.content().is_some() {
+                            clipboard
+                                .set_content(None::<&gdk::ContentProvider>)
+                                .unwrap_or_else(|error| {
+                                    self.report(&format!("Clipboard clear failed ({error})"))
+                                });
+                        }
+                    } else {
+                        clipboard.set_text(text);
+                    }
                 });
             }
         }
@@ -1567,7 +1578,7 @@ impl<P: Pty> TerminalPane<P> {
         pointer.retire_reports();
         pointer.last_point = None;
         self.pointer.set(pointer);
-        self.pointer_wheel.set(0.0);
+        self.pointer_wheel.set((0.0, 0.0));
         self.advance_paste_revision();
         self.view.clear_preedit();
         self.set_composition_active(false);
@@ -2302,10 +2313,10 @@ impl<P: Pty> TerminalPane<P> {
             session.set_scroll_top(target);
         });
 
-        let wheel = gtk4::EventControllerScroll::new(gtk4::EventControllerScrollFlags::VERTICAL);
+        let wheel = gtk4::EventControllerScroll::new(gtk4::EventControllerScrollFlags::BOTH_AXES);
         wheel.set_propagation_phase(gtk4::PropagationPhase::Capture);
         let weak = Rc::downgrade(self);
-        wheel.connect_scroll(move |controller, _, dy| {
+        wheel.connect_scroll(move |controller, dx, dy| {
             let Some(session) = weak.upgrade() else {
                 return glib::Propagation::Proceed;
             };
@@ -2317,18 +2328,21 @@ impl<P: Pty> TerminalPane<P> {
                     | gdk::ModifierType::HYPER_MASK,
             ) {
                 session.wheel_rows.set(0.0);
-                session.pointer_wheel.set(0.0);
+                session.pointer_wheel.set((0.0, 0.0));
                 return glib::Propagation::Proceed;
             }
             if session.inline_codex_history() {
                 // The main-screen Codex transcript belongs to the host when it
                 // has retained rows. In alternate screen (e.g. Ctrl+T), keep
                 // the application's existing mouse priority.
-                session.pointer_wheel.set(0.0);
+                session.pointer_wheel.set((0.0, 0.0));
             } else if let Some(event) = controller.current_event() {
-                if session.report_wheel(&event, dy, controller.unit()) {
+                if session.report_wheel(&event, dx, dy, controller.unit()) {
                     return glib::Propagation::Stop;
                 }
+            }
+            if dy == 0.0 {
+                return glib::Propagation::Proceed;
             }
             if session.history_rail.borrow().extent.is_empty() {
                 session.wheel_rows.set(0.0);
@@ -2560,7 +2574,7 @@ impl<P: Pty> TerminalPane<P> {
             gdk::EventType::MotionNotify => (MouseInput::Motion(None), false),
             gdk::EventType::GrabBroken => {
                 self.pointer.set(PointerState::default());
-                self.pointer_wheel.set(0.0);
+                self.pointer_wheel.set((0.0, 0.0));
                 return false;
             }
             gdk::EventType::LeaveNotify => {
@@ -2596,7 +2610,7 @@ impl<P: Pty> TerminalPane<P> {
             .queue_input(|terminal| {
                 let new_generation = pointer.follow_generation(terminal.mouse_report_generation());
                 if new_generation {
-                    self.pointer_wheel.set(0.0);
+                    self.pointer_wheel.set((0.0, 0.0));
                 }
                 if released && (new_generation || !release_was_active) {
                     return Ok(Vec::new());
@@ -2699,15 +2713,15 @@ impl<P: Pty> TerminalPane<P> {
         reporting || released
     }
 
-    fn report_wheel(&self, event: &gdk::Event, dy: f64, unit: gdk::ScrollUnit) -> bool {
+    fn report_wheel(&self, event: &gdk::Event, dx: f64, dy: f64, unit: gdk::ScrollUnit) -> bool {
         if self.exited.get()
             || self.scroll_top.get().is_some()
-            || dy == 0.0
+            || (dx == 0.0 && dy == 0.0)
             || event
                 .modifier_state()
                 .contains(gdk::ModifierType::SHIFT_MASK)
         {
-            self.pointer_wheel.set(0.0);
+            self.pointer_wheel.set((0.0, 0.0));
             return false;
         }
         let point = self.view.event_point(event);
@@ -2715,26 +2729,38 @@ impl<P: Pty> TerminalPane<P> {
             .downcast_ref::<gdk::ScrollEvent>()
             .map(|scroll| scroll.direction())
         {
-            Some(gdk::ScrollDirection::Up) => -1.0,
-            Some(gdk::ScrollDirection::Down) => 1.0,
-            _ if unit == gdk::ScrollUnit::Surface => dy / self.view.row_height(),
-            _ => dy,
+            Some(gdk::ScrollDirection::Up) => (0.0, -1.0),
+            Some(gdk::ScrollDirection::Down) => (0.0, 1.0),
+            Some(gdk::ScrollDirection::Left) => (-1.0, 0.0),
+            Some(gdk::ScrollDirection::Right) => (1.0, 0.0),
+            _ if unit == gdk::ScrollUnit::Surface => (
+                dx / f64::from(self.view.cell_metrics().2),
+                dy / self.view.row_height(),
+            ),
+            _ => (dx, dy),
         };
+        let previous = self.pointer_wheel.get();
         let mut pointer = self.pointer.get();
-        let mut remainder = 0.0;
+        let mut remainder = (0.0, 0.0);
         let mut reporting = false;
         let result = self.queue_input(|terminal| {
             let new_generation = pointer.follow_generation(terminal.mouse_report_generation());
-            let encoding = match terminal.mouse_report_profile() {
+            let app_mouse = terminal.mouse_report_profile();
+            let encoding = match app_mouse {
                 Some(profile) => profile.encoding,
-                None if terminal.alternate_scroll_active() => MouseEncoding::Legacy,
-                None => return Ok(Vec::new()),
+                None if terminal.alternate_scroll_active() && delta.1 != 0.0 => {
+                    MouseEncoding::Legacy
+                }
+                None => {
+                    if delta.1 == 0.0 && !new_generation {
+                        remainder.1 = previous.1;
+                    }
+                    return Ok(Vec::new());
+                }
             };
             let Some(target) = self.pointer_target(terminal, encoding) else {
                 return Ok(Vec::new());
             };
-            // A positionless wheel event can use the most recent widget hit.
-            // Pixel hits from an earlier negotiation cannot seed that fallback.
             let position = point
                 .and_then(|point| self.mouse_position_at(point, target, false))
                 .or_else(|| {
@@ -2750,29 +2776,61 @@ impl<P: Pty> TerminalPane<P> {
             let Some(position) = position else {
                 return Ok(Vec::new());
             };
-            let pending = if new_generation {
-                delta
-            } else {
-                self.pointer_wheel.get() + delta
-            };
-            let input = if pending < 0.0 {
-                MouseInput::WheelUp
-            } else {
-                MouseInput::WheelDown
-            };
-            let Some(bytes) =
-                terminal.encode_mouse_at(input, position, mouse_modifiers(event.modifier_state()))
-            else {
-                return Ok(Vec::new());
-            };
-            reporting = true;
-            remainder = pending.fract();
-            let count = pending.trunc().abs().min(8.0) as usize;
-            Ok(if count == 1 {
-                bytes
-            } else {
-                bytes.repeat(count)
-            })
+            let delta = (if app_mouse.is_some() { delta.0 } else { 0.0 }, delta.1);
+            let (pending, next_remainder) = accumulate_wheel(previous, delta, new_generation);
+            remainder = next_remainder;
+            let mut output = Vec::new();
+            // Match GTK VTE's order for simultaneous axes: vertical, then horizontal.
+            for (amount, input) in [
+                (
+                    pending.1,
+                    if pending.1 < 0.0 {
+                        MouseInput::WheelUp
+                    } else {
+                        MouseInput::WheelDown
+                    },
+                ),
+                (
+                    pending.0,
+                    if pending.0 < 0.0 {
+                        MouseInput::WheelLeft
+                    } else {
+                        MouseInput::WheelRight
+                    },
+                ),
+            ] {
+                if amount == 0.0 {
+                    continue;
+                }
+                let Some(bytes) = terminal.encode_mouse_at(
+                    input,
+                    position,
+                    mouse_modifiers(event.modifier_state()),
+                ) else {
+                    continue;
+                };
+                reporting = true;
+                let count = wheel_event_count(amount);
+                if count == 1 && output.is_empty() {
+                    output = bytes;
+                } else {
+                    output.reserve(bytes.len() * count);
+                    for _ in 0..count {
+                        output.extend_from_slice(&bytes);
+                    }
+                }
+            }
+            // A cancelled fractional gesture still belongs to the live application.
+            if pending == (0.0, 0.0) {
+                reporting = terminal
+                    .encode_mouse_at(
+                        MouseInput::WheelDown,
+                        position,
+                        mouse_modifiers(event.modifier_state()),
+                    )
+                    .is_some();
+            }
+            Ok(output)
         });
         self.pointer.set(pointer);
         self.pointer_wheel.set(remainder);
@@ -2933,7 +2991,7 @@ impl<P: Pty> TerminalPane<P> {
             keyboard.modifiers(key, state, true)
         };
         let shift_space = keyboard::shift_space(key, modifiers, self.preedit_active.get());
-        let direct_text = ((flags & KITTY_REPORT_ALL_KEYS != 0 || shift_space)
+        let direct_text = ((flags & (KITTY_REPORT_ALL_KEYS | KITTY_REPORT_EVENT_TYPES) != 0 || shift_space)
             && !self.preedit_active.get()
             && !modifiers.alt
             && !modifiers.ctrl
@@ -2958,24 +3016,19 @@ impl<P: Pty> TerminalPane<P> {
         }
         let display = self.view.widget.display();
         if self.accepts_ime()
-            && flags & !u16::from(KITTY_DISAMBIGUATE) != 0
+            && flags != 0
             && !state.intersects(gdk::ModifierType::META_MASK | gdk::ModifierType::HYPER_MASK)
         {
             if let Some(event) = event.as_ref() {
-                if let Some(key) = keyboard::report(event, &display, key, modifiers, flags) {
+                let locks = keyboard::locks(event, &display, flags);
+                if let Some(key) = keyboard::report(event, &display, key, modifiers, locks, flags) {
                     let held = self.native_keyboard.borrow().tracks(keycode);
                     let (report, phase) = held.map_or((key, KittyEventType::Press), |held| {
                         (held.with_repeat_alternate(key), KittyEventType::Repeat)
                     });
                     let text = commit.or(direct_text);
-                    let sent = self.send_keyboard_report(
-                        context,
-                        report,
-                        phase,
-                        modifiers,
-                        keyboard::locks(event, &display, flags),
-                        text,
-                    );
+                    let sent =
+                        self.send_keyboard_report(context, report, phase, modifiers, locks, text);
                     if sent
                         && phase == KittyEventType::Press
                         && flags & KITTY_REPORT_EVENT_TYPES != 0
@@ -2990,13 +3043,27 @@ impl<P: Pty> TerminalPane<P> {
             }
         }
         if let Some(ch) = commit {
-            self.send_input(|terminal| {
+            let accepted = self.submit_input(|terminal| {
                 if shift_space && ch == ' ' {
                     terminal.encode_key(" ", true, false, false)
                 } else {
                     terminal.encode_text(ch.encode_utf8(&mut [0; 4]))
                 }
-            });
+            }).map_err(|error| self.report(&format!("Terminal input rejected: {error}")))
+                .unwrap_or(false);
+            if accepted && flags & KITTY_REPORT_EVENT_TYPES != 0
+                && flags & KITTY_REPORT_ALL_KEYS == 0
+                && self.accepts_ime() && self.input_focused.get()
+            {
+                if let Some(report) = event.as_ref().and_then(|event| {
+                    keyboard::text_release_report(event, &display, key, modifiers, flags)
+                }) {
+                    let mut keyboard = self.native_keyboard.borrow_mut();
+                    if keyboard.tracks(keycode).is_none() {
+                        keyboard.admit(context, keycode, report);
+                    }
+                }
+            }
             return glib::Propagation::Stop;
         }
         if state.intersects(
@@ -3283,6 +3350,28 @@ fn pointer_buttons(modifiers: gdk::ModifierType) -> u8 {
     u8::from(modifiers.contains(gdk::ModifierType::BUTTON1_MASK))
         | (u8::from(modifiers.contains(gdk::ModifierType::BUTTON2_MASK)) << 1)
         | (u8::from(modifiers.contains(gdk::ModifierType::BUTTON3_MASK)) << 2)
+}
+
+fn accumulate_wheel(previous: (f64, f64), delta: (f64, f64), reset: bool) -> ((f64, f64), (f64, f64)) {
+    let pending = if reset { delta } else { (previous.0 + delta.0, previous.1 + delta.1) };
+    (pending, (pending.0.fract(), pending.1.fract()))
+}
+
+fn wheel_event_count(amount: f64) -> usize { amount.trunc().abs().min(8.0) as usize }
+
+#[test]
+fn wheel_axes_keep_independent_fractional_steps_and_retire_with_generation() {
+    let (_, first) = accumulate_wheel((0.0, 0.0), (0.5, -0.25), false);
+    let (split, remainder) = accumulate_wheel(first, (0.75, -1.0), false);
+    let (whole, whole_remainder) = accumulate_wheel((0.0, 0.0), (1.25, -1.25), false);
+    assert_eq!((split, remainder), (whole, whole_remainder));
+    assert_eq!(remainder, (0.25, -0.25));
+    assert_eq!((wheel_event_count(split.0), wheel_event_count(split.1)), (1, 1));
+    assert_eq!(accumulate_wheel((0.75, -0.75), (0.5, 0.25), true), ((0.5, 0.25), (0.5, 0.25)));
+    assert_eq!(accumulate_wheel((0.5, 0.0), (0.0, 0.5), false).1, (0.5, 0.5));
+    assert_eq!(accumulate_wheel((0.75, -0.75), (-0.75, 0.75), false).0, (0.0, 0.0));
+    assert_eq!(wheel_event_count(20.75), 8);
+    assert_eq!(wheel_event_count(-20.5), 8);
 }
 
 fn mouse_modifiers(modifiers: gdk::ModifierType) -> u8 {

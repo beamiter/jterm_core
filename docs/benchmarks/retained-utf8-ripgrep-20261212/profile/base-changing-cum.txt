@@ -1,0 +1,109 @@
+Total: 3761 samples
+       0   0.0%   0.0%     3761 100.0% ::call_once (inline)
+       0   0.0%   0.0%     3761 100.0% _RNCINvNtCs2AWtUsOyxgP_3std2rt10lang_startINtNtCs4NRVxsYgnAr_4core6result6ResultuINtNtCscdodAO9FK5_5alloc5boxed3BoxDNtNtBI_5error5ErrorEL_EEE0Cs2w18aBP6mlI_7adapter.llvm.9566431067409103117
+       0   0.0%   0.0%     3761 100.0% __libc_start_call_main
+       0   0.0%   0.0%     3761 100.0% __libc_start_main_impl
+       0   0.0%   0.0%     3761 100.0% _start
+       0   0.0%   0.0%     3761 100.0% adapter::main
+       0   0.0%   0.0%     3761 100.0% core::result::Result>
+       0   0.0%   0.0%     3761 100.0% main
+       0   0.0%   0.0%     3761 100.0% std::panic::catch_unwind:: (inline)
+       0   0.0%   0.0%     3761 100.0% std::panicking::catch_unwind:: (inline)
+       0   0.0%   0.0%     3761 100.0% std::panicking::catch_unwind::do_call:: (inline)
+       0   0.0%   0.0%     3761 100.0% std::rt::lang_start_internal
+       0   0.0%   0.0%     3761 100.0% std::rt::lang_start_internal::{closure#0} (inline)
+       1   0.0%   0.0%     3752  99.8% ::feed_at
+       3   0.1%   0.1%     3751  99.7% ::feed_bounded_at
+      69   1.8%   1.9%     3748  99.7% jterm_engine::feed::drive_feed_with::
+     212   5.6%   7.6%     2316  61.6% ::dispatch_hosted_utf8_text
+      29   0.8%   8.3%     1357  36.1% ::line_feed
+      33   0.9%   9.2%     1173  31.2% ::hosted_vertical_motion::
+      48   1.3%  10.5%      831  22.1% ::print_ascii
+      45   1.2%  11.7%      701  18.6% _RNvMsa_NtCs5TnaSbKOipT_12jterm_engine4gridNtB5_12TerminalGrid23archive_row_with_policy.llvm.5529330254593560538
+     425  11.3%  23.0%      558  14.8% ::reuse
+     237   6.3%  29.3%      429  11.4% ::try_print_following_narrow
+      71   1.9%  31.2%      410  10.9% ::shift_rows::
+      11   0.3%  31.5%      364   9.7% ::print_cell_at_width
+     122   3.2%  34.7%      353   9.4% ::write_graphic_with_nonfit_policy
+      49   1.3%  36.0%      306   8.1% ::hosted_utf8_text
+      32   0.9%  36.9%      257   6.8% core::str::converts::from_utf8
+     255   6.8%  43.7%      255   6.8% __memcpy_avx_unaligned_erms
+     196   5.2%  48.9%      224   6.0% core::str::validations::run_utf8_validation (inline)
+     133   3.5%  52.4%      220   5.8% ::overwrite_graphic
+      78   2.1%  54.5%      200   5.3% ::try_print_ascii_row::
+     129   3.4%  57.9%      192   5.1% ::overwrite_fixed_run::
+      55   1.5%  59.4%      187   5.0% ::write_fixed_graphic
+      38   1.0%  60.4%      159   4.2% ::step_ascii_write
+      28   0.7%  61.1%      155   4.1% ::append_history
+      71   1.9%  63.0%      153   4.1% ::prepare_utf8_replay
+      52   1.4%  64.4%      148   3.9% ::slide_up
+      27   0.7%  65.1%      126   3.4% ::erase_annotations
+      67   1.8%  66.9%      122   3.2% ::retain_latest_line
+      26   0.7%  67.6%      122   3.2% ::write_hosted_char_in_row
+      37   1.0%  68.6%      121   3.2% ::try_attach_combining_marks
+      99   2.6%  71.2%      121   3.2% _RNvMs4_NtCs5TnaSbKOipT_12jterm_engine6screenNtB5_11ScreenState19write_ascii_profile.llvm.13673119130805444951
+      99   2.6%  73.8%       99   2.6% ::erase_shared
+      37   1.0%  74.8%       94   2.5% ::finish_archive_row
+      46   1.2%  76.0%       88   2.3% ::checkpoint_hosted_print
+      25   0.7%  76.7%       79   2.1% ::set_cluster_text_with::
+      68   1.8%  78.5%       78   2.1% ::narrow_overwrite_cells
+      16   0.4%  78.9%       75   2.0% ::clone
+      26   0.7%  79.6%       55   1.5% ::reset_blank_row_metadata
+      35   0.9%  80.6%       54   1.4% ::extend_grapheme
+      52   1.4%  81.9%       52   1.4% __memcmp_avx2_movbe
+      31   0.8%  82.8%       50   1.3% ::write_cluster_text
+      17   0.5%  83.2%       48   1.3% _RINvNtNtCs4NRVxsYgnAr_4core5slice6rotate10ptr_rotateINtNtB6_6option6OptionINtNtCscdodAO9FK5_5alloc4sync3ArcNtNtCs5TnaSbKOipT_12jterm_engine15row_annotations14RowAnnotationsEEEB1L_.llvm.16100413450163659778
+      41   1.1%  84.3%       41   1.1% ::try_print_wide_ascii
+      25   0.7%  85.0%       40   1.1% _RINvNtCs4NRVxsYgnAr_4core3ptr9drop_glueNtNtCs5TnaSbKOipT_12jterm_engine4grid18CompressedLineDataEBF_.llvm.16100413450163659778
+      39   1.0%  86.0%       39   1.0% ::write_ascii_cells::
+      26   0.7%  86.7%       37   1.0% ::copy_with_data::
+      33   0.9%  87.6%       33   0.9% ::set_underline_color
+      33   0.9%  88.5%       33   0.9% __GI___libc_malloc
+      29   0.8%  89.2%       29   0.8% ::prepare_vertical_region
+      28   0.7%  90.0%       28   0.7% ::translate_graphic
+      27   0.7%  90.7%       27   0.7% ::expanded_wide_span
+      26   0.7%  91.4%       26   0.7% core::str::validations::utf8_char_width (inline)
+      25   0.7%  92.0%       25   0.7% ::spec_fill
+      24   0.6%  92.7%       24   0.6% ::synthetic_copy_suffix_start
+      23   0.6%  93.3%       23   0.6% ::attach_decorations
+      23   0.6%  93.9%       23   0.6% _RNvMsa_NtCs5TnaSbKOipT_12jterm_engine4gridNtB5_12TerminalGrid17prepare_row_paint.llvm.5529330254593560538
+      21   0.6%  94.5%       21   0.6% ::scalar_extension
+      19   0.5%  95.0%       19   0.5% ::reaches_legacy_bound
+       4   0.1%  95.1%       17   0.5% ::eq
+      16   0.4%  95.5%       16   0.4% _RINvNtCs4NRVxsYgnAr_4core3ptr9drop_glueINtNtB4_6option6OptionNtNtCs5TnaSbKOipT_12jterm_engine8terminal16ProvisionalPrintEEB11_.llvm.4108972793227002975
+      15   0.4%  95.9%       15   0.4% _RNvMsi_NtCs5TnaSbKOipT_12jterm_engine4gridNtB5_18CompressedLineData10heap_bytes.llvm.5529330254593560538
+      15   0.4%  96.3%       15   0.4% _RNvXs3_NtCs5TnaSbKOipT_12jterm_engine4gridNtB5_9GridCellsINtNtNtCs4NRVxsYgnAr_4core3ops5index5IndexINtNtBY_5range5RangejEE5index.llvm.5529330254593560538
+      14   0.4%  96.7%       14   0.4% ::utf8_replay_pen
+       7   0.2%  96.9%       13   0.3% __GI___libc_free
+      12   0.3%  97.2%       12   0.3% ::same_context
+       8   0.2%  97.4%       10   0.3% ::from_iter
+      10   0.3%  97.7%       10   0.3% __memset_avx2_unaligned_erms
+       1   0.0%  97.7%        9   0.2% ::feed
+       9   0.2%  97.9%        9   0.2% ::natural_layout
+       9   0.2%  98.2%        9   0.2% ::presentation_can_change
+       0   0.0%  98.2%        8   0.2% ::now
+       8   0.2%  98.4%        8   0.2% ::try_replay_utf8
+       0   0.0%  98.4%        8   0.2% clock_gettime
+       7   0.2%  98.6%        7   0.2% _RNvNtCs5TnaSbKOipT_12jterm_engine9graphemes8may_grow.llvm.13874358620581334830
+       7   0.2%  98.8%        7   0.2% core::ptr::drop_glue::
+       4   0.1%  98.9%        6   0.2% __GI___clock_gettime
+       3   0.1%  98.9%        5   0.1% ::ascii_extends_active
+       5   0.1%  99.1%        5   0.1% ::retire_for_output
+       4   0.1%  99.2%        4   0.1% _int_free
+       4   0.1%  99.3%        4   0.1% tcache_get
+       0   0.0%  99.3%        3   0.1% ::dispatch_feed_step
+       3   0.1%  99.4%        3   0.1% ::get_or_insert_with::
+       3   0.1%  99.4%        3   0.1% __rustc::__rdl_alloc
+       2   0.1%  99.5%        2   0.1% ::has_default_suffix
+       2   0.1%  99.5%        2   0.1% ::retire_fresh_copy_origin
+       2   0.1%  99.6%        2   0.1% ::wrapping_sub (inline)
+       2   0.1%  99.7%        2   0.1% _RINvYINtNtNtCs4NRVxsYgnAr_4core5slice4iter7ChunkByNtNtCs5TnaSbKOipT_12jterm_engine4grid5ColorNCNvMsa_BO_NtBO_12TerminalGrid20underline_color_runs0ENtNtNtNtBa_4iter6traits8iterator8Iterator8try_folduNCINvNvXs0_NtNtB2r_8adapters4scanINtB3l_4ScanpppEB2l_8try_fold4scanRSBM_jTjjBM_EuINtNtNtBa_3ops12control_flow11ControlFlowNtBO_17UnderlineColorRunENCB1v_s_0NCINvNvB2l_8find_map5checkB4l_B58_QNCB1v_s0_0E0E0IB4u_B4t_EEBQ_.llvm.7996636113729133264
+       2   0.1%  99.7%        2   0.1% __rustc::__rust_alloc
+       2   0.1%  99.8%        2   0.1% __rustc::__rust_no_alloc_shim_is_unstable_v2
+       2   0.1%  99.8%        2   0.1% __tls_get_addr@@GLIBC_2.3
+       2   0.1%  99.9%        2   0.1% tcache_put
+       1   0.0%  99.9%        1   0.0% 0x00007fff31d10b09
+       1   0.0%  99.9%        1   0.0% 0x00007fff31d10b6e
+       1   0.0%  99.9%        1   0.0% __rustc::__rust_dealloc
+       1   0.0% 100.0%        1   0.0% arena_for_chunk
+       1   0.0% 100.0%        1   0.0% core::str::converts::from_utf8 (inline)

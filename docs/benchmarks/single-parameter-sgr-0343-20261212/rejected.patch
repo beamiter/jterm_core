@@ -1,0 +1,74 @@
+--- a/src/parser.rs
++++ b/src/parser.rs
+@@ -844,6 +844,18 @@
+             || self.replacements != 0
+         {
+             return None;
++        }
++        let short = match body {
++            [digit @ b'0'..=b'9', b'm', ..] => Some((1, u16::from(digit - b'0'))),
++            [tens @ b'0'..=b'9', digit @ b'0'..=b'9', b'm', ..] => {
++                Some((2, 10 * u16::from(tens - b'0') + u16::from(digit - b'0')))
++            }
++            _ => None,
++        };
++        if let Some((end, value)) = short {
++            *params.first_mut()? = value;
++            self.consume_hosted_ground_text(end + 3);
++            return Some((&body[..end], 1));
+         }
+         if let Some(bytes) = body.first_chunk::<8>() {
+             // Reject an early non-SGR terminator without decoding the fields.
+@@ -2849,3 +2861,52 @@
+         }
+     }
+ }
++
++#[cfg(test)]
++mod exact_single_sgr_tests {
++    use super::*;
++
++    #[test]
++    fn one_parameter_fast_decode_matches_generic_fields_and_offsets() {
++        let limits = ParserLimits { pending_bytes: 4096, kitty_recovery_bytes: 4096 };
++        for value in 0..=999 {
++            for width in [0, 2, 3] {
++                let body = format!("{value:0width$}mTAIL\x1b[0m", width = width);
++                for cap in [0, 1, 12] {
++                    let mut expected = [0x55; 12];
++                    let mut actual = [0x55; 12];
++                    let parsed = parse_hosted_short_sgr(body.as_bytes(), &mut expected[..cap]);
++                    let mut p = Parser::with_bounded_profile(limits, ParserProfile::EmberV1).unwrap();
++                    p.begin_feed();
++                    let found = p.take_hosted_sgr(body.as_bytes(), &mut actual[..cap]);
++                    assert_eq!(found.map(|(raw, count)| (raw.len(), count)), parsed, "{body:?}/{cap}");
++                    if let Some((end, count)) = parsed {
++                        assert_eq!(&actual[..count], &expected[..count]);
++                        assert_eq!(p.feed_offset, end + 3);
++                        assert!(!p.feed_start);
++                    } else {
++                        assert_eq!(p.feed_offset, 0);
++                        assert!(p.feed_start);
++                    }
++                }
++            }
++        }
++    }
++
++    #[test]
++    fn simple_sgr_keeps_frost_carry_and_replacement_guards() {
++        let limits = ParserLimits { pending_bytes: 4096, kitty_recovery_bytes: 4096 };
++        let mut frost = Parser::with_bounded_profile(limits, ParserProfile::FrostLegacyV1).unwrap();
++        assert!(frost.take_hosted_sgr(b"31m", &mut [0; 12]).is_none());
++        for prefix in [b"\xe2".as_slice(), b"\x1b["] {
++            let mut p = Parser::with_bounded_profile(limits, ParserProfile::EmberV1).unwrap();
++            p.next(prefix);
++            let offset = p.feed_offset;
++            assert!(p.take_hosted_sgr(b"31m", &mut [0; 12]).is_none());
++            assert_eq!(p.feed_offset, offset);
++        }
++        let mut p = Parser::with_bounded_profile(limits, ParserProfile::EmberV1).unwrap();
++        p.replacements = 1;
++        assert!(p.take_hosted_sgr(b"31m", &mut [0; 12]).is_none());
++    }
++}

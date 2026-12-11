@@ -1,0 +1,128 @@
+[
+  {
+    "label": "initial",
+    "offset": 3373,
+    "live_cursor0": [
+      0,
+      4
+    ],
+    "nonblank_heads": 1563,
+    "jterm_equal": true,
+    "ghostty_equal": true,
+    "jterm_unsupported": 0,
+    "jterm_grapheme_mode": 1,
+    "ghostty_grapheme_mode": 1
+  },
+  {
+    "label": "edited-line",
+    "offset": 12188,
+    "live_cursor0": [
+      11,
+      4
+    ],
+    "nonblank_heads": 1557,
+    "jterm_equal": true,
+    "ghostty_equal": true,
+    "jterm_unsupported": 0,
+    "jterm_grapheme_mode": 1,
+    "ghostty_grapheme_mode": 1
+  },
+  {
+    "label": "search-scroll",
+    "offset": 15747,
+    "live_cursor0": [
+      0,
+      4
+    ],
+    "nonblank_heads": 1595,
+    "jterm_equal": true,
+    "ghostty_equal": true,
+    "jterm_unsupported": 0,
+    "jterm_grapheme_mode": 1,
+    "ghostty_grapheme_mode": 1
+  },
+  {
+    "label": "wide-cursor",
+    "offset": 19308,
+    "live_cursor0": [
+      15,
+      26
+    ],
+    "nonblank_heads": 1596,
+    "jterm_equal": true,
+    "ghostty_equal": true,
+    "jterm_unsupported": 0,
+    "jterm_grapheme_mode": 1,
+    "ghostty_grapheme_mode": 1
+  },
+  {
+    "label": "horizontal-scroll",
+    "offset": 20211,
+    "live_cursor0": [
+      15,
+      4
+    ],
+    "nonblank_heads": 173,
+    "jterm_equal": true,
+    "ghostty_equal": true,
+    "jterm_unsupported": 0,
+    "jterm_grapheme_mode": 1,
+    "ghostty_grapheme_mode": 1
+  },
+  {
+    "label": "wrapped-long-line",
+    "offset": 24859,
+    "live_cursor0": [
+      0,
+      4
+    ],
+    "nonblank_heads": 1658,
+    "jterm_equal": true,
+    "ghostty_equal": true,
+    "jterm_unsupported": 0,
+    "jterm_grapheme_mode": 1,
+    "ghostty_grapheme_mode": 1
+  },
+  {
+    "label": "highlighted-home",
+    "offset": 28789,
+    "live_cursor0": [
+      0,
+      4
+    ],
+    "nonblank_heads": 1556,
+    "jterm_equal": true,
+    "ghostty_equal": true,
+    "jterm_unsupported": 0,
+    "jterm_grapheme_mode": 1,
+    "ghostty_grapheme_mode": 1
+  },
+  {
+    "label": "vertical-split",
+    "offset": 37035,
+    "live_cursor0": [
+      0,
+      65
+    ],
+    "nonblank_heads": 3209,
+    "jterm_equal": true,
+    "ghostty_equal": true,
+    "jterm_unsupported": 0,
+    "jterm_grapheme_mode": 1,
+    "ghostty_grapheme_mode": 1
+  },
+  {
+    "label": "restored-window",
+    "offset": 40574,
+    "live_cursor0": [
+      0,
+      4
+    ],
+    "nonblank_heads": 1556,
+    "jterm_equal": true,
+    "ghostty_equal": true,
+    "jterm_unsupported": 0,
+    "jterm_grapheme_mode": 1,
+    "ghostty_grapheme_mode": 1
+  }
+]

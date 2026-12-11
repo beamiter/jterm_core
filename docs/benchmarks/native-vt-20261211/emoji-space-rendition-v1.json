@@ -1,0 +1,192 @@
+{
+  "schema": "peer-rendition-v1",
+  "status": "mismatch",
+  "scope": "physical live and retained cells including wide continuation rendition; excludes active pen, underline color and overline",
+  "binary_sha256": {
+    "jterm": "0f640ee87e2022b05003d088438c562144fa04a1b0cc0988cf7509109e322d6a",
+    "ghostty": "14c21994ace7c0c637c0370f3076c7feb33a0fab6adad00c805d236b3c11335e"
+  },
+  "fixtures": {
+    "attributes": {
+      "payload_hex": "1b5b313b323b333b343b353b373b396d411b5b32323b32333b32343b32353b32373b32396d42",
+      "history_rows": 0,
+      "jterm": [
+        "0",
+        "2",
+        "0",
+        "6c90600bf50088df"
+      ],
+      "ghostty": [
+        "0",
+        "2",
+        "0",
+        "6c90600bf50088df"
+      ],
+      "matched": true
+    },
+    "underline-styles": {
+      "payload_hex": "1b5b343a306d301b5b343a316d311b5b343a326d321b5b343a336d331b5b343a346d341b5b343a356d35",
+      "history_rows": 0,
+      "jterm": [
+        "0",
+        "6",
+        "0",
+        "5851a4554b166c25"
+      ],
+      "ghostty": [
+        "0",
+        "6",
+        "0",
+        "5851a4554b166c25"
+      ],
+      "matched": true
+    },
+    "palette-and-rgb": {
+      "payload_hex": "1b5b33313b34346d411b5b33383b353b3230313b34383b353b3132336d421b5b33383b323b313b323b333b34383b323b343b353b366d431b5b306d44",
+      "history_rows": 0,
+      "jterm": [
+        "0",
+        "4",
+        "0",
+        "5ebec0e7439d8a57"
+      ],
+      "ghostty": [
+        "0",
+        "4",
+        "0",
+        "5ebec0e7439d8a57"
+      ],
+      "matched": true
+    },
+    "wide-physical-rendition": {
+      "payload_hex": "1b5b313b333b343a333b33383b323b393b383b373b34383b323b363b353b346de7958ce8aa9e1b5b306d58",
+      "history_rows": 0,
+      "jterm": [
+        "0",
+        "5",
+        "0",
+        "db154ddf14fcdf47"
+      ],
+      "ghostty": [
+        "0",
+        "5",
+        "0",
+        "ed0e9eaca14cf16b"
+      ],
+      "matched": false
+    },
+    "wide-tail-overwrite": {
+      "payload_hex": "1b5b313b333b34383b323b313b323b336de7958c1b5b306d1b5b313b32485a",
+      "history_rows": 0,
+      "jterm": [
+        "0",
+        "2",
+        "0",
+        "b7c9ee1ef6864833"
+      ],
+      "ghostty": [
+        "0",
+        "2",
+        "0",
+        "b7c9ee1ef6864833"
+      ],
+      "matched": true
+    },
+    "erase-background": {
+      "payload_hex": "1b5b34316d414141411b5b34326d1b5b313b32481b5b3258",
+      "history_rows": 0,
+      "jterm": [
+        "0",
+        "1",
+        "0",
+        "9432e2b36d1deb71"
+      ],
+      "ghostty": [
+        "0",
+        "1",
+        "0",
+        "9432e2b36d1deb71"
+      ],
+      "matched": true
+    },
+    "retained-rendition": {
+      "payload_hex": "1b5b313b333b343a303b33383b353b303b34383b353b3235356d6c696e65300d0a1b5b313b333b343a313b33383b353b313b34383b353b3235346d6c696e65310d0a1b5b313b333b343a323b33383b353b323b34383b353b3235336d6c696e65320d0a1b5b313b333b343a333b33383b353b333b34383b353b3235326d6c696e65330d0a1b5b313b333b343a343b33383b353b343b34383b353b3235316d6c696e65340d0a1b5b313b333b343a353b33383b353b353b34383b353b3235306d6c696e65350d0a1b5b313b333b343a303b33383b353b363b34383b353b3234396d6c696e65360d0a1b5b313b333b343a313b33383b353b373b34383b353b3234386d6c696e65370d0a1b5b313b333b343a323b33383b353b383b34383b353b3234376d6c696e65380d0a1b5b313b333b343a333b33383b353b393b34383b353b3234366d6c696e65390d0a1b5b313b333b343a343b33383b353b31303b34383b353b3234356d6c696e6531300d0a1b5b313b333b343a353b33383b353b31313b34383b353b3234346d6c696e6531310d0a1b5b313b333b343a303b33383b353b31323b34383b353b3234336d6c696e6531320d0a1b5b313b333b343a313b33383b353b31333b34383b353b3234326d6c696e6531330d0a1b5b313b333b343a323b33383b353b31343b34383b353b3234316d6c696e6531340d0a1b5b313b333b343a333b33383b353b31353b34383b353b3234306d6c696e6531350d0a1b5b313b333b343a343b33383b353b31363b34383b353b3233396d6c696e6531360d0a1b5b313b333b343a353b33383b353b31373b34383b353b3233386d6c696e6531370d0a1b5b313b333b343a303b33383b353b31383b34383b353b3233376d6c696e6531380d0a1b5b313b333b343a313b33383b353b31393b34383b353b3233366d6c696e6531390d0a1b5b313b333b343a323b33383b353b32303b34383b353b3233356d6c696e6532300d0a1b5b313b333b343a333b33383b353b32313b34383b353b3233346d6c696e6532310d0a1b5b313b333b343a343b33383b353b32323b34383b353b3233336d6c696e6532320d0a1b5b313b333b343a353b33383b353b32333b34383b353b3233326d6c696e6532330d0a1b5b313b333b343a303b33383b353b32343b34383b353b3233316d6c696e6532340d0a1b5b313b333b343a313b33383b353b32353b34383b353b3233306d6c696e6532350d0a1b5b313b333b343a323b33383b353b32363b34383b353b3232396d6c696e6532360d0a1b5b313b333b343a333b33383b353b32373b34383b353b3232386d6c696e6532370d0a1b5b313b333b343a343b33383b353b32383b34383b353b3232376d6c696e6532380d0a1b5b313b333b343a353b33383b353b32393b34383b353b3232366d6c696e6532390d0a1b5b313b333b343a303b33383b353b33303b34383b353b3232356d6c696e6533300d0a1b5b313b333b343a313b33383b353b33313b34383b353b3232346d6c696e6533310d0a1b5b313b333b343a323b33383b353b33323b34383b353b3232336d6c696e6533320d0a1b5b313b333b343a333b33383b353b33333b34383b353b3232326d6c696e6533330d0a1b5b313b333b343a343b33383b353b33343b34383b353b3232316d6c696e6533340d0a1b5b313b333b343a353b33383b353b33353b34383b353b3232306d6c696e6533350d0a1b5b313b333b343a303b33383b353b33363b34383b353b3231396d6c696e6533360d0a1b5b313b333b343a313b33383b353b33373b34383b353b3231386d6c696e6533370d0a1b5b313b333b343a323b33383b353b33383b34383b353b3231376d6c696e6533380d0a1b5b313b333b343a333b33383b353b33393b34383b353b3231366d6c696e6533390d0a1b5b313b333b343a343b33383b353b34303b34383b353b3231356d6c696e6534300d0a1b5b313b333b343a353b33383b353b34313b34383b353b3231346d6c696e6534310d0a1b5b313b333b343a303b33383b353b34323b34383b353b3231336d6c696e6534320d0a1b5b313b333b343a313b33383b353b34333b34383b353b3231326d6c696e6534330d0a1b5b313b333b343a323b33383b353b34343b34383b353b3231316d6c696e6534340d0a1b5b313b333b343a333b33383b353b34353b34383b353b3231306d6c696e6534350d0a1b5b313b333b343a343b33383b353b34363b34383b353b3230396d6c696e6534360d0a1b5b313b333b343a353b33383b353b34373b34383b353b3230386d6c696e6534370d0a1b5b313b333b343a303b33383b353b34383b34383b353b3230376d6c696e6534380d0a1b5b313b333b343a313b33383b353b34393b34383b353b3230366d6c696e6534390d0a",
+      "history_rows": 11,
+      "jterm": [
+        "39",
+        "0",
+        "0",
+        "46ca15f2c709bb53"
+      ],
+      "ghostty": [
+        "39",
+        "0",
+        "0",
+        "c0b9116ff9f7a819"
+      ],
+      "matched": false
+    }
+  },
+  "sensitivity": {
+    "italic": {
+      "jterm": {
+        "rendition_changed": true,
+        "legacy_changed": false
+      },
+      "ghostty": {
+        "rendition_changed": true,
+        "legacy_changed": false
+      }
+    },
+    "dim": {
+      "jterm": {
+        "rendition_changed": true,
+        "legacy_changed": false
+      },
+      "ghostty": {
+        "rendition_changed": true,
+        "legacy_changed": false
+      }
+    },
+    "underline": {
+      "jterm": {
+        "rendition_changed": true,
+        "legacy_changed": false
+      },
+      "ghostty": {
+        "rendition_changed": true,
+        "legacy_changed": false
+      }
+    },
+    "blink": {
+      "jterm": {
+        "rendition_changed": true,
+        "legacy_changed": false
+      },
+      "ghostty": {
+        "rendition_changed": true,
+        "legacy_changed": false
+      }
+    },
+    "inverse": {
+      "jterm": {
+        "rendition_changed": true,
+        "legacy_changed": false
+      },
+      "ghostty": {
+        "rendition_changed": true,
+        "legacy_changed": false
+      }
+    },
+    "strike": {
+      "jterm": {
+        "rendition_changed": true,
+        "legacy_changed": false
+      },
+      "ghostty": {
+        "rendition_changed": true,
+        "legacy_changed": false
+      }
+    }
+  }
+}

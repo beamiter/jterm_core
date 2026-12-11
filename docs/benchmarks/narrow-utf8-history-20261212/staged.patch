@@ -1,0 +1,158 @@
+--- a/src/grid.rs
++++ b/src/grid.rs
+@@ -496,6 +496,7 @@
+     // Allocate only for retained default-ASCII batches. Physical row moves
+     // carry the proof, while ordinary mutation retires it before exposing cells.
+     ascii_archive: Vec<Option<AsciiArchiveCertificate>>,
++    staged_palette: Vec<Option<Box<[u8]>>>,
+     // Lazily record default-ASCII prefixes that repeated line paints can reuse.
+     ascii_repaints: Vec<AsciiRepaint>,
+     // Cells at and after this exclusive bound are raw default blanks.
+@@ -528,6 +529,7 @@
+             annotations: Vec::new(),
+             recent_inline_annotation: Weak::new(),
+             ascii_archive: Vec::new(),
++            staged_palette: Vec::new(),
+             ascii_repaints: Vec::new(),
+             archive_content_ends: Vec::new(),
+             capture_revision: 0,
+@@ -631,6 +633,9 @@
+     #[inline(never)]
+     fn clear_ascii_archive_certificate(&mut self, row: usize) {
+         self.ascii_archive[row] = None;
++        if let Some(staged) = self.staged_palette.get_mut(row) {
++            *staged = None;
++        }
+     }
+ 
+     pub(crate) fn track_archive_content_ends(&mut self, enabled: bool, newly_blank: bool) {
+@@ -673,6 +678,7 @@
+     /// Flat cells with a fixed length. Hosts must preserve wide-cell invariants.
+     pub fn cells_mut(&mut self) -> &mut [TerminalCell] {
+         self.ascii_archive.clear();
++        self.staged_palette.clear();
+         self.ascii_repaints.clear();
+         self.archive_content_ends.fill(self.cols);
+         self.row_changes.fill(self.capture_revision);
+@@ -1604,6 +1610,14 @@
+                 span_count: span_count as u8,
+                 span_ends,
+             });
++            if self.rows <= 128 && spans.last().is_some_and(|(text, _)| text.last() != Some(&b' ')) {
++                if let Some(staged) = compact_ascii_spans::stage_certified_text(spans, end, span_count) {
++                    if self.staged_palette.is_empty() {
++                        self.staged_palette.resize(self.rows, None);
++                    }
++                    self.staged_palette[row] = Some(staged);
++                }
++            }
+         }
+     }
+ 
+@@ -2495,12 +2509,25 @@
+     }
+ 
+     pub(crate) fn archive_row_compact_cached(
+-        &self,
++        &mut self,
+         row: usize,
+         allow_margin: bool,
+         scratch: &mut Vec<u8>,
+         cache: &mut WideArchiveCache,
+     ) -> ScrollbackLine {
++        if let Some(encoded) = self.staged_palette.get_mut(row).and_then(Option::take) {
++            let certificate = self.ascii_archive[row].expect("staged palette text has a certificate");
++            let length = usize::from(certificate.text_len);
++            let line = ScrollbackLine::finish_styled_ascii(
++                length,
++                self.cols as u16,
++                self.row_wrapped[row],
++                compact_ascii_spans::finish_staged_text(encoded, length),
++            );
++            cache.set_preserve_blink(false);
++            cache.retain_within(ARCHIVE_SCRATCH_LIMIT.saturating_sub(scratch.capacity()));
++            return self.finish_archive_row(row, allow_margin, line);
++        }
+         self.archive_row_with_policy(row, allow_margin, scratch, true, false, Some(cache))
+     }
+ 
+@@ -3352,6 +3379,9 @@
+             };
+             self.archive_content_ends[rows.clone()].fill(end);
+         }
++        if !self.staged_palette.is_empty() {
++            self.staged_palette[rows.clone()].fill(None);
++        }
+         if !self.ascii_archive.is_empty() {
+             self.ascii_archive[rows.clone()].fill(None);
+         }
+@@ -3463,6 +3493,13 @@
+             RegionDirection::Up => (top + count..end, top, end - count..end),
+             RegionDirection::Down => (top..end - count, top + count, top..top + count),
+         };
++        if !self.staged_palette.is_empty() {
++            let staged = &mut self.staged_palette[top..end];
++            match direction {
++                RegionDirection::Up => staged.rotate_left(count),
++                RegionDirection::Down => staged.rotate_right(count),
++            }
++        }
+         if !self.ascii_archive.is_empty() {
+             self.ascii_archive.copy_within(source.clone(), target);
+         }
+@@ -3886,6 +3923,7 @@
+     /// 调整网格大小
+     pub fn resize(&mut self, new_rows: usize, new_cols: usize, default_cell: TerminalCell) {
+         self.ascii_archive.clear();
++        self.staged_palette.clear();
+         self.ascii_repaints.clear();
+         if self.capture_revision != 0 {
+             self.row_changes.resize(new_rows, self.capture_revision);
+--- a/src/grid/compact_ascii_spans.rs
++++ b/src/grid/compact_ascii_spans.rs
+@@ -187,6 +187,45 @@
+     }
+     debug_assert_eq!(start, cells.len());
+     write_named_drawn(&text[..cells.len()], &records[..ends.len()], flags, true)
++}
++
++pub(super) fn stage_certified_text(
++    spans: &[(&[u8], TerminalCell)],
++    length: usize,
++    span_count: usize,
++) -> Option<Box<[u8]>> {
++    let total = HEADER_LEN + length + NAMED_RECORD_LEN * span_count;
++    let mut encoded = [0; HEADER_LEN + STAGED_CELLS + NAMED_RECORD_LEN * MAX_SPANS];
++    let [low, high] = (length as u16).to_le_bytes();
++    encoded[..HEADER_LEN].copy_from_slice(&[NAMED_TAG[0], NAMED_TAG[1], NAMED_TAG[2], low, high, span_count as u8]);
++    let (text, records) = encoded[HEADER_LEN..total].split_at_mut(length);
++    let mut column = 0;
++    let mut ends = [0; MAX_SPANS];
++    let mut previous = None;
++    let mut used = 0;
++    for &(run, cell) in spans {
++        let end = column + run.len();
++        text[column..end].copy_from_slice(run);
++        if previous != Some(cell) {
++            previous = Some(cell);
++            used += 1;
++        }
++        ends[used - 1] = end;
++        let record = encode_named_rendition(&cell, cell.flags, false) | (end as u32 - 1);
++        let start = NAMED_RECORD_LEN * (used - 1);
++        records[start..start + NAMED_RECORD_LEN].copy_from_slice(&record.to_le_bytes());
++        column = end;
++    }
++    debug_assert_eq!(used, span_count);
++    let edges = ends[..span_count - 1].iter().copied();
++    smaller_than_legacy(text, edges, total).then(|| Box::from(&encoded[..total]))
++}
++
++pub(super) fn finish_staged_text(data: Box<[u8]>, length: usize) -> (Box<[u8]>, u16, u128) {
++    let space_mask = ascii_space_mask(&data[HEADER_LEN..HEADER_LEN + length]);
++    // Complete palette rows use default/foreground palette, bold and protection.
++    // None of these require extra row-level archive format flags.
++    (data, 0, space_mask)
+ }
+ 
+ fn write_named_drawn(

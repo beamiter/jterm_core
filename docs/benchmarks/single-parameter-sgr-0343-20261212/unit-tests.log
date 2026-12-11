@@ -1,0 +1,18 @@
+   Compiling adler2 v2.0.1
+   Compiling tinyvec v1.13.3
+   Compiling unicode-normalization v0.1.26
+   Compiling miniz_oxide v0.8.9
+   Compiling unicode-width v0.2.3
+   Compiling simdutf8 v0.1.5
+   Compiling smallvec v1.16.5
+   Compiling unicode-segmentation v1.13.3
+   Compiling jterm_engine v0.1.0 (/tmp/jterm-sgr-short-0343/short)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 19.28s
+     Running unittests src/lib.rs (/tmp/jterm-sgr-short-0343/test-target/debug/deps/jterm_engine-fa7254ca71a40b4c)
+
+running 2 tests
+test parser::exact_single_sgr_tests::one_parameter_fast_decode_matches_generic_fields_and_offsets ... ok
+test parser::exact_single_sgr_tests::simple_sgr_keeps_frost_carry_and_replacement_guards ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 691 filtered out; finished in 0.00s
+

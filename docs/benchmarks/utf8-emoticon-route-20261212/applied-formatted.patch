@@ -1,0 +1,338 @@
+--- a/crates/jterm_engine/src/graphemes.rs
++++ b/crates/jterm_engine/src/graphemes.rs
+@@ -17,6 +17,14 @@
+ #[inline]
+ pub(crate) fn is_fixed_wide_ideograph(ch: char) -> bool {
+     CORE_HAN_HAS_FIXED_LAYOUT && matches!(ch, '\u{4e00}'..='\u{9fff}')
++}
++
++// These pinned emoticons have GCB Other and stable natural width two,
++// including VS15, except U+1F610 which can shrink. They cannot extend a
++// preceding single ASCII grapheme.
++#[inline]
++pub(crate) fn is_fixed_wide_emoticon(ch: char) -> bool {
++    CORE_HAN_HAS_FIXED_LAYOUT && matches!(ch, '\u{1f600}'..='\u{1f64f}') && ch != '\u{1f610}'
+ }
+ 
+ #[derive(Clone, Copy)]
+@@ -412,6 +420,39 @@
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++
++    #[test]
++    fn fixed_emoticons_match_the_pinned_unicode_tables() {
++        if !is_fixed_wide_emoticon('🙂') {
++            return;
++        }
++        let mut buf = [0; MAX_CLUSTER_BYTES + 4];
++        for scalar in 0x1f600..=0x1f64f {
++            let ch = char::from_u32(scalar).unwrap();
++            if ch == '\u{1f610}' {
++                assert!(!is_fixed_wide_emoticon(ch));
++                assert_eq!(width_with(ch, '\u{fe0e}'), 1);
++                continue;
++            }
++            assert!(is_fixed_wide_emoticon(ch));
++            assert_eq!(ch.width(), Some(2), "{ch:?}");
++            assert_eq!(width_with(ch, '\u{fe0e}'), 2, "VS15 {ch:?}");
++            assert_eq!(width_with(ch, '\u{fe0f}'), 2, "VS16 {ch:?}");
++            for byte in b' '..=b'~' {
++                let mut ascii = [0; 4];
++                let base = char::from(byte);
++                assert!(
++                    extension(base.encode_utf8(&mut ascii), ch, &mut buf).is_none(),
++                    "{base:?}/{ch:?}"
++                );
++                let mut glyph = [0; 4];
++                assert!(
++                    extension(ch.encode_utf8(&mut glyph), base, &mut buf).is_none(),
++                    "{ch:?}/{base:?}"
++                );
++            }
++        }
++    }
+ 
+     #[test]
+     fn scalar_boundary_bucket_retains_colliding_breaks() {
+--- a/crates/jterm_engine/src/terminal.rs
++++ b/crates/jterm_engine/src/terminal.rs
+@@ -6,6 +6,7 @@
+ 
+ use crate::TerminalCell;
+ use crate::{
++    c1::{C1Width, ReplyFrame},
+     colors::{ColorState, TerminalDefaultColors},
+     command_blocks::{CommandBlock, CommandBlocks},
+     frame::{
+@@ -27,7 +28,6 @@
+     parser::{Event, Parser, ParserLimits, ParserProfile, StringKind},
+     protocol_state::{GraphemeClusterMode, ProtocolState},
+     retained_history::RetainedHistory,
+-    c1::{C1Width, ReplyFrame},
+     row_annotations::{ClusterText, RowAnnotations},
+     screen::{
+         rows_to_archive_on_height_shrink, AsciiWriteStep, RegionDirection, RegionMutation,
+@@ -1736,9 +1736,7 @@
+         Ok(self
+             .subscribed_text_area_size()
+             .filter(|size| Some(size) != previous.as_ref())
+-            .map(|size| {
+-                self.c1_width.reply_bytes(size.in_band_report())
+-            }))
++            .map(|size| self.c1_width.reply_bytes(size.in_band_report())))
+     }
+ 
+     fn commit_window_pixels(&mut self, pixels: NativeWindowPixels) {
+@@ -3961,11 +3959,7 @@
+                 self.vt.protocol.in_band_resize = Some(set);
+                 if let Some(size) = self.subscribed_text_area_size() {
+                     // Repeat the current size on every enable, including a re-enable.
+-                    replies.push_owned_control(
+-                        size.in_band_report(),
+-                        self.c1_width,
+-                        "reply limit",
+-                    );
++                    replies.push_owned_control(size.in_band_report(), self.c1_width, "reply limit");
+                 }
+                 return;
+             }
+@@ -5191,7 +5185,13 @@
+             CompleteEmojiPaint::ProvisionalWide => {
+                 let span = screen.grid.expanded_wide_span(row, col..col + 2);
+                 let needed = annotations.is_some_and(|line| line.end() > span.start);
+-                if needed && !self.vt.screen.grid.prepare_partial_annotations_copy(row, span) {
++                if needed
++                    && !self
++                        .vt
++                        .screen
++                        .grid
++                        .prepare_partial_annotations_copy(row, span)
++                {
+                     self.vt.screen.grid.row_annotations(row).cloned()
+                 } else {
+                     None
+@@ -5290,9 +5290,7 @@
+         let bytes_available = screen
+             .grid
+             .row_annotations(row)
+-            .map_or(usize::MAX, |annotations| {
+-                annotations.available_text_bytes()
+-            });
++            .map_or(usize::MAX, |annotations| annotations.available_text_bytes());
+         let first = CachedEmojiHit {
+             base,
+             bucket: first_index as u8,
+@@ -5408,7 +5406,8 @@
+         if screen.cursor_col + 2 + len >= limit {
+             return 0;
+         }
+-        let stable = graphemes::is_fixed_wide_ideograph(ch)
++        let stable = (graphemes::is_fixed_wide_ideograph(ch)
++            || graphemes::is_fixed_wide_emoticon(ch))
+             || self.graphemes.as_mut().is_some_and(|input| {
+                 input.cache.scalars.natural_layout(ch) == (2, false)
+                     && input
+@@ -5555,7 +5554,9 @@
+                     matches!(next, Some(0xc3..=0xd9))
+                         || (mixed_ascii && matches!(next, Some(b' '..=b'~')))
+                 };
+-                let fixed_width = if graphemes::is_fixed_wide_ideograph(ch) {
++                let fixed_width = if graphemes::is_fixed_wide_ideograph(ch)
++                    || graphemes::is_fixed_wide_emoticon(ch)
++                {
+                     2
+                 } else if width == 2
+                     && (preceding_fixed_width == 1 || following_narrow())
+@@ -6233,11 +6234,7 @@
+                 self.legacy_device_identity,
+                 self.terminal_version_answer.as_deref(),
+             ) {
+-                replies.push_control(
+-                    reply,
+-                    self.c1_width,
+-                    "reply byte limit",
+-                );
++                replies.push_control(reply, self.c1_width, "reply byte limit");
+                 return Ok(());
+             }
+         }
+@@ -6277,11 +6274,7 @@
+                     _ => {}
+                 }
+                 if !reply.is_empty() {
+-                    replies.push_owned_control(
+-                        reply,
+-                        self.c1_width,
+-                        "reply byte limit",
+-                    );
++                    replies.push_owned_control(reply, self.c1_width, "reply byte limit");
+                     return Ok(());
+                 }
+             }
+@@ -6296,11 +6289,7 @@
+                 if selector == b"s" {
+                     let columns = self.vt.screen.horizontal_margins();
+                     let reply = format!("\x1bP1$r{};{}s\x1b\\", columns.start + 1, columns.end);
+-                    replies.push_owned_control(
+-                        reply.into_bytes(),
+-                        self.c1_width,
+-                        "reply limit",
+-                    );
++                    replies.push_owned_control(reply.into_bytes(), self.c1_width, "reply limit");
+                     return Ok(());
+                 }
+                 if let Some(reply) = self
+@@ -6308,18 +6297,19 @@
+                     .as_ref()
+                     .and_then(|window| window.title_protocol.report_modes(selector))
+                 {
+-                    replies.push_owned_control(
+-                        reply,
+-                        self.c1_width,
+-                        "reply limit",
+-                    );
++                    replies.push_owned_control(reply, self.c1_width, "reply limit");
+                     return Ok(());
+                 }
+                 if selector == b"\"p" {
+                     if self.hosted_conformance.dec > 61 {
+                         let mode = u8::from(self.c1_width == C1Width::SevenBit);
+-                        let reply = format!("\x1bP1$r{};{mode}\"p\x1b\\", self.hosted_conformance.dec);
+-                        replies.push_owned_control(reply.into_bytes(), self.c1_width, "reply limit");
++                        let reply =
++                            format!("\x1bP1$r{};{mode}\"p\x1b\\", self.hosted_conformance.dec);
++                        replies.push_owned_control(
++                            reply.into_bytes(),
++                            self.c1_width,
++                            "reply limit",
++                        );
+                     }
+                     return Ok(());
+                 }
+@@ -6330,21 +6320,15 @@
+                     self.underline_pen.as_ref().map(|pen| pen.current),
+                     true,
+                 );
+-                replies.push_owned_control(
+-                    reply,
+-                    self.c1_width,
+-                    "reply limit",
+-                );
++                replies.push_owned_control(reply, self.c1_width, "reply limit");
+                 return Ok(());
+             }
+-            if let Some(reply) =
+-                crate::termcap_query::hosted_termcap_query(payload, &self.vt.protocol, self.c1_width)
+-            {
+-                replies.push_control(
+-                    &reply,
+-                    self.c1_width,
+-                    "reply limit",
+-                );
++            if let Some(reply) = crate::termcap_query::hosted_termcap_query(
++                payload,
++                &self.vt.protocol,
++                self.c1_width,
++            ) {
++                replies.push_control(&reply, self.c1_width, "reply limit");
+                 if reply.as_ref() == crate::termcap_query::NEGATIVE_TERMCAP_REPLY {
+                     if replies.limit_error.is_none() {
+                         self.negative_query_replies = self.negative_query_replies.saturating_add(1);
+@@ -6387,11 +6371,7 @@
+                     intermediates,
+                 )
+             }) {
+-                replies.push_control(
+-                    reply,
+-                    self.c1_width,
+-                    "reply limit",
+-                );
++                replies.push_control(reply, self.c1_width, "reply limit");
+             } else {
+                 let before = self.unsupported;
+                 self.unsupported();
+@@ -6454,11 +6434,7 @@
+                     _ => None,
+                 };
+             if let Some(reply) = reply {
+-                replies.push_control(
+-                    reply,
+-                    self.c1_width,
+-                    "reply limit",
+-                );
++                replies.push_control(reply, self.c1_width, "reply limit");
+                 return Ok(());
+             }
+         }
+@@ -6526,7 +6502,11 @@
+                         Effect::Reply(bytes) => {
+                             if matches!(
+                                 event,
+-                                Event::Csi { private_prefix: Some(b'?'), final_byte: b'u', .. }
++                                Event::Csi {
++                                    private_prefix: Some(b'?'),
++                                    final_byte: b'u',
++                                    ..
++                                }
+                             ) {
+                                 replies.push_owned(bytes, "reply limit");
+                             } else {
+--- a/crates/jterm_engine/tests/wide_ascii_fusion.rs
++++ b/crates/jterm_engine/tests/wide_ascii_fusion.rs
+@@ -143,3 +143,55 @@
+         }
+     }
+ }
++
++#[test]
++fn fixed_emoticon_route_preserves_hostile_split_boundaries() {
++    let tails: &[&[u8]] = &[
++        "A😐\u{fe0e} abc".as_bytes(),
++        "A😀 abc".as_bytes(),
++        "A🙏 abc".as_bytes(),
++        "A🙂界 abc".as_bytes(),
++        "A🙂🙂 abc".as_bytes(),
++        "A🙂\u{fe0e} abc".as_bytes(),
++        "A🙂\u{fe0f} abc".as_bytes(),
++        "A🙂\u{1f3fb} abc".as_bytes(),
++        "A🙂\u{200d}🙂 abc".as_bytes(),
++        "\u{600}🙂 abc".as_bytes(),
++        "e\u{301}🙂 abc".as_bytes(),
++        "A🙂 12\u{fe0f}\u{20e3}".as_bytes(),
++        b"A\xf0\x9f\x99\x82 ascii\xff\xc0\xaf\xe2(\xa1Z",
++        b"A\xf0\x9f\x99\x82 ascii\xf0\x9f",
++    ];
++    for cols in [1, 2, 3, 7, 32] {
++        for setup in [
++            "",
++            "\x1b[4:3;58:2::11:22:33m",
++            "\x1b[?7l",
++            "\x1b[4h",
++            "xxx\r",
++        ] {
++            for tail in tails {
++                let mut raw = setup.as_bytes().to_vec();
++                raw.extend_from_slice(tail);
++                raw.extend_from_slice(b"\r\n\x1b[3b\r\n");
++                for cut in 0..=raw.len() {
++                    let mut a = terminal(cols, true, true);
++                    let mut b = terminal(cols, true, true);
++                    let mut reference_reply = Vec::new();
++                    for byte in &raw[..cut] {
++                        reference_reply.extend(a.feed(&[*byte]).unwrap());
++                    }
++                    let mut reply = b.feed(&raw[..cut]).unwrap();
++                    assert_eq!(reply, reference_reply);
++                    same(&a, &b);
++                    for byte in &raw[cut..] {
++                        reference_reply.extend(a.feed(&[*byte]).unwrap());
++                    }
++                    reply.extend(b.feed(&raw[cut..]).unwrap());
++                    assert_eq!(reply, reference_reply);
++                    same(&a, &b);
++                }
++            }
++        }
++    }
++}

@@ -1,0 +1,62 @@
+--- a/crates/jterm_engine/src/terminal.rs
++++ b/crates/jterm_engine/src/terminal.rs
+@@ -5599,6 +5599,48 @@
+         len
+     }
+ 
++    fn fixed_box_glyph(ch: char) -> bool {
++        matches!(unicode_width::UNICODE_VERSION, (18, 0, 0))
++            && matches!(unicode_segmentation::UNICODE_VERSION, (17, 0, 0))
++            && matches!(ch, '\u{2500}'..='\u{257f}')
++    }
++
++    #[inline(never)]
++    fn try_print_box_prefix(&mut self, input: &[u8], offset: usize, source_base: Option<u64>) -> usize {
++        let screen = &self.vt.screen;
++        if !Self::fixed_box_glyph('─') || screen.pending_wrap || screen.insert_mode
++            || !self.vt.parser.admits_hosted_utf8()
++            || screen.grid.has_print_checkpoint_metadata(screen.cursor_row)
++            || self.graphemes.as_ref().is_some_and(|g| g.provisional.is_some()
++                || (g.active.is_some() && (g.active_cluster().is_some()
++                    || !screen.last_printed_char.is_some_and(|ch| ch.is_ascii() || Self::fixed_box_glyph(ch))))) {
++            return 0;
++        }
++        let mixed_ascii = self.command_blocks.is_none() && screen.ascii_graphics() && !screen.single_shift_pending();
++        let limit = screen.write_column_limit();
++        let room = limit - screen.cursor_col;
++        if room < 2 { return 0; }
++        let mut glyphs = ['\0'; 64]; let mut count = 0; let mut consumed = 0;
++        while count < room.min(64) {
++            let rest = &input[consumed..];
++            let (ch, bytes) = match rest {
++                [0xe2, middle @ 0x94..=0x95, tail @ 0x80..=0xbf, ..] =>
++                    (char::from_u32(0x2500 + (u32::from(*middle)-0x94)*64 + u32::from(*tail)-0x80).unwrap(),3),
++                [byte @ b' '..=b'~', ..] if mixed_ascii && !graphemes::ascii_may_grow(*byte) => (char::from(*byte),1),
++                _ => break,
++            };
++            glyphs[count] = ch; count += 1; consumed += bytes;
++        }
++        if count < 2 { return 0; }
++        if self.command_blocks.is_some() {
++            self.observe_command_event(&Event::Print(glyphs[0]), offset+3, source_base);
++            self.commit_fixed_run::<1,3>(&glyphs[..count], limit, offset+3, source_base);
++        } else { self.place_fixed_run::<1,true>(&glyphs[..count], limit); }
++        self.vt.parser.consume_hosted_ground_text(consumed);
++        self.vt.parser.set_repeat_source(true);
++        consumed
++    }
++
+     #[inline(never)]
+     fn dispatch_hosted_utf8_text(
+         &mut self,
+@@ -5606,6 +5648,10 @@
+         offset: usize,
+         source_base: Option<u64>,
+     ) -> usize {
++        if matches!(input, [0xe2, 0x94..=0x95, 0x80..=0xbf, ..]) {
++            let consumed = self.try_print_box_prefix(input, offset, source_base);
++            if consumed != 0 { return consumed; }
++        }
+         // A dense run must supply at least four Han triples. Test the lead
+         // bytes before calling its decoder on a mixed-text span.
+         if matches!(

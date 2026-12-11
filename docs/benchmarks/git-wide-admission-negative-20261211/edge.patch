@@ -1,0 +1,89 @@
+--- a/crates/jterm_engine/src/grid/compact_wide.rs
++++ b/crates/jterm_engine/src/grid/compact_wide.rs
+@@ -176,6 +176,7 @@
+     text_offsets: [u16; INLINE_COLUMNS],
+     active_columns: usize,
+     pen_runs: usize,
++    legacy_runs: usize,
+     pen_witness: usize,
+     consecutive_misses: u8,
+     matched: bool,
+@@ -270,7 +271,9 @@
+         let super::CompressedLineData::Encoded(bytes) = &self.line.data else {
+             return None;
+         };
+-        if change_count != 0 && self.reaches_legacy_bound(cells, bytes, bytes.len()) {
++        if change_count != 0
++            && self.reaches_legacy_bound_after_patches(cells, bytes, &changes[..change_count])
++        {
+             return None;
+         }
+         let mut row = Self::copy_archive(&self.line);
+@@ -290,6 +293,40 @@
+     fn has_default_suffix(&self, cells: &[TerminalCell], archive_end: usize) -> bool {
+         archive_end <= self.explicit_cells.len()
+             || default_suffix(&cells[self.explicit_cells.len()..archive_end])
++    }
++
++    #[inline]
++    fn reaches_legacy_bound_after_patches(
++        &self,
++        cells: &[TerminalCell],
++        bytes: &[u8],
++        changes: &[usize],
++    ) -> bool {
++        if self.ascii {
++            return self.reaches_legacy_bound(cells, bytes, bytes.len());
++        }
++        if bytes.len() < self.pen_runs * 9 {
++            return false;
++        }
++        let indices = &bytes[self.text_start - self.active_columns..self.text_start];
++        let mut records = self.legacy_runs;
++        let mut previous_edge = usize::MAX;
++        for &column in changes {
++            for edge in [column.wrapping_sub(1), column] {
++                if edge >= self.active_columns - 1 || edge == previous_edge {
++                    continue;
++                }
++                previous_edge = edge;
++                if indices[edge] != indices[edge + 1] {
++                    continue;
++                }
++                let before = self.explicit_cells[edge].character
++                    != self.explicit_cells[edge + 1].character;
++                let after = cells[edge].character != cells[edge + 1].character;
++                records = records + usize::from(after) - usize::from(before);
++            }
++        }
++        bytes.len() >= records * 9
+     }
+ 
+     #[inline]
+@@ -704,6 +741,18 @@
+         } else {
+             &mut self.template
+         };
++        let legacy_runs = if ascii {
++            0
++        } else {
++            let indices = &bytes[text_start - active_columns..text_start];
++            1 + cells[..active_columns]
++                .windows(2)
++                .zip(indices.windows(2))
++                .filter(|(cells, pens)| {
++                    pens[0] != pens[1] || cells[0].character != cells[1].character
++                })
++                .count()
++        };
+         let mut text_offsets = [0; INLINE_COLUMNS];
+         let mut at = text_start;
+         debug_assert!(active_columns <= INLINE_COLUMNS);
+@@ -720,6 +769,7 @@
+             text_offsets,
+             active_columns,
+             pen_runs,
++            legacy_runs,
+             pen_witness,
+             consecutive_misses: 0,
+             matched: false,

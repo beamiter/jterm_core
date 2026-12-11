@@ -1,0 +1,121 @@
+{
+  "screen": {
+    "cpu": 18,
+    "binary_sha256": {
+      "base": "113bc834b37be0226fcf11ff959cb48778e8759cf5b1dfbc4f0ee17d6912f621",
+      "backoff": "a8b17265a4ebe69b0fb1ff28bc5212e1244c59d88eab2a4894ece117e7e6a004",
+      "smallvec": "24b4a45c0410661ff8ed67a65b60fdc3be261030772e562ab8976b38c58c44d4"
+    },
+    "ratios": {
+      "changing": {
+        "base": 1.0,
+        "backoff": 1.0324762708268234,
+        "smallvec": 1.0471822078657393
+      },
+      "repeated": {
+        "base": 1.0,
+        "backoff": 0.9990979473678175,
+        "smallvec": 1.003061303428428
+      },
+      "styled-changing": {
+        "base": 1.0,
+        "backoff": 0.9632263778636531,
+        "smallvec": 0.9579322701736439
+      },
+      "mixed-emoji": {
+        "base": 1.0,
+        "backoff": 0.998749826467929,
+        "smallvec": 0.9753341759271787
+      },
+      "main": {
+        "base": 1.0,
+        "backoff": 0.9335620430754525,
+        "smallvec": 1.0104445182810498
+      },
+      "worddiff": {
+        "base": 1.0,
+        "backoff": 1.0050940301075206,
+        "smallvec": 1.02567645057391
+      }
+    }
+  },
+  "fusion-e18": {
+    "cpu": 18,
+    "binary_sha256": {
+      "base": "113bc834b37be0226fcf11ff959cb48778e8759cf5b1dfbc4f0ee17d6912f621",
+      "fusion": "8bb5edea1024ddf0169ee192a8617210c50ca022d5cbd9615c0f6ae6382c2cf5"
+    },
+    "ratios": {
+      "changing": {
+        "base": 1.0,
+        "fusion": 1.1769158113306113
+      },
+      "repeated": {
+        "base": 1.0,
+        "fusion": 0.99908390333734
+      },
+      "styled-changing": {
+        "base": 1.0,
+        "fusion": 0.9752222360444398
+      },
+      "mixed-emoji": {
+        "base": 1.0,
+        "fusion": 1.017028577360815
+      },
+      "main": {
+        "base": 1.0,
+        "fusion": 1.047093384959025
+      },
+      "worddiff": {
+        "base": 1.0,
+        "fusion": 1.015719992841459
+      }
+    }
+  },
+  "fusion-p8": {
+    "cpu": 8,
+    "binary_sha256": {
+      "base": "113bc834b37be0226fcf11ff959cb48778e8759cf5b1dfbc4f0ee17d6912f621",
+      "fusion": "8bb5edea1024ddf0169ee192a8617210c50ca022d5cbd9615c0f6ae6382c2cf5"
+    },
+    "ratios": {
+      "changing": {
+        "base": 1.0,
+        "fusion": 1.1045864310898508
+      },
+      "repeated": {
+        "base": 1.0,
+        "fusion": 0.9993055245271709
+      },
+      "styled-changing": {
+        "base": 1.0,
+        "fusion": 1.0075246701098548
+      },
+      "mixed-emoji": {
+        "base": 1.0,
+        "fusion": 1.0060926595995832
+      },
+      "main": {
+        "base": 1.0,
+        "fusion": 1.013174066114064
+      },
+      "worddiff": {
+        "base": 1.0,
+        "fusion": 1.0007492050044444
+      }
+    }
+  },
+  "fusion-styled-e18-repeat": {
+    "cpu": 18,
+    "binary_sha256": {
+      "base": "113bc834b37be0226fcf11ff959cb48778e8759cf5b1dfbc4f0ee17d6912f621",
+      "fusion": "8bb5edea1024ddf0169ee192a8617210c50ca022d5cbd9615c0f6ae6382c2cf5"
+    },
+    "ratios": {
+      "styled-changing": {
+        "base": 1.0,
+        "fusion": 0.977190694278716
+      }
+    }
+  }
+}

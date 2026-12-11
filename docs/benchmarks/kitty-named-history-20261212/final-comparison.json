@@ -1,0 +1,230 @@
+{
+  "history-native-delete": {
+    "graphics_replies": [
+      [],
+      [
+        "1b5f47693d373b4f4b1b5c"
+      ],
+      [
+        "1b5f47693d372c703d31373b4f4b1b5c"
+      ],
+      [],
+      [
+        "1b5f47693d372c703d31383b4f4b1b5c"
+      ],
+      [],
+      [],
+      [
+        "1b5f47693d372c703d31393b454e4f454e543a50757420636f6d6d616e642072656665727320746f206e6f6e2d6578697374656e7420696d61676520776974682069643a203720616e64206e756d6265723a20301b5c"
+      ]
+    ],
+    "stages": {
+      "history-before": [
+        {
+          "relative_origin": [
+            0,
+            0
+          ],
+          "extent": [
+            64,
+            64
+          ],
+          "rgb_sha256": "a082b04bb190f948569cd21e63a52ed85f6188f5544541c89752486c5bf3e56a"
+        },
+        {
+          "relative_origin": [
+            99,
+            90
+          ],
+          "extent": [
+            64,
+            64
+          ],
+          "rgb_sha256": "a082b04bb190f948569cd21e63a52ed85f6188f5544541c89752486c5bf3e56a"
+        }
+      ],
+      "live-after": [
+        {
+          "relative_origin": [
+            99,
+            90
+          ],
+          "extent": [
+            64,
+            64
+          ],
+          "rgb_sha256": "a082b04bb190f948569cd21e63a52ed85f6188f5544541c89752486c5bf3e56a"
+        }
+      ],
+      "history-after": [
+        {
+          "relative_origin": [
+            99,
+            90
+          ],
+          "extent": [
+            64,
+            64
+          ],
+          "rgb_sha256": "a082b04bb190f948569cd21e63a52ed85f6188f5544541c89752486c5bf3e56a"
+        }
+      ],
+      "gone-live": [],
+      "history-after-clear": []
+    },
+    "text_rgb_different_pixels": 48,
+    "text_max_channel_delta": 1
+  },
+  "history-fixed-delete": {
+    "graphics_replies": [
+      [],
+      [
+        "1b5f47693d373b4f4b1b5c"
+      ],
+      [
+        "1b5f47693d372c703d31373b4f4b1b5c"
+      ],
+      [],
+      [
+        "1b5f47693d372c703d31383b4f4b1b5c"
+      ],
+      [],
+      [],
+      [
+        "1b5f47693d372c703d31393b454e4f454e543a50757420636f6d6d616e642072656665727320746f206e6f6e2d6578697374656e7420696d61676520776974682069643a203720616e64206e756d6265723a20301b5c"
+      ]
+    ],
+    "stages": {
+      "history-before": [
+        {
+          "relative_origin": [
+            0,
+            0
+          ],
+          "extent": [
+            64,
+            64
+          ],
+          "rgb_sha256": "a082b04bb190f948569cd21e63a52ed85f6188f5544541c89752486c5bf3e56a"
+        },
+        {
+          "relative_origin": [
+            99,
+            90
+          ],
+          "extent": [
+            64,
+            64
+          ],
+          "rgb_sha256": "a082b04bb190f948569cd21e63a52ed85f6188f5544541c89752486c5bf3e56a"
+        }
+      ],
+      "live-after": [
+        {
+          "relative_origin": [
+            99,
+            90
+          ],
+          "extent": [
+            64,
+            64
+          ],
+          "rgb_sha256": "a082b04bb190f948569cd21e63a52ed85f6188f5544541c89752486c5bf3e56a"
+        }
+      ],
+      "history-after": [
+        {
+          "relative_origin": [
+            99,
+            90
+          ],
+          "extent": [
+            64,
+            64
+          ],
+          "rgb_sha256": "a082b04bb190f948569cd21e63a52ed85f6188f5544541c89752486c5bf3e56a"
+        }
+      ],
+      "gone-live": [],
+      "history-after-clear": []
+    },
+    "text_rgb_different_pixels": 0,
+    "text_max_channel_delta": 0
+  },
+  "history-final-delete": {
+    "graphics_replies": [
+      [],
+      [
+        "1b5f47693d373b4f4b1b5c"
+      ],
+      [
+        "1b5f47693d372c703d31373b4f4b1b5c"
+      ],
+      [],
+      [
+        "1b5f47693d372c703d31383b4f4b1b5c"
+      ],
+      [],
+      [],
+      [
+        "1b5f47693d372c703d31393b454e4f454e543a50757420636f6d6d616e642072656665727320746f206e6f6e2d6578697374656e7420696d61676520776974682069643a203720616e64206e756d6265723a20301b5c"
+      ]
+    ],
+    "stages": {
+      "history-before": [
+        {
+          "relative_origin": [
+            0,
+            0
+          ],
+          "extent": [
+            64,
+            64
+          ],
+          "rgb_sha256": "a082b04bb190f948569cd21e63a52ed85f6188f5544541c89752486c5bf3e56a"
+        },
+        {
+          "relative_origin": [
+            99,
+            90
+          ],
+          "extent": [
+            64,
+            64
+          ],
+          "rgb_sha256": "a082b04bb190f948569cd21e63a52ed85f6188f5544541c89752486c5bf3e56a"
+        }
+      ],
+      "live-after": [
+        {
+          "relative_origin": [
+            99,
+            90
+          ],
+          "extent": [
+            64,
+            64
+          ],
+          "rgb_sha256": "a082b04bb190f948569cd21e63a52ed85f6188f5544541c89752486c5bf3e56a"
+        }
+      ],
+      "history-after": [
+        {
+          "relative_origin": [
+            99,
+            90
+          ],
+          "extent": [
+            64,
+            64
+          ],
+          "rgb_sha256": "a082b04bb190f948569cd21e63a52ed85f6188f5544541c89752486c5bf3e56a"
+        }
+      ],
+      "gone-live": [],
+      "history-after-clear": []
+    },
+    "text_rgb_different_pixels": 0,
+    "text_max_channel_delta": 0
+  }
+}

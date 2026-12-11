@@ -366,3 +366,337 @@ fn modify_other_keys_negotiation_preserves_host_supplied_unicode() {
         assert_eq!(s.xterm(alt(), '界'), None);
     }
 }
+
+#[test]
+fn kitty_event_only_punctuation_preserves_legacy_press_and_reports_holds() {
+    use input::{KeyboardLocks, KittyEventType, KittyTextKey};
+    use jterm_engine::terminal::Terminal;
+    let locks = KeyboardLocks::default();
+    for (base, shifted, shift, alt, press, repeat) in [
+        (
+            ',',
+            None,
+            false,
+            false,
+            b",".as_slice(),
+            b"\x1b[44;5:2u".as_slice(),
+        ),
+        ('.', None, false, true, b"\x1b.", b"\x1b[46;7:2u"),
+        ('~', None, false, false, b"\x1e", b"\x1b[126;5:2u"),
+        (',', Some('<'), true, false, b"<", b"\x1b[44;6:2u"),
+        ('a', Some('A'), true, false, b"\x1b[97;6u", b"\x1b[97;6:2u"),
+    ] {
+        let mut terminal = Terminal::new(2, 8).unwrap();
+        terminal.enable_native_keyboard_reporting();
+        assert_eq!(terminal.feed(b"\x1b[>2u\x1b[?u").unwrap(), b"\x1b[?2u");
+        let flags = terminal.keyboard_report_state().0;
+        let modifiers = Modifiers {
+            ctrl: true,
+            shift,
+            alt,
+            ..Modifiers::default()
+        };
+        let report = input::kitty_text_report(
+            KittyTextKey {
+                base,
+                shifted,
+                base_layout: None,
+            },
+            modifiers,
+            flags,
+        )
+        .unwrap();
+        assert_eq!(
+            report
+                .encode(KittyEventType::Press, modifiers, locks, flags, None)
+                .unwrap(),
+            press
+        );
+        assert_eq!(
+            report
+                .encode(KittyEventType::Repeat, modifiers, locks, flags, None)
+                .unwrap(),
+            repeat
+        );
+        let release = format!("\x1b[{};1:3u", u32::from(base)).into_bytes();
+        assert_eq!(
+            report
+                .encode(
+                    KittyEventType::Release,
+                    Modifiers::default(),
+                    locks,
+                    flags,
+                    None
+                )
+                .unwrap(),
+            release
+        );
+    }
+}
+
+#[test]
+fn kitty_legacy_press_gives_way_to_alternate_keys_and_lock_modifiers() {
+    use input::{KeyboardLocks, KittyEventType, KittyTextKey};
+    let modifiers = Modifiers {
+        ctrl: true,
+        ..Modifiers::default()
+    };
+    let key = KittyTextKey {
+        base: 'a',
+        shifted: Some('A'),
+        base_layout: Some('q'),
+    };
+    let report = input::kitty_text_report(key, modifiers, 6).unwrap();
+    assert_eq!(
+        report
+            .encode(
+                KittyEventType::Press,
+                modifiers,
+                KeyboardLocks::default(),
+                6,
+                None
+            )
+            .unwrap(),
+        b"\x1b[97::113;5u"
+    );
+    let report = input::kitty_text_report(key, modifiers, 2).unwrap();
+    assert_eq!(
+        report
+            .encode(
+                KittyEventType::Press,
+                modifiers,
+                KeyboardLocks {
+                    caps_lock: true,
+                    num_lock: false
+                },
+                2,
+                None
+            )
+            .unwrap(),
+        b"\x1b[97;69u"
+    );
+    assert_eq!(
+        report
+            .encode(
+                KittyEventType::Press,
+                modifiers,
+                KeyboardLocks {
+                    caps_lock: false,
+                    num_lock: true
+                },
+                2,
+                None
+            )
+            .unwrap(),
+        b"\x1b[97;133u"
+    );
+}
+
+#[test]
+fn alternate_only_functional_reports_require_actual_lock_fields() {
+    use input::{KeyboardLocks, KittyEventType};
+    let modifiers = Modifiers::default();
+    let caps = KeyboardLocks {
+        caps_lock: true,
+        num_lock: false,
+    };
+    let num = KeyboardLocks {
+        caps_lock: false,
+        num_lock: true,
+    };
+    let both = KeyboardLocks {
+        caps_lock: true,
+        num_lock: true,
+    };
+    for (key, locks, expected) in [
+        (Key::F1, caps, b"\x1b[1;65P".as_slice()),
+        (Key::F3, caps, b"\x1b[13;65~"),
+        (Key::F8, num, b"\x1b[19;129~"),
+        (Key::ArrowUp, num, b"\x1b[1;129A"),
+        (Key::Home, both, b"\x1b[1;193H"),
+    ] {
+        assert!(input::kitty_named_report(key, modifiers, 4).is_none());
+        let report = input::kitty_named_report_with_locks(key, modifiers, locks, 4).unwrap();
+        for event in [KittyEventType::Press, KittyEventType::Repeat] {
+            assert_eq!(
+                report.encode(event, modifiers, locks, 4, None).unwrap(),
+                expected
+            );
+        }
+        assert!(report
+            .encode(KittyEventType::Release, modifiers, locks, 4, None)
+            .is_none());
+        assert!(
+            input::kitty_named_report_with_locks(key, modifiers, KeyboardLocks::default(), 4)
+                .is_none()
+        );
+        assert!(input::kitty_named_report_with_locks(key, modifiers, locks, 0).is_none());
+    }
+    for key in [
+        Key::Enter,
+        Key::Tab,
+        Key::Backspace,
+        Key::Escape,
+        Key::Character('a'),
+    ] {
+        assert!(input::kitty_named_report_with_locks(key, modifiers, both, 4).is_none());
+    }
+}
+
+#[test]
+fn alternate_only_modified_f3_uses_its_canonical_number() {
+    use input::{KeyboardLocks, KittyEventType};
+    for (modifiers, expected) in [
+        (
+            Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            },
+            b"\x1b[13;2~".as_slice(),
+        ),
+        (
+            Modifiers {
+                alt: true,
+                ..Modifiers::default()
+            },
+            b"\x1b[13;3~",
+        ),
+        (
+            Modifiers {
+                ctrl: true,
+                ..Modifiers::default()
+            },
+            b"\x1b[13;5~",
+        ),
+    ] {
+        let report = input::kitty_named_report(Key::F3, modifiers, 4).unwrap();
+        assert_eq!(
+            report
+                .encode(
+                    KittyEventType::Press,
+                    modifiers,
+                    KeyboardLocks::default(),
+                    4,
+                    None
+                )
+                .unwrap(),
+            expected
+        );
+        assert!(input::kitty_named_report(Key::F3, modifiers, 0).is_none());
+    }
+}
+
+#[test]
+fn non_ascii_legacy_chords_use_pc101_only_for_the_press() {
+    use input::{KeyboardLocks, KittyEventType, KittyTextKey};
+    let key = KittyTextKey {
+        base: 'с',
+        shifted: Some('С'),
+        base_layout: Some('c'),
+    };
+    let ctrl = Modifiers {
+        ctrl: true,
+        ..Modifiers::default()
+    };
+    let locks = KeyboardLocks::default();
+    let report = input::kitty_text_report(key, ctrl, 2).unwrap();
+    assert_eq!(
+        report
+            .encode(KittyEventType::Press, ctrl, locks, 2, None)
+            .unwrap(),
+        b"\x03"
+    );
+    assert_eq!(
+        report
+            .encode(KittyEventType::Repeat, ctrl, locks, 2, None)
+            .unwrap(),
+        b"\x1b[1089;5:2u"
+    );
+    assert_eq!(
+        report
+            .encode(KittyEventType::Release, ctrl, locks, 2, None)
+            .unwrap(),
+        b"\x1b[1089;5:3u"
+    );
+    assert_eq!(
+        report
+            .encode(
+                KittyEventType::Press,
+                ctrl,
+                KeyboardLocks {
+                    caps_lock: true,
+                    num_lock: false
+                },
+                2,
+                None
+            )
+            .unwrap(),
+        b"\x1b[1089;69u"
+    );
+    let report = input::kitty_text_report(key, ctrl, 3).unwrap();
+    assert_eq!(
+        report
+            .encode(KittyEventType::Press, ctrl, locks, 3, None)
+            .unwrap(),
+        b"\x1b[1089;5u"
+    );
+    let report = input::kitty_text_report(key, ctrl, 6).unwrap();
+    assert_eq!(
+        report
+            .encode(KittyEventType::Press, ctrl, locks, 6, None)
+            .unwrap(),
+        b"\x1b[1089::99;5u"
+    );
+}
+
+#[test]
+fn alternate_only_non_text_selection_keeps_required_metadata() {
+    use input::{KeyboardLocks, KittyEventType, KittyTextKey};
+    let ctrl = Modifiers {
+        ctrl: true,
+        ..Modifiers::default()
+    };
+    let locks = KeyboardLocks::default();
+    let key = KittyTextKey {
+        base: 'с',
+        shifted: Some('С'),
+        base_layout: Some('c'),
+    };
+    let report = input::kitty_text_report(key, ctrl, 4).unwrap();
+    assert_eq!(
+        report
+            .encode(KittyEventType::Press, ctrl, locks, 4, None)
+            .unwrap(),
+        b"\x1b[1089::99;5u"
+    );
+    let key = KittyTextKey {
+        base: 'с',
+        shifted: None,
+        base_layout: None,
+    };
+    let report = input::kitty_text_report(key, ctrl, 4).unwrap();
+    assert_eq!(
+        report
+            .encode(KittyEventType::Press, ctrl, locks, 4, None)
+            .unwrap(),
+        b"\x1b[1089;5u"
+    );
+    let key = KittyTextKey {
+        base: 'a',
+        shifted: Some('A'),
+        base_layout: Some('a'),
+    };
+    assert!(input::kitty_text_report(key, ctrl, 4).is_none());
+    let caps = KeyboardLocks {
+        caps_lock: true,
+        num_lock: false,
+    };
+    let report = input::kitty_text_report_with_locks(key, ctrl, caps, 4).unwrap();
+    assert_eq!(
+        report
+            .encode(KittyEventType::Press, ctrl, caps, 4, None)
+            .unwrap(),
+        b"\x1b[97;69u"
+    );
+    assert!(input::kitty_text_report_with_locks(key, Modifiers::default(), caps, 4).is_none());
+}

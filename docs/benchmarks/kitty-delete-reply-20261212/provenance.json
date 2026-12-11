@@ -1,0 +1,45 @@
+{
+  "release_marker": "DELETE_REPLY_FROZEN_20261212_A",
+  "status": "implemented and frozen",
+  "reference": "Stock Kitty0.51.1 official executable pins: ../kitty-graphics-zlib-20261212/research.json",
+  "spec": "https://sw.kovidgoyal.net/kitty/graphics-protocol/#deleting-images",
+  "scope": "Only successful Hosted inline a=d emits no ACK, including absent IDs. Existing edit validation, quiet/error policy, feature-query response and rendering/budget semantics are unchanged.",
+  "native_cases": 53,
+  "exact_graphics_envelope_matches": 49,
+  "successful_delete_combinations": 30,
+  "deliberately_retained_differences": [
+    "invalid-selector",
+    "invalid-data",
+    "invalid-more",
+    "invalid-transport"
+  ],
+  "difference_notes": "invalid-selector is native-supported d=Z omitted by Hosted; payload/m=1/external transport remain rejected rather than ignored. Native silence on these controls does not widen Hosted support.",
+  "state_verification": "Every byte split of 30 selector/quiet/known combinations checks no visible image and correct retained-resource re-put success vs ENOENT. Pending deletion cancels assembly; implicit final remains silent and re-put returns ENOENT. Prior six icat-clear history/screen lifecycle tests pass.",
+  "checks": {
+    "focused_integration_tests": 13,
+    "strict_all_targets_engine_clippy": "passed"
+  },
+  "files": {
+    "src/kitty_graphics/inline.rs": "8341a54c7b5e4a5ac22a2edd76120ae468390b8126a439ffe8c16e33abbd8005",
+    "tests/kitty_delete_reply.rs": "4e9ba85d1cb902519a1159d8a99f3419fa8f340339d095442da3dc9bdf60d312",
+    "tests/kitty_missing_put.rs": "8cc76dd6c7babc8398a31b57af7937b62cee603ca25af03967680e276b25add2"
+  },
+  "baseline_difference_count": 15,
+  "baseline_differences": [
+    "delete-i-q0-known",
+    "delete-i-q0-unknown",
+    "delete-I-q0-known",
+    "delete-I-q0-unknown",
+    "delete-a-q0-known",
+    "delete-a-q0-unknown",
+    "delete-A-q0-known",
+    "delete-A-q0-unknown",
+    "delete-default-q0-known",
+    "delete-default-q0-unknown",
+    "invalid-selector",
+    "invalid-data",
+    "invalid-more",
+    "invalid-transport",
+    "pending-delete"
+  ]
+}

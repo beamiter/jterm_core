@@ -1,0 +1,49 @@
+{
+  "scope": "sampled cumulative arcs, not call counts; nested callers may overlap",
+  "arcs": [
+    [
+      208,
+      "::encode_cells_into"
+    ],
+    [
+      32,
+      "::slide_up"
+    ],
+    [
+      30,
+      "::write_graphic_with_nonfit_policy"
+    ],
+    [
+      20,
+      "::shift_rows::"
+    ],
+    [
+      5,
+      "_RNvMsl_NtCs5TnaSbKOipT_12jterm_engine4gridNtB5_14ScrollbackLine25compress_with_content_end.llvm.17005163069918151011"
+    ],
+    [
+      5,
+      "_RINvNtNtCs4NRVxsYgnAr_4core5slice6rotate10ptr_rotateINtNtB6_6option6OptionINtNtCscdodAO9FK5_5alloc4sync3ArcNtNtCs5TnaSbKOipT_12jterm_engine15row_annotations14RowAnnotationsEEEB1L_.llvm.18077457576113578957"
+    ],
+    [
+      4,
+      "::checkpoint_hosted_print"
+    ],
+    [
+      2,
+      "jterm_engine::grid::compact_wide::encode"
+    ],
+    [
+      2,
+      "::set_cluster_text_with::"
+    ],
+    [
+      1,
+      "::try_attach_combining_marks"
+    ],
+    [
+      1,
+      "::clone"
+    ]
+  ]
+}

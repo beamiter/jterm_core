@@ -1,0 +1,41 @@
+{
+  "replay_binary_identities": {
+    "native": {
+      "path": "/tmp/jterm-template-patch.ETdHtT/git-matrix-complete",
+      "sha256": "4cec39636c5847b6662432dd6a79a893fc8a1eaee57628a263e44b3aaedf6c6c"
+    },
+    "stable": {
+      "path": "/tmp/jterm-ghostty-tip-audit/ghostty-stable",
+      "sha256": "69828ffad2d949853483053d9bcff71abf1cce107bd370e56f3809e93df1df92"
+    },
+    "tip": {
+      "path": "/tmp/jterm-ghostty-tip-audit/ghostty-tip",
+      "sha256": "15c46e5c2033c02bda3d204dfc73f94c14260fc967daf42b9a4f08e822febf69"
+    },
+    "payload": {
+      "path": "/tmp/jterm-git-worddiff/git-output.bin",
+      "sha256": "57e8c6e0c31bce601cccaf8eef4b85ce72ffc61df2cb8c74fb7ce115d774dcd9"
+    }
+  },
+  "native_source": "exact complete ELF bound to ../git-feed-profile-20261211/complete-tip/reference-matrix.json.gz",
+  "ghostty_source": "../ghostty-tip-20261212/provenance.json",
+  "capture_fixture": "../git-styled-history-20261211/application-capture.zip",
+  "capture_scope": "actual Git2.34.1 command in private fixture worktree, PTY ONLCR, no rewriting",
+  "trajectory_native_scope": "exact complete ordinary rlib; earlier frozen control is byte-identical",
+  "trajectory_native_sha256": "1a845afe0e92e01581366857a159788c9fc0041f869209b45e1f7233520aa7d7",
+  "trajectory_ghostty_sha256": "df6976f7fd7abe0b42cab39af6d1b8891c1afb44da499305c4644c13b713afe2",
+  "artifact_sha256": {
+    "frozen-native360.csv": "86c3736cb3e1c7223c0ba00dd7f42e6f0eb1578431dd054d8a25145defe6697d",
+    "current-native360.csv": "86c3736cb3e1c7223c0ba00dd7f42e6f0eb1578431dd054d8a25145defe6697d",
+    "ghostty550.csv": "e066983a6aee5b845a186bf148b2a6ad947670de591bae86e30c6fab95eebb2b",
+    "capture.json": "d0580f5124e44a81dbd3d71ad116eb5f7e80341a6905f63ba2b0ec1ed5a13eca",
+    "README.md": "e58ff22d2cf80dd8faa5e3814ab3a1f129f5b8a80b5ff587a95c02058e450513",
+    "summary.json": "057ddf0522cb488b84580be7b791cefc9ceb71797416bb596d01221382ee210a",
+    "trajectory.json": "457601c9137e58e482fc1fa1b05572be1ae7ecf2ade01d3429098633122054ff",
+    "git-output.bin": "57e8c6e0c31bce601cccaf8eef4b85ce72ffc61df2cb8c74fb7ce115d774dcd9",
+    "replay.py": "88a890312d75dd0dcf6d6c980c4d7410eab5943d570978302b443792ea765823",
+    "replay150.json.gz": "d1a0369a20e79001091f07cf40cd6be5b15193313ac46f985bd02a832732480c"
+  },
+  "trajectory_current_native_sha256": "4dc23dacdc4ca1dcaf48ac0f71f555c9684546ea3b899e2a57d1593ade73c87a",
+  "trajectory_current_rlib_sha256": "11ceb58fe20120df309eb33f00ec2c4d83e83658d40425ad662fe45042522261"
+}

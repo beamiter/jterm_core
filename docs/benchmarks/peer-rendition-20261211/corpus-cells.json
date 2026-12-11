@@ -1,0 +1,2645 @@
+{
+  "schema": "peer-rendition-cell-diagnostics-v1",
+  "status": "analyzed",
+  "scope": "Every physical live/retained cell in the recorded 22 rendition-v1 workloads. Tail-style and plain-blank foreground classifications describe stored representation. Rendered GTK style has a separate pixel witness.",
+  "manifest_sha256": "968914bd5aa65f5a514984f11c3d9c4b47ba5bf6b0a3c0ee04379420418a0392",
+  "runner_sha256": "023c925a2984f61195b3622137da1b95085b28f5292dd405034bd27909f26ff1",
+  "binary_sha256": {
+    "jterm": "fd80ab24ff92fa65c3ef486150afe8b4e5230bf81de3db281998ef4f4ee970ed",
+    "ghostty": "23e90346344529e39d7a1c044fcb8d8b1294cb105c63a81638a481fb092d0253"
+  },
+  "workloads": {
+    "ascii-redraw": {
+      "cursor": {
+        "jterm": [
+          "39",
+          "69",
+          "0"
+        ],
+        "ghostty": [
+          "39",
+          "69",
+          "0"
+        ]
+      },
+      "cursor_matched": true,
+      "cells": 4800,
+      "physical_hash": {
+        "jterm": "fd9fce4b263df84d",
+        "ghostty": "fd9fce4b263df84d"
+      },
+      "different_cells": 0,
+      "categories": {},
+      "different_fields": {},
+      "examples": {},
+      "payload_sha256": "a017db8890e1756198693b8c223898d789f499d566f9ec4b22da1b3bad56d402",
+      "repeats": 93,
+      "history_rows": 0,
+      "matches_recorded_hashes": {
+        "jterm": true,
+        "ghostty": true
+      }
+    },
+    "styled-redraw": {
+      "cursor": {
+        "jterm": [
+          "39",
+          "76",
+          "0"
+        ],
+        "ghostty": [
+          "39",
+          "76",
+          "0"
+        ]
+      },
+      "cursor_matched": true,
+      "cells": 4800,
+      "physical_hash": {
+        "jterm": "73e605cdd0840355",
+        "ghostty": "73e605cdd0840355"
+      },
+      "different_cells": 0,
+      "categories": {},
+      "different_fields": {},
+      "examples": {},
+      "payload_sha256": "40b1dcab6a6627989fdfb45628b6e518dae3b98fe9236db3330fe3e7e2016fab",
+      "repeats": 65,
+      "history_rows": 0,
+      "matches_recorded_hashes": {
+        "jterm": true,
+        "ghostty": true
+      }
+    },
+    "unicode-redraw": {
+      "cursor": {
+        "jterm": [
+          "39",
+          "71",
+          "0"
+        ],
+        "ghostty": [
+          "39",
+          "71",
+          "0"
+        ]
+      },
+      "cursor_matched": true,
+      "cells": 4800,
+      "physical_hash": {
+        "jterm": "0b4d3cac3418a2d5",
+        "ghostty": "919c8c5435701e55"
+      },
+      "different_cells": 640,
+      "categories": {
+        "tail_style_matches_lead": 640
+      },
+      "different_fields": {
+        "bold": 640
+      },
+      "examples": {
+        "tail_style_matches_lead": [
+          {
+            "jterm": {
+              "space": "active",
+              "row": "0",
+              "col": "4",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "active",
+              "row": "0",
+              "col": "4",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "active",
+              "row": "0",
+              "col": "3",
+              "width": "1",
+              "scalars": "5009",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          },
+          {
+            "jterm": {
+              "space": "active",
+              "row": "0",
+              "col": "6",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "active",
+              "row": "0",
+              "col": "6",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "active",
+              "row": "0",
+              "col": "5",
+              "width": "1",
+              "scalars": "5eab",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          },
+          {
+            "jterm": {
+              "space": "active",
+              "row": "0",
+              "col": "16",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "active",
+              "row": "0",
+              "col": "16",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "active",
+              "row": "0",
+              "col": "15",
+              "width": "1",
+              "scalars": "754c",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          }
+        ]
+      },
+      "payload_sha256": "f7a6d7534ec2a38efed3a5b6f75da1de71de1219f9e25c506ce7ad02d9a3651a",
+      "repeats": 33,
+      "history_rows": 0,
+      "matches_recorded_hashes": {
+        "jterm": true,
+        "ghostty": true
+      }
+    },
+    "ascii-scroll": {
+      "cursor": {
+        "jterm": [
+          "39",
+          "0",
+          "0"
+        ],
+        "ghostty": [
+          "39",
+          "0",
+          "0"
+        ]
+      },
+      "cursor_matched": true,
+      "cells": 4800,
+      "physical_hash": {
+        "jterm": "f567e1880f10b9f5",
+        "ghostty": "f567e1880f10b9f5"
+      },
+      "different_cells": 0,
+      "categories": {},
+      "different_fields": {},
+      "examples": {},
+      "payload_sha256": "0b31dcab67680e56dac53e15dc11b31755a1f75ef65cd5e08c688534a1a325e3",
+      "repeats": 57,
+      "history_rows": 0,
+      "matches_recorded_hashes": {
+        "jterm": true,
+        "ghostty": true
+      }
+    },
+    "styled-scroll": {
+      "cursor": {
+        "jterm": [
+          "39",
+          "0",
+          "0"
+        ],
+        "ghostty": [
+          "39",
+          "0",
+          "0"
+        ]
+      },
+      "cursor_matched": true,
+      "cells": 4800,
+      "physical_hash": {
+        "jterm": "55ac32515f4f0651",
+        "ghostty": "55ac32515f4f0651"
+      },
+      "different_cells": 0,
+      "categories": {},
+      "different_fields": {},
+      "examples": {},
+      "payload_sha256": "1d942ad82233cdaa4dbd8a0734bb9dfea1fb232255abf7137cd4f0a9cd14b41d",
+      "repeats": 40,
+      "history_rows": 0,
+      "matches_recorded_hashes": {
+        "jterm": true,
+        "ghostty": true
+      }
+    },
+    "retained-scroll": {
+      "cursor": {
+        "jterm": [
+          "39",
+          "0",
+          "0"
+        ],
+        "ghostty": [
+          "39",
+          "0",
+          "0"
+        ]
+      },
+      "cursor_matched": true,
+      "cells": 61560,
+      "physical_hash": {
+        "jterm": "4cd688c830035781",
+        "ghostty": "4cd688c830035781"
+      },
+      "different_cells": 0,
+      "categories": {},
+      "different_fields": {},
+      "examples": {},
+      "payload_sha256": "648df0004cb784319392a301f0342275d9f525fcc9baf1d8b72f080315af6093",
+      "repeats": 40,
+      "history_rows": 473,
+      "matches_recorded_hashes": {
+        "jterm": true,
+        "ghostty": true
+      }
+    },
+    "retained-ascii": {
+      "cursor": {
+        "jterm": [
+          "39",
+          "0",
+          "0"
+        ],
+        "ghostty": [
+          "39",
+          "0",
+          "0"
+        ]
+      },
+      "cursor_matched": true,
+      "cells": 61560,
+      "physical_hash": {
+        "jterm": "8d40c6c2d52e4039",
+        "ghostty": "8d40c6c2d52e4039"
+      },
+      "different_cells": 0,
+      "categories": {},
+      "different_fields": {},
+      "examples": {},
+      "payload_sha256": "4a6e9f8690366f8a0b259f7cb16233f47b3a44f18d828f4aed93753bbe8c0178",
+      "repeats": 57,
+      "history_rows": 473,
+      "matches_recorded_hashes": {
+        "jterm": true,
+        "ghostty": true
+      }
+    },
+    "retained-styled-spans": {
+      "cursor": {
+        "jterm": [
+          "39",
+          "0",
+          "0"
+        ],
+        "ghostty": [
+          "39",
+          "0",
+          "0"
+        ]
+      },
+      "cursor_matched": true,
+      "cells": 61560,
+      "physical_hash": {
+        "jterm": "81a105ea05961a61",
+        "ghostty": "81a105ea05961a61"
+      },
+      "different_cells": 0,
+      "categories": {},
+      "different_fields": {},
+      "examples": {},
+      "payload_sha256": "3b5bc9b4bb14414d778ed9cd726b4c639c79d24d90cd0809477d32533ecee530",
+      "repeats": 29,
+      "history_rows": 473,
+      "matches_recorded_hashes": {
+        "jterm": true,
+        "ghostty": true
+      }
+    },
+    "retained-dense-styles": {
+      "cursor": {
+        "jterm": [
+          "39",
+          "0",
+          "0"
+        ],
+        "ghostty": [
+          "39",
+          "0",
+          "0"
+        ]
+      },
+      "cursor_matched": true,
+      "cells": 61560,
+      "physical_hash": {
+        "jterm": "9eff077ab0dc9e79",
+        "ghostty": "9eff077ab0dc9e79"
+      },
+      "different_cells": 0,
+      "categories": {},
+      "different_fields": {},
+      "examples": {},
+      "payload_sha256": "5b45dab37a90b69e3b618373db698c519caf6bd9f03827f86c76b08a6feb7fa9",
+      "repeats": 7,
+      "history_rows": 473,
+      "matches_recorded_hashes": {
+        "jterm": true,
+        "ghostty": true
+      }
+    },
+    "retained-unicode": {
+      "cursor": {
+        "jterm": [
+          "39",
+          "0",
+          "0"
+        ],
+        "ghostty": [
+          "39",
+          "0",
+          "0"
+        ]
+      },
+      "cursor_matched": true,
+      "cells": 61560,
+      "physical_hash": {
+        "jterm": "fe82dc1cbd96e009",
+        "ghostty": "336dd522848e7de9"
+      },
+      "different_cells": 8192,
+      "categories": {
+        "tail_style_matches_lead": 8192
+      },
+      "different_fields": {
+        "bold": 8192
+      },
+      "examples": {
+        "tail_style_matches_lead": [
+          {
+            "jterm": {
+              "space": "history",
+              "row": "0",
+              "col": "6",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "history",
+              "row": "0",
+              "col": "6",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "history",
+              "row": "0",
+              "col": "5",
+              "width": "1",
+              "scalars": "5009",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          },
+          {
+            "jterm": {
+              "space": "history",
+              "row": "0",
+              "col": "8",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "history",
+              "row": "0",
+              "col": "8",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "history",
+              "row": "0",
+              "col": "7",
+              "width": "1",
+              "scalars": "5eab",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          },
+          {
+            "jterm": {
+              "space": "history",
+              "row": "0",
+              "col": "18",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "history",
+              "row": "0",
+              "col": "18",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "history",
+              "row": "0",
+              "col": "17",
+              "width": "1",
+              "scalars": "754c",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          }
+        ]
+      },
+      "payload_sha256": "c89275c15033b6b87f0fbb3c20b9d20e635e3acbce1897d5d37ea57158b521b3",
+      "repeats": 21,
+      "history_rows": 473,
+      "matches_recorded_hashes": {
+        "jterm": true,
+        "ghostty": true
+      }
+    },
+    "cjk-redraw": {
+      "cursor": {
+        "jterm": [
+          "39",
+          "47",
+          "0"
+        ],
+        "ghostty": [
+          "39",
+          "47",
+          "0"
+        ]
+      },
+      "cursor_matched": true,
+      "cells": 4800,
+      "physical_hash": {
+        "jterm": "118489821101de0d",
+        "ghostty": "13506e51df057abd"
+      },
+      "different_cells": 880,
+      "categories": {
+        "tail_style_matches_lead": 880
+      },
+      "different_fields": {
+        "bold": 880
+      },
+      "examples": {
+        "tail_style_matches_lead": [
+          {
+            "jterm": {
+              "space": "active",
+              "row": "0",
+              "col": "4",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "active",
+              "row": "0",
+              "col": "4",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "active",
+              "row": "0",
+              "col": "3",
+              "width": "1",
+              "scalars": "7ec8",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          },
+          {
+            "jterm": {
+              "space": "active",
+              "row": "0",
+              "col": "6",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "active",
+              "row": "0",
+              "col": "6",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "active",
+              "row": "0",
+              "col": "5",
+              "width": "1",
+              "scalars": "7aef",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          },
+          {
+            "jterm": {
+              "space": "active",
+              "row": "0",
+              "col": "8",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "active",
+              "row": "0",
+              "col": "8",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "active",
+              "row": "0",
+              "col": "7",
+              "width": "1",
+              "scalars": "65e5",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          }
+        ]
+      },
+      "payload_sha256": "ebeb2e8c0a41b33cc8ea9466d482ad2abdbc19ec433e5702e5e0bdda54eb83bb",
+      "repeats": 69,
+      "history_rows": 0,
+      "matches_recorded_hashes": {
+        "jterm": true,
+        "ghostty": true
+      }
+    },
+    "retained-cjk": {
+      "cursor": {
+        "jterm": [
+          "39",
+          "0",
+          "0"
+        ],
+        "ghostty": [
+          "39",
+          "0",
+          "0"
+        ]
+      },
+      "cursor_matched": true,
+      "cells": 61560,
+      "physical_hash": {
+        "jterm": "147c6a9a4a0d96b1",
+        "ghostty": "c72869a122b0a251"
+      },
+      "different_cells": 11264,
+      "categories": {
+        "tail_style_matches_lead": 11264
+      },
+      "different_fields": {
+        "bold": 11264
+      },
+      "examples": {
+        "tail_style_matches_lead": [
+          {
+            "jterm": {
+              "space": "history",
+              "row": "0",
+              "col": "6",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "history",
+              "row": "0",
+              "col": "6",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "history",
+              "row": "0",
+              "col": "5",
+              "width": "1",
+              "scalars": "7ec8",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          },
+          {
+            "jterm": {
+              "space": "history",
+              "row": "0",
+              "col": "8",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "history",
+              "row": "0",
+              "col": "8",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "history",
+              "row": "0",
+              "col": "7",
+              "width": "1",
+              "scalars": "7aef",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          },
+          {
+            "jterm": {
+              "space": "history",
+              "row": "0",
+              "col": "10",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "history",
+              "row": "0",
+              "col": "10",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "history",
+              "row": "0",
+              "col": "9",
+              "width": "1",
+              "scalars": "65e5",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          }
+        ]
+      },
+      "payload_sha256": "4c0f27cf1bf4335ea58f4b593c7941823c96d5ee825ea1cfdd40654c7451fe4e",
+      "repeats": 43,
+      "history_rows": 473,
+      "matches_recorded_hashes": {
+        "jterm": true,
+        "ghostty": true
+      }
+    },
+    "fixed-shape-fields": {
+      "cursor": {
+        "jterm": [
+          "39",
+          "0",
+          "0"
+        ],
+        "ghostty": [
+          "39",
+          "0",
+          "0"
+        ]
+      },
+      "cursor_matched": true,
+      "cells": 61560,
+      "physical_hash": {
+        "jterm": "0813db57f65b4170",
+        "ghostty": "d840078ec1138078"
+      },
+      "different_cells": 11264,
+      "categories": {
+        "tail_style_matches_lead": 11264
+      },
+      "different_fields": {
+        "bold": 11264
+      },
+      "examples": {
+        "tail_style_matches_lead": [
+          {
+            "jterm": {
+              "space": "history",
+              "row": "0",
+              "col": "6",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "history",
+              "row": "0",
+              "col": "6",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "history",
+              "row": "0",
+              "col": "5",
+              "width": "1",
+              "scalars": "7ec8",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          },
+          {
+            "jterm": {
+              "space": "history",
+              "row": "0",
+              "col": "8",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "history",
+              "row": "0",
+              "col": "8",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "history",
+              "row": "0",
+              "col": "7",
+              "width": "1",
+              "scalars": "7aef",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          },
+          {
+            "jterm": {
+              "space": "history",
+              "row": "0",
+              "col": "10",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "history",
+              "row": "0",
+              "col": "10",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "history",
+              "row": "0",
+              "col": "9",
+              "width": "1",
+              "scalars": "65e5",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          }
+        ]
+      },
+      "payload_sha256": "98b2d8c54ce4218e060466441c401cae3a59eca443f55c33e1837bd8d5d360ab",
+      "repeats": 43,
+      "history_rows": 473,
+      "matches_recorded_hashes": {
+        "jterm": true,
+        "ghostty": true
+      }
+    },
+    "fixed-shape-entropy": {
+      "cursor": {
+        "jterm": [
+          "39",
+          "0",
+          "0"
+        ],
+        "ghostty": [
+          "39",
+          "0",
+          "0"
+        ]
+      },
+      "cursor_matched": true,
+      "cells": 61560,
+      "physical_hash": {
+        "jterm": "cbd8cb5f15ffc3ce",
+        "ghostty": "1b6802e6244a91b6"
+      },
+      "different_cells": 11264,
+      "categories": {
+        "tail_style_matches_lead": 11264
+      },
+      "different_fields": {
+        "bold": 11264
+      },
+      "examples": {
+        "tail_style_matches_lead": [
+          {
+            "jterm": {
+              "space": "history",
+              "row": "0",
+              "col": "6",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "history",
+              "row": "0",
+              "col": "6",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "history",
+              "row": "0",
+              "col": "5",
+              "width": "1",
+              "scalars": "7edc",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          },
+          {
+            "jterm": {
+              "space": "history",
+              "row": "0",
+              "col": "8",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "history",
+              "row": "0",
+              "col": "8",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "history",
+              "row": "0",
+              "col": "7",
+              "width": "1",
+              "scalars": "6001",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          },
+          {
+            "jterm": {
+              "space": "history",
+              "row": "0",
+              "col": "10",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "history",
+              "row": "0",
+              "col": "10",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "history",
+              "row": "0",
+              "col": "9",
+              "width": "1",
+              "scalars": "91cf",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          }
+        ]
+      },
+      "payload_sha256": "f4e8aa212b1a7a9a158a90f0a0eddf8a1e1f2d37de653a0a5fe5905f3970073f",
+      "repeats": 43,
+      "history_rows": 473,
+      "matches_recorded_hashes": {
+        "jterm": true,
+        "ghostty": true
+      }
+    },
+    "non-cjk-history": {
+      "cursor": {
+        "jterm": [
+          "39",
+          "0",
+          "0"
+        ],
+        "ghostty": [
+          "39",
+          "0",
+          "0"
+        ]
+      },
+      "cursor_matched": true,
+      "cells": 61560,
+      "physical_hash": {
+        "jterm": "00c0c2cfedf80ea1",
+        "ghostty": "7a4f9b7b0ff31959"
+      },
+      "different_cells": 1536,
+      "categories": {
+        "tail_style_matches_lead": 1536
+      },
+      "different_fields": {
+        "bold": 1536
+      },
+      "examples": {
+        "tail_style_matches_lead": [
+          {
+            "jterm": {
+              "space": "history",
+              "row": "0",
+              "col": "27",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "history",
+              "row": "0",
+              "col": "27",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "history",
+              "row": "0",
+              "col": "26",
+              "width": "1",
+              "scalars": "1f642",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          },
+          {
+            "jterm": {
+              "space": "history",
+              "row": "0",
+              "col": "51",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "history",
+              "row": "0",
+              "col": "51",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "history",
+              "row": "0",
+              "col": "50",
+              "width": "1",
+              "scalars": "1f642",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          },
+          {
+            "jterm": {
+              "space": "history",
+              "row": "0",
+              "col": "75",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "history",
+              "row": "0",
+              "col": "75",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "history",
+              "row": "0",
+              "col": "74",
+              "width": "1",
+              "scalars": "1f642",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          }
+        ]
+      },
+      "payload_sha256": "9efa11d1d7ba91890271e2e17b9dec4cbb71423ee94f4d7513b76f6e60d82f73",
+      "repeats": 27,
+      "history_rows": 473,
+      "matches_recorded_hashes": {
+        "jterm": true,
+        "ghostty": true
+      }
+    },
+    "cluster-history": {
+      "cursor": {
+        "jterm": [
+          "39",
+          "0",
+          "0"
+        ],
+        "ghostty": [
+          "39",
+          "0",
+          "0"
+        ]
+      },
+      "cursor_matched": true,
+      "cells": 61560,
+      "physical_hash": {
+        "jterm": "f821cae15f953459",
+        "ghostty": "6cf805c3afedc469"
+      },
+      "different_cells": 10240,
+      "categories": {
+        "tail_style_matches_lead": 10240
+      },
+      "different_fields": {
+        "bold": 10240
+      },
+      "examples": {
+        "tail_style_matches_lead": [
+          {
+            "jterm": {
+              "space": "history",
+              "row": "0",
+              "col": "6",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "history",
+              "row": "0",
+              "col": "6",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "history",
+              "row": "0",
+              "col": "5",
+              "width": "1",
+              "scalars": "1f469.200d.1f4bb",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          },
+          {
+            "jterm": {
+              "space": "history",
+              "row": "0",
+              "col": "8",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "history",
+              "row": "0",
+              "col": "8",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "history",
+              "row": "0",
+              "col": "7",
+              "width": "1",
+              "scalars": "1f3f3.fe0f.200d.1f308",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          },
+          {
+            "jterm": {
+              "space": "history",
+              "row": "0",
+              "col": "13",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "history",
+              "row": "0",
+              "col": "13",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "history",
+              "row": "0",
+              "col": "12",
+              "width": "1",
+              "scalars": "2665.fe0f",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          }
+        ]
+      },
+      "payload_sha256": "f52b03762aa52a2c41dee7f37684d9a5cf3e8b884604e1941ca448817f2367a7",
+      "repeats": 17,
+      "history_rows": 473,
+      "matches_recorded_hashes": {
+        "jterm": true,
+        "ghostty": true
+      }
+    },
+    "cluster-entropy-history": {
+      "cursor": {
+        "jterm": [
+          "39",
+          "0",
+          "0"
+        ],
+        "ghostty": [
+          "39",
+          "0",
+          "0"
+        ]
+      },
+      "cursor_matched": true,
+      "cells": 61560,
+      "physical_hash": {
+        "jterm": "8c5f620d83f44b4f",
+        "ghostty": "8c5f620d83f44b4f"
+      },
+      "different_cells": 0,
+      "categories": {},
+      "different_fields": {},
+      "examples": {},
+      "payload_sha256": "96912e4f0b5212ce431c31e96b79fa2023daf08d5c56769e6424f2713204c22a",
+      "repeats": 32,
+      "history_rows": 473,
+      "matches_recorded_hashes": {
+        "jterm": true,
+        "ghostty": true
+      }
+    },
+    "mixed-emoji-redraw": {
+      "cursor": {
+        "jterm": [
+          "39",
+          "40",
+          "0"
+        ],
+        "ghostty": [
+          "39",
+          "40",
+          "0"
+        ]
+      },
+      "cursor_matched": true,
+      "cells": 4800,
+      "physical_hash": {
+        "jterm": "1625aca87ed2f815",
+        "ghostty": "c23cc1f990788797"
+      },
+      "different_cells": 480,
+      "categories": {
+        "tail_style_matches_lead": 480
+      },
+      "different_fields": {
+        "bold": 480
+      },
+      "examples": {
+        "tail_style_matches_lead": [
+          {
+            "jterm": {
+              "space": "active",
+              "row": "0",
+              "col": "6",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "active",
+              "row": "0",
+              "col": "6",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "active",
+              "row": "0",
+              "col": "5",
+              "width": "1",
+              "scalars": "1f3f3.fe0f.200d.1f308",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          },
+          {
+            "jterm": {
+              "space": "active",
+              "row": "0",
+              "col": "9",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "active",
+              "row": "0",
+              "col": "9",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "active",
+              "row": "0",
+              "col": "8",
+              "width": "1",
+              "scalars": "2665.fe0f",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          },
+          {
+            "jterm": {
+              "space": "active",
+              "row": "0",
+              "col": "12",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "active",
+              "row": "0",
+              "col": "12",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "active",
+              "row": "0",
+              "col": "11",
+              "width": "1",
+              "scalars": "1f468.200d.1f469.200d.1f467.200d.1f466",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          }
+        ]
+      },
+      "payload_sha256": "09ec1f31d8cafc952ed9463d7f05d4745374c4c3d8bd3858c70acc31e74168b7",
+      "repeats": 40,
+      "history_rows": 0,
+      "matches_recorded_hashes": {
+        "jterm": true,
+        "ghostty": true
+      }
+    },
+    "mixed-emoji-history": {
+      "cursor": {
+        "jterm": [
+          "39",
+          "0",
+          "0"
+        ],
+        "ghostty": [
+          "39",
+          "0",
+          "0"
+        ]
+      },
+      "cursor_matched": true,
+      "cells": 61560,
+      "physical_hash": {
+        "jterm": "09d1de07cd1c93f4",
+        "ghostty": "52190fde258f3b6a"
+      },
+      "different_cells": 6144,
+      "categories": {
+        "tail_style_matches_lead": 6144
+      },
+      "different_fields": {
+        "bold": 6144
+      },
+      "examples": {
+        "tail_style_matches_lead": [
+          {
+            "jterm": {
+              "space": "history",
+              "row": "0",
+              "col": "6",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "history",
+              "row": "0",
+              "col": "6",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "history",
+              "row": "0",
+              "col": "5",
+              "width": "1",
+              "scalars": "1f1e8.1f1ed",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          },
+          {
+            "jterm": {
+              "space": "history",
+              "row": "0",
+              "col": "9",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "history",
+              "row": "0",
+              "col": "9",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "history",
+              "row": "0",
+              "col": "8",
+              "width": "1",
+              "scalars": "270c.1f3fd",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          },
+          {
+            "jterm": {
+              "space": "history",
+              "row": "0",
+              "col": "12",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "history",
+              "row": "0",
+              "col": "12",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "history",
+              "row": "0",
+              "col": "11",
+              "width": "1",
+              "scalars": "1f44d.1f3fd",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          }
+        ]
+      },
+      "payload_sha256": "b4a291625ea28065ce2e69eae72c938da3a4cc01d91b68c0bb57610efc37520c",
+      "repeats": 25,
+      "history_rows": 473,
+      "matches_recorded_hashes": {
+        "jterm": true,
+        "ghostty": true
+      }
+    },
+    "changing-emoji-redraw": {
+      "cursor": {
+        "jterm": [
+          "39",
+          "41",
+          "0"
+        ],
+        "ghostty": [
+          "39",
+          "41",
+          "0"
+        ]
+      },
+      "cursor_matched": true,
+      "cells": 4800,
+      "physical_hash": {
+        "jterm": "bd7013ad49dc4d2d",
+        "ghostty": "5018abd63d26c85d"
+      },
+      "different_cells": 480,
+      "categories": {
+        "tail_style_matches_lead": 480
+      },
+      "different_fields": {
+        "bold": 480
+      },
+      "examples": {
+        "tail_style_matches_lead": [
+          {
+            "jterm": {
+              "space": "active",
+              "row": "0",
+              "col": "7",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "active",
+              "row": "0",
+              "col": "7",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "active",
+              "row": "0",
+              "col": "6",
+              "width": "1",
+              "scalars": "1f1e8.1f1f3",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          },
+          {
+            "jterm": {
+              "space": "active",
+              "row": "0",
+              "col": "10",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "active",
+              "row": "0",
+              "col": "10",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "active",
+              "row": "0",
+              "col": "9",
+              "width": "1",
+              "scalars": "1f9d1.1f3ff.200d.1f680",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          },
+          {
+            "jterm": {
+              "space": "active",
+              "row": "0",
+              "col": "13",
+              "width": "2",
+              "scalars": "",
+              "bold": "0",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "ghostty": {
+              "space": "active",
+              "row": "0",
+              "col": "13",
+              "width": "2",
+              "scalars": "",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            },
+            "fields": [
+              "bold"
+            ],
+            "preceding_jterm_cell": {
+              "space": "active",
+              "row": "0",
+              "col": "12",
+              "width": "1",
+              "scalars": "2665.fe0f",
+              "bold": "1",
+              "italic": "0",
+              "dim": "0",
+              "blink": "0",
+              "inverse": "0",
+              "concealed": "0",
+              "strike": "0",
+              "underline": "0",
+              "fg": "3373998",
+              "bg": "0"
+            }
+          }
+        ]
+      },
+      "payload_sha256": "7ec2b9c772af3fc799782b0d31d3d93fb9b3ef265cc146fda79e5082c36a4a9e",
+      "repeats": 38,
+      "history_rows": 0,
+      "matches_recorded_hashes": {
+        "jterm": true,
+        "ghostty": true
+      }
+    },
+    "high-cardinality-emoji-redraw": {
+      "cursor": {
+        "jterm": [
+          "39",
+          "0",
+          "0"
+        ],
+        "ghostty": [
+          "39",
+          "0",
+          "0"
+        ]
+      },
+      "cursor_matched": true,
+      "cells": 4800,
+      "physical_hash": {
+        "jterm": "43b12cd54c2a6514",
+        "ghostty": "43b12cd54c2a6514"
+      },
+      "different_cells": 0,
+      "categories": {},
+      "different_fields": {},
+      "examples": {},
+      "payload_sha256": "e67f76731ef71273320c87a52948241a108a88fcbd69e3cc453a8a436003b541",
+      "repeats": 51,
+      "history_rows": 0,
+      "matches_recorded_hashes": {
+        "jterm": true,
+        "ghostty": true
+      }
+    },
+    "singleton-annotation-redraw": {
+      "cursor": {
+        "jterm": [
+          "39",
+          "13",
+          "0"
+        ],
+        "ghostty": [
+          "39",
+          "13",
+          "0"
+        ]
+      },
+      "cursor_matched": true,
+      "cells": 4800,
+      "physical_hash": {
+        "jterm": "e3b5cce3e252ec25",
+        "ghostty": "e3b5cce3e252ec25"
+      },
+      "different_cells": 0,
+      "categories": {},
+      "different_fields": {},
+      "examples": {},
+      "payload_sha256": "55fb00749cdc4278021349679d5c733afaad69c3700a6236cd86db84fa9d0c14",
+      "repeats": 234,
+      "history_rows": 0,
+      "matches_recorded_hashes": {
+        "jterm": true,
+        "ghostty": true
+      }
+    }
+  },
+  "cells_per_engine": 786720,
+  "physical_matching_workloads": 11,
+  "unclassified_cells": 0,
+  "cursor_mismatches": 0,
+  "recorded_hash_mismatches": 0,
+  "total_different_cells": 62384,
+  "classification_summary": "All 62,384 differing cells are wide continuation cells with only bold differing; the reference bold bit equals the adjacent lead bold bit.",
+  "execution_cpu_affinity": [
+    10
+  ],
+  "small_fixture_hashes_reconstructed": 14,
+  "source_provenance": "Frozen hard-line engine described by ../native-vt-20261211/hard-line-provenance.json, with only the diagnostic native_peer_ingest example replaced.",
+  "reference_library_sha256": "1249f13f69caa3c87b30b08c3642ddedb820ebed16cd2484204d5fe6be4996b6",
+  "reference_provenance": "../native-vt-20261211/provenance.json",
+  "diagnostic_sources": "cell-diagnostic-sources.tar.gz",
+  "diagnostic_sources_sha256": "9d9fd909bb62df1b3d9a50d5d12497fc5eb443817b91b4123f25f7f385369613",
+  "source_sha256": {
+    "crates/jterm_engine/examples/native_peer_ingest.rs": "e138430e4e0dfe96c8ce683af8de4756e004b83838b5fc8aeb3759c85018fb27",
+    "scripts/terminal-performance/native_peer_ingest.c": "bd42be5a07433ef1092d7a8e8710f5df1319c0821fab39763364967a4571bec9",
+    "scripts/terminal-performance/peer-rendition.py": "a9c631588cadb6437c8b90be6f5c535085e3037eafe6e167e1d64ae41af193bd",
+    "scripts/terminal-performance/test_peer_rendition.py": "98904fe28e3c71e80f06e0946be2431450e2c76156253e92ea64513569cd2ee2"
+  },
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6",
+  "cc": "cc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0",
+  "reference_version": "1.1.0"
+}

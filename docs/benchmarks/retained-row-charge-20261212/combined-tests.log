@@ -1,0 +1,2446 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+   Compiling jterm_engine v0.1.0 (/home/ubuntu/projects/jterm_core/crates/jterm_engine)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 26.43s
+     Running unittests src/lib.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/jterm_engine-fa7254ca71a40b4c)
+
+running 705 tests
+test block_contract::tests::hostile_golden_cases_preserve_the_four_way_contract ... ok
+test authenticated_boundaries::tests::new_start_or_clear_invalidates_previous_private_boundary ... ok
+test block_contract::tests::lifecycle_health_exhaustively_maps_start_and_completion_evidence ... ok
+test authenticated_boundaries::tests::authenticated_completion_requires_order_foreground_and_exact_identity_once ... ok
+test block_contract::tests::provenance_never_changes_the_four_way_outcome ... ok
+test block_contract::tests::property_matrix_only_a_nonblank_nonzero_command_is_failed ... ok
+test clipboard::read_tests::read_tokens_are_fifo_bounded_and_foreign_or_retired_tokens_cannot_complete ... ok
+test clipboard::tests::fifo_limit_terminator_and_write_coalescing_are_independent ... ok
+test clipboard::read_tests::native_read_and_write_consents_are_independent_and_defaults_do_not_expose_queries ... ok
+test column_edit::tests::admission_is_exact_and_cursor_outside_region_is_ignored ... ok
+test column_edit::tests::active_horizontal_columns_shift_without_touching_outer_cells ... ok
+test colors::immutable_query_tests::immutable_queries_match_the_ordered_color_owner ... ok
+test column_edit::tests::horizontal_scroll_admission_does_not_claim_plain_commands_or_outside_rows ... ok
+test column_edit::tests::native_column_index_keeps_physical_edge_no_ops_outside_margins ... ok
+test column_edit::tests::split_wide_pairs_are_repaired_and_included_in_changed_span ... ok
+test block_contract::tests::representative_nonzero_codes_round_trip_without_normalization ... ok
+test cursor_report::native_double_underline_presentation_retains_its_historical_projection ... ok
+test cursor_report::tests::configurable_gr_roundtrips_all_banks_and_rejects_out_of_range_atomically ... ok
+test column_edit::tests::horizontal_scroll_uses_full_width_bce_and_preserves_cursor_at_nonzero_column ... ok
+test cursor_report::tests::inconsistent_latin1_size_and_designator_is_atomic_noop ... ok
+test cursor_report::tests::four_banks_locking_and_single_shift_report_roundtrip ... ok
+test cursor_report::tests::invalid_and_unsupported_fields_never_partially_restore ... ok
+test column_edit::tests::index_matches_snapshot_reference_and_bce_without_cursor_or_identity_changes ... ok
+test column_edit::tests::underline_links_graphemes_and_image_annotations_move_with_their_cells ... ok
+test cursor_report::tests::latin1_sizes_and_designators_roundtrip_every_consistent_mask ... ok
+test display_erase::tests::admission_is_profiled_and_has_no_partial_side_effects ... ok
+test cursor_report::tests::restoring_preserves_unrepresented_pen_modes_and_saved_cursor ... ok
+test cursor_report::tests::report_roundtrips_supported_state_with_absolute_origin_coordinates ... ok
+test display_erase::tests::ember_mutates_one_row_before_each_synchronous_effect_batch ... ok
+test display_erase::tests::selective_wrap_and_frost_dirty_order_keep_their_original_contracts ... ok
+test ember_csi::tests::ember_admission_and_exactly_once_postamble_remain_distinct ... ok
+test feed::tests::dispatch_failure_leaves_the_unvisited_suffix_unparsed ... ok
+test feed::tests::zero_byte_replacement_keeps_the_next_input_byte_available ... ok
+test ember_csi::tests::shared_region_executor_uses_ember_counter_and_preserves_exhaustion ... ok
+test feed::tests::zero_byte_dispatches_exhaust_the_feed_step_budget ... ok
+test frame::recapture_validates_changed_metadata_geometry_and_current_limits ... ok
+test frame::applying_cursor_only_delta_reuses_rows_and_preserves_paint_metadata ... ok
+test frame::copy_endpoint_only_changes_are_published_without_mutating_base_pixels ... ok
+test frame::captured_row_hints_cover_skips_and_reset_when_paint_spreads ... ok
+test frame::retained_link_target_is_released_when_its_last_frame_drops ... ok
+test frost_csi::tests::eligible_native_wheel_profiles_retire_round_trips_without_noop_churn ... ok
+test frost_controls::tests::designation_notice_precedes_commit_and_unknown_sequences_leave_pending_wrap ... ok
+test frost_csi::precise_content_tests::line_erase_and_edit_callbacks_include_only_requested_content_and_wide_repairs ... ok
+test frost_csi::tests::alternate_width_resize_keeps_the_native_wide_lead_in_cursor_reports ... ok
+test column_edit::tests::columns_match_independent_snapshot_shift_reference_across_counts_and_regions ... ok
+test frame::cursor_only_delta_admits_resource_replacement_and_inherited_targets ... ok
+test frame::delta_reuses_links_outside_edited_rows_and_releases_the_last_reference ... ok
+test graphemes::tests::scalar_boundary_bucket_retains_colliding_breaks ... ok
+test graphemes::tests::natural_scalar_layout_survives_width_overrides ... ok
+test frame::changed_row_indices_match_delta_rows_and_admission_errors ... ok
+test frame::shared_cells_require_the_same_row_decoration_and_link_targets ... ok
+test frost_csi::tests::actual_row_mutations_and_rep_steps_are_executed_before_each_callback ... ok
+test frame_retention::tests::borrow_shares_one_charge_and_full_mailbox_replaces_only_after_release ... ok
+test frost_csi::precise_content_tests::opted_legacy_ed_reports_exact_rows_before_mutating_the_following_row ... ok
+test frame::matching_stream_stamps_do_not_share_capture_hints_across_terminals ... ok
+test frost_csi::precise_content_tests::legacy_default_callbacks_and_metadata_only_dirty_rows_stay_distinct ... ok
+test frost_csi::tests::query_admission_and_modifier_notice_keep_legacy_namespace_and_wire_order ... ok
+test frame::sparse_delta_shares_untouched_underline_and_cluster_tables ... ok
+test frost_csi::precise_content_tests::legacy_orphan_edges_are_covered_and_touching_pair_branch_priority_is_preserved ... ok
+test frost_csi::tests::focus_negotiation_reports_only_new_enables_on_the_selected_pty ... ok
+test frame::dense_delta_prefix_keeps_later_gaps_and_mixed_row_metadata ... ok
+test graphic_write::tests::repeat_captures_source_once_and_normalizes_default_zero_counts ... ok
+test graphic_write::tests::translated_input_preserves_original_and_active_bank ... ok
+test grid::annotated_encoded_archive_keeps_text_through_copy_suffix_changes ... ok
+test grid::archived_cluster_preserves_the_codec_and_counts_decorated_space_as_content ... ok
+test grid::archived_underline_colors_keep_the_original_row_payload_and_size ... ok
+test grid::ascii_archive_tests::palette_certificate_extends_same_pen_after_a_drawn_space ... ok
+test grid::ascii_archive_tests::palette_archive_certificate_matches_scan_before_and_after_a_shift ... ok
+test grid::ascii_archive_tests::cached_wide_archive_checks_cells_beyond_previous_default_suffix ... ok
+test graphemes::tests::scalar_cache_matches_unicode_rules_across_hits_and_evictions ... ok
+test grid::ascii_overwrite_changes_only_the_expected_space_and_width_flags ... ok
+test grid::ascii_overwrite_preserves_each_profiles_margin_and_decoration_invalidation ... ok
+test grid::ascii_archive_tests::styled_leading_span_archives_with_default_suffix_and_exact_geometry ... ok
+test grid::ascii_archive_tests::palette_archive_certificate_retires_on_edits_or_unproven_appends ... ok
+test grid::ascii_archive_tests::short_certified_spans_match_the_general_cell_writer ... ok
+test grid::ascii_archive_tests::revivable_archive_uses_the_current_blink_policy_and_restores_raw_state ... ok
+test grid::ascii_archive_tests::ascii_archive_certification_requires_complete_default_paint_admission ... ok
+test graphemes::tests::pinned_narrow_presentations_match_the_general_width_rules ... ok
+test clipboard::tests::admission_bounds_and_unsafe_text_preserve_last_valid_effect ... ok
+test grid::ascii_overwrite_matches_scalar_cells_for_default_and_styled_renditions ... ok
+test grid::ascii_archive_tests::known_default_suffix_survives_edits_and_region_row_moves ... ok
+test grid::ascii_archive_tests::certified_ascii_archive_invalidates_on_cell_and_attribute_mutations ... ok
+test grid::ascii_archive_tests::certified_ascii_archive_matches_scanned_space_and_wrap_metadata ... ok
+test grid::ascii_repaint_proof_tracks_row_mutations_and_movement ... ok
+test grid::ascii_archive_tests::certified_ascii_archive_follows_row_shifts_and_retires_on_resize ... ok
+test grid::combined_basic_underline_round_trips_archives_without_margin_gap_aliasing ... ok
+test grid::clipped_right_edge_erase_repairs_wide_lead_and_retains_outside_metadata ... ok
+test grid::compact_ascii_span_tests::staged_admission_counts_identical_text_across_pen_edges ... ok
+test grid::compact_ascii_span_tests::checked_mixed_ascii_spans_reject_malformed_rows ... ok
+test grid::compact_ascii_span_tests::mixed_ascii_spans_fall_back_for_dense_or_better_rle_rows ... ok
+test grid::compact_ascii_spans::tests::packed_named_spans_validate_the_complete_record ... ok
+test grid::compact_ascii_spans::tests::projected_spans_keep_space_occupancy_at_pen_and_padding_boundaries ... ok
+test grid::compact_wide::encoded_template_tests::ascii_template_rechecks_legacy_rle_admission ... ok
+test graphemes::tests::fixed_emoticons_match_the_pinned_unicode_tables ... ok
+test grid::compact_wide::template_tests::cache_waits_for_consecutive_matching_interior_samples ... ok
+test grid::compact_wide::template_tests::cache_admits_the_maximum_width_within_remaining_scratch ... ok
+test grid::compact_wide::template_tests::default_suffix_checks_every_cell_across_block_boundaries ... ok
+test grid::compact_wide::encoded_template_tests::interleaved_wide_template_patches_twelve_scalars ... ok
+test grid::compact_wide::template_tests::cache_waits_for_consecutive_matching_layouts ... ok
+test grid::compact_wide::template_tests::interleaved_template_reemits_variable_utf8_with_identical_archive_metadata ... ok
+test grid::compact_wide::template_tests::narrow_archive_trims_an_existing_template_when_scratch_is_full ... ok
+test grid::compact_wide::template_tests::template_capture_uses_current_row_identity_and_decorations ... ok
+test grid::compact_wide::template_tests::dense_template_can_rewrite_every_glyph_in_the_text_span ... ok
+test grid::compact_wide::template_tests::template_rechecks_rle_admission_when_scalar_changes_merge_runs ... ok
+test grid::compact_wide::template_tests::template_reuses_scalars_without_changing_bytes_or_reflow_geometry ... ok
+test grid::compact_wide::template_tests::template_falls_back_can_reseed_and_fits_remaining_archive_scratch ... ok
+test grid::compact_wide::template_tests::varied_template_rechecks_legacy_admission_at_the_new_encoded_length ... ok
+test grid::compact_wide::tests::malformed_palette_never_exposes_partial_cells ... ok
+test grid::compact_ascii_span_tests::styled_archive_keeps_canonical_bytes_and_charge_after_padding ... ok
+test grid::compact_wide::tests::packed_selectors_reject_out_of_range_indices_and_padding ... ok
+test grid::compact_wide::encoded_template_tests::rgb_wide_template_keeps_exact_archive_across_sparse_and_dense_edits ... ok
+test grid::compact_wide::tests::narrow_utf8_palette_rows_preserve_retained_cells_and_copy_geometry ... ok
+test grid::compact_wide::tests::wide_palette_checks_long_utf8_payload_and_scalar_count ... ok
+test grid::compact_wide::tests::wide_palette_keeps_legacy_when_color_dense_or_runs_are_smaller ... ok
+test grid::compact_wide::template_tests::template_cooldown_rechecks_a_repeating_stream_after_bounded_misses ... ok
+test grid::compact_ascii_span_tests::mixed_ascii_spans_match_legacy_decoded_cells_and_text ... ok
+test grid::compact_wide::tests::wide_palette_matches_legacy_cells_text_and_search ... ok
+test grid::compact_wide::tests::search_preserves_copy_flags_across_utf8_widths ... ok
+test grid::compact_wide::tests::wide_palette_rejects_out_of_range_selectors_across_long_rows ... ok
+test grid::compact_wide::template_cell_comparison_matches_typed_colors_and_attributes ... ok
+test grid::decoder_parity::compact_tail_keeps_full_row_fallback_when_the_prefix_is_too_small ... ok
+test grid::decoder_parity::encoded_runs_preserve_valid_scalars_and_replace_invalid_utf8 ... ok
+test grid::decoder_parity::longest_archive_record_keeps_both_rgb_colors_and_the_run_boundary ... ok
+test grid::decoder_parity::packed_archive_flags_match_scalar_reference_for_all_bytes ... ok
+test grid::decoder_parity::archived_bytes_leave_the_reusable_encoder_buffer ... ok
+test grid::decoder_parity::packed_archive_extra_flags_match_scalar_reference_for_all_bytes ... ok
+test grid::compact_wide::encoded_template_tests::ascii_and_wide_examples_interleave_within_one_archive_budget ... ok
+test grid::decoder_parity::reused_archive_colors_preserve_rendition_and_run_boundaries ... ok
+test grid::decoder_parity::reused_decode_scratch_replaces_prior_rows_and_keeps_capacity ... ok
+test grid::decoder_parity::standard_color_archive_records_keep_their_byte_layout ... ok
+test grid::compact_wide::template_tests::template_rechecks_raw_cells_in_the_implicit_default_suffix ... ok
+test grid::compact_ascii_span_tests::compact_span_space_mask_matches_every_source_column ... ok
+test grid::compact_wide::template_tests::template_keeps_exact_state_at_the_scalar_patch_limit ... ok
+test grid::fresh_alternate_copy_tests::raw_access_and_annotation_ambiguity_cannot_publish_old_tail_proof ... ok
+test grid::fresh_alternate_copy_tests::ordinary_first_paint_does_not_materialize_dormant_copy_masks ... ok
+test grid::full_screen_scroll_storage_stays_fixed_across_wraps ... ok
+test grid::decoder_parity::compact_erase_tail_preserves_colors_and_space_occupancy ... ok
+test grid::graphic_overwrite_only_copies_shared_annotations_when_a_column_is_removed ... ok
+test grid::graphic_overwrite_repairs_both_partners_with_bce_and_preserves_archive_provenance ... ok
+test grid::growth_copy_padding_tests::certified_padding_rolls_back_and_archives_without_cell_changes ... ok
+test grid::full_up_scroll_blanks_wide_rows_at_the_ring_boundary ... ok
+test grid::growth_copy_padding_tests::copy_suffix_table_is_absent_until_a_wrapped_endpoint_exists ... ok
+test grid::growth_copy_padding_tests::decorations_and_annotation_overlap_cannot_authorize_a_hidden_suffix ... ok
+test grid::growth_copy_padding_tests::rare_archive_suffix_preserves_existing_decoration_payloads ... ok
+test grid::growth_copy_padding_tests::row_moves_preserve_source_identity_and_padding_but_new_rows_do_not_inherit_it ... ok
+test grid::latest_capture_change_tracks_cell_region_and_geometry_edits ... ok
+test grid::legacy_graphic_repairs_distant_partner_without_touching_intervening_metadata ... ok
+test grid::mapped_ascii_keeps_literal_spaces_out_of_the_character_map ... ok
+test grid::rectangular_copy_tests::clipped_halves_preserve_style_and_clear_target_partners ... ok
+test grid::rectangular_copy_tests::overlapping_row_copy_snapshots_text_and_decoration ... ok
+test grid::rectangular_rendition_tests::explicit_wide_tail_rendition_round_trips_through_both_archives ... ok
+test grid::rectangular_rendition_tests::hosted_rectangular_conceal_uses_only_explicit_set_clear_and_reverse_parameters ... ok
+test grid::rectangular_rendition_tests::hosted_rectangular_underline_edits_preserve_the_independent_double_bit ... ok
+test grid::rectangular_rendition_tests::reverse_underline_keeps_all_authored_styles_under_even_parity ... ok
+test grid::rectangular_shift_tests::horizontal_shifts_move_text_and_underline_inside_the_right_bound ... ok
+test grid::rectangular_shift_tests::rectangle_annotation_limit_rejection_is_atomic ... ok
+test grid::compact_wide::template_tests::wide_slots_and_ascii_share_the_scratch_allowance_and_trim_in_priority_order ... ok
+test grid::rectangular_shift_tests::rectangular_count_caps_and_invalid_inputs_are_noops ... ok
+test grid::fresh_alternate_copy_tests::dormant_and_materialized_checkpoint_state_rolls_back_without_publishing ... ok
+test grid::ascii_archive_tests::replay_extent_guard_matches_scanned_span_after_mutations ... ok
+test grid::rectangular_shift_tests::rectangular_shift_repairs_both_wide_edges ... ok
+test feed::tests::shared_feed_preserves_profile_boundaries_across_all_chunk_splits ... ok
+test grid::repeated_inline_annotations_share_storage_until_a_row_is_edited ... ok
+test grid::rectangular_shift_tests::vertical_rectangle_preserves_outside_cells_ids_and_decoration ... ok
+test grid::retained_drawn_space_tests::compact_rows_distinguish_literal_spaces_from_erase_padding ... ok
+test grid::retained_drawn_space_tests::ascii_plain_spans_match_the_full_row_with_space_occupancy ... ok
+test grid::retained_drawn_space_tests::inline_archive_storage_stays_within_the_existing_row_layout ... ok
+test grid::retained_drawn_space_tests::plain_and_encoded_rows_restore_untracked_drawn_spaces_including_trimmed_tail ... ok
+test grid::retained_drawn_space_tests::plain_archive_packing_keeps_short_utf8_inline_and_preserves_its_suffix ... ok
+test grid::retained_drawn_space_tests::stored_and_reflowed_tails_keep_their_distinct_boundaries ... ok
+test grid::retained_drawn_space_tests::plain_archive_infers_drawn_spaces_only_when_the_text_matches ... ok
+test grid::search_chunk_decode_tests::search_chunk_decode_admission_and_rle_expansion_are_bounded ... ok
+test grid::retained_drawn_space_tests::wide_archive_coordinates_share_the_reservation_with_trailing_spaces ... ok
+test grid::search_chunk_decode_tests::search_chunk_plain_padding_has_whole_row_cell_cost ... ok
+test grid::short_counted_region_scrolls_use_the_existing_storage ... ok
+test grid::structural_grid_revision_stays_nonzero_after_wrap ... ok
+test grid::styled_history_admission_still_preserves_later_printed_tab_spaces ... ok
+test grid::decoder_parity::archive_text_runs_match_stored_cells_across_truncation_and_width_limits ... ok
+test history_reflow::index_retention_is_bounded_and_a_new_width_releases_its_predecessor ... ok
+test grid::compact_wide::encoded_template_tests::ascii_templates_keep_exact_bytes_and_charges_across_patches ... ok
+test grid::decoder_parity::compact_styled_ascii_matches_legacy_cells_search_and_text ... ok
+test history_reflow::projected_reference_uncertainty_follows_the_full_source_line ... ok
+test history_reflow::projected_rows_keep_anchors_at_wide_and_empty_wrap_boundaries ... ok
+test history_reflow::refreshing_retained_projection_matches_rebuilding_after_growth_and_eviction ... ok
+test grid::scroll_ring_preserves_flat_access_through_wrap_and_resize ... ok
+test grid::ascii_avx2::tests::writes_match_typed_ascii_cells_across_group_boundaries ... ok
+test grid::fixed_runs_match_scalar_pair_repair_and_copy_provenance ... ok
+test grid::scroll_ring_agrees_with_flat_rows_at_each_wrap_position ... ok
+test history_reflow::refreshing_projection_reuses_rows_across_ring_and_source_key_wraps ... ok
+test grid::compact_wide::template_tests::template_scalar_offsets_patch_every_wide_column_past_one_byte_offsets ... ok
+test history_reflow::viewport_cache_serves_larger_windows_when_the_retention_budget_is_full ... ok
+test history_reflow::single_column_projection_keeps_an_empty_group_prefix_and_uncertainty ... ok
+test history_search::tests::clearing_or_evicting_history_invalidates_loaded_matches ... ok
+test history_search::allowance_tests::bytes_are_bounded_and_complete_end_is_not_partial ... ok
+test history_search::tests::empty_search_stays_at_its_original_archive_boundary ... ok
+test history_search::tests::overlapping_matches_share_immutable_text_after_the_first_match ... ok
+test history_search::tests::small_windows_find_a_soft_wrap_match_after_new_output ... ok
+test history_search::tests::small_windows_never_drop_a_hard_break_or_truncate_a_row ... ok
+test hyperlink::frost_tests::frost_osc8_retains_composite_identity_and_closes_on_rejected_fields ... ok
+test history_search::tests::reverse_literal_prefilter_matches_utf8_and_dense_anchor_fallback ... ok
+test history_search::allowance_tests::legacy_empty_source_and_legacy_progress_remain_unchanged ... ok
+test hyperlink::snapshot_tests::filter_retains_only_references_to_sparse_resources ... ok
+test hyperlink::snapshot_tests::row_link_capture_keeps_boundaries_and_deduplicates_across_empty_blocks ... ok
+test grid::compact_wide::tests::packed_selectors_preserve_columns_and_pens_at_each_byte_boundary ... ok
+test input::event_only_keypad_press_matches_the_native_report ... ok
+test input::decimal_key_tests::disambiguated_wire_matches_formatted_reference ... ok
+test input::kitty_event_reports_keep_the_pressed_identity_and_gate_text ... ok
+test input::kitty_keypad_report_all_keeps_locks_and_associated_text ... ok
+test input::kitty_keypad_reports_navigation_and_keeps_plain_text_in_disambiguation_mode ... ok
+test history_reflow::narrow_projection_checks_source_content_before_falling_back ... ok
+test input::kitty_named_press_uses_unambiguous_function_keys_and_negotiated_controls ... ok
+test input::kitty_printable_press_negotiates_text_alternates_and_locks ... ok
+test history_reflow::single_column_projection_counts_cells_and_empty_tails_at_the_cap ... ok
+test kitty_graphics::hosted_compression_keeps_both_source_and_raw_layout_caps ... ok
+test kitty_graphics::inline::tests::expired_positive_put_is_missing_without_mutating_the_frame ... ok
+test kitty_graphics::inline::tests::cancellation_does_not_commit_pending_graphics ... ok
+test kitty_graphics::inline::tests::a_positioned_preview_can_move_and_close_in_either_screen ... ok
+test kitty_graphics::inline::tests::retransmitting_an_id_replaces_it_after_validating_new_pixels ... ok
+test kitty_graphics::inline::tests::split_upload_and_queries_follow_the_same_output_order ... ok
+test kitty_graphics::inline::tests::large_direct_packet_can_be_partitioned_without_loosening_osc_limits ... ok
+test kitty_graphics::quartet_compatibility_tests::validation_precedence_and_permissive_padding_are_unchanged ... ok
+test kitty_graphics::inline::tests::admission_counts_resources_still_owned_by_published_frames ... ok
+test history_search::allowance_tests::finite_slices_continue_older_without_rescanning_new_append ... ok
+test kitty_graphics::tests::a_continuation_without_a_transfer_is_rejected ... ok
+test kitty_graphics::tests::a_malformed_command_aborts_the_transfer_it_could_have_continued ... ok
+test kitty_graphics::tests::a_non_transmit_action_aborts_an_in_flight_transfer ... ok
+test kitty_graphics::tests::a_pair_without_an_equals_sign_is_rejected ... ok
+test kitty_graphics::tests::a_payload_without_a_semicolon_has_no_data ... ok
+test kitty_graphics::tests::a_truncated_or_mistyped_png_header_is_rejected ... ok
+test kitty_graphics::tests::a_second_first_chunk_for_the_same_image_aborts_it ... ok
+test kitty_graphics::tests::a_valid_ihdr_yields_the_declared_dimensions ... ok
+test kitty_graphics::tests::actions_parse_without_being_executed ... ok
+test kitty_graphics::tests::an_oversize_ihdr_is_rejected_before_a_decoder_sees_it ... ok
+test kitty_graphics::tests::an_oversized_raw_image_is_rejected_before_any_allocation ... ok
+test kitty_graphics::tests::base64_rejects_garbage_interior_padding_and_impossible_lengths ... ok
+test kitty_graphics::tests::base64_round_trips_every_remainder ... ok
+test kitty_graphics::tests::base64_tolerates_whitespace_and_sloppy_padding ... ok
+test kitty_graphics::tests::chunked_transfer_accepts_an_empty_final_chunk ... ok
+test kitty_graphics::tests::chunked_transfer_uses_first_chunk_metadata ... ok
+test kitty_graphics::tests::control_data_at_the_cap_parses_and_one_byte_past_is_too_large ... ok
+test kitty_graphics::tests::continuation_metadata_is_rejected_and_aborts_the_transfer ... ok
+test kitty_graphics::tests::defaults_are_transmit_direct_and_loud ... ok
+test kitty_graphics::tests::dimension_arithmetic_cannot_overflow ... ok
+test kitty_graphics::tests::empty_pairs_are_skipped ... ok
+test kitty_graphics::tests::embedded_whitespace_is_stripped_across_chunks ... ok
+test kitty_graphics::tests::errors_describe_themselves ... ok
+test kitty_graphics::tests::explicitly_unsupported_keys_are_rejected_rather_than_ignored ... ok
+test kitty_graphics::tests::f100_that_is_not_a_png_is_rejected_by_the_assembler ... ok
+test kitty_graphics::tests::format_defaults_to_rgba_not_png ... ok
+test kitty_graphics::tests::id_and_number_are_mutually_exclusive ... ok
+test kitty_graphics::tests::into_rgba8_refuses_to_stand_in_for_a_png_decoder ... ok
+test kitty_graphics::tests::invalid_base64_in_the_final_chunk_aborts_the_transfer ... ok
+test kitty_graphics::tests::named_and_anonymous_uploads_coexist ... ok
+test kitty_graphics::tests::non_direct_transports_never_reach_the_assembler ... ok
+test kitty_graphics::tests::non_graphics_payloads_are_not_ours ... ok
+test kitty_graphics::tests::non_utf8_sections_are_rejected ... ok
+test kitty_graphics::tests::numeric_controls_reject_garbage ... ok
+test kitty_graphics::tests::oversized_control_data_is_rejected_before_the_pairs_are_read ... ok
+test kitty_graphics::tests::parses_standard_apc_and_preserves_base64_padding ... ok
+test kitty_graphics::tests::payloads_that_are_not_graphics_commands_are_rejected ... ok
+test kitty_graphics::inline::tests::implicit_image_placement_uses_the_reported_physical_cell ... ok
+test kitty_graphics::tests::empty_chunked_uploads_cannot_grow_the_slot_map_without_bound ... ok
+test kitty_graphics::tests::placement_controls_this_module_ignores_are_readable ... ok
+test kitty_graphics::tests::quiet_and_more_reject_out_of_range_values ... ok
+test kitty_graphics::tests::rgb_is_expanded_to_rgba_with_opaque_alpha ... ok
+test kitty_graphics::tests::raw_formats_require_an_exact_length_in_both_directions ... ok
+test kitty_graphics::tests::the_decoded_byte_budget_bounds_the_geometry ... ok
+test kitty_graphics::tests::the_decoded_cap_holds_at_the_boundary_and_one_past_it ... ok
+test kitty_graphics::tests::the_dimension_cap_holds_at_the_boundary_and_one_past_it ... ok
+test kitty_graphics::tests::the_encoded_cap_holds_at_the_boundary_and_one_past_it ... ok
+test history_search::allowance_tests::clear_and_eviction_revoke_paused_tokens ... ok
+test kitty_graphics::tests::the_pending_cap_bounds_every_transfer_together ... ok
+test kitty_graphics::tests::the_two_presets_keep_the_pre_hoist_budgets ... ok
+test kitty_graphics::tests::transmit_and_display_is_reported_separately ... ok
+test kitty_graphics::tests::transports_are_recorded_and_only_direct_is_supported ... ok
+test kitty_graphics::tests::unknown_keys_are_tolerated_but_count_as_metadata ... ok
+test kitty_graphics::tests::zero_and_missing_dimensions_are_rejected_before_decoding ... ok
+test mode_mutation::command_tests::admission_and_focus_reply_are_profiled_and_parameter_ordered ... ok
+test mode_mutation::saved_mode_tests::saved_slots_are_independent_grouped_and_exclude_actions ... ok
+test mode_mutation::command_tests::cursor_save_restore_mode_is_owned_by_the_engine ... ok
+test mode_mutation::saved_reset_tests::frost_ris_discards_saved_slots ... ok
+test mouse::tests::encoding_precedence_release_and_large_coordinates ... ok
+test mouse::tests::legacy_coordinates_and_button_bytes_saturate_before_narrowing ... ok
+test mouse::tests::reporting_enablement_and_motion_are_independent_of_encoding ... ok
+test mouse::tests::typed_profile_matches_independent_reporting_and_encoding_negotiation ... ok
+test mouse::tests::press_only_profile_strips_modifiers_and_suppresses_non_press_events ... ok
+test native_alternate::tests::ember_graphics_precedes_keyboard_and_repaint_observes_restored_pen ... ok
+test kitty_graphics::tests::only_the_three_numeric_formats_are_accepted ... ok
+test graphemes::tests::fixed_ideographs_match_the_pinned_unicode_tables ... ok
+test native_alternate::tests::family_mixed_47_and_1049_use_the_same_per_screen_decsc_slots ... ok
+test native_alternate::tests::family_repeated_1049_clears_without_reswapping_or_overwriting_primary_save ... ok
+test native_alternate::tests::family_transitions_retain_47_and_clear_1047_only_before_swapping_back ... ok
+test native_alternate::tests::frost_clear_and_retirement_observe_ordered_modes_links_and_palette ... ok
+test native_alternate::tests::frost_family_disabled_admission_and_palette_do_not_block_exit ... ok
+test hyperlink::snapshot_tests::bounded_snapshots_order_unique_installed_ids_across_bitmap_words ... ok
+test grid::compact_wide::template_tests::wide_slots_preserve_exact_archive_bytes_and_charge_across_alternating_shapes ... ok
+test native_alternate::tests::repeated_and_disabled_transitions_do_not_touch_stacks_saves_or_hooks ... ok
+test native_graphemes::tests::exhausted_generation_never_reuses_an_old_plan_token ... ok
+test native_graphemes::tests::adding_a_virama_does_not_adopt_an_independent_row_annotation ... ok
+test native_graphemes::tests::native_legacy_archive_and_scalar_copy_remain_activation_blockers ... ok
+test native_graphemes::tests::noncanonical_physical_width_is_not_a_rich_anchor ... ok
+test native_graphemes::tests::plans_cannot_replay_or_cross_boundaries_or_owner_incarnations ... ok
+test native_graphemes::tests::preflight_uses_hosted_reversible_presentation_classification ... ok
+test native_graphemes::tests::budget_rejection_is_bounded_and_does_not_write_a_new_scalar ... ok
+test native_graphemes::tests::proposals_are_bound_to_the_actual_physical_head ... ok
+test native_graphemes::tests::row_budget_rejects_without_partial_annotation_or_cursor_changes ... ok
+test native_reset::tests::frost_ris_clears_pixel_mode_and_keeps_the_adapter_capability ... ok
+test native_graphemes::tests::untracked_or_non_head_writes_are_not_anchors_and_growth_is_not_guessed ... ok
+test native_graphemes::tests::stale_geometry_row_identity_cursor_and_cell_edits_fail_closed ... ok
+test native_graphemes::tests::stable_admission_preserves_original_bytes_and_native_head_metadata ... ok
+test native_reset::tests::native_ris_profiles_keep_distinct_keyboard_and_tab_policies ... ok
+test native_window_ops::tests::native_pixel_profiles_preserve_rounding_and_saturation ... ok
+test osc5522::tests::ember_rejects_do_not_eagerly_expire_or_consume_a_grant ... ok
+test osc5522::tests::ember_capability_is_consumed_before_mime_and_capacity_admission ... ok
+test osc::tests::marker_positions_use_complete_framed_ranges_and_keep_sequence ... ok
+test osc5522::tests::paste_wire_and_mime_profiles_remain_distinct ... ok
+test osc::tests::native_osc_keeps_exact_command_and_field_admission ... ok
+test osc::tests::notifications_and_clipboard_status_preserve_bounded_wire_effects ... ok
+test parser::hot_path_parity::hosted_utf8_leaves_malformed_and_split_scalars_in_the_input ... ok
+test osc5522::tests::frost_retains_legacy_list_alias_and_silent_overload_policy ... ok
+test native_graphemes::tests::uni002_reproduces_legacy_gap_across_whole_scalar_and_byte_feeds ... ok
+test parser::hot_path_parity::hosted_utf8_cuts_emoji_and_normal_spans_at_their_checked_bounds ... ok
+test history_reflow::relative_projection_preserves_maximum_ordinal_and_anchor_clamps ... ok
+test grid::decoder_parity::stored_decoder_rle_boundary_clipping_parity ... ok
+test parser::hot_path_parity::csi_storage_reuse_preserves_fields_and_capture_across_feed_partitions ... ok
+test graphic_write::tests::graphic_transactions_match_frozen_native_order ... ok
+test parser::hot_path_parity::styled_utf8_tail_certifies_short_sgr_and_crlf ... ok
+test protocol_state::tests::bounded_stack_drops_oldest_and_pop_zero_means_one ... ok
+test protocol_state::tests::keyboard_operations_preserve_all_bits_and_ignore_unknown_operations ... ok
+test protocol_state::tests::exact_mode_mapping_and_unknown_modes ... ok
+test protocol_state::tests::screen_swap_and_prompt_reset_are_local_but_xterm_and_modes_are_global ... ok
+test rectangular_edit::tests::attribute_lists_default_reset_and_reverse_follow_standard_dec_bits ... ok
+test rectangular_edit::tests::attribute_stream_wraps_page_width_and_skips_undrawn_cells ... ok
+test rectangular_edit::tests::copy_defaults_origin_and_clipped_destination_use_shared_geometry ... ok
+test rectangular_edit::tests::fill_defaults_ranges_gl_and_latin1_are_explicit ... ok
+test rectangular_edit::tests::fill_rendition_underline_and_wide_collateral_preserve_cursor_state ... ok
+test rectangular_edit::tests::geometry_defaults_origin_clamping_and_strict_admission ... ok
+test rectangular_edit::tests::origin_rectangles_offset_and_clip_both_axes_to_the_active_margins ... ok
+test rectangular_edit::tests::rectangle_attributes_materialize_blanks_and_preserve_all_nonvisual_state ... ok
+test rectangular_edit::tests::report_sgr_geometry_admission_defaults_and_rgb_indexed_distinction ... ok
+test rectangular_edit::tests::report_sgr_intersects_cells_and_normalizes_named_indexed_colors ... ok
+test rectangular_edit::tests::report_sgr_order_extensions_and_exact_wide_boundaries_are_read_only ... ok
+test rectangular_edit::tests::report_sgr_resolves_only_hosted_intact_tail_flags_and_keeps_physical_colors ... ok
+test rectangular_edit::tests::selective_erase_clears_copy_provenance_from_overwritten_tab_spaces ... ok
+test rectangular_edit::tests::selective_keeps_rendition_and_pair_protection_and_clears_content ... ok
+test rectangular_edit::tests::selective_wide_edge_repairs_are_complete_and_unstyled_erase_is_default ... ok
+test region_ops::tests::counted_scroll_preserves_one_step_history_and_effect_boundaries ... ok
+test region_ops::tests::one_row_scroll_and_outside_margin_line_dirty_contracts_survive ... ok
+test retained_history::native_physical_tests::legacy_physical_reflow_still_drops_native_sidecars_and_compacts_width_one ... ok
+test hyperlink::frost_tests::frost_osc8_reuses_existing_keys_at_the_cap_and_reset_frees_the_table ... ok
+test retained_bytes::tests::concurrent_leases_keep_the_high_water_mark_after_release ... ok
+test grid::decoder_parity::plain_search_columns_match_scalars_through_archive_geometry_overflow ... ok
+test retained_history::native_physical_tests::native_physical_reflow_cannot_recover_a_head_outside_certified_source_prefix ... ok
+test retained_history::native_physical_tests::native_physical_reflow_preserves_cell_rendition_and_underline_colors ... ok
+test retained_history::native_physical_tests::native_physical_reflow_preserves_heads_across_merge_split_and_repeated_widths ... ok
+test retained_history::native_physical_tests::native_physical_reflow_rejects_oversized_geometry_before_decoding ... ok
+test retained_history::native_physical_tests::native_physical_scalar_geometry_matches_legacy_for_supported_widths ... ok
+test retained_history::native_physical_tests::native_annotation_aggregation_splits_with_certified_padding_and_no_text_loss ... ok
+test retained_history::native_physical_tests::native_width_one_is_completed_without_losing_two_column_provenance ... ok
+test retained_history::tests::configured_row_limit_scales_bytes_with_a_floor_and_hard_ceiling ... ok
+test retained_history::tests::frost_reflow_preserves_the_byte_limit_and_retains_a_contiguous_tail ... ok
+test retained_history::native_physical_tests::native_physical_reflow_honors_row_local_and_shared_byte_budgets ... ok
+test retained_history::tests::replacing_an_equal_charge_keeps_the_newest_tail_at_the_budget_limit ... ok
+test retained_history::tests::reversible_prefixes_keep_one_charge_and_restore_at_full_capacity ... ok
+test retained_history::tests::shared_limit_expires_the_writing_sessions_prefix_and_preserves_the_peer ... ok
+test retained_history::tests::replacing_different_charges_matches_sequential_admission ... ok
+test rectangular_edit::tests::copy_overlap_matches_independent_snapshot_for_small_rectangles ... ok
+test grid::ascii_avx2::tests::rgb_writes_preserve_rendition_and_toggle_only_space_flags ... ok
+test screen::alternate_resize_discards_rows_without_compression_or_identity_replacement ... ok
+test screen::charset_bank_tests::cursor_and_alternate_snapshots_restore_all_banks_and_pending_shift ... ok
+test row_annotations::tests::identical_text_keeps_shared_storage_at_the_expected_capacity ... ok
+test screen::charset_bank_tests::gr_fill_mapping_is_separate_from_unicode_gl_and_single_shift ... ok
+test screen::charset_bank_tests::gr_invocation_survives_cursor_and_alternate_snapshots_and_resets ... ok
+test screen::charset_bank_tests::latin1_designation_preserves_identity_and_retires_on_94_redesignation ... ok
+test screen::charset_bank_tests::latin1_designation_snapshots_and_reset_preserve_private_wire_state ... ok
+test row_annotations::tests::fused_erase_and_attach_preserves_annotation_charge ... ok
+test screen::charset_bank_tests::reverse_wrap_preserves_legacy_off_policy_and_never_changes_row_contents ... ok
+test screen::charset_bank_tests::selective_erasure_protects_valid_wide_pairs_from_either_half ... ok
+test screen::charset_bank_tests::single_shift_consumes_only_gl_graphics_and_locking_preserves_it ... ok
+test screen::compact_archive_policy_tests::native_screen_capture_stays_byte_identical_while_hosted_capture_compacts_style ... ok
+test screen::composition_tests::composition_profiles_preserve_their_original_row_invalidation_and_attributes ... ok
+test screen::composition_tests::scalar_pair_keeps_the_single_scalar_nfc_contract ... ok
+test screen::frost_alternate_resize_retires_a_wrap_from_reset_write_bounds ... ok
+test screen::hosted_pending_tab_tests::ht_marks_only_skipped_spaces_preserving_inverse_and_native_motion_policy ... ok
+test screen::hosted_vertical_motion_matches_shared_motion_with_and_without_capture ... ok
+test screen::native_classic_reverse_wrap_keeps_legacy_margin_and_pending_steps ... ok
+test screen::native_extended_reverse_wrap_keeps_legacy_row_and_pending_counts ... ok
+test screen::native_ich_margin_noop_retains_its_original_cursor_latch ... ok
+test screen::native_wide_cursor_handoff_tests::native_motion_paths_keep_their_original_wide_lead_coordinates ... ok
+test selection::tests::inclusive_ranges_clip_old_widths_without_selecting_continuation_text ... ok
+test selection::tests::reversed_rectangles_keep_spaces_and_separate_wrapped_rows ... ok
+test screen::charset_bank_tests::unsaved_cursor_restore_resets_only_drawing_state_and_keeps_decawm ... ok
+test selection::tests::rich_copy_checks_bytes_before_trim_and_keeps_requested_seams ... ok
+test selection::tests::soft_spaces_are_profiled_and_hard_breaks_remain_literal ... ok
+test selection::tests::wide_rectangle_clips_old_rows_and_only_visits_selected_heads ... ok
+test selection::token_tests::token_span_keeps_native_url_path_and_punctuation_rules ... ok
+test retained_history::tests::frost_reflow_scratch_and_retained_tail_are_bounded ... ok
+test selection::tests::rich_copy_preserves_retained_endpoints_and_live_row_geometry ... ok
+test semantics::unsaved_cursor_tests::missing_cursor_slot_resets_optional_underline_pen_without_consuming_saved_slots ... ok
+test sgr_stack::native_masked_underline_pop_retains_its_original_whole_style_policy ... ok
+test sgr_stack::tests::selection_overflow_and_ownership_are_independent ... ok
+test selection::token_tests::token_span_uses_physical_wide_cells_and_rejects_outside_cursor ... ok
+test shell_markers::osc7_keeps_the_desktop_host_and_path_contract ... ok
+test synchronized_output::tests::native_begin_profiles_keep_restart_and_lazy_first_begin ... ok
+test synchronized_output::tests::native_timeout_boundaries_and_archive_before_clear_are_frozen ... ok
+test termcap_query::tests::keyboard_wire_tracks_decckm_and_keeps_function_and_edit_keys_independent ... ok
+test termcap_query::tests::non_common_enhanced_profiles_decline_key_caps_without_hiding_color_caps ... ok
+test termcap_query::tests::resource_limits_produce_one_fixed_negative_reply ... ok
+test termcap_query::tests::truthful_colors_preserve_name_hex_case_and_wire_order ... ok
+test synchronized_output::tests::hosted_barrier_and_query_mirror_do_not_extend_or_consume_capture_state ... ok
+test termcap_query::tests::unknown_and_malformed_names_stop_after_the_admitted_prefix ... ok
+test terminal::compact_archive_owner_tests::every_hosted_constructor_and_ris_use_compact_vertical_capture ... ok
+test history_reflow::held_large_projections_share_pages_without_mutating_older_snapshots ... ok
+test terminal::compact_archive_owner_tests::persistent_primary_reflow_rows_are_compact_without_changing_live_paint ... ok
+test terminal::frame_certificate_regressions::legacy_wrap_row_flat_and_metadata_mutations_keep_exact_frames ... ok
+test terminal::frame_certificate_regressions::sparse_frame_keeps_legacy_wraps_and_paint_in_the_high_rows ... ok
+test synchronized_output::tests::empty_and_inconsistent_native_states_keep_original_admission ... ok
+test screen::charset_bank_tests::reverse_wrap_matches_independent_physical_step_reference ... ok
+test mouse::tests::decimal_reports_match_wire_formulas_at_all_button_and_coordinate_boundaries ... ok
+test terminal::compact_archive_owner_tests::hosted_physical_height_transfer_uses_the_same_compact_capture_policy ... ok
+test grid::compact_ascii_spans::tests::packed_named_spans_match_legacy_colors_styles_and_geometry ... ok
+test terminal::history_view::empty_projected_history_rows_share_cells_without_losing_copy_boundaries ... ok
+test terminal::history_view::underline_projection_tests::bulk_projection_clips_and_joins_like_scalar_projection ... ok
+test parser::hot_path_parity::single_scan_matches_independent_legacy_abort_then_terminator_scans ... ok
+test terminal::history_view::underline_projection_tests::compact_source_projection_skips_full_physical_decode ... ok
+test terminal::history_view::underline_projection_tests::dense_wide_search_preserves_copy_text_and_checks_pair_shape ... ok
+test terminal::history_view::underline_projection_tests::projected_rows_remain_immutable_when_the_reader_reuses_its_cell_buffer ... ok
+test terminal::history_view::projected_text_borrow_matches_native_page_at_branch_boundaries ... ok
+test terminal::history_view::underline_projection_tests::retained_export_streams_dense_wide_pairs_across_an_archived_wrap ... ok
+test terminal::history_view::underline_projection_tests::single_source_projection_keeps_cells_without_staging_a_copy ... ok
+test terminal::history_view::underline_projection_tests::retained_export_streams_wide_archive_and_live_text_to_bounded_sink ... ok
+test terminal::history_view::underline_projection_tests::packed_source_projection_matches_staged_cells_across_reflow_and_decorations ... ok
+test terminal::history_view::underline_projection_tests::wide_search_prefix_stops_before_an_annotation_or_wide_cell ... ok
+test terminal::inline_image::scalar_overlay_validation::only_flagged_scalar_image_anchors_accept_nonblank_cells ... ok
+test terminal::history_view::underline_projection_tests::wide_search_formats_exact_text_and_padding_at_common_boundaries ... ok
+test terminal::history_view::underline_projection_tests::wide_search_preserves_written_spaces_before_styled_padding ... ok
+test terminal::history_view::projected_text_rows_match_native_page_metadata_and_can_stop ... ok
+test terminal::inline_image::tests::image_slices_follow_rectangular_scroll_and_cell_edits ... ok
+test terminal::inline_image::tests::only_current_primary_cursor_can_commit_and_no_move_preserves_decsc ... ok
+test terminal::inline_image::tests::publish_and_erase_image_rows_with_their_cell_delta ... ok
+test terminal::offset_specialization_tests::ascii_copy_prefix_exposes_only_copied_ascii_cells ... ok
+test terminal::row_sources::tests::archive_reflow_hits_original_cells_after_live_width_changes ... ok
+test terminal::row_sources::tests::height_resize_archives_departing_sources_and_preserves_survivors ... ok
+test terminal::inline_image::tests::image_rows_follow_archive_reflow_and_expire_with_history ... ok
+test terminal::row_sources::tests::primary_source_follows_scroll_and_never_rebinds_after_eviction ... ok
+test terminal::row_sources::tests::shell_prompt_redraw_preserves_rows_that_were_erased_in_place ... ok
+test terminal::row_sources::tests::width_resize_keeps_unclipped_rows_and_retires_clipped_ones ... ok
+test terminal::suffix_recapture_tests::cursor_recapture_retains_suffix_proof_but_identical_rewrite_refreshes_it ... ok
+test terminal::tests::alternate_and_interior_margins_never_archive_or_expose_primary_history ... ok
+test terminal::tests::alternate_combined_resize_preserves_uncut_sources_and_renews_clipped_sources ... ok
+test terminal::offset_specialization_tests::offset_only_matches_materialized_boundaries_across_copy_metadata ... ok
+test terminal::history_view::underline_projection_tests::borrowed_compact_copy_matches_streamed_spaces_and_fallbacks ... ok
+test terminal::history_view::underline_projection_tests::borrowed_plain_copy_preserves_printed_spaces_and_implicit_padding ... ok
+test row_annotations::partial_capacity_tests::partial_capacity_normalization_matches_forced_cow_after_each_write ... ok
+test terminal::tests::alternate_mode_queries_follow_the_live_screen_across_aliases ... ok
+test terminal::tests::alternate_saved_slots_repeated_entry_and_resize ... ok
+test terminal::tests::application_keypad_follows_decnkm_and_yields_to_kitty_keypad_input ... ok
+test terminal::tests::alternate_width_growth_keeps_retained_source_row_identities ... ok
+test terminal::tests::archive_text_keeps_clusters_on_blanks_omitted_by_both_codecs ... ok
+test terminal::tests::bounded_history_text_counts_committed_bytes_and_defers_soft_wrap_padding ... ok
+test terminal::tests::backspace_and_escape_match_xterm_named_control_modifier_matrix ... ok
+test terminal::tests::backfill_identities_follow_width_changes_only_when_source_survives ... ok
+test terminal::tests::ascii_row_batches_match_scalar_prints_at_wraps_and_grapheme_boundaries ... ok
+test terminal::tests::backarrow_keys_follow_the_queried_mode_and_keyboard_negotiation ... ok
+test terminal::tests::certified_growth_suffix_survives_history_copy_projection_and_offsets ... ok
+test terminal::tests::cleared_screens_do_not_join_new_text_using_erased_soft_wraps ... ok
+test grid::compact_wide::rgb_patch_scan_matches_scalar_positions_and_rejects_pen_changes ... ok
+test retained_history::native_physical_tests::native_physical_long_logical_line_has_one_source_one_target_and_bounded_tail ... ok
+test terminal::tests::combining_marks_are_explicitly_unsupported_without_cursor_or_base_damage ... ok
+test terminal::tests::committed_text_preserves_multiscalar_utf8_without_key_or_paste_wrapping ... ok
+test terminal::tests::committed_text_rejects_controls_and_enforces_utf8_bytes_not_scalars ... ok
+test terminal::tests::compact_history_exports_trailing_written_spaces ... ok
+test terminal::tests::canceled_strings_recover_without_replaying_payload_or_replying ... ok
+test terminal::tests::complete_emoji_cache_checks_the_entire_prefix ... ok
+test terminal::tests::complete_emoji_cache_rechecks_changed_boundaries ... ok
+test terminal::tests::cached_final_emoji_uses_only_complete_controls_that_clear_repeat ... ok
+test graphemes::tests::completed_joined_emoji_matches_pinned_boundaries ... ok
+test graphemes::tests::common_extension_ranges_match_pinned_grapheme_rules ... ok
+test terminal::tests::completed_output_annotations_follow_the_live_pen_and_link_bytes ... ok
+test grid::rectangular_rendition_tests::compiled_dec_edits_preserve_unrelated_bits_and_compose_in_order ... ok
+test terminal::tests::ascii_scroll_batches_preserve_decorated_rows_and_history ... ok
+test terminal::tests::csi_bell_and_utf8_recovery_survive_every_feed_split ... ok
+test terminal::tests::cursor_shape_visibility_and_pending_wrap_across_resize_and_alternate ... ok
+test terminal::tests::counted_scrolling_matches_single_steps_and_preserves_transcript_identity ... ok
+test terminal::tests::decst8c_restores_tabs_after_custom_stops_at_every_split ... ok
+test grid::scrolling_a_region_preserves_stationary_cells_across_ring_wraps ... ok
+test terminal::tests::complete_emoji_overwrite_preserves_annotation_charge_and_held_frames ... ok
+test terminal::tests::discarded_escape_releases_a_new_query_at_every_feed_split ... ok
+test terminal::tests::display_erase_cursor_row_wrap_policy_matches_clear_right_and_clear_left ... ok
+test terminal::tests::display_erase_redraw_copy_keeps_the_hard_boundary_without_replacing_source_rows ... ok
+test terminal::tests::directory_reports_keep_authority_and_ignore_invalid_paths ... ok
+test terminal::tests::early_wide_wrap_keeps_copy_provenance_through_scrolling ... ok
+test terminal::tests::ed2_replaces_protected_wide_cells_with_background_blanks ... ok
+test terminal::tests::erase_and_region_edits_use_shared_screen ... ok
+test terminal::tests::display_erase_wrap_matrix_is_split_independent_and_keeps_cells_and_cursor_contracts ... ok
+test terminal::tests::cursor_save_aliases_keep_the_slot_and_report_it_across_reset ... ok
+test terminal::tests::focus_and_pointer_encoding_follows_negotiated_modes ... ok
+test terminal::tests::fragmented_hold_repeated_begin_deadline_and_release ... ok
+test terminal::tests::fragmented_private_cursor_sequences_preserve_the_last_column_and_origin ... ok
+test terminal::tests::frame_reuses_moved_rows_across_scroll_batches_and_recaptures_edited_rows ... ok
+test parser::hot_path_parity::string_boundary_scan_matches_scalar_across_words_and_tails ... ok
+test terminal::tests::grapheme_attachment_follows_a_provisional_width_replacement ... ok
+test terminal::tests::grapheme_attachment_survives_a_rejected_same_width_extension ... ok
+test terminal::tests::grapheme_interner_reuses_both_texts_in_a_bucket ... ok
+test terminal::tests::hard_reset_clears_both_screens_and_live_protocol_state ... ok
+test terminal::tests::height_shrink_keeps_the_saved_prompt_origin_on_its_live_row ... ok
+test terminal::tests::exceptionally_narrow_history_projection_retains_access_to_raw_rows ... ok
+test terminal::tests::dcs_exact_payload_limit_accepts_but_one_more_rejects_across_feeds ... ok
+test terminal::tests::combining_mark_runs_match_scalar_dispatch_at_byte_and_row_limits ... ok
+test terminal::han_avx2::tests::lengths_capacity_unaligned_windows_and_lookahead_stay_bounded ... ok
+test terminal::tests::history_extent_tracks_physical_rows_across_eviction_resize_and_clear ... ok
+test terminal::tests::history_wide_softwrap_and_resize_keep_original_geometry ... ok
+test terminal::tests::hosted_alternate_clear_preserves_both_grid_identity_domains ... ok
+test terminal::tests::host_sequences_fragment_identically_and_unknown_modes_stay_visible ... ok
+test terminal::tests::hosted_character_size_queries_follow_the_current_grid ... ok
+test terminal::tests::history_eviction_and_page_limits_are_bounded ... ok
+test terminal::tests::full_screen_crlf_batch_matches_unbatched_state_and_frame_delta ... ok
+test terminal::tests::history_search_text_matches_selection_at_every_archive_boundary ... ok
+test terminal::tests::hosted_and_native_hold_the_identical_vt_owner_type ... ok
+test terminal::tests::hosted_modify_other_keys_disable_lifetimes_namespaces_and_raw_setters ... ok
+test terminal::tests::hosted_modify_other_keys_disable_status_and_input_survive_every_split ... ok
+test terminal::tests::immutable_capture_shares_idle_and_unchanged_rows ... ok
+test terminal::tests::hosted_pixel_queries_use_current_frontend_measurements ... ok
+test terminal::tests::immutable_history_copy_boundaries_use_utf16_and_never_select_padding ... ok
+test terminal::tests::cached_emoji_runs_preserve_layout_and_underline_color_at_every_split ... ok
+test terminal::tests::inherited_palette_preflight_rejects_invalid_anchor_and_carry_without_mutation ... ok
+test terminal::tests::inline_combining_marks_survive_repeat_and_history_projection ... ok
+test terminal::tests::inline_transcript_scrolls_into_history_above_a_fixed_composer ... ok
+test terminal::offset_specialization_tests::offset_only_preserves_exact_copy_byte_limit ... ok
+test terminal::tests::invalid_scroll_margins_preserve_cursor_wrap_and_existing_region ... ok
+test terminal::tests::key_format_negotiation_preserves_pending_wrap_and_changes_key_bytes ... ok
+test terminal::tests::invalid_decsca_does_not_select_or_retire_the_display_wrap_path ... ok
+test terminal::tests::keyboard_mode_modifiers_and_unicode_are_rust_owned ... ok
+test terminal::tests::malformed_mode_controls_preserve_observed_command_output ... ok
+test terminal::tests::malformed_mode_controls_preserve_synchronized_publication ... ok
+test terminal::tests::key_format_queries_report_encoding_and_preserve_tabs ... ok
+test terminal::tests::malformed_sgr_preserves_the_next_printed_cells_rendition ... ok
+test terminal::tests::mixed_style_archive_matches_legacy_through_copy_search_and_projection ... ok
+test terminal::tests::hosted_mode_controls_reject_colon_fields_at_every_split ... ok
+test terminal::tests::mode47_and_1047_retain_on_entry_1047_clears_on_exit_and_slots_swap_once ... ok
+test clipboard::response_limit_tests::the_exact_wire_limit_accounts_for_both_native_terminators ... ok
+test terminal::tests::modified_return_matches_xterm_legacy_and_negotiated_named_control_policy ... ok
+test terminal::tests::modified_tab_matches_xterm_named_control_matrix_without_changing_alt_policy ... ok
+test terminal::tests::narrow_resize_repairs_pairs_and_single_column_retains_core_truncated_lead ... ok
+test terminal::tests::native_height_shrink_retains_primary_rows_and_keeps_the_live_prompt ... ok
+test terminal::tests::native_key_reports_follow_mode_and_screen_generation ... ok
+test terminal::tests::native_keyboard_reports_only_disambiguation_and_keeps_ime_text_whole ... ok
+test terminal::tests::nonpaint_output_keeps_the_frame_revision_and_the_next_delta_base ... ok
+test terminal::tests::modify_other_keys_query_tracks_the_encoder_without_painting ... ok
+test terminal::tests::inherited_palette_control_only_line_falls_back_before_paint ... ok
+test terminal::tests::osc52_authorization_refresh_fences_partial_and_queued_effects ... ok
+test terminal::tests::one_complete_frame_per_poll_budget_reserves_live_revision ... ok
+test terminal::tests::offset_only_history_copy_matches_materialized_utf16_boundaries ... ok
+test terminal::tests::osc52_authorization_refresh_preserves_unrelated_partial_color_query ... ok
+test terminal::tests::modified_return_preserves_kitty_and_literal_application_keypad_precedence ... ok
+test terminal::tests::osc52_policy_refresh_retires_only_possible_clipboard_prefixes ... ok
+test terminal::tests::osc52_enabled_preserves_generic_osc_limit_at_every_prefix_partition ... ok
+test terminal::tests::osc52_reads_are_empty_native_replies_and_writes_require_explicit_policy ... ok
+test terminal::tests::osc52_invalid_write_preserves_latest_bounded_effect_and_query_continuity ... ok
+test parser::hot_path_parity::nul_prefix_matches_byte_scan_across_alignment_and_nonzero_values ... ok
+test terminal::tests::owned_replies_transfer_the_first_payload_and_preserve_whole_reply_limits ... ok
+test terminal::tests::owner_epoch_is_stable_across_feeds_and_cannot_form_a_cross_session_delta ... ok
+test terminal::tests::palette_queries_keep_order_and_only_changed_colors_publish ... ok
+test terminal::tests::palette_scroller_consumes_a_bounded_full_screen_batch ... ok
+test terminal::tests::palette_scroll_keeps_single_line_dispatch_above_a_reserved_footer ... ok
+test terminal::tests::paste_normalization_matches_literal_crlf_rules_for_mixed_utf8 ... ok
+test terminal::tests::hosted_osc8_matches_ordinary_scanning_at_every_split ... ok
+test terminal::tests::physical_backfill_keeps_reverse_wrap_separate_from_the_copy_break ... ok
+test terminal::tests::physical_backfill_leaves_primary_history_alone_while_alternate_grows ... ok
+test terminal::tests::partial_history_copy_skips_earlier_clusters_and_wide_continuations ... ok
+test terminal::tests::physical_backfill_reuses_archive_rendition_protection_and_clusters ... ok
+test terminal::tests::plain_projected_history_copies_clipped_fragments_and_link_ids ... ok
+test terminal::tests::physical_growth_backfills_latest_rows_and_retires_numeric_coordinates ... ok
+test terminal::tests::primary_history_captures_scroll_and_snapshot_is_immutable ... ok
+test terminal::tests::primary_reflow_preserves_virtual_cursor_space_and_deferred_wrap ... ok
+test terminal::tests::primary_reflow_archives_overflow_in_order_without_moving_existing_history ... ok
+test terminal::tests::primary_reflow_keeps_a_live_shell_line_and_insertion_point_on_split ... ok
+test graphemes::tests::emoji_cache_break_ranges_match_pinned_rules ... ok
+test terminal::tests::primary_reflow_remaps_saved_cursor_and_preserves_the_hidden_primary_screen ... ok
+test terminal::tests::private_ed3_clears_primary_history_without_erasing_visible_cells ... ok
+test terminal::tests::process_history_pressure_expires_the_original_anchor_without_reusing_its_row ... ok
+test terminal::tests::projected_hard_rows_keep_drawn_spaces_and_omit_unwritten_padding ... ok
+test terminal::tests::primary_reflow_preserves_wide_pairs_clusters_and_decorations_through_one_column ... ok
+test terminal::tests::projected_history_preserves_exact_width_wide_pairs_blank_lines_and_wraps ... ok
+test terminal::tests::projected_history_keeps_clusters_styles_links_and_raw_anchors_across_widths ... ok
+test terminal::tests::repeated_emoji_keeps_shared_annotation_when_rendition_changes ... ok
+test terminal::tests::rejected_repeat_attachment_uses_the_scalar_at_the_new_anchor ... ok
+test terminal::tests::repeated_resize_preserves_grapheme_composition_and_frame ... ok
+test kitty_graphics::quartet_compatibility_tests::quartet_and_tail_decoding_match_tolerant_scalar_path ... ok
+test terminal::tests::paste_controls_markers_normalization_and_wire_bound ... ok
+test terminal::tests::resize_validation_and_kernel_failure_are_atomic ... ok
+test terminal::tests::resize_and_unknown_are_explicit ... ok
+test terminal::tests::retained_text_joins_plain_archive_padding_to_encoded_and_live_rows ... ok
+test terminal::tests::retained_text_keeps_blank_base_clusters_below_the_cursor ... ok
+test terminal::tests::row_effects_are_already_applied_exactly_once ... ok
+test terminal::tests::scalar_history_offsets_match_literal_spaces_tabs_and_empty_rows ... ok
+test terminal::tests::retained_text_copies_archived_and_live_rows_with_exact_logical_boundaries ... ok
+test terminal::tests::selective_display_wrap_tracking_resets_only_on_the_verified_events ... ok
+test terminal::tests::repeated_ascii_lines_match_bytewise_feed_after_row_edits ... ok
+test terminal::tests::shared_parser_fragmentation_and_sgr ... ok
+test terminal::tests::shifted_space_uses_modify_other_keys_two_without_reencoding_other_shift_text ... ok
+test terminal::tests::streamed_archive_runs_keep_combining_marks_and_written_spaces ... ok
+test terminal::tests::repeated_osc_oversize_recovers_on_bel_and_accepts_fresh_query ... ok
+test terminal::tests::osc52_full_size_text_and_reply_pressure_remain_bounded ... ok
+test terminal::tests::synchronized_capture_becomes_the_source_for_subsequent_scrolling ... ok
+test parser::hot_path_parity::complete_utf8_scalar_matches_standard_validation ... ok
+test terminal::tests::reply_budget_preserves_the_admitted_prefix_and_parses_the_rest_of_the_span ... ok
+test terminal::tests::unicode_023_halfwidth_marks_wrap_and_backspace_after_bytewise_feed ... ok
+test terminal::tests::unicode_023_halfwidth_marks_keep_four_cells_at_every_utf8_split ... ok
+test terminal::tests::unicode_023_zero_width_rejection_is_preserved_between_halfwidth_marks ... ok
+test terminal::tests::unsupported_diagnostics_are_bounded_and_omit_payload ... ok
+test terminal::tests::vim_dcs_probe_is_opaque_without_reply_or_cursor_mutation ... ok
+test terminal::tests::vim_modify_other_keys_does_not_block_plain_escape_or_function_keys ... ok
+test terminal::tests::vim_unknown_dcs_and_intermediate_sgr_probe_preserves_style_and_cpr ... ok
+test terminal::tests::utf8_every_split_preserves_wide_frame_and_colors ... ok
+test terminal::tests::visible_hyperlink_resources_follow_cells_across_row_edits_and_screens ... ok
+test terminal::tests::wide_overwrite_repairs_both_halves_and_wraps ... ok
+test terminal::tests::wide_palette_matches_legacy_through_copy_search_and_projection ... ok
+test terminal::tests::window_updates_share_bounded_title_state_and_keep_bell_out_of_osc ... ok
+test terminal::tests::wrap_scroll_and_bounds ... ok
+test terminal::tests::xtgettcap_colors_report_live_capabilities_across_feed_splits ... ok
+test terminal::tests::xtgettcap_negative_reply_does_not_claim_or_reflect_capabilities ... ok
+test terminal::tests::cached_emoji_pair_preserves_archive_and_streaming_state ... ok
+test titles::tests::ingest_is_explicitly_host_sanitized_not_new_engine_policy ... ok
+test titles::tests::reports_filter_controls_and_bidi_then_cap_scalars ... ok
+test titles::tests::osc_targets_and_scalar_limit ... ok
+test titles::tests::stack_is_fifo_eviction_lifo_restore_bounded_at_sixteen ... ok
+test vt_state::tests::ember_discarded_csi_boundaries_do_not_observe_native_takeover ... ok
+test vt_state::tests::ember_reset_replaces_the_single_owner_midfeed_and_continues_suffix ... ok
+test terminal::tests::oversized_strings_are_partition_independent_and_cannot_execute_nested_controls ... ok
+test titles::tests::window_ops_default_targets_and_non_title_ops ... ok
+test vt_state::tests::frost_status_requests_use_the_ordered_reply_effect ... ok
+test vt_state::tests::frost_owner_dispatch_and_capture_preserve_every_input_partition ... ok
+test vt_state::tests::frost_tab_state_roundtrip_preserves_cursor_and_wrap ... ok
+test vt_state::tests::native_all_termcap_key_aliases_match_independent_common_wire_table ... ok
+test vt_state::tests::native_attribute_extent_queries_follow_the_live_owner_across_partitions ... ok
+test vt_state::tests::native_area_sgr_queries_reply_across_all_partitions_without_state_changes ... ok
+test vt_state::tests::native_attribute_scanners_distinguish_explicit_spaces_and_dirty_only ... ok
+test vt_state::tests::frost_alternate_scroll_mode_query_save_restore_and_soft_reset_cross_all_splits ... ok
+test vt_state::tests::native_backarrow_mode_queries_and_restores_across_every_split ... ok
+test clipboard::read_tests::utf8_response_round_trips_at_the_limit_and_oversize_refuses ... ok
+test vt_state::tests::native_column_edit_runs_from_top_to_bottom_through_all_scanner_splits ... ok
+test vt_state::tests::native_character_tab_controls_match_hts_and_tbc_across_partitions ... ok
+test vt_state::tests::native_column_index_edges_are_ordered_across_every_split ... ok
+test vt_state::tests::native_cursor_presentation_scanners_restore_and_report_across_all_partitions ... ok
+test terminal::tests::three_cached_emoji_preserve_hit_order_and_repeat ... ok
+test vt_state::tests::native_copy_scanners_overlap_bottom_up_and_reject_malformed_namespaces ... ok
+test vt_state::tests::native_decid_matches_primary_da_at_every_partition_without_mutating_screen ... ok
+test vt_state::tests::native_dec_special_control_pictures_survive_all_feed_partitions ... ok
+test vt_state::tests::native_displayed_extent_replies_across_every_input_partition ... ok
+test vt_state::tests::native_forward_cursor_aliases_preserve_grid_and_report_at_every_partition ... ok
+test vt_state::tests::native_fill_scanners_translate_gl_apply_rendition_and_notify_in_order ... ok
+test vt_state::tests::native_horizontal_scroll_is_full_region_and_malformed_forms_never_fall_back_to_ich ... ok
+test vt_state::tests::native_four_bank_single_shifts_preserve_reports_then_consume_one_gl_byte ... ok
+test vt_state::tests::native_printer_status_is_read_only_at_every_split ... ok
+test vt_state::tests::native_legacy_profiles_keep_their_cursor_save_with_mode_69_unrecognized ... ok
+test vt_state::tests::native_rectangle_scanners_preserve_state_and_notify_before_next_row ... ok
+test terminal::tests::direct_han_prefix_matches_scalar_recovery_at_every_split ... ok
+test vt_state::tests::native_rendition_opt_in_preserves_attributes_across_scanner_boundaries ... ok
+test vt_state::tests::native_dec_status_reports_are_independent_of_mouse_modes_at_every_split ... ok
+test terminal::tests::complete_emoji_and_space_match_separate_writes_across_feed_boundaries ... ok
+test vt_state::tests::native_pixel_mouse_requires_opt_in_and_a_matching_coordinate_type ... ok
+test vt_state::tests::native_rendition_stack_selection_at_every_split ... ok
+test vt_state::tests::native_screen_line_status_reads_the_live_screen_across_partitions ... ok
+test vt_state::tests::native_saved_pixel_mode_notifies_the_host_at_each_coordinate_transition ... ok
+test vt_state::tests::native_termcap_color_queries_keep_reply_order_and_the_live_cursor ... ok
+test vt_state::tests::native_reverse_wrap_uses_actual_soft_wrap_bs_and_cub_across_all_splits ... ok
+test vt_state::tests::native_scroll_down_alias_reuses_margin_transaction_at_every_split ... ok
+test vt_state::tests::native_tertiary_device_id_is_shared_across_scanners_and_partitions ... ok
+test vt_state::tests::native_unsaved_cursor_restore_recovers_defaults_through_all_routes ... ok
+test vt_state::tests::native_saved_private_modes_flow_through_both_scanners ... ok
+test vt_state::tests::native_termcap_key_queries_follow_mode_transitions_at_every_split ... ok
+test vt_state::tests::native_unsupported_cursor_styles_preserve_shape_and_blink_at_every_split ... ok
+test vt_state::tests::vt004_native_wrap_latch_motion_and_origin_margins ... ok
+test vt_state::tests::native_x10_negotiation_and_queries_flow_through_both_scanners ... ok
+test vt_state::tests::opted_ember_wheel_negotiation_catches_parameter_aba_and_keyboard_transitions ... ok
+test vt_state::tests::native_uk_nrcs_modes_and_banks_follow_negotiation_at_every_split ... ok
+test vt_state::tests::native_selective_erase_line_and_display_keep_protected_cells ... ok
+test vt_state::tests::native_iso_latin1_sizes_and_fills_survive_every_input_partition ... ok
+test vt_state::tests::shared_state_entrypoint_matches_prior_schedulers_for_all_profiles_and_partitions ... ok
+test titles::tests::all_u16_targets_match_ember_and_pop_consumes_mismatches ... ok
+test parser::hot_path_parity::utf8_ground_word_scan_matches_scalar_control_boundary ... ok
+test grid::shift_specialization_tests::specialized_shift_matches_generic_transport_for_all_routing_edges ... ok
+test terminal::tests::cold_final_emoji_preserves_control_and_streaming_boundaries ... ok
+test terminal::tests::sgr_led_ascii_replay_preserves_cells_and_line_end_at_every_split ... ok
+test ascii_write::tests::native_ascii_batches_match_frozen_chunk_and_effect_order ... ok
+test grid::decoder_parity::stored_decoder_matches_pinned_oracle_on_truncation_and_runs ... ok
+test terminal::tests::mixed_narrow_runs_match_scalar_writes_at_every_split ... ok
+test terminal::han_avx2::tests::every_core_han_scalar_and_corruption_matches_standard_utf8 ... ok
+test terminal::tests::styled_utf8_tail_replay_preserves_cells_and_final_pen_at_every_split ... ok
+test terminal::tests::singleton_ascii_runs_match_scalar_writes_at_every_split ... ok
+test terminal::tests::history_byte_limit_charges_decorations_and_preserves_absolute_row_ids ... ok
+test terminal::tests::fixed_narrow_glyphs_match_unicode_width_and_boundaries ... ok
+test grid::middle_erase_matches_scalar_order_for_all_small_wide_flag_patterns ... ok
+test terminal::tests::repeated_utf8_replays_complete_hard_line_tails ... ok
+test terminal::tests::complete_emoji_preserves_streaming_width_boundaries_and_repeat ... ok
+test graphemes::tests::indic_page_rejection_matches_the_pinned_consonant_probe ... ok
+test terminal::tests::hosted_short_sgr_matches_ordinary_dispatch_at_every_split ... ok
+test grid::ascii_scroll_padding_tests::recycled_padding_matches_full_clear_through_ring_mutations_and_resize ... ok
+test terminal::tests::text_and_line_end_batching_matches_ordinary_dispatch_at_every_split ... ok
+test terminal::tests::inherited_jq_palette_lines_preserve_raw_pen_history_and_command_sources ... ok
+test terminal::tests::complete_palette_lines_match_ordinary_dispatch_at_every_split ... ok
+test frost_controls::tests::all_control_and_escape_bytes_match_frozen_frost_state_and_hook_order ... ok
+test parser::hot_path_parity::printable_prefix_matches_a_byte_scan_at_every_word_and_tail_offset ... ok
+test parser::hot_path_parity::optimized_steps_match_independent_f243_parser_at_every_split ... ok
+
+test result: ok. 705 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.85s
+
+     Running tests/alignment_origin.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/alignment_origin-2e02587e6096a609)
+
+running 3 tests
+test shared_alignment_fill_retains_native_origin_and_drawing_state ... ok
+test hosted_alignment_resets_visual_flags_and_retains_colors_and_protection ... ok
+test hosted_alignment_resets_origin_before_homing_at_every_feed_partition ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/alternate_combined_resize.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/alternate_combined_resize-8a062b7482eccff7)
+
+running 6 tests
+test hidden_primary_document_and_retained_alternate_annotations_stay_independent ... ok
+test hidden_document_height_shrink_preserves_primary_rows_and_saved_prompt ... ok
+test active_alternate_saved_cursor_is_only_physically_clipped ... ok
+test hidden_physical_primary_follows_live_alternate_gravity ... ok
+test simultaneous_shrink_keeps_and_clips_the_physical_alternate_latch ... ok
+test simultaneous_alternate_shrink_keeps_exact_rows_in_both_resize_routes ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/alternate_height_gravity.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/alternate_height_gravity-e8f6a3b2b3e4c88b)
+
+running 9 tests
+test frost_marks_existing_wrapped_rows_until_their_contents_are_replaced ... ok
+test frost_opt_in_moves_wrap_provenance_with_its_original_rows ... ok
+test discarded_top_rows_do_not_strip_retained_cluster_or_underline_annotations ... ok
+test frost_opt_in_keeps_other_resize_policies ... ok
+test frost_opt_in_reports_discard_and_preserves_only_rows_that_survive ... ok
+test alternate_gravity_retains_pending_wide_and_narrow_rows_without_archiving ... ok
+test alternate_gravity_clips_saved_cursor_coordinates_without_translating_them ... ok
+test frost_opt_in_continues_native_narrow_and_wide_deferred_wraps ... ok
+test alternate_height_shrink_moves_only_rows_needed_to_keep_the_cursor_visible ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/alternate_physical_resize.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/alternate_physical_resize-d2dbe386b43d2d10)
+
+running 4 tests
+test old_edge_wrap_after_growth_omits_certified_new_padding_from_transcript ... ok
+test width_growth_keeps_saved_alternate_coordinates_and_hidden_primary_document ... ok
+test wider_and_shorter_alternate_keeps_clipped_cursor_rows_and_pending_position ... ok
+test alternate_width_resizes_preserve_physical_wrap_and_explicit_motion_clears_it ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/alternate_scroll_generation.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/alternate_scroll_generation-6555e724c7a5f623)
+
+running 6 tests
+test tracking_transitions_count_once_and_keyboard_admission_changes_are_visible ... ok
+test unsupported_keyboard_profiles_do_not_advertise_or_churn_a_wheel_route ... ok
+test eligibility_and_current_arrow_encoding_follow_screen_modes_and_tracking ... ok
+test keyboard_profile_and_soft_reset_retire_only_eligible_alternate_scroll ... ok
+test alternate_wheel_and_named_arrows_follow_kitty_event_reporting ... ok
+test eligible_mode_round_trips_retire_each_step_without_paint_or_unrelated_churn ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/appendix_a_alternate.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/appendix_a_alternate-75dea237780e3d62)
+
+running 1 test
+test vt005_hosted_alternate_resize_and_soft_reset_preserve_primary_history ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/appendix_a_grapheme_copy.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/appendix_a_grapheme_copy-c5e94c4545cdbd70)
+
+running 1 test
+test uni002_hosted_grapheme_columns_and_copy_are_partition_independent ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/appendix_a_protected_reflow.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/appendix_a_protected_reflow-bda8f0950ed417a0)
+
+running 2 tests
+test vt006_reflow_preserves_a_protected_blank_and_a_narrowed_wide_pair ... ok
+test vt006_reflow_preserves_protected_wide_glyphs_on_live_and_hidden_primary ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/appendix_a_stream.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/appendix_a_stream-e78359f8e3822a0d)
+
+running 6 tests
+test uni001_hosted_empty_final_feed_and_reset_do_not_leave_a_partial_character ... ok
+test vt004_hosted_pending_wrap_and_origin_scroll_stay_inside_the_margins ... ok
+test uni001_hosted_utf8_recovery_cannot_hide_or_invent_a_control_sequence ... ok
+test uni001_hosted_invalid_scalars_have_literal_replacements_at_every_split ... ok
+test vt003_mixed_hosted_queries_keep_the_reply_order_and_effects ... ok
+test vt001_partitioned_hosted_stream_matches_handwritten_state_and_wire ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/appendix_a_wide_edit.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/appendix_a_wide_edit-363b9c3f403eaab9)
+
+running 2 tests
+test uni004_hosted_resize_removes_truncated_grapheme_and_its_resources ... ok
+test uni004_hosted_wide_edit_repairs_cells_annotations_and_copy ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/archive_margin_gap.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/archive_margin_gap-57b29956cb7e83e7)
+
+running 8 tests
+test partial_capture_and_edits_changing_the_successor_fail_closed ... ok
+test prior_gap_is_revoked_by_margin_writes_or_a_new_ordinary_wrap ... ok
+test early_motion_outside_full_region_or_without_real_departure_makes_no_proof ... ok
+test positioned_default_protected_and_linked_blanks_are_not_synthetic_gaps ... ok
+test real_same_coordinate_scroll_and_resize_transfer_use_the_old_margin_only ... ok
+test a_prompt_cursor_range_crosses_into_history_without_copying_the_wrap_gap ... ok
+test editor_suffix_proof_distinguishes_written_whitespace_from_erase_padding ... ok
+test visually_equal_rows_keep_distinct_margin_origins_and_drawn_spaces ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/ascii_scroll_padding.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/ascii_scroll_padding-a929452293cd9c20)
+
+running 1 test
+test ascii_batch_padding_matches_scalar_feed_through_modes_resize_and_reset ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.15s
+
+     Running tests/ascii_write.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/ascii_write-955b8c2b6811f27d)
+
+running 8 tests
+test frost_row_overwrite_repairs_both_touched_wide_pairs_and_applies_the_pen ... ok
+test legacy_and_shared_overwrites_read_different_edges_of_existing_split_pairs ... ok
+test off_at_last_column_keeps_one_byte_batches_and_rep_source ... ok
+test empty_and_nonprogress_preserve_original_latch_contract ... ok
+test wide_collateral_erasure_is_not_printed_output ... ok
+test single_column_rep_matches_scalar_output_in_live_and_retained_rows ... ok
+test hosted_rep_requires_an_adjacent_input_graphic ... ok
+test explicit_original_orchestration_matches_each_immediate_host_checkpoint ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.45s
+
+     Running tests/axis_origin.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/axis_origin-cbef398a79ea782c)
+
+running 3 tests
+test native_axis_setters_keep_their_original_independent_axis_behavior ... ok
+test invalid_absolute_axis_namespaces_do_not_reposition_the_restored_cursor ... ok
+test hosted_absolute_axis_commands_normalize_the_other_origin_axis_at_every_split ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/c1_controls.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/c1_controls-9fed8ae9db5a727c)
+
+running 5 tests
+test reply_and_functional_key_framing_capture_the_negotiated_mode ... ok
+test decscl_clears_extended_reverse_wrap_even_without_classic_wrap ... ok
+test compacted_reply_bytes_are_charged_before_admission ... ok
+test decscl_keeps_the_live_wrap_and_saves_it_at_home ... ok
+test negotiation_frames_each_reply_in_order_across_feed_boundaries ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/character_edit_wrapping.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/character_edit_wrapping-23905ab80d02abfd)
+
+running 5 tests
+test insert_mode_preserves_partial_continuations_and_other_rows_on_print ... ok
+test character_edit_wrap_policy_reaches_primary_reflow_without_changing_native_deletion ... ok
+test admitted_character_edits_clear_pending_wrap_but_only_deletion_breaks_the_join ... ok
+test rejected_character_edits_outside_horizontal_margins_leave_the_grid_unchanged ... ok
+test character_edit_wrap_marks_follow_xterm_copy_at_every_input_split ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/character_tabs.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/character_tabs-def314f4d9e7a056)
+
+running 3 tests
+test character_tab_lists_execute_in_order_without_changing_painted_state ... ok
+test character_tab_controls_reject_colons_and_other_namespaces_without_partial_effects ... ok
+test character_tab_controls_match_hts_and_tbc_at_every_partition ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/classic_mouse_bounds.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/classic_mouse_bounds-da5f7f87b5c4ff0a)
+
+running 2 tests
+test hosted_classic_coordinates_use_the_xterm_sentinel_without_changing_the_other_axis ... ok
+test native_classic_clamping_and_other_hosted_encodings_are_unchanged ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/clipboard_empty.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/clipboard_empty-e984a493facff684)
+
+running 3 tests
+test refreshing_authority_retires_partial_and_queued_clear_effects ... ok
+test empty_set_and_authorized_query_have_independent_effects ... ok
+test explicit_empty_osc52_set_requires_write_authority_at_every_split ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/color_profiles.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/color_profiles-03e0a78dc0b52c22)
+
+running 3 tests
+test override_snapshot_is_independent_and_reset_does_not_touch_active ... ok
+test reset_retains_ember_defaults_and_palette_borrow ... ok
+test concrete_alias_preserves_inference_literal_and_debug ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/color_scheme_reports.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/color_scheme_reports-dafe3906728edadd)
+
+running 3 tests
+test color_scheme_query_requires_the_private_dsr_and_host_colors ... ok
+test subscribed_theme_changes_use_the_effective_background_through_resets ... ok
+test color_scheme_query_and_mode_follow_wire_order_across_every_split ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/colors.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/colors-83b82f004e59dad8)
+
+running 9 tests
+test frost_palette_and_default_color_operations_reply_in_input_order ... ok
+test frost_rgb_retains_first_component_scaling_and_mixed_widths ... ok
+test malformed_and_unknown_commands_leave_owner_unchanged ... ok
+test palette_pairs_reply_in_order_with_each_osc_terminator ... ok
+test dynamic_reset_preserves_theme_and_all_palette_entries ... ok
+test individual_resets_preserve_other_colors_and_theme ... ok
+test parsing_preserves_legacy_ascii_and_rejects_non_ascii ... ok
+test theme_changes_cursor_and_ansi_without_disturbing_overrides ... ok
+test theme_subscription_and_osc_background_have_distinct_notification_rules ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/column_edit.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/column_edit-3413a9f8511fc32b)
+
+running 4 tests
+test column_edits_are_no_ops_outside_the_region_or_with_malformed_parameters ... ok
+test column_edits_shift_every_scrolling_row_and_its_style_without_moving_the_cursor ... ok
+test column_edits_on_a_pending_wide_glyph_start_at_the_physical_cursor ... ok
+test hosted_column_edits_apply_both_pen_colors_to_vacated_cells ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/column_index.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/column_index-422a6c40303132b5)
+
+running 6 tests
+test backward_index_consumes_pending_wrap_with_reverse_wrap_enabled ... ok
+test backward_index_on_a_pending_wide_tail_inside_two_column_margins_moves_without_shifting ... ok
+test hosted_column_index_is_fragmentation_independent_and_namespace_exact ... ok
+test forward_index_at_the_physical_right_edge_consumes_ascii_and_wide_wrap ... ok
+test back_index_at_the_physical_left_edge_uses_extended_reverse_wrap ... ok
+test forward_index_at_a_pending_wide_edge_shifts_without_consuming_wrap ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/command_blocks.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/command_blocks-d1448d5c1ea44db9)
+
+running 10 tests
+test repeated_size_preserves_the_active_command_output ... ok
+test submitting_a_line_revokes_recall_until_the_next_complete_prompt ... ok
+test forced_alternate_exit_with_a_live_cursor_keeps_the_screen_operation_fallback ... ok
+test disabled_observation_and_replaced_or_unmatched_records_stay_inert ... ok
+test non_saving_alternate_and_main_screen_operations_remain_unavailable ... ok
+test real_vim9_cursor_saved_excursion_retains_main_tags_not_the_fullscreen_ui ... ok
+test sanctioned_alternate_excursion_preserves_only_main_output_across_every_feed_split ... ok
+test inhibited_alternate_controls_preserve_literal_primary_output_at_every_split ... ok
+test fullscreen_cursor_rewrites_and_large_outputs_leave_bounded_status_records ... ok
+test real_feed_markers_survive_every_fragment_boundary_without_capturing_prompt_or_styles ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/csi_private_markers.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/csi_private_markers-e95d8f724cdd227a)
+
+running 1 test
+test misplaced_private_marker_does_not_move_the_cursor ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/ctrl_ascii.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/ctrl_ascii-461b0d4525119ccd)
+
+running 2 tests
+test legacy_and_level_one_ctrl_ascii_match_the_active_xterm_layout_receipts ... ok
+test ctrl_ascii_retains_mok_disable_format_and_kitty_precedence ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/cursor_forward_aliases.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/cursor_forward_aliases-36cdeef0a95dae1c)
+
+running 2 tests
+test frost_forward_aliases_clip_to_page_and_margins_and_reject_namespaces ... ok
+test hosted_forward_aliases_report_positions_across_all_partitions ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/cursor_information.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/cursor_information-e04fe427209438c4)
+
+running 7 tests
+test deccir_preserves_the_invoked_bank_when_designations_are_equal ... ok
+test deccir_round_trips_latin1_designations_without_confusing_94_character_selectors ... ok
+test hosted_saved_manual_last_column_report_survives_physical_row_clamping ... ok
+test invalid_or_cancelled_decrsps_keeps_cursor_rendition_and_tabs_unchanged ... ok
+test hosted_manual_last_column_reports_retain_literal_physical_columns_and_saved_slot ... ok
+test deccir_round_trip_restores_position_wrap_rendition_and_gl_at_every_input_split ... ok
+test hosted_deccir_pending_wide_round_trip_keeps_paint_head_and_next_wrap ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/cursor_reports.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/cursor_reports-e45a7f3b613cc3f1)
+
+running 14 tests
+test frost_absolute_wire_and_legacy_width_are_explicit ... ok
+test frost_wire_matches_original_host_formulas_at_boundaries ... ok
+test ember_cursor_report_honors_origin_and_wrap_in_both_namespaces ... ok
+test hosted_cpr_after_decsc_restore_preserves_ascii_and_wide_pending_wrap ... ok
+test hosted_cursor_presentation_keeps_unrepresented_local_rendition_and_underline_color ... ok
+test hosted_cursor_information_reports_single_and_double_underline_separately ... ok
+test native_relative_vertical_position_keeps_legacy_scroll_margin_behavior ... ok
+test hosted_csi_del_preserves_cursor_parameters_and_following_query_at_every_split ... ok
+test hosted_relative_position_uses_the_wide_cursor_without_mutating_rows ... ok
+test embedded_escape_controls_keep_decsc_framing_at_every_partition ... ok
+test hosted_extended_cursor_report_uses_page_one_across_screens_and_splits ... ok
+test hosted_cpr_reports_occupied_last_cell_without_consuming_wrap_at_every_query_split ... ok
+test fragmented_nonempty_dsr_intermediates_emit_no_reply_or_grid_change ... ok
+test hosted_cursor_presentation_restores_only_the_represented_single_underline_bit ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/cursor_style.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/cursor_style-929127674d72fe63)
+
+running 7 tests
+test invalid_style_values_do_not_change_a_painted_cursor_or_grid ... ok
+test unsupported_cursor_styles_preserve_the_current_shape_across_feed_partitions ... ok
+test resets_restore_the_initial_steady_block_cursor ... ok
+test csi_parameters_after_intermediates_do_not_apply_cursor_style ... ok
+test private_blink_mode_and_cursor_style_share_state_and_restore_independently ... ok
+test cursor_position_restore_and_plain_buffer_swaps_keep_live_style ... ok
+test cursor_style_reports_exact_blink_state_across_feed_partitions ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/decrqm.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/decrqm-e5d8490711d0792b)
+
+running 4 tests
+test decrqm_wrong_final_is_not_claimed ... ok
+test malformed_decrqm_is_transactionally_unhandled ... ok
+test defaults_first_parameter_and_ignored_raw_colon_data ... ok
+test exhaustive_decrqm_matches_frozen_ember ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.59s
+
+     Running tests/displayed_extent.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/displayed_extent-29f098bfc2fc641b)
+
+running 2 tests
+test frost_displayed_extent_uses_the_live_grid_and_exact_namespace ... ok
+test displayed_extent_tracks_geometry_without_moving_the_cursor ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/dynamic_color_lists.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/dynamic_color_lists-91c701d3588ca720)
+
+running 5 tests
+test both_color_profiles_apply_successive_slots_and_preserve_reset_semantics ... ok
+test rejected_x11_color_forms_preserve_publication_and_following_queries ... ok
+test hosted_dynamic_lists_survive_every_feed_split ... ok
+test hosted_x11_hash_formats_publish_exact_dynamic_colors_at_every_split ... ok
+test hosted_x11_rgb_components_have_independent_precision_at_every_split ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/extended_character_sets.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/extended_character_sets-c64473c567d2763c)
+
+running 16 tests
+test mapped_run_accepts_a_leading_grapheme_extension ... ok
+test cursor_report_restores_pending_shift_without_consuming_it_on_unicode_or_controls ... ok
+test saved_single_shift_is_consumed_by_one_graphic_space_after_cursor_restore ... ok
+test uk_designation_saved_cursor_soft_reset_and_gr_fill_remain_independent ... ok
+test dec_special_control_pictures_are_single_column_graphics ... ok
+test repeat_after_single_shift_leaves_the_shift_for_the_next_input_graphic ... ok
+test unsupported_hosted_designation_preserves_saved_and_inactive_bank_state ... ok
+test multibyte_scs_designations_are_rejected_atomically_at_every_partition ... ok
+test uk_nrcs_mode_saves_reports_and_resets_remain_independent_of_designation ... ok
+test unsupported_hosted_designations_leave_g0_g1_graphics_at_every_split ... ok
+test interrupted_scs_restarts_escape_or_cancels_without_printing_control_tail ... ok
+test unsupported_hosted_designation_preserves_uk_nrcs_bank ... ok
+test g2_g3_locking_and_single_shifts_survive_all_feed_partitions ... ok
+test dec_special_control_pictures_survive_all_feed_partitions ... ok
+test uk_nrcs_negotiation_and_banks_survive_every_feed_partition ... ok
+test mapped_ascii_runs_match_bytewise_prints_across_wrap_and_charset_shifts ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/extended_function_keys.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/extended_function_keys-633d5ec9b1346f66)
+
+running 2 tests
+test extended_keys_require_negotiation_and_valid_function_numbers ... ok
+test negotiated_function_keys_keep_canonical_identity_and_event_metadata ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/family_alt_acceptance.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/family_alt_acceptance-1376278f3b942380)
+
+running 2 tests
+test hidden_primary_resize_preserves_copy_and_cursor_like_visible_resize ... ok
+test copy_isolated_at_every_cross_alias_checkpoint ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/frame.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/frame-aa5362605addc054)
+
+running 11 tests
+test applies_out_of_order_edits_to_frames_taller_than_a_live_viewport ... ok
+test blank_row_replacement_clears_wide_cells_exactly ... ok
+test dropped_reordered_and_duplicate_deltas_do_not_mutate ... ok
+test full_and_delta_equal_with_shared_unchanged_rows ... ok
+test limits_reject_invalid_dimensions_and_widths ... ok
+test malformed_patch_rejected_atomically ... ok
+test cursor_only_and_pending_wrap_preserved ... ok
+test raw_stamp_zero_fields_preserve_validator_error_precedence ... ok
+test resize_and_screen_transition_require_full ... ok
+test rollover_requires_explicit_new_epoch ... ok
+test captured_row_differences_require_adjacent_paint_from_the_same_terminal ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/frame_budget.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/frame_budget-50a2c4e0a82f5600)
+
+running 2 tests
+test tightened_budgets_reject_without_allocating_or_advancing_receiver ... ok
+test decorated_deltas_allocate_only_the_published_row_tables ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/fresh_alternate_lr_copy.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/fresh_alternate_lr_copy-b7f4e108af508097)
+
+running 4 tests
+test full_width_copy_and_fresh_clear_without_lr_growth_do_not_publish_old_blanks ... ok
+test first_mode47_entry_certifies_virgin_blanks_after_hidden_resizes ... ok
+test ordinary_full_width_and_unknown_alternate_keep_the_existing_copy_policy ... ok
+test fresh_alternate_old_lr_tail_matches_the_measured_occupancy_matrix ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/frost_alternate_scroll.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/frost_alternate_scroll-bc290020d87554be)
+
+running 2 tests
+test legacy_wheel_arrow_helper_follows_decckm_without_modifiers_or_keypad_changes ... ok
+test frost_alternate_scroll_is_opt_in_truthful_and_revokes_only_real_transitions ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/frost_parser.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/frost_parser-b237b9315b6f6810)
+
+running 9 tests
+test carried_csi_reconstructs_capture_through_an_embedded_control ... ok
+test carried_strings_preserve_original_takeover_hook_timing_and_apc_own_hook ... ok
+test profiles_keep_distinct_raw_csi_bounds_and_pending_kinds ... ok
+test frost_unfinished_apc_retention_is_bounded ... ok
+test frost_carry_overflow_and_recovery_keep_feed_boundaries ... ok
+test frozen_original_scanner_matches_at_identical_partitions ... ok
+test frozen_original_overflow_matches_at_identical_partitions ... ok
+test frozen_original_random_multipart_traces_match ... ok
+test frozen_original_arbitrary_bytes_match_with_identical_cuts ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/geometry_status.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/geometry_status-52f88aa4aaeeac08)
+
+running 3 tests
+test logical_columns_report_preserves_the_unsupported_deccolm_transition ... ok
+test decrqss_page_geometry_tracks_resize_and_negotiated_control_width ... ok
+test decrqss_page_geometry_keeps_logical_columns_and_minimum_lines ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/grapheme_clusters.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/grapheme_clusters-57386187ffbd06ae)
+
+running 14 tests
+test fragmented_combining_marks_and_emoji_join_their_physical_heads ... ok
+test controls_end_continuation_and_rep_repeats_the_complete_graphic ... ok
+test reset_mode_2027_attaches_at_the_pending_wide_wrap ... ok
+test dec_mode_2027_is_session_global_and_ris_restores_the_frontend_default ... ok
+test history_keeps_soft_wrap_physical_selection_and_archived_clusters ... ok
+test dec_mode_2027_preserves_existing_glyphs_in_frames_and_history ... ok
+test horizontal_edits_and_resize_move_or_erase_the_matching_cluster ... ok
+test wide_emoji_sequences_use_pairs_and_keep_deferred_wrap ... ok
+test repeated_graphic_accepts_combining_text_without_becoming_a_new_repeat_source ... ok
+test text_only_changes_preserve_the_base_row_and_publish_through_sync_delta ... ok
+test individual_and_row_text_budgets_keep_the_accepted_prefix ... ok
+test reset_mode_2027_retains_zero_width_suffixes_without_changing_advance ... ok
+test contextual_graphemes_retain_left_context_and_break_before_the_next_glyph ... ok
+test dec_mode_2027_queries_and_cursor_advance_follow_wire_order_at_every_split ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/grapheme_contraction.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/grapheme_contraction-b38f6cded5968ae9)
+
+running 9 tests
+test late_contraction_clears_pending_wrap_and_rep_uses_the_accepted_width ... ok
+test insert_and_nowrap_restore_the_columns_the_unfinalized_width_displaced ... ok
+test a_contracted_wide_overwrite_restores_original_style_and_cluster ... ok
+test non_scrolling_wrap_at_bottom_outside_margins_restores_the_same_row ... ok
+test margin_scroll_stays_committed_and_narrow_replay_repairs_the_original_wide_edges ... ok
+test synchronized_non_scrolling_wrap_restores_both_rows_and_delta ... ok
+test the_default_scalar_profile_keeps_the_original_width ... ok
+test contraction_that_cannot_restore_within_budget_keeps_wide_text ... ok
+test committed_scroll_and_eviction_keep_the_published_wide_span ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/grapheme_width.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/grapheme_width-d0fe1bd6693dfbd4)
+
+running 16 tests
+test indic_virama_and_an_explicit_non_joiner_leave_narrow_cells ... ok
+test an_already_taken_deferred_wrap_is_not_replayed ... ok
+test flags_pair_and_repeat_at_resolved_width_and_bare_keycaps_stay_narrow ... ok
+test one_column_keeps_the_head_and_a_control_ends_the_checkpoint ... ok
+test indic_conjunct_growth_restores_the_margin_and_reflows_from_one_column ... ok
+test skin_tone_growth_at_margin_archives_the_original_row_and_copies_exactly ... ok
+test nowrap_insert_and_partial_scroll_keep_physical_effects_local ... ok
+test synchronized_delta_carries_the_restored_margin_and_new_cell_pair ... ok
+test occupied_margin_restores_a_wide_pair_with_style_link_and_clusters ... ok
+test widening_a_one_column_primary_restores_the_modifier_cluster_pair ... ok
+test late_emoji_width_grows_with_every_byte_split_and_publishes_the_real_cursor ... ok
+test skin_tone_emoji_use_two_columns_through_every_split_and_rep ... ok
+test virgin_margin_captures_only_the_restored_row_at_history_capacity ... ok
+test in_row_rewrite_counts_earlier_annotations_against_the_text_budget ... ok
+test exhausted_destination_cannot_apply_half_of_a_wrap ... ok
+test indic_conjuncts_use_two_columns_and_repeat_at_that_width ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/han_vector.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/han_vector-01506043a4bd0707)
+
+running 1 test
+test han_groups_match_scalar_byte_feed_at_every_input_split ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.50s
+
+     Running tests/history_ascii_batch.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/history_ascii_batch-b02e666b3f11007e)
+
+running 2 tests
+test palette_scrolls_match_byte_path_with_clipped_tails_and_transcript_rows ... ok
+test larger_retained_batches_match_byte_path_and_keep_transcript_identities ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.34s
+
+     Running tests/horizontal_index.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/horizontal_index-910cfd69ffee1a91)
+
+running 2 tests
+test horizontal_scroll_transfers_clusters_rendition_and_links_without_history ... ok
+test horizontal_index_matches_native_margin_and_deferred_wrap_behavior ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/horizontal_margins.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/horizontal_margins-9884183d80f44b72)
+
+running 25 tests
+test ascii_pending_wrap_stops_at_right_margin_and_wraps_to_left_margin ... ok
+test declrmm_enable_and_soft_reset_preserve_the_last_column_flag ... ok
+test character_edits_shift_only_through_the_right_margin ... ok
+test indexing_and_line_edits_outside_horizontal_margins_do_not_scroll ... ok
+test inserted_graphics_shift_only_inside_the_horizontal_region ... ok
+test origin_mode_offsets_both_cup_axes_and_cpr_and_clamps_to_the_rectangle ... ok
+test carriage_return_and_nel_use_the_starting_column_for_scroll_admission ... ok
+test forward_tabs_from_past_the_right_margin_return_to_that_margin ... ok
+test line_edits_return_to_left_margin_and_explicit_scrolling_keeps_the_cursor ... ok
+test restored_origin_cursor_keeps_positions_before_the_new_left_and_top_margins ... ok
+test reset_alignment_and_resize_restore_documented_margin_state ... ok
+test valid_margin_defaults_home_the_cursor_and_invalid_limits_leave_it_alone ... ok
+test hosted_declrmm_reset_preserves_the_latch_physical_column_and_paint_head ... ok
+test wide_and_late_grapheme_wraps_preserve_cells_outside_the_rectangle ... ok
+test restored_origin_cursor_is_bounded_by_the_current_right_and_bottom_margins ... ok
+test omitted_and_positive_singleton_csi_t_keep_rectangular_scroll_down ... ok
+test highlight_tracking_csi_t_forms_do_not_scroll_or_enable_mouse_tracking ... ok
+test mode_and_margin_queries_report_defaults_and_active_limits_at_every_split ... ok
+test backward_tabs_use_the_left_margin_only_in_origin_mode ... ok
+test alternate_position_restore_uses_current_shared_horizontal_margins_and_retains_saved_wrap ... ok
+test restored_last_column_flag_uses_the_new_margin_when_the_next_character_wraps ... ok
+test alternate_screen_uses_shared_horizontal_mode_and_limits ... ok
+test private_mode_restore_keeps_only_the_saved_enable_bit ... ok
+test rectangular_vertical_scrolls_preserve_outer_cells_and_history ... ok
+test counted_tabs_respect_custom_stops_and_origin_relative_reports ... ok
+
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/horizontal_scroll.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/horizontal_scroll-bb7020052454ed1d)
+
+running 2 tests
+test hosted_horizontal_scroll_guards_do_not_change_plain_ich_or_cuu ... ok
+test hosted_horizontal_scroll_preserves_cursor_and_uses_bce_at_every_split ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/horizontal_wheel.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/horizontal_wheel-3eef3d10d1a5b01e)
+
+running 2 tests
+test horizontal_wheel_does_not_take_vertical_alternate_cursor_fallback ... ok
+test horizontal_scroll_encodes_buttons_six_and_seven_in_each_mouse_protocol ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/hosted_alternate_clear.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/hosted_alternate_clear-25bddc735354a252)
+
+running 10 tests
+test alternate_inhibit_keeps_the_pending_wrap_when_returning_to_primary ... ok
+test clearing_cancels_pending_wrap_without_homing_and_inactive_1047_reset_is_a_noop ... ok
+test hosted_1047_1049_preserve_global_tb_lr_and_origin_while_1049_restores_position ... ok
+test repeated_sets_clear_only_for_1049_without_replacing_saved_primary_position_or_stack ... ok
+test inactive_1047_reset_keeps_an_in_progress_primary_graphics_upload ... ok
+test alternate_clear_preserves_history_and_bce_while_removing_wraps_and_decorations ... ok
+test hosted_47_swaps_with_margins_and_wrap_while_1047_exit_erases ... ok
+test alternate_clear_phase_and_entry_position_follow_xterm_at_every_split ... ok
+test alternate_inhibit_swaps_the_existing_pair_and_keeps_the_live_cursor ... ok
+test hosted_47_and_1047_exit_keep_live_rendition_margins_and_cursor_style ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/hosted_autowrap_latch.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/hosted_autowrap_latch-87f037a2ab4add7b)
+
+running 5 tests
+test one_column_bounds_and_existing_provisional_emoji_rewrite_are_retained ... ok
+test a_nonfitting_wide_scalar_preserves_cells_clears_lcf_and_keeps_the_physical_cursor ... ok
+test fitting_edge_writes_keep_lcf_and_reenabling_wrap_moves_the_next_character ... ok
+test nowrap_sidecar_is_consumed_before_bulk_or_scalar_writes_and_saved_mode_restore ... ok
+test decawm_and_last_column_flag_follow_the_measured_xterm_contract ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/hosted_blank_rendition.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/hosted_blank_rendition-82a66d881f3aa8d8)
+
+running 3 tests
+test native_blank_rendition_keeps_its_original_foreground_and_bce_policy ... ok
+test foreground_only_padding_survives_archive_but_still_trims_from_copy_and_reflow ... ok
+test hosted_new_blanks_keep_the_measured_xterm_colors_without_pen_flags ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/hosted_c1_gui.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/hosted_c1_gui-1b428a5916b91d58)
+
+running 5 tests
+test s8_focus_and_paste_mark_only_the_protocol_envelope ... ok
+test xterm398_legacy_and_modified_keys_use_distinct_typed_packets ... ok
+test xterm398_s8_mouse_encodings_preserve_the_native_report_body ... ok
+test xterm398_modified_key_format_queries_follow_c1_width_and_keyboard_state ... ok
+test hosted_resets_clear_the_modified_key_format_in_both_c1_widths ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/hosted_c1_input.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/hosted_c1_input-523348ffe36cd44a)
+
+running 5 tests
+test raw_and_encoded_single_shifts_match_escape_form ... ok
+test input_negotiation_preserves_default_utf8_recovery_and_resets_on_ris ... ok
+test c1_strings_keep_utf8_payload_and_escape_terminators ... ok
+test c1_index_tab_stop_and_ignored_strings_follow_escape_aliases ... ok
+test ground_c1_preserves_utf8_and_carry_at_every_word_lane ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/hosted_conformance.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/hosted_conformance-d0974cc2448a94dc)
+
+running 3 tests
+test ansi_sublevel_gates_locking_shifts_without_resetting_drawing_state ... ok
+test selectors_obey_negotiated_levels_and_ris_restores_seven_bit_width ... ok
+test decscl_resets_attributes_while_retaining_cursor_cells_and_history ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/hosted_cursor_save_slots.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/hosted_cursor_save_slots-26067ce654f4f7ec)
+
+running 7 tests
+test every_save_alias_can_replace_the_primary_slot_after_a_1049_exit ... ok
+test manual_physical_cir_column_and_wide_latch_survive_banked_save_and_repeat_reset ... ok
+test saved_drawing_state_underline_and_charset_banks_remain_buffer_local ... ok
+test hidden_primary_reflow_repositions_its_inactive_retained_save ... ok
+test a_smaller_right_margin_clamps_the_saved_physical_column_only_in_origin_mode ... ok
+test restoring_a_latched_cursor_after_moving_the_left_margin_keeps_the_saved_column ... ok
+test hosted_1049_uses_per_buffer_decsc_slots_at_every_input_split ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/hosted_dec_graphics.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/hosted_dec_graphics-4a3630cf8d0765bb)
+
+running 3 tests
+test dec_graphics_blank_is_a_repeat_source_until_charset_restoration ... ok
+test decfra_numeric_gl_underscore_uses_single_shift_without_consuming_it ... ok
+test dec_graphics_underscore_writes_an_ordinary_space_through_each_gl_bank ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/hosted_edit_cursor.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/hosted_edit_cursor-f04bfa3cb402a350)
+
+running 2 tests
+test protected_only_selective_erasure_keeps_the_measured_latch_policy ... ok
+test edits_and_erases_retain_the_wide_last_cells_physical_column ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/hosted_height_latch.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/hosted_height_latch-2adb5efb88b95465)
+
+running 5 tests
+test native_height_only_resize_still_clears_its_latch ... ok
+test cursor_gravity_retains_the_primary_latch_in_both_resize_policies ... ok
+test raw_primary_physical_width_changes_keep_the_pending_wrap ... ok
+test raw_primary_shrink_moves_only_rows_above_the_live_cursor ... ok
+test retained_rows_keep_the_height_only_latch_and_physical_column ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/hosted_resize_margins.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/hosted_resize_margins-8bb21b3cf080265c)
+
+running 3 tests
+test native_physical_resize_preserves_its_partial_margins_and_origin ... ok
+test failed_hosted_resize_does_not_reset_active_margin_state ... ok
+test hosted_geometry_changes_reset_active_origin_and_margins_like_xterm ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/hosted_tab_pending_wrap.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/hosted_tab_pending_wrap-8a6aa87d3f62fb61)
+
+running 6 tests
+test native_tab_map_edits_keep_using_the_stored_column ... ok
+test counted_tabs_are_bounded_and_nonpending_motion_still_prints_at_the_stop ... ok
+test inverse_tab_motion_updates_the_explicit_column_and_saved_sidecar ... ok
+test unadmitted_tab_namespaces_and_cancelled_csi_keep_the_latch_and_sidecar ... ok
+test editing_stops_uses_the_latched_physical_column_without_moving_the_paint_head ... ok
+test hosted_tabs_keep_the_measured_physical_position_and_last_column_flag_at_every_split ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/hosted_wide_cursor_handoff.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/hosted_wide_cursor_handoff-20a41d3c1d6c0d24)
+
+running 5 tests
+test handoff_preserves_origin_margins_scroll_admission_and_current_rendition ... ok
+test motion_handoff_uses_explicit_midcolumn_and_tab_sidecars_without_reprojecting_them ... ok
+test next_line_homing_and_line_feed_newline_keep_their_two_stage_column_order ... ok
+test saved_wide_latches_and_saved_materialized_positions_restore_through_every_alias ... ok
+test physical_cursor_handoff_matches_xterm_before_and_after_following_characters ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/icat_clear.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/icat_clear-dfa5d437fc5b3227)
+
+running 6 tests
+test idless_kitty_images_clear_without_touching_host_owned_previews ... ok
+test active_plane_and_pending_cancellation_are_scoped ... ok
+test partial_history_cleanup_preserves_cells_snapshot_and_accounting_invalidates_cache ... ok
+test fully_historical_and_independent_historical_placements_remain_reusable ... ok
+test invalid_delete_data_transport_and_selectors_preserve_visible_resource ... ok
+test actual_clear_selectors_keep_unplaced_data_and_default_soft_delete ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/ich_noop_latch.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/ich_noop_latch-a2d38175265930d8)
+
+running 1 test
+test hosted_ich_consumes_the_latch_outside_margins_without_erasing_cells ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/in_band_resize.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/in_band_resize-74a7f8f64860bf38)
+
+running 3 tests
+test host_reports_each_committed_text_area_change_with_physical_pixels ... ok
+test save_soft_reset_and_alternate_keep_subscription_but_ris_retires_it ... ok
+test subscription_and_mode_queries_follow_wire_order_at_every_split ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/input.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/input-adee233b9bcd647c)
+
+running 4 tests
+test os_text_wins_over_layout_guess_and_unicode_is_preserved ... ok
+test functional_key_matrix_preserves_legacy_and_modified_bytes ... ok
+test modify_other_keys_level_format_and_modifier_matrix ... ok
+test kitty_flags_do_not_expand_the_hosts_negotiated_repertoire ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/input_conformance.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/input_conformance-9ff59212744aa8da)
+
+running 14 tests
+test alternate_only_modified_f3_uses_its_canonical_number ... ok
+test alternate_only_functional_reports_require_actual_lock_fields ... ok
+test alternate_only_non_text_selection_keeps_required_metadata ... ok
+test frost_decst8c_replaces_custom_stops_without_moving_cursor ... ok
+test frost_format_queries_preserve_tabs_and_report_active_format ... ok
+test frost_invalid_scroll_margins_keep_the_current_region_and_cursor ... ok
+test frost_key_format_commands_preserve_wrap_and_cursor ... ok
+test frost_modify_other_keys_query_reports_effective_level_and_preserves_rendition ... ok
+test kitty_legacy_press_gives_way_to_alternate_keys_and_lock_modifiers ... ok
+test non_ascii_legacy_chords_use_pc101_only_for_the_press ... ok
+test kitty_event_only_punctuation_preserves_legacy_press_and_reports_holds ... ok
+test decckm_negotiation_changes_plain_keys_but_not_modified_keys ... ok
+test modify_other_keys_negotiation_preserves_host_supplied_unicode ... ok
+test kitty_push_set_clear_pop_and_query_drive_literal_wire_bytes ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/kitty_cell_offsets.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/kitty_cell_offsets-f1e1a682794b3476)
+
+running 2 tests
+test unsupported_offset_modes_and_coverage_preserve_existing_data ... ok
+test stationary_explicit_rectangle_offsets_survive_every_split_quiet_and_crop ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/kitty_crop.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/kitty_crop-001176452994a58d)
+
+running 3 tests
+test empty_crop_and_unsupported_offsets_do_not_replace_or_destroy_stored_data ... ok
+test cropped_display_metadata_survives_chunking_without_mutating_uploaded_pixels ... ok
+test crops_share_stored_raster_clip_extents_and_infer_grid_from_source_at_every_split ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/kitty_crop_queries.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/kitty_crop_queries-264e92d3bd6d562b)
+
+running 2 tests
+test negotiated_crop_queries_preserve_pending_transfer_and_quiet_policy ... ok
+test crop_queries_advertise_only_proven_nonempty_raw_display_at_every_split ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/kitty_delete_reply.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/kitty_delete_reply-ea0c592a340b402d)
+
+running 2 tests
+test delete_cancels_pending_but_validation_errors_and_feature_queries_still_reply ... ok
+test successful_deletes_are_silent_at_every_split_and_preserve_resource_policy ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/kitty_feature_queries.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/kitty_feature_queries-b33fe8c903e94a4a)
+
+running 3 tests
+test feature_identifier_and_quiet_semantics_match_native ... ok
+test interleaved_feature_queries_do_not_cancel_uploads_or_change_pixels ... ok
+test feature_queries_report_only_the_hosted_supported_subset_at_every_split ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/kitty_image_numbers.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/kitty_image_numbers-6980b86b150238c6)
+
+running 5 tests
+test numbered_chunk_survives_metadata_queries_and_conflict_then_inherits_reply ... ok
+test refused_numbered_transfer_preserves_lookup_and_reuses_uncommitted_id ... ok
+test numbered_quiet_missing_and_conflicting_identity_policy ... ok
+test numbered_resources_keep_bounded_eviction_and_plane_namespaces ... ok
+test native_number_lifecycle_and_birth_order_match_at_every_split ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/kitty_missing_put.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/kitty_missing_put-2d0ae4bd57fe5f60)
+
+running 2 tests
+test clear_lifecycle_missing_put_and_other_error_contexts_stay_separate ... ok
+test positive_missing_put_matches_exact_native_error_and_quiet_at_every_split ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/kitty_moving_offsets.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/kitty_moving_offsets-75b0711b7b25cc08)
+
+running 2 tests
+test moving_offsets_scroll_at_bottom_and_preserve_refused_spill ... ok
+test moving_offset_layouts_advance_by_native_cell_coverage_at_every_split ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/kitty_named_placements.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/kitty_named_placements-fc9e50ab41e0fc08)
+
+running 7 tests
+test named_number_delete_keeps_other_p_and_alias_until_last_reference ... ok
+test named_put_delete_preserve_scalar_style_and_reject_clusters_and_overlap ... ok
+test named_placements_share_raster_move_independently_and_release_only_last_ref ... ok
+test named_scalar_overlay_survives_archive_projection_and_other_visible_clear ... ok
+test named_count_bound_and_failed_move_preserve_all_views_and_storage ... ok
+test global_view_bound_and_missing_named_delete_are_state_preserving ... ok
+test chunked_named_display_echoes_first_pid_at_every_feed_split ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/kitty_offset_layouts.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/kitty_offset_layouts-b13da28121810df4)
+
+running 2 tests
+test unsupported_perpendicular_spill_does_not_replace_or_drop_existing_image ... ok
+test stationary_natural_and_one_axis_offsets_keep_complete_row_coverage_at_every_split ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/kitty_raster_sizing.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/kitty_raster_sizing-025e526b408ebc8e)
+
+running 2 tests
+test placement_axis_modes_are_independent_of_original_upload_and_zero_means_automatic ... ok
+test raster_axis_metadata_survives_feed_splits_while_cursor_uses_rounded_cells ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/kitty_zlib.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/kitty_zlib-18c5569fcfb01b50)
+
+running 5 tests
+test implicit_final_is_pending_only_and_retains_quiet_policy ... ok
+test data_controls_do_not_authorize_placements_deletions_or_other_transports ... ok
+test invalid_compression_preserves_last_good_image_and_obeys_quiet_errors ... ok
+test hosted_raw_zlib_queries_accept_real_client_metadata_and_preserve_legacy_refusal ... ok
+test chunked_compression_inherits_metadata_and_matches_uncompressed_pixels ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests/line_edit_metadata.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/line_edit_metadata-e3aa7132e67b9e17)
+
+running 6 tests
+test full_width_line_edit_boundaries_retain_untouched_and_moved_continuations ... ok
+test large_line_edit_counts_blank_only_the_admitted_region ... ok
+test full_width_line_edits_move_wrap_marks_and_publish_exact_deltas ... ok
+test partial_line_edits_keep_physical_wrap_marks_and_outside_cells ... ok
+test hosted_line_edits_home_the_column_and_clear_pending_wrap_at_every_split ... ok
+test line_edits_outside_scroll_margins_preserve_the_entire_frame ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/line_erase_wrapping.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/line_erase_wrapping-40bd055a252db1d1)
+
+running 4 tests
+test clear_right_ignores_horizontal_margins_without_changing_cursor_bounds ... ok
+test erased_continuation_stays_a_hard_line_when_primary_grid_reflows ... ok
+test left_and_whole_line_erasure_preserve_soft_wrap_marks ... ok
+test clear_right_breaks_soft_wrapping_for_copy_and_publishes_wrap_only_changes ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/line_feed_new_line.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/line_feed_new_line-cf88e7fbf8f91714)
+
+running 4 tests
+test lnm_legacy_enter_keeps_negotiated_keyboard_contracts ... ok
+test lnm_reset_and_cursor_buffer_lifetimes ... ok
+test lnm_indexes_before_cr_and_leaves_ind_unchanged ... ok
+test ansi_lnm_lists_queries_and_visible_motion_at_every_split ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/locator_status.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/locator_status-e86fb87fa985afbc)
+
+running 8 tests
+test macro_checksum_keeps_native_profile_query_admission ... ok
+test printer_status_rejects_other_namespaces_and_parameter_lists ... ok
+test locator_queries_keep_their_private_single_parameter_namespace ... ok
+test absent_printer_status_is_read_only_and_partition_independent ... ok
+test dec_status_reports_are_read_only_and_survive_every_partition ... ok
+test hosted_no_macro_checksum_replies_echo_the_bounded_decimal_id ... ok
+test hosted_macro_checksum_rejects_malformed_ids_and_wrong_namespaces ... ok
+test macro_integrity_and_session_status_reject_malformed_queries_at_every_split ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/mode_mutation.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/mode_mutation-4b1177acb46d339a)
+
+running 2 tests
+test mode_mutation_host_hooks_are_completely_transactional ... ok
+test mode_mutation_exhaustive_frozen_reference ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.23s
+
+     Running tests/mouse_release_conformance.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/mouse_release_conformance-924b46fe1f04ba64)
+
+running 3 tests
+test sgr_release_keeps_button_identity_and_all_modifier_combinations ... ok
+test fragmented_mode_switches_preserve_release_modifiers_and_precedence ... ok
+test legacy_releases_preserve_every_modifier_combination_only ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/mouse_report_generation.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/mouse_report_generation-343a61aba5ed8e31)
+
+running 12 tests
+test pixel_only_resize_retires_pointer_generation_after_the_pty_accepts_it ... ok
+test geometry_changes_retire_pointer_generation_only_after_success ... ok
+test pixel_restore_switches_coordinate_format_once_and_reset_preserves_capability ... ok
+test pointer_generation_retires_gestures_when_the_screen_switches_back_inside_one_feed ... ok
+test pointer_generation_follows_effective_selection_and_reset_lifetimes ... ok
+test tracking_reset_clears_the_selection_while_inactive_coordinate_reset_keeps_it ... ok
+test pointer_generation_records_hidden_profile_transitions_without_paint ... ok
+test hosted_saved_mouse_selection_restores_its_effective_tracking_and_encoding ... ok
+test admitted_pixel_mouse_replaces_cell_encodings_and_restores_as_one_choice ... ok
+test pixel_mouse_requires_opt_in_and_encodes_measured_coordinates_at_every_split ... ok
+test hosted_tracking_uses_the_last_enabled_mode_in_wire_order ... ok
+test hosted_coordinate_encodings_follow_the_last_enable_and_emit_exact_reports ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/mouse_utf8_conformance.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/mouse_utf8_conformance-1282362a7889c331)
+
+running 2 tests
+test utf8_mode_does_not_change_other_encoding_precedence_or_disabled_reporting ... ok
+test extended_buttons_use_utf8_for_all_three_fields ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/named_colors.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/named_colors-211acff38031819e)
+
+running 3 tests
+test named_colors_require_host_color_authority_and_leave_legacy_grammars_unchanged ... ok
+test named_palette_entries_keep_pair_order_and_strict_alias_spelling ... ok
+test hosted_x11_names_match_native_queries_at_every_split ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/native_frost_retraction.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/native_frost_retraction-8e5e8b2c9d9d62dc)
+
+running 17 tests
+test ambiguous_overlapping_finished_owners_are_not_reconstructed ... ok
+test actual_idle_and_echo_endpoints_shrink_but_epochs_and_cache_do_not ... ok
+test commit_split_bypass_grid_reset_and_owner_aba_fail_before_undo ... ok
+test a_zone_covering_the_new_head_is_not_resurrected_just_for_its_tail ... ok
+test actual_feed_ris_invalidates_ticket_and_continues_under_fresh_scopes ... ok
+test epoch_exhaustion_never_wraps_or_resurrects_an_owner ... ok
+test geometry_frontier_stays_typed_and_wide_state_is_not_silently_completed ... ok
+test fresh_print_serial_and_owner_incarnation_do_not_alias ... ok
+test host_budget_and_multirow_owner_are_typed_refusals_without_restore ... ok
+test intervening_control_is_not_a_completed_selector_or_owner_replay ... ok
+test refused_feed_still_records_exact_utf8_and_explicit_noncompletion ... ok
+test source_mutation_before_selector_cannot_restore_old_annotations_or_cells ... ok
+test restored_tail_keeps_its_original_cluster_link_and_frozen_copy ... ok
+test raw_utf8_and_truncation_are_not_rewound_across_actual_feed_partitions ... ok
+test unrelated_finished_zone_is_not_replaced_by_a_global_checkpoint ... ok
+test real_screen_owner_restore_matches_one_shot_narrow_oracle ... ok
+test source_budget_refuses_before_large_row_snapshot_can_be_armed ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/native_frost_rich.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/native_frost_rich-440afe89d3c48109)
+
+running 31 tests
+test frost_stable_write_callback_legacy_archive_and_rich_original_bytes ... ok
+test a_scroll_control_retires_the_last_column_source ... ok
+test late_wrap_on_one_row_archives_the_restored_source_without_a_rewind ... ok
+test late_wrap_requires_source_owner_admission_before_and_after_the_base ... ok
+test optional_frost_growth_uses_frost_wide_tail_and_full_echo_footprint ... ok
+test late_wrap_restores_the_source_cell_before_one_native_wrap ... ok
+test late_wrap_refuses_occupied_destination_and_independent_source_changes ... ok
+test optional_growth_fails_closed_after_idle_source_mutation_and_keeps_new_content ... ok
+test optional_growth_keeps_legacy_scalar_rep_source ... ok
+test committed_frost_wrap_keeps_history_on_callback_contract_violation ... ok
+test optional_growth_leaves_edge_occupied_neighbor_and_contraction_as_typed_proposals ... ok
+test optional_growth_callback_reset_cannot_restore_the_previous_owner ... ok
+test post_wrap_callback_neighbor_is_refused_before_the_idle_write ... ok
+test optional_growth_real_feed_is_fragment_invariant_and_archives_original_utf8 ... ok
+test late_wrap_preserves_prior_archive_and_appends_the_outgoing_row_once ... ok
+test post_wrap_growth_cannot_undo_completed_physical_scroll ... ok
+test reversible_contraction_preserves_committed_scroll_and_refuses_callback_writes ... ok
+test optional_growth_ris_replaces_scope_and_keeps_following_fragmented_cluster ... ok
+test post_wrap_growth_without_idle_tracking_still_anchors_after_scroll ... ok
+test frost_stable_width_fixtures_archive_without_enabling_legacy_annotations ... ok
+test post_wrap_and_ordinary_base_idle_keep_the_pre_idle_snapshot ... ok
+test reversible_nowrap_growth_uses_only_an_unwritten_left_cell ... ok
+test reversible_contraction_after_wrap_keeps_the_scrolled_owner_and_rows ... ok
+test post_wrap_growth_uses_actual_destination_at_all_three_fragment_boundaries ... ok
+test stable_v1_fragmented_feed_reports_width_placement_gap_explicitly ... ok
+test stable_v1_width_changes_return_original_proposal_without_mutating_cells_or_callbacks ... ok
+test text_opt_in_archive_keeps_frost_legacy_blink_codec ... ok
+test post_wrap_growth_refuses_occupied_and_written_destination_neighbors ... ok
+test late_wrap_keeps_growing_graphemes_and_continuations ... ok
+test post_wrap_extension_idle_mutation_keeps_new_content_and_scroll ... ok
+test reversible_penultimate_contraction_restores_the_former_tail ... ok
+
+test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/native_rich_history.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/native_rich_history-2f08199cdafff014)
+
+running 26 tests
+test contraction_stale_tail_and_ris_do_not_replay_old_checkpoint ... ok
+test contraction_without_independent_original_footprint_remains_explicit ... ok
+test contraction_production_feed_keeps_original_selector_in_all_byte_partitions ... ok
+test explicit_rich_reader_does_not_silently_upgrade_frost_legacy_archive ... ok
+test history_budget_refusal_and_live_erase_do_not_leak_cluster_bytes ... ok
+test autowrap_carries_annotations_and_eviction_retires_the_original_row ... ok
+test edge_growth_nonblank_destination_retry_and_ris_are_non_destructive ... ok
+test nowrap_annotation_alias_cannot_be_rolled_back_or_retried ... ok
+test interleaved_contraction_and_margin_growth_keep_independent_transactions ... ok
+test nowrap_left_alias_or_boundary_never_replays_a_stale_footprint ... ok
+test last_column_vs16_wraps_once_preserving_original_rows_and_utf8 ... ok
+test nowrap_nonblank_left_remains_explicit_and_unchanged ... ok
+test occupied_neighbor_alias_and_annotation_alias_do_not_rollback_new_content ... ok
+test nowrap_last_column_hosted_and_ember_scalar_placement_oracles ... ok
+test blank_neighbor_growth_preserves_pending_wrap_and_single_archive ... ok
+test nowrap_blank_left_growth_matches_cells_preserving_ember_cursor_profile_and_utf8 ... ok
+test opt_in_write_consumes_single_shift_once_and_keeps_scalar_rep_source ... ok
+test occupied_narrow_neighbor_hosted_and_one_shot_ember_oracles ... ok
+test production_feed_edge_vs16_preserves_bytes_at_every_utf8_partition ... ok
+test occupied_neighbor_production_feed_and_erase_cleanup ... ok
+test original_bytes_survive_native_write_scroll_archive_and_physical_copy ... ok
+test occupied_independent_narrow_neighbor_is_exactly_the_normal_wide_footprint ... ok
+test width_changes_remain_explicit_and_ordinary_ember_stays_scalar_nfc ... ok
+test wide_head_or_tail_neighbor_never_expands_the_two_cell_footprint ... ok
+test all_width_production_transactions_and_typed_retry_then_real_ris ... ok
+test vs15_contraction_restores_tail_metadata_selection_and_original_utf8 ... ok
+
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/osc8.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/osc8-eb8bdf2a60be42ac)
+
+running 6 tests
+test link_parser_is_opt_in_fragmented_and_produces_no_reply ... ok
+test primary_history_owns_referenced_targets_after_alternate_and_reset ... ok
+test changed_link_ids_publish_their_targets_through_a_synchronized_delta ... ok
+test rejected_openings_and_opaque_parser_rejections_clear_the_active_link ... ok
+test overlapping_history_pages_resolve_only_their_own_links ... ok
+test standalone_retains_at_most_one_mebibyte_of_unique_targets ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/paint_color_snapshots.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/paint_color_snapshots-272c61c285d7c649)
+
+running 2 tests
+test completed_synchronized_frame_keeps_its_color_snapshot ... ok
+test immutable_colors_survive_theme_updates_deltas_and_history_reads ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/palette_stack.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/palette_stack-014489b0eecd3104)
+
+running 5 tests
+test palette_namespaces_colons_and_uninitialized_slots_do_not_restore_colors ... ok
+test saved_palette_repaints_old_frames_without_changing_host_theme_or_subscriptions ... ok
+test indexed_slots_zero_defaults_overflow_and_resets_match_xterm ... ok
+test palette_stack_restores_every_index_after_an_osc_palette_reset ... ok
+test palette_push_pop_and_reports_preserve_paint_and_partition_order ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/parser_bounded.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/parser_bounded-bb4b33e5f3b530e7)
+
+running 13 tests
+test bounded_configuration_rejects_unreasonable_limits_and_legacy_stays_opt_in ... ok
+test small_limits_cancel_fresh_escape_and_empty_strings_recover_normally ... ok
+test fresh_borrow_fast_path_respects_exact_payload_and_first_special_byte ... ok
+test many_complete_oversized_strings_each_reject_once_without_retaining_payload ... ok
+test oversized_carry_stays_constant_and_reset_recovers_without_resetting_counter ... ok
+test osc_bel_and_split_st_do_not_count_terminators_as_payload ... ok
+test discarded_private_content_never_enters_frost_capture_but_following_text_does ... ok
+test bel_does_not_terminate_non_osc_discard ... ok
+test bounded_apc_abort_is_payload_free_exactly_once_at_every_cut ... ok
+test overflow_discards_embedded_escape_commands_until_real_termination ... ok
+test escape_intermediate_hard_limit_and_recovery_are_partition_independent ... ok
+test string_boundaries_are_identical_at_every_split_in_both_profiles ... ok
+test eight_megabyte_complete_or_chunked_strings_do_not_escape_the_hard_bound ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.36s
+
+     Running tests/parser_conformance.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/parser_conformance-010ed8fb077b5630)
+
+running 35 tests
+test bounded_csi_ignores_del_at_parameter_and_intermediate_positions ... ok
+test bounded_csi_executes_bel_without_losing_its_parameters ... ok
+test bounded_escape_executes_c0_and_ignores_del_without_losing_intermediates ... ok
+test bounded_scs_intermediates_form_one_escape_under_the_shared_cap ... ok
+test bounded_csi_returns_invalid_non_ascii_to_ground ... ok
+test bounded_csi_rejects_parameters_after_intermediates_until_final_or_restart ... ok
+test dcs_and_apc_payloads_are_not_executed ... ok
+test bounded_discarded_escape_keeps_c0_and_restarts_on_a_new_escape ... ok
+test embedded_c0_executes_without_ending_csi ... ok
+test csi_standard_syntax_and_xterm_extensions ... ok
+test can_and_sub_cancel_incomplete_sequences ... ok
+test eof_does_not_expose_an_unterminated_control_string ... ok
+test eof_leaves_no_printable_event_and_reset_discards_utf8_carry ... ok
+test escape_and_charset_framing ... ok
+test fresh_escape_restarts_before_resource_rejection ... ok
+test bounded_escape_keeps_its_prefix_across_each_embedded_c0_control ... ok
+test interrupted_invalid_scalar_uses_the_documented_profile_grouping ... ok
+test empty_fields_and_colon_syntax_preserve_raw_bytes ... ok
+test bounded_csi_private_markers_only_start_the_parameter_field ... ok
+test interrupted_utf8_prefix_preserves_the_following_escape_at_every_split ... ok
+test osc_bel_and_st_are_distinguished ... ok
+test printable_utf8_and_c0_controls ... ok
+test utf8_encoded_c1_scalars_do_not_reenter_control_parser ... ok
+test vim_probe_keeps_unknown_dcs_and_csi_intermediate ... ok
+test malformed_utf8_and_raw_c1_have_explicit_profile_expectations ... ok
+test unicode_scalar_encoding_boundaries_are_preserved ... ok
+test unicode_cluster_components_are_not_normalized_or_dropped ... ok
+test local_policy_csi_numeric_saturation_is_per_field ... ok
+test local_policy_csi_intermediate_cap_preserves_next_sequence ... ok
+test local_policy_all_control_strings_at_cap_minus_one_cap_and_cap_plus_one ... ok
+test local_policy_discard_prevents_embedded_commands ... ok
+test local_policy_csi_prefix_uses_one_storage_byte ... ok
+test local_policy_csi_at_capacity_cancels_and_restarts ... ok
+test tui_lifecycle_unicode_and_query_survive_every_two_cut_partition ... ok
+test local_policy_csi_parameter_storage_caps_are_profile_specific ... ok
+
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/parser_trace.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/parser_trace-74daf7cd504e2ef8)
+
+running 11 tests
+test complete_osc_and_dcs_are_not_newly_rejected_at_the_pending_limit ... ok
+test csi_embedded_controls_execute_once_and_colons_survive ... ok
+test no_input_preserves_partial_state_and_ris_allows_same_batch_suffix ... ok
+test osc_dcs_overflow_preserves_existing_batch_scoped_policy ... ok
+test watcher_ignores_discard_and_utf8_but_observes_every_control_carry ... ok
+test cancellation_resume_offsets_and_terminator_kind_are_exact ... ok
+test utf8_matches_standard_library_at_all_splits ... ok
+test apc_overflow_is_bounded_quiet_and_partition_invariant ... ok
+test ordinary_traces_are_partition_invariant ... ok
+test deterministic_random_partition_traces_match ... ok
+test csi_capacity_and_saturating_numbers_are_unchanged ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/primitives.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/primitives-23a02f9dc75f5956)
+
+running 6 tests
+test framing_cancellation_and_terminator_precedence ... ok
+test compression_preserves_styled_unicode_wide_and_linked_cells ... ok
+test plain_compression_padding_and_search_columns_are_unchanged ... ok
+test history_blink_is_opt_in_and_streaming_matches_bulk_cells ... ok
+test resize_and_scroll_preserve_retained_row_identity ... ok
+test framing_matches_original_for_control_alphabet_and_every_split ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/printable_release.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/printable_release-ca778b1eb105e4fb)
+
+running 1 test
+test physical_text_release_has_bounded_identity_and_event_time_modifiers ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/publication.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/publication-7ef0f07c18c3efd3)
+
+running 8 tests
+test ack_and_reject_require_exact_layout_and_screen_even_at_same_revision ... ok
+test layout_dimensions_survive_flight_rejection_and_coalescing ... ok
+test sequence_exhaustion_never_wraps_and_new_epoch_is_explicit ... ok
+test rejected_delta_yields_new_full_without_old_base ... ok
+test unchanged_layout_rejects_resize_without_losing_pending_frame ... ok
+test wrong_ack_and_epoch_are_atomic ... ok
+test two_subscribers_advance_independently ... ok
+test stalled_subscriber_is_bounded_and_latest_wins ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/query_conformance.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/query_conformance-6cd7674f19ba2aa8)
+
+running 11 tests
+test da_shared_selector_matches_frozen_frost_decision ... ok
+test recognized_dec_cursor_visibility_reports_set_and_reset ... ok
+test lookalike_queries_are_not_claimed_as_decrqm ... ok
+test hosted_terminal_version_is_explicit_and_independent_of_device_attributes ... ok
+test da_unknown_prefixes_and_intermediates_leave_dispatch_unhandled ... ok
+test hosted_termcap_name_is_ordered_bounded_and_survives_every_partition ... ok
+test ansi_irm_and_dec_origin_report_live_state_with_exact_wire_form ... ok
+test tertiary_unit_id_is_anonymous_read_only_and_has_a_distinct_namespace ... ok
+test legacy_decrqss_geometry_names_keep_their_profile_admission ... ok
+test da_queries_keep_wire_identity_and_interleave_with_other_replies ... ok
+test local_capability_policy_does_not_advertise_stored_unsupported_modes ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/rectangular_attributes.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/rectangular_attributes-76ca29c520018419)
+
+running 8 tests
+test extent_is_preserved_on_soft_reset_and_cleared_on_ris ... ok
+test hosted_rectangular_conceal_preserves_protected_wide_geometry_and_explicit_tail_paint ... ok
+test hosted_dec_underline_edits_keep_wide_text_paint_and_side_state ... ok
+test rectangle_attributes_preserve_metadata_and_the_current_pen ... ok
+test stream_attributes_distinguish_drawn_spaces_and_unoccupied_cells_across_splits ... ok
+test hosted_xtreportsgr_reads_the_intact_wide_tail_and_honors_explicit_tail_resets ... ok
+test hosted_rectangular_conceal_composes_in_order_and_keeps_text_across_every_split ... ok
+test hosted_dec_attribute_edits_keep_double_underline_across_every_split ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/rectangular_bounds.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/rectangular_bounds-8db705c2f59a0209)
+
+running 2 tests
+test off_page_attribute_edits_keep_cell_rendition_and_cursor ... ok
+test rectangular_edits_reject_off_page_leading_coordinates_and_clip_trailing_edges ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/rectangular_copy.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/rectangular_copy-5cf7ddda7a1cc6ef)
+
+running 6 tests
+test deccra_clamps_pages_and_relative_coordinates_and_rejects_malformed_parameters ... ok
+test deccra_preserves_text_metadata_and_repairs_source_and_target_wide_edges ... ok
+test deccra_preflights_the_combined_text_budget_before_any_row_changes ... ok
+test deccra_copies_overlaps_from_pre_command_cells_at_every_input_split ... ok
+test hosted_deccra_keeps_paint_on_both_outside_wide_partners ... ok
+test hosted_deccra_materializes_tab_padding_at_the_destination_and_keeps_source_provenance ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/rectangular_erase.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/rectangular_erase-6a58000d3e381da8)
+
+running 10 tests
+test decsera_preserves_rendition_and_protected_cells_and_repairs_wide_edges ... ok
+test hosted_decera_retains_old_colors_only_when_the_live_pen_has_no_explicit_color ... ok
+test hosted_decsera_keeps_trailing_drawn_blanks_and_their_paint_in_history ... ok
+test rectangular_coordinates_follow_origin_and_reject_malformed_or_reversed_ranges ... ok
+test decera_is_partition_independent_and_preserves_cursor_and_line_wrapping ... ok
+test hosted_explicit_wide_tail_reset_survives_reflow_and_does_not_change_copy ... ok
+test hosted_decsera_materializes_only_the_addressed_tab_cells_across_every_split ... ok
+test hosted_decera_pins_the_wide_tail_anchor_until_the_next_margin_wrap ... ok
+test hosted_decera_keeps_clipped_wide_rendition_and_erases_its_content_at_every_split ... ok
+test hosted_decsera_preserves_each_wide_half_rendition_after_selective_erase ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/rectangular_fill.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/rectangular_fill-9f35e17b326242fa)
+
+running 9 tests
+test a_preserved_wide_pair_keeps_its_paint_cursor ... ok
+test decfra_reads_the_pending_gl_shift_without_consuming_it_or_using_it_for_gr ... ok
+test hosted_decfra_applies_live_rendition_and_preserves_an_all_default_color_pair ... ok
+test decfra_checks_parameter_namespace_and_clamps_relative_origin ... ok
+test decfra_uses_current_rendition_and_charset_without_moving_the_cursor ... ok
+test decfra_stamps_single_column_unicode_without_moving_the_cursor ... ok
+test decfra_uses_each_gr_lock_with_gl_and_utf8_unchanged_at_every_input_split ... ok
+test removing_the_pending_wide_pair_reanchors_the_caret_at_the_physical_column ... ok
+test hosted_decfra_blanks_clipped_wide_partners_with_their_previous_paint ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/rectangular_sgr.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/rectangular_sgr-82b87024e090cf0c)
+
+running 2 tests
+test xtreportsgr_reports_common_extended_rendition_in_relative_coordinates ... ok
+test xtreportsgr_returns_the_intersection_at_every_input_split ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/rendition_stack.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/rendition_stack-943aced8c9c08645)
+
+running 6 tests
+test hosted_rectangle_reports_intersect_the_two_basic_underline_components ... ok
+test hosted_stack_keeps_the_existing_exclusive_extended_underline_styles ... ok
+test alias_stack_survives_same_feed_ris ... ok
+test hosted_stack_survives_fragmentation_screen_switch_soft_and_hard_reset ... ok
+test hosted_pop_ignores_scalar_arguments_and_restores_one_entry ... ok
+test hosted_stack_restores_single_and_double_underline_components_independently ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/reset_query.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/reset_query-7f5d91e66769a47c)
+
+running 8 tests
+test frost_cursor_keyboard_and_inline_edits_keep_the_legacy_state ... ok
+test frost_csi_retains_absolute_cursor_and_ordered_mode_replies ... ok
+test hosted_decstr_keeps_the_physical_latch_across_reset_bounds ... ok
+test dispatch_requires_exact_decstr_shape_or_dcs_query_prefix ... ok
+test default_and_protected_only_sgr_reply_remains_zero_m ... ok
+test decstr_matches_frozen_host_and_retains_all_unrelated_state ... ok
+test decrqss_all_selectors_reply_exactly_without_state_mutation ... ok
+test sgr_query_matches_frozen_flags_colors_and_deterministic_adversarial_combinations ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s
+
+     Running tests/restorable_status.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/restorable_status-8e67b7d8c3373d30)
+
+running 6 tests
+test screen_line_status_ignores_margins_and_rejects_selector_lookalikes ... ok
+test extent_status_follows_soft_and_hard_reset_and_rejects_selector_lookalikes ... ok
+test hosted_sgr_status_restores_the_complete_pen_after_temporary_changes ... ok
+test keyboard_status_queries_restore_negotiated_wire_encoding ... ok
+test attribute_extent_status_is_replayable_and_never_changes_the_visible_frame ... ok
+test screen_line_status_uses_live_geometry_and_never_changes_visible_state ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/retained_reference_normalization.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/retained_reference_normalization-46a39bcb2268456b)
+
+running 2 tests
+test unknown_source_boundary_remains_fenced_after_join_and_eviction ... ok
+test frost_history_normalization_preserves_reciprocal_file_names ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/reverse_screen.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/reverse_screen-dbd95a2cba5168a6)
+
+running 4 tests
+test custom_cursor_and_unconfigured_late_theme_follow_explicit_policy ... ok
+test reversal_without_colors_recaptures_immutable_frames_and_deltas ... ok
+test cursor_reset_theme_updates_and_mode_reset_lifetimes ... ok
+test dynamic_visible_slots_swap_and_writes_survive_transitions_at_every_split ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/reverse_wrap.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/reverse_wrap-1c70a9cb0d6a8472)
+
+running 12 tests
+test extended_reverse_wrap_reports_saves_and_resets_independently ... ok
+test partial_horizontal_reverse_wrap_keeps_off_and_nonpending_policies ... ok
+test reverse_wrap_mode_negotiation_saved_cache_and_resets_are_observable ... ok
+test pending_wrap_hard_lines_off_modes_and_namespace_guards_keep_exact_positions ... ok
+test hosted_partial_horizontal_cursor_wrap_survives_resize_with_separate_copy_rows ... ok
+test hosted_extended_reverse_wrap_counts_pending_ascii_and_wide_cells ... ok
+test actual_soft_wrapping_and_cursor_back_survive_every_feed_partition ... ok
+test hosted_classic_reverse_wrap_uses_existing_soft_wrap_across_an_active_horizontal_margin ... ok
+test partial_horizontal_margins_consume_pending_reverse_wrap_step ... ok
+test extended_reverse_wrap_literal_geometry_and_pending_cases_at_every_split ... ok
+test hosted_cursor_wrap_distinguishes_insert_and_delete_paths ... ok
+test hosted_partial_horizontal_wrap_tracks_the_physical_row_through_erases_and_moves ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+
+     Running tests/saved_dec_modes.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/saved_dec_modes-5d3f573b78168dc4)
+
+running 9 tests
+test durable_mode_saves_do_not_retain_live_mouse_alternate_or_cursor_state ... ok
+test saved_mouse_groups_and_alternate_aliases_restore_using_live_transitions ... ok
+test x10_and_vt200_tracking_have_independent_save_slots ... ok
+test saved_application_cursor_values_survive_soft_and_hard_reset_until_overwritten ... ok
+test hosted_save_restore_preserves_independent_modes_at_every_input_split ... ok
+test hosted_alternate_mode_restore_preserves_live_margins_and_rendition ... ok
+test hosted_ris_resets_live_modes_before_restoring_only_durable_saved_groups ... ok
+test hosted_private_cursor_save_and_restore_follow_the_buffer_and_inhibition ... ok
+test alternate_inhibit_saves_and_resets_match_xterm_at_every_split ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running tests/screen.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/screen-3fa2ec4e445f3fbb)
+
+running 15 tests
+test changed_span_includes_wide_collateral_but_printed_span_does_not ... ok
+test cursor_origin_margins_counts_and_tabs_are_bounded ... ok
+test cursor_save_restore_retains_pen_charsets_origin_protection_and_wrap ... ok
+test combining_changes_only_the_base_and_retains_cursor_and_wrap ... ok
+test edits_preserve_bce_and_remove_old_pen_hyperlink_protection ... ok
+test empty_ascii_and_zero_edits_are_noops_and_counts_are_bounded ... ok
+test insert_and_delete_expand_original_span_and_never_report_printed_output ... ok
+test irm_inside_wide_pair_repairs_both_halves_after_shifting ... ok
+test one_column_wide_write_retains_existing_truncated_lead_semantics ... ok
+test restore_without_save_homes_and_saved_positions_clamp_to_resized_grid ... ok
+test selective_erase_reports_only_eligible_runs_and_keeps_protected_wrap ... ok
+test counted_tab_motion_matches_individual_stops_for_custom_layouts ... ok
+test row_writes_match_captured_pre_extraction_edge_cases ... ok
+test deterministic_width_aware_edit_sweep_keeps_pairs_and_row_identity ... ok
+test ascii_and_scalar_writes_match_across_boundaries_and_autowrap_modes ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests/screen_alternate.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/screen_alternate-fc6ce94c9a0aa51f)
+
+running 5 tests
+test mode47_does_not_load_saved_alternate_cursor_and_unsaved_exit_retains_modes ... ok
+test clear_entry_preserves_pending_wrap_row_ids_wrap_flags_and_shared_decsc ... ok
+test restore_drawing_state_is_independent_of_restore_cursor_and_cancels_wrap ... ok
+test repeated_transitions_do_not_clear_swap_or_overwrite_saved_slots ... ok
+test alternate_transitions_match_original_algorithm_sequences ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.48s
+
+     Running tests/screen_fullscreen.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/screen_fullscreen-ce55b7ae093ff6b9)
+
+running 2 tests
+test fullscreen_fills_erase_protected_wide_cells_outside_margins_without_replacing_rows ... ok
+test fullscreen_fills_match_original_for_small_geometry_and_repeated_sequences ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.58s
+
+     Running tests/screen_regions.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/screen_regions-d08581a1e3e92ab3)
+
+running 9 tests
+test line_edits_keep_legacy_wrap_flags_while_scroll_moves_them ... ok
+test invalid_regions_and_zero_counts_do_not_mutate_or_allocate ... ok
+test scroll_without_capture_discards_only_ids_without_compressing_a_snapshot ... ok
+test repeated_scroll_preserves_one_row_effect_and_allocation_cadence ... ok
+test scroll_captures_original_content_identity_and_wrap_before_moving ... ok
+test new_rows_use_bce_without_current_style_or_link ... ok
+test untracked_removed_and_retained_ids_are_not_reminted ... ok
+test structural_operations_leave_cursor_pen_pending_wrap_and_hidden_grid_unchanged ... ok
+test all_small_regions_directions_and_counts_match_row_mapping_contract ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/screen_resize.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/screen_resize-faa343e61ba4132f)
+
+running 5 tests
+test resize_clips_decsc_but_retains_saved_primary_and_saved_pending_wrap ... ok
+test growth_uses_bce_only_for_active_and_allocates_active_before_hidden ... ok
+test shrinking_allocates_no_temporary_ids_for_discarded_bottom_vacancies ... ok
+test invalid_resize_is_noop_and_consumes_no_ids ... ok
+test physical_resize_matches_original_algorithm_matrix ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.39s
+
+     Running tests/screen_vertical.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/screen_vertical-a450827cdd767cfe)
+
+running 2 tests
+test nel_pre_hook_sees_only_column_reset_before_lf ... ok
+test vertical_motion_matches_frozen_physical_algorithms_exhaustively ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.84s
+
+     Running tests/scroll_down_alias.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/scroll_down_alias-2f72c7163bf18e61)
+
+running 2 tests
+test scroll_down_alias_rejects_other_control_namespaces ... ok
+test ecma_scroll_down_alias_obeys_margins_cursor_bce_and_count ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/semantics.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/semantics-0f77d5a791770b20)
+
+running 11 tests
+test background_effects_preserve_original_order_and_do_not_infer_resets ... ok
+test cursor_queries_keep_origin_and_last_column_flag_semantics ... ok
+test frost_single_group_sgr_matches_grouped_rendition ... ok
+test keyboard_query_replies_and_saved_cursor_are_ordered ... ok
+test private_key_format_preserves_wrap_and_hvp_repositions ... ok
+test protected_only_el_zero_cancels_wrap_without_claiming_mutation ... ok
+test sgr_profiles_keep_group_consumption_and_protection_distinct ... ok
+test sgr_requires_the_rendition_namespace_in_both_profiles ... ok
+test unhandled_events_never_mutate_even_mixed_host_hook_modes ... ok
+test cursor_namespaces_are_transactionally_rejected_in_both_profiles ... ok
+test sgr_matches_frozen_original_on_adversarial_sequences ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/sgr_colon_groups.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/sgr_colon_groups-3844909af26a560c)
+
+running 6 tests
+test malformed_colon_groups_cannot_change_existing_style_through_namespaces ... ok
+test hosted_accepts_color_boundaries_and_later_valid_color_after_rejection ... ok
+test atomic_colon_groups_reach_hosted_paint_and_actual_ember_parser_at_every_split ... ok
+test hosted_distinguishes_absent_color_operands_from_empty_fields ... ok
+test hosted_ignores_unsupported_basic_colon_groups_without_consuming_the_next_command ... ok
+test hosted_rejects_complete_out_of_range_semicolon_colors_and_continues_sgr ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/sgr_conformance.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/sgr_conformance-427c4b44c7cc1577)
+
+running 8 tests
+test hosted_sgr_stack_restores_both_attributes_and_reset_clears_them ... ok
+test explicit_and_omitted_sgr_reset_preserve_dec_character_protection ... ok
+test hosted_sgr_status_color_groups_restore_the_exact_rendition ... ok
+test independent_attributes_and_selective_resets ... ok
+test semicolon_is_not_an_underline_subparameter ... ok
+test cancelled_sgr_cannot_mutate_existing_rendition ... ok
+test independent_named_indexed_and_rgb_color_queries ... ok
+test hosted_conceal_and_overline_survive_archive_and_fragmented_sgr ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/system_keys.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/system_keys-b4003a7d11d8e96e)
+
+running 1 test
+test negotiated_system_keys_preserve_canonical_events_and_legacy_menu_encoding ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/tab_status.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/tab_status-d9a6d2194a9708b8)
+
+running 3 tests
+test hosted_resize_hides_tab_stops_until_their_columns_return ... ok
+test hosted_tab_commands_update_hidden_columns_with_their_own_scope ... ok
+test tab_status_roundtrip_is_fragmented_atomic_and_preserves_cursor ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/termcap_keys.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/termcap_keys-46ec938ef812edc0)
+
+running 4 tests
+test unknown_key_names_and_modified_aliases_keep_fixed_negative_policy ... ok
+test hosted_backarrow_capabilities_follow_the_actual_key_and_keyboard_profile ... ok
+test hosted_shift_tab_capabilities_follow_the_legacy_keyboard_path ... ok
+test hosted_key_capabilities_match_actual_unmodified_input_and_preserve_modes ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/tertiary_attributes.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/tertiary_attributes-1262fc40c86f4b94)
+
+running 5 tests
+test legacy_identity_keeps_decid_and_primary_answers_consistent ... ok
+test identity_replies_follow_negotiated_eight_bit_control_width ... ok
+test device_queries_reject_nonzero_selectors_and_extended_syntax ... ok
+test tertiary_query_survives_every_partition_and_preserves_hosted_paint ... ok
+test hosted_identity_queries_preserve_paint_across_all_partitions ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/title_fallback.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/title_fallback-19db0b0c6e232ef0)
+
+running 5 tests
+test native_title_pop_keeps_its_original_missing_field_behavior ... ok
+test hosted_title_stack_direct_slots_keep_the_circular_position ... ok
+test hosted_plain_title_validates_the_tail_beyond_its_storage_limit ... ok
+test hosted_title_modes_encode_hex_and_report_state_across_partitions ... ok
+test hosted_title_pop_fills_only_selected_fields_from_older_frames ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/title_profiles.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/title_profiles-126feb6f638cc6ed)
+
+running 4 tests
+test concrete_ember_alias_preserves_inference_literals_and_debug ... ok
+test frost_owner_does_not_claim_host_admission_or_reply_policy ... ok
+test frost_stack_shares_eviction_and_unconditional_pop_without_retruncation ... ok
+test frost_has_256_scalar_not_byte_limit_and_osc_targets ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/tui_state_conformance.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/tui_state_conformance-797531f9efa9bbad)
+
+running 4 tests
+test tui_cursor_motion_and_status_reply_use_mutated_coordinates ... ok
+test unknown_status_selector_reports_failure_without_echoing_payload ... ok
+test margins_and_character_protection_queries_follow_state_changes ... ok
+test cancelled_status_string_never_replies_or_changes_selected_state ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/underline_colors.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/underline_colors-9edabe6dbacf6650)
+
+running 6 tests
+test default_underline_repaint_keeps_colored_neighbors_and_publishes_the_row ... ok
+test decoration_only_change_and_removal_are_admitted_frame_deltas ... ok
+test wide_shifts_erase_insert_and_resize_keep_colors_at_physical_cells ... ok
+test opt_in_retains_fragmented_rgb_indexed_and_reset_semantics ... ok
+test alternate_and_saved_cursor_restore_their_color_states ... ok
+test scrolling_and_selective_erasure_preserve_exact_archive_color_coordinates ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/unsaved_cursor_restore.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/unsaved_cursor_restore-566dc7a2657e5720)
+
+running 1 test
+test missing_decsc_slot_recovers_default_pen_through_all_hosted_restore_routes ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/wide_ascii_fusion.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/wide_ascii_fusion-22d5e44a1960f92d)
+
+running 4 tests
+test wide_ascii_fusion_preserves_scrolling_and_physical_resize_metadata ... ok
+test fixed_emoticon_route_preserves_hostile_split_boundaries ... ok
+test palette_ascii_spans_preserve_sgr_and_hostile_split_boundaries ... ok
+test wide_ascii_fusion_matches_byte_path_at_every_split_and_prefix ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.73s
+
+     Running tests/width_growth_copy.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/width_growth_copy-c14cb4f5963846da)
+
+running 12 tests
+test growth_proof_moves_with_rows_and_survives_saved_cursor_without_undoing_edits ... ok
+test pre_growth_unknown_lr_tail_keeps_its_existing_copy_contract ... ok
+test metadata_only_edit_publishes_an_immutable_delta ... ok
+test el0_does_not_infer_unerased_old_columns_or_change_selective_erase ... ok
+test primary_physical_growth_does_not_acquire_alternate_padding_proof ... ok
+test selective_end_erases_certify_only_the_successful_trailing_run ... ok
+test erase_to_physical_right_certifies_erased_old_columns_and_the_empty_anchor ... ok
+test ech_reaching_the_physical_right_edge_recertifies_erased_columns ... ok
+test hosted_clear_display_preserves_one_blank_for_a_restored_wrap_without_resize ... ok
+test display_end_erase_recertifies_erased_width_growth ... ok
+test newly_allocated_suffix_has_exact_copy_occupancy_after_edits ... ok
+test legacy_alternate_el0_recertifies_grown_bce_blanks_like_ech ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/wrap_margin_provenance.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/wrap_margin_provenance-d33d7976b244821c)
+
+running 6 tests
+test frost_resize_preserves_proven_margin_on_unedited_rows ... ok
+test hard_line_does_not_acquire_soft_wrap_proof ... ok
+test native_graphic_wrap_records_only_certified_margin ... ok
+test hosted_margin_proof_survives_published_delta_and_cursor_reuse ... ok
+test hosted_physical_resize_publishes_unresolved_wraps_until_the_row_is_rewritten ... ok
+test hosted_reflow_keeps_known_seams_and_marks_actual_old_width_wraps ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/x10_mode_admission.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/x10_mode_admission-db8f89fa47918e97)
+
+running 2 tests
+test native_reducers_admit_x10_and_report_its_stored_mode ... ok
+test hosted_x10_reports_only_unmodified_button_presses ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples/alternate_reference.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/examples/alternate_reference-d9184435b5944370)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples/delta_apply_baseline.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/examples/delta_apply_baseline-161a832faae58cc3)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples/frame_publication_baseline.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/examples/frame_publication_baseline-7034a6bc6e0a9b91)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples/history_operation_baseline.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/examples/history_operation_baseline-ef18fbcb35aca02e)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples/native_peer_ingest.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/examples/native_peer_ingest-dc904c6c42a70d7c)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples/parser_allocation_baseline.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/examples/parser_allocation_baseline-2d3f4736bd79794a)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples/parser_baseline.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/examples/parser_baseline-96d5e1deb45a1ffc)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples/pty_replay.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/examples/pty_replay-c54382b9ad392528)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples/unicode_operation_baseline.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/examples/unicode_operation_baseline-ffd958f45cfef4e0)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples/vim9_terminal_peer.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/examples/vim9_terminal_peer-1dae8f8d89a7e449)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

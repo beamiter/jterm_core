@@ -1163,8 +1163,12 @@ impl ScreenState {
 
     pub(crate) fn capture_archive_row(&mut self, row: usize, allow_margin: bool) -> ScrollbackLine {
         if self.revivable_archives && !self.use_alt_buffer {
-            self.grid
-                .archive_revivable_row(row, allow_margin, &mut self.archive_scratch)
+            self.grid.archive_revivable_row(
+                row,
+                allow_margin,
+                &mut self.archive_scratch,
+                &mut self.wide_archive_cache,
+            )
         } else if self.compact_archives {
             self.grid.archive_row_compact_cached(
                 row,
@@ -1181,8 +1185,12 @@ impl ScreenState {
     pub(crate) fn capture_hidden_primary_row(&mut self, row: usize) -> ScrollbackLine {
         debug_assert!(self.is_hosted && self.use_alt_buffer);
         if self.revivable_archives {
-            self.alt_grid
-                .archive_revivable_row(row, true, &mut self.archive_scratch)
+            self.alt_grid.archive_revivable_row(
+                row,
+                true,
+                &mut self.archive_scratch,
+                &mut self.wide_archive_cache,
+            )
         } else if self.compact_archives {
             self.alt_grid.archive_row_compact_cached(
                 row,
@@ -2545,6 +2553,65 @@ impl ScreenState {
         (row, printed)
     }
 
+    pub(crate) fn try_write_hosted_emoji_spaces(
+        &mut self,
+        characters: impl ExactSizeIterator<Item = char>,
+        minimum: usize,
+        limit: usize,
+    ) -> usize {
+        debug_assert!(self.is_hosted && !self.insert_mode && !self.pending_wrap);
+        let col = self.cursor_col;
+        let row = self.cursor_row;
+        if col + 3 * characters.len() >= limit {
+            return 0;
+        }
+        let blank = self.create_blank_cell();
+        let rendition = TerminalCell {
+            character: ' ',
+            foreground: self.current_fg,
+            background: self.current_bg,
+            flags: self.current_flags,
+            hyperlink_id: self.current_hyperlink,
+        };
+        let written = self
+            .grid
+            .try_overwrite_emoji_spaces(row, col, characters, minimum, rendition, blank);
+        if written != 0 {
+            self.hosted_cir_column = None;
+            self.cursor_col += 3 * written;
+        }
+        written
+    }
+
+    pub(crate) fn try_write_hosted_wide_ascii(
+        &mut self,
+        ch: char,
+        bytes: &[u8],
+        limit: usize,
+    ) -> bool {
+        let col = self.cursor_col;
+        if col + 2 + bytes.len() >= limit {
+            return false;
+        }
+        let blank = self.create_blank_cell();
+        let rendition = TerminalCell {
+            character: ' ',
+            foreground: self.current_fg,
+            background: self.current_bg,
+            flags: self.current_flags,
+            hyperlink_id: self.current_hyperlink,
+        };
+        if !self
+            .grid
+            .try_overwrite_wide_ascii(self.cursor_row, col, ch, bytes, rendition, blank)
+        {
+            return false;
+        }
+        self.hosted_cir_column = None;
+        self.cursor_col += 2 + bytes.len();
+        true
+    }
+
     pub(crate) fn write_hosted_fitting_cluster(
         &mut self,
         base: char,
@@ -2738,27 +2805,66 @@ impl ScreenState {
 
     /// Write an admitted Hosted ASCII span without building a dirty-row report.
     #[inline]
-    pub(crate) fn write_hosted_ascii_in_row(&mut self, bytes: &[u8], limit: usize) {
+    pub(crate) fn write_hosted_ascii_in_row<const REPAINT: bool>(
+        &mut self,
+        bytes: &[u8],
+        limit: usize,
+    ) {
+        self.write_hosted_ascii_in_row_impl::<REPAINT, false>(bytes, limit);
+    }
+
+    pub(crate) fn write_hosted_palette_line(
+        &mut self,
+        input: &[u8],
+        spans: &[crate::grid::PaletteSpan],
+        end: usize,
+    ) {
+        debug_assert!(self.is_hosted && self.cursor_col == 0 && !self.pending_wrap);
+        self.hosted_cir_column = None;
+        self.grid.write_certified_palette_line(self.cursor_row, input, spans, end);
+    }
+
+    #[inline]
+    pub(crate) fn write_hosted_palette_ascii_in_row(&mut self, bytes: &[u8], limit: usize) {
+        self.write_hosted_ascii_in_row_impl::<false, true>(bytes, limit);
+    }
+
+    #[inline]
+    fn write_hosted_ascii_in_row_impl<const REPAINT: bool, const PALETTE: bool>(
+        &mut self,
+        bytes: &[u8],
+        limit: usize,
+    ) {
         debug_assert!(self.is_hosted && !self.insert_mode && !self.pending_wrap);
         debug_assert!(!bytes.is_empty() && self.cursor_col + bytes.len() <= limit);
         self.hosted_cir_column = None;
         let col = self.cursor_col;
         let row = self.cursor_row;
         let blank = self.create_blank_cell();
-        self.grid.overwrite_ascii(
-            row,
-            col,
-            bytes,
-            TerminalCell {
-                character: ' ',
-                foreground: self.current_fg,
-                background: self.current_bg,
-                flags: self.current_flags,
-                hyperlink_id: self.current_hyperlink,
-            },
-            blank,
-            AsciiOverwritePolicy::SharedScreen,
-        );
+        let rendition = TerminalCell {
+            character: ' ',
+            foreground: self.current_fg,
+            background: self.current_bg,
+            flags: self.current_flags,
+            hyperlink_id: self.current_hyperlink,
+        };
+        if REPAINT {
+            debug_assert_eq!(col, 0);
+            self.grid
+                .overwrite_ascii_repaint(row, bytes, rendition, blank);
+        } else if PALETTE {
+            self.grid
+                .overwrite_palette_ascii(row, col, bytes, rendition, blank);
+        } else {
+            self.grid.overwrite_ascii(
+                row,
+                col,
+                bytes,
+                rendition,
+                blank,
+                AsciiOverwritePolicy::SharedScreen,
+            );
+        }
         let end = col + bytes.len();
         self.pending_wrap = end == limit;
         self.cursor_col = end - usize::from(self.pending_wrap);

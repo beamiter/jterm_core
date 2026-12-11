@@ -1,0 +1,71 @@
+{
+  "scope": "Isolated native release ingestion trials on the loaded i9-14900K host. Paired estimates are scoped per workload and trial group.",
+  "outcome": "No candidate was promoted. Evaluation required a practical gain on retained Unicode or non-CJK workloads without a reproducible competing loss.",
+  "raw_reports": "retained-unicode-experiment-samples.json.gz",
+  "raw_reports_sha256": "963d501e02a9fc2f132cfd98c5cdb7d051e8babd45f11911805f6c72e52a3a83",
+  "baseline_source": "emoji-triad-provenance.json identifies the shared engine baseline for the narrow-run and parser experiments.",
+  "paired_throughput_ratios": {
+    "decoded-run-low-bits": {
+      "non-cjk-history": 0.9363145467447913,
+      "retained-unicode": 0.9888818480982018
+    },
+    "decoded-run-mixed-hash": {
+      "non-cjk-history": 1.0231304987505763,
+      "retained-unicode": 0.9824409369153295
+    },
+    "decoded-run-borrowed": {
+      "non-cjk-history": 1.0141247323158717,
+      "retained-unicode": 0.9817741435565901
+    },
+    "decoded-run-before-utf8-validation": {
+      "non-cjk-history": 1.002669116562372,
+      "retained-unicode": 0.981028409230468
+    },
+    "initialize-only-written-glyphs": {
+      "non-cjk-history": 1.009546519957521,
+      "retained-unicode": 1.0075016202806735
+    },
+    "full-utf8-lead-admission": {
+      "non-cjk-history": 1.0013914569103366,
+      "retained-unicode": 1.0061806276417313
+    },
+    "sgr-reset-line-end": {
+      "non-cjk-history": 1.0088559991134258,
+      "retained-unicode": 1.0163940377688565
+    },
+    "inline-archive-geometry": {
+      "non-cjk-history": 0.960883369858691,
+      "retained-unicode": 0.9970858208196094
+    }
+  },
+  "geometry_memory_witness": {
+    "geometry_words": 8,
+    "union4": {
+      "capacity": 8,
+      "spilled": true,
+      "charged_row_bytes": 344,
+      "sizeof_row": 72
+    },
+    "union8": {
+      "capacity": 8,
+      "spilled": false,
+      "charged_row_bytes": 328,
+      "sizeof_row": 72
+    },
+    "payload": "non-cjk-history",
+    "repeats": 100,
+    "allocation_counter": "glibc malloc/calloc/realloc interposer, extra profiling executable/DSO only, excluded from throughput measurements",
+    "union4_allocator_calls": "allocation_calls=238112 size16_calls=47316",
+    "union8_allocator_calls": "allocation_calls=190811 size16_calls=15"
+  },
+  "geometry_layout": {
+    "layout-before.txt": "24 32 72",
+    "layout-after.txt": "24 32 80",
+    "layout-union4.txt": "24 24 72",
+    "layout-union8.txt": "24 24 72"
+  },
+  "geometry_union8_over_union4_clean_ratios": {
+    "non-cjk-history": 0.9734535839669729,
+    "retained-unicode": 1.010777089156868
+  }
+}

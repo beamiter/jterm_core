@@ -1,0 +1,64 @@
+{
+  "scope": "exact live Vim byte prefixes captured through real VTE GUI/PTY; raw UTF8 rows, nonblank logical column selections and cursor. Styles and rendered pixels unverified.",
+  "application": "Actual cached Vim 9.2 build, patches 1-858, pinned by executable digest and complete --version output in capture.zip/run.json. CLI application in a PTY, displayed by VTE 0.84.1 demo GUI in private Xvfb.",
+  "scripted_updates": 120,
+  "checkpoints": 9,
+  "application_output_bytes": 40706,
+  "grid": [
+    120,
+    40
+  ],
+  "cpu": 4,
+  "capture": "Vim edits a 300-line CJK/combining/emoji file, scrolls and searches, moves across wide text, clips horizontally, wraps a long line and creates a vertical split. All requested final edits were persisted exactly.",
+  "ordered_checkpoints": "The wrapper forwards real application output and actual reference terminal replies. After output is quiet and Vim waits for acknowledgement, private CPR and1049-mode queries establish that VTE processed the exact prefix while its editor screen remains active. Reserved query namespaces are rejected if emitted by the application. Probe queries are excluded from captured application bytes.",
+  "profile": "Jterm mirrors the public RuntimeShell view flags used by native Hosted, with grapheme clustering enabled. Ghostty uses explicit mode 2027 on, including its reset default. All nine current mode reports are 1. VTE retains its default mode.",
+  "binary_sha256": {
+    "jterm": "5a9d7bf6fc781871abd060f1014c8ec3475ca6a0f5af99bbbf8dd835df2e0f9c",
+    "ghostty": "40c4fd3b70ef2639abec8845989e0c952fcaf7459f9e95098bb9415d7384e56c",
+    "libvte": "425d582363492a64804f589cdaafa767066fd9cfd20b2e0f9490324dcce11c56"
+  },
+  "vim_sha256": "56987717adb818bb65ae4da3ec0834cea948ac10a79f0eae935eebacab74ee5f",
+  "native_engine_source_ref": "../libvte-unicode-20261211/engine-source.tar.gz contains the exact ordinary release source reused here. This production-on receipt precedes the separate mode-off retention repair.",
+  "ghostty_library_ref": "Signed libghostty-vt1.1.0 library and archive provenance in ../native-vt-20261211/provenance.json",
+  "ghostty_library_sha256": "1249f13f69caa3c87b30b08c3642ddedb820ebed16cd2484204d5fe6be4996b6",
+  "vte_store": "/nix/store/sz7gyy4p0gcxv20c4km8dmvnjjr8qlas-jterm-libvte-unicode-peer",
+  "source_sha256": {
+    "tui-application-replay.py": "b110ae84c291afbd4c72fbdbd3cbcc83896376e7db1ba176d56a80e9504fbb56",
+    "tui-peer-compare.py": "1efbdbcdbcd334fff24c638cfaea2e944cfd9a7368083e4a36f9129574a793f5",
+    "tui-application-native.rs": "dab7f1d04f7038b4482a7d1d2aadd939697f3cecdba1fc39751cbff1d4dc31dd",
+    "ghostty-unicode-peer.c": "fbe6220324e60765607aeaa4d0bd3adc16978c05c1fe30210e2d1b7b03248da2",
+    "libvte-unicode-peer.c": "1f4a88fac39094fdf5f9b12039704b06753592123f1f67cc3c8935772464e01f",
+    "libvte-unicode-compare.py": "747d6d53fc17f87ae786dfc274553aeb07da68b0d14e4ae5f909503ed498919e"
+  },
+  "capture_command": [
+    "/nix/store/4pkbr9qhdlmyng6rgxhc30d8zx18dg6v-vte-0.84.1/bin/vte-2.91",
+    "--geometry=120x40",
+    "--font=DejaVu Sans Mono 11",
+    "--scrollback-lines=64",
+    "--",
+    "/usr/bin/python3",
+    "/home/ubuntu/projects/jterm_core/scripts/terminal-performance/tui-application-replay.py",
+    "capture",
+    "--directory",
+    "/tmp/jterm-vim-tui-sustained",
+    "--vim",
+    "/home/ubuntu/.cache/jterm/vim9-shell/bin/vim"
+  ],
+  "compare_command": "xvfb-run -a taskset -c 4 python3 scripts/terminal-performance/tui-peer-compare.py --capture /tmp/jterm-vim-tui-sustained --jterm /tmp/tui-application-native-default --ghostty /tmp/ghostty-unicode-peer-modes --ghostty-grapheme-mode on --libvte /nix/store/sz7gyy4p0gcxv20c4km8dmvnjjr8qlas-jterm-libvte-unicode-peer/bin/libvte-peer --output FRESH_JSON",
+  "replay": "Extract capture.zip into a fresh directory. Run the recorded comparison with --capture pointing at it. Timings are excluded from comparison JSON, enabling byte-identical replay of these pinned binaries.",
+  "limits": [
+    "Only the VTE application session runs the live Vim interaction. Other engines replay the exact captured prefixes, so cross-frontend adaptive reply behavior and end-to-end latency are unverified.",
+    "Raw row text trims trailing ASCII spaces. All nonblank logical VT-column selections and cursor positions match. Pen styles, soft-wrap provenance, visual glyph shaping and rendered pixels remain unverified.",
+    "The120incremental updates are replayed but not individually sampled. The nine recorded boundaries use explicit redraw commands and are independently acknowledged before Vim exits.",
+    "No performance ranking or hardware presentation claim."
+  ],
+  "cleanup": "All owned app, PTY and private display processes exited and were reaped.",
+  "capture_gui_sha256": "e8650cff9d9b64073671c6611244ec138bec7c6b70723830b40f2486da7dc337",
+  "build_commands": [
+    "rustc --edition=2021 -C opt-level=3 scripts/terminal-performance/tui-application-native.rs --extern jterm_engine=FROZEN_RELEASE_RLIB -L dependency=FROZEN_RELEASE_DEPS -o /tmp/tui-application-native-default",
+    "cc -std=c11 -Wall -Wextra -Werror -O3 -DGHOSTTY_STATIC -I /tmp/ghostty-vt-prefix/include scripts/terminal-performance/ghostty-unicode-peer.c /tmp/ghostty-vt-prefix/lib/libghostty-vt.a -o /tmp/ghostty-unicode-peer-modes",
+    "nix build --impure --file adapter.nix --no-link --print-out-paths"
+  ],
+  "scripted_update_scope": "120 Vim setline/status updates with ordinary redraw occur between two sampled boundaries. Nine explicit redraw checkpoints validate the selected states, not every transient application frame.",
+  "last_checkpoint_exit_tail_bytes": 132
+}

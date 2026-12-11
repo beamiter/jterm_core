@@ -1,0 +1,534 @@
+{
+  "status": "implemented; production frozen",
+  "specification": "https://sw.kovidgoyal.net/kitty/graphics-protocol/#querying-support-for-protocol-features",
+  "reference": "Kitty0.51.1 official executable, pinned asset and source provenance in ../kitty-graphics-zlib-20261212/research.json",
+  "scope": "Hosted inline metadata-only e queries, no decoding or image/pending-upload mutation. Legacy/public parser unchanged.",
+  "native_examples": [
+    {
+      "id": "T",
+      "controls": "a=q,i=71,e=T,U=1,C=1",
+      "input_hex": "1b5f47613d712c693d37312c653d542c553d312c433d313b1b5c",
+      "reply_hex": "1b5f47693d37312c653d542c433d312c553d313b4f4b1b5c"
+    },
+    {
+      "id": "f",
+      "controls": "a=q,i=72,e=f,r=1,X=1",
+      "input_hex": "1b5f47613d712c693d37322c653d662c723d312c583d313b1b5c",
+      "reply_hex": "1b5f47693d37322c653d662c723d312c583d313b4f4b1b5c"
+    },
+    {
+      "id": "raw-zlib",
+      "controls": "a=q,i=73,e=t,o=z,f=24",
+      "input_hex": "1b5f47613d712c693d37332c653d742c6f3d7a2c663d32343b1b5c",
+      "reply_hex": "1b5f47693d37332c653d742c6f3d7a2c663d32343b4f4b1b5c"
+    },
+    {
+      "id": "file",
+      "controls": "a=q,i=74,e=t,t=f",
+      "input_hex": "1b5f47613d712c693d37342c653d742c743d663b1b5c",
+      "reply_hex": "1b5f47693d37342c653d742c743d663b4f4b1b5c"
+    },
+    {
+      "id": "place-fields",
+      "controls": "a=q,i=75,e=T,w=10,h=10,z=2,p=2,c=3,r=4,C=1",
+      "input_hex": "1b5f47613d712c693d37352c653d542c773d31302c683d31302c7a3d322c703d322c633d332c723d342c433d313b1b5c",
+      "reply_hex": "1b5f47693d37352c653d542c703d322c773d31302c683d31302c633d332c723d342c433d312c7a3d323b4f4b1b5c"
+    },
+    {
+      "id": "query-action",
+      "controls": "a=q,i=76,e=q,f=100",
+      "input_hex": "1b5f47613d712c693d37362c653d712c663d3130303b1b5c",
+      "reply_hex": "1b5f47693d37362c653d712c663d3130303b4f4b1b5c"
+    },
+    {
+      "id": "payload-ignored",
+      "controls": "a=q,i=77,e=T,C=1",
+      "data": "not-base64",
+      "input_hex": "1b5f47613d712c693d37372c653d542c433d313b6e6f742d6261736536341b5c",
+      "reply_hex": "1b5f47693d37372c653d542c433d313b4f4b1b5c"
+    }
+  ],
+  "hosted_before": {
+    "command": [
+      "docker",
+      "run",
+      "--rm",
+      "--name",
+      "jterm-graphics-research-583016",
+      "--network",
+      "none",
+      "--pid",
+      "host",
+      "--cpuset-cpus",
+      "10",
+      "--user",
+      "1000:1000",
+      "--entrypoint",
+      "dbus-run-session",
+      "-e",
+      "DISPLAY",
+      "-e",
+      "XAUTHORITY=/display-auth",
+      "-e",
+      "GDK_BACKEND=x11",
+      "-e",
+      "GTK_IM_MODULE=simple",
+      "-e",
+      "GTK_A11Y=none",
+      "-e",
+      "GSK_RENDERER=cairo",
+      "-v",
+      "/tmp/jterm-kitty-features/display-auth:/display-auth:ro",
+      "-v",
+      "/tmp/.X11-unix:/tmp/.X11-unix:ro",
+      "-v",
+      "/tmp/jterm-kitty-features:/tmp/jterm-kitty-features",
+      "five-gtk-sdk:ubuntu24-2ccc048",
+      "--",
+      "/tmp/jterm-kitty-features/native_pixel_probe",
+      "/tmp/jterm-kitty-features/hosted-root",
+      "/usr/bin/python3",
+      "/tmp/jterm-kitty-features/child.py",
+      "/tmp/jterm-kitty-features/hosted-before.json"
+    ],
+    "binary_sha256": "836e05353e9ed47b6de2cd111e8d0eda6b0a7e560310a3e2322bb4100f9bddee",
+    "queries": [
+      {
+        "id": "T",
+        "controls": "a=q,i=71,e=T,U=1,C=1",
+        "input_hex": "1b5f47613d712c693d37312c653d542c553d312c433d313b1b5c",
+        "reply_hex": "1b5f47693d37313b454e4f545355503a756e737570706f7274656420696d616765206f7065726174696f6e1b5c"
+      },
+      {
+        "id": "f",
+        "controls": "a=q,i=72,e=f,r=1,X=1",
+        "input_hex": "1b5f47613d712c693d37322c653d662c723d312c583d313b1b5c",
+        "reply_hex": "1b5f47693d37323b45494e56414c3a696e76616c696420696d616765207472616e736665721b5c"
+      },
+      {
+        "id": "raw-zlib",
+        "controls": "a=q,i=73,e=t,o=z,f=24",
+        "input_hex": "1b5f47613d712c693d37332c653d742c6f3d7a2c663d32343b1b5c",
+        "reply_hex": "1b5f47693d37333b45494e56414c3a696e76616c696420696d616765207472616e736665721b5c"
+      },
+      {
+        "id": "file",
+        "controls": "a=q,i=74,e=t,t=f",
+        "input_hex": "1b5f47613d712c693d37342c653d742c743d663b1b5c",
+        "reply_hex": "1b5f47693d37343b454e4f545355503a756e737570706f7274656420696d616765206f7065726174696f6e1b5c"
+      },
+      {
+        "id": "place-fields",
+        "controls": "a=q,i=75,e=T,w=10,h=10,z=2,p=2,c=3,r=4,C=1",
+        "input_hex": "1b5f47613d712c693d37352c653d542c773d31302c683d31302c7a3d322c703d322c633d332c723d342c433d313b1b5c",
+        "reply_hex": "1b5f47693d37353b45494e56414c3a696e76616c696420696d616765207472616e736665721b5c"
+      },
+      {
+        "id": "query-action",
+        "controls": "a=q,i=76,e=q,f=100",
+        "input_hex": "1b5f47613d712c693d37362c653d712c663d3130303b1b5c",
+        "reply_hex": "1b5f47693d37363b45494e56414c3a696e76616c696420696d616765207472616e736665721b5c"
+      },
+      {
+        "id": "payload-ignored",
+        "controls": "a=q,i=77,e=T,C=1",
+        "data": "not-base64",
+        "input_hex": "1b5f47613d712c693d37372c653d542c433d313b6e6f742d6261736536341b5c",
+        "reply_hex": "1b5f47693d37373b45494e56414c3a696e76616c696420696d616765207472616e736665721b5c"
+      }
+    ]
+  },
+  "hosted_after": {
+    "command": [
+      "docker",
+      "run",
+      "--rm",
+      "--name",
+      "jterm-graphics-research-621241",
+      "--network",
+      "none",
+      "--pid",
+      "host",
+      "--cpuset-cpus",
+      "10",
+      "--user",
+      "1000:1000",
+      "--entrypoint",
+      "dbus-run-session",
+      "-e",
+      "DISPLAY",
+      "-e",
+      "XAUTHORITY=/display-auth",
+      "-e",
+      "GDK_BACKEND=x11",
+      "-e",
+      "GTK_IM_MODULE=simple",
+      "-e",
+      "GTK_A11Y=none",
+      "-e",
+      "GSK_RENDERER=cairo",
+      "-v",
+      "/tmp/jterm-kitty-features/display-auth:/display-auth:ro",
+      "-v",
+      "/tmp/.X11-unix:/tmp/.X11-unix:ro",
+      "-v",
+      "/tmp/jterm-kitty-features:/tmp/jterm-kitty-features",
+      "five-gtk-sdk:ubuntu24-2ccc048",
+      "--",
+      "/tmp/jterm-kitty-features/native_pixel_probe",
+      "/tmp/jterm-kitty-features/hosted-root",
+      "/usr/bin/python3",
+      "/tmp/jterm-kitty-features/child.py",
+      "/tmp/jterm-kitty-features/hosted-after.json"
+    ],
+    "binary_sha256": "b9e908210571baf596e18f6afa32b0464e815771ae68722f3fd90ca842546435",
+    "queries": [
+      {
+        "id": "T",
+        "controls": "a=q,i=71,e=T,U=1,C=1",
+        "input_hex": "1b5f47613d712c693d37312c653d542c553d312c433d313b1b5c",
+        "reply_hex": "1b5f47693d37312c653d542c433d313b4f4b1b5c"
+      },
+      {
+        "id": "f",
+        "controls": "a=q,i=72,e=f,r=1,X=1",
+        "input_hex": "1b5f47613d712c693d37322c653d662c723d312c583d313b1b5c",
+        "reply_hex": "1b5f47693d37323b4f4b1b5c"
+      },
+      {
+        "id": "raw-zlib",
+        "controls": "a=q,i=73,e=t,o=z,f=24",
+        "input_hex": "1b5f47613d712c693d37332c653d742c6f3d7a2c663d32343b1b5c",
+        "reply_hex": "1b5f47693d37332c653d742c6f3d7a2c663d32343b4f4b1b5c"
+      },
+      {
+        "id": "file",
+        "controls": "a=q,i=74,e=t,t=f",
+        "input_hex": "1b5f47613d712c693d37342c653d742c743d663b1b5c",
+        "reply_hex": "1b5f47693d37342c653d743b4f4b1b5c"
+      },
+      {
+        "id": "place-fields",
+        "controls": "a=q,i=75,e=T,w=10,h=10,z=2,p=2,c=3,r=4,C=1",
+        "input_hex": "1b5f47613d712c693d37352c653d542c773d31302c683d31302c7a3d322c703d322c633d332c723d342c433d313b1b5c",
+        "reply_hex": "1b5f47693d37352c653d542c633d332c723d342c433d313b4f4b1b5c"
+      },
+      {
+        "id": "query-action",
+        "controls": "a=q,i=76,e=q,f=100",
+        "input_hex": "1b5f47613d712c693d37362c653d712c663d3130303b1b5c",
+        "reply_hex": "1b5f47693d37362c653d712c663d3130303b4f4b1b5c"
+      },
+      {
+        "id": "payload-ignored",
+        "controls": "a=q,i=77,e=T,C=1",
+        "data": "not-base64",
+        "input_hex": "1b5f47613d712c693d37372c653d542c433d313b6e6f742d6261736536341b5c",
+        "reply_hex": "1b5f47693d37372c653d542c433d313b4f4b1b5c"
+      }
+    ]
+  },
+  "native_quiet_ids": [
+    {
+      "name": "quiet0",
+      "control": "a=q,i=81,e=T,C=1,q=0",
+      "input_hex": "1b5f47613d712c693d38312c653d542c433d312c713d301b5c1b5b63",
+      "reply_hex": "1b5f47693d38312c653d542c433d313b4f4b1b5c1b5b3f36323b35323b63"
+    },
+    {
+      "name": "quiet1",
+      "control": "a=q,i=82,e=T,C=1,q=1",
+      "input_hex": "1b5f47613d712c693d38322c653d542c433d312c713d311b5c1b5b63",
+      "reply_hex": "1b5b3f36323b35323b63"
+    },
+    {
+      "name": "quiet2",
+      "control": "a=q,i=83,e=T,C=1,q=2",
+      "input_hex": "1b5f47613d712c693d38332c653d542c433d312c713d321b5c1b5b63",
+      "reply_hex": "1b5b3f36323b35323b63"
+    },
+    {
+      "name": "zero-id",
+      "control": "a=q,i=0,e=T,C=1",
+      "input_hex": "1b5f47613d712c693d302c653d542c433d311b5c1b5b63",
+      "reply_hex": "1b5b3f36323b35323b63"
+    },
+    {
+      "name": "missing-id",
+      "control": "a=q,e=T,C=1",
+      "input_hex": "1b5f47613d712c653d542c433d311b5c1b5b63",
+      "reply_hex": "1b5b3f36323b35323b63"
+    },
+    {
+      "name": "number-only",
+      "control": "a=q,I=84,e=T,C=1",
+      "input_hex": "1b5f47613d712c493d38342c653d542c433d311b5c1b5b63",
+      "reply_hex": "1b5b3f36323b35323b63"
+    },
+    {
+      "name": "max-id",
+      "control": "a=q,i=4294967295,e=T,C=1",
+      "input_hex": "1b5f47613d712c693d343239343936373239352c653d542c433d311b5c1b5b63",
+      "reply_hex": "1b5f47693d343239343936373239352c653d542c433d313b4f4b1b5c1b5b3f36323b35323b63"
+    },
+    {
+      "name": "id-and-number",
+      "control": "a=q,i=85,I=86,e=T,C=1",
+      "input_hex": "1b5f47613d712c693d38352c493d38362c653d542c433d311b5c1b5b63",
+      "reply_hex": "1b5f47693d38352c493d38363b45494e56414c3a4d757374206e6f74207370656369667920626f746820696d61676520696420616e6420696d616765206e756d6265721b5c1b5b3f36323b35323b63"
+    },
+    {
+      "name": "duplicate-id",
+      "control": "a=q,i=87,i=88,e=T,C=1",
+      "input_hex": "1b5f47613d712c693d38372c693d38382c653d542c433d311b5c1b5b63",
+      "reply_hex": "1b5f47693d38382c653d542c433d313b4f4b1b5c1b5b3f36323b35323b63"
+    }
+  ],
+  "hosted_quiet_ids": {
+    "command": [
+      "docker",
+      "run",
+      "--rm",
+      "--name",
+      "jterm-graphics-research-633732",
+      "--network",
+      "none",
+      "--pid",
+      "host",
+      "--cpuset-cpus",
+      "10",
+      "--user",
+      "1000:1000",
+      "--entrypoint",
+      "dbus-run-session",
+      "-e",
+      "DISPLAY",
+      "-e",
+      "XAUTHORITY=/display-auth",
+      "-e",
+      "GDK_BACKEND=x11",
+      "-e",
+      "GTK_IM_MODULE=simple",
+      "-e",
+      "GTK_A11Y=none",
+      "-e",
+      "GSK_RENDERER=cairo",
+      "-v",
+      "/tmp/jterm-kitty-features/display-auth:/display-auth:ro",
+      "-v",
+      "/tmp/.X11-unix:/tmp/.X11-unix:ro",
+      "-v",
+      "/tmp/jterm-kitty-features:/tmp/jterm-kitty-features",
+      "five-gtk-sdk:ubuntu24-2ccc048",
+      "--",
+      "/tmp/jterm-kitty-features/native_pixel_probe",
+      "/tmp/jterm-kitty-features/hosted-root",
+      "/usr/bin/python3",
+      "/tmp/jterm-kitty-features/quiet/hosted-child.py",
+      "/tmp/jterm-kitty-features/hosted-quiet-final.json"
+    ],
+    "binary_sha256": "b9e908210571baf596e18f6afa32b0464e815771ae68722f3fd90ca842546435",
+    "queries": [
+      {
+        "name": "quiet0",
+        "control": "a=q,i=81,e=T,C=1,q=0",
+        "input_hex": "1b5f47613d712c693d38312c653d542c433d312c713d301b5c1b5b63",
+        "reply_hex": "1b5f47693d38312c653d542c433d313b4f4b1b5c1b5b3f36323b323263"
+      },
+      {
+        "name": "quiet1",
+        "control": "a=q,i=82,e=T,C=1,q=1",
+        "input_hex": "1b5f47613d712c693d38322c653d542c433d312c713d311b5c1b5b63",
+        "reply_hex": "1b5b3f36323b323263"
+      },
+      {
+        "name": "quiet2",
+        "control": "a=q,i=83,e=T,C=1,q=2",
+        "input_hex": "1b5f47613d712c693d38332c653d542c433d312c713d321b5c1b5b63",
+        "reply_hex": "1b5b3f36323b323263"
+      },
+      {
+        "name": "zero-id",
+        "control": "a=q,i=0,e=T,C=1",
+        "input_hex": "1b5f47613d712c693d302c653d542c433d311b5c1b5b63",
+        "reply_hex": "1b5b3f36323b323263"
+      },
+      {
+        "name": "missing-id",
+        "control": "a=q,e=T,C=1",
+        "input_hex": "1b5f47613d712c653d542c433d311b5c1b5b63",
+        "reply_hex": "1b5b3f36323b323263"
+      },
+      {
+        "name": "number-only",
+        "control": "a=q,I=84,e=T,C=1",
+        "input_hex": "1b5f47613d712c493d38342c653d542c433d311b5c1b5b63",
+        "reply_hex": "1b5b3f36323b323263"
+      },
+      {
+        "name": "max-id",
+        "control": "a=q,i=4294967295,e=T,C=1",
+        "input_hex": "1b5f47613d712c693d343239343936373239352c653d542c433d311b5c1b5b63",
+        "reply_hex": "1b5f47693d343239343936373239352c653d542c433d313b4f4b1b5c1b5b3f36323b323263"
+      },
+      {
+        "name": "id-and-number",
+        "control": "a=q,i=85,I=86,e=T,C=1",
+        "input_hex": "1b5f47613d712c693d38352c493d38362c653d542c433d311b5c1b5b63",
+        "reply_hex": "1b5f47693d38352c493d38363b45494e56414c3a4d757374206e6f74207370656369667920626f746820696d61676520696420616e6420696d616765206e756d6265721b5c1b5b3f36323b323263"
+      },
+      {
+        "name": "duplicate-id",
+        "control": "a=q,i=87,i=88,e=T,C=1",
+        "input_hex": "1b5f47613d712c693d38372c693d38382c653d542c433d311b5c1b5b63",
+        "reply_hex": "1b5f47693d38382c653d542c433d313b4f4b1b5c1b5b3f36323b323263"
+      }
+    ]
+  },
+  "native_interleaved": [
+    {
+      "q": 0,
+      "input_hex": "1b5f47613d542c693d39342c733d312c763d312c433d312c6d3d313b415149441b5c1b5f47613d712c693d39352c653d542c553d312c433d312c713d303b6e6f742d6261736536341b5c1b5f473b42413d3d1b5c1b5b63",
+      "reply_hex": "1b5f47693d39352c653d542c433d312c553d313b4f4b1b5c1b5f47693d39343b4f4b1b5c1b5b3f36323b35323b63",
+      "graphics_replies_hex": [
+        "1b5f47693d39352c653d542c433d312c553d313b4f4b1b5c",
+        "1b5f47693d39343b4f4b1b5c"
+      ]
+    },
+    {
+      "q": 1,
+      "input_hex": "1b5f47613d542c693d39342c733d312c763d312c433d312c6d3d313b415149441b5c1b5f47613d712c693d39352c653d542c553d312c433d312c713d313b6e6f742d6261736536341b5c1b5f473b42413d3d1b5c1b5b63",
+      "reply_hex": "1b5f47693d39343b4f4b1b5c1b5b3f36323b35323b63",
+      "graphics_replies_hex": [
+        "1b5f47693d39343b4f4b1b5c"
+      ]
+    },
+    {
+      "q": 2,
+      "input_hex": "1b5f47613d542c693d39342c733d312c763d312c433d312c6d3d313b415149441b5c1b5f47613d712c693d39352c653d542c553d312c433d312c713d323b6e6f742d6261736536341b5c1b5f473b42413d3d1b5c1b5b63",
+      "reply_hex": "1b5f47693d39343b4f4b1b5c1b5b3f36323b35323b63",
+      "graphics_replies_hex": [
+        "1b5f47693d39343b4f4b1b5c"
+      ]
+    }
+  ],
+  "hosted_interleaved": {
+    "command": [
+      "docker",
+      "run",
+      "--rm",
+      "--name",
+      "jterm-graphics-research-621406",
+      "--network",
+      "none",
+      "--pid",
+      "host",
+      "--cpuset-cpus",
+      "10",
+      "--user",
+      "1000:1000",
+      "--entrypoint",
+      "dbus-run-session",
+      "-e",
+      "DISPLAY",
+      "-e",
+      "XAUTHORITY=/display-auth",
+      "-e",
+      "GDK_BACKEND=x11",
+      "-e",
+      "GTK_IM_MODULE=simple",
+      "-e",
+      "GTK_A11Y=none",
+      "-e",
+      "GSK_RENDERER=cairo",
+      "-v",
+      "/tmp/jterm-kitty-features/display-auth:/display-auth:ro",
+      "-v",
+      "/tmp/.X11-unix:/tmp/.X11-unix:ro",
+      "-v",
+      "/tmp/jterm-kitty-features:/tmp/jterm-kitty-features",
+      "five-gtk-sdk:ubuntu24-2ccc048",
+      "--",
+      "/tmp/jterm-kitty-features/native_pixel_probe",
+      "/tmp/jterm-kitty-features/hosted-root",
+      "/usr/bin/python3",
+      "/tmp/jterm-kitty-features/interleave/child.py",
+      "/tmp/jterm-kitty-features/hosted-interleave.json"
+    ],
+    "binary_sha256": "b9e908210571baf596e18f6afa32b0464e815771ae68722f3fd90ca842546435",
+    "queries": [
+      {
+        "q": 0,
+        "input_hex": "1b5f47613d542c693d39342c733d312c763d312c433d312c6d3d313b415149441b5c1b5f47613d712c693d39352c653d542c553d312c433d312c713d303b6e6f742d6261736536341b5c1b5f473b42413d3d1b5c1b5b63",
+        "reply_hex": "1b5f47693d39352c653d542c433d313b4f4b1b5c1b5f47693d39343b4f4b1b5c1b5b3f36323b323263",
+        "graphics_replies_hex": [
+          "1b5f47693d39352c653d542c433d313b4f4b1b5c",
+          "1b5f47693d39343b4f4b1b5c"
+        ]
+      },
+      {
+        "q": 1,
+        "input_hex": "1b5f47613d542c693d39342c733d312c763d312c433d312c6d3d313b415149441b5c1b5f47613d712c693d39352c653d542c553d312c433d312c713d313b6e6f742d6261736536341b5c1b5f473b42413d3d1b5c1b5b63",
+        "reply_hex": "1b5f47693d39343b4f4b1b5c1b5b3f36323b323263",
+        "graphics_replies_hex": [
+          "1b5f47693d39343b4f4b1b5c"
+        ]
+      },
+      {
+        "q": 2,
+        "input_hex": "1b5f47613d542c693d39342c733d312c763d312c433d312c6d3d313b415149441b5c1b5f47613d712c693d39352c653d542c553d312c433d312c713d323b6e6f742d6261736536341b5c1b5f473b42413d3d1b5c1b5b63",
+        "reply_hex": "1b5f47693d39343b4f4b1b5c1b5b3f36323b323263",
+        "graphics_replies_hex": [
+          "1b5f47693d39343b4f4b1b5c"
+        ]
+      }
+    ]
+  },
+  "comparison": "All Hosted returned fields are verified supported subsets of native fields. Unsupported U/animation/file/crop/layer/placement-ID are omitted. Three common complete reports match byte-for-byte. Nine q/ID graphics envelopes match exactly (DA model replies intentionally differ). Interleaved final upload ACK and pixels are retained.",
+  "capabilities": {
+    "actions": [
+      "t transmit",
+      "T transmit/display",
+      "q validate image",
+      "p place",
+      "d with explicit d=i or d=I only"
+    ],
+    "data_fields": {
+      "f": "24 or100 echoed; default32 omitted",
+      "o": "z only with raw24/default32; compressedPNG omitted",
+      "s/v": "positive <=4096 and paired RGBA footprint <=4MiB; raw formats only",
+      "t": "only direct/default d; default never echoed"
+    },
+    "placement_fields": {
+      "c/r": "positive u16 values",
+      "C": "1 only; default0 omitted"
+    },
+    "delete_fields": {
+      "d": "i orI only"
+    },
+    "unsupported": [
+      "U/P/Q/H/V virtual placement",
+      "animation",
+      "external transports",
+      "crop/offset",
+      "layer",
+      "placement-ID",
+      "advisoryS not advertised as external-data capability"
+    ]
+  },
+  "identifier_and_quiet": "Positive u32 i required; zero/missing/I-only silent. Last duplicate i wins. Positive i+I is EINVAL. q1 suppresses feature success; q2 suppresses all replies. Excluded/default keys not echoed.",
+  "bounds": "Existing16KiB control and APC scanner caps remain; reply contains bounded canonical numeric/enumerated values only. Payload is ignored.",
+  "verification": [
+    "Seven native and Hosted feature examples",
+    "Nine exact native/Hosted q+identifier controls",
+    "Three native and Hosted interleaved-upload cases across q0/1/2",
+    "Three focused feature tests, all split points and pixel preservation",
+    "Five existing zlib integration tests pass",
+    "Strict engine Clippy -D warnings passes",
+    "Parent exact combined1473 engine checks and GTK pass"
+  ],
+  "production_source_sha256": {
+    "src/kitty_graphics/feature_query.rs": "4fd5442952a3134e080fc69a7193833f6bd0be105755e0563bae589836d6e787",
+    "src/kitty_graphics/inline.rs": "caee6a6571da90b80fb72018e78a857d803b24c6182e5d334303644f247d4875"
+  }
+}

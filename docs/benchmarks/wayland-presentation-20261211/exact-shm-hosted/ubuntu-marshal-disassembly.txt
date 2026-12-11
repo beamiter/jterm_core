@@ -1,0 +1,85 @@
+
+/usr/lib/x86_64-linux-gnu/libwayland-client.so.0:     file format elf64-x86-64
+
+
+Disassembly of section .init:
+
+Disassembly of section .plt:
+
+Disassembly of section .plt.got:
+
+Disassembly of section .plt.sec:
+
+Disassembly of section .text:
+
+000000000000a320 <wl_proxy_marshal_flags@@Base>:
+    a320:	f3 0f 1e fa          	endbr64
+    a324:	55                   	push   %rbp
+    a325:	48 89 e5             	mov    %rsp,%rbp
+    a328:	41 57                	push   %r15
+    a32a:	41 89 f7             	mov    %esi,%r15d
+    a32d:	41 56                	push   %r14
+    a32f:	45 89 c6             	mov    %r8d,%r14d
+    a332:	41 55                	push   %r13
+    a334:	41 89 cd             	mov    %ecx,%r13d
+    a337:	41 54                	push   %r12
+    a339:	49 89 d4             	mov    %rdx,%r12
+    a33c:	53                   	push   %rbx
+    a33d:	48 89 fb             	mov    %rdi,%rbx
+    a340:	48 81 ec 98 01 00 00 	sub    $0x198,%rsp
+    a347:	4c 89 8d 48 ff ff ff 	mov    %r9,-0xb8(%rbp)
+    a34e:	84 c0                	test   %al,%al
+    a350:	74 29                	je     a37b <wl_proxy_marshal_flags@@Base+0x5b>
+    a352:	0f 29 85 50 ff ff ff 	movaps %xmm0,-0xb0(%rbp)
+    a359:	0f 29 8d 60 ff ff ff 	movaps %xmm1,-0xa0(%rbp)
+    a360:	0f 29 95 70 ff ff ff 	movaps %xmm2,-0x90(%rbp)
+    a367:	0f 29 5d 80          	movaps %xmm3,-0x80(%rbp)
+    a36b:	0f 29 65 90          	movaps %xmm4,-0x70(%rbp)
+    a36f:	0f 29 6d a0          	movaps %xmm5,-0x60(%rbp)
+    a373:	0f 29 75 b0          	movaps %xmm6,-0x50(%rbp)
+    a377:	0f 29 7d c0          	movaps %xmm7,-0x40(%rbp)
+    a37b:	64 48 8b 04 25 28 00 	mov    %fs:0x28,%rax
+    a382:	00 00 
+    a384:	48 89 85 18 ff ff ff 	mov    %rax,-0xe8(%rbp)
+    a38b:	31 c0                	xor    %eax,%eax
+    a38d:	48 8b 0b             	mov    (%rbx),%rcx
+    a390:	48 8d 45 10          	lea    0x10(%rbp),%rax
+    a394:	4c 8d 8d 70 fe ff ff 	lea    -0x190(%rbp),%r9
+    a39b:	48 89 85 58 fe ff ff 	mov    %rax,-0x1a8(%rbp)
+    a3a2:	48 8d 85 20 ff ff ff 	lea    -0xe0(%rbp),%rax
+    a3a9:	48 8d 95 50 fe ff ff 	lea    -0x1b0(%rbp),%rdx
+    a3b0:	48 8b 71 10          	mov    0x10(%rcx),%rsi
+    a3b4:	48 89 85 60 fe ff ff 	mov    %rax,-0x1a0(%rbp)
+    a3bb:	44 89 f8             	mov    %r15d,%eax
+    a3be:	48 8d 04 40          	lea    (%rax,%rax,2),%rax
+    a3c2:	4c 89 8d 48 fe ff ff 	mov    %r9,-0x1b8(%rbp)
+    a3c9:	c7 85 50 fe ff ff 28 	movl   $0x28,-0x1b0(%rbp)
+    a3d0:	00 00 00 
+    a3d3:	48 8d 04 c6          	lea    (%rsi,%rax,8),%rax
+    a3d7:	4c 89 ce             	mov    %r9,%rsi
+    a3da:	c7 85 54 fe ff ff 30 	movl   $0x30,-0x1ac(%rbp)
+    a3e1:	00 00 00 
+    a3e4:	48 8b 78 08          	mov    0x8(%rax),%rdi
+    a3e8:	e8 13 b3 ff ff       	call   5700 <socket@plt+0x190>
+    a3ed:	4c 89 e2             	mov    %r12,%rdx
+    a3f0:	45 89 f0             	mov    %r14d,%r8d
+    a3f3:	44 89 e9             	mov    %r13d,%ecx
+    a3f6:	4c 8b 8d 48 fe ff ff 	mov    -0x1b8(%rbp),%r9
+    a3fd:	44 89 fe             	mov    %r15d,%esi
+    a400:	48 89 df             	mov    %rbx,%rdi
+    a403:	e8 e8 f0 ff ff       	call   94f0 <wl_proxy_marshal_array_flags@@Base>
+    a408:	48 8b 95 18 ff ff ff 	mov    -0xe8(%rbp),%rdx
+    a40f:	64 48 2b 14 25 28 00 	sub    %fs:0x28,%rdx
+    a416:	00 00 
+    a418:	75 12                	jne    a42c <wl_proxy_marshal_flags@@Base+0x10c>
+    a41a:	48 81 c4 98 01 00 00 	add    $0x198,%rsp
+    a421:	5b                   	pop    %rbx
+    a422:	41 5c                	pop    %r12
+    a424:	41 5d                	pop    %r13
+    a426:	41 5e                	pop    %r14
+    a428:	41 5f                	pop    %r15
+    a42a:	5d                   	pop    %rbp
+    a42b:	c3                   	ret
+    a42c:	e8 7f af ff ff       	call   53b0 <__stack_chk_fail@plt>
+
+Disassembly of section .fini:

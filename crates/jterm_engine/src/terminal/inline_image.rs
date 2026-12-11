@@ -64,9 +64,17 @@ pub struct InlineImage {
     columns: u16,
     rows: u16,
     raster: Option<Arc<InlineRaster>>,
+    source_rect: Option<(u32, u32, u32, u32)>,
+    cell_offset: (u32, u32),
+    explicit_dimensions: (bool, bool),
+    preserves_cells: bool,
 }
 
 impl InlineImage {
+    pub(crate) fn preserves_cells(&self) -> bool {
+        self.preserves_cells
+    }
+
     pub fn id(&self) -> InlineImageId {
         self.id
     }
@@ -81,6 +89,21 @@ impl InlineImage {
 
     pub fn raster(&self) -> Option<&InlineRaster> {
         self.raster.as_deref()
+    }
+
+    /// Whether columns and rows were explicitly supplied by the image client.
+    pub fn explicit_dimensions(&self) -> (bool, bool) {
+        self.explicit_dimensions
+    }
+
+    /// Requested pixel inset within the first cell; views clamp to cell size.
+    pub fn cell_offset(&self) -> (u32, u32) {
+        self.cell_offset
+    }
+
+    /// Source pixel rectangle within the shared immutable raster.
+    pub fn source_rect(&self) -> Option<(u32, u32, u32, u32)> {
+        self.source_rect
     }
 
     /// Borrow backing independently for a view-native texture.
@@ -127,6 +150,7 @@ pub struct PreparedInlineImage {
     rows: u16,
     moves_cursor: bool,
     graphics: bool,
+    preserve_cells: bool,
 }
 
 /// Stable engine references that let a renderer retire its raster backing.
@@ -202,7 +226,47 @@ impl Terminal {
             rows,
             moves_cursor,
             graphics,
+            preserve_cells: false,
         })
+    }
+
+    // Named stationary views share the graphics plane only where its cell
+    // anchors are representable. Preserve scalar/style cells underneath them.
+    pub(crate) fn protect_graphics_placement(
+        &self,
+        mut prepared: PreparedInlineImage,
+        named: bool,
+        ignored: &[InlineImageId],
+        protected: &[InlineImageId],
+    ) -> Option<PreparedInlineImage> {
+        let right = prepared.column + usize::from(prepared.columns);
+        for row in prepared.row..prepared.row + usize::from(prepared.rows) {
+            if named {
+                let cell = self.vt.screen.grid.get(row, prepared.column);
+                if cell.flags.wide() || cell.flags.wide_continuation() {
+                    return None;
+                }
+            }
+            let Some(annotations) = self.vt.screen.grid.row_annotations(row) else {
+                continue;
+            };
+            if named && annotations.text(prepared.column).is_some() {
+                return None;
+            }
+            for (column, image, _) in annotations.images() {
+                if ignored.contains(&image.id()) {
+                    continue;
+                }
+                if (named || protected.contains(&image.id()))
+                    && column < right
+                    && column + usize::from(image.columns()) > prepared.column
+                {
+                    return None;
+                }
+            }
+        }
+        prepared.preserve_cells = named;
+        Some(prepared)
     }
 
     /// Reserve image rows without injecting output bytes or touching the
@@ -211,21 +275,33 @@ impl Terminal {
         &mut self,
         prepared: PreparedInlineImage,
     ) -> Option<PlacedInlineImage> {
-        self.commit_inline_image(prepared, None)
+        self.commit_inline_image(prepared, None, None, (0, 0), (true, true))
     }
 
     pub(crate) fn place_inline_raster(
         &mut self,
         prepared: PreparedInlineImage,
         raster: Arc<InlineRaster>,
+        source_rect: Option<(u32, u32, u32, u32)>,
+        cell_offset: (u32, u32),
+        explicit_dimensions: (bool, bool),
     ) -> Option<PlacedInlineImage> {
-        self.commit_inline_image(prepared, Some(raster))
+        self.commit_inline_image(
+            prepared,
+            Some(raster),
+            source_rect,
+            cell_offset,
+            explicit_dimensions,
+        )
     }
 
     fn commit_inline_image(
         &mut self,
         prepared: PreparedInlineImage,
         raster: Option<Arc<InlineRaster>>,
+        source_rect: Option<(u32, u32, u32, u32)>,
+        cell_offset: (u32, u32),
+        explicit_dimensions: (bool, bool),
     ) -> Option<PlacedInlineImage> {
         if prepared.epoch != self.epoch.get() || prepared.revision != self.revision {
             return None;
@@ -252,6 +328,10 @@ impl Terminal {
             columns: prepared.columns,
             rows: prepared.rows,
             raster,
+            source_rect,
+            cell_offset,
+            explicit_dimensions,
+            preserves_cells: prepared.preserve_cells,
         });
         let stationary = prepared.graphics && !prepared.moves_cursor;
         for slice in 0..prepared.rows {
@@ -262,14 +342,16 @@ impl Terminal {
             };
             let column = prepared.column;
             let grid = &mut self.vt.screen.grid;
-            grid.overwrite_graphic(
-                row,
-                column,
-                1,
-                blank,
-                blank,
-                WideContinuationProtection::FromLead,
-            );
+            if !prepared.preserve_cells {
+                grid.overwrite_graphic(
+                    row,
+                    column,
+                    1,
+                    blank,
+                    blank,
+                    WideContinuationProtection::FromLead,
+                );
+            }
             grid.set_image(
                 row,
                 column,
@@ -293,6 +375,75 @@ impl Terminal {
             image,
             lease: Arc::downgrade(&lease),
         })
+    }
+
+    pub(crate) fn graphics_placement_is_visible(&self, id: InlineImageId) -> bool {
+        (0..self.vt.screen.grid.rows()).any(|row| {
+            self.vt
+                .screen
+                .grid
+                .row_annotations(row)
+                .is_some_and(|line| line.image_rows().any(|(_, image)| image.image == id))
+        })
+    }
+
+    /// Remove selected IDs from the active plane and primary history.
+    /// Named edits may select fully archived IDs as well as visible ones.
+    pub(crate) fn remove_visible_graphics_images(&mut self, ids: &[InlineImageId]) {
+        if ids.is_empty() {
+            return;
+        }
+        for &id in ids {
+            self.vt.screen.grid.remove_image(id);
+        }
+        if self.alternate_screen_active() {
+            return;
+        }
+        let mut changed = false;
+        for index in 0..self.history.len() {
+            if !self.history[index].row_annotations().is_some_and(|line| {
+                line.image_rows()
+                    .any(|(_, image)| ids.contains(&image.image))
+            }) {
+                continue;
+            }
+            let mut row = self.history[index].clone();
+            let before = row.retained_bytes();
+            if row.remove_graphics_annotations(ids) {
+                assert!(
+                    row.retained_bytes() <= before,
+                    "image cleanup cannot grow a history row"
+                );
+                self.history
+                    .replace(index, row)
+                    .expect("non-growing history replacement");
+                changed = true;
+            }
+        }
+        if changed {
+            // HistoricalWindow also keys page reuse by the frame layout stamp.
+            // A metadata-only edit must invalidate an already painted page.
+            self.layout = self
+                .layout
+                .checked_add(1)
+                .expect("terminal layout revision overflow");
+            if let Ok(cache) = self.retained_layout.get_mut() {
+                *cache = Default::default();
+            }
+        }
+    }
+
+    pub(crate) fn graphics_raster_has_history_reference(&self, raster: &InlineRaster) -> bool {
+        !self.alternate_screen_active()
+            && self.history.iter().any(|row| {
+                row.row_annotations().is_some_and(|line| {
+                    line.images().any(|(_, image, _)| {
+                        image
+                            .raster()
+                            .is_some_and(|other| std::ptr::eq(other, raster))
+                    })
+                })
+            })
     }
 
     pub(crate) fn remove_graphics_placement(&mut self, placement: &PlacedInlineImage) {
@@ -463,5 +614,42 @@ mod tests {
 
         terminal.feed(b"\x1b[?1049h").unwrap();
         assert!(terminal.prepare_inline_image((0, 0), 1, 1, true).is_none());
+    }
+}
+
+#[cfg(test)]
+mod scalar_overlay_validation {
+    use super::*;
+    use crate::row_annotations::RowAnnotations;
+    #[test]
+    fn only_flagged_scalar_image_anchors_accept_nonblank_cells() {
+        let t = Terminal::new(2, 4).unwrap();
+        let base = *t.vt.screen.grid.get(0, 0);
+        for preserve in [false, true] {
+            let image = Arc::new(InlineImage {
+                id: InlineImageId(1),
+                columns: 1,
+                rows: 1,
+                raster: Some(Arc::new(
+                    InlineRaster::new(1, 1, vec![1, 2, 3, 255]).unwrap(),
+                )),
+                source_rect: Some((0, 0, 1, 1)),
+                cell_offset: (0, 0),
+                explicit_dimensions: (true, true),
+                preserves_cells: preserve,
+            });
+            let mut annotations = RowAnnotations::default();
+            annotations.set_image(0, ImageAnnotation { image, slice: 0 });
+            let mut cell = base;
+            cell.character = 'A';
+            assert_eq!(annotations.valid_for(&[cell]), preserve);
+            cell.character = ' ';
+            assert!(annotations.valid_for(&[cell]));
+            cell.flags.set_wide(true);
+            assert!(!annotations.valid_for(&[cell]));
+            cell.flags.set_wide(false);
+            cell.flags.set_wide_continuation(true);
+            assert!(!annotations.valid_for(&[cell]));
+        }
     }
 }

@@ -1,0 +1,66 @@
+{
+  "identities": {
+    "profile_elf": {
+      "path": "/tmp/jterm-utf8-changing/base-ordinary",
+      "sha256": "113bc834b37be0226fcf11ff959cb48778e8759cf5b1dfbc4f0ee17d6912f621"
+    },
+    "candidate_elf": {
+      "path": "/tmp/jterm-utf8-changing/git-defer-final-ascii",
+      "sha256": "8bb5edea1024ddf0169ee192a8617210c50ca022d5cbd9615c0f6ae6382c2cf5"
+    },
+    "shim": {
+      "path": "/tmp/jterm-feed-profiler/feed-window.so",
+      "sha256": "eb0f590401c2d58ba1ce64db5242e4e55bf5c1ec1f70fd77fc1ef21e14a1dfae"
+    },
+    "shim_source": {
+      "path": "/tmp/jterm-feed-profiler/feed-window.c",
+      "sha256": "baed8ee747d590653fc9cf2846ed66bf0b18dd86b199fa6dcf20a94d4fcbfed8"
+    }
+  },
+  "source": "base from authoritative archive-twelve-patches-20261212/final-engine.tar.gz; durable base-engine.tar.gz retained here",
+  "profile": {
+    "cpu": 18,
+    "repeats": 8192,
+    "input_bytes": 310378496,
+    "samples": 3982,
+    "profile_state_sha256": "de3cbf0edbf882082b940fbe3e4343c26a47351da59b4a807fc8e52b2aecb0ea",
+    "profile_state_matches_screen": true,
+    "scope": "two main-executable processCPU reads; feed only"
+  },
+  "build": "RUSTFLAGS unset, ordinary cargo build --locked --offline --release --lib, separatetargets; rustc --edition=2021 -C opt-level=3 root adapter.rs linked exactrlib/deps",
+  "screen": "12rotatedtrials perconfiguration,8MiBtargets,fullrawstate/styleprojectiondigest equality; focusedstyled24pairs16MiB",
+  "shared_source_freeze": {
+    "src/terminal.rs": "2c8498158528a0a78cbe3068bff176f97b46fbbcff205199cf449f8bbd626ae3",
+    "tests/wide_ascii_fusion.rs": "d77b10753452fd0999b2a9e148e40da55e56aef4790e0558ce87fee8105499f3"
+  },
+  "status": "approved applied for final combined verification; isolatedmetricsare not combinedadoptionproof",
+  "production_validation": {
+    "integration_tests": 96,
+    "scope": "sharedformattedsource"
+  },
+  "artifact_sha256": {
+    "backoff-rejected.patch": "4f9fb86f5ecb4fde6bdd227c1144b2acd0d89363097dbd7c701c327c3bc5d949",
+    "fusion-styled-e18-repeat.json.gz": "b006627b4096892e7a8d19fa2e5166e3ef3d1e6555176251e7ea0be5d20a6d53",
+    "control-inputs.zip": "73b55c350ef23e8376788472bfdb2a312f2209fc5280cb2f0aee5e57a3ce6fc5",
+    "screen.json.gz": "5e193023f0f718b51753307bed55a291e23cae99cf4751eae7265578eac4cd03",
+    "narrow-smallvec-rejected.patch": "43118a2bd498eca81a6c281425445a44d7785c4da8faa56c57a2d72025401163",
+    "self-lines.txt": "fb8b03a3d4176fff63307da3b211f06d72069084dd8d2da8a9b219911834f87e",
+    "candidate-engine.tar.gz": "2ca9f8e8c5943914916d6158dbaf5934bb941a2db84b896188d50c3a4723eff4",
+    "scope.json": "8c5e7d72907d8a8d8dec6897d599c7eb10a39c28c3f32320510c1c6529944f5f",
+    "fusion.patch": "1a2ff43a10a1b43794924a0b9061f662913d91da157fba36fc777a9245710ca3",
+    "profile-stdout.gz": "76ef16cb0449b8ab26c942480777b8bf2f35f6eeb17adabe9e957234fcbc5d8b",
+    "cumulative.txt": "e62a722fc3128ecb77539e07b8de5a32ba56911a01347c221da34847a5e05568",
+    "adapter.rs": "e968eff3f2c0cbdfde458ea75ae222557419ac2c90e2da2d14c6714026bae0f6",
+    "applied-formatted.patch": "1a2ff43a10a1b43794924a0b9061f662913d91da157fba36fc777a9245710ca3",
+    "README.md": "e2c5314d8b76e532887c91ceb2641759a65b19dc2ddb0bb20661699d2b55586c",
+    "summary.json": "b12f041b026387d0deffd57a2c0fdf033ae82a181790769f34dd87015524fb51",
+    "final.prof.gz": "8fe8f4d60d46c165bf6af31b7d628f6c76b67d3088084bbbc2ef436007507fcf",
+    "production-tests.log": "006648d36869538a06f5fe53732229ae046ee527c88eca88d13e54fd74e2d497",
+    "fixtures.zip": "e1946e7f771ff7faaacc1ad3cd89bd61b6db4309580f1f38a766ca9fc37809cb",
+    "replay.py": "1cb0a2343e915705a38a2804edba3597b1b91899378d2c96f4a1ff38eb3d8203",
+    "base-engine.tar.gz": "5887acf8dd27d8c686505dac9fcba08b06facf75dae81aa54d28513c1d567489",
+    "fusion-tests.log": "1020528ffb5b580592a4fc075ecbadf5294f951ec0c54fd7bf62ba786d6be277",
+    "fusion-e18.json.gz": "d7f1a8ca5feaeb9633786e12e7a7020c34783f1d19a3dbae020c398f4afb1f1a",
+    "fusion-p8.json.gz": "91f54b0b052660c29913abd59effea15f98e3653f9dc39eb155879209c5662ff"
+  }
+}

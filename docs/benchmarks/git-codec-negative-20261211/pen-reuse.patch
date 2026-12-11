@@ -1,0 +1,18 @@
+--- a/crates/jterm_engine/src/grid/compact_wide.rs
++++ b/crates/jterm_engine/src/grid/compact_wide.rs
+@@ -54,8 +54,13 @@
+     let mut legacy_runs = 0;
+     let mut text_len = 0;
+     for (column, cell) in cells.iter().enumerate() {
+-        let key = pen_key(cell);
+-        let same_pen = key == previous_key;
++        let previous = &cells[column.saturating_sub(1)];
++        let same_pen = column != 0
++            && cell.flags == previous.flags
++            && cell.hyperlink_id == previous.hyperlink_id
++            && cell.foreground == previous.foreground
++            && cell.background == previous.background;
++        let key = if same_pen { previous_key } else { pen_key(cell) };
+         let index = if same_pen {
+             previous_index
+         } else if let Some(index) = palette.iter().position(|&cached| cached == key) {

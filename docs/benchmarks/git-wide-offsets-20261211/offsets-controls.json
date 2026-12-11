@@ -1,0 +1,188 @@
+{
+  "retained-unicode": {
+    "payload_sha256": "c89275c15033b6b87f0fbb3c20b9d20e635e3acbce1897d5d37ea57158b521b3",
+    "measured_bytes": 8419383,
+    "trials": 9,
+    "timings_cpu_ns": {
+      "base": [
+        53021321,
+        53952346,
+        53252627,
+        54357344,
+        54020962,
+        54310847,
+        53517614,
+        54080290,
+        53626515
+      ],
+      "candidate": [
+        53821741,
+        54221889,
+        54527534,
+        53408257,
+        52979216,
+        53310941,
+        53801517,
+        53054802,
+        53274389
+      ]
+    },
+    "median_paired_throughput_ratio": 1.0066096675458822,
+    "styled_projection_equal": true
+  },
+  "retained-cjk": {
+    "payload_sha256": "4c0f27cf1bf4335ea58f4b593c7941823c96d5ee825ea1cfdd40654c7451fe4e",
+    "measured_bytes": 8394399,
+    "trials": 9,
+    "timings_cpu_ns": {
+      "base": [
+        52792980,
+        52262492,
+        53445369,
+        53336639,
+        52278186,
+        51862430,
+        52406310,
+        62973723,
+        51328425
+      ],
+      "candidate": [
+        52837300,
+        52584588,
+        52966697,
+        53103233,
+        51799713,
+        51637943,
+        51994995,
+        50891661,
+        43607527
+      ]
+    },
+    "median_paired_throughput_ratio": 1.007910665247684,
+    "styled_projection_equal": true
+  },
+  "mixed-emoji-history": {
+    "payload_sha256": "b4a291625ea28065ce2e69eae72c938da3a4cc01d91b68c0bb57610efc37520c",
+    "measured_bytes": 8457988,
+    "trials": 9,
+    "timings_cpu_ns": {
+      "base": [
+        66348450,
+        59081804,
+        59559073,
+        59918702,
+        60234028,
+        59518692,
+        58485042,
+        98202145,
+        99374594
+      ],
+      "candidate": [
+        60320778,
+        58644653,
+        60645848,
+        61482789,
+        60605101,
+        61623610,
+        59084804,
+        60454405,
+        98113061
+      ]
+    },
+    "median_paired_throughput_ratio": 0.9938771985546233,
+    "styled_projection_equal": true
+  },
+  "retained-styled-spans": {
+    "payload_sha256": "3b5bc9b4bb14414d778ed9cd726b4c639c79d24d90cd0809477d32533ecee530",
+    "measured_bytes": 8447767,
+    "trials": 9,
+    "timings_cpu_ns": {
+      "base": [
+        44246827,
+        43848511,
+        44553263,
+        43950784,
+        44336917,
+        44286317,
+        44334571,
+        44795963,
+        44903014
+      ],
+      "candidate": [
+        42834750,
+        44576829,
+        44818287,
+        44770692,
+        43970571,
+        44566455,
+        44960828,
+        44894867,
+        44799704
+      ]
+    },
+    "median_paired_throughput_ratio": 0.994086699476042,
+    "styled_projection_equal": true
+  },
+  "fixed-shape-entropy": {
+    "payload_sha256": "f4e8aa212b1a7a9a158a90f0a0eddf8a1e1f2d37de653a0a5fe5905f3970073f",
+    "measured_bytes": 8394399,
+    "trials": 9,
+    "timings_cpu_ns": {
+      "base": [
+        65345488,
+        65417327,
+        63137677,
+        64621597,
+        63186991,
+        63735528,
+        64267479,
+        63757298,
+        64260420
+      ],
+      "candidate": [
+        66493463,
+        66357466,
+        64639918,
+        65085450,
+        63585621,
+        63948267,
+        64992665,
+        64913454,
+        66045906
+      ]
+    },
+    "median_paired_throughput_ratio": 0.9858322046233652,
+    "styled_projection_equal": true
+  },
+  "cluster-entropy-history": {
+    "payload_sha256": "96912e4f0b5212ce431c31e96b79fa2023daf08d5c56769e6424f2713204c22a",
+    "measured_bytes": 8388985,
+    "trials": 9,
+    "timings_cpu_ns": {
+      "base": [
+        148550867,
+        144173598,
+        142548029,
+        144649611,
+        146886586,
+        145343927,
+        146854521,
+        145920189,
+        147120546
+      ],
+      "candidate": [
+        141989829,
+        139142706,
+        141349888,
+        141844771,
+        144102128,
+        143708890,
+        139087308,
+        140908220,
+        143092196
+      ]
+    },
+    "median_paired_throughput_ratio": 1.0281521292747509,
+    "styled_projection_equal": true
+  }
+}

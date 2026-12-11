@@ -1,0 +1,168 @@
+--- a/crates/jterm_engine/src/grid.rs
++++ b/crates/jterm_engine/src/grid.rs
+@@ -1642,7 +1642,7 @@
+         // Extending the recorded content bound leaves the untouched suffix default.
+         // A zero bound lets a palette write seed a new certificate.
+         if end > 128
+-            || self.archive_content_ends.get(row).copied() != Some(col)
++            || self.archive_content_ends.is_empty()
+             || self.track_printed_spaces
+             || !compact_ascii_spans::named_pen(rendition)
+             || rendition.flags.0 & (PRINTED_SPACE_BIT | TAB_PADDING_BIT) != 0
+@@ -1653,7 +1653,9 @@
+             return None;
+         }
+         let mut certificate = if col == 0 {
+-            if rendition.foreground == Color::Default && rendition.background == Color::Default {
++            if self.archive_content_ends.get(row).copied() != Some(0)
++                || (rendition.foreground == Color::Default && rendition.background == Color::Default)
++            {
+                 return None;
+             }
+             AsciiArchiveCertificate {
+@@ -1667,13 +1669,11 @@
+             if previous.span_count == 0 || usize::from(previous.text_len) != col {
+                 return None;
+             }
+-            let count = usize::from(previous.span_count);
+-            let start = count
+-                .checked_sub(2)
+-                .map_or(0, |index| usize::from(previous.span_ends[index]));
+-            let cell = self.get(row, start);
+-            if cell.foreground == rendition.foreground
+-                && cell.background == rendition.background
++            // A certified row ends in its current pen. The space bits do
++            // not participate in the pen comparison.
++            let cell = self.get(row, col - 1);
++            if cell.foreground.tag() == rendition.foreground.tag()
++                && cell.background.tag() == rendition.background.tag()
+                 && (cell.flags.0 ^ rendition.flags.0) & !(PRINTED_SPACE_BIT | TAB_PADDING_BIT) == 0
+             {
+                 previous.span_count -= 1;
+--- a/crates/jterm_engine/src/grid/compact_ascii_spans.rs
++++ b/crates/jterm_engine/src/grid/compact_ascii_spans.rs
+@@ -198,11 +198,10 @@
+     let length = text.len();
+     let span_count = records.len();
+     let total = HEADER_LEN + length + NAMED_RECORD_LEN * span_count;
+-    let mut spans = [(0, StyleFlags(0)); MAX_SPANS];
+-    for (span, record) in spans.iter_mut().zip(records) {
+-        span.0 = ((record & 0x7f) + 1) as u16;
+-    }
+-    if !smaller_than_legacy(text, &spans[..span_count], total) {
++    let edges = records[..span_count - 1]
++        .iter()
++        .map(|record| ((record & 0x7f) + 1) as usize);
++    if !smaller_than_legacy(text, edges, total) {
+         return None;
+     }
+     let mut data = Vec::with_capacity(total);
+@@ -216,13 +215,22 @@
+         span_count as u8,
+     ]);
+     data.extend_from_slice(text);
++    #[cfg(target_endian = "little")]
++    {
++        // SAFETY: Each u32 occupies four fully initialized bytes in the
++        // wire order, and the byte slice is within the original slice.
++        let bytes = unsafe {
++            std::slice::from_raw_parts(records.as_ptr().cast::<u8>(), size_of_val(records))
++        };
++        data.extend_from_slice(bytes);
++    }
++    #[cfg(target_endian = "big")]
+     for record in records {
+         data.extend_from_slice(&record.to_le_bytes());
+     }
+     // All printable spaces in this format have an untracked drawn marker.
+     let space_mask = if collect_drawn_spaces {
+-        let entire_span = [(length as u16, StyleFlags(TAB_PADDING_BIT))];
+-        archived_spaces(text, &entire_span)
++        ascii_space_mask(text)
+     } else {
+         0
+     };
+@@ -341,7 +349,8 @@
+     let encoded_len = HEADER_LEN + cells.len() + pos;
+     // Nine bytes is the minimum size of an ASCII run in legacy storage.
+     if STAGE_TEXT {
+-        if !smaller_than_legacy(&staged[..cells.len()], &spans[..span_count], encoded_len) {
++        let edges = spans[..span_count - 1].iter().map(|&(end, _)| usize::from(end));
++        if !smaller_than_legacy(&staged[..cells.len()], edges, encoded_len) {
+             return None;
+         }
+     } else if encoded_len >= legacy_records * 9 {
+@@ -365,7 +374,11 @@
+     Some((encoded.into_boxed_slice(), flags, space_mask))
+ }
+ 
+-fn smaller_than_legacy(text: &[u8], spans: &[(u16, StyleFlags)], encoded_len: usize) -> bool {
++fn smaller_than_legacy(
++    text: &[u8],
++    edges: impl Iterator<Item = usize>,
++    encoded_len: usize,
++) -> bool {
+     let limit = encoded_len / 9;
+     let mut runs = 1;
+     let mut left = text[..text.len() - 1].chunks_exact(8);
+@@ -389,13 +402,7 @@
+         .count();
+     // At each pen boundary, two equal bytes still need separate legacy
+     // records. Changes in the text already account for other boundaries.
+-    runs += spans[..spans.len() - 1]
+-        .iter()
+-        .filter(|(end, _)| {
+-            let end = usize::from(*end);
+-            text[end - 1] == text[end]
+-        })
+-        .count();
++    runs += edges.filter(|&end| text[end - 1] == text[end]).count();
+     runs > limit
+ }
+ 
+@@ -413,7 +420,10 @@
+     if allowed == 0 {
+         return 0;
+     }
+-
++    ascii_space_mask(text) & allowed
++}
++
++fn ascii_space_mask(text: &[u8]) -> u128 {
+     let mut occupied = 0;
+     let mut chunks = text.chunks_exact(8);
+     for (index, chunk) in chunks.by_ref().enumerate() {
+@@ -429,7 +439,7 @@
+     for (column, &byte) in (text.len() - tail.len()..).zip(tail) {
+         occupied |= u128::from(byte == b' ') << column;
+     }
+-    occupied & allowed
++    occupied
+ }
+ 
+ struct Span {
+--- a/crates/jterm_engine/src/grid/ascii_archive_tests.rs
++++ b/crates/jterm_engine/src/grid/ascii_archive_tests.rs
+@@ -535,3 +535,22 @@
+         assert_archives_match(&grid);
+     }
+ }
++
++#[test]
++fn palette_certificate_extends_same_pen_after_a_drawn_space() {
++    let mut grid = palette_row();
++    let blank = TerminalCell::DEFAULT;
++    let policy = AsciiOverwritePolicy::SharedScreen;
++    // Re-enabling history gives existing rows a conservative full-width bound.
++    grid.track_archive_content_ends(false, false);
++    grid.track_archive_content_ends(true, false);
++    assert_eq!(grid.archive_content_ends[2], grid.cols());
++    grid.overwrite_ascii(2, 34, b" ", blank, blank, policy);
++    grid.overwrite_ascii(2, 35, b"tail", blank, blank, policy);
++    let cert = grid.ascii_archive[2].unwrap();
++    assert_eq!(
++        &cert.span_ends[..usize::from(cert.span_count)],
++        &[3, 12, 17, 39]
++    );
++    assert_styled_certificate_matches_scan(&grid, 2);
++}

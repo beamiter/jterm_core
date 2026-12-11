@@ -1,0 +1,71 @@
+{
+  "schema": "git-styled-corpus/v1",
+  "grid": [
+    120,
+    40
+  ],
+  "git_version": "git version 2.34.1",
+  "git_sha256": "458b56843576f70acf9c846d54098fdb64979a45b51921e952bcb38b8c8f013b",
+  "head": "3d4552ac4a791032d541d01221a3c4c7f422bbfa",
+  "config": {
+    "core.quotePath": "false",
+    "color.ui": "always",
+    "color.decorate.branch": "bold #e5c07b",
+    "color.decorate.HEAD": "bold #61afef",
+    "color.diff.meta": "bold #61afef",
+    "color.diff.frag": "ul #c678dd",
+    "color.diff.old": "bold #e06c75 #2b1518",
+    "color.diff.new": "#98c379 #182318",
+    "color.diff.context": "#abb2bf",
+    "log.graphColors": "red,green,blue,magenta,cyan"
+  },
+  "segments": [
+    {
+      "command": [
+        "/usr/bin/git",
+        "-C",
+        "/tmp/jterm-git-styled-corpus/repo",
+        "--no-pager",
+        "log",
+        "--all",
+        "--graph",
+        "--decorate",
+        "--oneline",
+        "--color=always"
+      ],
+      "offset": 0,
+      "bytes": 1673,
+      "sha256": "026599e6e71dd88f32642e2a74fb79f170cfa0c7a7f7989ac47f96771f87386f"
+    },
+    {
+      "command": [
+        "/usr/bin/git",
+        "-C",
+        "/tmp/jterm-git-styled-corpus/repo",
+        "--no-pager",
+        "diff",
+        "--stat",
+        "--patch",
+        "--color=always"
+      ],
+      "offset": 1673,
+      "bytes": 35089,
+      "sha256": "275997fffa210e378976dc1014209becb1fea150ca695004301927c42d90b6b8"
+    }
+  ],
+  "output_bytes": 36762,
+  "output_sha256": "eb16347dbd27f8d7b7b5284cb224f0a2659d922b6f9d0c4b36ab09c798b678c0",
+  "line_endings": "Actual PTY output with normal ONLCR line discipline, no manual conversion",
+  "environment": {
+    "PATH": "/bin:/usr/bin",
+    "HOME": "/tmp/jterm-git-styled-corpus/home",
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_CONFIG_GLOBAL": "/dev/null",
+    "TERM": "xterm-256color",
+    "LC_ALL": "C.UTF-8",
+    "LANG": "C.UTF-8",
+    "GIT_PAGER": "cat",
+    "GIT_AUTHOR_DATE": "2026-12-11T00:28:00+0000",
+    "GIT_COMMITTER_DATE": "2026-12-11T00:28:00+0000"
+  }
+}

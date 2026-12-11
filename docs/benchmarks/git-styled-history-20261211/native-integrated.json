@@ -1,0 +1,282 @@
+{
+  "scope": "Paired native core feed of the exact captured Git graph and 16 changing diffs. No GUI drawing.",
+  "payload_sha256": "8f6e8f2ec9d56065810f9f558ebfeaedcbeb9dfe414878c67e70e5631d2748f8",
+  "repeats": 15,
+  "trials": 8,
+  "cpu": 10,
+  "binary_sha256": {
+    "base": "62bbf04716e5762440ed7cfd6213757876c1c5d608032f039ddac2b976ee3c63",
+    "candidate": "b749fbcbac9a5109cb7735d89258968b32229376d831ac1546cfc164862d4046",
+    "ghostty": "a07d61d056413d3cc44802df5fad6328ecca37ceb6e731b93c7f8145ee4cd9c6"
+  },
+  "results": {
+    "0": {
+      "rates_mib_s": {
+        "base": 240.51234559356539,
+        "candidate": 236.26040460263923,
+        "ghostty": 207.85209156782776
+      },
+      "comparisons": {
+        "base": {
+          "raw": {
+            "cursor_equal": true,
+            "history_rows_equal": true,
+            "row_text_equal": true,
+            "nonblank_column_heads_equal": true,
+            "fully_equal": true
+          },
+          "observed_saved_rows": 0,
+          "selected_saved_rows": 0,
+          "source_row_offset": 0,
+          "common_suffix": {
+            "cursor_equal": true,
+            "history_rows_equal": true,
+            "row_text_equal": true,
+            "nonblank_column_heads_equal": true,
+            "fully_equal": true,
+            "nonblank_styles_equal": true,
+            "decorated_blank_styles_equal": true,
+            "background_columns_equal": true,
+            "styled_projection_equal": true
+          }
+        },
+        "candidate": {
+          "raw": {
+            "cursor_equal": true,
+            "history_rows_equal": true,
+            "row_text_equal": true,
+            "nonblank_column_heads_equal": true,
+            "fully_equal": true
+          },
+          "observed_saved_rows": 0,
+          "selected_saved_rows": 0,
+          "source_row_offset": 0,
+          "common_suffix": {
+            "cursor_equal": true,
+            "history_rows_equal": true,
+            "row_text_equal": true,
+            "nonblank_column_heads_equal": true,
+            "fully_equal": true,
+            "nonblank_styles_equal": true,
+            "decorated_blank_styles_equal": true,
+            "background_columns_equal": true,
+            "styled_projection_equal": true
+          }
+        },
+        "ghostty": {
+          "raw": {
+            "cursor_equal": true,
+            "history_rows_equal": true,
+            "row_text_equal": true,
+            "nonblank_column_heads_equal": true,
+            "fully_equal": true
+          },
+          "observed_saved_rows": 0,
+          "selected_saved_rows": 0,
+          "source_row_offset": 0,
+          "common_suffix": {
+            "cursor_equal": true,
+            "history_rows_equal": true,
+            "row_text_equal": true,
+            "nonblank_column_heads_equal": true,
+            "fully_equal": true,
+            "nonblank_styles_equal": true,
+            "decorated_blank_styles_equal": true,
+            "background_columns_equal": true,
+            "styled_projection_equal": true
+          }
+        }
+      },
+      "timings_ns": {
+        "base": [
+          42414220,
+          35691669,
+          45799483,
+          31334645,
+          33767520,
+          43332973,
+          30222871,
+          33971556
+        ],
+        "candidate": [
+          43362491,
+          41091069,
+          33926024,
+          44664499,
+          31314284,
+          36990919,
+          32257831,
+          33571912
+        ],
+        "ghostty": [
+          43316187,
+          42281090,
+          35960182,
+          38216006,
+          35578184,
+          41995797,
+          40651576,
+          39957984
+        ]
+      },
+      "history_rows": {
+        "base": 0,
+        "candidate": 0,
+        "ghostty": 0
+      }
+    },
+    "64": {
+      "rates_mib_s": {
+        "base": 95.19651221251391,
+        "candidate": 93.91478987778841,
+        "ghostty": 291.1737675610828
+      },
+      "comparisons": {
+        "base": {
+          "raw": {
+            "cursor_equal": true,
+            "history_rows_equal": false,
+            "row_text_equal": false,
+            "nonblank_column_heads_equal": false,
+            "fully_equal": false,
+            "first_row_text_difference": {
+              "index": 0,
+              "jterm": "+    let changed_006 = \"module5 \u8a9e e\u0301 \ud83d\ude42 case015 value001689\";",
+              "libvte": "     let value_021 = \"module6 \u754c e\u0301 \ud83d\ude42 old 0273\";"
+            },
+            "first_nonblank_column_heads_difference": {
+              "index": 0,
+              "jterm": [
+                0,
+                0,
+                "+"
+              ],
+              "libvte": [
+                0,
+                5,
+                "l"
+              ]
+            }
+          },
+          "observed_saved_rows": 64,
+          "selected_saved_rows": 64,
+          "source_row_offset": 0,
+          "common_suffix": {
+            "cursor_equal": true,
+            "history_rows_equal": true,
+            "row_text_equal": true,
+            "nonblank_column_heads_equal": true,
+            "fully_equal": true,
+            "nonblank_styles_equal": true,
+            "decorated_blank_styles_equal": true,
+            "background_columns_equal": true,
+            "styled_projection_equal": true
+          }
+        },
+        "candidate": {
+          "raw": {
+            "cursor_equal": true,
+            "history_rows_equal": false,
+            "row_text_equal": false,
+            "nonblank_column_heads_equal": false,
+            "fully_equal": false,
+            "first_row_text_difference": {
+              "index": 0,
+              "jterm": "+    let changed_006 = \"module5 \u8a9e e\u0301 \ud83d\ude42 case015 value001689\";",
+              "libvte": "     let value_021 = \"module6 \u754c e\u0301 \ud83d\ude42 old 0273\";"
+            },
+            "first_nonblank_column_heads_difference": {
+              "index": 0,
+              "jterm": [
+                0,
+                0,
+                "+"
+              ],
+              "libvte": [
+                0,
+                5,
+                "l"
+              ]
+            }
+          },
+          "observed_saved_rows": 64,
+          "selected_saved_rows": 64,
+          "source_row_offset": 0,
+          "common_suffix": {
+            "cursor_equal": true,
+            "history_rows_equal": true,
+            "row_text_equal": true,
+            "nonblank_column_heads_equal": true,
+            "fully_equal": true,
+            "nonblank_styles_equal": true,
+            "decorated_blank_styles_equal": true,
+            "background_columns_equal": true,
+            "styled_projection_equal": true
+          }
+        },
+        "ghostty": {
+          "raw": {
+            "cursor_equal": true,
+            "history_rows_equal": true,
+            "row_text_equal": true,
+            "nonblank_column_heads_equal": true,
+            "fully_equal": true
+          },
+          "observed_saved_rows": 360,
+          "selected_saved_rows": 64,
+          "source_row_offset": 296,
+          "common_suffix": {
+            "cursor_equal": true,
+            "history_rows_equal": true,
+            "row_text_equal": true,
+            "nonblank_column_heads_equal": true,
+            "fully_equal": true,
+            "nonblank_styles_equal": true,
+            "decorated_blank_styles_equal": true,
+            "background_columns_equal": true,
+            "styled_projection_equal": true
+          }
+        }
+      },
+      "timings_ns": {
+        "base": [
+          92216136,
+          90346621,
+          89274293,
+          86728643,
+          82235486,
+          83201556,
+          136489169,
+          76535448
+        ],
+        "candidate": [
+          82509051,
+          85149879,
+          93657502,
+          91363060,
+          98928671,
+          85132403,
+          99065616,
+          87041914
+        ],
+        "ghostty": [
+          26886428,
+          29155473,
+          28387024,
+          34385835,
+          25880641,
+          27572747,
+          33518384,
+          31644282
+        ]
+      },
+      "history_rows": {
+        "base": 64,
+        "candidate": 64,
+        "ghostty": 360
+      }
+    }
+  },
+  "reconstruction": "The core binaries use the baseline and pre-lint integrated native builds from ../native-vt-20261211/styled-history-provenance.json. Each Jterm adapter was linked against that release rlib with rustc --edition=2021 -C opt-level=3 -C target-cpu=native; Git bytes, adapters and the Ghostty binary are identified by the adjacent app trace provenance.",
+  "replay": "Use taskset -c 10 and run each adapter as ADAPTER GIT_OUTPUT REPEATS LIMIT at limits 0 and 64. Add --grapheme-mode=on for Ghostty. Alternate full adapter order and its reverse for the eight trials. Read elapsed nanoseconds from the first M record. Compare the latest common retained suffix through styled-app-compare.py compare() after parsing each result."
+}

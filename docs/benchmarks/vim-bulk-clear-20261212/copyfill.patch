@@ -1,0 +1,103 @@
+--- a/crates/jterm_engine/src/grid.rs
++++ b/crates/jterm_engine/src/grid.rs
+@@ -3943,7 +3943,19 @@
+ 
+     /// Fill the physical grid while preserving row IDs and wrap flags.
+     pub fn fill_cells(&mut self, cell: TerminalCell) {
+-        self.cells_mut().fill(cell);
++        let cells = self.cells_mut();
++        if cells.len() < 128 {
++            cells.fill(cell);
++        } else {
++            cells[0] = cell;
++            let mut initialized = 1;
++            while initialized < cells.len() {
++                let count = initialized.min(cells.len() - initialized);
++                let (prefix, remaining) = cells.split_at_mut(initialized);
++                remaining[..count].copy_from_slice(&prefix[..count]);
++                initialized += count;
++            }
++        }
+         if cell == TerminalCell::DEFAULT {
+             self.archive_content_ends.fill(0);
+         }
+--- a/crates/jterm_engine/src/grid/shift_specialization_tests.rs
++++ b/crates/jterm_engine/src/grid/shift_specialization_tests.rs
+@@ -143,3 +143,77 @@
+         }
+     }
+ }
++
++#[test]
++fn copied_grid_fill_matches_typed_fill_and_every_metadata_reset() {
++    let pens = [
++        TerminalCell::DEFAULT,
++        TerminalCell {
++            character: ' ',
++            foreground: Color::Rgb(1, 2, 3),
++            background: Color::Indexed(233),
++            flags: StyleFlags(0x157),
++            hyperlink_id: HyperlinkId::from_raw(17),
++        },
++        TerminalCell {
++            character: '界',
++            foreground: Color::BrightRed,
++            background: Color::Rgb(98, 76, 54),
++            flags: StyleFlags(u16::MAX),
++            hyperlink_id: HyperlinkId::from_raw(u16::MAX),
++        },
++        TerminalCell {
++            character: '🙂',
++            ..TerminalCell::DEFAULT
++        },
++    ];
++    for (rows, cols) in [
++        (0, 0),
++        (1, 0),
++        (1, 1),
++        (1, 127),
++        (1, 128),
++        (1, 129),
++        (2, 127),
++        (3, 129),
++        (40, 120),
++        (41, 121),
++    ] {
++        for rotate in [false, true] {
++            let mut initial = seeded(rows, cols);
++            if rotate && rows > 1 {
++                initial.shift_rows(
++                    RegionDirection::Up,
++                    0..=rows - 1,
++                    1,
++                    TerminalCell::DEFAULT,
++                    RegionWrapPolicy::MoveWithRows,
++                    || RawRowId::UNTRACKED,
++                );
++            }
++            for pen in pens {
++                let mut actual = initial.clone();
++                let mut expected = initial.clone();
++                actual.fill_cells(pen);
++                expected.cells_mut().fill(pen);
++                if pen == TerminalCell::DEFAULT {
++                    expected.archive_content_ends.fill(0);
++                }
++                expected
++                    .margin_origin
++                    .fill(TerminalGrid::new_margin_origin(pen));
++                expected.resized_wrap_boundaries.clear();
++                exact(&actual, &expected);
++                assert!(actual.cells.storage.iter().all(|&cell| cell == pen));
++                actual.fill_cells(TerminalCell::DEFAULT);
++                expected.cells_mut().fill(TerminalCell::DEFAULT);
++                expected.archive_content_ends.fill(0);
++                expected
++                    .margin_origin
++                    .fill(TerminalGrid::new_margin_origin(TerminalCell::DEFAULT));
++                expected.resized_wrap_boundaries.clear();
++                exact(&actual, &expected);
++            }
++        }
++    }
++}

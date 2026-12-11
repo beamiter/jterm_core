@@ -1,0 +1,16 @@
+{
+  "identities": {
+    "base": {
+      "path": "/tmp/jterm-sgr-chain-current/base-ordinary",
+      "sha256": "e277c0a7c1ae25553f5724a8d8c2f59b00d45d777998819ef0c0a9637ceefb69"
+    },
+    "candidate": {
+      "path": "/tmp/jterm-sgr-chain-current/candidate",
+      "sha256": "9ed15f8cf665a604ad1bcdaccdc80c05ff1326263bd725cd913191442e072657"
+    }
+  },
+  "build": "ordinary release; RUSTFLAGS/CARGO_ENCODED_RUSTFLAGS unset; independenttarget cargo --locked --offline --release --lib and rustc --edition=2021 -C opt-level=3 exactadapter/rlib/deps",
+  "scope": "CPU18/CPU8 internal feedCPU;12alternatingpairs;8MiBtargets;fullrawprojectedstate/stylehash equality",
+  "source": "base-engine.tar.gz",
+  "status": "scratch only, not adopted"
+}

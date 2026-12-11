@@ -1,0 +1,10 @@
+{
+  "README.md": "0fad2790b44e9d8e852bebbba3e443d8dc65d14256924f506d31ac60ded143a0",
+  "baseline-source-hashes.json": "176e0a485c4d0c9d13cbbc969f2e25d63636eb4c40d3a909188649b00d49c553",
+  "baseline-source.tar.gz": "ed1ad4f21d983e18fcf97aec8b3b70becf16d50e1ca3cabfbdfd45ffe8df5e09",
+  "git-ab.py": "fed594f4a94eade4b20590cf5b6e912becea20fd6c187261e52f9946053a1b17",
+  "inline-ripgrep.json": "958a80f06a6a3b806483dd76e2e553e0bcd45853cfbcb48c3247301b7c7f776e",
+  "inline.patch": "955b58c8283f04ca69fc415f32275e14f7c68507be97e3ab7694434d360da062",
+  "inplace-ripgrep.json": "27e051ba18e41ca8755b555831527dbf141ce434ded4830847f27600594e661f",
+  "inplace.patch": "1c9afa713dbed89c4b2a0f6b2e3c34c9d82214fb3c3b773a837d9fb11f478d8c"
+}

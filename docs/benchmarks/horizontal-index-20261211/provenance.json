@@ -1,0 +1,9 @@
+{
+  "reference": "XTerm 372 native executable in isolated private Xvfb, 8 columns x 5 rows, actual raw PTY child",
+  "executable_sha256": "ae45344610ce92dee119fe8c10399cc395db9c441e2b2a15f385a16ae98be5d5",
+  "source": "https://github.com/ThomasDickey/xterm-snapshots/blob/xterm-372/screen.c#L2344",
+  "source_sha256": "9db6d85bd59cfe3688eefdbb331e9eac007fd9ccd652f100777c233207921dee",
+  "command": "xvfb-run -a env LD_LIBRARY_PATH=/tmp/jterm-palette-stack/pkg/usr/lib/x86_64-linux-gnu /tmp/jterm-palette-stack/pkg/usr/bin/xterm -geometry 8x5 -xrm \"*allowWindowOps:true\" -xrm \"*checksumExtension:7\" -e python3 /tmp/jterm-horizontal-index/reference.py",
+  "capture": "Each case records CPR before inspection and 40 exact one-cell DECRQCRA responses. checksumExtension=7 reports non-negated character values including blanks without visual attributes. Rectangular origin-mode cases reset DECOM after CPR solely for absolute screen inspection.",
+  "scope": "Character geometry and cursor behavior; style/provenance transfer tested independently in Rust. No production changes for horizontal index, whose existing behavior already matches this matrix."
+}

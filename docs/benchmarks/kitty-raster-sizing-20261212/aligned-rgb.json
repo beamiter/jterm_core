@@ -1,0 +1,126 @@
+{
+  "whole": {
+    "extent": [
+      64,
+      64
+    ],
+    "rgb_different_pixels": 0,
+    "pixels": 4096,
+    "native_sha256": "48d41ed20ab1eb8838247b3d34ccbabb7eee57a7054804381f359b23a8aa1058",
+    "gtk_sha256": "48d41ed20ab1eb8838247b3d34ccbabb7eee57a7054804381f359b23a8aa1058"
+  },
+  "columns": {
+    "extent": [
+      27,
+      27
+    ],
+    "rgb_different_pixels": 53,
+    "pixels": 729,
+    "native_sha256": "e13f34e42e0af3246d894ccc8a974f173f2cbc82b1ebc6da706131aba6d5cb16",
+    "gtk_sha256": "78eefc97f104fe40dd0c18968f9d41bf417c1b4cb10f6bd4bc96f702a16e34a9",
+    "different_rgb_pairs": [
+      {
+        "native": [
+          188,
+          188,
+          0
+        ],
+        "gtk": [
+          127,
+          128,
+          0
+        ],
+        "pixels": 13
+      },
+      {
+        "native": [
+          188,
+          0,
+          188
+        ],
+        "gtk": [
+          127,
+          0,
+          128
+        ],
+        "pixels": 13
+      },
+      {
+        "native": [
+          188,
+          188,
+          137
+        ],
+        "gtk": [
+          128,
+          128,
+          64
+        ],
+        "pixels": 1
+      },
+      {
+        "native": [
+          188,
+          255,
+          0
+        ],
+        "gtk": [
+          128,
+          255,
+          0
+        ],
+        "pixels": 13
+      },
+      {
+        "native": [
+          188,
+          188,
+          188
+        ],
+        "gtk": [
+          128,
+          128,
+          127
+        ],
+        "pixels": 13
+      }
+    ],
+    "max_channel_difference": 73
+  },
+  "columns-scroll": {
+    "extent": [
+      27,
+      9
+    ],
+    "rgb_different_pixels": 9,
+    "pixels": 243,
+    "native_sha256": "876f7e1cf6c1bf01f333451c08ec10135afb3add038a43ab82f544070a85fdc1",
+    "gtk_sha256": "b6415ff4924e360e1205daa9f71c2ab3d931e7c320c5a738d9775f823b7b7905",
+    "different_rgb_pairs": [
+      {
+        "native": [
+          188,
+          188,
+          188
+        ],
+        "gtk": [
+          128,
+          128,
+          127
+        ],
+        "pixels": 9
+      }
+    ],
+    "max_channel_difference": 61
+  },
+  "rows-crop": {
+    "extent": [
+      12,
+      18
+    ],
+    "rgb_different_pixels": 0,
+    "pixels": 216,
+    "native_sha256": "23b5799d82f42b924cbc94c3f4bce4d1fca5e7d0cb4f9c088478b28141f7b435",
+    "gtk_sha256": "23b5799d82f42b924cbc94c3f4bce4d1fca5e7d0cb4f9c088478b28141f7b435"
+  }
+}

@@ -93,6 +93,7 @@ def measure(build_receipt, output, oracle_path):
         return current == {'case': number, 'status': 'ready'}
 
     process = observer = None
+    original_keymap = None
     try:
         with (output / 'application.log').open('w') as log:
             process = subprocess.Popen(command, env=env, stdout=log, stderr=log)
@@ -111,8 +112,25 @@ def measure(build_receipt, output, oracle_path):
             dispatched = []
             for number, case in enumerate(oracle['CASES']):
                 wait(lambda: ready(number), f'no keyboard mode reply for {case["id"]}')
+                if layout := case.get('x11_layout'):
+                    if original_keymap is None:
+                        original_keymap = subprocess.check_output(
+                            ['xkbcomp', env['DISPLAY'], '-'], env=env, stderr=subprocess.PIPE)
+                        report['original_keymap_sha256'] = hashlib.sha256(original_keymap).hexdigest()
+                    subprocess.run(['setxkbmap', '-layout', layout], env=env, check=True)
+                    report.setdefault('layouts', []).append({
+                        'case': number, 'requested': layout,
+                        'observed': subprocess.check_output(['setxkbmap', '-query'], env=env, text=True)})
+                    time.sleep(.05)
                 for combo in case['keys']:
-                    key('key', '--clearmodifiers', combo)
+                    *modifiers, symbol = combo.split('+')
+                    sequence = []
+                    for modifier in modifiers:
+                        sequence.extend(['keydown', modifier])
+                    sequence.extend(['keydown', symbol, 'keyup', symbol])
+                    for modifier in reversed(modifiers):
+                        sequence.extend(['keyup', modifier])
+                    key(*sequence)
                 if hold := case.get('hold'):
                     key('keydown', '--clearmodifiers', hold, 'sleep', '0.90', 'keyup', hold)
                 if case.get('physical_shift_a'):
@@ -142,6 +160,13 @@ def measure(build_receipt, output, oracle_path):
     except (OSError, ValueError, RuntimeError, AssertionError, subprocess.SubprocessError) as error:
         report['error'] = str(error)
     finally:
+        if original_keymap is not None:
+            restored = subprocess.run(['xkbcomp', '-', env['DISPLAY']], input=original_keymap,
+                                      env=env, capture_output=True)
+            report['keymap_restored'] = restored.returncode == 0
+            if restored.returncode != 0:
+                report['status'] = 'failed'
+                report['keymap_restore_error'] = restored.stderr.decode(errors='replace')
         if observer is not None:
             observer.close()
         if process is not None and process.poll() is None:

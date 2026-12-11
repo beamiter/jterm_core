@@ -1,12 +1,18 @@
 //! Bounded direct Kitty images at the active screen's cursor.
 
-use super::{parse_command, Action, Assembled, Assembler, Caps, Command, Error, Format, Step};
-use crate::terminal::{InlineRaster, PlacedInlineImage, PreparedInlineImage, Terminal};
+use super::{
+    parse_hosted_command, Action, Assembled, Assembler, Caps, Command, Error, Format, Step,
+};
+use crate::terminal::{
+    InlineImageId, InlineRaster, PlacedInlineImage, PreparedInlineImage, Terminal,
+};
 use std::sync::{Arc, Weak};
 
 const RETAINED_BYTES: usize = 4 * 1024 * 1024;
 const ENCODED_BYTES: usize = 4 * RETAINED_BYTES.div_ceil(3);
 const MAX_RESOURCES: usize = 32;
+const MAX_IMAGE_PLACEMENTS: usize = 32;
+const MAX_PLACEMENTS: usize = 128;
 const CAPS: Caps = Caps {
     max_encoded_bytes: ENCODED_BYTES,
     max_decoded_bytes: RETAINED_BYTES,
@@ -27,11 +33,32 @@ pub(crate) struct InlineGraphics {
 
 struct RetainedImage {
     client_id: Option<u32>,
+    number: Option<u32>,
+    generation: u64,
     alternate: bool,
     placement: Option<PlacedInlineImage>,
+    named: Vec<NamedPlacement>,
     raster: Weak<InlineRaster>,
     uploaded: Option<Arc<InlineRaster>>,
     bytes: usize,
+}
+
+struct NamedPlacement {
+    id: u32,
+    placement: PlacedInlineImage,
+}
+
+impl RetainedImage {
+    fn placement_ids(&self) -> Vec<InlineImageId> {
+        self.placement
+            .iter()
+            .map(PlacedInlineImage::id)
+            .chain(self.named.iter().map(|p| p.placement.id()))
+            .collect()
+    }
+    fn placement_count(&self) -> usize {
+        usize::from(self.placement.is_some()) + self.named.len()
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -67,22 +94,49 @@ impl Reply {
     }
 
     fn send(self, outcome: Result<(), Error>) -> Option<String> {
-        if self.quiet == 2 || (self.quiet == 1 && outcome.is_ok()) {
-            return None;
-        }
-        let identity = match (self.id, self.number) {
-            (Some(id), None) => format!("i={id}"),
-            (None, Some(number)) => format!("I={number}"),
-            _ => return None,
-        };
+        let is_error = outcome.is_err();
         let status = match outcome {
             Ok(()) => "OK",
             Err(Error::Invalid(_)) => "EINVAL:invalid image transfer",
             Err(Error::TooLarge) => "ENOSPC:image resource limit",
             Err(Error::NotSupported(_)) => "ENOTSUP:unsupported image operation",
         };
+        self.send_status(status, is_error)
+    }
+
+    fn missing_image(self) -> Option<String> {
+        let id = self.id.filter(|&id| id != 0).unwrap_or(0);
+        let number = self.number.filter(|&number| number != 0).unwrap_or(0);
+        if id == 0 && number == 0 {
+            return None;
+        }
+        let status = format!(
+            "ENOENT:Put command refers to non-existent image with id: {id} and number: {number}"
+        );
+        self.send_status(&status, true)
+    }
+
+    fn send_status(self, status: &str, is_error: bool) -> Option<String> {
+        if self.quiet == 2 || (self.quiet == 1 && !is_error) {
+            return None;
+        }
+        let identity = match (
+            self.id.filter(|&id| id != 0),
+            self.number.filter(|&number| number != 0),
+        ) {
+            (Some(id), Some(number)) => format!("i={id},I={number}"),
+            (Some(id), None) => format!("i={id}"),
+            (None, Some(number)) => format!(",I={number}"),
+            (None, None) => return None,
+        };
         Some(format!("\x1b_G{identity};{status}\x1b\\"))
     }
+}
+
+enum EditOutcome {
+    Applied,
+    NumberPlaced(u32),
+    MissingImage,
 }
 
 struct Transfer {
@@ -91,55 +145,95 @@ struct Transfer {
     placement: Option<Placement>,
 }
 
+#[derive(Clone, Copy)]
 struct Placement {
     columns: Option<u32>,
     rows: Option<u32>,
     moves_cursor: bool,
+    crop: (u32, u32, u32, u32),
+    cell_offset: (u32, u32),
 }
 
 impl Placement {
     fn parse(command: &Command<'_>) -> Result<Self, Error> {
-        for key in ["x", "y", "w", "h", "X", "Y", "p"] {
-            if command.u32_value(key)?.unwrap_or_default() != 0 {
-                return Err(Error::NotSupported("offset, crop or placement ID"));
-            }
-        }
-        if command.i32_value("z")?.unwrap_or_default() != 0 || command.number.is_some() {
-            return Err(Error::NotSupported("layer or image number"));
+        if command.i32_value("z")?.unwrap_or_default() != 0 {
+            return Err(Error::NotSupported("layer"));
         }
         let moves_cursor = match command.get("C") {
             None | Some("0") => true,
             Some("1") => false,
             _ => return Err(Error::Invalid("cursor policy")),
         };
+        if command.placement.is_some_and(|id| id != 0) && moves_cursor {
+            return Err(Error::NotSupported("moving named placement"));
+        }
+        let cell_offset = (
+            command.u32_value("X")?.unwrap_or(0),
+            command.u32_value("Y")?.unwrap_or(0),
+        );
         Ok(Self {
+            cell_offset,
             columns: command.u32_value("c")?.filter(|&size| size != 0),
             rows: command.u32_value("r")?.filter(|&size| size != 0),
             moves_cursor,
+            crop: (
+                command.u32_value("x")?.unwrap_or(0),
+                command.u32_value("y")?.unwrap_or(0),
+                command.u32_value("w")?.unwrap_or(0),
+                command.u32_value("h")?.unwrap_or(0),
+            ),
         })
+    }
+
+    fn source_rect(&self, pixels: (u32, u32)) -> Result<(u32, u32, u32, u32), Error> {
+        let (x, y, w, h) = self.crop;
+        let width = pixels.0.saturating_sub(x);
+        let height = pixels.1.saturating_sub(y);
+        let width = if w == 0 { width } else { w.min(width) };
+        let height = if h == 0 { height } else { h.min(height) };
+        if width == 0 || height == 0 {
+            return Err(Error::NotSupported("empty source rectangle"));
+        }
+        Ok((x, y, width, height))
     }
 
     fn dimension(&self, pixels: (u32, u32), cell: (u16, u16)) -> Result<(u16, u16), Error> {
         let (width, height) = (u64::from(pixels.0), u64::from(pixels.1));
         let (cell_width, cell_height) = (u64::from(cell.0), u64::from(cell.1));
+        let offset_x = u64::from(self.cell_offset.0).min(cell_width - 1);
+        let offset_y = u64::from(self.cell_offset.1).min(cell_height - 1);
         let (cols, rows) = match self.columns.map(u64::from).zip(self.rows.map(u64::from)) {
             Some(size) => size,
             None => match (self.columns, self.rows) {
                 (Some(cols), _) => {
                     let cols = u64::from(cols);
-                    (
-                        cols,
-                        (cols * cell_width * height).div_ceil(width * cell_height),
-                    )
+                    let rows =
+                        ((cols * cell_width + offset_x) * height).div_ceil(width * cell_height);
+                    // Native effective coverage and painted extent can diverge
+                    // with a large perpendicular offset. Keep those layouts
+                    // unsupported rather than silently losing a painted strip.
+                    let paint_rows = (offset_y * width + (cols * cell_width - offset_x) * height)
+                        .div_ceil(width * cell_height);
+                    if paint_rows > rows {
+                        return Err(Error::NotSupported("offset outside row coverage"));
+                    }
+                    (cols, rows)
                 }
                 (_, Some(rows)) => {
                     let rows = u64::from(rows);
-                    (
-                        (rows * cell_height * width).div_ceil(height * cell_width),
-                        rows,
-                    )
+                    let cols =
+                        ((rows * cell_height + offset_y) * width).div_ceil(height * cell_width);
+                    let paint_cols = (offset_x * height + (rows * cell_height - offset_y) * width)
+                        .div_ceil(height * cell_width);
+                    if paint_cols > cols {
+                        return Err(Error::NotSupported("offset outside column coverage"));
+                    }
+                    (cols, rows)
                 }
-                _ => (width.div_ceil(cell_width), height.div_ceil(cell_height)),
+                _ => (
+                    (width + offset_x).div_ceil(cell_width),
+                    (height + offset_y).div_ceil(cell_height),
+                ),
             },
         };
         Ok((
@@ -171,6 +265,8 @@ impl InlineGraphics {
             if !alternate_only || image.alternate {
                 image.client_id = None;
                 image.uploaded = None;
+                image.placement = None;
+                image.named.clear();
             }
         }
         self.retained
@@ -183,19 +279,88 @@ impl InlineGraphics {
         cursor: (usize, usize),
         payload: &[u8],
     ) -> Option<String> {
-        let command = match parse_command(payload, &CAPS) {
+        if let Some(reply) = super::feature_query::reply(payload, &CAPS) {
+            return reply;
+        }
+        let header = payload.strip_prefix(b"G")?.split(|&b| b == b';').next()?;
+        let pid = if header.len() <= CAPS.max_control_bytes {
+            std::str::from_utf8(header).ok().and_then(|header| {
+                let fields: Vec<_> = header.split(',').filter(|s| !s.is_empty()).collect();
+                if fields
+                    .iter()
+                    .all(|s| s.starts_with("m=") || s.starts_with("q="))
+                {
+                    self.assembler.pending_placement()
+                } else {
+                    fields
+                        .iter()
+                        .filter_map(|s| s.strip_prefix("p="))
+                        .next_back()
+                        .and_then(|s| super::parse_u32(s).ok())
+                        .filter(|&id| id != 0)
+                }
+            })
+        } else {
+            None
+        };
+        let mut reply = self.apply_packet(terminal, cursor, payload)?;
+        if let Some(pid) = pid {
+            let separator = reply.find(';')?;
+            reply.insert_str(separator, &format!(",p={pid}"));
+        }
+        Some(reply)
+    }
+
+    fn apply_packet(
+        &mut self,
+        terminal: &mut Terminal,
+        cursor: (usize, usize),
+        payload: &[u8],
+    ) -> Option<String> {
+        if let Some(reply) = super::feature_query::reply(payload, &CAPS) {
+            return reply;
+        }
+        let mut command = match parse_hosted_command(payload, &CAPS) {
             Ok(command) => command,
             Err(error) => {
                 self.cancel();
                 return Reply::scan(payload).send(Err(error));
             }
         };
-        let reply = Reply {
+        command.id = command.id.filter(|&id| id != 0);
+        command.number = command.number.filter(|&number| number != 0);
+        let mut reply = Reply {
             id: command.id,
             number: command.number,
             quiet: command.quiet,
         };
-        let (chunk, transfer) = if command.is_continuation() {
+        if command.id.is_some() && command.number.is_some() {
+            return reply.send_status(
+                "EINVAL:Must not specify both image id and image number",
+                true,
+            );
+        }
+        // A numbered data query without i= is not an image-data transfer.
+        if command.action == Action::Query && command.id.is_none() && command.number.is_some() {
+            return None;
+        }
+        if command.number.is_some() && matches!(command.action, Action::Transmit | Action::Display)
+        {
+            if let Err(error) = command.require_direct_transport() {
+                self.cancel();
+                return reply.send(Err(error));
+            }
+            let Some(id) = self.free_client_id(terminal.alternate_screen_active()) else {
+                self.cancel();
+                return reply.send(Err(Error::TooLarge));
+            };
+            command.id = Some(id);
+            reply.id = Some(id);
+        }
+        // Kitty's client omits default m=0 on its final metadata-free APC.
+        // Only an existing Hosted transfer gives that fragment an identity.
+        let implicit_final = self.pending.is_some() && !command.metadata && !command.more_specified;
+        let (chunk, transfer) = if command.is_continuation() || implicit_final {
             let mut transfer = self.pending.take()?;
             if command.quiet_specified {
                 transfer.reply.quiet = command.quiet;
@@ -211,7 +376,17 @@ impl InlineGraphics {
                 Action::Query if !command.more => None,
                 Action::Transmit if command.id.is_some_and(|id| id != 0) => None,
                 Action::Placement | Action::Delete => {
-                    return reply.send(self.edit_placement(terminal, cursor, &command));
+                    return match self.edit_placement(terminal, cursor, &command) {
+                        Ok(EditOutcome::Applied) if command.action == Action::Delete => None,
+                        Ok(EditOutcome::Applied) => reply.send(Ok(())),
+                        Ok(EditOutcome::NumberPlaced(id)) => Reply {
+                            id: Some(id),
+                            ..reply
+                        }
+                        .send(Ok(())),
+                        Ok(EditOutcome::MissingImage) => reply.missing_image(),
+                        Err(error) => reply.send(Err(error)),
+                    };
                 }
                 _ => return reply.send(Err(Error::NotSupported("action"))),
             };
@@ -249,10 +424,33 @@ impl InlineGraphics {
         let client_id = transfer.reply.id.filter(|&id| id != 0);
         let alternate = terminal.alternate_screen_active();
         let replacing = client_id.map(|id| (id, alternate));
-        let reservation = transfer
+        let inherited = replacing
+            .and_then(|(id, plane)| self.find(id, plane))
+            .map(|index| (self.retained[index].number, self.retained[index].generation));
+        let source_rect = transfer
+            .placement
+            .map(|p| p.source_rect((width, height)))
+            .transpose()?;
+        let mut reservation = transfer
             .placement
             .map(|placement| self.reserve(terminal, cursor, (width, height), &placement))
             .transpose()?;
+        let pid = assembled.placement.filter(|&id| id != 0);
+        let previous_index = replacing.and_then(|(id, plane)| self.find(id, plane));
+        if let Some(ticket) = reservation.take() {
+            let removed = previous_index.map_or(0, |i| self.retained[i].placement_count());
+            self.check_placement_limit(1, removed)?;
+            let ignored =
+                previous_index.map_or_else(Vec::new, |i| self.retained[i].placement_ids());
+            let protected = self.named_ids();
+            reservation = Some(if pid.is_some() || !protected.is_empty() {
+                terminal
+                    .protect_graphics_placement(ticket, pid.is_some(), &ignored, &protected)
+                    .ok_or(Error::NotSupported("placement overlap or cluster anchor"))?
+            } else {
+                ticket
+            });
+        }
         if transfer.action != Action::Query {
             self.admit(bytes, replacing)?;
         }
@@ -265,9 +463,36 @@ impl InlineGraphics {
         if transfer.action == Action::Query {
             return Ok(());
         }
+        let generation = if let Some((_, generation)) = inherited {
+            generation
+        } else {
+            // Birth keys order the resources still in the store.
+            self.retained
+                .iter()
+                .map(|image| image.generation)
+                .max()
+                .unwrap_or(0)
+                .checked_add(1)
+                .ok_or(Error::TooLarge)?
+        };
+        let number = transfer
+            .reply
+            .number
+            .or(inherited.and_then(|(number, _)| number));
         let raster = Arc::new(raster);
         let placement = reservation
-            .map(|reservation| Self::place(terminal, reservation, Arc::clone(&raster)))
+            .map(|reservation| {
+                Self::place(
+                    terminal,
+                    reservation,
+                    Arc::clone(&raster),
+                    source_rect,
+                    transfer.placement.map_or((0, 0), |p| p.cell_offset),
+                    transfer
+                        .placement
+                        .map_or((false, false), |p| (p.columns.is_some(), p.rows.is_some())),
+                )
+            })
             .transpose()?;
         // Clients can retransmit an ID after a repaint. Retire its old
         // placements only once the replacement has been decoded and placed.
@@ -277,13 +502,26 @@ impl InlineGraphics {
             if let Some(placement) = previous.placement.take() {
                 terminal.remove_graphics_placement(&placement);
             }
+            let named_ids: Vec<_> = previous
+                .named
+                .drain(..)
+                .map(|named| named.placement.id())
+                .collect();
+            terminal.remove_visible_graphics_images(&named_ids);
             previous.client_id = None;
             previous.uploaded = None;
         }
+        let (placement, named) = match (pid, placement) {
+            (Some(id), Some(placement)) => (None, vec![NamedPlacement { id, placement }]),
+            (_, placement) => (placement, Vec::new()),
+        };
         self.retained.push(RetainedImage {
             client_id,
+            number,
+            generation,
             alternate,
             placement,
+            named,
             raster: Arc::downgrade(&raster),
             uploaded: client_id.map(|_| raster),
             bytes,
@@ -299,7 +537,8 @@ impl InlineGraphics {
         placement: &Placement,
     ) -> Result<PreparedInlineImage, Error> {
         let cell_pixels = terminal.measured_cell_pixels().unwrap_or(self.cell_pixels);
-        let (columns, rows) = placement.dimension(pixels, cell_pixels)?;
+        let (_, _, width, height) = placement.source_rect(pixels)?;
+        let (columns, rows) = placement.dimension((width, height), cell_pixels)?;
         terminal
             .prepare_graphics_placement(cursor, columns, rows, placement.moves_cursor)
             .ok_or(Error::NotSupported("viewport placement"))
@@ -309,9 +548,18 @@ impl InlineGraphics {
         terminal: &mut Terminal,
         reservation: PreparedInlineImage,
         raster: Arc<InlineRaster>,
+        source_rect: Option<(u32, u32, u32, u32)>,
+        cell_offset: (u32, u32),
+        explicit_dimensions: (bool, bool),
     ) -> Result<PlacedInlineImage, Error> {
         terminal
-            .place_inline_raster(reservation, raster)
+            .place_inline_raster(
+                reservation,
+                raster,
+                source_rect,
+                cell_offset,
+                explicit_dimensions,
+            )
             .ok_or(Error::NotSupported("viewport placement"))
     }
 
@@ -319,6 +567,43 @@ impl InlineGraphics {
         self.retained
             .iter()
             .position(|image| image.client_id == Some(id) && image.alternate == alternate)
+    }
+
+    // Image numbers resolve by resource creation order, not most recent use.
+    fn find_number(&self, number: u32, alternate: bool) -> Option<usize> {
+        self.retained
+            .iter()
+            .enumerate()
+            .filter(|(_, image)| {
+                image.client_id.is_some()
+                    && image.number == Some(number)
+                    && image.alternate == alternate
+            })
+            .max_by_key(|(_, image)| image.generation)
+            .map(|(index, _)| index)
+    }
+
+    fn free_client_id(&self, alternate: bool) -> Option<u32> {
+        (1..=MAX_RESOURCES as u32 + 1).find(|&id| self.find(id, alternate).is_none())
+    }
+
+    fn named_ids(&self) -> Vec<InlineImageId> {
+        self.retained
+            .iter()
+            .flat_map(|image| image.named.iter().map(|p| p.placement.id()))
+            .collect()
+    }
+    fn check_placement_limit(&self, added: usize, removed: usize) -> Result<(), Error> {
+        let count: usize = self
+            .retained
+            .iter()
+            .map(RetainedImage::placement_count)
+            .sum();
+        if count.saturating_sub(removed) + added > MAX_PLACEMENTS {
+            Err(Error::TooLarge)
+        } else {
+            Ok(())
+        }
     }
 
     fn admit(&mut self, bytes: usize, replacing: Option<(u32, bool)>) -> Result<(), Error> {
@@ -348,56 +633,197 @@ impl InlineGraphics {
         terminal: &mut Terminal,
         cursor: (usize, usize),
         command: &Command<'_>,
-    ) -> Result<(), Error> {
+    ) -> Result<EditOutcome, Error> {
         command.require_direct_transport()?;
         if command.more || !command.payload_b64.is_empty() {
             return Err(Error::Invalid("placement data"));
         }
-        let id = command
-            .id
-            .filter(|&id| id != 0)
-            .ok_or(Error::NotSupported("placement without an image ID"))?;
-        let index = self.find(id, terminal.alternate_screen_active());
+        if command.action == Action::Delete && matches!(command.get("d"), None | Some("a" | "A")) {
+            let selected: Vec<_> = self
+                .retained
+                .iter()
+                .enumerate()
+                .filter_map(|(index, image)| {
+                    if image.alternate != terminal.alternate_screen_active() {
+                        return None;
+                    }
+                    let ids: Vec<_> = image
+                        .placement_ids()
+                        .into_iter()
+                        .filter(|&id| terminal.graphics_placement_is_visible(id))
+                        .collect();
+                    (!ids.is_empty()).then_some((index, ids))
+                })
+                .collect();
+            if selected.is_empty() {
+                return Ok(EditOutcome::Applied);
+            }
+            let ids: Vec<_> = selected
+                .iter()
+                .flat_map(|(_, ids)| ids.iter().copied())
+                .collect();
+            terminal.remove_visible_graphics_images(&ids);
+            for (index, ids) in selected {
+                let image = &mut self.retained[index];
+                if image
+                    .placement
+                    .as_ref()
+                    .is_some_and(|p| ids.contains(&p.id()))
+                {
+                    image.placement = None;
+                }
+                image.named.retain(|p| !ids.contains(&p.placement.id()));
+                if command.get("d") == Some("A")
+                    && image.placement_count() == 0
+                    && !image
+                        .raster
+                        .upgrade()
+                        .is_some_and(|r| terminal.graphics_raster_has_history_reference(&r))
+                {
+                    image.client_id = None;
+                    image.uploaded = None;
+                }
+            }
+            return Ok(EditOutcome::Applied);
+        }
+        let alternate = terminal.alternate_screen_active();
+        let by_number = command.number.is_some();
+        let index = if let Some(number) = command.number {
+            if command.action == Action::Delete && matches!(command.get("d"), Some("i" | "I")) {
+                return Ok(EditOutcome::Applied);
+            }
+            self.find_number(number, alternate)
+        } else {
+            let id = command
+                .id
+                .ok_or(Error::NotSupported("placement without an image ID"))?;
+            self.find(id, alternate)
+        };
         match command.action {
             Action::Delete => {
                 let delete_pixels = match command.get("d") {
                     Some("i") => false,
                     Some("I") => true,
+                    Some("n") if by_number => false,
+                    Some("N") if by_number => true,
                     _ => return Err(Error::NotSupported("delete selector")),
                 };
                 if let Some(index) = index {
                     let image = &mut self.retained[index];
-                    if let Some(placement) = image.placement.take() {
-                        terminal.remove_graphics_placement(&placement);
+                    let pid = command.placement.filter(|&id| id != 0);
+                    let mut matched = false;
+                    if pid.is_none() {
+                        if let Some(p) = image.placement.take() {
+                            terminal.remove_graphics_placement(&p);
+                            matched = true;
+                        }
                     }
-                    if delete_pixels {
+                    let mut kept = Vec::new();
+                    let mut removed = Vec::new();
+                    for p in image.named.drain(..) {
+                        if pid.is_none() || pid == Some(p.id) {
+                            removed.push(p.placement.id());
+                            matched = true;
+                        } else {
+                            kept.push(p);
+                        }
+                    }
+                    image.named = kept;
+                    terminal.remove_visible_graphics_images(&removed);
+                    let release = if matches!(command.get("d"), Some("N")) {
+                        true
+                    } else {
+                        matched || pid.is_none()
+                    };
+                    if delete_pixels && release && image.placement_count() == 0 {
                         image.client_id = None;
                         image.uploaded = None;
                     }
                 }
             }
             Action::Placement => {
-                let index = index.ok_or(Error::Invalid("unknown image ID"))?;
+                let Some(index) = index else {
+                    return Ok(EditOutcome::MissingImage);
+                };
                 let placement = Placement::parse(command)?;
-                let raster = self.retained[index]
-                    .raster
-                    .upgrade()
-                    .ok_or(Error::Invalid("unknown image ID"))?;
-                let reservation = self.reserve(
+                let Some(raster) = self.retained[index].raster.upgrade() else {
+                    return Ok(EditOutcome::MissingImage);
+                };
+                let mut reservation = self.reserve(
                     terminal,
                     cursor,
                     (raster.width(), raster.height()),
                     &placement,
                 )?;
-                let image = &mut self.retained[index];
-                if let Some(previous) = image.placement.take() {
-                    terminal.remove_graphics_placement(&previous);
+                let source_rect = Some(placement.source_rect((raster.width(), raster.height()))?);
+                let pid = command.placement.filter(|&id| id != 0);
+                let existing =
+                    pid.and_then(|id| self.retained[index].named.iter().position(|p| p.id == id));
+                let replacing = if pid.is_some() {
+                    existing.is_some()
+                } else {
+                    self.retained[index].placement.is_some()
+                };
+                if !replacing && self.retained[index].placement_count() >= MAX_IMAGE_PLACEMENTS {
+                    return Err(Error::TooLarge);
                 }
-                image.placement = Some(Self::place(terminal, reservation, raster)?);
+                self.check_placement_limit(usize::from(!replacing), 0)?;
+                let ignored: Vec<_> = if let Some(i) = existing {
+                    vec![self.retained[index].named[i].placement.id()]
+                } else if pid.is_none() {
+                    self.retained[index]
+                        .placement
+                        .iter()
+                        .map(PlacedInlineImage::id)
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                let protected = self.named_ids();
+                if pid.is_some() || !protected.is_empty() {
+                    reservation = terminal
+                        .protect_graphics_placement(
+                            reservation,
+                            pid.is_some(),
+                            &ignored,
+                            &protected,
+                        )
+                        .ok_or(Error::NotSupported("placement overlap or cluster anchor"))?;
+                }
+                let image = &mut self.retained[index];
+                if let Some(i) = existing {
+                    let old = image.named.remove(i);
+                    terminal.remove_visible_graphics_images(&[old.placement.id()]);
+                } else if pid.is_none() {
+                    if let Some(old) = image.placement.take() {
+                        terminal.remove_graphics_placement(&old);
+                    }
+                }
+                let next = Self::place(
+                    terminal,
+                    reservation,
+                    raster,
+                    source_rect,
+                    placement.cell_offset,
+                    (placement.columns.is_some(), placement.rows.is_some()),
+                )?;
+                if let Some(id) = pid {
+                    image.named.push(NamedPlacement {
+                        id,
+                        placement: next,
+                    });
+                } else {
+                    image.placement = Some(next);
+                }
+                if by_number {
+                    return Ok(EditOutcome::NumberPlaced(
+                        image.client_id.expect("numbered resource has an ID"),
+                    ));
+                }
             }
             _ => unreachable!("only placement and deletion edit an existing image"),
         }
-        Ok(())
+        Ok(EditOutcome::Applied)
     }
 }
 
@@ -410,6 +836,30 @@ mod tests {
         let mut terminal = Terminal::new(5, 80).unwrap();
         terminal.enable_inline_graphics((12, 24), |_, _, _| None);
         terminal
+    }
+
+    #[test]
+    fn expired_positive_put_is_missing_without_mutating_the_frame() {
+        let mut terminal = terminal();
+        let mut graphics = InlineGraphics::new((8, 16), |_, _, _| None);
+        graphics.retained.push(RetainedImage {
+            number: None,
+            generation: 0,
+            named: Vec::new(),
+            client_id: Some(404),
+            alternate: false,
+            placement: None,
+            raster: Weak::new(),
+            uploaded: None,
+            bytes: 4,
+        });
+        let command = parse_hosted_command(b"Ga=p,i=404", &CAPS).unwrap();
+        let before = terminal.frame().unwrap();
+        assert!(matches!(
+            graphics.edit_placement(&mut terminal, (0, 0), &command),
+            Ok(EditOutcome::MissingImage)
+        ));
+        assert_eq!(terminal.frame().unwrap(), before);
     }
 
     #[test]

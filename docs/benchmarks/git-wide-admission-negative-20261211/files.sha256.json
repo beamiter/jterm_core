@@ -1,0 +1,16 @@
+{
+  "README.md": "7f1c72c08679dec5330ee27d5d7a61e82bcc62804260ae49465d184799e142d4",
+  "ascii-writer-git.json": "90a5a17d4ea5e940bf5e4aadc5f996e3c6be9b0e156125c44fa010ab2586d0f7",
+  "ascii-writer.patch": "f04d843ad23a782be45a8553a61b6efdf354a64889b0e86dcf5cd8c9e6c51d2d",
+  "baseline-source-hashes.json": "25be54808459bca90fa6035d55dd6359a5d57b193205585a867e36a62bdf9462",
+  "baseline-source.tar.gz": "d022bf5ae31ff88e9bc134637576be10e28a38b2f7d760b476239ec5125dc888",
+  "cert-git.json": "786bd17eabc57eafbc4a2acca2329217ff26667374b63bda61cf15dbdcfaa09b",
+  "cert.patch": "30410f3c7f4337bcddb50a954d5e0398993e3851e4bb755154853fdc11eef742",
+  "cpu-ab-original.py.gz": "fe3b026c05abfefddf38a90e8510ce0f24f0b96c766a3364aa389025be584000",
+  "cpu-ab.py": "fed594f4a94eade4b20590cf5b6e912becea20fd6c187261e52f9946053a1b17",
+  "edge-git.json": "174e645763140f6ccf04b22832b968baf8a1753de4b8d9a55eb9d4c7fd8347d3",
+  "edge.patch": "19b66a394158ae2107898af6633ca8c8737d970076fb6d29b9b0af021b3ed19d",
+  "limit-git.json": "05470930a0ba557ce77035fe24c84868c303aa4b834aa7d03dd7b8e876e13d1a",
+  "limit.patch": "fea0871a0fa78305f4608b89c2faa2f279661a6ea8e9ad2366ab679e96674e6e",
+  "summary.json": "12ebaf5f83e3389241057747964d006f7893631474357b18a3182862cdfffca6"
+}

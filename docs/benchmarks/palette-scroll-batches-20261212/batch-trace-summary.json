@@ -1,0 +1,28 @@
+{
+  "jq": {
+    "jobs": {
+      "SINGLE": 50,
+      "BATCH 6": 10,
+      "BATCH 7": 242,
+      "BATCH 8": 247,
+      "BATCH 5": 228,
+      "BATCH 2": 18,
+      "BATCH 4": 18,
+      "BATCH 3": 14
+    },
+    "batched_lines": 5020
+  },
+  "ripgrep": {
+    "jobs": {
+      "SINGLE": 45,
+      "BATCH 8": 55,
+      "BATCH 5": 9,
+      "BATCH 2": 29,
+      "BATCH 4": 18,
+      "BATCH 6": 5,
+      "BATCH 3": 14,
+      "BATCH 7": 2
+    },
+    "batched_lines": 701
+  }
+}

@@ -133,15 +133,20 @@ pub(crate) fn prepare_rectangular_edit(
             .unwrap_or(default);
         offset.saturating_add(value - 1).min(maximum)
     };
-    let top = coordinate(0, 1, origin, page_bottom);
-    let left = coordinate(1, 1, horizontal.start, page_right);
+    // XTerm admits a leading coordinate one past the page so validation
+    // rejects an off-page rectangle. Only trailing edges clip into the page.
+    let top = coordinate(0, 1, origin, page_bottom + 1);
+    let left = coordinate(1, 1, horizontal.start, page_right + 1);
     let bottom = coordinate(2, page_bottom - origin + 1, origin, page_bottom);
     let right = coordinate(3, horizontal.len(), horizontal.start, page_right);
     if top <= bottom && left <= right {
         if cmd == 'v' {
             // The engine exposes one page; both page parameters normalize to it.
-            let target_top = coordinate(5, 1, origin, page_bottom);
-            let target_left = coordinate(6, 1, horizontal.start, page_right);
+            let target_top = coordinate(5, 1, origin, page_bottom + 1);
+            let target_left = coordinate(6, 1, horizontal.start, page_right + 1);
+            if target_top > page_bottom || target_left > page_right {
+                return Some(result);
+            }
             let height = (bottom - top + 1).min(page_bottom - target_top + 1);
             let width = (right - left + 1).min(horizontal.end - target_left);
             // Admission is atomic even if a retained target annotation makes a

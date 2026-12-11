@@ -1,0 +1,66 @@
+{
+  "scope": "Feed throughput for actual Git PTY output into bounded history, with explicit raw retention and a verified common saved suffix. VTE uses normal realized widget scheduling; other engines use synchronous core feed.",
+  "application": "Git 2.34.1 private fixture with real branch/merge history, colored graph and 16 changing RGB-colored working-tree diffs. All bytes come from the application PTY.",
+  "input_bytes": 585625,
+  "capture_sha256": "8f6e8f2ec9d56065810f9f558ebfeaedcbeb9dfe414878c67e70e5631d2748f8",
+  "capture_line_endings": "Every captured LF is preceded by CR from the actual PTY ONLCR discipline.",
+  "sgr_counts": {
+    "all": 15726,
+    "empty_reset": 7863,
+    "explicit_zero_reset": 0,
+    "rgb_fg": 7811,
+    "rgb_bg": 6400,
+    "escape_bytes": 15726
+  },
+  "sources": {
+    "local_base": "Exact local HEAD1d427da code, not current remote publication.",
+    "preturn": "Exact parent-provided /tmp/jterm-styled-tail.rwiOJb/base/crates/jterm_engine snapshot.",
+    "candidate": "Worktree snapshot at task start, before final integrated archive changes. It is not the final combined engine image.",
+    "remote_observation": "Read-only ls-remote observed32fa0fe3d5a6830bf183614177e624b62ec63205. Its engine differs and was not measured. No integration or branch change."
+  },
+  "source_identity": "engine-sources.json and full ordinary-release source archives",
+  "binary_sha256": {
+    "local_base": "5b82851478c7133b8d20ec8560b5ff972280ea99ffa62676b64dd513facd02ad",
+    "preturn": "768f2fa4a1982319eedffa05d60b22b2af4bff27679640af716b76e56a4938e9",
+    "candidate": "0f0d29a1e173d5374af322e318b56f7e883b329cbd9f80252f936127f161a47c",
+    "ghostty": "a07d61d056413d3cc44802df5fad6328ecca37ceb6e731b93c7f8145ee4cd9c6",
+    "libvte": "425d582363492a64804f589cdaafa767066fd9cfd20b2e0f9490324dcce11c56"
+  },
+  "rust_build": "Ordinary --release --lib with RUSTFLAGS unset, no custom target-cpu. All three use identical projection source compiled with rustc -C opt-level=3.",
+  "history_arguments": {
+    "local_base": 64,
+    "preturn": 64,
+    "candidate": 64,
+    "ghostty": 64,
+    "libvte": 104
+  },
+  "retention": "Ghostty 1.1.0 SCROLLBACK_MAX_LINES is estimated and page-pruned. It retained 360 saved rows, the other engines 64. Raw timings preserve that difference. The derived last 64 saved rows plus 40 live rows shift row indices explicitly while raw snapshots remain available.",
+  "state_checks": "Raw text and column observations are retained. Common suffix matches for all five engines. Native/Ghostty also match foreground/rendition at nonblank heads, visible decorated spaces and background color at every physical column. Graph, first diff and last diff prefixes receive independent checks.",
+  "style_encoding": "0=default color,1+palette index,257+RGB24. Rendition bits0..6 are bold,italic,dim,blink,inverse,conceal,strike; underline kind occupies bits8..10. Named16colors normalize to their palette index.",
+  "trials": 10,
+  "bytes_each": 8784375,
+  "order": "Five-engine cyclic order rotates each trial,10trials total. CPU4, fresh process per sample. Input load and state projection are outside timing.",
+  "run_command": "xvfb-run -a taskset -c 4 python3 scripts/terminal-performance/styled-app-compare.py --corpus /tmp/jterm-git-styled-changing --local-base /tmp/styled-app-published --preturn /tmp/styled-app-preturn --candidate /tmp/styled-app-current --ghostty /tmp/styled-app-ghostty --libvte /nix/store/sz7gyy4p0gcxv20c4km8dmvnjjr8qlas-jterm-libvte-unicode-peer/bin/libvte-peer --cpu 4 --trials 10 --mib 8 --output FRESH_JSON",
+  "capture_command": "python3 scripts/terminal-performance/git-styled-corpus.py --directory FRESH_DIRECTORY --variants 16",
+  "probe_source_sha256": {
+    "git-styled-corpus.py": "84d63c2bb15ec33e4a8db56e6964fcdae75ebf2cd381392af718dc121563a0ec",
+    "styled-app-compare.py": "7eab37dd5245de74aef699511242d77644b326091b6f069361bfa963a92dc500",
+    "styled-app-native.rs": "edd1245d1d4c70ab2a1ca5e13562f0fcbb8da3b213c6aa4a74cef67b6dc22df6",
+    "styled-app-ghostty.c": "01007528f5f4b9d11cfb6bad061d9b29ff9c77166a05ef29a40ce64a698e9e9d",
+    "libvte-unicode-peer.c": "1f4a88fac39094fdf5f9b12039704b06753592123f1f67cc3c8935772464e01f",
+    "libvte-unicode-compare.py": "7740946f67acdcd66a4078c5f715640982199f5f21ed901a2f8550494aa9eea0"
+  },
+  "ghostty_library_sha256": "1249f13f69caa3c87b30b08c3642ddedb820ebed16cd2484204d5fe6be4996b6",
+  "ghostty_source": "Signed libghostty-vt1.1.0 provenance in ../native-vt-20261211/provenance.json",
+  "limits": [
+    "Saved counts differ in the timed runs. Common suffix parity does not make physical retention or work identical.",
+    "VTE style attributes are unverified. It supplies public text,column,cursor and scroll-bound checks only.",
+    "Normal VTE widget processing and synchronous core feed expose different scheduling and renderer costs. This is not an end-to-end Git benchmark or a frontend latency ranking.",
+    "Private width flags,active pen,soft-wrap provenance,invisible blank foreground and rendered pixels remain unverified.",
+    "Shared-host load and CPU frequency can affect raw rates. All ten samples and checkpoint source states are retained."
+  ],
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6\n",
+  "sgR_scope": "Input escape bytes are exactly the captured SGR sequences; no injected clears or manually synthesized color escapes.",
+  "source_detail": "The preturn source is the parent-provided frozen baseline. Candidate is the task-start worktree image, not the later integrated archive candidate.",
+  "replay_build": "Extract each engine source archive and run cargo build --locked --offline --release --lib. Compile styled-app-native.rs with rustc --edition=2021 -C opt-level=3 --extern jterm_engine=RLIB -L dependency=DEPS. Compile styled-app-ghostty.c against the pinned signed static library, then use the recorded command."
+}

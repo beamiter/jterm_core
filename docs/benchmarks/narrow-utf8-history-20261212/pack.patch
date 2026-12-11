@@ -1,0 +1,44 @@
+--- a/src/grid/compact_ascii_spans.rs
++++ b/src/grid/compact_ascii_spans.rs
+@@ -169,24 +169,35 @@
+     ends: &[u8],
+ ) -> Option<(Box<[u8]>, u16, u128)> {
+     debug_assert!((2..=MAX_SPANS).contains(&ends.len()) && cells.len() <= STAGED_CELLS);
+-    let mut text = [0; STAGED_CELLS];
++    let length = cells.len();
++    let span_count = ends.len();
++    let total = HEADER_LEN + length + NAMED_RECORD_LEN * span_count;
++    let mut encoded = [0; HEADER_LEN + STAGED_CELLS + NAMED_RECORD_LEN * MAX_SPANS];
++    let [low, high] = (length as u16).to_le_bytes();
++    encoded[..HEADER_LEN].copy_from_slice(&[NAMED_TAG[0], NAMED_TAG[1], NAMED_TAG[2], low, high, span_count as u8]);
++    let (text, records) = encoded[HEADER_LEN..total].split_at_mut(length);
+     for (target, cell) in text.iter_mut().zip(cells) {
+         debug_assert!(matches!(cell.character, ' '..='~'));
+         *target = cell.character as u8;
+     }
+-    let mut records = [0; MAX_SPANS];
++    let edges = ends[..span_count - 1].iter().map(|&end| usize::from(end));
++    if !smaller_than_legacy(text, edges, total) {
++        return None;
++    }
++    let space_mask = ascii_space_mask(text);
+     let mut start = 0;
+     let mut flags = 0;
+-    for (&end, record) in ends.iter().zip(&mut records) {
++    for (&end, record) in ends.iter().zip(records.chunks_exact_mut(NAMED_RECORD_LEN)) {
+         let head = &cells[start];
+         debug_assert!(named_pen(head));
+         let base = StyleFlags(head.flags.0 & !SPACE_BITS);
+-        *record = encode_named_rendition(head, base, false) | u32::from(end - 1);
++        let rendition = encode_named_rendition(head, base, false) | u32::from(end - 1);
++        record.copy_from_slice(&rendition.to_le_bytes());
+         flags |= base.0;
+         start = usize::from(end);
+     }
+-    debug_assert_eq!(start, cells.len());
+-    write_named_drawn(&text[..cells.len()], &records[..ends.len()], flags, true)
++    debug_assert_eq!(start, length);
++    Some((Box::from(&encoded[..total]), flags, space_mask))
+ }
+ 
+ fn write_named_drawn(

@@ -1,0 +1,19 @@
+{
+  "README.md": "963d43cd5318a36ce7951b1ecafe16d671655bdd486464c2647f8688c5df2881",
+  "baseline-source-hashes.json": "cfaf14aad403540edf2c9c661c379ed0b7165cf9a3e2067029f55a739766faf4",
+  "baseline-source.tar.gz": "cc6b88ea73c0c101c526690c8a83f018efda5d379b914b9ba27bab3da3cfe68a",
+  "clippy-final.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "controls-original.py.gz": "1319d4ac1247056aea488f14d6f78efa446338659ea38a61d71d4e36ad21c5bb",
+  "controls.py": "3668490bbc95aa62881e0c6d4b8525c5d87eb8b6e222a25c59ea0c039540e9f7",
+  "cpu-ab-original.py.gz": "7ca0a4b28d14f6dda4e068c4ef57c9e2bf8a35e9d3fab7533078c006076a4eef",
+  "cpu-ab.py": "fed594f4a94eade4b20590cf5b6e912becea20fd6c187261e52f9946053a1b17",
+  "engine-lib-tests.log": "b5338639cbc903c0981ddb005e912ee44d4dd27ab6d5687b61e358365f35202d",
+  "fused-guarded-controls.json": "dae991ce61d47ab8c0af3f63e0710cb4db32277ff84f9869c07cf3179742ae0f",
+  "fused-guarded-git.json": "3ed9096765762eac288d2204abd293eca4bcb94783ed2eb67a3b8fb64c184325",
+  "fused-guarded-repeat.json": "7c0b7430c196ef61aca1e017f2fca69f4182994fd14e1282c7f6158b02ad6ee8",
+  "fused-guarded.patch": "1a9048d07a88544c54ff3ab789612e6fd982fe163a3b5b2608c41319dddbf12c",
+  "fused-tests-final.patch": "343f7632579d4f0915c19f82f34daf67022df8e61bae3e32a1975688c35f32f0",
+  "fusion-tests-final.log": "36025f7da16e3bc486e98feb729a00a786acad466ac47c72251399cc9705f9b6",
+  "summary.json": "5ec64c89a34302db6197016dac3196aa67d93d1433f79b7951082c2dbd34099e",
+  "workloads.py.gz": "7225eed1de58f2f5f76ca990012a9ae92bc2207cd1f993ece1a437f9e8d3b75f"
+}

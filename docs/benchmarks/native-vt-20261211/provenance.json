@@ -1,0 +1,24 @@
+{
+  "ghostty_version": "1.1.0",
+  "zig_version": "0.17.1",
+  "ghostty_source_url": "https://release.files.ghostty.org/libghostty-vt/1.1.0/libghostty-vt-1.1.0.tar.gz",
+  "signature_public_key": "RWQlAjJC23149WL2sEpT/l0QKy7hMIFhYdQOFy0Z7z7PbneUgvlsnYcV",
+  "signature_verification": "Both minisign Ed25519 signatures verified using PyNaCl, including BLAKE2b prehash and trusted comment",
+  "sha256": {
+    "zig_archive": "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a",
+    "ghostty_source": "e6bc7f1299b57c74c61fbf8d8a05cc102974d0a848731dae568bb7a362eee570",
+    "ghostty_dependencies": "a4165a3ad16193a0740eb77d1b1379d43cfd90f42d42a89bf74ce21794eb5ac8",
+    "ghostty_library": "1249f13f69caa3c87b30b08c3642ddedb820ebed16cd2484204d5fe6be4996b6",
+    "ghostty_adapter": "11c0d55dc1c67563498aff6595bc6f3cf5270780c6b518c5122568f4781c771c",
+    "jterm_adapter": "f074d72d19bfe192f2922e23a20a61385e02bdec568a4b021eb38e98c02ed014",
+    "engine_patch": "dbfd32d5f4925e469f4e7ce1f0731cfb03c750ddbd2dbe94e031bdaf8e2de70a",
+    "engine_patch_gzip": "0f3b13cf47ec255f9a1077324d147b7b7a6a2719287e8a495e93f69fe3e34fb4"
+  },
+  "ghostty_build": "ZIG_GLOBAL_CACHE_DIR=/tmp/ghostty-zig-cache zig build -Demit-lib-vt -Doptimize=ReleaseFast --prefix /tmp/ghostty-vt-prefix -j4",
+  "adapter_build": "cc -std=c11 -Wall -Wextra -Werror -O3 -march=native -DGHOSTTY_STATIC -I /tmp/ghostty-vt-prefix/include scripts/terminal-performance/native_peer_ingest.c /tmp/ghostty-vt-prefix/lib/libghostty-vt.a -o /tmp/ghostty-peer-1.1.0",
+  "jterm_base_revision": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "jterm_source_note": "Extract crates/jterm_engine at jterm_base_revision, then apply the decompressed engine.patch.gz at the extracted source root with gzip -dc engine.patch.gz | git apply before building. engine_patch hashes the decompressed bytes.",
+  "command": "python3 scripts/terminal-performance/native-peer-ingest.py --jterm /path/to/frozen/native_peer_ingest --ghostty /tmp/ghostty-peer-1.1.0 --cpu 12 --trials 10 --mib 16 --extended-history --dense-cjk --archive-variability --complex-unicode --output /tmp/jterm-ghostty-1.1.0.json",
+  "jterm_build": "RUSTFLAGS=\"-C target-cpu=native\" cargo build --locked --release --manifest-path crates/jterm_engine/Cargo.toml --example native_peer_ingest",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6"
+}

@@ -1,0 +1,29 @@
+{
+  "status": "passed exact final composition direct-delete-while-reading-history rerun; no engine source edits",
+  "engine_archive_sha256": "bf51d0b39d8295ae5dfb0de86b7f2700b5d6714de8f01bbad811092f10f5907d",
+  "matching_engine_regular_files": 249,
+  "engine_archive_differences": [],
+  "source_manifest_sha256": "d9873e83cd7137e24d3ea86f4fd629f8f4b67ee6bb51e427d07e8f35445e7bac",
+  "source_manifest": "final-source.json",
+  "source_leaf_sha256": {
+    "crates/jterm_engine/src/kitty_graphics/inline.rs": "fb69d81ac94ebef8fcde61ee24ce421278ea35eb534310121780c4bf8ebb4919",
+    "crates/jterm_engine/src/terminal/inline_image.rs": "47157c467754d8c0a03115cc4f2783ca7016629f9fab83781ae17c80e59bd09f",
+    "crates/jterm_engine/tests/kitty_named_history.rs": "b677853fb01f747a9003480807f83f340d344a6e07155c2094d3efb089be2033"
+  },
+  "binary_sha256": "3e6ac013cca953884dcd2ed97146ffc0f06ae044c6169df103027da14d5106a3",
+  "original_fixed_binary_sha256": "2f4eed05470e86176ab34fe9f4d9b346ca802cec2da3e9de1d4133186863e94b",
+  "sdk_image": "five-gtk-sdk:ubuntu24-2ccc048",
+  "sdk_image_id": "sha256:d9fb44bfa3d9ea93b3de8656ae8322bb8d007a182fd9a80f1a74ca30b3499768",
+  "build": "cargo build --locked --offline --manifest-path crates/jterm_gtk_view/Cargo.toml --example native_pixel_probe",
+  "source_mount": "/tmp/jterm-named-history/final-source:/src:ro",
+  "harness_sha256": "e2041381f1d429b0b957b9c39798dd41cfc28a10023cfe25fd4ac5527c267a04",
+  "harness_note": "Unchanged owned probe harness added only in temporary copied source; repository source remained unchanged.",
+  "runtime": "Host Xvfb, GTK SDK dbus-run-session, cairo/x11, unique history-final-delete output folder",
+  "runtime_receipt": "history-final-delete/report.json",
+  "raw_final": "history-final-delete/replies.json",
+  "comparison": "final-comparison.json",
+  "comparison_result": "Final Hosted, original fixed Hosted and native graphics envelopes and normalized64x64 image hashes/positions are equal. No history-navigation bytes leak to child.",
+  "text_scope": "Final and original fixed GTK text crops restore with0 differences. Native own live/history text has48 differing antialias pixels, maximum channel delta1; no exact native text-pixel equality across scroll states claimed. Raw cell/style/copy and snapshot state are covered by regressions.",
+  "barrier_policy": "DA is a completion barrier; peer terminal identities differ and are excluded from graphics-envelope equality.",
+  "scope": "Direct deletion of a fully archived name while already reading the retained page, then history/live navigation, clear and missing-resource query."
+}

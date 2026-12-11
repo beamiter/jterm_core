@@ -1,0 +1,97 @@
+--- a/src/terminal.rs
++++ b/src/terminal.rs
+@@ -1515,6 +1515,15 @@
+     width: usize,
+     // REP preserves its source even when the current cell cannot attach it.
+     attached: bool,
++}
++
++struct PaletteLine<'a> {
++    spans: [(&'a [u8], TerminalCell); 8],
++    count: usize,
++    cells: usize,
++    pen: TerminalCell,
++    last: u8,
++    bytes: usize,
+ }
+ 
+ impl Terminal {
+@@ -4700,7 +4709,6 @@
+         // The parser has consumed a visual reset and the screen has not yet
+         // applied it. Leave screen state alone unless the entire row fits.
+         let limit = screen.grid.cols().saturating_sub(1).min(128);
+-        let mut rest = input;
+         let mut default_pen = TerminalCell::default();
+         default_pen
+             .flags
+@@ -4726,7 +4734,7 @@
+         {
+             return None;
+         }
+-        let mut pen = if INHERITED {
++        let initial_pen = if INHERITED {
+             TerminalCell {
+                 flags: allowed,
+                 ..default_pen
+@@ -4735,6 +4743,22 @@
+             default_pen
+         };
+ 
++        let line = Self::scan_palette_line::<INHERITED>(input, limit, default_pen, initial_pen)?;
++        self.finish_grapheme();
++        self.vt.screen.write_hosted_palette_line(&line.spans[..line.count], line.cells);
++        self.commit_palette_line(&line, line.bytes);
++        self.line_feed();
++        Some(line.bytes)
++    }
++
++    #[inline(always)]
++    fn scan_palette_line<const INHERITED: bool>(
++        input: &[u8],
++        limit: usize,
++        default_pen: TerminalCell,
++        mut pen: TerminalCell,
++    ) -> Option<PaletteLine<'_>> {
++        let mut rest = input;
+         let mut spans = [(&[][..], default_pen); 8];
+         let mut count = 0;
+         let mut cells = 0;
+@@ -4806,24 +4830,27 @@
+         if count == 0 || (!colored && !INHERITED) {
+             return None;
+         }
+-        let last = *spans[count - 1].0.last()?;
+-        self.finish_grapheme();
+-        self.vt
+-            .screen
+-            .write_hosted_palette_line(&spans[..count], cells);
++        Some(PaletteLine {
++            spans,
++            count,
++            cells,
++            pen,
++            last: *spans[count - 1].0.last()?,
++            bytes: input.len() - rest.len() + 2,
++        })
++    }
++
++    fn commit_palette_line(&mut self, line: &PaletteLine<'_>, consumed: usize) {
+         semantics::reset_hosted_sgr(&mut self.vt.screen, self.underline_pen.as_mut());
+-        self.vt.screen.current_fg = pen.foreground;
+-        self.vt.screen.current_flags = pen.flags;
+-        self.vt.screen.last_printed_char = Some(char::from(last));
++        self.vt.screen.current_fg = line.pen.foreground;
++        self.vt.screen.current_flags = line.pen.flags;
++        self.vt.screen.last_printed_char = Some(char::from(line.last));
+         if let Some(input) = &mut self.graphemes {
+             input.clear_last_cluster();
+         }
+-        let consumed = input.len() - rest.len() + 2;
+         self.vt.parser.consume_hosted_ground_text(consumed);
+         self.vt.parser.clear_repeat_source_at_ground();
+         self.vt.screen.carriage_return();
+-        self.line_feed();
+-        Some(consumed)
+     }
+ 
+     #[inline(never)]

@@ -1,0 +1,8 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.01s
+     Running tests/history_ascii_batch.rs (/tmp/jterm-palette-scroll-m1tovz7l/repaint-test-target/debug/deps/history_ascii_batch-b02e666b3f11007e)
+
+running 1 test
+test palette_scrolls_match_byte_path_with_clipped_tails_and_transcript_rows ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.13s
+

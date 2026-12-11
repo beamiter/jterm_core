@@ -1,0 +1,14 @@
+{
+  "adopted": false,
+  "scope": "Private ASCII certificate table only: VecDeque O1 existing full-Up1 route, generic make_contiguous/copy, range reset.",
+  "baseline_archive_sha256": "87e526e36574f5f1916d4d0d37cc2921be92d908c5829f4b2d63bb7c36e25101",
+  "head": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "timing": "CLOCK_PROCESS_CPUTIME_ID; first actual-app panelCPU20, repeat+controlsCPU6; native optimized;12 alternating8MiB app /16MiB control pairs.",
+  "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6\n",
+  "binaries": {
+    "git-baseline": "8688af42eaf0f8cdbc66cb7497a649d33bc62718c2a5dd515fad24e881dd5992",
+    "git-cert-deque": "e7328ddbaa021643c03d2e4fde0097f00d9d1ba00768927bf88796821f4e12cd"
+  },
+  "validation": "All sampled styled states exact; all690 library tests passed. No additional architecture/MSRV/renderer validation after rejecting performance."
+}

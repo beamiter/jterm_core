@@ -1,0 +1,23 @@
+{
+  "adapter": {
+    "elapsed_ns": 1509632104,
+    "cpu_ns": 1508361354,
+    "cursor": [
+      39,
+      0
+    ],
+    "history_rows": 360,
+    "columns": 120,
+    "rows": 40
+  },
+  "scope": {
+    "main_process_clock_reads": 2,
+    "started": 1,
+    "stopped": 1,
+    "first_return_pc": 293597,
+    "second_return_pc": 293597
+  },
+  "state_exact": true,
+  "profile_sha256": "dd3103aba3fd9376361cb2096d8f0f01af24eae6d2f408e6b83b42ce53c73e3f",
+  "stdout_sha256": "930f438cec2cd2c21111ab61de6d78d1dea932ddc339a00691df83af5ba0ecfa"
+}

@@ -7,6 +7,8 @@
 #include <string.h>
 #include <time.h>
 
+static bool rendition = false;
+
 enum { ROWS = 40, COLS = 120, CHUNK = 4096 };
 
 static void require(bool success, const char *message) {
@@ -39,6 +41,50 @@ static void hash(uint64_t *checksum, uint64_t value) {
     *checksum = (*checksum ^ value) * UINT64_C(1099511628211);
 }
 
+static uint64_t color_value(GhosttyStyleColor color) {
+    uint64_t value = 0;
+    if (color.tag == GHOSTTY_STYLE_COLOR_PALETTE) value = 1 + color.value.palette;
+    else if (color.tag == GHOSTTY_STYLE_COLOR_RGB) {
+        GhosttyColorRgb rgb = color.value.rgb;
+        value = 257 + (((uint32_t)rgb.r << 16) | ((uint32_t)rgb.g << 8) | rgb.b);
+    } else require(color.tag == GHOSTTY_STYLE_COLOR_NONE, "unknown style color tag");
+    return value;
+}
+
+static void hash_color(uint64_t *checksum, GhosttyStyleColor color) {
+    hash(checksum, color_value(color));
+}
+
+static GhosttyStyle physical_style(GhosttyStyle style, GhosttyCell cell) {
+    GhosttyCellContentTag content;
+    require(ghostty_cell_get(cell, GHOSTTY_CELL_DATA_CONTENT_TAG, &content) == GHOSTTY_SUCCESS,
+            "could not read cell content tag");
+    if (content == GHOSTTY_CELL_CONTENT_BG_COLOR_PALETTE) {
+        style.bg_color.tag = GHOSTTY_STYLE_COLOR_PALETTE;
+        require(ghostty_cell_get(cell, GHOSTTY_CELL_DATA_COLOR_PALETTE,
+                                &style.bg_color.value.palette) == GHOSTTY_SUCCESS,
+                "could not read blank background palette");
+    } else if (content == GHOSTTY_CELL_CONTENT_BG_COLOR_RGB) {
+        style.bg_color.tag = GHOSTTY_STYLE_COLOR_RGB;
+        require(ghostty_cell_get(cell, GHOSTTY_CELL_DATA_COLOR_RGB,
+                                &style.bg_color.value.rgb) == GHOSTTY_SUCCESS,
+                "could not read blank background RGB");
+    }
+    return style;
+}
+
+static void hash_rendition(uint64_t *checksum, GhosttyStyle style, GhosttyCell cell) {
+    style = physical_style(style, cell);
+    const GhosttyStyleFlags flags[] = {GHOSTTY_STYLE_FLAG_BOLD, GHOSTTY_STYLE_FLAG_ITALIC,
+        GHOSTTY_STYLE_FLAG_FAINT, GHOSTTY_STYLE_FLAG_BLINK, GHOSTTY_STYLE_FLAG_INVERSE,
+        GHOSTTY_STYLE_FLAG_INVISIBLE, GHOSTTY_STYLE_FLAG_STRIKETHROUGH};
+    for (size_t i = 0; i < sizeof(flags) / sizeof(flags[0]); i++)
+        hash(checksum, (style.flags & flags[i]) != 0);
+    hash(checksum, GHOSTTY_STYLE_UNDERLINE(style));
+    hash_color(checksum, style.fg_color);
+    hash_color(checksum, style.bg_color);
+}
+
 static void hash_cell(GhosttyTerminal terminal, GhosttyPointTag tag, uint16_t x, uint32_t y,
                       uint64_t *checksum) {
     GhosttyPoint point = {
@@ -54,7 +100,14 @@ static void hash_cell(GhosttyTerminal terminal, GhosttyPointTag tag, uint16_t x,
             "could not read cell width");
     require(width != GHOSTTY_CELL_WIDE_SPACER_HEAD, "unexpected early wrap spacer");
     hash(checksum, width);
-    if (width == GHOSTTY_CELL_WIDE_SPACER_TAIL) return;
+    if (width == GHOSTTY_CELL_WIDE_SPACER_TAIL) {
+        if (rendition) {
+            GhosttyStyle style;
+            require(ghostty_grid_ref_style(&ref, &style) == GHOSTTY_SUCCESS, "tail style unavailable");
+            hash_rendition(checksum, style, cell);
+        }
+        return;
+    }
 
     uint32_t scalars[16];
     size_t count;
@@ -70,6 +123,7 @@ static void hash_cell(GhosttyTerminal terminal, GhosttyPointTag tag, uint16_t x,
     GhosttyStyle style;
     require(ghostty_grid_ref_style(&ref, &style) == GHOSTTY_SUCCESS,
             "could not read cell style");
+    if (rendition) { hash_rendition(checksum, style, cell); return; }
     hash(checksum, (style.flags & GHOSTTY_STYLE_FLAG_BOLD) != 0);
     require(style.fg_color.tag == GHOSTTY_STYLE_COLOR_NONE ||
             style.fg_color.tag == GHOSTTY_STYLE_COLOR_RGB, "unexpected foreground color");
@@ -79,6 +133,41 @@ static void hash_cell(GhosttyTerminal terminal, GhosttyPointTag tag, uint16_t x,
         fg = 1 + (((uint32_t)rgb.r << 16) | ((uint32_t)rgb.g << 8) | rgb.b);
     }
     hash(checksum, fg);
+}
+
+static void dump_cell(GhosttyTerminal terminal, GhosttyPointTag tag,
+                      const char *space, uint16_t x, uint32_t y) {
+    GhosttyPoint point = {.tag = tag, .value = {.coordinate = {.x = x, .y = y}}};
+    GhosttyGridRef ref = {0};
+    GhosttyCell cell;
+    GhosttyCellWide width;
+    GhosttyStyle style;
+    require(ghostty_terminal_grid_ref(terminal, point, &ref) == GHOSTTY_SUCCESS &&
+            ghostty_grid_ref_cell(&ref, &cell) == GHOSTTY_SUCCESS &&
+            ghostty_cell_get(cell, GHOSTTY_CELL_DATA_WIDE, &width) == GHOSTTY_SUCCESS &&
+            ghostty_grid_ref_style(&ref, &style) == GHOSTTY_SUCCESS,
+            "could not read diagnostic cell");
+    require(width != GHOSTTY_CELL_WIDE_SPACER_HEAD, "unexpected early wrap spacer");
+    style = physical_style(style, cell);
+    printf("%s,%" PRIu32 ",%u,%u,", space, y, x, (unsigned)width);
+    if (width != GHOSTTY_CELL_WIDE_SPACER_TAIL) {
+        uint32_t scalars[16];
+        size_t count;
+        require(ghostty_grid_ref_graphemes(&ref, scalars, 16, &count) == GHOSTTY_SUCCESS,
+                "could not read diagnostic text");
+        if (count == 0) { scalars[0] = ' '; count = 1; }
+        for (size_t i = 0; i < count; i++) {
+            if (i != 0) putchar('.');
+            printf("%" PRIx32, scalars[i]);
+        }
+    }
+    const GhosttyStyleFlags flags[] = {GHOSTTY_STYLE_FLAG_BOLD, GHOSTTY_STYLE_FLAG_ITALIC,
+        GHOSTTY_STYLE_FLAG_FAINT, GHOSTTY_STYLE_FLAG_BLINK, GHOSTTY_STYLE_FLAG_INVERSE,
+        GHOSTTY_STYLE_FLAG_INVISIBLE, GHOSTTY_STYLE_FLAG_STRIKETHROUGH};
+    for (size_t i = 0; i < sizeof(flags) / sizeof(flags[0]); i++)
+        printf(",%u", (unsigned)((style.flags & flags[i]) != 0));
+    printf(",%u,%" PRIu64 ",%" PRIu64 "\n", (unsigned)GHOSTTY_STYLE_UNDERLINE(style),
+           color_value(style.fg_color), color_value(style.bg_color));
 }
 
 static unsigned long long count(const char *arg) {
@@ -95,7 +184,9 @@ int main(int argc, char **argv) {
         puts(ghostty_version());
         return 0;
     }
-    require(argc == 4, "usage: native_peer_ingest PAYLOAD REPEATS EXPECTED_HISTORY_ROWS");
+    bool dump = argc == 5 && strcmp(argv[4], "--dump-rendition-v1") == 0;
+    rendition = dump || (argc == 5 && strcmp(argv[4], "--rendition-v1") == 0);
+    require(argc == 4 || rendition, "usage: native_peer_ingest PAYLOAD REPEATS EXPECTED_HISTORY_ROWS [--rendition-v1 | --dump-rendition-v1]");
     unsigned long long repeats = count(argv[2]);
     unsigned long long history_rows = count(argv[3]);
     require(repeats > 0 && history_rows <= 1024, "invalid repeat or history count");
@@ -140,6 +231,20 @@ int main(int argc, char **argv) {
             ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &y) == GHOSTTY_SUCCESS &&
             ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_CURSOR_PENDING_WRAP,
                                  &pending) == GHOSTTY_SUCCESS, "could not read cursor");
+    if (dump) {
+        printf("#cursor,%u,%u,%u\n", y, x, (unsigned)pending);
+        puts("space,row,col,width,scalars,bold,italic,dim,blink,inverse,concealed,strike,underline,fg,bg");
+        for (uint32_t row = 0; row < history_rows; row++)
+            for (uint16_t col = 0; col < COLS; col++)
+                dump_cell(terminal, GHOSTTY_POINT_TAG_HISTORY, "history", col, row);
+        for (uint32_t row = 0; row < ROWS; row++)
+            for (uint16_t col = 0; col < COLS; col++)
+                dump_cell(terminal, GHOSTTY_POINT_TAG_ACTIVE, "active", col, row);
+        require(fflush(stdout) == 0, "diagnostic output failed");
+        ghostty_terminal_free(terminal);
+        free(data);
+        return 0;
+    }
     uint64_t checksum = UINT64_C(14695981039346656037);
     for (uint32_t row = 0; row < history_rows; row++) {
         for (uint16_t col = 0; col < COLS; col++) {

@@ -1,0 +1,9 @@
+{
+  "baseline_engine_source": "../retained-utf8-ripgrep-20261212/final-engine.tar.gz",
+  "baseline_engine_source_sha256": "597ae8e8fa264fe96468724b1900b345bb37e8b5e4393ad5279acf74b3cd009d",
+  "ordinary_binary_sha256": "c57c20bca7846ccb44440779d8dc06db2975442aa5a947f4dd9624a33c073871",
+  "native_binary_sha256": "38f085c90918cde7dd9a70b0bb08743a4569f9989bfc87959987974086e8d7ea",
+  "pressure_binary_sha256": "36c7ad2c61c207976ca5088d281c988126a10696425b44b141db0b5207a45dc6",
+  "charge_binary_sha256": "69d583886473a3f71fa7415a2b7e4f84a8a065a743e8deda93d3c913245ce6a3",
+  "ripgrep_payload_sha256": "884c41764c2c6f824ac62393b6f061c3a81c685c3c75282dc75e8f264827e1cf"
+}

@@ -1,0 +1,16 @@
+{
+  "status": "isolated_rejected",
+  "baseline_archive": "/home/ubuntu/projects/jterm_core/docs/benchmarks/palette-scroll-batches-20261212/final-engine.tar.gz",
+  "baseline_archive_sha256": "c2b64e509551fd45a827f0783176be509d32ec8bd41d8850f8aac0e0a478c3f1",
+  "binary_sha256": {
+    "base-native": "6a72cd2fae060738a7eb97be06e9e574163f96772943a09ba6b84800247a0af3",
+    "vector-native": "d4e9c9f20327274a163982fe70ae3cadd3c0ea608133ecca3d184a0e5c3fc34e",
+    "vector-lead-native": "4d3bfd43ee2ccc207d4e4499d4d1e85bedb7fcf9a4c57477661633ff251cda9e"
+  },
+  "source_sha256": {
+    "base_terminal": "aeeaeadc6d01e468532f310487af79d91547e69183006a5b29ac7cacff0d9458",
+    "vector_terminal": "afb69884ffd8779c026a80b50a04b511bd77f4cad93001ef5a3b4b6f4135d4be",
+    "vector_lead_terminal": "98446e6eb5b15858fdddaee9407ce30b7553970669935bbbcdd6c2ba1c186d38"
+  },
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6\n"
+}

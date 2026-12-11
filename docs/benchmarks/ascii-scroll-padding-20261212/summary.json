@@ -1,0 +1,34 @@
+{
+  "scope": "Isolated recycled-row default padding elision; baseline source exactly matched published archive-annotations integrated engine at task start.",
+  "head": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "published_archive_sha256": "6742765df8469adca967abf008b9cdd2199d03fdb09b4ae4371013b2455dc764",
+  "timing_clock": "CLOCK_PROCESS_CPUTIME_ID",
+  "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6\n",
+  "binary_sha256": {
+    "git-baseline": "abf8a8953404461f44523ea3fb9f544bf67d47352a67e9667dfe87fec57d124c",
+    "git-padding": "3abc36d50494acaa39e89e691300a3bdf356212cfc3d859c8707a4518b439816",
+    "ordinary-baseline": "e07129f8d2a8d3f0ada3cedeabe0fb8fa9dd0eb645ab216901a26c2ed76ba2b0",
+    "ordinary-padding": "62e9c4334977c91d5ddbf2f29bf8c2d341d65a6d3f9a9a4b2b4b40a7a73b8618"
+  },
+  "validation": {
+    "private_matrix": {
+      "configurations": 84,
+      "iterations_per_configuration": 18,
+      "before_and_after_mutation_checks": true,
+      "passed": true
+    },
+    "public_differential": {
+      "passed": true,
+      "cases": "4/40/80 rows;12/120 columns; history0/16; physical resize backfill on/off; underline tracking on/off; chunks47/4096/whole vs1byte;4 mode/resize/reset waves"
+    },
+    "lib_tests": 674,
+    "all_target_clippy": "passed -D warnings"
+  },
+  "limits": [
+    "Fast suffix elision snapshots up to64 recycled rows; larger batches retain complete clearing.",
+    "Lazy history-free activation requires a full-screen batch, therefore only screens up to64rows activate this path without preexisting bounds.",
+    "Native styled-redraw declines3.15% on CPU6 and1.35% on CPU28; ordinary styled-redraw is+0.33%/+0.32%. No claim of fixing that separate regression.",
+    "Existing extent metadata is enabled, with no new struct fields; new allocations may occur if row bounds had no capacity."
+  ]
+}

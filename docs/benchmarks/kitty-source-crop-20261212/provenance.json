@@ -1,0 +1,27 @@
+{
+  "release_marker": "CROP_FROZEN_20261212_A",
+  "scope": "Hosted direct inline a=T and a=p nonempty source rectangles x/y/w/h, clipped to original immutable raster. Zero or omitted w/h means remaining extent. Stored full raster remains independently reusable. No cropped pixel allocation or decode/resource-budget increase.",
+  "reference": {
+    "native": "Kitty0.51.1 official executable pins in ../kitty-graphics-zlib-20261212/research.json",
+    "spec": "https://sw.kovidgoyal.net/kitty/graphics-protocol/#controlling-displayed-image-layout",
+    "pinned_source": "https://github.com/kovidgoyal/kitty/blob/v0.51.1/kitty/graphics.c#L1511",
+    "source_sha256": "9fbd7344d125d619c60cd549885750fc393824c77a4253cc90d221556cdbe755"
+  },
+  "excluded": "Empty intersections remain explicit ENOTSUP rather than native zero-source acceptance with filtered composition. Cell X/Y offsets, layers, placement IDs and external transports remain unsupported. Feature queries still conservatively omit crop keys. No claim of complete current Kitty layout parity or cross-font screenshot byte equality.",
+  "wire": "Ten native source-rectangle cases; actual Hosted baseline rejects seven nonzero crop controls. Final GTK visible stages whole/crop/right/scroll all have identical graphics envelopes to reference.",
+  "render": "Both peers replace four-color original by yellow-only bottom-right crop; asymmetric right-half displays green/yellow; two-row scroll removes green and leaves exact previous yellow count. Geometry and actual screenshot bounds recorded separately because font cell metrics differ.",
+  "tests": {
+    "focused_integration": 21,
+    "new_crop_tests": 3,
+    "engine_strict_all_target_clippy": "passed",
+    "graphics_library_tests": 64
+  },
+  "source_sha256": {
+    "crates/jterm_engine/src/kitty_graphics/inline.rs": "d17900184331a7f64dd76b94679a41a9e6dc6a4b26b5ab4799aace9b62f7b774",
+    "crates/jterm_engine/src/terminal/inline_image.rs": "f154a8328ab538d8f0ec1b50b3b4cacd349e6b5497d1c2145bf3a554555c6a42",
+    "crates/jterm_gtk_view/src/inline_images.rs": "bb96a97857b362b34188eec097de551ea887c604d8359b0717ba842922e24d6c",
+    "crates/jterm_engine/tests/kitty_crop.rs": "69b0fc968a1e28e7400892f55b4e862a2d1cab40b965cb6276c9b68e74ca5869"
+  },
+  "gtk_binary_sha256": "c3bc773e4fc8bf2cccc975083d1b5f8b23fc3ed027b45dbc09505d55fe5b493d",
+  "correction_20261212": "See ../kitty-empty-crop-research-20261212/research.json: absence of exact pure source colors did not prove invisible/no-paint native output."
+}

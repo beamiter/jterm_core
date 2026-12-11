@@ -1,0 +1,38 @@
+{
+  "processes": {
+    "3867009": {
+      "timens_offsets": "monotonic           0         0\nboottime            0         0\n",
+      "time_namespace": "time:[4026531834]",
+      "boot_id": "f2dd7083-7ab3-425c-99c8-6935cd828d69"
+    },
+    "3867080": {
+      "timens_offsets": "monotonic           0         0\nboottime            0         0\n",
+      "time_namespace": "time:[4026531834]",
+      "boot_id": "f2dd7083-7ab3-425c-99c8-6935cd828d69"
+    },
+    "3867076": {
+      "timens_offsets": "monotonic           0         0\nboottime            0         0\n",
+      "time_namespace": "time:[4026533623]",
+      "boot_id": "f2dd7083-7ab3-425c-99c8-6935cd828d69"
+    },
+    "3867303": {
+      "time_namespace": "time:[4026531834]",
+      "timens_offsets": "monotonic           0         0\nboottime            0         0\n",
+      "boot_id": "f2dd7083-7ab3-425c-99c8-6935cd828d69"
+    }
+  },
+  "command": [
+    "dbus-run-session",
+    "--",
+    "/nix/store/y0gjazzxvy1fdr8kyq104q07j12fyfyn-ghostty-1.4.0/bin/ghostty",
+    "--gtk-single-instance=false",
+    "-e",
+    "python3",
+    "/home/ubuntu/projects/jterm_core/scripts/terminal-performance/wayland-write-presentation.py",
+    "producer",
+    "/tmp/jterm-shm-present-final",
+    "--phases",
+    "12",
+    "--unique-colors"
+  ]
+}

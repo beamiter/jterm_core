@@ -1,0 +1,32 @@
+--- a/crates/jterm_engine/src/grid.rs
++++ b/crates/jterm_engine/src/grid.rs
+@@ -1624,6 +1624,18 @@
+         for _ in count..scrolled_rows {
+             allocate_id();
+         }
++        // The new logical rows recycle the old top physical rows, in order.
++        // A full-grid repaint leaves the physical origin unchanged.
++        let mut old_ends = [self.cols; 64];
++        if count <= old_ends.len() && blank == TerminalCell::DEFAULT
++            && (!self.archive_content_ends.is_empty() || count == self.rows)
++        {
++            self.track_archive_content_ends(true, false);
++            old_ends[..count].copy_from_slice(&self.archive_content_ends[..count]);
++            debug_assert!(old_ends[..count].iter().enumerate().all(|(row, &end)| {
++                end <= self.cols && self[row][end..].iter().all(|cell| *cell == TerminalCell::DEFAULT)
++            }));
++        }
+         self.shift_rows_impl::<true>(
+             RegionDirection::Up,
+             0..=self.rows - 1,
+@@ -1655,7 +1667,9 @@
+                 self.track_printed_spaces,
+                 char::from,
+             );
+-            GridCells::clear_cells(padding, blank);
++            let old_end = old_ends.get(row - first).copied().unwrap_or(self.cols);
++            let clear = old_end.saturating_sub(bytes.len()).min(padding.len());
++            GridCells::clear_cells(&mut padding[..clear], blank);
+             if !self.archive_content_ends.is_empty() {
+                 self.archive_content_ends[row] = if blank == TerminalCell::DEFAULT {
+                     bytes.len()

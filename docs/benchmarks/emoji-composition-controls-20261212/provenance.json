@@ -1,0 +1,30 @@
+{
+  "cpu": 18,
+  "mib": 16,
+  "trials": 16,
+  "scope": "internal feed processCPU and fullstyledstates, excludingprojection",
+  "identities": {
+    "stage": {
+      "path": "/tmp/jterm-archive-pen.VsqQnl/git-sgr-stage-native",
+      "sha256": "b92b5e81baa7574884fea35dc05b8a1b519b34c326eecd0422a48f5a9c9bcf67"
+    },
+    "combined": {
+      "path": "/tmp/jterm-archive-pen.VsqQnl/git-perf-integrated-native",
+      "sha256": "35f1e4ae25e482877ee96be1ff0d2b8b1ee5dbd0956dd9bbd846e500df9fbad0"
+    },
+    "fixture_generator": {
+      "path": "/tmp/jterm-archive-pen.VsqQnl/runner-child-cpu.py",
+      "sha256": "72dfe6c0f3d1208a0e11aa8270414152043cd8e3803fd38a9f08114887af4644"
+    }
+  },
+  "comparison_scope": "integrated image vs SGR-stage image; includes multiple integration changes, not a controlled emoji-only source ablation",
+  "source_changes": "none by this assay",
+  "artifact_sha256": {
+    "fixtures.json": "733b198949ecfc48f22cc94fed953044f0b8939b5272e635b227d8e59f278d58",
+    "README.md": "8ac7d7e55e608586d1b091976beb02ba11f8dc628298147addf3fcd05e9280cf",
+    "summary.json": "bcb62360afbba931b74f63355a2485f2c66d99f9838b5b92d4f5bf93bd9d194a",
+    "fixtures.zip": "30d1c3dde7bd96034cb4255189b2d3e0c7fd7cd86fabba15954d0ef74dc7fd9f",
+    "replay.py": "f1ab76eeecb9e151ad2b05720fdb6b4f4714528ad1324ed39e028eeee0ae67a5",
+    "fullstyled-e18.json.gz": "10c43e4cd993907cf112069215a98aac9bfefc12b266eb664fedea0e226b764e"
+  }
+}

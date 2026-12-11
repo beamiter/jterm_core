@@ -1,0 +1,88 @@
+{
+  "scope": "Paired exact Git graph and changing-diff payload on two native engine builds.",
+  "payload_sha256": "8f6e8f2ec9d56065810f9f558ebfeaedcbeb9dfe414878c67e70e5631d2748f8",
+  "measured_bytes": 8784375,
+  "trials": 12,
+  "binary_sha256": {
+    "base": "cbba9d63209fc61d88533233e803fe94a99e43bcc2e554a34f5af7ddbd82001e",
+    "candidate": "de01fdd4207ad4982ebb7b28c0debb57df0659290ca0dc2a1e2b869ce22b9e7b"
+  },
+  "results": {
+    "0": {
+      "median_paired_throughput_ratio": 0.9974189494692338,
+      "mib_per_second": {
+        "base": 299.2275375401825,
+        "candidate": 299.11196589496956
+      },
+      "timings_ns": {
+        "base": [
+          52844445,
+          28630202,
+          27619215,
+          28155583,
+          28259994,
+          28064611,
+          27577730,
+          27773574,
+          27878818,
+          27929118,
+          28171107,
+          27678292
+        ],
+        "candidate": [
+          27892092,
+          27501690,
+          27972974,
+          28243284,
+          28147131,
+          28130964,
+          27765678,
+          28042390,
+          27938676,
+          28267033,
+          28072188,
+          27756103
+        ]
+      },
+      "styled_projection_equal": true
+    },
+    "360": {
+      "median_paired_throughput_ratio": 0.9787365975466866,
+      "mib_per_second": {
+        "base": 161.01231175414682,
+        "candidate": 157.3253219409635
+      },
+      "timings_ns": {
+        "base": [
+          51362216,
+          51776008,
+          51844827,
+          52452015,
+          52630494,
+          52147747,
+          51527623,
+          51847185,
+          52250323,
+          51911784,
+          52756991,
+          52176059
+        ],
+        "candidate": [
+          52485064,
+          53238545,
+          53739499,
+          53350326,
+          53259668,
+          53273585,
+          53176614,
+          54051575,
+          52968589,
+          53360476,
+          52652599,
+          53030632
+        ]
+      },
+      "styled_projection_equal": true
+    }
+  }
+}

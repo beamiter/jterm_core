@@ -1,0 +1,12 @@
+--- a/crates/jterm_engine/src/grid.rs
++++ b/crates/jterm_engine/src/grid.rs
+@@ -3237,6 +3237,9 @@
+         debug_assert!(recycled_prefix.is_none_or(|end| {
+             end <= self.cols && self[0][end..].iter().all(|cell| *cell == TerminalCell::DEFAULT)
+         }));
++        if !REPAINT && direction == RegionDirection::Up && top == 0 && height == self.rows && count == 1 {
++            eprintln!("RECYCLE_PREFIX {:?} {}", recycled_prefix, self.cols);
++        }
+         let move_wraps = wrap_policy == RegionWrapPolicy::MoveWithRows;
+         let preserve_margin = self.preserves_shift_margin(direction, &region, wrap_policy);
+         let (source, target, blank_rows) = match direction {

@@ -1,0 +1,21 @@
+{
+  "command": [
+    "git",
+    "-c",
+    "core.pager=cat",
+    "-c",
+    "color.ui=always",
+    "diff",
+    "--word-diff=color",
+    "--word-diff-regex=[^[:space:]]+",
+    "--color=always",
+    "--histogram",
+    "--no-ext-diff",
+    "--no-textconv"
+  ],
+  "bytes": 53824,
+  "sha256": "57e8c6e0c31bce601cccaf8eef4b85ce72ffc61df2cb8c74fb7ce115d774dcd9",
+  "fixture": "git-styled-history-20261211/application-capture.zip fixture.bundle + working.patch",
+  "pty": "normal ONLCR, no output rewriting",
+  "exit_status": 0
+}

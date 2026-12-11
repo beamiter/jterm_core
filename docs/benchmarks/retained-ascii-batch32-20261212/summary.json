@@ -1,0 +1,25 @@
+{
+  "scope": "Isolated retained ASCII batch volume, nested conditional source before parent four-way-match formatting/composition.",
+  "head": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "timing_cpu": 6,
+  "timing_clock": "CLOCK_PROCESS_CPUTIME_ID",
+  "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6\n",
+  "binary_sha256": {
+    "git-baseline": "23aecae43f9e4d97eca5cb11f5562b0551c5faff2c7e4a4b3a074947b178b254",
+    "git-batch32": "c03847edcc113b3048db0b6cda892c1927dd94fe29b7c99d4ddb5cd44020ef27",
+    "ordinary-baseline": "4621229d265414eab955074e9563fed325632e762c624c1354e83fa89b1f0f18",
+    "ordinary-batch32": "3460178f030eea5aeb1a8b4ab07a97ad73abd9e9378dacdb39920713df1e6eeb"
+  },
+  "validation": {
+    "lib_tests": 679,
+    "focused_transcript_differential": true,
+    "all_target_clippy": "passed -D warnings",
+    "msrv": "Rust1.86 all-target check passed"
+  },
+  "limits": [
+    "Observers retain original8-line capture cap.",
+    "Actual Git native zero-history declined1.39%; retained regime neutral.",
+    "No codec/queue/retained-sidecar or graphics changes."
+  ]
+}

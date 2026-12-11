@@ -1,0 +1,7 @@
+{
+  "source": "palette-scroll-batches-20261212/final-engine.tar.gz",
+  "source_sha256": "c2b64e509551fd45a827f0783176be509d32ec8bd41d8850f8aac0e0a478c3f1",
+  "jterm_ordinary_sha256": "01c57a4fde4c6f02c3edadbb0b801bf9df2a63c8a92543f935b125c6cdc62aa4",
+  "repeats": 119,
+  "endpoint_rule": "firstcompletecountabove8MiBwithGhosttyfinal>=360;existingcalibrationreproduced"
+}

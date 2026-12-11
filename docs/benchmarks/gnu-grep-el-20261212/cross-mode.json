@@ -1,0 +1,24 @@
+{
+  "0": {
+    "cross_mode_states_equal": {
+      "jterm": true,
+      "ghostty": true,
+      "libvte": true
+    },
+    "cross_mode_jterm_ghostty_styles_equal": {
+      "jterm": true,
+      "ghostty": true
+    }
+  },
+  "360": {
+    "cross_mode_states_equal": {
+      "jterm": true,
+      "ghostty": true,
+      "libvte": true
+    },
+    "cross_mode_jterm_ghostty_styles_equal": {
+      "jterm": true,
+      "ghostty": true
+    }
+  }
+}

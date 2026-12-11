@@ -1,0 +1,50 @@
+{
+  "scope": "regular jterm feed and realized VTE widget feed through ordered OSC completion; public UTF8 rows, nonblank logical-column selections and history bounds",
+  "result": "All twenty profiles observed, with state differences and two strict unsupported-count negative receipts. No full-conformance claim.",
+  "raw_sha256": "aa69ddd52e27ac9aa45c791db481aa45ac1e40c601ed4abf2ae00808aaa6f35f",
+  "binary_sha256": {
+    "jterm": "fa5421888bd25c9e5ed17e5c420afee0fa5856e79eba0a6b34eaea0efe8e1119",
+    "libvte": "9b709f46ae96ea62aa079f3cd5ee22b1aca03e6ed9712bd462439d656eaa871d"
+  },
+  "cpu": 4,
+  "profile": "Ordinary release jterm_engine from frozen current source, no custom Rust flags. Explicit enable_grapheme_clusters(). VTE 0.84.1 normal realized GTK3 widget at 120x40 in its default Unicode mode.",
+  "engine_source_base": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "engine_source_archive": "engine-source.tar.gz",
+  "engine_source_archive_sha256": "c8cd7a7b14ec1bc5a6b843c1abbf4a631569006c73fa9dc49b490497568155d5",
+  "probe_source_sha256": {
+    "libvte-unicode-peer.c": "d79b3fcceefcb93bfeca74b854e95dc00865932fe245be58577f454bda1d81e6",
+    "libvte-unicode-native.rs": "57e5e647e40165ac557a2b831f46c9029a124b2dd1047b3d6ffc61f92c1daa5f",
+    "libvte-unicode-compare.py": "dbb7936cc3d9a01ec63864fd4a248c1403e73894bbc1ea4e644e5b4a98022d21"
+  },
+  "build_commands": [
+    "env -u RUSTFLAGS CARGO_TARGET_DIR=/tmp/jterm-libvte-unicode-build-final cargo build --locked --offline --release --lib --manifest-path /tmp/jterm-libvte-unicode-source-final/Cargo.toml",
+    "rustc --edition=2021 -C opt-level=3 scripts/terminal-performance/libvte-unicode-native.rs --extern jterm_engine=BUILT_RLIB -L dependency=/tmp/jterm-libvte-unicode-build-final/release/deps -o /tmp/libvte-unicode-native-final",
+    "nix build --impure --file adapter.nix --no-link --print-out-paths"
+  ],
+  "run_command": "xvfb-run -a taskset -c 4 python3 scripts/terminal-performance/libvte-unicode-compare.py --jterm /tmp/libvte-unicode-native-final --libvte /nix/store/q07kf0bckknk1bldhlfbmqvmwsy2yppr-jterm-libvte-unicode-peer/bin/libvte-peer --cpu 4 --trials 7 --mib 4 --output /tmp/libvte-unicode-final.json",
+  "inspect_command": "gzip -dc final.json.gz > final.json",
+  "expected_exit": "1 with status differences after all 20 profiles. Cursor-only fixtures use one replay. Accepted cases retain seven alternating process pairs. Unsupported-count negatives have one native receipt and no native throughput.",
+  "vte_store": "/nix/store/q07kf0bckknk1bldhlfbmqvmwsy2yppr-jterm-libvte-unicode-peer",
+  "vte_deriver": "/nix/store/ph2k8lf43zcq7cybs7h2l3sfn25yb4kr-jterm-libvte-unicode-peer.drv",
+  "coordinate_anchor": "VTE 0.84 normalizes GtkAdjustment bounds while text and cursor API rows remain absolute. A normal PTY DSR outside timing independently anchors the relative cursor. The observed public scroll extent determines the absolute text window. Every sample verifies its 120x40 allocation.",
+  "vte_api_sources": [
+    "https://raw.githubusercontent.com/GNOME/vte/0.84.1/src/vtegtk.cc",
+    "https://raw.githubusercontent.com/GNOME/vte/0.84.1/src/widget.cc"
+  ],
+  "long_cluster_bytes": 172,
+  "bounded_cluster_bytes": 46,
+  "long_cluster_result": "The regular core records unsupported append operations at its 64-byte cluster guard. The strict native probe emits a typed negative receipt instead of certifying partial output. All remaining profiles continue.",
+  "limits": [
+    "Styles, rendered pixels, soft-wrap provenance and VTE private width/pending-wrap fields are unverified. Row text trims trailing ASCII spaces. Nonblank column selections expose glyph placement rather than raw cell attributes.",
+    "VTE timing includes normal widget scheduling through an ordered OSC signal. Jterm timing covers synchronous core feed. Projection and independent DSR reads occur outside timing. This is not frontend frame latency or a standalone parser comparison.",
+    "Only equal raw row text, nonblank column selections, cursor and saved counts qualify for state-matched throughput in summary.json. Differing columns, retention policies and negative receipts retain their observations without comparative ranking.",
+    "Equal numeric history settings differ. The additional continuous Unicode control uses jterm 64 and VTE 104, then verifies 64 saved rows in both."
+  ],
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6\n",
+  "locale": {
+    "LANG": "C.UTF-8",
+    "LC_ALL": "C.UTF-8",
+    "LC_CTYPE": "C.UTF-8",
+    "VTE_CJK_WIDTH": null
+  }
+}

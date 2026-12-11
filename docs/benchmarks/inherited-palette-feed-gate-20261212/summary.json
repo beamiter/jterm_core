@@ -1,0 +1,142 @@
+{
+  "actual-e18": {
+    "cpu": 18,
+    "binary_sha256": {
+      "preceding": "8a43c143446e7dd1fb89ebcae08959e4e1edca104965b830b6f8055ea21ec17a",
+      "final": "73001badb0eb26c2f4eee2cf34ac5704f9afae2e305ca1222278deb4cabd96a6",
+      "candidate": "b6f785e17d8091eff221be0364a57b6b1d1bda125bbf50b26398011f2f65e06c"
+    },
+    "results": {
+      "jq0": {
+        "final_over_preceding": 0.9655852041226298,
+        "candidate_over_final": 1.011111552827785,
+        "projected_hash": "1f48b302f82c4b04d955af00759cbd0158b09a58e2cb106b9ca202dc2effde99"
+      },
+      "jq360": {
+        "final_over_preceding": 1.2884912016167434,
+        "candidate_over_final": 1.030247757813441,
+        "projected_hash": "45df152c87f0674d277154b87c7e96709246537553c0bea54702d8426439d16c"
+      },
+      "main0": {
+        "final_over_preceding": 0.9854972001504189,
+        "candidate_over_final": 0.990239738564126,
+        "projected_hash": "cf38398cb3d0eb37949d1d3de20b1f4bdf1e0ca840a4176dc0dcef9e765492db"
+      },
+      "main360": {
+        "final_over_preceding": 0.8768278007785156,
+        "candidate_over_final": 1.111526536939726,
+        "projected_hash": "d6e789c5cb050534edc750e55019fe814fe7561c9dba69cc537a685d3658bae6"
+      },
+      "second0": {
+        "final_over_preceding": 0.9799890027169761,
+        "candidate_over_final": 0.991005415705749,
+        "projected_hash": "15dedd9d38077fcc3f74df64e95df7158f9b75f5dff21d690cf64b19cea23b87"
+      },
+      "second360": {
+        "final_over_preceding": 0.8647536088766251,
+        "candidate_over_final": 1.1165896633423051,
+        "projected_hash": "c641664245b72cb28657afae81c28e82f6a4f846b4a21bc3975321f68a9cb006"
+      },
+      "worddiff0": {
+        "final_over_preceding": 0.9861754487188017,
+        "candidate_over_final": 0.9963122395052756,
+        "projected_hash": "3d2de484bd9989fe72c0fbe2ae4713ba2ae1d16b4e53c673fe11828c97184215"
+      },
+      "worddiff360": {
+        "final_over_preceding": 0.9448746286266391,
+        "candidate_over_final": 1.0316126690499594,
+        "projected_hash": "611592359a1bbd6cfd5ace9a65c028a69820fbcce1298f8877be823a4dc2a16c"
+      },
+      "ripgrep0": {
+        "final_over_preceding": 0.9849763870969813,
+        "candidate_over_final": 0.9964484305616439,
+        "projected_hash": "f9c126aec9a4f2a6d003959e112a2714161fd0687c49a0d9ef9628ba4f18a91e"
+      },
+      "ripgrep360": {
+        "final_over_preceding": 1.0211939852702436,
+        "candidate_over_final": 0.9964525904929793,
+        "projected_hash": "38b5633ab17a2b98f2fdc29fbcb53d102b732eeab395a49182775f29f14622ff"
+      },
+      "cargo0": {
+        "final_over_preceding": 0.9720062834101801,
+        "candidate_over_final": 0.9955197014779751,
+        "projected_hash": "b60e816275e98cbb002e491c539d9ae29739348f08fb7acba43db90e2eb5d5b5"
+      },
+      "cargo360": {
+        "final_over_preceding": 0.9209495998751724,
+        "candidate_over_final": 1.0617310385918717,
+        "projected_hash": "76862d17a8f76d22cea28bd21c7fb7e6af839d61ef785d95f1232fe26b3a521c"
+      }
+    }
+  },
+  "actual-p8": {
+    "cpu": 8,
+    "binary_sha256": {
+      "preceding": "8a43c143446e7dd1fb89ebcae08959e4e1edca104965b830b6f8055ea21ec17a",
+      "final": "73001badb0eb26c2f4eee2cf34ac5704f9afae2e305ca1222278deb4cabd96a6",
+      "candidate": "b6f785e17d8091eff221be0364a57b6b1d1bda125bbf50b26398011f2f65e06c"
+    },
+    "results": {
+      "jq0": {
+        "final_over_preceding": 0.9532483289255331,
+        "candidate_over_final": 1.0085999616956043,
+        "projected_hash": "1f48b302f82c4b04d955af00759cbd0158b09a58e2cb106b9ca202dc2effde99"
+      },
+      "jq360": {
+        "final_over_preceding": 1.3500015641367542,
+        "candidate_over_final": 1.0048808418804165,
+        "projected_hash": "45df152c87f0674d277154b87c7e96709246537553c0bea54702d8426439d16c"
+      },
+      "main0": {
+        "final_over_preceding": 0.996297868131973,
+        "candidate_over_final": 0.9819801707904137,
+        "projected_hash": "cf38398cb3d0eb37949d1d3de20b1f4bdf1e0ca840a4176dc0dcef9e765492db"
+      },
+      "main360": {
+        "final_over_preceding": 0.998762083877886,
+        "candidate_over_final": 0.9748737014468556,
+        "projected_hash": "d6e789c5cb050534edc750e55019fe814fe7561c9dba69cc537a685d3658bae6"
+      },
+      "second0": {
+        "final_over_preceding": 0.9933826747845488,
+        "candidate_over_final": 0.9904273733600009,
+        "projected_hash": "15dedd9d38077fcc3f74df64e95df7158f9b75f5dff21d690cf64b19cea23b87"
+      },
+      "second360": {
+        "final_over_preceding": 0.9872449715217386,
+        "candidate_over_final": 0.9838570274328889,
+        "projected_hash": "c641664245b72cb28657afae81c28e82f6a4f846b4a21bc3975321f68a9cb006"
+      },
+      "worddiff0": {
+        "final_over_preceding": 1.0064726365299275,
+        "candidate_over_final": 0.9915312935820387,
+        "projected_hash": "3d2de484bd9989fe72c0fbe2ae4713ba2ae1d16b4e53c673fe11828c97184215"
+      },
+      "worddiff360": {
+        "final_over_preceding": 1.004367558168284,
+        "candidate_over_final": 0.9778259884127432,
+        "projected_hash": "611592359a1bbd6cfd5ace9a65c028a69820fbcce1298f8877be823a4dc2a16c"
+      },
+      "ripgrep0": {
+        "final_over_preceding": 0.961338619242414,
+        "candidate_over_final": 1.0572522750511513,
+        "projected_hash": "f9c126aec9a4f2a6d003959e112a2714161fd0687c49a0d9ef9628ba4f18a91e"
+      },
+      "ripgrep360": {
+        "final_over_preceding": 1.033349287739993,
+        "candidate_over_final": 1.0023391199099632,
+        "projected_hash": "38b5633ab17a2b98f2fdc29fbcb53d102b732eeab395a49182775f29f14622ff"
+      },
+      "cargo0": {
+        "final_over_preceding": 0.9772627821961889,
+        "candidate_over_final": 0.9902767136543338,
+        "projected_hash": "b60e816275e98cbb002e491c539d9ae29739348f08fb7acba43db90e2eb5d5b5"
+      },
+      "cargo360": {
+        "final_over_preceding": 1.019432504100894,
+        "candidate_over_final": 0.9829649762845041,
+        "projected_hash": "76862d17a8f76d22cea28bd21c7fb7e6af839d61ef785d95f1232fe26b3a521c"
+      }
+    }
+  }
+}

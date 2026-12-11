@@ -35,6 +35,189 @@ go through the scanner's standard dispatch.
 Complete short SGR with explicit decimal parameters can use a fixed-size
 parameter array and the shared rendition reducer. The scanner handles
 colon groups, incomplete CSI and SGR that requires observer processing.
+The complete `CSI m` and `CSI 0 m` forms can call the same reset directly.
+Explicit RGB foreground followed by RGB background can be decoded in one
+pass, including an optional leading bold command. When every channel fits
+in a byte, the Hosted reducer applies the pair directly.
+An explicit foreground palette selection can batch a fitting printable ASCII
+span with a following complete rendition reset. The parser bounds this probe
+by the available columns and checks for the reset before admitting the span.
+A reset-led row made entirely of fitting ASCII, short palette SGR and bold
+commands can batch the whole line once CRLF is present. The painter records
+the archive span boundaries while writing that row, then uses the regular
+line feed and retained history path.
+[Complete palette-line measurements](benchmarks/complete-palette-line-20261212/README.md)
+
+The complete palette-line writer also admits inherited default-color and
+bold rendition with leading indentation, and a bounded set of compound
+palette controls. Short certified runs write their cells and drawn-space
+markers together. The real colored jq capture exercises this path across
+indentation, punctuation and compound resets.
+[Inherited palette-line measurements](benchmarks/inherited-palette-jq-20261212/README.md)
+
+At the bottom of a full-screen region, fitting palette lines with complete
+CRLF can share a scroll of up to eight rows. The grid captures outgoing
+history in order, writes the recycled row prefixes and clears the part of
+each old occupied prefix that the new line leaves exposed.
+[Palette scroll batch measurements](benchmarks/palette-scroll-batches-20261212/README.md)
+
+Palette spans carry checked byte offsets into the feed buffer, plus their
+foreground and rendition. At the history row limit, appending a row can
+reuse the oldest row's charge and transfer the difference through the
+existing process budget. The regular eviction path serves byte-pressure
+cases that need more space.
+[Retained row and span measurements](benchmarks/retained-row-charge-20261212/README.md)
+
+The compact ASCII encoder writes one drawn-space mask byte for each
+eight-column group, then assembles the 128-bit bitmap once. On the original
+ripgrep capture, this improves retained throughput by about 7% on E-core 22
+with the same styled projection and retained byte charges.
+[Archive space bitmap and peer replay](benchmarks/archive-space-bitmap-20261212/README.md)
+
+Default colored GNU grep emits erase-to-end-of-line after palette changes.
+With 360 saved rows, the prior release trails both peers on that capture.
+The separate `:ne` application run and the feed profiles quantify the
+effect of those erase commands.
+[GNU grep erase and rendition measurements](benchmarks/gnu-grep-el-20261212/README.md)
+
+For a complete default-rendition ASCII line in the alternate screen or with
+scrollback disabled, Hosted may reuse the cells of an identical prior write.
+The row proof is bounded to a 32–128 byte prefix and a 128-row grid. Edits
+invalidate the proof and scroll moves carry it with the row. The write still
+updates damage, copy metadata, underline colors and cursor state. See the
+[native repaint measurements](benchmarks/ascii-repaint-20261211/README.md)
+for paired results, control workloads and replay evidence.
+
+Full-grid fills of at least 128 cells seed one typed cell and copy the
+initialized prefix in bulk. The physical fill shares the existing row
+identity, wrap and metadata handling. A real Vim PTY capture verifies the
+redraw gain at nine styled checkpoints.
+[Vim bulk clear measurements](benchmarks/vim-bulk-clear-20261212/README.md)
+
+History capture tracks the last column that may contain cell data. An edit
+extends that bound, a physical row move carries it, and a newly erased row
+starts with a bound derived from its actual erase pen. This lets compression
+and encoded-row reuse skip proven default suffixes. Four recent wide row
+examples share the existing archive scratch budget with the styled ASCII
+example. Each reuse validates the source cells and archive layout. Measurements
+exercise the combined path using the original PTY capture.
+[Git history benchmark](benchmarks/archive-shapes-20261211/README.md)
+
+The wide-row templates record UTF-8 byte offsets when a template is admitted.
+A same-width scalar patch reuses that offset after validating the cell's pen,
+width, and text length. Physical resize backfill uses the same cache policy,
+with the cache reset when blink preservation changes and with protection and
+cursor wrap stored for later revival.
+[Backfill and wide-offset measurements](benchmarks/archive-backfill-20261211/README.md)
+
+Wide archive templates store initialized color keys alongside the scalar and
+raw attributes. A guarded word comparison handles RGB pairs on a matching
+cell layout. Row geometry uses eight inline words on 64-bit targets within
+the same archive entry size. [Template validation and geometry measurements](benchmarks/archive-validation-20261211/README.md)
+
+An encoded row with annotations and no underline color runs holds the
+annotation reference in the archive entry. Template output copies exact
+geometry and patches validated ASCII scalars directly into the encoded bytes.
+[Annotated archive measurements](benchmarks/archive-annotations-20261212/README.md)
+
+Row annotation storage holds the first entry inline. Repeated identical
+short text at the same column can share a live annotation through a weak
+reference, and copy-on-write preserves independent row edits. Measurements
+count feed allocations separately from the history charge.
+[Inline annotation measurements](benchmarks/archive-inline-annotations-20261212/README.md)
+
+When an ASCII scrolling batch recycles a physical row, the row's retained
+content bound identifies any tail that still needs clearing. Full-width
+fallback covers rows whose previous paint is unknown.
+[ASCII scrolling measurements](benchmarks/archive-inline-annotations-20261212/README.md)
+
+On x86-64 with AVX2, printable ASCII runs with RGB foreground and background
+colors can use grouped cell writes. The typed rendition supplies every
+field of each output cell. The vector writes apply the same space flags and
+preserve hyperlink and protection metadata.
+[RGB ASCII paint measurements](benchmarks/styled-ascii-20261212/README.md)
+
+An RGB history template can compare two cells at a time with AVX2. It skips
+equal pairs and records only scalar differences after checking the live color
+tags and the cell layout. A template can patch up to twelve scalars with
+matching byte lengths and occupancy. A tracked default suffix rejects any
+template whose last explicit cell falls beyond the current content bound.
+Wide history rows can use up to twelve palette
+entries. The first eight retain a fixed-size lookup, and the decoder holds the
+full palette inline. The retained ASCII scrolling path can group up to 32
+lines below the screen height when command observation is disabled.
+[History encoding and real Git measurements](benchmarks/archive-twelve-patches-20261212/README.md)
+
+Styled narrow UTF-8 rows with a non-ASCII first cell can use the same
+palette codec. The cargo-tree capture retains 47,587 rows under 8 MiB with
+this codec, up from 24,166. The live grid and overlapping saved rows
+preserve the same text and rendition.
+[Narrow UTF-8 archive measurements](benchmarks/narrow-utf8-history-20261212/README.md)
+
+Short narrow UTF-8 rows with named colors can pack their palette selectors
+according to the number of pens. Viewport decoding expands the selectors in
+bounded scratch. The cargo-tree capture retains 55,307 rows under 8 MiB with
+this format, up from 47,587. Its full shared retained projection matches.
+[Packed selector measurements](benchmarks/packed-narrow-selectors-20261212/README.md)
+
+When a projected paint row covers a complete packed source row without
+annotation or underline sidecars, the viewport decoder writes its cells
+directly into the final immutable row. Width-one normalization, multi-source
+projection and partial packed rows use the general history reader.
+[Direct viewport measurements](benchmarks/direct-history-viewport-20261212/README.md)
+
+History templates whose colors have no payload can compare color tags and raw
+attributes without decoding each color. A cached transition bound certifies
+sparse character patches whose encoded size remains below the legacy bound.
+ASCII rows with different pens and a confirmed default suffix can use compact
+styled spans before the general geometry scan. A full-screen scroll up by one
+row specializes the existing row and metadata move.
+[Retained UTF-8 and real ripgrep measurements](benchmarks/retained-utf8-ripgrep-20261212/README.md)
+
+Short ASCII rows with named colors, drawn spaces and no hyperlinks can store
+each styled span in four bytes. Both span formats share geometry reconstruction
+and the history search decoder.
+[Packed spans on captured ripgrep output](benchmarks/packed-styled-ripgrep-20261212/README.md)
+
+Palette batch writes can record the span ends of a clean append-only ASCII
+row. Later appends extend the proof, and cell edits invalidate it. When the
+proof reaches the retained text end, archive capture uses its span ends and
+reads only the glyphs and span heads.
+[Palette write proof and retention measurements](benchmarks/certified-palette-history-20261212/README.md)
+
+An append can identify the current pen using the preceding certified cell.
+This avoids finding the last span's first cell. Packed archive writing
+can copy the complete little-endian record slice at once under the existing
+archive format and geometry rules.
+[Certificate and record-writing measurements](benchmarks/palette-certificate-cost-20261212/README.md)
+
+The pinned core-Han decoder can validate and decode eight UTF-8 triples at
+a time on x86-64 with AVX2. Scalar decoding handles the remainder when a
+group fails validation or reaches the end of the input or output.
+[Han and colored output measurements](benchmarks/styled-ascii-20261212/README.md)
+
+A width-stable two-column graphic and its following printable ASCII can
+share a grid write after grapheme-boundary, fit, and row-metadata checks.
+A pinned set of 79 emoticons also reaches this route after the Unicode
+width and grapheme checks. The public feed path is checked at every split
+of representative input.
+[Emoticon width, boundary and workload evidence](benchmarks/utf8-emoticon-route-20261212/README.md)
+
+When the final ASCII character could grow with a later variation selector or
+keycap mark, the fused write can stop one character earlier. The streaming
+writer retains the final character's complete grapheme state.
+[Deferred ASCII fusion evidence](benchmarks/utf8-deferred-ascii-20261212/README.md)
+
+On x86-64 with SSE2, OSC and DCS boundary scans of at least 32 bytes examine
+16 bytes at a time. The portable path uses eight-byte words. The parser's
+scalar-equivalence test checks all byte values across vector and tail positions.
+In a release `Terminal::feed` comparison against `1d427dad` on an Intel Core
+i9-14900K, repeated OSC titles and DCS `+q` requests each carried 4096 `a`
+bytes. With 4096-byte feeds, the median time for 4096 complete sequences fell
+from 2.95 to 1.29 ms for OSC and from 2.11 to 1.30 ms for DCS. With 65536-byte
+feeds it fell from 2.32 to 1.03 ms and from 1.64 to 0.84 ms. Each case used
+seven samples. Reversing the executable order reproduced the gains on this
+synthetic input.
 
 Use the
 [native VT ingestion benchmark](../scripts/terminal-performance/README.md#native-vt-ingestion-against-libghostty-vt)

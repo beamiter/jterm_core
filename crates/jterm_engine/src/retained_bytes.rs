@@ -70,7 +70,12 @@ impl RetainedBytesBudget {
         else {
             return false;
         };
-        self.peak.fetch_max(previous + bytes, Ordering::Relaxed);
+        let combined = previous + bytes;
+        // Reusing capacity below a previous high-water mark needs no write
+        // to the shared peak counter. A concurrent writer can only raise it.
+        if combined > self.peak.load(Ordering::Relaxed) {
+            self.peak.fetch_max(combined, Ordering::Relaxed);
+        }
         true
     }
 
@@ -109,5 +114,35 @@ impl RetainedBytes {
 impl Drop for RetainedBytes {
     fn drop(&mut self) {
         self.budget.release(self.bytes);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{sync::Barrier, thread};
+
+    #[test]
+    fn concurrent_leases_keep_the_high_water_mark_after_release() {
+        let budget = Arc::new(RetainedBytesBudget::new(17));
+        for peak in [16, 12, 17] {
+            let charges = [3, 5, peak - 8];
+            let ready = Barrier::new(charges.len());
+            let reserved = Barrier::new(charges.len());
+            thread::scope(|scope| {
+                let (budget, ready, reserved) = (&budget, &ready, &reserved);
+                for bytes in charges {
+                    scope.spawn(move || {
+                        ready.wait();
+                        let lease = budget.reserve(bytes).expect("all leases fit");
+                        reserved.wait();
+                        drop(lease);
+                    });
+                }
+            });
+            let usage = budget.usage();
+            assert_eq!(usage.retained_bytes, 0);
+            assert_eq!(usage.peak_retained_bytes, peak.max(16));
+        }
     }
 }

@@ -1,0 +1,25 @@
+test_cli_keeps_surface_filter_and_serializable_quality (test_wayland_presentation_evidence.PresentationFeedbackTests) ... ok
+test_extractor_preserves_owned_commit_output_and_reused_feedback (test_wayland_presentation_evidence.PresentationFeedbackTests) ... ok
+test_extractor_rejects_malformed_feedback_instead_of_skipping (test_wayland_presentation_evidence.PresentationFeedbackTests) ... ok
+test_hardware_timestamp_and_completion_are_both_required (test_wayland_presentation_evidence.PresentationFeedbackTests) ... ok
+test_modern_libwayland_debug_hash_ids_match_legacy_trace (test_wayland_presentation_evidence.PresentationFeedbackTests) ... ok
+test_unsigned_halves_and_zero_refresh_decode_exactly (test_wayland_presentation_evidence.PresentationFeedbackTests) ... ok
+test_wire_fields_reject_invalid_shape_ranges_and_numeric_types (test_wayland_presentation_evidence.PresentationFeedbackTests) ... ok
+test_all_argument_types_and_private_constructor_metadata (test_wayland_shm_marshaller.ShmMarshallerTests) ... ok
+test_unknown_argument_signature_fails_before_forwarding (test_wayland_shm_marshaller.ShmMarshallerTests) ... ok
+test_unobserved_private_parent_interface_is_rejected (test_wayland_shm_marshaller.ShmMarshallerTests) ... ok
+test_missing_or_short_snapshot_cannot_attest_pixels (test_wayland_shm_pixels.ShmPixelsTests) ... ok
+test_padding_is_not_counted_as_visible_pixels (test_wayland_shm_pixels.ShmPixelsTests) ... ok
+test_snapshot_must_match_commit_and_attached_buffer (test_wayland_shm_pixels.ShmPixelsTests) ... ok
+test_clock_registration_required (test_wayland_write_presentation.WritePresentationTests) ... ok
+test_isolated_compositor_clock_corroborates_hidden_client_event (test_wayland_write_presentation.WritePresentationTests) ... ok
+test_next_phase_bounds_previous_observation (test_wayland_write_presentation.WritePresentationTests) ... ok
+test_other_surface_feedback_does_not_acknowledge_phase (test_wayland_write_presentation.WritePresentationTests) ... ok
+test_phase_is_bound_to_toplevel_surface_and_presented_commit (test_wayland_write_presentation.WritePresentationTests) ... ok
+test_time_namespace_offsets_must_agree (test_wayland_write_presentation.WritePresentationTests) ... ok
+test_unique_phase_colors_cover_the_supported_phase_range (test_wayland_write_presentation.WritePresentationTests) ... ok
+
+----------------------------------------------------------------------
+Ran 20 tests in 0.171s
+
+OK

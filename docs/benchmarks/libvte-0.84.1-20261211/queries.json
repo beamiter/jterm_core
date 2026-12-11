@@ -1,0 +1,42 @@
+{
+  "primary_da": {
+    "query_hex": "1b5b63",
+    "reply_hex": "1b5b3f36313b313b32313b32323b323863"
+  },
+  "secondary_da": {
+    "query_hex": "1b5b3e63",
+    "reply_hex": "1b5b3e36313b383430313b3163"
+  },
+  "tertiary_da": {
+    "query_hex": "1b5b3d63",
+    "reply_hex": "1b50217c37453536353434351b5c"
+  },
+  "version": {
+    "query_hex": "1b5b3e71",
+    "reply_hex": "1b503e7c5654452838343031291b5c"
+  },
+  "cursor": {
+    "query_hex": "1b5b366e",
+    "reply_hex": "1b5b313b3152"
+  },
+  "decrqm2026": {
+    "query_hex": "1b5b3f323032362470",
+    "reply_hex": "1b5b3f323032363b342479"
+  },
+  "decrqm2027": {
+    "query_hex": "1b5b3f323032372470",
+    "reply_hex": "1b5b3f323032373b342479"
+  },
+  "decrqm1006": {
+    "query_hex": "1b5b3f313030362470",
+    "reply_hex": "1b5b3f313030363b322479"
+  },
+  "decrqm1049": {
+    "query_hex": "1b5b3f313034392470",
+    "reply_hex": "1b5b3f313034393b322479"
+  },
+  "kitty_keyboard": {
+    "query_hex": "1b5b3f75",
+    "reply_hex": ""
+  }
+}

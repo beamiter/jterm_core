@@ -1,0 +1,43 @@
+{
+  "identities": {
+    "baseline": {
+      "path": "/tmp/jterm-sgr-short-0343/base-ordinary",
+      "sha256": "d6a4b14053b8f69fd5eff20a27fba957bac07016f33ef97d2421db4f9c36c1ac"
+    },
+    "candidate": {
+      "path": "/tmp/jterm-sgr-short-0343/candidate",
+      "sha256": "6c55362a91e8b55d22883bab2a64cdc6209a8c313a332412e61a719b79ba6537"
+    }
+  },
+  "scope": {
+    "source_archive": "crop-query-and-archive-screens-20261212/final-engine.tar.gz",
+    "source_sha256": "9fa0ee9a8083f68de1c9caacf2281726aa85593458b8f7155cc45e83dddac7e3",
+    "baseline_sha256": "d6a4b14053b8f69fd5eff20a27fba957bac07016f33ef97d2421db4f9c36c1ac"
+  },
+  "status": "rejected for current build; no shared edits",
+  "build": "ordinary release; unsetRUSTFLAGS/CARGO_ENCODED_RUSTFLAGS; independenttargets cargo --locked --offline --release --lib; rustc --edition=2021 -C opt-level=3 exactadapter+rlib+deps",
+  "measurement": "CPU18/CPU8;12alternatingpairs;8MiBtargets;internalfeedprocessCPU;allcompleteprojectedstate/style digests equal;120x40,4096bytechunks",
+  "tests": {
+    "targeted_unit_tests": 2,
+    "numeric_cases": 9000,
+    "integration_tests": 84
+  },
+  "artifact_sha256": {
+    "rejected.patch": "7e624b76ac78725367a2653741f9e8814bd18eb127fe6900f614ab432cb65eb0",
+    "controls-p8.json.gz": "181473fa6740abe8e1e0f05d871f9a700abd133ac243f3d7be28e09e97ff11e3",
+    "scope.json": "24fff11dea2b1a6d531794dc4ea55f380464388c9ff6d564b378dfe81e736c2a",
+    "real-p8.json.gz": "32925f8815854d8d0573269f8eb256a14dd6345b738b8638650b2768a695d869",
+    "replay-real.py": "b22be6a2350db2020bf4b325491e1067a247d169ac73cc9a345945307b312c4e",
+    "adapter.rs": "e968eff3f2c0cbdfde458ea75ae222557419ac2c90e2da2d14c6714026bae0f6",
+    "real-e18.json.gz": "29705d93b0fe8fdeaebf9b72d1f60f06b2444de63ac6b7d7f245b8827150fa39",
+    "controls-fixtures.zip": "9b06937095cb9e555c9c9d48854272af0220541e761eb06e0ec3287289c120a7",
+    "controls-e18.json.gz": "d705a3373d832b7e33c08bd691da1fc19da8a0ac328f5042add2a01b79958906",
+    "README.md": "8b733ba439438b3ac87a0aa29b752aeb31e1aa217902274e5b9fa07b7ca0f8a5",
+    "summary.json": "e4d04265ce1f097bc95bcd6c4c26831c9d87ba3cb11fc22cc4874e8d494d9da9",
+    "unit-tests.log": "50e7badbc47855d1a13ec69d401183eead38b4eed7610be2438ea050f0de99f0",
+    "base-engine.tar.gz": "df9e3595f3ed6c140d13c685601213bc574a3edf5a0055df1a7288b29c6daf83",
+    "replay-controls.py": "3c3c2fbfa34e95d3eb17d831b032ddca36c0163b2b909c96e7b8d61fa55fed52",
+    "real-fixtures.zip": "89de9e0a6bdc7405f2922b76691da8cdb538ea6d0fd0327fabdbb7dea95e3e2a",
+    "integration-tests.log": "ba0a7364e47b3326563fcac9cd18b52d95d04bc3108709c1b21ae7ca1bdc9258"
+  }
+}

@@ -1,0 +1,48 @@
+--- a/crates/jterm_engine/src/grid/compact_wide.rs
++++ b/crates/jterm_engine/src/grid/compact_wide.rs
+@@ -172,6 +172,7 @@
+     explicit_cells: Box<[TerminalCell]>,
+     line: ScrollbackLine,
+     text_start: usize,
++    text_offsets: [u16; INLINE_COLUMNS],
+     active_columns: usize,
+     pen_runs: usize,
+     pen_witness: usize,
+@@ -275,15 +276,9 @@
+         let super::CompressedLineData::Encoded(bytes) = &mut row.data else {
+             return None;
+         };
+-        let mut column = 0;
+-        let mut at = self.text_start;
+         for &changed in &changes[..change_count] {
+-            at += cells[column..changed]
+-                .iter()
+-                .map(|cell| cell.character.len_utf8())
+-                .sum::<usize>();
+-            at += cells[changed].character.encode_utf8(&mut bytes[at..]).len();
+-            column = changed + 1;
++            let at = usize::from(self.text_offsets[changed]);
++            cells[changed].character.encode_utf8(&mut bytes[at..]);
+         }
+         debug_assert_eq!(row.retained_bytes(), self.line.retained_bytes());
+         Some(row)
+@@ -697,11 +692,19 @@
+         } else {
+             &mut self.template
+         };
++        let mut text_offsets = [0; INLINE_COLUMNS];
++        let mut at = text_start;
++        for (offset, cell) in text_offsets.iter_mut().zip(&cells[..active_columns]) {
++            debug_assert!(at <= usize::from(u16::MAX));
++            *offset = at as u16;
++            at += cell.character.len_utf8();
++        }
+         *slot = None;
+         *slot = Some(Box::new(WideTemplate {
+             explicit_cells: cells[..explicit_columns].into(),
+             line: WideTemplate::copy_archive(line),
+             text_start,
++            text_offsets,
+             active_columns,
+             pen_runs,
+             pen_witness,

@@ -53,7 +53,9 @@ fn report_hosted_key_formats(protocol: &ProtocolState, raw_params: &[u8], effect
             u16::MAX
         } else {
             field.iter().fold(0u16, |value, &digit| {
-                value.saturating_mul(10).saturating_add(u16::from(digit - b'0'))
+                value
+                    .saturating_mul(10)
+                    .saturating_add(u16::from(digit - b'0'))
             })
         };
         let format = match selector {
@@ -62,7 +64,9 @@ fn report_hosted_key_formats(protocol: &ProtocolState, raw_params: &[u8], effect
             0..=7 => continue,
             _ => u16::MAX,
         };
-        effects.push(Effect::Reply(format!("\x1b[>{selector};{format}f").into_bytes()));
+        effects.push(Effect::Reply(
+            format!("\x1b[>{selector};{format}f").into_bytes(),
+        ));
     }
 }
 
@@ -205,6 +209,25 @@ pub fn legacy_device_attributes_reply(
     match (private_prefix, intermediates) {
         (None, b"") => Some(b"\x1b[?65;1;9c"),
         (Some(b'>'), b"") => Some(b"\x1b[>1;7802;0c"),
+        _ => None,
+    }
+}
+
+/// Hosted identifies as a VT220 with color text. The version and cartridge
+/// fields are zero until this profile defines a firmware version contract.
+pub(crate) const HOSTED_PRIMARY_DEVICE_ATTRIBUTES: &[u8] = b"\x1b[?62;22c";
+
+pub(crate) fn hosted_device_attributes_reply(
+    private_prefix: Option<u8>,
+    raw_params: &[u8],
+    intermediates: &[u8],
+) -> Option<&'static [u8]> {
+    if !intermediates.is_empty() || !raw_params.iter().all(|&byte| byte == b'0') {
+        return None;
+    }
+    match private_prefix {
+        None => Some(HOSTED_PRIMARY_DEVICE_ATTRIBUTES),
+        Some(b'>') => Some(b"\x1b[>1;0;0c"),
         _ => None,
     }
 }
@@ -1513,7 +1536,7 @@ enum SemicolonColorPolicy<'a> {
     Hosted(Option<&'a [u8]>),
 }
 
-const ANSI_COLORS: [Color; 8] = [
+pub(crate) const ANSI_COLORS: [Color; 8] = [
     Color::Black,
     Color::Red,
     Color::Green,
@@ -1523,7 +1546,7 @@ const ANSI_COLORS: [Color; 8] = [
     Color::Cyan,
     Color::White,
 ];
-const ANSI_BRIGHT_COLORS: [Color; 8] = [
+pub(crate) const ANSI_BRIGHT_COLORS: [Color; 8] = [
     Color::BrightBlack,
     Color::BrightRed,
     Color::BrightGreen,
@@ -1542,7 +1565,19 @@ struct Rendition<'a> {
     preserve_protection: bool,
 }
 
-impl Rendition<'_> {
+impl<'a> Rendition<'a> {
+    #[inline]
+    fn from_screen(screen: &'a mut ScreenState, underline_color: Option<&'a mut Color>) -> Self {
+        let preserve_protection = screen.current_flags.protected();
+        Self {
+            foreground: &mut screen.current_fg,
+            background: &mut screen.current_bg,
+            flags: &mut screen.current_flags,
+            underline_color,
+            preserve_protection,
+        }
+    }
+
     fn reset(&mut self) {
         *self.flags = StyleFlags::default();
         self.flags.set_protected(self.preserve_protection);
@@ -1661,6 +1696,11 @@ pub(crate) fn apply_hosted_sgr(
     );
 }
 
+#[inline]
+pub(crate) fn reset_hosted_sgr(screen: &mut ScreenState, underline: Option<&mut UnderlinePen>) {
+    Rendition::from_screen(screen, underline.map(|pen| &mut pen.current)).reset();
+}
+
 // The short Hosted parser has already checked that each field is an explicit
 // number and that the sequence has no colon groups.
 pub(crate) fn apply_hosted_short_sgr(
@@ -1691,6 +1731,21 @@ pub(crate) fn apply_hosted_short_sgr(
             return;
         }
     }
+    let pair = match params {
+        [38, 2, fr, fg, fb, 48, 2, br, bg, bb] => Some((fr, fg, fb, br, bg, bb, false)),
+        [1, 38, 2, fr, fg, fb, 48, 2, br, bg, bb] => Some((fr, fg, fb, br, bg, bb, true)),
+        _ => None,
+    };
+    if let Some((fr, fg, fb, br, bg, bb, bold)) = pair {
+        if fr | fg | fb | br | bg | bb <= 255 {
+            if bold {
+                screen.current_flags.set_bold(true);
+            }
+            screen.current_fg = Color::Rgb(*fr as u8, *fg as u8, *fb as u8);
+            screen.current_bg = Color::Rgb(*br as u8, *bg as u8, *bb as u8);
+            return;
+        }
+    }
     handle_sgr_background(
         screen,
         params,
@@ -1712,19 +1767,12 @@ fn handle_sgr_background(
     semicolon_colors: SemicolonColorPolicy<'_>,
 ) {
     // DECSCA is independent of Ember's visual rendition reset by SGR 0.
-    let preserve_protection = screen.current_flags.protected();
     let ignore_basic_subparameters = screen.is_hosted();
     let (hosted, raw, reject_semicolon_color_range) = match semicolon_colors {
         SemicolonColorPolicy::Hosted(raw) => (true, raw, true),
         SemicolonColorPolicy::Native { reject_range } => (false, None, reject_range),
     };
-    let mut rendition = Rendition {
-        foreground: &mut screen.current_fg,
-        background: &mut screen.current_bg,
-        flags: &mut screen.current_flags,
-        underline_color,
-        preserve_protection,
-    };
+    let mut rendition = Rendition::from_screen(screen, underline_color);
     if params.is_empty() {
         rendition.reset();
         return;
@@ -2124,6 +2172,10 @@ fn decrqss_reply(
         }
         b"*x" => format!("\x1bP1$r{}*x\x1b\\", protocol.attribute_change_extent()),
         b"*|" => format!("\x1bP1$r{}*|\x1b\\", screen.grid.rows()),
+        b"t" if hosted => format!("\x1bP1$r{}t\x1b\\", screen.grid.rows().max(24)),
+        // XTerm reports the logical DECCOLM setting independently of window
+        // width. Hosted currently keeps the default 80-column setting.
+        b"$|" if hosted => "\x1bP1$r80$|\x1b\\".to_string(),
         b"r" => format!(
             "\x1bP1$r{};{}r\x1b\\",
             screen.scroll_region_top + 1,

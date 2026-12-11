@@ -1,0 +1,249 @@
+{
+  "cpu": "outline-p6",
+  "payload_sha256": "44daf6330a07239542195d177e4aa52de71177f89cb2283e47fe2bc009b30170",
+  "bytes": 16811578,
+  "trials": 16,
+  "results": {
+    "0": {
+      "ratio": 1.1007667754083617,
+      "cpu_ns": {
+        "base": [
+          100807945,
+          101869759,
+          102415708,
+          101435357,
+          101343602,
+          100566600,
+          101285783,
+          101286233,
+          100956072,
+          101113565,
+          101220803,
+          101168811,
+          101744642,
+          101337280,
+          101736413,
+          101657996
+        ],
+        "candidate": [
+          91712625,
+          91696918,
+          92568439,
+          92338095,
+          92335790,
+          91450089,
+          92197237,
+          91461134,
+          91877522,
+          92736499,
+          91864815,
+          91602386,
+          92259544,
+          92625703,
+          92144312,
+          92111070
+        ]
+      },
+      "full_styled_state_equal": true,
+      "actual_saved_rows": 0
+    },
+    "360": {
+      "ratio": 1.0947682801102734,
+      "cpu_ns": {
+        "base": [
+          103125990,
+          102949197,
+          102466769,
+          102311489,
+          102054684,
+          101879846,
+          101942257,
+          99534527,
+          100057882,
+          102099961,
+          101177169,
+          104413409,
+          101526419,
+          102189677,
+          101023848,
+          101670078
+        ],
+        "candidate": [
+          93196875,
+          93444429,
+          92985578,
+          91957705,
+          94238352,
+          93396561,
+          91013118,
+          91000896,
+          93498268,
+          92383931,
+          93933222,
+          92013089,
+          92831515,
+          93413950,
+          92209365,
+          93278345
+        ]
+      },
+      "full_styled_state_equal": true,
+      "actual_saved_rows": 0
+    }
+  },
+  "checkpoints": [
+    {
+      "checkpoint": {
+        "step": 1,
+        "label": "initial",
+        "offset": 3373,
+        "cursor0": [
+          0,
+          4
+        ],
+        "page": 1,
+        "alternate_mode": 1,
+        "cpr_hex": "1b5b3f313b353b3152",
+        "mode_report_hex": "1b5b3f313034393b312479",
+        "prefix_sha256": "cad844d2e0d3686e255ebec406add3f0fa77592c36ece3221529c2b0f37af01a"
+      },
+      "full_styled_state_equal": true
+    },
+    {
+      "checkpoint": {
+        "step": 2,
+        "label": "edited-line",
+        "offset": 12188,
+        "cursor0": [
+          11,
+          4
+        ],
+        "page": 1,
+        "alternate_mode": 1,
+        "cpr_hex": "1b5b3f31323b353b3152",
+        "mode_report_hex": "1b5b3f313034393b312479",
+        "prefix_sha256": "2ff5e579748788b23a28e8810a9f2281edcc1a84ef218cb65b113d1f3de101a4"
+      },
+      "full_styled_state_equal": true
+    },
+    {
+      "checkpoint": {
+        "step": 3,
+        "label": "search-scroll",
+        "offset": 15747,
+        "cursor0": [
+          0,
+          4
+        ],
+        "page": 1,
+        "alternate_mode": 1,
+        "cpr_hex": "1b5b3f313b353b3152",
+        "mode_report_hex": "1b5b3f313034393b312479",
+        "prefix_sha256": "80e8746af5b2ad92f384564f707db5aaef02b812e4e54bac8867a3cfbe68f6f8"
+      },
+      "full_styled_state_equal": true
+    },
+    {
+      "checkpoint": {
+        "step": 4,
+        "label": "wide-cursor",
+        "offset": 19308,
+        "cursor0": [
+          15,
+          26
+        ],
+        "page": 1,
+        "alternate_mode": 1,
+        "cpr_hex": "1b5b3f31363b32373b3152",
+        "mode_report_hex": "1b5b3f313034393b312479",
+        "prefix_sha256": "b619471571b0931cec56c1350f14d9cba10310dcd32840641b32c43c8c68c1be"
+      },
+      "full_styled_state_equal": true
+    },
+    {
+      "checkpoint": {
+        "step": 5,
+        "label": "horizontal-scroll",
+        "offset": 20211,
+        "cursor0": [
+          15,
+          4
+        ],
+        "page": 1,
+        "alternate_mode": 1,
+        "cpr_hex": "1b5b3f31363b353b3152",
+        "mode_report_hex": "1b5b3f313034393b312479",
+        "prefix_sha256": "55eb054331b9312dcd4bc3c2f1b2d264e9ab26cb2affed8d6588d4cf7488439d"
+      },
+      "full_styled_state_equal": true
+    },
+    {
+      "checkpoint": {
+        "step": 6,
+        "label": "wrapped-long-line",
+        "offset": 24859,
+        "cursor0": [
+          0,
+          4
+        ],
+        "page": 1,
+        "alternate_mode": 1,
+        "cpr_hex": "1b5b3f313b353b3152",
+        "mode_report_hex": "1b5b3f313034393b312479",
+        "prefix_sha256": "3d6893301416fa218fa669223f5f1442ffb75ea60beeab131116d7b1a44935f4"
+      },
+      "full_styled_state_equal": true
+    },
+    {
+      "checkpoint": {
+        "step": 7,
+        "label": "highlighted-home",
+        "offset": 28789,
+        "cursor0": [
+          0,
+          4
+        ],
+        "page": 1,
+        "alternate_mode": 1,
+        "cpr_hex": "1b5b3f313b353b3152",
+        "mode_report_hex": "1b5b3f313034393b312479",
+        "prefix_sha256": "f3ba74ce8e1f9cd50be31a9ccd695c8fade204797fab3fd192b675111e6ebc6b"
+      },
+      "full_styled_state_equal": true
+    },
+    {
+      "checkpoint": {
+        "step": 8,
+        "label": "vertical-split",
+        "offset": 37035,
+        "cursor0": [
+          0,
+          65
+        ],
+        "page": 1,
+        "alternate_mode": 1,
+        "cpr_hex": "1b5b3f313b36363b3152",
+        "mode_report_hex": "1b5b3f313034393b312479",
+        "prefix_sha256": "174f497b2541b68995209217ffabb42757d341253bf59ec13b7cbd8362a6fb45"
+      },
+      "full_styled_state_equal": true
+    },
+    {
+      "checkpoint": {
+        "step": 9,
+        "label": "restored-window",
+        "offset": 40574,
+        "cursor0": [
+          0,
+          4
+        ],
+        "page": 1,
+        "alternate_mode": 1,
+        "cpr_hex": "1b5b3f313b353b3152",
+        "mode_report_hex": "1b5b3f313034393b312479",
+        "prefix_sha256": "17f0410d8b929f5f6082d578cffdd5a53a5a3f0f5c848fc68fb2c9be4d6b5296"
+      },
+      "full_styled_state_equal": true
+    }
+  ]
+}

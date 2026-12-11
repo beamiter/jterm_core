@@ -1,0 +1,62 @@
+   Compiling adler2 v2.0.1
+   Compiling tinyvec v1.13.3
+   Compiling unicode-width v0.2.3
+   Compiling smallvec v1.16.5
+   Compiling unicode-segmentation v1.13.3
+   Compiling simdutf8 v0.1.5
+   Compiling miniz_oxide v0.8.9
+   Compiling unicode-normalization v0.1.26
+   Compiling jterm_engine v0.1.0 (/tmp/jterm-changing-prefix-coqwxi84/validatecache/jterm_engine)
+error[E0596]: cannot borrow `parser` as mutable, as it is not declared as mutable
+    --> src/parser.rs:2489:13
+     |
+2489 |         let parser = Parser::with_bounded_profile(
+     |             ^^^^^^ not mutable
+...
+2512 |                 assert_eq!(parser.hosted_utf8_text(&input), Some(prefix));
+     |                            ------ cannot borrow as mutable
+...
+2517 |             assert_eq!(parser.hosted_utf8_text(&input), Some(prefix));
+     |                        ------ cannot borrow as mutable
+...
+2523 |                 assert_eq!(parser.hosted_utf8_text(&short), Some(prefix));
+     |                            ------ cannot borrow as mutable
+...
+2528 |                     parser.hosted_utf8_text(input.as_bytes()),
+     |                     ------ cannot borrow as mutable
+...
+2533 |         assert_eq!(parser.hosted_utf8_text(b"\xf0\x9f\x91"), None);
+     |                    ------ cannot borrow as mutable
+2534 |         assert_eq!(parser.hosted_utf8_text(b"\xed\xa0\x80"), None);
+     |                    ------ cannot borrow as mutable
+     |
+help: consider changing this to be mutable
+     |
+2489 |         let mut parser = Parser::with_bounded_profile(
+     |             +++
+
+error[E0596]: cannot borrow `parser` as mutable, as it is not declared as mutable
+    --> src/parser.rs:2539:13
+     |
+2539 |         let parser = Parser::with_bounded_profile(
+     |             ^^^^^^ not mutable
+...
+2549 |             assert_eq!(parser.hosted_utf8_text(ascii.as_bytes()), Some(first));
+     |                        ------ cannot borrow as mutable
+...
+2568 |                         parser.hosted_utf8_text(&input),
+     |                         ------ cannot borrow as mutable
+...
+2576 |                     assert_eq!(parser.hosted_utf8_text(&input), Some(&prefix[..end]));
+     |                                ------ cannot borrow as mutable
+...
+2580 |         assert_eq!(parser.hosted_utf8_text(b"\xf0\x9f"), None);
+     |                    ------ cannot borrow as mutable
+     |
+help: consider changing this to be mutable
+     |
+2539 |         let mut parser = Parser::with_bounded_profile(
+     |             +++
+
+For more information about this error, try `rustc --explain E0596`.
+error: could not compile `jterm_engine` (lib test) due to 2 previous errors

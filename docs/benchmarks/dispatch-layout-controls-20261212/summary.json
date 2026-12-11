@@ -1,0 +1,106 @@
+{
+  "outline-e18": {
+    "cpu": 18,
+    "binary_sha256": {
+      "base": "c57c20bca7846ccb44440779d8dc06db2975442aa5a947f4dd9624a33c073871",
+      "candidate": "7454cc0c929850b9a163c89c6d6c17f1cda930399f98da4a01bf6e929c42b33a"
+    },
+    "ratios": {
+      "ripgrep0": 1.015367017048436,
+      "ripgrep360": 1.0134595578524102,
+      "main0": 1.0006825250195583,
+      "main360": 0.9676962246955512,
+      "worddiff0": 1.0029115224651317,
+      "worddiff360": 1.0404635127419148
+    }
+  },
+  "sgr-outline-e18": {
+    "cpu": 18,
+    "binary_sha256": {
+      "base": "c57c20bca7846ccb44440779d8dc06db2975442aa5a947f4dd9624a33c073871",
+      "candidate": "92d5b6931daaa344ca4e616d61681b37fd07fc33c99e0bfa4cee43f60f70d1d1"
+    },
+    "ratios": {
+      "ripgrep0": 1.0050298215781939,
+      "ripgrep360": 1.0064878701887054,
+      "main0": 1.0023649525735492,
+      "main360": 0.9619404222986774,
+      "worddiff0": 0.9718493211809275,
+      "worddiff360": 1.0116233966661565
+    }
+  },
+  "admission-e18": {
+    "cpu": 18,
+    "binary_sha256": {
+      "base": "c57c20bca7846ccb44440779d8dc06db2975442aa5a947f4dd9624a33c073871",
+      "candidate": "638ff8b0947eb7a5c6e31cc75a269c8754987440dd0b1f38daee4d76138006ea"
+    },
+    "ratios": {
+      "ripgrep0": 1.0055175670203798,
+      "ripgrep360": 1.0053749487920651,
+      "main0": 1.0060738263518747,
+      "main360": 0.993150824325011,
+      "worddiff0": 1.0034886683033195,
+      "worddiff360": 0.9947479696356301
+    }
+  },
+  "controls-e18": {
+    "cpu": 18,
+    "binary_sha256": {
+      "base": "c57c20bca7846ccb44440779d8dc06db2975442aa5a947f4dd9624a33c073871",
+      "outline": "7454cc0c929850b9a163c89c6d6c17f1cda930399f98da4a01bf6e929c42b33a",
+      "sgr-outline": "92d5b6931daaa344ca4e616d61681b37fd07fc33c99e0bfa4cee43f60f70d1d1",
+      "admission": "638ff8b0947eb7a5c6e31cc75a269c8754987440dd0b1f38daee4d76138006ea"
+    },
+    "ratios": {
+      "ascii-redraw0": {
+        "base": 1.0,
+        "outline": 0.9973939464971592,
+        "sgr-outline": 0.9806115038352828,
+        "admission": 0.999760429626733
+      },
+      "retained-ascii473": {
+        "base": 1.0,
+        "outline": 1.0064202086070897,
+        "sgr-outline": 1.0014139535863231,
+        "admission": 0.993732170375922
+      },
+      "retained-cjk473": {
+        "base": 1.0,
+        "outline": 0.9547445241998371,
+        "sgr-outline": 0.9967217490271725,
+        "admission": 0.9995126205231288
+      },
+      "mixed-emoji-history473": {
+        "base": 1.0,
+        "outline": 1.0202447182360415,
+        "sgr-outline": 1.0044943869136247,
+        "admission": 0.9873684419376758
+      },
+      "mixed-emoji-redraw0": {
+        "base": 1.0,
+        "outline": 1.0047778724600867,
+        "sgr-outline": 1.002733252087672,
+        "admission": 1.0004261923085584
+      },
+      "sustained-history-mixed-emoji1024": {
+        "base": 1.0,
+        "outline": 1.0405053200772685,
+        "sgr-outline": 1.0369060907878054,
+        "admission": 1.0036679684655911
+      },
+      "sustained-history-changing-utf81024": {
+        "base": 1.0,
+        "outline": 1.088614836057274,
+        "sgr-outline": 1.0549346306491558,
+        "admission": 0.988205634449512
+      },
+      "plain-mixed-emoji473": {
+        "base": 1.0,
+        "outline": 0.9830090279867093,
+        "sgr-outline": 0.9734865790286686,
+        "admission": 1.0003684183774058
+      }
+    }
+  }
+}

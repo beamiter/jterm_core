@@ -1,0 +1,17 @@
+{
+  "previous_source": "../palette-scroll-batches-20261212/final-engine.tar.gz",
+  "previous_source_sha256": "c2b64e509551fd45a827f0783176be509d32ec8bd41d8850f8aac0e0a478c3f1",
+  "final_source_sha256": "bf51d0b39d8295ae5dfb0de86b7f2700b5d6714de8f01bbad811092f10f5907d",
+  "previous_ordinary_sha256": "01c57a4fde4c6f02c3edadbb0b801bf9df2a63c8a92543f935b125c6cdc62aa4",
+  "final_ordinary_sha256": "123737a6f2869df40a5ecfe2b895bc26b261ebaabf8f0fb09155fb977dfde32a",
+  "final_native_ingest_sha256": "4925ccdfda22fcf4d6f6641ba45a4358d4a257254ab2788a649ac10f057731f4",
+  "jq_payload_sha256": "5b5dd8062dcd688e9a8e408e9062a59d560c90fbd0255051b30d04e5ffab0a8d",
+  "ripgrep_payload_sha256": "884c41764c2c6f824ac62393b6f061c3a81c685c3c75282dc75e8f264827e1cf",
+  "context_payload_sha256": "2c23b4093665678abf9d5067fb7725d35dcae76238256a3a42b5ad49895e0e6d",
+  "typed_history_digest_binary_sha256": "74cd93513cc29fb211b3aef226fded9c952853edb49ed9fcb81daa389e72b238",
+  "viewport_digest_binary_sha256": "b9a73dca99ae119665ffaface4fd843e4f7691d76bf0a9bcccb362baa13446fd",
+  "depth_binary_sha256": "064b79bafc6b96cdcc2d0bfdd13f7634af9eec536b4afd1625fb8bb2ae3c5e2e",
+  "historical_named_placement_evidence": "../kitty-named-history-20261212/README.md",
+  "historical_named_placement_final_receipt": "../kitty-named-history-20261212/final-rerun.json",
+  "historical_named_placement_final_receipt_sha256": "9dce0aad47a165587b077e63ea8f6793c13786db53c434f24345477ee49b615c"
+}

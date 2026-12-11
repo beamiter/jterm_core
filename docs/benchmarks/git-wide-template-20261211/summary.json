@@ -1,0 +1,60 @@
+{
+  "scope": "Isolated four-wide-template cache selection; production-only delta frozen before root suffix-proof composition.",
+  "head": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "timing_cpu": 6,
+  "timing_clock": "CLOCK_PROCESS_CPUTIME_ID",
+  "payload_sha256": "8f6e8f2ec9d56065810f9f558ebfeaedcbeb9dfe414878c67e70e5631d2748f8",
+  "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6\n",
+  "binary_sha256": {
+    "git-baseline": "1d629bb9f0e45d4e7ba2f3b2d3638e0cacaad28ef68e7297979a76a0b6d407bd",
+    "git-four-wide": "977a0427a9210d6a266b45fb05d682978331e0803f0753aba6c3f6e25b920659"
+  },
+  "diagnostic": {
+    "scope": "Current frozen four-slot source; one authoritative payload; history360; counters absent from timing binaries.",
+    "cache_reuse_calls": 5656,
+    "primary_hits": 4339,
+    "alternate_hits": 379,
+    "ascii_hits": 0,
+    "recordings": 34,
+    "present_alternate_lookups": 3437,
+    "peak_resident_templates": 4,
+    "peak_template_owned_bytes": 4454,
+    "final_slots_active_cols_wide_continuations_bytes_ascii": [
+      [
+        48,
+        2,
+        1049,
+        false
+      ],
+      [
+        47,
+        2,
+        1032,
+        false
+      ],
+      [
+        61,
+        2,
+        1295,
+        false
+      ],
+      [
+        48,
+        2,
+        1061,
+        false
+      ]
+    ]
+  },
+  "tests": {
+    "narrow_final": 26,
+    "full_lib_before_final_test_only_interleave_strengthening": 667,
+    "all_target_clippy_before_final_test_only_interleave_strengthening": "passed -D warnings"
+  },
+  "limits": [
+    "No named-peer speed claim from this isolated experiment.",
+    "Prior 2162-hit baseline histogram belongs to an earlier snapshot with history64; it is not a matched current-source hit-count baseline.",
+    "No-history throughput decreased about2% in the isolated build; busy host and code layout remain possible contributors."
+  ]
+}

@@ -1,0 +1,72 @@
+{
+  "variant": "fixed",
+  "command": [
+    "docker",
+    "run",
+    "--rm",
+    "--name",
+    "named-history-1558040",
+    "--network",
+    "none",
+    "--cpuset-cpus",
+    "16-23",
+    "--user",
+    "1000:1000",
+    "--entrypoint",
+    "dbus-run-session",
+    "-e",
+    "DISPLAY",
+    "-e",
+    "XAUTHORITY=/display-auth",
+    "-e",
+    "GDK_BACKEND=x11",
+    "-e",
+    "GTK_IM_MODULE=simple",
+    "-e",
+    "GTK_A11Y=none",
+    "-e",
+    "GSK_RENDERER=cairo",
+    "-v",
+    "/tmp/jterm-named-history/history-fixed/auth:/display-auth:ro",
+    "-v",
+    "/tmp/.X11-unix:/tmp/.X11-unix:ro",
+    "-v",
+    "/tmp/jterm-named-history:/tmp/jterm-named-history",
+    "-v",
+    "/tmp/jterm-placement-ids:/tmp/jterm-placement-ids:ro",
+    "five-gtk-sdk:ubuntu24-2ccc048",
+    "--",
+    "/tmp/jterm-named-history/native_pixel_probe-history",
+    "/tmp/jterm-named-history/history-fixed",
+    "/usr/bin/python3",
+    "/tmp/jterm-named-history/history-child.py",
+    "/tmp/jterm-named-history/history-fixed",
+    "move"
+  ],
+  "captures": [
+    {
+      "stage": "text-baseline",
+      "pure_green_pixels": 0
+    },
+    {
+      "stage": "history-before",
+      "pure_green_pixels": 8192
+    },
+    {
+      "stage": "live-after",
+      "pure_green_pixels": 8192
+    },
+    {
+      "stage": "history-after",
+      "pure_green_pixels": 8192
+    },
+    {
+      "stage": "gone-live",
+      "pure_green_pixels": 0
+    },
+    {
+      "stage": "history-after-clear",
+      "pure_green_pixels": 0
+    }
+  ]
+}

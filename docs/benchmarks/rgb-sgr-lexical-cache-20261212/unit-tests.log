@@ -1,0 +1,18 @@
+   Compiling tinyvec v1.13.3
+   Compiling adler2 v2.0.1
+   Compiling miniz_oxide v0.8.9
+   Compiling unicode-normalization v0.1.26
+   Compiling unicode-segmentation v1.13.3
+   Compiling simdutf8 v0.1.5
+   Compiling unicode-width v0.2.3
+   Compiling smallvec v1.16.5
+   Compiling jterm_engine v0.1.0 (/tmp/jterm-git-feed-current/rgb-adaptive)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 17.82s
+     Running unittests src/lib.rs (/tmp/jterm-git-feed-current/test-target/debug/deps/jterm_engine-fa7254ca71a40b4c)
+
+running 2 tests
+test parser::lexical_rgb_cache_tests::cached_rgb_does_not_bypass_carry_frost_or_replacement_admission ... ok
+test parser::lexical_rgb_cache_tests::warm_rgb_cache_matches_cold_fields_offsets_and_structural_variants ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 692 filtered out; finished in 0.23s
+

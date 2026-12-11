@@ -1,0 +1,62 @@
+{
+  "scope": "Hosted RGB ASCII paint, core-Han decoding, bounded Kitty compressed image support including metadata-free final APC fragments, and calibrated Ghostty tip replay.",
+  "worktree_base": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6",
+  "kernel": "Linux 6.8.0-149-generic",
+  "sources": {
+    "prior": "before-engine.tar.gz",
+    "integrated": "integrated-engine.tar.gz"
+  },
+  "graphics_research": "../kitty-graphics-zlib-20261212/research.json",
+  "ghostty_tip": "../ghostty-tip-20261212/provenance.json",
+  "prior_jterm": "../archive-inline-annotations-20261212/provenance.json",
+  "primary_capture": "../git-styled-history-20261211/application-capture.zip",
+  "secondary_capture": "../archive-shapes-20261211/second-git-capture.tar.gz",
+  "vim_capture": "../vim-tui-20261211/capture.zip",
+  "native_build": "RUSTFLAGS='-C target-cpu=native' cargo build --locked --release --example native_peer_ingest. Link adapter.rs with rustc --edition=2021 -C opt-level=3 -C target-cpu=native.",
+  "ordinary_build": "cargo build --locked --release --example native_peer_ingest with RUSTFLAGS unset. Link adapter.rs with rustc --edition=2021 -C opt-level=3.",
+  "calibration": {
+    "command": "styled-retention-matrix.py --cpu 4 --trials 10 --mib 8 --ghostty-retained-request 550",
+    "sampled_depth_trace": "final-depth.csv is identical to native360.csv from the retention trajectory audit.",
+    "depth_audit": "../git-retention-trajectory-20261212/summary.json"
+  },
+  "pixel_witness": {
+    "receipt": "pixels/pixel-parity.json",
+    "baseline": "Native Hosted GTK harness built at the graphics-only stage. The source snapshot precedes the RGB and Han writers.",
+    "reproduction": "Build pixels/native_pixel_probe.rs as the GTK crate example in each snapshot under the same GTK SDK. Save the executables as pixel-before and pixel-after next to capture.py, then run capture.py in private Xvfb."
+  },
+  "artifact_sha256": {
+    "README.md": "96c760e56d85a26352748ae3c09655152b3f504f97dba56d4170935b581f769c",
+    "adapter.rs.gz": "cd43937bcc5254bdbf3ecf3af962116b458a8a30231d2ad395288aaf6d15b13d",
+    "before-engine.tar.gz": "dbc6460eb87e3c1f5b405cc70bb5d8f04c969a7cc86596f181401db18ba08b48",
+    "depth.rs.gz": "ab7d2792a5da1db951de9de98296a9b3071bc79745a33ff258fbb3f61ce68f2d",
+    "final-clippy.log.gz": "ea916f70378e6c67d1c1dcaf07f4bb2a8cef5918798dd30118b232fd7dd3fc47",
+    "final-controls.json": "7177e0b27d3caac86ae95396f77715c52ad610c416e3d78dd97f408bdcc7c5ff",
+    "final-depth.csv": "86bbc8e72360ba3e07065a22937971f3ae900ccc399f796656d7d153fa72a28f",
+    "final-doc.log.gz": "8a743e530a045846b783bb22fd7529c052c873535d6f12c2a86ccafdc529704b",
+    "final-engine.log.gz": "923a4e3622a2553f4bd1ed2d31685377ba5172be836a4c41fe1237535914a6ac",
+    "final-gtk.log.gz": "38f9b8b039f631738a1a2ab24c982f7b45a37ca2d82dde7b1d4b00b8ed989d09",
+    "final-main-ab.json": "b2dc046f6d4622b1daf6c03bc7aaaf76b44c336ad66318379bffb2484890314f",
+    "final-msrv.log.gz": "d9e498d0bb8be0136b3534033ea2206ade40ded5310929e6045940a5f85705ed",
+    "final-runtime.log.gz": "d155afacb383c41e2c6b341e4031105cd4729ddad699643feae6c9e05836165e",
+    "final-second-ab.json": "55185003a07491880e418358da8bba10aeac6a853cb593593791a606da828755",
+    "final-tip-peer-matrix.json.gz": "cd9ecb2767650b05b87530e804cf0f35944594a2a229b68bda280e273dd65912",
+    "final-tip-peer-summary.json": "b4490d46fe3ebdf5381db996293cb0c48ad1b948250ca1103a24b4bbdd49ecbf",
+    "final-vim-checkpoints.json.gz": "4eae2e8ec4bf8883e885d39e447d0656085a099f34688c778125cf3013a8315d",
+    "git-cpu-ab.py.gz": "832c0c4e36b7bfc6d6b4f9c5761078e3f63866dd429fc917d1c308ffc6bf8db6",
+    "graphics-client-parity.json": "ef5edc6ccdfc927fcac6699a44460d6de0c52a7380e0311cb4509065149ecb76",
+    "integrated-engine.tar.gz": "91bf1179e571f76d9e13a6161e435fe6d58536cd35b4ef0df010f098e8e451aa",
+    "isolated-variants.tar.gz": "3569ad2c84b233e68b57c8f8716fb55e0d0746c23a5929e27cbb55ac2ea7863b",
+    "pixels/after-crop.png": "2f10de0940b96c5a5b7d69b5c0e6106ab6d78c311f507bc42cf587de2ffb4b3d",
+    "pixels/before-crop.png": "2f10de0940b96c5a5b7d69b5c0e6106ab6d78c311f507bc42cf587de2ffb4b3d",
+    "pixels/build.log": "4bc2c19e00938e414edbd5ee56a012bb29f29307a496e9658d2fcccf565343f0",
+    "pixels/capture.py": "2d56dd6caa939019b889a09423724d3ad1cd52151d7c553e71451312cd34dd01",
+    "pixels/native_pixel_probe.rs": "e2041381f1d429b0b957b9c39798dd41cfc28a10023cfe25fd4ac5527c267a04",
+    "pixels/paint.py": "8c4a8a6439025c205e31950bf513558979138302635a9938266064f253c44e68",
+    "pixels/pixel-parity.json": "ef31736633da001dfb11740fbdc7517ea22a660d2656723d680ac60f482b2b35",
+    "probe-sources.tar.gz": "535ed9f230a227b76ff8bc1163ec1baf885ce128a31330525c8d3e8957655fa2",
+    "runner-child-cpu.py.gz": "17f25ac81c73e3f41d6b2a2ca2cb6742b386fd52004e4438afa417f471127479",
+    "summarize-matrix.py.gz": "8a368ad8ace4505b17b26b80efc190a5d2f1c8e1abe61cde5ee53380bb89fe2a"
+  },
+  "graphics_client_parity": "graphics-client-parity.json"
+}

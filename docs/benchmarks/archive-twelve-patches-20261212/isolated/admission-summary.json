@@ -1,0 +1,31 @@
+{
+  "primary": {
+    "calls": 25479,
+    "outcomes": {
+      "mixed:hit": 2499,
+      "mixed:flags": 4801,
+      "RGB:hit": 11952,
+      "RGB:flags": 5993,
+      "RGB:dense-miss": 234
+    },
+    "short_bound_misses": 8530
+  },
+  "worddiff": {
+    "calls": 6019,
+    "outcomes": {
+      "mixed:flags": 2699,
+      "mixed:hit": 2020,
+      "mixed:dense-miss": 1300
+    },
+    "short_bound_misses": 1960
+  },
+  "worddiff_full_check_after_limit": {
+    "all_pens_and_widths_match": true,
+    "changed_scalar_histogram": {
+      "10": 510,
+      "9": 283,
+      "11": 201,
+      "12": 306
+    }
+  }
+}

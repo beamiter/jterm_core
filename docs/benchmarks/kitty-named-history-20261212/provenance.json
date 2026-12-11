@@ -1,0 +1,30 @@
+{
+  "release_marker": "NAMED_HISTORY_FROZEN_20261212_A",
+  "scope": "Selected named placement IDs are purged from active grid and primary history on named replacement, targeted deletion and resource retransmission. Legacy anonymous removal remains unchanged. Named removals are batched through existing accounted RetainedHistory replacement; only matching metadata rows change. Underlying cells/styles and old immutable snapshots remain intact.",
+  "ui_invalidation": "Existing frame layout stamp advances only when historical annotations actually changed, invalidating an already painted HistoricalWindow. Unmatched IDs and repeated no-op deletions do not advance the stamp. No new fields or Grid/runtime/GTK source changes.",
+  "reference": {
+    "native": "Kitty0.51.1 pins in ../kitty-graphics-zlib-20261212/research.json",
+    "named_reference_replacement": "https://github.com/kovidgoyal/kitty/blob/v0.51.1/kitty/graphics.c#L1483",
+    "targeted_deletion": "https://github.com/kovidgoyal/kitty/blob/v0.51.1/kitty/graphics.c#L2650"
+  },
+  "raw_differential": "After archivedp17 moves back live and d=A clears current views, native returns ENOENT. Before Hosted returns OK because obsolete history retains the shared raster. Fixed Hosted matches all7 native envelopes.",
+  "history_view_proof": "Native/fixed move, delete while already reading history and resource retransmission modes match all reply envelopes and normalized64x64 image component RGB hashes/positions. No local history key bytes reach the child. Kitty ShiftPageUp/PageDown mappings are explicitly set only to align the local navigation gesture.",
+  "text_proof": "Core tests preserve raw cells/styles, copied ABCD text, projected history and old snapshots exactly. GTK before/live-vs-history text crop is byte-identical; native history/live text differs at48 antialias pixels with maximum channel delta1, recorded without claiming identical full text pixels across scroll states.",
+  "bounds": "Selected row replacements are non-growing and update retained byte charges through existing replace API; layout caches invalidate. Independent historical/visible names preserve shared resource until correctly selected. Existing image/view/transport limits and overlap/spill exclusions remain.",
+  "checks": {
+    "new_tests": 5,
+    "existing_named_tests": 7,
+    "scratch_strict_all_targets_clippy": "passed",
+    "focused_integration_tests": 48,
+    "graphics_library_tests": 64,
+    "flagged_anchor_invariant_tests": 1,
+    "shared_strict_all_targets_clippy": "passed"
+  },
+  "source_sha256": {
+    "crates/jterm_engine/src/kitty_graphics/inline.rs": "fb69d81ac94ebef8fcde61ee24ce421278ea35eb534310121780c4bf8ebb4919",
+    "crates/jterm_engine/src/terminal/inline_image.rs": "47157c467754d8c0a03115cc4f2783ca7016629f9fab83781ae17c80e59bd09f",
+    "crates/jterm_engine/tests/kitty_named_history.rs": "b677853fb01f747a9003480807f83f340d344a6e07155c2094d3efb089be2033"
+  },
+  "barrier_policy": "DA is a completion barrier; peer terminal identities differ and are excluded from graphics-envelope equality.",
+  "final_composition_receipt": "final-rerun.json"
+}

@@ -1,0 +1,53 @@
+{
+  "repeats": 10000,
+  "payload_bytes": 2509,
+  "total_bytes": 25090000,
+  "libvte_version": "0.76.0-1ubuntu0.1",
+  "native_sha256": "f074d72d19bfe192f2922e23a20a61385e02bdec568a4b021eb38e98c02ed014",
+  "adapter_sha256": "14bf84f03483e8859c53ae38ea1948e364a91452ffec2911595bc404de08d271",
+  "payload_sha256": "beb89506ade1d4d4a77a6e0194a5616a3bb7595460b1084364a4b5f82216f290",
+  "native": {
+    "median_nanoseconds": 12676649,
+    "median_mib_s": 1887.5405163172707,
+    "min_nanoseconds": 10638170,
+    "max_nanoseconds": 60146795
+  },
+  "libvte": {
+    "median_nanoseconds": 160241534,
+    "median_mib_s": 149.32263815343165,
+    "min_nanoseconds": 129750909,
+    "max_nanoseconds": 218584980,
+    "median_cpu_nanoseconds": 65419987
+  },
+  "cpu_affinity": [
+    6
+  ],
+  "machine": "Linux 6.8.0-149-generic #149~22.04.1-Ubuntu SMP PREEMPT_DYNAMIC Wed Oct 28 20:58:45 UTC  x86_64",
+  "cpu_model": "Intel Core i9-14900K",
+  "libvte_so_sha256": "39da50a5bf2ca0a22437d358927986c5e645c248b5d6ddbfbde0f2c4d34e22a2",
+  "adapter_source_sha256": "07e4686c2f1b64f6def98eba467560d3c96d787270f8a571dbce0cb838447057",
+  "pty_identity": {
+    "query_hex": "1b5b631b5b3e63",
+    "reply_hex": "1b5b3f36313b313b32313b3232631b5b3e36313b373630303b3163"
+  },
+  "scope": "Unrealized GTK3 libvte widget, printable ASCII cursor-home redraw, no scrollback, 40x120, max4096-byte feed chunks, queue through OSC title completion. Timing includes GLib event dispatch and queue allocation. jterm consumes synchronously. Seven alternating fresh process pairs.",
+  "native_build": "rustc release, target-cpu=native",
+  "adapter_build": "cc -std=c11 -Wall -Wextra -Werror -O3, distro libvte runtime",
+  "compile_command": "cc -std=c11 -Wall -Wextra -Werror -O3 scripts/terminal-performance/libvte-peer.c $(pkg-config --cflags --libs vte-2.91) -lutil -o /tmp/libvte-peer",
+  "matched_state": {
+    "samples": 14,
+    "cursor": [
+      39,
+      0
+    ],
+    "pending_wrap": false,
+    "checksum": "b1254979b07d5958"
+  },
+  "native_source_sha256": "0b8857b15ea58542b5deffda6f7c42a6cc98b9dec1024c288ae67300854055ec",
+  "source_revision": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "engine_patch_sha256": "dbfd32d5f4925e469f4e7ce1f0731cfb03c750ddbd2dbe94e031bdaf8e2de70a",
+  "container_image": "five-gtk-sdk:ubuntu24-2ccc048",
+  "container_image_id": "sha256:d9fb44bfa3d9ea93b3de8656ae8322bb8d007a182fd9a80f1a74ca30b3499768",
+  "container_packages_command": "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libvte-2.91-dev xvfb xauth python3",
+  "sample_variability_note": "Other host work was active. All seven pairs retained, including the 60.147 ms native sample and 218.585 ms reference sample."
+}

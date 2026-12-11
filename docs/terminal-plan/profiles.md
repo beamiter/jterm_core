@@ -21,6 +21,13 @@ subparameter before applying any mode in the sequence. A malformed query
 produces no reply. The set, reset and query cases are checked against xterm
 with complete and bytewise input. [Mode wire vectors](../../tests/terminal-family/alternate/query-wire.json)
 
+Hosted DECRQSS reports the logical page settings `t` and `$|` using XTerm's
+minimum 24 lines and default 80-column DECCOLM setting. `*|` reports the live
+viewport row count. The logical column setting stays 80 when the viewport is
+resized. DECRQM mode 3 remains unsupported, and DECCOLM transitions are an open
+capability. Reports preserve paint, cursor, margins and negotiated C1 width.
+[XTerm DECRQSS controls](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)
+
 Hosted reports zero macro space for DECMSR and checksum `0000` for DECCKSR.
 The checksum reply echoes one unsigned decimal request ID through the CSI
 parser's 16-bit limit. An omitted ID uses XTerm's `0`. An empty explicit
@@ -59,6 +66,13 @@ wrap. Malformed lists leave the map intact. The 256-column PTY witness
 restores the complete 922-byte report in paced byte writes and obtains the
 same tab, cursor-information and cursor-position replies afterwards.
 [DEC VT520 tab stop report](https://vt100.net/dec/ek-vt520-rm.pdf#page=311)
+
+Hosted rectangular edits reject source or destination coordinates beginning
+beyond the page, including DECOM's margin-relative page. Trailing coordinates
+still clip to the page edge. Twenty-four native XTerm 372 cell-checksum and
+cursor fixtures cover fill, erase, selective erase and copy at these bounds.
+A real Hosted PTY checks off-page no-op paint with whole and bytewise writes.
+[Native rectangular bounds receipts](../benchmarks/rectangular-bounds-20261211/provenance.json)
 
 Hosted DECERA and DECFRA fill the rectangle in the live rendition. DECERA
 uses drawn spaces and DECFRA uses the requested glyph. With both pen colors
@@ -110,15 +124,207 @@ Both cases remove glyph annotations and links for the part that became blank.
 
 The native DECERA contract uses visual attribute erasure. [VT420 Programmer Reference Manual](https://vt100.net/mirror/mds-199909/cd3/term/vt420rm2.pdf#page=186)
 
+Hosted direct Kitty RGB24/RGBA32 uploads accept bounded RFC1950 zlib
+compression and advisory inline `S` metadata. Raw geometry, complete stream,
+checksum, consumed input and exact expanded size are checked before admission.
+Existing 4 MiB/dimension/pending budgets stay in effect. A pending Hosted
+upload can finish with metadata-free `G;payload`, as Kitty's client emits by
+omitting default `m=0`. Native Kitty and final Hosted GTK replies match across
+six valid cases, including a real three-APC client upload; GTK paint verifies
+compressed pixel replacement. The public/native legacy parser policy remains.
+[Kitty compression and actual-client receipts](../benchmarks/kitty-graphics-zlib-20261212/implementation.json)
+
+Hosted Kitty visible-image cleanup accepts id-less default/`d=a`/`d=A`,
+as stock `icat --clear` emits. Selection is active-plane live placements;
+selected partial-history rows are purged without cell re-encoding, using
+accounted history replacement and cache invalidation. Unplaced data, wholly
+historical and other-plane placements remain. Independent historical raster
+references preserve reusable data; immutable readers keep captured backing.
+Native and actual GTK pixel traces verify disappearance and lifecycle controls.
+[Actual icat cleanup and history receipts](../benchmarks/icat-clear-20261212/implementation.json)
+
+Hosted positive image-ID placement returns Kitty's exact `ENOENT` response
+when backing is absent or expired. Error reporting remains enabled under
+`q=1` and suppressed under `q=2`. Existing valid placements and unrelated
+format/transport/quota/deletion contexts retain their reply policy. Native
+Kitty and actual GTK PTY envelopes match, and Kitty's client recovery handler
+now schedules the re-transmission that its former `EINVAL` response missed.
+[Missing-image Put and actual client recovery](../benchmarks/kitty-put-missing-20261212/provenance.json)
+
+Hosted direct uploads with a positive image number `I` assign the smallest
+available image ID on the active screen. Numbered Put selects the newest
+retained resource by creation order. An explicit-ID replacement keeps its
+existing number and creation order. Numbered `d=n` removes the selected
+placement, and `d=N` retires the resource so a later Put can use an older one.
+[Image-number lifecycle evidence](../benchmarks/kitty-image-numbers-20261212/README.md)
+
+Hosted supports multiple stationary named placements `p` of one stored
+image in non-overlapping cell rectangles. Creating or moving one named
+placement preserves the other views of that resource. A resource-delete
+request for a named placement retires the stored resource after its final view.
+Named overlays preserve eligible scalar text beneath their anchors and
+reject overlapping or complex anchors before changing the visible state.
+[Named-placement lifecycle evidence](../benchmarks/kitty-named-placements-20261212/README.md)
+
+Named moves, targeted deletion and image replacement retire obsolete
+placement annotations from live rows and primary history. Surviving views
+and their underlying text stay attached to their rows. Historical cleanup
+updates retained byte accounting and advances the layout stamp when a
+published history page needs refresh.
+[Named history lifecycle evidence](../benchmarks/kitty-named-history-20261212/README.md)
+
+Hosted inline graphics answers Kitty `e` feature queries with a conservative
+supported subset. Queries ignore payloads and preserve images and pending
+uploads. Reports cover data formats, raw compression, bounded geometry, basic
+placement and the supported deletion selectors. The native examples verify
+quiet and identifier controls and interleaved uploads.
+[Graphics feature-query receipts](../benchmarks/kitty-feature-query-20261212/provenance.json)
+
+Hosted accepts the visible-image clear sent by `kitten icat --clear`. Selection
+uses placements visible on the active screen. Clearing a placement also removes
+its slices from retained rows. Uppercase `A` releases the upload binding when
+the same raster has no independent history placement. Existing snapshots still
+hold their original pixels and associated memory charge until their readers
+release them.
+[Actual-client and history lifecycle evidence](../benchmarks/icat-clear-20261212/implementation.json)
+
+Putting an image with a positive ID whose upload is missing returns Kitty's
+`ENOENT` reply for quiet levels 0 and 1. Quiet level 2 suppresses the reply.
+The native client uses that status to resend the missing image.
+[Kitty Put reply and retry evidence](../benchmarks/kitty-put-missing-20261212/README.md)
+
+Successful Hosted deletes are silent for explicit image IDs and visible-image
+clears. The native receipts cover known and unknown IDs, quiet levels and
+interleaved transfer cancellation. Invalid or unsupported requests still
+receive Hosted validation errors.
+[Native delete reply evidence](../benchmarks/kitty-delete-reply-20261212/README.md)
+
+Hosted inline placement supports source crops with `x`, `y`, `w` and `h`.
+An omitted or zero extent takes the remaining pixels in that dimension.
+Extents past the image edge are clipped and empty intersections return
+`ENOTSUP`. Each placement shares the original raster with later uncropped
+placements. The GTK paint path applies the source rectangle to each visible
+row slice, including after scrolling.
+[Native and GTK crop evidence](../benchmarks/kitty-source-crop-20261212/README.md)
+
+A metadata-only `e=T` query reports the supported raw RGB/RGBA crop fields
+when it supplies valid paired source dimensions and the offsets give a
+nonempty intersection. Unknown source geometry keeps those fields absent.
+The PTY tests exercise the query during an unfinished upload and then verify
+the completed image and its cropped placement.
+[Crop query and pending-upload evidence](../benchmarks/kitty-crop-query-20261212/README.md)
+
+Placements support destination pixel offsets `X` and `Y` with natural-size,
+one-axis and explicit-rectangle sizing. Each offset is capped at one pixel
+below its cell dimension. The inset combines with any source crop and
+follows the visible row slices during scrolling. Cursor-moving placements
+advance by their reserved coverage and scroll at the bottom of the region.
+A one-axis raster that would extend beyond its reserved rows or columns
+returns `ENOTSUP`.
+[Native and GTK moving-offset evidence](../benchmarks/kitty-moving-offsets-20261212/README.md)
+
+GTK paints the source crop at its natural pixel size when both destination
+axes are omitted. A single explicit axis sizes that dimension and the source
+crop's aspect ratio determines the other. Rounded cell coverage continues
+to determine cursor motion and scroll tracking.
+[Native and GTK raster sizing evidence](../benchmarks/kitty-raster-sizing-20261212/README.md)
+
 All three Kitty profiles bound each screen's keyboard stack to 32 entries
 and drop the oldest entry on overflow. The native PTY receipts cover
 negotiated queries, repeat, release, associated text, screen changes and RIS.
 [Five-product keyboard evidence](execution-2026-12-01.md#jtc-in-001-on-native-gtk-x11)
 
+With event reporting alone or with alternate-key reporting, compatible
+printable presses retain their legacy bytes. Repeat and release carry their
+event types. A press uses CSI when it needs active lock modifiers or a
+requested alternate-key field. Tests cover Ctrl punctuation, consumed
+Shift, and keypad Multiply.
+The printable-key oracle matched 384 vectors from the pinned Kitty encoder,
+and a fresh GTK/X11 session passed all 21 PTY cases.
+[Kitty encoder](https://github.com/kovidgoyal/kitty/blob/2af2d313de885974b77256c60c8b08b73e1be050/kitty/key_encoding.c)
+· [Raw keyboard receipts](../benchmarks/kitty-keyboard-20261211/event-only.json)
+
+GTK uses the event's lock state when selecting and encoding Kitty reports
+with disambiguation, event reporting, or alternate-only functional keys.
+The native cases check Caps Lock with F1, F8, arrows, keypad Home and Ctrl
+punctuation, plus uppercase text and recovery controls. Unlocked F1–F4 and
+application cursors retain their legacy forms. Modified F3 in alternate-only
+mode uses canonical number 13. The pinned functional-key oracle matched
+2,496 vectors across lock states, modifiers, event types and cursor modes.
+[Disambiguation/event receipts](../benchmarks/kitty-keyboard-20261211/native-locks.json)
+· [Alternate-only matrix and native receipts](../benchmarks/kitty-keyboard-20261211/alternate-functional.json)
+
+Non-Latin Ctrl/Alt chords use an available PC101 ASCII alternate for a
+compatible legacy press. For example, event-only Ctrl+с on a Russian
+layout emits byte `03`; repeat and release retain the Cyrillic identity.
+Disambiguation and requested alternate fields preserve structured reports.
+A pinned Kitty encoder matched 2,700 non-text chord vectors across five
+flag combinations, modifiers and locks. Five fresh GTK/X11 foreground PTY
+cases verify Russian input and the restored US layout.
+[PC101 source matrix and native receipts](../benchmarks/kitty-keyboard-20261211/layout-pc101.json)
+
+Hosted GTK reports negotiated F13–F35 with Kitty's canonical codes
+57376–57398. Repeat, release, modifiers and locks use the retained key identity.
+The pinned encoder matched 11,040 vectors, and nine fresh GTK/PTy cases cover
+all 23 physical symbols, negotiated flag combinations and existing legacy
+routing. The existing 21 native keyboard cases also pass on the new binary.
+[Extended-function source matrix and native receipts](../benchmarks/kitty-keyboard-20261211/extended-functions.json)
+
+Hosted GTK also reports negotiated PrintScreen, Pause and Menu. Menu keeps
+Kitty's compatible `29~` encoding in alternate-only mode and uses canonical
+57363 when disambiguation, events or all-keys is active. The pinned encoder
+matched 5,400 states across every functional flag combination, modifiers,
+locks and event types. Eight native GTK/PTy cases cover these keys and retain
+the existing unnegotiated routing. All 30 prior native keyboard cases pass.
+[System-key source matrix and native receipts](../benchmarks/kitty-keyboard-20261211/system-keys.json)
+
+Hosted GTK retains a physical identity when an ordinary printable press
+commits text under Kitty event reporting. Presses and repeats remain text;
+the key release carries its identity, event-time modifiers and requested
+alternates. Composed IME text keeps its raw text path without a fabricated
+release. Nine native cases and four held-key retirement phases verify this
+behavior, including Caps/Shift, Ctrl/Alt, autorepeat, mode reset and focus loss.
+All 38 prior native keyboard cases also pass.
+[Printable release matrix and native receipts](../benchmarks/kitty-keyboard-20261211/plain-release.json)
+
+Hosted GTK forwards horizontal wheel and trackpad axes to mouse-aware
+applications using buttons 6/7, alongside existing vertical buttons 4/5.
+Each axis keeps its own fractional remainder and retires it on a mouse
+negotiation generation change. Vertical alternate-screen cursor fallback
+and host modifier/history routing retain their existing policy. Four native
+VTE traces and 28 Hosted PTY cases cover the mapping and controls.
+[Native dual-axis wheel receipts](../benchmarks/horizontal-wheel-20261212/provenance.json)
+
+Hosted answers XTGETTCAP `TN` and `name` with `jterm-256color`, the
+same description name the maintained runtime supplies as `$TERM`. A real
+PTY child checks both aliases against its environment for complete and
+bytewise requests. The wire tests also cover mixed capability ordering,
+unknown-name handling, and S8C1T framing.
+[XTerm XTGETTCAP](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Device-Control-functions)
+
+Hosted supports the XTerm color stack through `CSI # P`, `CSI # Q`, and
+`CSI # R`. It saves the effective foreground, background, cursor color,
+and 256 indexed colors in ten slots. Restoring a slot preserves the host
+theme defaults and republishes the effective palette. Stack positions and
+explicit indices follow the measured XTerm 372 behavior. The stack
+survives DECSTR and RIS. Matching whole and bytewise PTY runs cover
+palette restoration, stack reports and cursor position.
+[XTerm palette stack controls](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)
+· [Raw PTY reference](../benchmarks/palette-stack-20261211/xterm-372.json)
+
 Hosted returns `CSI ? 997 ; 1 n` for a dark background and `CSI ? 997 ; 2 n`
 for a light one. With 2031 set, a host theme update sends the same response
 when it changes the effective background classification. OSC changes can
 affect the next query. RIS clears the subscription. [Contour extension](https://contour-terminal.org/vt-extensions/color-palette-update-notifications/)
+
+Hosted OSC 4, 10, 11 and 12 also accept the pinned X.Org rgb 1.1.0
+named-color database: 782 case-insensitive names and explicit aliases,
+including numbered shades, gray/grey levels and RebeccaPurple. Whitespace
+must match a database spelling. Native XTerm 411 matched all 792 named-color
+and rejected-spelling probes. A real Hosted PTY verifies foreground,
+background, cursor and palette reports with whole and bytewise writes.
+Host color admission and legacy profile grammars retain their existing rules.
+[Named-color source, license and native receipts](../benchmarks/named-colors-20261211/provenance.json)
 
 Hosted palette and default color updates accept X11 RGB Device hexadecimal
 forms. `#` values have three equal-width channels of one to four digits.
@@ -185,6 +391,23 @@ RIS restores the frontend default. Disabling clustering affects subsequent
 input. Existing grid and history entries keep their original clusters.
 [Terminal Unicode Core](https://github.com/contour-terminal/terminal-unicode-core/blob/master/spec/terminal-unicode-core.tex)
 
+With negotiated mode 2027 reset, a zero-width codepoint attaches to the
+preceding drawn cell without changing its width. A pending wide wrap
+keeps the attachment on the wide lead. REP still uses the last printed
+codepoint. Across nine checkpoints from a live Vim capture, the reset-mode
+replay matched the Ghostty and VTE cursor and text projections. The
+unsupported count at the final checkpoint fell from 451 to 3 when the
+combining marks were retained.
+[Unicode width API](https://lib.ghostty.org/vt/group__unicode.html)
+· [Vim reset-mode replay](../benchmarks/mode-2027-codepoint-20261211/provenance.json)
+
+A separate Vim capture exercises 120 line and status updates with nine
+live alternate-screen checkpoints. With the Hosted runtime's default
+clustering and Ghostty mode 2027 set, the recorded cursor, row text and
+column projections match VTE at every checkpoint. VTE ran the live
+application and the two other engines replayed its output.
+[Vim application replay](../benchmarks/vim-tui-20261211/provenance.json)
+
 Hosted uses two columns for text-default emoji with a valid skin-tone modifier
 and for consonant-led Indic conjuncts joined by the GB9c rule. The same rule
 restores cluster width after a one-column primary layout and evaluates width
@@ -227,3 +450,11 @@ Terminal protocols use the parser's [documented UTF-8 and control-string behavio
 | Aether local Hosted route | The tested OSC 52 SET preserved the private native clipboard. | The tested query produced no clipboard response. The following DSR returned the expected bytes. |
 
 The shared engine clipboard admission tests verify separate pending effects, an eight-query FIFO, a 100 KiB decoded text bound and rejected visual-spoofing text. Platform clipboard reads and writes remain host responsibilities. [Native Aether policy receipt](evidence/aether-x11-default-osc52-receipt.json)
+
+An explicitly authorized Hosted OSC 52 empty SET emits a clear effect. GTK
+releases its local CLIPBOARD ownership and preserves a different X client's
+selection, matching the measured XTerm 372 behavior. Private GTK/PTY cases
+cover local and foreign ownership with write authority enabled or denied,
+plus the independently refused read query. Authorization refreshes retire
+partial and queued clear effects. The receipt covers CLIPBOARD.
+[Empty SET ownership receipts](../benchmarks/osc52-empty-20261211/provenance.json)

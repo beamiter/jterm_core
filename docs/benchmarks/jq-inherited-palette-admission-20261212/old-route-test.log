@@ -1,0 +1,8 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.01s
+     Running unittests src/lib.rs (/tmp/jterm-jq-admission/test-target/debug/deps/jterm_engine-fa7254ca71a40b4c)
+
+running 1 test
+test terminal::tests::complete_palette_lines_match_ordinary_dispatch_at_every_split ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 699 filtered out; finished in 2.68s
+

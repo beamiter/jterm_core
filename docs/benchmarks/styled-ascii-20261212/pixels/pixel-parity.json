@@ -1,0 +1,45 @@
+{
+  "status": "passed",
+  "scope": "Actual Hosted GTK/X11 PTY rendered text, crop located by two RGB background colors",
+  "paint_sha256": "8c4a8a6439025c205e31950bf513558979138302635a9938266064f253c44e68",
+  "results": {
+    "before": {
+      "binary_sha256": "df7c142347ccebd3830209f6550e1a3e496405b9c3f3705463745ea33638cb63",
+      "size": [
+        1100,
+        850
+      ],
+      "crop": [
+        6,
+        40,
+        1055,
+        79
+      ],
+      "geometry_reply": "1b5b343b3152",
+      "masked_background_counts": {
+        "(11, 22, 33)": 10018,
+        "(26, 45, 65)": 7381
+      },
+      "crop_sha256": "2e72b808f8280b7d6c5617f444afb83b5004d4de30c21236d7d003ed953740f4"
+    },
+    "after": {
+      "binary_sha256": "72c617fe80baf325e26448dfa6ca9f14b39f27edbf642d8eefc92b0828b443fe",
+      "size": [
+        1100,
+        850
+      ],
+      "crop": [
+        6,
+        40,
+        1055,
+        79
+      ],
+      "geometry_reply": "1b5b343b3152",
+      "masked_background_counts": {
+        "(11, 22, 33)": 10018,
+        "(26, 45, 65)": 7381
+      },
+      "crop_sha256": "2e72b808f8280b7d6c5617f444afb83b5004d4de30c21236d7d003ed953740f4"
+    }
+  }
+}

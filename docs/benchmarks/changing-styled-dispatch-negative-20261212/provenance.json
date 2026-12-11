@@ -1,0 +1,25 @@
+{
+  "status": "isolated_experiments",
+  "baseline_archive": "docs/benchmarks/direct-history-viewport-20261212/final-engine.tar.gz",
+  "baseline_archive_sha256": "5f7341a4c58ef8c132c739dcf775257be7cb53ed30538bb619f119fe64dd259f",
+  "source_files": {
+    "prefix-v2": "1551ff4d811321d29f2d6e70d105b1048cd52512ebf0e2c294e65794551d3b89",
+    "prefix-v3": "9eefb3b9782d9cfa980384f5fdec5586f68ae9a004e4ab6a7e909195f3c75d6f",
+    "simdscan": "531f5e3d56939fd3f23cb7ccf13c22ffbf13a440e98c0da2a9fd95cab1c32270",
+    "validatecache-v1": "033143318c18ea5ca80d90c2b91e309162d017486fd546009765f6f8f3ce5156",
+    "validatecache-v2": "cf2644cf437bf40f6769f83f25cb55d324de1c8d395af59267575b5e4c358187",
+    "terminalcache-v1": "d69ce392367dab06d5d4e5bf9ed1fe2a2801f99348b61a511d346d29785f4674",
+    "terminalcache-v2": "ac98ad810190b997f0fcbe2c7f9c41e9be0b4f215ff89deac4663ade054c024f"
+  },
+  "binary_sha256": {
+    "base-native": "621604c960f4507367e34e5af18e1704030ad54d04515c8a143a1baa3dfa9169",
+    "validatecache2-native": "9b4e7317f3fb66afd28d3c0d2165690a37a49c45d442f0408edd2cb4364dddf1",
+    "prefix-native": "08abf6d21fddca3eeb997ec6a182bf327396bac55bb224394288ba6ba15e66f5",
+    "prefix3-native": "78532ddba95d997a8aea910701abc0dd9b5222ada6cf4e68fba0c77e5ac14ee0",
+    "terminalcache-native": "5385e6ca3074fdd6c468ad5ab2c1cc74844bf68e5799d9ba5a402a880bb93d82",
+    "simdscan-native": "e5600351c6499be1af579af7499191f94d729b3b8d3b81798c153b888744d5dd",
+    "terminalcache2-native": "24ed90785f08d030066b98a55d153f3e709bbe51364428c10c22b69661ff1c5e",
+    "validatecache-native": "07ac6d658f86392cff8b4fd1232c7dfe251e4cba9d51ff1592aed9c4f0b4d4ad"
+  },
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6\n"
+}

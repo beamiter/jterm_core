@@ -1,0 +1,14 @@
+{
+  "scope": "Write completion to the selected presented commit after the title marker on the exact client surface. Headless Pixman compositor; pixel inclusion and physical timing unverified.",
+  "hosted_source_base": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "hosted_source_patch": "hosted-source.patch.gz",
+  "hosted_source_patch_sha256": "711d531a43ac59c54335ca6c40ec0f1c39f0715a83a8fd916261da8ca88fa42f",
+  "hosted_binary_sha256": "9ca27fa6f05c6d59d332c902f5245a91f879e19b0fae6a45709690c7617f4eae",
+  "hosted_build": "cargo build --locked --offline --release --manifest-path crates/jterm_gtk_view/Cargo.toml --example native_present_probe",
+  "hosted_image": "sha256:d9fb44bfa3d9ea93b3de8656ae8322bb8d007a182fd9a80f1a74ca30b3499768",
+  "compositor_image": "sha256:415a790c77260d44359a67d4048e72ca9a066bda1cb8ec6eb0759f6faefd87ea",
+  "clock_proof": "GTK client trace omitted the clock event. The single manager binding, ordered feedback requests and presented outcomes corroborate the CLOCK_MONOTONIC registration in the compositor trace. Actual producer and compositor clocks share boot ID and zero MONOTONIC namespace offsets.",
+  "analysis_command": "python3 scripts/terminal-performance/wayland-write-presentation.py analyze --trace client.trace --compositor-trace compositor.trace --writes writes.jsonl --clock-proof identity.json",
+  "executable_commands": "identity.json",
+  "results": "Twelve DSR replies, marker-matched commits and presented outcomes. The elapsed time includes a software compositor and this workload. It does not establish cross-application latency ranking."
+}

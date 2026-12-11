@@ -1,0 +1,341 @@
+{
+  "cpu": 24,
+  "trials": 12,
+  "repeats": 869,
+  "payload_sha256": "ff79b4e1594b70e91ae100da35453af48568b10c1fee7a8577fe62d54f45f5b4",
+  "binary_sha256": {
+    "previous": "a67e34ac3dca2cda5fe39f72d6e0dc9d302169b33e72973bc603b0c5735af8a6",
+    "jterm": "8a43c143446e7dd1fb89ebcae08959e4e1edca104965b830b6f8055ea21ec17a",
+    "ghostty": "15c46e5c2033c02bda3d204dfc73f94c14260fc967daf42b9a4f08e822febf69",
+    "libvte": "425d582363492a64804f589cdaafa767066fd9cfd20b2e0f9490324dcce11c56"
+  },
+  "regimes": {
+    "0": {
+      "limit_arguments": {
+        "previous": 0,
+        "jterm": 0,
+        "ghostty": 0,
+        "libvte": 0
+      },
+      "cpu_ns": {
+        "previous": [
+          66866663,
+          67175116,
+          66803109,
+          66270717,
+          65499660,
+          66275773,
+          65838072,
+          65330475,
+          65223510,
+          64995224,
+          64484192,
+          65034285
+        ],
+        "jterm": [
+          64784008,
+          65088627,
+          66013684,
+          63631951,
+          65269403,
+          64261836,
+          64803395,
+          64483166,
+          65265297,
+          64257986,
+          63764332,
+          64493287
+        ],
+        "ghostty": [
+          55533959,
+          54986248,
+          55246241,
+          54115731,
+          54966123,
+          54371971,
+          54369445,
+          55120083,
+          55559445,
+          54941605,
+          54046101,
+          54961438
+        ],
+        "libvte": [
+          67923707,
+          66678502,
+          66525616,
+          66354013,
+          66243390,
+          65936978,
+          66300528,
+          67172189,
+          65703041,
+          65219078,
+          66617933,
+          66110806
+        ]
+      },
+      "comparison": {
+        "libvte": {
+          "raw": {
+            "cursor_equal": true,
+            "history_rows_equal": true,
+            "row_text_equal": true,
+            "nonblank_column_heads_equal": true,
+            "fully_equal": true
+          },
+          "observed_saved_rows": 0,
+          "selected_saved_rows": 0,
+          "source_row_offset": 0,
+          "common_suffix": {
+            "cursor_equal": true,
+            "history_rows_equal": true,
+            "row_text_equal": true,
+            "nonblank_column_heads_equal": true,
+            "fully_equal": true
+          }
+        },
+        "jterm": {
+          "raw": {
+            "cursor_equal": true,
+            "history_rows_equal": true,
+            "row_text_equal": true,
+            "nonblank_column_heads_equal": true,
+            "fully_equal": true
+          },
+          "observed_saved_rows": 0,
+          "selected_saved_rows": 0,
+          "source_row_offset": 0,
+          "common_suffix": {
+            "cursor_equal": true,
+            "history_rows_equal": true,
+            "row_text_equal": true,
+            "nonblank_column_heads_equal": true,
+            "fully_equal": true,
+            "nonblank_styles_equal": true,
+            "decorated_blank_styles_equal": true,
+            "background_columns_equal": true,
+            "styled_projection_equal": true
+          }
+        },
+        "ghostty": {
+          "raw": {
+            "cursor_equal": true,
+            "history_rows_equal": true,
+            "row_text_equal": true,
+            "nonblank_column_heads_equal": true,
+            "fully_equal": true
+          },
+          "observed_saved_rows": 0,
+          "selected_saved_rows": 0,
+          "source_row_offset": 0,
+          "common_suffix": {
+            "cursor_equal": true,
+            "history_rows_equal": true,
+            "row_text_equal": true,
+            "nonblank_column_heads_equal": true,
+            "fully_equal": true,
+            "nonblank_styles_equal": true,
+            "decorated_blank_styles_equal": true,
+            "background_columns_equal": true,
+            "styled_projection_equal": true
+          }
+        }
+      },
+      "observed_depths": {
+        "libvte": 0,
+        "jterm": 0,
+        "ghostty": 0
+      },
+      "mib_per_cpu_second": {
+        "previous": 121.92209835062295,
+        "jterm": 123.86530734613342,
+        "ghostty": 145.6683995567932,
+        "libvte": 120.71182605088323
+      },
+      "jterm_paired_ratio": 1.0125492542670216
+    },
+    "360": {
+      "limit_arguments": {
+        "previous": 360,
+        "jterm": 360,
+        "ghostty": 550,
+        "libvte": 400
+      },
+      "cpu_ns": {
+        "previous": [
+          106588633,
+          108372348,
+          106759904,
+          107782658,
+          104500956,
+          104853164,
+          105368743,
+          105188325,
+          105203100,
+          104321473,
+          103803433,
+          105085304
+        ],
+        "jterm": [
+          106703178,
+          105565382,
+          108159674,
+          107307183,
+          104380917,
+          105532905,
+          102299889,
+          104700654,
+          105644016,
+          104355674,
+          103554561,
+          103171603
+        ],
+        "ghostty": [
+          53124333,
+          52832415,
+          52457927,
+          51751554,
+          51680110,
+          50549329,
+          51788059,
+          51279215,
+          51407469,
+          51138208,
+          50574257,
+          51261937
+        ],
+        "libvte": [
+          118389489,
+          116618529,
+          117744217,
+          116556316,
+          114157107,
+          114757498,
+          115425143,
+          114284032,
+          114746247,
+          113107848,
+          113548851,
+          114392144
+        ]
+      },
+      "comparison": {
+        "libvte": {
+          "raw": {
+            "cursor_equal": true,
+            "history_rows_equal": false,
+            "row_text_equal": false,
+            "nonblank_column_heads_equal": false,
+            "fully_equal": false,
+            "first_row_text_difference": {
+              "index": 0,
+              "jterm": "\u251c\u2500\u2500 companion-protocol v0.1.0 (https://github.com/beamiter/jcompanion.git?rev=240fe5ac33f34d86906e40ad5baa64fc2a9d90d9#2",
+              "libvte": "\u2502   \u2502   \u2502           \u251c\u2500\u2500 quote v1.0.47 (*)"
+            },
+            "first_nonblank_column_heads_difference": {
+              "index": 0,
+              "jterm": [
+                0,
+                0,
+                "\u251c"
+              ],
+              "libvte": [
+                0,
+                0,
+                "\u2502"
+              ]
+            }
+          },
+          "observed_saved_rows": 360,
+          "selected_saved_rows": 360,
+          "source_row_offset": 0,
+          "common_suffix": {
+            "cursor_equal": true,
+            "history_rows_equal": true,
+            "row_text_equal": true,
+            "nonblank_column_heads_equal": true,
+            "fully_equal": true
+          }
+        },
+        "jterm": {
+          "raw": {
+            "cursor_equal": true,
+            "history_rows_equal": false,
+            "row_text_equal": false,
+            "nonblank_column_heads_equal": false,
+            "fully_equal": false,
+            "first_row_text_difference": {
+              "index": 0,
+              "jterm": "\u251c\u2500\u2500 companion-protocol v0.1.0 (https://github.com/beamiter/jcompanion.git?rev=240fe5ac33f34d86906e40ad5baa64fc2a9d90d9#2",
+              "libvte": "\u2502   \u2502   \u2502           \u251c\u2500\u2500 quote v1.0.47 (*)"
+            },
+            "first_nonblank_column_heads_difference": {
+              "index": 0,
+              "jterm": [
+                0,
+                0,
+                "\u251c"
+              ],
+              "libvte": [
+                0,
+                0,
+                "\u2502"
+              ]
+            }
+          },
+          "observed_saved_rows": 360,
+          "selected_saved_rows": 360,
+          "source_row_offset": 0,
+          "common_suffix": {
+            "cursor_equal": true,
+            "history_rows_equal": true,
+            "row_text_equal": true,
+            "nonblank_column_heads_equal": true,
+            "fully_equal": true,
+            "nonblank_styles_equal": true,
+            "decorated_blank_styles_equal": true,
+            "background_columns_equal": true,
+            "styled_projection_equal": true
+          }
+        },
+        "ghostty": {
+          "raw": {
+            "cursor_equal": true,
+            "history_rows_equal": true,
+            "row_text_equal": true,
+            "nonblank_column_heads_equal": true,
+            "fully_equal": true
+          },
+          "observed_saved_rows": 519,
+          "selected_saved_rows": 360,
+          "source_row_offset": 159,
+          "common_suffix": {
+            "cursor_equal": true,
+            "history_rows_equal": true,
+            "row_text_equal": true,
+            "nonblank_column_heads_equal": true,
+            "fully_equal": true,
+            "nonblank_styles_equal": true,
+            "decorated_blank_styles_equal": true,
+            "background_columns_equal": true,
+            "styled_projection_equal": true
+          }
+        }
+      },
+      "observed_depths": {
+        "libvte": 360,
+        "jterm": 360,
+        "ghostty": 519
+      },
+      "mib_per_cpu_second": {
+        "previous": 76.11038272140492,
+        "jterm": 76.16753459447337,
+        "ghostty": 155.33366903544953,
+        "libvte": 69.77215939570728
+      },
+      "jterm_paired_ratio": 1.0017766512626862
+    }
+  },
+  "bytes_measured": 8395409
+}

@@ -1,0 +1,115 @@
+{
+  "cmd": [
+    "/nix/store/y0gjazzxvy1fdr8kyq104q07j12fyfyn-ghostty-1.4.0/bin/ghostty",
+    "--gtk-single-instance=false",
+    "--font-family=Monospace",
+    "--font-size=11",
+    "--window-width=120",
+    "--window-height=40",
+    "-e",
+    "python3",
+    "/home/ubuntu/projects/jterm_core/scripts/terminal-performance/terminal-key-to-pixel.py",
+    "witness",
+    "/tmp/ghostty-pixels-recovered-20261211/1-ghostty",
+    "--samples",
+    "100",
+    "--stage-timing",
+    "--await-geometry"
+  ],
+  "pid": 3524517,
+  "binary": "/nix/store/y0gjazzxvy1fdr8kyq104q07j12fyfyn-ghostty-1.4.0/bin/.ghostty-wrapped",
+  "sha256": "7999edb48d35c7667cf44fd19958b27b4e399952d00b880b40cf415624ed66b7",
+  "geometry": "WINDOW=6291461\nX=0\nY=0\nWIDTH=1094\nHEIGHT=748\nSCREEN=0\n",
+  "adjustments": [
+    {
+      "grid": [
+        118,
+        36
+      ],
+      "next_window": [
+        1086,
+        748
+      ]
+    },
+    {
+      "grid": [
+        119,
+        40
+      ],
+      "next_window": [
+        1087,
+        748
+      ]
+    },
+    {
+      "grid": [
+        119,
+        40
+      ],
+      "next_window": [
+        1088,
+        748
+      ]
+    },
+    {
+      "grid": [
+        119,
+        40
+      ],
+      "next_window": [
+        1089,
+        748
+      ]
+    },
+    {
+      "grid": [
+        119,
+        40
+      ],
+      "next_window": [
+        1090,
+        748
+      ]
+    },
+    {
+      "grid": [
+        119,
+        40
+      ],
+      "next_window": [
+        1091,
+        748
+      ]
+    },
+    {
+      "grid": [
+        119,
+        40
+      ],
+      "next_window": [
+        1092,
+        748
+      ]
+    },
+    {
+      "grid": [
+        119,
+        40
+      ],
+      "next_window": [
+        1093,
+        748
+      ]
+    },
+    {
+      "grid": [
+        119,
+        40
+      ],
+      "next_window": [
+        1094,
+        748
+      ]
+    }
+  ]
+}

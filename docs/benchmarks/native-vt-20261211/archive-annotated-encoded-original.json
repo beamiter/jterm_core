@@ -1,0 +1,507 @@
+{
+  "scope": "native VT ingestion with matched retained row counts",
+  "status": "passed",
+  "reference": "baseline",
+  "binary_sha256": {
+    "jterm": "ae919dea681fb2fcc79dc5512c95177da66f272ea3a5a1c3de23c5cacc5eac19",
+    "baseline": "785d0d28f2688548505f2518a80a3cfe38061c090c6f5196d163cdb6b76189d6"
+  },
+  "runner_sha256": "20aef554a6a1cdc4932f40abba6830e5874c9cfec58dac3af160625d474ad410",
+  "cpu": 6,
+  "smt_siblings": [
+    7
+  ],
+  "cpu_model": "Intel(R) Core(TM) i9-14900K",
+  "governor": "powersave",
+  "system": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+  "columns": 120,
+  "rows": 40,
+  "chunk_bytes": 4096,
+  "trials": 12,
+  "requested_mib": 24,
+  "without_history": false,
+  "jterm_underline_colors": false,
+  "workloads": {
+    "mixed-emoji-history": {
+      "payload_sha256": "b4a291625ea28065ce2e69eae72c938da3a4cc01d91b68c0bb57610efc37520c",
+      "payload_bytes": 86306,
+      "repeats": 292,
+      "measured_bytes": 25201352,
+      "history_rows": 473,
+      "timings_ns": {
+        "jterm": [
+          193322382,
+          192101928,
+          191384831,
+          191639979,
+          191698561,
+          191682967,
+          192449576,
+          193860209,
+          191514632,
+          192969248,
+          193556271,
+          195319746
+        ],
+        "baseline": [
+          196002669,
+          195180819,
+          197209206,
+          197396280,
+          196057265,
+          200076465,
+          197423491,
+          196341543,
+          195903915,
+          195837738,
+          197237652,
+          199561235
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3912,
+          3880,
+          3932,
+          3824,
+          3896,
+          3916,
+          3908,
+          3920,
+          3900,
+          3912,
+          3904,
+          3932
+        ],
+        "baseline": [
+          3916,
+          3960,
+          3940,
+          3916,
+          3944,
+          3936,
+          3948,
+          3928,
+          3932,
+          3940,
+          3936,
+          3912
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "e88098666bc76524"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "e88098666bc76524"
+        }
+      },
+      "smt_sibling_ticks": [
+        {
+          "7": {
+            "busy": 0,
+            "total": 39
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 39
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 40
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 39
+          }
+        },
+        {
+          "7": {
+            "busy": 1,
+            "total": 40
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 40
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 39
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 39
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 39
+          }
+        },
+        {
+          "7": {
+            "busy": 1,
+            "total": 41
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 39
+          }
+        },
+        {
+          "7": {
+            "busy": 1,
+            "total": 40
+          }
+        }
+      ],
+      "mib_per_second": {
+        "jterm": 124.99694782685485,
+        "baseline": 122.13866802277782
+      },
+      "median_paired_throughput_ratio": 1.0222264493933375
+    },
+    "retained-unicode": {
+      "payload_sha256": "c89275c15033b6b87f0fbb3c20b9d20e635e3acbce1897d5d37ea57158b521b3",
+      "payload_bytes": 103943,
+      "repeats": 243,
+      "measured_bytes": 25258149,
+      "history_rows": 473,
+      "timings_ns": {
+        "jterm": [
+          77030088,
+          76864823,
+          78551999,
+          76988371,
+          76872978,
+          77038200,
+          76897312,
+          76961617,
+          77286182,
+          76965893,
+          77177899,
+          77505025
+        ],
+        "baseline": [
+          81609307,
+          81114161,
+          82291398,
+          81214810,
+          81406703,
+          81257629,
+          81110560,
+          81384449,
+          81494432,
+          81151563,
+          81307693,
+          81362534
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3552,
+          3552,
+          3560,
+          3552,
+          3568,
+          3480,
+          3580,
+          3584,
+          3576,
+          3476,
+          3592,
+          3584
+        ],
+        "baseline": [
+          3588,
+          3604,
+          3608,
+          3584,
+          3620,
+          3592,
+          3568,
+          3592,
+          3564,
+          3608,
+          3616,
+          3576
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "19c26773f00bf3a9"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "19c26773f00bf3a9"
+        }
+      },
+      "smt_sibling_ticks": [
+        {
+          "7": {
+            "busy": 0,
+            "total": 16
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 17
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 16
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 16
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 17
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 16
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 16
+          }
+        },
+        {
+          "7": {
+            "busy": 1,
+            "total": 17
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 17
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 16
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 16
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 17
+          }
+        }
+      ],
+      "mib_per_second": {
+        "jterm": 312.79429930229605,
+        "baseline": 296.15804226131934
+      },
+      "median_paired_throughput_ratio": 1.0547805915418569
+    },
+    "non-cjk-history": {
+      "payload_sha256": "9efa11d1d7ba91890271e2e17b9dec4cbb71423ee94f4d7513b76f6e60d82f73",
+      "payload_bytes": 78855,
+      "repeats": 320,
+      "measured_bytes": 25233600,
+      "history_rows": 473,
+      "timings_ns": {
+        "jterm": [
+          78865701,
+          78020848,
+          77992982,
+          77354427,
+          77390869,
+          77706414,
+          77818629,
+          79512506,
+          77247697,
+          77335950,
+          77266812,
+          77333973
+        ],
+        "baseline": [
+          79333194,
+          79088853,
+          81489966,
+          79928918,
+          78617024,
+          78645584,
+          79619677,
+          79053654,
+          79894944,
+          78440799,
+          78793370,
+          78574119
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3532,
+          3544,
+          3524,
+          3520,
+          3432,
+          3508,
+          3436,
+          3512,
+          3488,
+          3508,
+          3516,
+          3544
+        ],
+        "baseline": [
+          3556,
+          3584,
+          3536,
+          3576,
+          3528,
+          3540,
+          3524,
+          3536,
+          3532,
+          3576,
+          3560,
+          3560
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "27081973c8ba2f71"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "27081973c8ba2f71"
+        }
+      },
+      "smt_sibling_ticks": [
+        {
+          "7": {
+            "busy": 0,
+            "total": 16
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 16
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 16
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 17
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 16
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 16
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 16
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 16
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 16
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 16
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 16
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 16
+          }
+        }
+      ],
+      "mib_per_second": {
+        "jterm": 310.3166704792469,
+        "baseline": 304.3411501054394
+      },
+      "median_paired_throughput_ratio": 1.0159399515064225
+    }
+  },
+  "disposition": "Isolated experiment; no production code adopted"
+}

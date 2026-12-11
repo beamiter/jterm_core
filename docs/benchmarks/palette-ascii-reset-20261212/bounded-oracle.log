@@ -1,0 +1,9 @@
+   Compiling jterm_engine v0.1.0 (/home/ubuntu/projects/jterm_core/crates/jterm_engine)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.26s
+     Running tests/wide_ascii_fusion.rs (/tmp/jterm-rg-dispatch/production-test-target/debug/deps/wide_ascii_fusion-22d5e44a1960f92d)
+
+running 1 test
+test palette_ascii_spans_preserve_sgr_and_hostile_split_boundaries ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 2.13s
+

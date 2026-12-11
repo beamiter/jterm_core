@@ -1,0 +1,10 @@
+--- a/crates/jterm_engine/src/screen.rs
++++ b/crates/jterm_engine/src/screen.rs
+@@ -1267,6 +1267,7 @@
+     }
+ 
+     /// Apply Hosted motion and return the one archived row, if captured.
++    #[inline(always)]
+     pub(crate) fn hosted_vertical_motion(
+         &mut self,
+         motion: VerticalMotion,

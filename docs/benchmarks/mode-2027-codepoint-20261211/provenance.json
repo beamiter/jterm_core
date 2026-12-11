@@ -1,0 +1,56 @@
+{
+  "scope": "Mode 2027 reset on a live nine-checkpoint Vim/VTE PTY capture. Compare cursor, saved row count, raw UTF-8 text and nonblank logical column heads against Ghostty and VTE.",
+  "mode": "Both jterm adapters negotiate clustering but leave it off by default. No mode 2027 set appears in the replay. Ghostty uses the recorded default mode 0.",
+  "result": {
+    "checkpoints": 9,
+    "jterm_matching_before": 0,
+    "jterm_matching_after": 9,
+    "unsupported_before_at_final_checkpoint": 451,
+    "unsupported_after_at_final_checkpoint": 3,
+    "combining_marks_in_capture": 448
+  },
+  "engine_base_revision": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "reconstruction": "Extract crates/jterm_engine from the base revision. Apply the decompressed baseline patch before building the before adapter. Apply the decompressed delta on top for the after adapter.",
+  "engine_build": "RUSTFLAGS=\"-C target-cpu=native\" cargo build --locked --release --manifest-path ENGINE/crates/jterm_engine/Cargo.toml --lib",
+  "adapter_build": "rustc --edition=2021 -C opt-level=3 tui-application-native-negotiation.rs --extern jterm_engine=TARGET/release/libjterm_engine.rlib -L dependency=TARGET/release/deps -o ADAPTER",
+  "replay": "Unpack replay.tar.gz. Run xvfb-run -a python3 tui-peer-compare.py --capture . --jterm ADAPTER --ghostty GHOSTTY --libvte LIBVTE --output RECEIPT.json. The before adapter exits 1 for differences. The after adapter exits 0.",
+  "files": {
+    "before.json.gz": {
+      "sha256": "cc30ebdd36db7dd8b79ba051fe50f2e254b755a2ed6ed2ee2ac85bf0f392251c",
+      "gzip_sha256": "9fc349fa207d65b4cda5920223e0ab2eb36e7723074953bccf1687d90a458ddc"
+    },
+    "after.json.gz": {
+      "sha256": "fc9bbd2bbb7df336b3c5f9ed16a5d45539360d36f96cba9b025c11c8d0a5375f",
+      "gzip_sha256": "7b656a3d0bf90c691b4c5c67bc784177d39f7b902b8518de49ad59d742c285fd"
+    },
+    "engine-baseline.patch.gz": {
+      "sha256": "c92d4d9b9fcc072f3598a63914326b731f8938bc6bc03b24be0abaf92cb5faf9",
+      "gzip_sha256": "6a679290cf0b4e1f7f0a13ba106ab3bca3964b7c3d1bc85697cac1c0d4ae3eeb"
+    },
+    "engine-delta.patch.gz": {
+      "sha256": "125cca1403d8a276e36b4977ea8d9752ff5ef456100030cab94775f32738ac23",
+      "gzip_sha256": "231c3e8a11504bef3b298087525b0d015aaffde201ebe5c63f89a5c3703222df"
+    },
+    "replay.tar.gz": {
+      "sha256": "be7afe27c0ae7b3788ab5c4dd6a064c8956dcc7785a621280d8b07101d31cba7",
+      "gzip_sha256": "308ab3a07bac5f7af342f84e2a934d1ba0d5fccc13c3062c797c8dfb9f23c76f"
+    }
+  },
+  "binary_sha256": {
+    "before": {
+      "jterm": "aa126e18627ee2276a06ed7ad86f84e93b1dee817b574cdac712d795f341cb32",
+      "ghostty": "786f57aea05d807f0befeb4dac0882702665701ee8156e01a369fc5c7396d8d2",
+      "libvte": "425d582363492a64804f589cdaafa767066fd9cfd20b2e0f9490324dcce11c56"
+    },
+    "after": {
+      "jterm": "da8d64a7b743946a487a333642bd69776c58a24fb1b3b6989fbaa619d0784ee3",
+      "ghostty": "786f57aea05d807f0befeb4dac0882702665701ee8156e01a369fc5c7396d8d2",
+      "libvte": "425d582363492a64804f589cdaafa767066fd9cfd20b2e0f9490324dcce11c56"
+    }
+  },
+  "peer_reference": {
+    "ghostty": "Signed libghostty-vt 1.1.0. Library provenance in ../native-vt-20261211/emoji-cold-provenance.json.",
+    "libvte": "VTE 0.84.1 shared library in the same Nix widget setup as ../libvte-unicode-20261211/provenance.json."
+  },
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6"
+}

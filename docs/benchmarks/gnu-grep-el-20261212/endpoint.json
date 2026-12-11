@@ -1,0 +1,42 @@
+{
+  "rule": "smallestcommoncompletecountbothmodes>=8MiBandGTfinal>=360",
+  "selected": 2153,
+  "results": {
+    "2151": {
+      "default": {
+        "final": 244,
+        "mean": 358.5565846925086,
+        "bytes": 11294901
+      },
+      "ne": {
+        "final": 244,
+        "mean": 358.61134356113433,
+        "bytes": 8391051
+      }
+    },
+    "2152": {
+      "default": {
+        "final": 302,
+        "mean": 358.525954075662,
+        "bytes": 11300152
+      },
+      "ne": {
+        "final": 302,
+        "mean": 358.5850371747212,
+        "bytes": 8394952
+      }
+    },
+    "2153": {
+      "default": {
+        "final": 360,
+        "mean": 358.52229106737724,
+        "bytes": 11305403
+      },
+      "ne": {
+        "final": 360,
+        "mean": 358.585694379935,
+        "bytes": 8398853
+      }
+    }
+  }
+}

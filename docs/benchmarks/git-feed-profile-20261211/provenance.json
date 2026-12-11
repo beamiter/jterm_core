@@ -1,0 +1,45 @@
+{
+  "scope": "Exact frozen native ELF sampled only between its two main process-CPU clock reads during real Git feed.",
+  "binary": "/tmp/jterm-git-retention.7ggNqn/git-matrix-final",
+  "binary_sha256": "747864fb83bde5cdc4ea04ebb6fc7426e7feec63c7c15bf10f8b4efdd7103e6c",
+  "reference_matrix": "/tmp/jterm-git-retention.7ggNqn/published-git-matrix.json",
+  "source_identity": "Earlier frozen ordinary integrated engine, before later four-slot/suffix integration. Source and ordinary matrix provenance in ../ascii-repaint-20261211. Current final image is a separate profile.",
+  "payload_ref": "../git-styled-history-20261211/application-capture.zip",
+  "payload_sha256": "8f6e8f2ec9d56065810f9f558ebfeaedcbeb9dfe414878c67e70e5631d2748f8",
+  "repeats": 512,
+  "bytes": 299840000,
+  "cpu": 8,
+  "profiling": "Host-compatible gperftools2.9.1 CPU profiler with requested1000Hz SIGPROF sampling. Exact binary unchanged, libc/allocator unchanged. Profile library is libprofiler only, not tcmalloc.",
+  "clock_scope": "Clock shim filters callers to executable PT_LOAD ranges and brackets ProfilerStart/Stop at the two CLOCK_PROCESS_CPUTIME_ID reads. Both receipts show exactly2reads. Python is a separate process and publication/projection follows stop. Sampling/runtime overhead remains.",
+  "perf": "perf_event_paranoid4 denied perf task-clock. No kernel or security settings changed.",
+  "samples": {
+    "history0": 2392,
+    "history360": 5290
+  },
+  "history360_costs": {
+    "append_history_cumulative_pct": 8.5,
+    "retain_latest_line_cumulative_pct": 7.9,
+    "retain_latest_line_self_pct": 1.4,
+    "heap_bytes_self_pct": 2.5,
+    "archive_row_with_policy_cumulative_pct": 39.3,
+    "compress_with_policy_cumulative_pct": 22.7
+  },
+  "history0_costs": {
+    "parse_hosted_short_sgr_self_pct": 9.2,
+    "dispatch_hosted_utf8_text_cumulative_pct": 42.6
+  },
+  "interpretation": "Queue/append ownership is measurable but substantially smaller than encoding. Percentages are nested and must not be summed. Retained byte accounting is constant-depth metadata access here, not a text scan.",
+  "adapter_caveats": [
+    "The styled adapter does not call track_transcript_rows. row_sources startsNone; HashMap row-ID indexing is absent and cannot explain this measured gap.",
+    "No intermediate frame/history publication occurs in this feed interval. Retained-layout invalidation sees an unpopulated cache; real UI publication/transcript work remains outside this adapter scope.",
+    "About99.7\u201399.8% of samples cumulatively resolve under drive_feed_with. Small runtime/boundary/unwind residuals remain.",
+    "Callgrind output uses sampled arcs, not actual function call counts. Gperftools eviction diagnostics concern its sample table, not terminal row eviction.",
+    "CPU8 differs from the throughput CPU4 setup. These are attribution profiles, not absolute rate comparisons."
+  ],
+  "queue_source": "retained_history.rs retain_latest_line compares front/new retained_bytes, transfers equal charges, or falls back to admit/pop/drop. append_history adds lifecycle and optional source hooks.",
+  "profiler_library_sha256": "8a10d4cb47b999e74db66500e67bdb0f57bdd6dd3426c0c362c6140a2870bb6d",
+  "scope_library_sha256": "eb0f590401c2d58ba1ce64db5242e4e55bf5c1ec1f70fd77fc1ef21e14a1dfae",
+  "scope_source_sha256": "baed8ee747d590653fc9cf2846ed66bf0b18dd86b199fa6dcf20a94d4fcbfed8",
+  "command": "taskset -c 8 git-matrix-final git-output.bin 512 HISTORY with LD_PRELOAD=feed-window.so:libprofiler.so.0, JTERM_CPU_PROFILE=PATH, JTERM_CPU_PROFILE_RECEIPT=PATH and CPUPROFILE_FREQUENCY=1000. CPUPROFILE unset.",
+  "symbolize": "google-pprof --text --cum ELF PROFILE; --text --lines for self and --callgrind for sampled arcs."
+}

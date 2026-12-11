@@ -1,0 +1,42 @@
+{
+  "binary": "/tmp/jterm-archive-life.fNlIZq/git-matrix-final",
+  "binary_sha256": "6b18588fef398ce9ec463da6cd89f210d681dddf15f78e34588ad36a9b61177c",
+  "source_identity": "Exact later archive-life image supplied by parent. It is separate from ELF01797aea and the original747864fb baseline.",
+  "scope": "Same exact-binary two-process-clock profiler scope as parent directory. CPU8,1000Hz requested SIGPROF,512fullGitstream repeats. Both normal0/360 outputs bind exactly to corresponding published-git-matrix states and styles.",
+  "samples": {
+    "history0": 1044,
+    "history360": 1795
+  },
+  "history360_cumulative_percent": {
+    "archive_policy": 31.3,
+    "wide_reuse": 22.7,
+    "append_history": 7.0,
+    "retain_latest_line": 6.6,
+    "libc_malloc": 0.8,
+    "libc_free": 2.0,
+    "reset_blank_row_metadata": 1.7
+  },
+  "history360_self_percent": {
+    "wide_reuse": 17.9,
+    "heap_bytes": 1.9,
+    "retain_latest_line": 1.8
+  },
+  "history0_cumulative_percent": {
+    "shift_rows": 20.4,
+    "reset_blank_row_metadata": 8.0,
+    "utf8_dispatch": 44.5
+  },
+  "history0_self_percent": {
+    "short_sgr_parser": 6.5,
+    "ascii_cells": 8.1
+  },
+  "interpretation": "Append/queue attribution is smaller than reuse and mutable-grid work. The zero-history reset/scroll consumer remains a distinct investigation target. No optimization was applied in this attribution task.",
+  "caveats": [
+    "Percentages are sampled/nested and not additive. Allocation entries are function-level cumulative ownership, not allocation-call counts.",
+    "Do not infer speedup by comparing separately collected CPU totals across ELF versions. Parent paired matrices provide performance gates.",
+    "Row-ID indexing is disabled in this adapter and no intermediate publication occurs. Exact feed profiles do not cover transcript/Find/frontend publication overhead.",
+    "These percentages describe this frozen image, not subsequent RGB/packing variants in the changing worktree."
+  ],
+  "next_scoped_experiment": "Privately count whether allocated ASCII repaint caches have any live entries during Git scrolls. A no-live-entry guard can skip copying this optimization-only metadata, preserving all valid entries. Measure Git and redraw controls before considering production. No benefit is claimed before that counter/A-B work.",
+  "profiling_tool_ref": "../provenance.json and ../feed-window.c"
+}

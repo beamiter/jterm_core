@@ -97,8 +97,10 @@ def workloads(extended_history=False, dense_cjk=False, archive_variability=False
 
         frame = "\x1b[H" + "\r\n".join(emoji_rows(40))
         streams["mixed-emoji-redraw"] = ((frame * 8).encode(), 40, 0)
-        history = "\x1b[3J\x1b[H" + "\r\n".join(emoji_rows(512)) + "\r\n"
-        streams["mixed-emoji-history"] = (history.encode(), 0, 473)
+        history = ("\r\n".join(emoji_rows(512)) + "\r\n").encode()
+        streams["mixed-emoji-history"] = (b"\x1b[3J\x1b[H" + history, 0, 473)
+        if sustained_history:
+            streams["sustained-history-mixed-emoji"] = (history, 0, HISTORY_LIMIT)
 
         rng = random.Random(408329)
         frames = ["\x1b[H" + "\r\n".join(emoji_rows(40, frame % 3, "\x1b[K"))
@@ -135,6 +137,20 @@ def workloads(extended_history=False, dense_cjk=False, archive_variability=False
             ("clusters", clusters),
         ):
             streams[f"sustained-history-{name}"] = (scroll(line), 0, HISTORY_LIMIT)
+        message = "Ενημέρωση café e\u0301 — журнал сохранён 🙂"
+        for name, payload in (
+            ("repeated-utf8", (message + "\r\n") * 512),
+            ("changing-utf8", "".join(f"{message} {row:04d}\r\n" for row in range(512))),
+        ):
+            streams[f"sustained-history-{name}"] = (payload.encode(), 0, HISTORY_LIMIT)
+        lead = "\x1b[1;38;2;51;122;173mΕνημέρωση café e\u0301\x1b[0m "
+        finish = "倉庫 — журнал сохранён 🙂\x1b[0m\r\n"
+        for name, changing in (("repeated", False), ("changing", True)):
+            payload = "".join(
+                f"{row:04d} {lead}\x1b[38;2;175;120;45m{row if changing else 0:04d} {finish}"
+                for row in range(512)
+            ).encode()
+            streams[f"sustained-history-{name}-styled-utf8"] = (payload, 0, HISTORY_LIMIT)
     return streams
 
 
@@ -285,6 +301,7 @@ def main():
         "columns": 120, "rows": 40, "chunk_bytes": 4096,
         "trials": args.trials, "requested_mib": args.mib,
         "without_history": args.without_history,
+        "jterm_underline_colors": os.environ.get("JTERM_BENCH_UNDERLINE_COLORS") == "1",
         "workloads": {},
     }
     if args.ghostty is not None:

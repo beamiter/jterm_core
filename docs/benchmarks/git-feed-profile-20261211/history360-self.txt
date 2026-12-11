@@ -1,0 +1,320 @@
+Total: 5290 samples
+     499   9.4%   9.4%      576  10.9% jterm_engine::grid::compact_wide::encode jterm_engine.c906daba27923f79-cgu.04:0
+     486   9.2%  18.6%     1199  22.7% _RNvMsl_NtCshg3LJQcYjJB_12jterm_engine4gridNtB5_14ScrollbackLine20compress_with_policy.llvm.9184134112940407361 jterm_engine.c906daba27923f79-cgu.01:0
+     365   6.9%  25.5%      531  10.0% ::reuse jterm_engine.c906daba27923f79-cgu.04:0
+     262   5.0%  30.5%      282   5.3% ::write_ascii_cells:: jterm_engine.c906daba27923f79-cgu.00:0
+     224   4.2%  34.7%     5279  99.8% jterm_engine::feed::drive_feed_with:: jterm_engine.c906daba27923f79-cgu.13:0
+     210   4.0%  38.7%      210   4.0% jterm_engine::parser::parse_hosted_short_sgr jterm_engine.c906daba27923f79-cgu.08:0
+     202   3.8%  42.5%      736  13.9% ::try_print_ascii_row:: jterm_engine.c906daba27923f79-cgu.00:0
+     170   3.2%  45.7%     1314  24.8% ::dispatch_hosted_utf8_text jterm_engine.c906daba27923f79-cgu.00:0
+     161   3.0%  48.8%      204   3.9% ::narrow_overwrite_cells jterm_engine.c906daba27923f79-cgu.00:0
+     130   2.5%  51.2%      130   2.5% _RNvMsi_NtCshg3LJQcYjJB_12jterm_engine4gridNtB5_18CompressedLineData10heap_bytes.llvm.9184134112940407361 jterm_engine.c906daba27923f79-cgu.01:0
+     106   2.0%  53.2%      145   2.7% ::prepare_utf8_replay jterm_engine.c906daba27923f79-cgu.00:0
+      95   1.8%  55.0%      130   2.5% ::overwrite_graphic ??:0
+      86   1.6%  56.6%       90   1.7% jterm_engine::semantics::apply_hosted_short_sgr jterm_engine.c906daba27923f79-cgu.10:0
+      78   1.5%  58.1%       78   1.5% jterm_engine::grid::compact_wide::default_suffix jterm_engine.c906daba27923f79-cgu.04:0
+      76   1.4%  59.5%      358   6.8% ::shift_rows:: jterm_engine.c906daba27923f79-cgu.01:0
+      75   1.4%  61.0%      420   7.9% ::retain_latest_line jterm_engine.c906daba27923f79-cgu.12:0
+      68   1.3%  62.2%       68   1.3% __GI___libc_free ./malloc/malloc.c:3364
+      65   1.2%  63.5%      130   2.5% ::finish_archive_row jterm_engine.c906daba27923f79-cgu.01:0
+      60   1.1%  64.6%       60   1.1% ::extend:: jterm_engine.c906daba27923f79-cgu.09:0
+      58   1.1%  65.7%      785  14.8% ::print_ascii jterm_engine.c906daba27923f79-cgu.00:0
+      49   0.9%  66.6%     2079  39.3% _RNvMsa_NtCshg3LJQcYjJB_12jterm_engine4gridNtB5_12TerminalGrid23archive_row_with_policy.llvm.9184134112940407361 jterm_engine.c906daba27923f79-cgu.01:0
+      48   0.9%  67.5%      134   2.5% ::hosted_utf8_text jterm_engine.c906daba27923f79-cgu.08:0
+      47   0.9%  68.4%       47   0.9% ::scalar_extension jterm_engine.c906daba27923f79-cgu.13:0
+      44   0.8%  69.3%      183   3.5% ::write_fixed_graphic jterm_engine.c906daba27923f79-cgu.00:0
+      42   0.8%  70.1%       71   1.3% ::try_replay_utf8 jterm_engine.c906daba27923f79-cgu.00:0
+      41   0.8%  70.8%       42   0.8% ::reset_blank_row_metadata ??:0
+      40   0.8%  71.6%       40   0.8% ::erase_shared jterm_engine.c906daba27923f79-cgu.02:0
+      39   0.7%  72.3%       39   0.7% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:318
+      37   0.7%  73.0%      166   3.1% ::observe jterm_engine.c906daba27923f79-cgu.04:0
+      36   0.7%  73.7%      103   1.9% ::record_encoded jterm_engine.c906daba27923f79-cgu.04:0
+      34   0.6%  74.3%      107   2.0% ::copy_archive jterm_engine.c906daba27923f79-cgu.04:0
+      33   0.6%  75.0%      124   2.3% ::set_cluster_text_with:: jterm_engine.c906daba27923f79-cgu.01:0
+      33   0.6%  75.6%       33   0.6% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:307
+      30   0.6%  76.2%       30   0.6% __GI___libc_malloc ./malloc/malloc.c:3306
+      29   0.5%  76.7%       42   0.8% ::attach_decorations jterm_engine.c906daba27923f79-cgu.01:0
+      29   0.5%  77.3%       46   0.9% ::drop_slow ??:0
+      29   0.5%  77.8%     2482  46.9% ::hosted_vertical_motion:: jterm_engine.c906daba27923f79-cgu.03:0
+      29   0.5%  78.4%       29   0.5% tcache_get ./malloc/malloc.c:3196
+      27   0.5%  78.9%      158   3.0% ::try_attach_combining_marks jterm_engine.c906daba27923f79-cgu.00:0
+      24   0.5%  79.3%       64   1.2% ::erase_annotations ??:0
+      21   0.4%  79.7%      133   2.5% _RINvNtCs4NRVxsYgnAr_4core3ptr9drop_glueNtNtCshg3LJQcYjJB_12jterm_engine4grid18CompressedLineDataEBF_.llvm.14592950998611540246 jterm_engine.c906daba27923f79-cgu.12:0
+      20   0.4%  80.1%       20   0.4% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:537
+      19   0.4%  80.5%      449   8.5% ::append_history ??:0
+      19   0.4%  80.8%       20   0.4% ::utf8_replay_pen jterm_engine.c906daba27923f79-cgu.00:0
+      19   0.4%  81.2%       70   1.3% _RNvMsc_Cs7zMEZjGrd1T_8smallvecINtB5_8SmallVecAtj4_E8try_growCshg3LJQcYjJB_12jterm_engine.llvm.16462376715390589878 jterm_engine.c906daba27923f79-cgu.09:0
+      18   0.3%  81.5%       63   1.2% ::prepare_sgr_tail_replay jterm_engine.c906daba27923f79-cgu.00:0
+      18   0.3%  81.9%       18   0.3% __GI___libc_malloc ./malloc/malloc.c:3287
+      17   0.3%  82.2%       38   0.7% jterm_engine::grid::compact_wide::decode ??:0
+      16   0.3%  82.5%       16   0.3% ::prepare_vertical_region ??:0
+      16   0.3%  82.8%       16   0.3% __GI___libc_malloc ./malloc/malloc.c:3311
+      16   0.3%  83.1%       16   0.3% _int_free ./malloc/malloc.c:4479
+      15   0.3%  83.4%       48   0.9% ::ascii_extends_active jterm_engine.c906daba27923f79-cgu.00:0
+      15   0.3%  83.6%       15   0.3% ::natural_layout jterm_engine.c906daba27923f79-cgu.13:0
+      15   0.3%  83.9%       15   0.3% _RNvMsa_NtCshg3LJQcYjJB_12jterm_engine4gridNtB5_12TerminalGrid17prepare_row_paint.llvm.9184134112940407361 jterm_engine.c906daba27923f79-cgu.01:0
+      14   0.3%  84.2%       72   1.4% ::with_text:: jterm_engine.c906daba27923f79-cgu.02:0
+      14   0.3%  84.5%       18   0.3% _RNvMs4_NtCshg3LJQcYjJB_12jterm_engine6screenNtB5_11ScreenState19write_ascii_profile.llvm.17575204462062384056 jterm_engine.c906daba27923f79-cgu.03:0
+      14   0.3%  84.7%       14   0.3% core::str::validations::run_utf8_validation (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/str/validations.rs:241
+      13   0.2%  85.0%       19   0.4% ::from_iter jterm_engine.c906daba27923f79-cgu.05:0
+      13   0.2%  85.2%       13   0.2% core::str::validations::utf8_char_width (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/str/validations.rs:279
+      12   0.2%  85.4%       12   0.2% ::finish_grapheme ??:0
+      12   0.2%  85.7%       93   1.8% ::slide_up ??:0
+      12   0.2%  85.9%       12   0.2% _RINvNtCs4NRVxsYgnAr_4core3ptr9drop_glueINtNtB4_6option6OptionNtNtCshg3LJQcYjJB_12jterm_engine8terminal16ProvisionalPrintEEB11_.llvm.13645943687644498539 jterm_engine.c906daba27923f79-cgu.00:0
+      12   0.2%  86.1%       61   1.2% _RINvNtNtCs4NRVxsYgnAr_4core5slice6rotate10ptr_rotateINtNtB6_6option6OptionINtNtCscdodAO9FK5_5alloc4sync3ArcNtNtCshg3LJQcYjJB_12jterm_engine15row_annotations14RowAnnotationsEEEB1L_.llvm.8277844701420672739 jterm_engine.c906daba27923f79-cgu.11:0
+      12   0.2%  86.4%       12   0.2% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:520
+      12   0.2%  86.6%       12   0.2% _int_free ./malloc/malloc.c:4450
+      12   0.2%  86.8%       12   0.2% core::str::validations::run_utf8_validation (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/str/validations.rs:245
+      11   0.2%  87.0%       12   0.2% ::overwrite_fixed_run:: jterm_engine.c906daba27923f79-cgu.01:0
+      11   0.2%  87.2%       85   1.6% ::write_cluster_text jterm_engine.c906daba27923f79-cgu.01:0
+      10   0.2%  87.4%       20   0.4% ::dispatch_feed_step jterm_engine.c906daba27923f79-cgu.00:0
+      10   0.2%  87.6%       10   0.2% ::resize jterm_engine.c906daba27923f79-cgu.09:0
+      10   0.2%  87.8%       10   0.2% ::retire_for_output jterm_engine.c906daba27923f79-cgu.12:0
+      10   0.2%  88.0%       10   0.2% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:539
+      10   0.2%  88.2%       10   0.2% __rustc::__rust_alloc ??:0
+      10   0.2%  88.4%       10   0.2% _int_free ./malloc/malloc.c:4702
+      10   0.2%  88.5%       10   0.2% tcache_put ./malloc/malloc.c:3183
+       9   0.2%  88.7%       10   0.2% ::can_replay_utf8_span jterm_engine.c906daba27923f79-cgu.01:0
+       9   0.2%  88.9%       23   0.4% ::extend_grapheme jterm_engine.c906daba27923f79-cgu.00:0
+       9   0.2%  89.1%     2940  55.6% ::line_feed jterm_engine.c906daba27923f79-cgu.00:0
+       9   0.2%  89.2%        9   0.2% __GI___libc_free ./malloc/malloc.c:3352
+       9   0.2%  89.4%        9   0.2% __GI___libc_free ./malloc/malloc.c:3368
+       9   0.2%  89.6%        9   0.2% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:514
+       9   0.2%  89.7%        9   0.2% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:544
+       9   0.2%  89.9%        9   0.2% __rustc::__rust_no_alloc_shim_is_unstable_v2 ??:0
+       9   0.2%  90.1%        9   0.2% core::ptr::drop_glue::@bc430 jterm_engine.c906daba27923f79-cgu.13:0
+       8   0.2%  90.2%       56   1.1% ::print_hosted_sgr_cells jterm_engine.c906daba27923f79-cgu.00:0
+       8   0.2%  90.4%        9   0.2% ::stage_default_ascii jterm_engine.c906daba27923f79-cgu.01:0
+       8   0.2%  90.5%        8   0.2% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:384
+       8   0.2%  90.7%        8   0.2% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:419
+       8   0.2%  90.8%        8   0.2% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:444
+       8   0.2%  91.0%        8   0.2% core::str::validations::run_utf8_validation (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/str/validations.rs:165
+       8   0.2%  91.1%        8   0.2% jterm_engine::parser::decode_csi_fields jterm_engine.c906daba27923f79-cgu.08:0
+       7   0.1%  91.3%       19   0.4% ::next ??:0
+       7   0.1%  91.4%        7   0.1% ::reaches_legacy_bound jterm_engine.c906daba27923f79-cgu.04:0
+       7   0.1%  91.5%        7   0.1% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:536
+       7   0.1%  91.7%        7   0.1% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:541
+       7   0.1%  91.8%        7   0.1% core::slice::memchr::memchr_aligned (inline) ??:0
+       7   0.1%  91.9%        7   0.1% core::slice::memchr::memchr_aligned /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/slice/memchr.rs:51
+       7   0.1%  92.1%        7   0.1% core::str::validations::run_utf8_validation (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/str/validations.rs:224
+       6   0.1%  92.2%        6   0.1% ::alloc (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/std/src/sys/alloc/unix.rs:13
+       6   0.1%  92.3%       40   0.8% ::clone jterm_engine.c906daba27923f79-cgu.04:0
+       6   0.1%  92.4%        6   0.1% _RINvYINtNtNtCs4NRVxsYgnAr_4core5slice4iter7ChunkByNtNtCshg3LJQcYjJB_12jterm_engine4grid5ColorNCNvMsa_BO_NtBO_12TerminalGrid20underline_color_runs0ENtNtNtNtBa_4iter6traits8iterator8Iterator8try_folduNCINvNvXs0_NtNtB2r_8adapters4scanINtB3l_4ScanpppEB2l_8try_fold4scanRSBM_jTjjBM_EuINtNtNtBa_3ops12control_flow11ControlFlowNtBO_17UnderlineColorRunENCB1v_s_0NCINvNvB2l_8find_map5checkB4l_B58_QNCB1v_s0_0E0E0IB4u_B4t_EEBQ_.llvm.10628001797225741510 jterm_engine.c906daba27923f79-cgu.05:0
+       6   0.1%  92.5%        6   0.1% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:481
+       6   0.1%  92.6%        6   0.1% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:540
+       6   0.1%  92.7%        6   0.1% core::slice::ascii::is_ascii::runtime jterm_engine.c906daba27923f79-cgu.00:0
+       6   0.1%  92.9%        6   0.1% tcache_get ./malloc/malloc.c:3194
+       5   0.1%  92.9%        5   0.1% ::wrapping_sub (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/num/uint_macros.rs:2621
+       5   0.1%  93.0%       17   0.3% ::write_graphic_with_nonfit_policy jterm_engine.c906daba27923f79-cgu.00:0
+       5   0.1%  93.1%        5   0.1% _RNvXs3_NtCshg3LJQcYjJB_12jterm_engine4gridNtB5_9GridCellsINtNtNtCs4NRVxsYgnAr_4core3ops5index5IndexINtNtBY_5range5RangejEE5index.llvm.9184134112940407361 jterm_engine.c906daba27923f79-cgu.01:0
+       5   0.1%  93.2%        5   0.1% __GI___libc_free ./malloc/malloc.c:3395
+       5   0.1%  93.3%        5   0.1% __GI___libc_malloc ./malloc/malloc.c:3294
+       5   0.1%  93.4%        5   0.1% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:368
+       5   0.1%  93.5%        5   0.1% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:386
+       5   0.1%  93.6%        5   0.1% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:513
+       5   0.1%  93.7%        5   0.1% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:542
+       5   0.1%  93.8%        5   0.1% _int_free ./malloc/malloc.c:4421
+       5   0.1%  93.9%        5   0.1% _int_free ./malloc/malloc.c:4437
+       5   0.1%  94.0%        5   0.1% checked_request2size ./malloc/malloc.c:1362
+       5   0.1%  94.1%        5   0.1% core::str::converts::from_utf8 /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/str/converts.rs:94
+       5   0.1%  94.2%        5   0.1% unicode_width::lookup::gen::lookup_width jterm_engine.c906daba27923f79-cgu.00:0
+       4   0.1%  94.3%        4   0.1% ::apply jterm_engine.c906daba27923f79-cgu.10:0
+       4   0.1%  94.3%        4   0.1% ::archive_styled_ascii jterm_engine.c906daba27923f79-cgu.01:0
+       4   0.1%  94.4%       16   0.3% ::commit_fixed_run:: jterm_engine.c906daba27923f79-cgu.00:0
+       4   0.1%  94.5%        4   0.1% ::synthetic_copy_suffix_start ??:0
+       4   0.1%  94.6%        4   0.1% __GI___libc_malloc ./malloc/malloc.c:3309
+       4   0.1%  94.6%        4   0.1% __GI___libc_malloc ./malloc/malloc.c:3347
+       4   0.1%  94.7%        4   0.1% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:327
+       4   0.1%  94.8%        4   0.1% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:360
+       4   0.1%  94.9%        4   0.1% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:385
+       4   0.1%  94.9%        4   0.1% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:417
+       4   0.1%  95.0%        4   0.1% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:439
+       4   0.1%  95.1%        4   0.1% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:538
+       4   0.1%  95.2%        4   0.1% __rustc::__rust_dealloc ??:0
+       4   0.1%  95.2%        4   0.1% _int_free ./malloc/malloc.c:4493
+       4   0.1%  95.3%        4   0.1% core::str::converts::from_utf8 (inline) ??:0
+       4   0.1%  95.4%        4   0.1% core::str::count::do_count_chars ??:0
+       4   0.1%  95.5%        4   0.1% core::str::validations::run_utf8_validation (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/str/validations.rs:145
+       4   0.1%  95.5%        4   0.1% core::str::validations::run_utf8_validation (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/str/validations.rs:217
+       4   0.1%  95.6%        4   0.1% core::str::validations::run_utf8_validation (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/str/validations.rs:233
+       4   0.1%  95.7%        4   0.1% tcache_get ./malloc/malloc.c:3193
+       4   0.1%  95.8%        4   0.1% tcache_get ./malloc/malloc.c:3197
+       3   0.1%  95.8%        3   0.1% ::alloc (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/std/src/sys/alloc/unix.rs:14
+       3   0.1%  95.9%        8   0.2% ::try_allocate_in jterm_engine.c906daba27923f79-cgu.09:0
+       3   0.1%  95.9%        3   0.1% ::try_print_before_short_sgr jterm_engine.c906daba27923f79-cgu.00:0
+       3   0.1%  96.0%        4   0.1% ::write_hosted_char_in_row jterm_engine.c906daba27923f79-cgu.03:0
+       3   0.1%  96.0%        3   0.1% __GI___libc_free ./malloc/malloc.c:3366
+       3   0.1%  96.1%        3   0.1% __GI___libc_free ./malloc/malloc.c:3385
+       3   0.1%  96.2%        3   0.1% __GI___libc_malloc ./malloc/malloc.c:3304
+       3   0.1%  96.2%        3   0.1% __GI___libc_malloc ./malloc/malloc.c:3319
+       3   0.1%  96.3%        3   0.1% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:428
+       3   0.1%  96.3%        3   0.1% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:492
+       3   0.1%  96.4%        3   0.1% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:523
+       3   0.1%  96.4%        3   0.1% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:527
+       3   0.1%  96.5%        3   0.1% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:549
+       3   0.1%  96.6%        3   0.1% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:591
+       3   0.1%  96.6%        3   0.1% __memset_avx2_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memset-vec-unaligned-erms.S:260
+       3   0.1%  96.7%        3   0.1% _int_free ./malloc/malloc.c:4453
+       3   0.1%  96.7%        3   0.1% _int_free ./malloc/malloc.c:4534
+       3   0.1%  96.8%       16   0.3% core::ptr::drop_glue::@8e040 jterm_engine.c906daba27923f79-cgu.04:0
+       3   0.1%  96.8%        3   0.1% core::slice::memchr::memchr_aligned /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/slice/memchr.rs:107
+       3   0.1%  96.9%        3   0.1% core::slice::memchr::memchr_naive (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/slice/memchr.rs:39
+       3   0.1%  97.0%        3   0.1% core::str::converts::from_utf8 /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/str/converts.rs:89
+       3   0.1%  97.0%        3   0.1% core::str::validations::run_utf8_validation (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/str/validations.rs:164
+       3   0.1%  97.1%        3   0.1% jterm_engine::semantics::apply_hosted_sgr jterm_engine.c906daba27923f79-cgu.10:0
+       3   0.1%  97.1%     5290 100.0% styled_app_native::main styled_app_native.44079778afc5da62-cgu.0:0
+       3   0.1%  97.2%        3   0.1% tcache_put ./malloc/malloc.c:3181
+       2   0.0%  97.2%       10   0.2% ::capture_styled_utf8_replay jterm_engine.c906daba27923f79-cgu.00:0
+       2   0.0%  97.3%        2   0.0% ::retire_fresh_copy_origin jterm_engine.c906daba27923f79-cgu.01:0
+       2   0.0%  97.3%        2   0.0% _RINvNtNtCshg3LJQcYjJB_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.8609844192140095684 jterm_engine.c906daba27923f79-cgu.07:0
+       2   0.0%  97.3%       19   0.4% __GI___libc_malloc ./malloc/malloc.c:3321
+       2   0.0%  97.4%        2   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:317
+       2   0.0%  97.4%        2   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:324
+       2   0.0%  97.4%        2   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:357
+       2   0.0%  97.5%        2   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:383
+       2   0.0%  97.5%        2   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:456
+       2   0.0%  97.6%        2   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:465
+       2   0.0%  97.6%        2   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:480
+       2   0.0%  97.6%        2   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:503
+       2   0.0%  97.7%        2   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:543
+       2   0.0%  97.7%        2   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:545
+       2   0.0%  97.8%        2   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:570
+       2   0.0%  97.8%        2   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:596
+       2   0.0%  97.8%        2   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:605
+       2   0.0%  97.9%        2   0.0% __memset_avx2_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memset-vec-unaligned-erms.S:181
+       2   0.0%  97.9%        2   0.0% __memset_avx2_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memset-vec-unaligned-erms.S:332
+       2   0.0%  97.9%        2   0.0% __memset_avx2_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memset-vec-unaligned-erms.S:371
+       2   0.0%  98.0%        2   0.0% _int_free ./malloc/malloc.c:4442
+       2   0.0%  98.0%        2   0.0% _int_free ./malloc/malloc.c:4449
+       2   0.0%  98.1%        2   0.0% _int_free ./malloc/malloc.c:4482
+       2   0.0%  98.1%        2   0.0% _int_malloc ./malloc/malloc.c:3838
+       2   0.0%  98.1%        2   0.0% _int_malloc ./malloc/malloc.c:3874
+       2   0.0%  98.2%        2   0.0% _int_malloc ./malloc/malloc.c:4265
+       2   0.0%  98.2%        2   0.0% core::ptr::drop_glue::@4c890 jterm_engine.c906daba27923f79-cgu.00:0
+       2   0.0%  98.2%        2   0.0% core::str::validations::run_utf8_validation (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/str/validations.rs:187
+       2   0.0%  98.3%        2   0.0% core::str::validations::run_utf8_validation (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/str/validations.rs:199
+       2   0.0%  98.3%        2   0.0% core::str::validations::run_utf8_validation (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/str/validations.rs:208
+       2   0.0%  98.4%        2   0.0% core::str::validations::run_utf8_validation (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/str/validations.rs:211
+       2   0.0%  98.4%        2   0.0% core::str::validations::run_utf8_validation (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/str/validations.rs:234
+       2   0.0%  98.4%        6   0.1% jterm_engine::parser::hosted_styled_utf8_tail jterm_engine.c906daba27923f79-cgu.08:0
+       2   0.0%  98.5%        2   0.0% tcache_put ./malloc/malloc.c:3184
+       1   0.0%  98.5%        1   0.0% 0x00007ffd03916ad8 ??:0
+       1   0.0%  98.5%        2   0.0% ::capture_utf8_replay jterm_engine.c906daba27923f79-cgu.00:0
+       1   0.0%  98.5%        3   0.1% ::checkpoint_hosted_print jterm_engine.c906daba27923f79-cgu.01:0
+       1   0.0%  98.5%        1   0.0% ::count::to_usize::::{closure#0} (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/iter/adapters/filter.rs:138
+       1   0.0%  98.6%        1   0.0% ::dealloc (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/std/src/sys/alloc/unix.rs:48
+       1   0.0%  98.6%        9   0.2% ::decode jterm_engine.c906daba27923f79-cgu.08:0
+       1   0.0%  98.6%        1   0.0% ::encode_color jterm_engine.c906daba27923f79-cgu.01:0
+       1   0.0%  98.6%     5281  99.8% ::feed_at ??:0
+       1   0.0%  98.6%     5280  99.8% ::feed_bounded_at ??:0
+       1   0.0%  98.7%        1   0.0% ::get_or_insert_with:: jterm_engine.c906daba27923f79-cgu.00:0
+       1   0.0%  98.7%        1   0.0% ::into_boxed_slice jterm_engine.c906daba27923f79-cgu.05:0
+       1   0.0%  98.7%        1   0.0% ::min (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/cmp.rs:1077
+       1   0.0%  98.7%       18   0.3% ::print_cell_at_width jterm_engine.c906daba27923f79-cgu.00:0
+       1   0.0%  98.7%        1   0.0% ::same_context jterm_engine.c906daba27923f79-cgu.00:0
+       1   0.0%  98.8%       17   0.3% ::try_print_following_ideographs jterm_engine.c906daba27923f79-cgu.00:0
+       1   0.0%  98.8%        1   0.0% ::uses_british_charset jterm_engine.c906daba27923f79-cgu.03:0
+       1   0.0%  98.8%        1   0.0% _RINvNtCs4NRVxsYgnAr_4core3ptr9drop_glueNtNtCshg3LJQcYjJB_12jterm_engine4grid18CompressedLineDataEBF_.llvm.9184134112940407361 jterm_engine.c906daba27923f79-cgu.01:0
+       1   0.0%  98.8%        1   0.0% __GI___clock_gettime ./time/../sysdeps/unix/sysv/linux/clock_gettime.c:40
+       1   0.0%  98.8%        1   0.0% __memcmp_avx2_movbe ./string/../sysdeps/x86_64/multiarch/memcmp-avx2-movbe.S:71
+       1   0.0%  98.8%        1   0.0% __memcmp_avx2_movbe ./string/../sysdeps/x86_64/multiarch/memcmp-avx2-movbe.S:97
+       1   0.0%  98.9%        1   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:363
+       1   0.0%  98.9%        1   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:370
+       1   0.0%  98.9%        1   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:377
+       1   0.0%  98.9%        1   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:394
+       1   0.0%  98.9%        1   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:395
+       1   0.0%  99.0%        1   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:397
+       1   0.0%  99.0%        1   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:416
+       1   0.0%  99.0%        1   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:418
+       1   0.0%  99.0%        1   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:433
+       1   0.0%  99.0%        1   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:447
+       1   0.0%  99.1%        1   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:453
+       1   0.0%  99.1%        1   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:474
+       1   0.0%  99.1%        1   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:495
+       1   0.0%  99.1%        1   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:516
+       1   0.0%  99.1%        1   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:518
+       1   0.0%  99.1%        1   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:519
+       1   0.0%  99.2%        1   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:529
+       1   0.0%  99.2%        1   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:535
+       1   0.0%  99.2%        1   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:553
+       1   0.0%  99.2%        1   0.0% __memcpy_avx_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:557
+       1   0.0%  99.2%        1   0.0% __memset_avx2_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memset-vec-unaligned-erms.S:284
+       1   0.0%  99.3%        1   0.0% __memset_avx2_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memset-vec-unaligned-erms.S:323
+       1   0.0%  99.3%        1   0.0% __memset_avx2_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memset-vec-unaligned-erms.S:327
+       1   0.0%  99.3%        1   0.0% __memset_avx2_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memset-vec-unaligned-erms.S:369
+       1   0.0%  99.3%        1   0.0% __memset_avx2_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memset-vec-unaligned-erms.S:373
+       1   0.0%  99.3%        1   0.0% __memset_avx2_unaligned_erms ./string/../sysdeps/x86_64/multiarch/memset-vec-unaligned-erms.S:376
+       1   0.0%  99.4%        1   0.0% __rustc::__rdl_alloc /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/std/src/alloc.rs:450
+       1   0.0%  99.4%        1   0.0% __tls_get_addr@@GLIBC_2.3 ./elf/../sysdeps/x86_64/tls_get_addr.S:29
+       1   0.0%  99.4%        1   0.0% __tls_get_addr@@GLIBC_2.3 ./elf/../sysdeps/x86_64/tls_get_addr.S:35
+       1   0.0%  99.4%        1   0.0% __tls_get_addr@@GLIBC_2.3 ./elf/../sysdeps/x86_64/tls_get_addr.S:38
+       1   0.0%  99.4%        1   0.0% _int_free ./malloc/malloc.c:4431
+       1   0.0%  99.5%        1   0.0% _int_free ./malloc/malloc.c:4438
+       1   0.0%  99.5%        1   0.0% _int_free ./malloc/malloc.c:4504
+       1   0.0%  99.5%        1   0.0% _int_free ./malloc/malloc.c:4569
+       1   0.0%  99.5%        1   0.0% _int_free ./malloc/malloc.c:4585
+       1   0.0%  99.5%        1   0.0% _int_free ./malloc/malloc.c:4590
+       1   0.0%  99.5%        1   0.0% _int_free ./malloc/malloc.c:4615
+       1   0.0%  99.6%        1   0.0% _int_malloc ./malloc/malloc.c:3850
+       1   0.0%  99.6%        1   0.0% _int_malloc ./malloc/malloc.c:3904
+       1   0.0%  99.6%        1   0.0% _int_malloc ./malloc/malloc.c:3908
+       1   0.0%  99.6%        1   0.0% _int_malloc ./malloc/malloc.c:4004
+       1   0.0%  99.6%        1   0.0% _int_malloc ./malloc/malloc.c:4053
+       1   0.0%  99.7%        1   0.0% _int_malloc ./malloc/malloc.c:4347
+       1   0.0%  99.7%        1   0.0% arena_for_chunk ./malloc/arena.c:162
+       1   0.0%  99.7%        1   0.0% checked_request2size ./malloc/malloc.c:1343
+       1   0.0%  99.7%        6   0.1% clock_gettime ??:0
+       1   0.0%  99.7%        1   0.0% core::ptr::align_offset:: (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/ptr/mod.rs:2308
+       1   0.0%  99.8%        1   0.0% core::ptr::drop_glue::@8e150 jterm_engine.c906daba27923f79-cgu.04:0
+       1   0.0%  99.8%        1   0.0% core::slice::memchr::contains_zero_byte (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/slice/memchr.rs:19
+       1   0.0%  99.8%        1   0.0% core::slice::memchr::memchr_aligned ??:0
+       1   0.0%  99.8%        2   0.0% core::slice::memchr::memchr_aligned::runtime (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/slice/memchr.rs:89
+       1   0.0%  99.8%        1   0.0% core::str::converts::from_utf8 /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/str/converts.rs:98
+       1   0.0%  99.8%        1   0.0% core::str::converts::from_utf8 ??:0
+       1   0.0%  99.9%        1   0.0% core::str::count::do_count_chars /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/str/count.rs:82
+       1   0.0%  99.9%        1   0.0% core::str::count::sum_bytes_in_usize (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/str/count.rs:127
+       1   0.0%  99.9%        1   0.0% core::str::validations::run_utf8_validation (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/str/validations.rs:155
+       1   0.0%  99.9%        1   0.0% core::str::validations::run_utf8_validation (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/str/validations.rs:185
+       1   0.0%  99.9%        1   0.0% core::str::validations::run_utf8_validation (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/str/validations.rs:238
+       1   0.0% 100.0%        3   0.1% jterm_engine::grid::compact_ascii_spans::encode jterm_engine.c906daba27923f79-cgu.07:0
+       1   0.0% 100.0%        1   0.0% jterm_engine::parser::complete_short_csi jterm_engine.c906daba27923f79-cgu.08:0
+       1   0.0% 100.0%        1   0.0% tcache_get ./malloc/malloc.c:3198
+       0   0.0% 100.0%        1   0.0% ::align_to:: (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/slice/mod.rs:4511
+       0   0.0% 100.0%     5290 100.0% ::call_once (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/ops/function.rs:287
+       0   0.0% 100.0%        1   0.0% ::count (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/iter/adapters/filter.rs:142
+       0   0.0% 100.0%        1   0.0% ::encode_cells_into jterm_engine.c906daba27923f79-cgu.01:0
+       0   0.0% 100.0%        6   0.1% ::feed ??:0
+       0   0.0% 100.0%        1   0.0% ::fold:: (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/iter/adapters/map.rs:128
+       0   0.0% 100.0%        1   0.0% ::fold:: (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/slice/iter/macros.rs:279
+       0   0.0% 100.0%        6   0.1% ::now /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/std/src/sys/pal/unix/time.rs:107
+       0   0.0% 100.0%        1   0.0% ::replay_utf8 jterm_engine.c906daba27923f79-cgu.01:0
+       0   0.0% 100.0%       18   0.3% ::step_ascii_write ??:0
+       0   0.0% 100.0%        1   0.0% ::sum:: (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/iter/traits/accum.rs:52
+       0   0.0% 100.0%        1   0.0% ::sum:: (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/iter/traits/iterator.rs:3674
+       0   0.0% 100.0%     5290 100.0% _RNCINvNtCs2AWtUsOyxgP_3std2rt10lang_startINtNtCs4NRVxsYgnAr_4core6result6ResultuINtNtCscdodAO9FK5_5alloc5boxed3BoxDNtNtBI_5error5ErrorEL_EEE0Cs5Q7sgH8o9MY_17styled_app_native.llvm.5508434235729803126 styled_app_native.44079778afc5da62-cgu.2:0
+       0   0.0% 100.0%        1   0.0% __GI___clock_gettime ./time/../sysdeps/unix/sysv/linux/clock_gettime.c:42
+       0   0.0% 100.0%       84   1.6% __GI___libc_free ./malloc/malloc.c:3391
+       0   0.0% 100.0%     5290 100.0% __libc_start_call_main ./csu/../sysdeps/nptl/libc_start_call_main.h:58
+       0   0.0% 100.0%     5290 100.0% __libc_start_main_impl ./csu/../csu/libc-start.c:392
+       0   0.0% 100.0%        9   0.2% __rustc::__rdl_alloc /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/std/src/alloc.rs:455
+       0   0.0% 100.0%        1   0.0% __rustc::__rdl_dealloc /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/std/src/alloc.rs:463
+       0   0.0% 100.0%     5290 100.0% _start ??:0
+       0   0.0% 100.0%        1   0.0% core::iter::adapters::map::map_fold::::{closure#0} (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/iter/adapters/map.rs:88
+       0   0.0% 100.0%     5290 100.0% core::result::Result> styled_app_native.44079778afc5da62-cgu.2:0
+       0   0.0% 100.0%       13   0.2% core::slice::memchr::memchr_aligned /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/intrinsics/mod.rs:2450
+       0   0.0% 100.0%        1   0.0% core::slice::memchr::memchr_aligned::runtime (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/slice/memchr.rs:104
+       0   0.0% 100.0%        1   0.0% core::slice::memchr::memchr_aligned::runtime (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/slice/memchr.rs:72
+       0   0.0% 100.0%        4   0.1% core::slice::memchr::memchr_aligned::runtime (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/slice/memchr.rs:74
+       0   0.0% 100.0%       91   1.7% core::str::converts::from_utf8 /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/str/converts.rs:91
+       0   0.0% 100.0%        1   0.0% core::str::count::char_count_general_case (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/str/count.rs:136
+       0   0.0% 100.0%        1   0.0% core::str::count::do_count_chars /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/str/count.rs:59
+       0   0.0% 100.0%        1   0.0% core::str::count::do_count_chars /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/str/count.rs:72
+       0   0.0% 100.0%        1   0.0% core::str::count::do_count_chars /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/str/count.rs:91
+       0   0.0% 100.0%       13   0.2% core::str::validations::run_utf8_validation (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/str/validations.rs:166
+       0   0.0% 100.0%        5   0.1% core::str::validations::run_utf8_validation (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/str/validations.rs:222
+       0   0.0% 100.0%     5290 100.0% main ??:0
+       0   0.0% 100.0%     5290 100.0% std::panic::catch_unwind:: (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/std/src/panic.rs:359
+       0   0.0% 100.0%     5290 100.0% std::panicking::catch_unwind:: (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/std/src/panicking.rs:544
+       0   0.0% 100.0%     5290 100.0% std::panicking::catch_unwind::do_call:: (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/std/src/panicking.rs:581
+       0   0.0% 100.0%     5290 100.0% std::rt::lang_start_internal /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/std/src/rt.rs:171
+       0   0.0% 100.0%     5290 100.0% std::rt::lang_start_internal::{closure#0} (inline) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/std/src/rt.rs:175

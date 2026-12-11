@@ -1,4 +1,4 @@
-//! Bounded XTGETTCAP color capabilities shared by all terminal profiles.
+//! Bounded XTGETTCAP capabilities and the Hosted terminal description name.
 //!
 //! Replies use the shared color model and keep the order of admitted names.
 
@@ -140,7 +140,10 @@ fn query_with_key_profile(
     for name in names.split(|&byte| byte == b';') {
         let color = color_value(name);
         let key = keyboard_key(name, protocol, hosted);
-        if color.is_none() && key.is_none() {
+        let terminal_name = (hosted
+            && (name.eq_ignore_ascii_case(b"544e") || name.eq_ignore_ascii_case(b"6e616d65")))
+        .then_some(crate::HOSTED_TERMINFO_NAME.as_bytes());
+        if color.is_none() && key.is_none() && terminal_name.is_none() {
             break;
         }
         if reply.is_empty() {
@@ -151,7 +154,9 @@ fn query_with_key_profile(
         }
         reply.extend_from_slice(name);
         reply.push(b'=');
-        if let Some(value) = color {
+        if let Some(value) = terminal_name {
+            append_hex(&mut reply, value);
+        } else if let Some(value) = color {
             reply.extend_from_slice(value);
         } else if let Some(key) = key {
             match key {

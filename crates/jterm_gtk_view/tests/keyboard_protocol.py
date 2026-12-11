@@ -32,6 +32,21 @@ CASES = [
     # Hosted native reporting clears the alternate keyboard context on exit.
     dict(id='alternate-retired', setup=b'\x1b[?1049h', reply=b'\x1b[?0u', keys=['Tab'], expected=b'\t'),
     dict(id='primary-pop', setup=b'\x1b[?1049l\x1b[<u', reply=b'\x1b[?0u', keys=['Escape'], expected=b'\x1b'),
+    dict(id='event-only-punctuation', setup=b'\x1b[=2;1u', reply=b'\x1b[?2u',
+         keys=['ctrl+comma', 'ctrl+period', 'ctrl+shift+comma'],
+         expected=b',\x1b[44;5:3u.\x1b[46;5:3u<\x1b[44;6:3u'),
+    dict(id='disambiguation-caps-lock', setup=b'\x1b[=1;1u', reply=b'\x1b[?1u',
+         keys=['Caps_Lock', 'F8', 'z', 'Caps_Lock'], expected=b'\x1b[19;65~Z'),
+    dict(id='event-only-caps-lock', setup=b'\x1b[=2;1u', reply=b'\x1b[?2u',
+         keys=['Caps_Lock', 'ctrl+comma', 'F8', 'Caps_Lock'],
+         expected=b'\x1b[44;69u\x1b[44;69:3u\x1b[19;65~\x1b[19;65:3~'),
+    dict(id='alternate-only-functional-locks', setup=b'\x1b[?1h\x1b[=4;1u', reply=b'\x1b[?4u',
+         keys=['Up', 'F1', 'Caps_Lock', 'Up', 'F1', 'F8', 'KP_Home', 'Tab', 'Escape',
+               'Return', 'BackSpace', 'Caps_Lock', 'Up', 'F1'],
+         expected=b'\x1bOA\x1bOP\x1b[1;65A\x1b[1;65P\x1b[19;65~\x1b[1;65H\t\x1b\r\x7f\x1bOA\x1bOP'),
+    dict(id='alternate-only-normal-cursor', setup=b'\x1b[?1l\x1b[=4;1u', reply=b'\x1b[?4u',
+         keys=['Up', 'F1', 'shift+F3', 'alt+F3', 'ctrl+F3'],
+         expected=b'\x1b[A\x1bOP\x1b[13;2~\x1b[13;3~\x1b[13;5~'),
     dict(id='associated-text', setup=b'\x1b[=26;1u', reply=b'\x1b[?26u', keys=['a'],
          expected=b'\x1b[97;;97u\x1b[97;1:3u'),
     dict(id='alternate-key-text', setup=b'\x1b[=63;1u', reply=b'\x1b[?31u', keys=[], physical_shift_a=True,
@@ -66,18 +81,19 @@ def read_until_quiet(timeout=8, quiet=.2):
     raise TimeoutError('keyboard input did not reach a quiet record boundary')
 
 
-def witness(root, physical_modifiers=False):
+def witness(root, physical_modifiers=False, *, cases=None, oracle_source=None):
     original = termios.tcgetattr(0)
     state = root / 'state.json'
     records = []
-    oracle_sha256 = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    cases = CASES if cases is None else cases
+    oracle_sha256 = hashlib.sha256(Path(oracle_source or __file__).read_bytes()).hexdigest()
     try:
         tty.setraw(0)
         if physical_modifiers:
             save(root / 'pty.json', {'pid': os.getpid(), 'pgrp': os.getpgrp(),
                                      'foreground_pgrp': os.tcgetpgrp(0)})
             os.write(1, b'keyboard-protocol-ready\r\n')
-        for number, case in enumerate(CASES):
+        for number, case in enumerate(cases):
             record = {'case': number, 'id': case['id'], 'setup_hex': case['setup'].hex(),
                       'expected_query_hex': case['reply'].hex(), 'oracle_sha256': oracle_sha256, 'status': 'failed'}
             try:
@@ -104,10 +120,11 @@ def witness(root, physical_modifiers=False):
                 actual = read_until_quiet()
                 record['actual_input_hex'] = actual.hex()
                 if case.get('hold'):
-                    press, repeat, release = b'\x1b[97u', b'\x1b[97;1:2u', b'\x1b[97;1:3u'
+                    press, repeat, release = case.get('repeat_records',
+                        (b'\x1b[97u', b'\x1b[97;1:2u', b'\x1b[97;1:3u'))
                     record['expected_grammar'] = 'one press, one or more repeat records, one release; no extra text'
                     assert re.fullmatch(re.escape(press) + b'(?:' + re.escape(repeat) + b')+' + re.escape(release), actual), actual
-                    record['repeat_count'] = actual.count(repeat)
+                    record['repeat_count'] = actual.count(repeat) - int(press == repeat)
                 else:
                     expected = case['expected']
                     if physical_modifiers and case.get('physical_shift_a'):
@@ -125,6 +142,7 @@ def witness(root, physical_modifiers=False):
         save(root / 'result.json', {'case_id': 'JTC-IN-001', 'profile': 'Hosted native GTK reporting',
                                     'keyboard_mask': 31, 'stack_limit': 32, 'overflow': 'drop oldest',
                                     'oracle_sha256': oracle_sha256,
+                                    'witness_sha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                                     'status': 'passed', 'cases': records})
     finally:
         os.write(1, b'\x1b[?1049l\x1b[=0;1u\x1bc\r\nkeyboard-protocol-finished\r\n')

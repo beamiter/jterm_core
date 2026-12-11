@@ -1,0 +1,11 @@
+{
+  "rule": "firstcompletecount>=8MiBwithGT>=360final",
+  "selected": 2286,
+  "results": {
+    "2286": {
+      "final": 414,
+      "mean": 358.5752405949256,
+      "bytes": 8391906
+    }
+  }
+}

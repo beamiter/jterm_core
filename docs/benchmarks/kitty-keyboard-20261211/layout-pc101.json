@@ -1,0 +1,611 @@
+{
+  "scope": "Non-text printable Kitty chords: PC101 legacy press fallback and alternate-only report selection. Associated committed text, IME and Wayland are outside this receipt.",
+  "upstream": "https://github.com/kovidgoyal/kitty/blob/2af2d313de885974b77256c60c8b08b73e1be050/kitty/key_encoding.c",
+  "source_sha256": "5aebe0e13233d8303bf5ee4a2f8c5a51fb4967df2893be6034866b563f27d48c",
+  "oracle": "Complete pinned C encoder compiled in a temporary wrapper with pinned GLFW header. Nonmodifier predicate returns false. UTF8 stubs abort if reached; all selected inputs have text=NULL. Upstream implementation and binaries are not included.",
+  "matrix_vectors": 2700,
+  "matrix_mismatches": 0,
+  "matrix_dimensions": {
+    "keys": [
+      "Cyrillic es/PC101 c",
+      "Cyrillic ef/PC101 a",
+      "Greek alpha/PC101 a",
+      "Hebrew shin/PC101 a",
+      "Hiragana chi/PC101 a",
+      "Cyrillic es/no alternate",
+      "Cyrillic es/uppercase alternate",
+      "ASCII a/no alternate",
+      "ASCII A/PC101 a"
+    ],
+    "modifiers": [
+      "Ctrl",
+      "Alt",
+      "CtrlAlt",
+      "CtrlShift",
+      "Super"
+    ],
+    "locks": [
+      "none",
+      "Caps",
+      "Num",
+      "CapsNum"
+    ],
+    "flags": [
+      2,
+      3,
+      4,
+      6,
+      10
+    ],
+    "events": [
+      "press",
+      "repeat",
+      "release"
+    ]
+  },
+  "csv_columns": [
+    "key_index",
+    "modifier_index",
+    "lock_index",
+    "flags",
+    "event_index",
+    "bytes_hex"
+  ],
+  "csv_sha256": "cab1e014ad1d528e2dddf2afd44fbced3e6d521c5ae223d8779c3d4f9acd9e09",
+  "native": {
+    "environment": "GTK4.14.5 X11 simple IM module, private Xvfb, XTEST physical key events, fresh Hosted RuntimeShell/TerminalPane and raw foreground PTY",
+    "sdk_image": "five-gtk-sdk:ubuntu24-2ccc048",
+    "sdk_sha256": "d9fb44bfa3d9ea93b3de8656ae8322bb8d007a182fd9a80f1a74ca30b3499768",
+    "before_report": {
+      "status": "failed",
+      "scope": "Fresh Hosted RuntimeShell and TerminalPane, private Xvfb, XTEST keyboard events to foreground PTY",
+      "command": [
+        "docker",
+        "run",
+        "--rm",
+        "--name",
+        "jterm-kitty-event-4093256",
+        "--network",
+        "none",
+        "--pid",
+        "host",
+        "--cpuset-cpus",
+        "10",
+        "--user",
+        "1000:1000",
+        "--entrypoint",
+        "dbus-run-session",
+        "-e",
+        "DISPLAY",
+        "-e",
+        "XAUTHORITY=/display-auth",
+        "-e",
+        "GDK_BACKEND=x11",
+        "-e",
+        "GTK_IM_MODULE=simple",
+        "-e",
+        "GTK_A11Y=none",
+        "-e",
+        "GSK_RENDERER=cairo",
+        "-v",
+        "/tmp/jterm-keyboard-layout/before2/auth:/display-auth:ro",
+        "-v",
+        "/tmp/.X11-unix:/tmp/.X11-unix:ro",
+        "-v",
+        "/tmp/jterm-keyboard-layout:/tmp/jterm-keyboard-layout",
+        "five-gtk-sdk:ubuntu24-2ccc048",
+        "--",
+        "/tmp/jterm-keyboard-layout/native_pixel_probe",
+        "/tmp/jterm-keyboard-layout/before2",
+        "/usr/bin/python3",
+        "/tmp/jterm-keyboard-layout/keyboard_layout.py",
+        "witness",
+        "/tmp/jterm-keyboard-layout/before2/keyboard-protocol",
+        "--physical-modifiers"
+      ],
+      "binary_sha256": "ddcf2a25040c17d2d4e383ab60b4645786194397b0ec9e6fb8e219491aa48caf",
+      "oracle_sha256": "46396a2d54001cdb853d7bd4b22e0868614a605e3b2d4220e8bd60f656501bb8",
+      "repeat": {
+        "delay_ms": 250,
+        "interval_ms": 40
+      },
+      "window_pid": 4093363,
+      "actual_binary_sha256": "ddcf2a25040c17d2d4e383ab60b4645786194397b0ec9e6fb8e219491aa48caf",
+      "pty": {
+        "foreground_pgrp": 4093376,
+        "pgrp": 4093376,
+        "pid": 4093376
+      },
+      "layouts": [
+        {
+          "case": 0,
+          "requested": "ru",
+          "observed": "rules:      evdev\nmodel:      pc105\nlayout:     ru\n"
+        }
+      ],
+      "error": "AssertionError({'actual_input_hex': '1b5b313038393b35751b5b313038393b353a33751b5b313039323b33751b5b313039323b333a33751b5b313038393b37751b5b313038393b373a33751b5b313038393b36751b5b313038393b363a3375', 'actual_query_hex': '1b5b3f3275', 'case': 0, 'error': \"('ru-event-only-pc101', b'\\\\x03\\\\x1b[1089;5:3u\\\\x1ba\\\\x1b[1092;3:3u\\\\x1b\\\\x03\\\\x1b[1089;7:3u\\\\x1b[1089;6u\\\\x1b[1089;6:3u', b'\\\\x1b[1089;5u\\\\x1b[1089;5:3u\\\\x1b[1092;3u\\\\x1b[1092;3:3u\\\\x1b[1089;7u\\\\x1b[1089;7:3u\\\\x1b[1089;6u\\\\x1b[1089;6:3u')\", 'expected_input_hex': '031b5b313038393b353a33751b611b5b313039323b333a33751b031b5b313038393b373a33751b5b313038393b36751b5b313038393b363a3375', 'expected_query_hex': '1b5b3f3275', 'id': 'ru-event-only-pc101', 'oracle_sha256': '46396a2d54001cdb853d7bd4b22e0868614a605e3b2d4220e8bd60f656501bb8', 'setup_hex': '1b5b3d323b3175', 'status': 'failed'})"
+    },
+    "before_case": {
+      "actual_input_hex": "1b5b313038393b35751b5b313038393b353a33751b5b313039323b33751b5b313039323b333a33751b5b313038393b37751b5b313038393b373a33751b5b313038393b36751b5b313038393b363a3375",
+      "actual_query_hex": "1b5b3f3275",
+      "case": 0,
+      "error": "('ru-event-only-pc101', b'\\x03\\x1b[1089;5:3u\\x1ba\\x1b[1092;3:3u\\x1b\\x03\\x1b[1089;7:3u\\x1b[1089;6u\\x1b[1089;6:3u', b'\\x1b[1089;5u\\x1b[1089;5:3u\\x1b[1092;3u\\x1b[1092;3:3u\\x1b[1089;7u\\x1b[1089;7:3u\\x1b[1089;6u\\x1b[1089;6:3u')",
+      "expected_input_hex": "031b5b313038393b353a33751b611b5b313039323b333a33751b031b5b313038393b373a33751b5b313038393b36751b5b313038393b363a3375",
+      "expected_query_hex": "1b5b3f3275",
+      "id": "ru-event-only-pc101",
+      "oracle_sha256": "46396a2d54001cdb853d7bd4b22e0868614a605e3b2d4220e8bd60f656501bb8",
+      "setup_hex": "1b5b3d323b3175",
+      "status": "failed"
+    },
+    "after_report": {
+      "status": "passed",
+      "scope": "Fresh Hosted RuntimeShell and TerminalPane, private Xvfb, XTEST keyboard events to foreground PTY",
+      "command": [
+        "docker",
+        "run",
+        "--rm",
+        "--name",
+        "jterm-kitty-event-4097936",
+        "--network",
+        "none",
+        "--pid",
+        "host",
+        "--cpuset-cpus",
+        "10",
+        "--user",
+        "1000:1000",
+        "--entrypoint",
+        "dbus-run-session",
+        "-e",
+        "DISPLAY",
+        "-e",
+        "XAUTHORITY=/display-auth",
+        "-e",
+        "GDK_BACKEND=x11",
+        "-e",
+        "GTK_IM_MODULE=simple",
+        "-e",
+        "GTK_A11Y=none",
+        "-e",
+        "GSK_RENDERER=cairo",
+        "-v",
+        "/tmp/jterm-keyboard-layout/after/auth:/display-auth:ro",
+        "-v",
+        "/tmp/.X11-unix:/tmp/.X11-unix:ro",
+        "-v",
+        "/tmp/jterm-keyboard-layout:/tmp/jterm-keyboard-layout",
+        "five-gtk-sdk:ubuntu24-2ccc048",
+        "--",
+        "/tmp/jterm-keyboard-layout/native_pixel_probe",
+        "/tmp/jterm-keyboard-layout/after",
+        "/usr/bin/python3",
+        "/tmp/jterm-keyboard-layout/keyboard_layout.py",
+        "witness",
+        "/tmp/jterm-keyboard-layout/after/keyboard-protocol",
+        "--physical-modifiers"
+      ],
+      "binary_sha256": "ca4bef714a901832db882b8efed724dd8ceca598d7899d6457bece6d9eb89ca8",
+      "oracle_sha256": "46396a2d54001cdb853d7bd4b22e0868614a605e3b2d4220e8bd60f656501bb8",
+      "repeat": {
+        "delay_ms": 250,
+        "interval_ms": 40
+      },
+      "window_pid": 4098104,
+      "actual_binary_sha256": "ca4bef714a901832db882b8efed724dd8ceca598d7899d6457bece6d9eb89ca8",
+      "pty": {
+        "foreground_pgrp": 4098121,
+        "pgrp": 4098121,
+        "pid": 4098121
+      },
+      "layouts": [
+        {
+          "case": 0,
+          "requested": "ru",
+          "observed": "rules:      evdev\nmodel:      pc105\nlayout:     ru\n"
+        },
+        {
+          "case": 1,
+          "requested": "ru",
+          "observed": "rules:      evdev\nmodel:      pc105\nlayout:     ru\n"
+        },
+        {
+          "case": 2,
+          "requested": "ru",
+          "observed": "rules:      evdev\nmodel:      pc105\nlayout:     ru\n"
+        },
+        {
+          "case": 3,
+          "requested": "ru",
+          "observed": "rules:      evdev\nmodel:      pc105\nlayout:     ru\n"
+        },
+        {
+          "case": 4,
+          "requested": "us",
+          "observed": "rules:      evdev\nmodel:      pc105\nlayout:     us\n"
+        }
+      ],
+      "cases": 5
+    },
+    "after_cases": {
+      "case_id": "JTC-IN-001",
+      "cases": [
+        {
+          "actual_input_hex": "031b5b313038393b353a33751b611b5b313039323b333a33751b031b5b313038393b373a33751b5b313038393b36751b5b313038393b363a3375",
+          "actual_query_hex": "1b5b3f3275",
+          "case": 0,
+          "expected_input_hex": "031b5b313038393b353a33751b611b5b313039323b333a33751b031b5b313038393b373a33751b5b313038393b36751b5b313038393b363a3375",
+          "expected_query_hex": "1b5b3f3275",
+          "id": "ru-event-only-pc101",
+          "oracle_sha256": "46396a2d54001cdb853d7bd4b22e0868614a605e3b2d4220e8bd60f656501bb8",
+          "setup_hex": "1b5b3d323b3175",
+          "status": "passed"
+        },
+        {
+          "actual_input_hex": "1b5b313038393b35751b5b313038393b353a3375",
+          "actual_query_hex": "1b5b3f3375",
+          "case": 1,
+          "expected_input_hex": "1b5b313038393b35751b5b313038393b353a3375",
+          "expected_query_hex": "1b5b3f3375",
+          "id": "ru-disambiguation",
+          "oracle_sha256": "46396a2d54001cdb853d7bd4b22e0868614a605e3b2d4220e8bd60f656501bb8",
+          "setup_hex": "1b5b3d333b3175",
+          "status": "passed"
+        },
+        {
+          "actual_input_hex": "1b5b313038393a3a39393b35751b5b313038393a313035373a39393b3675",
+          "actual_query_hex": "1b5b3f3475",
+          "case": 2,
+          "expected_input_hex": "1b5b313038393a3a39393b35751b5b313038393a313035373a39393b3675",
+          "expected_query_hex": "1b5b3f3475",
+          "id": "ru-alternate-only",
+          "oracle_sha256": "46396a2d54001cdb853d7bd4b22e0868614a605e3b2d4220e8bd60f656501bb8",
+          "setup_hex": "1b5b3d343b3175",
+          "status": "passed"
+        },
+        {
+          "actual_input_hex": "1b5b313038393a3a39393b35751b5b313038393a3a39393b353a3375",
+          "actual_query_hex": "1b5b3f3675",
+          "case": 3,
+          "expected_input_hex": "1b5b313038393a3a39393b35751b5b313038393a3a39393b353a3375",
+          "expected_query_hex": "1b5b3f3675",
+          "id": "ru-events-and-alternates",
+          "oracle_sha256": "46396a2d54001cdb853d7bd4b22e0868614a605e3b2d4220e8bd60f656501bb8",
+          "setup_hex": "1b5b3d363b3175",
+          "status": "passed"
+        },
+        {
+          "actual_input_hex": "031b5b39393b353a3375",
+          "actual_query_hex": "1b5b3f3275",
+          "case": 4,
+          "expected_input_hex": "031b5b39393b353a3375",
+          "expected_query_hex": "1b5b3f3275",
+          "id": "us-event-only-restored",
+          "oracle_sha256": "46396a2d54001cdb853d7bd4b22e0868614a605e3b2d4220e8bd60f656501bb8",
+          "setup_hex": "1b5b3d323b3175",
+          "status": "passed"
+        }
+      ],
+      "keyboard_mask": 31,
+      "oracle_sha256": "46396a2d54001cdb853d7bd4b22e0868614a605e3b2d4220e8bd60f656501bb8",
+      "overflow": "drop oldest",
+      "profile": "Hosted native GTK reporting",
+      "stack_limit": 32,
+      "status": "passed",
+      "witness_sha256": "1964a2df183b483cce6e93791cc0bf76e9e53eb696cf73eb343e5bc1747877d9"
+    },
+    "default_21_report": {
+      "status": "passed",
+      "scope": "Fresh Hosted RuntimeShell and TerminalPane, private Xvfb, XTEST keyboard events to foreground PTY",
+      "command": [
+        "docker",
+        "run",
+        "--rm",
+        "--name",
+        "jterm-kitty-event-4114575",
+        "--network",
+        "none",
+        "--pid",
+        "host",
+        "--cpuset-cpus",
+        "10",
+        "--user",
+        "1000:1000",
+        "--entrypoint",
+        "dbus-run-session",
+        "-e",
+        "DISPLAY",
+        "-e",
+        "XAUTHORITY=/display-auth",
+        "-e",
+        "GDK_BACKEND=x11",
+        "-e",
+        "GTK_IM_MODULE=simple",
+        "-e",
+        "GTK_A11Y=none",
+        "-e",
+        "GSK_RENDERER=cairo",
+        "-v",
+        "/tmp/jterm-keyboard-layout/default/auth:/display-auth:ro",
+        "-v",
+        "/tmp/.X11-unix:/tmp/.X11-unix:ro",
+        "-v",
+        "/tmp/jterm-keyboard-layout:/tmp/jterm-keyboard-layout",
+        "five-gtk-sdk:ubuntu24-2ccc048",
+        "--",
+        "/tmp/jterm-keyboard-layout/native_pixel_probe",
+        "/tmp/jterm-keyboard-layout/default",
+        "/usr/bin/python3",
+        "/tmp/jterm-keyboard-layout/keyboard_protocol.py",
+        "witness",
+        "/tmp/jterm-keyboard-layout/default/keyboard-protocol",
+        "--physical-modifiers"
+      ],
+      "binary_sha256": "ca4bef714a901832db882b8efed724dd8ceca598d7899d6457bece6d9eb89ca8",
+      "oracle_sha256": "46396a2d54001cdb853d7bd4b22e0868614a605e3b2d4220e8bd60f656501bb8",
+      "repeat": {
+        "delay_ms": 250,
+        "interval_ms": 40
+      },
+      "window_pid": 4114695,
+      "actual_binary_sha256": "ca4bef714a901832db882b8efed724dd8ceca598d7899d6457bece6d9eb89ca8",
+      "pty": {
+        "foreground_pgrp": 4114707,
+        "pgrp": 4114707,
+        "pid": 4114707
+      },
+      "cases": 21
+    },
+    "default_21_cases": {
+      "case_id": "JTC-IN-001",
+      "cases": [
+        {
+          "actual_input_hex": "1b09091b781b5b31397e1b5b31393b367e7a",
+          "actual_query_hex": "1b5b3f3075",
+          "case": 0,
+          "expected_input_hex": "1b09091b781b5b31397e1b5b31393b367e7a",
+          "expected_query_hex": "1b5b3f3075",
+          "id": "legacy",
+          "oracle_sha256": "1964a2df183b483cce6e93791cc0bf76e9e53eb696cf73eb343e5bc1747877d9",
+          "setup_hex": "1b5b3d303b3175",
+          "status": "passed"
+        },
+        {
+          "actual_input_hex": "1b5b31333b32751b5b3237751b5b3130353b35751b5b3132303b33751b5b31397e1b5b31393b367e71",
+          "actual_query_hex": "1b5b3f3175",
+          "case": 1,
+          "expected_input_hex": "1b5b31333b32751b5b3237751b5b3130353b35751b5b3132303b33751b5b31397e1b5b31393b367e71",
+          "expected_query_hex": "1b5b3f3175",
+          "id": "push-disambiguation",
+          "oracle_sha256": "1964a2df183b483cce6e93791cc0bf76e9e53eb696cf73eb343e5bc1747877d9",
+          "setup_hex": "1b5b3e3175",
+          "status": "passed"
+        },
+        {
+          "actual_input_hex": "1b5b3937751b5b39373b313a32751b5b39373b313a32751b5b39373b313a32751b5b39373b313a32751b5b39373b313a32751b5b39373b313a32751b5b39373b313a32751b5b39373b313a3375",
+          "actual_query_hex": "1b5b3f313175",
+          "case": 2,
+          "expected_grammar": "one press, one or more repeat records, one release; no extra text",
+          "expected_query_hex": "1b5b3f313175",
+          "id": "push-events-repeat",
+          "oracle_sha256": "1964a2df183b483cce6e93791cc0bf76e9e53eb696cf73eb343e5bc1747877d9",
+          "repeat_count": 7,
+          "setup_hex": "1b5b3e313175",
+          "status": "passed"
+        },
+        {
+          "actual_input_hex": "1b5b3130353b3575",
+          "actual_query_hex": "1b5b3f3175",
+          "case": 3,
+          "expected_input_hex": "1b5b3130353b3575",
+          "expected_query_hex": "1b5b3f3175",
+          "id": "pop-to-disambiguation",
+          "oracle_sha256": "1964a2df183b483cce6e93791cc0bf76e9e53eb696cf73eb343e5bc1747877d9",
+          "setup_hex": "1b5b3c75",
+          "status": "passed"
+        },
+        {
+          "actual_input_hex": "09",
+          "actual_query_hex": "1b5b3f3075",
+          "case": 4,
+          "expected_input_hex": "09",
+          "expected_query_hex": "1b5b3f3075",
+          "id": "alternate-default",
+          "oracle_sha256": "1964a2df183b483cce6e93791cc0bf76e9e53eb696cf73eb343e5bc1747877d9",
+          "setup_hex": "1b5b3f3130343968",
+          "status": "passed"
+        },
+        {
+          "actual_input_hex": "1b5b3937751b5b39373b313a3375",
+          "actual_query_hex": "1b5b3f313175",
+          "case": 5,
+          "expected_input_hex": "1b5b3937751b5b39373b313a3375",
+          "expected_query_hex": "1b5b3f313175",
+          "id": "alternate-events",
+          "oracle_sha256": "1964a2df183b483cce6e93791cc0bf76e9e53eb696cf73eb343e5bc1747877d9",
+          "setup_hex": "1b5b3e313175",
+          "status": "passed"
+        },
+        {
+          "actual_input_hex": "1b5b323775",
+          "actual_query_hex": "1b5b3f3175",
+          "case": 6,
+          "expected_input_hex": "1b5b323775",
+          "expected_query_hex": "1b5b3f3175",
+          "id": "primary-restored",
+          "oracle_sha256": "1964a2df183b483cce6e93791cc0bf76e9e53eb696cf73eb343e5bc1747877d9",
+          "setup_hex": "1b5b3f313034396c",
+          "status": "passed"
+        },
+        {
+          "actual_input_hex": "09",
+          "actual_query_hex": "1b5b3f3075",
+          "case": 7,
+          "expected_input_hex": "09",
+          "expected_query_hex": "1b5b3f3075",
+          "id": "alternate-retired",
+          "oracle_sha256": "1964a2df183b483cce6e93791cc0bf76e9e53eb696cf73eb343e5bc1747877d9",
+          "setup_hex": "1b5b3f3130343968",
+          "status": "passed"
+        },
+        {
+          "actual_input_hex": "1b",
+          "actual_query_hex": "1b5b3f3075",
+          "case": 8,
+          "expected_input_hex": "1b",
+          "expected_query_hex": "1b5b3f3075",
+          "id": "primary-pop",
+          "oracle_sha256": "1964a2df183b483cce6e93791cc0bf76e9e53eb696cf73eb343e5bc1747877d9",
+          "setup_hex": "1b5b3f313034396c1b5b3c75",
+          "status": "passed"
+        },
+        {
+          "actual_input_hex": "2c1b5b34343b353a33752e1b5b34363b353a33753c1b5b34343b363a3375",
+          "actual_query_hex": "1b5b3f3275",
+          "case": 9,
+          "expected_input_hex": "2c1b5b34343b353a33752e1b5b34363b353a33753c1b5b34343b363a3375",
+          "expected_query_hex": "1b5b3f3275",
+          "id": "event-only-punctuation",
+          "oracle_sha256": "1964a2df183b483cce6e93791cc0bf76e9e53eb696cf73eb343e5bc1747877d9",
+          "setup_hex": "1b5b3d323b3175",
+          "status": "passed"
+        },
+        {
+          "actual_input_hex": "1b5b31393b36357e5a",
+          "actual_query_hex": "1b5b3f3175",
+          "case": 10,
+          "expected_input_hex": "1b5b31393b36357e5a",
+          "expected_query_hex": "1b5b3f3175",
+          "id": "disambiguation-caps-lock",
+          "oracle_sha256": "1964a2df183b483cce6e93791cc0bf76e9e53eb696cf73eb343e5bc1747877d9",
+          "setup_hex": "1b5b3d313b3175",
+          "status": "passed"
+        },
+        {
+          "actual_input_hex": "1b5b34343b3639751b5b34343b36393a33751b5b31393b36357e1b5b31393b36353a337e",
+          "actual_query_hex": "1b5b3f3275",
+          "case": 11,
+          "expected_input_hex": "1b5b34343b3639751b5b34343b36393a33751b5b31393b36357e1b5b31393b36353a337e",
+          "expected_query_hex": "1b5b3f3275",
+          "id": "event-only-caps-lock",
+          "oracle_sha256": "1964a2df183b483cce6e93791cc0bf76e9e53eb696cf73eb343e5bc1747877d9",
+          "setup_hex": "1b5b3d323b3175",
+          "status": "passed"
+        },
+        {
+          "actual_input_hex": "1b4f411b4f501b5b313b3635411b5b313b3635501b5b31393b36357e1b5b313b363548091b0d7f1b4f411b4f50",
+          "actual_query_hex": "1b5b3f3475",
+          "case": 12,
+          "expected_input_hex": "1b4f411b4f501b5b313b3635411b5b313b3635501b5b31393b36357e1b5b313b363548091b0d7f1b4f411b4f50",
+          "expected_query_hex": "1b5b3f3475",
+          "id": "alternate-only-functional-locks",
+          "oracle_sha256": "1964a2df183b483cce6e93791cc0bf76e9e53eb696cf73eb343e5bc1747877d9",
+          "setup_hex": "1b5b3f31681b5b3d343b3175",
+          "status": "passed"
+        },
+        {
+          "actual_input_hex": "1b5b411b4f501b5b31333b327e1b5b31333b337e1b5b31333b357e",
+          "actual_query_hex": "1b5b3f3475",
+          "case": 13,
+          "expected_input_hex": "1b5b411b4f501b5b31333b327e1b5b31333b337e1b5b31333b357e",
+          "expected_query_hex": "1b5b3f3475",
+          "id": "alternate-only-normal-cursor",
+          "oracle_sha256": "1964a2df183b483cce6e93791cc0bf76e9e53eb696cf73eb343e5bc1747877d9",
+          "setup_hex": "1b5b3f316c1b5b3d343b3175",
+          "status": "passed"
+        },
+        {
+          "actual_input_hex": "1b5b39373b3b3937751b5b39373b313a3375",
+          "actual_query_hex": "1b5b3f323675",
+          "case": 14,
+          "expected_input_hex": "1b5b39373b3b3937751b5b39373b313a3375",
+          "expected_query_hex": "1b5b3f323675",
+          "id": "associated-text",
+          "oracle_sha256": "1964a2df183b483cce6e93791cc0bf76e9e53eb696cf73eb343e5bc1747877d9",
+          "setup_hex": "1b5b3d32363b3175",
+          "status": "passed"
+        },
+        {
+          "actual_input_hex": "1b5b35373434313b32751b5b39373a36353b323b3635751b5b39373a36353b323a33751b5b35373434313b313a3375",
+          "actual_query_hex": "1b5b3f333175",
+          "case": 15,
+          "expected_input_hex": "1b5b35373434313b32751b5b39373a36353b323b3635751b5b39373a36353b323a33751b5b35373434313b313a3375",
+          "expected_query_hex": "1b5b3f333175",
+          "id": "alternate-key-text",
+          "oracle_sha256": "1964a2df183b483cce6e93791cc0bf76e9e53eb696cf73eb343e5bc1747877d9",
+          "setup_hex": "1b5b3d36333b3175",
+          "status": "passed"
+        },
+        {
+          "actual_input_hex": "",
+          "actual_query_hex": "1b5b3f3075",
+          "case": 16,
+          "expected_input_hex": "",
+          "expected_query_hex": "1b5b3f3075",
+          "id": "unsupported-mask",
+          "oracle_sha256": "1964a2df183b483cce6e93791cc0bf76e9e53eb696cf73eb343e5bc1747877d9",
+          "setup_hex": "1b5b3d36343b3175",
+          "status": "passed"
+        },
+        {
+          "actual_input_hex": "",
+          "actual_query_hex": "1b5b3f3175",
+          "case": 17,
+          "expected_input_hex": "",
+          "expected_query_hex": "1b5b3f3175",
+          "id": "bounded-stack",
+          "oracle_sha256": "1964a2df183b483cce6e93791cc0bf76e9e53eb696cf73eb343e5bc1747877d9",
+          "setup_hex": "1b5b3d383b31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3c333275",
+          "status": "passed"
+        },
+        {
+          "actual_input_hex": "09",
+          "actual_query_hex": "1b5b3f3075",
+          "case": 18,
+          "expected_input_hex": "09",
+          "expected_query_hex": "1b5b3f3075",
+          "id": "stack-underflow",
+          "oracle_sha256": "1964a2df183b483cce6e93791cc0bf76e9e53eb696cf73eb343e5bc1747877d9",
+          "setup_hex": "1b5b3c75",
+          "status": "passed"
+        },
+        {
+          "actual_input_hex": "1b5b323775",
+          "actual_query_hex": "1b5b3f3175",
+          "case": 19,
+          "expected_input_hex": "1b5b323775",
+          "expected_query_hex": "1b5b3f3175",
+          "id": "before-ris",
+          "oracle_sha256": "1964a2df183b483cce6e93791cc0bf76e9e53eb696cf73eb343e5bc1747877d9",
+          "setup_hex": "1b5b3e3175",
+          "status": "passed"
+        },
+        {
+          "actual_input_hex": "1b",
+          "actual_query_hex": "1b5b3f3075",
+          "case": 20,
+          "expected_input_hex": "1b",
+          "expected_query_hex": "1b5b3f3075",
+          "id": "ris-restores-legacy",
+          "oracle_sha256": "1964a2df183b483cce6e93791cc0bf76e9e53eb696cf73eb343e5bc1747877d9",
+          "setup_hex": "1b63",
+          "status": "passed"
+        }
+      ],
+      "keyboard_mask": 31,
+      "oracle_sha256": "1964a2df183b483cce6e93791cc0bf76e9e53eb696cf73eb343e5bc1747877d9",
+      "overflow": "drop oldest",
+      "profile": "Hosted native GTK reporting",
+      "stack_limit": 32,
+      "status": "passed",
+      "witness_sha256": "1964a2df183b483cce6e93791cc0bf76e9e53eb696cf73eb343e5bc1747877d9"
+    }
+  },
+  "verification": [
+    "Full jterm_engine test suite passed",
+    "14 input_conformance tests passed",
+    "GTK keyboard unit tests passed",
+    "2700 independent upstream vectors match",
+    "5 actual native RU/US PTY cases passed",
+    "Existing 21 native GTK/PTy cases rerun and passed on the same binary"
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "current0": {
+    "adapter": {
+      "elapsed_ns": 1039000959,
+      "cpu_ns": 1038164882,
+      "cursor": [
+        39,
+        0
+      ],
+      "history_rows": 0,
+      "columns": 120,
+      "rows": 40
+    },
+    "state_exact": true,
+    "scope": {
+      "main_process_clock_reads": 2,
+      "started": 1,
+      "stopped": 1,
+      "first_return_pc": 291533,
+      "second_return_pc": 291533
+    },
+    "profile_sha256": "6d76e212115e3e84da3254eaaa186533202470fe0aa082fb43f7feaa9a2bd06d"
+  },
+  "current360": {
+    "adapter": {
+      "elapsed_ns": 3266695202,
+      "cpu_ns": 3262227447,
+      "cursor": [
+        39,
+        0
+      ],
+      "history_rows": 360,
+      "columns": 120,
+      "rows": 40
+    },
+    "state_exact": true,
+    "scope": {
+      "main_process_clock_reads": 2,
+      "started": 1,
+      "stopped": 1,
+      "first_return_pc": 291533,
+      "second_return_pc": 291533
+    },
+    "profile_sha256": "70bd128902d6eab44e694ab72edae09f9b40795474f307d0c95744e598305aac"
+  }
+}

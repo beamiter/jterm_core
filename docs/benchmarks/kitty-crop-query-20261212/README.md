@@ -1,0 +1,7 @@
+CORRECTION: zero exact source-RGB pixels is not proof of invisibility. A native white-background control reveals filtered non-background edge colors after the zero-width source command (e.g. RGB149,196,149 at4,10). The earlier pure-color counter was insufficient. Native p=0 also creates additional references, so absence of exact old colors does not prove reference removal. No invisible-render implementation is validated by those receipts.
+
+Hosted now reports its implemented nonempty raw-image crop subset in Kitty feature queries. The query must include a raw format (or the default RGBA), valid paired source dimensions, and source offsets inside those dimensions. Only nonzero crop values are echoed; unsupported or unproven cases remain omitted.
+
+The 29-case real native/GTK matrix improves exact graphics-envelope equality from 18 to 22, with seven deliberate conservative omissions. A separate six-stage pixel witness sends the query while an image upload is pending: no image appears for the query, upload completion remains intact, cropping selects the expected colors, and row scrolling clips the correct half.
+
+Native empty-source placement is accepted with nontrivial filtered composition (see correction above), while Hosted keeps its explicit unsupported response and previous placement. This difference is why unpaired and placement-only crop queries remain unadvertised. No renderer, decoder, storage limit or external transport behavior changes. `provenance.json` records exact scope and hashes.

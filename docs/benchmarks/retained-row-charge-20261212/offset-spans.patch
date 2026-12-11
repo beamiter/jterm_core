@@ -1,0 +1,193 @@
+--- a/src/grid.rs
++++ b/src/grid.rs
+@@ -438,6 +438,33 @@
+ impl std::iter::FusedIterator for GridRows<'_> {}
+ 
+ /// A freshly painted ASCII prefix followed entirely by default erase cells.
++#[derive(Clone, Copy)]
++pub(crate) struct PaletteSpan {
++    start: u8,
++    length: u8,
++    foreground: Color,
++    flags: StyleFlags,
++}
++
++impl PaletteSpan {
++    pub(crate) const EMPTY: Self = Self {
++        start: 0,
++        length: 0,
++        foreground: Color::Default,
++        flags: StyleFlags(0),
++    };
++
++    pub(crate) fn new(start: usize, length: usize, pen: TerminalCell) -> Option<Self> {
++        debug_assert!(pen.background == Color::Default && pen.hyperlink_id.is_none());
++        Some(Self {
++            start: u8::try_from(start).ok()?,
++            length: u8::try_from(length).ok()?,
++            foreground: pen.foreground,
++            flags: pen.flags,
++        })
++    }
++}
++
+ #[derive(Clone, Copy)]
+ struct AsciiArchiveCertificate {
+     text_len: u16,
+@@ -1571,7 +1598,8 @@
+     pub(crate) fn write_certified_palette_line(
+         &mut self,
+         row: usize,
+-        spans: &[(&[u8], TerminalCell)],
++        input: &[u8],
++        spans: &[PaletteSpan],
+         end: usize,
+     ) {
+         debug_assert!(self.admits_certified_palette_line(row) && end <= 128 && end < self.cols);
+@@ -1582,7 +1610,14 @@
+         let mut span_count = 0;
+         let mut span_ends = [0; 8];
+         let mut previous = None;
+-        for &(bytes, pen) in spans {
++        for span in spans {
++            let start = usize::from(span.start);
++            let bytes = &input[start..start + usize::from(span.length)];
++            let pen = TerminalCell {
++                foreground: span.foreground,
++                flags: span.flags,
++                ..TerminalCell::DEFAULT
++            };
+             let next = column + bytes.len();
+             let target = &mut self.cells.storage[offset + column..offset + next];
+             if bytes.len() < 16 {
+@@ -1627,7 +1662,7 @@
+     /// Shift the full grid and paint the recycled rows in output order.
+     pub(crate) fn scroll_certified_palette_rows<'a>(
+         &mut self,
+-        lines: impl ExactSizeIterator<Item = (&'a [(&'a [u8], TerminalCell)], usize)>,
++        lines: impl ExactSizeIterator<Item = (&'a [u8], &'a [PaletteSpan], usize)>,
+         allocate_id: impl FnMut() -> RawRowId,
+     ) {
+         let count = lines.len() + 1;
+@@ -1643,12 +1678,12 @@
+             allocate_id,
+         );
+         self.record_batched_line_shifts(count);
+-        for ((row, old_end), (spans, width)) in (self.rows - count..self.rows)
++        for ((row, old_end), (input, spans, width)) in (self.rows - count..self.rows)
+             .zip(old_ends)
+-            .zip(lines.chain(std::iter::once((&[][..], 0))))
++            .zip(lines.chain(std::iter::once((&[][..], &[][..], 0))))
+         {
+             if width != 0 {
+-                self.write_certified_palette_line(row, spans, width);
++                self.write_certified_palette_line(row, input, spans, width);
+             }
+             // The new line overwrote its own prefix and the old suffix past
+             // its tracked content end was already default.
+--- a/src/grid/ascii_archive_tests.rs
++++ b/src/grid/ascii_archive_tests.rs
+@@ -623,10 +623,11 @@
+             b"  a vector of colored words  ".as_slice(),
+             b"                            ",
+         ] {
+-            let spans = [(&input[..length], first), (&input[..length], second)];
++            let text = input[..length].repeat(2);
++            let spans = [PaletteSpan::new(0, length, first).unwrap(), PaletteSpan::new(length, length, second).unwrap()];
+             let mut grid = TerminalGrid::new(1, 64);
+             grid.track_archive_content_ends(true, true);
+-            grid.write_certified_palette_line(0, &spans, 2 * length);
++            grid.write_certified_palette_line(0, &text, &spans, 2 * length);
+             let mut expected = [TerminalCell::DEFAULT; 64];
+             TerminalGrid::write_ascii_cells::<false>(
+                 &mut expected[..length],
+--- a/src/screen.rs
++++ b/src/screen.rs
+@@ -2813,10 +2813,10 @@
+         self.write_hosted_ascii_in_row_impl::<REPAINT, false>(bytes, limit);
+     }
+ 
+-    pub(crate) fn write_hosted_palette_line(&mut self, spans: &[(&[u8], TerminalCell)], end: usize) {
++    pub(crate) fn write_hosted_palette_line(&mut self, input: &[u8], spans: &[crate::grid::PaletteSpan], end: usize) {
+         debug_assert!(self.is_hosted && self.cursor_col == 0 && !self.pending_wrap);
+         self.hosted_cir_column = None;
+-        self.grid.write_certified_palette_line(self.cursor_row, spans, end);
++        self.grid.write_certified_palette_line(self.cursor_row, input, spans, end);
+     }
+ 
+     #[inline]
+--- a/src/terminal.rs
++++ b/src/terminal.rs
+@@ -1518,7 +1518,8 @@
+ }
+ 
+ struct PaletteLine<'a> {
+-    spans: [(&'a [u8], TerminalCell); 8],
++    input: &'a [u8],
++    spans: [crate::grid::PaletteSpan; 8],
+     count: usize,
+     cells: usize,
+     pen: TerminalCell,
+@@ -4754,7 +4755,7 @@
+         self.finish_grapheme();
+         self.vt
+             .screen
+-            .write_hosted_palette_line(&line.spans[..line.count], line.cells);
++            .write_hosted_palette_line(line.input, &line.spans[..line.count], line.cells);
+         self.commit_palette_line(&line, line.bytes);
+         self.line_feed();
+         Some(line.bytes)
+@@ -4768,7 +4769,8 @@
+         mut pen: TerminalCell,
+     ) -> Option<PaletteLine<'_>> {
+         let mut rest = input;
+-        let mut spans = [(&[][..], default_pen); 8];
++        let mut spans = [crate::grid::PaletteSpan::EMPTY; 8];
++        let mut last = 0;
+         let mut count = 0;
+         let mut cells = 0;
+         let mut controls = 0;
+@@ -4822,8 +4824,9 @@
+                     if length == 0 || count == spans.len() {
+                         return None;
+                     }
+-                    let (text, tail) = rest.split_at(length);
+-                    spans[count] = (text, pen);
++                    spans[count] = crate::grid::PaletteSpan::new(input.len() - rest.len(), length, pen)?;
++                    last = rest[length - 1];
++                    let tail = &rest[length..];
+                     colored |= pen.foreground != Color::Default;
+                     count += 1;
+                     cells += length;
+@@ -4840,11 +4843,12 @@
+             return None;
+         }
+         Some(PaletteLine {
++            input,
+             spans,
+             count,
+             cells,
+             pen,
+-            last: *spans[count - 1].0.last()?,
++            last,
+             bytes: input.len() - rest.len() + 2,
+         })
+     }
+@@ -4897,7 +4901,7 @@
+         self.finish_grapheme();
+         self.vt
+             .screen
+-            .write_hosted_palette_line(&first.spans[..first.count], first.cells);
++            .write_hosted_palette_line(first.input, &first.spans[..first.count], first.cells);
+         // The surviving bottom row was just painted. Each outgoing row is
+         // already present before any of the later lines reaches the grid.
+         for row in 0..count {
+@@ -4907,7 +4911,7 @@
+         self.vt.screen.grid.scroll_certified_palette_rows(
+             lines
+                 .iter()
+-                .map(|line| (&line.spans[..line.count], line.cells)),
++                .map(|line| (line.input, &line.spans[..line.count], line.cells)),
+             || RowSources::allocate(&mut self.row_sources),
+         );
+         self.commit_palette_line(last, consumed);

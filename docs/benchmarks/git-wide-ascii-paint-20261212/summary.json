@@ -1,0 +1,24 @@
+{
+  "scope": "Isolated guarded stable-wide+ASCII-span paint, before root archive-annotation composition.",
+  "head": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "timing_cpu": 6,
+  "timing_clock": "CLOCK_PROCESS_CPUTIME_ID",
+  "payload_sha256": "8f6e8f2ec9d56065810f9f558ebfeaedcbeb9dfe414878c67e70e5631d2748f8",
+  "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6\n",
+  "binary_sha256": {
+    "git-baseline": "7301e2494838513cf157788cacfb2d8c8057d231fa12390495c4e170d8a86ada",
+    "git-fused-guarded": "fcca63a67d6b2a7bc5bde1dc886375f4bfe4359b940ae3e73b799f98a75a4963"
+  },
+  "validation": {
+    "lib_tests": 672,
+    "focused_integration_tests": 2,
+    "all_target_clippy": "passed with -D warnings"
+  },
+  "excluded": "Initial unguarded draft and dormant scalar-checkpoint probe are not part of reported final measurements.",
+  "limits": [
+    "No named-peer result from these isolated timings.",
+    "Conservative sidecar/edge/growth predicates retain ordinary paint fallback.",
+    "Busy host; repeat and process-clock paired estimate used."
+  ]
+}

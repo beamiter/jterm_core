@@ -19,6 +19,14 @@ pub(crate) fn is_fixed_wide_ideograph(ch: char) -> bool {
     CORE_HAN_HAS_FIXED_LAYOUT && matches!(ch, '\u{4e00}'..='\u{9fff}')
 }
 
+// These pinned emoticons have GCB Other and stable natural width two,
+// including VS15, except U+1F610 which can shrink. They cannot extend a
+// preceding single ASCII grapheme.
+#[inline]
+pub(crate) fn is_fixed_wide_emoticon(ch: char) -> bool {
+    CORE_HAN_HAS_FIXED_LAYOUT && matches!(ch, '\u{1f600}'..='\u{1f64f}') && ch != '\u{1f610}'
+}
+
 #[derive(Clone, Copy)]
 struct PresentationEntry {
     glyph: char,
@@ -190,7 +198,11 @@ fn joined_emoji_pictograph(ch: char) -> bool {
 }
 
 #[inline(never)]
-fn completed_joined_emoji(text: &str, base: char) -> Option<(&str, char, char)> {
+fn completed_joined_emoji(
+    text: &str,
+    base: char,
+    closed_tail: bool,
+) -> Option<(&str, Option<char>, char)> {
     if !matches!(unicode_segmentation::UNICODE_VERSION, (17, 0, 0)) {
         return None;
     }
@@ -210,29 +222,52 @@ fn completed_joined_emoji(text: &str, base: char) -> Option<(&str, char, char)> 
     // GB9 includes the optional modifier and joiner. GB11 includes the
     // second pictograph. Prove its final boundary before committing.
     let mut end = text.len() - suffix.as_str().len();
-    let mut following = suffix.next()?;
-    if following == '\u{fe0f}' {
+    let mut following = suffix.next();
+    if following == Some('\u{fe0f}') {
         end = text.len() - suffix.as_str().len();
-        following = suffix.next()?;
+        following = suffix.next();
     }
     // Latin letters and modifiers in this block are GCB Other and have no
     // Indic-conjunct rule. They break after the proved pictograph or VS16.
-    (emoji_cache_simple_following(following) || matches!(following, '\u{c0}'..='\u{2af}'))
-        .then(|| (&text[..end], following, second))
+    let boundary = following.map_or(closed_tail, |ch| {
+        emoji_cache_simple_following(ch) || matches!(ch, '\u{c0}'..='\u{2af}')
+    });
+    boundary.then(|| (&text[..end], following, second))
 }
 
 #[inline(never)]
-pub(crate) fn complete_emoji_boundary(text: &str, base: char) -> Option<(&str, char, char)> {
-    if let Some(joined) = completed_joined_emoji(text, base) {
+pub(crate) fn complete_emoji_boundary(
+    text: &str,
+    base: char,
+    closed_tail: bool,
+) -> Option<(&str, Option<char>, char)> {
+    if let Some(joined) = completed_joined_emoji(text, base, closed_tail) {
         return Some(joined);
     }
     let cluster = unicode_segmentation::UnicodeSegmentation::graphemes(text, true).next()?;
     if cluster.len() > MAX_CLUSTER_BYTES {
         return None;
     }
-    let following = text[cluster.len()..].chars().next()?;
+    let following = text[cluster.len()..].chars().next();
+    if following.is_none() && !closed_tail {
+        return None;
+    }
     let second = cluster[base.len_utf8()..].chars().next()?;
     Some((cluster, following, second))
+}
+
+// GB11 is the only rule that can join the final pictograph here. This
+// uses the segmenter's pinned Extended_Pictographic table.
+pub(crate) fn is_emoji_pictograph(ch: char) -> bool {
+    const SUFFIX: &str = "\u{200d}💻";
+    let mut bytes = [0; 4 + SUFFIX.len()];
+    let start = ch.encode_utf8(&mut bytes).len();
+    let end = start + SUFFIX.len();
+    bytes[start..end].copy_from_slice(SUFFIX.as_bytes());
+    let sample = std::str::from_utf8(&bytes[..end]).expect("scalar, joiner and pictograph");
+    !GraphemeCursor::new(start + '\u{200d}'.len_utf8(), end, true)
+        .is_boundary(sample, 0)
+        .expect("complete GB11 probe")
 }
 
 fn regional_indicator(ch: char) -> bool {
@@ -387,6 +422,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn fixed_emoticons_match_the_pinned_unicode_tables() {
+        if !is_fixed_wide_emoticon('🙂') {
+            return;
+        }
+        let mut buf = [0; MAX_CLUSTER_BYTES + 4];
+        for scalar in 0x1f600..=0x1f64f {
+            let ch = char::from_u32(scalar).unwrap();
+            if ch == '\u{1f610}' {
+                assert!(!is_fixed_wide_emoticon(ch));
+                assert_eq!(width_with(ch, '\u{fe0e}'), 1);
+                continue;
+            }
+            assert!(is_fixed_wide_emoticon(ch));
+            assert_eq!(ch.width(), Some(2), "{ch:?}");
+            assert_eq!(width_with(ch, '\u{fe0e}'), 2, "VS15 {ch:?}");
+            assert_eq!(width_with(ch, '\u{fe0f}'), 2, "VS16 {ch:?}");
+            for byte in b' '..=b'~' {
+                let mut ascii = [0; 4];
+                let base = char::from(byte);
+                assert!(
+                    extension(base.encode_utf8(&mut ascii), ch, &mut buf).is_none(),
+                    "{base:?}/{ch:?}"
+                );
+                let mut glyph = [0; 4];
+                assert!(
+                    extension(ch.encode_utf8(&mut glyph), base, &mut buf).is_none(),
+                    "{ch:?}/{base:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn scalar_boundary_bucket_retains_colliding_breaks() {
         let mut cache = ScalarCache::default();
         let mut buf = [0; MAX_CLUSTER_BYTES + 4];
@@ -446,8 +514,13 @@ mod tests {
                         let text = format!("{cluster}界");
                         assert_eq!(text.graphemes(true).next(), Some(cluster.as_str()));
                         let (actual, following, second) =
-                            completed_joined_emoji(&text, base).expect("pinned joined emoji");
-                        assert_eq!((actual, following), (cluster.as_str(), '界'));
+                            completed_joined_emoji(&text, base, false)
+                                .expect("pinned joined emoji");
+                        assert_eq!((actual, following), (cluster.as_str(), Some('界')));
+                        assert_eq!(
+                            completed_joined_emoji(&cluster, base, true),
+                            Some((cluster.as_str(), None, second))
+                        );
                         assert_eq!(Some(second), cluster.chars().nth(1));
                     }
                 }
@@ -458,8 +531,8 @@ mod tests {
             let text = format!("{cluster}{following}");
             assert_eq!(Some(cluster), text.graphemes(true).next());
             assert_eq!(
-                completed_joined_emoji(&text, '👩'),
-                Some((cluster, following, '\u{200d}'))
+                completed_joined_emoji(&text, '👩', false),
+                Some((cluster, Some(following), '\u{200d}'))
             );
         }
         for text in [
@@ -473,7 +546,7 @@ mod tests {
             "👩\u{fe0e}\u{200d}💻x",
             "👩\u{200d}\u{200d}💻x",
         ] {
-            assert_eq!(completed_joined_emoji(text, '👩'), None, "{text:?}");
+            assert_eq!(completed_joined_emoji(text, '👩', false), None, "{text:?}");
         }
     }
 

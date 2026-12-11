@@ -1,0 +1,45 @@
+{
+  "scope": "Exact attached client SHM buffer content for a wp_presentation presented commit on isolated headless Sway/Pixman. Submitted surface pixels are verified. Physical monitor scanout remains unmeasured.",
+  "results": {
+    "phases": 12,
+    "verified_presented_commits": 12,
+    "verified_phase_pixels_each": 84000,
+    "solid_rectangle": "400 \u00d7 210, inclusive bounds [2, 2] through [401, 211], in a 1276 \u00d7 933 surface",
+    "preceding_stale_presented_commits": 12,
+    "instrumented_selected_range_ms": [
+      34.886593,
+      44.741957
+    ],
+    "instrumented_stale_range_ms": [
+      18.242348,
+      28.231029
+    ]
+  },
+  "method": [
+    "Capture wl_shm pool fd/size and buffer offset/stride/format through documented libwayland array marshalling. Map the same backing storage read-only.",
+    "Snapshot the attached buffer immediately before forwarding each wl_surface.commit. Record surface,commit ordinal,wl_buffer ID and geometry.",
+    "Independently check audit ordinal and buffer ID against the actual WAYLAND_DEBUG attach and commit requests. Join that exact commit to its presented receipt.",
+    "Producer writes a unique RGB rectangle, OSC title marker and DSR query. The next phase waits until a presented attached snapshot has at least 10,000 opaque exact-color pixels. Observed snapshots contain the full solid 84,000-pixel rectangle.",
+    "Keep earlier presented commits with zero expected color as negative controls. Verify the producer and compositor MONOTONIC domains and protocol clock registration."
+  ],
+  "limits": [
+    "The synchronous preload copies full SHM buffers to disk, adding substantial measurement overhead. Intervals describe this instrumented run, not comparative production latency.",
+    "Only little-endian ARGB8888/XRGB8888 SHM clients are supported. Pool resize or unknown buffers fail the audit. Capacity is 1024 pools, buffers and surfaces.",
+    "A submitted surface buffer and software compositor presented event are proven. Output transforms,physical display timestamps and hardware completion remain outside scope.",
+    "Captured backing memory is read immediately before commit; the Wayland client must obey the immutable submitted-buffer ownership contract."
+  ],
+  "commands": [
+    "cc -shared -fPIC -O2 -Wall -Wextra -Werror scripts/terminal-performance/wayland-shm-audit.c -ldl -pthread -o /tmp/wayland-shm-audit.so",
+    "Set LD_PRELOAD=/tmp/wayland-shm-audit.so and JTERM_SHM_AUDIT_DIR=DIRECTORY/buffers only on the isolated client. Use producer --phases 12 --unique-colors and acknowledge each phase only after correlate(...,shm_directory=...) observes matching pixels.",
+    "Unpack buffers.zip and client.trace.gz, then run wayland-write-presentation.py analyze --trace client.trace --writes writes.jsonl --clock-proof identity.json --shm-directory buffers"
+  ],
+  "capture_library_sha256": "f3e1c49a5190bedc3c907a33fab9efc2033b1aabb7be63c2f86b362d5f284ee2",
+  "source_sha256": {
+    "wayland-shm-audit.c": "0db458d1ff304576591043cfbde999dc59d17b7d71e112da37dcf26376e12350",
+    "wayland_shm_pixels.py": "5ffb2dc6596b1cd9f55dd5c26295085601dd0794da83032a5356a14971fd366c",
+    "wayland-write-presentation.py": "848c262869e66a539f29ce46e4b1c96620b63f3a23c50d430e8f74b43b456901"
+  },
+  "compiler": "cc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0",
+  "reference": "Same Nix Ghostty1.4.0,Mesa26.3.1 and Sway1.9 Docker image as ../correlated-ghostty/provenance.json; package and store identities are retained there.",
+  "hosted_attempt": "GTK4.14/Ubuntu libwayland did not dispatch through the interposed array_flags function. Protocol SHM and surface commits appeared but no audit records. Verification rejected this instead of inferring pixel content."
+}

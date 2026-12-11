@@ -1,0 +1,9 @@
+   Compiling jterm_engine v0.1.0 (/tmp/jterm-sealed-ascii-apiw9mjj/fused/jterm_engine)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.71s
+     Running unittests src/lib.rs (/tmp/jterm-sealed-ascii-apiw9mjj/fused/jterm_engine/target/debug/deps/jterm_engine-fa7254ca71a40b4c)
+
+running 1 test
+test terminal::tests::sealed_wide_ascii_tail_matches_scalar_at_all_splits ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 701 filtered out; finished in 0.39s
+

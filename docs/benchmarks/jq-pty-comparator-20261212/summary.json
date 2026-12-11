@@ -1,0 +1,186 @@
+{
+  "four-peer-e18": {
+    "cpu": 18,
+    "repeats": 29,
+    "bytes": 8428502,
+    "regimes": {
+      "0": {
+        "cpu_mib_s": {
+          "jterm": 130.0384433568071,
+          "ghostty": 122.672947428421,
+          "libvte": 88.1370845903364,
+          "jterm_native": 129.3213641636523
+        },
+        "wall_mib_s": {
+          "jterm": 66.26426414584306,
+          "ghostty": 63.10500965915039,
+          "libvte": 43.347236267088746,
+          "jterm_native": 67.02405831165444
+        },
+        "actual_saved": {
+          "jterm": 0,
+          "ghostty": 0,
+          "libvte": 0,
+          "jterm_native": 0
+        },
+        "all_projected_equal": true
+      },
+      "360": {
+        "cpu_mib_s": {
+          "jterm": 68.63313844720281,
+          "ghostty": 139.52494359393896,
+          "libvte": 60.73655898142056,
+          "jterm_native": 67.9099944352539
+        },
+        "wall_mib_s": {
+          "jterm": 34.49857876979715,
+          "ghostty": 84.17565766848416,
+          "libvte": 33.84640535943237,
+          "jterm_native": 35.90177303801665
+        },
+        "actual_saved": {
+          "jterm": 360,
+          "ghostty": 504,
+          "libvte": 360,
+          "jterm_native": 360
+        },
+        "all_projected_equal": true
+      }
+    }
+  },
+  "four-peer-p8": {
+    "cpu": 8,
+    "repeats": 29,
+    "bytes": 8428502,
+    "regimes": {
+      "0": {
+        "cpu_mib_s": {
+          "jterm": 219.82058452357361,
+          "ghostty": 233.8171523996464,
+          "libvte": 73.09102079506064,
+          "jterm_native": 223.0356058490188
+        },
+        "wall_mib_s": {
+          "jterm": 219.44711254933176,
+          "ghostty": 233.33772640851151,
+          "libvte": 71.34746994735731,
+          "jterm_native": 222.59007420029369
+        },
+        "actual_saved": {
+          "jterm": 0,
+          "ghostty": 0,
+          "libvte": 0,
+          "jterm_native": 0
+        },
+        "all_projected_equal": true
+      },
+      "360": {
+        "cpu_mib_s": {
+          "jterm": 108.31251398059524,
+          "ghostty": 261.6953520862055,
+          "libvte": 98.14311170762387,
+          "jterm_native": 107.55695830576185
+        },
+        "wall_mib_s": {
+          "jterm": 108.22586370749265,
+          "ghostty": 261.06256055663465,
+          "libvte": 95.52869187738254,
+          "jterm_native": 107.45526729704383
+        },
+        "actual_saved": {
+          "jterm": 360,
+          "ghostty": 504,
+          "libvte": 360,
+          "jterm_native": 360
+        },
+        "all_projected_equal": true
+      }
+    }
+  },
+  "peers-e18": {
+    "cpu": 18,
+    "repeats": 29,
+    "bytes": 8428502,
+    "regimes": {
+      "0": {
+        "cpu_mib_s": {
+          "jterm": 131.9154740945198,
+          "ghostty": 125.03836563155663,
+          "libvte": 63.47304184832183
+        },
+        "wall_mib_s": {
+          "jterm": 131.6525247037061,
+          "ghostty": 124.87019928231287,
+          "libvte": 62.632665888053964
+        },
+        "actual_saved": {
+          "jterm": 0,
+          "ghostty": 0,
+          "libvte": 0
+        },
+        "all_projected_equal": true
+      },
+      "360": {
+        "cpu_mib_s": {
+          "jterm": 69.93329185221822,
+          "ghostty": 141.01076145918097,
+          "libvte": 61.61555470953969
+        },
+        "wall_mib_s": {
+          "jterm": 69.88368174640664,
+          "ghostty": 140.79913815547036,
+          "libvte": 60.96619222979478
+        },
+        "actual_saved": {
+          "jterm": 360,
+          "ghostty": 504,
+          "libvte": 360
+        },
+        "all_projected_equal": true
+      }
+    }
+  },
+  "peers-p8": {
+    "cpu": 8,
+    "repeats": 29,
+    "bytes": 8428502,
+    "regimes": {
+      "0": {
+        "cpu_mib_s": {
+          "jterm": 216.67666456129328,
+          "ghostty": 231.3314527858585,
+          "libvte": 151.5688289899981
+        },
+        "wall_mib_s": {
+          "jterm": 215.89208860675114,
+          "ghostty": 230.8315430042471,
+          "libvte": 146.92432252798744
+        },
+        "actual_saved": {
+          "jterm": 0,
+          "ghostty": 0,
+          "libvte": 0
+        },
+        "all_projected_equal": true
+      },
+      "360": {
+        "cpu_mib_s": {
+          "jterm": 105.71943318422933,
+          "ghostty": 256.5579910768156,
+          "libvte": 96.75337039433353
+        },
+        "wall_mib_s": {
+          "jterm": 105.44272598007898,
+          "ghostty": 255.82264135779084,
+          "libvte": 93.90963709703801
+        },
+        "actual_saved": {
+          "jterm": 360,
+          "ghostty": 504,
+          "libvte": 360
+        },
+        "all_projected_equal": true
+      }
+    }
+  }
+}

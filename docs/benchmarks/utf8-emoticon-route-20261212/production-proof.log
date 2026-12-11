@@ -1,0 +1,17 @@
+   Compiling adler2 v2.0.1
+   Compiling tinyvec v1.13.3
+   Compiling unicode-normalization v0.1.26
+   Compiling miniz_oxide v0.8.9
+   Compiling unicode-segmentation v1.13.3
+   Compiling unicode-width v0.2.3
+   Compiling smallvec v1.16.5
+   Compiling simdutf8 v0.1.5
+   Compiling jterm_engine v0.1.0 (/home/ubuntu/projects/jterm_core/crates/jterm_engine)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.50s
+     Running unittests src/lib.rs (/tmp/jterm-utf8-route/production-test-target/debug/deps/jterm_engine-fa7254ca71a40b4c)
+
+running 1 test
+test graphemes::tests::fixed_emoticons_match_the_pinned_unicode_tables ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 682 filtered out; finished in 0.00s
+

@@ -1,0 +1,92 @@
+--- a/src/terminal.rs
++++ b/src/terminal.rs
+@@ -4900,9 +4900,19 @@
+             .write_hosted_palette_line(&first.spans[..first.count], first.cells);
+         // The surviving bottom row was just painted. Each outgoing row is
+         // already present before any of the later lines reaches the grid.
+-        for row in 0..count {
+-            let captured = self.vt.screen.capture_archive_row(row, true);
+-            self.append_history(captured);
++        if self.row_sources.is_none() {
++            if let Ok(cache) = self.retained_layout.get_mut() {
++                cache.retire_for_output();
++            }
++            let screen = &mut self.vt.screen;
++            let outgoing = (0..count).map(|row| screen.capture_archive_row(row, true));
++            self.history.retain_latest_batch(outgoing, self.history_row_limit);
++            self.history_end = self.history_end.checked_add(count as u64).expect("terminal history row identity exhausted");
++        } else {
++            for row in 0..count {
++                let captured = self.vt.screen.capture_archive_row(row, true);
++                self.append_history(captured);
++            }
+         }
+         self.vt.screen.grid.scroll_certified_palette_rows(
+             lines
+--- a/src/retained_history.rs
++++ b/src/retained_history.rs
+@@ -280,6 +280,30 @@
+     }
+ }
+ 
++// Keep the charge of rows replaced in one feed transaction available for
++// its next admission. Unused credit is returned even if capture unwinds.
++struct RecycledHistoryCharge<'a> {
++    budget: &'a HistoryBudget,
++    unused: usize,
++}
++
++impl RecycledHistoryCharge<'_> {
++    fn take(&mut self, bytes: usize) -> bool {
++        if self.budget.try_charge(bytes.saturating_sub(self.unused)) {
++            self.unused = self.unused.saturating_sub(bytes);
++            true
++        } else {
++            false
++        }
++    }
++}
++
++impl Drop for RecycledHistoryCharge<'_> {
++    fn drop(&mut self) {
++        self.budget.release(self.unused);
++    }
++}
++
+ impl RetainedHistory<ScrollbackLine> {
+     pub(crate) fn retain_latest_line(&mut self, row: ScrollbackLine, row_limit: usize) -> bool {
+         if self.rows.len() == row_limit
+@@ -297,6 +321,33 @@
+             true
+         } else {
+             self.retain_latest(row, row_limit, drop)
++        }
++    }
++
++    pub(crate) fn retain_latest_batch(
++        &mut self,
++        incoming: impl IntoIterator<Item = ScrollbackLine>,
++        row_limit: usize,
++    ) {
++        let mut charge = RecycledHistoryCharge {
++            budget: &self.process,
++            unused: 0,
++        };
++        'incoming: for line in incoming {
++            let bytes = line.retained_bytes();
++            while self.rows.len() >= row_limit
++                || bytes > self.byte_limit.saturating_sub(self.bytes)
++                || !charge.take(bytes)
++            {
++                let Some(evicted) = self.rows.pop_front() else {
++                    continue 'incoming;
++                };
++                let evicted_bytes = evicted.retained_bytes();
++                self.bytes -= evicted_bytes;
++                charge.unused += evicted_bytes;
++            }
++            self.bytes += bytes;
++            self.rows.push_back(line);
+         }
+     }
+ 

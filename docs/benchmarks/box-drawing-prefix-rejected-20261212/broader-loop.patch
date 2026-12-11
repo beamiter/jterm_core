@@ -1,0 +1,56 @@
+--- a/crates/jterm_engine/src/terminal.rs
++++ b/crates/jterm_engine/src/terminal.rs
+@@ -5151,6 +5151,35 @@
+         consumed
+     }
+ 
++    fn fixed_box_glyph(ch: char) -> bool {
++        matches!(unicode_width::UNICODE_VERSION, (18, 0, 0))
++            && matches!(unicode_segmentation::UNICODE_VERSION, (17, 0, 0))
++            && matches!(ch, '\u{2500}'..='\u{257f}')
++    }
++
++    fn try_print_following_boxes(&mut self, first: char, rest: &str, first_end: usize,
++        source_base: Option<u64>, mixed_ascii: bool) -> usize {
++        let screen = &self.vt.screen;
++        if screen.pending_wrap || screen.insert_mode
++            || screen.grid.has_print_checkpoint_metadata(screen.cursor_row)
++            || self.graphemes.as_ref().is_some_and(|input| input.provisional.is_some()) { return 0; }
++        let limit = screen.write_column_limit();
++        let room = limit - screen.cursor_col;
++        if room < 2 { return 0; }
++        let mut glyphs = ['\0'; 64]; glyphs[0] = first;
++        let mut count = 1; let mut consumed = 0;
++        for ch in rest.chars().take(room.min(64)-1) {
++            if !Self::fixed_box_glyph(ch)
++                && !(mixed_ascii && matches!(ch, ' '..='~') && !graphemes::ascii_may_grow(ch as u8)) { break; }
++            glyphs[count] = ch; count += 1; consumed += ch.len_utf8();
++        }
++        if count < 2 { return 0; }
++        if consumed == (count-1)*3 {
++            self.commit_fixed_run::<1,3>(&glyphs[..count], limit, first_end, source_base);
++        } else { self.place_fixed_run::<1,true>(&glyphs[..count], limit); }
++        consumed
++    }
++
+     fn commit_fixed_run<const WIDTH: usize, const BYTES: usize>(
+         &mut self,
+         glyphs: &[char],
+@@ -5711,6 +5740,8 @@
+                     || graphemes::is_fixed_wide_emoticon(ch)
+                 {
+                     2
++                } else if Self::fixed_box_glyph(ch) {
++                    1
+                 } else if width == 2
+                     && (preceding_fixed_width == 1 || following_narrow())
+                     && Self::fixed_narrow_glyph(ch)
+@@ -5735,6 +5766,8 @@
+                         }));
+                 let consumed = if fixed_boundary {
+                     match (fixed_width, next) {
++                        (1, _) if Self::fixed_box_glyph(ch) => self.try_print_following_boxes(
++                            ch, &text[at..], offset + at, source_base, mixed_ascii),
+                         (1, _) if following_narrow() => self.try_print_following_narrow(
+                             ch,
+                             &text[at..],

@@ -2,7 +2,7 @@
 
 use std::{fs::File, io::Read, sync::OnceLock};
 
-pub const NAME: &str = "jterm-256color";
+pub const NAME: &str = jterm_engine::HOSTED_TERMINFO_NAME;
 const DATABASE: &str = "/usr/share/terminfo";
 const ENTRY: &str = "/usr/share/terminfo/j/jterm-256color";
 
@@ -148,7 +148,7 @@ mod tests {
         assert!(!cells[pen + 8].flags.bold());
 
         let mut terminal = Terminal::new(24, 80).unwrap();
-        terminal.enable_device_answers();
+        terminal.enable_hosted_device_answers();
         terminal.feed(&cap(&["smkx"])).unwrap();
         for (key, capability) in [
             ("ArrowUp", "kcuu1"),
@@ -198,7 +198,7 @@ mod tests {
         assert_eq!(cell.background, Color::Indexed(32));
         assert_eq!(
             terminal.feed(b"\x1b[c\x1b[6n").unwrap(),
-            b"\x1b[?1;2c\x1b[2;4R"
+            b"\x1b[?62;22c\x1b[2;4R"
         );
         terminal.feed(&cap(&["rmcup"])).unwrap();
         assert_eq!(terminal.frame().unwrap().stamp().screen, Screen::Primary);

@@ -1,0 +1,20 @@
+{
+  "frozen-native360": {
+    "final": 360,
+    "min": 0,
+    "max": 360,
+    "input_byte_weighted_post_chunk_mean": 357.67705905667856
+  },
+  "ghostty550": {
+    "final": 189,
+    "min": 0,
+    "max": 550,
+    "input_byte_weighted_post_chunk_mean": 357.2059690844233
+  },
+  "current-native360": {
+    "final": 360,
+    "min": 0,
+    "max": 360,
+    "input_byte_weighted_post_chunk_mean": 357.67705905667856
+  }
+}

@@ -2,6 +2,8 @@
 //! Replies are returned in operation order for immediate host delivery.
 use crate::semantics::{Effect, Effects};
 
+mod named;
+
 pub type Rgb = (u8, u8, u8);
 pub type DynamicColorPalette = [Option<Rgb>; 256];
 
@@ -134,7 +136,7 @@ enum OscColorProfile {
 impl OscColorProfile {
     fn parse(self, spec: &str) -> Option<Rgb> {
         if matches!(self, Self::Hosted) {
-            return parse_rgb_device_color(spec);
+            return parse_rgb_device_color(spec).or_else(|| named::parse(spec));
         }
         if let Some(hex) = spec.strip_prefix('#') {
             if hex.len() != 6 || !hex.is_ascii() {

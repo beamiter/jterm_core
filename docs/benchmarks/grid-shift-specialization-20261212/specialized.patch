@@ -1,0 +1,49 @@
+--- a/crates/jterm_engine/src/grid.rs
++++ b/crates/jterm_engine/src/grid.rs
+@@ -3199,10 +3199,24 @@
+         wrap_policy: RegionWrapPolicy,
+         allocate_id: impl FnMut() -> RawRowId,
+     ) -> Option<Range<usize>> {
++        if direction == RegionDirection::Up && count == 1
++            && wrap_policy == RegionWrapPolicy::MoveWithRows && !region.is_empty()
++            && *region.start() == 0 && region.end().checked_add(1) == Some(self.rows)
++        {
++            return self.shift_rows_general::<false, true>(direction, region, count, blank, wrap_policy, allocate_id);
++        }
+         self.shift_rows_impl::<false>(direction, region, count, blank, wrap_policy, allocate_id)
+     }
+ 
+     fn shift_rows_impl<const REPAINT: bool>(
++        &mut self, direction: RegionDirection, region: RangeInclusive<usize>, count: usize,
++        blank: TerminalCell, wrap_policy: RegionWrapPolicy,
++        allocate_id: impl FnMut() -> RawRowId,
++    ) -> Option<Range<usize>> {
++        self.shift_rows_general::<REPAINT, false>(direction, region, count, blank, wrap_policy, allocate_id)
++    }
++
++    fn shift_rows_general<const REPAINT: bool, const FULL_UP_ONE: bool>(
+         &mut self,
+         direction: RegionDirection,
+         region: RangeInclusive<usize>,
+@@ -3211,15 +3225,16 @@
+         wrap_policy: RegionWrapPolicy,
+         mut allocate_id: impl FnMut() -> RawRowId,
+     ) -> Option<Range<usize>> {
+-        let (top, bottom) = (*region.start(), *region.end());
+-        if region.is_empty() || bottom >= self.rows() || count == 0 {
++        let (top, bottom) = if FULL_UP_ONE { (0, self.rows - 1) } else { (*region.start(), *region.end()) };
++        if !FULL_UP_ONE && (region.is_empty() || bottom >= self.rows() || count == 0) {
+             return None;
+         }
++        let direction = if FULL_UP_ONE { RegionDirection::Up } else { direction };
+         let end = bottom + 1;
+         let height = end - top;
+-        let count = count.min(height);
+-        let move_wraps = wrap_policy == RegionWrapPolicy::MoveWithRows;
+-        let preserve_margin = self.preserves_shift_margin(direction, &region, wrap_policy);
++        let count = if FULL_UP_ONE { 1 } else { count.min(height) };
++        let move_wraps = FULL_UP_ONE || wrap_policy == RegionWrapPolicy::MoveWithRows;
++        let preserve_margin = FULL_UP_ONE || self.preserves_shift_margin(direction, &region, wrap_policy);
+         let (source, target, blank_rows) = match direction {
+             RegionDirection::Up => (top + count..end, top, end - count..end),
+             RegionDirection::Down => (top..end - count, top + count, top..top + count),

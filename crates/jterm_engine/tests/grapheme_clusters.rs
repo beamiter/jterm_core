@@ -78,6 +78,51 @@ fn dec_mode_2027_is_session_global_and_ris_restores_the_frontend_default() {
 }
 
 #[test]
+fn reset_mode_2027_retains_zero_width_suffixes_without_changing_advance() {
+    let packet = "\u{301}e\u{301}\x1b[2b♥\u{fe0f}q\u{fe0f}界\u{301}👩\u{200d}💻\x1b[6n";
+    for active_before_reset in [false, true] {
+        for split in 0..=packet.len() {
+            let mut t = Terminal::new(2, 20).unwrap();
+            if active_before_reset {
+                t.enable_grapheme_clusters();
+            } else {
+                t.enable_grapheme_cluster_negotiation();
+            }
+            t.feed(b"\x1b[?2027l").unwrap();
+            let (front, back) = packet.as_bytes().split_at(split);
+            let mut reply = t.feed(front).unwrap();
+            reply.extend(t.feed(back).unwrap());
+            assert_eq!(reply, b"\x1b[1;12R", "split {split}");
+            let frame = t.frame().unwrap();
+            assert_eq!(frame.cluster_text(0, 0), Some("e\u{301}"));
+            assert_eq!(frame.rows()[0].cells[1].character, 'e');
+            assert_eq!(frame.rows()[0].cells[2].character, 'e');
+            assert_eq!(frame.cluster_text(0, 1), None);
+            assert_eq!(frame.cluster_text(0, 2), None);
+            assert_eq!(frame.cluster_text(0, 3), Some("♥\u{fe0f}"));
+            assert!(!frame.rows()[0].cells[3].flags.wide());
+            assert_eq!(frame.cluster_text(0, 4), None);
+            assert_eq!(frame.cluster_text(0, 5), Some("界\u{301}"));
+            assert_eq!(frame.cluster_text(0, 7), Some("👩\u{200d}"));
+            assert_eq!(frame.rows()[0].cells[9].character, '💻');
+            assert_eq!(t.unsupported_count(), 0);
+        }
+    }
+}
+
+#[test]
+fn reset_mode_2027_attaches_at_the_pending_wide_wrap() {
+    let mut t = Terminal::new(2, 4).unwrap();
+    t.enable_grapheme_cluster_negotiation();
+    t.feed("AB界\u{301}".as_bytes()).unwrap();
+    let frame = t.frame().unwrap();
+    assert_eq!(frame.cluster_text(0, 2), Some("界\u{301}"));
+    assert_eq!(frame.cluster_text(0, 3), None);
+    assert!(frame.cursor().pending_wrap);
+    assert_eq!(t.unsupported_count(), 0);
+}
+
+#[test]
 fn dec_mode_2027_preserves_existing_glyphs_in_frames_and_history() {
     let mut terminal = Terminal::new(2, 12).unwrap();
     terminal.enable_grapheme_cluster_negotiation();

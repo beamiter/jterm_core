@@ -1,0 +1,70 @@
+--- a/src/terminal.rs
++++ b/src/terminal.rs
+@@ -4900,9 +4900,21 @@
+             .write_hosted_palette_line(&first.spans[..first.count], first.cells);
+         // The surviving bottom row was just painted. Each outgoing row is
+         // already present before any of the later lines reaches the grid.
+-        for row in 0..count {
+-            let captured = self.vt.screen.capture_archive_row(row, true);
+-            self.append_history(captured);
++        let mut archived: [Option<ScrollbackLine>; MAX_BATCH] = std::array::from_fn(|_| None);
++        for (row, target) in archived[..count].iter_mut().enumerate() {
++            *target = Some(self.vt.screen.capture_archive_row(row, true));
++        }
++        if self.row_sources.is_none()
++            && self.history.try_replace_oldest_window(&mut archived[..count], self.history_row_limit)
++        {
++            if let Ok(cache) = self.retained_layout.get_mut() {
++                cache.retire_for_output();
++            }
++            self.history_end = self.history_end.checked_add(count as u64).expect("terminal history row identity exhausted");
++        } else {
++            for line in archived.into_iter().flatten() {
++                self.append_history(line);
++            }
+         }
+         self.vt.screen.grid.scroll_certified_palette_rows(
+             lines
+--- a/src/retained_history.rs
++++ b/src/retained_history.rs
+@@ -298,6 +298,40 @@
+         } else {
+             self.retain_latest(row, row_limit, drop)
+         }
++    }
++
++    /// Reserve the peak charge of a prepared batch before replacing a full
++    /// row-limited prefix. Leave the batch intact for sequential admission
++    /// when one eviction per row would exceed either budget.
++    pub(crate) fn try_replace_oldest_window(
++        &mut self,
++        incoming: &mut [Option<ScrollbackLine>],
++        row_limit: usize,
++    ) -> bool {
++        if self.rows.len() != row_limit || incoming.len() > row_limit {
++            return false;
++        }
++        let mut bytes = self.bytes;
++        let mut peak = bytes;
++        for (oldest, line) in self.rows.iter().zip(incoming.iter()) {
++            let Some(line) = line else { return false };
++            let Some(next) = (bytes - oldest.retained_bytes()).checked_add(line.retained_bytes()) else {
++                return false;
++            };
++            if next > self.byte_limit {
++                return false;
++            }
++            bytes = next;
++            peak = peak.max(next);
++        }
++        if !self.process.try_charge(peak - self.bytes) {
++            return false;
++        }
++        drop(self.rows.drain(..incoming.len()));
++        self.rows.extend(incoming.iter_mut().map(|line| line.take().expect("checked batch row")));
++        self.bytes = bytes;
++        self.process.release(peak - bytes);
++        true
+     }
+ 
+     /// Explicit native-text physical normalization. Legacy callers continue to

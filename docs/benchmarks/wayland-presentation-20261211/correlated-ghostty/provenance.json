@@ -1,0 +1,16 @@
+{
+  "scope": "Sequential PTY write completion to first presented commit requested after an observed OSC title marker on that exact xdg_toplevel wl_surface",
+  "interpretation": "The marker confirms processing order and identifies the client surface. It does not prove that the selected commit contains the written pixels. No physical-display or key-to-pixel latency claim.",
+  "protocol": "Producer writes exactly 12 phases. Each phase writes a truecolor rectangle, OSC title containing the phase ID and a cursor position query. It records CLOCK_MONOTONIC before and after the write and after the DSR response. The controller acknowledges only after the matching title, surface, commit and presented outcome. Only then may the next phase write.",
+  "clock_proof": "Same Linux boot. The producer itself and the actual compositor process record matching MONOTONIC time namespace offsets of zero seconds and zero nanoseconds, despite different namespace IDs. The analyzer requires the actual producer receipt to occur in the proof. Actual wp_presentation clock_id 1 matches CLOCK_MONOTONIC.",
+  "probe_sha256": "947d147b407a1ff3427e7224b80547e04d8646588e4b4578c3ef0a9eb5d76ab0",
+  "ghostty_version": "1.4.0",
+  "ghostty_binary_sha256": "7999edb48d35c7667cf44fd19958b27b4e399952d00b880b40cf415624ed66b7",
+  "compositor": "Same Sway1.9 headless/Pixman configuration and exact Docker image as ../provenance.json",
+  "environment": "Same Ghostty Wayland and software Mesa 26.3.1 environment as ../provenance.json; XDG_CONFIG_HOME points to a fresh private directory.",
+  "results": "All 12 phases observed, all DSR barriers answered, all selected presented receipts have flags 0 and raw refresh 0. Raw intervals include startup. No percentile claim from this small series.",
+  "reproduce_analyzer": "python3 scripts/terminal-performance/wayland-write-presentation.py analyze --trace client.trace --writes writes.jsonl --clock-proof identity.json",
+  "producer_invocation": "python3 scripts/terminal-performance/wayland-write-presentation.py producer DIRECTORY --phases 12",
+  "limits": "Headless software compositor. A title marker can precede a commit with older pixel content, so intervals describe selected protocol events. Hosted earlier trace lacks clock registration and VTE earlier trace lacks feedback requests. Cross-engine latency remains unverified.",
+  "cleanup": "Isolated compositor/app processes exited and were reaped. No global display changes."
+}

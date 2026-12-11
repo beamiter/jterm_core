@@ -1,0 +1,163 @@
+--- a/crates/jterm_engine/src/grid/compact_wide.rs
++++ b/crates/jterm_engine/src/grid/compact_wide.rs
+@@ -1225,15 +1225,20 @@
+             cell.foreground = Color::Indexed(23);
+         }
+         let expected = fresh(&changed, false);
+-        for _ in 1..MISSES_BEFORE_REPLACEMENT {
+-            assert!(cache.reuse(&changed, false).is_none());
+-            cache.observe(&changed, &expected, ARCHIVE_SCRATCH_LIMIT);
+-        }
+-        assert!(cache.reuse(&changed, false).is_none());
+-        cache.observe(&changed, &expected, ARCHIVE_SCRATCH_LIMIT);
+-        assert_same(&cache.reuse(&changed, false).unwrap(), &expected);
++        let mut first_hit = None;
++        for index in 0..MISSES_BEFORE_REPLACEMENT {
++            if let Some(actual) = cache.reuse(&changed, false) {
++                assert_same(&actual, &expected);
++                first_hit.get_or_insert(index);
++            } else {
++                cache.observe(&changed, &expected, ARCHIVE_SCRATCH_LIMIT);
++            }
++            assert!(owned_cache_bytes(&cache) <= ARCHIVE_SCRATCH_LIMIT);
++        }
++        // A spare slot admits a familiar shape after three observations.
++        assert_eq!(first_hit, Some(3));
+         cache.observe(&changed, &expected, 0);
+-        assert!(cache.template.is_none());
++        assert_eq!(owned_cache_bytes(&cache), 0);
+     }
+ 
+     #[test]
+@@ -1425,14 +1430,12 @@
+ 
+     #[test]
+     fn template_cooldown_rechecks_a_repeating_stream_after_bounded_misses() {
+-        let cells = wide_row();
+-        let reference = fresh(&cells, false);
++        let cells = multi_slot_rows().pop().unwrap();
+         let mut cache = WideArchiveCache::default();
+-        for _ in 0..2 {
+-            cache.observe(&cells, &reference, ARCHIVE_SCRATCH_LIMIT);
+-            assert!(cache.template.is_none());
+-        }
+-        cache.observe(&cells, &reference, ARCHIVE_SCRATCH_LIMIT);
++        warm_multiple_shapes(&mut cache);
++        assert!(cache.alternate_templates.iter().all(Option::is_some));
++        // Exercise a never-matched primary with no spare admission slot.
++        cache.template.as_mut().unwrap().matched = false;
+         let mut changed = cells.clone();
+         changed[3].foreground = Color::Blue;
+         let expected = fresh(&changed, false);
+@@ -1552,6 +1555,111 @@
+         assert_ne!(first.underline_color_runs(), cached.underline_color_runs());
+         assert_ne!(first.raw_row_id(), cached.raw_row_id());
+     }
++    fn multi_slot_rows() -> Vec<Vec<TerminalCell>> {
++        [43, 47, 51, 55].into_iter().map(|end| {
++            let mut cells = wide_row();
++            cells[118] = TerminalCell::DEFAULT;
++            cells[end - 1].character = 'X';
++            cells
++        }).collect()
++    }
++
++    fn owned_cache_bytes(cache: &WideArchiveCache) -> usize {
++        cache.template.iter()
++            .chain(cache.alternate_templates.iter().flatten())
++            .chain(cache.ascii_template.iter())
++            .map(|t| WideTemplate::bytes_for(&t.explicit_cells, &t.line))
++            .sum()
++    }
++
++    fn warm_multiple_shapes(cache: &mut WideArchiveCache) {
++        for cells in multi_slot_rows() {
++            let row = fresh(&cells, false);
++            for _ in 0..MISSES_BEFORE_REPLACEMENT + 3 {
++                if let Some(reused) = cache.reuse(&cells, false) {
++                    assert_same(&reused, &row);
++                } else {
++                    cache.observe(&cells, &row, ARCHIVE_SCRATCH_LIMIT);
++                }
++                assert!(owned_cache_bytes(cache) <= ARCHIVE_SCRATCH_LIMIT);
++            }
++        }
++    }
++
++    #[test]
++    fn wide_slots_preserve_exact_archive_bytes_and_charge_across_alternating_shapes() {
++        let mut cache = WideArchiveCache::default();
++        warm_multiple_shapes(&mut cache);
++        assert!(cache.template.is_some());
++        assert!(cache.alternate_templates.iter().all(Option::is_some));
++        let rows = multi_slot_rows();
++        for round in 0..128 {
++            for index in [0, 2, 1, 3] {
++                let mut cells = rows[index].clone();
++                cells[0].character = char::from(b'0' + (round % 10) as u8);
++                cells[1].character = char::from(b'0' + ((round / 10) % 10) as u8);
++                let expected = fresh(&cells, false);
++                let actual = cache.reuse(&cells, false).unwrap();
++                assert_same(&actual, &expected);
++                assert_eq!(actual.reflow_wide_continuations.capacity(), expected.reflow_wide_continuations.capacity());
++                assert!(owned_cache_bytes(&cache) <= ARCHIVE_SCRATCH_LIMIT);
++            }
++        }
++        for original in rows {
++            assert!(cache.reuse(&original, true).is_none());
++            let mut cells = original.clone();
++            cells[4].background = Color::Rgb(1, 2, 3);
++            assert!(cache.reuse(&cells, false).is_none());
++            let mut cells = original.clone();
++            cells[119].flags.set_protected(true);
++            assert!(cache.reuse(&cells, false).is_none());
++            let mut cells = original;
++            cells[3].character = ' ';
++            assert!(cache.reuse(&cells, false).is_none());
++        }
++    }
++
++    #[test]
++    fn wide_slots_and_ascii_share_the_scratch_allowance_and_trim_in_priority_order() {
++        let mut cache = WideArchiveCache::default();
++        warm_multiple_shapes(&mut cache);
++        let mut ascii = vec![TerminalCell::DEFAULT; 80];
++        for (index, cell) in ascii[..64].iter_mut().enumerate() {
++            cell.character = char::from(b'a' + (index % 26) as u8);
++            cell.foreground = Color::Rgb(44, 88, 122);
++        }
++        let row = fresh(&ascii, false);
++        for _ in 0..MISSES_BEFORE_REPLACEMENT + 3 {
++            if let Some(reused) = cache.reuse(&ascii, false) {
++                assert_eq!(reused.retained_bytes(), row.retained_bytes());
++                assert_eq!(reused.decompress(), row.decompress());
++            } else {
++                cache.observe(&ascii, &row, ARCHIVE_SCRATCH_LIMIT);
++            }
++            assert!(owned_cache_bytes(&cache) <= ARCHIVE_SCRATCH_LIMIT);
++        }
++        assert!(cache.ascii_template.is_some());
++        for _ in 0..16 {
++            for cells in multi_slot_rows() {
++                assert_same(&cache.reuse(&cells, false).unwrap(), &fresh(&cells, false));
++                let actual = cache.reuse(&ascii, false).unwrap();
++                let (ScrollbackContent::Encoded(a), ScrollbackContent::Encoded(b)) =
++                    (actual.content(), row.content()) else { panic!("expected encoded ASCII"); };
++                assert_eq!(a, b);
++                assert_eq!(actual.retained_bytes(), row.retained_bytes());
++                assert!(owned_cache_bytes(&cache) <= ARCHIVE_SCRATCH_LIMIT);
++            }
++        }
++        for budget in (0..=ARCHIVE_SCRATCH_LIMIT).rev().step_by(257) {
++            cache.retain_within(budget);
++            assert!(owned_cache_bytes(&cache) <= budget);
++        }
++        cache.retain_within(0);
++        assert!(cache.template.is_none());
++        assert!(cache.alternate_templates.iter().all(Option::is_none));
++        assert!(cache.ascii_template.is_none());
++    }
++
+ }
+ 
+ #[cfg(test)]

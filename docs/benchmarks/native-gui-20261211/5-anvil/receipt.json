@@ -1,0 +1,135 @@
+{
+  "cmd": [
+    "/home/ubuntu/projects/anvil/target/release/anvil",
+    "--config",
+    "/tmp/peer-pixels-matched-20261211/5-anvil/config.toml",
+    "--mode",
+    "block",
+    "--no-restore",
+    "--execute",
+    "python3",
+    "/home/ubuntu/projects/jterm_core/scripts/terminal-performance/terminal-key-to-pixel.py",
+    "witness",
+    "/tmp/peer-pixels-matched-20261211/5-anvil",
+    "--samples",
+    "100",
+    "--stage-timing",
+    "--await-geometry"
+  ],
+  "pid": 3498033,
+  "binary": "/home/ubuntu/projects/anvil/target/release/anvil",
+  "sha256": "5885256085a6376de634151defb84b3936b7d371133ea7718037f47e6ba3ef1b",
+  "geometry": "WINDOW=4194308\nX=0\nY=0\nWIDTH=1251\nHEIGHT=784\nSCREEN=0\n",
+  "adjustments": [
+    {
+      "grid": [
+        80,
+        24
+      ],
+      "next_window": [
+        1676,
+        960
+      ]
+    },
+    {
+      "grid": [
+        181,
+        51
+      ],
+      "next_window": [
+        1188,
+        784
+      ]
+    },
+    {
+      "grid": [
+        111,
+        40
+      ],
+      "next_window": [
+        1260,
+        784
+      ]
+    },
+    {
+      "grid": [
+        122,
+        40
+      ],
+      "next_window": [
+        1258,
+        784
+      ]
+    },
+    {
+      "grid": [
+        121,
+        40
+      ],
+      "next_window": [
+        1257,
+        784
+      ]
+    },
+    {
+      "grid": [
+        121,
+        40
+      ],
+      "next_window": [
+        1256,
+        784
+      ]
+    },
+    {
+      "grid": [
+        121,
+        40
+      ],
+      "next_window": [
+        1255,
+        784
+      ]
+    },
+    {
+      "grid": [
+        121,
+        40
+      ],
+      "next_window": [
+        1254,
+        784
+      ]
+    },
+    {
+      "grid": [
+        121,
+        40
+      ],
+      "next_window": [
+        1253,
+        784
+      ]
+    },
+    {
+      "grid": [
+        121,
+        40
+      ],
+      "next_window": [
+        1252,
+        784
+      ]
+    },
+    {
+      "grid": [
+        121,
+        40
+      ],
+      "next_window": [
+        1251,
+        784
+      ]
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "README.md": "68f8bf6e198a017820fb8205644d799bad95539a8ca2d62ea45791fde11ea79a",
+  "applicability.json": "dfecfc741cfdb145205bc8b046cafbb24412c821631ffc6a7bd37da554c0fe19",
+  "baseline-source-hashes.json": "189a2a8feaa718571c058af9d8951bc2a73849e18f1b45066ca940daf6108067",
+  "baseline-source.tar.gz": "c09da1398807716b7ffa1db1140109423f9d6551ab8b7fd6d8d2090e48200655",
+  "diagnostic.patch": "96e06c79cb773d14241547ed184d73c95e090bdab6c9b1449b20714f370145b7",
+  "git-ab.py": "fed594f4a94eade4b20590cf5b6e912becea20fd6c187261e52f9946053a1b17",
+  "git-ab.py.gz": "cc0b5dac6b0f470557a1f8a65dd782ba01df0a3e211c9d36461f74eb2821d859",
+  "main-diagnostic.log.gz": "023dfa0429b21a344cc8e1f46ace804d8475155577f75072487f5c4bb1292748",
+  "pairs.py": "20887d62e3a58c4002734b85681f620f4dd53cb68a885dc0f56fc3b2684e9866",
+  "pairs.py.gz": "93db396cf8e8bfc3f338f675fc4f1a42a2a406f01b641baa937a8cbb10b1dbc3",
+  "prefix-controls.json": "08f982f0712553ba3b6dec220c0e5210c821aa4753e9aeb1c3eac6ef03b6a69b",
+  "prefix-main.json": "a8065117661359b6d49d3e76280f826a718df427b653d40be2ea8f223c2c4274",
+  "prefix-worddiff.json": "95d9575982e41bd84c20a0207e04480badea5764e6c06c8501f42adf838336e1",
+  "prefix.patch": "76ce69f9c5c7ae3ec9e0b2a1bfbd631fcc38be3876b245f53569623215351fcb",
+  "runner.py.gz": "07fea4011f61b8da1f94f93e7dd39dfba2485ab26bf78d6e2393931bc96956d4",
+  "summary.json": "f46b62da9725dff965435c9c2551f000d66a5eef428c399bc44f7cfba539f950",
+  "worddiff-diagnostic.log.gz": "87364cb615d1dc8056d0139abceec45c3d40f06f7babbe0de37c514df0d29387"
+}

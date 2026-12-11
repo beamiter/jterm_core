@@ -1,0 +1,20 @@
+{
+  "base_revision": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "engine_patch_gzip": "certified-ascii-engine.patch.gz",
+  "engine_patch_sha256": "40162fd1ed3b5bc867f18a8be956ea75439ea8ce2b0114fa299f953448f59d37",
+  "engine_patch_gzip_sha256": "a7eecec8df16d529f3b161ea09cc29f9cf626385e623b66438b21a6b5dd45b25",
+  "build_command": "RUSTFLAGS=\"-C target-cpu=native\" cargo build --locked --release --manifest-path crates/jterm_engine/Cargo.toml --example native_peer_ingest",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6",
+  "verified_binaries_sha256": {
+    "jterm": "98076c62bb6257c9d8dbf6b77fa2b5c82157eaf6647e18e9aae604eedfa6168a",
+    "ghostty": "11c0d55dc1c67563498aff6595bc6f3cf5270780c6b518c5122568f4781c771c"
+  },
+  "reference_provenance": "provenance.json identifies the same signed libghostty-vt 1.1.0 binary.",
+  "replay_command": "python3 scripts/terminal-performance/native-peer-ingest.py --jterm /path/to/native_peer_ingest --ghostty /path/to/ghostty-peer-1.1.0 --cpu 14 --trials 10 --mib 16 --extended-history --dense-cjk --archive-variability --complex-unicode --output /tmp/ghostty-1.1.0-certified-ascii.json",
+  "preceding_and_refinement_receipts": [
+    "certified-ascii-ab.json",
+    "certified-ascii-repeat.json",
+    "certified-ascii-invalidation-ab.json",
+    "certified-ascii-combined-ab.json"
+  ]
+}

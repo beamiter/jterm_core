@@ -1,0 +1,44 @@
+{
+  "payload_sha256": "8f6e8f2ec9d56065810f9f558ebfeaedcbeb9dfe414878c67e70e5631d2748f8",
+  "repeats": 15,
+  "results": {
+    "0": {
+      "equivalent_styled_projection": true,
+      "counters": {
+        "base": {
+          "allocations": 146585,
+          "allocated_bytes": 12899425,
+          "reallocations": 1,
+          "frees": 146504,
+          "binary_sha256": "07f2254af3f4160f5294d73a1f3367ce9f68026c3c8b2f7a7533d47a94699d74"
+        },
+        "final": {
+          "allocations": 146585,
+          "allocated_bytes": 12899425,
+          "reallocations": 1,
+          "frees": 146504,
+          "binary_sha256": "32405bb083b88beb5b3b9327dadf92b09d8e564c5c64b87aa5b64891ab1d051b"
+        }
+      }
+    },
+    "360": {
+      "equivalent_styled_projection": true,
+      "counters": {
+        "base": {
+          "allocations": 380393,
+          "allocated_bytes": 30959812,
+          "reallocations": 10,
+          "frees": 378701,
+          "binary_sha256": "07f2254af3f4160f5294d73a1f3367ce9f68026c3c8b2f7a7533d47a94699d74"
+        },
+        "final": {
+          "allocations": 305516,
+          "allocated_bytes": 30207202,
+          "reallocations": 10,
+          "frees": 304142,
+          "binary_sha256": "32405bb083b88beb5b3b9327dadf92b09d8e564c5c64b87aa5b64891ab1d051b"
+        }
+      }
+    }
+  }
+}

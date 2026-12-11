@@ -1,0 +1,46 @@
+{
+  "history0": {
+    "adapter": {
+      "elapsed_ns": 6921962112,
+      "cpu_ns": 2213045801,
+      "cursor": [
+        39,
+        0
+      ],
+      "history_rows": 0,
+      "columns": 120,
+      "rows": 40
+    },
+    "state_matches_frozen_matrix": true,
+    "scope": {
+      "main_process_clock_reads": 2,
+      "started": 1,
+      "stopped": 1,
+      "first_return_pc": 292317,
+      "second_return_pc": 292317
+    },
+    "profile_sha256": "4a6860f7217fec3b96b2ad5b7daae4a983a22a6a189becdf6533253834dd1b15"
+  },
+  "history360": {
+    "adapter": {
+      "elapsed_ns": 15270687389,
+      "cpu_ns": 4896818378,
+      "cursor": [
+        39,
+        0
+      ],
+      "history_rows": 360,
+      "columns": 120,
+      "rows": 40
+    },
+    "state_matches_frozen_matrix": true,
+    "scope": {
+      "main_process_clock_reads": 2,
+      "started": 1,
+      "stopped": 1,
+      "first_return_pc": 292317,
+      "second_return_pc": 292317
+    },
+    "profile_sha256": "8cb8d55351ff5761c22d96f9d1e0fb74a311dfbd2c7b60a2deb05e59a1604909"
+  }
+}

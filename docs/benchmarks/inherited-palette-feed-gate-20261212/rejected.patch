@@ -1,0 +1,127 @@
+--- a/src/terminal.rs
++++ b/src/terminal.rs
+@@ -4505,37 +4505,53 @@
+             return Err("feed byte limit".into());
+         }
+         self.begin_revision(self.revision.checked_add(1).ok_or("revision exhausted")?);
+-        use crate::feed::FeedError;
+         let source_base = self
+             .command_blocks
+             .as_mut()
+             .and_then(|blocks| blocks.begin_feed(input.len()));
+         let mut replies = FeedReplies::default();
++        if self.history_row_limit == 0 {
++            self.drive_hosted_input::<false>(input, source_base, now, &mut replies)?;
++        } else {
++            self.drive_hosted_input::<true>(input, source_base, now, &mut replies)?;
++        }
++        Ok(replies)
++    }
++
++    fn drive_hosted_input<const INHERITED_ENTRY: bool>(
++        &mut self,
++        input: &[u8],
++        source_base: Option<u64>,
++        now: Instant,
++        replies: &mut FeedReplies,
++    ) -> Result<(), String> {
++        use crate::feed::FeedError;
+         crate::feed::drive_feed_with(
+             self,
+             input,
+             crate::feed::FeedTail::InputConsumed,
+             |terminal| &mut terminal.vt.parser,
+             |terminal, remaining, offset| {
+-                terminal.dispatch_hosted_text(remaining, offset, source_base)
++                terminal.dispatch_hosted_text::<INHERITED_ENTRY>(remaining, offset, source_base)
+             },
+-            |terminal, step| terminal.dispatch_feed_step(step, source_base, now, &mut replies),
++            |terminal, step| terminal.dispatch_feed_step(step, source_base, now, replies),
+         )
+         .map_err(|error| match error {
+             FeedError::NoProgress => "parser made no progress".into(),
+             FeedError::Dispatch(error) => error,
+         })?;
+-        Ok(replies)
++        Ok(())
+     }
+ 
+     #[inline]
+-    fn dispatch_hosted_text(
++    fn dispatch_hosted_text<const INHERITED_ENTRY: bool>(
+         &mut self,
+         input: &[u8],
+         offset: usize,
+         source_base: Option<u64>,
+     ) -> usize {
+-        if self.history_row_limit != 0
++        if INHERITED_ENTRY
++            && self.history_row_limit != 0
+             && self.vt.screen.cursor_col == 0
+             && self.command_blocks.is_none()
+             && ((self.vt.screen.current_flags.bold() && input.starts_with(b"  "))
+@@ -5916,7 +5932,7 @@
+         // Use the normal text and SGR paths for the rest of the certified
+         // tail. Its trailing CRLF stays with the outer dispatcher.
+         while at < end {
+-            let consumed = self.dispatch_hosted_text(&input[at..end], offset + at, None);
++            let consumed = self.dispatch_hosted_text::<true>(&input[at..end], offset + at, None);
+             if consumed == 0 {
+                 return at;
+             }
+--- a/src/terminal/tests.rs
++++ b/src/terminal/tests.rs
+@@ -3873,7 +3873,7 @@
+ 
+     let mut witness = setup(0, false, false);
+     witness.vt.parser.begin_feed();
+-    assert!(witness.dispatch_hosted_text(input, 0, None) > b"one\r\n".len());
++    assert!(witness.dispatch_hosted_text::<true>(input, 0, None) > b"one\r\n".len());
+ 
+     for (history, alternate, observe) in [
+         (0, false, false),
+@@ -6498,3 +6498,44 @@
+         }
+     }
+ }
++
++#[test]
++fn feed_level_history_admission_switch_preserves_carry_reset_and_observers() {
++    let now = Instant::now();
++    for observer in [false, true] {
++        let setup = || {
++            let mut t = Terminal::new(3, 64).unwrap();
++            t.enable_grapheme_clusters();
++            t.enable_underline_colors();
++            t.enable_hyperlinks(|_, _| true);
++            if observer { t.observe_command_blocks(); }
++            t
++        };
++        let mut fast = setup();
++        let mut reference = setup();
++        reference.vt.parser.set_ascii_batching(false);
++        for (limit, bytes) in [
++            (0, b"\x1b[1;39m  \x1b[34;1mkey\x1b[0m:123\r\n".as_slice()),
++            (360, b"\x1b[1;39m  \x1b[34;1mkey\x1b[0m:456\r\n"),
++            (0, b"\x1b[1;39m\xe2"),
++            (360, b"  carry\x1b[6n\r\n"),
++            (0, b"\x1bc\x1b[1;39m  reset\r\n"),
++            (360, b"\x1b[0m\x1b[32m9\x1b[0m tail\r\n\x1b[3b\x1b[6n"),
++        ] {
++            fast.set_history_row_limit(limit);
++            reference.set_history_row_limit(limit);
++            let a = fast.feed_bounded_at(bytes, now).unwrap();
++            let b = ordinary_feed(&mut reference, bytes, now);
++            assert_eq!((a.bytes, a.limit_error), (b.bytes, b.limit_error));
++            assert_eq!(fast.frame().unwrap(), reference.frame().unwrap());
++            assert_eq!(fast.history_extent(), reference.history_extent());
++            for (a, b) in fast.history.iter().zip(reference.history.iter()) {
++                assert_eq!(a.decompress(), b.decompress());
++            }
++            assert_eq!(fast.vt.screen.current_flags, reference.vt.screen.current_flags);
++            assert_eq!(fast.vt.screen.current_fg, reference.vt.screen.current_fg);
++            assert_eq!(fast.vt.parser.has_repeat_source(), reference.vt.parser.has_repeat_source());
++            assert_eq!(fast.unsupported_events(), reference.unsupported_events());
++        }
++    }
++}

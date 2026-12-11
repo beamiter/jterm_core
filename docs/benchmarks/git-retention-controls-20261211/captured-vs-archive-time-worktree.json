@@ -1,0 +1,52 @@
+[
+  {
+    "path": "src/colors.rs",
+    "captured_sha256": "133c5b74482f1390b1d11fad93086abd58c5e534022f150e036f0570a1f5b1d4",
+    "archive_time_worktree_sha256": "0c905c9bac008f5efbf15fee16ca8e00760cb5f6b8d7f708802e19bd943c87b9"
+  },
+  {
+    "path": "src/colors/X11-COPYING",
+    "captured_sha256": null,
+    "archive_time_worktree_sha256": "1d08eb3384f5dedc7735bcfae1aa58cb64643ca9389edce3312b1c3cefbfdaa7"
+  },
+  {
+    "path": "src/colors/named.rs",
+    "captured_sha256": null,
+    "archive_time_worktree_sha256": "e10706ed71865dd13fa2c9887971495368260097c532c8fff3c1f5e4bef9bd20"
+  },
+  {
+    "path": "src/colors/x11-names.txt",
+    "captured_sha256": null,
+    "archive_time_worktree_sha256": "c7397e59096c6a845751bc3a467e89f9981accc7ac1738b34eca48001588b069"
+  },
+  {
+    "path": "src/grid.rs",
+    "captured_sha256": "0e1bc546aea6934c5ffaf3641f775d761ce0423e4d8786daeb4a0565bc554cf9",
+    "archive_time_worktree_sha256": "8fb03a7499872cc48ba6ae5a73e6a8ad4e4b18e3c47b2a0902438551c3839ef1"
+  },
+  {
+    "path": "src/parser.rs",
+    "captured_sha256": "88edcbf0bb5a41557899aa6f600bdc0a33adaffb97dc62afdb1eed065e8250f6",
+    "archive_time_worktree_sha256": "f486bc08f31f54748a22682f96b87b259752c4467bee88fe9ff08a22bcfff703"
+  },
+  {
+    "path": "src/screen.rs",
+    "captured_sha256": "769907dce5680d11fb3414ab15faa3307a621a65bbcda6de85bab44419925da0",
+    "archive_time_worktree_sha256": "b8bdab637dc9774b0653f06d9f9fbb44e8bdbe7421814b52cd8831dab2777b60"
+  },
+  {
+    "path": "src/semantics.rs",
+    "captured_sha256": "b0968b010aee8fb595cc9c38ffd76ef0b52ef10f85749028ed3219e7aacb2f7e",
+    "archive_time_worktree_sha256": "c68ea027492ed964695b59c9f873b261f8f3463e2537db3171d634eb3d286d09"
+  },
+  {
+    "path": "src/terminal.rs",
+    "captured_sha256": "f49a4caee69ab34c246d388638608911d252491509ec907d3526b08b27e57b4f",
+    "archive_time_worktree_sha256": "786e5faeae49a2f38f4559879d7c4540f15656cbc446eaafa7a85b5254e102c8"
+  },
+  {
+    "path": "src/terminal/tests.rs",
+    "captured_sha256": "d20796a05a5122aab384a568b0f8a71c9b46c6b0593de3211fee6bb939ba8ede",
+    "archive_time_worktree_sha256": "84480f14fb27e5572ac24f3b30f3a6124121506c7cb255ef51dd1adf2ef3458d"
+  }
+]

@@ -1,0 +1,62 @@
+{
+  "status": "independent observed mismatch; no production change",
+  "native_known_deletions": [
+    {
+      "name": "display-i",
+      "input_hex": "1b5f47613d542c693d323030312c733d312c763d312c433d313b415149442f773d3d1b5c",
+      "reply_hex": "1b5f47693d323030313b4f4b1b5c1b5b3f36323b35323b63",
+      "graphics_hex": [
+        "1b5f47693d323030313b4f4b1b5c"
+      ]
+    },
+    {
+      "name": "delete-i",
+      "input_hex": "1b5f47613d642c643d692c693d323030311b5c",
+      "reply_hex": "1b5b3f36323b35323b63",
+      "graphics_hex": []
+    },
+    {
+      "name": "display-I",
+      "input_hex": "1b5f47613d542c693d323030322c733d312c763d312c433d313b415149442f773d3d1b5c",
+      "reply_hex": "1b5f47693d323030323b4f4b1b5c1b5b3f36323b35323b63",
+      "graphics_hex": [
+        "1b5f47693d323030323b4f4b1b5c"
+      ]
+    },
+    {
+      "name": "delete-I",
+      "input_hex": "1b5f47613d642c643d492c693d323030321b5c",
+      "reply_hex": "1b5b3f36323b35323b63",
+      "graphics_hex": []
+    },
+    {
+      "name": "display-A",
+      "input_hex": "1b5f47613d542c693d323030332c733d312c763d312c433d313b415149442f773d3d1b5c",
+      "reply_hex": "1b5f47693d323030333b4f4b1b5c1b5b3f36323b35323b63",
+      "graphics_hex": [
+        "1b5f47693d323030333b4f4b1b5c"
+      ]
+    },
+    {
+      "name": "delete-A",
+      "input_hex": "1b5f47613d642c643d412c693d323030331b5c",
+      "reply_hex": "1b5b3f36323b35323b63",
+      "graphics_hex": []
+    }
+  ],
+  "scope": "Successful known-ID d=i/I/A produce no native graphics response at q0; current Hosted success response remains unchanged in this put-only patch.",
+  "native_unknown_deletion": {
+    "name": "unknown-delete",
+    "input_hex": "1b5f47613d642c643d492c693d31323334351b5c",
+    "reply_hex": "1b5b3f36323b35323b63",
+    "graphics_hex": []
+  },
+  "hosted_unknown_deletion": {
+    "name": "unknown-delete",
+    "input_hex": "1b5f47613d642c643d492c693d31323334351b5c",
+    "reply_hex": "1b5f47693d31323334353b4f4b1b5c1b5b3f36323b323263",
+    "graphics_hex": [
+      "1b5f47693d31323334353b4f4b1b5c"
+    ]
+  }
+}

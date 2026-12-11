@@ -1,0 +1,371 @@
+ROUTINE ====================== ::reuse
+   228    286 samples (flat, cumulative) 16.2% of total
+     2      2       a6bf0: push   %rbp
+     .      .       a6bf1: push   %r15
+     .      .       a6bf3: push   %r14
+     .      .       a6bf5: push   %r13
+     .      .       a6bf7: push   %r12
+     .      .       a6bf9: push   %rbx
+     .      .       a6bfa: sub    $0xa8,%rsp
+     .      .       a6c01: movzwl 0x170(%rsi),%eax
+     1      1       a6c08: cmp    %rax,%rcx
+     .      .       a6c0b: jne    a6ca0 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0xb0>
+     .      .       a6c11: xor    0x177(%rsi),%r8b
+     .      .       a6c18: jne    a6ca0 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0xb0>
+     .      .       a6c1e: mov    0x128(%rsi),%r8
+     1      1       a6c25: cmp    %rcx,%r8
+     .      .       a6c28: jae    a7159 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x569>
+     .      .       a6c2e: mov    0x108(%rsi),%rax
+     .      .       a6c35: cmp    %rax,%r8
+     .      .       a6c38: jae    a716c <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x57c>
+     .      .       a6c3e: mov    0x100(%rsi),%r10
+     8      8       a6c45: shl    $0x4,%r8
+     .      .       a6c49: movzwl 0xc(%rdx,%r8,1),%r11d
+     6      6       a6c4f: cmp    0xc(%r10,%r8,1),%r11w
+     .      .       a6c55: jne    a6ca0 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0xb0>
+     .      .       a6c57: mov    0x118(%rsi),%r11
+     .      .       a6c5e: lea    -0x1(%r11),%r8
+     .      .       a6c62: cmp    %rcx,%r8
+     .      .       a6c65: jae    a717f <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x58f>
+     .      .       a6c6b: cmp    %rax,%r8
+     .      .       a6c6e: jae    a7192 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x5a2>
+     .      .       a6c74: shl    $0x4,%r8
+     1      1       a6c78: movzwl 0xc(%rdx,%r8,1),%ebx
+     .      .       a6c7e: cmp    0xc(%r10,%r8,1),%bx
+     .      .       a6c84: jne    a6ca0 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0xb0>
+     1      1       a6c86: lea    (%r10,%r8,1),%rbx
+     .      .       a6c8a: add    %rdx,%r8
+     .      .       a6c8d: cmpl   $0x20,(%r8)
+     .      .       a6c91: sete   %r8b
+     .      .       a6c95: cmpl   $0x20,(%rbx)
+     .      .       a6c98: sete   %bl
+     1      1       a6c9b: xor    %r8b,%bl
+     .      .       a6c9e: je     a6cb9 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0xc9>
+     .      .       a6ca0: movb   $0x2,0x47(%rdi)
+     1      1       a6ca4: mov    %rdi,%rax
+     .      .       a6ca7: add    $0xa8,%rsp
+     .      .       a6cae: pop    %rbx
+     .      .       a6caf: pop    %r12
+     2      2       a6cb1: pop    %r13
+     .      .       a6cb3: pop    %r14
+     .      .       a6cb5: pop    %r15
+     .      .       a6cb7: pop    %rbp
+     .      .       a6cb8: ret    
+     .      .       a6cb9: cmp    %rcx,%r11
+     .      .       a6cbc: jae    a6cc9 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0xd9>
+     .      .       a6cbe: shl    $0x4,%r11
+     .      .       a6cc2: cmpl   $0x20,(%rdx,%r11,1)
+     .      .       a6cc7: jne    a6ca0 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0xb0>
+     .      .       a6cc9: cmp    %rcx,%rax
+     .      .       a6ccc: ja     a7104 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x514>
+     .      .       a6cd2: lea    0x130(%rsi),%r8
+     .      .       a6cd9: mov    %r8,0x10(%rsp)
+     .      .       a6cde: xorps  %xmm0,%xmm0
+     1      1       a6ce1: movaps %xmm0,0x90(%rsp)
+     .      .       a6ce9: movaps %xmm0,0x80(%rsp)
+     .      .       a6cf1: movaps %xmm0,0x70(%rsp)
+     .      .       a6cf6: movaps %xmm0,0x60(%rsp)
+     .      .       a6cfb: movzbl 0x17b(%rsi),%r8d
+     .      .       a6d03: mov    %r8b,0x8(%rsp)
+     .      .       a6d08: xor    %ebx,%ebx
+     1      1       a6d0a: xor    %r8d,%r8d
+     .      .       a6d0d: xor    %r15d,%r15d
+     .      .       a6d10: mov    %rbx,(%rsp)
+     3      3       a6d14: mov    %r15,%r12
+     1      1       a6d17: shl    $0x4,%r12
+     6      6       a6d1b: or     $0xc,%r12
+     1      1       a6d1f: jmp    a6d43 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x153>
+     .      .       a6d21: data16 data16 data16 data16 data16 cs nopw 0x0(%rax,%rax,1)
+     5      5       a6d30: inc    %r15
+     6      6       a6d33: add    $0x10,%r12
+     5      5       a6d37: inc    %r8
+     2      2       a6d3a: cmp    %rax,%r15
+     .      .       a6d3d: jae    a6ef6 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x306>
+     1      1       a6d43: movzbl -0x8(%rdx,%r12,1),%r13d
+    19     19       a6d49: mov    %r13d,%r11d
+     3      3       a6d4c: xor    $0x11,%r11b
+    10     10       a6d50: movzbl -0x4(%rdx,%r12,1),%ebp
+     4      4       a6d56: mov    %ebp,%r14d
+     .      .       a6d59: xor    $0x11,%r14b
+     9      9       a6d5d: or     %r11b,%r14b
+     5      5       a6d60: jne    a6da0 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x1b0>
+     2      2       a6d62: mov    -0xc(%rdx,%r12,1),%r13
+    19     19       a6d67: mov    -0x4(%rdx,%r12,1),%r14
+     1      1       a6d6c: mov    -0xc(%r10,%r12,1),%rbx
+     5      5       a6d71: xor    -0x4(%r10,%r12,1),%r14
+     1      1       a6d76: mov    %rbx,%r11
+     4      4       a6d79: xor    %r13,%r11
+     4      4       a6d7c: mov    %r11,%rbp
+     2      2       a6d7f: shr    $0x20,%rbp
+     4      4       a6d83: or     %r14,%rbp
+    14     14       a6d86: jne    a6ca0 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0xb0>
+     5      5       a6d8c: or     %r14,%r11
+     2      2       a6d8f: je     a6d30 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x140>
+     .      .       a6d91: jmp    a6e42 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x252>
+     .      .       a6d96: cs nopw 0x0(%rax,%rax,1)
+     .      .       a6da0: mov    (%r10,%r12,1),%r11d
+     1      1       a6da4: cmp    (%rdx,%r12,1),%r11d
+     .      .       a6da8: jne    a6ca0 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0xb0>
+     .      .       a6dae: cmp    $0x10,%r13d
+     .      .       a6db2: je     a6dd8 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x1e8>
+     1      1       a6db4: cmp    $0x11,%r13d
+     .      .       a6db8: jne    a6de6 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x1f6>
+     2      2       a6dba: movzbl -0x7(%rdx,%r12,1),%r11d
+     1      1       a6dc0: movzwl -0x6(%rdx,%r12,1),%r14d
+     9      9       a6dc6: shl    $0x10,%r14d
+     .      .       a6dca: shl    $0x8,%r11d
+     1      1       a6dce: lea    (%r11,%r14,1),%r13d
+     .      .       a6dd2: add    $0x11,%r13d
+     1      1       a6dd6: jmp    a6de6 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x1f6>
+     .      .       a6dd8: movzbl -0x7(%rdx,%r12,1),%r13d
+     .      .       a6dde: shl    $0x8,%r13d
+     .      .       a6de2: or     $0x10,%r13d
+     1      1       a6de6: cmp    %r13d,-0x8(%r10,%r12,1)
+     .      .       a6deb: jne    a6ca0 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0xb0>
+     .      .       a6df1: cmp    $0x10,%ebp
+     .      .       a6df4: je     a6e18 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x228>
+     .      .       a6df6: cmp    $0x11,%ebp
+     .      .       a6df9: jne    a6e24 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x234>
+     .      .       a6dfb: movzbl -0x3(%rdx,%r12,1),%r11d
+     .      .       a6e01: movzwl -0x2(%rdx,%r12,1),%r14d
+     .      .       a6e07: shl    $0x10,%r14d
+     .      .       a6e0b: shl    $0x8,%r11d
+     .      .       a6e0f: lea    (%r11,%r14,1),%ebp
+     .      .       a6e13: add    $0x11,%ebp
+     .      .       a6e16: jmp    a6e24 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x234>
+     .      .       a6e18: movzbl -0x3(%rdx,%r12,1),%ebp
+     .      .       a6e1e: shl    $0x8,%ebp
+     .      .       a6e21: or     $0x10,%ebp
+     2      2       a6e24: cmp    %ebp,-0x4(%r10,%r12,1)
+     .      .       a6e29: jne    a6ca0 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0xb0>
+     .      .       a6e2f: mov    -0xc(%rdx,%r12,1),%r13d
+     .      .       a6e34: mov    -0xc(%r10,%r12,1),%ebx
+     .      .       a6e39: cmp    %ebx,%r13d
+     .      .       a6e3c: je     a6d30 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x140>
+     4      4       a6e42: cmpq   $0x8,(%rsp)
+     5      5       a6e47: je     a7131 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x541>
+     1      1       a6e4d: cmp    $0x20,%r13d
+     .      .       a6e51: je     a6ca0 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0xb0>
+     .      .       a6e57: cmp    $0x20,%ebx
+     .      .       a6e5a: je     a6ca0 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0xb0>
+     2      2       a6e60: mov    $0x1,%r12d
+     .      .       a6e66: mov    $0x1,%r14d
+     .      .       a6e6c: cmp    $0x80,%r13d
+     .      .       a6e73: jb     a6e95 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x2a5>
+     .      .       a6e75: mov    $0x2,%r14d
+     .      .       a6e7b: cmp    $0x800,%r13d
+     .      .       a6e82: jb     a6e95 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x2a5>
+     .      .       a6e84: cmp    $0x10000,%r13d
+     .      .       a6e8b: mov    $0x4,%r14d
+     .      .       a6e91: sbb    $0x0,%r14
+     .      .       a6e95: cmp    $0x80,%ebx
+     .      .       a6e9b: jb     a6ebb <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x2cb>
+     .      .       a6e9d: mov    $0x2,%r12d
+     .      .       a6ea3: cmp    $0x800,%ebx
+     .      .       a6ea9: jb     a6ebb <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x2cb>
+     .      .       a6eab: cmp    $0x10000,%ebx
+     .      .       a6eb1: mov    $0x4,%r12d
+     .      .       a6eb7: sbb    $0x0,%r12
+     .      .       a6ebb: cmp    %r12,%r14
+     .      .       a6ebe: jne    a6ca0 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0xb0>
+     2      2       a6ec4: cmpb   $0x0,0x8(%rsp)
+     1      1       a6ec9: je     a6ed9 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x2e9>
+     .      .       a6ecb: add    $0xffffff81,%r13d
+     .      .       a6ecf: cmp    $0xffffffa2,%r13d
+     .      .       a6ed3: jb     a6ca0 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0xb0>
+     .      .       a6ed9: inc    %r15
+     .      .       a6edc: mov    (%rsp),%rbx
+     1      1       a6ee0: mov    %r8,0x60(%rsp,%rbx,8)
+     2      2       a6ee5: inc    %r8
+     .      .       a6ee8: inc    %rbx
+     .      .       a6eeb: cmp    %rax,%r15
+     .      .       a6eee: jb     a6d10 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x120>
+     .      .       a6ef4: jmp    a6efa <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x30a>
+     .      .       a6ef6: mov    (%rsp),%rbx
+     2      2       a6efa: mov    %rsi,%r13
+     .      .       a6efd: mov    %rdi,%rbp
+     .      .       a6f00: mov    %rax,%rdi
+     .      .       a6f03: mov    %rdx,%r12
+     1      1       a6f06: mov    %rdx,%rsi
+     .      .       a6f09: mov    %rcx,%r15
+     .      .       a6f0c: mov    %rcx,%rdx
+     .      .       a6f0f: mov    %r9,%rcx
+     .      .       a6f12: call   a5ed0 <<jterm_engine::grid::compact_wide::WideTemplate>::has_default_suffix>
+     .      .       a6f17: test   %al,%al
+     .      .       a6f19: je     a6f4d <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x35d>
+     .      .       a6f1b: mov    0x10(%rsp),%rax
+     .      .       a6f20: cmpb   $0x2,(%rax)
+     2      2       a6f23: jne    a6f4d <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x35d>
+     .      .       a6f25: test   %rbx,%rbx
+     .      .       a6f28: je     a6f59 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x369>
+     .      .       a6f2a: mov    %r13,%rdi
+     .      .       a6f2d: mov    0x138(%r13),%rcx
+     .      .       a6f34: mov    0x140(%r13),%r8
+     .      .       a6f3b: mov    %r12,%rsi
+     .      .       a6f3e: mov    %r15,%rdx
+     .      .       a6f41: mov    %r8,%r9
+     2      8       a6f44: call   a6960 <<jterm_engine::grid::compact_wide::WideTemplate>::reaches_legacy_bound>
+     .      .       a6f49: test   %al,%al
+     .      .       a6f4b: je     a6f59 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x369>
+     .      .       a6f4d: mov    %rbp,%rdi
+     .      .       a6f50: movb   $0x2,0x47(%rbp)
+     .      .       a6f54: jmp    a6ca4 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0xb4>
+     .      .       a6f59: lea    0x18(%rsp),%rdi
+     .      .       a6f5e: mov    0x10(%rsp),%rsi
+     .     52       a6f63: call   a5c70 <<jterm_engine::grid::compact_wide::WideTemplate>::copy_archive>
+     .      .       a6f68: cmpb   $0x2,0x18(%rsp)
+     1      1       a6f6d: jne    a70bd <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x4cd>
+     .      .       a6f73: cmp    $0x9,%rbx
+     .      .       a6f77: jae    a7141 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x551>
+     .      .       a6f7d: mov    %rbp,%rdi
+     .      .       a6f80: test   %rbx,%rbx
+     .      .       a6f83: je     a70d3 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x4e3>
+     .      .       a6f89: mov    %r15,%r11
+     .      .       a6f8c: mov    %r13,%r14
+     .      .       a6f8f: shl    $0x3,%rbx
+     .      .       a6f93: mov    0x20(%rsp),%r13
+     .      .       a6f98: mov    0x28(%rsp),%rdx
+     .      .       a6f9d: xor    %ebp,%ebp
+     .      .       a6f9f: lea    0x71c7a(%rip),%rax        # 118c20 <anon.0af02486f3d558b81c9b3df15d92b4c4.21.llvm.17539465031534621326+0x210>
+     .      .       a6fa6: mov    %rax,0x8(%rsp)
+     .      .       a6fab: lea    0x71c9e(%rip),%rax        # 118c50 <anon.0af02486f3d558b81c9b3df15d92b4c4.21.llvm.17539465031534621326+0x240>
+     .      .       a6fb2: mov    %rax,(%rsp)
+     .      .       a6fb6: mov    $0x2,%eax
+     .      .       a6fbb: jmp    a6fd8 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x3e8>
+     .      .       a6fbd: or     $0xc0,%r9b
+     .      .       a6fc1: mov    %r9b,0x0(%r13,%r10,1)
+     .      .       a6fc6: mov    %sil,0x1(%r13,%r10,1)
+     .      .       a6fcb: add    $0x8,%rbp
+     1      1       a6fcf: cmp    %rbp,%rbx
+     .      .       a6fd2: je     a70d3 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x4e3>
+     .      .       a6fd8: mov    0x60(%rsp,%rbp,1),%r8
+     4      4       a6fdd: cmp    $0x80,%r8
+     .      .       a6fe4: jae    a71a5 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x5b5>
+     .      .       a6fea: cmp    %r11,%r8
+     .      .       a6fed: jae    a71ad <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x5bd>
+     .      .       a6ff3: movzwl (%r14,%r8,2),%r10d
+     2      2       a6ff8: mov    %rdx,%r9
+     .      .       a6ffb: sub    %r10,%r9
+     .      .       a6ffe: jb     a711c <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x52c>
+     .      .       a7004: shl    $0x4,%r8
+     1      1       a7008: mov    (%r12,%r8,1),%r8d
+     .      .       a700c: cmp    $0x80,%r8d
+     .      .       a7013: jae    a7025 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x435>
+     .      .       a7015: cmp    %r10,%rdx
+     .      .       a7018: je     a71cc <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x5dc>
+     .      .       a701e: mov    %r8b,0x0(%r13,%r10,1)
+     .      .       a7023: jmp    a6fcb <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x3db>
+     .      .       a7025: cmp    $0x10000,%r8d
+     .      .       a702c: mov    $0x4,%esi
+     .      .       a7031: sbb    $0x0,%rsi
+     .      .       a7035: cmp    $0x800,%r8d
+     .      .       a703c: cmovb  %rax,%rsi
+     .      .       a7040: cmp    %rsi,%r9
+     .      .       a7043: jb     a71d1 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x5e1>
+     .      .       a7049: mov    %r8d,%esi
+     .      .       a704c: and    $0x3f,%sil
+     .      .       a7050: or     $0x80,%sil
+     .      .       a7054: mov    %r8d,%r9d
+     .      .       a7057: shr    $0x6,%r9d
+     .      .       a705b: cmp    $0x800,%r8d
+     .      .       a7062: jb     a6fbd <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x3cd>
+     .      .       a7068: and    $0x3f,%r9b
+     .      .       a706c: or     $0x80,%r9b
+     .      .       a7070: mov    %r8d,%ecx
+     .      .       a7073: shr    $0xc,%ecx
+     .      .       a7076: cmp    $0xffff,%r8d
+     .      .       a707d: ja     a7096 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x4a6>
+     .      .       a707f: or     $0xe0,%cl
+     .      .       a7082: mov    %cl,0x0(%r13,%r10,1)
+     .      .       a7087: mov    %r9b,0x1(%r13,%r10,1)
+     .      .       a708c: mov    %sil,0x2(%r13,%r10,1)
+     .      .       a7091: jmp    a6fcb <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x3db>
+     .      .       a7096: and    $0x3f,%cl
+     .      .       a7099: or     $0x80,%cl
+     .      .       a709c: shr    $0x12,%r8d
+     .      .       a70a0: or     $0xf0,%r8b
+     .      .       a70a4: mov    %r8b,0x0(%r13,%r10,1)
+     .      .       a70a9: mov    %cl,0x1(%r13,%r10,1)
+     .      .       a70ae: mov    %r9b,0x2(%r13,%r10,1)
+     .      .       a70b3: mov    %sil,0x3(%r13,%r10,1)
+     .      .       a70b8: jmp    a6fcb <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x3db>
+     .      .       a70bd: movb   $0x2,0x47(%rbp)
+     .      .       a70c1: lea    0x18(%rsp),%rdi
+     .      .       a70c6: call   a37d0 <core::ptr::drop_glue::<jterm_engine::grid::ScrollbackLine>>
+     .      .       a70cb: mov    %rbp,%rdi
+     .      .       a70ce: jmp    a6ca4 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0xb4>
+     .      .       a70d3: mov    0x58(%rsp),%rax
+     5      5       a70d8: mov    %rax,0x40(%rdi)
+     .      .       a70dc: movups 0x18(%rsp),%xmm0
+     .      .       a70e1: movups 0x28(%rsp),%xmm1
+     .      .       a70e6: movups 0x38(%rsp),%xmm2
+     .      .       a70eb: movups 0x48(%rsp),%xmm3
+     .      .       a70f0: movups %xmm3,0x30(%rdi)
+     1      1       a70f4: movups %xmm2,0x20(%rdi)
+     .      .       a70f8: movups %xmm1,0x10(%rdi)
+     .      .       a70fc: movups %xmm0,(%rdi)
+     .      .       a70ff: jmp    a6ca4 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0xb4>
+     .      .       a7104: lea    0x71b75(%rip),%r8        # 118c80 <anon.0af02486f3d558b81c9b3df15d92b4c4.21.llvm.17539465031534621326+0x270>
+     .      .       a710b: xor    %edi,%edi
+     .      .       a710d: mov    %rax,%rsi
+     .      .       a7110: mov    %rcx,%rdx
+     .      .       a7113: mov    %r8,%rcx
+     .      .       a7116: call   *0x75144(%rip)        # 11c260 <_DYNAMIC+0x468>
+     .      .       a711c: mov    %rdx,%rsi
+     .      .       a711f: mov    %r10,%rdi
+     .      .       a7122: mov    (%rsp),%rcx
+     .      .       a7126: call   *0x75134(%rip)        # 11c260 <_DYNAMIC+0x468>
+     .      .       a712c: jmp    a71dc <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x5ec>
+     .      .       a7131: mov    %rdi,%rbx
+     .      .       a7134: call   a5f10 <<jterm_engine::grid::compact_wide::WideTemplate>::rewrite_dense_text>
+     .      .       a7139: mov    %rbx,%rdi
+     .      .       a713c: jmp    a6ca4 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0xb4>
+     .      .       a7141: mov    %rbx,%rsi
+     .      .       a7144: lea    0x71b1d(%rip),%rax        # 118c68 <anon.0af02486f3d558b81c9b3df15d92b4c4.21.llvm.17539465031534621326+0x258>
+     .      .       a714b: mov    %rax,(%rsp)
+     .      .       a714f: mov    $0x8,%edx
+     .      .       a7154: xor    %r10d,%r10d
+     .      .       a7157: jmp    a711f <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x52f>
+     .      .       a7159: lea    0x71a60(%rip),%rdx        # 118bc0 <anon.0af02486f3d558b81c9b3df15d92b4c4.21.llvm.17539465031534621326+0x1b0>
+     .      .       a7160: mov    %r8,%rdi
+     .      .       a7163: mov    %rcx,%rsi
+     .      .       a7166: call   *0x74f04(%rip)        # 11c070 <_DYNAMIC+0x278>
+     .      .       a716c: lea    0x71a65(%rip),%rdx        # 118bd8 <anon.0af02486f3d558b81c9b3df15d92b4c4.21.llvm.17539465031534621326+0x1c8>
+     .      .       a7173: mov    %r8,%rdi
+     .      .       a7176: mov    %rax,%rsi
+     .      .       a7179: call   *0x74ef1(%rip)        # 11c070 <_DYNAMIC+0x278>
+     .      .       a717f: lea    0x71a6a(%rip),%rdx        # 118bf0 <anon.0af02486f3d558b81c9b3df15d92b4c4.21.llvm.17539465031534621326+0x1e0>
+     .      .       a7186: mov    %r8,%rdi
+     .      .       a7189: mov    %rcx,%rsi
+     .      .       a718c: call   *0x74ede(%rip)        # 11c070 <_DYNAMIC+0x278>
+     .      .       a7192: lea    0x71a6f(%rip),%rdx        # 118c08 <anon.0af02486f3d558b81c9b3df15d92b4c4.21.llvm.17539465031534621326+0x1f8>
+     .      .       a7199: mov    %r8,%rdi
+     .      .       a719c: mov    %rax,%rsi
+     .      .       a719f: call   *0x74ecb(%rip)        # 11c070 <_DYNAMIC+0x278>
+     .      .       a71a5: mov    $0x80,%r15d
+     .      .       a71ab: jmp    a71b9 <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x5c9>
+     .      .       a71ad: lea    0x71a84(%rip),%rax        # 118c38 <anon.0af02486f3d558b81c9b3df15d92b4c4.21.llvm.17539465031534621326+0x228>
+     .      .       a71b4: mov    %rax,0x8(%rsp)
+     .      .       a71b9: mov    %r8,%rdi
+     .      .       a71bc: mov    %r15,%rsi
+     .      .       a71bf: mov    0x8(%rsp),%rdx
+     .      .       a71c4: call   *0x74ea6(%rip)        # 11c070 <_DYNAMIC+0x278>
+     .      .       a71ca: jmp    a71dc <<jterm_engine::grid::compact_wide::WideTemplate>::reuse+0x5ec>
+     .      .       a71cc: mov    $0x1,%esi
+     .      .       a71d1: mov    %r8d,%edi
+     .      .       a71d4: mov    %r9,%rdx
+     .      .       a71d7: call   a99a0 <core::char::methods::encode_utf8_raw::do_panic::runtime>
+     .      .       a71dc: ud2    
+     .      .       a71de: mov    %rax,%rbx
+     .      .       a71e1: lea    0x18(%rsp),%rdi
+     .      .       a71e6: call   a37d0 <core::ptr::drop_glue::<jterm_engine::grid::ScrollbackLine>>
+     .      .       a71eb: mov    %rbx,%rdi
+     .      .       a71ee: call   115280 <_Unwind_Resume@plt>
+     .      .       a71f3: call   *0x74e87(%rip)        # 11c080 <_DYNAMIC+0x288>
+     .      .       a71f9: int3   
+     .      .       a71fa: int3   
+     .      .       a71fb: int3   
+     .      .       a71fc: int3   
+     .      .       a71fd: int3   
+     .      .       a71fe: int3   
+     .      .       a71ff: int3   

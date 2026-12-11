@@ -1,0 +1,48 @@
+{
+  "scope": "Slowest of eight concurrently started Hosted Terminal::feed loops per process. Each worker verifies cursor, archive cells and retained bytes after timing.",
+  "cpu_affinity": [
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23
+  ],
+  "rows_per_view": 40,
+  "columns_per_view": 120,
+  "feed_chunk_bytes": 4096,
+  "minimum_mib_per_worker": 16,
+  "samples_per_variant": 12,
+  "cpu_model": "Intel(R) Core(TM) i9-14900K",
+  "host": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+  "history_row_limit": 1024,
+  "build": "Rust release with -C target-cpu=native",
+  "engine_delta": "Skip updating the process peak counter when its observed value already covers the charge.",
+  "engine_base_revision": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "single_terminal_receipt": "shared-history-single.json",
+  "parallel_executable_sha256": {
+    "base": "2a4c66fbcb6a7191c9262869e3a902558140b0a18a4d197f6b75720c56704d33",
+    "peak": "b3c79752df9f37053131a7a0d28c5ac1c435e60e7e707b736f297dffc332703a"
+  },
+  "payload_sha256": {
+    "retained-ascii": "4a6e9f8690366f8a0b259f7cb16233f47b3a44f18d828f4aed93753bbe8c0178",
+    "retained-styled-spans": "3b5bc9b4bb14414d778ed9cd726b4c639c79d24d90cd0809477d32533ecee530",
+    "sustained-history-ascii": "0b31dcab67680e56dac53e15dc11b31755a1f75ef65cd5e08c688534a1a325e3",
+    "sustained-history-clusters": "610a82805ac83148e80c62861e84be59c944b3491b01273382393b637d5dcf58"
+  },
+  "timed_phase": "The workers and Terminal instances are initialized before the common start barrier. Unsupported sequence counters, row text checksums, history byte charges and teardown are checked after the last worker finishes.",
+  "parallel_harness_example": "shared-history-probe.rs",
+  "parallel_harness_sha256": "e065e23dbf13e759b77f404708498b3295cbb62fbf8facb6f61afeb0ae3f7f47",
+  "argument_order": [
+    "payload_path",
+    "repeats",
+    "thread_count",
+    "expected_history_rows"
+  ],
+  "variants": {
+    "base": "Frozen engine with prior Hosted query and parser changes",
+    "peak": "Same engine with high-water write elision"
+  }
+}

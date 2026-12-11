@@ -1,0 +1,9 @@
+   Compiling jterm_engine v0.1.0 (/tmp/jterm-changing-prefix-coqwxi84/validatecache/jterm_engine)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.78s
+     Running unittests src/lib.rs (/tmp/jterm-changing-prefix-coqwxi84/validatecache/jterm_engine/target/debug/deps/jterm_engine-fa7254ca71a40b4c)
+
+running 1 test
+test parser::validation_cache_oracle::exact_cached_spans_match_fresh_parser_on_mutations_splits_and_c1 ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 697 filtered out; finished in 0.04s
+

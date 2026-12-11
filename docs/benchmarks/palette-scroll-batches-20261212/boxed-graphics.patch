@@ -1,0 +1,20 @@
+--- a/crates/jterm_engine/src/terminal.rs
++++ b/crates/jterm_engine/src/terminal.rs
+@@ -973,7 +973,7 @@
+     history_end: u64,
+     row_sources: Option<RowSources>,
+     next_inline_image_id: u64,
+-    inline_graphics: Option<InlineGraphics>,
++    inline_graphics: Option<Box<InlineGraphics>>,
+     retained_layout: Mutex<HistoryLayoutCache>,
+     primary_resize: PrimaryResize,
+     command_blocks: Option<CommandBlocks>,
+@@ -1630,7 +1630,7 @@
+     pub fn enable_inline_graphics(&mut self, cell_pixels: (u16, u16), decode_png: PngDecoder) {
+         self.vt.parser.enable_inline_graphics_packets();
+         self.inline_graphics
+-            .get_or_insert_with(|| InlineGraphics::new(cell_pixels, decode_png));
++            .get_or_insert_with(|| Box::new(InlineGraphics::new(cell_pixels, decode_png)));
+     }
+ 
+     fn cancel_inline_upload(&mut self) {

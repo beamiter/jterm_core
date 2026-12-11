@@ -1,0 +1,214 @@
+{
+  "status": "common_suffix_matched",
+  "median_mib_s": {
+    "local_base": 65.9917633519553,
+    "preturn": 65.1886931573812,
+    "candidate": 65.48848355696578,
+    "ghostty": 167.4426016685782,
+    "libvte": 59.55009489710631
+  },
+  "observed_saved_rows": {
+    "local_base": 64,
+    "preturn": 64,
+    "candidate": 64,
+    "ghostty": 360,
+    "libvte": 64
+  },
+  "selected_saved_rows": {
+    "local_base": 64,
+    "preturn": 64,
+    "candidate": 64,
+    "ghostty": 64,
+    "libvte": 64
+  },
+  "checks": {
+    "local_base": {
+      "raw": {
+        "cursor_equal": true,
+        "history_rows_equal": false,
+        "row_text_equal": false,
+        "nonblank_column_heads_equal": false,
+        "fully_equal": false,
+        "first_row_text_difference": {
+          "index": 0,
+          "jterm": "+    let changed_006 = \"module5 \u8a9e e\u0301 \ud83d\ude42 case015 value001689\";",
+          "libvte": "     let value_021 = \"module6 \u754c e\u0301 \ud83d\ude42 old 0273\";"
+        },
+        "first_nonblank_column_heads_difference": {
+          "index": 0,
+          "jterm": [
+            0,
+            0,
+            "+"
+          ],
+          "libvte": [
+            0,
+            5,
+            "l"
+          ]
+        }
+      },
+      "observed_saved_rows": 64,
+      "selected_saved_rows": 64,
+      "source_row_offset": 0,
+      "common_suffix": {
+        "cursor_equal": true,
+        "history_rows_equal": true,
+        "row_text_equal": true,
+        "nonblank_column_heads_equal": true,
+        "fully_equal": true,
+        "nonblank_styles_equal": true,
+        "decorated_blank_styles_equal": true,
+        "background_columns_equal": true,
+        "styled_projection_equal": true
+      }
+    },
+    "preturn": {
+      "raw": {
+        "cursor_equal": true,
+        "history_rows_equal": false,
+        "row_text_equal": false,
+        "nonblank_column_heads_equal": false,
+        "fully_equal": false,
+        "first_row_text_difference": {
+          "index": 0,
+          "jterm": "+    let changed_006 = \"module5 \u8a9e e\u0301 \ud83d\ude42 case015 value001689\";",
+          "libvte": "     let value_021 = \"module6 \u754c e\u0301 \ud83d\ude42 old 0273\";"
+        },
+        "first_nonblank_column_heads_difference": {
+          "index": 0,
+          "jterm": [
+            0,
+            0,
+            "+"
+          ],
+          "libvte": [
+            0,
+            5,
+            "l"
+          ]
+        }
+      },
+      "observed_saved_rows": 64,
+      "selected_saved_rows": 64,
+      "source_row_offset": 0,
+      "common_suffix": {
+        "cursor_equal": true,
+        "history_rows_equal": true,
+        "row_text_equal": true,
+        "nonblank_column_heads_equal": true,
+        "fully_equal": true,
+        "nonblank_styles_equal": true,
+        "decorated_blank_styles_equal": true,
+        "background_columns_equal": true,
+        "styled_projection_equal": true
+      }
+    },
+    "candidate": {
+      "raw": {
+        "cursor_equal": true,
+        "history_rows_equal": false,
+        "row_text_equal": false,
+        "nonblank_column_heads_equal": false,
+        "fully_equal": false,
+        "first_row_text_difference": {
+          "index": 0,
+          "jterm": "+    let changed_006 = \"module5 \u8a9e e\u0301 \ud83d\ude42 case015 value001689\";",
+          "libvte": "     let value_021 = \"module6 \u754c e\u0301 \ud83d\ude42 old 0273\";"
+        },
+        "first_nonblank_column_heads_difference": {
+          "index": 0,
+          "jterm": [
+            0,
+            0,
+            "+"
+          ],
+          "libvte": [
+            0,
+            5,
+            "l"
+          ]
+        }
+      },
+      "observed_saved_rows": 64,
+      "selected_saved_rows": 64,
+      "source_row_offset": 0,
+      "common_suffix": {
+        "cursor_equal": true,
+        "history_rows_equal": true,
+        "row_text_equal": true,
+        "nonblank_column_heads_equal": true,
+        "fully_equal": true,
+        "nonblank_styles_equal": true,
+        "decorated_blank_styles_equal": true,
+        "background_columns_equal": true,
+        "styled_projection_equal": true
+      }
+    },
+    "ghostty": {
+      "raw": {
+        "cursor_equal": true,
+        "history_rows_equal": true,
+        "row_text_equal": true,
+        "nonblank_column_heads_equal": true,
+        "fully_equal": true
+      },
+      "observed_saved_rows": 360,
+      "selected_saved_rows": 64,
+      "source_row_offset": 296,
+      "common_suffix": {
+        "cursor_equal": true,
+        "history_rows_equal": true,
+        "row_text_equal": true,
+        "nonblank_column_heads_equal": true,
+        "fully_equal": true,
+        "nonblank_styles_equal": true,
+        "decorated_blank_styles_equal": true,
+        "background_columns_equal": true,
+        "styled_projection_equal": true
+      }
+    },
+    "libvte": {
+      "raw": {
+        "cursor_equal": true,
+        "history_rows_equal": false,
+        "row_text_equal": false,
+        "nonblank_column_heads_equal": false,
+        "fully_equal": false,
+        "first_row_text_difference": {
+          "index": 0,
+          "jterm": "+    let changed_006 = \"module5 \u8a9e e\u0301 \ud83d\ude42 case015 value001689\";",
+          "libvte": "     let value_021 = \"module6 \u754c e\u0301 \ud83d\ude42 old 0273\";"
+        },
+        "first_nonblank_column_heads_difference": {
+          "index": 0,
+          "jterm": [
+            0,
+            0,
+            "+"
+          ],
+          "libvte": [
+            0,
+            5,
+            "l"
+          ]
+        }
+      },
+      "observed_saved_rows": 64,
+      "selected_saved_rows": 64,
+      "source_row_offset": 0,
+      "common_suffix": {
+        "cursor_equal": true,
+        "history_rows_equal": true,
+        "row_text_equal": true,
+        "nonblank_column_heads_equal": true,
+        "fully_equal": true
+      }
+    }
+  },
+  "segments_checked": [
+    0,
+    1,
+    16
+  ]
+}

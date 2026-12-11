@@ -1,0 +1,12 @@
+test_cli_keeps_surface_filter_and_serializable_quality (test_wayland_presentation_evidence.PresentationFeedbackTests) ... ok
+test_extractor_preserves_owned_commit_output_and_reused_feedback (test_wayland_presentation_evidence.PresentationFeedbackTests) ... ok
+test_extractor_rejects_malformed_feedback_instead_of_skipping (test_wayland_presentation_evidence.PresentationFeedbackTests) ... ok
+test_hardware_timestamp_and_completion_are_both_required (test_wayland_presentation_evidence.PresentationFeedbackTests) ... ok
+test_modern_libwayland_debug_hash_ids_match_legacy_trace (test_wayland_presentation_evidence.PresentationFeedbackTests) ... ok
+test_unsigned_halves_and_zero_refresh_decode_exactly (test_wayland_presentation_evidence.PresentationFeedbackTests) ... ok
+test_wire_fields_reject_invalid_shape_ranges_and_numeric_types (test_wayland_presentation_evidence.PresentationFeedbackTests) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.087s
+
+OK

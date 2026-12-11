@@ -1,0 +1,8 @@
+test_background_only_difference_rejects_style_parity (test_styled_app_compare.StyledSuffixTests) ... ok
+test_no_history_scope_selects_only_live_rows (test_styled_app_compare.StyledSuffixTests) ... ok
+test_raw_retention_remains_distinct_while_all_suffix_styles_shift (test_styled_app_compare.StyledSuffixTests) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.143s
+
+OK

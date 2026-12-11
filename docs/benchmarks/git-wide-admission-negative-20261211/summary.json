@@ -1,0 +1,29 @@
+{
+  "adopted": false,
+  "scope": "Four rejected compact-wide experiments after integrated offsets and preservation policy.",
+  "head": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "timing_cpu": 6,
+  "timing_clock": "CLOCK_PROCESS_CPUTIME_ID",
+  "payload_sha256": "8f6e8f2ec9d56065810f9f558ebfeaedcbeb9dfe414878c67e70e5631d2748f8",
+  "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6\n",
+  "validation": "Every measured styled projection matched. No full encoded-byte/charge proof, new tests or broad control suite performed because none showed benefit and none were proposed for production.",
+  "results": {
+    "edge": {
+      "0": -2.8368334286039243,
+      "360": -2.0001592486092568
+    },
+    "cert": {
+      "0": -0.25810505307661824,
+      "360": -2.1263402453313374
+    },
+    "limit": {
+      "0": -0.3411814339412178,
+      "360": -0.5997831275025289
+    },
+    "ascii-writer": {
+      "0": -0.34526231661509144,
+      "360": -0.19006238786372087
+    }
+  }
+}

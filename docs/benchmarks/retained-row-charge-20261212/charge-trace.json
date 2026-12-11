@@ -1,0 +1,18 @@
+{
+  "jq": {
+    "replacements": {
+      "larger": 5574,
+      "smaller": 5421,
+      "equal": 424
+    },
+    "distinct_charge_pairs": 162
+  },
+  "ripgrep": {
+    "replacements": {
+      "larger": 658,
+      "smaller": 650,
+      "equal": 25
+    },
+    "distinct_charge_pairs": 757
+  }
+}

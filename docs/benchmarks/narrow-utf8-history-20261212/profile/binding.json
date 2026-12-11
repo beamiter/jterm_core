@@ -1,0 +1,11 @@
+{
+  "cpu": 24,
+  "repeat_count": 12288,
+  "saved_rows": 360,
+  "baseline_and_candidate_binary_sha256": {
+    "base": "a00f1aec783c3cfd470f3b6399c62c9569f22b69f00e37a1920501a098ffc6f8",
+    "candidate": "99e6c070142d2bc450f6e602e242adbe33b11f3c4f771f769519b4fe7a29d6a2"
+  },
+  "payload_sha256": "ff79b4e1594b70e91ae100da35453af48568b10c1fee7a8577fe62d54f45f5b4",
+  "projection_sha256": "76268443554cdfdae01073c988272ad2f80a77919dadff6977f6a6408d42716a"
+}

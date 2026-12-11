@@ -1,0 +1,5 @@
+{
+  "binary_sha256": "43d8d605c4b8ad527dd87ffec7b44c1d3cec35efd0bbb448a6609d4b8b0fe7ba",
+  "terminal_source_sha256": "0e7a74a294ed7c3beb0ad87774ac3ac2484a7c2e75606d460f0eb2c9f9859f4b",
+  "test_scope": "expanded test-only source includes later protected/hyperlink coverage; library source frozen to matching benchmark image"
+}

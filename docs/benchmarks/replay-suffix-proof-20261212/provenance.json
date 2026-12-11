@@ -1,0 +1,25 @@
+{
+  "source_archive": "/home/ubuntu/projects/jterm_core/docs/benchmarks/packed-narrow-selectors-20261212/final-engine.tar.gz",
+  "source_archive_sha256": "748d82886c2bde42935ed03182e826b3bbc315cea9c7d81fe5ff68b4812278c7",
+  "source_files": {
+    "base": {
+      "src/terminal.rs": "862969e91454a0b20d4ccbd455fbb22af3fa63c42ec3876bec401380e09491d3",
+      "src/grid.rs": "5e3ad394eebd530ecfb81f24d0fe60f3c4e141bfae1860c9566b26bb747f063a",
+      "Cargo.toml": "224afcf2e3f351064b4968b25e592dc4a657e0438fa03862ddf270522b70be85",
+      "Cargo.lock": "be230d0724483eef22d0ed4e40cee12986386470f7a3e3910cafc3e182adde47"
+    },
+    "extent": {
+      "src/terminal.rs": "862969e91454a0b20d4ccbd455fbb22af3fa63c42ec3876bec401380e09491d3",
+      "src/grid.rs": "7e874b539cd581990a8684c3d377d80f1e357b6e70a922cacd069bc2f36273f2",
+      "Cargo.toml": "224afcf2e3f351064b4968b25e592dc4a657e0438fa03862ddf270522b70be85",
+      "Cargo.lock": "be230d0724483eef22d0ed4e40cee12986386470f7a3e3910cafc3e182adde47"
+    }
+  },
+  "binary": {
+    "base-native": "972c8b16e521a8d106d2c3ce4db60dc603cb25deb38e5962b84922c70e8a79cd",
+    "base-ordinary": "bf1ff9fd6f8a197d049de19afcbf830094633bb7ee5c213c46378f850f88ba86",
+    "extent-native": "196683392d46e145ef36de1aea461c58ddc7994c0c5eab603228045d5bb31dda",
+    "extent-ordinary": "d6e915e28eea66662dbe4a4499315a5893130d2e5a2e6cab8aefaeb42086a50b"
+  },
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6\n"
+}

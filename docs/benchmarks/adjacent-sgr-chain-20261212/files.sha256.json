@@ -1,0 +1,20 @@
+{
+  "status": "two scoped scratch assays; no shared source edits; no adoption",
+  "artifacts": {
+    "adapter.rs": "e968eff3f2c0cbdfde458ea75ae222557419ac2c90e2da2d14c6714026bae0f6",
+    "README.md": "6b87165ee072e17590748971986b4c688715d1ca4bd0835308d6b3229dbc71bb",
+    "summary.json": "451f2299e980f5cd812a5117d96f46a5a8962d1a62f36c202410a4c0077319e8",
+    "fixtures.zip": "ddcef9fff39a5a70bd9f08acec32de574c0017651faaec57700365206e3050a6",
+    "replay.py": "3c3c2fbfa34e95d3eb17d831b032ddca36c0163b2b909c96e7b8d61fa55fed52",
+    "scope-correction.json": "b6a0105af9ed49febccf4de24532e0fdd0039739c7e1910d8c9183cd1fdc462d",
+    "certified-palette/provenance.json": "5950db8d6e6c4f30f0866bf1e8866d37131eeb982392f3a3659ef331f94dbfa0",
+    "certified-palette/result-e18.json.gz": "332e33e6b82d6b342a123237c721498855863e006641b8f0927c47bfb0d7eb6a",
+    "certified-palette/chain.patch": "6543f7e39a35bbe754dd5267a8194e033a03fdd0e23115329c492b09be7aa04b",
+    "certified-palette/base-engine.tar.gz": "87e526e36574f5f1916d4d0d37cc2921be92d908c5829f4b2d63bb7c36e25101",
+    "preceding-packed/real-p8.json.gz": "f795001dd3580ee2c0e33de0d4da3d99b50116cfd8c0f23235ba7fe070ecdb60",
+    "preceding-packed/provenance.json": "ce9e64e3c368afb1edf9d3c24a406f00649fa1c30d41b1f17bd8b0f6023e7bd9",
+    "preceding-packed/real-e18.json.gz": "b23619ff59b31afdfb3264a9262d582808afa774d6e4df7d020791d0b4aa1aae",
+    "preceding-packed/controls-e18.json.gz": "b828bc90ba3fcacd2e27ca740ca84a64de02c58f6bcaafdc2a7d52222e9a0f3c",
+    "preceding-packed/chain.patch": "6543f7e39a35bbe754dd5267a8194e033a03fdd0e23115329c492b09be7aa04b"
+  }
+}

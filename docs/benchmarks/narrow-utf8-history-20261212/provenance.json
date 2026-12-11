@@ -1,0 +1,19 @@
+{
+  "baseline_source": "../complete-palette-line-20261212/final-engine.tar.gz",
+  "baseline_source_sha256": "225a683e889c23eb90474823dc8fab72bde4229ff0bc7620c77db6a51e322211",
+  "final_source_sha256": "55b30e20a50c420effea795101621cf9a47ff2ef472b4419132ce9ae0d4dd8f2",
+  "cargo_tree_payload_sha256": "ff79b4e1594b70e91ae100da35453af48568b10c1fee7a8577fe62d54f45f5b4",
+  "ordinary_final_binary_sha256": "f2534e0d43130a46c95eebc69ed1e7334ce288a12b77b8825f8be73e2cee1a48",
+  "native_final_binary_sha256": "ba2cd4aaa34baf1690ea5d2561634430e025a59d91eea556a82f41f77d7d4207",
+  "ordinary_baseline_binary_sha256": "a00f1aec783c3cfd470f3b6399c62c9569f22b69f00e37a1920501a098ffc6f8",
+  "native_ingest_binary_sha256": "d6f8f8cac7b1184833fab91853b2ade62a546de3182a30555e750b780d419a4e",
+  "ghostty_depth_binary_sha256": "df6976f7fd7abe0b42cab39af6d1b8891c1afb44da499305c4644c13b713afe2",
+  "jterm_depth_binary_sha256": "4fed0e1b1b8661affb7c6ad2c1772b833aa7dd26bcbd54bd6a43b61d3f775ad9",
+  "pressure_binary_sha256": "eda6ba5f6b594c8c07e2ace0ca868650bf544bc5ca563f706a5095ed84e3a8b3",
+  "terminal_dispatch_source_sha256": "862969e91454a0b20d4ccbd455fbb22af3fa63c42ec3876bec401380e09491d3",
+  "raster_sizing_provenance": "../kitty-raster-sizing-20261212/provenance.json",
+  "full_suffix_binary_sha256": {
+    "baseline": "e662f77777d1456dcfa8c5c14595105f48e5c73e3a6253820bae34bd92fc2014",
+    "final": "39929d2b1b029df599ce4a7115a412bee43b9dbce6df969f43a71b5d4fbf07cf"
+  }
+}

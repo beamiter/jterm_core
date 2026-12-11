@@ -1,0 +1,866 @@
+{
+  "schema": 1,
+  "scope": "XTEST key through app PTY to visible XGetImage pixel",
+  "measurement_scope": "x11_root_readback",
+  "display_kind": "xvfb",
+  "clock_domain": {
+    "clock": "perf_counter_ns",
+    "implementation": "clock_gettime(CLOCK_MONOTONIC)",
+    "scope": "same Linux boot for observer and witness"
+  },
+  "presentation_feedback": {
+    "status": "unavailable",
+    "presented_ns": null
+  },
+  "refresh_interval_ns": null,
+  "display": ":156",
+  "kernel": "6.8.0-149-generic",
+  "utc": "2026-12-11T10:28:57Z",
+  "script_sha256": "5c3dd4b30213c138139164133a8c0cfd465f58586e633b3b65111add2aa84eb7",
+  "expected_executable_sha256": "5885256085a6376de634151defb84b3936b7d371133ea7718037f47e6ba3ef1b",
+  "load_before": [
+    8.68310546875,
+    7.77978515625,
+    6.69384765625
+  ],
+  "host": {
+    "pid": 3495872,
+    "start_ticks": "29017340",
+    "executable_sha256": "5885256085a6376de634151defb84b3936b7d371133ea7718037f47e6ba3ef1b"
+  },
+  "actual_grid": [
+    120,
+    40
+  ],
+  "window": 4194308,
+  "witness_xy": [
+    452,
+    204
+  ],
+  "colors": [
+    [
+      17,
+      223,
+      87
+    ],
+    [
+      229,
+      39,
+      137
+    ]
+  ],
+  "elapsed_ns": [
+    4038905,
+    4093628,
+    4079242,
+    4105583,
+    4770498,
+    3498614,
+    3498370,
+    4642398,
+    3507624,
+    4042826,
+    4677444,
+    4682154,
+    4690737,
+    4642846,
+    3005841,
+    2863763,
+    3024198,
+    4820223,
+    4235654,
+    4728639,
+    4308265,
+    5783152,
+    4048736,
+    4645543,
+    3672726,
+    4287767,
+    4684426,
+    5114366,
+    5472597,
+    9569806,
+    3481125,
+    2931705,
+    3434473,
+    4825952,
+    4676267,
+    4643240,
+    4635503,
+    4641966,
+    4730252,
+    4664905,
+    4767532,
+    3566881,
+    3516156,
+    5016840,
+    3526027,
+    4618385,
+    4661797,
+    2888968,
+    3446096,
+    3013394,
+    4849792,
+    4648464,
+    3518426,
+    4650065,
+    4083228,
+    5304780,
+    12683152,
+    4651278,
+    4073362,
+    3656422,
+    4711594,
+    4137229,
+    4650745,
+    4671062,
+    4701004,
+    5802757,
+    4696737,
+    4113753,
+    4747950,
+    5083712,
+    2959778,
+    4798706,
+    4725135,
+    4589296,
+    4739749,
+    4658448,
+    4699270,
+    4833547,
+    4708296,
+    4721040,
+    3475410,
+    4565401,
+    3540286,
+    2956950,
+    4795125,
+    4588655,
+    4765484,
+    3618583,
+    4691006,
+    4617874,
+    3595247,
+    4768152,
+    4684876,
+    4864316,
+    28881061,
+    102157384,
+    45731474,
+    75557851,
+    4747957,
+    4780816
+  ],
+  "excluded_warmup": 5,
+  "median_ms": 4.650405,
+  "p95_ms": 9.569806,
+  "p99_ms": 75.557851,
+  "stage_timing": [
+    {
+      "key_injected_ns": 290176318424798,
+      "pixel_seen_ns": 290176322463703,
+      "pty_key_read_ns": 290176318779899,
+      "pty_output_write_ns": 290176318826224,
+      "pty_output_flushed_ns": 290176318838797
+    },
+    {
+      "key_injected_ns": 290176342605084,
+      "pixel_seen_ns": 290176346698712,
+      "pty_key_read_ns": 290176342937418,
+      "pty_output_write_ns": 290176342956720,
+      "pty_output_flushed_ns": 290176342968065
+    },
+    {
+      "key_injected_ns": 290176366843323,
+      "pixel_seen_ns": 290176370922565,
+      "pty_key_read_ns": 290176367156917,
+      "pty_output_write_ns": 290176367178713,
+      "pty_output_flushed_ns": 290176367190705
+    },
+    {
+      "key_injected_ns": 290176391056802,
+      "pixel_seen_ns": 290176395162385,
+      "pty_key_read_ns": 290176391389454,
+      "pty_output_write_ns": 290176391408584,
+      "pty_output_flushed_ns": 290176391420406
+    },
+    {
+      "key_injected_ns": 290176415312862,
+      "pixel_seen_ns": 290176420083360,
+      "pty_key_read_ns": 290176415650580,
+      "pty_output_write_ns": 290176415672174,
+      "pty_output_flushed_ns": 290176415684473
+    },
+    {
+      "key_injected_ns": 290176440234945,
+      "pixel_seen_ns": 290176443733559,
+      "pty_key_read_ns": 290176440575597,
+      "pty_output_write_ns": 290176440597361,
+      "pty_output_flushed_ns": 290176440611027
+    },
+    {
+      "key_injected_ns": 290176463909579,
+      "pixel_seen_ns": 290176467407949,
+      "pty_key_read_ns": 290176464168087,
+      "pty_output_write_ns": 290176464181012,
+      "pty_output_flushed_ns": 290176464187845
+    },
+    {
+      "key_injected_ns": 290176487536348,
+      "pixel_seen_ns": 290176492178746,
+      "pty_key_read_ns": 290176487825255,
+      "pty_output_write_ns": 290176487844564,
+      "pty_output_flushed_ns": 290176487855923
+    },
+    {
+      "key_injected_ns": 290176512303767,
+      "pixel_seen_ns": 290176515811391,
+      "pty_key_read_ns": 290176512613809,
+      "pty_output_write_ns": 290176512631895,
+      "pty_output_flushed_ns": 290176512643163
+    },
+    {
+      "key_injected_ns": 290176535980887,
+      "pixel_seen_ns": 290176540023713,
+      "pty_key_read_ns": 290176536239810,
+      "pty_output_write_ns": 290176536257444,
+      "pty_output_flushed_ns": 290176536267078
+    },
+    {
+      "key_injected_ns": 290176560198109,
+      "pixel_seen_ns": 290176564875553,
+      "pty_key_read_ns": 290176560516387,
+      "pty_output_write_ns": 290176560537861,
+      "pty_output_flushed_ns": 290176560550925
+    },
+    {
+      "key_injected_ns": 290176585028360,
+      "pixel_seen_ns": 290176589710514,
+      "pty_key_read_ns": 290176585355011,
+      "pty_output_write_ns": 290176585375756,
+      "pty_output_flushed_ns": 290176585388483
+    },
+    {
+      "key_injected_ns": 290176609858971,
+      "pixel_seen_ns": 290176614549708,
+      "pty_key_read_ns": 290176610197460,
+      "pty_output_write_ns": 290176610216353,
+      "pty_output_flushed_ns": 290176610228791
+    },
+    {
+      "key_injected_ns": 290176634673115,
+      "pixel_seen_ns": 290176639315961,
+      "pty_key_read_ns": 290176634976150,
+      "pty_output_write_ns": 290176634995894,
+      "pty_output_flushed_ns": 290176635015341
+    },
+    {
+      "key_injected_ns": 290176659544239,
+      "pixel_seen_ns": 290176662550080,
+      "pty_key_read_ns": 290176659883950,
+      "pty_output_write_ns": 290176659903657,
+      "pty_output_flushed_ns": 290176659916584
+    },
+    {
+      "key_injected_ns": 290176682669093,
+      "pixel_seen_ns": 290176685532856,
+      "pty_key_read_ns": 290176682898522,
+      "pty_output_write_ns": 290176682917817,
+      "pty_output_flushed_ns": 290176682930479
+    },
+    {
+      "key_injected_ns": 290176705656056,
+      "pixel_seen_ns": 290176708680254,
+      "pty_key_read_ns": 290176705900142,
+      "pty_output_write_ns": 290176705920415,
+      "pty_output_flushed_ns": 290176705933020
+    },
+    {
+      "key_injected_ns": 290176728826281,
+      "pixel_seen_ns": 290176733646504,
+      "pty_key_read_ns": 290176729485051,
+      "pty_output_write_ns": 290176729519688,
+      "pty_output_flushed_ns": 290176729532789
+    },
+    {
+      "key_injected_ns": 290176753836235,
+      "pixel_seen_ns": 290176758071889,
+      "pty_key_read_ns": 290176754310822,
+      "pty_output_write_ns": 290176754329278,
+      "pty_output_flushed_ns": 290176754341485
+    },
+    {
+      "key_injected_ns": 290176778224105,
+      "pixel_seen_ns": 290176782952744,
+      "pty_key_read_ns": 290176778564963,
+      "pty_output_write_ns": 290176778578366,
+      "pty_output_flushed_ns": 290176778588640
+    },
+    {
+      "key_injected_ns": 290176803092572,
+      "pixel_seen_ns": 290176807400837,
+      "pty_key_read_ns": 290176803408370,
+      "pty_output_write_ns": 290176803425844,
+      "pty_output_flushed_ns": 290176803434768
+    },
+    {
+      "key_injected_ns": 290176827539970,
+      "pixel_seen_ns": 290176833323122,
+      "pty_key_read_ns": 290176827954027,
+      "pty_output_write_ns": 290176828019395,
+      "pty_output_flushed_ns": 290176828043806
+    },
+    {
+      "key_injected_ns": 290176853456663,
+      "pixel_seen_ns": 290176857505399,
+      "pty_key_read_ns": 290176853856740,
+      "pty_output_write_ns": 290176853872614,
+      "pty_output_flushed_ns": 290176853881579
+    },
+    {
+      "key_injected_ns": 290176877628519,
+      "pixel_seen_ns": 290176882274062,
+      "pty_key_read_ns": 290176878152575,
+      "pty_output_write_ns": 290176878172336,
+      "pty_output_flushed_ns": 290176878185265
+    },
+    {
+      "key_injected_ns": 290176902432172,
+      "pixel_seen_ns": 290176906104898,
+      "pty_key_read_ns": 290176902883044,
+      "pty_output_write_ns": 290176902902228,
+      "pty_output_flushed_ns": 290176902915044
+    },
+    {
+      "key_injected_ns": 290176926259661,
+      "pixel_seen_ns": 290176930547428,
+      "pty_key_read_ns": 290176926620830,
+      "pty_output_write_ns": 290176926639850,
+      "pty_output_flushed_ns": 290176926652814
+    },
+    {
+      "key_injected_ns": 290176950701534,
+      "pixel_seen_ns": 290176955385960,
+      "pty_key_read_ns": 290176951040956,
+      "pty_output_write_ns": 290176951062180,
+      "pty_output_flushed_ns": 290176951075825
+    },
+    {
+      "key_injected_ns": 290176975542783,
+      "pixel_seen_ns": 290176980657149,
+      "pty_key_read_ns": 290176976070245,
+      "pty_output_write_ns": 290176976088982,
+      "pty_output_flushed_ns": 290176976139771
+    },
+    {
+      "key_injected_ns": 290177001666548,
+      "pixel_seen_ns": 290177007139145,
+      "pty_key_read_ns": 290177002041418,
+      "pty_output_write_ns": 290177002063757,
+      "pty_output_flushed_ns": 290177002078834
+    },
+    {
+      "key_injected_ns": 290177027300506,
+      "pixel_seen_ns": 290177036870312,
+      "pty_key_read_ns": 290177032034966,
+      "pty_output_write_ns": 290177032059516,
+      "pty_output_flushed_ns": 290177032078233
+    },
+    {
+      "key_injected_ns": 290177057036468,
+      "pixel_seen_ns": 290177060517593,
+      "pty_key_read_ns": 290177057283535,
+      "pty_output_write_ns": 290177057298647,
+      "pty_output_flushed_ns": 290177057308539
+    },
+    {
+      "key_injected_ns": 290177080634522,
+      "pixel_seen_ns": 290177083566227,
+      "pty_key_read_ns": 290177080846523,
+      "pty_output_write_ns": 290177080858521,
+      "pty_output_flushed_ns": 290177080866196
+    },
+    {
+      "key_injected_ns": 290177103687514,
+      "pixel_seen_ns": 290177107121987,
+      "pty_key_read_ns": 290177103904136,
+      "pty_output_write_ns": 290177103917525,
+      "pty_output_flushed_ns": 290177103925737
+    },
+    {
+      "key_injected_ns": 290177127316397,
+      "pixel_seen_ns": 290177132142349,
+      "pty_key_read_ns": 290177127719626,
+      "pty_output_write_ns": 290177127734534,
+      "pty_output_flushed_ns": 290177127743758
+    },
+    {
+      "key_injected_ns": 290177152292142,
+      "pixel_seen_ns": 290177156968409,
+      "pty_key_read_ns": 290177152596071,
+      "pty_output_write_ns": 290177152614071,
+      "pty_output_flushed_ns": 290177152625504
+    },
+    {
+      "key_injected_ns": 290177177190528,
+      "pixel_seen_ns": 290177181833768,
+      "pty_key_read_ns": 290177177474669,
+      "pty_output_write_ns": 290177177489344,
+      "pty_output_flushed_ns": 290177177497928
+    },
+    {
+      "key_injected_ns": 290177202021186,
+      "pixel_seen_ns": 290177206656689,
+      "pty_key_read_ns": 290177202300146,
+      "pty_output_write_ns": 290177202313878,
+      "pty_output_flushed_ns": 290177202321738
+    },
+    {
+      "key_injected_ns": 290177226796327,
+      "pixel_seen_ns": 290177231438293,
+      "pty_key_read_ns": 290177227128811,
+      "pty_output_write_ns": 290177227142112,
+      "pty_output_flushed_ns": 290177227152069
+    },
+    {
+      "key_injected_ns": 290177251583130,
+      "pixel_seen_ns": 290177256313382,
+      "pty_key_read_ns": 290177251873224,
+      "pty_output_write_ns": 290177251892051,
+      "pty_output_flushed_ns": 290177251903172
+    },
+    {
+      "key_injected_ns": 290177276454246,
+      "pixel_seen_ns": 290177281119151,
+      "pty_key_read_ns": 290177276781450,
+      "pty_output_write_ns": 290177276818687,
+      "pty_output_flushed_ns": 290177276834499
+    },
+    {
+      "key_injected_ns": 290177301264987,
+      "pixel_seen_ns": 290177306032519,
+      "pty_key_read_ns": 290177301596853,
+      "pty_output_write_ns": 290177301608838,
+      "pty_output_flushed_ns": 290177301617282
+    },
+    {
+      "key_injected_ns": 290177326172581,
+      "pixel_seen_ns": 290177329739462,
+      "pty_key_read_ns": 290177326515965,
+      "pty_output_write_ns": 290177326526062,
+      "pty_output_flushed_ns": 290177326533247
+    },
+    {
+      "key_injected_ns": 290177349865178,
+      "pixel_seen_ns": 290177353381334,
+      "pty_key_read_ns": 290177350159415,
+      "pty_output_write_ns": 290177350174863,
+      "pty_output_flushed_ns": 290177350183370
+    },
+    {
+      "key_injected_ns": 290177373741306,
+      "pixel_seen_ns": 290177378758146,
+      "pty_key_read_ns": 290177374323091,
+      "pty_output_write_ns": 290177374337447,
+      "pty_output_flushed_ns": 290177374346259
+    },
+    {
+      "key_injected_ns": 290177398901887,
+      "pixel_seen_ns": 290177402427914,
+      "pty_key_read_ns": 290177399216428,
+      "pty_output_write_ns": 290177399231393,
+      "pty_output_flushed_ns": 290177399239557
+    },
+    {
+      "key_injected_ns": 290177422547618,
+      "pixel_seen_ns": 290177427166003,
+      "pty_key_read_ns": 290177422811648,
+      "pty_output_write_ns": 290177422826547,
+      "pty_output_flushed_ns": 290177422834749
+    },
+    {
+      "key_injected_ns": 290177447310033,
+      "pixel_seen_ns": 290177451971830,
+      "pty_key_read_ns": 290177447615933,
+      "pty_output_write_ns": 290177447631481,
+      "pty_output_flushed_ns": 290177447640437
+    },
+    {
+      "key_injected_ns": 290177472095764,
+      "pixel_seen_ns": 290177474984732,
+      "pty_key_read_ns": 290177472307538,
+      "pty_output_write_ns": 290177472318799,
+      "pty_output_flushed_ns": 290177472326865
+    },
+    {
+      "key_injected_ns": 290177495131802,
+      "pixel_seen_ns": 290177498577898,
+      "pty_key_read_ns": 290177495361545,
+      "pty_output_write_ns": 290177495374268,
+      "pty_output_flushed_ns": 290177495382429
+    },
+    {
+      "key_injected_ns": 290177518717594,
+      "pixel_seen_ns": 290177521730988,
+      "pty_key_read_ns": 290177518964221,
+      "pty_output_write_ns": 290177518973890,
+      "pty_output_flushed_ns": 290177518981523
+    },
+    {
+      "key_injected_ns": 290177541888099,
+      "pixel_seen_ns": 290177546737891,
+      "pty_key_read_ns": 290177542206270,
+      "pty_output_write_ns": 290177542220022,
+      "pty_output_flushed_ns": 290177542228673
+    },
+    {
+      "key_injected_ns": 290177566882971,
+      "pixel_seen_ns": 290177571531435,
+      "pty_key_read_ns": 290177567164125,
+      "pty_output_write_ns": 290177567175560,
+      "pty_output_flushed_ns": 290177567182091
+    },
+    {
+      "key_injected_ns": 290177591674087,
+      "pixel_seen_ns": 290177595192513,
+      "pty_key_read_ns": 290177591957593,
+      "pty_output_write_ns": 290177591969427,
+      "pty_output_flushed_ns": 290177591977327
+    },
+    {
+      "key_injected_ns": 290177615340466,
+      "pixel_seen_ns": 290177619990531,
+      "pty_key_read_ns": 290177615636702,
+      "pty_output_write_ns": 290177615653584,
+      "pty_output_flushed_ns": 290177615661522
+    },
+    {
+      "key_injected_ns": 290177640066875,
+      "pixel_seen_ns": 290177644150103,
+      "pty_key_read_ns": 290177640339554,
+      "pty_output_write_ns": 290177640346056,
+      "pty_output_flushed_ns": 290177640349896
+    },
+    {
+      "key_injected_ns": 290177664297754,
+      "pixel_seen_ns": 290177669602534,
+      "pty_key_read_ns": 290177664719459,
+      "pty_output_write_ns": 290177664730679,
+      "pty_output_flushed_ns": 290177664737139
+    },
+    {
+      "key_injected_ns": 290177689795494,
+      "pixel_seen_ns": 290177702478646,
+      "pty_key_read_ns": 290177690134621,
+      "pty_output_write_ns": 290177690143106,
+      "pty_output_flushed_ns": 290177690147283
+    },
+    {
+      "key_injected_ns": 290177722728095,
+      "pixel_seen_ns": 290177727379373,
+      "pty_key_read_ns": 290177723022577,
+      "pty_output_write_ns": 290177723036651,
+      "pty_output_flushed_ns": 290177723044279
+    },
+    {
+      "key_injected_ns": 290177747529250,
+      "pixel_seen_ns": 290177751602612,
+      "pty_key_read_ns": 290177747794153,
+      "pty_output_write_ns": 290177747806013,
+      "pty_output_flushed_ns": 290177747815040
+    },
+    {
+      "key_injected_ns": 290177771735642,
+      "pixel_seen_ns": 290177775392064,
+      "pty_key_read_ns": 290177772011448,
+      "pty_output_write_ns": 290177772024480,
+      "pty_output_flushed_ns": 290177772033110
+    },
+    {
+      "key_injected_ns": 290177795539087,
+      "pixel_seen_ns": 290177800250681,
+      "pty_key_read_ns": 290177795835547,
+      "pty_output_write_ns": 290177795849995,
+      "pty_output_flushed_ns": 290177795859087
+    },
+    {
+      "key_injected_ns": 290177820378920,
+      "pixel_seen_ns": 290177824516149,
+      "pty_key_read_ns": 290177820675962,
+      "pty_output_write_ns": 290177820689710,
+      "pty_output_flushed_ns": 290177820699045
+    },
+    {
+      "key_injected_ns": 290177844654811,
+      "pixel_seen_ns": 290177849305556,
+      "pty_key_read_ns": 290177844954013,
+      "pty_output_write_ns": 290177844969662,
+      "pty_output_flushed_ns": 290177844977790
+    },
+    {
+      "key_injected_ns": 290177869451365,
+      "pixel_seen_ns": 290177874122427,
+      "pty_key_read_ns": 290177869788567,
+      "pty_output_write_ns": 290177869825019,
+      "pty_output_flushed_ns": 290177869850050
+    },
+    {
+      "key_injected_ns": 290177894271528,
+      "pixel_seen_ns": 290177898972532,
+      "pty_key_read_ns": 290177894638358,
+      "pty_output_write_ns": 290177894673139,
+      "pty_output_flushed_ns": 290177894691707
+    },
+    {
+      "key_injected_ns": 290177919088761,
+      "pixel_seen_ns": 290177924891518,
+      "pty_key_read_ns": 290177920775552,
+      "pty_output_write_ns": 290177920787818,
+      "pty_output_flushed_ns": 290177920794507
+    },
+    {
+      "key_injected_ns": 290177945059037,
+      "pixel_seen_ns": 290177949755774,
+      "pty_key_read_ns": 290177945386658,
+      "pty_output_write_ns": 290177945407757,
+      "pty_output_flushed_ns": 290177945422957
+    },
+    {
+      "key_injected_ns": 290177969885895,
+      "pixel_seen_ns": 290177973999648,
+      "pty_key_read_ns": 290177970182958,
+      "pty_output_write_ns": 290177970198605,
+      "pty_output_flushed_ns": 290177970208601
+    },
+    {
+      "key_injected_ns": 290177994156764,
+      "pixel_seen_ns": 290177998904714,
+      "pty_key_read_ns": 290177994473165,
+      "pty_output_write_ns": 290177994486407,
+      "pty_output_flushed_ns": 290177994494124
+    },
+    {
+      "key_injected_ns": 290178019317207,
+      "pixel_seen_ns": 290178024400919,
+      "pty_key_read_ns": 290178019925401,
+      "pty_output_write_ns": 290178019962672,
+      "pty_output_flushed_ns": 290178019988702
+    },
+    {
+      "key_injected_ns": 290178044539864,
+      "pixel_seen_ns": 290178047499642,
+      "pty_key_read_ns": 290178044806182,
+      "pty_output_write_ns": 290178044817831,
+      "pty_output_flushed_ns": 290178044827046
+    },
+    {
+      "key_injected_ns": 290178067657317,
+      "pixel_seen_ns": 290178072456023,
+      "pty_key_read_ns": 290178067904030,
+      "pty_output_write_ns": 290178067916581,
+      "pty_output_flushed_ns": 290178067924252
+    },
+    {
+      "key_injected_ns": 290178092600788,
+      "pixel_seen_ns": 290178097325923,
+      "pty_key_read_ns": 290178092935181,
+      "pty_output_write_ns": 290178092967771,
+      "pty_output_flushed_ns": 290178092988435
+    },
+    {
+      "key_injected_ns": 290178117433155,
+      "pixel_seen_ns": 290178122022451,
+      "pty_key_read_ns": 290178117724135,
+      "pty_output_write_ns": 290178117739163,
+      "pty_output_flushed_ns": 290178117749626
+    },
+    {
+      "key_injected_ns": 290178142172133,
+      "pixel_seen_ns": 290178146911882,
+      "pty_key_read_ns": 290178142472198,
+      "pty_output_write_ns": 290178142490343,
+      "pty_output_flushed_ns": 290178142502491
+    },
+    {
+      "key_injected_ns": 290178167089365,
+      "pixel_seen_ns": 290178171747813,
+      "pty_key_read_ns": 290178167365007,
+      "pty_output_write_ns": 290178167370412,
+      "pty_output_flushed_ns": 290178167374303
+    },
+    {
+      "key_injected_ns": 290178191887738,
+      "pixel_seen_ns": 290178196587008,
+      "pty_key_read_ns": 290178192340104,
+      "pty_output_write_ns": 290178192355989,
+      "pty_output_flushed_ns": 290178192364634
+    },
+    {
+      "key_injected_ns": 290178216731930,
+      "pixel_seen_ns": 290178221565477,
+      "pty_key_read_ns": 290178217069332,
+      "pty_output_write_ns": 290178217090436,
+      "pty_output_flushed_ns": 290178217099688
+    },
+    {
+      "key_injected_ns": 290178241710100,
+      "pixel_seen_ns": 290178246418396,
+      "pty_key_read_ns": 290178242009066,
+      "pty_output_write_ns": 290178242019592,
+      "pty_output_flushed_ns": 290178242026050
+    },
+    {
+      "key_injected_ns": 290178266565208,
+      "pixel_seen_ns": 290178271286248,
+      "pty_key_read_ns": 290178266867346,
+      "pty_output_write_ns": 290178266881920,
+      "pty_output_flushed_ns": 290178266890313
+    },
+    {
+      "key_injected_ns": 290178291411998,
+      "pixel_seen_ns": 290178294887408,
+      "pty_key_read_ns": 290178291671476,
+      "pty_output_write_ns": 290178291684959,
+      "pty_output_flushed_ns": 290178291695105
+    },
+    {
+      "key_injected_ns": 290178315086320,
+      "pixel_seen_ns": 290178319651721,
+      "pty_key_read_ns": 290178315389963,
+      "pty_output_write_ns": 290178315402615,
+      "pty_output_flushed_ns": 290178315411990
+    },
+    {
+      "key_injected_ns": 290178339770162,
+      "pixel_seen_ns": 290178343310448,
+      "pty_key_read_ns": 290178340088876,
+      "pty_output_write_ns": 290178340099047,
+      "pty_output_flushed_ns": 290178340105858
+    },
+    {
+      "key_injected_ns": 290178363909258,
+      "pixel_seen_ns": 290178366866208,
+      "pty_key_read_ns": 290178364114620,
+      "pty_output_write_ns": 290178364127246,
+      "pty_output_flushed_ns": 290178364135500
+    },
+    {
+      "key_injected_ns": 290178387021522,
+      "pixel_seen_ns": 290178391816647,
+      "pty_key_read_ns": 290178387336177,
+      "pty_output_write_ns": 290178387349961,
+      "pty_output_flushed_ns": 290178387358973
+    },
+    {
+      "key_injected_ns": 290178412007917,
+      "pixel_seen_ns": 290178416596572,
+      "pty_key_read_ns": 290178412294566,
+      "pty_output_write_ns": 290178412305128,
+      "pty_output_flushed_ns": 290178412310084
+    },
+    {
+      "key_injected_ns": 290178436763577,
+      "pixel_seen_ns": 290178441529061,
+      "pty_key_read_ns": 290178437100301,
+      "pty_output_write_ns": 290178437116265,
+      "pty_output_flushed_ns": 290178437125352
+    },
+    {
+      "key_injected_ns": 290178461691658,
+      "pixel_seen_ns": 290178465310241,
+      "pty_key_read_ns": 290178462023969,
+      "pty_output_write_ns": 290178462038236,
+      "pty_output_flushed_ns": 290178462048425
+    },
+    {
+      "key_injected_ns": 290178485481991,
+      "pixel_seen_ns": 290178490172997,
+      "pty_key_read_ns": 290178485796775,
+      "pty_output_write_ns": 290178485810255,
+      "pty_output_flushed_ns": 290178485819516
+    },
+    {
+      "key_injected_ns": 290178510319248,
+      "pixel_seen_ns": 290178514937122,
+      "pty_key_read_ns": 290178510606557,
+      "pty_output_write_ns": 290178510623839,
+      "pty_output_flushed_ns": 290178510634578
+    },
+    {
+      "key_injected_ns": 290178535060017,
+      "pixel_seen_ns": 290178538655264,
+      "pty_key_read_ns": 290178535331525,
+      "pty_output_write_ns": 290178535350896,
+      "pty_output_flushed_ns": 290178535362083
+    },
+    {
+      "key_injected_ns": 290178558782586,
+      "pixel_seen_ns": 290178563550738,
+      "pty_key_read_ns": 290178559224103,
+      "pty_output_write_ns": 290178559242111,
+      "pty_output_flushed_ns": 290178559253875
+    },
+    {
+      "key_injected_ns": 290178583701993,
+      "pixel_seen_ns": 290178588386869,
+      "pty_key_read_ns": 290178584021321,
+      "pty_output_write_ns": 290178584037577,
+      "pty_output_flushed_ns": 290178584049584
+    },
+    {
+      "key_injected_ns": 290178608536063,
+      "pixel_seen_ns": 290178613400379,
+      "pty_key_read_ns": 290178608868449,
+      "pty_output_write_ns": 290178608887114,
+      "pty_output_flushed_ns": 290178608899591
+    },
+    {
+      "key_injected_ns": 290178633674395,
+      "pixel_seen_ns": 290178662555456,
+      "pty_key_read_ns": 290178639617855,
+      "pty_output_write_ns": 290178639637659,
+      "pty_output_flushed_ns": 290178639650612
+    },
+    {
+      "key_injected_ns": 290178682729328,
+      "pixel_seen_ns": 290178784886712,
+      "pty_key_read_ns": 290178695367904,
+      "pty_output_write_ns": 290178695381430,
+      "pty_output_flushed_ns": 290178695390700
+    },
+    {
+      "key_injected_ns": 290178805048269,
+      "pixel_seen_ns": 290178850779743,
+      "pty_key_read_ns": 290178805598448,
+      "pty_output_write_ns": 290178805627969,
+      "pty_output_flushed_ns": 290178805637145
+    },
+    {
+      "key_injected_ns": 290178870931228,
+      "pixel_seen_ns": 290178946489079,
+      "pty_key_read_ns": 290178880457694,
+      "pty_output_write_ns": 290178880472181,
+      "pty_output_flushed_ns": 290178880482027
+    },
+    {
+      "key_injected_ns": 290178966641119,
+      "pixel_seen_ns": 290178971389076,
+      "pty_key_read_ns": 290178966984600,
+      "pty_output_write_ns": 290178967007050,
+      "pty_output_flushed_ns": 290178967018097
+    },
+    {
+      "key_injected_ns": 290178991540312,
+      "pixel_seen_ns": 290178996321128,
+      "pty_key_read_ns": 290178991887770,
+      "pty_output_write_ns": 290178991908779,
+      "pty_output_flushed_ns": 290178991922517
+    }
+  ],
+  "status": "ok",
+  "load_after": [
+    8.6279296875,
+    7.78369140625,
+    6.701171875
+  ]
+}

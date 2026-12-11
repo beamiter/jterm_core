@@ -1,0 +1,487 @@
+{
+  "scope": "DECRQSS logical page settings t/$| and live-row setting *|. XTerm372 physical grid dimensions are recorded separately from logical report values.",
+  "reference_version": "XTerm(372), Ubuntu package372-1ubuntu1",
+  "reference_sha256": "ae45344610ce92dee119fe8c10399cc395db9c441e2b2a15f385a16ae98be5d5",
+  "source": "https://github.com/ThomasDickey/xterm-snapshots/blob/85dc52ac8bce1f0f9567cf4b5b3a64450e767e5f/misc.c",
+  "source_sha256": "2bff464e883091ca82dae625818374dfe2b45215d40584edcb4adcf1135c0b86",
+  "specification": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
+  "policy": {
+    "DECSLPP_t": "max(active viewport rows,24)",
+    "DECSCPP_dollar_pipe": "default logical 80-column DECCOLM setting",
+    "DECSNLS_star_pipe": "active viewport rows",
+    "DECCOLM_transition": "remains unsupported; tested DECRQM mode3 reports0"
+  },
+  "reference_observations": [
+    {
+      "mode_hex": "",
+      "query_hex": "1b502471247c1b5c",
+      "response_hex": "1b503124723830247c1b5c",
+      "kernel_grid": [
+        5,
+        28
+      ],
+      "geometry_argument": "28x5"
+    },
+    {
+      "mode_hex": "",
+      "query_hex": "1b502471741b5c",
+      "response_hex": "1b503124723234741b5c",
+      "kernel_grid": [
+        5,
+        28
+      ],
+      "geometry_argument": "28x5"
+    },
+    {
+      "mode_hex": "",
+      "query_hex": "1b5024712a7c1b5c",
+      "response_hex": "1b50312472352a7c1b5c",
+      "kernel_grid": [
+        5,
+        28
+      ],
+      "geometry_argument": "28x5"
+    },
+    {
+      "mode_hex": "",
+      "query_hex": "1b502471247d1b5c",
+      "response_hex": "1b503024721b5c",
+      "kernel_grid": [
+        5,
+        28
+      ],
+      "geometry_argument": "28x5"
+    },
+    {
+      "mode_hex": "",
+      "query_hex": "1b502471247e1b5c",
+      "response_hex": "1b503024721b5c",
+      "kernel_grid": [
+        5,
+        28
+      ],
+      "geometry_argument": "28x5"
+    },
+    {
+      "mode_hex": "1b5b323b34721b5b3f36681b5b323b3348",
+      "query_hex": "1b502471247c1b5c",
+      "response_hex": "1b503124723830247c1b5c",
+      "kernel_grid": [
+        5,
+        28
+      ],
+      "geometry_argument": "28x5"
+    },
+    {
+      "mode_hex": "1b5b323b34721b5b3f36681b5b323b3348",
+      "query_hex": "1b502471741b5c",
+      "response_hex": "1b503124723234741b5c",
+      "kernel_grid": [
+        5,
+        28
+      ],
+      "geometry_argument": "28x5"
+    },
+    {
+      "mode_hex": "1b5b323b34721b5b3f36681b5b323b3348",
+      "query_hex": "1b5024712a7c1b5c",
+      "response_hex": "1b50312472352a7c1b5c",
+      "kernel_grid": [
+        5,
+        28
+      ],
+      "geometry_argument": "28x5"
+    },
+    {
+      "mode_hex": "1b5b323b34721b5b3f36681b5b323b3348",
+      "query_hex": "1b502471247d1b5c",
+      "response_hex": "1b503024721b5c",
+      "kernel_grid": [
+        5,
+        28
+      ],
+      "geometry_argument": "28x5"
+    },
+    {
+      "mode_hex": "1b5b323b34721b5b3f36681b5b323b3348",
+      "query_hex": "1b502471247e1b5c",
+      "response_hex": "1b503024721b5c",
+      "kernel_grid": [
+        5,
+        28
+      ],
+      "geometry_argument": "28x5"
+    },
+    {
+      "mode_hex": "1b5b3f3130343968",
+      "query_hex": "1b502471247c1b5c",
+      "response_hex": "1b503124723830247c1b5c",
+      "kernel_grid": [
+        5,
+        28
+      ],
+      "geometry_argument": "28x5"
+    },
+    {
+      "mode_hex": "1b5b3f3130343968",
+      "query_hex": "1b502471741b5c",
+      "response_hex": "1b503124723234741b5c",
+      "kernel_grid": [
+        5,
+        28
+      ],
+      "geometry_argument": "28x5"
+    },
+    {
+      "mode_hex": "1b5b3f3130343968",
+      "query_hex": "1b5024712a7c1b5c",
+      "response_hex": "1b50312472352a7c1b5c",
+      "kernel_grid": [
+        5,
+        28
+      ],
+      "geometry_argument": "28x5"
+    },
+    {
+      "mode_hex": "1b5b3f3130343968",
+      "query_hex": "1b502471247d1b5c",
+      "response_hex": "1b503024721b5c",
+      "kernel_grid": [
+        5,
+        28
+      ],
+      "geometry_argument": "28x5"
+    },
+    {
+      "mode_hex": "1b5b3f3130343968",
+      "query_hex": "1b502471247e1b5c",
+      "response_hex": "1b503024721b5c",
+      "kernel_grid": [
+        5,
+        28
+      ],
+      "geometry_argument": "28x5"
+    },
+    {
+      "mode_hex": "",
+      "query_hex": "1b502471247c1b5c",
+      "response_hex": "1b503124723830247c1b5c",
+      "kernel_grid": [
+        24,
+        80
+      ],
+      "geometry_argument": "80x24"
+    },
+    {
+      "mode_hex": "",
+      "query_hex": "1b502471741b5c",
+      "response_hex": "1b503124723234741b5c",
+      "kernel_grid": [
+        24,
+        80
+      ],
+      "geometry_argument": "80x24"
+    },
+    {
+      "mode_hex": "",
+      "query_hex": "1b5024712a7c1b5c",
+      "response_hex": "1b5031247232342a7c1b5c",
+      "kernel_grid": [
+        24,
+        80
+      ],
+      "geometry_argument": "80x24"
+    },
+    {
+      "mode_hex": "",
+      "query_hex": "1b502471247d1b5c",
+      "response_hex": "1b503024721b5c",
+      "kernel_grid": [
+        24,
+        80
+      ],
+      "geometry_argument": "80x24"
+    },
+    {
+      "mode_hex": "",
+      "query_hex": "1b502471247e1b5c",
+      "response_hex": "1b503024721b5c",
+      "kernel_grid": [
+        24,
+        80
+      ],
+      "geometry_argument": "80x24"
+    },
+    {
+      "mode_hex": "1b5b323b34721b5b3f36681b5b323b3348",
+      "query_hex": "1b502471247c1b5c",
+      "response_hex": "1b503124723830247c1b5c",
+      "kernel_grid": [
+        24,
+        80
+      ],
+      "geometry_argument": "80x24"
+    },
+    {
+      "mode_hex": "1b5b323b34721b5b3f36681b5b323b3348",
+      "query_hex": "1b502471741b5c",
+      "response_hex": "1b503124723234741b5c",
+      "kernel_grid": [
+        24,
+        80
+      ],
+      "geometry_argument": "80x24"
+    },
+    {
+      "mode_hex": "1b5b323b34721b5b3f36681b5b323b3348",
+      "query_hex": "1b5024712a7c1b5c",
+      "response_hex": "1b5031247232342a7c1b5c",
+      "kernel_grid": [
+        24,
+        80
+      ],
+      "geometry_argument": "80x24"
+    },
+    {
+      "mode_hex": "1b5b323b34721b5b3f36681b5b323b3348",
+      "query_hex": "1b502471247d1b5c",
+      "response_hex": "1b503024721b5c",
+      "kernel_grid": [
+        24,
+        80
+      ],
+      "geometry_argument": "80x24"
+    },
+    {
+      "mode_hex": "1b5b323b34721b5b3f36681b5b323b3348",
+      "query_hex": "1b502471247e1b5c",
+      "response_hex": "1b503024721b5c",
+      "kernel_grid": [
+        24,
+        80
+      ],
+      "geometry_argument": "80x24"
+    },
+    {
+      "mode_hex": "1b5b3f3130343968",
+      "query_hex": "1b502471247c1b5c",
+      "response_hex": "1b503124723830247c1b5c",
+      "kernel_grid": [
+        24,
+        80
+      ],
+      "geometry_argument": "80x24"
+    },
+    {
+      "mode_hex": "1b5b3f3130343968",
+      "query_hex": "1b502471741b5c",
+      "response_hex": "1b503124723234741b5c",
+      "kernel_grid": [
+        24,
+        80
+      ],
+      "geometry_argument": "80x24"
+    },
+    {
+      "mode_hex": "1b5b3f3130343968",
+      "query_hex": "1b5024712a7c1b5c",
+      "response_hex": "1b5031247232342a7c1b5c",
+      "kernel_grid": [
+        24,
+        80
+      ],
+      "geometry_argument": "80x24"
+    },
+    {
+      "mode_hex": "1b5b3f3130343968",
+      "query_hex": "1b502471247d1b5c",
+      "response_hex": "1b503024721b5c",
+      "kernel_grid": [
+        24,
+        80
+      ],
+      "geometry_argument": "80x24"
+    },
+    {
+      "mode_hex": "1b5b3f3130343968",
+      "query_hex": "1b502471247e1b5c",
+      "response_hex": "1b503024721b5c",
+      "kernel_grid": [
+        24,
+        80
+      ],
+      "geometry_argument": "80x24"
+    },
+    {
+      "mode_hex": "",
+      "query_hex": "1b502471247c1b5c",
+      "response_hex": "1b503124723830247c1b5c",
+      "kernel_grid": [
+        30,
+        132
+      ],
+      "geometry_argument": "132x30"
+    },
+    {
+      "mode_hex": "",
+      "query_hex": "1b502471741b5c",
+      "response_hex": "1b503124723239741b5c",
+      "kernel_grid": [
+        30,
+        132
+      ],
+      "geometry_argument": "132x30"
+    },
+    {
+      "mode_hex": "",
+      "query_hex": "1b5024712a7c1b5c",
+      "response_hex": "1b5031247233302a7c1b5c",
+      "kernel_grid": [
+        30,
+        132
+      ],
+      "geometry_argument": "132x30"
+    },
+    {
+      "mode_hex": "",
+      "query_hex": "1b502471247d1b5c",
+      "response_hex": "1b503024721b5c",
+      "kernel_grid": [
+        30,
+        132
+      ],
+      "geometry_argument": "132x30"
+    },
+    {
+      "mode_hex": "",
+      "query_hex": "1b502471247e1b5c",
+      "response_hex": "1b503024721b5c",
+      "kernel_grid": [
+        30,
+        132
+      ],
+      "geometry_argument": "132x30"
+    },
+    {
+      "mode_hex": "1b5b323b34721b5b3f36681b5b323b3348",
+      "query_hex": "1b502471247c1b5c",
+      "response_hex": "1b503124723830247c1b5c",
+      "kernel_grid": [
+        30,
+        132
+      ],
+      "geometry_argument": "132x30"
+    },
+    {
+      "mode_hex": "1b5b323b34721b5b3f36681b5b323b3348",
+      "query_hex": "1b502471741b5c",
+      "response_hex": "1b503124723239741b5c",
+      "kernel_grid": [
+        30,
+        132
+      ],
+      "geometry_argument": "132x30"
+    },
+    {
+      "mode_hex": "1b5b323b34721b5b3f36681b5b323b3348",
+      "query_hex": "1b5024712a7c1b5c",
+      "response_hex": "1b5031247233302a7c1b5c",
+      "kernel_grid": [
+        30,
+        132
+      ],
+      "geometry_argument": "132x30"
+    },
+    {
+      "mode_hex": "1b5b323b34721b5b3f36681b5b323b3348",
+      "query_hex": "1b502471247d1b5c",
+      "response_hex": "1b503024721b5c",
+      "kernel_grid": [
+        30,
+        132
+      ],
+      "geometry_argument": "132x30"
+    },
+    {
+      "mode_hex": "1b5b323b34721b5b3f36681b5b323b3348",
+      "query_hex": "1b502471247e1b5c",
+      "response_hex": "1b503024721b5c",
+      "kernel_grid": [
+        30,
+        132
+      ],
+      "geometry_argument": "132x30"
+    },
+    {
+      "mode_hex": "1b5b3f3130343968",
+      "query_hex": "1b502471247c1b5c",
+      "response_hex": "1b503124723830247c1b5c",
+      "kernel_grid": [
+        30,
+        132
+      ],
+      "geometry_argument": "132x30"
+    },
+    {
+      "mode_hex": "1b5b3f3130343968",
+      "query_hex": "1b502471741b5c",
+      "response_hex": "1b503124723239741b5c",
+      "kernel_grid": [
+        30,
+        132
+      ],
+      "geometry_argument": "132x30"
+    },
+    {
+      "mode_hex": "1b5b3f3130343968",
+      "query_hex": "1b5024712a7c1b5c",
+      "response_hex": "1b5031247233302a7c1b5c",
+      "kernel_grid": [
+        30,
+        132
+      ],
+      "geometry_argument": "132x30"
+    },
+    {
+      "mode_hex": "1b5b3f3130343968",
+      "query_hex": "1b502471247d1b5c",
+      "response_hex": "1b503024721b5c",
+      "kernel_grid": [
+        30,
+        132
+      ],
+      "geometry_argument": "132x30"
+    },
+    {
+      "mode_hex": "1b5b3f3130343968",
+      "query_hex": "1b502471247e1b5c",
+      "response_hex": "1b503024721b5c",
+      "kernel_grid": [
+        30,
+        132
+      ],
+      "geometry_argument": "132x30"
+    }
+  ],
+  "paired_pty_replies": {
+    "hosted": [
+      "1b503124723234741b5c1b503124723830247c1b5c1b50312472352a7c1b5c1b5b323b3452",
+      "1b503124723234741b5c1b503124723830247c1b5c1b50312472352a7c1b5c1b5b323b3452"
+    ],
+    "xterm372": [
+      "1b503124723234741b5c1b503124723830247c1b5c1b50312472352a7c1b5c1b5b323b3452",
+      "1b503124723234741b5c1b503124723830247c1b5c1b50312472352a7c1b5c1b5b323b3452"
+    ]
+  },
+  "paired_shapes": [
+    "whole",
+    "one-byte"
+  ],
+  "paired_geometry": [
+    5,
+    8
+  ],
+  "paired_status": "passed",
+  "engine_test": "crates/jterm_engine/tests/geometry_status.rs",
+  "pty_test": "cargo test --manifest-path crates/jterm_runtime/Cargo.toml --features linux-pty --test appendix_a_pty decrqss_logical_page_geometry_matches_xterm_on_the_real_pty -- --nocapture"
+}

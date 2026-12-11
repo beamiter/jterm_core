@@ -1,0 +1,28 @@
+{
+  "release_marker": "MOVING_OFFSET_FROZEN_20261212_A",
+  "scope": "Admit C=0/default moving direct inline X/Y placements through existing native-verified coverage, cursor and moving-image path. Natural/clamped offsets, one-axis crop, explicit two-axis geometry, quiet replies and last-row scroll are supported subject to existing layout/viewport/resource limits. Production source change only removes the previous moving-offset refusal.",
+  "omissions": "Perpendicular one-axis spill beyond native logical coverage remains ENOTSUP without mutation. Empty source intersections, new placement-ID/overlap semantics and external transports remain unsupported. No change to GTK rendering, Grid, terminal.rs or retention logic.",
+  "reference": {
+    "native": "Kitty0.51.1 executable pins in ../kitty-graphics-zlib-20261212/research.json",
+    "cursor_source": "https://github.com/kovidgoyal/kitty/blob/v0.51.1/kitty/graphics.c#L1543",
+    "geometry_source": "https://github.com/kovidgoyal/kitty/blob/v0.51.1/kitty/graphics.c#L1191"
+  },
+  "pixel_fixture": "Eight fresh native/GTK stages have exact graphics envelopes and every aligned RGB byte equal: whole64x64, movingnaturaloffset64x64, movingclamp64x64, c3offset24x24, scroll24x10, r2cropoffset16x32, scroll16x18, bottomrow24x24. Last-row cursor reports normalize to each frontend viewport row count with column8; other cursor reports are exact.",
+  "quiet_cursor_fixture": "72 actual PTY records match graphics envelopes and CPR byte-for-byte: 48 a=T/a=p moving requests over four layouts, explicit/defaultC, q0/1/2, plus24 upload seeds.",
+  "tests": {
+    "focused_integration_tests": 31,
+    "new_tests": 2,
+    "strict_engine_all_targets_clippy": "passed",
+    "gtk_build": "passed",
+    "previous_fixture_updates": "Only newly supported moving offsets removed from refusal vectors; coverage-refusal assertions retained. A single-element loop became a direct assertion.",
+    "graphics_library_tests": 64
+  },
+  "source_sha256": {
+    "crates/jterm_engine/src/kitty_graphics/inline.rs": "a7c207953d625c1faf59b37d872b4a283a28c120ae66c871ab387ca61e5020ec",
+    "crates/jterm_engine/tests/kitty_moving_offsets.rs": "aa0025bd839e6ede828aaab129d53a800f69470617f9b81c4604a9b3f6ec7212",
+    "crates/jterm_engine/tests/kitty_cell_offsets.rs": "732895083b0a9b51267379f584719ab77b9efe1c4b5e93f98f683b8b85fe7211",
+    "crates/jterm_engine/tests/kitty_crop.rs": "e487728c3bb1bc7d28323f20c88974caaaf2e41d1d9582024309f30e84e8246c",
+    "crates/jterm_engine/tests/kitty_offset_layouts.rs": "4e32e9cb728ea0032123c729184181bed454e2b488f4326cf462573efa7a10d9"
+  },
+  "gtk_binary_sha256": "1ee8297c57afc30e17f99b95d7f11c36db0d19ababd1eb64f471fd15656c9563"
+}

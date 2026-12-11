@@ -1,0 +1,18 @@
+{
+  "base_revision": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "source_patch": "emoji-pair-engine.patch.gz",
+  "source_patch_sha256": "7e9e4e6de80b3dc3ae14ff23060ad300c31af87f2530c8cb41f19ff8cee00809",
+  "source_patch_gzip_sha256": "4ca5015c525d96478a1a00f2fdf5e9cfd0873c86afe84a971bae384352545516",
+  "engine_build": "RUSTFLAGS=\"-C target-cpu=native\" cargo build --locked --release --manifest-path crates/jterm_engine/Cargo.toml --example native_peer_ingest",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6",
+  "reference_provenance": "emoji-space-provenance.json identifies the same exact signed libghostty-vt adapter.",
+  "binary_sha256": {
+    "jterm": "c2aaad631e440208dfd1675114e061dffd745ab070eb1dacd2b378ae057413bf",
+    "ghostty": "14c21994ace7c0c637c0370f3076c7feb33a0fab6adad00c805d236b3c11335e"
+  },
+  "replay_command": "python3 scripts/terminal-performance/native-peer-ingest.py --jterm /path/to/native_peer_ingest --ghostty /path/to/ghostty-peer-emoji --cpu 14 --trials 10 --mib 16 --extended-history --dense-cjk --archive-variability --complex-unicode --output /tmp/ghostty-1.1.0-emoji-pair.json",
+  "ab_receipts": {
+    "emoji-pair-ab.json": "Final palette-stack and paired-cache engine versus preceding fused-space build on CPU 6.",
+    "emoji-pair-cache-ab.json": "Isolated paired-cache prototype with shared-bucket MRU support versus preceding build on CPU 2, before palette stack and the final checkpoint release ordering."
+  }
+}

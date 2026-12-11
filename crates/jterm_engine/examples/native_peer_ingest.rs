@@ -1,6 +1,10 @@
 //! Timed input only. The final scan attests that replay processed the cells.
 use jterm_engine::{grid::TerminalCell, terminal::Terminal, Color};
-use std::{env, fs, time::Instant};
+use std::{
+    env, fs,
+    io::{self, Write},
+    time::Instant,
+};
 
 const ROWS: usize = 40;
 const COLS: usize = 120;
@@ -10,6 +14,7 @@ fn hash_row<'a>(
     cells: &[TerminalCell],
     cluster: impl Fn(usize) -> Option<&'a str>,
     hash: &mut impl FnMut(u64),
+    rendition: bool,
 ) -> Result<(), &'static str> {
     if cells.len() != COLS {
         return Err("unexpected row width");
@@ -17,6 +22,9 @@ fn hash_row<'a>(
     for (col, cell) in cells.iter().enumerate() {
         if cell.flags.wide_continuation() {
             hash(2);
+            if rendition {
+                hash_rendition(cell, hash);
+            }
             continue;
         }
         hash(u64::from(cell.flags.wide()));
@@ -33,6 +41,10 @@ fn hash_row<'a>(
                 cell.character
             }));
         }
+        if rendition {
+            hash_rendition(cell, hash);
+            continue;
+        }
         hash(u64::from(cell.flags.bold()));
         hash(match cell.foreground {
             Color::Default => 0,
@@ -43,10 +55,114 @@ fn hash_row<'a>(
     Ok(())
 }
 
+fn color_value(color: Color) -> u64 {
+    let palette = [
+        Color::Black,
+        Color::Red,
+        Color::Green,
+        Color::Yellow,
+        Color::Blue,
+        Color::Magenta,
+        Color::Cyan,
+        Color::White,
+        Color::BrightBlack,
+        Color::BrightRed,
+        Color::BrightGreen,
+        Color::BrightYellow,
+        Color::BrightBlue,
+        Color::BrightMagenta,
+        Color::BrightCyan,
+        Color::BrightWhite,
+    ];
+    match color {
+        Color::Default => 0,
+        Color::Rgb(r, g, b) => 257 + u64::from(u32::from_be_bytes([0, r, g, b])),
+        Color::Indexed(index) => 1 + u64::from(index),
+        color => 1 + palette.iter().position(|entry| *entry == color).unwrap() as u64,
+    }
+}
+
+fn hash_rendition(cell: &TerminalCell, hash: &mut impl FnMut(u64)) {
+    for flag in [
+        cell.flags.bold(),
+        cell.flags.italic(),
+        cell.flags.dim(),
+        cell.flags.blink(),
+        cell.flags.inverse(),
+        cell.flags.concealed(),
+        cell.flags.strikethrough(),
+    ] {
+        hash(u64::from(flag));
+    }
+    hash(cell.flags.underline() as u64);
+    hash(color_value(cell.foreground));
+    hash(color_value(cell.background));
+}
+
+fn dump_row<'a>(
+    space: &str,
+    row: usize,
+    cells: &[TerminalCell],
+    cluster: impl Fn(usize) -> Option<&'a str>,
+    output: &mut impl Write,
+) -> io::Result<()> {
+    for (column, cell) in cells.iter().enumerate() {
+        let width = if cell.flags.wide_continuation() {
+            2
+        } else {
+            u8::from(cell.flags.wide())
+        };
+        write!(output, "{space},{row},{column},{width},")?;
+        if width != 2 {
+            if let Some(text) = cluster(column) {
+                for (index, character) in text.chars().enumerate() {
+                    if index != 0 {
+                        write!(output, ".")?;
+                    }
+                    write!(output, "{:x}", u32::from(character))?;
+                }
+            } else {
+                let character = if cell.character == '\0' {
+                    ' '
+                } else {
+                    cell.character
+                };
+                write!(output, "{:x}", u32::from(character))?;
+            }
+        }
+        for flag in [
+            cell.flags.bold(),
+            cell.flags.italic(),
+            cell.flags.dim(),
+            cell.flags.blink(),
+            cell.flags.inverse(),
+            cell.flags.concealed(),
+            cell.flags.strikethrough(),
+        ] {
+            write!(output, ",{}", u8::from(flag))?;
+        }
+        writeln!(
+            output,
+            ",{},{},{}",
+            cell.flags.underline() as u8,
+            color_value(cell.foreground),
+            color_value(cell.background)
+        )?;
+    }
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().collect();
-    if args.len() != 4 {
-        return Err("usage: native_peer_ingest PAYLOAD REPEATS EXPECTED_HISTORY_ROWS".into());
+    let dump = args
+        .get(4)
+        .is_some_and(|value| value == "--dump-rendition-v1");
+    let rendition = args.get(4).is_some_and(|value| value == "--rendition-v1") || dump;
+    if args.len() != 4 && !(args.len() == 5 && rendition) {
+        return Err(
+            "usage: native_peer_ingest PAYLOAD REPEATS EXPECTED_HISTORY_ROWS [--rendition-v1 | --dump-rendition-v1]"
+                .into(),
+        );
     }
     let payload = fs::read(&args[1])?;
     let repeats: usize = args[2].parse()?;
@@ -56,6 +172,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let mut terminal = Terminal::new(ROWS, COLS)?;
     terminal.enable_grapheme_clusters();
+    if env::var_os("JTERM_BENCH_UNDERLINE_COLORS").is_some_and(|value| value == "1") {
+        terminal.enable_underline_colors();
+    }
     terminal.set_history_row_limit(if history_rows == 0 { 0 } else { 1024 });
 
     let start = Instant::now();
@@ -78,6 +197,46 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let frame = terminal.frame()?;
     let cursor = frame.cursor();
+    if dump {
+        let mut output = io::BufWriter::new(io::stdout().lock());
+        writeln!(
+            output,
+            "#cursor,{},{},{}",
+            cursor.row,
+            cursor.col,
+            u8::from(cursor.pending_wrap)
+        )?;
+        writeln!(output, "space,row,col,width,scalars,bold,italic,dim,blink,inverse,concealed,strike,underline,fg,bg")?;
+        let mut remaining = history_rows;
+        while remaining != 0 {
+            let count = ROWS.min(remaining);
+            remaining -= count;
+            let page = terminal.history_page(remaining, count)?;
+            for row in 0..count {
+                let cells = &page.row(row).ok_or("missing retained row")?.cells;
+                // history_page offsets count backwards from the live screen.
+                let logical_row = history_rows - remaining - count + row;
+                dump_row(
+                    "history",
+                    logical_row,
+                    cells,
+                    |col| page.cluster_text(row, col),
+                    &mut output,
+                )?;
+            }
+        }
+        for (row, line) in frame.rows().iter().enumerate() {
+            dump_row(
+                "active",
+                row,
+                &line.cells,
+                |col| frame.cluster_text(row, col),
+                &mut output,
+            )?;
+        }
+        output.flush()?;
+        return Ok(());
+    }
     let mut checksum = 14695981039346656037u64;
     let mut hash = |value: u64| checksum = (checksum ^ value).wrapping_mul(1099511628211);
     let mut remaining = history_rows;
@@ -87,11 +246,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let page = terminal.history_page(remaining, count)?;
         for row in 0..count {
             let cells = &page.row(row).ok_or("missing retained row")?.cells;
-            hash_row(cells, |col| page.cluster_text(row, col), &mut hash)?;
+            hash_row(
+                cells,
+                |col| page.cluster_text(row, col),
+                &mut hash,
+                rendition,
+            )?;
         }
     }
     for (row, line) in frame.rows().iter().enumerate() {
-        hash_row(&line.cells, |col| frame.cluster_text(row, col), &mut hash)?;
+        hash_row(
+            &line.cells,
+            |col| frame.cluster_text(row, col),
+            &mut hash,
+            rendition,
+        )?;
     }
     println!(
         "{nanos},{},{},{},{checksum:016x},{peak_rss_kib}",

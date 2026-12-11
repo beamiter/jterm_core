@@ -1,0 +1,44 @@
+--- a/crates/jterm_engine/src/grid.rs
++++ b/crates/jterm_engine/src/grid.rs
+@@ -305,6 +305,16 @@
+             self.start -= len;
+         }
+         self.fill(region.end - count..region.end, blank);
++    }
++
++    fn slide_up_default_prefix(&mut self, count: usize, prefix: usize) {
++        let end = self.start + prefix;
++        if end <= self.storage.len() {
++            Self::clear_cells(&mut self.storage[self.start..end], TerminalCell::DEFAULT);
++        } else {
++            self.fill(0..prefix, TerminalCell::DEFAULT);
++        }
++        self.start = self.physical_offset(count);
+     }
+ 
+     fn slide_down(&mut self, region: Range<usize>, count: usize, blank: TerminalCell) {
+@@ -3218,6 +3228,15 @@
+         let end = bottom + 1;
+         let height = end - top;
+         let count = count.min(height);
++        let recycled_prefix = if !REPAINT && direction == RegionDirection::Up
++            && top == 0 && height == self.rows && count == 1
++            && blank == TerminalCell::DEFAULT
++        {
++            self.archive_content_ends.first().copied()
++        } else { None };
++        debug_assert!(recycled_prefix.is_none_or(|end| {
++            end <= self.cols && self[0][end..].iter().all(|cell| *cell == TerminalCell::DEFAULT)
++        }));
+         let move_wraps = wrap_policy == RegionWrapPolicy::MoveWithRows;
+         let preserve_margin = self.preserves_shift_margin(direction, &region, wrap_policy);
+         let (source, target, blank_rows) = match direction {
+@@ -3291,6 +3310,8 @@
+                     RegionDirection::Up => {
+                         if REPAINT {
+                             self.cells.start = self.cells.physical_offset(count);
++                        } else if let Some(prefix) = recycled_prefix {
++                            self.cells.slide_up_default_prefix(count, prefix);
+                         } else {
+                             self.cells.slide_up(cells, count, blank);
+                         }

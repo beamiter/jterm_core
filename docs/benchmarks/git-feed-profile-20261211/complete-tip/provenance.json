@@ -1,0 +1,23 @@
+{
+  "cpu": 8,
+  "repeats": 512,
+  "bytes": 299840000,
+  "samples": 1491,
+  "scope": "exact two main-executable process CPU clock reads; feed only; no post-feed projection",
+  "state_binding": "full state and all extra projections equal candidate aligned360 in reference-matrix.json.gz",
+  "identities": {
+    "/tmp/jterm-template-patch.ETdHtT/git-matrix-complete": "4cec39636c5847b6662432dd6a79a893fc8a1eaee57628a263e44b3aaedf6c6c",
+    "/tmp/jterm-feed-profiler/feed-window.so": "eb0f590401c2d58ba1ce64db5242e4e55bf5c1ec1f70fd77fc1ef21e14a1dfae",
+    "/tmp/jterm-feed-profiler/feed-window.c": "baed8ee747d590653fc9cf2846ed66bf0b18dd86b199fa6dcf20a94d4fcbfed8",
+    "/tmp/jterm-git-styled-changing/git-output.bin": "8f6e8f2ec9d56065810f9f558ebfeaedcbeb9dfe414878c67e70e5631d2748f8"
+  },
+  "artifact_sha256": {
+    "stdout.gz": "1187c69dc13b8c3f743e3d4aeafbda986b44062b265da6a72bb23143d84c20a0",
+    "scope.json": "2504034e7bf83702f66977c19dcbd0afc1d61fe472ee81d8d9bb1b0c39811557",
+    "cumulative.txt": "4ce7db92af895713ac719ca131c076591de9552b51809613d6991591fa76088c",
+    "README.md": "30bacf6ee3a56eab883af20f78058d47ad957471fd683a6e1dec04851467d9f5",
+    "reference-matrix.json.gz": "36b6cf4144328329e4ff929c64ddc0ffa00affa423a39ecf2a0239788c7a071e",
+    "self.txt": "0d7c988fe923781812a0fa4df2be943bfa7f4c0336123d786c452d5c7da79f3a",
+    "history360.prof.gz": "f896d313ef78d89ed58ea07a2994983d69c750eb6d5aa2ca4d9b02cf5cac44f1"
+  }
+}

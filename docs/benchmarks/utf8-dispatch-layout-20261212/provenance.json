@@ -1,0 +1,14 @@
+{
+  "status": "isolated_not_adopted",
+  "sources": {
+    "/tmp/jterm-narrow-palette-tkkop8uo/packed-base.tar.gz": {
+      "sha256": "12e8f5ffefc19e460e213de56f0f9c8d8d11c301640fd758733f890f2fd9fc1e"
+    },
+    "/home/ubuntu/projects/jterm_core/docs/benchmarks/narrow-utf8-history-20261212/final-engine.tar.gz": {
+      "sha256": "55b30e20a50c420effea795101621cf9a47ff2ef472b4419132ce9ae0d4dd8f2"
+    },
+    "/home/ubuntu/projects/jterm_core/docs/benchmarks/complete-palette-line-20261212/final-engine.tar.gz": {
+      "sha256": "225a683e889c23eb90474823dc8fab72bde4229ff0bc7620c77db6a51e322211"
+    }
+  }
+}

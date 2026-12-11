@@ -1,0 +1,78 @@
+{
+  "status": "projections_matched",
+  "cpu": 4,
+  "feed_bytes_per_sample": 8784375,
+  "payload_sha256": "8f6e8f2ec9d56065810f9f558ebfeaedcbeb9dfe414878c67e70e5631d2748f8",
+  "binary_sha256": {
+    "local_base": "565b32bf604f5899aea26795506d658f48462d19a852865c05d2dc153905fa24",
+    "preturn": "747864fb83bde5cdc4ea04ebb6fc7426e7feec63c7c15bf10f8b4efdd7103e6c",
+    "candidate": "01797aea86d503ac5b7796db5842668ac3f40b4a95180ca040bc3f5ed230caea",
+    "ghostty": "5ae0ef115168f0426a4a857958ba6e070fd9ed4dd36815e01c05089be1a46e70",
+    "libvte": "425d582363492a64804f589cdaafa767066fd9cfd20b2e0f9490324dcce11c56"
+  },
+  "scope": "Prior Jterm is the integrated repaint and reset build from the previous iteration.",
+  "regimes": {
+    "disabled": {
+      "median_feed_cpu_mib_s": {
+        "local_base": 136.40761725425608,
+        "preturn": 133.53016349731925,
+        "candidate": 134.35924298053374,
+        "ghostty": 136.9109365550638,
+        "libvte": 94.31329366842006
+      },
+      "median_wall_mib_s": {
+        "local_base": 44.47616280439032,
+        "preturn": 42.89979171315145,
+        "candidate": 43.43225181587036,
+        "ghostty": 44.18732213434929,
+        "libvte": 30.796403845884107
+      },
+      "median_wall_cpu_ratio": {
+        "local_base": 3.0620416619989355,
+        "preturn": 3.11005617219223,
+        "candidate": 3.107211941763914,
+        "ghostty": 3.1001885550788533,
+        "libvte": 3.077747328221676
+      },
+      "observed_saved_rows": {
+        "local_base": 0,
+        "preturn": 0,
+        "candidate": 0,
+        "ghostty": 0,
+        "libvte": 0
+      },
+      "samples": 50
+    },
+    "aligned360": {
+      "median_feed_cpu_mib_s": {
+        "local_base": 64.11104600649496,
+        "preturn": 60.19338533504753,
+        "candidate": 70.81301343724076,
+        "ghostty": 164.9927130968613,
+        "libvte": 57.02202457834131
+      },
+      "median_wall_mib_s": {
+        "local_base": 20.559009290567854,
+        "preturn": 19.351237784578785,
+        "candidate": 22.824247561228738,
+        "ghostty": 53.15190027422605,
+        "libvte": 18.373492687365626
+      },
+      "median_wall_cpu_ratio": {
+        "local_base": 3.113692393397852,
+        "preturn": 3.111650075147437,
+        "candidate": 3.117185241775758,
+        "ghostty": 3.0920309932709626,
+        "libvte": 3.109582113634933
+      },
+      "observed_saved_rows": {
+        "local_base": 360,
+        "preturn": 360,
+        "candidate": 360,
+        "ghostty": 360,
+        "libvte": 360
+      },
+      "samples": 50
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "binary_sha256": "a00f1aec783c3cfd470f3b6399c62c9569f22b69f00e37a1920501a098ffc6f8",
+  "payload_sha256": "884c41764c2c6f824ac62393b6f061c3a81c685c3c75282dc75e8f264827e1cf",
+  "repeats": 4096,
+  "saved_rows": 360,
+  "cpu": 12,
+  "samples": 987,
+  "complete_projection_matches_previous_same_repeats": true,
+  "isolated_post_reset_sha256": "0a0fe8f17861ff8ecaafbeac791d879b23a854d565dffb8f84a6bb4f241d1660",
+  "isolated_samples": 1039
+}

@@ -1,0 +1,27 @@
+{
+  "scope": "Xvfb root readback following actual PTY output and injected XTEST key",
+  "font_requested": "Monospace 11",
+  "font_resolved": "DejaVuSans.ttf: \"DejaVu Sans\" \"Book\"",
+  "scale": 1,
+  "samples_per_run": 100,
+  "excluded_warmup_per_run": 5,
+  "run_order": [
+    "0-libvte",
+    "1-anvil",
+    "2-anvil",
+    "3-libvte",
+    "4-libvte",
+    "5-anvil"
+  ],
+  "vte_version": "# GNOME Terminal 3.44.0 using VTE 0.68.0 +BIDI +GNUTLS +ICU +SYSTEMD",
+  "anvil_binary_sha256": "5885256085a6376de634151defb84b3936b7d371133ea7718037f47e6ba3ef1b",
+  "source_provenance": "Existing deployed Anvil executable, SHA256 identifies measurement. Repository HEAD/packaging receipt alone does not prove executable source identity.",
+  "presentation_feedback": "unavailable",
+  "limits": [
+    "Three process trials per app",
+    "Application frontends use GTK3 (GNOME) and GTK4 Cairo (Anvil)",
+    "No physical display or compositor presentation timestamps",
+    "Gnome Terminal profile set using isolated keyfile GSettings backend and requested same font; application-resolved font not introspected",
+    "Shared host scheduling and CPU governor uncontrolled"
+  ]
+}

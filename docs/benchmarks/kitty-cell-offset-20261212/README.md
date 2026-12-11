@@ -1,0 +1,5 @@
+Hosted supports stationary X/Y pixel insets for direct inline images with an explicitly positive c/r rectangle. The renderer clamps offsets inside the first cell, insets the image origin, and keeps the destination right/bottom boundary fixed. Original image pixels remain shared. Other offset modes and feature-query advertising remain omitted.
+
+The native Kitty 0.51.1 and GTK five-stage screenshot fixture exercises offsets, clamp, source crop interaction and scrolling. Each new native placement first deletes existing placements with d=i, isolating the represented placement model. Graphics envelopes match exactly; pixel bounds and colors are compared using each frontend’s font metrics.
+
+The crop interaction specifically checks that pixels above the selected source rectangle cannot leak into the first inset row. Every byte split, quiet flags, cursor preservation, immutable metadata and unsupported-mode refusal are covered by two focused tests. The related empty-source lifecycle investigation remains research only in the adjacent receipt.

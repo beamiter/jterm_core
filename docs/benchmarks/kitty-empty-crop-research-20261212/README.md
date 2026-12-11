@@ -1,0 +1,7 @@
+CORRECTION: zero exact source-RGB pixels is not proof of invisibility. A native white-background control reveals filtered non-background edge colors after the zero-width source command (e.g. RGB149,196,149 at4,10). The earlier pure-color counter was insufficient. Native p=0 also creates additional references, so absence of exact old colors does not prove reference removal. No invisible-render implementation is validated by those receipts.
+
+Empty Kitty source rectangles remain an explicitly unsupported Hosted capability. This receipt preserves native behavior needed for a future correct implementation.
+
+The native reference accepts empty-source commands and retains original pixels for re-placement. Source colors disappear in the overlapping fixture; this does not prove that earlier native placement references were removed. Native p=0 creates additional references, while Hosted has one represented placement per image. Those zero-source references still have cursor, composition and deletion state: uppercase A can remove the image binding. A successful no-op ACK would therefore misrepresent application state. The current image annotation slot also replaces grapheme metadata, so a sidecar placement cannot be represented by the existing annotation slot over arbitrary live text.
+
+The six-stage native/GTK pixel witness and 274 native control records isolate these differences. No production code or capability advertisement changed.

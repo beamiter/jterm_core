@@ -1,0 +1,28 @@
+{
+  "command": [
+    "cargo",
+    "tree",
+    "--offline",
+    "--locked",
+    "--workspace",
+    "--edges",
+    "normal",
+    "--charset",
+    "utf8",
+    "--color",
+    "always"
+  ],
+  "cwd": "/home/ubuntu/projects/jterm_core",
+  "returncode": 0,
+  "rows": 40,
+  "cols": 120,
+  "opost_onlcr": true,
+  "bytes": 9661,
+  "sha256": "ff79b4e1594b70e91ae100da35453af48568b10c1fee7a8577fe62d54f45f5b4",
+  "han": 0,
+  "box": 565,
+  "cargo_version": "cargo 1.97.1 (c980f4866 2026-06-30)",
+  "head": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "workspace_lock_sha256": "577554c48ce03890444acbeca6f423f0cd2ed1ca57f84fdca87c75699ab97990",
+  "emitted_lines": 137
+}

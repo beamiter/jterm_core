@@ -1,0 +1,41 @@
+{
+  "scope": "Isolated const full-screen Up-by1 MoveWithRows specialization; before parent source formatting/cache composition.",
+  "head": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "timing_cpu": 6,
+  "timing_clock": "CLOCK_PROCESS_CPUTIME_ID",
+  "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6\n",
+  "binaries": {
+    "git-baseline": {
+      "sha256": "3c3d925c3135a91b7bf22bc820efa3590df328a1cfb4722327095eb55e605b19",
+      "bytes": 5419088
+    },
+    "git-specialized": {
+      "sha256": "79c1437aaae8ea2ac10e194c7e6b864b71b2344fce86151056ee1e918256b821",
+      "bytes": 5422944
+    },
+    "ordinary-baseline": {
+      "sha256": "9e26ccdf20ecc642c94f49592d92da9eea6bf2cec4b2df08e8792efb21d459ba",
+      "bytes": 5409880
+    },
+    "ordinary-specialized": {
+      "sha256": "5dc242485388a243419d4f9bac9e85f3d8fdc4dd37287d1817f9487402decb94",
+      "bytes": 5413568
+    }
+  },
+  "ripgrep_payload_sha256": "884c41764c2c6f824ac62393b6f061c3a81c685c3c75282dc75e8f264827e1cf",
+  "validation": {
+    "routing_configurations": 2400,
+    "iterations_each": 5,
+    "paired_shift_operations": 12000,
+    "lib_tests": 684,
+    "focused_test": "passed0.13s",
+    "all_target_clippy": "passed -D warnings after intentional-invalid-range constructor cleanup",
+    "msrv": "Rust1.86 all-target check passed"
+  },
+  "scope_notes": [
+    "Shared source applied by targeted shift-region patch only after approval; graphics removal/archive helpers untouched.",
+    "Parent formatted routing expressions and test module; final combined source bundle is authoritative for release.",
+    "No new row data fields, allocations, or storage representation."
+  ]
+}

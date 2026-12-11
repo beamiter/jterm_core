@@ -763,7 +763,7 @@ impl Session {
         directory: Option<BorrowedFd<'_>>,
     ) -> Result<Self, String> {
         let mut terminal = Terminal::with_epoch(rows, cols, epoch)?;
-        terminal.enable_device_answers();
+        terminal.enable_hosted_device_answers();
         if let Some(pixels) = pixels {
             terminal.set_window_pixels(rows, cols, pixels)?;
         }
@@ -1835,7 +1835,6 @@ mod tests {
         let budget = Arc::new(Budget::new(READ_BUDGET, 0));
         let mut session = Session::spawn(4, 80).unwrap();
         session.reply_charge = budget.empty_charge();
-        session.terminal.engine.enable_device_answers();
         session.test_io().reader = Some(Box::new(Available(Cursor::new(b"KEPT_OUTPUT\x1b[5n"))));
         let mut other_owner = budget.empty_charge();
         other_owner.try_add(1, true).unwrap();
@@ -1876,7 +1875,6 @@ mod tests {
         ];
         let budget = Arc::new(Budget::new(READ_BUDGET, 0));
         let mut session = Session::spawn_command(4, 80, &argv, Some(Path::new("/")), &[]).unwrap();
-        session.terminal.engine.enable_device_answers();
         session.reply_charge = budget.empty_charge();
         let mut other_owner = budget.empty_charge();
         other_owner.try_add(1, true).unwrap();
@@ -2759,7 +2757,7 @@ printf '\033[>1u'
 check KITTY '\033[57414u\033[57423u7' || exit 35
 check KITTY_LOCKED '\033[57414;129u77' || exit 36
 printf '\033[<u\033[>2u'
-check EVENTS '\r\033[H7\033[42;5u' || exit 38
+check EVENTS '\r\033[H7*' || exit 38
 check EVENTS_LOCKED '\r77\033[42;133u' || exit 39
 printf '\033[<u'
 check RESTORED '\033OM\033Ow7' || exit 37

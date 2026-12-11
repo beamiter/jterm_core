@@ -1,0 +1,345 @@
+--- a/src/terminal.rs
++++ b/src/terminal.rs
+@@ -4535,131 +4535,165 @@
+         offset: usize,
+         source_base: Option<u64>,
+     ) -> usize {
+-        let (text, line_end) = self.vt.parser.take_hosted_text(input);
+-        let consumed = text + line_end;
+-        if consumed == 0 {
+-            if let [0x1b, b'[', body @ ..] = input {
+-                if self.command_blocks.as_ref().is_none_or(|blocks| {
+-                    blocks.can_skip_sgr_observation(self.vt.screen.use_alt_buffer)
+-                }) {
+-                    if let Some(consumed) = self.vt.parser.take_hosted_sgr_reset(body) {
+-                        self.finish_grapheme();
+-                        semantics::reset_hosted_sgr(
+-                            &mut self.vt.screen,
+-                            self.underline_pen.as_mut(),
+-                        );
+-                        self.vt.parser.set_repeat_source(false);
+-                        if self.command_blocks.is_none()
+-                            && self.vt.parser.take_hosted_sgr_cell(&input[consumed..])
++        let mut input = input;
++        let mut offset = offset;
++        let mut skipped = 0;
++        loop {
++            let (text, line_end) = self.vt.parser.take_hosted_text(input);
++            let consumed = text + line_end;
++            if consumed == 0 {
++                if let [0x1b, b'[', body @ ..] = input {
++                    if self.command_blocks.as_ref().is_none_or(|blocks| {
++                        blocks.can_skip_sgr_observation(self.vt.screen.use_alt_buffer)
++                    }) {
++                        if let Some(consumed) = self.vt.parser.take_hosted_sgr_reset(body) {
++                            self.finish_grapheme();
++                            semantics::reset_hosted_sgr(
++                                &mut self.vt.screen,
++                                self.underline_pen.as_mut(),
++                            );
++                            self.vt.parser.set_repeat_source(false);
++                            if self.command_blocks.is_none()
++                                && matches!(&input[consumed..], [0x1b, b'[', ..])
++                            {
++                                input = &input[consumed..];
++                                offset += consumed;
++                                skipped += consumed;
++                                continue;
++                            }
++                            if self.command_blocks.is_none()
++                                && self.vt.parser.take_hosted_sgr_cell(&input[consumed..])
++                            {
++                                return skipped
++                                    + consumed
++                                    + self
++                                        .print_hosted_sgr_cells(&input[consumed..], &mut [0; 12]);
++                            }
++                            return skipped + consumed;
++                        }
++                        let mut params = [0; 12];
++                        if let Some((raw, count)) =
++                            self.vt.parser.take_hosted_sgr(body, &mut params)
+                         {
+-                            return consumed
+-                                + self.print_hosted_sgr_cells(&input[consumed..], &mut [0; 12]);
++                            let mut consumed = raw.len() + 3;
++                            let can_replay = count != 0
++                                && (count != 1 || params[0] != 0)
++                                && self.history_row_limit != 0
++                                && self.vt.screen.cursor_row == self.vt.screen.scroll_region_bottom
++                                && self.command_blocks.is_none()
++                                && input[consumed..].first_chunk::<4>().is_some_and(|first| {
++                                    crate::parser::printable_ascii_prefix(first) == first.len()
++                                });
++                            let replay_start = if can_replay {
++                                if let Some(total) = self.try_replay_utf8(input, consumed) {
++                                    return skipped + total;
++                                }
++                                self.prepare_sgr_tail_replay(input)
++                            } else {
++                                None
++                            };
++                            self.finish_grapheme();
++                            semantics::apply_hosted_short_sgr(
++                                &mut self.vt.screen,
++                                &params[..count],
++                                self.underline_pen.as_mut(),
++                            );
++                            self.vt.parser.set_repeat_source(false);
++                            if self.command_blocks.is_none()
++                                && matches!(&input[consumed..], [0x1b, b'[', ..])
++                            {
++                                input = &input[consumed..];
++                                offset += consumed;
++                                skipped += consumed;
++                                continue;
++                            }
++                            let palette_span = if self.command_blocks.is_none()
++                                && count == 1
++                                && matches!(params[0], 30..=37 | 90..=97)
++                            {
++                                self.try_print_palette_ascii_reset(&input[consumed..])
++                            } else {
++                                0
++                            };
++                            if palette_span != 0 {
++                                consumed += palette_span;
++                            } else if self.command_blocks.is_none()
++                                && self.vt.parser.take_hosted_sgr_cell(&input[consumed..])
++                            {
++                                consumed +=
++                                    self.print_hosted_sgr_cells(&input[consumed..], &mut params);
++                            }
++                            if let Some((start, end)) = replay_start {
++                                if consumed <= end {
++                                    return skipped
++                                        + self.capture_styled_utf8_replay(
++                                            start, input, consumed, end, offset,
++                                        );
++                                }
++                            }
++                            return skipped + consumed;
+                         }
+-                        return consumed;
+                     }
+-                    let mut params = [0; 12];
+-                    if let Some((raw, count)) = self.vt.parser.take_hosted_sgr(body, &mut params) {
+-                        let mut consumed = raw.len() + 3;
+-                        let can_replay = count != 0
+-                            && (count != 1 || params[0] != 0)
+-                            && self.history_row_limit != 0
+-                            && self.vt.screen.cursor_row == self.vt.screen.scroll_region_bottom
+-                            && self.command_blocks.is_none()
+-                            && input[consumed..].first_chunk::<4>().is_some_and(|first| {
+-                                crate::parser::printable_ascii_prefix(first) == first.len()
+-                            });
+-                        let replay_start = if can_replay {
+-                            if let Some(total) = self.try_replay_utf8(input, consumed) {
+-                                return total;
+-                            }
+-                            self.prepare_sgr_tail_replay(input)
+-                        } else {
+-                            None
+-                        };
+-                        self.finish_grapheme();
+-                        semantics::apply_hosted_short_sgr(
+-                            &mut self.vt.screen,
+-                            &params[..count],
+-                            self.underline_pen.as_mut(),
+-                        );
+-                        self.vt.parser.set_repeat_source(false);
+-                        let palette_span = if self.command_blocks.is_none()
+-                            && count == 1
+-                            && matches!(params[0], 30..=37 | 90..=97)
+-                        {
+-                            self.try_print_palette_ascii_reset(&input[consumed..])
+-                        } else {
+-                            0
+-                        };
+-                        if palette_span != 0 {
+-                            consumed += palette_span;
+-                        } else if self.command_blocks.is_none()
+-                            && self.vt.parser.take_hosted_sgr_cell(&input[consumed..])
+-                        {
+-                            consumed +=
+-                                self.print_hosted_sgr_cells(&input[consumed..], &mut params);
+-                        }
+-                        if let Some((start, end)) = replay_start {
+-                            if consumed <= end {
+-                                return self.capture_styled_utf8_replay(
+-                                    start, input, consumed, end, offset,
+-                                );
+-                            }
+-                        }
+-                        return consumed;
+-                    }
+-                }
+-            }
+-            if matches!(input.first(), Some(0xc2..=0xf4)) {
+-                return self.dispatch_hosted_utf8_text(input, offset, source_base);
+-            }
+-            if let Some(fields) = input.strip_prefix(b"\x1b]8;") {
+-                return self.dispatch_hosted_hyperlink(fields);
+-            }
+-            return 0;
+-        }
+-        // A scroll batch needs another line starting with printable text.
+-        if text != 0
+-            && line_end == 2
+-            && self.vt.screen.cursor_col == 0
+-            && self.vt.screen.cursor_row == self.vt.screen.scroll_region_bottom
+-            && matches!(input.get(consumed), Some(b' '..=b'~'))
+-        {
+-            let extra =
+-                self.scroll_ascii_lines(&input[consumed..], &input[..text], offset, source_base);
+-            if extra != 0 {
+-                return consumed + extra;
+-            }
+-        }
+-        if text != 0 {
+-            let bytes = &input[..text];
+-            self.observe_command_event(&Event::Ascii(bytes), offset + text, source_base);
+-            // Complete lines in history-free views can revisit the same row.
+-            let repaint = line_end != 0
+-                && bytes.len() >= 32
+-                && (self.history_row_limit == 0 || self.vt.screen.use_alt_buffer)
++                }
++                if matches!(input.first(), Some(0xc2..=0xf4)) {
++                    return skipped + self.dispatch_hosted_utf8_text(input, offset, source_base);
++                }
++                if let Some(fields) = input.strip_prefix(b"\x1b]8;") {
++                    return skipped + self.dispatch_hosted_hyperlink(fields);
++                }
++                return skipped + 0;
++            }
++            // A scroll batch needs another line starting with printable text.
++            if text != 0
++                && line_end == 2
+                 && self.vt.screen.cursor_col == 0
+-                && !self.vt.screen.insert_mode
+-                && self.try_print_ascii_repaint(bytes);
+-            if !repaint {
+-                self.print_ascii(bytes);
+-            }
+-        }
+-        if line_end != 0 {
+-            self.finish_grapheme();
+-            self.vt.parser.clear_repeat_source_at_ground();
+-            if line_end == 2 {
+-                self.observe_command_event(&Event::Control(b'\r'), offset + text + 1, source_base);
+-                self.vt.screen.carriage_return();
+-            }
+-            self.observe_command_event(
+-                &Event::Control(b'\n'),
+-                offset + text + line_end,
+-                source_base,
+-            );
+-            self.line_feed();
+-        }
+-        consumed
++                && self.vt.screen.cursor_row == self.vt.screen.scroll_region_bottom
++                && matches!(input.get(consumed), Some(b' '..=b'~'))
++            {
++                let extra = self.scroll_ascii_lines(
++                    &input[consumed..],
++                    &input[..text],
++                    offset,
++                    source_base,
++                );
++                if extra != 0 {
++                    return skipped + consumed + extra;
++                }
++            }
++            if text != 0 {
++                let bytes = &input[..text];
++                self.observe_command_event(&Event::Ascii(bytes), offset + text, source_base);
++                // Complete lines in history-free views can revisit the same row.
++                let repaint = line_end != 0
++                    && bytes.len() >= 32
++                    && (self.history_row_limit == 0 || self.vt.screen.use_alt_buffer)
++                    && self.vt.screen.cursor_col == 0
++                    && !self.vt.screen.insert_mode
++                    && self.try_print_ascii_repaint(bytes);
++                if !repaint {
++                    self.print_ascii(bytes);
++                }
++            }
++            if line_end != 0 {
++                self.finish_grapheme();
++                self.vt.parser.clear_repeat_source_at_ground();
++                if line_end == 2 {
++                    self.observe_command_event(
++                        &Event::Control(b'\r'),
++                        offset + text + 1,
++                        source_base,
++                    );
++                    self.vt.screen.carriage_return();
++                }
++                self.observe_command_event(
++                    &Event::Control(b'\n'),
++                    offset + text + line_end,
++                    source_base,
++                );
++                self.line_feed();
++            }
++            return skipped + consumed;
++        }
+     }
+ 
+     #[inline(never)]
+--- a/tests/wide_ascii_fusion.rs
++++ b/tests/wide_ascii_fusion.rs
+@@ -253,3 +253,53 @@
+         }
+     }
+ }
++
++#[test]
++fn adjacent_sgr_chain_preserves_every_split_rep_and_ordered_replies() {
++    for data in [
++        "\x1b[0m\x1b[1m\x1b[31m123\x1b[0m\x1b[3b\x1b[6n",
++        "A\x1b[0m\x1b[1m\x1b[32mB\x1b[3b\x1b[6n",
++        "e\u{301}\x1b[0m\x1b[1m\x1b[31m🙂 12\u{fe0f}\u{20e3}\x1b[6n",
++        "\x1b[0m\x1b[1m\x1b[?7lZ\x1b[6n",
++        "\x1b[0m\x1b[1m\x1b[999999mZ\x1b[6n",
++        "\x1b[0m\x1b[1m\x1b[",
++    ] {
++        for cols in [1, 2, 3, 7, 32] {
++            for cut in 0..=data.len() {
++                let mut a = terminal(cols, true, true);
++                let mut b = terminal(cols, true, true);
++                let mut expected = Vec::new();
++                for byte in &data.as_bytes()[..cut] { expected.extend(a.feed(&[*byte]).unwrap()); }
++                let mut actual = b.feed(&data.as_bytes()[..cut]).unwrap();
++                assert_eq!(actual, expected);
++                same(&a, &b);
++                for byte in &data.as_bytes()[cut..] { expected.extend(a.feed(&[*byte]).unwrap()); }
++                actual.extend(b.feed(&data.as_bytes()[cut..]).unwrap());
++                assert_eq!(actual, expected);
++                same(&a, &b);
++            }
++        }
++    }
++}
++
++#[test]
++fn adjacent_sgr_chain_keeps_quiet_controls_and_missing_put_policy() {
++    for q in [0, 1, 2] {
++        let data = format!("\x1b[0m\x1b[1m\x1b[31m\x1b_Ga=p,i=77,q={q}\x1b\\");
++        for cut in 0..=data.len() {
++            let mut t = Terminal::new(5, 20).unwrap();
++            t.enable_grapheme_clusters();
++            t.enable_inline_graphics((8, 16), |_, _, _| None);
++            let before = t.frame().unwrap();
++            let mut replies = t.feed(&data.as_bytes()[..cut]).unwrap();
++            replies.extend(t.feed(&data.as_bytes()[cut..]).unwrap());
++            let expected = if q == 2 { b"".as_slice() } else {
++                b"\x1b_Gi=77;ENOENT:Put command refers to non-existent image with id: 77 and number: 0\x1b\\".as_slice()
++            };
++            assert_eq!(replies, expected);
++            let after = t.frame().unwrap();
++            assert_eq!(after.rows(), before.rows());
++            assert_eq!(after.cursor(), before.cursor());
++        }
++    }
++}

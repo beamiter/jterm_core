@@ -1,0 +1,105 @@
+{
+  "sizing-native-pixels": {
+    "rows-crop": {
+      "pure_color_bounds": [
+        0,
+        2,
+        12,
+        20
+      ]
+    },
+    "scroll": {
+      "pure_color_bounds": null
+    },
+    "columns-scroll": {
+      "pure_color_bounds": [
+        0,
+        2,
+        27,
+        11
+      ]
+    },
+    "columns": {
+      "pure_color_bounds": [
+        0,
+        2,
+        27,
+        29
+      ]
+    },
+    "whole": {
+      "pure_color_bounds": [
+        0,
+        2,
+        64,
+        66
+      ]
+    }
+  },
+  "before-gtk-pixels": {
+    "rows-crop": {
+      "pure_color_bounds": [
+        6,
+        40,
+        24,
+        58
+      ]
+    },
+    "scroll": {
+      "pure_color_bounds": null
+    },
+    "columns": {
+      "pure_color_bounds": [
+        6,
+        40,
+        33,
+        76
+      ]
+    },
+    "whole": {
+      "pure_color_bounds": [
+        6,
+        40,
+        78,
+        112
+      ]
+    }
+  },
+  "after-gtk-pixels": {
+    "rows-crop": {
+      "pure_color_bounds": [
+        6,
+        40,
+        18,
+        58
+      ]
+    },
+    "scroll": {
+      "pure_color_bounds": null
+    },
+    "columns-scroll": {
+      "pure_color_bounds": [
+        6,
+        40,
+        33,
+        49
+      ]
+    },
+    "columns": {
+      "pure_color_bounds": [
+        6,
+        40,
+        33,
+        67
+      ]
+    },
+    "whole": {
+      "pure_color_bounds": [
+        6,
+        40,
+        70,
+        104
+      ]
+    }
+  }
+}

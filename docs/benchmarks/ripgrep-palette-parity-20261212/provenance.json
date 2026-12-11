@@ -1,0 +1,95 @@
+{
+  "scope": {
+    "source": "palette-scroll-batches-20261212/final-engine.tar.gz",
+    "source_sha256": "c2b64e509551fd45a827f0783176be509d32ec8bd41d8850f8aac0e0a478c3f1",
+    "jterm_ordinary_sha256": "01c57a4fde4c6f02c3edadbb0b801bf9df2a63c8a92543f935b125c6cdc62aa4",
+    "repeats": 119,
+    "endpoint_rule": "firstcompletecountabove8MiBwithGhosttyfinal>=360;existingcalibrationreproduced"
+  },
+  "identities": {
+    "baseline": {
+      "path": "/tmp/jterm-rg-parity-pcore/jterm-current",
+      "sha256": "01c57a4fde4c6f02c3edadbb0b801bf9df2a63c8a92543f935b125c6cdc62aa4"
+    },
+    "jterm_depth": {
+      "path": "/tmp/jterm-rg-parity-pcore/jterm-depth",
+      "sha256": "80af550d43cec7ddc6b04335a47a6c9519793df8a3bda7a682b5d43d0375183d"
+    },
+    "ghostty_depth": {
+      "path": "/tmp/jterm-git-worddiff/ghostty-depth",
+      "sha256": "df6976f7fd7abe0b42cab39af6d1b8891c1afb44da499305c4644c13b713afe2"
+    },
+    "shim_source": {
+      "path": "/tmp/jterm-feed-profiler/feed-window.c",
+      "sha256": "baed8ee747d590653fc9cf2846ed66bf0b18dd86b199fa6dcf20a94d4fcbfed8"
+    },
+    "shim": {
+      "path": "/tmp/jterm-feed-profiler/feed-window.so",
+      "sha256": "eb0f590401c2d58ba1ce64db5242e4e55bf5c1ec1f70fd77fc1ef21e14a1dfae"
+    }
+  },
+  "source": "../palette-scroll-batches-20261212/final-engine.tar.gz",
+  "references": {
+    "ghostty": "../ghostty-tip-20261212/provenance.json",
+    "vte": "actual0.84.1 normalrealizedGTK3/privateXvfb;publicstyleAPIunavailable",
+    "canonical_capture": "../retained-utf8-ripgrep-20261212/ripgrep/"
+  },
+  "profile": {
+    "cpu": 8,
+    "repeats": 8192,
+    "history": 360,
+    "samples": 1955,
+    "scope": "two mainprocessclockreads;feedonly;fulltypedprojectionmatch119repeatcanonicalreceipt"
+  },
+  "context_capture": {
+    "command": [
+      "/home/ubuntu/.codex/packages/app-server-daemon/releases/0.177.1-x86_64-unknown-linux-musl/codex-path/rg",
+      "--color=always",
+      "--line-number",
+      "--no-heading",
+      "--context",
+      "1",
+      "name|version",
+      "Cargo.toml",
+      "Cargo.lock"
+    ],
+    "version": "ripgrep 16.0.0 (rev 669cb4c755)\n\nfeatures:+pcre2\nsimd(compile):+SSE2,-SSSE3,-AVX2\nsimd(runtime):+SSE2,+SSSE3,+AVX2\n\nPCRE2 10.45 is available (JIT is available)\n",
+    "binary_sha256": "a60f4ad2206cb0234c077d9789231fd8a0f9895ff2e2dbbb3d2c944dc14b2613",
+    "output_sha256": "2c23b4093665678abf9d5067fb7725d35dcae76238256a3a42b5ad49895e0e6d",
+    "bytes": 3671,
+    "exit_status": 0,
+    "rows": 40,
+    "columns": 120,
+    "locale": "C.UTF-8",
+    "RIPGREP_CONFIG_PATH": "unset",
+    "line_discipline": "normalPTY ONLCR; no byte rewriting",
+    "inputs": {
+      "Cargo.toml": "224afcf2e3f351064b4968b25e592dc4a657e0438fa03862ddf270522b70be85",
+      "Cargo.lock": "be230d0724483eef22d0ed4e40cee12986386470f7a3e3910cafc3e182adde47"
+    }
+  },
+  "source_edits": "none; evidence/tooling only",
+  "artifact_sha256": {
+    "profile-cumulative.txt": "9d60cfd9b0b83983ed2855273bd00e85be371be065046c5b156155901aeb9210",
+    "context-peer-p8.json.gz": "89da56bb4567202d631be873a35133ff175aad59661053c1181b4ee5d8f53ba6",
+    "scope.json": "e379d91e660ad35d95e0812979546a443ab33b2e181518b07cd2e4c4a7f63ab7",
+    "context-capture.zip": "f0be7f333aaa53fd8b486e2740a8107dd80413cdef69410e1e929b4bdb838983",
+    "profile.prof.gz": "3d777b7e047efb1bb3619333d659cd65d0bfded054d0165d0e89eb0ec9104125",
+    "profile.callgrind.gz": "a21629d01e9ca612843c84d2a5216be687f673f276b27430732d5af228516f1c",
+    "compare.py": "dee7f6b6942e14d7a8c0e171fd827659902e5fe1c975319851fe72e60956a28b",
+    "context-jterm-depth.csv": "d1e13ae3767e7cd3e1d3aecee82a843f3f79d28d5045297ec05d98dabfedab0f",
+    "README.md": "ba6c45817f61dfd215e5f632e2f1a984aee1526d6ef254228d691cdfd2af6574",
+    "summary.json": "366565ec1eb58550efc759e61f0d639cbdd2d2e2fba8fbffb0612f1cd18edfc8",
+    "peer-p8.json.gz": "4b1157856112a879de69b9d08a4f83cc6088576faaecca90188df81437de2c2b",
+    "canonical-jterm-depth.csv": "3ffca068d11885f84c00b52b3d88cef6290910e5ef2b419ff1a860e3d914c41d",
+    "context-peer-e18.json.gz": "b22d1ba73882cd694e8449873a46a1b110fd32ad8d07df16e4fae674bc507aff",
+    "context-ghostty-depth.csv": "afd0ebfe4a155e2a157d82c54eac5b7e8530674c37cd31c2f02ad4eeac410e87",
+    "retention-summary.json": "ae917c23558a23d5e50a0a90fb0b9c119c9aa763f808a5ed038a13e471810a6c",
+    "canonical-ghostty-depth.csv": "a991783669ec57fca051163fa54a17994ac0517ea6da4f061fcd4b2c7ad0eb2f",
+    "profile.stdout.gz": "7472fd7c58733fc89de1b9d539169fe3d68afc27d69a1afc8380735b3fd90524",
+    "capture-context.py": "d0af45f8826790f31e6d0f2ec52e170b85c1c0b25bf6c301cee1dcbb3620be0c",
+    "context-endpoints.json": "6d0d7b3699141e9181957830ec0cdce0050993fcd2cdb13987554a31b76c71ae",
+    "profile-window.json": "8b2a63c28f2840d6cb9048c3de58b619c5acc5888ab150934175f6089a3991d1",
+    "memcpy-callers.json": "ef13c1db1f6e4f52bba921dde61c0f68224b66ea69c81c818d43b57915dca371"
+  }
+}

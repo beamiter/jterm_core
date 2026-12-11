@@ -1,0 +1,48 @@
+{
+  "repeats": 29,
+  "bytes": 8428502,
+  "cases": {
+    "360": {
+      "final": 121,
+      "min": 1,
+      "max": 383,
+      "mean_post_chunk_byte_weighted": 191.75768624127988
+    },
+    "400": {
+      "final": 121,
+      "min": 18,
+      "max": 400,
+      "mean_post_chunk_byte_weighted": 209.7796075743946
+    },
+    "425": {
+      "final": 121,
+      "min": 41,
+      "max": 425,
+      "mean_post_chunk_byte_weighted": 234.53443874130895
+    },
+    "450": {
+      "final": 121,
+      "min": 41,
+      "max": 450,
+      "mean_post_chunk_byte_weighted": 258.1644221001549
+    },
+    "475": {
+      "final": 121,
+      "min": 41,
+      "max": 475,
+      "mean_post_chunk_byte_weighted": 283.0811142952805
+    },
+    "500": {
+      "final": 121,
+      "min": 41,
+      "max": 500,
+      "mean_post_chunk_byte_weighted": 309.3249578632122
+    },
+    "550": {
+      "final": 504,
+      "min": 41,
+      "max": 550,
+      "mean_post_chunk_byte_weighted": 357.49129180962404
+    }
+  }
+}

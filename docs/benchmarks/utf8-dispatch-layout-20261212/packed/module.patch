@@ -1,0 +1,503 @@
+--- a/crates/jterm_engine/src/terminal.rs
++++ b/crates/jterm_engine/src/terminal.rs
+@@ -1,4 +1,7 @@
+ //! Bounded terminal owner for standalone sessions.
++
++#[path = "terminal/hosted_utf8.rs"]
++mod hosted_utf8;
+ 
+ #[cfg(target_arch = "x86_64")]
+ #[path = "terminal/han_avx2.rs"]
+@@ -5599,245 +5602,7 @@
+         len
+     }
+ 
+-    #[inline(never)]
+-    fn dispatch_hosted_utf8_text(
+-        &mut self,
+-        input: &[u8],
+-        offset: usize,
+-        source_base: Option<u64>,
+-    ) -> usize {
+-        // A dense run must supply at least four Han triples. Test the lead
+-        // bytes before calling its decoder on a mixed-text span.
+-        if matches!(
+-            input,
+-            [
+-                0xe4..=0xe9,
+-                _,
+-                _,
+-                0xe4..=0xe9,
+-                _,
+-                _,
+-                0xe4..=0xe9,
+-                _,
+-                _,
+-                0xe4..=0xe9,
+-                _,
+-                _,
+-                ..
+-            ]
+-        ) {
+-            let run = self.try_print_han_prefix(input, offset, source_base);
+-            if run != 0 {
+-                return run;
+-            }
+-        }
+-        // Probe only on a scrolling line, where the next CRLF exposes a new
+-        // blank row. Leave repaint and other short-fragment paths alone.
+-        let scrolling_line = self.history_row_limit != 0
+-            && self.vt.screen.cursor_row == self.vt.screen.scroll_region_bottom;
+-        if scrolling_line {
+-            if let Some(consumed) = self.try_replay_utf8(input, 0) {
+-                return consumed;
+-            }
+-        }
+-        let Some(text) = self.vt.parser.hosted_utf8_text(input) else {
+-            return 0;
+-        };
+-        let replay_start = scrolling_line
+-            .then(|| self.prepare_utf8_replay(input, text.len()))
+-            .flatten();
+-        let observing = self.command_blocks.is_some();
+-        // Merge text in the literal ASCII charset. Command observers keep
+-        // the existing separate ASCII and scalar events.
+-        let mixed_ascii =
+-            !observing && self.vt.screen.ascii_graphics() && !self.vt.screen.single_shift_pending();
+-        let mut at = 0;
+-        let mut preceding_fixed_width = 0;
+-        let mut known_break = false;
+-        while at < text.len() {
+-            let starts_grapheme = std::mem::take(&mut known_break);
+-            if text.as_bytes()[at].is_ascii() {
+-                let rest = &text.as_bytes()[at..];
+-                let len = crate::parser::printable_ascii_prefix(rest);
+-                let bytes = &rest[..len];
+-                at += len;
+-                if observing {
+-                    self.observe_command_event(&Event::Ascii(bytes), offset + at, source_base);
+-                }
+-                self.print_ascii(bytes);
+-                preceding_fixed_width = 0;
+-            } else {
+-                let ch = text[at..].chars().next().expect("remaining UTF-8 scalar");
+-                let width = ch.len_utf8();
+-                at += width;
+-                if observing {
+-                    self.observe_command_event(&Event::Print(ch), offset + at, source_base);
+-                }
+-                let next = text.as_bytes().get(at);
+-                if matches!(unicode_segmentation::UNICODE_VERSION, (17, 0, 0))
+-                    && matches!(ch, '\u{300}'..='\u{36f}')
+-                {
+-                    if let Some(base) = self
+-                        .vt
+-                        .screen
+-                        .last_printed_char
+-                        .filter(char::is_ascii_alphabetic)
+-                    {
+-                        let start = at - width;
+-                        let added =
+-                            self.try_attach_combining_marks(&text.as_bytes()[start..], base);
+-                        if added != 0 {
+-                            let end = start + added;
+-                            if observing {
+-                                for (index, scalar) in text[at..end].char_indices() {
+-                                    self.observe_command_event(
+-                                        &Event::Print(scalar),
+-                                        offset + at + index + scalar.len_utf8(),
+-                                        source_base,
+-                                    );
+-                                }
+-                            }
+-                            at = end;
+-                            preceding_fixed_width = 0;
+-                            continue;
+-                        }
+-                    }
+-                }
+-                let following_narrow = || {
+-                    matches!(next, Some(0xc3..=0xd9))
+-                        || (mixed_ascii && matches!(next, Some(b' '..=b'~')))
+-                };
+-                let fixed_width = if graphemes::is_fixed_wide_ideograph(ch)
+-                    || graphemes::is_fixed_wide_emoticon(ch)
+-                {
+-                    2
+-                } else if width == 2
+-                    && (preceding_fixed_width == 1 || following_narrow())
+-                    && Self::fixed_narrow_glyph(ch)
+-                {
+-                    1
+-                } else {
+-                    0
+-                };
+-                let same_run = fixed_width != 0 && preceding_fixed_width == fixed_width;
+-                // A single ASCII grapheme also breaks before the admitted fixed-width scalars.
+-                let fixed_boundary = fixed_width != 0
+-                    && (same_run
+-                        || starts_grapheme
+-                        || self.graphemes.as_ref().is_none_or(|input| {
+-                            input.active.is_none()
+-                                || (input.active_cluster().is_none()
+-                                    && self
+-                                        .vt
+-                                        .screen
+-                                        .last_printed_char
+-                                        .is_some_and(|ch| ch.is_ascii()))
+-                        }));
+-                let consumed = if fixed_boundary {
+-                    match (fixed_width, next) {
+-                        (1, _) if following_narrow() => self.try_print_following_narrow(
+-                            ch,
+-                            &text[at..],
+-                            offset + at,
+-                            source_base,
+-                            mixed_ascii,
+-                        ),
+-                        (2, Some(0xe4..=0xe9)) => self.try_print_following_ideographs(
+-                            ch,
+-                            &text[at..],
+-                            offset + at,
+-                            source_base,
+-                        ),
+-                        _ => 0,
+-                    }
+-                } else {
+-                    0
+-                };
+-                if consumed != 0 {
+-                    at += consumed;
+-                    preceding_fixed_width = fixed_width;
+-                    self.vt.parser.set_repeat_source(true);
+-                } else if fixed_boundary {
+-                    let fused = if mixed_ascii && fixed_width == 2 {
+-                        self.try_print_wide_ascii(ch, &text[at..])
+-                    } else {
+-                        0
+-                    };
+-                    if fused != 0 {
+-                        at += fused;
+-                        preceding_fixed_width = 0;
+-                        continue;
+-                    }
+-                    self.write_fixed_graphic(ch, fixed_width);
+-                    self.vt.parser.set_repeat_source(true);
+-                } else if !starts_grapheme && self.extend_grapheme(ch, ch) {
+-                    preceding_fixed_width = 0;
+-                } else {
+-                    let fused = if mixed_ascii {
+-                        self.try_print_wide_ascii(ch, &text[at..])
+-                    } else {
+-                        0
+-                    };
+-                    if fused != 0 {
+-                        at += fused;
+-                        preceding_fixed_width = 0;
+-                        continue;
+-                    }
+-                    if matches!(unicode_segmentation::UNICODE_VERSION, (17, 0, 0))
+-                        && matches!(unicode_width::UNICODE_VERSION, (18, 0, 0))
+-                        && matches!(ch, '\u{2300}'..='\u{27bf}' | '\u{1f000}'..='\u{1faff}')
+-                        && matches!(
+-                            &text.as_bytes()[at..],
+-                            [0xe2, 0x80, 0x8d, ..]
+-                                | [0xef, 0xb8, 0x8e..=0x8f, ..]
+-                                | [0xf0, 0x9f, 0x8f, 0xbb..=0xbf, ..]
+-                                | [0xf0, 0x9f, 0x87, 0xa6..=0xbf, ..]
+-                        )
+-                    {
+-                        let start = at - width;
+-                        let tail = &text[start..];
+-                        // Only these complete ground controls close the cluster and
+-                        // clear REP before any subsequent byte can refer to it.
+-                        let closed_tail = !observing
+-                            && tail.len() <= MAX_CLUSTER_BYTES
+-                            && matches!(
+-                                &input[text.len()..],
+-                                [b'\r', b'\n', ..] | [0x1b, b'[', b'0', b'm', ..]
+-                            );
+-                        if let Some((cluster, consumed_space)) =
+-                            self.try_print_complete_emoji(tail, ch, !observing, closed_tail)
+-                        {
+-                            let end = start + cluster.len();
+-                            if observing {
+-                                for (index, scalar) in text[at..end].char_indices() {
+-                                    self.observe_command_event(
+-                                        &Event::Print(scalar),
+-                                        offset + at + index + scalar.len_utf8(),
+-                                        source_base,
+-                                    );
+-                                }
+-                            }
+-                            at = end + usize::from(consumed_space);
+-                            preceding_fixed_width = 0;
+-                            // The cluster boundary does not extend through its separator.
+-                            known_break = !consumed_space;
+-                            continue;
+-                        }
+-                    }
+-                    let printed = self.print_new_utf8_graphic(ch);
+-                    preceding_fixed_width = if printed { fixed_width } else { 0 };
+-                }
+-            }
+-        }
+-        self.vt.parser.consume_hosted_ground_text(at);
+-        if let Some((start, end)) = replay_start {
+-            if at < end {
+-                return self.capture_styled_utf8_replay(start, input, at, end, offset);
+-            }
+-            self.capture_utf8_replay(start, false);
+-        }
+-        at
+-    }
++
+ 
+     #[cold]
+     #[inline(never)]
+--- /dev/null
++++ b/crates/jterm_engine/src/terminal/hosted_utf8.rs
+@@ -0,0 +1,243 @@
++use super::*;
++
++impl Terminal {
++    #[inline(never)]
++    pub(super) fn dispatch_hosted_utf8_text(
++        &mut self,
++        input: &[u8],
++        offset: usize,
++        source_base: Option<u64>,
++    ) -> usize {
++        // A dense run must supply at least four Han triples. Test the lead
++        // bytes before calling its decoder on a mixed-text span.
++        if matches!(
++            input,
++            [
++                0xe4..=0xe9,
++                _,
++                _,
++                0xe4..=0xe9,
++                _,
++                _,
++                0xe4..=0xe9,
++                _,
++                _,
++                0xe4..=0xe9,
++                _,
++                _,
++                ..
++            ]
++        ) {
++            let run = self.try_print_han_prefix(input, offset, source_base);
++            if run != 0 {
++                return run;
++            }
++        }
++        // Probe only on a scrolling line, where the next CRLF exposes a new
++        // blank row. Leave repaint and other short-fragment paths alone.
++        let scrolling_line = self.history_row_limit != 0
++            && self.vt.screen.cursor_row == self.vt.screen.scroll_region_bottom;
++        if scrolling_line {
++            if let Some(consumed) = self.try_replay_utf8(input, 0) {
++                return consumed;
++            }
++        }
++        let Some(text) = self.vt.parser.hosted_utf8_text(input) else {
++            return 0;
++        };
++        let replay_start = scrolling_line
++            .then(|| self.prepare_utf8_replay(input, text.len()))
++            .flatten();
++        let observing = self.command_blocks.is_some();
++        // Merge text in the literal ASCII charset. Command observers keep
++        // the existing separate ASCII and scalar events.
++        let mixed_ascii =
++            !observing && self.vt.screen.ascii_graphics() && !self.vt.screen.single_shift_pending();
++        let mut at = 0;
++        let mut preceding_fixed_width = 0;
++        let mut known_break = false;
++        while at < text.len() {
++            let starts_grapheme = std::mem::take(&mut known_break);
++            if text.as_bytes()[at].is_ascii() {
++                let rest = &text.as_bytes()[at..];
++                let len = crate::parser::printable_ascii_prefix(rest);
++                let bytes = &rest[..len];
++                at += len;
++                if observing {
++                    self.observe_command_event(&Event::Ascii(bytes), offset + at, source_base);
++                }
++                self.print_ascii(bytes);
++                preceding_fixed_width = 0;
++            } else {
++                let ch = text[at..].chars().next().expect("remaining UTF-8 scalar");
++                let width = ch.len_utf8();
++                at += width;
++                if observing {
++                    self.observe_command_event(&Event::Print(ch), offset + at, source_base);
++                }
++                let next = text.as_bytes().get(at);
++                if matches!(unicode_segmentation::UNICODE_VERSION, (17, 0, 0))
++                    && matches!(ch, '\u{300}'..='\u{36f}')
++                {
++                    if let Some(base) = self
++                        .vt
++                        .screen
++                        .last_printed_char
++                        .filter(char::is_ascii_alphabetic)
++                    {
++                        let start = at - width;
++                        let added =
++                            self.try_attach_combining_marks(&text.as_bytes()[start..], base);
++                        if added != 0 {
++                            let end = start + added;
++                            if observing {
++                                for (index, scalar) in text[at..end].char_indices() {
++                                    self.observe_command_event(
++                                        &Event::Print(scalar),
++                                        offset + at + index + scalar.len_utf8(),
++                                        source_base,
++                                    );
++                                }
++                            }
++                            at = end;
++                            preceding_fixed_width = 0;
++                            continue;
++                        }
++                    }
++                }
++                let following_narrow = || {
++                    matches!(next, Some(0xc3..=0xd9))
++                        || (mixed_ascii && matches!(next, Some(b' '..=b'~')))
++                };
++                let fixed_width = if graphemes::is_fixed_wide_ideograph(ch)
++                    || graphemes::is_fixed_wide_emoticon(ch)
++                {
++                    2
++                } else if width == 2
++                    && (preceding_fixed_width == 1 || following_narrow())
++                    && Self::fixed_narrow_glyph(ch)
++                {
++                    1
++                } else {
++                    0
++                };
++                let same_run = fixed_width != 0 && preceding_fixed_width == fixed_width;
++                // A single ASCII grapheme also breaks before the admitted fixed-width scalars.
++                let fixed_boundary = fixed_width != 0
++                    && (same_run
++                        || starts_grapheme
++                        || self.graphemes.as_ref().is_none_or(|input| {
++                            input.active.is_none()
++                                || (input.active_cluster().is_none()
++                                    && self
++                                        .vt
++                                        .screen
++                                        .last_printed_char
++                                        .is_some_and(|ch| ch.is_ascii()))
++                        }));
++                let consumed = if fixed_boundary {
++                    match (fixed_width, next) {
++                        (1, _) if following_narrow() => self.try_print_following_narrow(
++                            ch,
++                            &text[at..],
++                            offset + at,
++                            source_base,
++                            mixed_ascii,
++                        ),
++                        (2, Some(0xe4..=0xe9)) => self.try_print_following_ideographs(
++                            ch,
++                            &text[at..],
++                            offset + at,
++                            source_base,
++                        ),
++                        _ => 0,
++                    }
++                } else {
++                    0
++                };
++                if consumed != 0 {
++                    at += consumed;
++                    preceding_fixed_width = fixed_width;
++                    self.vt.parser.set_repeat_source(true);
++                } else if fixed_boundary {
++                    let fused = if mixed_ascii && fixed_width == 2 {
++                        self.try_print_wide_ascii(ch, &text[at..])
++                    } else {
++                        0
++                    };
++                    if fused != 0 {
++                        at += fused;
++                        preceding_fixed_width = 0;
++                        continue;
++                    }
++                    self.write_fixed_graphic(ch, fixed_width);
++                    self.vt.parser.set_repeat_source(true);
++                } else if !starts_grapheme && self.extend_grapheme(ch, ch) {
++                    preceding_fixed_width = 0;
++                } else {
++                    let fused = if mixed_ascii {
++                        self.try_print_wide_ascii(ch, &text[at..])
++                    } else {
++                        0
++                    };
++                    if fused != 0 {
++                        at += fused;
++                        preceding_fixed_width = 0;
++                        continue;
++                    }
++                    if matches!(unicode_segmentation::UNICODE_VERSION, (17, 0, 0))
++                        && matches!(unicode_width::UNICODE_VERSION, (18, 0, 0))
++                        && matches!(ch, '\u{2300}'..='\u{27bf}' | '\u{1f000}'..='\u{1faff}')
++                        && matches!(
++                            &text.as_bytes()[at..],
++                            [0xe2, 0x80, 0x8d, ..]
++                                | [0xef, 0xb8, 0x8e..=0x8f, ..]
++                                | [0xf0, 0x9f, 0x8f, 0xbb..=0xbf, ..]
++                                | [0xf0, 0x9f, 0x87, 0xa6..=0xbf, ..]
++                        )
++                    {
++                        let start = at - width;
++                        let tail = &text[start..];
++                        // Only these complete ground controls close the cluster and
++                        // clear REP before any subsequent byte can refer to it.
++                        let closed_tail = !observing
++                            && tail.len() <= MAX_CLUSTER_BYTES
++                            && matches!(
++                                &input[text.len()..],
++                                [b'\r', b'\n', ..] | [0x1b, b'[', b'0', b'm', ..]
++                            );
++                        if let Some((cluster, consumed_space)) =
++                            self.try_print_complete_emoji(tail, ch, !observing, closed_tail)
++                        {
++                            let end = start + cluster.len();
++                            if observing {
++                                for (index, scalar) in text[at..end].char_indices() {
++                                    self.observe_command_event(
++                                        &Event::Print(scalar),
++                                        offset + at + index + scalar.len_utf8(),
++                                        source_base,
++                                    );
++                                }
++                            }
++                            at = end + usize::from(consumed_space);
++                            preceding_fixed_width = 0;
++                            // The cluster boundary does not extend through its separator.
++                            known_break = !consumed_space;
++                            continue;
++                        }
++                    }
++                    let printed = self.print_new_utf8_graphic(ch);
++                    preceding_fixed_width = if printed { fixed_width } else { 0 };
++                }
++            }
++        }
++        self.vt.parser.consume_hosted_ground_text(at);
++        if let Some((start, end)) = replay_start {
++            if at < end {
++                return self.capture_styled_utf8_replay(start, input, at, end, offset);
++            }
++            self.capture_utf8_replay(start, false);
++        }
++        at
++    }
++}

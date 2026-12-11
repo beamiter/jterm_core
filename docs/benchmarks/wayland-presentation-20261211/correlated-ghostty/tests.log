@@ -1,0 +1,10 @@
+test_clock_registration_required (test_wayland_write_presentation.WritePresentationTests) ... ok
+test_next_phase_bounds_previous_observation (test_wayland_write_presentation.WritePresentationTests) ... ok
+test_other_surface_feedback_does_not_acknowledge_phase (test_wayland_write_presentation.WritePresentationTests) ... ok
+test_phase_is_bound_to_toplevel_surface_and_presented_commit (test_wayland_write_presentation.WritePresentationTests) ... ok
+test_time_namespace_offsets_must_agree (test_wayland_write_presentation.WritePresentationTests) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.001s
+
+OK

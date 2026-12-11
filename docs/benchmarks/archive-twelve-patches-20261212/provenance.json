@@ -1,0 +1,7 @@
+{
+  "baseline_engine_source": "../archive-rgb-scan-20261212/final-engine.tar.gz",
+  "baseline_engine_source_sha256": "48ac9d5f57d06937be2988fbe367cc5efb4ba399111f2b8ae740b4e044f8cdc7",
+  "ordinary_binary_sha256": "113bc834b37be0226fcf11ff959cb48778e8759cf5b1dfbc4f0ee17d6912f621",
+  "native_binary_sha256": "f6424354bc703a042aa650669dd99841a58ad2e207862576c15a7d017f9e0edd",
+  "charge_binary_sha256": "de0e79a312716150b6a608ee53e887b61278390a4375257b3dbcde31a54f6f4b"
+}

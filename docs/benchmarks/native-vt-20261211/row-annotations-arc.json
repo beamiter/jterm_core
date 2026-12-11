@@ -1,0 +1,514 @@
+{
+  "scope": "native VT ingestion with matched retained row counts",
+  "status": "passed",
+  "reference": "baseline",
+  "binary_sha256": {
+    "jterm": "92f273acd1387df3bae67b01d1b40abb4238d808c2fe5846606ddeb2d9423756",
+    "baseline": "9d205fb475827d09da73c8c598381910186bcd2ab30ca2632b2142e93aebf2f4"
+  },
+  "runner_sha256": "bc196d4b833c62be522b7627ad6d2e360adee8622cc5c4b1f344aa4845182e28",
+  "cpu": 6,
+  "smt_siblings": [
+    7
+  ],
+  "cpu_model": "Intel(R) Core(TM) i9-14900K",
+  "governor": "powersave",
+  "system": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+  "columns": 120,
+  "rows": 40,
+  "chunk_bytes": 4096,
+  "trials": 12,
+  "requested_mib": 24,
+  "without_history": false,
+  "workloads": {
+    "mixed-emoji-history": {
+      "payload_sha256": "b4a291625ea28065ce2e69eae72c938da3a4cc01d91b68c0bb57610efc37520c",
+      "payload_bytes": 86306,
+      "repeats": 292,
+      "measured_bytes": 25201352,
+      "history_rows": 473,
+      "timings_ns": {
+        "jterm": [
+          767305550,
+          855829913,
+          775762899,
+          773063860,
+          922279703,
+          773723969,
+          776878222,
+          876429406,
+          770512978,
+          457447678,
+          450362543,
+          451607593
+        ],
+        "baseline": [
+          786641082,
+          917608913,
+          783270214,
+          769802074,
+          919986159,
+          795712409,
+          792426387,
+          937037143,
+          618958137,
+          462371210,
+          467591478,
+          459552606
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3920,
+          3900,
+          3916,
+          3920,
+          3928,
+          3916,
+          3924,
+          3948,
+          3896,
+          3904,
+          3944,
+          3900
+        ],
+        "baseline": [
+          3948,
+          3924,
+          3928,
+          3940,
+          3932,
+          3956,
+          3956,
+          3944,
+          3928,
+          3948,
+          3932,
+          3936
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "e88098666bc76524"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "e88098666bc76524"
+        }
+      },
+      "smt_sibling_ticks": [
+        {
+          "7": {
+            "busy": 157,
+            "total": 157
+          }
+        },
+        {
+          "7": {
+            "busy": 178,
+            "total": 178
+          }
+        },
+        {
+          "7": {
+            "busy": 157,
+            "total": 157
+          }
+        },
+        {
+          "7": {
+            "busy": 156,
+            "total": 156
+          }
+        },
+        {
+          "7": {
+            "busy": 186,
+            "total": 186
+          }
+        },
+        {
+          "7": {
+            "busy": 158,
+            "total": 158
+          }
+        },
+        {
+          "7": {
+            "busy": 158,
+            "total": 158
+          }
+        },
+        {
+          "7": {
+            "busy": 183,
+            "total": 183
+          }
+        },
+        {
+          "7": {
+            "busy": 121,
+            "total": 141
+          }
+        },
+        {
+          "7": {
+            "busy": 4,
+            "total": 95
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 92
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 90
+          }
+        }
+      ],
+      "mib_per_second": {
+        "jterm": 31.075861460134725,
+        "baseline": 30.61814027626855
+      },
+      "median_paired_throughput_ratio": 1.0188031903601584
+    },
+    "cluster-history": {
+      "payload_sha256": "f52b03762aa52a2c41dee7f37684d9a5cf3e8b884604e1941ca448817f2367a7",
+      "payload_bytes": 128519,
+      "repeats": 196,
+      "measured_bytes": 25189724,
+      "history_rows": 473,
+      "timings_ns": {
+        "jterm": [
+          344869639,
+          346328271,
+          340241391,
+          356038954,
+          322454939,
+          330592413,
+          324931454,
+          326882553,
+          326429882,
+          329107637,
+          325923141,
+          336611901
+        ],
+        "baseline": [
+          356075872,
+          345873712,
+          347631914,
+          346698533,
+          337566480,
+          343216491,
+          337371147,
+          336174745,
+          331469643,
+          332213068,
+          327344108,
+          331111499
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          4248,
+          4232,
+          4244,
+          4248,
+          4244,
+          4272,
+          4248,
+          4244,
+          4268,
+          4248,
+          4264,
+          4272
+        ],
+        "baseline": [
+          4280,
+          4260,
+          4284,
+          4256,
+          4268,
+          4236,
+          4264,
+          4248,
+          4272,
+          4248,
+          4280,
+          4276
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "b1c05d9844b790f9"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "b1c05d9844b790f9"
+        }
+      },
+      "smt_sibling_ticks": [
+        {
+          "7": {
+            "busy": 0,
+            "total": 70
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 69
+          }
+        },
+        {
+          "7": {
+            "busy": 1,
+            "total": 70
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 70
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 66
+          }
+        },
+        {
+          "7": {
+            "busy": 2,
+            "total": 69
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 67
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 67
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 66
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 66
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 66
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 67
+          }
+        }
+      ],
+      "mib_per_second": {
+        "jterm": 72.82944064097649,
+        "baseline": 71.18522321222464
+      },
+      "median_paired_throughput_ratio": 1.0185802207597234
+    },
+    "singleton-annotation-redraw": {
+      "payload_sha256": "55fb00749cdc4278021349679d5c733afaad69c3700a6236cd86db84fa9d0c14",
+      "payload_bytes": 8968,
+      "repeats": 2807,
+      "measured_bytes": 25173176,
+      "history_rows": 0,
+      "timings_ns": {
+        "jterm": [
+          136847936,
+          137743132,
+          138155012,
+          140949464,
+          140749820,
+          141000391,
+          137885369,
+          141637374,
+          145113985,
+          140901686,
+          139088371,
+          138512520
+        ],
+        "baseline": [
+          139377440,
+          144420456,
+          144066687,
+          140957050,
+          143341565,
+          143716034,
+          144794679,
+          143482289,
+          141415150,
+          142196879,
+          141945003,
+          141013674
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3184,
+          3148,
+          3188,
+          3180,
+          3188,
+          3140,
+          3132,
+          3188,
+          3172,
+          3172,
+          3164,
+          3136
+        ],
+        "baseline": [
+          3148,
+          3176,
+          3176,
+          3168,
+          3164,
+          3156,
+          3184,
+          3172,
+          3156,
+          3152,
+          3136,
+          3148
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 13,
+          "pending_wrap": 0,
+          "cells": "6b548c3fe627f165"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 13,
+          "pending_wrap": 0,
+          "cells": "6b548c3fe627f165"
+        }
+      },
+      "smt_sibling_ticks": [
+        {
+          "7": {
+            "busy": 0,
+            "total": 29
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 28
+          }
+        },
+        {
+          "7": {
+            "busy": 1,
+            "total": 30
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 28
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 29
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 29
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 29
+          }
+        },
+        {
+          "7": {
+            "busy": 1,
+            "total": 30
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 28
+          }
+        },
+        {
+          "7": {
+            "busy": 1,
+            "total": 30
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 28
+          }
+        },
+        {
+          "7": {
+            "busy": 0,
+            "total": 29
+          }
+        }
+      ],
+      "mib_per_second": {
+        "jterm": 171.57780592981476,
+        "baseline": 168.1525687208285
+      },
+      "median_paired_throughput_ratio": 1.018448945854224
+    }
+  },
+  "experiment": {
+    "variant": "triomphe0.1.16 RowAnnotations owners only; stdArc text/image resources and conservative legacy row charges retained",
+    "disposition": "experimental, no code adopted",
+    "baseline_revision": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+    "baseline_patch": "row-annotations-arc-baseline.patch.gz",
+    "variant_patch": "row-annotations-arc.patch.gz",
+    "profile_samples": 7490,
+    "scope": "12alternating freshprocess pairs24MiB pertrial CPU6, existing state/cursor checks. Measurement applies to complete private ownership migration."
+  }
+}

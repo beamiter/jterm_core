@@ -1,0 +1,36 @@
+--- a/crates/jterm_engine/src/grid/compact_wide.rs
++++ b/crates/jterm_engine/src/grid/compact_wide.rs
+@@ -1,6 +1,9 @@
+ use super::{Color, CompressedLineData, HyperlinkId, ScrollbackLine, TerminalCell};
+ use smallvec::SmallVec;
+ 
++static HITS: [std::sync::atomic::AtomicUsize; 4] = [const { std::sync::atomic::AtomicUsize::new(0) }; 4];
++fn hit(n: usize) { HITS[n].fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
++impl Drop for WideArchiveCache { fn drop(&mut self) { eprintln!("WIDE_HITS {:?}", HITS.iter().map(|v| v.load(std::sync::atomic::Ordering::Relaxed)).collect::<Vec<_>>()); } }
+ const TAG: [u8; 3] = [0, b'S', 4];
+ const HEADER_LEN: usize = 6;
+ const MAX_PENS: usize = 8;
+@@ -271,6 +274,7 @@
+         if change_count != 0 && self.reaches_legacy_bound(cells, bytes, bytes.len()) {
+             return None;
+         }
++        if !self.ascii { hit(usize::from(change_count != 0)); }
+         let mut row = Self::copy_archive(&self.line);
+         let super::CompressedLineData::Encoded(bytes) = &mut row.data else {
+             return None;
+@@ -364,6 +368,7 @@
+         let mut data = Vec::with_capacity(size);
+         data.extend_from_slice(&bytes[..self.text_start]);
+         data.extend_from_slice(&staged[..text_len]);
++        if !self.ascii { hit(2); }
+         Some(Self::copy_with_data(&self.line, || {
+             CompressedLineData::Encoded(data.into_boxed_slice())
+         }))
+@@ -409,6 +414,7 @@
+         if self.reaches_legacy_bound(cells, bytes, bytes.len()) {
+             return None;
+         }
++        if !self.ascii { hit(3); }
+         let mut row = Self::copy_archive(&self.line);
+         let super::CompressedLineData::Encoded(bytes) = &mut row.data else {
+             return None;

@@ -1,0 +1,98 @@
+--- a/src/grid.rs
++++ b/src/grid.rs
+@@ -1577,15 +1577,21 @@
+         let mut span_count = 0;
+         let mut span_ends = [0; 8];
+         let mut previous = None;
++        #[cfg(target_arch = "x86_64")]
++        let avx2 = std::is_x86_feature_detected!("avx2");
+         for &(bytes, pen) in spans {
+             let next = column + bytes.len();
+-            Self::write_ascii_cells::<false>(
+-                &mut self.cells.storage[offset + column..offset + next],
+-                bytes,
+-                pen,
+-                false,
+-                char::from,
+-            );
++            let cells = &mut self.cells.storage[offset + column..offset + next];
++            #[cfg(target_arch = "x86_64")]
++            if avx2 && bytes.len() >= 12 {
++                // SAFETY: The complete line established named and default pens
++                // with plain draws, and AVX2 was checked above.
++                unsafe { ascii_avx2::write_palette_cells(cells, bytes, pen) };
++            } else {
++                Self::write_ascii_cells::<false>(cells, bytes, pen, false, char::from);
++            }
++            #[cfg(not(target_arch = "x86_64"))]
++            Self::write_ascii_cells::<false>(cells, bytes, pen, false, char::from);
+             if previous != Some(pen) {
+                 span_count += 1;
+             }
+--- a/src/grid/ascii_avx2.rs
++++ b/src/grid/ascii_avx2.rs
+@@ -83,6 +83,29 @@
+ }
+ 
+ /// # Safety
++/// Requires AVX2, named or default colors, and a pen with untracked spaces.
++#[target_feature(enable = "avx2")]
++pub(super) unsafe fn write_palette_cells(
++    target: &mut [TerminalCell],
++    bytes: &[u8],
++    rendition: TerminalCell,
++) {
++    use core::arch::x86_64::*;
++    debug_assert!(super::compact_ascii_spans::named_pen(&rendition));
++    let mut cell = [0; CELL];
++    cell[offset_of!(TerminalCell, foreground)] = rendition.foreground.tag();
++    cell[offset_of!(TerminalCell, background)] = rendition.background.tag();
++    cell[FLAGS..FLAGS + 2].copy_from_slice(&rendition.flags.0.to_le_bytes());
++    let delta = TAB_PADDING_BIT & !rendition.flags.0;
++    // SAFETY: Named colors are represented by their discriminants, and the
++    // initialized template supplies every field other than character.
++    unsafe {
++        let template = _mm256_broadcastsi128_si256(_mm_loadu_si128(cell.as_ptr().cast()));
++        write_with_template(target, bytes, rendition, delta, template);
++    }
++}
++
++/// # Safety
+ /// The CPU must support AVX2 and both colors must be RGB. The space flags
+ /// may differ from the ordinary flags only in their high byte.
+ #[target_feature(enable = "avx2")]
+@@ -100,14 +123,29 @@
+             && matches!(rendition.background, Color::Rgb(..))
+     );
+     rendition.character = '\0';
++    // Both RGB values occupy four initialized bytes, and the remaining
++    // fields fill the cell without padding. The caller checked AVX2.
++    unsafe {
++        let template =
++            _mm256_broadcastsi128_si256(_mm_loadu_si128(core::ptr::from_ref(&rendition).cast()));
++        write_with_template(target, bytes, rendition, delta, template);
++    }
++}
++
++#[target_feature(enable = "avx2")]
++unsafe fn write_with_template(
++    target: &mut [TerminalCell],
++    bytes: &[u8],
++    rendition: TerminalCell,
++    delta: u16,
++    template: core::arch::x86_64::__m256i,
++) {
++    use core::arch::x86_64::*;
+     let len = target.len().min(bytes.len());
+     let target = &mut target[..len];
+     let bytes = &bytes[..len];
+-    // Both RGB values occupy four initialized bytes, and the remaining
+-    // fields fill the cell without padding. The caller checked AVX2.
+-    unsafe {
+-        let template =
+-            _mm256_broadcastsi128_si256(_mm_loadu_si128(core::ptr::from_ref(&rendition).cast()));
++    // SAFETY: Each store writes two initialized and valid cells inside a four-cell chunk.
++    unsafe {
+         let mask_01 = _mm256_loadu_si256(MASK_01.as_ptr().cast());
+         let mask_23 = _mm256_loadu_si256(MASK_23.as_ptr().cast());
+         let spaces = _mm_set1_epi8(b' ' as i8);

@@ -1,0 +1,19 @@
+{
+  "README.md": "b3da0b2ac574a8d965bf45601f9649987c9f8b506537f65d6d177f34c86185e5",
+  "baseline-source-hashes.json": "a571ab0282a51e3610d9ec52cfa5b1701d9e150aadfc2bade2ddad5ed22bb3a7",
+  "baseline-source.tar.gz": "83ff764c51192a5ce6eb423b7c78a60c6cb749385e62e7c0b33356703773b483",
+  "git-ab.py": "fed594f4a94eade4b20590cf5b6e912becea20fd6c187261e52f9946053a1b17",
+  "git-ab.py.gz": "cbba2ccdb98f86a09fbf1846ad71d218542b7e17b78d79e070c1e363f7705746",
+  "motion-controls.json": "b0110d12c3475cf313c40119c557a3570caea0f7b1aaae90212fec481bbee837",
+  "motion-inline-ripgrep.json": "f8832b65b9fb4433afa0ba601b7a3c528f702f1103926a6908e58217a1852529",
+  "motion-inline.patch": "a86800251a7acef3ec01c505fc4e536bb9d82ebb23275015893ba19e2c8610d8",
+  "motion-pairs.py": "10debff3cc76fb5d292299226dd40690ed4fecf2f688e7d6c50f89d26bf15c29",
+  "motion-pairs.py.gz": "6dfe08167dec20c05f0526d7d8d0239e65ab73f6d065dbf5ce21c65e1bebb49a",
+  "runner.py.gz": "36c7cc618935bf870ff33cdf13d95ec85044880ccec8c2616ad049b87a3f3dc3",
+  "slot-controls.json": "a4727faeda85e725f4a4ba5cc777c584f65b4fbcac67722a3da67ba2af887345",
+  "slot-pairs.py": "700612fe94462d13616a50c7e5064d964de310db661599532364e917ea281ee7",
+  "slot-pairs.py.gz": "d6e19d7f63ec78f1f7dd138d44e0e61e3020c457ee54c25be5026fb48abdfb23",
+  "slot-ripgrep.json": "2b3032d1facb03c6ab99bad86106c4c7f8d619cda9aafa19f843c6e3814570de",
+  "slot.patch": "7ea5a32a8b9421a36d5ea7d33989e048790e7e227b2d134526c76056f7c8884f",
+  "summary.json": "f8b802eaf8b3b7f2015195635cd26e724fb2115f0779deaa0ce3c6c0c099df0e"
+}

@@ -1,0 +1,12 @@
+{
+  "repeats": 8192,
+  "history_rows": 360,
+  "logical_cpu": 23,
+  "frequency_hz": 1000,
+  "payload_sha256": "884c41764c2c6f824ac62393b6f061c3a81c685c3c75282dc75e8f264827e1cf",
+  "baseline_source_sha256": "bf51d0b39d8295ae5dfb0de86b7f2700b5d6714de8f01bbad811092f10f5907d",
+  "baseline_binary_sha256": "123737a6f2869df40a5ecfe2b895bc26b261ebaabf8f0fb09155fb977dfde32a",
+  "mask_source_sha256": "223e49120c6f371beff48b9daf0ccd9bb19da2d53b51669e6147e4cd23971a0e",
+  "mask_binary_sha256": "7ebad019dd5e1696e3424272ae26fa5b14a8c76c46293f2d3f839dc0b45be454",
+  "projection_sha256": "7af2a1b9432b02945cb8eaa2cbcf2dbf07c5e2a71ff19cf0e386ec79b2a1ab10"
+}

@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/tmp/run-hosted-shm-present.py", line 131, in <module>
+    main()
+  File "/tmp/run-hosted-shm-present.py", line 99, in main
+    stage = CORRELATE(client_lines + clock_lines, rows, shm_directory=root/'buffers')
+  File "/home/ubuntu/projects/jterm_core/scripts/terminal-performance/wayland-write-presentation.py", line 151, in correlate
+    raise ValueError('presented commit lacks an exact SHM snapshot')
+ValueError: presented commit lacks an exact SHM snapshot

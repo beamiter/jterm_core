@@ -2,16 +2,94 @@ use crate::{
     terminal::{ImageAnnotation, InlineImage, InlineImageRow},
     TerminalCell,
 };
-use std::{ops::Range, sync::Arc};
+use smallvec::SmallVec;
+use std::{fmt, ops::Range, sync::Arc};
 
 // With 256 four-byte base scalars this stays within the 4 KiB row text budget.
 const MAX_ROW_CLUSTER_BYTES: usize = 3 * 1024;
-// Match the charged capacity of the first insertion into an empty row.
-const INITIAL_TEXT_ANNOTATION_CAPACITY: usize = 4;
+// Keep the first annotation in the same allocation as its row metadata.
+const INLINE_ANNOTATIONS: usize = 1;
+// An ASCII base and three two-byte combining marks fit in one stored value.
+const INLINE_CLUSTER_BYTES: usize = 7;
+
+#[derive(Clone)]
+pub(crate) struct InlineClusterText {
+    bytes: [u8; INLINE_CLUSTER_BYTES],
+    len: u8,
+}
+
+#[derive(Clone)]
+pub(crate) enum ClusterText {
+    Shared(Arc<str>),
+    Inline(InlineClusterText),
+}
+
+impl ClusterText {
+    pub(crate) fn short(text: &str) -> Option<Self> {
+        let mut bytes = [0; INLINE_CLUSTER_BYTES];
+        bytes
+            .get_mut(..text.len())?
+            .copy_from_slice(text.as_bytes());
+        Some(Self::Inline(InlineClusterText {
+            bytes,
+            len: text.len() as u8,
+        }))
+    }
+
+    pub(crate) fn as_shared(&self) -> Option<&Arc<str>> {
+        match self {
+            Self::Shared(text) => Some(text),
+            Self::Inline(_) => None,
+        }
+    }
+}
+
+impl From<Arc<str>> for ClusterText {
+    fn from(value: Arc<str>) -> Self {
+        Self::Shared(value)
+    }
+}
+
+impl fmt::Debug for ClusterText {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(self.as_ref(), formatter)
+    }
+}
+
+impl PartialEq for ClusterText {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Shared(left), Self::Shared(right)) => left == right,
+            _ => self.as_ref() == other.as_ref(),
+        }
+    }
+}
+
+impl Eq for ClusterText {}
+
+impl AsRef<str> for ClusterText {
+    fn as_ref(&self) -> &str {
+        match self {
+            Self::Shared(text) => text,
+            // SAFETY: The inline constructor copies a complete, valid UTF-8 string.
+            Self::Inline(text) => unsafe {
+                std::str::from_utf8_unchecked(&text.bytes[..usize::from(text.len)])
+            },
+        }
+    }
+}
+
+impl std::ops::Deref for ClusterText {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        self.as_ref()
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Value {
-    Text(Arc<str>),
+    Text(ClusterText),
     Image(ImageAnnotation),
 }
 
@@ -33,7 +111,7 @@ struct Annotation {
 impl Annotation {
     fn has_shared_text(&self, column: usize, text: &Arc<str>) -> bool {
         usize::from(self.column) == column
-            && matches!(&self.value, Value::Text(existing) if Arc::ptr_eq(existing, text))
+            && matches!(&self.value, Value::Text(existing) if existing.as_shared().is_some_and(|existing| Arc::ptr_eq(existing, text)))
     }
 }
 
@@ -59,9 +137,9 @@ impl<'a> Iterator for RowClusters<'a> {
 }
 
 /// Metadata that moves with a physical cell through edits and history reflow.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct RowAnnotations {
-    cells: Vec<Annotation>,
+    cells: SmallVec<[Annotation; INLINE_ANNOTATIONS]>,
     text_bytes: usize,
 }
 
@@ -80,15 +158,44 @@ impl TextWrite {
     }
 }
 
+impl Clone for RowAnnotations {
+    fn clone(&self) -> Self {
+        // Copy-on-write charges the cloned entries at their exact capacity.
+        self.clone_with_capacity(self.cells.len())
+    }
+}
+
 impl RowAnnotations {
-    pub(crate) fn with_text(column: usize, text: Arc<str>) -> Arc<Self> {
+    fn clone_with_capacity(&self, capacity: usize) -> Self {
+        let mut cells = SmallVec::with_capacity(capacity);
+        cells.extend(self.cells.iter().cloned());
+        Self {
+            cells,
+            text_bytes: self.text_bytes,
+        }
+    }
+
+    // Keep the archived byte charge and avoid sharing the live row Arc.
+    pub(crate) fn clone_for_replay(&self) -> Arc<Self> {
+        Arc::new(self.clone_with_capacity(self.cells.capacity()))
+    }
+
+    pub(crate) fn with_text(column: usize, text: impl Into<ClusterText>) -> Arc<Self> {
+        let text = text.into();
         let text_bytes = text.len();
-        let mut cells = Vec::with_capacity(INITIAL_TEXT_ANNOTATION_CAPACITY);
-        cells.push(Annotation {
+        let cells = SmallVec::from_buf([Annotation {
             column: column as u16,
             value: Value::Text(text),
-        });
+        }]);
         Arc::new(Self { cells, text_bytes })
+    }
+
+    pub(crate) fn matches_inline_text(&self, column: usize, text: &ClusterText) -> bool {
+        let [cell] = self.cells.as_slice() else {
+            return false;
+        };
+        usize::from(cell.column) == column
+            && matches!(&cell.value, Value::Text(current @ ClusterText::Inline(_)) if current == text)
     }
 
     pub(crate) fn prepare_text_write(&self, column: usize, bytes: usize) -> Option<TextWrite> {
@@ -112,10 +219,15 @@ impl RowAnnotations {
         (text_bytes <= MAX_ROW_CLUSTER_BYTES).then_some(TextWrite { index, text_bytes })
     }
 
-    pub(crate) fn write_text(&mut self, write: TextWrite, column: usize, text: Arc<str>) {
+    pub(crate) fn write_text(
+        &mut self,
+        write: TextWrite,
+        column: usize,
+        text: impl Into<ClusterText>,
+    ) {
         let cell = Annotation {
             column: column as u16,
-            value: Value::Text(text),
+            value: Value::Text(text.into()),
         };
         self.text_bytes = write.text_bytes;
         if self
@@ -134,7 +246,7 @@ impl RowAnnotations {
         self.text_bytes += text.len();
         self.cells.push(Annotation {
             column: column as u16,
-            value: Value::Text(text),
+            value: Value::Text(text.into()),
         });
     }
 
@@ -149,10 +261,15 @@ impl RowAnnotations {
     }
 
     pub(crate) fn text(&self, column: usize) -> Option<&str> {
-        self.shared_text(column).map(Arc::as_ref)
+        self.cluster_text(column).map(AsRef::as_ref)
     }
 
+    #[cfg(test)]
     pub(crate) fn shared_text(&self, column: usize) -> Option<&Arc<str>> {
+        self.cluster_text(column)?.as_shared()
+    }
+
+    pub(crate) fn cluster_text(&self, column: usize) -> Option<&ClusterText> {
         match self.get(column)? {
             Value::Text(text) => Some(text),
             Value::Image(_) => None,
@@ -218,10 +335,15 @@ impl RowAnnotations {
     pub(crate) fn retained_bytes(&self) -> usize {
         let arc_header = 2 * size_of::<usize>();
         size_of::<Self>()
-            + self.cells.capacity() * size_of::<Annotation>()
+            + usize::from(self.cells.spilled()) * self.cells.capacity() * size_of::<Annotation>()
             + self.text_bytes
-            // Charge each reference conservatively, including shared image leases.
+            // Use one charge for inline and shared text so feed partitioning
+            // cannot affect eviction. Shared image leases pay the same overhead.
             + (self.cells.len() + 1) * arc_header
+    }
+
+    pub(crate) fn available_text_bytes(&self) -> usize {
+        MAX_ROW_CLUSTER_BYTES.saturating_sub(self.text_bytes)
     }
 
     fn fits_without_displacement(&self, bytes: usize) -> bool {
@@ -253,8 +375,8 @@ impl RowAnnotations {
                 <= MAX_ROW_CLUSTER_BYTES
     }
 
-    pub(crate) fn set(&mut self, column: usize, text: Arc<str>) {
-        self.set_value(column, Value::Text(text));
+    pub(crate) fn set(&mut self, column: usize, text: impl Into<ClusterText>) {
+        self.set_value(column, Value::Text(text.into()));
     }
 
     pub(crate) fn set_image(&mut self, column: usize, row: ImageAnnotation) {
@@ -288,6 +410,28 @@ impl RowAnnotations {
     pub(crate) fn erase(&mut self, cols: Range<usize>) {
         let range = self.position(cols.start)..self.position(cols.end);
         self.erase_entries(range);
+    }
+
+    /// Match a row clone's capacity before a unique partial overwrite.
+    /// True means the temporary sharing reference can be omitted.
+    pub(crate) fn prepare_partial_copy(slot: &mut Option<Arc<Self>>, span: Range<usize>) -> bool {
+        let Some(shared) = slot else {
+            return true;
+        };
+        // Complete replacement has its own capacity and pointer fast paths.
+        if span.end >= shared.end()
+            && shared
+                .cells
+                .first()
+                .is_some_and(|cell| usize::from(cell.column) >= span.start)
+        {
+            return false;
+        }
+        let Some(row) = Arc::get_mut(shared) else {
+            return false;
+        };
+        row.cells.shrink_to_fit();
+        row.cells.len() == row.cells.capacity()
     }
 
     /// Make a shared row writable only when the requested cells own annotations.
@@ -335,7 +479,7 @@ impl RowAnnotations {
         }
         if span.end >= last && usize::from(row.cells[0].column) >= span.start {
             if row.cells.len() == 1
-                && row.cells.capacity() == INITIAL_TEXT_ANNOTATION_CAPACITY
+                && row.cells.capacity() == INLINE_ANNOTATIONS
                 && row.cells[0].has_shared_text(col, text)
             {
                 return None;
@@ -375,7 +519,7 @@ impl RowAnnotations {
         debug_assert!(row.text_bytes <= MAX_ROW_CLUSTER_BYTES);
         row.cells[start] = Annotation {
             column: col as u16,
-            value: Value::Text(text.clone()),
+            value: Value::Text(text.clone().into()),
         };
         if start + 1 != end {
             drop(row.cells.drain(start + 1..end));
@@ -422,7 +566,7 @@ impl RowAnnotations {
                 value: cell.value.clone(),
             }
         });
-        drop(self.cells.splice(target..target, copied));
+        self.cells.insert_many(target, copied);
         debug_assert!(self.text_bytes <= MAX_ROW_CLUSTER_BYTES);
     }
 
@@ -470,10 +614,10 @@ impl RowAnnotations {
             *text_bytes += text.len();
             Some(Annotation {
                 column: (target_start + offset) as u16,
-                value: Value::Text(Arc::clone(text)),
+                value: Value::Text(text.clone()),
             })
         });
-        drop(self.cells.splice(target..target, copied));
+        self.cells.insert_many(target, copied);
         debug_assert!(self.text_bytes <= MAX_ROW_CLUSTER_BYTES);
     }
 
@@ -499,7 +643,10 @@ impl RowAnnotations {
                 !cell.flags.wide_continuation()
                     && match &entry.value {
                         Value::Text(text) => text.starts_with(cell.character),
-                        Value::Image(_) => cell.character == ' ' && !cell.flags.wide(),
+                        Value::Image(image) => {
+                            (cell.character == ' ' || image.resource().0.preserves_cells())
+                                && !cell.flags.wide()
+                        }
                     }
             })
         })
@@ -518,6 +665,7 @@ mod tests {
         ordinary.write_text(TextWrite::first(text.len()), 3, text.clone());
         assert_eq!(*fresh, ordinary);
         assert_eq!(fresh.retained_bytes(), ordinary.retained_bytes());
+        assert!(!fresh.cells.spilled());
 
         let mut row = Some(fresh.clone());
         assert!(RowAnnotations::overwrite_or_plan_text(&mut row, 2..4, 3, &text).is_none());
@@ -529,6 +677,7 @@ mod tests {
                 .unwrap()
                 .set(col, Arc::from("e\u{301}"));
         }
+        assert!(multi.cells.spilled());
         let mut row = Some(multi.clone());
         assert!(RowAnnotations::overwrite_or_plan_text(&mut row, 2..4, 3, &text).is_none());
         assert!(Arc::ptr_eq(row.as_ref().unwrap(), &multi));
@@ -537,7 +686,7 @@ mod tests {
         Arc::get_mut(&mut spare)
             .unwrap()
             .cells
-            .reserve_exact(INITIAL_TEXT_ANNOTATION_CAPACITY * 2);
+            .reserve_exact(INLINE_ANNOTATIONS * 2);
         let mut row = Some(spare.clone());
         assert!(RowAnnotations::overwrite_or_plan_text(&mut row, 2..4, 3, &text).is_none());
         assert!(!Arc::ptr_eq(row.as_ref().unwrap(), &spare));
@@ -563,7 +712,7 @@ mod tests {
                         for col in start..end {
                             let make_line = || {
                                 let mut line = RowAnnotations {
-                                    cells: Vec::with_capacity(13),
+                                    cells: SmallVec::with_capacity(13),
                                     text_bytes: 0,
                                 };
                                 for &column in columns {
@@ -609,3 +758,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "row_annotations/partial_capacity_tests.rs"]
+mod partial_capacity_tests;

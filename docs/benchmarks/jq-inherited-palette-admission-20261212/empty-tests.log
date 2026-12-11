@@ -1,0 +1,18 @@
+   Compiling jterm_engine v0.1.0 (/tmp/jterm-jq-admission/candidate-engine)
+warning: function `INHERITED_palette_control_only_line_falls_back_before_paint` should have a snake case name
+    --> src/terminal/tests.rs:6466:4
+     |
+6466 | fn INHERITED_palette_control_only_line_falls_back_before_paint() {
+     |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: convert the identifier to snake case: `inherited_palette_control_only_line_falls_back_before_paint`
+     |
+     = note: `#[warn(non_snake_case)]` (part of `#[warn(nonstandard_style)]`) on by default
+
+warning: `jterm_engine` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 17.86s
+     Running unittests src/lib.rs (/tmp/jterm-jq-admission/test-target/debug/deps/jterm_engine-fa7254ca71a40b4c)
+
+running 1 test
+test terminal::tests::INHERITED_palette_control_only_line_falls_back_before_paint ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 699 filtered out; finished in 0.00s
+

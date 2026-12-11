@@ -1,0 +1,23 @@
+{
+  "binary_sha256": "064e40dd05f37087d08a56d5ba68932ba188a38b17928a69b1ae073980672355",
+  "history_rows": 360,
+  "profile_frequency_hz": 1000,
+  "workloads": {
+    "worddiff": {
+      "cpu": 8,
+      "repeats": 8192,
+      "input_bytes": 440926208,
+      "payload_sha256": "57e8c6e0c31bce601cccaf8eef4b85ce72ffc61df2cb8c74fb7ce115d774dcd9",
+      "equal_full_baseline_projection": true,
+      "projection_sha256": "dda1b6f29fa4beca415480e6e46d1aa772ed8740909f0a31a717b276a110e3e2"
+    },
+    "main": {
+      "cpu": 12,
+      "repeats": 768,
+      "input_bytes": 449760000,
+      "payload_sha256": "8f6e8f2ec9d56065810f9f558ebfeaedcbeb9dfe414878c67e70e5631d2748f8",
+      "equal_full_baseline_projection": true,
+      "projection_sha256": "6f72c545e3b44f5f14fae95f8b14d31dd2b5473b918a18419c77fae70ed9bc25"
+    }
+  }
+}

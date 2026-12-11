@@ -1,0 +1,55 @@
+{
+  "cpu": 8,
+  "repeats": 8192,
+  "input_bytes": 440926208,
+  "history_limits": [
+    0,
+    360
+  ],
+  "samples": {
+    "0": 1080,
+    "360": 2253
+  },
+  "state_binding": "both full native states and extras exactly equal ../git-worddiff-20261212/replay150.json.gz; full main Git matrix binding in ../git-feed-profile-20261211/complete-tip",
+  "identities": {
+    "elf": {
+      "path": "/tmp/jterm-template-patch.ETdHtT/git-matrix-complete",
+      "sha256": "4cec39636c5847b6662432dd6a79a893fc8a1eaee57628a263e44b3aaedf6c6c"
+    },
+    "matrix": {
+      "path": "/tmp/jterm-template-patch.ETdHtT/complete-tip-matrix.json",
+      "sha256": "235246fda0164ce363322d28e53184b644551a258a3fac76828bd9e7e127e2e3"
+    },
+    "payload": {
+      "path": "/tmp/jterm-git-worddiff/git-output.bin",
+      "sha256": "57e8c6e0c31bce601cccaf8eef4b85ce72ffc61df2cb8c74fb7ce115d774dcd9"
+    },
+    "shim_source": {
+      "path": "/tmp/jterm-feed-profiler/feed-window.c",
+      "sha256": "baed8ee747d590653fc9cf2846ed66bf0b18dd86b199fa6dcf20a94d4fcbfed8"
+    },
+    "shim": {
+      "path": "/tmp/jterm-feed-profiler/feed-window.so",
+      "sha256": "eb0f590401c2d58ba1ce64db5242e4e55bf5c1ec1f70fd77fc1ef21e14a1dfae"
+    },
+    "profiler": {
+      "path": "/tmp/jterm-feed-profiler/extracted/usr/lib/x86_64-linux-gnu/libprofiler.so.0",
+      "sha256": "8a10d4cb47b999e74db66500e67bdb0f57bdd6dd3426c0c362c6140a2870bb6d"
+    }
+  },
+  "artifact_sha256": {
+    "scope360.json": "2504034e7bf83702f66977c19dcbd0afc1d61fe472ee81d8d9bb1b0c39811557",
+    "stdout360.gz": "b3d3527e464792407242c86cdd67e62db620a7567d7799886f093b6f57e0a6a5",
+    "history0-cumulative.txt": "1f33610ae70390140c24492dca41e1c03517422713faf614f7ef6d4aa05d9606",
+    "history360-self-lines.txt": "03498189d166b83ccb8da697a883c122ec9c4e8afb835c8f71d9fe4b032f5469",
+    "scope0.json": "2504034e7bf83702f66977c19dcbd0afc1d61fe472ee81d8d9bb1b0c39811557",
+    "history0-self-lines.txt": "e8615d5af71e34c7fe86fe55ee1f5467a2138b8e0e5599c8a6017aa5033c4617",
+    "history360-cumulative.txt": "3f6d502b3af5d44d1475700cf8bee95207cfd6a98dd3547f05ea512f15aab59e",
+    "README.md": "1a5f6e1a780bcd238fe8caf2f63f7131fcf356b4ea1d71860a9f806c973542f3",
+    "history0.prof.gz": "9d468b4a60eb04a39e54424f9e4566e44cce2a9fbaf13457538857263f998917",
+    "stdout0.gz": "fbf1582603e86cfeac229c5d841d7f06a911e72b8884036bff07c101bccddbc5",
+    "memcpy-callers.json": "4e9c13acb9cd195cdf946f78dbdda32413261c403bb177e7824db14426510937",
+    "history360.callgrind.gz": "c0152f45f1201e724eb0cab30e522b3ce9cb390d43fe153fa3dbf2c29527d64d",
+    "history360.prof.gz": "8294331bfb2cbe2bb3181b6982693d079d3355bbd325575460dd7ca22935f14b"
+  }
+}

@@ -1,0 +1,109 @@
+{
+  "minimal-e18": {
+    "cpu": 18,
+    "binary_sha256": {
+      "base": "1f4b72d518036cf7fcb67bc19abe1fdcd6c624273a03243ac06fb877e7d25df7",
+      "candidate": "0f8348ba7502e5dbb69d6bc19d9ca2659f5c3a4a2404ba33f4289eccda2f5934"
+    },
+    "ratios": {
+      "ripgrep0": 1.4115694103663798,
+      "ripgrep360": 1.2576897086797598,
+      "main0": 1.0089637219916403,
+      "main360": 0.9974276332146764,
+      "worddiff0": 1.0242835902700556,
+      "worddiff360": 1.0151502814024198
+    }
+  },
+  "minimal-p8": {
+    "cpu": 8,
+    "binary_sha256": {
+      "base": "1f4b72d518036cf7fcb67bc19abe1fdcd6c624273a03243ac06fb877e7d25df7",
+      "candidate": "0f8348ba7502e5dbb69d6bc19d9ca2659f5c3a4a2404ba33f4289eccda2f5934"
+    },
+    "ratios": {
+      "ripgrep0": 1.5254914884833553,
+      "ripgrep360": 1.1702665041341436,
+      "main0": 0.9828063503402282,
+      "main360": 0.9872455667501949,
+      "worddiff0": 0.9890441644773246,
+      "worddiff360": 0.9853918669058932
+    }
+  },
+  "screen-e18": {
+    "cpu": 18,
+    "binary_sha256": {
+      "base": "1f4b72d518036cf7fcb67bc19abe1fdcd6c624273a03243ac06fb877e7d25df7",
+      "candidate": "a43661018320df9748e83189aee5ecedd4b2db98c2d03229a9446b7b8fa96ea6"
+    },
+    "ratios": {
+      "ripgrep0": 1.2675608486078778,
+      "ripgrep360": 1.1811519234434154,
+      "main0": 0.9991320007604553,
+      "main360": 0.9295135641153132,
+      "worddiff0": 1.2255323429472278,
+      "worddiff360": 1.1980497615536996
+    }
+  },
+  "reset-e18": {
+    "cpu": 18,
+    "binary_sha256": {
+      "base": "1f4b72d518036cf7fcb67bc19abe1fdcd6c624273a03243ac06fb877e7d25df7",
+      "candidate": "dba0f07d747c425b05d545af37811ab1d1f0b96a07a85ea7d28c94b6733e5b1f"
+    },
+    "ratios": {
+      "ripgrep0": 1.2031607115268166,
+      "ripgrep360": 1.1463059140021357,
+      "main0": 0.9849968267340059,
+      "main360": 0.9575936131392466,
+      "worddiff0": 1.1948018265571987,
+      "worddiff360": 1.1618401029888612
+    }
+  },
+  "palette-e18": {
+    "cpu": 18,
+    "binary_sha256": {
+      "base": "1f4b72d518036cf7fcb67bc19abe1fdcd6c624273a03243ac06fb877e7d25df7",
+      "candidate": "308045813bfe6376431b78237117bc8db0cb5d0322a3e5e4ac516a5ea054eeed"
+    },
+    "ratios": {
+      "ripgrep0": 1.2706735907215276,
+      "ripgrep360": 1.2216820030784257,
+      "main0": 1.0026244559082063,
+      "main360": 0.9905551279124416,
+      "worddiff0": 1.030581973858495,
+      "worddiff360": 1.0330904676243184
+    }
+  },
+  "palette-p8": {
+    "cpu": 8,
+    "binary_sha256": {
+      "base": "1f4b72d518036cf7fcb67bc19abe1fdcd6c624273a03243ac06fb877e7d25df7",
+      "candidate": "308045813bfe6376431b78237117bc8db0cb5d0322a3e5e4ac516a5ea054eeed"
+    },
+    "ratios": {
+      "ripgrep0": 1.3347695691454582,
+      "ripgrep360": 1.1201898373789385,
+      "main0": 0.966774205955373,
+      "main360": 0.9826284061245362,
+      "worddiff0": 0.9777643161067089,
+      "worddiff360": 0.988178894355518
+    }
+  },
+  "palette-controls-e18": {
+    "cpu": 18,
+    "binary_sha256": {
+      "base": "1f4b72d518036cf7fcb67bc19abe1fdcd6c624273a03243ac06fb877e7d25df7",
+      "candidate": "308045813bfe6376431b78237117bc8db0cb5d0322a3e5e4ac516a5ea054eeed"
+    },
+    "ratios": {
+      "ascii-redraw0": 1.012576137037986,
+      "styled-redraw0": 1.0012718340752988,
+      "retained-cjk473": 1.0396241275751392,
+      "retained-styled-spans473": 1.0564223293590749,
+      "retained-dense-styles473": 0.9538560218419864,
+      "sustained-history-changing-utf81024": 1.2215887031512338,
+      "sustained-history-repeated-styled-utf81024": 1.0391548015666539,
+      "mixed-emoji-redraw0": 0.9826777457762095
+    }
+  }
+}

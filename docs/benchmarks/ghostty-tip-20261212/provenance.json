@@ -1,0 +1,55 @@
+{
+  "official_packaging": "https://github.com/ghostty-org/ghostty/blob/main/PACKAGING-LIBGHOSTTY.md",
+  "version": "1.1.1-dev+90c6085",
+  "release_commit": "90c60853de95b1131cb560f443e429b22950bf1f",
+  "asset_id": 862334076,
+  "source_url": "https://github.com/ghostty-org/ghostty/releases/download/tip/libghostty-vt-source.tar.gz",
+  "asset_api_url": "https://api.github.com/repos/ghostty-org/ghostty/releases/assets/862334076",
+  "signature_verified": "BLAKE2b-prehashed Ed25519 source signature and global trusted-comment signature, PyNaCl",
+  "minisign_public_key": "RWQlAjJC23149WL2sEpT/l0QKy7hMIFhYdQOFy0Z7z7PbneUgvlsnYcV",
+  "build": "taskset -c 8 env ZIG_GLOBAL_CACHE_DIR=/tmp/ghostty-zig-cache /tmp/zig-x86_64-linux-0.17.1/zig build -Demit-lib-vt -Doptimize=ReleaseFast -Dcpu=native --prefix /tmp/jterm-ghostty-tip-audit/prefix -j1",
+  "adapter_build": "cc -std=c11 -O3 -march=native -DGHOSTTY_STATIC -I SOURCE/include scripts/terminal-performance/styled-app-ghostty.c PREFIX/lib/libghostty-vt.a -o ADAPTER",
+  "native_source_archive": "../archive-inline-annotations-20261212",
+  "source_delta": "stable-to-tip.patch; VT src and build.zig.zon identical",
+  "identities": {
+    "source_tar": {
+      "path": "/tmp/jterm-ghostty-tip-audit/source.tar.gz",
+      "sha256": "a110fe870c350e3df397d7a379f36fc121006409924bd3e48e34dd7e4e374040"
+    },
+    "zig": {
+      "path": "/tmp/zig-x86_64-linux-0.17.1/zig",
+      "sha256": "58959f01285c05a74276f09327b551d42ed6006bf325a78dc661a024e314987b"
+    },
+    "tip_static": {
+      "path": "/tmp/jterm-ghostty-tip-audit/prefix/lib/libghostty-vt.a",
+      "sha256": "143e41a760c7b682e97a372923b2dfb1901827f4fc864ff39f4532c104263b75"
+    },
+    "stable_static": {
+      "path": "/tmp/ghostty-vt-prefix/lib/libghostty-vt.a",
+      "sha256": "1249f13f69caa3c87b30b08c3642ddedb820ebed16cd2484204d5fe6be4996b6"
+    },
+    "native": {
+      "path": "/tmp/jterm-history-ring.PJ5Y58/git-matrix-combined",
+      "sha256": "300ceec53db7738ab1ce0b0d8f2c40f0a802f35fffa300184a2c97034027e6cc"
+    },
+    "tip_adapter": {
+      "path": "/tmp/jterm-ghostty-tip-audit/ghostty-tip",
+      "sha256": "15c46e5c2033c02bda3d204dfc73f94c14260fc967daf42b9a4f08e822febf69"
+    },
+    "stable_adapter": {
+      "path": "/tmp/jterm-ghostty-tip-audit/ghostty-stable",
+      "sha256": "69828ffad2d949853483053d9bcff71abf1cce107bd370e56f3809e93df1df92"
+    }
+  },
+  "artifact_sha256": {
+    "replay.json.gz": "277632080ca2dda318e309e7732d8d6a0abe97e9710a36e9a428d19803aa3d14",
+    "build.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "releases.json": "fee33f8c8570039585e8dada6f36c4633fcb65b571425b45df9373bf9bbf08c5",
+    "stable-to-tip.patch": "f482f78cdc7d13ff0d13220141e1b5eeec99b77242658aa96e979d51818b42b6",
+    "src-equality.json": "2160b0e71c04cf8fee5d2a78c5a42b7b0c46b15a94cd2499a51d063fa90ec4d5",
+    "README.md": "0d2aa82ba50603a91583ca08b13941ac527062dcbb05173244e97dd72ae2b98b",
+    "summary.json": "3e8e965aca9b6e88dd94b297c506c27bcefead57355fdba38ca92397a32c6ca3",
+    "source.tar.gz.minisig": "f5e03d0578dc98a669f476f47d03bcc43c43f1debd194eb1bcfc86063946ee77",
+    "replay.py": "daaa0d16bb0067909aa6e9f5e4dffdd542e3e9ffd6d6f338a755d2c78004280c"
+  }
+}

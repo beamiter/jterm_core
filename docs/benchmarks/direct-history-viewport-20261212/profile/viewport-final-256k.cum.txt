@@ -1,0 +1,85 @@
+Total: 1888 samples
+       0   0.0%   0.0%     1888 100.0% ::call_once (inline)
+       0   0.0%   0.0%     1888 100.0% _RNCINvNtCs2AWtUsOyxgP_3std2rt10lang_startINtNtCs4NRVxsYgnAr_4core6result6ResultuINtNtCscdodAO9FK5_5alloc5boxed3BoxDNtNtBI_5error5ErrorEL_EEE0Csd7g7U0epueR_21profile_viewport_256k.llvm.7988022791346637617
+       0   0.0%   0.0%     1888 100.0% __libc_start_call_main
+       0   0.0%   0.0%     1888 100.0% __libc_start_main_impl
+       0   0.0%   0.0%     1888 100.0% _start
+       0   0.0%   0.0%     1888 100.0% core::result::Result>
+       0   0.0%   0.0%     1888 100.0% main
+       1   0.1%   0.1%     1888 100.0% profile_viewport_256k::main
+       0   0.0%   0.1%     1888 100.0% std::panic::catch_unwind:: (inline)
+       0   0.0%   0.1%     1888 100.0% std::panicking::catch_unwind:: (inline)
+       0   0.0%   0.1%     1888 100.0% std::panicking::catch_unwind::do_call:: (inline)
+       0   0.0%   0.1%     1888 100.0% std::rt::lang_start_internal
+       0   0.0%   0.1%     1888 100.0% std::rt::lang_start_internal::{closure#0} (inline)
+       4   0.2%   0.3%     1885  99.8% ::projected_history_viewport_rows
+      17   0.9%   1.2%     1881  99.6% ::read_projected_history_page
+      25   1.3%   2.5%     1861  98.6% ::read::
+     108   5.7%   8.2%     1701  90.1% ::from_iter_exact::
+      56   3.0%  11.2%     1587  84.1% ::read_visible
+     163   8.6%  19.8%     1434  76.0% _RINvMsm_NtCs5TnaSbKOipT_12jterm_engine4gridNtB6_14ScrollbackLine17retained_cells_inKb1_EB8_.llvm.11131456061989718256
+     334  17.7%  37.5%      646  34.2% jterm_engine::grid::compact_wide::decode
+     414  21.9%  59.4%      557  29.5% ::packed_cell_prefix
+      22   1.2%  60.6%      170   9.0% core::str::converts::from_utf8
+     123   6.5%  67.1%      143   7.6% core::str::validations::run_utf8_validation (inline)
+      43   2.3%  69.4%      133   7.0% ::drop_slow
+      62   3.3%  72.7%      129   6.8% core::ptr::drop_glue::@d6a90
+      30   1.6%  74.3%       94   5.0% core::str::count::do_count_chars
+      73   3.9%  78.1%       73   3.9% __memcpy_avx_unaligned_erms
+      15   0.8%  78.9%       63   3.3% __GI___libc_malloc
+      54   2.9%  81.8%       56   3.0% jterm_engine::history_reflow::source_columns
+      55   2.9%  84.7%       55   2.9% _RNvMs1_NtNtCs5TnaSbKOipT_12jterm_engine4grid12compact_wideNtB5_15ColumnSelectors6unpack.llvm.17468901270259556976
+      45   2.4%  87.1%       47   2.5% _int_malloc
+       0   0.0%  87.1%       46   2.4% ::count (inline)
+      23   1.2%  88.3%       46   2.4% ::fold:: (inline)
+       0   0.0%  88.3%       46   2.4% ::sum:: (inline)
+       0   0.0%  88.3%       41   2.2% ::read
+       2   0.1%  88.4%       38   2.0% ::decompress_into
+      34   1.8%  90.2%       34   1.8% ::decode_cells_into
+      12   0.6%  90.8%       29   1.5% __GI___libc_free
+       0   0.0%  90.8%       28   1.5% core::str::count::char_count_general_case (inline)
+      24   1.3%  92.1%       24   1.3% tcache_get
+       0   0.0%  92.1%       21   1.1% core::iter::adapters::map::map_fold::::{closure#0} (inline)
+      18   1.0%  93.1%       21   1.1% core::str::count::sum_bytes_in_usize (inline)
+       2   0.1%  93.2%       20   1.1% core::str::count::char_count_general_case
+       6   0.3%  93.5%       16   0.8% ::count::to_usize::::{closure#0} (inline)
+      13   0.7%  94.2%       14   0.7% _int_free
+      12   0.6%  94.8%       12   0.6% core::str::validations::utf8_char_width (inline)
+       0   0.0%  94.8%       11   0.6% ::extend (inline)
+       0   0.0%  94.8%       11   0.6% alloc::sync::arcinner_layout_for_value_layout
+       0   0.0%  94.8%       10   0.5% core::str::count::char_count_general_case::{closure#0} (inline)
+      10   0.5%  95.3%       10   0.5% core::str::validations::utf8_is_cont_byte (inline)
+       8   0.4%  95.8%        8   0.4% ::wrapping_sub (inline)
+       8   0.4%  96.2%        8   0.4% simdutf8::implementation::x86::avx2::validate_utf8_basic
+       7   0.4%  96.6%        7   0.4% ::max (inline)
+       6   0.3%  96.9%        6   0.3% core::str::count::contains_non_continuation_byte (inline)
+       5   0.3%  97.1%        5   0.3% ::count
+       5   0.3%  97.4%        5   0.3% ::sum::::{closure#0} (inline)
+       5   0.3%  97.7%        5   0.3% core::str::converts::from_utf8 (inline)
+       2   0.1%  97.8%        4   0.2% ::align_to:: (inline)
+       3   0.2%  97.9%        4   0.2% ::next (inline)
+       4   0.2%  98.1%        4   0.2% tcache_put
+       3   0.2%  98.3%        3   0.2% ::is_current_history_layout
+       0   0.0%  98.3%        3   0.2% ::projected_history_page_end
+       3   0.2%  98.5%        3   0.2% ::wrapping_mul (inline)
+       3   0.2%  98.6%        3   0.2% __rustc::__rust_alloc
+       3   0.2%  98.8%        3   0.2% checked_request2size
+       3   0.2%  98.9%        3   0.2% unlink_chunk
+       2   0.1%  99.0%        2   0.1% ::align_to_offsets:: (inline)
+       2   0.1%  99.2%        2   0.1% ::alloc (inline)
+       0   0.0%  99.2%        2   0.1% ::cells_in
+       1   0.1%  99.2%        2   0.1% ::from_size_alignment (inline)
+       0   0.0%  99.2%        2   0.1% ::reserve::do_reserve_and_handle::
+       2   0.1%  99.3%        2   0.1% ::size_rounded_up_to_custom_alignment (inline)
+       0   0.0%  99.3%        2   0.1% _RNvMs4_NtCscdodAO9FK5_5alloc7raw_vecNtB5_11RawVecInner11finish_growCs5TnaSbKOipT_12jterm_engine.llvm.17468901270259556976
+       2   0.1%  99.4%        2   0.1% _RNvMsj_NtCs5TnaSbKOipT_12jterm_engine4gridNtB5_18CompressedLineData17copy_suffix_start.llvm.11131456061989718256
+       0   0.0%  99.4%        2   0.1% __rustc::__rdl_alloc
+       2   0.1%  99.5%        2   0.1% __rustc::__rust_no_alloc_shim_is_unstable_v2
+       2   0.1%  99.6%        2   0.1% core::ptr::drop_glue::@4a5c0
+       2   0.1%  99.7%        2   0.1% core::str::count::do_count_chars (inline)
+       1   0.1%  99.8%        1   0.1% ::add (inline)
+       1   0.1%  99.8%        1   0.1% ::compact_ascii
+       1   0.1%  99.9%        1   0.1% ::eq (inline)
+       1   0.1%  99.9%        1   0.1% ::is_size_alignment_valid (inline)
+       1   0.1% 100.0%        1   0.1% arena_for_chunk
+       0   0.0% 100.0%        1   0.1% jterm_engine::grid::compact_ascii_spans::decode

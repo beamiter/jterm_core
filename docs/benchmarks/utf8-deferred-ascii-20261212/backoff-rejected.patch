@@ -1,0 +1,45 @@
+--- a/src/terminal.rs
++++ b/src/terminal.rs
+@@ -1299,6 +1299,7 @@
+     underline_enabled: bool,
+     styled_line: Option<(u64, usize)>,
+     skip_styled_rows: u8,
++    skip_plain_probes: u8,
+     paint: Option<Utf8ReplayPaint>,
+ }
+ 
+@@ -5846,6 +5847,16 @@
+             // seen from this row. They cannot replace its longer candidate.
+             return None;
+         }
++        // Changing plain lines need not replace an unconfirmed candidate
++        // on every probe. A confirmed replay still takes the earlier path.
++        if !starts_with_sgr && Utf8ReplayEnding::read(&input[len..]).is_some() {
++            if let Some(replay) = self.graphemes.as_mut()?.cache.utf8_replay.as_mut() {
++                if replay.skip_plain_probes != 0 {
++                    replay.skip_plain_probes -= 1;
++                    return None;
++                }
++            }
++        }
+         let first_text_end = len;
+         let (len, styled_line) =
+             if !starts_with_sgr && Utf8ReplayEnding::read(&input[len..]).is_some() {
+@@ -5890,6 +5901,7 @@
+                 underline_enabled,
+                 styled_line,
+                 skip_styled_rows: 0,
++                skip_plain_probes: 0,
+                 paint: None,
+             })
+         });
+@@ -5903,6 +5915,9 @@
+             // output sparsely. Any subsequent match resumes normal replay.
+             if styled_line.is_some() && was_styled && same_context && replay.len != 0 {
+                 replay.skip_styled_rows = STYLED_UTF8_REPLAY_SKIP_ROWS;
++            }
++            if styled_line.is_none() && !was_styled && same_context && replay.len != 0 {
++                replay.skip_plain_probes = 7;
+             }
+             replay.bytes[..len].copy_from_slice(&input[..len]);
+             replay.len = len;

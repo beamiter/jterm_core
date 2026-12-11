@@ -1,0 +1,30 @@
+--- a/crates/jterm_engine/src/retained_history.rs
++++ b/crates/jterm_engine/src/retained_history.rs
+@@ -291,12 +291,23 @@
+         {
+             // Transfer an equal charge to the new tail without touching the
+             // process counter. Both the owner and process totals stay bounded.
+-            let oldest = self.rows.pop_front();
+-            self.rows.push_back(row);
+-            drop(oldest);
++            if self.rows.capacity() == self.rows.len() {
++                let oldest = std::mem::replace(self.rows.front_mut().unwrap(), row);
++                self.rows.rotate_left(1);
++                drop(oldest);
++            } else {
++                let oldest = self.rows.pop_front();
++                self.rows.push_back(row);
++                drop(oldest);
++            }
+             true
+         } else {
+-            self.retain_latest(row, row_limit, drop)
++            let pack_at_limit = self.rows.len() < row_limit && self.rows.capacity() > row_limit;
++            let retained = self.retain_latest(row, row_limit, drop);
++            if pack_at_limit && self.rows.len() == row_limit {
++                self.rows.shrink_to_fit();
++            }
++            retained
+         }
+     }
+ 

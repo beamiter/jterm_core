@@ -1,0 +1,12 @@
+{
+  "cpu": 27,
+  "pages": 256000,
+  "rows_per_page": 40,
+  "viewport_layout_rows": 4096,
+  "retained_bytes": 621259,
+  "cargo_tree_payload_sha256": "ff79b4e1594b70e91ae100da35453af48568b10c1fee7a8577fe62d54f45f5b4",
+  "profile_binaries_sha256": {
+    "baseline": "8bfc58c59d2a320f54d572e058b3dd0a9de79e3d234c3eebe18f45e76dc837fe",
+    "final": "e13f67edd7ff2ad718a197cf0603e34b12b4cbd64d7064de80c4d110ad9b0e9e"
+  }
+}

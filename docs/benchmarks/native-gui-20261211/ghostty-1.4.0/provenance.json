@@ -1,0 +1,38 @@
+{
+  "summary": {
+    "0-ghostty": {
+      "status": "ok",
+      "median_ms": 13.157598,
+      "p95_ms": 14.623426,
+      "p99_ms": 26.869154
+    },
+    "1-ghostty": {
+      "status": "ok",
+      "median_ms": 13.147747,
+      "p95_ms": 14.442167,
+      "p99_ms": 14.868019
+    },
+    "2-ghostty": {
+      "status": "ok",
+      "median_ms": 13.2176745,
+      "p95_ms": 14.449751,
+      "p99_ms": 24.165231
+    }
+  },
+  "nix_install": "nix build nixpkgs#ghostty nixpkgs#mesa --no-link --print-out-paths",
+  "ghostty_store": "/nix/store/y0gjazzxvy1fdr8kyq104q07j12fyfyn-ghostty-1.4.0",
+  "mesa_store": "/nix/store/4pagimvxqnx65d4ac72jyvzmq56yj3wy-mesa-26.3.1",
+  "environment": {
+    "GDK_BACKEND": "x11",
+    "GSK_RENDERER": "cairo",
+    "LIBGL_ALWAYS_SOFTWARE": "1",
+    "GDK_SCALE": "1",
+    "GDK_DPI_SCALE": "1",
+    "__EGL_VENDOR_LIBRARY_FILENAMES": "/nix/store/4pagimvxqnx65d4ac72jyvzmq56yj3wy-mesa-26.3.1/share/glvnd/egl_vendor.d/50_mesa.json",
+    "LIBGL_DRIVERS_PATH": "/nix/store/4pagimvxqnx65d4ac72jyvzmq56yj3wy-mesa-26.3.1/lib/dri"
+  },
+  "renderer_scope": "Ghostty OpenGL software Mesa, DMABUF export failed and CPU presentation fallback recorded in logs",
+  "trial_scope": "Three sequential processes after the earlier interleaved VTE/Anvil series, same Xvfb screen config, 100 keys plus 5 excluded warmup, 120x40 PTY",
+  "limitations": "Different GTK/libc/Mesa stack than Anvil and GNOME, shared host, no physical presentation timestamp",
+  "version_output": "Ghostty 1.4.0\n\nVersion\n  - version: 1.4.0\n  - channel: stable\nBuild Config\n  - Zig version   : 0.17.1\n  - build mode    : .fast\n  - app runtime   : .gtk\n  - font engine   : .fontconfig_freetype\n  - renderer      : renderer.generic.Renderer(renderer.OpenGL)\n  - libxev        : io_uring\n  - kernel version: 6.8.0-149-generic\n  - desktop env   : other\n  - GTK version   :\n    build         : 4.24.1\n    runtime       : 4.24.1\n  - libadwaita    : enabled\n    build         : 1.10.0\n    runtime       : 1.10.0\n  - libX11        : enabled\n  - libwayland    : enabled\n"
+}

@@ -1,0 +1,20 @@
+{
+  "base_revision": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "engine_patch": "emoji-triad-engine.patch.gz",
+  "engine_patch_sha256": "a303db52d1b614908ecadc8a6974cd29e06d8bc19934d3e050c8f8ccc7e57532",
+  "engine_patch_gzip_sha256": "37cf83e884ca03851fcbebf11a6c77b54d437305a234258a713c0cdbbeeeac0d",
+  "source_note": "The measured production files match the worktree. The patch also includes test-only additions for same-bucket order, budget fallback and wide repair fallback.",
+  "engine_build": "RUSTFLAGS=\"-C target-cpu=native\" cargo build --locked --release --manifest-path crates/jterm_engine/Cargo.toml --example native_peer_ingest",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6",
+  "binary_sha256": {
+    "jterm": "c227a770a4866d6d75eae3b7e8528e664a484823d59fcffc1d7e18ebab06789e",
+    "ghostty": "14c21994ace7c0c637c0370f3076c7feb33a0fab6adad00c805d236b3c11335e"
+  },
+  "reference_provenance": "emoji-pair-provenance.json identifies the same signed libghostty-vt 1.1.0 adapter.",
+  "replay_command": "python3 scripts/terminal-performance/native-peer-ingest.py --jterm /path/to/native_peer_ingest --ghostty /path/to/ghostty-peer-emoji --cpu 13 --trials 10 --mib 16 --extended-history --dense-cjk --archive-variability --complex-unicode --output /tmp/ghostty-1.1.0-emoji-triad.json",
+  "paired_reports": {
+    "emoji-triad-ab.json": "Isolated triad code against the preceding pair build with target-cpu=native on CPU 2.",
+    "emoji-triad-repeat.json": "Separate targeted CPU 14 repeat with the same native executables.",
+    "emoji-triad-generic-ab.json": "Exact combined candidate compared to preceding pair engine with generic release flags on CPU 6."
+  }
+}

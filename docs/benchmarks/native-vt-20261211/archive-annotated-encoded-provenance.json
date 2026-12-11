@@ -1,0 +1,45 @@
+{
+  "baseline_revision": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "disposition": "not adopted because retained-CJK control regressed",
+  "patch_sha256": {
+    "archive-annotated-encoded-original-baseline.patch.gz": "28f89b3cc49f79c6e5960115ad0986bd7c773959b9c00a334b9c2948cfcf93dc",
+    "archive-annotated-encoded-original.patch.gz": "8222efc549ec1a065069f21a2ef978c8b9459617dedbd9d1eb6ab6856d4d11bb",
+    "archive-annotated-encoded-combined-baseline.patch.gz": "6c43fe5536ffacf16803e3b8ce9731e289cdf56501478744149f707773daa77c",
+    "archive-annotated-encoded.patch.gz": "b80ad196dc76ecf04c768d9d3a560a6f4d95d828b60305808bbf5eaebb5e5de8"
+  },
+  "original_candidate_rebuild": {
+    "original_candidate_sha256": "ae919dea681fb2fcc79dc5512c95177da66f272ea3a5a1c3de23c5cacc5eac19",
+    "rebuilt_sha256": "ae919dea681fb2fcc79dc5512c95177da66f272ea3a5a1c3de23c5cacc5eac19",
+    "identical": true
+  },
+  "original_allocation_measurement": {
+    "corpus": "mixed-emoji-history",
+    "payload_sha256": "b4a291625ea28065ce2e69eae72c938da3a4cc01d91b68c0bb57610efc37520c",
+    "repeats": 100,
+    "expected_history_rows": 473,
+    "baseline_binary_sha256": "785d0d28f2688548505f2518a80a3cfe38061c090c6f5196d163cdb6b76189d6",
+    "variant_binary_sha256": "ae919dea681fb2fcc79dc5512c95177da66f272ea3a5a1c3de23c5cacc5eac19",
+    "baseline": "allocation_calls=357765 size56_calls=47300",
+    "variant": "allocation_calls=310465 size56_calls=0",
+    "note": "Instrumented original pre-fenced variant only. Allocation counter DSO is excluded from timing samples. Counts do not describe the combined build."
+  },
+  "row_layout_original": {
+    "before_bytes": 72,
+    "after_bytes": 72
+  },
+  "validation": "657 original isolated core tests passed, including2focused metadata/late-copy-suffix/revivable/underline/plain fallback tests. Combined six-workload states match. Combined full engine/runtime/GTK tests not run after retained-CJK performance gate failed.",
+  "byte_charge": "Annotation-only encoded rows retain former DecoratedLineData reservation; no charge/admission change intended.",
+  "build": "CARGO_BUILD_JOBS=1 RUSTFLAGS=\"-C target-cpu=native\" cargo build --locked --release --manifest-path crates/jterm_engine/Cargo.toml --example native_peer_ingest",
+  "source_scope": "Grid archive representation only. Original patch is exact measured pre-format variant. Final patch is polished variant plusfocusedtests applied to Root fenced snapshot.",
+  "source_paths": {
+    "original": "/tmp/jterm-inline-annotation-ffquw_ny/engine",
+    "combined": "/tmp/jterm-inline-annotation-ffquw_ny/combined/crates/jterm_engine",
+    "combined_baseline": "/tmp/jterm-inline-annotation-ffquw_ny/combined-baseline/crates/jterm_engine"
+  },
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6",
+  "runners": {
+    "archive-annotated-encoded-runner.py.gz": "f38f65982b839886e0119dcfaa65b4ffcaf9094db4c06a1353396c336173c68a",
+    "archive-annotated-encoded-original-runner.py.gz": "fddab76cf1734e68d54ac870de27c2a5990e156347f4c6d1c138c61cc9334db1"
+  },
+  "original_repeat_payloads_unchanged": true
+}

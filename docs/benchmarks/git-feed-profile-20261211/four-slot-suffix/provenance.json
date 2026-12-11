@@ -1,0 +1,32 @@
+{
+  "binary_sha256": "01797aea86d503ac5b7796db5842668ac3f40b4a95180ca040bc3f5ed230caea",
+  "binary": "/tmp/jterm-archive-proof.16jta2/git-matrix-final",
+  "source_identity": "Exact four-slot plus suffix integrated ELF provided by parent. Distinct from prior747864fb ELF and later archive-life image.",
+  "reference_matrix": "/tmp/jterm-archive-proof.16jta2/published-git-matrix.json",
+  "scope": "Same clock-window shim and libprofiler as parent directory, exact binary unchanged,1000Hz requested SIGPROF,CPU8,512fullGit-corpus repeats.",
+  "samples": {
+    "disabled": 1036,
+    "saved360": 3257
+  },
+  "state_binding": "Full emitted rows,column heads,background/rendition and cursor exactly match the corresponding frozen matrix after profiling. Both scope receipts show two clock reads,start and stop.",
+  "saved360_cumulative_percent": {
+    "archive_row_with_policy": 30.2,
+    "wide_template_reuse": 22.1,
+    "append_history": 8.3,
+    "retain_latest_line": 7.8,
+    "libc_malloc": 1.7,
+    "libc_free": 2.6
+  },
+  "saved360_self_percent": {
+    "wide_template_reuse": 18.8,
+    "retain_latest_line": 2.2,
+    "heap_bytes": 1.9
+  },
+  "comparison": "Queue share remains near8percent. Sampled encoding work shifts into WideTemplate::reuse, the dominant remaining owner. Allocator entries are smaller than template reuse.",
+  "caveats": [
+    "Nested cumulative shares overlap. They are not additive and sampled arcs are not actual call counts.",
+    "Separately collected profile CPU totals are not a paired speed benchmark. Frequency,load and sampling overhead can differ.",
+    "Row-ID tracking remains disabled and intermediate publication is absent. No Python time is in this native feed profile."
+  ],
+  "profiling_tool_ref": "../provenance.json and ../feed-window.c"
+}

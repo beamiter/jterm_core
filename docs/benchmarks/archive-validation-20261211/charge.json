@@ -1,0 +1,40 @@
+{
+  "primary": {
+    "payload_sha256": "8f6e8f2ec9d56065810f9f558ebfeaedcbeb9dfe414878c67e70e5631d2748f8",
+    "repeats": 15,
+    "equivalent_styled_projection": true,
+    "charges": {
+      "base": {
+        "inline_row_size": 72,
+        "retained_rows": 360,
+        "retained_bytes": 160348,
+        "binary_sha256": "efc447bfd53c3c06d7ab076552d8e6097d938ed3c85f46a37fc1cd0963d7871c"
+      },
+      "final": {
+        "inline_row_size": 72,
+        "retained_rows": 360,
+        "retained_bytes": 157180,
+        "binary_sha256": "1024dc4508427bcd29a09e55f726cf96c494e46334b5eb5f5d400935eee49f9d"
+      }
+    }
+  },
+  "second": {
+    "payload_sha256": "eb16347dbd27f8d7b7b5284cb224f0a2659d922b6f9d0c4b36ab09c798b678c0",
+    "repeats": 173,
+    "equivalent_styled_projection": true,
+    "charges": {
+      "base": {
+        "inline_row_size": 72,
+        "retained_rows": 360,
+        "retained_bytes": 155902,
+        "binary_sha256": "efc447bfd53c3c06d7ab076552d8e6097d938ed3c85f46a37fc1cd0963d7871c"
+      },
+      "final": {
+        "inline_row_size": 72,
+        "retained_rows": 360,
+        "retained_bytes": 152996,
+        "binary_sha256": "1024dc4508427bcd29a09e55f726cf96c494e46334b5eb5f5d400935eee49f9d"
+      }
+    }
+  }
+}

@@ -1,0 +1,58 @@
+--- a/crates/jterm_engine/src/grid.rs
++++ b/crates/jterm_engine/src/grid.rs
+@@ -2342,7 +2342,7 @@
+             if let Some(Some(certificate)) = self.ascii_archive.get(row) {
+                 let text_len = usize::from(certificate.text_len);
+                 let trailing = (self.cols - text_len) as u16;
+-                let line = ScrollbackLine {
++                let mut line = ScrollbackLine {
+                     data: CompressedLineData::plain(&cells[..text_len], trailing, true),
+                     is_wrapped: wrapped,
+                     archive_flags: ARCHIVE_PLAIN_ASCII
+@@ -2357,14 +2357,15 @@
+                 if let Some(cache) = cache {
+                     cache.retain_within(ARCHIVE_SCRATCH_LIMIT.saturating_sub(scratch.capacity()));
+                 }
+-                return self.finish_archive_row(row, allow_margin, line);
++                self.finish_archive_row(row, allow_margin, &mut line);
++                return line;
+             }
+         }
+         let archive_end = self.archive_content_end(row, cells);
+         let cached = cache
+             .as_deref_mut()
+             .and_then(|cache| cache.reuse(cells, wrapped, archive_end));
+-        let line = if let Some(line) = cached {
++        let mut line = if let Some(line) = cached {
+             line
+         } else {
+             let line = ScrollbackLine::compress_with_content_end(
+@@ -2381,7 +2382,8 @@
+             }
+             line
+         };
+-        self.finish_archive_row(row, allow_margin, line)
++        self.finish_archive_row(row, allow_margin, &mut line);
++        line
+     }
+ 
+     pub(crate) fn archive_revivable_row(
+@@ -2417,8 +2419,8 @@
+         &self,
+         row: usize,
+         allow_margin: bool,
+-        mut line: ScrollbackLine,
+-    ) -> ScrollbackLine {
++        line: &mut ScrollbackLine,
++    ) {
+         line.attach_decorations(
+             self.underline_color_runs(row).collect(),
+             self.row_annotations(row).cloned(),
+@@ -2435,7 +2437,6 @@
+             WrapMargin::Resized => line.mark_uncertain_reference_boundary(),
+             _ => {}
+         }
+-        line
+     }
+ 
+     /// Transfer a FrostLegacyV1 row with its original identity and blink bit.

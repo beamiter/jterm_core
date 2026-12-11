@@ -1,0 +1,472 @@
+{
+  "scope": "Hosted GTK horizontal wheel and trackpad axes, retaining vertical wheel, modifiers, live-grid ownership, per-generation fractions and alternate-scroll policy.",
+  "specification": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking",
+  "reference_source": "https://gitlab.gnome.org/GNOME/vte/-/blob/0.84.1/src/vte.cc",
+  "reference_note": "VTE widget_mouse_scroll maps GTK scroll axes to button4\u20137 press reports, vertical first. Native VTE0.84.1 is the direct scroll-event reference. XTerm411 physical button6/7 captures include separate button-release events and are retained as a distinct input-source witness.",
+  "native": {
+    "before_report": {
+      "status": "failed",
+      "scope": "Fresh Hosted RuntimeShell and TerminalPane, private Xvfb, XTEST keyboard events to foreground PTY",
+      "command": [
+        "docker",
+        "run",
+        "--rm",
+        "--name",
+        "jterm-kitty-event-343377",
+        "--network",
+        "none",
+        "--pid",
+        "host",
+        "--cpuset-cpus",
+        "10",
+        "--user",
+        "1000:1000",
+        "--entrypoint",
+        "dbus-run-session",
+        "-e",
+        "DISPLAY",
+        "-e",
+        "XAUTHORITY=/display-auth",
+        "-e",
+        "GDK_BACKEND=x11",
+        "-e",
+        "GTK_IM_MODULE=simple",
+        "-e",
+        "GTK_A11Y=none",
+        "-e",
+        "GSK_RENDERER=cairo",
+        "-v",
+        "/tmp/jterm-horizontal-wheel/before/auth:/display-auth:ro",
+        "-v",
+        "/tmp/.X11-unix:/tmp/.X11-unix:ro",
+        "-v",
+        "/tmp/jterm-horizontal-wheel:/tmp/jterm-horizontal-wheel",
+        "five-gtk-sdk:ubuntu24-2ccc048",
+        "--",
+        "/tmp/jterm-horizontal-wheel/native_pixel_probe",
+        "/tmp/jterm-horizontal-wheel/before",
+        "/usr/bin/python3",
+        "/tmp/jterm-horizontal-wheel/wheel_witness.py",
+        "witness",
+        "/tmp/jterm-horizontal-wheel/before/keyboard-protocol",
+        "--physical-modifiers"
+      ],
+      "binary_sha256": "b03819912d69702d3c500c25438a2fe8f15c7b9c469caf9db1f3fea2d795e3da",
+      "oracle_sha256": "43841c4723a8bcded0759fe67d11b28dba1934e56da62bcdaa7f46e8003ebd23",
+      "repeat": {
+        "delay_ms": 250,
+        "interval_ms": 40
+      },
+      "window_pid": 343531,
+      "actual_binary_sha256": "b03819912d69702d3c500c25438a2fe8f15c7b9c469caf9db1f3fea2d795e3da",
+      "pty": {
+        "pid": 343546,
+        "pgrp": 343546,
+        "foreground_pgrp": 343546
+      },
+      "error": "AssertionError({'case': 2, 'id': 'wheel-left', 'actual_input_hex': '', 'expected_input_hex': '1b5b3c36363b32323b394d', 'status': 'failed'})"
+    },
+    "before_up": {
+      "case": 0,
+      "id": "wheel-up",
+      "actual_input_hex": "1b5b3c36343b32323b394d",
+      "expected_input_hex": "1b5b3c36343b32323b394d",
+      "status": "passed"
+    },
+    "before_down": {
+      "case": 1,
+      "id": "wheel-down",
+      "actual_input_hex": "1b5b3c36353b32323b394d",
+      "expected_input_hex": "1b5b3c36353b32323b394d",
+      "status": "passed"
+    },
+    "before_left": {
+      "case": 2,
+      "id": "wheel-left",
+      "actual_input_hex": "",
+      "expected_input_hex": "1b5b3c36363b32323b394d",
+      "status": "failed"
+    },
+    "after_report": {
+      "status": "passed",
+      "scope": "Fresh Hosted RuntimeShell and TerminalPane, private Xvfb, XTEST keyboard events to foreground PTY",
+      "command": [
+        "docker",
+        "run",
+        "--rm",
+        "--name",
+        "jterm-kitty-event-390543",
+        "--network",
+        "none",
+        "--pid",
+        "host",
+        "--cpuset-cpus",
+        "10",
+        "--user",
+        "1000:1000",
+        "--entrypoint",
+        "dbus-run-session",
+        "-e",
+        "DISPLAY",
+        "-e",
+        "XAUTHORITY=/display-auth",
+        "-e",
+        "GDK_BACKEND=x11",
+        "-e",
+        "GTK_IM_MODULE=simple",
+        "-e",
+        "GTK_A11Y=none",
+        "-e",
+        "GSK_RENDERER=cairo",
+        "-v",
+        "/tmp/jterm-horizontal-wheel/after-controls/auth:/display-auth:ro",
+        "-v",
+        "/tmp/.X11-unix:/tmp/.X11-unix:ro",
+        "-v",
+        "/tmp/jterm-horizontal-wheel:/tmp/jterm-horizontal-wheel",
+        "five-gtk-sdk:ubuntu24-2ccc048",
+        "--",
+        "/tmp/jterm-horizontal-wheel/native_pixel_probe",
+        "/tmp/jterm-horizontal-wheel/after-controls",
+        "/usr/bin/python3",
+        "/tmp/jterm-horizontal-wheel/wheel_witness.py",
+        "witness",
+        "/tmp/jterm-horizontal-wheel/after-controls/keyboard-protocol",
+        "--physical-modifiers"
+      ],
+      "binary_sha256": "d0932cbc4329df244452893130dc163152c932e075795cdb2b462e45191cb05c",
+      "oracle_sha256": "a18652319b034c20cbfe449a4d0ffd67d6047032693b0cbe38f7f2ddb550aece",
+      "repeat": {
+        "delay_ms": 250,
+        "interval_ms": 40
+      },
+      "window_pid": 390669,
+      "actual_binary_sha256": "d0932cbc4329df244452893130dc163152c932e075795cdb2b462e45191cb05c",
+      "pty": {
+        "pid": 390681,
+        "pgrp": 390681,
+        "foreground_pgrp": 390681
+      },
+      "focus_cycle_window": "6291504",
+      "cases": 28
+    },
+    "after_cases": {
+      "status": "passed",
+      "cases": [
+        {
+          "case": 0,
+          "id": "sgr-4",
+          "actual_input_hex": "1b5b3c36343b32323b394d",
+          "expected_input_hex": "1b5b3c36343b32323b394d",
+          "status": "passed"
+        },
+        {
+          "case": 1,
+          "id": "sgr-5",
+          "actual_input_hex": "1b5b3c36353b32323b394d",
+          "expected_input_hex": "1b5b3c36353b32323b394d",
+          "status": "passed"
+        },
+        {
+          "case": 2,
+          "id": "sgr-6",
+          "actual_input_hex": "1b5b3c36363b32323b394d",
+          "expected_input_hex": "1b5b3c36363b32323b394d",
+          "status": "passed"
+        },
+        {
+          "case": 3,
+          "id": "sgr-7",
+          "actual_input_hex": "1b5b3c36373b32323b394d",
+          "expected_input_hex": "1b5b3c36373b32323b394d",
+          "status": "passed"
+        },
+        {
+          "case": 4,
+          "id": "legacy-4",
+          "actual_input_hex": "1b5b4d603629",
+          "expected_input_hex": "1b5b4d603629",
+          "status": "passed"
+        },
+        {
+          "case": 5,
+          "id": "legacy-5",
+          "actual_input_hex": "1b5b4d613629",
+          "expected_input_hex": "1b5b4d613629",
+          "status": "passed"
+        },
+        {
+          "case": 6,
+          "id": "legacy-6",
+          "actual_input_hex": "1b5b4d623629",
+          "expected_input_hex": "1b5b4d623629",
+          "status": "passed"
+        },
+        {
+          "case": 7,
+          "id": "legacy-7",
+          "actual_input_hex": "1b5b4d633629",
+          "expected_input_hex": "1b5b4d633629",
+          "status": "passed"
+        },
+        {
+          "case": 8,
+          "id": "utf8-4",
+          "actual_input_hex": "1b5b4d603629",
+          "expected_input_hex": "1b5b4d603629",
+          "status": "passed"
+        },
+        {
+          "case": 9,
+          "id": "utf8-5",
+          "actual_input_hex": "1b5b4d613629",
+          "expected_input_hex": "1b5b4d613629",
+          "status": "passed"
+        },
+        {
+          "case": 10,
+          "id": "utf8-6",
+          "actual_input_hex": "1b5b4d623629",
+          "expected_input_hex": "1b5b4d623629",
+          "status": "passed"
+        },
+        {
+          "case": 11,
+          "id": "utf8-7",
+          "actual_input_hex": "1b5b4d633629",
+          "expected_input_hex": "1b5b4d633629",
+          "status": "passed"
+        },
+        {
+          "case": 12,
+          "id": "urxvt-4",
+          "actual_input_hex": "1b5b39363b32323b394d",
+          "expected_input_hex": "1b5b39363b32323b394d",
+          "status": "passed"
+        },
+        {
+          "case": 13,
+          "id": "urxvt-5",
+          "actual_input_hex": "1b5b39373b32323b394d",
+          "expected_input_hex": "1b5b39373b32323b394d",
+          "status": "passed"
+        },
+        {
+          "case": 14,
+          "id": "urxvt-6",
+          "actual_input_hex": "1b5b39383b32323b394d",
+          "expected_input_hex": "1b5b39383b32323b394d",
+          "status": "passed"
+        },
+        {
+          "case": 15,
+          "id": "urxvt-7",
+          "actual_input_hex": "1b5b39393b32323b394d",
+          "expected_input_hex": "1b5b39393b32323b394d",
+          "status": "passed"
+        },
+        {
+          "case": 16,
+          "id": "alternate-cursor-4",
+          "actual_input_hex": "1b5b41",
+          "expected_input_hex": "1b5b41",
+          "status": "passed"
+        },
+        {
+          "case": 17,
+          "id": "alternate-cursor-5",
+          "actual_input_hex": "1b5b42",
+          "expected_input_hex": "1b5b42",
+          "status": "passed"
+        },
+        {
+          "case": 18,
+          "id": "alternate-cursor-6",
+          "actual_input_hex": "",
+          "expected_input_hex": "",
+          "status": "passed"
+        },
+        {
+          "case": 19,
+          "id": "alternate-cursor-7",
+          "actual_input_hex": "",
+          "expected_input_hex": "",
+          "status": "passed"
+        },
+        {
+          "case": 20,
+          "id": "alternate-application-cursor-4",
+          "actual_input_hex": "1b4f41",
+          "expected_input_hex": "1b4f41",
+          "status": "passed"
+        },
+        {
+          "case": 21,
+          "id": "alternate-application-cursor-5",
+          "actual_input_hex": "1b4f42",
+          "expected_input_hex": "1b4f42",
+          "status": "passed"
+        },
+        {
+          "case": 22,
+          "id": "alternate-application-cursor-6",
+          "actual_input_hex": "",
+          "expected_input_hex": "",
+          "status": "passed"
+        },
+        {
+          "case": 23,
+          "id": "alternate-application-cursor-7",
+          "actual_input_hex": "",
+          "expected_input_hex": "",
+          "status": "passed"
+        },
+        {
+          "case": 24,
+          "id": "generation-round-trip",
+          "actual_input_hex": "1b5b3c36363b32323b394d",
+          "expected_input_hex": "1b5b3c36363b32323b394d",
+          "status": "passed"
+        },
+        {
+          "case": 25,
+          "id": "focus-cycle-horizontal",
+          "actual_input_hex": "1b5b3c36373b32323b394d",
+          "expected_input_hex": "1b5b3c36373b32323b394d",
+          "status": "passed"
+        },
+        {
+          "case": 26,
+          "id": "shift-wheel-host-routing",
+          "actual_input_hex": "",
+          "expected_input_hex": "",
+          "status": "passed"
+        },
+        {
+          "case": 27,
+          "id": "ctrl-wheel-host-routing",
+          "actual_input_hex": "",
+          "expected_input_hex": "",
+          "status": "passed"
+        }
+      ],
+      "point": [
+        22,
+        9
+      ]
+    },
+    "vte_report": {
+      "command": [
+        "dbus-run-session",
+        "--",
+        "/nix/store/4pkbr9qhdlmyng6rgxhc30d8zx18dg6v-vte-0.84.1/bin/vte-2.91",
+        "--title",
+        "jterm-vte-wheel",
+        "--no-context-menu",
+        "--",
+        "/usr/bin/python3",
+        "/tmp/jterm-horizontal-wheel/wheel_witness-initial.py",
+        "witness",
+        "/tmp/jterm-horizontal-wheel/vte-final/witness"
+      ],
+      "status": "passed",
+      "window_pid": 395041,
+      "actual_executable": "/nix/store/4pkbr9qhdlmyng6rgxhc30d8zx18dg6v-vte-0.84.1/bin/vte-2.91",
+      "actual_executable_sha256": "e8650cff9d9b64073671c6611244ec138bec7c6b70723830b40f2486da7dc337",
+      "cases": 4
+    },
+    "vte_cases": {
+      "status": "passed",
+      "cases": [
+        {
+          "case": 0,
+          "id": "wheel-up",
+          "actual_input_hex": "1b5b3c36343b32353b394d",
+          "expected_input_hex": "1b5b3c36343b32353b394d",
+          "status": "passed"
+        },
+        {
+          "case": 1,
+          "id": "wheel-down",
+          "actual_input_hex": "1b5b3c36353b32353b394d",
+          "expected_input_hex": "1b5b3c36353b32353b394d",
+          "status": "passed"
+        },
+        {
+          "case": 2,
+          "id": "wheel-left",
+          "actual_input_hex": "1b5b3c36363b32353b394d",
+          "expected_input_hex": "1b5b3c36363b32353b394d",
+          "status": "passed"
+        },
+        {
+          "case": 3,
+          "id": "wheel-right",
+          "actual_input_hex": "1b5b3c36373b32353b394d",
+          "expected_input_hex": "1b5b3c36373b32353b394d",
+          "status": "passed"
+        }
+      ],
+      "point": [
+        25,
+        9
+      ]
+    },
+    "xterm_physical_buttons": {
+      "cell_hex": "1b5b363b31333b3674",
+      "cases": [
+        {
+          "button": 4,
+          "response_hex": "1b5b3c36343b343b314d"
+        },
+        {
+          "button": 5,
+          "response_hex": "1b5b3c36353b343b314d"
+        },
+        {
+          "button": 6,
+          "response_hex": "1b5b3c36363b343b314d1b5b3c36363b343b316d"
+        },
+        {
+          "button": 7,
+          "response_hex": "1b5b3c36373b343b314d1b5b3c36373b343b316d"
+        }
+      ]
+    }
+  },
+  "verification": [
+    "28 same-binary native Hosted PTY cases pass",
+    "4 native VTE0.84.1 GTK scroll cases pass",
+    "17 focused engine tests pass",
+    "GTK split/remainder/generation test passes",
+    "Engine all-targets Clippy -D warnings passes",
+    "Parent integrated engine/runtime/GTK and peer matrix pass"
+  ],
+  "reference_source_sha256": "a3ca4fed21b69467845eea7a77a7ae5e853a9b21b9d06535f81aec476e50f16d",
+  "vte_version": "0.84.1",
+  "hosted_sdk": "five-gtk-sdk:ubuntu24-2ccc048, GTK4.14.5, X11, Cairo",
+  "sdk_image_sha256": "d9fb44bfa3d9ea93b3de8656ae8322bb8d007a182fd9a80f1a74ca30b3499768",
+  "coverage": {
+    "hosted_native_cases": 28,
+    "vte_native_cases": 4,
+    "engine_focused_tests": 17,
+    "gtk_axes_remainder_tests": 1,
+    "native_roles": [
+      "SGR",
+      "legacy",
+      "UTF8 1005",
+      "URXVT 1015",
+      "alternate normal cursor",
+      "alternate application cursor",
+      "generation round-trip",
+      "focus cycle",
+      "existing Ctrl/Shift host routing"
+    ],
+    "fractional_scope": "Split-axis fraction, direction reversal, bounded counts and generation retirement are tested as GTK unit behavior. Native XTEST supplies discrete wheel detents."
+  },
+  "production_source_sha256": {
+    "jterm_engine/src/mouse.rs": "03fb0acb21bf70135c13224ee0d90a4115832690ee7ace2f0506e9d2f8b9a07b",
+    "jterm_gtk_view/src/pane.rs": "23c9191e461a5fcd7c58d2f3406f48dd67a22371e54598bca5bdcd38b9df23b3",
+    "jterm_engine/src/terminal.rs::encode_mouse_at": "ad57c5aec5b683017ea5723f7dc4017ac586bab628c0176b10ce460815dafda3"
+  }
+}

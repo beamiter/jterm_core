@@ -1,0 +1,35 @@
+{
+  "scope": "Rendition-v1 physical cell comparison. A differing stored style is not proof of differing rendered pixels.",
+  "first_differences": {
+    "wide-physical-rendition": {
+      "space": "active",
+      "row": 0,
+      "col": 1,
+      "field": "continuation rendition flags",
+      "jterm": "bold=false, italic=false, underline=None",
+      "ghostty": "bold=true, italic=true, underline=Curly",
+      "interpretation": "Jterm wide-tail paint resolves inherited lead flags through StyleFlags::resolve_wide_tail_paint. This receipt compares raw cell flags before frontend resolution.",
+      "matching_colors": "RGB foreground9,8,7 background6,5,4"
+    },
+    "retained-rendition": {
+      "space": "active",
+      "row": 29,
+      "col": 6,
+      "field": "blank foreground",
+      "jterm": "Indexed(39)",
+      "ghostty": "Default",
+      "interpretation": "This blank has no text rendition flags. The stored foreground differs while background matches; visible pixels remain unverified."
+    }
+  },
+  "adapter_correction": "Ghostty erased blank background can be encoded in cell content tag BG_COLOR_PALETTE or BG_COLOR_RGB. Rendition-v1 extracts this instead of treating default style.bg_color as effective blank background. erase-background fixture matches after correction.",
+  "evidence_method": "Temporary diagnostic builds dumped exact hashed integer streams and first-row cell styles. First differing retained integer is62489 in13integers per ASCIIcell, yielding linearcell4806 =11historyrows*120+29*120+6.",
+  "reference": "Signed libghostty-vt1.1.0 built withZig0.17.1ReleaseFast, same exact lib hash as docs/benchmarks/native-vt-20261211/provenance.json",
+  "source_base": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "commands": [
+    "cc -std=c11 -Wall -Wextra -Werror -O3 -march=native -DGHOSTTY_STATIC -I /tmp/ghostty-vt-prefix/include scripts/terminal-performance/native_peer_ingest.c /tmp/ghostty-vt-prefix/lib/libghostty-vt.a -o /tmp/ghostty-peer-rendition",
+    "CARGO_TARGET_DIR=/tmp/jterm-rendition cargo build --locked --release --manifest-path crates/jterm_engine/Cargo.toml --example native_peer_ingest",
+    "python3 scripts/terminal-performance/peer-rendition.py --jterm /tmp/jterm-rendition/release/examples/native_peer_ingest --ghostty /tmp/ghostty-peer-rendition --output /tmp/peer-rendition-v1-final.json"
+  ],
+  "expected_exit": "1 for raw representation mismatches;12mutation checks succeed and22legacy workload states match",
+  "gtk_followup": "gtk/test.log.gz and gtk/textures.zip verify eight equivalent render pairs across normal/global reverse and selection. The two stored representation differences do not change tested Hosted pixels. Six positive controls establish sensitivity to visible style changes; blank foreground must remain observable when inverse paints foreground as background."
+}

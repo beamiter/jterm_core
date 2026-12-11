@@ -1,0 +1,78 @@
+   Compiling tinyvec v1.13.3
+   Compiling adler2 v2.0.1
+   Compiling miniz_oxide v0.8.9
+   Compiling unicode-normalization v0.1.26
+   Compiling smallvec v1.16.5
+   Compiling simdutf8 v0.1.5
+   Compiling unicode-width v0.2.3
+   Compiling unicode-segmentation v1.13.3
+   Compiling jterm_engine v0.1.0 (/tmp/jterm-sgr-chain-0318/chain)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.63s
+     Running tests/command_blocks.rs (/tmp/jterm-sgr-chain-0318/test-target/debug/deps/command_blocks-d1448d5c1ea44db9)
+
+running 10 tests
+test disabled_observation_and_replaced_or_unmatched_records_stay_inert ... ok
+test forced_alternate_exit_with_a_live_cursor_keeps_the_screen_operation_fallback ... ok
+test fullscreen_cursor_rewrites_and_large_outputs_leave_bounded_status_records ... ok
+test inhibited_alternate_controls_preserve_literal_primary_output_at_every_split ... ok
+test non_saving_alternate_and_main_screen_operations_remain_unavailable ... ok
+test real_feed_markers_survive_every_fragment_boundary_without_capturing_prompt_or_styles ... ok
+test real_vim9_cursor_saved_excursion_retains_main_tags_not_the_fullscreen_ui ... ok
+test repeated_size_preserves_the_active_command_output ... ok
+test sanctioned_alternate_excursion_preserves_only_main_output_across_every_feed_split ... ok
+test submitting_a_line_revokes_recall_until_the_next_complete_prompt ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/frost_parser.rs (/tmp/jterm-sgr-chain-0318/test-target/debug/deps/frost_parser-b237b9315b6f6810)
+
+running 9 tests
+test carried_csi_reconstructs_capture_through_an_embedded_control ... ok
+test carried_strings_preserve_original_takeover_hook_timing_and_apc_own_hook ... ok
+test frost_carry_overflow_and_recovery_keep_feed_boundaries ... ok
+test frost_unfinished_apc_retention_is_bounded ... ok
+test frozen_original_arbitrary_bytes_match_with_identical_cuts ... ok
+test frozen_original_overflow_matches_at_identical_partitions ... ok
+test frozen_original_random_multipart_traces_match ... ok
+test frozen_original_scanner_matches_at_identical_partitions ... ok
+test profiles_keep_distinct_raw_csi_bounds_and_pending_kinds ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/kitty_missing_put.rs (/tmp/jterm-sgr-chain-0318/test-target/debug/deps/kitty_missing_put-2d0ae4bd57fe5f60)
+
+running 2 tests
+test clear_lifecycle_missing_put_and_other_error_contexts_stay_separate ... ok
+test positive_missing_put_matches_exact_native_error_and_quiet_at_every_split ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/parser_trace.rs (/tmp/jterm-sgr-chain-0318/test-target/debug/deps/parser_trace-74daf7cd504e2ef8)
+
+running 11 tests
+test apc_overflow_is_bounded_quiet_and_partition_invariant ... ok
+test cancellation_resume_offsets_and_terminator_kind_are_exact ... ok
+test complete_osc_and_dcs_are_not_newly_rejected_at_the_pending_limit ... ok
+test csi_capacity_and_saturating_numbers_are_unchanged ... ok
+test csi_embedded_controls_execute_once_and_colons_survive ... ok
+test deterministic_random_partition_traces_match ... ok
+test no_input_preserves_partial_state_and_ris_allows_same_batch_suffix ... ok
+test ordinary_traces_are_partition_invariant ... ok
+test osc_dcs_overflow_preserves_existing_batch_scoped_policy ... ok
+test utf8_matches_standard_library_at_all_splits ... ok
+test watcher_ignores_discard_and_utf8_but_observes_every_control_carry ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/wide_ascii_fusion.rs (/tmp/jterm-sgr-chain-0318/test-target/debug/deps/wide_ascii_fusion-22d5e44a1960f92d)
+
+running 6 tests
+test adjacent_sgr_chain_keeps_quiet_controls_and_missing_put_policy ... ok
+test adjacent_sgr_chain_preserves_every_split_rep_and_ordered_replies ... ok
+test fixed_emoticon_route_preserves_hostile_split_boundaries ... ok
+test palette_ascii_spans_preserve_sgr_and_hostile_split_boundaries ... ok
+test wide_ascii_fusion_matches_byte_path_at_every_split_and_prefix ... ok
+test wide_ascii_fusion_preserves_scrolling_and_physical_resize_metadata ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.42s
+

@@ -1,0 +1,23 @@
+{
+  "status": "passed exact final composition rerun; engine source not modified during build/replay",
+  "engine_archive_sha256": "c2b64e509551fd45a827f0783176be509d32ec8bd41d8850f8aac0e0a478c3f1",
+  "matching_engine_archive_regular_files": 248,
+  "engine_archive_differences": [],
+  "source_manifest_sha256": "206e4ab18d505ec1c703f7cd9a9092ec45f25fca5e70e898e98dee22988ee812",
+  "source_manifest": "final-source.json",
+  "binary_sha256": "24a23ec6a29814a88d2a9d50cf05211fce5bba2c533deea1daa2eae16d85f84a",
+  "build": "cargo build --locked --offline --manifest-path crates/jterm_gtk_view/Cargo.toml --example native_pixel_probe",
+  "source_mount": "/tmp/jterm-placement-ids/final-source:/src:ro",
+  "sdk_image": "five-gtk-sdk:ubuntu24-2ccc048",
+  "sdk_image_id": "sha256:d9fb44bfa3d9ea93b3de8656ae8322bb8d007a182fd9a80f1a74ca30b3499768",
+  "runtime_receipt": "final-gtk-report.json",
+  "comparison": "final-comparison.json",
+  "result": {
+    "lifecycle_reply_stages_equal": 10,
+    "raw_pid_reply_stages_equal": 9,
+    "painted_stages_equal": 6,
+    "painted64x64_components_equal": 9,
+    "styled_text_restored_each_frontend": true
+  },
+  "scope": "Compared native, original Hosted and exact root final Hosted. Fresh final-gtk outputs; no reuse of old stage markers. The owned unchanged probe harness was added only to temporary copied source."
+}

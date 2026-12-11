@@ -1,0 +1,221 @@
+{
+  "case_id": "JTC-IN-001",
+  "cases": [
+    {
+      "actual_input_hex": "1b09091b781b5b31397e1b5b31393b367e7a",
+      "actual_query_hex": "1b5b3f3075",
+      "case": 0,
+      "expected_input_hex": "1b09091b781b5b31397e1b5b31393b367e7a",
+      "expected_query_hex": "1b5b3f3075",
+      "id": "legacy",
+      "oracle_sha256": "734483598c2ff7ff307e6bc2911c40edcafc73b3b9eeb4765856defa49c8988b",
+      "setup_hex": "1b5b3d303b3175",
+      "status": "passed"
+    },
+    {
+      "actual_input_hex": "1b5b31333b32751b5b3237751b5b3130353b35751b5b3132303b33751b5b31397e1b5b31393b367e71",
+      "actual_query_hex": "1b5b3f3175",
+      "case": 1,
+      "expected_input_hex": "1b5b31333b32751b5b3237751b5b3130353b35751b5b3132303b33751b5b31397e1b5b31393b367e71",
+      "expected_query_hex": "1b5b3f3175",
+      "id": "push-disambiguation",
+      "oracle_sha256": "734483598c2ff7ff307e6bc2911c40edcafc73b3b9eeb4765856defa49c8988b",
+      "setup_hex": "1b5b3e3175",
+      "status": "passed"
+    },
+    {
+      "actual_input_hex": "1b5b3937751b5b39373b313a32751b5b39373b313a32751b5b39373b313a32751b5b39373b313a32751b5b39373b313a32751b5b39373b313a32751b5b39373b313a32751b5b39373b313a3375",
+      "actual_query_hex": "1b5b3f313175",
+      "case": 2,
+      "expected_grammar": "one press, one or more repeat records, one release; no extra text",
+      "expected_query_hex": "1b5b3f313175",
+      "id": "push-events-repeat",
+      "oracle_sha256": "734483598c2ff7ff307e6bc2911c40edcafc73b3b9eeb4765856defa49c8988b",
+      "repeat_count": 7,
+      "setup_hex": "1b5b3e313175",
+      "status": "passed"
+    },
+    {
+      "actual_input_hex": "1b5b3130353b3575",
+      "actual_query_hex": "1b5b3f3175",
+      "case": 3,
+      "expected_input_hex": "1b5b3130353b3575",
+      "expected_query_hex": "1b5b3f3175",
+      "id": "pop-to-disambiguation",
+      "oracle_sha256": "734483598c2ff7ff307e6bc2911c40edcafc73b3b9eeb4765856defa49c8988b",
+      "setup_hex": "1b5b3c75",
+      "status": "passed"
+    },
+    {
+      "actual_input_hex": "09",
+      "actual_query_hex": "1b5b3f3075",
+      "case": 4,
+      "expected_input_hex": "09",
+      "expected_query_hex": "1b5b3f3075",
+      "id": "alternate-default",
+      "oracle_sha256": "734483598c2ff7ff307e6bc2911c40edcafc73b3b9eeb4765856defa49c8988b",
+      "setup_hex": "1b5b3f3130343968",
+      "status": "passed"
+    },
+    {
+      "actual_input_hex": "1b5b3937751b5b39373b313a3375",
+      "actual_query_hex": "1b5b3f313175",
+      "case": 5,
+      "expected_input_hex": "1b5b3937751b5b39373b313a3375",
+      "expected_query_hex": "1b5b3f313175",
+      "id": "alternate-events",
+      "oracle_sha256": "734483598c2ff7ff307e6bc2911c40edcafc73b3b9eeb4765856defa49c8988b",
+      "setup_hex": "1b5b3e313175",
+      "status": "passed"
+    },
+    {
+      "actual_input_hex": "1b5b323775",
+      "actual_query_hex": "1b5b3f3175",
+      "case": 6,
+      "expected_input_hex": "1b5b323775",
+      "expected_query_hex": "1b5b3f3175",
+      "id": "primary-restored",
+      "oracle_sha256": "734483598c2ff7ff307e6bc2911c40edcafc73b3b9eeb4765856defa49c8988b",
+      "setup_hex": "1b5b3f313034396c",
+      "status": "passed"
+    },
+    {
+      "actual_input_hex": "09",
+      "actual_query_hex": "1b5b3f3075",
+      "case": 7,
+      "expected_input_hex": "09",
+      "expected_query_hex": "1b5b3f3075",
+      "id": "alternate-retired",
+      "oracle_sha256": "734483598c2ff7ff307e6bc2911c40edcafc73b3b9eeb4765856defa49c8988b",
+      "setup_hex": "1b5b3f3130343968",
+      "status": "passed"
+    },
+    {
+      "actual_input_hex": "1b",
+      "actual_query_hex": "1b5b3f3075",
+      "case": 8,
+      "expected_input_hex": "1b",
+      "expected_query_hex": "1b5b3f3075",
+      "id": "primary-pop",
+      "oracle_sha256": "734483598c2ff7ff307e6bc2911c40edcafc73b3b9eeb4765856defa49c8988b",
+      "setup_hex": "1b5b3f313034396c1b5b3c75",
+      "status": "passed"
+    },
+    {
+      "actual_input_hex": "2c1b5b34343b353a33752e1b5b34363b353a33753c1b5b34343b363a3375",
+      "actual_query_hex": "1b5b3f3275",
+      "case": 9,
+      "expected_input_hex": "2c1b5b34343b353a33752e1b5b34363b353a33753c1b5b34343b363a3375",
+      "expected_query_hex": "1b5b3f3275",
+      "id": "event-only-punctuation",
+      "oracle_sha256": "734483598c2ff7ff307e6bc2911c40edcafc73b3b9eeb4765856defa49c8988b",
+      "setup_hex": "1b5b3d323b3175",
+      "status": "passed"
+    },
+    {
+      "actual_input_hex": "1b5b31393b36357e5a",
+      "actual_query_hex": "1b5b3f3175",
+      "case": 10,
+      "expected_input_hex": "1b5b31393b36357e5a",
+      "expected_query_hex": "1b5b3f3175",
+      "id": "disambiguation-caps-lock",
+      "oracle_sha256": "734483598c2ff7ff307e6bc2911c40edcafc73b3b9eeb4765856defa49c8988b",
+      "setup_hex": "1b5b3d313b3175",
+      "status": "passed"
+    },
+    {
+      "actual_input_hex": "1b5b34343b3639751b5b34343b36393a33751b5b31393b36357e1b5b31393b36353a337e",
+      "actual_query_hex": "1b5b3f3275",
+      "case": 11,
+      "expected_input_hex": "1b5b34343b3639751b5b34343b36393a33751b5b31393b36357e1b5b31393b36353a337e",
+      "expected_query_hex": "1b5b3f3275",
+      "id": "event-only-caps-lock",
+      "oracle_sha256": "734483598c2ff7ff307e6bc2911c40edcafc73b3b9eeb4765856defa49c8988b",
+      "setup_hex": "1b5b3d323b3175",
+      "status": "passed"
+    },
+    {
+      "actual_input_hex": "1b5b39373b3b3937751b5b39373b313a3375",
+      "actual_query_hex": "1b5b3f323675",
+      "case": 12,
+      "expected_input_hex": "1b5b39373b3b3937751b5b39373b313a3375",
+      "expected_query_hex": "1b5b3f323675",
+      "id": "associated-text",
+      "oracle_sha256": "734483598c2ff7ff307e6bc2911c40edcafc73b3b9eeb4765856defa49c8988b",
+      "setup_hex": "1b5b3d32363b3175",
+      "status": "passed"
+    },
+    {
+      "actual_input_hex": "1b5b35373434313b32751b5b39373a36353b323b3635751b5b39373a36353b323a33751b5b35373434313b313a3375",
+      "actual_query_hex": "1b5b3f333175",
+      "case": 13,
+      "expected_input_hex": "1b5b35373434313b32751b5b39373a36353b323b3635751b5b39373a36353b323a33751b5b35373434313b313a3375",
+      "expected_query_hex": "1b5b3f333175",
+      "id": "alternate-key-text",
+      "oracle_sha256": "734483598c2ff7ff307e6bc2911c40edcafc73b3b9eeb4765856defa49c8988b",
+      "setup_hex": "1b5b3d36333b3175",
+      "status": "passed"
+    },
+    {
+      "actual_input_hex": "",
+      "actual_query_hex": "1b5b3f3075",
+      "case": 14,
+      "expected_input_hex": "",
+      "expected_query_hex": "1b5b3f3075",
+      "id": "unsupported-mask",
+      "oracle_sha256": "734483598c2ff7ff307e6bc2911c40edcafc73b3b9eeb4765856defa49c8988b",
+      "setup_hex": "1b5b3d36343b3175",
+      "status": "passed"
+    },
+    {
+      "actual_input_hex": "",
+      "actual_query_hex": "1b5b3f3175",
+      "case": 15,
+      "expected_input_hex": "",
+      "expected_query_hex": "1b5b3f3175",
+      "id": "bounded-stack",
+      "oracle_sha256": "734483598c2ff7ff307e6bc2911c40edcafc73b3b9eeb4765856defa49c8988b",
+      "setup_hex": "1b5b3d383b31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3e31751b5b3c333275",
+      "status": "passed"
+    },
+    {
+      "actual_input_hex": "09",
+      "actual_query_hex": "1b5b3f3075",
+      "case": 16,
+      "expected_input_hex": "09",
+      "expected_query_hex": "1b5b3f3075",
+      "id": "stack-underflow",
+      "oracle_sha256": "734483598c2ff7ff307e6bc2911c40edcafc73b3b9eeb4765856defa49c8988b",
+      "setup_hex": "1b5b3c75",
+      "status": "passed"
+    },
+    {
+      "actual_input_hex": "1b5b323775",
+      "actual_query_hex": "1b5b3f3175",
+      "case": 17,
+      "expected_input_hex": "1b5b323775",
+      "expected_query_hex": "1b5b3f3175",
+      "id": "before-ris",
+      "oracle_sha256": "734483598c2ff7ff307e6bc2911c40edcafc73b3b9eeb4765856defa49c8988b",
+      "setup_hex": "1b5b3e3175",
+      "status": "passed"
+    },
+    {
+      "actual_input_hex": "1b",
+      "actual_query_hex": "1b5b3f3075",
+      "case": 18,
+      "expected_input_hex": "1b",
+      "expected_query_hex": "1b5b3f3075",
+      "id": "ris-restores-legacy",
+      "oracle_sha256": "734483598c2ff7ff307e6bc2911c40edcafc73b3b9eeb4765856defa49c8988b",
+      "setup_hex": "1b63",
+      "status": "passed"
+    }
+  ],
+  "keyboard_mask": 31,
+  "oracle_sha256": "734483598c2ff7ff307e6bc2911c40edcafc73b3b9eeb4765856defa49c8988b",
+  "overflow": "drop oldest",
+  "profile": "Hosted native GTK reporting",
+  "stack_limit": 32,
+  "status": "passed"
+}

@@ -1,0 +1,22 @@
+{
+  "reference": "XTerm 372 native executable in isolated private Xvfb, 8 columns x 5 rows, actual raw PTY child",
+  "executable_sha256": "ae45344610ce92dee119fe8c10399cc395db9c441e2b2a15f385a16ae98be5d5",
+  "source": "https://github.com/ThomasDickey/xterm-snapshots/blob/xterm-372/screen.c#L2344",
+  "source_sha256": "9db6d85bd59cfe3688eefdbb331e9eac007fd9ccd652f100777c233207921dee",
+  "command": "xvfb-run -a env LD_LIBRARY_PATH=/tmp/jterm-palette-stack/pkg/usr/lib/x86_64-linux-gnu /tmp/jterm-palette-stack/pkg/usr/bin/xterm -geometry 8x5 -xrm \"*allowWindowOps:true\" -xrm \"*checksumExtension:7\" -e python3 /tmp/jterm-horizontal-index/rect-reference.py",
+  "capture": "Each case records CPR before inspection and 40 exact one-cell DECRQCRA responses. checksumExtension=7 reports non-negated character values including blanks without visual attributes. Rectangular origin-mode cases reset DECOM after CPR solely for absolute screen inspection.",
+  "scope": "Reject leading source and destination coordinates beyond page/origin bounds; preserve valid trailing clipping for fill, erase, selective erase and rectangle copy. Attribute operations share the same admission geometry.",
+  "xterm_source_revision": "a4723a1ab59178e42c65ef6181efab6602d9d134",
+  "native_fixture_cases": 24,
+  "leading_coordinate_no_op_cases": 20,
+  "valid_trailing_clip_cases": 4,
+  "regression": "Isolated pre-fix engine fails both new regression tests (leading fill incorrectly writes final row; off-page attribute edit changes final row). Fixed engine passes both, every operation split boundary.",
+  "runtime": "Fresh maintained Hosted Linux PTY passes identical whole and bytewise packets, 5x8 kernel terminal, exact CPR, unchanged paint, zero history and dropped replies.",
+  "verification": [
+    "Full jterm_engine unit, integration and doc tests pass",
+    "All-targets engine Clippy with -D warnings passes",
+    "Focused rectangular bounds and index tests pass",
+    "Native Hosted runtime PTY test passes",
+    "Pre-fix isolated engine fails both new rectangular tests"
+  ]
+}

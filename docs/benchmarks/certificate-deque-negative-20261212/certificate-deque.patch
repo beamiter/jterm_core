@@ -1,0 +1,43 @@
+--- a/crates/jterm_engine/src/grid.rs
++++ b/crates/jterm_engine/src/grid.rs
+@@ -495,7 +495,7 @@
+     recent_inline_annotation: Weak<RowAnnotations>,
+     // Allocate only for retained default-ASCII batches. Physical row moves
+     // carry the proof, while ordinary mutation retires it before exposing cells.
+-    ascii_archive: Vec<Option<AsciiArchiveCertificate>>,
++    ascii_archive: std::collections::VecDeque<Option<AsciiArchiveCertificate>>,
+     // Lazily record default-ASCII prefixes that repeated line paints can reuse.
+     ascii_repaints: Vec<AsciiRepaint>,
+     // Cells at and after this exclusive bound are raw default blanks.
+@@ -527,7 +527,7 @@
+             underline_colors: Vec::new(),
+             annotations: Vec::new(),
+             recent_inline_annotation: Weak::new(),
+-            ascii_archive: Vec::new(),
++            ascii_archive: std::collections::VecDeque::new(),
+             ascii_repaints: Vec::new(),
+             archive_content_ends: Vec::new(),
+             capture_revision: 0,
+@@ -3301,7 +3301,7 @@
+             self.archive_content_ends[rows.clone()].fill(end);
+         }
+         if !self.ascii_archive.is_empty() {
+-            self.ascii_archive[rows.clone()].fill(None);
++            for slot in self.ascii_archive.range_mut(rows.clone()) { *slot = None; }
+         }
+         if !self.ascii_repaints.is_empty() {
+             for repaint in &mut self.ascii_repaints[rows.clone()] {
+@@ -3412,7 +3412,12 @@
+             RegionDirection::Down => (top..end - count, top + count, top..top + count),
+         };
+         if !self.ascii_archive.is_empty() {
+-            self.ascii_archive.copy_within(source.clone(), target);
++            if FULL_UP_ONE {
++                self.ascii_archive.pop_front();
++                self.ascii_archive.push_back(None);
++            } else {
++                self.ascii_archive.make_contiguous().copy_within(source.clone(), target);
++            }
+         }
+         if !self.archive_content_ends.is_empty() {
+             self.archive_content_ends

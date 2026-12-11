@@ -1,0 +1,76 @@
+{
+  "payload_sha256": "8f6e8f2ec9d56065810f9f558ebfeaedcbeb9dfe414878c67e70e5631d2748f8",
+  "repeats": 15,
+  "results": {
+    "0": {
+      "equivalent_styled_projection": true,
+      "variants": {
+        "base": {
+          "results": {
+            "inline_row_bytes": 72,
+            "retained_rows": 0,
+            "retained_bytes": 0,
+            "allocations": 146585,
+            "allocated_bytes": 12899425,
+            "reallocations": 1,
+            "frees": 146504
+          },
+          "binary_sha256": {
+            "charge": "df6cc0398ecd721b3e91b9de4b7415982a7511b02d5e8173ac0ff4f64dee2247",
+            "allocations": "57ad73f8bbcb8ac2da94b04baa17241cb6a26ad54ec3a7b8daa5b4dda01a9419"
+          }
+        },
+        "published": {
+          "results": {
+            "inline_row_bytes": 72,
+            "retained_rows": 0,
+            "retained_bytes": 0,
+            "allocations": 146585,
+            "allocated_bytes": 12899425,
+            "reallocations": 1,
+            "frees": 146504
+          },
+          "binary_sha256": {
+            "charge": "62fa6034becb750635d86b8c787101d00031dfc97a94785d680b0b67b816deda",
+            "allocations": "5d1719b9f7ee6180bbd41b9e30a6a0975b547fe3f9f69aa9fa17a6fc427ad053"
+          }
+        }
+      }
+    },
+    "360": {
+      "equivalent_styled_projection": true,
+      "variants": {
+        "base": {
+          "results": {
+            "inline_row_bytes": 72,
+            "retained_rows": 360,
+            "retained_bytes": 157180,
+            "allocations": 305516,
+            "allocated_bytes": 30207202,
+            "reallocations": 10,
+            "frees": 304142
+          },
+          "binary_sha256": {
+            "charge": "df6cc0398ecd721b3e91b9de4b7415982a7511b02d5e8173ac0ff4f64dee2247",
+            "allocations": "57ad73f8bbcb8ac2da94b04baa17241cb6a26ad54ec3a7b8daa5b4dda01a9419"
+          }
+        },
+        "published": {
+          "results": {
+            "inline_row_bytes": 72,
+            "retained_rows": 360,
+            "retained_bytes": 140044,
+            "allocations": 232264,
+            "allocated_bytes": 26105090,
+            "reallocations": 10,
+            "frees": 231196
+          },
+          "binary_sha256": {
+            "charge": "62fa6034becb750635d86b8c787101d00031dfc97a94785d680b0b67b816deda",
+            "allocations": "5d1719b9f7ee6180bbd41b9e30a6a0975b547fe3f9f69aa9fa17a6fc427ad053"
+          }
+        }
+      }
+    }
+  }
+}

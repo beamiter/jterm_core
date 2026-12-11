@@ -1,0 +1,145 @@
+{
+  "status": "verified research; production unchanged",
+  "reference": {
+    "version": "kitty0.51.1",
+    "release": "https://github.com/kovidgoyal/kitty/releases/tag/v0.51.1",
+    "asset": "https://github.com/kovidgoyal/kitty/releases/download/v0.51.1/kitty-0.51.1-x86_64.txz",
+    "asset_sha256": "d309be978f017dbdcccae175d281092fefe7c8bc64478fa620581604ab0b53c0",
+    "executable_sha256": "bdea5cfa29639e357b7464966697d3cb8e146a2f23264c1d72521e9fc4487d5e",
+    "native_command": "xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 XDG_RUNTIME_DIR=/tmp/jterm-kitty-compression/runtime XDG_CACHE_HOME=/tmp/jterm-kitty-compression/cache /tmp/jterm-kitty-compression/bin/kitty --config NONE -o linux_display_server=x11 -o enable_audio_bell=no -o confirm_os_window_close=0 --title jterm-kitty-zlib /usr/bin/python3 /tmp/jterm-kitty-compression/query-child.py /tmp/jterm-kitty-compression/kitty-client.json"
+  },
+  "specification": "https://sw.kovidgoyal.net/kitty/graphics-protocol/#compression",
+  "real_client": {
+    "source": "https://github.com/kovidgoyal/kitty/blob/v0.51.1/kittens/tui/images.py#L405",
+    "source_sha256": "7fd1d2f7f271302c2ab405b407e74a992d3b51d6e51cdf84ea013a2aefead7e3",
+    "producer": "GraphicsCommand.iter_transmission_chunks, default compression threshold1024 and default zlib level.",
+    "data": "32x32 RGBA,1024 repeated pixels(10,20,30,255),4096 raw bytes; emits33 compressed bytes.",
+    "generated_packet_hex": "1b5f47613d712c693d34352c733d33322c763d33322c533d33332c6f3d7a3b654a7a747737454e41414149413643397337502f66316e2f4d4a435132555a56565656392f5141436b6577391b5c",
+    "observed_controls": "a=q,i=45,s=32,v=32,S=33,o=z; format defaults to32, transport defaults to direct.",
+    "note": "The actual client emits S as well as o=z. Current Hosted rejects both controls, so valid inline S metadata also needs a scoped decision."
+  },
+  "native_kitty": [
+    {
+      "id": "1",
+      "input_hex": "1b5f47613d712c693d312c663d32342c733d322c763d323b436851654368516543685165436851651b5c",
+      "reply_hex": "1b5f47693d313b4f4b1b5c"
+    },
+    {
+      "id": "2",
+      "input_hex": "1b5f47613d712c693d322c663d32342c733d322c763d322c6f3d7a3b654a7a6a4570486a676945414264514138513d3d1b5c",
+      "reply_hex": "1b5f47693d323b4f4b1b5c"
+    },
+    {
+      "id": "3",
+      "input_hex": "1b5f47613d712c693d332c663d33322c733d322c763d323b436851652f776f554876384b4642372f436851652f773d3d1b5c",
+      "reply_hex": "1b5f47693d333b4f4b1b5c"
+    },
+    {
+      "id": "4",
+      "input_hex": "1b5f47613d712c693d342c663d33322c733d322c763d322c6f3d7a3b654a7a6a457048377a34574541535155424f303d1b5c",
+      "reply_hex": "1b5f47693d343b4f4b1b5c"
+    },
+    {
+      "id": "real-client-45",
+      "input_hex": "1b5f47613d712c693d34352c733d33322c763d33322c533d33332c6f3d7a3b654a7a747737454e41414149413643397337502f66316e2f4d4a435132555a56565656392f5141436b6577391b5c",
+      "reply_hex": "1b5f47693d34353b4f4b1b5c"
+    }
+  ],
+  "native_hosted": {
+    "command": [
+      "docker",
+      "run",
+      "--rm",
+      "--name",
+      "jterm-graphics-research-452836",
+      "--network",
+      "none",
+      "--pid",
+      "host",
+      "--cpuset-cpus",
+      "10",
+      "--user",
+      "1000:1000",
+      "--entrypoint",
+      "dbus-run-session",
+      "-e",
+      "DISPLAY",
+      "-e",
+      "XAUTHORITY=/display-auth",
+      "-e",
+      "GDK_BACKEND=x11",
+      "-e",
+      "GTK_IM_MODULE=simple",
+      "-e",
+      "GTK_A11Y=none",
+      "-e",
+      "GSK_RENDERER=cairo",
+      "-v",
+      "/tmp/jterm-kitty-compression/display-auth:/display-auth:ro",
+      "-v",
+      "/tmp/.X11-unix:/tmp/.X11-unix:ro",
+      "-v",
+      "/tmp/jterm-kitty-compression:/tmp/jterm-kitty-compression",
+      "five-gtk-sdk:ubuntu24-2ccc048",
+      "--",
+      "/tmp/jterm-kitty-compression/native_pixel_probe",
+      "/tmp/jterm-kitty-compression/hosted-root",
+      "/usr/bin/python3",
+      "/tmp/jterm-kitty-compression/query-child.py",
+      "/tmp/jterm-kitty-compression/hosted-client.json"
+    ],
+    "binary_sha256": "d0932cbc4329df244452893130dc163152c932e075795cdb2b462e45191cb05c",
+    "queries": [
+      {
+        "id": "1",
+        "input_hex": "1b5f47613d712c693d312c663d32342c733d322c763d323b436851654368516543685165436851651b5c",
+        "reply_hex": "1b5f47693d313b4f4b1b5c"
+      },
+      {
+        "id": "2",
+        "input_hex": "1b5f47613d712c693d322c663d32342c733d322c763d322c6f3d7a3b654a7a6a4570486a676945414264514138513d3d1b5c",
+        "reply_hex": "1b5f47693d323b454e4f545355503a756e737570706f7274656420696d616765206f7065726174696f6e1b5c"
+      },
+      {
+        "id": "3",
+        "input_hex": "1b5f47613d712c693d332c663d33322c733d322c763d323b436851652f776f554876384b4642372f436851652f773d3d1b5c",
+        "reply_hex": "1b5f47693d333b4f4b1b5c"
+      },
+      {
+        "id": "4",
+        "input_hex": "1b5f47613d712c693d342c663d33322c733d322c763d322c6f3d7a3b654a7a6a457048377a34574541535155424f303d1b5c",
+        "reply_hex": "1b5f47693d343b454e4f545355503a756e737570706f7274656420696d616765206f7065726174696f6e1b5c"
+      },
+      {
+        "id": "real-client-45",
+        "input_hex": "1b5f47613d712c693d34352c733d33322c763d33322c533d33332c6f3d7a3b654a7a747737454e41414149413643397337502f66316e2f4d4a435132555a56565656392f5141436b6577391b5c",
+        "reply_hex": "1b5f47693d34353b454e4f545355503a756e737570706f7274656420696d616765206f7065726174696f6e1b5c"
+      }
+    ]
+  },
+  "findings": [
+    "Raw uncompressed RGB24 and RGBA32 queries succeed on both native Kitty and current Hosted GTK.",
+    "Equivalent valid zlib-compressed RGB24/RGBA32 queries succeed on Kitty and receive ENOTSUP on Hosted.",
+    "The actual Kitty client-generated compressed4096-byte RGBA query succeeds on Kitty and receives ENOTSUP on Hosted."
+  ],
+  "candidate_boundary": {
+    "formats": "First implementation limited to valid raw RGB24/RGBA32 with positive s/v and direct/default transport; compressed PNG remains a separate decision.",
+    "hosted_caps": {
+      "decoded_and_retained_bytes": 4194304,
+      "max_dimension": 4096,
+      "encoded_and_pending_bytes": 5592408,
+      "max_resources": 32
+    },
+    "bounds": "Check existing raw geometry/RGBA footprint before any inflate. Keep existing control/base64/pending caps. Bound compressed-byte decode by existing decode cap and expanded raw output by the exact checked source layout, with at most one validation byte. Never allocate from advisory S. Retained RGBA aggregate cap stays4MiB.",
+    "chunking": "Metadata and compression are established by first chunk and inherited through existing id-less continuations; preserve existing cancellation/reset and reply coalescing. No resource replacement until successful final decode. Native chunked client upload is still to be captured.",
+    "transports": "Direct/default only. File, shared-memory, offset and animation/placement controls retain current refusal. Tolerating inline S must not authorize external reads.",
+    "errors": "Own decoder invalid/length/checksum errors map to existing EINVAL and cap exhaustion to existing ENOSPC, with existing q/framing and last-good resource policy. The initial proposal label E2BIG was corrected to the actual Hosted wire mapping.",
+    "legacy": "Keep public/native legacy parser and assembler defaults unchanged; enable only the maintained Hosted inline-graphics path.",
+    "dependency": "Not implemented or selected. A bounded Rust zlib decoder would need an explicit engine dependency/lock change; GTK image dependencies already include Rust decompression crates."
+  },
+  "remaining": [
+    "Confirm chunked real-client transmit/display behavior and decoded pixel equality.",
+    "Choose bounded decoder and profile admission before implementation.",
+    "Test only own decoder failure/cap cases, existing leases/replies and compressed/uncompressed parity."
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "preceding": "First chain assay accidentally used preceding packed-styled baseline c57c20bc; it is retained solely under that explicit scope. It is not current-base proof.",
+  "corrected": "Rerun uses requested certified-palette-history source archive and e277c0a7 baseline; raw results retained separately.",
+  "shared_source_changes": false,
+  "cross_scope_note": "Results are separately paired within each source scope, not a paired experiment of the cause of cross-scope differences."
+}

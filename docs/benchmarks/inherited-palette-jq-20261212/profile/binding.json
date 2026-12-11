@@ -1,0 +1,14 @@
+{
+  "jq_payload_sha256": "5b5dd8062dcd688e9a8e408e9062a59d560c90fbd0255051b30d04e5ffab0a8d",
+  "repeats": 1024,
+  "history_rows": 360,
+  "projected_output_sha256": "a06ccf9afc22e8404dd6506607c8ffff519cc81de9c2fedf614901f08c185e34",
+  "cpu24_early": {
+    "previous": "8a43c143446e7dd1fb89ebcae08959e4e1edca104965b830b6f8055ea21ec17a",
+    "early_candidate": "c0934ebeae586b901797af0a2996db547f07a904b70902f97546beae9a2be4ea"
+  },
+  "cpu27_release": {
+    "previous": "8a43c143446e7dd1fb89ebcae08959e4e1edca104965b830b6f8055ea21ec17a",
+    "release": "73001badb0eb26c2f4eee2cf34ac5704f9afae2e305ca1222278deb4cabd96a6"
+  }
+}

@@ -1,0 +1,72 @@
+{
+  "0": {
+    "median_cpu_mib_s": {
+      "baseline": 387.04624048425586,
+      "candidate": 376.3187183838581,
+      "ghostty": 422.078413320314,
+      "libvte": 129.6851538211551
+    },
+    "raw_saved_rows": {
+      "baseline": 0,
+      "candidate": 0,
+      "ghostty": 0,
+      "libvte": 0
+    },
+    "native_full_state_style_digest_equal": true,
+    "native_vte_full_text_columns_cursor_equal": true,
+    "common_saved_suffix": 0,
+    "native_peer_digests": {
+      "baseline": "0539ec7258a4f39fd9db7e450e13f1faad6722c8602349004c197e68da60034a",
+      "candidate": "0539ec7258a4f39fd9db7e450e13f1faad6722c8602349004c197e68da60034a"
+    }
+  },
+  "360": {
+    "median_cpu_mib_s": {
+      "baseline": 178.85042583374175,
+      "candidate": 224.91236978295862,
+      "ghostty": 457.2330405413206,
+      "libvte": 109.23705550919684
+    },
+    "raw_saved_rows": {
+      "baseline": 360,
+      "candidate": 360,
+      "ghostty": 291,
+      "libvte": 360
+    },
+    "native_full_state_style_digest_equal": true,
+    "native_vte_full_text_columns_cursor_equal": true,
+    "common_saved_suffix": 291,
+    "native_peer_digests": {
+      "baseline": "6585792a271c0fa1bd1da5cdd033f90a5fc6e2b0562107b4d56741a6f1415e4c",
+      "candidate": "6585792a271c0fa1bd1da5cdd033f90a5fc6e2b0562107b4d56741a6f1415e4c"
+    }
+  },
+  "history_charge": {
+    "entry_bytes": 72,
+    "saved_rows": 360,
+    "baseline": 296135,
+    "candidate": 132110,
+    "reduction_percent": 55.38858966349807,
+    "scope": "Terminal::history_retained_bytes; not allocator/RSS or peer memory"
+  },
+  "trajectory": {
+    "baseline360": {
+      "final": 360,
+      "min": 0,
+      "max": 360,
+      "input_byte_weighted_post_chunk_mean": 355.41524813818137
+    },
+    "candidate360": {
+      "final": 360,
+      "min": 0,
+      "max": 360,
+      "input_byte_weighted_post_chunk_mean": 355.41524813818137
+    },
+    "ghostty550": {
+      "final": 291,
+      "min": 0,
+      "max": 550,
+      "input_byte_weighted_post_chunk_mean": 355.0333406345829
+    }
+  }
+}

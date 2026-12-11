@@ -1,0 +1,243 @@
+--- a/src/terminal.rs
++++ b/src/terminal.rs
+@@ -5599,6 +5599,80 @@
+         len
+     }
+ 
++    fn fixed_box_glyph(ch: char) -> bool {
++        matches!(unicode_width::UNICODE_VERSION, (18, 0, 0))
++            && matches!(unicode_segmentation::UNICODE_VERSION, (17, 0, 0))
++            && matches!(ch, '\u{2500}'..='\u{257f}')
++    }
++
++    #[inline(never)]
++    fn try_print_box_prefix(
++        &mut self,
++        input: &[u8],
++        offset: usize,
++        source_base: Option<u64>,
++    ) -> usize {
++        let screen = &self.vt.screen;
++        if !Self::fixed_box_glyph('─')
++            || screen.pending_wrap
++            || screen.insert_mode
++            || !self.vt.parser.admits_hosted_utf8()
++            || screen.grid.has_print_checkpoint_metadata(screen.cursor_row)
++            || self.graphemes.as_ref().is_some_and(|g| {
++                g.provisional.is_some()
++                    || (g.active.is_some()
++                        && (g.active_cluster().is_some()
++                            || !screen
++                                .last_printed_char
++                                .is_some_and(|ch| ch.is_ascii() || Self::fixed_box_glyph(ch))))
++            })
++        {
++            return 0;
++        }
++        let mixed_ascii = self.command_blocks.is_none()
++            && screen.ascii_graphics()
++            && !screen.single_shift_pending();
++        let limit = screen.write_column_limit();
++        let room = limit - screen.cursor_col;
++        if room < 2 {
++            return 0;
++        }
++        let mut glyphs = ['\0'; 64];
++        let mut count = 0;
++        let mut consumed = 0;
++        while count < room.min(64) {
++            let rest = &input[consumed..];
++            let (ch, bytes) = match rest {
++                [0xe2, middle @ 0x94..=0x95, tail @ 0x80..=0xbf, ..] => (
++                    char::from_u32(
++                        0x2500 + (u32::from(*middle) - 0x94) * 64 + u32::from(*tail) - 0x80,
++                    )
++                    .unwrap(),
++                    3,
++                ),
++                [byte @ b' '..=b'~', ..] if mixed_ascii && !graphemes::ascii_may_grow(*byte) => {
++                    (char::from(*byte), 1)
++                }
++                _ => break,
++            };
++            glyphs[count] = ch;
++            count += 1;
++            consumed += bytes;
++        }
++        if count < 2 {
++            return 0;
++        }
++        if self.command_blocks.is_some() {
++            self.observe_command_event(&Event::Print(glyphs[0]), offset + 3, source_base);
++            self.commit_fixed_run::<1, 3>(&glyphs[..count], limit, offset + 3, source_base);
++        } else {
++            self.place_fixed_run::<1, true>(&glyphs[..count], limit);
++        }
++        self.vt.parser.consume_hosted_ground_text(consumed);
++        self.vt.parser.set_repeat_source(true);
++        consumed
++    }
++
+     #[inline(never)]
+     fn dispatch_hosted_utf8_text(
+         &mut self,
+@@ -5606,6 +5680,12 @@
+         offset: usize,
+         source_base: Option<u64>,
+     ) -> usize {
++        if matches!(input, [0xe2, 0x94..=0x95, 0x80..=0xbf, ..]) {
++            let consumed = self.try_print_box_prefix(input, offset, source_base);
++            if consumed != 0 {
++                return consumed;
++            }
++        }
+         // A dense run must supply at least four Han triples. Test the lead
+         // bytes before calling its decoder on a mixed-text span.
+         if matches!(
+@@ -7615,3 +7695,7 @@
+         assert_eq!(before.synthetic_copy_suffix_start(0), Some(8));
+     }
+ }
++
++#[cfg(test)]
++#[path = "terminal/box_run_tests.rs"]
++mod box_run_tests;
+--- /dev/null
++++ b/src/terminal/box_run_tests.rs
+@@ -0,0 +1,21 @@
++use super::*;
++use unicode_segmentation::UnicodeSegmentation;
++#[test]
++fn pinned_box_run_members_have_fixed_layout_and_pair_boundaries() {
++    if !matches!(unicode_width::UNICODE_VERSION, (18, 0, 0))
++        || !matches!(unicode_segmentation::UNICODE_VERSION, (17, 0, 0))
++    {
++        return;
++    }
++    let mut cache = graphemes::ScalarCache::default();
++    for scalar in 0x2500..=0x257f {
++        let ch = char::from_u32(scalar).unwrap();
++        assert!(Terminal::fixed_box_glyph(ch));
++        assert_eq!(cache.natural_layout(ch), (1, false));
++        for next in (0x20..=0x7e).chain(0x2500..=0x257f) {
++            let next = char::from_u32(next).unwrap();
++            let text = format!("{ch}{next}");
++            assert_eq!(text.graphemes(true).count(), 2, "{text:?}");
++        }
++    }
++}
+--- /dev/null
++++ b/tests/box_runs.rs
+@@ -0,0 +1,112 @@
++use jterm_engine::terminal::Terminal;
++
++fn terminal(cols: usize, clusters: bool, tracked: bool) -> Terminal {
++    let mut t = Terminal::new(4, cols).unwrap();
++    if clusters {
++        t.enable_grapheme_clusters();
++    }
++    if tracked {
++        t.enable_underline_colors();
++    }
++    t.set_history_row_limit(16);
++    t
++}
++fn same(a: &Terminal, b: &Terminal) {
++    assert_eq!(a.unsupported_count(), b.unsupported_count());
++    assert_eq!(a.history_extent(), b.history_extent());
++    assert_eq!(a.history_retained_bytes(), b.history_retained_bytes());
++    let (x, y) = (a.frame().unwrap(), b.frame().unwrap());
++    assert_eq!(x.rows(), y.rows());
++    assert_eq!(x.cursor(), y.cursor());
++    assert_eq!(x.retained_delivery_bytes(), y.retained_delivery_bytes());
++    assert_eq!(x.synthetic_wrap_gaps(), y.synthetic_wrap_gaps());
++    for row in 0..x.rows().len() {
++        assert_eq!(x.wrap_margin(row), y.wrap_margin(row));
++        assert_eq!(
++            x.synthetic_copy_suffix_start(row),
++            y.synthetic_copy_suffix_start(row)
++        );
++        assert_eq!(x.underline_color_runs(row), y.underline_color_runs(row));
++        for col in 0..x.cols() {
++            assert_eq!(x.cluster_text(row, col), y.cluster_text(row, col));
++        }
++    }
++    let (x, y) = (
++        a.history_page(0, 16).unwrap(),
++        b.history_page(0, 16).unwrap(),
++    );
++    assert_eq!(x.text, y.text);
++    assert_eq!(x.retained_delivery_bytes(), y.retained_delivery_bytes());
++    for row in 0..x.row_count {
++        assert_eq!(x.row(row), y.row(row));
++        assert_eq!(x.synthetic_margin_gap(row), y.synthetic_margin_gap(row));
++        assert_eq!(
++            x.synthetic_copy_suffix_start(row),
++            y.synthetic_copy_suffix_start(row)
++        );
++        assert_eq!(x.underline_color_runs(row), y.underline_color_runs(row));
++        for col in 0..32 {
++            assert_eq!(x.cluster_text(row, col), y.cluster_text(row, col));
++        }
++    }
++}
++#[test]
++fn box_runs_match_scalar_prefixes_splits_modes_and_overwrite() {
++    let texts = [
++        "├── alpha v1.2",
++        "│   ├── dependency (*)",
++        "└── beta",
++        "╔═╦═╗ abc",
++        "├─\u{301}─ tail",
++        "├──ab\u{301} Z",
++        "├──1\u{fe0f}\u{20e3}",
++        "\u{600}├── label",
++        "👩\u{200d}💻├── tail",
++        "├──\x1b[3b",
++        "├──\u{fe0f}x",
++    ];
++    let setups = [
++        "",
++        "\x1b[1;38;2;31;71;119m",
++        "\x1b[4:3;58:2::11:22:33m",
++        "\x1b[4h",
++        "\x1b[?7l",
++        "\x1b[?69h\x1b[3;10s\x1b[2;3H",
++        "e\u{301}👩\u{200d}💻xxxx\r",
++        "界界界界\r\x1b[1C",
++        "1",
++        "\x1b(0",
++        "\x1b*0\x1bN",
++        "\x1b]8;;https://example.test/\x1b\\",
++        "\x1b[1\"q",
++    ];
++    for cols in [8, 12, 32] {
++        for clusters in [false, true] {
++            for underline in [false, true] {
++                for setup in setups {
++                    for text in texts {
++                        let bytes = format!("{setup}{text}\r\n").into_bytes();
++                        for cut in 0..=bytes.len() {
++                            let mut a = terminal(cols, clusters, underline);
++                            let mut b = terminal(cols, clusters, underline);
++                            let mut x = Vec::new();
++                            let mut y = Vec::new();
++                            x.extend(a.feed(&bytes[..cut]).unwrap());
++                            for byte in &bytes[..cut] {
++                                y.extend(b.feed(&[*byte]).unwrap());
++                            }
++                            assert_eq!(x, y);
++                            same(&a, &b);
++                            x.extend(a.feed(&bytes[cut..]).unwrap());
++                            for byte in &bytes[cut..] {
++                                y.extend(b.feed(&[*byte]).unwrap());
++                            }
++                            assert_eq!(x, y);
++                            same(&a, &b);
++                        }
++                    }
++                }
++            }
++        }
++    }
++}

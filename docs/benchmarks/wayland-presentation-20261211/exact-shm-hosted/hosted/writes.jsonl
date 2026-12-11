@@ -1,0 +1,12 @@
+{"phase": 1, "color_rgb": [18, 50, 72], "write_start_ns": 297811888966225, "write_finished_ns": 297811888972168, "dsr_received_ns": 297811889231621, "dsr_reply_hex": "1b5b31313b3152"}
+{"phase": 2, "color_rgb": [19, 63, 91], "write_start_ns": 297811930061854, "write_finished_ns": 297811930071035, "dsr_received_ns": 297811930412311, "dsr_reply_hex": "1b5b31313b3152"}
+{"phase": 3, "color_rgb": [20, 76, 110], "write_start_ns": 297811976514069, "write_finished_ns": 297811976521048, "dsr_received_ns": 297811976775130, "dsr_reply_hex": "1b5b31313b3152"}
+{"phase": 4, "color_rgb": [21, 89, 129], "write_start_ns": 297812022800846, "write_finished_ns": 297812022808445, "dsr_received_ns": 297812023181073, "dsr_reply_hex": "1b5b31313b3152"}
+{"phase": 5, "color_rgb": [22, 102, 148], "write_start_ns": 297812064686558, "write_finished_ns": 297812064693540, "dsr_received_ns": 297812064969737, "dsr_reply_hex": "1b5b31313b3152"}
+{"phase": 6, "color_rgb": [23, 115, 167], "write_start_ns": 297812111777043, "write_finished_ns": 297812111784362, "dsr_received_ns": 297812112280816, "dsr_reply_hex": "1b5b31313b3152"}
+{"phase": 7, "color_rgb": [24, 128, 186], "write_start_ns": 297812153350994, "write_finished_ns": 297812153359259, "dsr_received_ns": 297812153888121, "dsr_reply_hex": "1b5b31313b3152"}
+{"phase": 8, "color_rgb": [25, 141, 205], "write_start_ns": 297812201154127, "write_finished_ns": 297812201162002, "dsr_received_ns": 297812201585289, "dsr_reply_hex": "1b5b31313b3152"}
+{"phase": 9, "color_rgb": [26, 154, 224], "write_start_ns": 297812278395535, "write_finished_ns": 297812278402552, "dsr_received_ns": 297812278685657, "dsr_reply_hex": "1b5b31313b3152"}
+{"phase": 10, "color_rgb": [27, 167, 243], "write_start_ns": 297812319751955, "write_finished_ns": 297812319759714, "dsr_received_ns": 297812320029849, "dsr_reply_hex": "1b5b31313b3152"}
+{"phase": 11, "color_rgb": [28, 180, 62], "write_start_ns": 297812365765010, "write_finished_ns": 297812365773338, "dsr_received_ns": 297812366011292, "dsr_reply_hex": "1b5b31313b3152"}
+{"phase": 12, "color_rgb": [29, 193, 81], "write_start_ns": 297812442378441, "write_finished_ns": 297812442387412, "dsr_received_ns": 297812442454075, "dsr_reply_hex": "1b5b31313b3152"}

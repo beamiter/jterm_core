@@ -1,0 +1,10 @@
+{
+  "cpu": 27,
+  "jq_replays": 1024,
+  "saved_rows": 360,
+  "payload_sha256": "5b5dd8062dcd688e9a8e408e9062a59d560c90fbd0255051b30d04e5ffab0a8d",
+  "projection_sha256": "a06ccf9afc22e8404dd6506607c8ffff519cc81de9c2fedf614901f08c185e34",
+  "previous_sha256": "73001badb0eb26c2f4eee2cf34ac5704f9afae2e305ca1222278deb4cabd96a6",
+  "isolated_repaint_sha256": "df849eba4268973c3b414b6ee40403c23083988052ef784f7f9d13e6b5a10c90",
+  "final_sha256": "01c57a4fde4c6f02c3edadbb0b801bf9df2a63c8a92543f935b125c6cdc62aa4"
+}

@@ -1,0 +1,129 @@
+{
+  "workload": "cargo tree --charset utf8 PTY capture; no history",
+  "cpu": 20,
+  "capture_sha256": "ff79b4e1594b70e91ae100da35453af48568b10c1fee7a8577fe62d54f45f5b4",
+  "repeats": 869,
+  "measured_bytes": 8395409,
+  "binary_sha256": {
+    "previous_jterm": "d6a4b14053b8f69fd5eff20a27fba957bac07016f33ef97d2421db4f9c36c1ac",
+    "current_jterm": "a00f1aec783c3cfd470f3b6399c62c9569f22b69f00e37a1920501a098ffc6f8",
+    "ghostty": "15c46e5c2033c02bda3d204dfc73f94c14260fc967daf42b9a4f08e822febf69",
+    "libvte": "425d582363492a64804f589cdaafa767066fd9cfd20b2e0f9490324dcce11c56"
+  },
+  "cpu_ns": {
+    "previous_jterm": [
+      66969748,
+      67252556,
+      90088121,
+      65496954,
+      65994714,
+      65029468,
+      65563435,
+      65559461
+    ],
+    "current_jterm": [
+      64511304,
+      64054898,
+      63760604,
+      63798507,
+      64022356,
+      63696722,
+      63975394,
+      63808365
+    ],
+    "ghostty": [
+      53925951,
+      54178573,
+      53923719,
+      54721242,
+      53915203,
+      54277985,
+      90462214,
+      74809561
+    ],
+    "libvte": [
+      66493622,
+      68380654,
+      175471514,
+      65385570,
+      64709802,
+      66115176,
+      66352804,
+      171409028
+    ]
+  },
+  "mib_per_cpu_second": {
+    "previous_jterm": 121.7178259178134,
+    "current_jterm": 125.31304450084113,
+    "ghostty": 147.64410906394207,
+    "libvte": 120.53746841523427
+  },
+  "comparison": {
+    "libvte": {
+      "raw": {
+        "cursor_equal": true,
+        "history_rows_equal": true,
+        "row_text_equal": true,
+        "nonblank_column_heads_equal": true,
+        "fully_equal": true
+      },
+      "observed_saved_rows": 0,
+      "selected_saved_rows": 0,
+      "source_row_offset": 0,
+      "common_suffix": {
+        "cursor_equal": true,
+        "history_rows_equal": true,
+        "row_text_equal": true,
+        "nonblank_column_heads_equal": true,
+        "fully_equal": true
+      }
+    },
+    "ghostty": {
+      "raw": {
+        "cursor_equal": true,
+        "history_rows_equal": true,
+        "row_text_equal": true,
+        "nonblank_column_heads_equal": true,
+        "fully_equal": true
+      },
+      "observed_saved_rows": 0,
+      "selected_saved_rows": 0,
+      "source_row_offset": 0,
+      "common_suffix": {
+        "cursor_equal": true,
+        "history_rows_equal": true,
+        "row_text_equal": true,
+        "nonblank_column_heads_equal": true,
+        "fully_equal": true,
+        "nonblank_styles_equal": true,
+        "decorated_blank_styles_equal": true,
+        "background_columns_equal": true,
+        "styled_projection_equal": true
+      }
+    },
+    "jterm": {
+      "raw": {
+        "cursor_equal": true,
+        "history_rows_equal": true,
+        "row_text_equal": true,
+        "nonblank_column_heads_equal": true,
+        "fully_equal": true
+      },
+      "observed_saved_rows": 0,
+      "selected_saved_rows": 0,
+      "source_row_offset": 0,
+      "common_suffix": {
+        "cursor_equal": true,
+        "history_rows_equal": true,
+        "row_text_equal": true,
+        "nonblank_column_heads_equal": true,
+        "fully_equal": true,
+        "nonblank_styles_equal": true,
+        "decorated_blank_styles_equal": true,
+        "background_columns_equal": true,
+        "styled_projection_equal": true
+      }
+    }
+  },
+  "jterm_version_projection_equal": true
+}

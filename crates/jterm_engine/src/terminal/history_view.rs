@@ -924,7 +924,7 @@ impl<'a> HistoryReader<'a> {
         let line = &self.raw[index];
         let annotations = line.row_annotations();
         if annotations.is_none() {
-            if let Some(cells) = self.direct_ascii_cells::<false>(line, index, columns.clone()) {
+            if let Some(cells) = self.direct_cells::<false>(line, index, columns.clone()) {
                 return visit(RowText {
                     cells: &cells,
                     wrapped: row.wrapped,
@@ -970,7 +970,7 @@ impl<'a> HistoryReader<'a> {
     }
 
     // A search can borrow decoded plain cells. Paint publishes immutable cells.
-    fn direct_ascii_cells<const ALLOW_PLAIN: bool>(
+    fn direct_cells<const PAINT: bool>(
         &self,
         line: &ScrollbackLine,
         index: usize,
@@ -981,8 +981,11 @@ impl<'a> HistoryReader<'a> {
             && self.cached != Some(index)
             && line.underline_color_runs().is_empty()
             && columns.end <= source_columns(line)
-            && (ALLOW_PLAIN || matches!(line.content(), ScrollbackContent::Encoded(_)))
+            && (PAINT || matches!(line.content(), ScrollbackContent::Encoded(_)))
         {
+            if PAINT && columns.start == 0 && columns.end == source_columns(line) {
+                return line.paint_cells_in(columns);
+            }
             return line.ascii_cells_in(columns);
         }
         None
@@ -996,7 +999,7 @@ impl<'a> HistoryReader<'a> {
         let column = usize::from(row.anchor.column);
         let line = &self.raw[index];
         if line.row_annotations().is_none() {
-            if let Some(cells) = self.direct_ascii_cells::<true>(
+            if let Some(cells) = self.direct_cells::<true>(
                 line,
                 index,
                 column..column + usize::from(row.cells),
@@ -1128,8 +1131,8 @@ impl<'a> HistoryReader<'a> {
                 }
                 let column = cells.len();
                 if let Some(source) = source_annotations {
-                    if let Some(text) = source.shared_text(raw_column) {
-                        annotations.set(column, Arc::clone(text));
+                    if let Some(text) = source.cluster_text(raw_column) {
+                        annotations.set(column, text.clone());
                     }
                     if let Some(slice) = source.image_at(raw_column) {
                         annotations.set_image(column, slice.clone());
@@ -1622,6 +1625,63 @@ mod underline_projection_tests {
         assert!(projected.annotations.is_none());
         assert!(projected.underline_colors.is_none());
         assert!(projected.synthetic_gap.is_none());
+    }
+
+    #[test]
+    fn packed_source_projection_matches_staged_cells_across_reflow_and_decorations() {
+        let mut cells: Vec<_> = "├── café Ω telemetry status 123 queued"
+            .chars()
+            .enumerate()
+            .map(|(column, character)| TerminalCell {
+                character,
+                foreground: if column < 12 {
+                    Color::Cyan
+                } else {
+                    Color::Default
+                },
+                ..TerminalCell::default()
+            })
+            .collect();
+        cells.resize(96, TerminalCell::default());
+        crate::grid::set_copy_space_flags_for_test(&mut cells[73].flags, 2);
+        let line = ScrollbackLine::compress_hosted_preserving_blink(&cells, false);
+        assert!(line.ascii_cells_in(0..74).is_none());
+        assert_eq!(line.paint_cells_in(0..74).unwrap().as_ref(), &cells[..74]);
+
+        let mut decorated = line.clone();
+        let mut annotations = RowAnnotations::default();
+        annotations.set(1, Arc::from("─\u{301}"));
+        decorated.attach_decorations(
+            vec![UnderlineColorRun {
+                start: 1,
+                end: 4,
+                color: Color::Red,
+            }],
+            Some(Arc::new(annotations)),
+        );
+        let mut wrapped = line.clone();
+        wrapped.is_wrapped = true;
+        wrapped.set_synthetic_copy_suffix_start(90);
+        let raw = VecDeque::from([line.clone(), decorated, wrapped, line]);
+        for width in [96, 19, 1] {
+            let layout = HistoryLayout::new(&raw, 10..14, width);
+            let mut direct = HistoryReader::new(&raw, &layout);
+            let mut staged = HistoryReader::new(&raw, &layout);
+            for index in 0..layout.len() {
+                let row = layout.projected_row(index).unwrap();
+                let actual = direct.read_visible(row);
+                let expected = staged.read(row);
+                assert_eq!(actual.row, expected.row);
+                assert_eq!(actual.annotations, expected.annotations);
+                assert_eq!(actual.underline_colors, expected.underline_colors);
+                assert_eq!(actual.synthetic_gap, expected.synthetic_gap);
+                assert_eq!(actual.synthetic_copy_suffix, expected.synthetic_copy_suffix);
+                if width == 96 && index == 0 {
+                    assert!(direct.decoded.is_empty());
+                    assert_eq!(direct.cached, None);
+                }
+            }
+        }
     }
 
     #[test]

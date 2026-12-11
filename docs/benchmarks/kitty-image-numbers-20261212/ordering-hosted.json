@@ -1,0 +1,72 @@
+[
+  {
+    "name": "number-zero",
+    "input_hex": "1b5f47613d542c693d31372c493d302c733d312c763d312c433d313b415149442f773d3d1b5c",
+    "reply_hex": "1b5f47693d31373b4f4b1b5c1b5b3f36323b323263",
+    "graphics_hex": [
+      "1b5f47693d31373b4f4b1b5c"
+    ]
+  },
+  {
+    "name": "id-zero",
+    "input_hex": "1b5f47613d742c693d302c493d31372c733d312c763d313b415149442f773d3d1b5c",
+    "reply_hex": "1b5f47693d312c493d31373b4f4b1b5c1b5b3f36323b323263",
+    "graphics_hex": [
+      "1b5f47693d312c493d31373b4f4b1b5c"
+    ]
+  },
+  {
+    "name": "replace-number",
+    "input_hex": "1b5f47613d742c493d31372c733d312c763d313b424155472f773d3d1b5c",
+    "reply_hex": "1b5f47693d322c493d31373b4f4b1b5c1b5b3f36323b323263",
+    "graphics_hex": [
+      "1b5f47693d322c493d31373b4f4b1b5c"
+    ]
+  },
+  {
+    "name": "replace-old-id",
+    "input_hex": "1b5f47613d742c693d312c733d312c763d313b4277674a2f773d3d1b5c",
+    "reply_hex": "1b5f47693d313b4f4b1b5c1b5b3f36323b323263",
+    "graphics_hex": [
+      "1b5f47693d313b4f4b1b5c"
+    ]
+  },
+  {
+    "name": "lookup-newest",
+    "input_hex": "1b5f47613d702c493d31372c433d311b5c",
+    "reply_hex": "1b5f47693d322c493d31373b4f4b1b5c1b5b3f36323b323263",
+    "graphics_hex": [
+      "1b5f47693d322c493d31373b4f4b1b5c"
+    ]
+  },
+  {
+    "name": "delete-newest",
+    "input_hex": "1b5f47613d642c643d4e2c493d31371b5c",
+    "reply_hex": "1b5b3f36323b323263",
+    "graphics_hex": []
+  },
+  {
+    "name": "lookup-inherited",
+    "input_hex": "1b5f47613d702c493d31372c433d311b5c",
+    "reply_hex": "1b5f47693d312c493d31373b4f4b1b5c1b5b3f36323b323263",
+    "graphics_hex": [
+      "1b5f47693d312c493d31373b4f4b1b5c"
+    ]
+  },
+  {
+    "name": "feature-n",
+    "input_hex": "1b5f47613d712c693d37312c653d642c643d6e1b5c",
+    "reply_hex": "1b5f47693d37312c653d642c643d6e3b4f4b1b5c1b5b3f36323b323263",
+    "graphics_hex": [
+      "1b5f47693d37312c653d642c643d6e3b4f4b1b5c"
+    ]
+  },
+  {
+    "name": "feature-N",
+    "input_hex": "1b5f47613d712c693d37312c653d642c643d4e1b5c",
+    "reply_hex": "1b5f47693d37312c653d642c643d4e3b4f4b1b5c1b5b3f36323b323263",
+    "graphics_hex": [
+      "1b5f47693d37312c653d642c643d4e3b4f4b1b5c"
+    ]
+  }
+]

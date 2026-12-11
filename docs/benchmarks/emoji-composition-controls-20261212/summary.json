@@ -1,0 +1,37 @@
+{
+  "retained-ascii": {
+    "ratio": 0.9949312350630409,
+    "percent_change": -0.5068764936959069,
+    "fullstate_styles_equal": true
+  },
+  "retained-cjk": {
+    "ratio": 0.9603898618942821,
+    "percent_change": -3.9610138105717896,
+    "fullstate_styles_equal": true
+  },
+  "retained-scroll": {
+    "ratio": 0.9344230833750771,
+    "percent_change": -6.557691662492293,
+    "fullstate_styles_equal": true
+  },
+  "sustained-history-ascii": {
+    "ratio": 0.9973466532826487,
+    "percent_change": -0.26533467173512904,
+    "fullstate_styles_equal": true
+  },
+  "sustained-history-cjk": {
+    "ratio": 0.9581107532472567,
+    "percent_change": -4.188924675274331,
+    "fullstate_styles_equal": true
+  },
+  "mixed-emoji-history": {
+    "ratio": 1.0115309785388327,
+    "percent_change": 1.153097853883267,
+    "fullstate_styles_equal": true
+  },
+  "mixed-emoji-redraw": {
+    "ratio": 0.9939201833297101,
+    "percent_change": -0.6079816670289895,
+    "fullstate_styles_equal": true
+  }
+}

@@ -1,0 +1,816 @@
+{
+  "ascii-control-redraw": {
+    "comparison": {
+      "cursor_equal": true,
+      "history_rows_equal": true,
+      "row_text_equal": true,
+      "nonblank_column_heads_equal": true,
+      "fully_equal": true
+    },
+    "history_limit_arguments": {
+      "jterm": 0,
+      "libvte": 0
+    },
+    "observed_history_rows": {
+      "jterm": 0,
+      "libvte": 0
+    },
+    "observed_cursor": {
+      "jterm": [
+        39,
+        0
+      ],
+      "libvte": [
+        39,
+        0
+      ]
+    },
+    "state_only": false,
+    "negative_receipts": {},
+    "state_matched_throughput": true,
+    "median_mib_s": {
+      "jterm": 210.78490721111913,
+      "libvte": 38.616552769111955
+    }
+  },
+  "cjk-redraw": {
+    "comparison": {
+      "cursor_equal": true,
+      "history_rows_equal": true,
+      "row_text_equal": true,
+      "nonblank_column_heads_equal": true,
+      "fully_equal": true
+    },
+    "history_limit_arguments": {
+      "jterm": 0,
+      "libvte": 0
+    },
+    "observed_history_rows": {
+      "jterm": 0,
+      "libvte": 0
+    },
+    "observed_cursor": {
+      "jterm": [
+        39,
+        0
+      ],
+      "libvte": [
+        39,
+        0
+      ]
+    },
+    "state_only": false,
+    "negative_receipts": {},
+    "state_matched_throughput": true,
+    "median_mib_s": {
+      "jterm": 598.0032128222795,
+      "libvte": 53.00265227853852
+    }
+  },
+  "combining-redraw": {
+    "comparison": {
+      "cursor_equal": true,
+      "history_rows_equal": true,
+      "row_text_equal": true,
+      "nonblank_column_heads_equal": true,
+      "fully_equal": true
+    },
+    "history_limit_arguments": {
+      "jterm": 0,
+      "libvte": 0
+    },
+    "observed_history_rows": {
+      "jterm": 0,
+      "libvte": 0
+    },
+    "observed_cursor": {
+      "jterm": [
+        39,
+        0
+      ],
+      "libvte": [
+        39,
+        0
+      ]
+    },
+    "state_only": false,
+    "negative_receipts": {},
+    "state_matched_throughput": true,
+    "median_mib_s": {
+      "jterm": 80.45153974779753,
+      "libvte": 19.156195756089932
+    }
+  },
+  "mixed-scripts-redraw": {
+    "comparison": {
+      "cursor_equal": true,
+      "history_rows_equal": true,
+      "row_text_equal": true,
+      "nonblank_column_heads_equal": false,
+      "fully_equal": false,
+      "first_nonblank_column_heads_difference": {
+        "index": 14,
+        "jterm": [
+          0,
+          16,
+          "\u0928\u093e"
+        ],
+        "libvte": [
+          0,
+          16,
+          "\u0928"
+        ]
+      }
+    },
+    "history_limit_arguments": {
+      "jterm": 0,
+      "libvte": 0
+    },
+    "observed_history_rows": {
+      "jterm": 0,
+      "libvte": 0
+    },
+    "observed_cursor": {
+      "jterm": [
+        39,
+        0
+      ],
+      "libvte": [
+        39,
+        0
+      ]
+    },
+    "state_only": false,
+    "negative_receipts": {},
+    "state_matched_throughput": false
+  },
+  "emoji-zwj-redraw": {
+    "comparison": {
+      "cursor_equal": true,
+      "history_rows_equal": true,
+      "row_text_equal": true,
+      "nonblank_column_heads_equal": false,
+      "fully_equal": false,
+      "first_nonblank_column_heads_difference": {
+        "index": 0,
+        "jterm": [
+          0,
+          0,
+          "\ud83d\udc69\u200d\ud83d\udcbb"
+        ],
+        "libvte": [
+          0,
+          0,
+          "\ud83d\udc69\u200d"
+        ]
+      }
+    },
+    "history_limit_arguments": {
+      "jterm": 0,
+      "libvte": 0
+    },
+    "observed_history_rows": {
+      "jterm": 0,
+      "libvte": 0
+    },
+    "observed_cursor": {
+      "jterm": [
+        39,
+        0
+      ],
+      "libvte": [
+        39,
+        0
+      ]
+    },
+    "state_only": false,
+    "negative_receipts": {},
+    "state_matched_throughput": false
+  },
+  "emoji-variation-redraw": {
+    "comparison": {
+      "cursor_equal": true,
+      "history_rows_equal": true,
+      "row_text_equal": true,
+      "nonblank_column_heads_equal": false,
+      "fully_equal": false,
+      "first_nonblank_column_heads_difference": {
+        "index": 2,
+        "jterm": [
+          0,
+          3,
+          "\u2600\ufe0f"
+        ],
+        "libvte": [
+          0,
+          2,
+          "\u2600\ufe0f"
+        ]
+      }
+    },
+    "history_limit_arguments": {
+      "jterm": 0,
+      "libvte": 0
+    },
+    "observed_history_rows": {
+      "jterm": 0,
+      "libvte": 0
+    },
+    "observed_cursor": {
+      "jterm": [
+        39,
+        0
+      ],
+      "libvte": [
+        39,
+        0
+      ]
+    },
+    "state_only": false,
+    "negative_receipts": {},
+    "state_matched_throughput": false
+  },
+  "regional-flags-redraw": {
+    "comparison": {
+      "cursor_equal": true,
+      "history_rows_equal": true,
+      "row_text_equal": true,
+      "nonblank_column_heads_equal": false,
+      "fully_equal": false,
+      "first_nonblank_column_heads_difference": {
+        "index": 0,
+        "jterm": [
+          0,
+          0,
+          "\ud83c\udde8\ud83c\uddf3"
+        ],
+        "libvte": [
+          0,
+          0,
+          "\ud83c\udde8"
+        ]
+      }
+    },
+    "history_limit_arguments": {
+      "jterm": 0,
+      "libvte": 0
+    },
+    "observed_history_rows": {
+      "jterm": 0,
+      "libvte": 0
+    },
+    "observed_cursor": {
+      "jterm": [
+        39,
+        0
+      ],
+      "libvte": [
+        39,
+        0
+      ]
+    },
+    "state_only": false,
+    "negative_receipts": {},
+    "state_matched_throughput": false
+  },
+  "bounded-emoji-cluster-redraw": {
+    "comparison": {
+      "cursor_equal": true,
+      "history_rows_equal": true,
+      "row_text_equal": true,
+      "nonblank_column_heads_equal": false,
+      "fully_equal": false,
+      "first_nonblank_column_heads_difference": {
+        "index": 0,
+        "jterm": [
+          0,
+          0,
+          "\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\ude92"
+        ],
+        "libvte": [
+          0,
+          0,
+          "\ud83d\udc69\u200d"
+        ]
+      }
+    },
+    "history_limit_arguments": {
+      "jterm": 0,
+      "libvte": 0
+    },
+    "observed_history_rows": {
+      "jterm": 0,
+      "libvte": 0
+    },
+    "observed_cursor": {
+      "jterm": [
+        39,
+        0
+      ],
+      "libvte": [
+        39,
+        0
+      ]
+    },
+    "state_only": false,
+    "negative_receipts": {},
+    "state_matched_throughput": false
+  },
+  "long-emoji-cluster-redraw": {
+    "comparison": {
+      "fully_equal": false,
+      "negative_engines": [
+        "jterm"
+      ]
+    },
+    "history_limit_arguments": {
+      "jterm": 0,
+      "libvte": 0
+    },
+    "observed_history_rows": {
+      "libvte": 0
+    },
+    "observed_cursor": {
+      "libvte": [
+        39,
+        0
+      ]
+    },
+    "state_only": false,
+    "negative_receipts": {
+      "jterm": {
+        "returncode": 2,
+        "stderr": "UNSUPPORTED 745953\n",
+        "unsupported_count": 745953
+      }
+    },
+    "state_matched_throughput": false
+  },
+  "retained-cjk": {
+    "comparison": {
+      "cursor_equal": true,
+      "history_rows_equal": false,
+      "row_text_equal": false,
+      "nonblank_column_heads_equal": false,
+      "fully_equal": false,
+      "first_row_text_difference": {
+        "index": 0,
+        "jterm": "row000 \u754c\u8a9e\u6f22\u5b57\u754c\u8a9e\u6f22\u5b57\u754c\u8a9e\u6f22\u5b57\u754c\u8a9e\u6f22\u5b57\u754c\u8a9e\u6f22\u5b57\u754c\u8a9e\u6f22\u5b57\u754c\u8a9e\u6f22\u5b57\u754c\u8a9e\u6f22\u5b57\u754c\u8a9e\u6f22\u5b57\u754c\u8a9e\u6f22\u5b57\u754c\u8a9e\u6f22\u5b57\u754c\u8a9e\u6f22\u5b57",
+        "libvte": "row018 \u754c\u8a9e\u6f22\u5b57\u754c\u8a9e\u6f22\u5b57\u754c\u8a9e\u6f22\u5b57\u754c\u8a9e\u6f22\u5b57\u754c\u8a9e\u6f22\u5b57\u754c\u8a9e\u6f22\u5b57\u754c\u8a9e\u6f22\u5b57\u754c\u8a9e\u6f22\u5b57\u754c\u8a9e\u6f22\u5b57\u754c\u8a9e\u6f22\u5b57\u754c\u8a9e\u6f22\u5b57\u754c\u8a9e\u6f22\u5b57"
+      },
+      "first_nonblank_column_heads_difference": {
+        "index": 4,
+        "jterm": [
+          0,
+          4,
+          "0"
+        ],
+        "libvte": [
+          0,
+          4,
+          "1"
+        ]
+      }
+    },
+    "history_limit_arguments": {
+      "jterm": 1024,
+      "libvte": 1024
+    },
+    "observed_history_rows": {
+      "jterm": 18,
+      "libvte": 58
+    },
+    "observed_cursor": {
+      "jterm": [
+        39,
+        0
+      ],
+      "libvte": [
+        39,
+        0
+      ]
+    },
+    "state_only": false,
+    "negative_receipts": {},
+    "state_matched_throughput": false
+  },
+  "retained-combining": {
+    "comparison": {
+      "cursor_equal": true,
+      "history_rows_equal": false,
+      "row_text_equal": false,
+      "nonblank_column_heads_equal": false,
+      "fully_equal": false,
+      "first_row_text_difference": {
+        "index": 0,
+        "jterm": "row000 e\u0301a\u0308n\u0303e\u0301a\u0308n\u0303e\u0301a\u0308n\u0303e\u0301a\u0308n\u0303e\u0301a\u0308n\u0303e\u0301a\u0308n\u0303e\u0301a\u0308n\u0303e\u0301a\u0308n\u0303e\u0301a\u0308n\u0303e\u0301a\u0308n\u0303e\u0301a\u0308n\u0303e\u0301a\u0308n\u0303",
+        "libvte": "row018 e\u0301a\u0308n\u0303e\u0301a\u0308n\u0303e\u0301a\u0308n\u0303e\u0301a\u0308n\u0303e\u0301a\u0308n\u0303e\u0301a\u0308n\u0303e\u0301a\u0308n\u0303e\u0301a\u0308n\u0303e\u0301a\u0308n\u0303e\u0301a\u0308n\u0303e\u0301a\u0308n\u0303e\u0301a\u0308n\u0303"
+      },
+      "first_nonblank_column_heads_difference": {
+        "index": 4,
+        "jterm": [
+          0,
+          4,
+          "0"
+        ],
+        "libvte": [
+          0,
+          4,
+          "1"
+        ]
+      }
+    },
+    "history_limit_arguments": {
+      "jterm": 1024,
+      "libvte": 1024
+    },
+    "observed_history_rows": {
+      "jterm": 18,
+      "libvte": 58
+    },
+    "observed_cursor": {
+      "jterm": [
+        39,
+        0
+      ],
+      "libvte": [
+        39,
+        0
+      ]
+    },
+    "state_only": false,
+    "negative_receipts": {},
+    "state_matched_throughput": false
+  },
+  "retained-emoji-zwj": {
+    "comparison": {
+      "cursor_equal": true,
+      "history_rows_equal": false,
+      "row_text_equal": false,
+      "nonblank_column_heads_equal": false,
+      "fully_equal": false,
+      "first_row_text_difference": {
+        "index": 0,
+        "jterm": "row000 \ud83d\udc69\u200d\ud83d\udcbb\ud83e\uddd1\ud83c\udffd\u200d\ud83d\ude92\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66\ud83d\udc69\u200d\ud83d\udcbb\ud83e\uddd1\ud83c\udffd\u200d\ud83d\ude92\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66\ud83d\udc69\u200d\ud83d\udcbb\ud83e\uddd1\ud83c\udffd\u200d\ud83d\ude92\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66",
+        "libvte": "row018 \ud83d\udc69\u200d\ud83d\udcbb\ud83e\uddd1\ud83c\udffd\u200d\ud83d\ude92\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66\ud83d\udc69\u200d\ud83d\udcbb\ud83e\uddd1\ud83c\udffd\u200d\ud83d\ude92\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66\ud83d\udc69\u200d\ud83d\udcbb\ud83e\uddd1\ud83c\udffd\u200d\ud83d\ude92\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66"
+      },
+      "first_nonblank_column_heads_difference": {
+        "index": 4,
+        "jterm": [
+          0,
+          4,
+          "0"
+        ],
+        "libvte": [
+          0,
+          4,
+          "1"
+        ]
+      }
+    },
+    "history_limit_arguments": {
+      "jterm": 1024,
+      "libvte": 1024
+    },
+    "observed_history_rows": {
+      "jterm": 18,
+      "libvte": 58
+    },
+    "observed_cursor": {
+      "jterm": [
+        39,
+        0
+      ],
+      "libvte": [
+        39,
+        0
+      ]
+    },
+    "state_only": false,
+    "negative_receipts": {},
+    "state_matched_throughput": false
+  },
+  "retained-bounded-emoji-cluster": {
+    "comparison": {
+      "cursor_equal": true,
+      "history_rows_equal": false,
+      "row_text_equal": false,
+      "nonblank_column_heads_equal": false,
+      "fully_equal": false,
+      "first_row_text_difference": {
+        "index": 0,
+        "jterm": "row000 \ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\ude92",
+        "libvte": "row018 \ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\ude92"
+      },
+      "first_nonblank_column_heads_difference": {
+        "index": 4,
+        "jterm": [
+          0,
+          4,
+          "0"
+        ],
+        "libvte": [
+          0,
+          4,
+          "1"
+        ]
+      }
+    },
+    "history_limit_arguments": {
+      "jterm": 1024,
+      "libvte": 1024
+    },
+    "observed_history_rows": {
+      "jterm": 18,
+      "libvte": 58
+    },
+    "observed_cursor": {
+      "jterm": [
+        39,
+        0
+      ],
+      "libvte": [
+        39,
+        0
+      ]
+    },
+    "state_only": false,
+    "negative_receipts": {},
+    "state_matched_throughput": false
+  },
+  "retained-long-emoji-cluster": {
+    "comparison": {
+      "fully_equal": false,
+      "negative_engines": [
+        "jterm"
+      ]
+    },
+    "history_limit_arguments": {
+      "jterm": 1024,
+      "libvte": 1024
+    },
+    "observed_history_rows": {
+      "libvte": 58
+    },
+    "observed_cursor": {
+      "libvte": [
+        39,
+        0
+      ]
+    },
+    "state_only": false,
+    "negative_receipts": {
+      "jterm": {
+        "returncode": 2,
+        "stderr": "UNSUPPORTED 717402\n",
+        "unsupported_count": 717402
+      }
+    },
+    "state_matched_throughput": false
+  },
+  "bounded-retained-unicode": {
+    "comparison": {
+      "cursor_equal": true,
+      "history_rows_equal": false,
+      "row_text_equal": false,
+      "nonblank_column_heads_equal": false,
+      "fully_equal": false,
+      "first_row_text_difference": {
+        "index": 0,
+        "jterm": "row0997 \u754c\u8a9ee\u0301\ud83d\ude42",
+        "libvte": "row1037 \u754c\u8a9ee\u0301\ud83d\ude42"
+      },
+      "first_nonblank_column_heads_difference": {
+        "index": 3,
+        "jterm": [
+          0,
+          3,
+          "0"
+        ],
+        "libvte": [
+          0,
+          3,
+          "1"
+        ]
+      }
+    },
+    "history_limit_arguments": {
+      "jterm": 64,
+      "libvte": 64
+    },
+    "observed_history_rows": {
+      "jterm": 64,
+      "libvte": 24
+    },
+    "observed_cursor": {
+      "jterm": [
+        39,
+        0
+      ],
+      "libvte": [
+        39,
+        0
+      ]
+    },
+    "state_only": false,
+    "negative_receipts": {},
+    "state_matched_throughput": false
+  },
+  "matched-continuous-unicode": {
+    "comparison": {
+      "cursor_equal": true,
+      "history_rows_equal": true,
+      "row_text_equal": true,
+      "nonblank_column_heads_equal": true,
+      "fully_equal": true
+    },
+    "history_limit_arguments": {
+      "jterm": 64,
+      "libvte": 104
+    },
+    "observed_history_rows": {
+      "jterm": 64,
+      "libvte": 64
+    },
+    "observed_cursor": {
+      "jterm": [
+        39,
+        0
+      ],
+      "libvte": [
+        39,
+        0
+      ]
+    },
+    "state_only": false,
+    "negative_receipts": {},
+    "state_matched_throughput": true,
+    "median_mib_s": {
+      "jterm": 62.331084290123464,
+      "libvte": 60.665279644221606
+    }
+  },
+  "cursor-emoji-zwj": {
+    "comparison": {
+      "cursor_equal": false,
+      "history_rows_equal": true,
+      "row_text_equal": true,
+      "nonblank_column_heads_equal": false,
+      "fully_equal": false,
+      "first_nonblank_column_heads_difference": {
+        "index": 0,
+        "jterm": [
+          0,
+          0,
+          "\ud83d\udc69\u200d\ud83d\udcbb"
+        ],
+        "libvte": [
+          0,
+          0,
+          "\ud83d\udc69\u200d"
+        ]
+      }
+    },
+    "history_limit_arguments": {
+      "jterm": 0,
+      "libvte": 0
+    },
+    "observed_history_rows": {
+      "jterm": 0,
+      "libvte": 0
+    },
+    "observed_cursor": {
+      "jterm": [
+        0,
+        19
+      ],
+      "libvte": [
+        0,
+        55
+      ]
+    },
+    "state_only": true,
+    "negative_receipts": {},
+    "state_matched_throughput": false
+  },
+  "cursor-emoji-variation": {
+    "comparison": {
+      "cursor_equal": false,
+      "history_rows_equal": true,
+      "row_text_equal": true,
+      "nonblank_column_heads_equal": false,
+      "fully_equal": false,
+      "first_nonblank_column_heads_difference": {
+        "index": 2,
+        "jterm": [
+          0,
+          3,
+          "\u2600\ufe0f"
+        ],
+        "libvte": [
+          0,
+          2,
+          "\u2600\ufe0f"
+        ]
+      }
+    },
+    "history_limit_arguments": {
+      "jterm": 0,
+      "libvte": 0
+    },
+    "observed_history_rows": {
+      "jterm": 0,
+      "libvte": 0
+    },
+    "observed_cursor": {
+      "jterm": [
+        0,
+        57
+      ],
+      "libvte": [
+        0,
+        33
+      ]
+    },
+    "state_only": true,
+    "negative_receipts": {},
+    "state_matched_throughput": false
+  },
+  "cursor-bounded-emoji-cluster": {
+    "comparison": {
+      "cursor_equal": false,
+      "history_rows_equal": true,
+      "row_text_equal": true,
+      "nonblank_column_heads_equal": false,
+      "fully_equal": false,
+      "first_nonblank_column_heads_difference": {
+        "index": 0,
+        "jterm": [
+          0,
+          0,
+          "\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\ude92"
+        ],
+        "libvte": [
+          0,
+          0,
+          "\ud83d\udc69\u200d"
+        ]
+      }
+    },
+    "history_limit_arguments": {
+      "jterm": 0,
+      "libvte": 0
+    },
+    "observed_history_rows": {
+      "jterm": 0,
+      "libvte": 0
+    },
+    "observed_cursor": {
+      "jterm": [
+        0,
+        3
+      ],
+      "libvte": [
+        0,
+        15
+      ]
+    },
+    "state_only": true,
+    "negative_receipts": {},
+    "state_matched_throughput": false
+  },
+  "split-utf8-wide-edge": {
+    "comparison": {
+      "cursor_equal": true,
+      "history_rows_equal": true,
+      "row_text_equal": true,
+      "nonblank_column_heads_equal": true,
+      "fully_equal": true
+    },
+    "history_limit_arguments": {
+      "jterm": 0,
+      "libvte": 0
+    },
+    "observed_history_rows": {
+      "jterm": 0,
+      "libvte": 0
+    },
+    "observed_cursor": {
+      "jterm": [
+        34,
+        0
+      ],
+      "libvte": [
+        34,
+        0
+      ]
+    },
+    "state_only": false,
+    "negative_receipts": {},
+    "state_matched_throughput": true,
+    "median_mib_s": {
+      "jterm": 148.98257876113206,
+      "libvte": 19.04403062407287
+    }
+  }
+}

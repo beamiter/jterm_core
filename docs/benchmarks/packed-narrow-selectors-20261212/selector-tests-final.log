@@ -1,0 +1,10 @@
+   Compiling jterm_engine v0.1.0 (/tmp/jterm-narrow-palette-tkkop8uo/selector-word/crates/jterm_engine)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.84s
+     Running unittests src/lib.rs (/tmp/jterm-narrow-palette-tkkop8uo/selector-tests/debug/deps/jterm_engine-fa7254ca71a40b4c)
+
+running 2 tests
+test grid::compact_wide::tests::packed_selectors_reject_out_of_range_indices_and_padding ... ok
+test grid::compact_wide::tests::packed_selectors_preserve_columns_and_pens_at_each_byte_boundary ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 693 filtered out; finished in 0.01s
+

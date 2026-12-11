@@ -1,0 +1,54 @@
+{
+  "scope": "Hosted OSC 4/10/11/12 X11 named colors. Exact ASCII case-folded lookup retains only explicit database spellings and whitespace. Host color admission remains required; legacy grammars unchanged. The fixed portable database does not consult host-specific X11 color databases.",
+  "reference": {
+    "version": "XTerm(411)",
+    "source": "https://invisible-island.net/archives/xterm/xterm-411.tgz",
+    "tar_sha256": "969be283670deadd66934865c4de6c5ab045e3a3facc2b228decf91a20d8c36c",
+    "executable_sha256": "792be49ce7011e6537053e30a1a1526a6f19be97edf73452a9ba3cbf27d5084a",
+    "build": "./configure --disable-sixel --disable-regis && taskset -c 10 make -j1",
+    "run": "xvfb-run -a /tmp/jterm-xterm-modern/xterm-411/xterm -geometry 20x5 -e python3 /tmp/jterm-control-probe/color-modern-reference.py",
+    "environment": "Native X11 terminal with actual raw PTY child in private Xvfb.",
+    "implementation": "https://github.com/ThomasDickey/xterm-snapshots/blob/xterm-411/misc.c#L3111"
+  },
+  "data": {
+    "source": "https://www.x.org/releases/individual/app/rgb-1.1.0.tar.xz",
+    "tar_sha256": "fc03d7f56e5b2a617668167f8927948cce54f93097e7ccd9f056077f479ed37b",
+    "rgb_txt_sha256": "3ab43100fec61f86ae6b7abebbf62fda355dff88c7ec9f0eed332520ddbb7965",
+    "generated_sha256": "c7397e59096c6a845751bc3a467e89f9981accc7ac1738b34eca48001588b069",
+    "generation": "Parse each decimal RGB triplet and following name from rgb.txt, ASCII-lowercase name without whitespace normalization, verify duplicate keys have equal values, sort keys, write six lowercase hex digits + one space + exact key + newline.",
+    "entries": 782,
+    "data_bytes": 13088,
+    "lookup": "Binary search using compile-time u16 record offsets. RGB bytes stored at existing engine precision.",
+    "license": "Original COPYING preserved at crates/jterm_engine/src/colors/X11-COPYING."
+  },
+  "native_matrix": {
+    "cases": 792,
+    "mismatches": 0,
+    "valid_database_names": 782,
+    "extra_cases": [
+      "leading space red rejected",
+      "trailing space red rejected",
+      "r e d rejected",
+      "RED accepted",
+      "embedded tab rejected",
+      "duplicate space rejected",
+      "nonbreaking space rejected",
+      "gray101 rejected",
+      "transparent rejected",
+      "rebeccapurple accepted"
+    ]
+  },
+  "runtime": "Fresh maintained Hosted Linux PTY passes exact XTerm411 roles packet as whole and bytewise writes, verifies published fg/bg/cursor/palette and unchanged text placement.",
+  "verification": [
+    "792 exact current XTerm411 native PTY query replies match",
+    "3 focused named-color tests pass",
+    "Real Hosted PTY whole/bytewise color and paint test passes",
+    "Engine all-targets Clippy -D warnings passes",
+    "Isolated pre-feature engine fails both positive name tests and retains negative authority/profile controls",
+    "Full standalone engine unit, integration and doc tests pass"
+  ],
+  "specification": [
+    "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Operating-System-Commands",
+    "https://xorg.freedesktop.org/archive/current/doc/libX11/libX11/libX11.pdf#page=89"
+  ]
+}

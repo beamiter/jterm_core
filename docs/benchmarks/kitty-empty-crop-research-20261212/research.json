@@ -1,0 +1,306 @@
+{
+  "status": "research only; no production changes; earlier invisible interpretation withdrawn",
+  "reference": {
+    "native": "Kitty0.51.1 official executable pins in ../kitty-graphics-zlib-20261212/research.json",
+    "source": "https://github.com/kovidgoyal/kitty/blob/v0.51.1/kitty/graphics.c#L2626",
+    "cursor_source": "https://github.com/kovidgoyal/kitty/blob/v0.51.1/kitty/graphics.c#L1543",
+    "query_reference": "../kitty-crop-query-20261212/native-matrix.json"
+  },
+  "native_matrices": {
+    "motion_lifecycle_records": 192,
+    "delete_retention_records": 64,
+    "quiet_records": 18
+  },
+  "motion_cases": [
+    {
+      "case": "p-x=2--C0",
+      "cursor": "3;5"
+    },
+    {
+      "case": "p-x=2--C1",
+      "cursor": "3;5"
+    },
+    {
+      "case": "p-x=2-,c=2,r=2-C0",
+      "cursor": "4;7"
+    },
+    {
+      "case": "p-x=2-,c=2,r=2-C1",
+      "cursor": "3;5"
+    },
+    {
+      "case": "p-x=2-,c=2-C0",
+      "cursor": "3;7"
+    },
+    {
+      "case": "p-x=2-,c=2-C1",
+      "cursor": "3;5"
+    },
+    {
+      "case": "p-x=2-,r=2-C0",
+      "cursor": "4;5"
+    },
+    {
+      "case": "p-x=2-,r=2-C1",
+      "cursor": "3;5"
+    },
+    {
+      "case": "p-y=2--C0",
+      "cursor": "3;6"
+    },
+    {
+      "case": "p-y=2--C1",
+      "cursor": "3;5"
+    },
+    {
+      "case": "p-y=2-,c=2,r=2-C0",
+      "cursor": "4;7"
+    },
+    {
+      "case": "p-y=2-,c=2,r=2-C1",
+      "cursor": "3;5"
+    },
+    {
+      "case": "p-y=2-,c=2-C0",
+      "cursor": "3;7"
+    },
+    {
+      "case": "p-y=2-,c=2-C1",
+      "cursor": "3;5"
+    },
+    {
+      "case": "p-y=2-,r=2-C0",
+      "cursor": "4;5"
+    },
+    {
+      "case": "p-y=2-,r=2-C1",
+      "cursor": "3;5"
+    },
+    {
+      "case": "p-x=4294967295--C0",
+      "cursor": "3;5"
+    },
+    {
+      "case": "p-x=4294967295--C1",
+      "cursor": "3;5"
+    },
+    {
+      "case": "p-x=4294967295-,c=2,r=2-C0",
+      "cursor": "4;7"
+    },
+    {
+      "case": "p-x=4294967295-,c=2,r=2-C1",
+      "cursor": "3;5"
+    },
+    {
+      "case": "p-x=4294967295-,c=2-C0",
+      "cursor": "3;7"
+    },
+    {
+      "case": "p-x=4294967295-,c=2-C1",
+      "cursor": "3;5"
+    },
+    {
+      "case": "p-x=4294967295-,r=2-C0",
+      "cursor": "4;5"
+    },
+    {
+      "case": "p-x=4294967295-,r=2-C1",
+      "cursor": "3;5"
+    },
+    {
+      "case": "p-x=2,y=2--C0",
+      "cursor": "3;5"
+    },
+    {
+      "case": "p-x=2,y=2--C1",
+      "cursor": "3;5"
+    },
+    {
+      "case": "p-x=2,y=2-,c=2,r=2-C0",
+      "cursor": "4;7"
+    },
+    {
+      "case": "p-x=2,y=2-,c=2,r=2-C1",
+      "cursor": "3;5"
+    },
+    {
+      "case": "p-x=2,y=2-,c=2-C0",
+      "cursor": "3;7"
+    },
+    {
+      "case": "p-x=2,y=2-,c=2-C1",
+      "cursor": "3;5"
+    },
+    {
+      "case": "p-x=2,y=2-,r=2-C0",
+      "cursor": "4;5"
+    },
+    {
+      "case": "p-x=2,y=2-,r=2-C1",
+      "cursor": "3;5"
+    },
+    {
+      "case": "T-x=2--C0",
+      "cursor": "3;5"
+    },
+    {
+      "case": "T-x=2--C1",
+      "cursor": "3;5"
+    },
+    {
+      "case": "T-x=2-,c=2,r=2-C0",
+      "cursor": "4;7"
+    },
+    {
+      "case": "T-x=2-,c=2,r=2-C1",
+      "cursor": "3;5"
+    },
+    {
+      "case": "T-x=2-,c=2-C0",
+      "cursor": "3;7"
+    },
+    {
+      "case": "T-x=2-,c=2-C1",
+      "cursor": "3;5"
+    },
+    {
+      "case": "T-x=2-,r=2-C0",
+      "cursor": "4;5"
+    },
+    {
+      "case": "T-x=2-,r=2-C1",
+      "cursor": "3;5"
+    },
+    {
+      "case": "T-y=2--C0",
+      "cursor": "3;6"
+    },
+    {
+      "case": "T-y=2--C1",
+      "cursor": "3;5"
+    },
+    {
+      "case": "T-y=2-,c=2,r=2-C0",
+      "cursor": "4;7"
+    },
+    {
+      "case": "T-y=2-,c=2,r=2-C1",
+      "cursor": "3;5"
+    },
+    {
+      "case": "T-y=2-,c=2-C0",
+      "cursor": "3;7"
+    },
+    {
+      "case": "T-y=2-,c=2-C1",
+      "cursor": "3;5"
+    },
+    {
+      "case": "T-y=2-,r=2-C0",
+      "cursor": "4;5"
+    },
+    {
+      "case": "T-y=2-,r=2-C1",
+      "cursor": "3;5"
+    },
+    {
+      "case": "T-x=4294967295--C0",
+      "cursor": "3;5"
+    },
+    {
+      "case": "T-x=4294967295--C1",
+      "cursor": "3;5"
+    },
+    {
+      "case": "T-x=4294967295-,c=2,r=2-C0",
+      "cursor": "4;7"
+    },
+    {
+      "case": "T-x=4294967295-,c=2,r=2-C1",
+      "cursor": "3;5"
+    },
+    {
+      "case": "T-x=4294967295-,c=2-C0",
+      "cursor": "3;7"
+    },
+    {
+      "case": "T-x=4294967295-,c=2-C1",
+      "cursor": "3;5"
+    },
+    {
+      "case": "T-x=4294967295-,r=2-C0",
+      "cursor": "4;5"
+    },
+    {
+      "case": "T-x=4294967295-,r=2-C1",
+      "cursor": "3;5"
+    },
+    {
+      "case": "T-x=2,y=2--C0",
+      "cursor": "3;5"
+    },
+    {
+      "case": "T-x=2,y=2--C1",
+      "cursor": "3;5"
+    },
+    {
+      "case": "T-x=2,y=2-,c=2,r=2-C0",
+      "cursor": "4;7"
+    },
+    {
+      "case": "T-x=2,y=2-,c=2,r=2-C1",
+      "cursor": "3;5"
+    },
+    {
+      "case": "T-x=2,y=2-,c=2-C0",
+      "cursor": "3;7"
+    },
+    {
+      "case": "T-x=2,y=2-,c=2-C1",
+      "cursor": "3;5"
+    },
+    {
+      "case": "T-x=2,y=2-,r=2-C0",
+      "cursor": "4;5"
+    },
+    {
+      "case": "T-x=2,y=2-,r=2-C1",
+      "cursor": "3;5"
+    }
+  ],
+  "findings": [
+    "Direct a=p/a=T empty intersections return OK for q=0; q=1/2 suppress successful replies. C=1 leaves cursor unchanged. C=0 movement depends explicit/inferred destination columns/rows even when no pixels are visible.",
+    "In the overlapping pixel fixture, the empty command hides all previously observed source colors; a subsequent whole placement paints the full original again. This proves stored-raster retention and visible output, not retirement of all earlier native placements.",
+    "Zero-source references still participate in a/A deletion: lower a/i keeps image data, upper A/I removes binding and subsequent put returns ENOENT. A clear filter depends anchor row plus effective row extent, not visible pixels.",
+    "Actual native pixel lifecycle whole\u2192empty\u2192whole\u2192empty\u2192A\u2192put has original color counts612each\u21920\u2192612each\u21920\u21920\u21920. Current Hosted retains630each at empty ENOTSUP, then agrees clear/removal."
+  ],
+  "implementation_boundary": "No cosmetic ACK or resource-only no-op. A correct native-scoped implementation requires independently composed placement references with row/viewport lifecycle, typed p-ID replacement/deletion and cursor geometry. Existing per-column image annotations replace cluster metadata; using them directly would lose live text. Zero-source filter/composition output is not yet modeled.",
+  "production": "unchanged; existing nonempty crop/query support remains scoped",
+  "gtk_binary_sha256": "65e3325f896c966470157ca2170c6335b049b581f95b13069cf2ca156fe7db55",
+  "placement_model_caveat": "Pinned graphics.c only reuses a reference for a nonzero placement ID. With p=0 it creates additional native references. Hosted intentionally models one represented placement per image. Overlapping opaque pixel fixtures cannot prove equivalence of hidden placement membership; no empty placement implementation should infer deletion from color absence.",
+  "correction_20261212": "CORRECTION: zero exact source-RGB pixels is not proof of invisibility. A native white-background control reveals filtered non-background edge colors after the zero-width source command (e.g. RGB149,196,149 at4,10). The earlier pure-color counter was insufficient. Native p=0 also creates additional references, so absence of exact old colors does not prove reference removal. No invisible-render implementation is validated by those receipts.",
+  "corrected_pixel_evidence": "../kitty-empty-crop-research-20261212/white-background-native/",
+  "white_background_samples": {
+    "4,10": [
+      149,
+      196,
+      149
+    ],
+    "20,20": [
+      188,
+      225,
+      188
+    ],
+    "4,70": [
+      225,
+      225,
+      188
+    ],
+    "40,20": [
+      255,
+      255,
+      255
+    ]
+  }
+}

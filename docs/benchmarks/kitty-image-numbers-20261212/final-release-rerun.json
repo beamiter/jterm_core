@@ -1,0 +1,32 @@
+{
+  "status": "passed final exact-source native/GTK rerun; no engine source edited",
+  "source_variant": "Root adopted fresh generation=max retained generation+1 instead of an extra InlineGraphics counter field. Relative ordering of retained resources is preserved. Original-freeze evidence is retained separately.",
+  "engine_release_archive_sha256": "36171075851c1de1cbc13eff76795132b9f4319e2710f5c9b3b8a5425dbe92de",
+  "engine_archive_matching_regular_files": 247,
+  "engine_archive_differences": [],
+  "copied_source_manifest_files": 370,
+  "copied_source_manifest_sha256": "76d97beb4a6466456fce0529a995a5b1be5e90802a4630712c116160ca3869d7",
+  "source_manifest": "release-source.json",
+  "source_leaf_sha256": {
+    "crates/jterm_engine/src/kitty_graphics.rs": "9716cd59cfd40c0638e13c6f53713e415f6aab60014fd76609c9d57f8b6b1918",
+    "crates/jterm_engine/src/kitty_graphics/inline.rs": "32e19697ffe88cdfecd06a5630a7e81c90f36f13c8801bda8373546577afef79",
+    "crates/jterm_engine/src/kitty_graphics/feature_query.rs": "3a5a01b286bac2b92922e24676d04d27c3579cb6062375227d5dd5c44a16d1c7"
+  },
+  "harness_sha256": "e2041381f1d429b0b957b9c39798dd41cfc28a10023cfe25fd4ac5527c267a04",
+  "harness_note": "Current repo copied read-only; unchanged owned probe harness added only in temporary build source because repository does not contain that example. All archived engine files matched exactly.",
+  "binary_sha256": "367ebf9757fa2113e1de4c3fb1965090b6da3de96d5b76d7fb2893ff12414fea",
+  "sdk_image": "five-gtk-sdk:ubuntu24-2ccc048",
+  "sdk_image_id": "sha256:d9fb44bfa3d9ea93b3de8656ae8322bb8d007a182fd9a80f1a74ca30b3499768",
+  "compiler": "rustc1.97.1 (8bab26f4f 2026-07-14)",
+  "build": "cargo build --locked --offline --manifest-path crates/jterm_gtk_view/Cargo.toml --example native_pixel_probe",
+  "build_mount": "/tmp/jterm-image-number/release-source:/src:ro",
+  "runtime": "Host Xvfb, SDK dbus-run-session, GDK_BACKEND=x11, GSK_RENDERER=cairo, GTK_IM_MODULE=simple, GTK_A11Y=none, fresh release-gtk output suffix",
+  "runtime_receipt": "release-gtk-report.json",
+  "graphics_envelopes_matching_native_and_prior_hosted": 12,
+  "painted64x64_rgb_patches_matching_native_and_prior_hosted": 6,
+  "comparison": "release-comparison.json",
+  "native_reference": "sizing-native-pixels/replies.json and PNGs",
+  "prior_hosted_reference": "after-gtk-pixels/replies.json and PNGs",
+  "raw_final_reference": "release-gtk-pixels/replies.json and PNGs",
+  "scope": "12 real-client RGB24/zlib, RGBA/zlib, PNG upload/put/n/N/fallback/explicit-ID overwrite stages. This rerun does not relabel original49 raw controls or negative-policy evidence as rerun. No zero-area/invisible behavior inferred."
+}

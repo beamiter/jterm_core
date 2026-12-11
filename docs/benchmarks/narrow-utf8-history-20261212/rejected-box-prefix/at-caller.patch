@@ -1,0 +1,28 @@
+--- a/src/terminal.rs
++++ b/src/terminal.rs
+@@ -4619,6 +4619,12 @@
+                 }
+             }
+             if matches!(input.first(), Some(0xc2..=0xf4)) {
++                if matches!(input, [0xe2, 0x94..=0x95, 0x80..=0xbf, ..]) {
++                    let consumed = self.try_print_box_prefix(input, offset, source_base);
++                    if consumed != 0 {
++                        return consumed;
++                    }
++                }
+                 return self.dispatch_hosted_utf8_text(input, offset, source_base);
+             }
+             if let Some(fields) = input.strip_prefix(b"\x1b]8;") {
+@@ -5680,12 +5686,6 @@
+         offset: usize,
+         source_base: Option<u64>,
+     ) -> usize {
+-        if matches!(input, [0xe2, 0x94..=0x95, 0x80..=0xbf, ..]) {
+-            let consumed = self.try_print_box_prefix(input, offset, source_base);
+-            if consumed != 0 {
+-                return consumed;
+-            }
+-        }
+         // A dense run must supply at least four Han triples. Test the lead
+         // bytes before calling its decoder on a mixed-text span.
+         if matches!(

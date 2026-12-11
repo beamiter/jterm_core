@@ -1,0 +1,76 @@
+{
+  "scope": "Paired exact Git graph and changing-diff payload on two native engine builds.",
+  "payload_sha256": "8f6e8f2ec9d56065810f9f558ebfeaedcbeb9dfe414878c67e70e5631d2748f8",
+  "measured_bytes": 4685000,
+  "trials": 9,
+  "binary_sha256": {
+    "base": "2e217882f22f3d25411c39c0145fb19827e9d5a546a0f1d8b80482f7647368b7",
+    "candidate": "7ecad5b158aa5b28994622f492be815d0b3f0affcea7cb331d93d57b4a754580"
+  },
+  "results": {
+    "0": {
+      "median_paired_throughput_ratio": 0.9806246275276808,
+      "mib_per_second": {
+        "base": 33.607513866657776,
+        "candidate": 33.35203768896534
+      },
+      "timings_ns": {
+        "base": [
+          125327604,
+          133344126,
+          136913669,
+          128179907,
+          137924520,
+          140568601,
+          130703745,
+          131109749,
+          132945394
+        ],
+        "candidate": [
+          133963754,
+          134399965,
+          133664392,
+          133613092,
+          133569154,
+          131863396,
+          146599896,
+          137626215,
+          135572155
+        ]
+      },
+      "styled_projection_equal": true
+    },
+    "64": {
+      "median_paired_throughput_ratio": 0.9952220807573384,
+      "mib_per_second": {
+        "base": 14.60679104637486,
+        "candidate": 14.552678845944948
+      },
+      "timings_ns": {
+        "base": [
+          304126567,
+          306337551,
+          304318098,
+          310661334,
+          306002113,
+          305882665,
+          308678368,
+          305553132,
+          299038815
+        ],
+        "candidate": [
+          308192539,
+          311636292,
+          305713396,
+          306110478,
+          311560819,
+          306546824,
+          297482715,
+          307020049,
+          314610920
+        ]
+      },
+      "styled_projection_equal": true
+    }
+  }
+}

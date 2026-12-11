@@ -1,0 +1,41 @@
+Total: 7490 samples
+     346   4.6%   4.6%      349   4.7% ::drop (inline) /home/ubuntu/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/alloc/src/sync.rs:2831
+     344   4.6%   9.2%      344   4.6% ::clone (inline) /home/ubuntu/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/alloc/src/sync.rs:2428
+     189   2.5%  11.7%      189   2.5% core::ptr::write:: (inline) /home/ubuntu/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/mod.rs:1933
+     155   2.1%  13.8%      155   2.1% ::eq (inline) /tmp/jterm-emoji-alloc-bd2_kagx/engine/src/grid.rs:3524
+     140   1.9%  15.7%      140   1.9% ::as_ref (inline) /home/ubuntu/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs:742
+     119   1.6%  17.3%      119   1.6% _RNvMsA_NtCscdodAO9FK5_5alloc4syncINtB5_3ArcNtNtCs7H7WRMEtKvP_12jterm_engine15row_annotations14RowAnnotationsE8make_mutBJ_.llvm.17629734682459602484 jterm_engine.59a2b6f35bf79a47-cgu.01:0
+     109   1.5%  18.7%      109   1.5% ::archive_without_default_tail_blocks::{closure#0} (inline) /tmp/jterm-emoji-alloc-bd2_kagx/engine/src/grid.rs:4708
+     100   1.3%  20.1%      100   1.3% ::archive_without_default_tail_blocks::{closure#0} (inline) /tmp/jterm-emoji-alloc-bd2_kagx/engine/src/grid.rs:4709
+     100   1.3%  21.4%      100   1.3% core::hint::select_unpredictable:: (inline) /home/ubuntu/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/hint.rs:876
+      98   1.3%  22.7%       98   1.3% ::rewrite_varied_text /tmp/jterm-emoji-alloc-bd2_kagx/engine/src/grid/compact_wide.rs:320
+      77   1.0%  23.7%      175   2.3% core::ptr::copy_nonoverlapping:: (inline) /home/ubuntu/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/mod.rs:551
+      71   0.9%  24.7%       71   0.9% ::eq (inline) /home/ubuntu/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/cmp.rs:1878
+      61   0.8%  25.5%      800  10.7% ::paint_cached_emoji_run:: (inline) /tmp/jterm-emoji-alloc-bd2_kagx/engine/src/terminal.rs:5156
+      60   0.8%  26.3%       60   0.8% core::char::methods::encode_utf8_raw_unchecked (inline) /home/ubuntu/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/char/methods.rs:2267
+      60   0.8%  27.1%       60   0.8% jterm_engine::graphemes::emoji_cache_simple_following (inline) /tmp/jterm-emoji-alloc-bd2_kagx/engine/src/graphemes.rs:162
+      56   0.7%  27.8%       56   0.7% ::dispatch_hosted_utf8_text /tmp/jterm-emoji-alloc-bd2_kagx/engine/src/terminal.rs:5341
+      49   0.7%  28.5%       49   0.7% ::cached_emoji_after_separator (inline) jterm_engine.59a2b6f35bf79a47-cgu.00:0
+      46   0.6%  29.1%      528   7.0% core::ptr::drop_glue:: (inline) /home/ubuntu/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/mod.rs:825
+      45   0.6%  29.7%       45   0.6% ::spec_eq (inline) /home/ubuntu/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/array/equality.rs:157
+      44   0.6%  30.3%       44   0.6% ::as_ref (inline) /home/ubuntu/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/non_null.rs:441
+      42   0.6%  30.9%       42   0.6% core::str::validations::utf8_acc_cont_byte (inline) /home/ubuntu/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/str/validations.rs:17
+      38   0.5%  31.4%       38   0.5% ::append_painted_clusters::@3 /tmp/jterm-emoji-alloc-bd2_kagx/engine/src/grid.rs:1828
+      38   0.5%  31.9%       38   0.5% ::checked_sub (inline) /home/ubuntu/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/num/uint_macros.rs:1050
+      38   0.5%  32.4%       48   0.6% ::emoji_bucket (inline) /tmp/jterm-emoji-alloc-bd2_kagx/engine/src/terminal.rs:1379
+      38   0.5%  32.9%       38   0.5% ::match_prefix /tmp/jterm-emoji-alloc-bd2_kagx/engine/src/terminal.rs:1359
+      38   0.5%  33.4%       38   0.5% ::push_mut (inline) /home/ubuntu/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/alloc/src/vec/mod.rs:1046
+      35   0.5%  33.9%       35   0.5% ::is_unique (inline) /home/ubuntu/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/alloc/src/sync.rs:2782
+      34   0.5%  34.3%       50   0.7% ::cached_emoji_after_separator::{closure#0} (inline) /tmp/jterm-emoji-alloc-bd2_kagx/engine/src/terminal.rs:5117
+      34   0.5%  34.8%       34   0.5% ::share_text (inline) jterm_engine.59a2b6f35bf79a47-cgu.00:0
+      32   0.4%  35.2%       32   0.4% ::binary_search_by:: (inline) /home/ubuntu/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/slice/mod.rs:3007
+      32   0.4%  35.6%       32   0.4% ::is_char_boundary (inline) /home/ubuntu/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/str/mod.rs:378
+      32   0.4%  36.0%       32   0.4% ::try_print_complete_emoji jterm_engine.59a2b6f35bf79a47-cgu.00:0
+      30   0.4%  36.4%       30   0.4% ::binary_search_by:: (inline) /home/ubuntu/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/slice/mod.rs:2987
+      29   0.4%  36.8%       29   0.4% ::dispatch_hosted_utf8_text (inline) jterm_engine.59a2b6f35bf79a47-cgu.00:0
+      29   0.4%  37.2%       29   0.4% ::eq (inline) /tmp/jterm-emoji-alloc-bd2_kagx/engine/src/hyperlink.rs:7
+      29   0.4%  37.6%       29   0.4% ::finish_archive_row /tmp/jterm-emoji-alloc-bd2_kagx/engine/src/grid.rs:2138
+      29   0.4%  38.0%       29   0.4% _int_malloc ./malloc/malloc.c:4287
+      28   0.4%  38.4%       28   0.4% ::dispatch_hosted_utf8_text jterm_engine.59a2b6f35bf79a47-cgu.00:0
+      28   0.4%  38.7%       28   0.4% ::try_print_complete_emoji (inline) jterm_engine.59a2b6f35bf79a47-cgu.00:0
+      28   0.4%  39.1%       28   0.4% core::char::methods::len_utf8 (inline) /home/ubuntu/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/char/methods.rs:2180

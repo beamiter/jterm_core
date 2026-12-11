@@ -1,0 +1,28 @@
+{
+  "0": {
+    "median_cpu_mib_s": {
+      "native": 384.2212180058712,
+      "stable": 408.9614856989348,
+      "tip": 417.45972263985504
+    },
+    "raw_saved_rows": {
+      "native": 0,
+      "stable": 0,
+      "tip": 0
+    },
+    "all_common_suffix_styled_equal": true
+  },
+  "550": {
+    "median_cpu_mib_s": {
+      "native": 182.64872748206759,
+      "stable": 466.0068256090304,
+      "tip": 477.474704859767
+    },
+    "raw_saved_rows": {
+      "native": 360,
+      "stable": 189,
+      "tip": 189
+    },
+    "all_common_suffix_styled_equal": true
+  }
+}

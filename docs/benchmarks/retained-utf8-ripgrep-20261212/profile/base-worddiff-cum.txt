@@ -1,0 +1,128 @@
+Total: 1512 samples
+       0   0.0%   0.0%     1512 100.0% ::call_once (inline)
+       0   0.0%   0.0%     1512 100.0% _RNCINvNtCs2AWtUsOyxgP_3std2rt10lang_startINtNtCs4NRVxsYgnAr_4core6result6ResultuINtNtCscdodAO9FK5_5alloc5boxed3BoxDNtNtBI_5error5ErrorEL_EEE0Cs2w18aBP6mlI_7adapter.llvm.13135637617066831919
+       0   0.0%   0.0%     1512 100.0% __libc_start_call_main
+       0   0.0%   0.0%     1512 100.0% __libc_start_main_impl
+       0   0.0%   0.0%     1512 100.0% _start
+       1   0.1%   0.1%     1512 100.0% adapter::main
+       0   0.0%   0.1%     1512 100.0% core::result::Result>
+       0   0.0%   0.1%     1512 100.0% main
+       0   0.0%   0.1%     1512 100.0% std::panic::catch_unwind:: (inline)
+       0   0.0%   0.1%     1512 100.0% std::panicking::catch_unwind:: (inline)
+       0   0.0%   0.1%     1512 100.0% std::panicking::catch_unwind::do_call:: (inline)
+       0   0.0%   0.1%     1512 100.0% std::rt::lang_start_internal
+       0   0.0%   0.1%     1512 100.0% std::rt::lang_start_internal::{closure#0} (inline)
+       0   0.0%   0.1%     1508  99.7% ::feed_at
+       1   0.1%   0.1%     1508  99.7% ::feed_bounded_at
+     167  11.0%  11.2%     1507  99.7% jterm_engine::feed::drive_feed_with::
+       6   0.4%  11.6%      506  33.5% ::line_feed
+       8   0.5%  12.1%      440  29.1% ::hosted_vertical_motion::
+      20   1.3%  13.4%      427  28.2% ::print_ascii
+      14   0.9%  14.4%      328  21.7% _RNvMsa_NtCs5TnaSbKOipT_12jterm_engine4gridNtB5_12TerminalGrid23archive_row_with_policy.llvm.8709862775660605435
+      45   3.0%  17.3%      298  19.7% ::dispatch_hosted_utf8_text
+     154  10.2%  27.5%      233  15.4% ::reuse
+      53   3.5%  31.0%      183  12.1% ::try_print_ascii_row::
+       3   0.2%  31.2%      151  10.0% ::print_cell_at_width
+      34   2.2%  33.5%      148   9.8% ::write_graphic_with_nonfit_policy
+      20   1.3%  34.8%       99   6.5% ::shift_rows::
+      93   6.2%  40.9%       93   6.2% jterm_engine::parser::parse_hosted_short_sgr
+      88   5.8%  46.8%       88   5.8% __memcpy_avx_unaligned_erms
+      64   4.2%  51.0%       74   4.9% ::write_ascii_cells::
+      10   0.7%  51.7%       64   4.2% ::step_ascii_write
+      38   2.5%  54.2%       62   4.1% ::overwrite_graphic
+       3   0.2%  54.4%       60   4.0% ::append_history
+      22   1.5%  55.8%       56   3.7% ::retain_latest_line
+      53   3.5%  59.3%       54   3.6% _RNvMs4_NtCs5TnaSbKOipT_12jterm_engine6screenNtB5_11ScreenState19write_ascii_profile.llvm.1411204529554716636
+      35   2.3%  61.6%       52   3.4% ::narrow_overwrite_cells
+      16   1.1%  62.7%       52   3.4% ::write_hosted_char_in_row
+      48   3.2%  65.9%       48   3.2% ::reaches_legacy_bound
+      12   0.8%  66.7%       48   3.2% ::try_attach_combining_marks
+      18   1.2%  67.9%       44   2.9% ::try_print_wide_ascii
+      13   0.9%  68.7%       40   2.6% ::write_fixed_graphic
+      18   1.2%  69.9%       39   2.6% _RNvMsl_NtCs5TnaSbKOipT_12jterm_engine4gridNtB5_14ScrollbackLine25compress_with_content_end.llvm.8709862775660605435
+      16   1.1%  71.0%       34   2.2% ::hosted_utf8_text
+       7   0.5%  71.4%       33   2.2% ::erase_annotations
+      13   0.9%  72.3%       33   2.2% ::set_cluster_text_with::
+      25   1.7%  73.9%       28   1.9% ::prepare_utf8_replay
+       6   0.4%  74.3%       28   1.9% ::slide_up
+      18   1.2%  75.5%       26   1.7% ::checkpoint_hosted_print
+       3   0.2%  75.7%       26   1.7% ::clone
+      26   1.7%  77.4%       26   1.7% ::erase_shared
+      11   0.7%  78.2%       26   1.7% ::prepare_sgr_tail_replay
+      12   0.8%  79.0%       26   1.7% ::try_write_hosted_wide_ascii
+      13   0.9%  79.8%       24   1.6% ::finish_archive_row
+       8   0.5%  80.4%       21   1.4% ::reset_blank_row_metadata
+       8   0.5%  80.9%       21   1.4% _RINvNtCs4NRVxsYgnAr_4core3ptr9drop_glueNtNtCs5TnaSbKOipT_12jterm_engine4grid18CompressedLineDataEBF_.llvm.650165827390046387
+      19   1.3%  82.1%       19   1.3% ::try_replay_utf8
+      19   1.3%  83.4%       19   1.3% jterm_engine::semantics::apply_hosted_short_sgr
+      15   1.0%  84.4%       18   1.2% ::write_cluster_text
+       2   0.1%  84.5%       18   1.2% core::str::converts::from_utf8
+      16   1.1%  85.6%       16   1.1% _RNvMsi_NtCs5TnaSbKOipT_12jterm_engine4gridNtB5_18CompressedLineData10heap_bytes.llvm.8709862775660605435
+      10   0.7%  86.2%       16   1.1% jterm_engine::grid::compact_wide::encode
+      10   0.7%  86.9%       15   1.0% core::str::validations::run_utf8_validation (inline)
+      11   0.7%  87.6%       14   0.9% ::try_overwrite_wide_ascii
+      12   0.8%  88.4%       13   0.9% ::finish_grapheme
+       8   0.5%  89.0%       12   0.8% ::observe
+      12   0.8%  89.7%       12   0.8% ::spec_fill
+       3   0.2%  89.9%       12   0.8% __GI___libc_free
+       6   0.4%  90.3%       11   0.7% _RINvNtNtCs4NRVxsYgnAr_4core5slice6rotate10ptr_rotateINtNtB6_6option6OptionINtNtCscdodAO9FK5_5alloc4sync3ArcNtNtCs5TnaSbKOipT_12jterm_engine15row_annotations14RowAnnotationsEEEB1L_.llvm.650165827390046387
+       5   0.3%  90.7%       11   0.7% __GI___libc_malloc
+       9   0.6%  91.3%        9   0.6% _RNvMsa_NtCs5TnaSbKOipT_12jterm_engine4gridNtB5_12TerminalGrid17prepare_row_paint.llvm.8709862775660605435
+       9   0.6%  91.9%        9   0.6% tcache_get
+       8   0.5%  92.4%        8   0.5% ::extend_grapheme
+       8   0.5%  92.9%        8   0.5% jterm_engine::grid::ascii_avx2::write_rgb_cells
+       2   0.1%  93.1%        7   0.5% ::ascii_extends_active
+       7   0.5%  93.5%        7   0.5% ::presentation_can_change
+       1   0.1%  93.6%        7   0.5% ::try_print_following_ideographs
+       7   0.5%  94.0%        7   0.5% _int_free
+       4   0.3%  94.3%        6   0.4% ::attach_decorations
+       0   0.0%  94.3%        6   0.4% ::commit_fixed_run::
+       5   0.3%  94.6%        6   0.4% ::overwrite_fixed_run::
+       6   0.4%  95.0%        6   0.4% _RINvNtCs4NRVxsYgnAr_4core3ptr9drop_glueINtNtB4_6option6OptionNtNtCs5TnaSbKOipT_12jterm_engine8terminal16ProvisionalPrintEEB11_.llvm.56071085648085036
+       6   0.4%  95.4%        6   0.4% _RNvXs3_NtCs5TnaSbKOipT_12jterm_engine4gridNtB5_9GridCellsINtNtNtCs4NRVxsYgnAr_4core3ops5index5IndexINtNtBY_5range5RangejEE5index.llvm.8709862775660605435
+       5   0.3%  95.8%        6   0.4% _int_malloc
+       1   0.1%  95.8%        5   0.3% ::copy_with_data::
+       5   0.3%  96.2%        5   0.3% ::prepare_vertical_region
+       5   0.3%  96.5%        5   0.3% ::scalar_extension
+       5   0.3%  96.8%        5   0.3% __memset_avx2_unaligned_erms
+       4   0.3%  97.1%        4   0.3% ::expanded_wide_span
+       3   0.2%  97.3%        4   0.3% ::from_iter
+       4   0.3%  97.6%        4   0.3% core::str::validations::utf8_char_width (inline)
+       3   0.2%  97.8%        3   0.2% ::next
+       1   0.1%  97.8%        3   0.2% ::now
+       3   0.2%  98.0%        3   0.2% ::utf8_replay_pen
+       1   0.1%  98.1%        2   0.1% ::eq
+       0   0.0%  98.1%        2   0.1% ::feed
+       0   0.0%  98.1%        2   0.1% ::try_allocate_in
+       2   0.1%  98.2%        2   0.1% _RINvNtCs4NRVxsYgnAr_4core3ptr9drop_glueNtNtCs5TnaSbKOipT_12jterm_engine4grid18CompressedLineDataEBF_.llvm.8709862775660605435
+       1   0.1%  98.3%        2   0.1% clock_gettime
+       2   0.1%  98.4%        2   0.1% core::ptr::drop_glue::
+       1   0.1%  98.5%        2   0.1% core::slice::memchr::memchr_aligned
+       2   0.1%  98.6%        2   0.1% tcache_put
+       1   0.1%  98.7%        1   0.1% 0x00007ffe601b8b03
+       1   0.1%  98.7%        1   0.1% ::apply
+       0   0.0%  98.7%        1   0.1% ::dispatch_feed_step
+       1   0.1%  98.8%        1   0.1% ::drop_slow
+       0   0.0%  98.8%        1   0.1% ::elapsed
+       1   0.1%  98.9%        1   0.1% ::encode_color
+       1   0.1%  98.9%        1   0.1% ::extend::
+       1   0.1%  99.0%        1   0.1% ::extend_trusted::
+       0   0.0%  99.0%        1   0.1% ::now (inline)
+       1   0.1%  99.1%        1   0.1% ::retire_for_output
+       1   0.1%  99.1%        1   0.1% ::retire_fresh_copy_origin
+       1   0.1%  99.2%        1   0.1% ::set_preserve_blink
+       1   0.1%  99.3%        1   0.1% ::set_underline_color
+       1   0.1%  99.3%        1   0.1% ::synthetic_copy_suffix_start
+       1   0.1%  99.4%        1   0.1% ::translate_graphic
+       1   0.1%  99.5%        1   0.1% ::wrapping_sub (inline)
+       1   0.1%  99.5%        1   0.1% _RINvYINtNtNtCs4NRVxsYgnAr_4core5slice4iter7ChunkByNtNtCs5TnaSbKOipT_12jterm_engine4grid5ColorNCNvMsa_BO_NtBO_12TerminalGrid20underline_color_runs0ENtNtNtNtBa_4iter6traits8iterator8Iterator8try_folduNCINvNvXs0_NtNtB2r_8adapters4scanINtB3l_4ScanpppEB2l_8try_fold4scanRSBM_jTjjBM_EuINtNtNtBa_3ops12control_flow11ControlFlowNtBO_17UnderlineColorRunENCB1v_s_0NCINvNvB2l_8find_map5checkB4l_B58_QNCB1v_s0_0E0E0IB4u_B4t_EEBQ_.llvm.8306283644103232550
+       1   0.1%  99.6%        1   0.1% _RNvNtCs5TnaSbKOipT_12jterm_engine9graphemes8may_grow.llvm.12675501068734770932
+       0   0.0%  99.6%        1   0.1% __GI___clock_gettime
+       1   0.1%  99.7%        1   0.1% __memcmp_avx2_movbe
+       1   0.1%  99.7%        1   0.1% __rustc::__rust_dealloc
+       1   0.1%  99.8%        1   0.1% checked_request2size
+       1   0.1%  99.9%        1   0.1% core::slice::memchr::memchr_aligned (inline)
+       0   0.0%  99.9%        1   0.1% core::slice::memchr::memchr_aligned::runtime (inline)
+       1   0.1%  99.9%        1   0.1% core::str::converts::from_utf8 (inline)
+       0   0.0%  99.9%        1   0.1% jterm_engine::semantics::apply_hosted_sgr
+       1   0.1% 100.0%        1   0.1% unlink_chunk

@@ -1,0 +1,10 @@
+   Compiling jterm_engine v0.1.0 (/tmp/jterm-changing-prefix-coqwxi84/prefix/jterm_engine)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.40s
+     Running unittests src/lib.rs (/tmp/jterm-changing-prefix-coqwxi84/prefix/jterm_engine/target/debug/deps/jterm_engine-fa7254ca71a40b4c)
+
+running 1 test
+prefix Some((28, 5, true)) long Some((105, 15, false))
+test terminal::prefix_diagnostic::inspect_prefix ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 697 filtered out; finished in 0.01s
+

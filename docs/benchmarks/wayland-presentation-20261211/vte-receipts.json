@@ -1,0 +1,7 @@
+{
+  "schema": "jterm-wayland-presentation-evidence/1",
+  "scope": "actual compositor protocol receipts",
+  "presented_count": 0,
+  "clock_identity": "numeric per manager, null when registration was absent from the trace",
+  "feedback": []
+}

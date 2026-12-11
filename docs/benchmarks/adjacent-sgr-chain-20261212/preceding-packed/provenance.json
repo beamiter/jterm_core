@@ -1,0 +1,16 @@
+{
+  "identities": {
+    "base": {
+      "path": "/tmp/jterm-dispatch-split/base-ordinary",
+      "sha256": "c57c20bca7846ccb44440779d8dc06db2975442aa5a947f4dd9624a33c073871"
+    },
+    "candidate": {
+      "path": "/tmp/jterm-dispatch-split/git-sgr-chain",
+      "sha256": "f2d9e6908aec20f3f0f04cc74112fd3de05611992ad02efbd9aac1036fde7f6b"
+    }
+  },
+  "build": "ordinary release; RUSTFLAGS/CARGO_ENCODED_RUSTFLAGS unset; independenttarget cargo --locked --offline --release --lib and rustc --edition=2021 -C opt-level=3 exactadapter/rlib/deps",
+  "scope": "CPU18/CPU8 internal feedCPU;12alternatingpairs;8MiBtargets;fullrawprojectedstate/stylehash equality",
+  "source": "../../dispatch-layout-controls-20261212/base-engine.tar.gz",
+  "status": "scratch only, not adopted"
+}

@@ -1,0 +1,72 @@
+{
+  "release_marker": "RASTER_SIZE_FROZEN_20261212_A",
+  "scope": "Separate rounded cell reservation from actual raster content sizing. No c/r paints natural source pixels. Only c or only r uses source-crop aspect at the explicitly sized axis. Both axes retain existing cell rectangle and X/Y behavior. Immutable per-placement axis flags drive GTK sizing; no source pixel copies or Grid changes.",
+  "reference": {
+    "native": "Kitty0.51.1 official executable pins in ../kitty-graphics-zlib-20261212/research.json",
+    "source": "https://github.com/kovidgoyal/kitty/blob/v0.51.1/kitty/graphics.c#L1662",
+    "spec": "https://sw.kovidgoyal.net/kitty/graphics-protocol/#controlling-displayed-image-layout"
+  },
+  "before_after": {
+    "natural64_square": {
+      "native": [
+        64,
+        64
+      ],
+      "before": [
+        72,
+        72
+      ],
+      "after": [
+        64,
+        64
+      ]
+    },
+    "c3_square": {
+      "native": [
+        27,
+        27
+      ],
+      "before": [
+        27,
+        36
+      ],
+      "after": [
+        27,
+        27
+      ]
+    },
+    "r1_with32x48_source_crop": {
+      "native": [
+        12,
+        18
+      ],
+      "before": [
+        18,
+        18
+      ],
+      "after": [
+        12,
+        18
+      ]
+    }
+  },
+  "scroll": "One row scroll of c3 leaves exactly27x9 content on both peers. One row scroll of r1 removes all content on both.",
+  "rgb_comparison": "Aligned natural4096 pixels and row-only crop216 pixels match byte-for-byte. c3 has identical geometry but53 center-transition pixels differ between nativeGL and GTKcairo sampling (maxchannel73); afterscroll9 transition pixels differ. See aligned-rgb.json for full patch hashes and distinct RGB pairs. Pure source color counts alone are not used to claim invisible or full raster parity.",
+  "two_axis_control": "Existing five-stage two-axis X/Y inset, clamp, crop, scroll pure-color counts unchanged exactly.",
+  "cursor": "All four actual native/GTK C=0 CPR and graphics envelopes match exactly:3;6 /4;8 /5;11 /5;8; every-split engine tests match the same rounded reservations.",
+  "omissions": "No empty-source acceptance, new placement-ID/overlap semantics, external transport or broader filtering parity. Corrected empty-source research is separate.",
+  "checks": {
+    "focused_integration_tests": 27,
+    "new_raster_tests": 2,
+    "strict_engine_all_targets_clippy": "passed",
+    "gtk_build": "passed",
+    "graphics_library_tests": 64
+  },
+  "source_sha256": {
+    "crates/jterm_engine/src/kitty_graphics/inline.rs": "83407fe4492e8f19feaf04fbee8e613926ef3608678743d9e4623b67ecd12f0c",
+    "crates/jterm_engine/src/terminal/inline_image.rs": "39d7b8caf2e68f8f0de55e7335da99b10c805457956ee9a3faa20174297763bb",
+    "crates/jterm_gtk_view/src/inline_images.rs": "6192c94965f10a981263552859362c54f4ac7b8d78bb1b7f8674d6a4bee7e772",
+    "crates/jterm_engine/tests/kitty_raster_sizing.rs": "117605f1d864b7cbeceabe2e2fd9a3e477a75c8f9d9d475d1f7d0bfe43665976"
+  },
+  "gtk_binary_sha256": "6d6ad0f4ff711a9be01855dc8cd825b9690ffa135d7e3a65217be7895f3e3b61"
+}

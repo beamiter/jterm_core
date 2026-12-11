@@ -1,0 +1,25 @@
+--- a/src/grid.rs
++++ b/src/grid.rs
+@@ -5024,11 +5024,21 @@
+         }
+     }
+ 
++    #[inline]
+     fn heap_bytes(&self) -> usize {
+         match self {
++            Self::Encoded(bytes) => bytes.len(),
+             Self::Plain(text, _) => text.capacity(),
+             Self::InlinePlain(..) => 0,
+-            Self::Encoded(bytes) => bytes.len(),
++            _ => self.extended_heap_bytes(),
++        }
++    }
++
++    #[cold]
++    #[inline(never)]
++    fn extended_heap_bytes(&self) -> usize {
++        match self {
++            Self::Plain(..) | Self::Encoded(..) | Self::InlinePlain(..) => unreachable!(),
+             Self::AnnotatedEncoded { bytes, annotations } => {
+                 bytes.len() + annotations.retained_bytes()
+             }

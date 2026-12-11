@@ -1,0 +1,22 @@
+--- a/crates/jterm_engine/src/grid/compact_wide.rs
++++ b/crates/jterm_engine/src/grid/compact_wide.rs
+@@ -75,10 +75,15 @@
+         previous_character = cell.character;
+         if stage_payload {
+             staged_indices[column] = index as u8;
+-            text_len += cell
+-                .character
+-                .encode_utf8(&mut staged_text[text_len..])
+-                .len();
++            if cell.character.is_ascii() {
++                staged_text[text_len] = cell.character as u8;
++                text_len += 1;
++            } else {
++                text_len += cell
++                    .character
++                    .encode_utf8(&mut staged_text[text_len..])
++                    .len();
++            }
+         } else {
+             indices.push(index as u8);
+             text_len += cell.character.len_utf8();

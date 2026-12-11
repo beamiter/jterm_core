@@ -1,0 +1,191 @@
+{
+  "j360": {
+    "input_byte_weighted_mean": 359.43193559718173,
+    "final": 360,
+    "minimum": 14,
+    "maximum": 360,
+    "samples": 2607
+  },
+  "g400": {
+    "input_byte_weighted_mean": 208.9419250449859,
+    "final": 136,
+    "minimum": 14,
+    "maximum": 400,
+    "samples": 2607
+  },
+  "g425": {
+    "input_byte_weighted_mean": 233.55615182059623,
+    "final": 136,
+    "minimum": 14,
+    "maximum": 425,
+    "samples": 2607
+  },
+  "g450": {
+    "input_byte_weighted_mean": 258.9320073625954,
+    "final": 136,
+    "minimum": 14,
+    "maximum": 450,
+    "samples": 2607
+  },
+  "g475": {
+    "input_byte_weighted_mean": 283.4263899471723,
+    "final": 136,
+    "minimum": 14,
+    "maximum": 475,
+    "samples": 2607
+  },
+  "g500": {
+    "input_byte_weighted_mean": 308.73522945695674,
+    "final": 136,
+    "minimum": 14,
+    "maximum": 500,
+    "samples": 2607
+  },
+  "g525": {
+    "input_byte_weighted_mean": 333.4834882969966,
+    "final": 519,
+    "minimum": 14,
+    "maximum": 525,
+    "samples": 2607
+  },
+  "g550": {
+    "input_byte_weighted_mean": 358.60546758353286,
+    "final": 519,
+    "minimum": 14,
+    "maximum": 550,
+    "samples": 2607
+  },
+  "g575": {
+    "input_byte_weighted_mean": 383.1668662003245,
+    "final": 519,
+    "minimum": 14,
+    "maximum": 575,
+    "samples": 2607
+  },
+  "g600": {
+    "input_byte_weighted_mean": 408.5955499011424,
+    "final": 519,
+    "minimum": 14,
+    "maximum": 600,
+    "samples": 2607
+  },
+  "g625": {
+    "input_byte_weighted_mean": 433.15694851793404,
+    "final": 519,
+    "minimum": 14,
+    "maximum": 625,
+    "samples": 2607
+  },
+  "g650": {
+    "input_byte_weighted_mean": 458.33175596328897,
+    "final": 519,
+    "minimum": 14,
+    "maximum": 650,
+    "samples": 2607
+  },
+  "g675": {
+    "input_byte_weighted_mean": 483.0800148033288,
+    "final": 519,
+    "minimum": 14,
+    "maximum": 675,
+    "samples": 2607
+  },
+  "g700": {
+    "input_byte_weighted_mean": 507.9481178344021,
+    "final": 519,
+    "minimum": 14,
+    "maximum": 700,
+    "samples": 2607
+  },
+  "g725": {
+    "input_byte_weighted_mean": 532.7633927066566,
+    "final": 519,
+    "minimum": 14,
+    "maximum": 725,
+    "samples": 2607
+  },
+  "g750": {
+    "input_byte_weighted_mean": 557.7513399287634,
+    "final": 519,
+    "minimum": 14,
+    "maximum": 750,
+    "samples": 2607
+  },
+  "g775": {
+    "input_byte_weighted_mean": 582.566614801018,
+    "final": 519,
+    "minimum": 14,
+    "maximum": 775,
+    "samples": 2607
+  },
+  "g800": {
+    "input_byte_weighted_mean": 607.3677017998766,
+    "final": 519,
+    "minimum": 14,
+    "maximum": 800,
+    "samples": 2607
+  },
+  "g825": {
+    "input_byte_weighted_mean": 632.3698368953794,
+    "final": 519,
+    "minimum": 14,
+    "maximum": 825,
+    "samples": 2607
+  },
+  "g850": {
+    "input_byte_weighted_mean": 657.170923894238,
+    "final": 519,
+    "minimum": 14,
+    "maximum": 850,
+    "samples": 2607
+  },
+  "g875": {
+    "input_byte_weighted_mean": 682.2929031807741,
+    "final": 519,
+    "minimum": 14,
+    "maximum": 875,
+    "samples": 2607
+  },
+  "g900": {
+    "input_byte_weighted_mean": 706.9071299563846,
+    "final": 519,
+    "minimum": 14,
+    "maximum": 900,
+    "samples": 2607
+  },
+  "g925": {
+    "input_byte_weighted_mean": 731.9092650518872,
+    "final": 902,
+    "minimum": 14,
+    "maximum": 925,
+    "samples": 2607
+  },
+  "g950": {
+    "input_byte_weighted_mean": 756.5234918274977,
+    "final": 902,
+    "minimum": 14,
+    "maximum": 950,
+    "samples": 2607
+  },
+  "g975": {
+    "input_byte_weighted_mean": 781.5256269230005,
+    "final": 902,
+    "minimum": 14,
+    "maximum": 975,
+    "samples": 2607
+  },
+  "g1000": {
+    "input_byte_weighted_mean": 806.2068697308255,
+    "final": 902,
+    "minimum": 14,
+    "maximum": 1000,
+    "samples": 2607
+  },
+  "g360": {
+    "input_byte_weighted_mean": 191.75320237525057,
+    "final": 136,
+    "minimum": 1,
+    "maximum": 383,
+    "samples": 2607
+  }
+}

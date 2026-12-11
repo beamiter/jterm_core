@@ -1,0 +1,6 @@
+{
+  "source": "retained-row-charge-20261212/final-engine.tar.gz",
+  "source_sha256": "bf51d0b39d8295ae5dfb0de86b7f2700b5d6714de8f01bbad811092f10f5907d",
+  "baseline_sha256": "123737a6f2869df40a5ecfe2b895bc26b261ebaabf8f0fb09155fb977dfde32a",
+  "capture_relation": "actualdefaultoutputminusexactELbytes==separatelycapturedactualnemode;ne wasnotcreatedbystripping"
+}

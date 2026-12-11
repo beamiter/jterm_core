@@ -1,0 +1,54 @@
+--- a/crates/jterm_engine/src/grid/compact_wide.rs
++++ b/crates/jterm_engine/src/grid/compact_wide.rs
+@@ -1,6 +1,14 @@
+ use super::{Color, CompressedLineData, HyperlinkId, ScrollbackLine, TerminalCell};
+ use smallvec::SmallVec;
+ 
++static DIAG: [std::sync::atomic::AtomicUsize; 8] = [const { std::sync::atomic::AtomicUsize::new(0) }; 8];
++fn count(n: usize) { DIAG[n].fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
++impl Drop for WideArchiveCache {
++    fn drop(&mut self) {
++        eprintln!("FOUR_SLOT_DIAG {:?}", DIAG.iter().map(|v| v.load(std::sync::atomic::Ordering::Relaxed)).collect::<Vec<_>>());
++        eprintln!("FINAL_SLOTS {:?}", self.template.iter().chain(self.alternate_templates.iter().flatten()).chain(self.ascii_template.iter()).map(|t| (t.active_columns, t.line.reflow_wide_count, WideTemplate::bytes_for(&t.explicit_cells, &t.line), t.ascii)).collect::<Vec<_>>());
++    }
++}
+ const TAG: [u8; 3] = [0, b'S', 4];
+ const HEADER_LEN: usize = 6;
+ const MAX_PENS: usize = 8;
+@@ -448,16 +456,22 @@
+         cells: &[TerminalCell],
+         is_wrapped: bool,
+     ) -> Option<ScrollbackLine> {
++        count(0);
+         if let Some(row) = Self::reuse_template(&mut self.template, cells, is_wrapped) {
++            count(1);
+             return Some(row);
+         }
+         for slot in &mut self.alternate_templates {
++            if slot.is_some() { count(5); }
+             if let Some(row) = Self::reuse_template(slot, cells, is_wrapped) {
++                count(2);
+                 std::mem::swap(&mut self.template, slot);
+                 return Some(row);
+             }
+         }
+-        Self::reuse_template(&mut self.ascii_template, cells, is_wrapped)
++        let row = Self::reuse_template(&mut self.ascii_template, cells, is_wrapped);
++        if row.is_some() { count(3); }
++        row
+     }
+ 
+     #[inline]
+@@ -582,7 +596,12 @@
+                     self.ascii_template = None;
+                 }
+             }
++            count(4);
+             self.record_encoded(cells, line, bytes, varied_text);
++            let residents = self.template.iter().chain(self.alternate_templates.iter().flatten()).chain(self.ascii_template.iter());
++            let bytes: usize = residents.clone().map(|t| WideTemplate::bytes_for(&t.explicit_cells, &t.line)).sum();
++            DIAG[6].fetch_max(residents.count(), std::sync::atomic::Ordering::Relaxed);
++            DIAG[7].fetch_max(bytes, std::sync::atomic::Ordering::Relaxed);
+         }
+     }
+ 

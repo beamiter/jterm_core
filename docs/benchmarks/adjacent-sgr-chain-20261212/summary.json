@@ -1,0 +1,90 @@
+{
+  "certified-palette/result-e18.json.gz": {
+    "cpu": 18,
+    "binary_sha256": {
+      "base": "e277c0a7c1ae25553f5724a8d8c2f59b00d45d777998819ef0c0a9637ceefb69",
+      "candidate": "9ed15f8cf665a604ad1bcdaccdc80c05ff1326263bd725cd913191442e072657"
+    },
+    "ratios": {
+      "ripgrep00": 1.0169617957172203,
+      "ripgrep360360": 1.0421534759627753,
+      "main360360": 1.0093286253125857,
+      "worddiff00": 0.9948863916343167,
+      "ascii-redraw0": 0.9742059843199948,
+      "retained-cjk473": 1.0499617931649547,
+      "sustained-history-mixed-emoji1024": 1.043425690714943,
+      "plain-mixed-emoji473": 1.012569158183989
+    }
+  },
+  "preceding-packed/real-p8.json.gz": {
+    "cpu": 8,
+    "binary_sha256": {
+      "base": "c57c20bca7846ccb44440779d8dc06db2975442aa5a947f4dd9624a33c073871",
+      "candidate": "f2d9e6908aec20f3f0f04cc74112fd3de05611992ad02efbd9aac1036fde7f6b"
+    },
+    "ratios": {
+      "ripgrep0": 1.0385508383557494,
+      "ripgrep360": 1.0066453300217726,
+      "main0": 1.0096318470457137,
+      "main360": 1.00022456944783,
+      "worddiff0": 1.0067999214561243,
+      "worddiff360": 1.000366982914608
+    }
+  },
+  "preceding-packed/real-e18.json.gz": {
+    "cpu": 18,
+    "binary_sha256": {
+      "base": "c57c20bca7846ccb44440779d8dc06db2975442aa5a947f4dd9624a33c073871",
+      "candidate": "f2d9e6908aec20f3f0f04cc74112fd3de05611992ad02efbd9aac1036fde7f6b"
+    },
+    "ratios": {
+      "ripgrep0": 1.026624092919421,
+      "ripgrep360": 1.0185650360882663,
+      "main0": 1.006415284701513,
+      "main360": 1.0385430281506736,
+      "worddiff0": 0.9687544149813363,
+      "worddiff360": 1.0476616722356642
+    }
+  },
+  "preceding-packed/controls-e18.json.gz": {
+    "cpu": 18,
+    "binary_sha256": {
+      "base": "c57c20bca7846ccb44440779d8dc06db2975442aa5a947f4dd9624a33c073871",
+      "candidate": "f2d9e6908aec20f3f0f04cc74112fd3de05611992ad02efbd9aac1036fde7f6b"
+    },
+    "ratios": {
+      "ascii-redraw0": {
+        "base": 1.0,
+        "candidate": 0.9689481869253265
+      },
+      "retained-ascii473": {
+        "base": 1.0,
+        "candidate": 0.9926293297296476
+      },
+      "retained-cjk473": {
+        "base": 1.0,
+        "candidate": 0.9524197661949092
+      },
+      "mixed-emoji-history473": {
+        "base": 1.0,
+        "candidate": 1.0527650253459495
+      },
+      "mixed-emoji-redraw0": {
+        "base": 1.0,
+        "candidate": 0.9963294193293295
+      },
+      "sustained-history-mixed-emoji1024": {
+        "base": 1.0,
+        "candidate": 1.0693854890597982
+      },
+      "sustained-history-changing-utf81024": {
+        "base": 1.0,
+        "candidate": 1.0932859507357466
+      },
+      "plain-mixed-emoji473": {
+        "base": 1.0,
+        "candidate": 1.0397712384025612
+      }
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "main": {
+    "scope": "One full payload, history limit360; untimed candidate instrumentation; all normal full-screen single-row Up calls.",
+    "calls": 5656,
+    "prefix_available": 5656,
+    "shorter_than_full": 5656,
+    "baseline_cell_stores": 678720,
+    "candidate_cell_stores": 279503,
+    "avoided_cell_store_fraction": 0.58819100660066
+  },
+  "worddiff": {
+    "scope": "One full payload, history limit360; untimed candidate instrumentation; all normal full-screen single-row Up calls.",
+    "calls": 177,
+    "prefix_available": 177,
+    "shorter_than_full": 177,
+    "baseline_cell_stores": 21240,
+    "candidate_cell_stores": 10918,
+    "avoided_cell_store_fraction": 0.485969868173258
+  }
+}

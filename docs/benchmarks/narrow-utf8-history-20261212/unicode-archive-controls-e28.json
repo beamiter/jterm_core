@@ -1,0 +1,3341 @@
+{
+  "scope": "native VT ingestion with matched retained row counts",
+  "status": "passed",
+  "reference": "baseline",
+  "binary_sha256": {
+    "jterm": "54f0c4a2e8051ed19b9b60ed68bb44eea0dcbcac716f8d2073be5b33cf7145e3",
+    "baseline": "2cc89d22102ee6c36e33ccd9421dc7a7125427fd8db9d17774d084f472242f40"
+  },
+  "runner_sha256": "72dfe6c0f3d1208a0e11aa8270414152043cd8e3803fd38a9f08114887af4644",
+  "cpu": 28,
+  "smt_siblings": [],
+  "cpu_model": "Intel(R) Core(TM) i9-14900K",
+  "governor": "powersave",
+  "system": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+  "columns": 120,
+  "rows": 40,
+  "chunk_bytes": 4096,
+  "trials": 8,
+  "requested_mib": 12,
+  "without_history": false,
+  "jterm_underline_colors": false,
+  "workloads": {
+    "ascii-redraw": {
+      "payload_sha256": "a017db8890e1756198693b8c223898d789f499d566f9ec4b22da1b3bad56d402",
+      "payload_bytes": 22728,
+      "repeats": 554,
+      "measured_bytes": 12591312,
+      "history_rows": 0,
+      "timings_ns": {
+        "jterm": [
+          10410815,
+          6905263,
+          6868273,
+          6855378,
+          6859768,
+          6873077,
+          6871532,
+          6862009
+        ],
+        "baseline": [
+          6828785,
+          6821318,
+          6770736,
+          6705360,
+          6696103,
+          6674054,
+          6729616,
+          6717628
+        ]
+      },
+      "child_process_cpu_ns": {
+        "jterm": [
+          12108000,
+          7839000,
+          7765000,
+          7639000,
+          7681000,
+          7685000,
+          7679000,
+          7696000
+        ],
+        "baseline": [
+          7993000,
+          7645000,
+          7664000,
+          7467000,
+          7576000,
+          7519000,
+          7538000,
+          7630000
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3236,
+          3184,
+          3124,
+          3128,
+          3244,
+          3288,
+          3292,
+          3208
+        ],
+        "baseline": [
+          3140,
+          3128,
+          3120,
+          3124,
+          3140,
+          3184,
+          3128,
+          3236
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 69,
+          "pending_wrap": 0,
+          "cells": "d4c70ac64bfc184d"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 69,
+          "pending_wrap": 0,
+          "cells": "d4c70ac64bfc184d"
+        }
+      },
+      "smt_sibling_ticks": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "mib_per_second": {
+        "jterm": 1747.9157621607894,
+        "baseline": 1785.9437761756703
+      },
+      "cpu_mib_per_second": {
+        "jterm": 1561.4083433141946,
+        "baseline": 1579.3779908270174
+      },
+      "median_paired_cpu_throughput_ratio": 0.9800188568253007,
+      "median_paired_throughput_ratio": 0.9785380558464354
+    },
+    "styled-redraw": {
+      "payload_sha256": "40b1dcab6a6627989fdfb45628b6e518dae3b98fe9236db3330fe3e7e2016fab",
+      "payload_bytes": 32648,
+      "repeats": 386,
+      "measured_bytes": 12602128,
+      "history_rows": 0,
+      "timings_ns": {
+        "jterm": [
+          18771191,
+          18874719,
+          18755747,
+          18871528,
+          18750161,
+          18733970,
+          18766620,
+          18705416
+        ],
+        "baseline": [
+          18239911,
+          18306631,
+          18263991,
+          18083672,
+          18283121,
+          18121118,
+          18255193,
+          18198952
+        ]
+      },
+      "child_process_cpu_ns": {
+        "jterm": [
+          19540000,
+          19758000,
+          19642000,
+          19892000,
+          19740000,
+          19693000,
+          19630000,
+          19582000
+        ],
+        "baseline": [
+          19133000,
+          19129000,
+          19210000,
+          18950000,
+          19129000,
+          18961000,
+          19156000,
+          19137000
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3204,
+          3220,
+          3288,
+          3240,
+          3248,
+          3188,
+          3284,
+          3200
+        ],
+        "baseline": [
+          3244,
+          3260,
+          3288,
+          3260,
+          3296,
+          3220,
+          3256,
+          3244
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 76,
+          "pending_wrap": 0,
+          "cells": "b40ad08b0d2ec495"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 76,
+          "pending_wrap": 0,
+          "cells": "b40ad08b0d2ec495"
+        }
+      },
+      "smt_sibling_ticks": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "mib_per_second": {
+        "jterm": 640.5952911053859,
+        "baseline": 658.6267465172349
+      },
+      "cpu_mib_per_second": {
+        "jterm": 611.0754191261758,
+        "baseline": 628.2121063020262
+      },
+      "median_paired_cpu_throughput_ratio": 0.9724504524173399,
+      "median_paired_throughput_ratio": 0.9722225518704193
+    },
+    "unicode-redraw": {
+      "payload_sha256": "f7a6d7534ec2a38efed3a5b6f75da1de71de1219f9e25c506ce7ad02d9a3651a",
+      "payload_bytes": 64328,
+      "repeats": 196,
+      "measured_bytes": 12608288,
+      "history_rows": 0,
+      "timings_ns": {
+        "jterm": [
+          93266383,
+          94894721,
+          93154903,
+          93788054,
+          93348709,
+          92986239,
+          93051599,
+          94579781
+        ],
+        "baseline": [
+          93923059,
+          92791054,
+          93764226,
+          92853972,
+          93469739,
+          93552033,
+          97728366,
+          95474295
+        ]
+      },
+      "child_process_cpu_ns": {
+        "jterm": [
+          94199000,
+          95977000,
+          94287000,
+          95001000,
+          94546000,
+          94133000,
+          94261000,
+          95757000
+        ],
+        "baseline": [
+          95172000,
+          93879000,
+          94938000,
+          93939000,
+          94780000,
+          94756000,
+          98900000,
+          96725000
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3332,
+          3248,
+          3360,
+          3340,
+          3248,
+          3348,
+          3332,
+          3328
+        ],
+        "baseline": [
+          3248,
+          3300,
+          3340,
+          3248,
+          3352,
+          3292,
+          3252,
+          3328
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 71,
+          "pending_wrap": 0,
+          "cells": "e990c98e592f4655"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 71,
+          "pending_wrap": 0,
+          "cells": "e990c98e592f4655"
+        }
+      },
+      "smt_sibling_ticks": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "mib_per_second": {
+        "jterm": 128.86632383894357,
+        "baseline": 128.38394812756883
+      },
+      "cpu_mib_per_second": {
+        "jterm": 127.35274490637892,
+        "baseline": 126.75866749020257
+      },
+      "median_paired_cpu_throughput_ratio": 1.0067613733467506,
+      "median_paired_throughput_ratio": 1.0063128361101206
+    },
+    "ascii-scroll": {
+      "payload_sha256": "0b31dcab67680e56dac53e15dc11b31755a1f75ef65cd5e08c688534a1a325e3",
+      "payload_bytes": 37376,
+      "repeats": 337,
+      "measured_bytes": 12595712,
+      "history_rows": 0,
+      "timings_ns": {
+        "jterm": [
+          5796614,
+          5806489,
+          5970630,
+          5898979,
+          5845995,
+          5772441,
+          5799084,
+          5831072
+        ],
+        "baseline": [
+          5806308,
+          5793274,
+          5796629,
+          5783810,
+          5818462,
+          5800601,
+          5852547,
+          5807322
+        ]
+      },
+      "child_process_cpu_ns": {
+        "jterm": [
+          6744000,
+          6644000,
+          6816000,
+          6767000,
+          6669000,
+          6563000,
+          6613000,
+          6673000
+        ],
+        "baseline": [
+          6762000,
+          6652000,
+          6721000,
+          6697000,
+          6666000,
+          6589000,
+          6734000,
+          6670000
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3168,
+          3076,
+          3244,
+          3080,
+          3228,
+          3248,
+          3228,
+          3128
+        ],
+        "baseline": [
+          3080,
+          3244,
+          3084,
+          3168,
+          3240,
+          3168,
+          3080,
+          3084
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "b07245849af249b5"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "b07245849af249b5"
+        }
+      },
+      "smt_sibling_ticks": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "mib_per_second": {
+        "jterm": 2064.3856614371343,
+        "baseline": 2069.837375523492
+      },
+      "cpu_mib_per_second": {
+        "jterm": 1800.6606252810673,
+        "baseline": 1797.2928901398968
+      },
+      "median_paired_cpu_throughput_ratio": 1.000377260506793,
+      "median_paired_throughput_ratio": 0.9968255452428669
+    },
+    "styled-scroll": {
+      "payload_sha256": "1d942ad82233cdaa4dbd8a0734bb9dfea1fb232255abf7137cd4f0a9cd14b41d",
+      "payload_bytes": 53248,
+      "repeats": 237,
+      "measured_bytes": 12619776,
+      "history_rows": 0,
+      "timings_ns": {
+        "jterm": [
+          27161004,
+          27503194,
+          27151246,
+          27126615,
+          27129646,
+          26975093,
+          27145134,
+          27173115
+        ],
+        "baseline": [
+          26727622,
+          26684370,
+          26695317,
+          26848386,
+          26690301,
+          26664896,
+          26662984,
+          26580299
+        ]
+      },
+      "child_process_cpu_ns": {
+        "jterm": [
+          27999000,
+          28634000,
+          28239000,
+          28067000,
+          27972000,
+          28075000,
+          28207000,
+          28244000
+        ],
+        "baseline": [
+          27695000,
+          27682000,
+          27586000,
+          27859000,
+          27616000,
+          27765000,
+          27792000,
+          27647000
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3208,
+          3316,
+          3296,
+          3220,
+          3312,
+          3308,
+          3232,
+          3304
+        ],
+        "baseline": [
+          3320,
+          3264,
+          3220,
+          3280,
+          3228,
+          3260,
+          3276,
+          3232
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "0cc84d8efb4dd929"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "0cc84d8efb4dd929"
+        }
+      },
+      "smt_sibling_ticks": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "mib_per_second": {
+        "jterm": 443.3133940052725,
+        "baseline": 450.9688218968132
+      },
+      "cpu_mib_per_second": {
+        "jterm": 427.6733680395153,
+        "baseline": 434.6626306950539
+      },
+      "median_paired_cpu_throughput_ratio": 0.9862801636474838,
+      "median_paired_throughput_ratio": 0.983506764360254
+    },
+    "retained-scroll": {
+      "payload_sha256": "648df0004cb784319392a301f0342275d9f525fcc9baf1d8b72f080315af6093",
+      "payload_bytes": 53255,
+      "repeats": 237,
+      "measured_bytes": 12621435,
+      "history_rows": 473,
+      "timings_ns": {
+        "jterm": [
+          52713738,
+          52376632,
+          52342735,
+          52622805,
+          52629444,
+          52490924,
+          52567147,
+          52567111
+        ],
+        "baseline": [
+          54321367,
+          54309179,
+          54450140,
+          54483975,
+          54817394,
+          54677424,
+          54566868,
+          54393398
+        ]
+      },
+      "child_process_cpu_ns": {
+        "jterm": [
+          54427000,
+          53938000,
+          53956000,
+          54481000,
+          54469000,
+          54260000,
+          54214000,
+          54448000
+        ],
+        "baseline": [
+          56053000,
+          55843000,
+          56141000,
+          56200000,
+          56758000,
+          56509000,
+          56417000,
+          56181000
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3384,
+          3416,
+          3396,
+          3400,
+          3392,
+          3424,
+          3380,
+          3444
+        ],
+        "baseline": [
+          3416,
+          3424,
+          3408,
+          3444,
+          3396,
+          3436,
+          3388,
+          3380
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "3936043e7d4bdbc1"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "3936043e7d4bdbc1"
+        }
+      },
+      "smt_sibling_ticks": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "mib_per_second": {
+        "jterm": 228.97842481926145,
+        "baseline": 220.99116324928914
+      },
+      "cpu_mib_per_second": {
+        "jterm": 221.49361737265576,
+        "baseline": 214.2130501720205
+      },
+      "median_paired_cpu_throughput_ratio": 1.037907144061014,
+      "median_paired_throughput_ratio": 1.037469195876918
+    },
+    "retained-ascii": {
+      "payload_sha256": "4a6e9f8690366f8a0b259f7cb16233f47b3a44f18d828f4aed93753bbe8c0178",
+      "payload_bytes": 37383,
+      "repeats": 337,
+      "measured_bytes": 12598071,
+      "history_rows": 473,
+      "timings_ns": {
+        "jterm": [
+          26839787,
+          26823543,
+          26762261,
+          26718194,
+          26724234,
+          28186611,
+          26797355,
+          26793780
+        ],
+        "baseline": [
+          26685193,
+          26538693,
+          26593053,
+          26373353,
+          27968121,
+          26540381,
+          26597876,
+          26384998
+        ]
+      },
+      "child_process_cpu_ns": {
+        "jterm": [
+          28504000,
+          28433000,
+          28303000,
+          28269000,
+          28381000,
+          29789000,
+          28278000,
+          28359000
+        ],
+        "baseline": [
+          28233000,
+          28049000,
+          28221000,
+          27966000,
+          29606000,
+          28047000,
+          28102000,
+          27955000
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3396,
+          3368,
+          3396,
+          3388,
+          3372,
+          3372,
+          3380,
+          3284
+        ],
+        "baseline": [
+          3400,
+          3396,
+          3364,
+          3372,
+          3372,
+          3392,
+          3384,
+          3364
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "82de55ee12b64879"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "82de55ee12b64879"
+        }
+      },
+      "smt_sibling_ticks": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "mib_per_second": {
+        "jterm": 448.37478246961564,
+        "baseline": 452.2371638528917
+      },
+      "cpu_mib_per_second": {
+        "jterm": 423.49160200783933,
+        "baseline": 427.93384797999687
+      },
+      "median_paired_cpu_throughput_ratio": 0.9898870538014233,
+      "median_paired_throughput_ratio": 0.9909683082698473
+    },
+    "retained-styled-spans": {
+      "payload_sha256": "3b5bc9b4bb14414d778ed9cd726b4c639c79d24d90cd0809477d32533ecee530",
+      "payload_bytes": 74759,
+      "repeats": 169,
+      "measured_bytes": 12634271,
+      "history_rows": 473,
+      "timings_ns": {
+        "jterm": [
+          46976056,
+          47227605,
+          47113069,
+          47024219,
+          47045106,
+          47243628,
+          47275133,
+          48234342
+        ],
+        "baseline": [
+          48868733,
+          48865086,
+          48990715,
+          48871810,
+          48707029,
+          48876822,
+          48983218,
+          48832318
+        ]
+      },
+      "child_process_cpu_ns": {
+        "jterm": [
+          48630000,
+          49081000,
+          48959000,
+          48753000,
+          48765000,
+          48989000,
+          49000000,
+          50078000
+        ],
+        "baseline": [
+          50699000,
+          50646000,
+          50786000,
+          50539000,
+          50516000,
+          50650000,
+          50832000,
+          50638000
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3484,
+          3488,
+          3484,
+          3444,
+          3500,
+          3460,
+          3448,
+          3448
+        ],
+        "baseline": [
+          3448,
+          3484,
+          3496,
+          3500,
+          3452,
+          3444,
+          3504,
+          3456
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "9b89a197e6e2e011"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "9b89a197e6e2e011"
+        }
+      },
+      "smt_sibling_ticks": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "mib_per_second": {
+        "jterm": 255.43552421972961,
+        "baseline": 246.55029303891445
+      },
+      "cpu_mib_per_second": {
+        "jterm": 246.0280916244601,
+        "baseline": 237.8964571003062
+      },
+      "median_paired_cpu_throughput_ratio": 1.0362702717493766,
+      "median_paired_throughput_ratio": 1.0357284449193513
+    },
+    "retained-dense-styles": {
+      "payload_sha256": "5b45dab37a90b69e3b618373db698c519caf6bd9f03827f86c76b08a6feb7fa9",
+      "payload_bytes": 346631,
+      "repeats": 37,
+      "measured_bytes": 12825347,
+      "history_rows": 473,
+      "timings_ns": {
+        "jterm": [
+          41133115,
+          40949536,
+          40851252,
+          40892328,
+          41136374,
+          41206291,
+          41022549,
+          41145820
+        ],
+        "baseline": [
+          40925303,
+          40892815,
+          40852192,
+          41041997,
+          41103723,
+          40907208,
+          41132476,
+          40922566
+        ]
+      },
+      "child_process_cpu_ns": {
+        "jterm": [
+          43113000,
+          42799000,
+          42793000,
+          42883000,
+          43073000,
+          43067000,
+          43014000,
+          43145000
+        ],
+        "baseline": [
+          42956000,
+          42783000,
+          42758000,
+          42920000,
+          43073000,
+          42835000,
+          43178000,
+          42877000
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3880,
+          3848,
+          3852,
+          3888,
+          3852,
+          3896,
+          3876,
+          3884
+        ],
+        "baseline": [
+          3864,
+          3888,
+          3872,
+          3852,
+          3892,
+          3892,
+          3884,
+          3888
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "9ed168cb4da478b9"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "9ed168cb4da478b9"
+        }
+      },
+      "smt_sibling_ticks": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "mib_per_second": {
+        "jterm": 297.75680549299557,
+        "baseline": 298.8765421100444
+      },
+      "cpu_mib_per_second": {
+        "jterm": 284.17894849962124,
+        "baseline": 285.1196203339965
+      },
+      "median_paired_cpu_throughput_ratio": 0.9994041343565894,
+      "median_paired_throughput_ratio": 0.9989105651665362
+    },
+    "retained-unicode": {
+      "payload_sha256": "c89275c15033b6b87f0fbb3c20b9d20e635e3acbce1897d5d37ea57158b521b3",
+      "payload_bytes": 103943,
+      "repeats": 122,
+      "measured_bytes": 12681046,
+      "history_rows": 473,
+      "timings_ns": {
+        "jterm": [
+          59321274,
+          58695790,
+          58361615,
+          59258912,
+          58522902,
+          58721436,
+          58843994,
+          59769700
+        ],
+        "baseline": [
+          59683453,
+          59598120,
+          59524524,
+          60089671,
+          60023649,
+          59629262,
+          59737124,
+          59606539
+        ]
+      },
+      "child_process_cpu_ns": {
+        "jterm": [
+          61392000,
+          60848000,
+          60338000,
+          61324000,
+          60494000,
+          60778000,
+          60832000,
+          61896000
+        ],
+        "baseline": [
+          61730000,
+          61576000,
+          61427000,
+          62074000,
+          62147000,
+          61667000,
+          61790000,
+          61662000
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3840,
+          3828,
+          3868,
+          3864,
+          3824,
+          3856,
+          3828,
+          3880
+        ],
+        "baseline": [
+          3832,
+          3860,
+          3844,
+          3872,
+          3888,
+          3876,
+          3848,
+          3860
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "19c26773f00bf3a9"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "19c26773f00bf3a9"
+        }
+      },
+      "smt_sibling_ticks": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "mib_per_second": {
+        "jterm": 205.73374120889468,
+        "baseline": 202.7208562870472
+      },
+      "cpu_mib_per_second": {
+        "jterm": 198.77692102837295,
+        "baseline": 196.01105173328705
+      },
+      "median_paired_cpu_throughput_ratio": 1.0134285625835138,
+      "median_paired_throughput_ratio": 1.0152754615801007
+    },
+    "cjk-redraw": {
+      "payload_sha256": "ebeb2e8c0a41b33cc8ea9466d482ad2abdbc19ec433e5702e5e0bdda54eb83bb",
+      "payload_bytes": 30408,
+      "repeats": 414,
+      "measured_bytes": 12588912,
+      "history_rows": 0,
+      "timings_ns": {
+        "jterm": [
+          18411705,
+          18309049,
+          18377517,
+          18313346,
+          18359054,
+          18320242,
+          18321709,
+          18394360
+        ],
+        "baseline": [
+          17993418,
+          17884769,
+          17943079,
+          17873638,
+          17967630,
+          17921761,
+          17858903,
+          17940991
+        ]
+      },
+      "child_process_cpu_ns": {
+        "jterm": [
+          19454000,
+          19289000,
+          19303000,
+          19376000,
+          19460000,
+          19428000,
+          19343000,
+          19540000
+        ],
+        "baseline": [
+          18970000,
+          18867000,
+          19038000,
+          18872000,
+          19101000,
+          18941000,
+          18808000,
+          19058000
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3256,
+          3240,
+          3216,
+          3236,
+          3204,
+          3296,
+          3284,
+          3248
+        ],
+        "baseline": [
+          3244,
+          3264,
+          3296,
+          3244,
+          3288,
+          3296,
+          3264,
+          3292
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 47,
+          "pending_wrap": 0,
+          "cells": "227a22f6926f0cad"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 47,
+          "pending_wrap": 0,
+          "cells": "227a22f6926f0cad"
+        }
+      },
+      "smt_sibling_ticks": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "mib_per_second": {
+        "jterm": 654.6059058748825,
+        "baseline": 669.5371312217444
+      },
+      "cpu_mib_per_second": {
+        "jterm": 618.7878592876218,
+        "baseline": 633.3635116930936
+      },
+      "median_paired_cpu_throughput_ratio": 0.9752267243758708,
+      "median_paired_throughput_ratio": 0.9765935565330657
+    },
+    "retained-cjk": {
+      "payload_sha256": "4c0f27cf1bf4335ea58f4b593c7941823c96d5ee825ea1cfdd40654c7451fe4e",
+      "payload_bytes": 49671,
+      "repeats": 254,
+      "measured_bytes": 12616434,
+      "history_rows": 473,
+      "timings_ns": {
+        "jterm": [
+          50976713,
+          51073837,
+          51265822,
+          51298043,
+          51192882,
+          51786458,
+          50971600,
+          51480685
+        ],
+        "baseline": [
+          52063117,
+          51917582,
+          51812688,
+          51760111,
+          52966577,
+          52039865,
+          52130197,
+          51944683
+        ]
+      },
+      "child_process_cpu_ns": {
+        "jterm": [
+          52759000,
+          52854000,
+          53091000,
+          53109000,
+          53019000,
+          53605000,
+          52913000,
+          53322000
+        ],
+        "baseline": [
+          53902000,
+          53760000,
+          53588000,
+          53602000,
+          54792000,
+          53811000,
+          53998000,
+          53817000
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3464,
+          3468,
+          3476,
+          3444,
+          3420,
+          3504,
+          3464,
+          3480
+        ],
+        "baseline": [
+          3456,
+          3476,
+          3492,
+          3456,
+          3468,
+          3496,
+          3452,
+          3452
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "f6925716e2d0e131"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "f6925716e2d0e131"
+        }
+      },
+      "smt_sibling_ticks": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "mib_per_second": {
+        "jterm": 234.86475234811815,
+        "baseline": 231.41840401969282
+      },
+      "cpu_mib_per_second": {
+        "jterm": 226.78294355733806,
+        "baseline": 223.58436597232264
+      },
+      "median_paired_cpu_throughput_ratio": 1.0132514225543416,
+      "median_paired_throughput_ratio": 1.0135936824712828
+    },
+    "fixed-shape-fields": {
+      "payload_sha256": "98b2d8c54ce4218e060466441c401cae3a59eca443f55c33e1837bd8d5d360ab",
+      "payload_bytes": 49671,
+      "repeats": 254,
+      "measured_bytes": 12616434,
+      "history_rows": 473,
+      "timings_ns": {
+        "jterm": [
+          54808753,
+          53664713,
+          53521386,
+          53823554,
+          53403261,
+          53354202,
+          53498785,
+          53614240
+        ],
+        "baseline": [
+          54656987,
+          54626916,
+          54639140,
+          54947724,
+          54507179,
+          54942970,
+          54543307,
+          54664308
+        ]
+      },
+      "child_process_cpu_ns": {
+        "jterm": [
+          56653000,
+          55515000,
+          55395000,
+          55665000,
+          55217000,
+          55212000,
+          55281000,
+          55510000
+        ],
+        "baseline": [
+          56494000,
+          56426000,
+          56527000,
+          56775000,
+          56287000,
+          56691000,
+          56386000,
+          56500000
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3424,
+          3484,
+          3504,
+          3468,
+          3492,
+          3464,
+          3460,
+          3504
+        ],
+        "baseline": [
+          3424,
+          3496,
+          3452,
+          3484,
+          3448,
+          3476,
+          3500,
+          3444
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "5379b3439ceac850"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "5379b3439ceac850"
+        }
+      },
+      "smt_sibling_ticks": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "mib_per_second": {
+        "jterm": 224.6119151893427,
+        "baseline": 220.17192009803915
+      },
+      "cpu_mib_per_second": {
+        "jterm": 216.97793734159092,
+        "baseline": 212.9665127428814
+      },
+      "median_paired_cpu_throughput_ratio": 1.0196594034344404,
+      "median_paired_throughput_ratio": 1.0201284884643507
+    },
+    "fixed-shape-entropy": {
+      "payload_sha256": "f4e8aa212b1a7a9a158a90f0a0eddf8a1e1f2d37de653a0a5fe5905f3970073f",
+      "payload_bytes": 49671,
+      "repeats": 254,
+      "measured_bytes": 12616434,
+      "history_rows": 473,
+      "timings_ns": {
+        "jterm": [
+          65636359,
+          64431222,
+          65170748,
+          64453293,
+          65445983,
+          64649428,
+          64314146,
+          65625148
+        ],
+        "baseline": [
+          65443021,
+          65827835,
+          66324448,
+          65872441,
+          65726621,
+          65779126,
+          69470127,
+          66706599
+        ]
+      },
+      "child_process_cpu_ns": {
+        "jterm": [
+          67449000,
+          66351000,
+          67052000,
+          66291000,
+          67223000,
+          66503000,
+          66159000,
+          67405000
+        ],
+        "baseline": [
+          67263000,
+          67657000,
+          68257000,
+          67719000,
+          67542000,
+          67596000,
+          71275000,
+          68567000
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3460,
+          3452,
+          3460,
+          3464,
+          3472,
+          3468,
+          3464,
+          3508
+        ],
+        "baseline": [
+          3428,
+          3448,
+          3428,
+          3464,
+          3460,
+          3468,
+          3504,
+          3484
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "c3480b0bd850fe0e"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "c3480b0bd850fe0e"
+        }
+      },
+      "smt_sibling_ticks": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "mib_per_second": {
+        "jterm": 185.3636228383263,
+        "baseline": 182.71744655166205
+      },
+      "cpu_mib_per_second": {
+        "jterm": 180.1799868284163,
+        "baseline": 177.7563093965632
+      },
+      "median_paired_cpu_throughput_ratio": 1.017605102053193,
+      "median_paired_throughput_ratio": 1.0175884712703276
+    },
+    "non-cjk-history": {
+      "payload_sha256": "9efa11d1d7ba91890271e2e17b9dec4cbb71423ee94f4d7513b76f6e60d82f73",
+      "payload_bytes": 78855,
+      "repeats": 160,
+      "measured_bytes": 12616800,
+      "history_rows": 473,
+      "timings_ns": {
+        "jterm": [
+          57143964,
+          57296812,
+          57835750,
+          56397696,
+          56448217,
+          56536372,
+          56123486,
+          56249410
+        ],
+        "baseline": [
+          58555098,
+          58132626,
+          58388656,
+          57578684,
+          58108599,
+          57692941,
+          58565774,
+          58324271
+        ]
+      },
+      "child_process_cpu_ns": {
+        "jterm": [
+          59104000,
+          59342000,
+          59896000,
+          58429000,
+          58423000,
+          58521000,
+          58108000,
+          58275000
+        ],
+        "baseline": [
+          60576000,
+          60159000,
+          60411000,
+          59630000,
+          60020000,
+          59662000,
+          60593000,
+          60350000
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3728,
+          3756,
+          3744,
+          3744,
+          3712,
+          3704,
+          3720,
+          3720
+        ],
+        "baseline": [
+          3708,
+          3704,
+          3716,
+          3740,
+          3720,
+          3712,
+          3756,
+          3732
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "27081973c8ba2f71"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "27081973c8ba2f71"
+        }
+      },
+      "smt_sibling_ticks": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "mib_per_second": {
+        "jterm": 212.99043031849902,
+        "baseline": 206.63985431853598
+      },
+      "cpu_mib_per_second": {
+        "jterm": 205.7685868359876,
+        "baseline": 199.6916100081218
+      },
+      "median_paired_cpu_throughput_ratio": 1.0227300566076971,
+      "median_paired_throughput_ratio": 1.0228173628260793
+    },
+    "cluster-history": {
+      "payload_sha256": "f52b03762aa52a2c41dee7f37684d9a5cf3e8b884604e1941ca448817f2367a7",
+      "payload_bytes": 128519,
+      "repeats": 98,
+      "measured_bytes": 12594862,
+      "history_rows": 473,
+      "timings_ns": {
+        "jterm": [
+          59294807,
+          59248761,
+          58705676,
+          59108903,
+          59024310,
+          58636483,
+          59075943,
+          59207207
+        ],
+        "baseline": [
+          59467228,
+          59527308,
+          59599524,
+          59230544,
+          59172537,
+          59685270,
+          60310106,
+          59266230
+        ]
+      },
+      "child_process_cpu_ns": {
+        "jterm": [
+          61642000,
+          61591000,
+          61043000,
+          61458000,
+          61357000,
+          60951000,
+          61398000,
+          61573000
+        ],
+        "baseline": [
+          61830000,
+          61832000,
+          61998000,
+          61617000,
+          61505000,
+          62051000,
+          62638000,
+          61567000
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          4308,
+          4324,
+          4292,
+          4296,
+          4268,
+          4296,
+          4264,
+          4264
+        ],
+        "baseline": [
+          4324,
+          4272,
+          4308,
+          4264,
+          4272,
+          4320,
+          4276,
+          4304
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "b1c05d9844b790f9"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "b1c05d9844b790f9"
+        }
+      },
+      "smt_sibling_ticks": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "mib_per_second": {
+        "jterm": 203.26457772904413,
+        "baseline": 201.88147812234092
+      },
+      "cpu_mib_per_second": {
+        "jterm": 195.53617907275273,
+        "baseline": 194.26171997996238
+      },
+      "median_paired_cpu_throughput_ratio": 1.0034813889748633,
+      "median_paired_throughput_ratio": 1.0038045867716667
+    },
+    "cluster-entropy-history": {
+      "payload_sha256": "96912e4f0b5212ce431c31e96b79fa2023daf08d5c56769e6424f2713204c22a",
+      "payload_bytes": 66055,
+      "repeats": 191,
+      "measured_bytes": 12616505,
+      "history_rows": 473,
+      "timings_ns": {
+        "jterm": [
+          168438665,
+          170546432,
+          173025599,
+          172113607,
+          173287904,
+          168604954,
+          171164170,
+          169418086
+        ],
+        "baseline": [
+          170899509,
+          170266502,
+          169275399,
+          168901188,
+          173910431,
+          172395483,
+          172164664,
+          172882563
+        ]
+      },
+      "child_process_cpu_ns": {
+        "jterm": [
+          170454000,
+          172665000,
+          175068000,
+          174168000,
+          175327000,
+          170705000,
+          173251000,
+          171523000
+        ],
+        "baseline": [
+          172928000,
+          172308000,
+          171339000,
+          170991000,
+          176016000,
+          174478000,
+          174202000,
+          174991000
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3952,
+          3944,
+          3968,
+          3952,
+          3920,
+          3916,
+          3960,
+          3908
+        ],
+        "baseline": [
+          3936,
+          3932,
+          3912,
+          3916,
+          3916,
+          3968,
+          3920,
+          3936
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "0de8351ba9da2137"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "0de8351ba9da2137"
+        }
+      },
+      "smt_sibling_ticks": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "mib_per_second": {
+        "jterm": 70.42237911781874,
+        "baseline": 70.14452530029148
+      },
+      "cpu_mib_per_second": {
+        "jterm": 69.56623446912566,
+        "baseline": 69.32294403428708
+      },
+      "median_paired_cpu_throughput_ratio": 1.004709472775707,
+      "median_paired_throughput_ratio": 1.0047188369085929
+    },
+    "mixed-emoji-redraw": {
+      "payload_sha256": "09ec1f31d8cafc952ed9463d7f05d4745374c4c3d8bd3858c70acc31e74168b7",
+      "payload_bytes": 52472,
+      "repeats": 240,
+      "measured_bytes": 12593280,
+      "history_rows": 0,
+      "timings_ns": {
+        "jterm": [
+          115358995,
+          114617125,
+          114865356,
+          114676244,
+          114886834,
+          114646910,
+          114637517,
+          115029786
+        ],
+        "baseline": [
+          114183483,
+          114454898,
+          114215397,
+          114660920,
+          113850725,
+          115153475,
+          114498054,
+          113909115
+        ]
+      },
+      "child_process_cpu_ns": {
+        "jterm": [
+          116597000,
+          115888000,
+          116111000,
+          115937000,
+          116132000,
+          115899000,
+          115872000,
+          116235000
+        ],
+        "baseline": [
+          115443000,
+          115704000,
+          115405000,
+          115886000,
+          115088000,
+          116375000,
+          115784000,
+          115130000
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3356,
+          3352,
+          3364,
+          3308,
+          3248,
+          3332,
+          3344,
+          3356
+        ],
+        "baseline": [
+          3340,
+          3248,
+          3364,
+          3332,
+          3344,
+          3332,
+          3308,
+          3360
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 40,
+          "pending_wrap": 0,
+          "cells": "06a732fb8d786269"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 40,
+          "pending_wrap": 0,
+          "cells": "06a732fb8d786269"
+        }
+      },
+      "smt_sibling_ticks": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "mib_per_second": {
+        "jterm": 104.64236282497377,
+        "baseline": 105.04108279838009
+      },
+      "cpu_mib_per_second": {
+        "jterm": 103.5120983185591,
+        "baseline": 103.91558354910511
+      },
+      "median_paired_cpu_throughput_ratio": 0.9961659357597696,
+      "median_paired_throughput_ratio": 0.9964630878710923
+    },
+    "mixed-emoji-history": {
+      "payload_sha256": "b4a291625ea28065ce2e69eae72c938da3a4cc01d91b68c0bb57610efc37520c",
+      "payload_bytes": 86306,
+      "repeats": 146,
+      "measured_bytes": 12600676,
+      "history_rows": 473,
+      "timings_ns": {
+        "jterm": [
+          113237255,
+          113876754,
+          113566892,
+          114709695,
+          114562214,
+          113052582,
+          113373883,
+          117390107
+        ],
+        "baseline": [
+          112785300,
+          112576640,
+          112125299,
+          113867471,
+          113298268,
+          111468838,
+          113818185,
+          113703620
+        ]
+      },
+      "child_process_cpu_ns": {
+        "jterm": [
+          115511000,
+          116178000,
+          115865000,
+          116961000,
+          116857000,
+          115310000,
+          115668000,
+          119719000
+        ],
+        "baseline": [
+          115083000,
+          114819000,
+          114377000,
+          116159000,
+          115792000,
+          113749000,
+          116101000,
+          115915000
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          4048,
+          4056,
+          4064,
+          4016,
+          4032,
+          4048,
+          4040,
+          4020
+        ],
+        "baseline": [
+          4028,
+          4028,
+          4016,
+          4044,
+          4012,
+          4040,
+          4060,
+          4044
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "e88098666bc76524"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "e88098666bc76524"
+        }
+      },
+      "smt_sibling_ticks": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "mib_per_second": {
+        "jterm": 105.66961339123662,
+        "baseline": 106.30530274147691
+      },
+      "cpu_mib_per_second": {
+        "jterm": 103.57512246054947,
+        "baseline": 104.0991105191696
+      },
+      "median_paired_cpu_throughput_ratio": 0.98959436470066,
+      "median_paired_throughput_ratio": 0.9887751567236163
+    },
+    "sustained-history-mixed-emoji": {
+      "payload_sha256": "83c59944de9ae39c834b5d49c92df3ea2d9939caf69c900bb048d6087ee82af1",
+      "payload_bytes": 86299,
+      "repeats": 146,
+      "measured_bytes": 12599654,
+      "history_rows": 1024,
+      "timings_ns": {
+        "jterm": [
+          106421157,
+          106309142,
+          104356915,
+          103828776,
+          106205360,
+          103941905,
+          103749261,
+          104828444
+        ],
+        "baseline": [
+          104509436,
+          102967412,
+          102793052,
+          105045452,
+          102804591,
+          107182310,
+          105133428,
+          102868096
+        ]
+      },
+      "child_process_cpu_ns": {
+        "jterm": [
+          109810000,
+          109667000,
+          107771000,
+          107338000,
+          109617000,
+          107427000,
+          107153000,
+          108207000
+        ],
+        "baseline": [
+          107906000,
+          106364000,
+          106229000,
+          108403000,
+          106171000,
+          110557000,
+          108675000,
+          106237000
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          4328,
+          4296,
+          4284,
+          4284,
+          4296,
+          4316,
+          4304,
+          4312
+        ],
+        "baseline": [
+          4312,
+          4316,
+          4280,
+          4320,
+          4308,
+          4288,
+          4288,
+          4284
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "4ff278402d8868f3"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "4ff278402d8868f3"
+        }
+      },
+      "smt_sibling_ticks": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "mib_per_second": {
+        "jterm": 114.88343613383834,
+        "baseline": 115.8294675404484
+      },
+      "cpu_mib_per_second": {
+        "jterm": 111.27028137500369,
+        "baseline": 112.15724474173028
+      },
+      "median_paired_cpu_throughput_ratio": 0.9841764217780609,
+      "median_paired_throughput_ratio": 0.9835252771092751
+    },
+    "changing-emoji-redraw": {
+      "payload_sha256": "7ec2b9c772af3fc799782b0d31d3d93fb9b3ef265cc146fda79e5082c36a4a9e",
+      "payload_bytes": 55440,
+      "repeats": 227,
+      "measured_bytes": 12584880,
+      "history_rows": 0,
+      "timings_ns": {
+        "jterm": [
+          173539741,
+          170433642,
+          171026156,
+          176712654,
+          172573086,
+          173767081,
+          173054649,
+          171160354
+        ],
+        "baseline": [
+          170243592,
+          169744927,
+          173530183,
+          172856856,
+          171224092,
+          172463130,
+          170328977,
+          171173008
+        ]
+      },
+      "child_process_cpu_ns": {
+        "jterm": [
+          174753000,
+          171736000,
+          172244000,
+          178016000,
+          173846000,
+          174955000,
+          174287000,
+          172460000
+        ],
+        "baseline": [
+          171568000,
+          171011000,
+          174836000,
+          174107000,
+          172555000,
+          173724000,
+          171625000,
+          172473000
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3508,
+          3484,
+          3504,
+          3496,
+          3472,
+          3488,
+          3508,
+          3460
+        ],
+        "baseline": [
+          3460,
+          3508,
+          3488,
+          3496,
+          3508,
+          3496,
+          3496,
+          3500
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 41,
+          "pending_wrap": 0,
+          "cells": "d6331159491c99d1"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 41,
+          "pending_wrap": 0,
+          "cells": "d6331159491c99d1"
+        }
+      },
+      "smt_sibling_ticks": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "mib_per_second": {
+        "jterm": 69.44973227368277,
+        "baseline": 70.10501450540724
+      },
+      "cpu_mib_per_second": {
+        "jterm": 68.94995206461144,
+        "baseline": 69.57045127383684
+      },
+      "median_paired_cpu_throughput_ratio": 0.9927688961188362,
+      "median_paired_throughput_ratio": 0.992339520305865
+    },
+    "high-cardinality-emoji-redraw": {
+      "payload_sha256": "e67f76731ef71273320c87a52948241a108a88fcbd69e3cc453a8a436003b541",
+      "payload_bytes": 41232,
+      "repeats": 306,
+      "measured_bytes": 12616992,
+      "history_rows": 0,
+      "timings_ns": {
+        "jterm": [
+          130159896,
+          132295414,
+          132057948,
+          133124328,
+          133107829,
+          131916705,
+          131166287,
+          135025184
+        ],
+        "baseline": [
+          130253397,
+          132206120,
+          132168160,
+          132207490,
+          131134630,
+          130003731,
+          130185024,
+          130350391
+        ]
+      },
+      "child_process_cpu_ns": {
+        "jterm": [
+          131303000,
+          133498000,
+          133307000,
+          134396000,
+          134385000,
+          133258000,
+          132446000,
+          136296000
+        ],
+        "baseline": [
+          131488000,
+          133437000,
+          133450000,
+          133430000,
+          132425000,
+          131302000,
+          131466000,
+          131607000
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3364,
+          3344,
+          3384,
+          3364,
+          3392,
+          3396,
+          3280,
+          3372
+        ],
+        "baseline": [
+          3292,
+          3380,
+          3364,
+          3384,
+          3388,
+          3340,
+          3372,
+          3344
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "2f6a46e1130cd96c"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "2f6a46e1130cd96c"
+        }
+      },
+      "smt_sibling_ticks": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "mib_per_second": {
+        "jterm": 91.03346467523363,
+        "baseline": 92.03204967295717
+      },
+      "cpu_mib_per_second": {
+        "jterm": 90.19696947735706,
+        "baseline": 91.14426448841901
+      },
+      "median_paired_cpu_throughput_ratio": 0.9927065220623654,
+      "median_paired_throughput_ratio": 0.9928159290905558
+    },
+    "singleton-annotation-redraw": {
+      "payload_sha256": "55fb00749cdc4278021349679d5c733afaad69c3700a6236cd86db84fa9d0c14",
+      "payload_bytes": 8968,
+      "repeats": 1404,
+      "measured_bytes": 12591072,
+      "history_rows": 0,
+      "timings_ns": {
+        "jterm": [
+          58086551,
+          58311646,
+          58056598,
+          57978152,
+          58200490,
+          57977142,
+          58212401,
+          58342721
+        ],
+        "baseline": [
+          57046063,
+          57318071,
+          57241555,
+          57266175,
+          57667224,
+          57381252,
+          57269635,
+          57034472
+        ]
+      },
+      "child_process_cpu_ns": {
+        "jterm": [
+          59294000,
+          59532000,
+          59149000,
+          59083000,
+          59394000,
+          59169000,
+          59374000,
+          59525000
+        ],
+        "baseline": [
+          58167000,
+          58411000,
+          58294000,
+          58300000,
+          58914000,
+          58612000,
+          58474000,
+          58136000
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3288,
+          3268,
+          3292,
+          3276,
+          3276,
+          3288,
+          3248,
+          3280
+        ],
+        "baseline": [
+          3248,
+          3240,
+          3284,
+          3280,
+          3248,
+          3276,
+          3272,
+          3192
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 13,
+          "pending_wrap": 0,
+          "cells": "6b548c3fe627f165"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 13,
+          "pending_wrap": 0,
+          "cells": "6b548c3fe627f165"
+        }
+      },
+      "smt_sibling_ticks": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "mib_per_second": {
+        "jterm": 206.51969263577487,
+        "baseline": 209.67733990656504
+      },
+      "cpu_mib_per_second": {
+        "jterm": 202.37607412987285,
+        "baseline": 205.76949871771942
+      },
+      "median_paired_cpu_throughput_ratio": 0.9851934147978596,
+      "median_paired_throughput_ratio": 0.9848829780970983
+    },
+    "sustained-history-ascii": {
+      "payload_sha256": "0b31dcab67680e56dac53e15dc11b31755a1f75ef65cd5e08c688534a1a325e3",
+      "payload_bytes": 37376,
+      "repeats": 337,
+      "measured_bytes": 12595712,
+      "history_rows": 1024,
+      "timings_ns": {
+        "jterm": [
+          23460742,
+          23420063,
+          23438518,
+          23509969,
+          23431900,
+          23615276,
+          23487569,
+          23548454
+        ],
+        "baseline": [
+          23498406,
+          23402160,
+          23379114,
+          23369708,
+          24487711,
+          23402032,
+          23264853,
+          23435284
+        ]
+      },
+      "child_process_cpu_ns": {
+        "jterm": [
+          25669000,
+          25791000,
+          25722000,
+          25724000,
+          25515000,
+          25937000,
+          25615000,
+          25839000
+        ],
+        "baseline": [
+          25796000,
+          25721000,
+          25710000,
+          25687000,
+          26590000,
+          25692000,
+          25329000,
+          25699000
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3472,
+          3376,
+          3360,
+          3460,
+          3464,
+          3468,
+          3472,
+          3368
+        ],
+        "baseline": [
+          3464,
+          3364,
+          3448,
+          3368,
+          3364,
+          3468,
+          3380,
+          3460
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "e2e6e1b358eae43d"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "e2e6e1b358eae43d"
+        }
+      },
+      "smt_sibling_ticks": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "mib_per_second": {
+        "jterm": 511.72051881696024,
+        "baseline": 513.2962035216846
+      },
+      "cpu_mib_per_second": {
+        "jterm": 466.98312915484195,
+        "baseline": 467.31922547608394
+      },
+      "median_paired_cpu_throughput_ratio": 0.997923764701845,
+      "median_paired_throughput_ratio": 0.9963298518777777
+    },
+    "sustained-history-styled": {
+      "payload_sha256": "1d942ad82233cdaa4dbd8a0734bb9dfea1fb232255abf7137cd4f0a9cd14b41d",
+      "payload_bytes": 53248,
+      "repeats": 237,
+      "measured_bytes": 12619776,
+      "history_rows": 1024,
+      "timings_ns": {
+        "jterm": [
+          54802916,
+          54619518,
+          55572836,
+          54324389,
+          54683760,
+          54711722,
+          54443257,
+          54491185
+        ],
+        "baseline": [
+          57003248,
+          56857887,
+          56387338,
+          56954116,
+          56899300,
+          56421325,
+          56665254,
+          56500546
+        ]
+      },
+      "child_process_cpu_ns": {
+        "jterm": [
+          57237000,
+          56981000,
+          57930000,
+          56707000,
+          56949000,
+          57192000,
+          56904000,
+          56911000
+        ],
+        "baseline": [
+          59335000,
+          59222000,
+          58733000,
+          59315000,
+          59338000,
+          58809000,
+          59228000,
+          58985000
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3504,
+          3492,
+          3520,
+          3488,
+          3532,
+          3496,
+          3516,
+          3508
+        ],
+        "baseline": [
+          3524,
+          3504,
+          3512,
+          3488,
+          3540,
+          3520,
+          3528,
+          3508
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "bc19bb3c82233c01"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "bc19bb3c82233c01"
+        }
+      },
+      "smt_sibling_ticks": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "mib_per_second": {
+        "jterm": 220.21583378313687,
+        "baseline": 212.03000804919589
+      },
+      "cpu_mib_per_second": {
+        "jterm": 211.2728210304573,
+        "baseline": 203.21074292950613
+      },
+      "median_paired_cpu_throughput_ratio": 1.037991755317114,
+      "median_paired_throughput_ratio": 1.0403327047887674
+    },
+    "sustained-history-cjk": {
+      "payload_sha256": "6c39724469551455a625c8e00260ae9bbf98d1bc35e855201b9947c04c6557c8",
+      "payload_bytes": 49664,
+      "repeats": 254,
+      "measured_bytes": 12614656,
+      "history_rows": 1024,
+      "timings_ns": {
+        "jterm": [
+          51304178,
+          52385934,
+          50903731,
+          51426222,
+          51438215,
+          51217646,
+          51433495,
+          51613482
+        ],
+        "baseline": [
+          51818216,
+          51814421,
+          52627760,
+          52218815,
+          52243419,
+          52088316,
+          52041646,
+          52045465
+        ]
+      },
+      "child_process_cpu_ns": {
+        "jterm": [
+          53714000,
+          54829000,
+          53336000,
+          53924000,
+          53862000,
+          53756000,
+          53885000,
+          54149000
+        ],
+        "baseline": [
+          54335000,
+          54299000,
+          55152000,
+          54745000,
+          54740000,
+          54602000,
+          54538000,
+          54576000
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3616,
+          3680,
+          3644,
+          3632,
+          3676,
+          3668,
+          3640,
+          3620
+        ],
+        "baseline": [
+          3624,
+          3628,
+          3628,
+          3668,
+          3644,
+          3652,
+          3648,
+          3620
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "afdf64cefa83c106"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "afdf64cefa83c106"
+        }
+      },
+      "smt_sibling_ticks": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "mib_per_second": {
+        "jterm": 233.91612943092193,
+        "baseline": 231.05419436369067
+      },
+      "cpu_mib_per_second": {
+        "jterm": 223.30595631432894,
+        "baseline": 220.37907705764897
+      },
+      "median_paired_cpu_throughput_ratio": 1.0136717659818595,
+      "median_paired_throughput_ratio": 1.0136181304924206
+    },
+    "sustained-history-clusters": {
+      "payload_sha256": "610a82805ac83148e80c62861e84be59c944b3491b01273382393b637d5dcf58",
+      "payload_bytes": 128512,
+      "repeats": 98,
+      "measured_bytes": 12594176,
+      "history_rows": 1024,
+      "timings_ns": {
+        "jterm": [
+          45334395,
+          45158376,
+          45039024,
+          45261643,
+          45004715,
+          45130841,
+          44702861,
+          45132504
+        ],
+        "baseline": [
+          45695787,
+          45868893,
+          45652536,
+          45650220,
+          45802294,
+          45558054,
+          45962061,
+          45677057
+        ]
+      },
+      "child_process_cpu_ns": {
+        "jterm": [
+          48896000,
+          48761000,
+          48580000,
+          48842000,
+          48548000,
+          48757000,
+          48247000,
+          48712000
+        ],
+        "baseline": [
+          49313000,
+          49390000,
+          49151000,
+          49074000,
+          49433000,
+          49178000,
+          49664000,
+          49273000
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          4996,
+          4980,
+          4940,
+          4948,
+          5000,
+          4968,
+          4976,
+          4992
+        ],
+        "baseline": [
+          4956,
+          4968,
+          4984,
+          4964,
+          4976,
+          4964,
+          4972,
+          4996
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "97b66826b51ec7cc"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "97b66826b51ec7cc"
+        }
+      },
+      "smt_sibling_ticks": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "mib_per_second": {
+        "jterm": 266.1266804925078,
+        "baseline": 262.895224920437
+      },
+      "cpu_mib_per_second": {
+        "jterm": 246.45255799279772,
+        "baseline": 243.66019896334166
+      },
+      "median_paired_cpu_throughput_ratio": 1.0116352387776728,
+      "median_paired_throughput_ratio": 1.0128437186275567
+    },
+    "sustained-history-repeated-utf8": {
+      "payload_sha256": "4134b94f717bf20670c31d01fd128721baf0ce9cabf9ba86d5c8238579032d87",
+      "payload_bytes": 35328,
+      "repeats": 357,
+      "measured_bytes": 12612096,
+      "history_rows": 1024,
+      "timings_ns": {
+        "jterm": [
+          56822236,
+          56632656,
+          56982100,
+          56363693,
+          56299827,
+          56442040,
+          56391982,
+          56487982
+        ],
+        "baseline": [
+          57753906,
+          57833601,
+          57545850,
+          57237254,
+          57402544,
+          57430169,
+          57074535,
+          57188330
+        ]
+      },
+      "child_process_cpu_ns": {
+        "jterm": [
+          59421000,
+          59306000,
+          59578000,
+          58903000,
+          58880000,
+          59032000,
+          58991000,
+          59131000
+        ],
+        "baseline": [
+          60369000,
+          60584000,
+          60140000,
+          59901000,
+          59969000,
+          60040000,
+          59695000,
+          59766000
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3616,
+          3628,
+          3608,
+          3628,
+          3576,
+          3636,
+          3584,
+          3616
+        ],
+        "baseline": [
+          3624,
+          3624,
+          3628,
+          3604,
+          3624,
+          3612,
+          3608,
+          3632
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "1d902378169d0fbf"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "1d902378169d0fbf"
+        }
+      },
+      "smt_sibling_ticks": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "mib_per_second": {
+        "jterm": 213.0138968936002,
+        "baseline": 209.48441810740812
+      },
+      "cpu_mib_per_second": {
+        "jterm": 203.58034293729847,
+        "baseline": 200.44883352498562
+      },
+      "median_paired_cpu_throughput_ratio": 1.0164485327654091,
+      "median_paired_throughput_ratio": 1.015947434700057
+    },
+    "sustained-history-changing-utf8": {
+      "payload_sha256": "ef45868f78d5bb986f76533641a4cf1d760759278fd2bd469d3b540100e7d175",
+      "payload_bytes": 37888,
+      "repeats": 333,
+      "measured_bytes": 12616704,
+      "history_rows": 1024,
+      "timings_ns": {
+        "jterm": [
+          116082757,
+          115225305,
+          115656345,
+          118746912,
+          116108295,
+          118860124,
+          119617715,
+          119137535
+        ],
+        "baseline": [
+          118785554,
+          121594095,
+          121379365,
+          123251808,
+          118468958,
+          118833406,
+          121708955,
+          118531701
+        ]
+      },
+      "child_process_cpu_ns": {
+        "jterm": [
+          118865000,
+          117865000,
+          118237000,
+          121351000,
+          118691000,
+          121478000,
+          122194000,
+          121778000
+        ],
+        "baseline": [
+          121477000,
+          124238000,
+          123994000,
+          125861000,
+          121078000,
+          121395000,
+          124378000,
+          121181000
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3504,
+          3496,
+          3508,
+          3540,
+          3452,
+          3448,
+          3544,
+          3464
+        ],
+        "baseline": [
+          3492,
+          3448,
+          3496,
+          3552,
+          3488,
+          3492,
+          3532,
+          3540
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "70d8ff3b8c90fd6c"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "70d8ff3b8c90fd6c"
+        }
+      },
+      "smt_sibling_ticks": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "mib_per_second": {
+        "jterm": 102.46506105781168,
+        "baseline": 100.17974075574858
+      },
+      "cpu_mib_per_second": {
+        "jterm": 100.1783941327805,
+        "baseline": 98.033792688342
+      },
+      "median_paired_cpu_throughput_ratio": 1.0210427767709935,
+      "median_paired_throughput_ratio": 1.021807462638785
+    },
+    "sustained-history-repeated-styled-utf8": {
+      "payload_sha256": "74d338bd693e3f2ec9963c2e569f5f4ce4d83d02a974ce92a95ef341566977dd",
+      "payload_bytes": 67584,
+      "repeats": 187,
+      "measured_bytes": 12638208,
+      "history_rows": 1024,
+      "timings_ns": {
+        "jterm": [
+          45581597,
+          45625563,
+          45540291,
+          45683178,
+          46189499,
+          45645632,
+          45597967,
+          45411661
+        ],
+        "baseline": [
+          46806830,
+          46942244,
+          46867814,
+          46633219,
+          46660055,
+          46808621,
+          46521611,
+          46474810
+        ]
+      },
+      "child_process_cpu_ns": {
+        "jterm": [
+          48275000,
+          48402000,
+          48273000,
+          48425000,
+          48924000,
+          48432000,
+          48391000,
+          48120000
+        ],
+        "baseline": [
+          49536000,
+          49676000,
+          49693000,
+          49426000,
+          49467000,
+          49572000,
+          49203000,
+          49197000
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3696,
+          3720,
+          3704,
+          3732,
+          3704,
+          3732,
+          3724,
+          3708
+        ],
+        "baseline": [
+          3716,
+          3688,
+          3688,
+          3728,
+          3708,
+          3704,
+          3744,
+          3732
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "5b5e14a84a4b162a"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "5b5e14a84a4b162a"
+        }
+      },
+      "smt_sibling_ticks": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "mib_per_second": {
+        "jterm": 264.2461736571694,
+        "baseline": 257.90384209337884
+      },
+      "cpu_mib_per_second": {
+        "jterm": 249.0414466955255,
+        "baseline": 243.4822050846944
+      },
+      "median_paired_cpu_throughput_ratio": 1.0229598513626734,
+      "median_paired_throughput_ratio": 1.024445006924542
+    },
+    "sustained-history-changing-styled-utf8": {
+      "payload_sha256": "626429a64a0666030124863a9ab380c9c425d3e20e05cdeac8b34b9f4634e00e",
+      "payload_bytes": 67584,
+      "repeats": 187,
+      "measured_bytes": 12638208,
+      "history_rows": 1024,
+      "timings_ns": {
+        "jterm": [
+          93596623,
+          88996323,
+          89140117,
+          92633472,
+          89022071,
+          89738798,
+          89254361,
+          88346615
+        ],
+        "baseline": [
+          92119934,
+          91033672,
+          90078435,
+          90324907,
+          90133182,
+          90632557,
+          89546766,
+          90469561
+        ]
+      },
+      "child_process_cpu_ns": {
+        "jterm": [
+          96287000,
+          91692000,
+          91848000,
+          95380000,
+          91748000,
+          92434000,
+          91947000,
+          91051000
+        ],
+        "baseline": [
+          94860000,
+          93864000,
+          92804000,
+          93071000,
+          92908000,
+          93321000,
+          92335000,
+          93196000
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3656,
+          3644,
+          3648,
+          3624,
+          3624,
+          3612,
+          3604,
+          3616
+        ],
+        "baseline": [
+          3636,
+          3608,
+          3604,
+          3660,
+          3616,
+          3604,
+          3656,
+          3660
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "6514cdd5ddc5dbd1"
+        },
+        "baseline": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "6514cdd5ddc5dbd1"
+        }
+      },
+      "smt_sibling_ticks": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "mib_per_second": {
+        "jterm": 135.12452302475415,
+        "baseline": 133.33078725616758
+      },
+      "cpu_mib_per_second": {
+        "jterm": 131.15410511711417,
+        "baseline": 129.41352332941423
+      },
+      "median_paired_cpu_throughput_ratio": 1.0100022685461354,
+      "median_paired_throughput_ratio": 1.0102429437033353
+    }
+  }
+}

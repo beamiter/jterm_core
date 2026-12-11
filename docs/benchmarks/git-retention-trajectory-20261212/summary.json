@@ -1,0 +1,75 @@
+{
+  "trajectory": {
+    "ghostty64": {
+      "samples": 2145,
+      "final": 360,
+      "min": 1,
+      "max": 383,
+      "input_byte_weighted_post_chunk_mean": 191.3566392600498,
+      "observed_depth_decreases": 222
+    },
+    "ghostty360": {
+      "samples": 2145,
+      "final": 360,
+      "min": 1,
+      "max": 383,
+      "input_byte_weighted_post_chunk_mean": 191.3566392600498,
+      "observed_depth_decreases": 222
+    },
+    "ghostty550": {
+      "samples": 2145,
+      "final": 360,
+      "min": 19,
+      "max": 550,
+      "input_byte_weighted_post_chunk_mean": 358.30777533973674,
+      "observed_depth_decreases": 222
+    },
+    "native360": {
+      "samples": 2145,
+      "final": 360,
+      "min": 19,
+      "max": 360,
+      "input_byte_weighted_post_chunk_mean": 359.22736996086803,
+      "observed_depth_decreases": 0
+    },
+    "ghostty720": {
+      "samples": 2145,
+      "final": 360,
+      "min": 19,
+      "max": 720,
+      "input_byte_weighted_post_chunk_mean": 527.2188686161509,
+      "observed_depth_decreases": 222
+    },
+    "ghostty512": {
+      "samples": 2145,
+      "final": 360,
+      "min": 19,
+      "max": 512,
+      "input_byte_weighted_post_chunk_mean": 320.80916775524724,
+      "observed_depth_decreases": 222
+    }
+  },
+  "timing": {
+    "native191": {
+      "median_process_cpu_ns": 46044288.5,
+      "mib_per_cpu_second": 181.94293138401198,
+      "samples": 10
+    },
+    "native360": {
+      "median_process_cpu_ns": 45116307.0,
+      "mib_per_cpu_second": 185.68525174680525,
+      "samples": 10
+    },
+    "ghostty64": {
+      "median_process_cpu_ns": 23485224.0,
+      "mib_per_cpu_second": 356.7107907159477,
+      "samples": 10
+    },
+    "ghostty550": {
+      "median_process_cpu_ns": 23337635.0,
+      "mib_per_cpu_second": 358.9666572118877,
+      "samples": 10
+    }
+  },
+  "common_suffix_all_styled_equal": true
+}

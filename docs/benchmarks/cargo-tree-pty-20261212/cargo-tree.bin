@@ -1,0 +1,137 @@
+jterm_core v0.2.0 (/home/ubuntu/projects/jterm_core)
+[2m├──[0m companion-client v0.1.0 (https://github.com/beamiter/jcompanion.git?rev=240fe5ac33f34d86906e40ad5baa64fc2a9d90d9#240fe5ac)
+[2m│[0m   [2m├──[0m companion-protocol v0.1.0 (https://github.com/beamiter/jcompanion.git?rev=240fe5ac33f34d86906e40ad5baa64fc2a9d90d9#240fe5ac)
+[2m│[0m   [2m│[0m   [2m├──[0m serde v1.0.229
+[2m│[0m   [2m│[0m   [2m│[0m   [2m├──[0m serde_core v1.0.229
+[2m│[0m   [2m│[0m   [2m│[0m   [2m└──[0m serde_derive v1.0.229 (proc-macro)
+[2m│[0m   [2m│[0m   [2m│[0m   [2m [0m   [2m├──[0m proc-macro2 v1.0.107
+[2m│[0m   [2m│[0m   [2m│[0m   [2m [0m   [2m│[0m   [2m└──[0m unicode-ident v1.0.24
+[2m│[0m   [2m│[0m   [2m│[0m   [2m [0m   [2m├──[0m quote v1.0.47
+[2m│[0m   [2m│[0m   [2m│[0m   [2m [0m   [2m│[0m   [2m└──[0m proc-macro2 v1.0.107 [33m[2m(*)[39m[22m
+[2m│[0m   [2m│[0m   [2m│[0m   [2m [0m   [2m└──[0m syn v3.0.4
+[2m│[0m   [2m│[0m   [2m│[0m   [2m [0m   [2m [0m   [2m├──[0m proc-macro2 v1.0.107 [33m[2m(*)[39m[22m
+[2m│[0m   [2m│[0m   [2m│[0m   [2m [0m   [2m [0m   [2m├──[0m quote v1.0.47 [33m[2m(*)[39m[22m
+[2m│[0m   [2m│[0m   [2m│[0m   [2m [0m   [2m [0m   [2m└──[0m unicode-ident v1.0.24
+[2m│[0m   [2m│[0m   [2m└──[0m serde_json v1.0.157
+[2m│[0m   [2m│[0m   [2m [0m   [2m├──[0m itoa v1.0.18
+[2m│[0m   [2m│[0m   [2m [0m   [2m├──[0m memchr v2.8.3
+[2m│[0m   [2m│[0m   [2m [0m   [2m├──[0m serde_core v1.0.229
+[2m│[0m   [2m│[0m   [2m [0m   [2m└──[0m zmij v1.0.23
+[2m│[0m   [2m├──[0m libc v0.2.191
+[2m│[0m   [2m├──[0m serde v1.0.229 [33m[2m(*)[39m[22m
+[2m│[0m   [2m└──[0m serde_json v1.0.157 [33m[2m(*)[39m[22m
+[2m├──[0m companion-core v0.1.0 (https://github.com/beamiter/jcompanion.git?rev=240fe5ac33f34d86906e40ad5baa64fc2a9d90d9#240fe5ac)
+[2m│[0m   [2m├──[0m companion-protocol v0.1.0 (https://github.com/beamiter/jcompanion.git?rev=240fe5ac33f34d86906e40ad5baa64fc2a9d90d9#240fe5ac) [33m[2m(*)[39m[22m
+[2m│[0m   [2m├──[0m serde v1.0.229 [33m[2m(*)[39m[22m
+[2m│[0m   [2m└──[0m serde_json v1.0.157 [33m[2m(*)[39m[22m
+[2m├──[0m companion-protocol v0.1.0 (https://github.com/beamiter/jcompanion.git?rev=240fe5ac33f34d86906e40ad5baa64fc2a9d90d9#240fe5ac) [33m[2m(*)[39m[22m
+[2m├──[0m crossbeam-channel v0.5.17
+[2m│[0m   [2m└──[0m crossbeam-utils v0.8.22
+[2m├──[0m dirs v7.0.0
+[2m│[0m   [2m└──[0m dirs-sys v0.5.0
+[2m│[0m   [2m [0m   [2m├──[0m libc v0.2.191
+[2m│[0m   [2m [0m   [2m└──[0m option-ext v0.2.0
+[2m├──[0m eva-character-atlas v0.1.0 (https://github.com/beamiter/jcompanion.git?rev=240fe5ac33f34d86906e40ad5baa64fc2a9d90d9#240fe5ac)
+[2m├──[0m fuzzy-matcher v0.3.7
+[2m│[0m   [2m└──[0m thread_local v1.1.10
+[2m│[0m   [2m [0m   [2m└──[0m cfg-if v1.0.4
+[2m├──[0m jagent v0.7.0 (https://github.com/beamiter/jagent.git?rev=b6ecae39a901f4836543541b0147a15a76ecbc4e#b6ecae39)
+[2m│[0m   [2m├──[0m regex v1.13.1
+[2m│[0m   [2m│[0m   [2m├──[0m aho-corasick v1.1.5
+[2m│[0m   [2m│[0m   [2m│[0m   [2m└──[0m memchr v2.8.3
+[2m│[0m   [2m│[0m   [2m├──[0m memchr v2.8.3
+[2m│[0m   [2m│[0m   [2m├──[0m regex-automata v0.4.18
+[2m│[0m   [2m│[0m   [2m│[0m   [2m├──[0m aho-corasick v1.1.5 [33m[2m(*)[39m[22m
+[2m│[0m   [2m│[0m   [2m│[0m   [2m├──[0m memchr v2.8.3
+[2m│[0m   [2m│[0m   [2m│[0m   [2m└──[0m regex-syntax v0.8.11
+[2m│[0m   [2m│[0m   [2m└──[0m regex-syntax v0.8.11
+[2m│[0m   [2m├──[0m serde v1.0.229 [33m[2m(*)[39m[22m
+[2m│[0m   [2m├──[0m serde_json v1.0.157 [33m[2m(*)[39m[22m
+[2m│[0m   [2m└──[0m sha2 v0.10.9
+[2m│[0m   [2m [0m   [2m├──[0m cfg-if v1.0.4
+[2m│[0m   [2m [0m   [2m├──[0m cpufeatures v0.2.17
+[2m│[0m   [2m [0m   [2m└──[0m digest v0.10.7
+[2m│[0m   [2m [0m   [2m [0m   [2m├──[0m block-buffer v0.10.4
+[2m│[0m   [2m [0m   [2m [0m   [2m│[0m   [2m└──[0m generic-array v0.14.7
+[2m│[0m   [2m [0m   [2m [0m   [2m│[0m   [2m [0m   [2m└──[0m typenum v1.20.1
+[2m│[0m   [2m [0m   [2m [0m   [2m└──[0m crypto-common v0.1.7
+[2m│[0m   [2m [0m   [2m [0m   [2m [0m   [2m├──[0m generic-array v0.14.7 [33m[2m(*)[39m[22m
+[2m│[0m   [2m [0m   [2m [0m   [2m [0m   [2m└──[0m typenum v1.20.1
+[2m├──[0m jterm_engine v0.1.0 (/home/ubuntu/projects/jterm_core/crates/jterm_engine)
+[2m│[0m   [2m├──[0m miniz_oxide v0.8.9
+[2m│[0m   [2m│[0m   [2m└──[0m adler2 v2.0.1
+[2m│[0m   [2m├──[0m simdutf8 v0.1.5
+[2m│[0m   [2m├──[0m smallvec v1.16.0
+[2m│[0m   [2m├──[0m unicode-normalization v0.1.26
+[2m│[0m   [2m│[0m   [2m└──[0m tinyvec v1.13.3
+[2m│[0m   [2m├──[0m unicode-segmentation v1.13.3
+[2m│[0m   [2m└──[0m unicode-width v0.2.3
+[2m├──[0m jterm_protocol v0.1.0 (/home/ubuntu/projects/jterm_core/crates/jterm_protocol)
+[2m│[0m   [2m├──[0m jterm_engine v0.1.0 (/home/ubuntu/projects/jterm_core/crates/jterm_engine) [33m[2m(*)[39m[22m
+[2m│[0m   [2m└──[0m serde v1.0.229 [33m[2m(*)[39m[22m
+[2m├──[0m jterm_remote_client v0.1.0 (/home/ubuntu/projects/jterm_core/crates/jterm_remote_client)
+[2m│[0m   [2m├──[0m serde v1.0.229 [33m[2m(*)[39m[22m
+[2m│[0m   [2m└──[0m serde_json v1.0.157 [33m[2m(*)[39m[22m
+[2m├──[0m jterm_runtime v0.1.0 (/home/ubuntu/projects/jterm_core/crates/jterm_runtime)
+[2m│[0m   [2m├──[0m crossbeam-channel v0.5.17 [33m[2m(*)[39m[22m
+[2m│[0m   [2m├──[0m libc v0.2.191
+[2m│[0m   [2m├──[0m log v0.4.34
+[2m│[0m   [2m└──[0m parking_lot v0.12.5
+[2m│[0m   [2m [0m   [2m├──[0m lock_api v0.4.14
+[2m│[0m   [2m [0m   [2m│[0m   [2m└──[0m scopeguard v1.2.0
+[2m│[0m   [2m [0m   [2m└──[0m parking_lot_core v0.9.12
+[2m│[0m   [2m [0m   [2m [0m   [2m├──[0m cfg-if v1.0.4
+[2m│[0m   [2m [0m   [2m [0m   [2m├──[0m libc v0.2.191
+[2m│[0m   [2m [0m   [2m [0m   [2m└──[0m smallvec v1.16.0
+[2m├──[0m libc v0.2.191
+[2m├──[0m log v0.4.34
+[2m├──[0m lru v0.19.0
+[2m│[0m   [2m└──[0m hashbrown v0.17.1
+[2m│[0m   [2m [0m   [2m└──[0m foldhash v0.2.0
+[2m├──[0m memchr v2.8.3
+[2m├──[0m once_cell v1.21.4
+[2m├──[0m organism_contracts v0.1.0 (/home/ubuntu/projects/jterm_core/crates/organism_contracts)
+[2m│[0m   [2m├──[0m serde v1.0.229 [33m[2m(*)[39m[22m
+[2m│[0m   [2m└──[0m serde_json v1.0.157 [33m[2m(*)[39m[22m
+[2m├──[0m parking_lot v0.12.5 [33m[2m(*)[39m[22m
+[2m├──[0m regex v1.13.1 [33m[2m(*)[39m[22m
+[2m├──[0m roxmltree v0.21.2
+[2m│[0m   [2m└──[0m memchr v2.8.3
+[2m├──[0m rusqlite v0.41.0
+[2m│[0m   [2m├──[0m bitflags v2.13.1
+[2m│[0m   [2m├──[0m fallible-iterator v0.3.0
+[2m│[0m   [2m├──[0m fallible-streaming-iterator v0.1.9
+[2m│[0m   [2m├──[0m hashlink v0.12.2
+[2m│[0m   [2m│[0m   [2m└──[0m hashbrown v0.17.1 [33m[2m(*)[39m[22m
+[2m│[0m   [2m├──[0m libsqlite3-sys v0.39.1
+[2m│[0m   [2m└──[0m smallvec v1.16.0
+[2m├──[0m serde v1.0.229 [33m[2m(*)[39m[22m
+[2m├──[0m serde_json v1.0.157 [33m[2m(*)[39m[22m
+[2m├──[0m serde_norway v0.9.42
+[2m│[0m   [2m├──[0m indexmap v2.14.0
+[2m│[0m   [2m│[0m   [2m├──[0m equivalent v1.0.2
+[2m│[0m   [2m│[0m   [2m└──[0m hashbrown v0.17.1 [33m[2m(*)[39m[22m
+[2m│[0m   [2m├──[0m itoa v1.0.18
+[2m│[0m   [2m├──[0m ryu v1.0.23
+[2m│[0m   [2m├──[0m serde v1.0.229 [33m[2m(*)[39m[22m
+[2m│[0m   [2m└──[0m unsafe-libyaml-norway v0.2.15
+[2m├──[0m sha2 v0.10.9 [33m[2m(*)[39m[22m
+[2m├──[0m toml v1.1.8+spec-1.1.0
+[2m│[0m   [2m├──[0m serde_core v1.0.229
+[2m│[0m   [2m├──[0m serde_spanned v1.1.2
+[2m│[0m   [2m│[0m   [2m└──[0m serde_core v1.0.229
+[2m│[0m   [2m├──[0m toml_datetime v1.1.2+spec-1.1.0
+[2m│[0m   [2m│[0m   [2m└──[0m serde_core v1.0.229
+[2m│[0m   [2m├──[0m toml_parser v1.1.5+spec-1.1.0
+[2m│[0m   [2m│[0m   [2m└──[0m winnow v1.0.4
+[2m│[0m   [2m├──[0m toml_writer v1.1.3+spec-1.1.0
+[2m│[0m   [2m└──[0m winnow v1.0.4
+[2m├──[0m unicode-width v0.2.3
+[2m├──[0m uuid v1.26.1
+[2m│[0m   [2m├──[0m getrandom v0.4.3
+[2m│[0m   [2m│[0m   [2m├──[0m cfg-if v1.0.4
+[2m│[0m   [2m│[0m   [2m└──[0m libc v0.2.191
+[2m│[0m   [2m└──[0m serde_core v1.0.229
+[2m└──[0m zstd v0.14.3
+[2m [0m   [2m└──[0m zstd-safe v8.2.0
+[2m [0m   [2m [0m   [2m└──[0m zstd-sys v2.1.2+zstd.1.5.7

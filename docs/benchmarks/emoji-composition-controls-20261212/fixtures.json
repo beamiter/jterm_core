@@ -1,0 +1,51 @@
+{
+  "retained-ascii": {
+    "file": "retained-ascii.bin",
+    "history": 473,
+    "bytes": 37383,
+    "non_ascii_bytes": 0,
+    "sha256": "4a6e9f8690366f8a0b259f7cb16233f47b3a44f18d828f4aed93753bbe8c0178"
+  },
+  "retained-cjk": {
+    "file": "retained-cjk.bin",
+    "history": 473,
+    "bytes": 49671,
+    "non_ascii_bytes": 33792,
+    "sha256": "4c0f27cf1bf4335ea58f4b593c7941823c96d5ee825ea1cfdd40654c7451fe4e"
+  },
+  "retained-scroll": {
+    "file": "retained-scroll.bin",
+    "history": 473,
+    "bytes": 53255,
+    "non_ascii_bytes": 0,
+    "sha256": "648df0004cb784319392a301f0342275d9f525fcc9baf1d8b72f080315af6093"
+  },
+  "sustained-history-ascii": {
+    "file": "sustained-history-ascii.bin",
+    "history": 1024,
+    "bytes": 37376,
+    "non_ascii_bytes": 0,
+    "sha256": "0b31dcab67680e56dac53e15dc11b31755a1f75ef65cd5e08c688534a1a325e3"
+  },
+  "sustained-history-cjk": {
+    "file": "sustained-history-cjk.bin",
+    "history": 1024,
+    "bytes": 49664,
+    "non_ascii_bytes": 33792,
+    "sha256": "6c39724469551455a625c8e00260ae9bbf98d1bc35e855201b9947c04c6557c8"
+  },
+  "mixed-emoji-history": {
+    "file": "mixed-emoji-history.bin",
+    "history": 473,
+    "bytes": 86306,
+    "non_ascii_bytes": 64795,
+    "sha256": "b4a291625ea28065ce2e69eae72c938da3a4cc01d91b68c0bb57610efc37520c"
+  },
+  "mixed-emoji-redraw": {
+    "file": "mixed-emoji-redraw.bin",
+    "history": 0,
+    "bytes": 52472,
+    "non_ascii_bytes": 39024,
+    "sha256": "09ec1f31d8cafc952ed9463d7f05d4745374c4c3d8bd3858c70acc31e74168b7"
+  }
+}

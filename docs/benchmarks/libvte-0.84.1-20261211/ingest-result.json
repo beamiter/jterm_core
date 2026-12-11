@@ -1,0 +1,21 @@
+{
+  "repeats": 10000,
+  "payload_bytes": 2509,
+  "total_bytes": 25090000,
+  "libvte_version": "0.84.1 (Nix)",
+  "native_sha256": "98076c62bb6257c9d8dbf6b77fa2b5c82157eaf6647e18e9aae604eedfa6168a",
+  "adapter_sha256": "a8d08f1fd4df62f0d3ec93a545ed37ba68ed21d9108c9e6a0d523826882eb33c",
+  "payload_sha256": "beb89506ade1d4d4a77a6e0194a5616a3bb7595460b1084364a4b5f82216f290",
+  "native": {
+    "median_nanoseconds": 10280323,
+    "median_mib_s": 2327.523035865003,
+    "min_nanoseconds": 9901910,
+    "max_nanoseconds": 10766111
+  },
+  "libvte": {
+    "median_nanoseconds": 130124606,
+    "median_mib_s": 183.88288990195144,
+    "min_nanoseconds": 128778514,
+    "max_nanoseconds": 247060755
+  }
+}

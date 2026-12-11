@@ -1,0 +1,9 @@
+{
+  "baseline_engine_source": "../certified-palette-history-20261212/final-engine.tar.gz",
+  "baseline_engine_source_sha256": "87e526e36574f5f1916d4d0d37cc2921be92d908c5829f4b2d63bb7c36e25101",
+  "ordinary_binary_sha256": "f7adb5d418d5b3af30379de240526e748a38af06d432161bde71b6ae9fff5698",
+  "native_binary_sha256": "b1be0fcac8181bfc5fd170f4e44aedf93cb5e674d9aa51eb495609bee82ca44f",
+  "pressure_binary_sha256": "5f22f2f7aa1d8ddfcf5be802ba844aacb7be57738dddf1eb7fdb0370818f0a0b",
+  "charge_binary_sha256": "2a43e5ecc1a3eec751caa44abc1a2cc4f72b49d99df010bcdbdbb484f1779752",
+  "ripgrep_payload_sha256": "884c41764c2c6f824ac62393b6f061c3a81c685c3c75282dc75e8f264827e1cf"
+}

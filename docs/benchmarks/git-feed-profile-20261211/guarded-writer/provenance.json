@@ -1,0 +1,31 @@
+{
+  "binary": "/tmp/jterm-rgb-block.Yy3sQP/git-matrix-fused",
+  "binary_sha256": "5d163365985c71e8f3780cd9690c3d780b29f97d7f72d536e0a012189d5c733e",
+  "source_identity": "Exact new archive plus guarded-writer fused ELF supplied by parent. Later worktree changes are not part of this profile.",
+  "archive_written_at": "2026-12-12T00:13:07.355777+08:00",
+  "scope": "CPU8,requested1000Hz SIGPROF,512fullGitcorpus repeats,unchanged frozen ELF. Same validated two-clock shim and host profiler as parent directory.",
+  "samples": 1505,
+  "feed_driver_cumulative_pct": 99.8,
+  "ranked_cumulative_pct": {
+    "archive_policy": 30.6,
+    "utf8_dispatch": 26.1,
+    "template_reuse": 19.9,
+    "row_shifting": 10.4,
+    "append_history": 5.9,
+    "retain_latest_line": 5.3,
+    "libc_free": 1.3,
+    "libc_malloc": 0.8
+  },
+  "self_pct": {
+    "template_reuse": 15.8,
+    "heap_bytes": 0.5
+  },
+  "binding": "All post-profile rows,column heads,rendition/background slots and cursor exactly equal fused-git-matrix aligned360 candidate. Scope receipt records exactly two CPU reads with start and stop.",
+  "limits": [
+    "Cumulative owners are nested and not additive. This is sampled attribution, not measured allocation-call counts.",
+    "No source,GUI setup,kernel setting or allocator replacement changes.",
+    "No speedup claim from separately collected profiles. Parent paired measurements remain the performance gate.",
+    "Python,post-feed projection,intermediate publication and row-ID indexing remain outside this native adapter feed window."
+  ],
+  "tool_identity_ref": "../provenance.json and ../feed-window.c"
+}

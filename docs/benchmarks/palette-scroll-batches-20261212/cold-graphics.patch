@@ -1,0 +1,45 @@
+--- a/crates/jterm_engine/src/terminal.rs
++++ b/crates/jterm_engine/src/terminal.rs
+@@ -1631,6 +1631,21 @@
+         self.vt.parser.enable_inline_graphics_packets();
+         self.inline_graphics
+             .get_or_insert_with(|| InlineGraphics::new(cell_pixels, decode_png));
++    }
++
++    #[cold]
++    #[inline(never)]
++    fn apply_inline_graphics_packet(&mut self, payload: &[u8], replies: &mut FeedReplies) -> bool {
++        let Some(mut graphics) = self.inline_graphics.take() else {
++            return false;
++        };
++        let cursor = (self.vt.screen.cursor_col, self.vt.screen.cursor_row);
++        let reply = graphics.apply(self, cursor, payload);
++        self.inline_graphics = Some(graphics);
++        if let Some(reply) = reply {
++            replies.push(reply.as_bytes(), "reply byte limit");
++        }
++        true
+     }
+ 
+     fn cancel_inline_upload(&mut self) {
+@@ -6422,16 +6437,10 @@
+             ..
+         } = event
+         {
+-            if kitty_graphics::is_graphics_payload(payload) {
+-                if let Some(mut graphics) = self.inline_graphics.take() {
+-                    let cursor = (self.vt.screen.cursor_col, self.vt.screen.cursor_row);
+-                    let reply = graphics.apply(self, cursor, payload);
+-                    self.inline_graphics = Some(graphics);
+-                    if let Some(reply) = reply {
+-                        replies.push(reply.as_bytes(), "reply byte limit");
+-                    }
+-                    return Ok(());
+-                }
++            if kitty_graphics::is_graphics_payload(payload)
++                && self.apply_inline_graphics_packet(payload, replies)
++            {
++                return Ok(());
+             }
+         }
+         if observe && self.observe_command_event(event, end_offset, source_base) {

@@ -38,6 +38,8 @@
 //!   separate anonymous slot (anvil/forge's shape), so an upload for `i=1`
 //!   survives an unrelated single-shot transfer for `i=2`.
 
+mod feature_query;
+
 use std::collections::HashMap;
 
 /// Hard ceiling on the control-data section (everything before the first `;`).
@@ -337,6 +339,18 @@ pub fn is_graphics_payload(payload: &[u8]) -> bool {
 /// Splitting exactly once at `;` matters: base64 padding (`=`) belongs to the
 /// data section and must never be read as another control pair.
 pub fn parse_command<'a>(payload: &'a [u8], caps: &Caps) -> Result<Command<'a>, Error> {
+    parse_command_profile(payload, caps, false)
+}
+
+fn parse_hosted_command<'a>(payload: &'a [u8], caps: &Caps) -> Result<Command<'a>, Error> {
+    parse_command_profile(payload, caps, true)
+}
+
+fn parse_command_profile<'a>(
+    payload: &'a [u8],
+    caps: &Caps,
+    hosted: bool,
+) -> Result<Command<'a>, Error> {
     let rest = payload
         .strip_prefix(b"G")
         .ok_or(Error::Invalid("payload is not a graphics command"))?;
@@ -412,8 +426,12 @@ pub fn parse_command<'a>(payload: &'a [u8], caps: &Caps) -> Result<Command<'a>, 
             // draw the image in the wrong place instead of reporting it.
             "U" | "P" | "Q" | "H" | "V" => return Err(Error::NotSupported("placement control")),
             // Ignoring o=z would hand a zlib stream to a PNG decoder.
+            "o" if hosted && value == "z" => {}
             "o" => return Err(Error::NotSupported("compression")),
             // Ignoring these would silently drop a client's file/frame data.
+            "S" if hosted => {
+                parse_u32(value)?;
+            }
             "S" | "O" => return Err(Error::NotSupported("external data control")),
             // Everything else — including the placement and delete controls
             // this module does not model — is tolerated for forward
@@ -422,8 +440,20 @@ pub fn parse_command<'a>(payload: &'a [u8], caps: &Caps) -> Result<Command<'a>, 
         }
     }
 
-    if command.id.is_some() && command.number.is_some() {
+    if !hosted && command.id.is_some() && command.number.is_some() {
         return Err(Error::Invalid("i= and I= are mutually exclusive"));
+    }
+    if hosted && (command.get("o").is_some() || command.get("S").is_some()) {
+        if !matches!(
+            command.action,
+            Action::Transmit | Action::Display | Action::Query
+        ) {
+            return Err(Error::NotSupported("image data control"));
+        }
+        command.require_direct_transport()?;
+        if command.get("o").is_some() && !command.format.is_raw() {
+            return Err(Error::NotSupported("compressed format"));
+        }
     }
     Ok(command)
 }
@@ -481,6 +511,39 @@ pub fn raw_layout(
         rgba_bytes,
         rgba_stride,
     })
+}
+
+/// Inflate one complete RFC1950 stream into the already checked raw layout.
+/// Neither the stream header nor advisory S metadata controls allocation.
+fn inflate_raw_pixels(input: &[u8], expected: usize) -> Result<Vec<u8>, Error> {
+    use miniz_oxide::inflate::{
+        core::{decompress, inflate_flags::*, DecompressorOxide},
+        TINFLStatus,
+    };
+    let mut output = Vec::new();
+    output
+        .try_reserve_exact(expected)
+        .map_err(|_| Error::TooLarge)?;
+    output.resize(expected, 0);
+    let mut state = DecompressorOxide::new();
+    let (status, consumed, written) = decompress(
+        &mut state,
+        input,
+        &mut output,
+        0,
+        TINFL_FLAG_PARSE_ZLIB_HEADER | TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF,
+    );
+    if status != TINFLStatus::Done
+        || consumed != input.len()
+        || written != expected
+        || state.adler32().is_none()
+        || state.adler32() != state.adler32_header()
+    {
+        return Err(Error::Invalid(
+            "compressed raw data is incomplete or has wrong length/checksum",
+        ));
+    }
+    Ok(output)
 }
 
 /// Read a PNG's dimensions from its signature and IHDR, and check them against
@@ -688,6 +751,7 @@ enum Slot {
 #[derive(Debug)]
 struct Pending {
     format: Format,
+    compressed: bool,
     declared: Option<(u32, u32)>,
     display: bool,
     id: Option<u32>,
@@ -729,6 +793,14 @@ impl Assembler {
     /// The caps this assembler enforces.
     pub fn caps(&self) -> &Caps {
         &self.caps
+    }
+
+    fn pending_placement(&self) -> Option<u32> {
+        let pending = match self.current? {
+            Slot::Id(id) => self.in_flight.get(&id)?,
+            Slot::Anonymous => self.anonymous.as_ref()?,
+        };
+        pending.placement.filter(|&id| id != 0)
     }
 
     /// Whether any transfer is waiting for more chunks.
@@ -805,6 +877,7 @@ impl Assembler {
 
         let mut entry = Pending {
             format: command.format,
+            compressed: command.get("o") == Some("z"),
             declared: command.declared(),
             display: command.action == Action::Display,
             id: command.id,
@@ -857,7 +930,12 @@ impl Assembler {
             raw_layout(width, height, entry.format, &self.caps)?;
             declared = Some((width, height));
         }
-        let bytes = decode_base64(&entry.encoded, self.caps.max_decoded_bytes)?;
+        let mut bytes = decode_base64(&entry.encoded, self.caps.max_decoded_bytes)?;
+        if entry.compressed {
+            let (width, height) = declared.ok_or(Error::Invalid("compressed raw geometry"))?;
+            let layout = raw_layout(width, height, entry.format, &self.caps)?;
+            bytes = inflate_raw_pixels(&bytes, layout.source_bytes)?;
+        }
         if entry.format == Format::Png {
             declared = Some(png_dimensions(&bytes, &self.caps)?);
         }
@@ -1925,4 +2003,53 @@ mod quartet_compatibility_tests {
         );
         assert_eq!(decode_base64(b"AAAA", 2), Err(Error::TooLarge));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn hosted_compression_keeps_both_source_and_raw_layout_caps() {
+    let caps = Caps {
+        max_encoded_bytes: 64,
+        max_decoded_bytes: 16,
+        max_dimension: 4,
+        max_control_bytes: MAX_CONTROL_BYTES,
+        max_pending_bytes: 64,
+    };
+    let payload = b"Ga=t,i=1,f=32,s=1,v=1,S=4294967295,o=z;eJxjZGJmAQAAGAAL";
+    let command = parse_hosted_command(payload, &caps).unwrap();
+    let mut assembler = Assembler::new(caps);
+    let Step::Ready(ready) = assembler.begin_transfer(&command).unwrap() else {
+        panic!("incomplete");
+    };
+    assert_eq!(ready.into_rgba8().unwrap().0, [1, 2, 3, 4]);
+    let tiny = Caps {
+        max_encoded_bytes: 8,
+        max_pending_bytes: 8,
+        ..caps
+    };
+    let first = parse_hosted_command(b"Ga=t,i=2,f=32,s=1,v=1,o=z,m=1;eJxj", &tiny).unwrap();
+    let final_chunk = parse_hosted_command(b"G;ZGJmAQAAGAAL", &tiny).unwrap();
+    let mut limited = Assembler::new(tiny);
+    assert!(matches!(limited.begin_transfer(&first), Ok(Step::NeedMore)));
+    assert_eq!(
+        limited.continue_transfer(&final_chunk).unwrap_err(),
+        Error::TooLarge
+    );
+    assert_eq!(limited.pending_bytes(), 0);
+    assert!(!limited.has_pending());
+
+    let small = Caps {
+        max_decoded_bytes: 8,
+        ..caps
+    };
+    let command = parse_hosted_command(payload, &small).unwrap();
+    assert_eq!(
+        Assembler::new(small).begin_transfer(&command).unwrap_err(),
+        Error::TooLarge
+    );
+    let command = parse_hosted_command(b"Ga=t,f=32,s=3,v=2,o=z;not-base64", &caps).unwrap();
+    assert_eq!(
+        Assembler::new(caps).begin_transfer(&command).unwrap_err(),
+        Error::TooLarge
+    );
 }

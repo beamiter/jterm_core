@@ -1,0 +1,21 @@
+{
+  "previous_source": "../packed-narrow-selectors-20261212/final-engine.tar.gz",
+  "previous_source_sha256": "748d82886c2bde42935ed03182e826b3bbc315cea9c7d81fe5ff68b4812278c7",
+  "final_source_sha256": "5f7341a4c58ef8c132c739dcf775257be7cb53ed30538bb619f119fe64dd259f",
+  "previous_ordinary_binary_sha256": "a67e34ac3dca2cda5fe39f72d6e0dc9d302169b33e72973bc603b0c5735af8a6",
+  "final_ordinary_binary_sha256": "8a43c143446e7dd1fb89ebcae08959e4e1edca104965b830b6f8055ea21ec17a",
+  "final_native_ingest_binary_sha256": "db90564f8d0c6dc0a64c90612e8618efd9fa33949f0caf52aeaf7a0792b7f069",
+  "history_reader_binaries_sha256": {
+    "baseline": "34804af44d80d8d096c06384b72a011da618c89a28f54c8e5b3bdad76ec95282",
+    "candidate": "27639c5040c6dc1524dfe11dcf924ba5174b1fd5c0fef5979678403cb402cfef"
+  },
+  "walking_reader_binaries_sha256": {
+    "baseline": "d87ec0a230308d5e68dc57c1c48daf8e2d9b2ddf2b8ee3284ce67508c4b5c72f",
+    "candidate": "6e6cfeafe4441c1f47a71203bf8ad9d2cf59ca2411e24217712392dbd2b5d309"
+  },
+  "viewport_projection_binary_sha256": "f614fe8fd3d7937c10df42f62cec62c45b15f9448903e8f63a5124132a1acfa7",
+  "full_suffix_binary_sha256": "9bc70a7bcb02726c9935cca5143d46b4d9396c62853ed41a0ff912ca0819bc5a",
+  "cargo_tree_payload_sha256": "ff79b4e1594b70e91ae100da35453af48568b10c1fee7a8577fe62d54f45f5b4",
+  "jq_payload_sha256": "5b5dd8062dcd688e9a8e408e9062a59d560c90fbd0255051b30d04e5ffab0a8d",
+  "moving_image_provenance": "../kitty-moving-offsets-20261212/provenance.json"
+}

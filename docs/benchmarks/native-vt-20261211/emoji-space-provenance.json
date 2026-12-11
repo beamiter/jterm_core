@@ -1,0 +1,20 @@
+{
+  "base_revision": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "source_patch": "emoji-space-engine-and-peer.patch.gz",
+  "source_patch_sha256": "2452cb5df6862f182bfbfb0d39da4b73608a9ae7cb91e47608285c6749a14c39",
+  "source_patch_gzip_sha256": "f453b5a56be78b1d347887762226896cd16e4f7c8ca3593bbf7bfff6cc4ed523",
+  "source_note": "The source patch includes a final test-only correction enabling underline colors during the fallback parity test. The measured production Rust and C sources match the patch.",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6",
+  "engine_build": "RUSTFLAGS=\"-C target-cpu=native\" cargo build --locked --release --manifest-path crates/jterm_engine/Cargo.toml --example native_peer_ingest",
+  "adapter_build": "cc -std=c11 -Wall -Wextra -Werror -O3 -march=native -DGHOSTTY_STATIC -I /tmp/ghostty-vt-prefix/include scripts/terminal-performance/native_peer_ingest.c /tmp/ghostty-vt-prefix/lib/libghostty-vt.a -o /tmp/ghostty-peer-emoji",
+  "reference_provenance": "provenance.json identifies the same signed libghostty-vt archive. This run uses an updated C adapter with optional rendition-v1 checking.",
+  "binary_sha256": {
+    "jterm": "0f640ee87e2022b05003d088438c562144fa04a1b0cc0988cf7509109e322d6a",
+    "ghostty": "14c21994ace7c0c637c0370f3076c7feb33a0fab6adad00c805d236b3c11335e"
+  },
+  "replay_command": "python3 scripts/terminal-performance/native-peer-ingest.py --jterm /path/to/native_peer_ingest --ghostty /path/to/ghostty-peer-emoji --cpu 14 --trials 10 --mib 16 --extended-history --dense-cjk --archive-variability --complex-unicode --output /tmp/ghostty-1.1.0-emoji-space.json",
+  "paired_reports": {
+    "emoji-space-ab.json": "Native release fused-paint implementation against the prior inline-cluster engine",
+    "emoji-space-generic-ab.json": "Final default release against the previous default release"
+  }
+}

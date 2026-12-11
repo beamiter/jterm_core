@@ -1,0 +1,37 @@
+{
+  "scope": "sampledcallchainarcs,notcallcounts",
+  "arcs": [
+    [
+      44,
+      "::scroll_certified_palette_rows::"
+    ],
+    [
+      20,
+      "::slide_up"
+    ],
+    [
+      18,
+      "::shift_rows::"
+    ],
+    [
+      12,
+      "::try_scroll_palette_lines::"
+    ],
+    [
+      7,
+      "jterm_engine::grid::compact_ascii_spans::write_named_drawn"
+    ],
+    [
+      7,
+      "::encode_cells_into"
+    ],
+    [
+      4,
+      "::try_write_palette_line::"
+    ],
+    [
+      2,
+      "_RNvMsm_NtCs5TnaSbKOipT_12jterm_engine4gridNtB5_14ScrollbackLine25compress_with_content_end.llvm.5781489227353339100"
+    ]
+  ]
+}

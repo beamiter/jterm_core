@@ -1,0 +1,74 @@
+[
+  {
+    "phase": 1,
+    "stale_commit": 5,
+    "new_color_pixels": 0,
+    "previous_phase_color_pixels": null
+  },
+  {
+    "phase": 2,
+    "stale_commit": 7,
+    "new_color_pixels": 0,
+    "previous_phase_color_pixels": 84000
+  },
+  {
+    "phase": 3,
+    "stale_commit": 9,
+    "new_color_pixels": 0,
+    "previous_phase_color_pixels": 84000
+  },
+  {
+    "phase": 4,
+    "stale_commit": 11,
+    "new_color_pixels": 0,
+    "previous_phase_color_pixels": 84000
+  },
+  {
+    "phase": 5,
+    "stale_commit": 13,
+    "new_color_pixels": 0,
+    "previous_phase_color_pixels": 84000
+  },
+  {
+    "phase": 6,
+    "stale_commit": 15,
+    "new_color_pixels": 0,
+    "previous_phase_color_pixels": 84000
+  },
+  {
+    "phase": 7,
+    "stale_commit": 17,
+    "new_color_pixels": 0,
+    "previous_phase_color_pixels": 84000
+  },
+  {
+    "phase": 8,
+    "stale_commit": 19,
+    "new_color_pixels": 0,
+    "previous_phase_color_pixels": 84000
+  },
+  {
+    "phase": 9,
+    "stale_commit": 21,
+    "new_color_pixels": 0,
+    "previous_phase_color_pixels": 84000
+  },
+  {
+    "phase": 10,
+    "stale_commit": 23,
+    "new_color_pixels": 0,
+    "previous_phase_color_pixels": 84000
+  },
+  {
+    "phase": 11,
+    "stale_commit": 25,
+    "new_color_pixels": 0,
+    "previous_phase_color_pixels": 84000
+  },
+  {
+    "phase": 12,
+    "stale_commit": 27,
+    "new_color_pixels": 0,
+    "previous_phase_color_pixels": 84000
+  }
+]

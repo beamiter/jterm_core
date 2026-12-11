@@ -1,0 +1,38 @@
+{
+  "release_marker": "CROP_QUERY_FROZEN_20261212_A",
+  "scope": "Metadata-only Hosted e=T queries advertise nonzero x/y/w/h only for raw RGB/RGBA with paired positive s/v within dimension/decoded limits and x<s,y<v. Zero crop keys remain omitted; oversized w/h are supported by clipping and echoed exactly.",
+  "excluded": "e=p crop, unpaired dimensions, PNG geometry, empty intersection, invalid values and unsupported operations remain omitted. No pending/upload/stored-image mutation and no graphics capability or memory-limit increase.",
+  "reference": {
+    "native": "Kitty0.51.1 official executable pins: ../kitty-graphics-zlib-20261212/research.json",
+    "feature_query_source": "https://github.com/kovidgoyal/kitty/blob/v0.51.1/kitty/graphics.c#L1048",
+    "spec": "https://sw.kovidgoyal.net/kitty/graphics-protocol/#querying-support-for-protocol-features"
+  },
+  "wire_matrix": {
+    "records": 29,
+    "before_exact": 18,
+    "after_exact": 22,
+    "remaining_deliberate_omissions": [
+      "T-crop",
+      "T-outside",
+      "T-max",
+      "p-crop",
+      "p-outside",
+      "p-max",
+      "p-size"
+    ]
+  },
+  "pixel_witness": "Six stages run through actual native Kitty and GTK PTYs: partial upload, interleaved paired crop query, final implicit chunk, yellow-only crop, asymmetric green/yellow crop, two-row scroll. All graphics reply envelopes equal. Query renders no image; pending upload completes intact; scroll removes green and leaves yellow count unchanged. Font metrics differ, so colors/counts are recorded per peer rather than byte-identical screenshots.",
+  "empty_native_witness": "The earlier pure-source-RGB count reached zero after x=64, but this did not establish invisibility. White-background evidence now shows filtered colored pixels. Hosted retains ENOTSUP; advertisement remains limited to proven nonempty sources.",
+  "checks": {
+    "focused_integration_tests": 23,
+    "new_query_tests": 2,
+    "strict_engine_all_targets_clippy": "passed"
+  },
+  "sha256": {
+    "crates/jterm_engine/src/kitty_graphics/feature_query.rs": "fd05bb13d24d5483236758877103682ff02f5bd2bd6c10536caf646a21d04266",
+    "crates/jterm_engine/tests/kitty_crop_queries.rs": "6a2751322198bcb51dcfba33344db55d5dd3ffa0475a5868ac6a5097a9da4405"
+  },
+  "gtk_binary_sha256": "65e3325f896c966470157ca2170c6335b049b581f95b13069cf2ca156fe7db55",
+  "correction_20261212": "CORRECTION: zero exact source-RGB pixels is not proof of invisibility. A native white-background control reveals filtered non-background edge colors after the zero-width source command (e.g. RGB149,196,149 at4,10). The earlier pure-color counter was insufficient. Native p=0 also creates additional references, so absence of exact old colors does not prove reference removal. No invisible-render implementation is validated by those receipts.",
+  "corrected_pixel_evidence": "../kitty-empty-crop-research-20261212/white-background-native/"
+}

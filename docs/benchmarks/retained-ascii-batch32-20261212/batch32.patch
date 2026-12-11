@@ -1,0 +1,11 @@
+--- a/crates/jterm_engine/src/terminal.rs
++++ b/crates/jterm_engine/src/terminal.rs
+@@ -4761,7 +4761,7 @@
+         let max_lines = if !capture && self.command_blocks.is_none() {
+             MAX_LINES
+         } else {
+-            (rows - 1).min(if capture { 8 } else { 16 })
++            (rows - 1).min(if capture && self.command_blocks.is_none() { 32 } else if capture { 8 } else { 16 })
+         };
+         let mut lines = smallvec::SmallVec::<[&[u8]; MAX_LINES]>::new();
+         let mut tail = remaining;

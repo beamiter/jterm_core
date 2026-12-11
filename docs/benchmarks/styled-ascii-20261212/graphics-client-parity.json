@@ -1,0 +1,38 @@
+{
+  "status": "passed",
+  "scope": "Native Kitty 0.51.1 and Hosted GTK raw PTY graphics replies",
+  "capture_sha256": "f7f7e3f04617c802f0fb334f300150424a6988c2a2ee71fc1b116768b919eb1d",
+  "cases": [
+    {
+      "id": "1",
+      "reply_hex": "1b5f47693d313b4f4b1b5c",
+      "input_sha256": "910d639bb6a40422179b16d5975ef57df06f5c7996a46ca58bd2ffeedc583d31"
+    },
+    {
+      "id": "2",
+      "reply_hex": "1b5f47693d323b4f4b1b5c",
+      "input_sha256": "3caf44ad3638ac3ab42fcce2bd1356355d7a1966ddcfa660b3a9eea9c2c2842b"
+    },
+    {
+      "id": "3",
+      "reply_hex": "1b5f47693d333b4f4b1b5c",
+      "input_sha256": "f032f0020d67213c28b8c2ec944ee74b4bd3969da8a3cba2936e4ff38c6d35f5"
+    },
+    {
+      "id": "4",
+      "reply_hex": "1b5f47693d343b4f4b1b5c",
+      "input_sha256": "d38426e3bfc6de9afd7c13e69f7249c3e67d95a9480c8cdce71906a6892c20f3"
+    },
+    {
+      "id": "real-client-45",
+      "reply_hex": "1b5f47693d34353b4f4b1b5c",
+      "input_sha256": "1b35342d0fc02e9dd3c67d91bc2dc68c446bbe91d1875e417ce090517a0717f5"
+    },
+    {
+      "id": "real-chunked-60",
+      "reply_hex": "1b5f47693d36303b4f4b1b5c",
+      "input_sha256": "fee2015f6efbfeb4c06d66770ee3f8dabe18dee58315d7877c79d618477bf438"
+    }
+  ],
+  "native_receipt_summary": "The two six-case native receipts match exactly, including the real client's three-APC transfer with omitted m=0."
+}

@@ -1,0 +1,154 @@
+   Compiling adler2 v2.0.1
+   Compiling tinyvec v1.13.3
+   Compiling unicode-normalization v0.1.26
+   Compiling miniz_oxide v0.8.9
+   Compiling smallvec v1.16.5
+   Compiling simdutf8 v0.1.5
+   Compiling unicode-width v0.2.3
+   Compiling unicode-segmentation v1.13.3
+   Compiling jterm_engine v0.1.0 (/tmp/jterm-utf8-changing/defer-final-ascii)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.20s
+     Running tests/ascii_write.rs (/tmp/jterm-utf8-changing/fusion-test-target/debug/deps/ascii_write-955b8c2b6811f27d)
+
+running 8 tests
+test empty_and_nonprogress_preserve_original_latch_contract ... ok
+test explicit_original_orchestration_matches_each_immediate_host_checkpoint ... ok
+test frost_row_overwrite_repairs_both_touched_wide_pairs_and_applies_the_pen ... ok
+test hosted_rep_requires_an_adjacent_input_graphic ... ok
+test legacy_and_shared_overwrites_read_different_edges_of_existing_split_pairs ... ok
+test off_at_last_column_keeps_one_byte_batches_and_rep_source ... ok
+test single_column_rep_matches_scalar_output_in_live_and_retained_rows ... ok
+test wide_collateral_erasure_is_not_printed_output ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.20s
+
+     Running tests/command_blocks.rs (/tmp/jterm-utf8-changing/fusion-test-target/debug/deps/command_blocks-d1448d5c1ea44db9)
+
+running 10 tests
+test disabled_observation_and_replaced_or_unmatched_records_stay_inert ... ok
+test forced_alternate_exit_with_a_live_cursor_keeps_the_screen_operation_fallback ... ok
+test fullscreen_cursor_rewrites_and_large_outputs_leave_bounded_status_records ... ok
+test inhibited_alternate_controls_preserve_literal_primary_output_at_every_split ... ok
+test non_saving_alternate_and_main_screen_operations_remain_unavailable ... ok
+test real_feed_markers_survive_every_fragment_boundary_without_capturing_prompt_or_styles ... ok
+test real_vim9_cursor_saved_excursion_retains_main_tags_not_the_fullscreen_ui ... ok
+test repeated_size_preserves_the_active_command_output ... ok
+test sanctioned_alternate_excursion_preserves_only_main_output_across_every_feed_split ... ok
+test submitting_a_line_revokes_recall_until_the_next_complete_prompt ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/grapheme_clusters.rs (/tmp/jterm-utf8-changing/fusion-test-target/debug/deps/grapheme_clusters-57386187ffbd06ae)
+
+running 14 tests
+test contextual_graphemes_retain_left_context_and_break_before_the_next_glyph ... ok
+test controls_end_continuation_and_rep_repeats_the_complete_graphic ... ok
+test dec_mode_2027_is_session_global_and_ris_restores_the_frontend_default ... ok
+test dec_mode_2027_preserves_existing_glyphs_in_frames_and_history ... ok
+test dec_mode_2027_queries_and_cursor_advance_follow_wire_order_at_every_split ... ok
+test fragmented_combining_marks_and_emoji_join_their_physical_heads ... ok
+test history_keeps_soft_wrap_physical_selection_and_archived_clusters ... ok
+test horizontal_edits_and_resize_move_or_erase_the_matching_cluster ... ok
+test individual_and_row_text_budgets_keep_the_accepted_prefix ... ok
+test repeated_graphic_accepts_combining_text_without_becoming_a_new_repeat_source ... ok
+test reset_mode_2027_attaches_at_the_pending_wide_wrap ... ok
+test reset_mode_2027_retains_zero_width_suffixes_without_changing_advance ... ok
+test text_only_changes_preserve_the_base_row_and_publish_through_sync_delta ... ok
+test wide_emoji_sequences_use_pairs_and_keep_deferred_wrap ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/grapheme_contraction.rs (/tmp/jterm-utf8-changing/fusion-test-target/debug/deps/grapheme_contraction-b38f6cded5968ae9)
+
+running 9 tests
+test a_contracted_wide_overwrite_restores_original_style_and_cluster ... ok
+test committed_scroll_and_eviction_keep_the_published_wide_span ... ok
+test contraction_that_cannot_restore_within_budget_keeps_wide_text ... ok
+test insert_and_nowrap_restore_the_columns_the_unfinalized_width_displaced ... ok
+test late_contraction_clears_pending_wrap_and_rep_uses_the_accepted_width ... ok
+test margin_scroll_stays_committed_and_narrow_replay_repairs_the_original_wide_edges ... ok
+test non_scrolling_wrap_at_bottom_outside_margins_restores_the_same_row ... ok
+test synchronized_non_scrolling_wrap_restores_both_rows_and_delta ... ok
+test the_default_scalar_profile_keeps_the_original_width ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/grapheme_width.rs (/tmp/jterm-utf8-changing/fusion-test-target/debug/deps/grapheme_width-d0fe1bd6693dfbd4)
+
+running 16 tests
+test an_already_taken_deferred_wrap_is_not_replayed ... ok
+test exhausted_destination_cannot_apply_half_of_a_wrap ... ok
+test flags_pair_and_repeat_at_resolved_width_and_bare_keycaps_stay_narrow ... ok
+test in_row_rewrite_counts_earlier_annotations_against_the_text_budget ... ok
+test indic_conjunct_growth_restores_the_margin_and_reflows_from_one_column ... ok
+test indic_conjuncts_use_two_columns_and_repeat_at_that_width ... ok
+test indic_virama_and_an_explicit_non_joiner_leave_narrow_cells ... ok
+test late_emoji_width_grows_with_every_byte_split_and_publishes_the_real_cursor ... ok
+test nowrap_insert_and_partial_scroll_keep_physical_effects_local ... ok
+test occupied_margin_restores_a_wide_pair_with_style_link_and_clusters ... ok
+test one_column_keeps_the_head_and_a_control_ends_the_checkpoint ... ok
+test skin_tone_emoji_use_two_columns_through_every_split_and_rep ... ok
+test skin_tone_growth_at_margin_archives_the_original_row_and_copies_exactly ... ok
+test synchronized_delta_carries_the_restored_margin_and_new_cell_pair ... ok
+test virgin_margin_captures_only_the_restored_row_at_history_capacity ... ok
+test widening_a_one_column_primary_restores_the_modifier_cluster_pair ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/history_ascii_batch.rs (/tmp/jterm-utf8-changing/fusion-test-target/debug/deps/history_ascii_batch-b02e666b3f11007e)
+
+running 1 test
+test larger_retained_batches_match_byte_path_and_keep_transcript_identities ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.92s
+
+     Running tests/parser_conformance.rs (/tmp/jterm-utf8-changing/fusion-test-target/debug/deps/parser_conformance-010ed8fb077b5630)
+
+running 35 tests
+test bounded_csi_executes_bel_without_losing_its_parameters ... ok
+test bounded_csi_ignores_del_at_parameter_and_intermediate_positions ... ok
+test bounded_csi_private_markers_only_start_the_parameter_field ... ok
+test bounded_csi_rejects_parameters_after_intermediates_until_final_or_restart ... ok
+test bounded_csi_returns_invalid_non_ascii_to_ground ... ok
+test bounded_discarded_escape_keeps_c0_and_restarts_on_a_new_escape ... ok
+test bounded_escape_executes_c0_and_ignores_del_without_losing_intermediates ... ok
+test bounded_escape_keeps_its_prefix_across_each_embedded_c0_control ... ok
+test bounded_scs_intermediates_form_one_escape_under_the_shared_cap ... ok
+test can_and_sub_cancel_incomplete_sequences ... ok
+test csi_standard_syntax_and_xterm_extensions ... ok
+test dcs_and_apc_payloads_are_not_executed ... ok
+test embedded_c0_executes_without_ending_csi ... ok
+test empty_fields_and_colon_syntax_preserve_raw_bytes ... ok
+test eof_does_not_expose_an_unterminated_control_string ... ok
+test eof_leaves_no_printable_event_and_reset_discards_utf8_carry ... ok
+test escape_and_charset_framing ... ok
+test fresh_escape_restarts_before_resource_rejection ... ok
+test interrupted_invalid_scalar_uses_the_documented_profile_grouping ... ok
+test interrupted_utf8_prefix_preserves_the_following_escape_at_every_split ... ok
+test local_policy_all_control_strings_at_cap_minus_one_cap_and_cap_plus_one ... ok
+test local_policy_csi_at_capacity_cancels_and_restarts ... ok
+test local_policy_csi_intermediate_cap_preserves_next_sequence ... ok
+test local_policy_csi_numeric_saturation_is_per_field ... ok
+test local_policy_csi_parameter_storage_caps_are_profile_specific ... ok
+test local_policy_csi_prefix_uses_one_storage_byte ... ok
+test local_policy_discard_prevents_embedded_commands ... ok
+test malformed_utf8_and_raw_c1_have_explicit_profile_expectations ... ok
+test osc_bel_and_st_are_distinguished ... ok
+test printable_utf8_and_c0_controls ... ok
+test tui_lifecycle_unicode_and_query_survive_every_two_cut_partition ... ok
+test unicode_cluster_components_are_not_normalized_or_dropped ... ok
+test unicode_scalar_encoding_boundaries_are_preserved ... ok
+test utf8_encoded_c1_scalars_do_not_reenter_control_parser ... ok
+test vim_probe_keeps_unknown_dcs_and_csi_intermediate ... ok
+
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/wide_ascii_fusion.rs (/tmp/jterm-utf8-changing/fusion-test-target/debug/deps/wide_ascii_fusion-22d5e44a1960f92d)
+
+running 3 tests
+test fixed_emoticon_route_preserves_hostile_split_boundaries ... ok
+test wide_ascii_fusion_matches_byte_path_at_every_split_and_prefix ... ok
+test wide_ascii_fusion_preserves_scrolling_and_physical_resize_metadata ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.31s
+

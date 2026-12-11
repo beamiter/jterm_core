@@ -1,0 +1,47 @@
+--- a/crates/jterm_engine/src/terminal.rs
++++ b/crates/jterm_engine/src/terminal.rs
+@@ -5398,9 +5398,17 @@
+         if screen.pending_wrap || screen.insert_mode || screen.has_partial_horizontal_margins() {
+             return 0;
+         }
+-        let len = crate::parser::printable_ascii_prefix(rest.as_bytes());
+-        if len < 2 || graphemes::ascii_may_grow(rest.as_bytes()[len - 1]) {
++        let mut len = crate::parser::printable_ascii_prefix(rest.as_bytes());
++        if len < 2 {
+             return 0;
++        }
++        if graphemes::ascii_may_grow(rest.as_bytes()[len - 1]) {
++            // Keep the final scalar on the streaming path. Its preceding
++            // ASCII scalar has a known boundary, even if it is a keycap base.
++            len -= 1;
++            if len < 2 {
++                return 0;
++            }
+         }
+         let limit = screen.write_column_limit();
+         if screen.cursor_col + 2 + len >= limit {
+--- a/crates/jterm_engine/tests/wide_ascii_fusion.rs
++++ b/crates/jterm_engine/tests/wide_ascii_fusion.rs
+@@ -55,6 +55,13 @@
+ fn wide_ascii_fusion_matches_byte_path_at_every_split_and_prefix() {
+     let sequences = [
+         "界 hello",
++        "🙂 0000",
++        "🙂 1234567890\u{fe0f}\u{20e3}Z",
++        "界 1234\u{301}Z",
++        "🙂 ab#\u{fe0f}\u{20e3}Z",
++        "🙂 ab*\u{fe0f}\u{20e3}Z",
++        "🙂 abc9\u{fe0e}Z",
++        "👩\u{200d}💻 0000",
+         "🙂 old 0286\";",
+         "界 e\u{301} 🙂 old 0286\";",
+         "🙂 ab\u{301}Z",
+@@ -159,7 +166,7 @@
+         "\u{600}🙂 abc".as_bytes(),
+         "e\u{301}🙂 abc".as_bytes(),
+         "A🙂 12\u{fe0f}\u{20e3}".as_bytes(),
+-        b"A\xf0\x9f\x99\x82 ascii\xff\xc0\xaf\xe2(\xa1Z",
++        b"A\xf0\x9f\x99\x82 1234\xff\xc0\xaf\xe2(\xa1Z",
+         b"A\xf0\x9f\x99\x82 ascii\xf0\x9f",
+     ];
+     for cols in [1, 2, 3, 7, 32] {

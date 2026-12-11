@@ -1,0 +1,47 @@
+--- a/crates/jterm_engine/src/grid/compact_wide.rs
++++ b/crates/jterm_engine/src/grid/compact_wide.rs
+@@ -181,6 +181,7 @@
+     matched: bool,
+     varied_text: bool,
+     ascii: bool,
++    admission_patch_limit: u8,
+ }
+ 
+ impl WideTemplate {
+@@ -270,7 +271,8 @@
+         let super::CompressedLineData::Encoded(bytes) = &self.line.data else {
+             return None;
+         };
+-        if change_count != 0 && self.reaches_legacy_bound(cells, bytes, bytes.len()) {
++        if change_count > usize::from(self.admission_patch_limit)
++            && self.reaches_legacy_bound(cells, bytes, bytes.len()) {
+             return None;
+         }
+         let mut row = Self::copy_archive(&self.line);
+@@ -704,6 +706,18 @@
+         } else {
+             &mut self.template
+         };
++        let admission_patch_limit = if ascii { 0 } else {
++            let indices = &bytes[text_start - active_columns..text_start];
++            let legacy_runs = 1 + cells[..active_columns]
++                .windows(2)
++                .zip(indices.windows(2))
++                .filter(|(cells, pens)| {
++                    pens[0] != pens[1] || cells[0].character != cells[1].character
++                })
++                .count();
++            (legacy_runs.saturating_sub(bytes.len() / 9 + 1) / 2)
++                .min(MAX_SCALAR_PATCHES) as u8
++        };
+         let mut text_offsets = [0; INLINE_COLUMNS];
+         let mut at = text_start;
+         debug_assert!(active_columns <= INLINE_COLUMNS);
+@@ -725,6 +739,7 @@
+             matched: false,
+             varied_text,
+             ascii,
++            admission_patch_limit,
+         }));
+     }
+ }

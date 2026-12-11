@@ -1,0 +1,41 @@
+{
+  "baseline_source": "direct-history-viewport-20261212/final-engine.tar.gz",
+  "baseline_source_sha256": "5f7341a4c58ef8c132c739dcf775257be7cb53ed30538bb619f119fe64dd259f",
+  "baseline_ordinary_sha256": "8a43c143446e7dd1fb89ebcae08959e4e1edca104965b830b6f8055ea21ec17a",
+  "build": "ordinary release unsetRUSTFLAGS/CARGO_ENCODED_RUSTFLAGS;separatetarget;rustc edition2021 opt3 exactadapter/rlib/deps",
+  "measurement": "12alternatingpairs8MiBtargets,CPU8/18,120x40/4096bytefeeds;internalfeedCPU;projectedstate/stylehashesequal",
+  "scope": "isolated terminal admission only;v2/v3 differ by entry-predicate order;root selected v2 plus separate short-writer/Kitty composition is NOT these measured images",
+  "correctness_fix": "control-only row count0 now falls back before indexing;explicit regression retained",
+  "jq_input_reference": "../jq-pty-comparator-20261212/application-capture.zip",
+  "production_source_edits_by_this_agent": "none; root handles its selected composition",
+  "validation": {
+    "new_typed_tests_passed": 3,
+    "extra_filter_existing_cursor_test": 1,
+    "old_reset_route_split_oracle": "passed",
+    "strict_clippy": "passed"
+  },
+  "artifact_sha256": {
+    "adapter.rs": "e968eff3f2c0cbdfde458ea75ae222557419ac2c90e2da2d14c6714026bae0f6",
+    "README.md": "f1c3f7f271ab7788ea7a9ea2132e43a72ccf9aaeafb45f7617c5f56acd291202",
+    "summary.json": "ce49257a084d293cb9c1d3e15a793aa24f5e1e9fd59b7cc7e44867392d11dd60",
+    "fixtures.zip": "28bd63533c3b5f4794c38091a3b43893c560b6943fc2995c24822ba333cc483f",
+    "empty-tests.log": "d8c2b438391b598ea06f1b5bd9f64fa2fc786acbdfbe0c774264c74b524325d9",
+    "replay.py": "3c3c2fbfa34e95d3eb17d831b032ddca36c0163b2b909c96e7b8d61fa55fed52",
+    "base-engine.tar.gz": "c3f8896d0e7c13ea56f0b1d96921b30a468e3e9fa526006513af8c76eb771538",
+    "clippy.log": "177c6476e87c9f40695b34610d04013cf4a54b84531f65be2ace5e3cfab55f6a",
+    "old-route-test.log": "4e94ae4dbed8f23131d291cdb8fbe64739983e3b6c85adea69059dfc1302ab80",
+    "final-oracles.log": "673e6629cea4f560472f3a4ba719df25f5c54c3161436b6e380ab0e407170903",
+    "v3/source.json": "71bbc5de465386311b076729d4fcc0f48c025c451fceaa3cd27734b40adc6691",
+    "v3/candidate-engine.tar.gz": "0f80bd581bcd3c047b6913eff07cca2a5c5176f7be201173d96075710396159d",
+    "v3/prefix-e18.json.gz": "2e8bbb99abcbf4e7462f695f55bd3f3988aa6f47b5417b69099876817fd5ff5b",
+    "v3/candidate.patch": "4ec45f3facafd9fd97bc00214136350938f15a8b4785df51727847b12786a2ae",
+    "v3/prefix-p8.json.gz": "519b76b1d9f290b8716a089d1f45ec47bb880289299529ae88f2d13d5746e977",
+    "v2/broad-p8.json.gz": "dc91cd8a074492254a7face827f3856315ce854b6175e4ae8585d984947a911f",
+    "v2/source.json": "3fc57db7b4917dc0109d3af41c400e976ec8546b9159e093f43f34c31511b8f5",
+    "v2/candidate-engine.tar.gz": "e2dba8383241abd47bf16e3e097ad1077448490d006d0fdc007f2541115118ab",
+    "v2/broad-e18.json.gz": "169d46a7dac85d03176574f6b2b9192879679f6d5b4dfdabddcd0147136084d8",
+    "v2/const-p8.json.gz": "373b6692916c0aa0b46bc452a54939c5ac7a3e2fbacc79f62d30dcaf0b300dac",
+    "v2/candidate.patch": "e96f6392b601b51819c414e6de957024b0649fb2ddd1fca70d867930b5ab17d6",
+    "v2/const-e18.json.gz": "77ff6705b0ea79fd578a324d16708efb19ac77ecbaae5bd93ab51c9ad9f2747f"
+  }
+}

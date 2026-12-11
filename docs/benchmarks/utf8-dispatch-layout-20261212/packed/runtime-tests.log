@@ -1,0 +1,397 @@
+   Compiling libc v0.2.191
+   Compiling smallvec v1.16.6
+   Compiling parking_lot_core v0.9.12
+   Compiling crossbeam-utils v0.8.23
+   Compiling tinyvec v1.13.3
+   Compiling adler2 v2.0.1
+   Compiling cfg-if v1.0.5
+   Compiling scopeguard v1.2.0
+   Compiling simdutf8 v0.1.5
+   Compiling unicode-width v0.2.3
+   Compiling unicode-segmentation v1.13.3
+   Compiling log v0.4.35
+   Compiling lock_api v0.4.14
+   Compiling miniz_oxide v0.8.9
+   Compiling unicode-normalization v0.1.26
+   Compiling crossbeam-channel v0.5.17
+   Compiling jterm_engine v0.1.0 (/tmp/jterm-packed-dispatch-5flcew0q/engine)
+   Compiling parking_lot v0.12.5
+   Compiling jterm_runtime v0.1.0 (/tmp/jterm-packed-dispatch-5flcew0q/runtime)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.65s
+     Running unittests src/lib.rs (/tmp/jterm-packed-dispatch-5flcew0q/runtime/target/debug/deps/jterm_runtime-0996e14262a805c3)
+
+running 215 tests
+test child_lifecycle::lifecycle_tests::drop_reaps_a_child_that_was_never_terminated ... ok
+test child_lifecycle::lifecycle_tests::foreign_force_kill_leaves_the_status_for_its_owner ... ok
+test child_lifecycle::lifecycle_tests::an_externally_reaped_child_fails_closed_without_later_signals ... ok
+test child_lifecycle::lifecycle_tests::process_ref_rejects_pids_that_cannot_be_signaled_safely ... ok
+test child_lifecycle::lifecycle_tests::pidfd_signal_is_bound_to_the_opened_process ... ok
+test child_lifecycle::lifecycle_tests::session_drain_requires_quiet_after_a_late_fork_appears ... ok
+test child_lifecycle::lifecycle_tests::process_group_signals_require_verified_group_leadership ... ok
+test child_lifecycle::lifecycle_tests::lost_wait_status_stays_distinct_from_a_real_failure_exit ... ok
+
+running 1 test
+test child_lifecycle::lifecycle_tests::the_presets_share_one_ladder_and_differ_only_in_the_session_sweep ... test child_lifecycle::native::tests::invalid_anchor_never_authorizes_signaling_the_calling_process ... ok
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 214 filtered out; finished in 0.00s
+
+test child_lifecycle::lifecycle_tests::process_ref_falls_back_to_a_raw_pid_when_pidfd_is_unavailable ... ok
+test child_lifecycle::lifecycle_tests::stops_and_continues_are_not_terminal_statuses ... ok
+
+running 1 test
+test child_lifecycle::lifecycle_tests::pidfd_for_waitable_child_preserves_exit_status ... ok
+test child_lifecycle::lifecycle_tests::nonconsuming_observation_distinguishes_exits_from_signals ... ok
+test child_lifecycle::native::tests::syscall_retry_preserves_non_interruption_errors ... ok
+test exit_status::tests::interrupts_are_the_user_caused_signals ... ok
+test exit_status::tests::job_stops_are_the_four_stop_signals ... ok
+test exit_status::tests::names_common_fatal_signals ... ok
+test exit_status::tests::names_job_control_stops ... ok
+test exit_status::tests::plain_exit_codes_have_no_signal_name ... ok
+test child_lifecycle::native::tests::callback_cannot_release_an_anchor_and_authorize_a_later_group_signal ... ok
+test native_pty_launch::tests::failed_transport_adoption_reaps_the_exec_confirmed_child ... ok
+test child_lifecycle::native::tests::invalid_anchor_never_authorizes_signaling_the_calling_process ... ok
+test native_pty_launch::tests::shared_master_write_and_resize_reach_the_real_pty_slave ... ok
+test child_lifecycle::native::tests::drain_failure_retains_original_status_and_unreaped_identity ... ok
+test child_lifecycle::native::tests::immediate_force_preserves_real_negative_sighup_instead_of_unknown_fallback ... ok
+test child_lifecycle::lifecycle_tests::child_lifecycle_caches_reaped_status_for_later_drop_paths ... ok
+test output_batch::tests::exhaustion_keeps_bytes_without_reusing_sequence ... ok
+test output_batch::tests::every_split_point_preserves_bytes_and_source_spans ... ok
+test native_pty_launch::tests::child_reads_pixels_at_its_first_kernel_size_query ... ok
+test output_batch::tests::missing_reader_time_never_becomes_a_fresh_delivery_timestamp ... ok
+test child_lifecycle::native::tests::lost_wait_status_retires_identity_without_clean_success ... ok
+test output_batch::tests::multiple_reads_remain_distinct_and_empty_does_not_allocate ... ok
+test native_pty_launch::tests::real_launch_closes_the_registered_flock_even_without_cloexec ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 214 filtered out; finished in 0.00s
+
+test output_batch::tests::owned_multi_span_transfer_recoalesces_after_quarantine ... ok
+test output_batch::tests::owned_single_span_transfer_keeps_storage_and_capture_metadata ... ok
+test output_batch::tests::source_epoch_exhaustion_never_reuses_an_identity ... ok
+test output_batch::tests::slices_and_park_keep_one_original_batch ... ok
+test process_argv::tests::invalid_pids_are_rejected ... ok
+test process_argv::tests::boundaries_and_invalid_utf8_are_not_reinterpreted ... ok
+test process_stat::tests::invalid_pid_keeps_its_error_kind ... ok
+test process_stat::tests::parser_preserves_group_session_foreground_and_liveness ... ok
+test pty_io::tests::native_master_keeps_zero_and_backpressure_policies_and_stops_on_fence_rejection ... ok
+test process_stat::tests::reads_this_pid_without_owning_wait_or_signal_state ... ok
+test pty_io::tests::native_master_retries_unchanged_input_through_fence_and_stops_on_partial_write ... ok
+test pty_reader::first_pty_output_ignores_empty_reads_and_settles_once ... ok
+test native_pty_launch::tests::launch_reports_failed_cwd_and_execve_with_their_exact_stage ... ok
+test output_batch::tests::overflow_loses_only_provenance_and_recovers_at_later_batch ... ok
+test pty_reader::reader_poll_tests::blocking_exit_tail_drains_only_bytes_already_ready ... ok
+test pty_reader::reader_poll_tests::reader_poll_100_interruptions_share_one_50ms_budget ... ok
+test native_pty_launch::tests::real_launch_closes_the_registered_flock_even_without_cloexec ... ok
+test pty_reader::reader_poll_tests::reader_poll_kernel_invalid_fd_is_shutdown ... ok
+test process_argv::tests::argv_count_accepts_exact_budget_and_rejects_one_more ... ok
+test pty_reader::reader_poll_tests::reader_poll_kernel_shutdown_wins_simultaneous_readiness ... ok
+test pty_reader::reader_poll_tests::reader_poll_negative_waits_retry_without_reading_clock ... ok
+test native_pty_launch::tests::launches_controlling_tty_with_exact_settings_and_preserves_exit_127 ... ok
+test pty_reader::reader_poll_tests::reader_poll_kernel_real_pty_data_and_hangup_remain_data ... ok
+test pty_reader::reader_poll_tests::reader_poll_non_eintr_errors_are_not_timeout_or_eof ... ok
+test pty_reader::reader_poll_tests::reader_poll_rounds_positive_remainder_up_and_preserves_ready_result ... ok
+test pty_reader::reader_poll_tests::reader_poll_zero_still_polls_once_and_does_not_spin_on_eintr ... ok
+test pty_reader::reader_poll_tests::ready_batches_reuse_checked_out_storage_and_skip_empty_reads ... ok
+test pty_session::foreground_codex_program_requires_executable_and_exact_npm_script ... ok
+test pty_session::input_queue::tests::accepted_owner_bytes_across_sessions_share_the_cap_and_release_only_on_write ... ok
+test process_argv::tests::owned_child_argv_is_structured_and_lossless_or_rejected ... ok
+test pty_reader::reader_poll_tests::pidfd_delivers_the_exit_tail_while_the_stream_is_still_open ... ok
+test pty_session::input_queue::tests::paste_repair_covers_every_partial_marker_and_excludes_opaque_records ... ok
+test pty_session::input_queue::tests::positive_counts_cross_frame_boundaries_zero_and_error_leave_offsets ... ok
+test pty_session::input_queue::tests::invalid_writer_count_over_pending_bytes_still_panics - should panic ... ok
+test pty_session::program::tests::executable_lookup_uses_the_child_directory_and_execvp_default_path ... ok
+test pty_session::reaper::tests::permanent_unreaped_children_exhaust_exact_fixed_capacity ... ok
+test pty_session::reaper::tests::poisoned_worker_table_retains_handoff_and_capacity ... ok
+test pty_session::clipboard::tests::clipboard_refusals_finish_an_already_started_ordinary_control_frame_first ... ok
+test pty_session::reaper::tests::poll_panic_quarantines_owner_and_rejects_new_spawn ... ok
+test pty_session::input_queue::tests::exact_offers_and_wire_progress_match_old_contiguous_queue ... ok
+test pty_session::reaper::tests::setup_failure_releases_reservation_before_any_child ... ok
+test pty_session::clipboard::tests::an_older_empty_response_cannot_be_overtaken_by_a_later_authorized_read ... ok
+test pty_session::reaper::tests::wait_error_holds_the_slot_until_confirmed_reap ... ok
+test pty_session::reaper::tests::startup_failure_publishes_no_reaper_or_child ... ok
+test pty_session::clipboard::tests::c1_mixed_pending_denials_follow_the_partially_written_ordinary_reply ... ok
+test pty_session::reaper::tests::waiting_reaper_handles_successive_handoffs ... ok
+test pty_session::clipboard::tests::policy_generation_retires_async_tokens_and_pending_queries_in_fifo_order ... ok
+test child_lifecycle::lifecycle_tests::exit_codes_follow_the_familys_signal_offset_convention ... ok
+test pty_session::clipboard::tests::c1_host_resize_and_theme_notices_keep_queue_width_and_order ... ok
+test pty_session::clipboard::tests::a_late_clipboard_callback_cannot_split_a_partial_user_input_record ... ok
+test pty_session::input_queue::tests::empty_events_have_no_metadata_and_single_byte_events_bound_it ... ok
+test process_argv::tests::byte_probe_reads_at_most_one_sentinel_byte_and_keeps_exact_budget ... ok
+test child_lifecycle::lifecycle_tests::terminate_is_idempotent_and_starts_exactly_one_escalation ... ok
+test pty_session::clipboard::tests::sensitive_and_ordinary_replies_keep_their_enqueue_boundaries ... ok
+test pty_session::clipboard::tests::terminal_reset_invalidates_a_queued_response_even_with_a_live_host_fence ... ok
+test pty_session::clipboard::tests::theme_notices_preserve_the_position_of_a_partially_written_clipboard_reply ... ok
+test pty_session::clipboard::tests::revocation_discards_unsent_secrets_and_closes_an_already_started_record ... ok
+test pty_session::tests::interrupted_and_partial_write_preserve_suffix ... ok
+test pty_session::tests::interrupted_reads_are_bounded_and_eio_marks_eof ... ok
+test pty_session::tests::broken_reply_writer_does_not_hide_output_tail ... ok
+test pipe_job::tests::separates_streams_preserves_exit_and_closes_stdin ... ok
+test pty_session::tests::explicit_command_uses_child_path_and_closes_unregistered_descriptors ... FAILED
+test pty_session::clipboard::tests::c1_revocation_keeps_the_original_frame_and_releases_unsent_wire_bytes ... FAILED
+test pty_session::tests::actor_observes_leader_exit_before_the_pump_applies_final_output ... ok
+test pty_session::tests::process_reply_pressure_defers_the_exact_unread_stream_until_capacity_returns ... FAILED
+test pty_session::tests::raw_input_deadline_keeps_held_replies_ordered_and_expires_late_suffixes ... FAILED
+test pty_session::tests::real_kernel_pixels_follow_measurements_and_grid_resizes ... FAILED
+test pty_session::tests::real_pty_backarrow_mode_controls_the_bytes_received_by_the_child ... FAILED
+test pty_session::tests::real_pty_chinese_wide_overwrite_and_wrap_frame ... FAILED
+test pty_session::tests::real_pty_keeps_output_and_device_query_while_process_capacity_is_held ... FAILED
+test pty_session::tests::real_pty_close_reaps_shell_and_drains_a_distinct_background_group ... FAILED
+test pty_session::tests::real_pty_keypad_negotiates_application_and_kitty_sequences ... FAILED
+test pty_session::tests::real_pty_kitty_function_keys_are_distinct_from_the_cursor_reply ... FAILED
+test pty_session::tests::real_pty_large_exit_tail_is_drained_without_budget_overrun ... FAILED
+test pty_session::tests::real_pty_repeated_live_close_is_idempotent ... FAILED
+test pty_session::tests::real_pty_preserves_the_shared_signal_exit_code ... FAILED
+test pty_session::tests::real_pty_native_paste_retirement_closes_frame_and_drains_exit_tail ... FAILED
+test pty_session::tests::real_pty_status_query_replies_without_publishing_a_new_frame ... FAILED
+test pty_session::tests::real_pty_resize_limits_match_kernel_and_reject_without_mutation ... FAILED
+test pty_session::tests::real_pty_text_area_queries_follow_the_family_session_after_resize ... FAILED
+test pty_session::tests::reply_overflow_fails_only_writer_and_counts_discard ... FAILED
+test pty_session::tests::retired_paste_repairs_only_markers_and_reports_incomplete_closures ... FAILED
+test pty_session::tests::retiring_a_raw_prefix_does_not_send_eof_or_stop_detached_output ... FAILED
+test pty_session::tests::short_reads_cannot_overshoot_poll_byte_budget ... FAILED
+test reply_owner::native::tests::initially_stable_canonical_producer_remains_authorized ... ok
+test reply_owner::native::tests::mode_change_during_read_taints_entire_coalesced_batch_and_aba_retires_old_permit ... ok
+test reply_owner::native::tests::restored_canonical_same_receiver_stays_retired_after_empty_boundary ... ok
+test reply_owner::native::tests::stable_owner_and_mode_retains_one_permit_across_fragments ... ok
+test pty_session::tests::family_shell_inherits_pinned_directory_without_changing_home_or_profile ... ok
+test reply_owner::native::tests::unknown_and_epoch_exhaustion_never_mint_a_permit ... ok
+test runtime_wake::tests::clones_notify_the_same_sink_from_worker_threads ... ok
+test runtime_wake::tests::wake_observes_previously_published_data ... ok
+test runtime_wake::tests::continuation_is_only_called_for_output_after_the_general_wake ... ok
+test session_actor::ordered_output::tests::parked_tail_retains_exit_and_origin_across_budgeted_polls ... ok
+test session_actor::ordered_output::tests::zero_budget_preserves_channel_and_disconnect_follows_the_final_bytes ... ok
+test session_actor::tests::a_changed_reply_destination_cannot_bypass_entry_capacity ... ok
+test pty_session::tests::one_read_can_exhaust_reply_budget_without_losing_its_output_tail ... ok
+test session_actor::tests::cancelled_output_publication_retires_extent_and_input_durably ... ok
+test session_actor::tests::captured_extent_orders_derived_reply_before_the_user_intent ... ok
+test session_actor::tests::closing_queue_drops_pending_but_keeps_inflight_accounted_until_finish ... ok
+test session_actor::tests::captured_output_extent_preserves_the_reply_receiver_through_slicing ... ok
+test session_actor::tests::captured_output_extent_includes_blocked_send_and_excludes_future_output ... ok
+test session_actor::tests::exited_tail_cancellation_and_receiver_loss_stop_without_exit_permission ... ok
+test session_actor::tests::exited_tail_error_follows_retained_output_before_exit_permission ... ok
+test session_actor::tests::exited_tail_keeps_the_same_reader_epoch_and_sequence_allocator ... ok
+test session_actor::tests::exited_tail_stops_immediately_at_would_block_eof_or_hangup ... ok
+test session_actor::tests::exited_tail_zero_data_reports_error_instead_of_spinning ... ok
+test session_actor::tests::extent_is_bound_to_its_actor_and_explicit_close_retires_it ... ok
+test session_actor::tests::failed_bracketed_paste_attempts_only_the_closer_and_discards_later_writes ... ok
+test session_actor::tests::failed_output_send_and_overflow_never_leave_phantom_fences ... ok
+test session_actor::tests::interrupted_bracketed_paste_only_repairs_its_markers ... ok
+test session_actor::tests::interrupted_prompt_insert_uses_the_framed_offset_after_clear_line ... ok
+test reply_owner::native::tests::actual_pty_mode_restore_changes_address_before_foreground_handoff ... ok
+test session_actor::tests::interrupted_submit_paste_repairs_frame_without_submitting_partial_text ... ok
+test session_actor::tests::native_action_barrier_waits_for_inflight_write_and_rejects_closed_writer ... ok
+test session_actor::tests::osc5522_maximum_legal_response_fits_single_message_limit ... ok
+test session_actor::tests::owned_replies_keep_user_fifo_and_never_coalesce_different_destinations ... ok
+test session_actor::tests::reserved_reply_entries_survive_user_saturation_and_keep_fifo_order ... ok
+test session_actor::tests::retiring_admission_allows_an_inflight_message_to_finish ... ok
+test session_actor::tests::shared_budget_counts_coalesced_and_in_flight_messages_and_reserves_replies ... ok
+test session_actor::tests::output_capacity_tightens_legacy_channel_and_preserves_default_ceiling ... ok
+test session_actor::tests::split_write_queue_keeps_a_shared_fifo_with_independent_byte_caps ... ok
+test session_actor::tests::wake_only_follows_publication_and_stop_releases_a_full_event_queue ... ok
+test session_actor::tests::write_queue_caps_message_count_as_well_as_bytes ... ok
+test session_actor::tests::exited_tail_byte_cap_is_explicit_and_never_overread ... ok
+test session_actor::tests::write_queue_distinguishes_too_large_full_and_closed ... ok
+test session_actor::tests::write_queue_is_fifo_byte_bounded_and_keeps_inflight_accounted ... ok
+test session_actor::timing::tests::histograms_keep_boundary_and_overflow_samples_without_growing ... ok
+test session_actor::timing::tests::queue_counters_preserve_origin_rejections_and_coalesced_record_age ... ok
+test shell_identity::tests::token_and_both_cloexec_descriptors_form_one_bounded_channel ... ok
+test startup_status::tests::endpoints_are_above_stdio_and_only_reader_is_nonblocking ... ok
+test startup_status::tests::child_death_during_setup_does_not_confirm_exec ... ok
+test pty_session::tests::fixed_shell_real_pty_roundtrip_resize_and_close ... ok
+test supervised::tests::armed_drop_kills_and_synchronously_reaps_running_root ... ok
+test startup_status::tests::exec_failure_survives_poll_hangup_with_stage_and_errno ... ok
+test startup_status::tests::exec_eof_leaves_real_exit_status_for_the_owner ... ok
+test native_pty_launch::tests::partial_status_failure_and_timeout_both_reap_the_startup_child ... ok
+test pipe_job::tests::output_budget_does_not_block_a_flood_or_root_reap ... ok
+test pty_session::prepared::tests::adopted_master_orders_input_and_reply_and_drains_real_exit_output ... ok
+test supervised::tests::exit_notification_wakes_without_reaping_the_root ... ok
+
+running 1 test
+test terminal::tests::c1_host_handle_reports_use_the_width_at_each_committed_change ... ok
+test pty_reader::reader_poll_tests::reader_poll_kernel_finite_and_infinite_waits_are_cancellable ... ok
+test terminal::tests::host_resize_reports_follow_the_pty_commit_and_keep_same_grid_pixels ... ok
+test terminal::tests::host_theme_changes_use_the_reply_transport ... ok
+test terminal::tests::maintained_profiles_answer_with_hosted_identity_and_version ... ok
+test terminal::tests::paint_viewport_respects_a_held_publication_until_exit ... ok
+test pty_session::tests::fixed_shell_real_pty_archives_scrolled_output ... ok
+test terminal_profile::tests::compiled_profile_matches_source_and_engine ... ignored, requires the ncurses tic, infocmp and tput tools
+test viewport::a_palette_change_invalidates_a_pinned_historical_page ... ok
+test supervised::tests::cached_portable_status_disarms_before_any_signal_or_kill ... ok
+test viewport::live_viewport_uses_the_wrap_provenance_of_its_exact_frame ... ok
+test viewport::paint_and_text_windows_share_rows_without_reusing_the_wrong_payload ... ok
+test viewport::reverse_video_invalidates_a_colorless_historical_page ... ok
+test supervised::tests::normal_root_exit_cleans_background_member_holding_pipe ... ok
+test child_lifecycle::lifecycle_tests::member_stat_reaped_after_open_does_not_invalidate_session_census ... ok
+test supervised::tests::wnowait_keeps_root_reserved_until_group_signal_then_reaps_synchronously ... ok
+test supervised::tests::normal_root_exit_cleans_background_member_not_holding_pipe ... ok
+test supervised::tests::auto_reap_wait_error_permanently_disarms_before_return ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 214 filtered out; finished in 0.00s
+
+test supervised::tests::auto_reap_wait_error_permanently_disarms_before_return ... ok
+test pty_session::tests::exit_is_not_drained_until_budgeted_tail_reaches_eof ... ok
+test pty_reader::reader_poll_tests::reader_poll_kernel_idle_blocks_and_timeout_does_not_consume_data ... ok
+test terminal::tests::overflowing_replies_do_not_hide_output_in_the_same_read ... ok
+test terminal::tests::refused_reply_does_not_hide_later_output_or_the_exit ... ok
+test session_actor::tests::tightened_output_channel_backpressures_without_losing_ordered_tail ... ok
+test child_lifecycle::lifecycle_tests::the_process_group_preset_never_sweeps_the_session ... ok
+test session_actor::tests::host_stop_repairs_only_framing_on_a_real_pty_at_each_cut ... ok
+test session_actor::tests::a_blocking_descriptor_is_refused_before_workers_and_still_cleaned_up ... ok
+test pty_session::tests::bundled_bash_native_transport_paints_grid_and_reaps_real_shell ... ok
+test pty_session::tests::configured_session_owns_the_command_input_exit_and_tail ... ok
+test child_lifecycle::lifecycle_tests::final_drain_kills_a_background_member_of_the_child_session ... ok
+test pty_session::clipboard::tests::maximum_response_is_bounded_and_streamed_without_the_ordinary_reply_limit ... ok
+test session_actor::tests::hosted_pty_reply_waits_for_the_whole_partially_written_paste ... ok
+test pty_session::tests::forwarded_command_receives_only_the_requested_descriptor ... ok
+test child_lifecycle::native::tests::detached_reaper_remains_the_exclusive_wait_owner_after_actor_force ... ok
+test pty_session::tests::pinned_command_uses_the_open_directory_and_retires_its_descriptor ... ok
+test child_lifecycle::lifecycle_tests::foreign_owner_never_reaps_the_childs_status ... ok
+test pty_session::tests::exact_raw_write_suffix_holds_replies_and_excludes_other_input ... ok
+test pty_session::tests::exact_read_budget_recycles_the_exhausted_buffer_without_another_poll ... ok
+test pty_session::tests::held_reply_waits_for_a_confirmed_continuation_before_ordinary_input ... ok
+test pty_session::tests::immediate_read_retry_observes_real_actor_output_before_driving ... ok
+test pty_session::tests::output_backlog_samples_only_the_unread_chunk_suffix ... ok
+test pty_session::tests::immediate_read_retry_tracks_prequeued_tail_and_budget_backpressure ... ok
+test child_lifecycle::lifecycle_tests::natural_leader_exit_cleans_same_group_descendants_before_reaping ... ok
+test pipe_job::tests::stop_preserves_partial_output_and_cancels_group ... ok
+
+failures:
+
+---- pty_session::tests::explicit_command_uses_child_path_and_closes_unregistered_descriptors stdout ----
+
+thread 'pty_session::tests::explicit_command_uses_child_path_and_closes_unregistered_descriptors' (1212360) panicked at src/pty_session.rs:1961:86:
+called `Result::unwrap()` on an `Err` value: "session capacity exhausted"
+
+---- pty_session::clipboard::tests::c1_revocation_keeps_the_original_frame_and_releases_unsent_wire_bytes stdout ----
+
+thread 'pty_session::clipboard::tests::c1_revocation_keeps_the_original_frame_and_releases_unsent_wire_bytes' (1212307) panicked at src/pty_session/clipboard.rs:262:49:
+called `Result::unwrap()` on an `Err` value: "session capacity exhausted"
+
+---- pty_session::tests::process_reply_pressure_defers_the_exact_unread_stream_until_capacity_returns stdout ----
+
+thread 'pty_session::tests::process_reply_pressure_defers_the_exact_unread_stream_until_capacity_returns' (1212424) panicked at src/pty_session.rs:1836:49:
+called `Result::unwrap()` on an `Err` value: "session capacity exhausted"
+
+---- pty_session::tests::raw_input_deadline_keeps_held_replies_ordered_and_expires_late_suffixes stdout ----
+
+thread 'pty_session::tests::raw_input_deadline_keeps_held_replies_ordered_and_expires_late_suffixes' (1212426) panicked at src/pty_session.rs:2395:91:
+called `Result::unwrap()` on an `Err` value: "session capacity exhausted"
+
+---- pty_session::tests::real_kernel_pixels_follow_measurements_and_grid_resizes stdout ----
+
+thread 'pty_session::tests::real_kernel_pixels_follow_measurements_and_grid_resizes' (1212429) panicked at src/pty_session.rs:3411:18:
+called `Result::unwrap()` on an `Err` value: "session capacity exhausted"
+
+---- pty_session::tests::real_pty_backarrow_mode_controls_the_bytes_received_by_the_child stdout ----
+
+thread 'pty_session::tests::real_pty_backarrow_mode_controls_the_bytes_received_by_the_child' (1212435) panicked at src/pty_session.rs:2922:75:
+called `Result::unwrap()` on an `Err` value: "session capacity exhausted"
+
+---- pty_session::tests::real_pty_chinese_wide_overwrite_and_wrap_frame stdout ----
+
+thread 'pty_session::tests::real_pty_chinese_wide_overwrite_and_wrap_frame' (1212436) panicked at src/pty_session.rs:3378:42:
+called `Result::unwrap()` on an `Err` value: "session capacity exhausted"
+
+---- pty_session::tests::real_pty_keeps_output_and_device_query_while_process_capacity_is_held stdout ----
+
+thread 'pty_session::tests::real_pty_keeps_output_and_device_query_while_process_capacity_is_held' (1212438) panicked at src/pty_session.rs:1877:91:
+called `Result::unwrap()` on an `Err` value: "session capacity exhausted"
+
+---- pty_session::tests::real_pty_close_reaps_shell_and_drains_a_distinct_background_group stdout ----
+
+thread 'pty_session::tests::real_pty_close_reaps_shell_and_drains_a_distinct_background_group' (1212437) panicked at src/pty_session.rs:3342:70:
+called `Result::unwrap()` on an `Err` value: "session capacity exhausted"
+
+---- pty_session::tests::real_pty_keypad_negotiates_application_and_kitty_sequences stdout ----
+
+thread 'pty_session::tests::real_pty_keypad_negotiates_application_and_kitty_sequences' (1212439) panicked at src/pty_session.rs:2769:75:
+called `Result::unwrap()` on an `Err` value: "session capacity exhausted"
+
+---- pty_session::tests::real_pty_kitty_function_keys_are_distinct_from_the_cursor_reply stdout ----
+
+thread 'pty_session::tests::real_pty_kitty_function_keys_are_distinct_from_the_cursor_reply' (1212440) panicked at src/pty_session.rs:2856:75:
+called `Result::unwrap()` on an `Err` value: "session capacity exhausted"
+
+---- pty_session::tests::real_pty_large_exit_tail_is_drained_without_budget_overrun stdout ----
+
+thread 'pty_session::tests::real_pty_large_exit_tail_is_drained_without_budget_overrun' (1212441) panicked at src/pty_session.rs:3243:47:
+called `Result::unwrap()` on an `Err` value: "session capacity exhausted"
+
+---- pty_session::tests::real_pty_repeated_live_close_is_idempotent stdout ----
+
+thread 'pty_session::tests::real_pty_repeated_live_close_is_idempotent' (1212445) panicked at src/pty_session.rs:3304:47:
+called `Result::unwrap()` on an `Err` value: "session capacity exhausted"
+
+---- pty_session::tests::real_pty_preserves_the_shared_signal_exit_code stdout ----
+
+thread 'pty_session::tests::real_pty_preserves_the_shared_signal_exit_code' (1212444) panicked at src/pty_session.rs:3321:75:
+called `Result::unwrap()` on an `Err` value: "session capacity exhausted"
+
+---- pty_session::tests::real_pty_native_paste_retirement_closes_frame_and_drains_exit_tail stdout ----
+
+thread 'pty_session::tests::real_pty_native_paste_retirement_closes_frame_and_drains_exit_tail' (1212443) panicked at src/pty_session.rs:2333:79:
+called `Result::unwrap()` on an `Err` value: "session capacity exhausted"
+
+---- pty_session::tests::real_pty_status_query_replies_without_publishing_a_new_frame stdout ----
+
+thread 'pty_session::tests::real_pty_status_query_replies_without_publishing_a_new_frame' (1212447) panicked at src/pty_session.rs:2703:75:
+called `Result::unwrap()` on an `Err` value: "session capacity exhausted"
+
+---- pty_session::tests::real_pty_resize_limits_match_kernel_and_reject_without_mutation stdout ----
+
+thread 'pty_session::tests::real_pty_resize_limits_match_kernel_and_reject_without_mutation' (1212446) panicked at src/pty_session.rs:3460:42:
+called `Result::unwrap()` on an `Err` value: "session capacity exhausted"
+
+---- pty_session::tests::real_pty_text_area_queries_follow_the_family_session_after_resize stdout ----
+
+thread 'pty_session::tests::real_pty_text_area_queries_follow_the_family_session_after_resize' (1212448) panicked at src/pty_session.rs:2974:91:
+called `Result::unwrap()` on an `Err` value: "session capacity exhausted"
+
+---- pty_session::tests::reply_overflow_fails_only_writer_and_counts_discard stdout ----
+
+thread 'pty_session::tests::reply_overflow_fails_only_writer_and_counts_discard' (1212449) panicked at src/pty_session.rs:2652:49:
+called `Result::unwrap()` on an `Err` value: "session capacity exhausted"
+
+---- pty_session::tests::retired_paste_repairs_only_markers_and_reports_incomplete_closures stdout ----
+
+thread 'pty_session::tests::retired_paste_repairs_only_markers_and_reports_incomplete_closures' (1212450) panicked at src/pty_session.rs:2268:22:
+called `Result::unwrap()` on an `Err` value: "session capacity exhausted"
+
+---- pty_session::tests::retiring_a_raw_prefix_does_not_send_eof_or_stop_detached_output stdout ----
+
+thread 'pty_session::tests::retiring_a_raw_prefix_does_not_send_eof_or_stop_detached_output' (1212452) panicked at src/pty_session.rs:2559:75:
+called `Result::unwrap()` on an `Err` value: "session capacity exhausted"
+
+---- pty_session::tests::short_reads_cannot_overshoot_poll_byte_budget stdout ----
+
+thread 'pty_session::tests::short_reads_cannot_overshoot_poll_byte_budget' (1212453) panicked at src/pty_session.rs:3207:91:
+called `Result::unwrap()` on an `Err` value: "session capacity exhausted"
+
+
+failures:
+    pty_session::clipboard::tests::c1_revocation_keeps_the_original_frame_and_releases_unsent_wire_bytes
+    pty_session::tests::explicit_command_uses_child_path_and_closes_unregistered_descriptors
+    pty_session::tests::process_reply_pressure_defers_the_exact_unread_stream_until_capacity_returns
+    pty_session::tests::raw_input_deadline_keeps_held_replies_ordered_and_expires_late_suffixes
+    pty_session::tests::real_kernel_pixels_follow_measurements_and_grid_resizes
+    pty_session::tests::real_pty_backarrow_mode_controls_the_bytes_received_by_the_child
+    pty_session::tests::real_pty_chinese_wide_overwrite_and_wrap_frame
+    pty_session::tests::real_pty_close_reaps_shell_and_drains_a_distinct_background_group
+    pty_session::tests::real_pty_keeps_output_and_device_query_while_process_capacity_is_held
+    pty_session::tests::real_pty_keypad_negotiates_application_and_kitty_sequences
+    pty_session::tests::real_pty_kitty_function_keys_are_distinct_from_the_cursor_reply
+    pty_session::tests::real_pty_large_exit_tail_is_drained_without_budget_overrun
+    pty_session::tests::real_pty_native_paste_retirement_closes_frame_and_drains_exit_tail
+    pty_session::tests::real_pty_preserves_the_shared_signal_exit_code
+    pty_session::tests::real_pty_repeated_live_close_is_idempotent
+    pty_session::tests::real_pty_resize_limits_match_kernel_and_reject_without_mutation
+    pty_session::tests::real_pty_status_query_replies_without_publishing_a_new_frame
+    pty_session::tests::real_pty_text_area_queries_follow_the_family_session_after_resize
+    pty_session::tests::reply_overflow_fails_only_writer_and_counts_discard
+    pty_session::tests::retired_paste_repairs_only_markers_and_reports_incomplete_closures
+    pty_session::tests::retiring_a_raw_prefix_does_not_send_eof_or_stop_detached_output
+    pty_session::tests::short_reads_cannot_overshoot_poll_byte_budget
+
+test result: FAILED. 192 passed; 22 failed; 1 ignored; 0 measured; 0 filtered out; finished in 1.14s
+
+error: test failed, to rerun pass `--lib`

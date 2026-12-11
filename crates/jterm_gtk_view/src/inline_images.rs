@@ -207,7 +207,15 @@ pub(crate) struct InlineImages {
     process: Arc<RetainedBytesBudget>,
 }
 
+#[derive(Clone, Copy, Default)]
+struct RasterGeometry {
+    source_rect: Option<(u32, u32, u32, u32)>,
+    cell_offset: (u32, u32),
+    explicit_dimensions: (bool, bool),
+}
+
 struct RasterTexture {
+    geometry: RasterGeometry,
     texture: gdk::Texture,
     size: (u16, u16),
 }
@@ -226,6 +234,11 @@ impl RasterTexture {
             usize::try_from(width).ok()?.checked_mul(4)?,
         );
         Some(Self {
+            geometry: RasterGeometry {
+                source_rect: image.source_rect(),
+                cell_offset: image.cell_offset(),
+                explicit_dimensions: image.explicit_dimensions(),
+            },
             texture: texture.upcast(),
             size: (image.columns(), image.rows()),
         })
@@ -455,18 +468,28 @@ impl InlineImages {
                         .map(move |(column, image)| (archived_rows + row, column, image))
                 }));
             slices.extend(visible.filter_map(|(row, column, source)| {
-                let (backing, size) = if let Some(image) = self.retained.get(&source.image) {
-                    (
-                        PaintTexture::Archive(Rc::clone(image)),
-                        (image.columns, image.rows),
-                    )
-                } else {
-                    let image = self.raster_textures.get(&source.image)?;
-                    (PaintTexture::Raster(image.texture.clone()), image.size)
-                };
+                let (backing, size, geometry) =
+                    if let Some(image) = self.retained.get(&source.image) {
+                        (
+                            PaintTexture::Archive(Rc::clone(image)),
+                            (image.columns, image.rows),
+                            RasterGeometry {
+                                explicit_dimensions: (true, true),
+                                ..RasterGeometry::default()
+                            },
+                        )
+                    } else {
+                        let image = self.raster_textures.get(&source.image)?;
+                        (
+                            PaintTexture::Raster(image.texture.clone()),
+                            image.size,
+                            image.geometry,
+                        )
+                    };
                 PaintSlice::for_row(
                     backing,
                     size,
+                    geometry,
                     (row, column),
                     source.slice,
                     frame.cols(),
@@ -509,6 +532,7 @@ impl PaintSlice {
     fn for_row(
         backing: PaintTexture,
         (columns, rows): (u16, u16),
+        geometry: RasterGeometry,
         (row, column): (usize, usize),
         slice: u16,
         viewport_columns: usize,
@@ -521,19 +545,54 @@ impl PaintSlice {
         if cell_width <= 0 || cell_height <= 0 {
             return None;
         }
-        let x = (left + column as i32 * cell_width) as f32;
+        let offset_x = geometry.cell_offset.0.min((cell_width - 1) as u32) as f32;
+        let offset_y = geometry.cell_offset.1.min((cell_height - 1) as u32) as f32;
+        let x = (left + column as i32 * cell_width) as f32 + offset_x;
         let y = (top + row as i32 * cell_height) as f32;
-        let width = (i32::from(columns) * cell_width) as f32;
-        let height = (i32::from(rows) * cell_height) as f32;
+        let width = (i32::from(columns) * cell_width) as f32 - offset_x;
+        let height = (i32::from(rows) * cell_height) as f32 - offset_y;
+        // Reservations round up to cells for cursor motion and row coverage.
+        // Raster content keeps native pixels, or the aspect implied by one axis.
+        let (source_width, source_height) = geometry.source_rect.map_or_else(
+            || {
+                (
+                    backing.texture().width() as f32,
+                    backing.texture().height() as f32,
+                )
+            },
+            |(_, _, w, h)| (w as f32, h as f32),
+        );
+        let (width, height) = match geometry.explicit_dimensions {
+            (true, true) => (width, height),
+            (true, false) => (width, width * source_height / source_width),
+            (false, true) => (height * source_width / source_height, height),
+            (false, false) => (source_width, source_height),
+        };
+        let origin_y = y - f32::from(slice) * cell_height as f32 + offset_y;
+        let bounds = if let Some((sx, sy, sw, sh)) = geometry.source_rect {
+            if sw == 0 || sh == 0 {
+                return None;
+            }
+            let scale_x = width / sw as f32;
+            let scale_y = height / sh as f32;
+            graphene::Rect::new(
+                x - sx as f32 * scale_x,
+                origin_y - sy as f32 * scale_y,
+                backing.texture().width() as f32 * scale_x,
+                backing.texture().height() as f32 * scale_y,
+            )
+        } else {
+            graphene::Rect::new(x, origin_y, width, height)
+        };
+        let strip_top = y.max(origin_y);
+        let strip_bottom = (y + cell_height as f32).min(origin_y + height);
+        if strip_top >= strip_bottom {
+            return None;
+        }
         Some(Self {
             backing,
-            bounds: graphene::Rect::new(
-                x,
-                y - f32::from(slice) * cell_height as f32,
-                width,
-                height,
-            ),
-            strip: graphene::Rect::new(x, y, width, cell_height as f32),
+            bounds,
+            strip: graphene::Rect::new(x, strip_top, width, strip_bottom - strip_top),
         })
     }
 }

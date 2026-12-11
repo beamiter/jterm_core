@@ -1,0 +1,8 @@
+{
+  "source": "complete-palette-line-20261212/final-engine.tar.gz",
+  "source_sha256": "225a683e889c23eb90474823dc8fab72bde4229ff0bc7620c77db6a51e322211",
+  "baseline_sha256": "a00f1aec783c3cfd470f3b6399c62c9569f22b69f00e37a1920501a098ffc6f8",
+  "cpu": 18,
+  "repeats": 512,
+  "history": 360
+}

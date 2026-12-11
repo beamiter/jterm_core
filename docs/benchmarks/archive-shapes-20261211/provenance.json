@@ -1,0 +1,57 @@
+{
+  "scope": "Hosted physical history compression and wide row template reuse, with byte-exact application probes.",
+  "worktree_base": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6",
+  "kernel": "Linux 6.8.0-149-generic",
+  "engine_sources": {
+    "prior": "before-engine.tar.gz",
+    "final": "after-engine.tar.gz"
+  },
+  "ordinary_build": "cargo build --locked --release --example native_peer_ingest with RUSTFLAGS unset. Link styled-app-native.rs with rustc --edition=2021 -C opt-level=3 against the resulting engine rlib.",
+  "native_build": "RUSTFLAGS='-C target-cpu=native' cargo build --locked --release --example native_peer_ingest. Link styled-app-native.rs with rustc --edition=2021 -C opt-level=3 -C target-cpu=native.",
+  "rebuild_verification": {
+    "ordinary_git_adapter_sha256": "01797aea86d503ac5b7796db5842668ac3f40b4a95180ca040bc3f5ed230caea",
+    "native_git_adapter_sha256": "50c9841e1270a1eebc5992ad91a5c26e9cb332a2ae613a164c162b388af497f6",
+    "native_example_measured_sha256": "4136dc37b6f5f5fb8c756469d1ed2f7ef643427f42ebbb7fbb53e1a4255016a0",
+    "native_example_final_sha256": "da68daa7803a8957da3e538e4c56733befc9f1489720951b793c14f0b5909c42",
+    "native_example_equal_after_stripping_symbol_table_and_build_id_sha256": "ed099f2448fc4bd5f24cb5fb91aecfd34097ddded276fab80270edf569752c30"
+  },
+  "primary_capture": "../git-styled-history-20261211/application-capture.zip",
+  "secondary_capture": "second-git-capture.tar.gz",
+  "vim_capture": "../vim-tui-20261211/capture.zip",
+  "peer_matrix": {
+    "method": "Run styled-retention-matrix.py with logical CPU 4, ten trials and an 8 MiB target. Use the prior repaint Git adapter as preturn and the final ordinary Git adapter as candidate. Use the same external probes and older local-base adapter pinned in the earlier retention control.",
+    "peer_adapters": "../git-retention-controls-20261211/provenance.json",
+    "prior_integrated_engine": "../ascii-repaint-20261211/provenance.json"
+  },
+  "controls": "Run runner-child-cpu.py.gz after decompression, on logical CPU 28 with twelve trials of approximately 24 MiB each. Workload names and final row counts are recorded in e-core-controls.json and e-core-ghostty.json.",
+  "four_slot_isolation": "../git-wide-template-20261211/README.md",
+  "extended_function_keys": "../kitty-keyboard-20261211/extended-functions.json",
+  "artifact_sha256": {
+    "README.md": "6258218a35bf5defa674009dc8903fda84a8d313949632f1ed60df8498712e11",
+    "after-engine.tar.gz": "f0b68ed85969c30b2d096d42ee0583be245b69ccec01fda07939dddeb7023cea",
+    "before-engine.tar.gz": "c1dbabf9f2b57e1929820c59ace5ef494d3154df335d05e4fbe2199a257ba6c7",
+    "doc.log.gz": "17a754c6271d8240f3a19386d2979beafb0c04fc9bbc8fca543fe579621bda36",
+    "e-core-controls.json": "a52168da53cd52b3b9ece28fa720e84e4dc4274e58db70b1c63214bf99490038",
+    "e-core-ghostty.json": "a9a6c8f0748bca31f9591308f897827927b9d72bba64516bed2916b8fcd2ee60",
+    "engine.log.gz": "1094ffd34c86cd9dc82e2fa018ff78cdec84354c254899e5a3a6f0d60b9ccabe",
+    "final-clippy.log.gz": "b4e5251ab39eb0b4ebafc89234a14af78bd4779ce7fb87756da4ee413d6f7d66",
+    "final-grid-tests.log.gz": "36c07db882ff573d4aa0447a09913b052712883b8b02e0aecc97269d53d1e01b",
+    "git-cpu-ab.py.gz": "832c0c4e36b7bfc6d6b4f9c5761078e3f63866dd429fc917d1c308ffc6bf8db6",
+    "git-native-ab.json": "60412579d1de2eecba7026e05ec55c7722a13666f4abad18f7a8626cf8470043",
+    "git-peer-matrix.json.gz": "f7dd4ab428547498a9ca0a535ddf7a4830dea73723fdb360fabf4dfd299954d0",
+    "git-peer-summary.json": "1ab1db2f1eb28732b6eb39b3927abdf29f7a4ac6e142f3dda9444f441fe98e66",
+    "git-second-native-ab.json": "f563e8ca51f32db78fa05a2ef6aa0f15faacc5bef0ad67107ce312e13077303c",
+    "gtk.log.gz": "e66a20ff508d1bdd57299408e381948554720f5e8fc733cb0547178ccd19cea7",
+    "isolated-color-key-git-ab.json": "928c267a34988af8d4927d740b4b861bfce7990613f48a5a34931ade7b8b625a",
+    "isolated-combined-controls.json": "9edcb8123af513573f33d6e2271bdf48634e4f20814667c2e99f7b88683cb611",
+    "isolated-combined-git-ab.json": "ffaf9b4f50e2edf0c235759958f8784c49113ebe25a1905864865378c12aeeaf",
+    "isolated-tail-cache-git-ab.json": "1ae8abfe1a125ae345b6c0b3ecfb515876324555a342929bf1c95afdbe3f283f",
+    "isolated-tail-git-ab.json": "276644619e1f95c1916637653da2f935aea1b1df8cc2fb2763bd753165208f00",
+    "probe-sources.tar.gz": "983de9c9148fc80485e1e69da3c6e67b8696598b33c6d43cc0c3d294a6d23c92",
+    "runner-child-cpu.py.gz": "17f25ac81c73e3f41d6b2a2ca2cb6742b386fd52004e4438afa417f471127479",
+    "runtime.log.gz": "a3e239b380f4d0dcac017a7390179c8213268274bf59da701f357cc9bbc318f8",
+    "second-git-capture.tar.gz": "ba15f569b7f59f90bcc49c55f8514c00899eba1076bcbeddf4da6884568706ce",
+    "vim-checkpoints.json.gz": "86912143c3c35c3369f47ea3b154e47e3b8cbcf334ce1a8f15c142951431b103"
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "local_base": {
+    "raw_background_columns": 12480,
+    "raw_nonblank_renditions": 3921,
+    "raw_decorated_blanks": 6,
+    "nondefault_background_columns": 4342,
+    "rgb_foreground_heads": 3921
+  },
+  "preturn": {
+    "raw_background_columns": 12480,
+    "raw_nonblank_renditions": 3921,
+    "raw_decorated_blanks": 6,
+    "nondefault_background_columns": 4342,
+    "rgb_foreground_heads": 3921
+  },
+  "candidate": {
+    "raw_background_columns": 12480,
+    "raw_nonblank_renditions": 3921,
+    "raw_decorated_blanks": 6,
+    "nondefault_background_columns": 4342,
+    "rgb_foreground_heads": 3921
+  },
+  "ghostty": {
+    "raw_background_columns": 48000,
+    "raw_nonblank_renditions": 14678,
+    "raw_decorated_blanks": 27,
+    "nondefault_background_columns": 15952,
+    "rgb_foreground_heads": 14560
+  }
+}

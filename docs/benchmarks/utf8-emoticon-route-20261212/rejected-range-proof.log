@@ -1,0 +1,46 @@
+   Compiling adler2 v2.0.1
+   Compiling tinyvec v1.13.3
+   Compiling unicode-normalization v0.1.26
+   Compiling miniz_oxide v0.8.9
+   Compiling unicode-width v0.2.3
+   Compiling unicode-segmentation v1.13.3
+   Compiling simdutf8 v0.1.5
+   Compiling smallvec v1.16.5
+   Compiling jterm_engine v0.1.0 (/tmp/jterm-utf8-route/fixed-emoticon)
+warning: unnecessary parentheses around `if` condition
+    --> src/terminal.rs:5558:38
+     |
+5558 |                 let fixed_width = if (graphemes::is_fixed_wide_ideograph(ch) || graphemes::is_fixed_wide_emoticon(ch)) {
+     |                                      ^                                                                               ^
+     |
+     = note: `#[warn(unused_parens)]` (part of `#[warn(unused)]`) on by default
+help: remove these parentheses
+     |
+5558 -                 let fixed_width = if (graphemes::is_fixed_wide_ideograph(ch) || graphemes::is_fixed_wide_emoticon(ch)) {
+5558 +                 let fixed_width = if graphemes::is_fixed_wide_ideograph(ch) || graphemes::is_fixed_wide_emoticon(ch) {
+     |
+
+warning: `jterm_engine` (lib test) generated 1 warning (run `cargo fix --lib -p jterm_engine --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.93s
+     Running unittests src/lib.rs (/tmp/jterm-utf8-route/fixed-emoticon-test-target/debug/deps/jterm_engine-fa7254ca71a40b4c)
+
+running 1 test
+test graphemes::tests::fixed_emoticons_match_the_pinned_unicode_tables ... FAILED
+
+failures:
+
+---- graphemes::tests::fixed_emoticons_match_the_pinned_unicode_tables stdout ----
+
+thread 'graphemes::tests::fixed_emoticons_match_the_pinned_unicode_tables' (656148) panicked at src/graphemes.rs:433:13:
+assertion `left == right` failed: VS15 '😐'
+  left: 1
+ right: 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    graphemes::tests::fixed_emoticons_match_the_pinned_unicode_tables
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 681 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

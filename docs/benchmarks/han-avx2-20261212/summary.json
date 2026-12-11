@@ -1,0 +1,27 @@
+{
+  "scope": "Isolated guarded eight-core-Han AVX2 decoding, fixed-run paint unchanged; parent RGB/archive composition excluded.",
+  "head": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "timing_cpu": 6,
+  "timing_clock": "CLOCK_PROCESS_CPUTIME_ID",
+  "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6\n",
+  "binary_sha256": {
+    "git-baseline": "7a775c5325ea58bd04082a07f8fc74b1a1666751930d52cb62ed6313ac7a0a32",
+    "git-han8": "61fe4c20574be0f300e15a89f092710a2f61c5ef80d39b53cd8a9e50a8bf3f08",
+    "ordinary-baseline": "82c85283be89f733cccd0a923729e0299414ecd7b0f8e07df8fcc18d1c1ef9a1",
+    "ordinary-han8": "f66046bb02ddbb06288e6ebef9e807f441686ce1eb572f515ef2959e283c1f0d"
+  },
+  "validation": {
+    "decoder_tests": 2,
+    "standard_utf8_oracle_calls": 200304,
+    "terminal_split_prefix_tests": 1,
+    "engine_lib_tests": 677,
+    "all_target_clippy": "passed -D warnings",
+    "msrv": "Rust1.86 all-target check passed"
+  },
+  "limits": [
+    "Runtime AVX2 x86_64 only; existing scalar fallback retained elsewhere.",
+    "This artifact verifies complete cell/style/wrap/charge projections, not a direct renderer pixel capture; parent integration owns GPU/pixel validation.",
+    "Native Greek sustained control declined2.79%; ordinary declined2.32%. No general no-regression claim."
+  ]
+}

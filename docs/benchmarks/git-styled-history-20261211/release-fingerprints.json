@@ -1,0 +1,155 @@
+{
+  "local_base": {
+    "rustc": 12019306335353385202,
+    "features": "[]",
+    "declared_features": "[]",
+    "target": 6061963417583023515,
+    "profile": 2040997289075261528,
+    "path": 10763286916239946207,
+    "deps": [
+      [
+        1229318131458881952,
+        "smallvec",
+        false,
+        16087810053618980919
+      ],
+      [
+        8067010153367330186,
+        "simdutf8",
+        false,
+        11952705431909351568
+      ],
+      [
+        9703753575140307534,
+        "unicode_width",
+        false,
+        15494628258413121524
+      ],
+      [
+        13993395002434631280,
+        "unicode_normalization",
+        false,
+        266027872150059767
+      ],
+      [
+        16198203750081063573,
+        "unicode_segmentation",
+        false,
+        9983351037333880943
+      ]
+    ],
+    "local": [
+      {
+        "CheckDepInfo": {
+          "dep_info": "release/.fingerprint/jterm_engine-34ed304c67d40555/dep-lib-jterm_engine",
+          "checksum": false
+        }
+      }
+    ],
+    "rustflags": [],
+    "config": 9396254390672932401,
+    "compile_kind": 0
+  },
+  "preturn": {
+    "rustc": 12019306335353385202,
+    "features": "[]",
+    "declared_features": "[]",
+    "target": 6061963417583023515,
+    "profile": 2040997289075261528,
+    "path": 10763286916239946207,
+    "deps": [
+      [
+        1229318131458881952,
+        "smallvec",
+        false,
+        16087810053618980919
+      ],
+      [
+        8067010153367330186,
+        "simdutf8",
+        false,
+        11952705431909351568
+      ],
+      [
+        9703753575140307534,
+        "unicode_width",
+        false,
+        15494628258413121524
+      ],
+      [
+        13993395002434631280,
+        "unicode_normalization",
+        false,
+        266027872150059767
+      ],
+      [
+        16198203750081063573,
+        "unicode_segmentation",
+        false,
+        9983351037333880943
+      ]
+    ],
+    "local": [
+      {
+        "CheckDepInfo": {
+          "dep_info": "release/.fingerprint/jterm_engine-34ed304c67d40555/dep-lib-jterm_engine",
+          "checksum": false
+        }
+      }
+    ],
+    "rustflags": [],
+    "config": 9396254390672932401,
+    "compile_kind": 0
+  },
+  "candidate": {
+    "rustc": 12019306335353385202,
+    "features": "[]",
+    "declared_features": "[]",
+    "target": 6061963417583023515,
+    "profile": 2040997289075261528,
+    "path": 10763286916239946207,
+    "deps": [
+      [
+        1229318131458881952,
+        "smallvec",
+        false,
+        16087810053618980919
+      ],
+      [
+        8067010153367330186,
+        "simdutf8",
+        false,
+        11952705431909351568
+      ],
+      [
+        9703753575140307534,
+        "unicode_width",
+        false,
+        15494628258413121524
+      ],
+      [
+        13993395002434631280,
+        "unicode_normalization",
+        false,
+        266027872150059767
+      ],
+      [
+        16198203750081063573,
+        "unicode_segmentation",
+        false,
+        9983351037333880943
+      ]
+    ],
+    "local": [
+      {
+        "CheckDepInfo": {
+          "dep_info": "release/.fingerprint/jterm_engine-34ed304c67d40555/dep-lib-jterm_engine",
+          "checksum": false
+        }
+      }
+    ],
+    "rustflags": [],
+    "config": 9396254390672932401,
+    "compile_kind": 0
+  }
+}

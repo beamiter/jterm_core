@@ -1,0 +1,176 @@
+{
+  "upload-old": {
+    "native_bounds": null,
+    "gtk_bounds": null
+  },
+  "upload-new": {
+    "native_bounds": null,
+    "gtk_bounds": null
+  },
+  "put-new": {
+    "native_bounds": [
+      0,
+      2,
+      64,
+      66
+    ],
+    "gtk_bounds": [
+      6,
+      40,
+      70,
+      104
+    ],
+    "native_extent": [
+      64,
+      64
+    ],
+    "gtk_extent": [
+      64,
+      64
+    ],
+    "different_rgb_pixels": 0,
+    "native_sha256": "59c13786c967982ce10495634f8428d4907f55fb2b3cc46205a283f2fee39945",
+    "gtk_sha256": "59c13786c967982ce10495634f8428d4907f55fb2b3cc46205a283f2fee39945"
+  },
+  "soft-delete": {
+    "native_bounds": null,
+    "gtk_bounds": null
+  },
+  "put-new-again": {
+    "native_bounds": [
+      0,
+      2,
+      64,
+      66
+    ],
+    "gtk_bounds": [
+      6,
+      40,
+      70,
+      104
+    ],
+    "native_extent": [
+      64,
+      64
+    ],
+    "gtk_extent": [
+      64,
+      64
+    ],
+    "different_rgb_pixels": 0,
+    "native_sha256": "59c13786c967982ce10495634f8428d4907f55fb2b3cc46205a283f2fee39945",
+    "gtk_sha256": "59c13786c967982ce10495634f8428d4907f55fb2b3cc46205a283f2fee39945"
+  },
+  "hard-delete": {
+    "native_bounds": null,
+    "gtk_bounds": null
+  },
+  "fallback-old": {
+    "native_bounds": [
+      0,
+      2,
+      64,
+      66
+    ],
+    "gtk_bounds": [
+      6,
+      40,
+      70,
+      104
+    ],
+    "native_extent": [
+      64,
+      64
+    ],
+    "gtk_extent": [
+      64,
+      64
+    ],
+    "different_rgb_pixels": 0,
+    "native_sha256": "ba1897db6a16522aca021433abf095ed845bacf941a6257e4b9a33ce98b85f45",
+    "gtk_sha256": "ba1897db6a16522aca021433abf095ed845bacf941a6257e4b9a33ce98b85f45"
+  },
+  "upload-newest": {
+    "native_bounds": [
+      0,
+      2,
+      64,
+      66
+    ],
+    "gtk_bounds": [
+      6,
+      40,
+      70,
+      104
+    ],
+    "native_extent": [
+      64,
+      64
+    ],
+    "gtk_extent": [
+      64,
+      64
+    ],
+    "different_rgb_pixels": 0,
+    "native_sha256": "ba1897db6a16522aca021433abf095ed845bacf941a6257e4b9a33ce98b85f45",
+    "gtk_sha256": "ba1897db6a16522aca021433abf095ed845bacf941a6257e4b9a33ce98b85f45"
+  },
+  "replace-old-id": {
+    "native_bounds": null,
+    "gtk_bounds": null
+  },
+  "put-latest": {
+    "native_bounds": [
+      0,
+      2,
+      64,
+      66
+    ],
+    "gtk_bounds": [
+      6,
+      40,
+      70,
+      104
+    ],
+    "native_extent": [
+      64,
+      64
+    ],
+    "gtk_extent": [
+      64,
+      64
+    ],
+    "different_rgb_pixels": 0,
+    "native_sha256": "a082b04bb190f948569cd21e63a52ed85f6188f5544541c89752486c5bf3e56a",
+    "gtk_sha256": "a082b04bb190f948569cd21e63a52ed85f6188f5544541c89752486c5bf3e56a"
+  },
+  "delete-latest": {
+    "native_bounds": null,
+    "gtk_bounds": null
+  },
+  "put-inherited": {
+    "native_bounds": [
+      0,
+      2,
+      64,
+      66
+    ],
+    "gtk_bounds": [
+      6,
+      40,
+      70,
+      104
+    ],
+    "native_extent": [
+      64,
+      64
+    ],
+    "gtk_extent": [
+      64,
+      64
+    ],
+    "different_rgb_pixels": 0,
+    "native_sha256": "ab20517e34e8680ae0b7ed57580d1bcf315aadc35467dbba5081eb5e8f809589",
+    "gtk_sha256": "ab20517e34e8680ae0b7ed57580d1bcf315aadc35467dbba5081eb5e8f809589"
+  }
+}

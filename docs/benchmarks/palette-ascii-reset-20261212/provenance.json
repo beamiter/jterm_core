@@ -1,0 +1,62 @@
+{
+  "identities": {
+    "frozen_baseline": {
+      "path": "/tmp/jterm-rg-dispatch/base-ordinary",
+      "sha256": "1f4b72d518036cf7fcb67bc19abe1fdcd6c624273a03243ac06fb877e7d25df7"
+    },
+    "rebuilt_untouched_baseline": {
+      "path": "/tmp/jterm-rg-dispatch/git-calibrated-base",
+      "sha256": "1f4b72d518036cf7fcb67bc19abe1fdcd6c624273a03243ac06fb877e7d25df7"
+    },
+    "isolated_candidate": {
+      "path": "/tmp/jterm-rg-dispatch/git-palette-minimal",
+      "sha256": "0f8348ba7502e5dbb69d6bc19d9ca2659f5c3a4a2404ba33f4289eccda2f5934"
+    }
+  },
+  "baseline_rebuild_bit_identical": true,
+  "baseline_source": "../retained-utf8-ripgrep-20261212/final-engine.tar.gz, durable copy base-engine.tar.gz",
+  "profile_reference": "../retained-utf8-ripgrep-20261212/profile/final-ripgrep360-cum.txt",
+  "build": "RUSTFLAGS and CARGO_ENCODED_RUSTFLAGS unset; private target cargo build --locked --offline --release --lib; rustc --edition=2021 -C opt-level=3 adapter.rs --extern jterm_engine=RLIB -L dependency=DEPS",
+  "measurement": "12alternatingpairs8MiBtargets;120x40;4096bytefeeds;internalprocessCPUtimer;exactrawstate/styleprojectiondigest excludingelapsed/CPUfields",
+  "approval": "approved applied for final combined verification",
+  "final_composition_difference": "root subsequently bounded ASCII lookahead to min(tail.len(),max); isolated source/ratios above are the earlier unbounded-prefix form, not measurements of final combined named-archive/parser form",
+  "shared_source_sha256_now": {
+    "src/parser.rs": "4329204fbf531b9a4c9f07c05f37550a296c6430035d6e075da87aad08adb6c7",
+    "src/terminal.rs": "d628b6dfbda39307c621370cae5e689d2c344f653a72f9a24786ab015ff653e8",
+    "tests/wide_ascii_fusion.rs": "a5f8ae673746254e7dd9b82db641fd4bc03714cc4c298fbfa55bd4354a42ac55"
+  },
+  "isolated_validation": {
+    "selected_integration_tests": 84
+  },
+  "bounded_parser_oracle": {
+    "parser_before": "4329204fbf531b9a4c9f07c05f37550a296c6430035d6e075da87aad08adb6c7",
+    "parser_after": "4329204fbf531b9a4c9f07c05f37550a296c6430035d6e075da87aad08adb6c7",
+    "stable": true,
+    "returncode": 0
+  },
+  "artifact_sha256": {
+    "isolated-candidate-engine.tar.gz": "f2f76d09def1022fb11aab7b8e8b70881cff5475a3b0c4b8992d95c0a273b494",
+    "screen-e18.json.gz": "9b373ba07c1f8cfdbd3ae26d3a839411870a7750b3cfcdde3ea221ce58215866",
+    "sgr-spans-rejected.patch": "7e52641288cae15ffae3e732005ce817c6c5fec95c3c50a2fef326689bb13410",
+    "legacy-helper-equality.json": "4989ca92058a556c706b6cbe03ab4704c4a550a35db124be348ea82d02b42734",
+    "palette-controls-e18.json.gz": "698a38aab0f5896feaacb5333d26a6b82d9d10b15af8ab693e9ad5205e7b3b2a",
+    "palette-e18.json.gz": "ca4a25adcadb047d13de6a632db963fc84d3825bc3f86d109b4bfaac27d3197c",
+    "adapter.rs": "e968eff3f2c0cbdfde458ea75ae222557419ac2c90e2da2d14c6714026bae0f6",
+    "palette-spans-rejected.patch": "0d2132d404b8168ab82765f05b2ab2e7d986300aed74ff5dbf72b61057e19148",
+    "bounded-oracle.log": "36cd69c0679f05bcff137ce8eda772f6cbaa9d76d3108b07c892af88a2f5045d",
+    "README.md": "5bbc4ca4b8810b176f9c77a687847209add73120c1ffee485dc2f3a448741665",
+    "summary.json": "9bc355ea321c86bb49c052a37c345eb4178343680ea6ee7f7a72940d6fc57367",
+    "minimal-tests.log": "5a683a31e19ea151aab910851e2040dda34aba9baeeb286bbd4fd2de3f3a919b",
+    "production-tests.log": "48ce625ff940d0b289dd256151bb97e854493a1bb96dffb8216c7be9f23eb8db",
+    "fixtures.zip": "24e4fa32914240a8c185613d9e84b6bcb61cd01bc0ce27a493df2043fa9020e9",
+    "reset-spans-rejected.patch": "4d0234ac121d58a4a08a5403dcd8ee9085801f1af1f7d4e909d5e87afd45dd39",
+    "minimal-e18.json.gz": "4c64ac1be1e8018787a3c6f9c5f46d89751f995a9a61f4731ec9de1cffa29467",
+    "reset-e18.json.gz": "68a633ae5dd500f6fa45b0b07617ac6560d484f3e70e2db0df5eb7791ce18395",
+    "replay.py": "b22be6a2350db2020bf4b325491e1067a247d169ac73cc9a345945307b312c4e",
+    "minimal.patch": "a1b49b1ce10b06bf6ce079477a0dcd1f340ea18058bd35a7cf3b5050fafbd7e4",
+    "bounded-oracle.json": "f61fc1c859e36fa91ef44634e1e9298ea06fc9b90110f56e9ef8ada05103f8be",
+    "base-engine.tar.gz": "e4cf2895dd82794549c45cd1bd872ef7769ddcd619a6bcfc8797e132eaeae04f",
+    "minimal-p8.json.gz": "4d15862af7337907c76789ce07c9067f4acb403c4b46fa4c6065c1497945ebe8",
+    "palette-p8.json.gz": "2ebedd4a4f353ec901df82a7d621920662c8ba1b46132ad663a279ba539f1b1f"
+  }
+}

@@ -1,0 +1,86 @@
+{
+  "base_revision": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "reconstruction": "Extract crates/jterm_engine at the base revision. Apply the decompressed baseline patch for BASELINE. Apply the main delta for BEFORE_LINT. Apply the equivalent range-pattern lint delta for JTERM. The pre-lint source rebuilt byte-identically to its measured binary.",
+  "engine_build": "RUSTFLAGS=\"-C target-cpu=native\" cargo build --locked --release --manifest-path crates/jterm_engine/Cargo.toml --example native_peer_ingest",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6",
+  "binary_sha256": {
+    "jterm": "6e4fd514485ca989d148fa86cd520c94f6b3d42d33e916774b4960e19a4ed2e1",
+    "baseline": "de3627c252972e4b5cd17eb93a6f84dfd66277143de47fb9fac9d28bbd236eb3",
+    "before_lint": "9c9697e7f6662137aeb237b9c032f4e799df92b1ead1dec8be3da96a08f94045",
+    "ghostty": "14c21994ace7c0c637c0370f3076c7feb33a0fab6adad00c805d236b3c11335e"
+  },
+  "reference_provenance": "emoji-triad-provenance.json identifies the same signed libghostty-vt 1.1.0 adapter.",
+  "scope": "Whole-corpus timing retains the observed high shared-host activity. Focused comparisons on CPU 10 (P-core) and CPU 28 (E-core) identify the current binary performance separately.",
+  "files": {
+    "styled-history-baseline.patch.gz": {
+      "sha256": "76034f40bbd617f142cd313e8dd49cb58723f7a548776bb841cbe3858d9ff535",
+      "gzip_sha256": "789571d732c028638ad9c9e23c880966edc5243b59088fe29bf9f8b5ca04e2ce"
+    },
+    "styled-history-delta.patch.gz": {
+      "sha256": "c6d912b97e555d663415dcb4177ec20494b6be452b3afca2f7129245a65c7489",
+      "gzip_sha256": "6c9abd15dd277afbd68c062156d262bca98fe8ecff0288e144148f90222ed8af"
+    },
+    "styled-history-lint.patch.gz": {
+      "sha256": "2fe33b5aae8935b9abe8b6a916ec1bd08a5c2a089383d8d26e92c47ef5b2e1ab",
+      "gzip_sha256": "b481531e172486f859a8490de4256321b9b5f579ce08d2bb1c2d3ea28e9d367a"
+    },
+    "styled-history-runner.py.gz": {
+      "sha256": "8df93ec6a09e89d5b70cf9f34cc4812f8586afaab17635e31af912de9972d101",
+      "gzip_sha256": "f38f65982b839886e0119dcfaa65b4ffcaf9094db4c06a1353396c336173c68a"
+    },
+    "styled-history-charge-probe.rs.gz": {
+      "sha256": "f971f1773b06ee07489072dd7c83d6ebcff7b3510928831fedbe91ead078baa6",
+      "gzip_sha256": "5e97fdd952659d7bbccb9fa5a5b483f1b22e72f4f0605beb0a5bee392c592334"
+    },
+    "styled-history-ab.json": {
+      "sha256": "5438ddef503aa7273f267158a49952b053b9134b33716b28b7f2e8cadb971c0f"
+    },
+    "ghostty-1.1.0-styled-history.json": {
+      "sha256": "5f1828c319dec9a0119927d0c966012f96f03c0876e3e3376125ed3f0b623678"
+    },
+    "styled-history-peer-repeat.json": {
+      "sha256": "02b96159d855ddf97c092fb51e48275ec7999751ba2e6752ce8d651f3280fa5e"
+    },
+    "styled-history-cpu2-peer.json": {
+      "sha256": "ec060c224a8b134bf3158abd08edc26ad108569a17f8dae21fc59ddede45a6df"
+    },
+    "styled-history-pcore-peer.json": {
+      "sha256": "61550393d229ef8fc7a101f8eb06d7693bce63968cdcdef5f7e0c265cd64d4a1"
+    },
+    "styled-history-ecore-peer.json": {
+      "sha256": "2a92fb227a6d91f956ebedd95da703b9e3981f00b414da22b2671f8f339a3f52"
+    },
+    "styled-history-pcore-ab.json": {
+      "sha256": "9a7faa51d31811a393f1766c1b4b266adade92c3b311366816afe3e500e371a0"
+    },
+    "styled-history-ecore-ab.json": {
+      "sha256": "67d0404e951fbe60a05c1e5a78b6d7db8a74fde2ba45a0b2874006ee6a6cf7b4"
+    },
+    "styled-history-current-states.json": {
+      "sha256": "bb56eebf03b4a25c6f5d9c3e68e825c3a9b4d4d2eeb17382bd7c9aa8adacd562"
+    },
+    "styled-history-rendition-charge.json": {
+      "sha256": "acfdc509911ad0f092da3e9edc9628843b85935d148b7b5cec596316677830d4"
+    },
+    "styled-history-avx-generic-ab.json": {
+      "sha256": "c4b41b7783da4dc4789fff1a8ac3bb300755751e5828b5baa4e46160af871cde"
+    },
+    "styled-history-avx-only.patch.gz": {
+      "sha256": "21c181655291f52ce13c533759fbd035e2a7ba713f731bb1e91733a2a3777787",
+      "gzip_sha256": "44224d4e2df236b51b9fd406278e10a7d317c6a95b95eb42a2dcd2ec34b93826"
+    }
+  },
+  "replay_commands": {
+    "styled-history-ab.json": "python3 RUNNER --jterm BEFORE_LINT --baseline BASELINE --cpu 13 --trials 10 --mib 24 --extended-history --dense-cjk --archive-variability --complex-unicode --output styled-history-ab.json",
+    "ghostty-1.1.0-styled-history.json": "python3 RUNNER --jterm BEFORE_LINT --ghostty GHOSTTY --cpu 14 --trials 10 --mib 24 --extended-history --dense-cjk --archive-variability --complex-unicode --output ghostty-1.1.0-styled-history.json",
+    "styled-history-peer-repeat.json": "python3 RUNNER --jterm BEFORE_LINT --ghostty GHOSTTY --cpu 14 --trials 14 --mib 48 --extended-history --complex-unicode --workload ascii-redraw --workload retained-scroll --workload retained-styled-spans --output styled-history-peer-repeat.json",
+    "styled-history-cpu2-peer.json": "python3 RUNNER --jterm JTERM --ghostty GHOSTTY --cpu 2 --trials 12 --mib 32 --extended-history --complex-unicode --workload ascii-redraw --workload retained-scroll --workload retained-styled-spans --output styled-history-cpu2-peer.json",
+    "styled-history-pcore-peer.json": "python3 RUNNER --jterm JTERM --ghostty GHOSTTY --cpu 10 --trials 12 --mib 24 --extended-history --complex-unicode --workload ascii-redraw --workload retained-scroll --workload retained-styled-spans --output styled-history-pcore-peer.json",
+    "styled-history-ecore-peer.json": "python3 RUNNER --jterm JTERM --ghostty GHOSTTY --cpu 28 --trials 12 --mib 24 --extended-history --complex-unicode --workload ascii-redraw --workload retained-scroll --workload retained-styled-spans --output styled-history-ecore-peer.json",
+    "styled-history-pcore-ab.json": "python3 RUNNER --jterm JTERM --baseline BASELINE --cpu 10 --trials 12 --mib 24 --extended-history --complex-unicode --workload ascii-redraw --workload retained-scroll --workload retained-styled-spans --output styled-history-pcore-ab.json",
+    "styled-history-ecore-ab.json": "python3 RUNNER --jterm JTERM --baseline BASELINE --cpu 28 --trials 10 --mib 24 --extended-history --complex-unicode --workload ascii-redraw --workload retained-scroll --workload retained-styled-spans --output styled-history-ecore-ab.json",
+    "styled-history-current-states.json": "python3 RUNNER --jterm JTERM --ghostty GHOSTTY --cpu 22 --trials 1 --mib 1 --extended-history --dense-cjk --archive-variability --complex-unicode --output styled-history-current-states.json",
+    "styled-history-rendition-charge.json": "Generate workloads(True, True, True, True) from RUNNER. Set JTERM_BENCH_UNDERLINE_COLORS=1 and run each peer with each corpus path, enough repeats for 2 MiB, recorded history count and --rendition-v1. Compare receipt fields 2 through 5. Compile the decompressed charge probe with rustc --edition=2021 -C opt-level=3 --extern jterm_engine=ENGINE_RLIB -L dependency=ENGINE_TARGET/release/deps for both BASELINE and JTERM to compare history extent and charged bytes.",
+    "styled-history-avx-generic-ab.json": "Apply the AVX-only patch to the reconstructed baseline for the candidate. Isolates the SIMD writer from the baseline. Build each with default release flags. Run --cpu 14 --trials 10 --mib 32 --extended-history --complex-unicode --workload ascii-redraw --workload ascii-scroll --workload retained-ascii --workload styled-redraw --workload retained-styled-spans --workload changing-emoji-redraw."
+  }
+}

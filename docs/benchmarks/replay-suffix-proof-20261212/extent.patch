@@ -1,0 +1,76 @@
+--- a/crates/jterm_engine/src/grid.rs
++++ b/crates/jterm_engine/src/grid.rs
+@@ -1495,9 +1495,10 @@
+     pub(crate) fn can_replay_utf8_span(&self, row: usize, columns: Range<usize>) -> bool {
+         columns.end <= self.cols
+             && self.has_utf8_replay_geometry(row)
+-            && self[row][columns]
+-                .iter()
+-                .all(|cell| *cell == TerminalCell::default())
++            && (self.archive_content_ends.get(row).is_some_and(|&end| columns.start >= end)
++                || self[row][columns]
++                    .iter()
++                    .all(|cell| *cell == TerminalCell::default()))
+     }
+ 
+     pub(crate) fn replay_utf8(
+--- a/crates/jterm_engine/src/grid/ascii_archive_tests.rs
++++ b/crates/jterm_engine/src/grid/ascii_archive_tests.rs
+@@ -554,3 +554,57 @@
+     );
+     assert_styled_certificate_matches_scan(&grid, 2);
+ }
++
++#[test]
++fn replay_extent_guard_matches_scanned_span_after_mutations() {
++    fn verify(g: &TerminalGrid) {
++        let mut scanned = g.clone();
++        scanned.archive_content_ends.clear();
++        for row in 0..g.rows() {
++            for start in 0..g.cols() {
++                for end in start..=g.cols() {
++                    assert_eq!(
++                        g.can_replay_utf8_span(row, start..end),
++                        scanned.can_replay_utf8_span(row, start..end),
++                        "{row}:{start}..{end}"
++                    );
++                }
++            }
++        }
++    }
++    let blank = TerminalCell::DEFAULT;
++    for track in [false, true] {
++        let mut g = TerminalGrid::with_row_ids(4, 24, RawRowId::allocate_process_unique);
++        g.track_printed_spaces = track;
++        g.track_archive_content_ends(true, true);
++        verify(&g);
++        g.scroll_ascii_lines(&[b"abc", b"x y"], 3, blank, blank, false, || {
++            RawRowId::UNTRACKED
++        });
++        verify(&g);
++        g.overwrite_fixed_run::<2, false>(1, 6, &['界', '🙂'], blank, blank);
++        verify(&g);
++        let saved = g.checkpoint_hosted_print(1, 8, 1, false);
++        g.erase_cells(1, 8..10, blank);
++        verify(&g);
++        g.restore_print(1, saved);
++        verify(&g);
++        for direction in [RegionDirection::Up, RegionDirection::Down] {
++            g.shift_rows(
++                direction,
++                1..=3,
++                1,
++                blank,
++                RegionWrapPolicy::MoveWithRows,
++                || RawRowId::UNTRACKED,
++            );
++            verify(&g);
++        }
++        g.get_mut(2, 18).foreground = Color::Blue;
++        verify(&g);
++        g.cells_mut()[1].character = 'Q';
++        verify(&g);
++        g.resize(5, 26, blank);
++        verify(&g);
++    }
++}

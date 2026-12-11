@@ -1,0 +1,53 @@
+{
+  "upstream": "https://github.com/kovidgoyal/kitty/blob/2af2d313de885974b77256c60c8b08b73e1be050/kitty/key_encoding.c",
+  "revision": "2af2d313de885974b77256c60c8b08b73e1be050",
+  "source_sha256": "5aebe0e13233d8303bf5ee4a2f8c5a51fb4967df2893be6034866b563f27d48c",
+  "scope": "Printable Kitty keyboard events, flags 2 and 6, Ctrl, optional Shift/Alt/Caps Lock, press/repeat/release. Upstream functions extracted unchanged into a standalone C probe. Functional keys and associated UTF-8 text are outside this probe.",
+  "vectors": 384,
+  "before_mismatches": 48,
+  "after_mismatches": 0,
+  "upstream_csv_sha256": "0771c47dc5791d222a3176ae461fd15a31c19464276df40cb86ed89bfb21ae12",
+  "after_csv_sha256": "0771c47dc5791d222a3176ae461fd15a31c19464276df40cb86ed89bfb21ae12",
+  "fields": [
+    "base",
+    "shifted",
+    "alt",
+    "shift",
+    "caps_lock",
+    "flags",
+    "event",
+    "upstream_hex",
+    "before_hex",
+    "after_hex"
+  ],
+  "source_functions": [
+    "init_encoding_data",
+    "serialize",
+    "ctrled_key",
+    "encode_printable_ascii_key_legacy",
+    "is_legacy_ascii_key",
+    "encode_key"
+  ],
+  "probe_limits": "Standalone C wrapper stubs functional-key encoding and UTF-8 text decoding. The declared input matrix executes printable ASCII and carries no associated text, so those branches are outside the comparison.",
+  "input_base_keys": [
+    ",",
+    ".",
+    "~",
+    "a",
+    " ",
+    "2",
+    "1",
+    ","
+  ],
+  "input_shifted_keys": [
+    null,
+    null,
+    null,
+    "A",
+    null,
+    "@",
+    "!",
+    "<"
+  ],
+  "csv_sha256": "d8a02f2581f3fb29f28a581ab7923a609e9fd93b96382594cca4aa22e7724294"
+}

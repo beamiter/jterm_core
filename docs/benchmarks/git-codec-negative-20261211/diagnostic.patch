@@ -1,0 +1,132 @@
+--- a/crates/jterm_engine/src/grid/compact_wide.rs
++++ b/crates/jterm_engine/src/grid/compact_wide.rs
+@@ -1,6 +1,9 @@
+ use super::{Color, CompressedLineData, HyperlinkId, ScrollbackLine, TerminalCell};
+ use smallvec::SmallVec;
+ 
++static DIAG: [std::sync::atomic::AtomicUsize; 40] = [const { std::sync::atomic::AtomicUsize::new(0) }; 40];
++fn count(n: usize) { DIAG[n].fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
++impl Drop for WideArchiveCache { fn drop(&mut self) { eprintln!("ARCHIVE_DIAG {:?}", DIAG.iter().map(|v| v.load(std::sync::atomic::Ordering::Relaxed)).collect::<Vec<_>>()); } }
+ const TAG: [u8; 3] = [0, b'S', 4];
+ const HEADER_LEN: usize = 6;
+ const MAX_PENS: usize = 8;
+@@ -213,6 +216,7 @@
+     #[inline(never)]
+     fn reuse(&self, cells: &[TerminalCell], is_wrapped: bool) -> Option<ScrollbackLine> {
+         if cells.len() != self.line.columns() || is_wrapped != self.line.is_wrapped {
++            count(24);
+             return None;
+         }
+         let last = self.active_columns - 1;
+@@ -226,6 +230,7 @@
+             return None;
+         }
+         let (prefix, suffix) = cells.split_at(self.explicit_cells.len());
++        count(25);
+         // A ninth change leaves this path before insertion. Fixed storage keeps
+         // the bounded patch list free of dynamic growth and drop machinery.
+         let mut changes = [0; MAX_SCALAR_PATCHES];
+@@ -236,12 +241,14 @@
+                 || current.foreground != old.foreground
+                 || current.background != old.background
+             {
++                count(26);
+                 return None;
+             }
+             if current.character == old.character {
+                 continue;
+             }
+             if change_count == MAX_SCALAR_PATCHES {
++                count(14);
+                 return self.rewrite_dense_text(cells, column);
+             }
+             if current.character == ' '
+@@ -249,12 +256,14 @@
+                 || current.character.len_utf8() != old.character.len_utf8()
+                 || (self.ascii && !matches!(current.character, '!'..='~'))
+             {
++                count(if current.character == ' ' || old.character == ' ' { 27 } else { 28 });
+                 return None;
+             }
+             changes[change_count] = column;
+             change_count += 1;
+         }
+         if !default_suffix(suffix) {
++            count(30);
+             return None;
+         }
+         // The text span and reflow metadata are unchanged. Recheck the
+@@ -263,6 +272,7 @@
+             return None;
+         };
+         if change_count != 0 && self.reaches_legacy_bound(cells, bytes, bytes.len()) {
++            count(31);
+             return None;
+         }
+         let mut row = Self::copy_archive(&self.line);
+@@ -447,17 +457,21 @@
+         is_wrapped: bool,
+     ) -> Option<ScrollbackLine> {
+         let template = slot.as_mut()?;
++        count(if template.ascii { 10 } else { 9 });
+         // A template that has never matched is unlikely to help a varying
+         // stream. Observe still installs a new example after bounded misses.
+         if !template.matched && template.consecutive_misses >= MISSES_BEFORE_COOLDOWN {
++            count(32);
+             return None;
+         }
+         let row = if template.varied_text {
++            count(13);
+             template.rewrite_varied_text(cells, is_wrapped)
+         } else {
+             template.reuse(cells, is_wrapped)
+         };
+         if row.is_some() {
++            count(if template.ascii { 12 } else { 11 });
+             template.consecutive_misses = 0;
+             template.matched = true;
+         }
+@@ -473,7 +487,9 @@
+         let super::CompressedLineData::Encoded(bytes) = &line.data else {
+             return;
+         };
++        count(0);
+         let ascii = matches!(bytes.get(..3), Some([0, b'S', 1..=3]));
++        if ascii { count(2); } else if has_tag(bytes) { count(1); }
+         if bytes.len() < 6 || (!has_tag(bytes) && !ascii) {
+             return;
+         }
+@@ -486,6 +502,9 @@
+         let continuations = usize::from(line.reflow_wide_count);
+         let dense = dense_wide_row(columns as usize, continuations);
+         let interleaved = !dense && interleaved_wide_row(columns as usize, continuations);
++        if dense { count(3); }
++        if interleaved { count(4); }
++        if has_tag(bytes) { count(16 + continuations.min(7)); }
+         let anchor = if dense || interleaved {
+             HEADER_LEN + 6
+         } else {
+@@ -511,6 +530,7 @@
+             LAYOUT_SEEN_TWICE | LAYOUT_VARIED_TEXT | if interleaved { LAYOUT_LENGTH } else { 0 };
+         let repeated = differences & !ignored_bits == 0;
+         let familiar_layout = repeated && *last_layout & LAYOUT_SEEN_TWICE != 0;
++        if familiar_layout { count(5); }
+         // Re-emitting the text is useful only after this shape has shown
+         // different UTF-8 lengths. Stable text uses the existing patch path.
+         let varied_text = interleaved
+@@ -536,6 +556,7 @@
+             budget
+         };
+         if familiar_layout && WideTemplate::bytes_for(cells, line) <= allowance {
++            count(6);
+             if !ascii {
+                 let available = budget.saturating_sub(WideTemplate::bytes_for(cells, line));
+                 if self.ascii_template.as_ref().is_some_and(|t| {
+@@ -544,6 +565,7 @@
+                     self.ascii_template = None;
+                 }
+             }
++            count(if ascii { 8 } else { 7 });
+             self.record_encoded(cells, line, bytes, varied_text);
+         }
+     }

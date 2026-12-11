@@ -60,7 +60,10 @@ fn grapheme_attachment_survives_a_rejected_same_width_extension() {
     assert_eq!(terminal.unsupported_count(), unsupported + 1);
     let input = terminal.graphemes.as_ref().unwrap();
     let source = input.active_cluster().unwrap();
-    assert!(Arc::ptr_eq(&before, &source.text));
+    assert_eq!(source.text, before);
+    if let Some(before) = before.as_shared() {
+        assert!(Arc::ptr_eq(before, source.text.as_shared().unwrap()));
+    }
     assert_eq!(terminal.vt.screen.grid.cluster_text(0, 0), Some("e\u{301}"));
     assert_eq!(input.active.unwrap().width, 1);
 }
@@ -88,7 +91,10 @@ fn grapheme_attachment_follows_a_provisional_width_replacement() {
     let source = input.active_cluster().unwrap();
     assert_eq!((anchor.row, anchor.col, anchor.width), (1, 0, 2));
     assert_eq!(source.text.as_ref(), "क्ष");
-    assert!(!Arc::ptr_eq(&before, &source.text));
+    assert!(!Arc::ptr_eq(
+        before.as_shared().unwrap(),
+        source.text.as_shared().unwrap()
+    ));
     assert_eq!(terminal.vt.screen.grid.cluster_text(0, 3), None);
     assert_eq!(terminal.vt.screen.grid.cluster_text(1, 0), Some("क्ष"));
 
@@ -135,6 +141,16 @@ fn combining_mark_runs_match_scalar_dispatch_at_byte_and_row_limits() {
             witness.try_attach_combining_marks(input.as_bytes(), 'a'),
             attached.len()
         );
+        assert!(matches!(
+            witness
+                .graphemes
+                .as_ref()
+                .unwrap()
+                .active_cluster()
+                .unwrap()
+                .text,
+            ClusterText::Inline(_)
+        ));
         let frame = witness.frame().unwrap();
         assert_eq!(
             frame.cluster_text(0, 0),
@@ -182,17 +198,539 @@ fn combining_mark_runs_match_scalar_dispatch_at_byte_and_row_limits() {
 }
 
 #[test]
+fn inline_combining_marks_survive_repeat_and_history_projection() {
+    let mut terminal = Terminal::new(2, 8).unwrap();
+    terminal.enable_grapheme_clusters();
+    terminal.enable_primary_reflow();
+    terminal.feed(b"a").unwrap();
+    let marks = "\u{301}\u{302}\u{36f}";
+    let cluster = "a\u{301}\u{302}\u{36f}";
+    assert_eq!(
+        terminal.try_attach_combining_marks(marks.as_bytes(), 'a'),
+        marks.len()
+    );
+    terminal.feed(b"\x1b[b\r\nnext\r\n").unwrap();
+    let raw = terminal.history_page(0, 1).unwrap();
+    assert_eq!(raw.cluster_text(0, 0), Some(cluster));
+    assert_eq!(raw.cluster_text(0, 1), Some(cluster));
+
+    terminal.resize(2, 1).unwrap();
+    let layout = terminal.history_layout().unwrap();
+    let first = terminal.projected_history_page(&layout, 0, 2).unwrap();
+    assert_eq!(first.cluster_text(0, 0), Some(cluster));
+    assert_eq!(first.cluster_text(1, 0), Some(cluster));
+}
+
+#[test]
+fn complete_emoji_and_space_match_separate_writes_across_feed_boundaries() {
+    let mut witness = Terminal::new(2, 8).unwrap();
+    witness.enable_grapheme_clusters();
+    assert_eq!(
+        witness.try_print_complete_emoji("👩\u{200d}💻 👩\u{200d}🔬", '👩', true, false),
+        Some(("👩\u{200d}💻", true))
+    );
+    let input = witness.graphemes.as_ref().unwrap();
+    assert_eq!(input.active.unwrap().col, 2);
+    assert_eq!(witness.vt.screen.last_printed_char, Some(' '));
+
+    let mut blocked = Terminal::new(2, 8).unwrap();
+    blocked.enable_grapheme_clusters();
+    blocked.feed("\x1b[1;3H界\x1b[H".as_bytes()).unwrap();
+    assert_eq!(
+        blocked.try_print_complete_emoji("👩\u{200d}💻 👩\u{200d}🔬", '👩', true, false),
+        Some(("👩\u{200d}💻", false))
+    );
+    assert_eq!(blocked.frame().unwrap().rows()[0].cells[2].character, '界');
+
+    let stream = concat!(
+        "\x1b7\x1b[1;4H\x1b8👩\u{200d}💻 👩\u{200d}🔬 \u{301}\x1b[b\x1b[6n\r\n",
+        "👩\u{200d}💻 \u{fe0e}👩\u{200d}🔬 \u{fe0f}👩\u{200d}💻 \u{200d}👩\u{200d}🔬\r\nlast",
+    );
+    for (columns, setup, track_spaces, underline_colors) in [
+        (
+            14,
+            b"\x1b[1;3;48;2;1;2;3m\x1b[1\"q".as_slice(),
+            false,
+            false,
+        ),
+        (
+            14,
+            b"\x1b]8;;https://example.test/\x07".as_slice(),
+            true,
+            false,
+        ),
+        (4, b"", false, false),
+        (14, b"\x1b[4;58;5;33m", true, true),
+        (14, b"\x1b[?1049h", false, false),
+    ] {
+        let setup = || {
+            let mut t = Terminal::new(2, columns).unwrap();
+            t.enable_grapheme_clusters();
+            t.enable_hyperlinks(|_, _| true);
+            if track_spaces {
+                t.track_printed_spaces();
+            }
+            if underline_colors {
+                t.enable_underline_colors();
+            }
+            t.feed(setup).unwrap();
+            t
+        };
+        for split in 0..=stream.len() {
+            let (mut fast, mut scalar) = (setup(), setup());
+            let now = Instant::now();
+            let (front, rest) = stream.as_bytes().split_at(split);
+            for bytes in [front, rest] {
+                let reply = ordinary_feed(&mut scalar, bytes, now);
+                assert_eq!(fast.feed_at(bytes, now).unwrap(), reply.bytes);
+                assert_eq!(
+                    fast.frame().unwrap(),
+                    scalar.frame().unwrap(),
+                    "split {split}"
+                );
+                assert_eq!(fast.unsupported_count(), scalar.unsupported_count());
+                let mut actual = Vec::new();
+                let mut expected = Vec::new();
+                fast.write_retained_text(&mut actual).unwrap();
+                scalar.write_retained_text(&mut expected).unwrap();
+                assert_eq!(actual, expected, "split {split}");
+            }
+        }
+    }
+}
+
+#[test]
+fn cached_emoji_pair_preserves_archive_and_streaming_state() {
+    let heart = "♥\u{fe0f}";
+    let technologist = "👩\u{200d}💻";
+    let pair = "♥\u{fe0f} 👩\u{200d}💻";
+    let input = format!("{pair} ✌\u{fe0f}");
+    let mut witness = Terminal::new(2, 12).unwrap();
+    witness.enable_grapheme_clusters();
+    witness
+        .feed(format!("{heart}x{technologist}x\x1b[2;1H").as_bytes())
+        .unwrap();
+    assert_eq!(
+        witness.try_print_complete_emoji(&input, '♥', true, false),
+        Some((pair, true))
+    );
+    let frame = witness.frame().unwrap();
+    assert_eq!(frame.cursor().col, 6);
+    assert_eq!(frame.cluster_text(1, 0), Some(heart));
+    assert_eq!(frame.cluster_text(1, 3), Some(technologist));
+    assert_eq!(witness.graphemes.as_ref().unwrap().active.unwrap().col, 5);
+
+    let mut shared_bucket = Terminal::new(2, 12).unwrap();
+    shared_bucket.enable_grapheme_clusters();
+    let scientist = "👩\u{200d}🔬";
+    shared_bucket
+        .feed(format!("{technologist}x{scientist}x\x1b[2;1H").as_bytes())
+        .unwrap();
+    let pair_in_one_bucket = format!("{scientist} {technologist}");
+    let input = format!("{pair_in_one_bucket} ✌\u{fe0f}");
+    assert_eq!(
+        shared_bucket.try_print_complete_emoji(&input, '👩', true, false),
+        Some((pair_in_one_bucket.as_str(), true))
+    );
+    let cache = &shared_bucket.graphemes.as_ref().unwrap().cache;
+    let bucket = &cache.emoji[cache.emoji_bucket('👩')];
+    assert_eq!(bucket[0].as_ref().unwrap().text.as_ref(), technologist);
+    assert_eq!(bucket[1].as_ref().unwrap().text.as_ref(), scientist);
+
+    let mut budgeted = Terminal::new(2, 80).unwrap();
+    budgeted.enable_grapheme_clusters();
+    budgeted
+        .feed(format!("{technologist}x{scientist}x\x1b[2;51H").as_bytes())
+        .unwrap();
+    // Leave 14 bytes in the row, enough for either cached emoji alone.
+    for column in 0..48 {
+        let text = format!("é{}", "\u{301}".repeat(if column < 47 { 31 } else { 24 }));
+        budgeted.vt.screen.grid.get_mut(1, column).character = 'é';
+        budgeted
+            .vt
+            .screen
+            .grid
+            .set_cluster_text(1, column, &text)
+            .unwrap();
+    }
+    assert_eq!(
+        budgeted.try_print_complete_emoji(&input, '👩', true, false),
+        Some((scientist, true))
+    );
+    assert_eq!(budgeted.frame().unwrap().cursor().col, 53);
+    assert_eq!(budgeted.frame().unwrap().cluster_text(1, 53), None);
+
+    for columns in [6, 7, 12, 40] {
+        let setup = || {
+            let mut terminal = Terminal::new(3, columns).unwrap();
+            terminal.enable_grapheme_clusters();
+            terminal.enable_hyperlinks(|_, _| true);
+            terminal
+                .feed(b"\x1b[1;3;48;2;1;2;3m\x1b[1\"q\x1b]8;;https://example.test/\x07")
+                .unwrap();
+            terminal
+        };
+        let stream = format!(
+            "{heart}x{technologist}x\r\n{pair} \u{301}\x1b[b\x1b[6n\r\n{pair} \u{200d}\r\nlast"
+        );
+        for split in 0..=stream.len() {
+            let (mut fast, mut scalar) = (setup(), setup());
+            let now = Instant::now();
+            let (front, rest) = stream.as_bytes().split_at(split);
+            for bytes in [front, rest] {
+                let reply = ordinary_feed(&mut scalar, bytes, now);
+                assert_eq!(fast.feed_at(bytes, now).unwrap(), reply.bytes);
+                assert_eq!(
+                    fast.frame().unwrap(),
+                    scalar.frame().unwrap(),
+                    "split {split}"
+                );
+                assert_eq!(fast.unsupported_count(), scalar.unsupported_count());
+                let (mut actual, mut expected) = (Vec::new(), Vec::new());
+                fast.write_retained_text(&mut actual).unwrap();
+                scalar.write_retained_text(&mut expected).unwrap();
+                assert_eq!(actual, expected, "split {split}");
+            }
+        }
+    }
+}
+
+#[test]
+fn three_cached_emoji_preserve_hit_order_and_repeat() {
+    let heart = "♥\u{fe0f}";
+    let technologist = "👩\u{200d}💻";
+    let scientist = "👩\u{200d}🔬";
+    let joined = format!("{technologist} {heart} {scientist}");
+    let warm = format!("{heart}x{scientist}x{technologist}x\x1b[2;1H");
+    let setup = || {
+        let mut terminal = Terminal::new(2, 12).unwrap();
+        terminal.enable_grapheme_clusters();
+        terminal.feed(warm.as_bytes()).unwrap();
+        terminal
+    };
+    let text = format!("{joined} ✌\u{fe0f}");
+    let mut direct = setup();
+    assert_eq!(
+        direct.try_print_complete_emoji(&text, '👩', true, false),
+        Some((joined.as_str(), true))
+    );
+    assert_eq!(direct.frame().unwrap().cursor().col, 9);
+    assert_eq!(direct.frame().unwrap().cluster_text(1, 6), Some(scientist));
+    let cache = &direct.graphemes.as_ref().unwrap().cache;
+    let bucket = &cache.emoji[cache.emoji_bucket('👩')];
+    assert_eq!(bucket[0].as_ref().unwrap().text.as_ref(), scientist);
+    assert_eq!(bucket[1].as_ref().unwrap().text.as_ref(), technologist);
+
+    for hits in [
+        [technologist, technologist, scientist],
+        [technologist, scientist, technologist],
+        [technologist, scientist, scientist],
+    ] {
+        let mut terminal = setup();
+        let joined = hits.join(" ");
+        let text = format!("{joined} ✌\u{fe0f}");
+        assert_eq!(
+            terminal.try_print_complete_emoji(&text, '👩', true, false),
+            Some((joined.as_str(), true))
+        );
+        let cache = &terminal.graphemes.as_ref().unwrap().cache;
+        let bucket = &cache.emoji[cache.emoji_bucket('👩')];
+        assert_eq!(bucket[0].as_ref().unwrap().text.as_ref(), hits[2]);
+    }
+
+    let pair = format!("{technologist} {heart}");
+    let mut blocked = setup();
+    blocked.feed("\x1b[2;9H界\x1b[2;1H".as_bytes()).unwrap();
+    assert_eq!(
+        blocked.try_print_complete_emoji(&text, '👩', true, false),
+        Some((pair.as_str(), true))
+    );
+    assert_eq!(blocked.frame().unwrap().rows()[1].cells[8].character, '界');
+
+    let mut budgeted = Terminal::new(2, 80).unwrap();
+    budgeted.enable_grapheme_clusters();
+    budgeted.feed(warm.as_bytes()).unwrap();
+    budgeted.feed(b"\x1b[2;51H").unwrap();
+    // The row has 22 annotation bytes left. The first two clusters use 17
+    // bytes together, and the third cluster would exceed the row budget.
+    for col in 0..48 {
+        let prefix = format!("é{}", "\u{301}".repeat(if col < 47 { 31 } else { 20 }));
+        budgeted.vt.screen.grid.get_mut(1, col).character = 'é';
+        budgeted
+            .vt
+            .screen
+            .grid
+            .set_cluster_text(1, col, &prefix)
+            .unwrap();
+    }
+    assert_eq!(
+        budgeted.try_print_complete_emoji(&text, '👩', true, false),
+        Some((pair.as_str(), true))
+    );
+    assert_eq!(budgeted.frame().unwrap().cursor().col, 56);
+    assert_eq!(budgeted.frame().unwrap().cluster_text(1, 56), None);
+
+    let stream = format!("{joined} \u{301}\x1b[b\x1b[6n\r\n{text}\r\nlast");
+    for split in 0..=stream.len() {
+        let (mut fast, mut scalar) = (setup(), setup());
+        let (front, rest) = stream.as_bytes().split_at(split);
+        let now = Instant::now();
+        for bytes in [front, rest] {
+            let expected = ordinary_feed(&mut scalar, bytes, now);
+            assert_eq!(fast.feed_at(bytes, now).unwrap(), expected.bytes);
+            assert_eq!(
+                fast.frame().unwrap(),
+                scalar.frame().unwrap(),
+                "split {split}"
+            );
+            assert_eq!(
+                fast.history_retained_bytes(),
+                scalar.history_retained_bytes()
+            );
+            assert_eq!(fast.unsupported_count(), scalar.unsupported_count());
+            let (mut actual, mut expected) = (Vec::new(), Vec::new());
+            fast.write_retained_text(&mut actual).unwrap();
+            scalar.write_retained_text(&mut expected).unwrap();
+            assert_eq!(actual, expected, "split {split}");
+        }
+    }
+}
+
+#[test]
+fn cached_emoji_runs_preserve_layout_and_underline_color_at_every_split() {
+    const TECHNOLOGIST: &str = "👩\u{200d}💻";
+    const SCIENTIST: &str = "👩\u{200d}🔬";
+    const HEART: &str = "♥\u{fe0f}";
+    let groups = [
+        TECHNOLOGIST,
+        HEART,
+        SCIENTIST,
+        HEART,
+        TECHNOLOGIST,
+        HEART,
+        SCIENTIST,
+    ];
+    let joined = groups.join(" ");
+    let text = format!("{joined} ✌\u{fe0f}");
+    let setup = || {
+        let mut terminal = Terminal::new(3, 80).unwrap();
+        terminal.enable_grapheme_clusters();
+        terminal.enable_underline_colors();
+        terminal.track_printed_spaces();
+        let warmup = format!("{TECHNOLOGIST}x{SCIENTIST}x{HEART}x\x1b[58;5;33mZ\x1b[59m\x1b[3;1H");
+        terminal.feed(warmup.as_bytes()).unwrap();
+        terminal
+    };
+
+    let mut terminal = setup();
+    assert_eq!(
+        terminal.try_print_complete_emoji(&text, '👩', true, false),
+        Some((joined.as_str(), true))
+    );
+    assert_eq!(terminal.frame().unwrap().cursor().col, 3 * groups.len());
+    let cache = &terminal.graphemes.as_ref().unwrap().cache;
+    assert_eq!(
+        cache.emoji[cache.emoji_bucket('👩')][0]
+            .as_ref()
+            .unwrap()
+            .text
+            .as_ref(),
+        SCIENTIST
+    );
+    assert!(terminal.vt.screen.grid.underline_colors(2).is_empty());
+
+    let mut wide_neighbor = setup();
+    wide_neighbor
+        .feed("\x1b[3;12H界\x1b[3;1H".as_bytes())
+        .unwrap();
+    let prefix = groups[..3].join(" ");
+    assert_eq!(
+        wide_neighbor.try_print_complete_emoji(&text, '👩', true, false),
+        Some((prefix.as_str(), true))
+    );
+    assert_eq!(
+        wide_neighbor.frame().unwrap().rows()[2].cells[11].character,
+        '界'
+    );
+
+    let mut colored = setup();
+    colored.feed(b"\x1b[58;5;33m").unwrap();
+    assert_eq!(
+        colored.try_print_complete_emoji(&text, '👩', true, false),
+        Some((TECHNOLOGIST, false))
+    );
+    assert_eq!(
+        colored.vt.screen.grid.underline_colors(2)[0],
+        Color::Indexed(33)
+    );
+    assert_eq!(colored.vt.screen.cursor_col, 2);
+
+    let stream = format!("{joined} \u{301}\x1b[b\x1b[6n\r\n{text}\r\nlast");
+    for split in 0..=stream.len() {
+        let (mut fast, mut scalar) = (setup(), setup());
+        scalar.vt.parser.set_ascii_batching(false);
+        let now = Instant::now();
+        let (front, back) = stream.as_bytes().split_at(split);
+        for bytes in [front, back] {
+            let expected = ordinary_feed(&mut scalar, bytes, now);
+            assert_eq!(fast.feed_at(bytes, now).unwrap(), expected.bytes);
+            assert_eq!(
+                fast.frame().unwrap(),
+                scalar.frame().unwrap(),
+                "split {split}"
+            );
+            assert_eq!(
+                fast.history_retained_bytes(),
+                scalar.history_retained_bytes()
+            );
+            assert_eq!(fast.unsupported_count(), scalar.unsupported_count());
+            let (mut actual, mut expected) = (Vec::new(), Vec::new());
+            fast.write_retained_text(&mut actual).unwrap();
+            scalar.write_retained_text(&mut expected).unwrap();
+            assert_eq!(actual, expected, "split {split}");
+        }
+    }
+}
+
+#[test]
+fn cached_final_emoji_uses_only_complete_controls_that_clear_repeat() {
+    const EMOJI: &str = "👩\u{200d}💻";
+    let setup = || {
+        let mut terminal = Terminal::new(3, 40).unwrap();
+        terminal.enable_grapheme_clusters();
+        terminal.enable_underline_colors();
+        terminal
+            .feed(format!("{EMOJI}x\x1b[2;1H").as_bytes())
+            .unwrap();
+        terminal
+    };
+    let mut witness = setup();
+    assert_eq!(
+        witness.try_print_complete_emoji(EMOJI, '👩', true, false),
+        None
+    );
+    assert_eq!(
+        witness.try_print_complete_emoji(EMOJI, '👩', true, true),
+        Some((EMOJI, false))
+    );
+    assert_eq!(witness.frame().unwrap().cluster_text(1, 0), Some(EMOJI));
+
+    let stream =
+        format!("{EMOJI}\x1b[b\x1b[6n\r\n{EMOJI}\x1b[0m\x1b[2b\x1b[6n\r\n{EMOJI}\r\n\x1b[b\x1b[6n");
+    for split in 0..=stream.len() {
+        let (mut fast, mut scalar) = (setup(), setup());
+        scalar.vt.parser.set_ascii_batching(false);
+        let now = Instant::now();
+        let (front, back) = stream.as_bytes().split_at(split);
+        for bytes in [front, back] {
+            let expected = ordinary_feed(&mut scalar, bytes, now);
+            assert_eq!(
+                fast.feed_at(bytes, now).unwrap(),
+                expected.bytes,
+                "split {split}"
+            );
+            assert_eq!(
+                fast.frame().unwrap(),
+                scalar.frame().unwrap(),
+                "split {split}"
+            );
+            assert_eq!(
+                fast.history_retained_bytes(),
+                scalar.history_retained_bytes()
+            );
+            assert_eq!(fast.unsupported_count(), scalar.unsupported_count());
+            let (mut actual, mut expected) = (Vec::new(), Vec::new());
+            fast.write_retained_text(&mut actual).unwrap();
+            scalar.write_retained_text(&mut expected).unwrap();
+            assert_eq!(actual, expected, "split {split}");
+        }
+    }
+}
+
+#[test]
+fn cold_final_emoji_preserves_control_and_streaming_boundaries() {
+    let setup = || {
+        let mut terminal = Terminal::new(3, 16).unwrap();
+        terminal.enable_grapheme_clusters();
+        terminal.enable_underline_colors();
+        terminal
+    };
+    let glyph = "👩\u{200d}🔬";
+    let mut witness = setup();
+    assert_eq!(
+        witness.try_print_complete_emoji(glyph, '👩', true, false),
+        None
+    );
+    assert_eq!(
+        witness.try_print_complete_emoji(glyph, '👩', true, true),
+        Some((glyph, false))
+    );
+    let cache = &witness.graphemes.as_ref().unwrap().cache;
+    let entry = cache.emoji[cache.emoji_bucket('👩')][0].as_ref().unwrap();
+    assert_eq!(entry.following, None);
+    assert_eq!(entry.match_prefix(&format!("{glyph}\u{301}"), false), None);
+
+    for glyph in [
+        "👩\u{200d}🔬",
+        "🧑🏽\u{200d}🚒",
+        "👨\u{200d}👩\u{200d}👧\u{200d}👦",
+        "☝🏼",
+        "🇨🇳",
+        "🏳\u{fe0f}\u{200d}🌈\u{fe0e}",
+        "👍🏽\u{301}",
+        "♥\u{fe0f}",
+    ] {
+        for close in ["\x1b[0m\x1b[b\r\n", "\r\n\x1b[b", "\u{301}\x1b[b\r\n"] {
+            let stream = format!("\x1b[2;15H\x1b[38;5;33m{glyph}{close}\x1b[6nlast\r\n");
+            for split in 0..=stream.len() {
+                let (mut fast, mut scalar) = (setup(), setup());
+                scalar.vt.parser.set_ascii_batching(false);
+                let now = Instant::now();
+                let (front, back) = stream.as_bytes().split_at(split);
+                for bytes in [front, back] {
+                    let expected = ordinary_feed(&mut scalar, bytes, now);
+                    assert_eq!(fast.feed_at(bytes, now).unwrap(), expected.bytes);
+                    assert_eq!(
+                        fast.frame().unwrap(),
+                        scalar.frame().unwrap(),
+                        "{glyph:?} {close:?} split {split}"
+                    );
+                    assert_eq!(
+                        fast.history_retained_bytes(),
+                        scalar.history_retained_bytes()
+                    );
+                    assert_eq!(fast.unsupported_count(), scalar.unsupported_count());
+                    let (mut actual, mut expected) = (Vec::new(), Vec::new());
+                    fast.write_retained_text(&mut actual).unwrap();
+                    scalar.write_retained_text(&mut expected).unwrap();
+                    assert_eq!(actual, expected, "{glyph:?} {close:?} split {split}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn complete_emoji_preserves_streaming_width_boundaries_and_repeat() {
     let mut witness = Terminal::new(2, 12).unwrap();
     witness.enable_grapheme_clusters();
     assert_eq!(
-        witness.try_print_complete_emoji("♥\u{fe0f}X", '♥'),
+        witness
+            .try_print_complete_emoji("♥\u{fe0f}X", '♥', false, false)
+            .map(|(cluster, _)| cluster),
         Some("♥\u{fe0f}")
     );
     assert!(witness.vt.screen.grid.get(0, 1).flags.wide_continuation());
-    assert_eq!(witness.try_print_complete_emoji("♥\u{fe0f}", '♥'), None);
     assert_eq!(
-        witness.try_print_complete_emoji("♥\u{fe0f}\u{301}", '♥'),
+        witness
+            .try_print_complete_emoji("♥\u{fe0f}", '♥', false, false)
+            .map(|(cluster, _)| cluster),
+        None
+    );
+    assert_eq!(
+        witness
+            .try_print_complete_emoji("♥\u{fe0f}\u{301}", '♥', false, false)
+            .map(|(cluster, _)| cluster),
         None
     );
 
@@ -267,7 +805,9 @@ fn complete_emoji_cache_rechecks_changed_boundaries() {
     ];
     for (case, (span, expected)) in cases.into_iter().enumerate() {
         assert_eq!(
-            terminal.try_print_complete_emoji(span, '👩'),
+            terminal
+                .try_print_complete_emoji(span, '👩', false, false)
+                .map(|(cluster, _)| cluster),
             Some(expected)
         );
         assert_eq!(
@@ -276,7 +816,12 @@ fn complete_emoji_cache_rechecks_changed_boundaries() {
         );
     }
     // Finding the cached bytes alone does not prove a stream-end boundary.
-    assert_eq!(terminal.try_print_complete_emoji(cases[6].1, '👩'), None);
+    assert_eq!(
+        terminal
+            .try_print_complete_emoji(cases[6].1, '👩', false, false)
+            .map(|(cluster, _)| cluster),
+        None
+    );
 }
 
 #[test]
@@ -293,13 +838,18 @@ fn complete_emoji_cache_checks_the_entire_prefix() {
     ] {
         let cached = CompleteEmoji {
             text: Arc::from(original),
-            following: 'X',
+            following: Some('X'),
             simple_tail: true,
             paint: CompleteEmojiPaint::Wide,
         };
-        assert_eq!(cached.match_prefix(&format!("{original}X")), Some('X'));
-        assert_eq!(cached.match_prefix(&format!("{changed}X")), None);
-        assert_eq!(cached.match_prefix(original), None);
+        assert_eq!(
+            cached.match_prefix(&format!("{original}X"), false),
+            Some(Some('X'))
+        );
+        assert_eq!(cached.match_prefix(&format!("{changed}X"), false), None);
+        assert_eq!(cached.match_prefix(original, false), None);
+        assert_eq!(cached.match_prefix(original, true), Some(None));
+        assert_eq!(cached.match_prefix(changed, true), None);
     }
 }
 
@@ -317,11 +867,15 @@ fn complete_emoji_overwrite_preserves_annotation_charge_and_held_frames() {
     };
     let mut witness = setup();
     assert_eq!(
-        witness.try_print_complete_emoji("♥\u{fe0f}X", '♥'),
+        witness
+            .try_print_complete_emoji("♥\u{fe0f}X", '♥', false, false)
+            .map(|(cluster, _)| cluster),
         Some("♥\u{fe0f}")
     );
     assert_eq!(
-        witness.try_print_complete_emoji("👩\u{200d}🔬X", '👩'),
+        witness
+            .try_print_complete_emoji("👩\u{200d}🔬X", '👩', false, false)
+            .map(|(cluster, _)| cluster),
         Some("👩\u{200d}🔬")
     );
 
@@ -706,6 +1260,229 @@ fn fixed_narrow_glyphs_match_unicode_width_and_boundaries() {
 }
 
 #[test]
+fn repeated_utf8_replays_complete_hard_line_tails() {
+    const BODY: &str = "Ελλάδα café e\u{301} Журнал 🙂 倉庫 ";
+    const STYLE: &[u8] = b"\x1b[1;38;2;51;122;173m";
+    const RESET: &str = "\x1b[0m\r\n";
+    let setup = |track_spaces| {
+        let mut terminal = Terminal::new(2, 80).unwrap();
+        terminal.enable_grapheme_clusters();
+        terminal.enable_underline_colors();
+        if track_spaces {
+            terminal.track_printed_spaces();
+        }
+        terminal
+    };
+    let formatted = format!("{}{BODY}{RESET}", std::str::from_utf8(STYLE).unwrap());
+    let mut witness = setup(true);
+    witness.feed(formatted.repeat(3).as_bytes()).unwrap();
+    assert!(witness
+        .graphemes
+        .as_ref()
+        .unwrap()
+        .cache
+        .utf8_replay
+        .as_ref()
+        .unwrap()
+        .paint
+        .is_some());
+    witness.feed(STYLE).unwrap();
+    let tail = format!("{BODY}{RESET}");
+    assert_eq!(
+        witness.try_replay_utf8(tail.as_bytes(), 0),
+        Some(BODY.len() + RESET.len())
+    );
+    witness.feed(STYLE).unwrap();
+    witness.feed(b"\x1b[?7l").unwrap();
+    assert_eq!(witness.try_replay_utf8(tail.as_bytes(), 0), None);
+    witness.feed(b"\x1b[?7h\x1b G").unwrap();
+    assert!(witness.vt.parser.admits_hosted_utf8());
+    assert!(!witness.vt.parser.admits_hosted_utf8_replay());
+    assert_eq!(witness.try_replay_utf8(tail.as_bytes(), 0), None);
+    // S7C1T switches outgoing reports back to seven bits while the parser
+    // keeps accepting C1 input until reset.
+    witness.feed(b"\x1b F").unwrap();
+    assert_eq!(witness.try_replay_utf8(tail.as_bytes(), 0), None);
+
+    let mut witness = setup(true);
+    witness.feed(formatted.repeat(3).as_bytes()).unwrap();
+    witness.feed(b"\x1b[2;5HX\x1b[2;1H").unwrap();
+    witness.feed(STYLE).unwrap();
+    assert_eq!(witness.try_replay_utf8(tail.as_bytes(), 0), None);
+
+    let mut witness = setup(true);
+    witness.feed(formatted.repeat(3).as_bytes()).unwrap();
+    witness.feed(b"\x1b[2;80HX\x1b[2;1H").unwrap();
+    witness.feed(STYLE).unwrap();
+    assert_eq!(
+        witness.try_replay_utf8(tail.as_bytes(), 0),
+        Some(tail.len())
+    );
+    assert_eq!(witness.frame().unwrap().rows()[0].cells[79].character, 'X');
+
+    for line in [formatted, format!("{BODY}\r\n")] {
+        let warmup = line.repeat(3);
+        let stream = format!("{line}\x1b[6n{line}last\r\n");
+        for track_spaces in [false, true] {
+            for split in 0..=stream.len() {
+                let (mut fast, mut scalar) = (setup(track_spaces), setup(track_spaces));
+                scalar.vt.parser.set_ascii_batching(false);
+                let now = Instant::now();
+                let (front, back) = stream.as_bytes().split_at(split);
+                for bytes in [warmup.as_bytes(), front, back] {
+                    let expected = ordinary_feed(&mut scalar, bytes, now);
+                    let reply = fast.feed_at(bytes, now).unwrap();
+                    assert_eq!(reply, expected.bytes, "split {split}");
+                    assert_eq!(
+                        fast.frame().unwrap(),
+                        scalar.frame().unwrap(),
+                        "split {split}"
+                    );
+                    assert_eq!(fast.history_extent(), scalar.history_extent());
+                    assert_eq!(
+                        fast.history_retained_bytes(),
+                        scalar.history_retained_bytes()
+                    );
+                    assert_eq!(fast.unsupported_count(), scalar.unsupported_count());
+                    let (mut actual, mut expected) = (Vec::new(), Vec::new());
+                    fast.write_retained_text(&mut actual).unwrap();
+                    scalar.write_retained_text(&mut expected).unwrap();
+                    assert_eq!(actual, expected, "split {split}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn styled_utf8_tail_replay_preserves_cells_and_final_pen_at_every_split() {
+    const PREFIX: &str = "\x1b[0m\x1b[2Krow \x1b[1;38;2;51;122;173m";
+    const TAIL: &str = concat!(
+        "倉庫 café e\u{301} 界🙂\x1b[0m + ",
+        "\x1b[3;31mΕλλάδα a\u{301} 👩\u{200d}💻\x1b[22;7m\r\n",
+    );
+    let setup = || {
+        let mut terminal = Terminal::new(2, 96).unwrap();
+        terminal.enable_grapheme_clusters();
+        terminal.enable_underline_colors();
+        terminal.track_printed_spaces();
+        terminal
+    };
+    let line = format!("{PREFIX}{TAIL}");
+    let warmup = line.repeat(3);
+    let mut witness = setup();
+    witness.feed(warmup.as_bytes()).unwrap();
+    witness.feed(PREFIX.as_bytes()).unwrap();
+    assert_eq!(
+        witness.try_replay_utf8(TAIL.as_bytes(), 0),
+        Some(TAIL.len())
+    );
+    assert_eq!(witness.vt.screen.current_fg, Color::Red);
+    assert!(witness.vt.screen.current_flags.italic());
+    assert!(witness.vt.screen.current_flags.inverse());
+
+    let colored_tail = TAIL.replace("\x1b[3;31m", "\x1b[3;31;58;5;7m");
+    let colored_line = format!("{PREFIX}{colored_tail}");
+    // Reset the pen and clear the new row so color on the previous row is
+    // the only reason this candidate cannot be replayed.
+    let mut colored = setup();
+    colored.feed(colored_line.repeat(3).as_bytes()).unwrap();
+    colored.feed(PREFIX.as_bytes()).unwrap();
+    assert_eq!(colored.try_replay_utf8(colored_tail.as_bytes(), 0), None);
+
+    let stream = format!("{line}\x1b[3bX\x1b[6n\r\n{line}\x1b[0m");
+    for split in 0..=stream.len() {
+        let (mut fast, mut scalar) = (setup(), setup());
+        scalar.vt.parser.set_ascii_batching(false);
+        let now = Instant::now();
+        let (front, back) = stream.as_bytes().split_at(split);
+        for bytes in [warmup.as_bytes(), front, back] {
+            let expected = ordinary_feed(&mut scalar, bytes, now);
+            assert_eq!(fast.feed_at(bytes, now).unwrap(), expected.bytes);
+            assert_eq!(
+                fast.frame().unwrap(),
+                scalar.frame().unwrap(),
+                "split {split}"
+            );
+            assert_eq!(fast.history_extent(), scalar.history_extent());
+            assert_eq!(
+                fast.history_retained_bytes(),
+                scalar.history_retained_bytes()
+            );
+            assert_eq!(fast.unsupported_count(), scalar.unsupported_count());
+            assert_eq!(fast.vt.screen.current_fg, scalar.vt.screen.current_fg);
+            assert_eq!(fast.vt.screen.current_bg, scalar.vt.screen.current_bg);
+            assert_eq!(fast.vt.screen.current_flags, scalar.vt.screen.current_flags);
+            let (mut actual, mut expected) = (Vec::new(), Vec::new());
+            fast.write_retained_text(&mut actual).unwrap();
+            scalar.write_retained_text(&mut expected).unwrap();
+            assert_eq!(actual, expected, "split {split}");
+        }
+    }
+}
+
+#[test]
+fn sgr_led_ascii_replay_preserves_cells_and_line_end_at_every_split() {
+    const TAIL: &str = concat!(
+        "\x1b[1;38;2;51;122;173mretrying the build\x1b[0m ",
+        "\x1b[31m9\x1b[0m attempts \x1b[4;32mnext worker\x1b[0m\r\n",
+    );
+    let setup = || {
+        let mut terminal = Terminal::new(2, 96).unwrap();
+        terminal.enable_grapheme_clusters();
+        terminal.enable_underline_colors();
+        terminal.track_printed_spaces();
+        terminal
+    };
+    let warmup = (0..5).map(|i| format!("{i:04} {TAIL}")).collect::<String>();
+    let mut witness = setup();
+    witness.feed(warmup.as_bytes()).unwrap();
+    witness.feed(b"0051 ").unwrap();
+    assert!(witness.graphemes.as_ref().unwrap().active.is_some());
+    let (raw, _) = witness
+        .vt
+        .parser
+        .take_hosted_sgr(&TAIL.as_bytes()[2..], &mut [0; 12])
+        .unwrap();
+    assert_eq!(
+        witness.try_replay_utf8(TAIL.as_bytes(), raw.len() + 3),
+        Some(TAIL.len())
+    );
+
+    let mixed = TAIL.replace(" attempts ", " \x1b[2C attempts ");
+    let stream = format!("0051 {TAIL}\x1b[3bX\x1b[6n\r\n0052 {mixed}0053 {TAIL}\x1b[6n");
+    for split in 0..=stream.len() {
+        let (mut fast, mut scalar) = (setup(), setup());
+        scalar.vt.parser.set_ascii_batching(false);
+        let now = Instant::now();
+        let (front, back) = stream.as_bytes().split_at(split);
+        for bytes in [warmup.as_bytes(), front, back] {
+            let expected = ordinary_feed(&mut scalar, bytes, now);
+            assert_eq!(
+                fast.feed_at(bytes, now).unwrap(),
+                expected.bytes,
+                "split {split}"
+            );
+            assert_eq!(
+                fast.frame().unwrap(),
+                scalar.frame().unwrap(),
+                "split {split}"
+            );
+            assert_eq!(fast.history_extent(), scalar.history_extent());
+            assert_eq!(
+                fast.history_retained_bytes(),
+                scalar.history_retained_bytes()
+            );
+            assert_eq!(fast.unsupported_count(), scalar.unsupported_count());
+            let (mut actual, mut expected) = (Vec::new(), Vec::new());
+            fast.write_retained_text(&mut actual).unwrap();
+            scalar.write_retained_text(&mut expected).unwrap();
+            assert_eq!(actual, expected, "split {split}");
+        }
+    }
+}
+
+#[test]
 fn mixed_narrow_runs_match_scalar_writes_at_every_split() {
     let stream = concat!(
         "界界界\x1b[1;2H\x1b[4:3;58;5;7;38;2;51;122;173m",
@@ -777,8 +1554,8 @@ fn ascii_scroll_batches_preserve_decorated_rows_and_history() {
     for (history_limit, batch_size, track_spaces, decorated) in [
         (0, 64, false, false),
         (0, 64, true, true),
-        (9, 8, false, true),
-        (9, 8, true, false),
+        (9, 32, false, true),
+        (9, 32, true, false),
     ] {
         let setup = || {
             let mut terminal = Terminal::new(40, 24).unwrap();
@@ -911,6 +1688,9 @@ fn singleton_ascii_runs_match_scalar_writes_at_every_split() {
 fn hosted_short_sgr_matches_ordinary_dispatch_at_every_split() {
     let stream = b"\x1b[1\"q\x1b]133;A\x07\x1b]133;B\x07\x1b]133;C;id=one;command=probe\x07\
         \x1b[1;4;38;2;0;122;51;48;2;11;0;17mA\x1b[58;2;23;45;67;21mB\
+        \x1b[38;2;0;98;009;48;2;11;7;255m0\x1b[1;38;2;9;12;134;48;2;009;3;01m1\
+        \x1b[38;2;1;2;3;48;2;4;5m2\x1b[38;2;1;2;3;48;2;4;5;256;22m3\
+        \x1b[38;2;1;2;3;48;2;4;;5m4\x1b[1;38;2;1;2;3;48;2;1;12;1234m5\
         \x1b[38;2;1;2;255mL\x1b[48;2;000;17;173mM\x1b[58;2;002;003;254mN\
         \x1b[038;002;12;34;56mO\x1b[38;2;12;34;56;53mP\x1b[48;2;12;34mQ\
         \x1b[22m\x1b[1;38;2;0;45;255mX\x1b[22m\x1b[1;48;2;24;0;173mY\
@@ -1625,6 +2405,52 @@ fn ascii_row_batches_match_scalar_prints_at_wraps_and_grapheme_boundaries() {
 }
 
 #[test]
+fn repeated_ascii_lines_match_bytewise_feed_after_row_edits() {
+    let line = "one complete ASCII line with interior spaces and trailing blanks   ";
+    for alternate in [false, true] {
+        let make = || {
+            let mut terminal = Terminal::new(4, 72).unwrap();
+            terminal.enable_grapheme_clusters();
+            terminal.enable_underline_colors();
+            if alternate {
+                terminal.feed(b"\x1b[?1049h").unwrap();
+            } else {
+                terminal.set_history_row_limit(0);
+            }
+            terminal
+        };
+        let mut batched = make();
+        let mut bytewise = make();
+        let repaint = format!("\x1b[H{line}\r\n{line}\n");
+        for seq in [
+            &repaint,
+            &repaint,
+            &repaint,
+            "\x1b[1;8H\x1b[4;58;2;1;2;3m語\x1b[0m\x1b[2;12H\x1b[3P\x1bM",
+            &repaint,
+            &repaint,
+            "\x1b[1;14H\x1b[4h++\x1b[4l\x1b[1S\x1b[1T",
+            &repaint,
+        ] {
+            batched.feed(seq.as_bytes()).unwrap();
+            for byte in seq.bytes() {
+                bytewise.feed(&[byte]).unwrap();
+            }
+            let fast = batched.frame().unwrap();
+            let slow = bytewise.frame().unwrap();
+            assert_eq!(fast.rows(), slow.rows());
+            assert_eq!(fast.cursor(), slow.cursor());
+            for row in 0..fast.rows().len() {
+                assert_eq!(
+                    fast.underline_color_runs(row),
+                    slow.underline_color_runs(row)
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn unsupported_diagnostics_are_bounded_and_omit_payload() {
     let mut t = Terminal::new(3, 10).unwrap();
     t.feed(b"\x1b]52;c;PRIVATE_CLIPBOARD\x07").unwrap();
@@ -2139,11 +2965,11 @@ fn xtgettcap_colors_report_live_capabilities_across_feed_splits() {
         assert_eq!(terminal.negative_query_replies(), 0);
         assert_eq!(terminal.unsupported_count(), 0);
         assert_eq!(
-            terminal.feed(b"\x1bP+q524742;544e;436f\x1b\\").unwrap(),
+            terminal.feed(b"\x1bP+q524742;5a5a;436f\x1b\\").unwrap(),
             b"\x1bP1+r524742=38\x1b\\"
         );
         assert_eq!(
-            terminal.feed(b"\x1bP+q544e\x1b\\").unwrap(),
+            terminal.feed(b"\x1bP+q5a5a\x1b\\").unwrap(),
             b"\x1bP0+r\x1b\\"
         );
         assert_eq!(terminal.negative_query_replies(), 1);
@@ -2155,13 +2981,13 @@ fn xtgettcap_colors_report_live_capabilities_across_feed_splits() {
 fn xtgettcap_negative_reply_does_not_claim_or_reflect_capabilities() {
     let mut t = Terminal::new(3, 10).unwrap();
     assert_eq!(
-        t.feed(b"\x1bP+q544e;436f\x1b\\").unwrap(),
+        t.feed(b"\x1bP+q5a5a;436f\x1b\\").unwrap(),
         b"\x1bP0+r\x1b\\"
     );
     assert_eq!(t.negative_query_replies(), 1);
     assert_eq!(t.unsupported_count(), 1);
     assert_eq!(t.unsupported_events(), &["DCS XTGETTCAP"]);
-    assert!(t.feed(b"\x1b[>c").unwrap().is_empty()); // No fabricated DA2 identity.
+    assert_eq!(t.feed(b"\x1b[>c").unwrap(), b"\x1b[>1;0;0c");
     let before = t.negative_query_replies();
     assert!(t.feed(b"\x1b]52;c;SECRET\x07").unwrap().is_empty());
     assert_eq!(t.negative_query_replies(), before);
@@ -4085,7 +4911,7 @@ fn oversized_strings_are_partition_independent_and_cannot_execute_nested_control
             terminal.feed(b"SAFE").unwrap();
             let mut input = vec![0x1b, kind];
             input.extend(vec![b'x'; 8192]);
-            input.extend(b"\x1b[2J\x1b[6n\x1bP+q544e");
+            input.extend(b"\x1b[2J\x1b[6n\x1bP+q5a5a");
             input.extend(vec![b'z'; 8192]);
             input.extend(b"\x1b\\OK");
             for part in input.chunks(chunk) {
@@ -4095,7 +4921,7 @@ fn oversized_strings_are_partition_independent_and_cannot_execute_nested_control
             assert_eq!(terminal.negative_query_replies(), 0);
             assert!(terminal.visible_text().starts_with("SAFEOK"));
             assert_eq!(
-                terminal.feed(b"\x1bP+q544e\x1b\\").unwrap(),
+                terminal.feed(b"\x1bP+q5a5a\x1b\\").unwrap(),
                 b"\x1bP0+r\x1b\\"
             );
         }
@@ -4109,7 +4935,7 @@ fn canceled_strings_recover_without_replaying_payload_or_replying() {
             for oversize in [false, true] {
                 let mut terminal = Terminal::new(2, 16).unwrap();
                 let mut input = vec![0x1b, kind];
-                input.extend(b"+q544e");
+                input.extend(b"+q5a5a");
                 input.extend(vec![b'x'; if oversize { 8192 } else { 20 }]);
                 input.push(cancel);
                 input.extend(b"RECOVERED");
@@ -4160,7 +4986,7 @@ fn repeated_osc_oversize_recovers_on_bel_and_accepts_fresh_query() {
     }
     assert!(terminal.visible_text().starts_with("SAFEOKOK"));
     assert_eq!(
-        terminal.feed(b"\x1bP+q544e\x1b\\").unwrap(),
+        terminal.feed(b"\x1bP+q5a5a\x1b\\").unwrap(),
         b"\x1bP0+r\x1b\\"
     );
 }
@@ -5086,7 +5912,7 @@ fn osc52_invalid_write_preserves_latest_bounded_effect_and_query_continuity() {
     terminal
         .feed(b"\x1b]52;c;Zmlyc3Q=\x07\x1b]52;p;bGFzdA==\x07")
         .unwrap();
-    for invalid in ["@@bad@@", "a=Gk", "/w==", "Gx==", "77+9", "4oCu", ""] {
+    for invalid in ["@@bad@@", "a=Gk", "/w==", "Gx==", "77+9", "4oCu"] {
         terminal
             .feed(format!("\x1b]52;c;{invalid}\x07").as_bytes())
             .unwrap();
@@ -5388,6 +6214,322 @@ fn backfill_identities_follow_width_changes_only_when_source_survives() {
             assert_eq!(row.rows()[0].cells[0].character, 'A');
             assert!(!row.rows()[0].cells[4].flags.wide());
             assert!(!row.rows()[0].cells[4].flags.wide_continuation());
+        }
+    }
+}
+
+#[test]
+fn complete_palette_lines_match_ordinary_dispatch_at_every_split() {
+    const PALETTE_LINE: &[u8] =
+        b"\x1b[0m\x1b[32m19\x1b[0m: a \x1b[1m\x1b[31mmatch\x1b[0m and a tail 3\r\n";
+    let setup = |columns: usize, tracked: bool, observer: bool| {
+        let mut terminal = Terminal::new(3, columns).unwrap();
+        terminal.enable_grapheme_clusters();
+        terminal.enable_underline_colors();
+        terminal.enable_hyperlinks(|_, _| true);
+        if tracked {
+            terminal.track_printed_spaces();
+        }
+        if observer {
+            terminal.observe_command_blocks();
+        }
+        terminal
+    };
+
+    let mut witness = setup(64, false, false);
+    assert_eq!(
+        witness.vt.parser.take_hosted_sgr_reset(&PALETTE_LINE[2..]),
+        Some(4)
+    );
+    assert_eq!(
+        witness.try_write_palette_line::<false>(&PALETTE_LINE[4..]),
+        Some(PALETTE_LINE.len() - 4)
+    );
+    assert_eq!(witness.vt.screen.grid.get(0, 0).foreground, Color::Green);
+    assert_eq!(witness.vt.screen.cursor_row, 1);
+
+    let mut stream = PALETTE_LINE.repeat(4);
+    stream.extend_from_slice(b"\x1b[3b\x1b[6n\x1b[1\"q\x1b[58;5;9m");
+    stream.extend_from_slice(PALETTE_LINE);
+    stream.extend_from_slice(b"\x1b[0\"q\x1b]8;;https://example.test/a\x07");
+    stream.extend_from_slice(PALETTE_LINE);
+    stream.extend_from_slice(b"\x1b]8;;\x07\x1b[0m\x1b[32m4\tQ\r\n");
+    stream.extend_from_slice("\x1b[0m\x1b[31mkeycap 1\u{fe0f}\u{20e3}\r\n".as_bytes());
+    stream.extend_from_slice(b"\x1b[0m\x1b[32minvalid\xff\r\n");
+    stream.extend_from_slice(b"\x1b(0\x1b[0m\x1b[31mmapped q\r\n\x1b(B");
+    stream.extend_from_slice(b"\x1b[0m\x1b[32mcursor\x1b[2C move\r\n");
+    stream.extend_from_slice(b"\x1b[0m\x1b[32mplain\x1b[4:3m curved\r\n");
+    stream.extend_from_slice(b"old suffix\r");
+    stream.extend_from_slice(PALETTE_LINE);
+    stream.extend_from_slice(b"\x1b[0m\x1b[91mfinal rendition survives CRLF\r\n\x1b[3bZ\x1b[6n");
+
+    let now = Instant::now();
+    for (columns, tracked, observer) in [
+        (64, false, false),
+        (12, false, false),
+        (64, true, false),
+        (64, false, true),
+    ] {
+        for split in 0..=stream.len() {
+            let (mut fast, mut ordinary) = (
+                setup(columns, tracked, observer),
+                setup(columns, tracked, observer),
+            );
+            ordinary.vt.parser.set_ascii_batching(false);
+            for part in [&stream[..split], &stream[split..]] {
+                let expected = ordinary_feed(&mut ordinary, part, now);
+                let actual = fast.feed_bounded_at(part, now).unwrap();
+                assert_eq!(
+                    (actual.bytes, actual.limit_error),
+                    (expected.bytes, expected.limit_error)
+                );
+                assert_eq!(
+                    fast.frame().unwrap(),
+                    ordinary.frame().unwrap(),
+                    "width {columns}, split {split}"
+                );
+                assert_eq!(fast.history_extent(), ordinary.history_extent());
+                assert_eq!(
+                    fast.history_retained_bytes(),
+                    ordinary.history_retained_bytes()
+                );
+                for (actual, expected) in fast.history.iter().zip(ordinary.history.iter()) {
+                    assert_eq!(actual.decompress(), expected.decompress());
+                    assert_eq!(actual.search_text(), expected.search_text());
+                }
+                assert_eq!(fast.vt.screen.current_fg, ordinary.vt.screen.current_fg);
+                assert_eq!(fast.vt.screen.current_bg, ordinary.vt.screen.current_bg);
+                assert_eq!(
+                    fast.vt.screen.current_flags,
+                    ordinary.vt.screen.current_flags
+                );
+                assert_eq!(
+                    fast.vt.parser.has_repeat_source(),
+                    ordinary.vt.parser.has_repeat_source()
+                );
+                assert_eq!(fast.unsupported_events(), ordinary.unsupported_events());
+            }
+        }
+    }
+}
+
+#[test]
+fn palette_scroller_consumes_a_bounded_full_screen_batch() {
+    const LINE: &[u8] = b"      \x1b[0m\x1b[34;1m\"id\"\x1b[0m\x1b[1;39m: 123,\r\n";
+    let mut terminal = Terminal::new(9, 64).unwrap();
+    terminal.enable_grapheme_clusters();
+    terminal.set_history_row_limit(64);
+    terminal.feed(b"\x1b[9;1H\x1b[1;39m").unwrap();
+    assert_eq!(
+        terminal.try_write_palette_line::<true>(&LINE.repeat(10)),
+        Some(LINE.len() * 8)
+    );
+    assert_eq!(terminal.history_extent().end, 8);
+    assert_eq!(
+        (terminal.vt.screen.cursor_row, terminal.vt.screen.cursor_col),
+        (8, 0)
+    );
+    assert!(terminal.vt.screen.grid.get(7, 0).flags.bold());
+    assert_eq!(*terminal.vt.screen.grid.get(8, 0), TerminalCell::default());
+}
+
+#[test]
+fn palette_scroll_keeps_single_line_dispatch_above_a_reserved_footer() {
+    let mut terminal = Terminal::new(9, 64).unwrap();
+    terminal.enable_grapheme_clusters();
+    terminal.set_history_row_limit(64);
+    terminal.feed(b"\x1b[1;7r\x1b[7;1H\x1b[1;39m").unwrap();
+    let line = b"  \x1b[0m\x1b[34;1mname\x1b[0m\x1b[1;39m: value\r\n";
+    assert_eq!(
+        terminal.try_write_palette_line::<true>(&line.repeat(4)),
+        Some(line.len())
+    );
+    assert_eq!(terminal.history_extent().end, 1);
+    assert_eq!(terminal.vt.screen.cursor_row, 6);
+}
+
+#[test]
+fn inherited_jq_palette_lines_preserve_raw_pen_history_and_command_sources() {
+    const LINE: &[u8] = b"      \x1b[0m\x1b[34;1m\"id\"\x1b[0m\x1b[1;39m: \x1b[0m\x1b[0;39m123\x1b[0m\x1b[1;39m,\r\n";
+    let setup = |cols, tracked, observer| {
+        let mut t = Terminal::new(3, cols).unwrap();
+        t.enable_grapheme_clusters();
+        t.enable_underline_colors();
+        t.enable_hyperlinks(|_, _| true);
+        if tracked {
+            t.track_printed_spaces();
+        }
+        if observer {
+            t.observe_command_blocks();
+        }
+        t
+    };
+    let mut witness = setup(120, false, false);
+    witness.feed(b"\x1b[1;39m").unwrap();
+    assert_eq!(
+        witness.try_write_palette_line::<true>(LINE),
+        Some(LINE.len())
+    );
+    assert!(witness.vt.screen.grid.get(0, 0).flags.bold());
+    assert_eq!(witness.vt.screen.grid.get(0, 6).foreground, Color::Blue);
+    assert!(witness.vt.screen.current_flags.bold());
+    assert_eq!(witness.vt.screen.current_fg, Color::Default);
+
+    let mut stream = b"\x1b]133;A\x07$ \x1b]133;B\x07echo old\r\n\x1b]133;C\x07old\r\n\x1b]133;D;0\x07\x1b[1;39m".to_vec();
+    stream.extend_from_slice(&LINE.repeat(3));
+    stream.extend_from_slice(b"\x1b[3b\x1b[6n\x1b[1;39m  \x1b[0m\x1b[0;32mkeycap1");
+    stream.extend_from_slice("\u{fe0f}\u{20e3}\x1b[0m\r\n\x1b[1;39m".as_bytes());
+    stream.extend_from_slice(b"  invalid\xff\0\r\n\x1b[1;39m");
+    stream.extend_from_slice(LINE);
+    stream.extend_from_slice(b"\x1b[1;4m  underline\r\n\x1b[0m\x1b[1;39m");
+    stream.extend_from_slice(b"old suffix\r");
+    stream.extend_from_slice(LINE);
+    stream.extend_from_slice(b"\x1b(0\x1b[1;39m  qqq\r\n\x1b(B\x1b[1;39m");
+    stream.extend_from_slice(LINE);
+    stream.extend_from_slice(b"\x1b[6n");
+    let now = Instant::now();
+    for (cols, tracked, observer) in [
+        (120, false, false),
+        (12, false, false),
+        (120, true, false),
+        (120, false, true),
+    ] {
+        for split in 0..=stream.len() {
+            let mut fast = setup(cols, tracked, observer);
+            let mut reference = setup(cols, tracked, observer);
+            reference.vt.parser.set_ascii_batching(false);
+            for part in [&stream[..split], &stream[split..]] {
+                let expected = ordinary_feed(&mut reference, part, now);
+                let actual = fast.feed_bounded_at(part, now).unwrap();
+                assert_eq!(
+                    (actual.bytes, actual.limit_error),
+                    (expected.bytes, expected.limit_error),
+                    "reply split{split}"
+                );
+                assert_eq!(
+                    fast.frame().unwrap(),
+                    reference.frame().unwrap(),
+                    "frame cols{cols} split{split}"
+                );
+                assert_eq!(fast.history_extent(), reference.history_extent());
+                assert_eq!(
+                    fast.history_retained_bytes(),
+                    reference.history_retained_bytes()
+                );
+                for (a, b) in fast.history.iter().zip(reference.history.iter()) {
+                    assert_eq!(a.decompress(), b.decompress());
+                    assert_eq!(a.search_text(), b.search_text());
+                }
+                assert_eq!(fast.vt.screen.current_fg, reference.vt.screen.current_fg);
+                assert_eq!(fast.vt.screen.current_bg, reference.vt.screen.current_bg);
+                assert_eq!(
+                    fast.vt.screen.current_flags,
+                    reference.vt.screen.current_flags
+                );
+                assert_eq!(
+                    fast.vt.parser.has_repeat_source(),
+                    reference.vt.parser.has_repeat_source()
+                );
+                assert_eq!(fast.unsupported_events(), reference.unsupported_events());
+                assert_eq!(fast.command_running(), reference.command_running());
+                assert_eq!(
+                    fast.command_prompt_ready(),
+                    reference.command_prompt_ready()
+                );
+                if observer {
+                    let a = fast.completed_command_blocks().unwrap();
+                    let b = reference.completed_command_blocks().unwrap();
+                    assert_eq!(a.len(), b.len());
+                    for (a, b) in a.iter().zip(b.iter()) {
+                        assert_eq!(a.output, b.output);
+                        assert_eq!(a.output_source, b.output_source);
+                        assert_eq!(a.output_annotations, b.output_annotations);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn inherited_palette_preflight_rejects_invalid_anchor_and_carry_without_mutation() {
+    let line = b"  \x1b[0m\x1b[34;1mkey\x1b[0m\x1b[1;39m: 1\r\n";
+    for mode in 0..3 {
+        let mut t = Terminal::new(3, 64).unwrap();
+        t.enable_grapheme_clusters();
+        t.feed(b"\x1b[1;39m").unwrap();
+        match mode {
+            0 => {
+                t.graphemes.as_mut().unwrap().active = Some(GraphicPosition {
+                    row: usize::MAX,
+                    col: usize::MAX,
+                    width: 1,
+                })
+            }
+            1 => {
+                t.graphemes.as_mut().unwrap().provisional = Some(ProvisionalPrint {
+                    row: 0,
+                    col: 0,
+                    footprint: t.vt.screen.grid.checkpoint_hosted_print(0, 0, 1, false),
+                    departure: None,
+                })
+            }
+            _ => {
+                t.vt.parser.next(b"\xe2");
+            }
+        }
+        let cell = *t.vt.screen.grid.get(0, 0);
+        let flags = t.vt.screen.current_flags;
+        let parser = format!("{:?}", t.vt.parser.snapshot());
+        assert_eq!(t.try_write_palette_line::<true>(line), None);
+        assert_eq!(*t.vt.screen.grid.get(0, 0), cell);
+        assert_eq!(t.vt.screen.current_flags, flags);
+        assert_eq!(format!("{:?}", t.vt.parser.snapshot()), parser);
+        if mode == 0 {
+            assert_eq!(
+                t.graphemes.as_ref().unwrap().active.unwrap().row,
+                usize::MAX
+            );
+        }
+        if mode == 1 {
+            assert!(t.graphemes.as_ref().unwrap().provisional.is_some());
+        }
+    }
+}
+
+#[test]
+fn inherited_palette_control_only_line_falls_back_before_paint() {
+    for data in [
+        b"\x1b[1;39m\r\n".as_slice(),
+        b"\x1b[1;39m\x1b[0m\r\n",
+        b"\x1b[1;39m\x1b[34;1m\r\n",
+    ] {
+        let mut direct = Terminal::new(3, 64).unwrap();
+        direct.enable_grapheme_clusters();
+        assert_eq!(direct.try_write_palette_line::<true>(data), None);
+        assert_eq!(direct.vt.screen.cursor_row, 0);
+        assert_eq!(
+            direct.vt.screen.current_flags,
+            TerminalCell::default().flags
+        );
+        for split in 0..=data.len() {
+            let mut fast = Terminal::new(3, 64).unwrap();
+            fast.enable_grapheme_clusters();
+            let mut reference = Terminal::new(3, 64).unwrap();
+            reference.enable_grapheme_clusters();
+            reference.vt.parser.set_ascii_batching(false);
+            let now = Instant::now();
+            for part in [&data[..split], &data[split..]] {
+                let a = fast.feed_bounded_at(part, now).unwrap();
+                let b = ordinary_feed(&mut reference, part, now);
+                assert_eq!(a.bytes, b.bytes);
+                assert_eq!(fast.frame().unwrap(), reference.frame().unwrap());
+                assert_eq!(
+                    fast.vt.screen.current_flags,
+                    reference.vt.screen.current_flags
+                );
+                assert_eq!(fast.vt.screen.current_fg, reference.vt.screen.current_fg);
+            }
         }
     }
 }

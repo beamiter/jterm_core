@@ -1,0 +1,170 @@
+{
+  "default-p8": {
+    "repeats": 2153,
+    "bytes": 11305403,
+    "regimes": {
+      "0": {
+        "cpu_mib_s": {
+          "jterm": 78.93649151260817,
+          "ghostty": 186.96537870200862,
+          "libvte": 165.02828633133842
+        },
+        "actual_saved": {
+          "jterm": 0,
+          "ghostty": 0,
+          "libvte": 0
+        },
+        "cpu_ns_per_app_copy": {
+          "jterm": 63440.16233163029,
+          "ghostty": 26784.337668369717,
+          "libvte": 30344.760566651184
+        },
+        "all_projected_equal": true
+      },
+      "360": {
+        "cpu_mib_s": {
+          "jterm": 64.30258453024246,
+          "ghostty": 194.94344832333584,
+          "libvte": 109.2675171335741
+        },
+        "actual_saved": {
+          "jterm": 360,
+          "ghostty": 360,
+          "libvte": 360
+        },
+        "cpu_ns_per_app_copy": {
+          "jterm": 77877.80027868091,
+          "ghostty": 25688.187412912215,
+          "libvte": 45830.12378077102
+        },
+        "all_projected_equal": true
+      }
+    }
+  },
+  "ne-p8": {
+    "repeats": 2153,
+    "bytes": 8398853,
+    "regimes": {
+      "0": {
+        "cpu_mib_s": {
+          "jterm": 323.3251270594814,
+          "ghostty": 265.61078963084054,
+          "libvte": 205.60608355199497
+        },
+        "actual_saved": {
+          "jterm": 0,
+          "ghostty": 0,
+          "libvte": 0
+        },
+        "cpu_ns_per_app_copy": {
+          "jterm": 11506.323502090107,
+          "ghostty": 14006.52252670692,
+          "libvte": 18094.228750580583
+        },
+        "all_projected_equal": true
+      },
+      "360": {
+        "cpu_mib_s": {
+          "jterm": 160.85901888110413,
+          "ghostty": 292.66260813856593,
+          "libvte": 113.9646575843894
+        },
+        "actual_saved": {
+          "jterm": 360,
+          "ghostty": 360,
+          "libvte": 360
+        },
+        "cpu_ns_per_app_copy": {
+          "jterm": 23127.60287970274,
+          "ghostty": 12711.851137947051,
+          "libvte": 32644.186251741754
+        },
+        "all_projected_equal": true
+      }
+    }
+  },
+  "default-e18": {
+    "repeats": 2153,
+    "bytes": 11305403,
+    "regimes": {
+      "0": {
+        "cpu_mib_s": {
+          "jterm": 57.22961286495261,
+          "ghostty": 108.57515316600488,
+          "libvte": 101.40175374235912
+        },
+        "actual_saved": {
+          "jterm": 0,
+          "ghostty": 0,
+          "libvte": 0
+        },
+        "cpu_ns_per_app_copy": {
+          "jterm": 87502.66836971667,
+          "ghostty": 46122.37412912215,
+          "libvte": 49385.179749187184
+        },
+        "all_projected_equal": true
+      },
+      "360": {
+        "cpu_mib_s": {
+          "jterm": 42.44641898137022,
+          "ghostty": 113.02364794718618,
+          "libvte": 72.21533220488706
+        },
+        "actual_saved": {
+          "jterm": 360,
+          "ghostty": 360,
+          "libvte": 360
+        },
+        "cpu_ns_per_app_copy": {
+          "jterm": 117978.00510915002,
+          "ghostty": 44307.04482117975,
+          "libvte": 69344.6070599164
+        },
+        "all_projected_equal": true
+      }
+    }
+  },
+  "ne-e18": {
+    "repeats": 2153,
+    "bytes": 8398853,
+    "regimes": {
+      "0": {
+        "cpu_mib_s": {
+          "jterm": 195.2244391876252,
+          "ghostty": 157.4341513940335,
+          "libvte": 120.76122388829785
+        },
+        "actual_saved": {
+          "jterm": 0,
+          "ghostty": 0,
+          "libvte": 0
+        },
+        "cpu_ns_per_app_copy": {
+          "jterm": 19056.443567115653,
+          "ghostty": 23630.727357176034,
+          "libvte": 30806.937761263354
+        },
+        "all_projected_equal": true
+      },
+      "360": {
+        "cpu_mib_s": {
+          "jterm": 112.9144484285313,
+          "ghostty": 172.41409105144749,
+          "libvte": 73.3397315006883
+        },
+        "actual_saved": {
+          "jterm": 360,
+          "ghostty": 360,
+          "libvte": 360
+        },
+        "cpu_ns_per_app_copy": {
+          "jterm": 32947.807477937764,
+          "ghostty": 21577.607059916394,
+          "libvte": 50726.712958662334
+        },
+        "all_projected_equal": true
+      }
+    }
+  }
+}

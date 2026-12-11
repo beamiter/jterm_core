@@ -1,0 +1,66 @@
+{
+  "base_revision": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "reconstruction": [
+    "Extract crates/jterm_engine from the base revision. Decompress and apply styled-tail-baseline.patch.gz to reproduce BASELINE. Decompress and apply styled-tail-delta.patch.gz on top for JTERM.",
+    "A clean patch application was compared file-for-file with the measured candidate. The frozen peers use the original timing adapter."
+  ],
+  "engine_build": "RUSTFLAGS=\"-C target-cpu=native\" cargo build --locked --release --manifest-path crates/jterm_engine/Cargo.toml --example native_peer_ingest",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6",
+  "binary_sha256": {
+    "jterm": "14da4f678ffb927b9b01639b7d0ad31aa6b9c42e403eb0d5d95b3bd312735665",
+    "baseline": "9d205fb475827d09da73c8c598381910186bcd2ab30ca2632b2142e93aebf2f4",
+    "ghostty": "14c21994ace7c0c637c0370f3076c7feb33a0fab6adad00c805d236b3c11335e"
+  },
+  "reference_provenance": "emoji-triad-provenance.json identifies the same signed libghostty-vt 1.1.0 adapter.",
+  "files": {
+    "styled-tail-baseline.patch.gz": {
+      "sha256": "193f2701829974dbb5f00b070cb5541ec76e19e07af3dfa5fb799b86f9d434f9",
+      "gzip_sha256": "285281d9686e63a8e81d147966103fd8da7ae9aef482b58afa274f480cce6709"
+    },
+    "styled-tail-delta.patch.gz": {
+      "sha256": "cb076c33c5410534ced9450090bb1c7a2d235c8fbdda3fcb728c8a6136906fec",
+      "gzip_sha256": "485f6fda6df34016cd5db7ca294022890c4c1ebcf81de30c5d6ed1b4e4406499"
+    },
+    "styled-tail-runner.py.gz": {
+      "sha256": "bc196d4b833c62be522b7627ad6d2e360adee8622cc5c4b1f344aa4845182e28",
+      "gzip_sha256": "e658a8d800ff6e1b23b662d492617c40c64513edeadf84db4e52a832cecbb311"
+    },
+    "styled-tail-ab.json": {
+      "sha256": "3863f3eaae3ca8e89e4559dadfe27c270b68c39f4f5abe711169c9afb1717bc4"
+    },
+    "styled-tail-sustained.json": {
+      "sha256": "bb038cbedadcb6695252eed42ca3293b50af284c3f0a5b9aa50c4e9a46b6700e"
+    },
+    "styled-tail-ab-repeat.json": {
+      "sha256": "6b6bc319ffef99ce95f84095d057a8b6bd7a1c08ab7edded3c0748af4f778270"
+    },
+    "ghostty-1.1.0-styled-tail.json": {
+      "sha256": "dd14640c6fd4eee590738d67784ad6f7fefd695bd07f620ac4e064a7cf51dbc0"
+    },
+    "styled-tail-peer-repeat.json": {
+      "sha256": "ba59f4f86845380095d4bfcc24235b94e394746c1479d367cf5b6ee6d8ccf2ac"
+    },
+    "styled-tail-rendition-v1.json": {
+      "sha256": "481453719a77458346b3de70eb6924e6cc5ddadd81bfb52bb8f8c6e23d5493dc"
+    }
+  },
+  "replay_commands": {
+    "styled-tail-ab.json": "python3 RUNNER --jterm JTERM --baseline BASELINE --cpu 13 --trials 10 --mib 16 --extended-history --dense-cjk --archive-variability --complex-unicode --output styled-tail-ab.json",
+    "styled-tail-sustained.json": "python3 RUNNER --jterm JTERM --baseline BASELINE --cpu 13 --trials 10 --mib 24 --sustained-history --workload sustained-history-repeated-styled-utf8 --workload sustained-history-changing-styled-utf8 --workload sustained-history-repeated-utf8 --workload sustained-history-changing-utf8 --output styled-tail-sustained.json",
+    "styled-tail-ab-repeat.json": "python3 RUNNER --jterm JTERM --baseline BASELINE --cpu 13 --trials 12 --mib 24 --extended-history --dense-cjk --archive-variability --complex-unicode --workload retained-unicode --workload cluster-history --workload retained-cjk --workload unicode-redraw --workload fixed-shape-fields --workload mixed-emoji-history --workload non-cjk-history --output styled-tail-ab-repeat.json",
+    "ghostty-1.1.0-styled-tail.json": "python3 RUNNER --jterm JTERM --ghostty GHOSTTY --cpu 14 --trials 10 --mib 16 --extended-history --dense-cjk --archive-variability --complex-unicode --output ghostty-1.1.0-styled-tail.json",
+    "styled-tail-peer-repeat.json": "python3 RUNNER --jterm JTERM --ghostty GHOSTTY --cpu 14 --trials 10 --mib 24 --extended-history --complex-unicode --workload retained-unicode --workload cluster-history --workload mixed-emoji-history --output styled-tail-peer-repeat.json",
+    "styled-tail-rendition-v1.json": "Generate workloads(True, True, True, True) from RUNNER. Invoke each peer with the corpus path, enough repeats for 2 MiB, the recorded history count and --rendition-v1. Compare receipt fields 2 through 5."
+  },
+  "cell_diagnostic": {
+    "comparison_receipt": "../peer-rendition-20261211/corpus-cells.json",
+    "result_sha256": "54d52958cb05e96aec31572adfdc041e72c586e8ba17c2f6ed8abc0593120b7a",
+    "diagnostic_binary_sha256": {
+      "jterm": "3ad735fd6630d073fd15041278a72f19c5add535f419112f681bba863aa78c80",
+      "ghostty": "23e90346344529e39d7a1c044fcb8d8b1294cb105c63a81638a481fb092d0253"
+    },
+    "scope": "Using the current engine and the styled-tail rendition manifest, all 22 per-workload cell records matched the earlier diagnostic receipt.",
+    "cells_per_engine": 786720,
+    "unclassified_cells": 0
+  }
+}

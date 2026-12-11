@@ -1,0 +1,15 @@
+{
+  "baseline_archive": "../direct-history-viewport-20261212/final-engine.tar.gz",
+  "inherited_archive": "/tmp/jterm-jq-archive-3trreerz/inherited-engine.tar.gz",
+  "archive_sha256": {
+    "/home/ubuntu/projects/jterm_core/docs/benchmarks/direct-history-viewport-20261212/final-engine.tar.gz": "5f7341a4c58ef8c132c739dcf775257be7cb53ed30538bb619f119fe64dd259f",
+    "/tmp/jterm-jq-archive-3trreerz/inherited-engine.tar.gz": "785f60ee9999803db270156578da5a396ba1c483775e009b20dfde9b38d9777f"
+  },
+  "binary_sha256": {
+    "base-160": "e1c34f2332ed37c337d2cd1cf6d8cd4e45071245887b1bcdf623fb00989cce3b",
+    "base-80": "e6eeb610e6e66dfb10bc63898e7a12a3ce928939f1fc1ae9e9ad340bb7cdcc7c",
+    "inherited-160": "ce802ac370fefa45ef263881324de9f8289057c082ddb43be39f070f956c92c5",
+    "inherited-80": "5d88c64e60af6e4fb929f1cfea716b2fd2982b3d0c159ec6eea492abb865c623"
+  },
+  "payload_sha256": "5b5dd8062dcd688e9a8e408e9062a59d560c90fbd0255051b30d04e5ffab0a8d"
+}

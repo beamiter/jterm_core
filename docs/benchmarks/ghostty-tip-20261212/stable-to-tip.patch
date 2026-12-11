@@ -1,0 +1,45 @@
+--- a/build.zig
++++ b/build.zig
+@@ -13,7 +13,7 @@
+ ///
+ /// CMakeLists.txt and CI read this line with a regular expression, so
+ /// keep it on one line in this form.
+-const lib_version = "1.1.0-dev";
++const lib_version = "1.1.1-dev";
+ 
+ /// Minimum required zig version.
+ const minimum_zig_version = @import("build.zig.zon").minimum_zig_version;
+--- a/include/ghostty/vt/version.h
++++ b/include/ghostty/vt/version.h
+@@ -38,7 +38,7 @@
+ #define GHOSTTY_VT_VERSION_MINOR 1
+ 
+ /** The patch version of the libghostty-vt headers. */
+-#define GHOSTTY_VT_VERSION_PATCH 0
++#define GHOSTTY_VT_VERSION_PATCH 1
+ 
+ /**
+  * The version of the libghostty-vt headers as a string, such as "1.0.0".
+@@ -57,7 +57,7 @@
+  * it from a build system. This header contains only macros and includes
+  * no other files, so a build system can also read it directly.
+  */
+-#define GHOSTTY_VT_VERSION "1.1.0"
++#define GHOSTTY_VT_VERSION "1.1.1"
+ 
+ /**
+  * True if the headers are version maj.min.pat or newer.
+--- a/LIB_VERSION
++++ b/LIB_VERSION
+@@ -1 +1 @@
+-1.1.0+1.1.1-dev+90c6085--- a/nix/libghostty-vt.nix
++++ b/nix/libghostty-vt.nix
+@@ -19,7 +19,7 @@
+ }:
+ stdenv.mkDerivation (finalAttrs: {
+   pname = "libghostty-vt";
+-  version = "1.1.0-dev+${revision}-nix";
++  version = "1.1.1-dev+${revision}-nix";
+ 
+   # We limit source like this to try and reduce the amount of rebuilds as possible
+   # thus we only provide the source that is needed for the build.

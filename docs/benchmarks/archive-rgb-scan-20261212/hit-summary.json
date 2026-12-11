@@ -1,0 +1,164 @@
+{
+  "main": {
+    "template_hits": 4718,
+    "avx2_patch_scans": 4002,
+    "histogram": [
+      {
+        "avx2": false,
+        "columns": 47,
+        "changed_scalars": 1,
+        "hits": 5
+      },
+      {
+        "avx2": false,
+        "columns": 48,
+        "changed_scalars": 0,
+        "hits": 8
+      },
+      {
+        "avx2": false,
+        "columns": 48,
+        "changed_scalars": 1,
+        "hits": 110
+      },
+      {
+        "avx2": false,
+        "columns": 48,
+        "changed_scalars": 3,
+        "hits": 16
+      },
+      {
+        "avx2": false,
+        "columns": 48,
+        "changed_scalars": 4,
+        "hits": 220
+      },
+      {
+        "avx2": false,
+        "columns": 48,
+        "changed_scalars": 5,
+        "hits": 48
+      },
+      {
+        "avx2": false,
+        "columns": 48,
+        "changed_scalars": 6,
+        "hits": 309
+      },
+      {
+        "avx2": true,
+        "columns": 48,
+        "changed_scalars": 0,
+        "hits": 15
+      },
+      {
+        "avx2": true,
+        "columns": 48,
+        "changed_scalars": 1,
+        "hits": 111
+      },
+      {
+        "avx2": true,
+        "columns": 48,
+        "changed_scalars": 3,
+        "hits": 62
+      },
+      {
+        "avx2": true,
+        "columns": 48,
+        "changed_scalars": 4,
+        "hits": 476
+      },
+      {
+        "avx2": true,
+        "columns": 48,
+        "changed_scalars": 5,
+        "hits": 366
+      },
+      {
+        "avx2": true,
+        "columns": 48,
+        "changed_scalars": 6,
+        "hits": 999
+      },
+      {
+        "avx2": true,
+        "columns": 61,
+        "changed_scalars": 1,
+        "hits": 56
+      },
+      {
+        "avx2": true,
+        "columns": 61,
+        "changed_scalars": 3,
+        "hits": 25
+      },
+      {
+        "avx2": true,
+        "columns": 61,
+        "changed_scalars": 4,
+        "hits": 261
+      },
+      {
+        "avx2": true,
+        "columns": 61,
+        "changed_scalars": 5,
+        "hits": 507
+      },
+      {
+        "avx2": true,
+        "columns": 61,
+        "changed_scalars": 6,
+        "hits": 890
+      },
+      {
+        "avx2": true,
+        "columns": 61,
+        "changed_scalars": 7,
+        "hits": 234
+      }
+    ]
+  },
+  "worddiff": {
+    "template_hits": 132,
+    "avx2_patch_scans": 0,
+    "histogram": [
+      {
+        "avx2": false,
+        "columns": 47,
+        "changed_scalars": 0,
+        "hits": 2
+      },
+      {
+        "avx2": false,
+        "columns": 47,
+        "changed_scalars": 1,
+        "hits": 20
+      },
+      {
+        "avx2": false,
+        "columns": 47,
+        "changed_scalars": 3,
+        "hits": 4
+      },
+      {
+        "avx2": false,
+        "columns": 47,
+        "changed_scalars": 4,
+        "hits": 40
+      },
+      {
+        "avx2": false,
+        "columns": 47,
+        "changed_scalars": 5,
+        "hits": 9
+      },
+      {
+        "avx2": false,
+        "columns": 47,
+        "changed_scalars": 6,
+        "hits": 57
+      }
+    ]
+  }
+}

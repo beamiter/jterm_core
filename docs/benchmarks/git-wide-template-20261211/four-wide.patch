@@ -1,0 +1,94 @@
+--- a/crates/jterm_engine/src/grid/compact_wide.rs
++++ b/crates/jterm_engine/src/grid/compact_wide.rs
+@@ -162,6 +162,7 @@
+ #[derive(Default)]
+ pub(crate) struct WideArchiveCache {
+     template: Option<Box<WideTemplate>>,
++    alternate_templates: [Option<Box<WideTemplate>>; 3],
+     last_layout: u64,
+     ascii_template: Option<Box<WideTemplate>>,
+     last_ascii_layout: u64,
+@@ -421,6 +422,17 @@
+                 .as_ref()
+                 .map_or(0, |t| WideTemplate::bytes_for(&t.explicit_cells, &t.line)),
+         );
++        let mut remaining = remaining;
++        for slot in &mut self.alternate_templates {
++            if slot.as_ref().is_some_and(|t| {
++                WideTemplate::bytes_for(&t.explicit_cells, &t.line) > remaining
++            }) {
++                *slot = None;
++            }
++            remaining = remaining.saturating_sub(slot.as_ref().map_or(0, |t| {
++                WideTemplate::bytes_for(&t.explicit_cells, &t.line)
++            }));
++        }
+         if self
+             .ascii_template
+             .as_ref()
+@@ -436,8 +448,16 @@
+         cells: &[TerminalCell],
+         is_wrapped: bool,
+     ) -> Option<ScrollbackLine> {
+-        Self::reuse_template(&mut self.template, cells, is_wrapped)
+-            .or_else(|| Self::reuse_template(&mut self.ascii_template, cells, is_wrapped))
++        if let Some(row) = Self::reuse_template(&mut self.template, cells, is_wrapped) {
++            return Some(row);
++        }
++        for slot in &mut self.alternate_templates {
++            if let Some(row) = Self::reuse_template(slot, cells, is_wrapped) {
++                std::mem::swap(&mut self.template, slot);
++                return Some(row);
++            }
++        }
++        Self::reuse_template(&mut self.ascii_template, cells, is_wrapped)
+     }
+ 
+     #[inline]
+@@ -521,15 +541,21 @@
+             | (u64::from(varied_text) * LAYOUT_VARIED_TEXT);
+         if let Some(template) = slot {
+             template.consecutive_misses = template.consecutive_misses.saturating_add(1);
+-            if template.consecutive_misses < MISSES_BEFORE_REPLACEMENT {
++            if template.consecutive_misses < MISSES_BEFORE_REPLACEMENT
++                && !(familiar_layout && !ascii && self.alternate_templates.iter().any(Option::is_none))
++            {
+                 return;
+             }
+-            *slot = None;
++            if ascii {
++                *slot = None;
++            }
+         }
+         let wide_bytes = self
+             .template
+-            .as_ref()
+-            .map_or(0, |t| WideTemplate::bytes_for(&t.explicit_cells, &t.line));
++            .iter()
++            .chain(self.alternate_templates.iter().flatten())
++            .map(|t| WideTemplate::bytes_for(&t.explicit_cells, &t.line))
++            .sum();
+         let allowance = if ascii {
+             budget.saturating_sub(wide_bytes)
+         } else {
+@@ -537,7 +563,19 @@
+         };
+         if familiar_layout && WideTemplate::bytes_for(cells, line) <= allowance {
+             if !ascii {
+-                let available = budget.saturating_sub(WideTemplate::bytes_for(cells, line));
++                self.alternate_templates.rotate_right(1);
++                self.alternate_templates[0] = self.template.take();
++                let mut available = budget.saturating_sub(WideTemplate::bytes_for(cells, line));
++                for slot in &mut self.alternate_templates {
++                    if slot.as_ref().is_some_and(|t| {
++                        WideTemplate::bytes_for(&t.explicit_cells, &t.line) > available
++                    }) {
++                        *slot = None;
++                    }
++                    available = available.saturating_sub(slot.as_ref().map_or(0, |t| {
++                        WideTemplate::bytes_for(&t.explicit_cells, &t.line)
++                    }));
++                }
+                 if self.ascii_template.as_ref().is_some_and(|t| {
+                     WideTemplate::bytes_for(&t.explicit_cells, &t.line) > available
+                 }) {

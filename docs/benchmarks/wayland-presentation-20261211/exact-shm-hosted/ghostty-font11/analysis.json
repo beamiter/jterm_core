@@ -1,0 +1,1281 @@
+{
+  "schema": "wayland-write-marker-presentation/v1",
+  "scope": "write to presented commit with verified attached SHM phase-color pixels",
+  "clock_proof": {
+    "boot_id": "f2dd7083-7ab3-425c-99c8-6935cd828d69",
+    "monotonic_offset": [
+      0,
+      0
+    ]
+  },
+  "status": "observed",
+  "phases": [
+    {
+      "phase": 1,
+      "color_rgb": [
+        18,
+        50,
+        72
+      ],
+      "write_start_ns": 297763321266447,
+      "write_finished_ns": 297763321273192,
+      "dsr_received_ns": 297763321561750,
+      "dsr_reply_hex": "1b5b31313b3152",
+      "status": "observed",
+      "candidate_pixels": [
+        {
+          "commit": 5,
+          "snapshot": "surface-9-commit-5.bgra",
+          "snapshot_sha256": "f432cc0024061c6dccff93efe9076c759d7a5ebfce303772a11731704bbc0bb9",
+          "matching_opaque_pixels": 0,
+          "expected_rgb": [
+            18,
+            50,
+            72
+          ],
+          "matching_bounds": null,
+          "solid_rectangle": false,
+          "width": 1276,
+          "height": 933,
+          "stride": 5104,
+          "format": 0,
+          "buffer_id": 54,
+          "audit_line": 668
+        },
+        {
+          "commit": 6,
+          "snapshot": "surface-9-commit-6.bgra",
+          "snapshot_sha256": "aa372c3b08a54669273aefdd4fb5ccee2a68153f1b89f51fd21513f1e4323d01",
+          "matching_opaque_pixels": 0,
+          "expected_rgb": [
+            18,
+            50,
+            72
+          ],
+          "matching_bounds": null,
+          "solid_rectangle": false,
+          "width": 1276,
+          "height": 933,
+          "stride": 5104,
+          "format": 0,
+          "buffer_id": 57,
+          "audit_line": 681
+        },
+        {
+          "commit": 7,
+          "snapshot": "surface-9-commit-7.bgra",
+          "snapshot_sha256": "202d0912a29392f3514b1d1bfdc11f5ecc39917c1ad75315e34ba5ea79b58820",
+          "matching_opaque_pixels": 61200,
+          "expected_rgb": [
+            18,
+            50,
+            72
+          ],
+          "matching_bounds": [
+            2,
+            2,
+            361,
+            171
+          ],
+          "solid_rectangle": true,
+          "width": 1276,
+          "height": 933,
+          "stride": 5104,
+          "format": 0,
+          "buffer_id": 54,
+          "audit_line": 693
+        }
+      ],
+      "pixels": {
+        "snapshot": "surface-9-commit-7.bgra",
+        "snapshot_sha256": "202d0912a29392f3514b1d1bfdc11f5ecc39917c1ad75315e34ba5ea79b58820",
+        "matching_opaque_pixels": 61200,
+        "expected_rgb": [
+          18,
+          50,
+          72
+        ],
+        "matching_bounds": [
+          2,
+          2,
+          361,
+          171
+        ],
+        "solid_rectangle": true,
+        "width": 1276,
+        "height": 933,
+        "stride": 5104,
+        "format": 0,
+        "buffer_id": 54,
+        "audit_line": 693
+      },
+      "title_line": 662,
+      "receipt": {
+        "feedback_id": 50,
+        "presentation_manager": 13,
+        "surface_id": 9,
+        "request_line": 692,
+        "commit": 7,
+        "outputs": [
+          26
+        ],
+        "status": "presented",
+        "commit_line": 694,
+        "outcome_line": 700,
+        "timestamp_ns": 297763381588046,
+        "refresh_ns": null,
+        "sequence": 0,
+        "flags": 0,
+        "hardware_clock": false,
+        "hardware_completion": false,
+        "hardware_timing_reported": false,
+        "clock_id": 1
+      },
+      "write_to_selected_present_ns": 60314854
+    },
+    {
+      "phase": 2,
+      "color_rgb": [
+        19,
+        63,
+        91
+      ],
+      "write_start_ns": 297763414251209,
+      "write_finished_ns": 297763414259031,
+      "dsr_received_ns": 297763417053551,
+      "dsr_reply_hex": "1b5b31313b3152",
+      "status": "observed",
+      "candidate_pixels": [
+        {
+          "commit": 8,
+          "snapshot": "surface-9-commit-8.bgra",
+          "snapshot_sha256": "202d0912a29392f3514b1d1bfdc11f5ecc39917c1ad75315e34ba5ea79b58820",
+          "matching_opaque_pixels": 0,
+          "expected_rgb": [
+            19,
+            63,
+            91
+          ],
+          "matching_bounds": null,
+          "solid_rectangle": false,
+          "width": 1276,
+          "height": 933,
+          "stride": 5104,
+          "format": 0,
+          "buffer_id": 57,
+          "audit_line": 706
+        },
+        {
+          "commit": 9,
+          "snapshot": "surface-9-commit-9.bgra",
+          "snapshot_sha256": "7d787593ce855ab057110a5981c5de54a688bbf19c4a7a70d2d8ebb2129c8cfb",
+          "matching_opaque_pixels": 61200,
+          "expected_rgb": [
+            19,
+            63,
+            91
+          ],
+          "matching_bounds": [
+            2,
+            2,
+            361,
+            171
+          ],
+          "solid_rectangle": true,
+          "width": 1276,
+          "height": 933,
+          "stride": 5104,
+          "format": 0,
+          "buffer_id": 54,
+          "audit_line": 720
+        }
+      ],
+      "pixels": {
+        "snapshot": "surface-9-commit-9.bgra",
+        "snapshot_sha256": "7d787593ce855ab057110a5981c5de54a688bbf19c4a7a70d2d8ebb2129c8cfb",
+        "matching_opaque_pixels": 61200,
+        "expected_rgb": [
+          19,
+          63,
+          91
+        ],
+        "matching_bounds": [
+          2,
+          2,
+          361,
+          171
+        ],
+        "solid_rectangle": true,
+        "width": 1276,
+        "height": 933,
+        "stride": 5104,
+        "format": 0,
+        "buffer_id": 54,
+        "audit_line": 720
+      },
+      "title_line": 701,
+      "receipt": {
+        "feedback_id": 50,
+        "presentation_manager": 13,
+        "surface_id": 9,
+        "request_line": 719,
+        "commit": 9,
+        "outputs": [
+          26
+        ],
+        "status": "presented",
+        "commit_line": 721,
+        "outcome_line": 727,
+        "timestamp_ns": 297763454493491,
+        "refresh_ns": null,
+        "sequence": 0,
+        "flags": 0,
+        "hardware_clock": false,
+        "hardware_completion": false,
+        "hardware_timing_reported": false,
+        "clock_id": 1
+      },
+      "write_to_selected_present_ns": 40234460
+    },
+    {
+      "phase": 3,
+      "color_rgb": [
+        20,
+        76,
+        110
+      ],
+      "write_start_ns": 297763481930989,
+      "write_finished_ns": 297763481940515,
+      "dsr_received_ns": 297763482443064,
+      "dsr_reply_hex": "1b5b31313b3152",
+      "status": "observed",
+      "candidate_pixels": [
+        {
+          "commit": 10,
+          "snapshot": "surface-9-commit-10.bgra",
+          "snapshot_sha256": "7d787593ce855ab057110a5981c5de54a688bbf19c4a7a70d2d8ebb2129c8cfb",
+          "matching_opaque_pixels": 0,
+          "expected_rgb": [
+            20,
+            76,
+            110
+          ],
+          "matching_bounds": null,
+          "solid_rectangle": false,
+          "width": 1276,
+          "height": 933,
+          "stride": 5104,
+          "format": 0,
+          "buffer_id": 57,
+          "audit_line": 733
+        },
+        {
+          "commit": 11,
+          "snapshot": "surface-9-commit-11.bgra",
+          "snapshot_sha256": "b560bcd0e9fdc16f168412176284e322772a69c7ceeae02f9d1b9dfb3e00ce3a",
+          "matching_opaque_pixels": 61200,
+          "expected_rgb": [
+            20,
+            76,
+            110
+          ],
+          "matching_bounds": [
+            2,
+            2,
+            361,
+            171
+          ],
+          "solid_rectangle": true,
+          "width": 1276,
+          "height": 933,
+          "stride": 5104,
+          "format": 0,
+          "buffer_id": 54,
+          "audit_line": 746
+        }
+      ],
+      "pixels": {
+        "snapshot": "surface-9-commit-11.bgra",
+        "snapshot_sha256": "b560bcd0e9fdc16f168412176284e322772a69c7ceeae02f9d1b9dfb3e00ce3a",
+        "matching_opaque_pixels": 61200,
+        "expected_rgb": [
+          20,
+          76,
+          110
+        ],
+        "matching_bounds": [
+          2,
+          2,
+          361,
+          171
+        ],
+        "solid_rectangle": true,
+        "width": 1276,
+        "height": 933,
+        "stride": 5104,
+        "format": 0,
+        "buffer_id": 54,
+        "audit_line": 746
+      },
+      "title_line": 728,
+      "receipt": {
+        "feedback_id": 50,
+        "presentation_manager": 13,
+        "surface_id": 9,
+        "request_line": 745,
+        "commit": 11,
+        "outputs": [
+          26
+        ],
+        "status": "presented",
+        "commit_line": 747,
+        "outcome_line": 753,
+        "timestamp_ns": 297763516719890,
+        "refresh_ns": null,
+        "sequence": 0,
+        "flags": 0,
+        "hardware_clock": false,
+        "hardware_completion": false,
+        "hardware_timing_reported": false,
+        "clock_id": 1
+      },
+      "write_to_selected_present_ns": 34779375
+    },
+    {
+      "phase": 4,
+      "color_rgb": [
+        21,
+        89,
+        129
+      ],
+      "write_start_ns": 297763545054263,
+      "write_finished_ns": 297763545062918,
+      "dsr_received_ns": 297763545396178,
+      "dsr_reply_hex": "1b5b31313b3152",
+      "status": "observed",
+      "candidate_pixels": [
+        {
+          "commit": 12,
+          "snapshot": "surface-9-commit-12.bgra",
+          "snapshot_sha256": "b560bcd0e9fdc16f168412176284e322772a69c7ceeae02f9d1b9dfb3e00ce3a",
+          "matching_opaque_pixels": 0,
+          "expected_rgb": [
+            21,
+            89,
+            129
+          ],
+          "matching_bounds": null,
+          "solid_rectangle": false,
+          "width": 1276,
+          "height": 933,
+          "stride": 5104,
+          "format": 0,
+          "buffer_id": 57,
+          "audit_line": 759
+        },
+        {
+          "commit": 13,
+          "snapshot": "surface-9-commit-13.bgra",
+          "snapshot_sha256": "69a45f4094e87c10905f60da44d8c1f9c581cb59f489ec83a92b9bb263560e3a",
+          "matching_opaque_pixels": 61200,
+          "expected_rgb": [
+            21,
+            89,
+            129
+          ],
+          "matching_bounds": [
+            2,
+            2,
+            361,
+            171
+          ],
+          "solid_rectangle": true,
+          "width": 1276,
+          "height": 933,
+          "stride": 5104,
+          "format": 0,
+          "buffer_id": 54,
+          "audit_line": 773
+        }
+      ],
+      "pixels": {
+        "snapshot": "surface-9-commit-13.bgra",
+        "snapshot_sha256": "69a45f4094e87c10905f60da44d8c1f9c581cb59f489ec83a92b9bb263560e3a",
+        "matching_opaque_pixels": 61200,
+        "expected_rgb": [
+          21,
+          89,
+          129
+        ],
+        "matching_bounds": [
+          2,
+          2,
+          361,
+          171
+        ],
+        "solid_rectangle": true,
+        "width": 1276,
+        "height": 933,
+        "stride": 5104,
+        "format": 0,
+        "buffer_id": 54,
+        "audit_line": 773
+      },
+      "title_line": 754,
+      "receipt": {
+        "feedback_id": 50,
+        "presentation_manager": 13,
+        "surface_id": 9,
+        "request_line": 772,
+        "commit": 13,
+        "outputs": [
+          26
+        ],
+        "status": "presented",
+        "commit_line": 774,
+        "outcome_line": 780,
+        "timestamp_ns": 297763583456573,
+        "refresh_ns": null,
+        "sequence": 0,
+        "flags": 0,
+        "hardware_clock": false,
+        "hardware_completion": false,
+        "hardware_timing_reported": false,
+        "clock_id": 1
+      },
+      "write_to_selected_present_ns": 38393655
+    },
+    {
+      "phase": 5,
+      "color_rgb": [
+        22,
+        102,
+        148
+      ],
+      "write_start_ns": 297763609018240,
+      "write_finished_ns": 297763609026088,
+      "dsr_received_ns": 297763609482141,
+      "dsr_reply_hex": "1b5b31313b3152",
+      "status": "observed",
+      "candidate_pixels": [
+        {
+          "commit": 14,
+          "snapshot": "surface-9-commit-14.bgra",
+          "snapshot_sha256": "69a45f4094e87c10905f60da44d8c1f9c581cb59f489ec83a92b9bb263560e3a",
+          "matching_opaque_pixels": 0,
+          "expected_rgb": [
+            22,
+            102,
+            148
+          ],
+          "matching_bounds": null,
+          "solid_rectangle": false,
+          "width": 1276,
+          "height": 933,
+          "stride": 5104,
+          "format": 0,
+          "buffer_id": 57,
+          "audit_line": 786
+        },
+        {
+          "commit": 15,
+          "snapshot": "surface-9-commit-15.bgra",
+          "snapshot_sha256": "d573a07d7af2088bc73b1a610a7ddec79610f7561bbda56d42afcc150473f78c",
+          "matching_opaque_pixels": 61200,
+          "expected_rgb": [
+            22,
+            102,
+            148
+          ],
+          "matching_bounds": [
+            2,
+            2,
+            361,
+            171
+          ],
+          "solid_rectangle": true,
+          "width": 1276,
+          "height": 933,
+          "stride": 5104,
+          "format": 0,
+          "buffer_id": 54,
+          "audit_line": 800
+        }
+      ],
+      "pixels": {
+        "snapshot": "surface-9-commit-15.bgra",
+        "snapshot_sha256": "d573a07d7af2088bc73b1a610a7ddec79610f7561bbda56d42afcc150473f78c",
+        "matching_opaque_pixels": 61200,
+        "expected_rgb": [
+          22,
+          102,
+          148
+        ],
+        "matching_bounds": [
+          2,
+          2,
+          361,
+          171
+        ],
+        "solid_rectangle": true,
+        "width": 1276,
+        "height": 933,
+        "stride": 5104,
+        "format": 0,
+        "buffer_id": 54,
+        "audit_line": 800
+      },
+      "title_line": 781,
+      "receipt": {
+        "feedback_id": 50,
+        "presentation_manager": 13,
+        "surface_id": 9,
+        "request_line": 798,
+        "commit": 15,
+        "outputs": [
+          26
+        ],
+        "status": "presented",
+        "commit_line": 801,
+        "outcome_line": 807,
+        "timestamp_ns": 297763644286646,
+        "refresh_ns": null,
+        "sequence": 0,
+        "flags": 0,
+        "hardware_clock": false,
+        "hardware_completion": false,
+        "hardware_timing_reported": false,
+        "clock_id": 1
+      },
+      "write_to_selected_present_ns": 35260558
+    },
+    {
+      "phase": 6,
+      "color_rgb": [
+        23,
+        115,
+        167
+      ],
+      "write_start_ns": 297763673637357,
+      "write_finished_ns": 297763673645008,
+      "dsr_received_ns": 297763674067906,
+      "dsr_reply_hex": "1b5b31313b3152",
+      "status": "observed",
+      "candidate_pixels": [
+        {
+          "commit": 17,
+          "snapshot": "surface-9-commit-17.bgra",
+          "snapshot_sha256": "d573a07d7af2088bc73b1a610a7ddec79610f7561bbda56d42afcc150473f78c",
+          "matching_opaque_pixels": 0,
+          "expected_rgb": [
+            23,
+            115,
+            167
+          ],
+          "matching_bounds": null,
+          "solid_rectangle": false,
+          "width": 1276,
+          "height": 933,
+          "stride": 5104,
+          "format": 0,
+          "buffer_id": 54,
+          "audit_line": 825
+        },
+        {
+          "commit": 18,
+          "snapshot": "surface-9-commit-18.bgra",
+          "snapshot_sha256": "3551f8b37c9425af02e09e098fd5d3b63be64057f4015a61a5dc7ac1f82b71cc",
+          "matching_opaque_pixels": 61200,
+          "expected_rgb": [
+            23,
+            115,
+            167
+          ],
+          "matching_bounds": [
+            2,
+            2,
+            361,
+            171
+          ],
+          "solid_rectangle": true,
+          "width": 1276,
+          "height": 933,
+          "stride": 5104,
+          "format": 0,
+          "buffer_id": 57,
+          "audit_line": 839
+        }
+      ],
+      "pixels": {
+        "snapshot": "surface-9-commit-18.bgra",
+        "snapshot_sha256": "3551f8b37c9425af02e09e098fd5d3b63be64057f4015a61a5dc7ac1f82b71cc",
+        "matching_opaque_pixels": 61200,
+        "expected_rgb": [
+          23,
+          115,
+          167
+        ],
+        "matching_bounds": [
+          2,
+          2,
+          361,
+          171
+        ],
+        "solid_rectangle": true,
+        "width": 1276,
+        "height": 933,
+        "stride": 5104,
+        "format": 0,
+        "buffer_id": 57,
+        "audit_line": 839
+      },
+      "title_line": 820,
+      "receipt": {
+        "feedback_id": 56,
+        "presentation_manager": 13,
+        "surface_id": 9,
+        "request_line": 838,
+        "commit": 18,
+        "outputs": [
+          26
+        ],
+        "status": "presented",
+        "commit_line": 840,
+        "outcome_line": 846,
+        "timestamp_ns": 297763712317953,
+        "refresh_ns": null,
+        "sequence": 0,
+        "flags": 0,
+        "hardware_clock": false,
+        "hardware_completion": false,
+        "hardware_timing_reported": false,
+        "clock_id": 1
+      },
+      "write_to_selected_present_ns": 38672945
+    },
+    {
+      "phase": 7,
+      "color_rgb": [
+        24,
+        128,
+        186
+      ],
+      "write_start_ns": 297763747304748,
+      "write_finished_ns": 297763747312432,
+      "dsr_received_ns": 297763747561390,
+      "dsr_reply_hex": "1b5b31313b3152",
+      "status": "observed",
+      "candidate_pixels": [
+        {
+          "commit": 19,
+          "snapshot": "surface-9-commit-19.bgra",
+          "snapshot_sha256": "3551f8b37c9425af02e09e098fd5d3b63be64057f4015a61a5dc7ac1f82b71cc",
+          "matching_opaque_pixels": 0,
+          "expected_rgb": [
+            24,
+            128,
+            186
+          ],
+          "matching_bounds": null,
+          "solid_rectangle": false,
+          "width": 1276,
+          "height": 933,
+          "stride": 5104,
+          "format": 0,
+          "buffer_id": 54,
+          "audit_line": 852
+        },
+        {
+          "commit": 20,
+          "snapshot": "surface-9-commit-20.bgra",
+          "snapshot_sha256": "dcf638f3c9adca30ece89cebb90cf0fa662e613b989d0546ab3ccd840189c58a",
+          "matching_opaque_pixels": 61200,
+          "expected_rgb": [
+            24,
+            128,
+            186
+          ],
+          "matching_bounds": [
+            2,
+            2,
+            361,
+            171
+          ],
+          "solid_rectangle": true,
+          "width": 1276,
+          "height": 933,
+          "stride": 5104,
+          "format": 0,
+          "buffer_id": 57,
+          "audit_line": 866
+        }
+      ],
+      "pixels": {
+        "snapshot": "surface-9-commit-20.bgra",
+        "snapshot_sha256": "dcf638f3c9adca30ece89cebb90cf0fa662e613b989d0546ab3ccd840189c58a",
+        "matching_opaque_pixels": 61200,
+        "expected_rgb": [
+          24,
+          128,
+          186
+        ],
+        "matching_bounds": [
+          2,
+          2,
+          361,
+          171
+        ],
+        "solid_rectangle": true,
+        "width": 1276,
+        "height": 933,
+        "stride": 5104,
+        "format": 0,
+        "buffer_id": 57,
+        "audit_line": 866
+      },
+      "title_line": 847,
+      "receipt": {
+        "feedback_id": 56,
+        "presentation_manager": 13,
+        "surface_id": 9,
+        "request_line": 865,
+        "commit": 20,
+        "outputs": [
+          26
+        ],
+        "status": "presented",
+        "commit_line": 867,
+        "outcome_line": 873,
+        "timestamp_ns": 297763784820328,
+        "refresh_ns": null,
+        "sequence": 0,
+        "flags": 0,
+        "hardware_clock": false,
+        "hardware_completion": false,
+        "hardware_timing_reported": false,
+        "clock_id": 1
+      },
+      "write_to_selected_present_ns": 37507896
+    },
+    {
+      "phase": 8,
+      "color_rgb": [
+        25,
+        141,
+        205
+      ],
+      "write_start_ns": 297763816017900,
+      "write_finished_ns": 297763816025027,
+      "dsr_received_ns": 297763816430062,
+      "dsr_reply_hex": "1b5b31313b3152",
+      "status": "observed",
+      "candidate_pixels": [
+        {
+          "commit": 21,
+          "snapshot": "surface-9-commit-21.bgra",
+          "snapshot_sha256": "dcf638f3c9adca30ece89cebb90cf0fa662e613b989d0546ab3ccd840189c58a",
+          "matching_opaque_pixels": 0,
+          "expected_rgb": [
+            25,
+            141,
+            205
+          ],
+          "matching_bounds": null,
+          "solid_rectangle": false,
+          "width": 1276,
+          "height": 933,
+          "stride": 5104,
+          "format": 0,
+          "buffer_id": 54,
+          "audit_line": 879
+        },
+        {
+          "commit": 22,
+          "snapshot": "surface-9-commit-22.bgra",
+          "snapshot_sha256": "83c4ba82304021a1610dabf78a551d55bebad85dcac3045c835b844ccd0730f5",
+          "matching_opaque_pixels": 61200,
+          "expected_rgb": [
+            25,
+            141,
+            205
+          ],
+          "matching_bounds": [
+            2,
+            2,
+            361,
+            171
+          ],
+          "solid_rectangle": true,
+          "width": 1276,
+          "height": 933,
+          "stride": 5104,
+          "format": 0,
+          "buffer_id": 57,
+          "audit_line": 893
+        }
+      ],
+      "pixels": {
+        "snapshot": "surface-9-commit-22.bgra",
+        "snapshot_sha256": "83c4ba82304021a1610dabf78a551d55bebad85dcac3045c835b844ccd0730f5",
+        "matching_opaque_pixels": 61200,
+        "expected_rgb": [
+          25,
+          141,
+          205
+        ],
+        "matching_bounds": [
+          2,
+          2,
+          361,
+          171
+        ],
+        "solid_rectangle": true,
+        "width": 1276,
+        "height": 933,
+        "stride": 5104,
+        "format": 0,
+        "buffer_id": 57,
+        "audit_line": 893
+      },
+      "title_line": 874,
+      "receipt": {
+        "feedback_id": 56,
+        "presentation_manager": 13,
+        "surface_id": 9,
+        "request_line": 891,
+        "commit": 22,
+        "outputs": [
+          26
+        ],
+        "status": "presented",
+        "commit_line": 894,
+        "outcome_line": 900,
+        "timestamp_ns": 297763851827759,
+        "refresh_ns": null,
+        "sequence": 0,
+        "flags": 0,
+        "hardware_clock": false,
+        "hardware_completion": false,
+        "hardware_timing_reported": false,
+        "clock_id": 1
+      },
+      "write_to_selected_present_ns": 35802732
+    },
+    {
+      "phase": 9,
+      "color_rgb": [
+        26,
+        154,
+        224
+      ],
+      "write_start_ns": 297763883237980,
+      "write_finished_ns": 297763883262551,
+      "dsr_received_ns": 297763883579050,
+      "dsr_reply_hex": "1b5b31313b3152",
+      "status": "observed",
+      "candidate_pixels": [
+        {
+          "commit": 24,
+          "snapshot": "surface-9-commit-24.bgra",
+          "snapshot_sha256": "83c4ba82304021a1610dabf78a551d55bebad85dcac3045c835b844ccd0730f5",
+          "matching_opaque_pixels": 0,
+          "expected_rgb": [
+            26,
+            154,
+            224
+          ],
+          "matching_bounds": null,
+          "solid_rectangle": false,
+          "width": 1276,
+          "height": 933,
+          "stride": 5104,
+          "format": 0,
+          "buffer_id": 57,
+          "audit_line": 918
+        },
+        {
+          "commit": 25,
+          "snapshot": "surface-9-commit-25.bgra",
+          "snapshot_sha256": "dc08b99dc9ae5fc63ce31726b3de6a912ec41b1f0affcc0e46bb0545b32ea28d",
+          "matching_opaque_pixels": 61200,
+          "expected_rgb": [
+            26,
+            154,
+            224
+          ],
+          "matching_bounds": [
+            2,
+            2,
+            361,
+            171
+          ],
+          "solid_rectangle": true,
+          "width": 1276,
+          "height": 933,
+          "stride": 5104,
+          "format": 0,
+          "buffer_id": 54,
+          "audit_line": 931
+        }
+      ],
+      "pixels": {
+        "snapshot": "surface-9-commit-25.bgra",
+        "snapshot_sha256": "dc08b99dc9ae5fc63ce31726b3de6a912ec41b1f0affcc0e46bb0545b32ea28d",
+        "matching_opaque_pixels": 61200,
+        "expected_rgb": [
+          26,
+          154,
+          224
+        ],
+        "matching_bounds": [
+          2,
+          2,
+          361,
+          171
+        ],
+        "solid_rectangle": true,
+        "width": 1276,
+        "height": 933,
+        "stride": 5104,
+        "format": 0,
+        "buffer_id": 54,
+        "audit_line": 931
+      },
+      "title_line": 913,
+      "receipt": {
+        "feedback_id": 50,
+        "presentation_manager": 13,
+        "surface_id": 9,
+        "request_line": 930,
+        "commit": 25,
+        "outputs": [
+          26
+        ],
+        "status": "presented",
+        "commit_line": 932,
+        "outcome_line": 939,
+        "timestamp_ns": 297763920058516,
+        "refresh_ns": null,
+        "sequence": 0,
+        "flags": 0,
+        "hardware_clock": false,
+        "hardware_completion": false,
+        "hardware_timing_reported": false,
+        "clock_id": 1
+      },
+      "write_to_selected_present_ns": 36795965
+    },
+    {
+      "phase": 10,
+      "color_rgb": [
+        27,
+        167,
+        243
+      ],
+      "write_start_ns": 297763954089248,
+      "write_finished_ns": 297763954096434,
+      "dsr_received_ns": 297763954608935,
+      "dsr_reply_hex": "1b5b31313b3152",
+      "status": "observed",
+      "candidate_pixels": [
+        {
+          "commit": 27,
+          "snapshot": "surface-9-commit-27.bgra",
+          "snapshot_sha256": "dc08b99dc9ae5fc63ce31726b3de6a912ec41b1f0affcc0e46bb0545b32ea28d",
+          "matching_opaque_pixels": 0,
+          "expected_rgb": [
+            27,
+            167,
+            243
+          ],
+          "matching_bounds": null,
+          "solid_rectangle": false,
+          "width": 1276,
+          "height": 933,
+          "stride": 5104,
+          "format": 0,
+          "buffer_id": 54,
+          "audit_line": 957
+        },
+        {
+          "commit": 28,
+          "snapshot": "surface-9-commit-28.bgra",
+          "snapshot_sha256": "736f562f6523ea86edeec2fed6aedf521136a1c0b1f3c37e026420da430c6bf8",
+          "matching_opaque_pixels": 61200,
+          "expected_rgb": [
+            27,
+            167,
+            243
+          ],
+          "matching_bounds": [
+            2,
+            2,
+            361,
+            171
+          ],
+          "solid_rectangle": true,
+          "width": 1276,
+          "height": 933,
+          "stride": 5104,
+          "format": 0,
+          "buffer_id": 57,
+          "audit_line": 970
+        }
+      ],
+      "pixels": {
+        "snapshot": "surface-9-commit-28.bgra",
+        "snapshot_sha256": "736f562f6523ea86edeec2fed6aedf521136a1c0b1f3c37e026420da430c6bf8",
+        "matching_opaque_pixels": 61200,
+        "expected_rgb": [
+          27,
+          167,
+          243
+        ],
+        "matching_bounds": [
+          2,
+          2,
+          361,
+          171
+        ],
+        "solid_rectangle": true,
+        "width": 1276,
+        "height": 933,
+        "stride": 5104,
+        "format": 0,
+        "buffer_id": 57,
+        "audit_line": 970
+      },
+      "title_line": 952,
+      "receipt": {
+        "feedback_id": 56,
+        "presentation_manager": 13,
+        "surface_id": 9,
+        "request_line": 969,
+        "commit": 28,
+        "outputs": [
+          26
+        ],
+        "status": "presented",
+        "commit_line": 971,
+        "outcome_line": 978,
+        "timestamp_ns": 297763990710787,
+        "refresh_ns": null,
+        "sequence": 0,
+        "flags": 0,
+        "hardware_clock": false,
+        "hardware_completion": false,
+        "hardware_timing_reported": false,
+        "clock_id": 1
+      },
+      "write_to_selected_present_ns": 36614353
+    },
+    {
+      "phase": 11,
+      "color_rgb": [
+        28,
+        180,
+        62
+      ],
+      "write_start_ns": 297764023745810,
+      "write_finished_ns": 297764023753690,
+      "dsr_received_ns": 297764024009702,
+      "dsr_reply_hex": "1b5b31313b3152",
+      "status": "observed",
+      "candidate_pixels": [
+        {
+          "commit": 30,
+          "snapshot": "surface-9-commit-30.bgra",
+          "snapshot_sha256": "736f562f6523ea86edeec2fed6aedf521136a1c0b1f3c37e026420da430c6bf8",
+          "matching_opaque_pixels": 0,
+          "expected_rgb": [
+            28,
+            180,
+            62
+          ],
+          "matching_bounds": null,
+          "solid_rectangle": false,
+          "width": 1276,
+          "height": 933,
+          "stride": 5104,
+          "format": 0,
+          "buffer_id": 57,
+          "audit_line": 996
+        },
+        {
+          "commit": 31,
+          "snapshot": "surface-9-commit-31.bgra",
+          "snapshot_sha256": "2752380ebb7f062aa5339d2fe291b60b98fe95849b3237ca34a9f5de9de8484f",
+          "matching_opaque_pixels": 61200,
+          "expected_rgb": [
+            28,
+            180,
+            62
+          ],
+          "matching_bounds": [
+            2,
+            2,
+            361,
+            171
+          ],
+          "solid_rectangle": true,
+          "width": 1276,
+          "height": 933,
+          "stride": 5104,
+          "format": 0,
+          "buffer_id": 54,
+          "audit_line": 1009
+        }
+      ],
+      "pixels": {
+        "snapshot": "surface-9-commit-31.bgra",
+        "snapshot_sha256": "2752380ebb7f062aa5339d2fe291b60b98fe95849b3237ca34a9f5de9de8484f",
+        "matching_opaque_pixels": 61200,
+        "expected_rgb": [
+          28,
+          180,
+          62
+        ],
+        "matching_bounds": [
+          2,
+          2,
+          361,
+          171
+        ],
+        "solid_rectangle": true,
+        "width": 1276,
+        "height": 933,
+        "stride": 5104,
+        "format": 0,
+        "buffer_id": 54,
+        "audit_line": 1009
+      },
+      "title_line": 991,
+      "receipt": {
+        "feedback_id": 50,
+        "presentation_manager": 13,
+        "surface_id": 9,
+        "request_line": 1008,
+        "commit": 31,
+        "outputs": [
+          26
+        ],
+        "status": "presented",
+        "commit_line": 1010,
+        "outcome_line": 1017,
+        "timestamp_ns": 297764059478448,
+        "refresh_ns": null,
+        "sequence": 0,
+        "flags": 0,
+        "hardware_clock": false,
+        "hardware_completion": false,
+        "hardware_timing_reported": false,
+        "clock_id": 1
+      },
+      "write_to_selected_present_ns": 35724758
+    },
+    {
+      "phase": 12,
+      "color_rgb": [
+        29,
+        193,
+        81
+      ],
+      "write_start_ns": 297764093012174,
+      "write_finished_ns": 297764093019286,
+      "dsr_received_ns": 297764093385955,
+      "dsr_reply_hex": "1b5b31313b3152",
+      "status": "observed",
+      "candidate_pixels": [
+        {
+          "commit": 33,
+          "snapshot": "surface-9-commit-33.bgra",
+          "snapshot_sha256": "2752380ebb7f062aa5339d2fe291b60b98fe95849b3237ca34a9f5de9de8484f",
+          "matching_opaque_pixels": 0,
+          "expected_rgb": [
+            29,
+            193,
+            81
+          ],
+          "matching_bounds": null,
+          "solid_rectangle": false,
+          "width": 1276,
+          "height": 933,
+          "stride": 5104,
+          "format": 0,
+          "buffer_id": 54,
+          "audit_line": 1035
+        },
+        {
+          "commit": 34,
+          "snapshot": "surface-9-commit-34.bgra",
+          "snapshot_sha256": "8e9b51d864c71031f3094dd54a5626f01eaa3b78c746c9bd7d1f2e535fc67351",
+          "matching_opaque_pixels": 61200,
+          "expected_rgb": [
+            29,
+            193,
+            81
+          ],
+          "matching_bounds": [
+            2,
+            2,
+            361,
+            171
+          ],
+          "solid_rectangle": true,
+          "width": 1276,
+          "height": 933,
+          "stride": 5104,
+          "format": 0,
+          "buffer_id": 57,
+          "audit_line": 1049
+        }
+      ],
+      "pixels": {
+        "snapshot": "surface-9-commit-34.bgra",
+        "snapshot_sha256": "8e9b51d864c71031f3094dd54a5626f01eaa3b78c746c9bd7d1f2e535fc67351",
+        "matching_opaque_pixels": 61200,
+        "expected_rgb": [
+          29,
+          193,
+          81
+        ],
+        "matching_bounds": [
+          2,
+          2,
+          361,
+          171
+        ],
+        "solid_rectangle": true,
+        "width": 1276,
+        "height": 933,
+        "stride": 5104,
+        "format": 0,
+        "buffer_id": 57,
+        "audit_line": 1049
+      },
+      "title_line": 1030,
+      "receipt": {
+        "feedback_id": 56,
+        "presentation_manager": 13,
+        "surface_id": 9,
+        "request_line": 1048,
+        "commit": 34,
+        "outputs": [
+          26
+        ],
+        "status": "presented",
+        "commit_line": 1050,
+        "outcome_line": 1056,
+        "timestamp_ns": 297764129169612,
+        "refresh_ns": null,
+        "sequence": 0,
+        "flags": 0,
+        "hardware_clock": false,
+        "hardware_completion": false,
+        "hardware_timing_reported": false,
+        "clock_id": 1
+      },
+      "write_to_selected_present_ns": 36150326
+    }
+  ]
+}

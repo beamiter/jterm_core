@@ -1,0 +1,15 @@
+{
+  "adopted": false,
+  "scope": "Normal full-screen one-row Up raw-default recycled-prefix clearing, rejected because real Git gain was small.",
+  "head": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "timing_cpu": 6,
+  "timing_clock": "CLOCK_PROCESS_CPUTIME_ID",
+  "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6\n",
+  "binary_sha256": {
+    "git-baseline": "a2cd8ef033467b584bbc671f91c0393c2eff0dd88590ab5fb89b7fd810b4e08e",
+    "git-prefix": "d7c8bce75f04cdbf3a28cb102a571ad77433f8d471c8893ea1c6a7645c3c005a"
+  },
+  "validation": "All sampled primary/worddiff0/360 and4 wide/wrapped controls matched styled projections. No broad new unit/MSRV/renderer validation after rejecting performance.",
+  "diagnostics": "One payload each, history limit360; models requested cell-clear ranges, not hardware store counters; instrumentation excluded from timing."
+}

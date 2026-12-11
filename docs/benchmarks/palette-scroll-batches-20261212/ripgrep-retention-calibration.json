@@ -1,0 +1,37 @@
+{
+  "ripgrep-ghostty-510-depth.csv": {
+    "sampled_mean": 318.3763525101313,
+    "final_history": 171,
+    "samples": 2106
+  },
+  "ripgrep-ghostty-565-depth.csv": {
+    "sampled_mean": 374.06713099717786,
+    "final_history": 554,
+    "samples": 2106
+  },
+  "ripgrep-ghostty-525-depth.csv": {
+    "sampled_mean": 332.3274328712541,
+    "final_history": 171,
+    "samples": 2106
+  },
+  "ripgrep-jterm-depth.csv": {
+    "sampled_mean": 359.26570089522374,
+    "final_history": 360,
+    "samples": 2106
+  },
+  "ripgrep-ghostty-580-depth.csv": {
+    "sampled_mean": 388.83406878793244,
+    "final_history": 554,
+    "samples": 2106
+  },
+  "ripgrep-ghostty-550-depth.csv": {
+    "sampled_mean": 359.00077017156343,
+    "final_history": 171,
+    "samples": 2106
+  },
+  "ripgrep-ghostty-540-depth.csv": {
+    "sampled_mean": 347.57967377428383,
+    "final_history": 171,
+    "samples": 2106
+  }
+}

@@ -1,0 +1,12 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+   Compiling tinyvec v1.13.3
+   Compiling adler2 v2.0.1
+   Compiling miniz_oxide v0.8.9
+   Compiling unicode-normalization v0.1.26
+   Compiling smallvec v1.16.5
+   Compiling simdutf8 v0.1.5
+   Compiling unicode-segmentation v1.13.3
+   Compiling unicode-width v0.2.3
+   Compiling jterm_engine v0.1.0 (/tmp/jterm-retained-budget-s6br65sm/combined/crates/jterm_engine)
+    Finished `release` profile [optimized] target(s) in 17.35s

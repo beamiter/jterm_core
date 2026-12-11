@@ -8818,3 +8818,6 @@ fn sparse_cursor_preparation_reuses_native_metadata_until_host_mutation() {
     assert_eq!(text(), unchanged);
     window.destroy();
 }
+
+#[cfg(test)]
+mod rendition_peer;

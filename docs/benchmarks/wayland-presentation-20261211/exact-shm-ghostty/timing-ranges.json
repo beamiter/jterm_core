@@ -1,0 +1,39 @@
+{
+  "scope": "Instrumented write completion to exact compositor protocol timestamps, includes synchronous buffer capture overhead",
+  "selected_presented_ms": [
+    44.741957,
+    34.886593,
+    35.071818,
+    36.290428,
+    36.477998,
+    35.122007,
+    35.176135,
+    34.999873,
+    36.271921,
+    36.820584,
+    34.984239,
+    35.217972
+  ],
+  "stale_presented_ms": [
+    28.231029,
+    18.242348,
+    18.512295,
+    19.219344,
+    19.814182,
+    18.598408,
+    18.448951,
+    18.326954,
+    19.11934,
+    20.114621,
+    18.278445,
+    18.531705
+  ],
+  "selected_range_ms": [
+    34.886593,
+    44.741957
+  ],
+  "stale_range_ms": [
+    18.242348,
+    28.231029
+  ]
+}

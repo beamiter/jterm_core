@@ -1,0 +1,66 @@
+{
+  "real-e18": {
+    "cpu": 18,
+    "binary_sha256": {
+      "base": "d6a4b14053b8f69fd5eff20a27fba957bac07016f33ef97d2421db4f9c36c1ac",
+      "candidate": "6c55362a91e8b55d22883bab2a64cdc6209a8c313a332412e61a719b79ba6537"
+    },
+    "ratios": {
+      "ripgrep0": 1.050069679868452,
+      "ripgrep360": 1.0357725557927706,
+      "main0": 1.0044881523992741,
+      "main360": 1.0034900419129031,
+      "worddiff0": 1.0370693221086187,
+      "worddiff360": 1.0315847429991227
+    }
+  },
+  "real-p8": {
+    "cpu": 8,
+    "binary_sha256": {
+      "base": "d6a4b14053b8f69fd5eff20a27fba957bac07016f33ef97d2421db4f9c36c1ac",
+      "candidate": "6c55362a91e8b55d22883bab2a64cdc6209a8c313a332412e61a719b79ba6537"
+    },
+    "ratios": {
+      "ripgrep0": 1.1289578407588414,
+      "ripgrep360": 1.053107874303126,
+      "main0": 0.9794115132847832,
+      "main360": 0.9906223027045873,
+      "worddiff0": 0.988641967704209,
+      "worddiff360": 0.9932075423979028
+    }
+  },
+  "controls-e18": {
+    "cpu": 18,
+    "binary_sha256": {
+      "base": "d6a4b14053b8f69fd5eff20a27fba957bac07016f33ef97d2421db4f9c36c1ac",
+      "candidate": "6c55362a91e8b55d22883bab2a64cdc6209a8c313a332412e61a719b79ba6537"
+    },
+    "ratios": {
+      "ascii-redraw": 0.9975896936154305,
+      "retained-ascii": 0.999890824309555,
+      "retained-cjk": 1.043921320810501,
+      "mixed-emoji-history": 1.0097647839416248,
+      "mixed-emoji-redraw": 1.0011975400779298,
+      "sustained-history-mixed-emoji": 1.02979842399521,
+      "sustained-history-changing-utf8": 0.9929504240710783,
+      "plain-mixed-emoji": 1.0017943104042228
+    }
+  },
+  "controls-p8": {
+    "cpu": 8,
+    "binary_sha256": {
+      "base": "d6a4b14053b8f69fd5eff20a27fba957bac07016f33ef97d2421db4f9c36c1ac",
+      "candidate": "6c55362a91e8b55d22883bab2a64cdc6209a8c313a332412e61a719b79ba6537"
+    },
+    "ratios": {
+      "ascii-redraw": 1.0217148279163908,
+      "retained-ascii": 1.0096783674377057,
+      "retained-cjk": 1.0501676866169243,
+      "mixed-emoji-history": 1.0086218435182253,
+      "mixed-emoji-redraw": 1.0101597820787735,
+      "sustained-history-mixed-emoji": 1.0056025012398921,
+      "sustained-history-changing-utf8": 1.0053056430450922,
+      "plain-mixed-emoji": 0.9954772641470288
+    }
+  }
+}

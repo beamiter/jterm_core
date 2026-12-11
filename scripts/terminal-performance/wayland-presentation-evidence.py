@@ -13,12 +13,12 @@ FEEDBACK = runpy.run_path(str(Path(__file__).with_name('presentation_feedback.py
 decode_presented = FEEDBACK['decode_presented']
 hardware_timing_reported = FEEDBACK['hardware_timing_reported']
 
-REQUEST = re.compile(r'-> wp_presentation@(\d+)\.feedback\(wl_surface@(\d+), new id wp_presentation_feedback@(\d+)\)')
-COMMIT = re.compile(r'-> wl_surface@(\d+)\.commit\(\)')
-CLOCK = re.compile(r'\bwp_presentation@(\d+)\.clock_id\((\d+)\)')
-OUTPUT = re.compile(r'\bwp_presentation_feedback@(\d+)\.sync_output\(wl_output@(\d+)\)')
-PRESENTED = re.compile(r'\bwp_presentation_feedback@(\d+)\.presented\(([^)]*)\)')
-DISCARDED = re.compile(r'\bwp_presentation_feedback@(\d+)\.discarded\(\)')
+REQUEST = re.compile(r'-> wp_presentation[@#](\d+)\.feedback\(wl_surface[@#](\d+), new id wp_presentation_feedback[@#](\d+)\)')
+COMMIT = re.compile(r'-> wl_surface[@#](\d+)\.commit\(\)')
+CLOCK = re.compile(r'\bwp_presentation[@#](\d+)\.clock_id\((\d+)\)')
+OUTPUT = re.compile(r'\bwp_presentation_feedback[@#](\d+)\.sync_output\(wl_output[@#](\d+)\)')
+PRESENTED = re.compile(r'\bwp_presentation_feedback[@#](\d+)\.presented\(([^)]*)\)')
+DISCARDED = re.compile(r'\bwp_presentation_feedback[@#](\d+)\.discarded\(\)')
 
 
 def extract(lines):

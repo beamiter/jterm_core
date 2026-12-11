@@ -1,0 +1,4 @@
+   Compiling jterm_engine v0.1.0 (/src/crates/jterm_engine)
+   Compiling jterm_runtime v0.1.0 (/src/crates/jterm_runtime)
+   Compiling jterm_gtk_view v0.1.0 (/src/crates/jterm_gtk_view)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.78s

@@ -1,0 +1,14 @@
+--- a/src/grid.rs
++++ b/src/grid.rs
+@@ -5562,7 +5562,10 @@
+         } else {
+             let compact_bytes = (compact && cells.len() <= usize::from(u16::MAX))
+                 .then(|| {
+-                    if row_flags.wide() || row_flags.wide_continuation() {
++                    if row_flags.wide()
++                        || row_flags.wide_continuation()
++                        || active.first().is_some_and(|cell| !cell.character.is_ascii())
++                    {
+                         return compact_wide::encode(active, preserve_blink);
+                     }
+                     if spans_rejected {

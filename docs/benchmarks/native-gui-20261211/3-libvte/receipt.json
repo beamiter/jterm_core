@@ -1,0 +1,23 @@
+{
+  "cmd": [
+    "dbus-run-session",
+    "--",
+    "gnome-terminal",
+    "--wait",
+    "--geometry=120x40",
+    "--",
+    "python3",
+    "/home/ubuntu/projects/jterm_core/scripts/terminal-performance/terminal-key-to-pixel.py",
+    "witness",
+    "/tmp/peer-pixels-matched-20261211/3-libvte",
+    "--samples",
+    "100",
+    "--stage-timing",
+    "--await-geometry"
+  ],
+  "pid": 3496420,
+  "binary": "/usr/libexec/gnome-terminal-server",
+  "sha256": "5f94cbf791a82392dfc7ecbab9b5054f931a1bfe5f0e7731b6c5d6d2d40936ee",
+  "geometry": "WINDOW=20971526\nX=0\nY=0\nWIDTH=1094\nHEIGHT=747\nSCREEN=0\n",
+  "adjustments": []
+}

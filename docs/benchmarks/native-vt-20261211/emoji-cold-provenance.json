@@ -1,0 +1,62 @@
+{
+  "base_revision": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "reconstruction": "Extract crates/jterm_engine at the base revision. Decompress and apply emoji-cold-baseline.patch.gz for BASELINE, then decompress and apply emoji-cold-delta.patch.gz for JTERM. A fresh patch application matched the measured source file for file.",
+  "source_scope": "The baseline is the current worktree at the start of this iteration, including the previously validated long emoji run and OSC 52 changes. The measured delta broadens control-closed emoji completion to a cache miss.",
+  "engine_build": "RUSTFLAGS=\"-C target-cpu=native\" cargo build --locked --release --manifest-path crates/jterm_engine/Cargo.toml --example native_peer_ingest",
+  "generic_engine_build": "env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS cargo build --locked --release --manifest-path crates/jterm_engine/Cargo.toml --example native_peer_ingest",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6",
+  "binary_sha256": {
+    "jterm": "0396930da1a93e9b23034ac3302c3cb416e4add2a4762e45d888e83b2004744f",
+    "baseline": "4dde70478b57494a3a6e72fc5b8fc5dba59c422d2e50414282f421cceb1551f7",
+    "ghostty": "14c21994ace7c0c637c0370f3076c7feb33a0fab6adad00c805d236b3c11335e"
+  },
+  "generic_binary_sha256": {
+    "jterm": "d24f1d11d14013be3ca708de7e039be5a1c79ef8e334f3b42668c44d542eb698",
+    "baseline": "bd186518b6dfda4e4724f668389f98f94d1fbd5087133ba41d4f4185e7c0d888"
+  },
+  "reference_provenance": "emoji-triad-provenance.json identifies the same signed libghostty-vt 1.1.0 adapter.",
+  "files": {
+    "emoji-cold-baseline.patch.gz": {
+      "sha256": "68179c968f94ea71b887eb3cca45e0712720f4f67d1b0f3f2925a15c53131257",
+      "gzip_sha256": "e4886f5831b3305daf0353435b385f05cdee3be7aa3618b2fae3484db63c1221"
+    },
+    "emoji-cold-delta.patch.gz": {
+      "sha256": "54baa74e11e0ba9aa609799f59c40ee7e06699bbfc2b5c434b5307fa2b102523",
+      "gzip_sha256": "c8c765ae4f4a000e1ee97a7eb8d1711a08315a4d5f11fcf6346d6b01ba42bf84"
+    },
+    "emoji-cold-runner.py.gz": {
+      "sha256": "8df93ec6a09e89d5b70cf9f34cc4812f8586afaab17635e31af912de9972d101",
+      "gzip_sha256": "f38f65982b839886e0119dcfaa65b4ffcaf9094db4c06a1353396c336173c68a"
+    },
+    "emoji-cold-ab.json": {
+      "sha256": "7d1ae20e0427a65fc5af01a911cbc6b19dcdb099f25efa867a52d10bc4a4ec36"
+    },
+    "ghostty-1.1.0-emoji-cold.json": {
+      "sha256": "59cd6b8bd74d440e628d477e8a56fcd781f4fa023a58651da5b75af256f37754"
+    },
+    "emoji-cold-underline-ab.json": {
+      "sha256": "5dee692cc94da26f127be1d8400b0653529a8bbc29add13df1e0926ebccffde9"
+    },
+    "emoji-cold-underline-peer.json": {
+      "sha256": "82f7329129b8dea7b8ae5e1dcf832d0a9990a5f44a38045419bb338daca9ce5c"
+    },
+    "emoji-cold-controls.json": {
+      "sha256": "817e6fc0373e78e849d01f3a9fdf193e5d50b7911cb9b8fbd6ce6ec0515ae70b"
+    },
+    "emoji-cold-generic-ab.json": {
+      "sha256": "4819c7b235f0271413a33834cb2c6c15f00306200f080036148ad448064ecf86"
+    },
+    "emoji-cold-rendition-v1.json": {
+      "sha256": "7091ff56a0922d4185ee84a39a1ed73b42d6f27fa6f98c663d468620182572ed"
+    }
+  },
+  "replay_commands": {
+    "emoji-cold-ab.json": "env -u JTERM_BENCH_UNDERLINE_COLORS python3 RUNNER --jterm JTERM --baseline BASELINE --cpu 13 --trials 10 --mib 24 --extended-history --dense-cjk --archive-variability --complex-unicode --output emoji-cold-ab.json",
+    "ghostty-1.1.0-emoji-cold.json": "env -u JTERM_BENCH_UNDERLINE_COLORS python3 RUNNER --jterm JTERM --ghostty GHOSTTY --cpu 14 --trials 10 --mib 24 --extended-history --dense-cjk --archive-variability --complex-unicode --output ghostty-1.1.0-emoji-cold.json",
+    "emoji-cold-underline-ab.json": "JTERM_BENCH_UNDERLINE_COLORS=1 python3 RUNNER --jterm JTERM --baseline BASELINE --cpu 13 --trials 12 --mib 32 --extended-history --complex-unicode --workload high-cardinality-emoji-redraw --workload changing-emoji-redraw --workload mixed-emoji-redraw --workload mixed-emoji-history --workload singleton-annotation-redraw --output emoji-cold-underline-ab.json",
+    "emoji-cold-underline-peer.json": "JTERM_BENCH_UNDERLINE_COLORS=1 python3 RUNNER --jterm JTERM --ghostty GHOSTTY --cpu 14 --trials 12 --mib 32 --extended-history --complex-unicode --workload high-cardinality-emoji-redraw --workload changing-emoji-redraw --workload mixed-emoji-redraw --workload mixed-emoji-history --workload singleton-annotation-redraw --output emoji-cold-underline-peer.json",
+    "emoji-cold-controls.json": "env -u JTERM_BENCH_UNDERLINE_COLORS python3 RUNNER --jterm JTERM --baseline BASELINE --cpu 13 --trials 14 --mib 48 --extended-history --dense-cjk --archive-variability --complex-unicode --workload styled-scroll --workload styled-redraw --workload fixed-shape-entropy --workload singleton-annotation-redraw --workload high-cardinality-emoji-redraw --output emoji-cold-controls.json",
+    "emoji-cold-generic-ab.json": "env -u JTERM_BENCH_UNDERLINE_COLORS python3 RUNNER --jterm GENERIC_JTERM --baseline GENERIC_BASELINE --cpu 13 --trials 12 --mib 32 --extended-history --archive-variability --complex-unicode --workload high-cardinality-emoji-redraw --workload changing-emoji-redraw --workload singleton-annotation-redraw --workload styled-scroll --workload fixed-shape-entropy --workload mixed-emoji-history --output emoji-cold-generic-ab.json",
+    "emoji-cold-rendition-v1.json": "Generate workloads(True, True, True, True) from RUNNER. Set JTERM_BENCH_UNDERLINE_COLORS=1, then run each peer with the corpus path, enough repeats for 2 MiB, the recorded history count and --rendition-v1. Check receipt fields 2 through 5."
+  }
+}

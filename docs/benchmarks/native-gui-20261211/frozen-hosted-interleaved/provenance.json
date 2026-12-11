@@ -1,0 +1,45 @@
+{
+  "scope": "XTEST key through a real PTY to the expected color in Xvfb root readback",
+  "comparison": "Fresh Hosted RuntimeShell and TerminalPane probe; GNOME Terminal 3.44/VTE 0.68; Ghostty 1.4.0",
+  "display": "private Xvfb, 1920x1700x24, no compositor, calibrated 120x40 PTY geometry",
+  "requested_font": "DejaVu Sans Mono 11",
+  "scale": 1,
+  "trial_order": [
+    "0-libvte",
+    "1-hosted",
+    "2-ghostty",
+    "3-hosted",
+    "4-ghostty",
+    "5-libvte",
+    "6-ghostty",
+    "7-libvte",
+    "8-hosted"
+  ],
+  "cpu_affinity": [
+    4,
+    5,
+    14,
+    15
+  ],
+  "samples_per_run": 100,
+  "excluded_warmup_per_run": 5,
+  "hosted_binary_sha256": "db0fd33524360d1dbb3fbc2f40f0716631a993b50a9eddfecf59300e4ef7319e",
+  "base_revision": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "source_patch_sha256": "a15f6ad574c97453272c733c088314e318a8aeedb5ca04734b1a4176ca4c018a",
+  "source_patch": "Apply the decompressed hosted-source.patch.gz at the base revision to reproduce the four crates and the probe. This snapshot was frozen before the later certified ASCII archive experiment.",
+  "hosted_build": "cargo build --locked --release --manifest-path crates/jterm_gtk_view/Cargo.toml --example native_pixel_probe",
+  "hosted_image": "sha256:d9fb44bfa3d9ea93b3de8656ae8322bb8d007a182fd9a80f1a74ca30b3499768",
+  "hosted_renderer": "GTK 4.14.5, GSK Cairo",
+  "vte_renderer": "GNOME Terminal 3.44 GTK3",
+  "ghostty_renderer": "GTK 4.24.1, Mesa 26.3.1 software OpenGL, CPU fallback after DMABUF export failure",
+  "ghostty_driver_environment": {
+    "LIBGL_ALWAYS_SOFTWARE": "1",
+    "__EGL_VENDOR_LIBRARY_FILENAMES": "/nix/store/4pagimvxqnx65d4ac72jyvzmq56yj3wy-mesa-26.3.1/share/glvnd/egl_vendor.d/50_mesa.json",
+    "LIBGL_DRIVERS_PATH": "/nix/store/4pagimvxqnx65d4ac72jyvzmq56yj3wy-mesa-26.3.1/lib/dri"
+  },
+  "limits": [
+    "Xvfb readback includes observation overhead",
+    "Different toolkits and software rendering paths",
+    "No compositor presentation feedback or physical display timestamps"
+  ]
+}

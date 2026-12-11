@@ -58,7 +58,7 @@ fn hosted_key_capabilities_match_actual_unmodified_input_and_preserve_modes() {
 #[test]
 fn unknown_key_names_and_modified_aliases_keep_fixed_negative_policy() {
     let mut terminal = Terminal::new(2, 8).unwrap();
-    for name in ["TN", "name", "kent", "kUP", "kLFT", "kf13"] {
+    for name in ["tn", "Name", "kent", "kUP", "kLFT", "kf13"] {
         let query = format!("\x1bP+q{}\x1b\\", hex(name.as_bytes()));
         assert_eq!(
             terminal.feed(query.as_bytes()).unwrap(),

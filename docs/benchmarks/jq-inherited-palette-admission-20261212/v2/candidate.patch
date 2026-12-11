@@ -1,0 +1,322 @@
+--- a/src/terminal.rs
++++ b/src/terminal.rs
+@@ -4535,6 +4535,16 @@
+         offset: usize,
+         source_base: Option<u64>,
+     ) -> usize {
++        if self.history_row_limit != 0
++            && self.vt.screen.cursor_col == 0
++            && self.command_blocks.is_none()
++            && ((self.vt.screen.current_flags.bold() && input.starts_with(b"  "))
++                || input.starts_with(b"\x1b[1;39m"))
++        {
++            if let Some(consumed) = self.try_write_palette_line::<true>(input) {
++                return consumed;
++            }
++        }
+         let (text, line_end) = self.vt.parser.take_hosted_text(input);
+         let consumed = text + line_end;
+         if consumed == 0 {
+@@ -4547,7 +4557,9 @@
+                             && self.vt.screen.cursor_col == 0
+                             && self.command_blocks.is_none()
+                         {
+-                            if let Some(line_bytes) = self.try_write_palette_line(&input[consumed..]) {
++                            if let Some(line_bytes) =
++                                self.try_write_palette_line::<false>(&input[consumed..])
++                            {
+                                 return consumed + line_bytes;
+                             }
+                         }
+@@ -4671,7 +4683,7 @@
+     }
+ 
+     #[inline(never)]
+-    fn try_write_palette_line(&mut self, input: &[u8]) -> Option<usize> {
++    fn try_write_palette_line<const INHERITED: bool>(&mut self, input: &[u8]) -> Option<usize> {
+         let screen = &self.vt.screen;
+         debug_assert_eq!(screen.cursor_col, 0);
+         if screen.pending_wrap
+@@ -4693,7 +4705,36 @@
+         default_pen
+             .flags
+             .set_protected(screen.current_flags.protected());
+-        let mut pen = default_pen;
++        let mut allowed = default_pen.flags;
++        allowed.set_bold(screen.current_flags.bold());
++        if INHERITED
++            && self
++                .graphemes
++                .as_ref()
++                .is_some_and(|input| input.active.is_some() || input.provisional.is_some())
++        {
++            return None;
++        }
++        if INHERITED
++            && (screen.current_fg != Color::Default
++                || screen.current_bg != Color::Default
++                || screen.current_flags != allowed
++                || self
++                    .underline_pen
++                    .as_ref()
++                    .is_some_and(|pen| pen.current != Color::Default))
++        {
++            return None;
++        }
++        let mut pen = if INHERITED {
++            TerminalCell {
++                flags: allowed,
++                ..default_pen
++            }
++        } else {
++            default_pen
++        };
++
+         let mut spans = [(&[][..], default_pen); 8];
+         let mut count = 0;
+         let mut cells = 0;
+@@ -4703,6 +4744,29 @@
+             match rest {
+                 [0x1b, b'[', b'm', tail @ ..] | [0x1b, b'[', b'0', b'm', tail @ ..] => {
+                     pen = default_pen;
++                    rest = tail;
++                }
++                [0x1b, b'[', b'0', b';', b'3', color @ (b'0'..=b'7' | b'9'), b'm', tail @ ..]
++                    if INHERITED =>
++                {
++                    pen = default_pen;
++                    pen.foreground = if *color == b'9' {
++                        Color::Default
++                    } else {
++                        semantics::ANSI_COLORS[usize::from(color - b'0')]
++                    };
++                    rest = tail;
++                }
++                [0x1b, b'[', b'1', b';', b'3', color @ (b'0'..=b'7' | b'9'), b'm', tail @ ..]
++                | [0x1b, b'[', b'3', color @ (b'0'..=b'7' | b'9'), b';', b'1', b'm', tail @ ..]
++                    if INHERITED =>
++                {
++                    pen.foreground = if *color == b'9' {
++                        Color::Default
++                    } else {
++                        semantics::ANSI_COLORS[usize::from(color - b'0')]
++                    };
++                    pen.flags.set_bold(true);
+                     rest = tail;
+                 }
+                 [0x1b, b'[', b'1', b'm', tail @ ..] => {
+@@ -4739,7 +4803,7 @@
+                 return None;
+             }
+         }
+-        if !colored {
++        if count == 0 || (!colored && !INHERITED) {
+             return None;
+         }
+         let last = *spans[count - 1].0.last()?;
+--- a/src/terminal/tests.rs
++++ b/src/terminal/tests.rs
+@@ -6242,7 +6242,7 @@
+         Some(4)
+     );
+     assert_eq!(
+-        witness.try_write_palette_line(&PALETTE_LINE[4..]),
++        witness.try_write_palette_line::<false>(&PALETTE_LINE[4..]),
+         Some(PALETTE_LINE.len() - 4)
+     );
+     assert_eq!(witness.vt.screen.grid.get(0, 0).foreground, Color::Green);
+@@ -6312,3 +6312,194 @@
+         }
+     }
+ }
++
++#[test]
++fn inherited_jq_palette_lines_preserve_raw_pen_history_and_command_sources() {
++    const LINE: &[u8] = b"      \x1b[0m\x1b[34;1m\"id\"\x1b[0m\x1b[1;39m: \x1b[0m\x1b[0;39m123\x1b[0m\x1b[1;39m,\r\n";
++    let setup = |cols, tracked, observer| {
++        let mut t = Terminal::new(3, cols).unwrap();
++        t.enable_grapheme_clusters();
++        t.enable_underline_colors();
++        t.enable_hyperlinks(|_, _| true);
++        if tracked {
++            t.track_printed_spaces();
++        }
++        if observer {
++            t.observe_command_blocks();
++        }
++        t
++    };
++    let mut witness = setup(120, false, false);
++    witness.feed(b"\x1b[1;39m").unwrap();
++    assert_eq!(
++        witness.try_write_palette_line::<true>(LINE),
++        Some(LINE.len())
++    );
++    assert!(witness.vt.screen.grid.get(0, 0).flags.bold());
++    assert_eq!(witness.vt.screen.grid.get(0, 6).foreground, Color::Blue);
++    assert!(witness.vt.screen.current_flags.bold());
++    assert_eq!(witness.vt.screen.current_fg, Color::Default);
++
++    let mut stream = b"\x1b]133;A\x07$ \x1b]133;B\x07echo old\r\n\x1b]133;C\x07old\r\n\x1b]133;D;0\x07\x1b[1;39m".to_vec();
++    stream.extend_from_slice(&LINE.repeat(3));
++    stream.extend_from_slice(b"\x1b[1\"q\x1b[1;39m");
++    stream.extend_from_slice(LINE);
++    stream.extend_from_slice(b"\x1b[0\"q\x1b]8;;https://example.test/jq\x07\x1b[1;39m");
++    stream.extend_from_slice(LINE);
++    stream.extend_from_slice(b"\x1b]8;;\x07\x1b[1;39m");
++    stream.extend_from_slice(b"\x1b[3b\x1b[6n\x1b[1;39m  \x1b[0m\x1b[0;32mkeycap1");
++    stream.extend_from_slice("\u{fe0f}\u{20e3}\x1b[0m\r\n\x1b[1;39m".as_bytes());
++    stream.extend_from_slice(b"  invalid\xff\0\r\n\x1b[1;39m");
++    stream.extend_from_slice(LINE);
++    stream.extend_from_slice(b"\x1b[1;4m  underline\r\n\x1b[0m\x1b[1;39m");
++    stream.extend_from_slice(b"old suffix\r");
++    stream.extend_from_slice(LINE);
++    stream.extend_from_slice(b"\x1b(0\x1b[1;39m  qqq\r\n\x1b(B\x1b[1;39m");
++    stream.extend_from_slice(LINE);
++    stream.extend_from_slice(b"\x1b[6n");
++    let now = Instant::now();
++    for (cols, tracked, observer) in [
++        (120, false, false),
++        (12, false, false),
++        (120, true, false),
++        (120, false, true),
++    ] {
++        for split in 0..=stream.len() {
++            let mut fast = setup(cols, tracked, observer);
++            let mut reference = setup(cols, tracked, observer);
++            reference.vt.parser.set_ascii_batching(false);
++            for part in [&stream[..split], &stream[split..]] {
++                let expected = ordinary_feed(&mut reference, part, now);
++                let actual = fast.feed_bounded_at(part, now).unwrap();
++                assert_eq!(
++                    (actual.bytes, actual.limit_error),
++                    (expected.bytes, expected.limit_error),
++                    "reply split{split}"
++                );
++                assert_eq!(
++                    fast.frame().unwrap(),
++                    reference.frame().unwrap(),
++                    "frame cols{cols} split{split}"
++                );
++                assert_eq!(fast.history_extent(), reference.history_extent());
++                assert_eq!(
++                    fast.history_retained_bytes(),
++                    reference.history_retained_bytes()
++                );
++                for (a, b) in fast.history.iter().zip(reference.history.iter()) {
++                    assert_eq!(a.decompress(), b.decompress());
++                    assert_eq!(a.search_text(), b.search_text());
++                }
++                assert_eq!(fast.vt.screen.current_fg, reference.vt.screen.current_fg);
++                assert_eq!(fast.vt.screen.current_bg, reference.vt.screen.current_bg);
++                assert_eq!(
++                    fast.vt.screen.current_flags,
++                    reference.vt.screen.current_flags
++                );
++                assert_eq!(
++                    fast.vt.parser.has_repeat_source(),
++                    reference.vt.parser.has_repeat_source()
++                );
++                assert_eq!(fast.unsupported_events(), reference.unsupported_events());
++                assert_eq!(fast.command_running(), reference.command_running());
++                assert_eq!(
++                    fast.command_prompt_ready(),
++                    reference.command_prompt_ready()
++                );
++                if observer {
++                    let a = fast.completed_command_blocks().unwrap();
++                    let b = reference.completed_command_blocks().unwrap();
++                    assert_eq!(a.len(), b.len());
++                    for (a, b) in a.iter().zip(b.iter()) {
++                        assert_eq!(a.output, b.output);
++                        assert_eq!(a.output_source, b.output_source);
++                        assert_eq!(a.output_annotations, b.output_annotations);
++                    }
++                }
++            }
++        }
++    }
++}
++
++#[test]
++fn inherited_palette_preflight_rejects_invalid_anchor_and_carry_without_mutation() {
++    let line = b"  \x1b[0m\x1b[34;1mkey\x1b[0m\x1b[1;39m: 1\r\n";
++    for mode in 0..3 {
++        let mut t = Terminal::new(3, 64).unwrap();
++        t.enable_grapheme_clusters();
++        t.feed(b"\x1b[1;39m").unwrap();
++        match mode {
++            0 => {
++                t.graphemes.as_mut().unwrap().active = Some(GraphicPosition {
++                    row: usize::MAX,
++                    col: usize::MAX,
++                    width: 1,
++                })
++            }
++            1 => {
++                t.graphemes.as_mut().unwrap().provisional = Some(ProvisionalPrint {
++                    row: 0,
++                    col: 0,
++                    footprint: t.vt.screen.grid.checkpoint_hosted_print(0, 0, 1, false),
++                    departure: None,
++                })
++            }
++            _ => {
++                t.vt.parser.next(b"\xe2");
++            }
++        }
++        let cell = *t.vt.screen.grid.get(0, 0);
++        let flags = t.vt.screen.current_flags;
++        let parser = format!("{:?}", t.vt.parser.snapshot());
++        assert_eq!(t.try_write_palette_line::<true>(line), None);
++        assert_eq!(*t.vt.screen.grid.get(0, 0), cell);
++        assert_eq!(t.vt.screen.current_flags, flags);
++        assert_eq!(format!("{:?}", t.vt.parser.snapshot()), parser);
++        if mode == 0 {
++            assert_eq!(
++                t.graphemes.as_ref().unwrap().active.unwrap().row,
++                usize::MAX
++            );
++        }
++        if mode == 1 {
++            assert!(t.graphemes.as_ref().unwrap().provisional.is_some());
++        }
++    }
++}
++
++#[test]
++fn inherited_palette_control_only_line_falls_back_before_paint() {
++    for data in [
++        b"\x1b[1;39m\r\n".as_slice(),
++        b"\x1b[1;39m\x1b[0m\r\n",
++        b"\x1b[1;39m\x1b[34;1m\r\n",
++    ] {
++        let mut direct = Terminal::new(3, 64).unwrap();
++        direct.enable_grapheme_clusters();
++        assert_eq!(direct.try_write_palette_line::<true>(data), None);
++        assert_eq!(direct.vt.screen.cursor_row, 0);
++        assert_eq!(
++            direct.vt.screen.current_flags,
++            TerminalCell::default().flags
++        );
++        for split in 0..=data.len() {
++            let mut fast = Terminal::new(3, 64).unwrap();
++            fast.enable_grapheme_clusters();
++            let mut reference = Terminal::new(3, 64).unwrap();
++            reference.enable_grapheme_clusters();
++            reference.vt.parser.set_ascii_batching(false);
++            let now = Instant::now();
++            for part in [&data[..split], &data[split..]] {
++                let a = fast.feed_bounded_at(part, now).unwrap();
++                let b = ordinary_feed(&mut reference, part, now);
++                assert_eq!(a.bytes, b.bytes);
++                assert_eq!(fast.frame().unwrap(), reference.frame().unwrap());
++                assert_eq!(
++                    fast.vt.screen.current_flags,
++                    reference.vt.screen.current_flags
++                );
++                assert_eq!(fast.vt.screen.current_fg, reference.vt.screen.current_fg);
++            }
++        }
++    }
++}

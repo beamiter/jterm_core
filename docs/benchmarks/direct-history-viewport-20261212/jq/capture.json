@@ -1,0 +1,24 @@
+{
+  "command": [
+    "/usr/bin/jq",
+    "--color-output",
+    "--sort-keys",
+    ".",
+    "/tmp/jterm-jq-app/capture/input.json"
+  ],
+  "jq_version": "jq-1.6",
+  "jq_sha256": "1e775f443628162cda0119a29fbc22867c63aab4296d025a0ac64e6d1be492f3",
+  "input_sha256": "f3cc28354018b55883f0bd642264955aad780380e80057543f36117eeb2df758",
+  "output_sha256": "5b5dd8062dcd688e9a8e408e9062a59d560c90fbd0255051b30d04e5ffab0a8d",
+  "bytes": 290638,
+  "records": 256,
+  "exit_status": 0,
+  "terminal": {
+    "rows": 40,
+    "columns": 120,
+    "TERM": "xterm-256color",
+    "locale": "C.UTF-8",
+    "JQ_COLORS": "unset",
+    "line_discipline": "normal PTY ONLCR; no byte rewriting"
+  }
+}

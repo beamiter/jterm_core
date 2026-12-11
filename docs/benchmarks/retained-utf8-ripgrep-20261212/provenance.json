@@ -1,0 +1,8 @@
+{
+  "baseline_engine_source": "../archive-twelve-patches-20261212/final-engine.tar.gz",
+  "baseline_engine_source_sha256": "f9aa8fc0604225cbd23d3918a9297cafcd6101392c41fab238fd7b53339af597",
+  "ordinary_binary_sha256": "1f4b72d518036cf7fcb67bc19abe1fdcd6c624273a03243ac06fb877e7d25df7",
+  "native_binary_sha256": "a5fd2505e2e40fd0e4adef48ddaeb49943052a14a7a1e833e6330acba2e1089a",
+  "charge_binary_sha256": "66d6a8175fea9a1dcc4d91c0aac2b90f47ee2f5645bc1b62b5b9541225275b21",
+  "ripgrep_capture_source": "same frozen engine tree as baseline"
+}

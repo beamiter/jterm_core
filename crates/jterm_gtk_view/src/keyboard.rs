@@ -1,9 +1,10 @@
 //! Project physical GTK key transitions and inline text into Kitty reports.
 use gtk4::{gdk, prelude::*};
 use jterm_engine::input::{
-    kitty_keypad_report, kitty_modifier_report, kitty_named_report, kitty_text_report,
-    Key as EngineKey, KeyboardLocks, KeypadKey, KittyKeyReport, KittyModifierKey, KittyTextKey,
-    Modifiers, KITTY_REPORT_ALL_KEYS,
+    kitty_extended_function_report, kitty_keypad_report, kitty_modifier_report,
+    kitty_named_report_with_locks, kitty_system_report, kitty_text_release_report,
+    kitty_text_report_with_locks, Key as EngineKey, KeyboardLocks, KeypadKey, KittyKeyReport,
+    KittyModifierKey, KittySystemKey, KittyTextKey, Modifiers,
 };
 
 pub(crate) type ReportState = (u16, u64);
@@ -78,7 +79,9 @@ impl NativeKeyboard {
 }
 
 pub(crate) fn locks(event: &gdk::KeyEvent, display: &gdk::Display, flags: u16) -> KeyboardLocks {
-    if flags & KITTY_REPORT_ALL_KEYS == 0 {
+    // Every escape-coded event carries its lock modifiers. Ordinary committed
+    // text is routed separately when report-all mode is disabled.
+    if flags == 0 {
         return KeyboardLocks::default();
     }
     let state = event.modifier_state();
@@ -140,32 +143,60 @@ pub(crate) fn report(
     display: &gdk::Display,
     key: gdk::Key,
     modifiers: Modifiers,
+    locks: KeyboardLocks,
     flags: u16,
 ) -> Option<KittyKeyReport> {
+    if let Some(number) = extended_function_number(key) {
+        return kitty_extended_function_report(number, flags);
+    }
+    if let Some((key, _)) = system_key(key) {
+        return kitty_system_report(key, flags);
+    }
     let named = named_key(key).map(|(key, _)| key);
     if let Some(position) = keypad_key(key) {
         let logical = named.or_else(|| printable(key).map(EngineKey::Character))?;
-        return kitty_keypad_report(position, logical, modifiers, flags);
+        return kitty_keypad_report(position, logical, modifiers, flags)
+            .or_else(|| kitty_named_report_with_locks(logical, modifiers, locks, flags));
     }
     if let Some(key) = named {
-        return kitty_named_report(key, modifiers, flags);
+        return kitty_named_report_with_locks(key, modifiers, locks, flags);
     }
     if let Some(key) = modifier_key(key) {
         return kitty_modifier_report(key, flags);
     }
+    kitty_text_report_with_locks(
+        text_key(event, display, key, modifiers)?,
+        modifiers,
+        locks,
+        flags,
+    )
+}
+
+pub(crate) fn text_release_report(
+    event: &gdk::KeyEvent,
+    display: &gdk::Display,
+    key: gdk::Key,
+    modifiers: Modifiers,
+    flags: u16,
+) -> Option<KittyKeyReport> {
+    kitty_text_release_report(text_key(event, display, key, modifiers)?, flags)
+}
+
+fn text_key(
+    event: &gdk::KeyEvent,
+    display: &gdk::Display,
+    key: gdk::Key,
+    modifiers: Modifiers,
+) -> Option<KittyTextKey> {
     let actual = printable(key)?;
     let base = base_character(event, display)
         .or_else(|| actual.to_lowercase().next())
         .unwrap_or(actual);
-    kitty_text_report(
-        KittyTextKey {
-            base,
-            shifted: modifiers.shift.then_some(actual),
-            base_layout: pc101_key(event.keycode()),
-        },
-        modifiers,
-        flags,
-    )
+    Some(KittyTextKey {
+        base,
+        shifted: modifiers.shift.then_some(actual),
+        base_layout: pc101_key(event.keycode()),
+    })
 }
 
 pub(crate) fn base_character(event: &gdk::KeyEvent, display: &gdk::Display) -> Option<char> {
@@ -238,10 +269,55 @@ pub(crate) fn shift_space(key: gdk::Key, modifiers: Modifiers, composing: bool) 
 }
 
 pub(crate) fn logical_key(key: gdk::Key) -> Option<std::borrow::Cow<'static, str>> {
+    if let Some(number) = extended_function_number(key) {
+        return Some(format!("F{number}").into());
+    }
+    if let Some((_, name)) = system_key(key) {
+        return Some(name.into());
+    }
     if let Some((_, name)) = named_key(key) {
         return Some(name.into());
     }
     printable(key).map(|ch| ch.to_string().into())
+}
+
+fn system_key(key: gdk::Key) -> Option<(KittySystemKey, &'static str)> {
+    Some(match key {
+        gdk::Key::Print => (KittySystemKey::PrintScreen, "PrintScreen"),
+        gdk::Key::Pause => (KittySystemKey::Pause, "Pause"),
+        gdk::Key::Menu => (KittySystemKey::Menu, "ContextMenu"),
+        _ => return None,
+    })
+}
+
+fn extended_function_number(key: gdk::Key) -> Option<u8> {
+    use gdk::Key;
+    Some(match key {
+        Key::F13 => 13,
+        Key::F14 => 14,
+        Key::F15 => 15,
+        Key::F16 => 16,
+        Key::F17 => 17,
+        Key::F18 => 18,
+        Key::F19 => 19,
+        Key::F20 => 20,
+        Key::F21 => 21,
+        Key::F22 => 22,
+        Key::F23 => 23,
+        Key::F24 => 24,
+        Key::F25 => 25,
+        Key::F26 => 26,
+        Key::F27 => 27,
+        Key::F28 => 28,
+        Key::F29 => 29,
+        Key::F30 => 30,
+        Key::F31 => 31,
+        Key::F32 => 32,
+        Key::F33 => 33,
+        Key::F34 => 34,
+        Key::F35 => 35,
+        _ => return None,
+    })
 }
 
 fn named_key(key: gdk::Key) -> Option<(EngineKey, &'static str)> {
@@ -308,6 +384,7 @@ pub(crate) fn keypad_key(key: gdk::Key) -> Option<KeypadKey> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jterm_engine::input::kitty_named_report;
 
     #[test]
     fn shift_space_commit_selection_excludes_composition_and_other_text() {

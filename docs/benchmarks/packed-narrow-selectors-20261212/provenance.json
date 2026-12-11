@@ -1,0 +1,14 @@
+{
+  "previous_source": "../narrow-utf8-history-20261212/final-engine.tar.gz",
+  "previous_source_sha256": "55b30e20a50c420effea795101621cf9a47ff2ef472b4419132ce9ae0d4dd8f2",
+  "final_source_sha256": "748d82886c2bde42935ed03182e826b3bbc315cea9c7d81fe5ff68b4812278c7",
+  "payload_sha256": "ff79b4e1594b70e91ae100da35453af48568b10c1fee7a8577fe62d54f45f5b4",
+  "previous_ordinary_binary_sha256": "f2534e0d43130a46c95eebc69ed1e7334ce288a12b77b8825f8be73e2cee1a48",
+  "final_ordinary_binary_sha256": "a67e34ac3dca2cda5fe39f72d6e0dc9d302169b33e72973bc603b0c5735af8a6",
+  "final_native_ingest_binary_sha256": "381b8f847f6ab6c0e576be9b7015d21293b3bb0045a57c8167bc72c16c7f9bcd",
+  "pressure_binary_sha256": "10fd62e32fd4ca7316a78270420fb9c82e25999c67b979b90da90c4c09f1d5f0",
+  "history_reader_binary_sha256": "e0f68dc7c28a45bf4bdfad958a2a1336ad48f35aa2d808406fa314cb942b969a",
+  "full_suffix_binary_sha256": "95833b5916e4ef536386069698b985de78271d01b9d5c665d3238bbb8bf87797",
+  "terminal_dispatch_source_sha256": "862969e91454a0b20d4ccbd455fbb22af3fa63c42ec3876bec401380e09491d3",
+  "kitty_geometry_provenance": "../kitty-offset-layouts-20261212/provenance.json"
+}

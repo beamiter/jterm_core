@@ -1,0 +1,10 @@
+   Compiling adler2 v2.0.1
+   Compiling tinyvec v1.13.3
+   Compiling unicode-normalization v0.1.26
+   Compiling miniz_oxide v0.8.9
+   Compiling simdutf8 v0.1.5
+   Compiling smallvec v1.16.5
+   Compiling unicode-segmentation v1.13.3
+   Compiling unicode-width v0.2.3
+   Compiling jterm_engine v0.1.0 (/tmp/jterm-dispatch-split/jterm_engine)
+    Finished `release` profile [optimized] target(s) in 23.76s

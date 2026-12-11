@@ -1,0 +1,108 @@
+--- a/src/parser.rs
++++ b/src/parser.rs
+@@ -405,6 +405,54 @@
+ }
+ 
+ #[derive(Debug)]
++struct HostedRgbSgrEntry {
++    tag: u64,
++    bytes: [u8; 64],
++    params: [u16; 12],
++    len: u8,
++    count: u8,
++}
++
++#[derive(Debug, Default)]
++struct HostedRgbSgrCache {
++    entries: [Option<HostedRgbSgrEntry>; 2],
++    next: usize,
++}
++
++impl HostedRgbSgrCache {
++    #[inline(never)]
++    fn lookup(&self, body: &[u8], params: &mut [u16]) -> Option<(usize, usize)> {
++        let tag = u64::from_le_bytes(*body.first_chunk::<8>()?);
++        for entry in self.entries.iter().flatten() {
++            let (len, count) = (usize::from(entry.len), usize::from(entry.count));
++            if entry.tag == tag
++                && count <= params.len()
++                && body.get(..len) == Some(&entry.bytes[..len])
++            {
++                params[..count].copy_from_slice(&entry.params[..count]);
++                return Some((len - 1, count));
++            }
++        }
++        None
++    }
++
++    #[inline(never)]
++    fn store(&mut self, body: &[u8], end: usize, params: &[u16], count: usize) {
++        let mut entry = HostedRgbSgrEntry {
++            tag: u64::from_le_bytes(body[..8].try_into().unwrap()),
++            bytes: [0; 64],
++            params: [0; 12],
++            len: (end + 1) as u8,
++            count: count as u8,
++        };
++        entry.bytes[..end + 1].copy_from_slice(&body[..end + 1]);
++        entry.params[..count].copy_from_slice(&params[..count]);
++        self.entries[self.next] = Some(entry);
++        self.next ^= 1;
++    }
++}
++
++#[derive(Debug)]
+ pub struct Parser {
+     limits: ParserLimits,
+     state: State,
+@@ -426,6 +474,7 @@
+     osc52_bytes: Option<usize>,
+     rejected: u64,
+     csi_buffers: Option<CsiBuffers>,
++    hosted_rgb_sgr: Option<Box<HostedRgbSgrCache>>,
+ }
+ 
+ /// Allocating diagnostic view for compatibility tests, never a second parser owner.
+@@ -469,6 +518,7 @@
+             osc52_bytes: None,
+             rejected: 0,
+             csi_buffers: None,
++            hosted_rgb_sgr: None,
+         }
+     }
+     pub(crate) fn set_repeat_source(&mut self, available: bool) {
+@@ -845,6 +895,14 @@
+         {
+             return None;
+         }
++        if let Some((end, count)) = self
++            .hosted_rgb_sgr
++            .as_ref()
++            .and_then(|cache| cache.lookup(body, params))
++        {
++            self.consume_hosted_ground_text(end + 3);
++            return Some((&body[..end], count));
++        }
+         if let Some(bytes) = body.first_chunk::<8>() {
+             // Reject an early non-SGR terminator without decoding the fields.
+             // Set the high bit in each lane to prevent cross-byte borrows.
+@@ -861,6 +919,19 @@
+             }
+         }
+         let (end, count) = parse_hosted_short_sgr(body, params)?;
++        if end >= 7
++            && end < 64
++            && count <= 12
++            && matches!(
++                body,
++                [b'3' | b'4' | b'5', b'8', b';', b'2', b';', ..]
++                    | [b'1', b';', b'3' | b'4' | b'5', b'8', b';', b'2', b';', ..]
++            )
++        {
++            self.hosted_rgb_sgr
++                .get_or_insert_with(|| Box::new(HostedRgbSgrCache::default()))
++                .store(body, end, params, count);
++        }
+         self.feed_start = false;
+         self.feed_offset += end + 3;
+         Some((&body[..end], count))

@@ -1,0 +1,21 @@
+000000000004b6d0 0000000000000052 t core::ptr::drop_glue::<[core::option::Option<alloc::boxed::Box<jterm_engine::grid::compact_wide::WideTemplate>>; 3]>
+000000000008ae30 0000000000000052 t _RINvNtCs4NRVxsYgnAr_4core3ptr9drop_glueAINtNtB4_6option6OptionINtNtCscdodAO9FK5_5alloc5boxed3BoxNtNtNtCshg3LJQcYjJB_12jterm_engine4grid12compact_wide12WideTemplateEEj3_EB1C_.llvm.4501989930703449144
+00000000000c40e0 0000000000000052 t _RINvNtCs4NRVxsYgnAr_4core3ptr9drop_glueAINtNtB4_6option6OptionINtNtCscdodAO9FK5_5alloc5boxed3BoxNtNtNtCshg3LJQcYjJB_12jterm_engine4grid12compact_wide12WideTemplateEEj3_EB1C_.llvm.8470838740638038618
+00000000000452b0 0000000000000052 t core::ptr::drop_glue::<[core::option::Option<alloc::boxed::Box<jterm_engine::grid::compact_wide::WideTemplate>>; 3]>
+000000000004ba70 00000000000000be t core::ptr::drop_glue::<core::option::Option<alloc::boxed::Box<jterm_engine::grid::compact_wide::WideTemplate>>>
+000000000006fdf0 00000000000000b1 t core::ptr::drop_glue::<core::option::Option<alloc::boxed::Box<jterm_engine::grid::compact_wide::WideTemplate>>>
+000000000008aec0 00000000000000be t _RINvNtCs4NRVxsYgnAr_4core3ptr9drop_glueINtNtB4_6option6OptionINtNtCscdodAO9FK5_5alloc5boxed3BoxNtNtNtCshg3LJQcYjJB_12jterm_engine4grid12compact_wide12WideTemplateEEEB1B_.llvm.4501989930703449144
+00000000000c4140 00000000000000be t _RINvNtCs4NRVxsYgnAr_4core3ptr9drop_glueINtNtB4_6option6OptionINtNtCscdodAO9FK5_5alloc5boxed3BoxNtNtNtCshg3LJQcYjJB_12jterm_engine4grid12compact_wide12WideTemplateEEEB1B_.llvm.8470838740638038618
+0000000000045570 00000000000000be t core::ptr::drop_glue::<core::option::Option<alloc::boxed::Box<jterm_engine::grid::compact_wide::WideTemplate>>>
+000000000008b380 0000000000000093 t core::ptr::drop_glue::<jterm_engine::grid::compact_wide::WideTemplate>
+000000000008c330 000000000000028b t <jterm_engine::grid::compact_wide::WideTemplate>::copy_archive
+000000000008c5c0 0000000000000036 t <jterm_engine::grid::compact_wide::WideTemplate>::has_default_suffix
+000000000008c600 000000000000049b t <jterm_engine::grid::compact_wide::WideTemplate>::rewrite_dense_text
+000000000008caa0 00000000000008be t <jterm_engine::grid::compact_wide::WideTemplate>::rewrite_varied_text
+000000000008d360 0000000000000281 t <jterm_engine::grid::compact_wide::WideTemplate>::reaches_legacy_bound
+000000000008d5f0 0000000000000609 t <jterm_engine::grid::compact_wide::WideTemplate>::reuse
+00000000000a9950 0000000000000247 t <jterm_engine::terminal::row_sources::RowSources>::trim_to
+00000000000d0640 000000000000050b t <jterm_engine::retained_history::RetainedHistory<jterm_engine::grid::ScrollbackLine>>::retain_latest_line
+0000000000077570 000000000000041f T <jterm_engine::grid::TerminalGrid>::reset_blank_row_metadata
+0000000000050f90 00000000000001c2 T <jterm_engine::terminal::Terminal>::append_history
+000000000007c0f0 00000000000000ac t _RNvMsi_NtCshg3LJQcYjJB_12jterm_engine4gridNtB5_18CompressedLineData10heap_bytes.llvm.18258991131854967469

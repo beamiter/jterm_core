@@ -1,0 +1,70 @@
+{
+  "output.bin": {
+    "bytes": 40706,
+    "sha256": "44daf6330a07239542195d177e4aa52de71177f89cb2283e47fe2bc009b30170"
+  },
+  "replies.bin": {
+    "bytes": 188,
+    "sha256": "eb7b8eef690e0aaab4e5aedff0436e79bed18eb09b8a03dde19582b731dcf053"
+  },
+  "driver.vim": {
+    "bytes": 2374,
+    "sha256": "ae226c54f8b086290f9b8346380bc5f64f9ac7480e234b5b8e5da86dc2769da4"
+  },
+  "input.txt": {
+    "bytes": 16709,
+    "sha256": "438a11a9136a2da2138663aac894b41a6a71721438d45ce09cc2922385f41eb4"
+  },
+  "expected.txt": {
+    "bytes": 16709,
+    "sha256": "438a11a9136a2da2138663aac894b41a6a71721438d45ce09cc2922385f41eb4"
+  },
+  "capture-complete.json": {
+    "bytes": 148,
+    "sha256": "766ef9d793768250b5e16f512d436f6b07426e4d7d50792504aa9175464e37b8"
+  },
+  "run.json": {
+    "bytes": 4531,
+    "sha256": "f257633bc01c44991301fdb6ec3b37a4d86e0bdd956764e1070494bb6fbfe09d"
+  },
+  "application.log": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "checkpoint-1.json": {
+    "bytes": 294,
+    "sha256": "0f7769874d1e6da4a446cdbb070b80e029ea93eca157b57e9c56e922af797148"
+  },
+  "checkpoint-2.json": {
+    "bytes": 302,
+    "sha256": "64696f0543a1be637098d6acf569e76cbf861296980083c1c77b5c81c3c3a74c"
+  },
+  "checkpoint-3.json": {
+    "bytes": 301,
+    "sha256": "d8813d5f3110ac73e962455cbfb15a3730be487001b6a9c119a4ef8f51b5300b"
+  },
+  "checkpoint-4.json": {
+    "bytes": 305,
+    "sha256": "97caf754ae0fe317ea65ad25958c247b97cda2c541b1317d9c21accbac49956e"
+  },
+  "checkpoint-5.json": {
+    "bytes": 308,
+    "sha256": "7d459f8ab188e6178c30157f0599a076c2f4bea5f51d6942e2daeb60b89f7eef"
+  },
+  "checkpoint-6.json": {
+    "bytes": 305,
+    "sha256": "43f9f4bfd1bcd010feed064aca29f5b82729102a93d37d7bf7bc6fd92a8908df"
+  },
+  "checkpoint-7.json": {
+    "bytes": 304,
+    "sha256": "f597cdfd46ad0e1304539ece371f90c1d3a38fe4b9c3d8708e723afb5a393bcc"
+  },
+  "checkpoint-8.json": {
+    "bytes": 305,
+    "sha256": "a3975a984a88274e2b9ff9bd4df4500ca2ba97a86175b755c79af80df0699635"
+  },
+  "checkpoint-9.json": {
+    "bytes": 303,
+    "sha256": "df1d5489650b1ffd7d528c689c62cd18063fd827624e8aa4f7cba044635765a4"
+  }
+}

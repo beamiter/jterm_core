@@ -1,0 +1,32 @@
+{
+  "command": [
+    "/home/ubuntu/.codex/packages/app-server-daemon/releases/0.177.1-x86_64-unknown-linux-musl/codex-path/rg",
+    "--no-config",
+    "--heading",
+    "--color",
+    "always",
+    "--sort",
+    "path",
+    "--line-number",
+    "--max-columns",
+    "100",
+    "--max-columns-preview",
+    "-g",
+    "*.rs",
+    "grapheme|ScrollbackLine",
+    "src",
+    "tests"
+  ],
+  "grid": [
+    120,
+    40
+  ],
+  "locale": "C.UTF-8",
+  "terminal": "xterm-256color",
+  "executable_sha256": "a60f4ad2206cb0234c077d9789231fd8a0f9895ff2e2dbbb3d2c944dc14b2613",
+  "version": "ripgrep 16.0.0 (rev 669cb4c755)",
+  "output_sha256": "884c41764c2c6f824ac62393b6f061c3a81c685c3c75282dc75e8f264827e1cf",
+  "bytes": 72134,
+  "physical_lines": 853,
+  "high_bytes": 12
+}

@@ -1,0 +1,11 @@
+--- a/src/grid.rs
++++ b/src/grid.rs
+@@ -1622,7 +1622,7 @@
+         }
+     }
+ 
+-    pub(crate) const MAX_PALETTE_SCROLL: usize = 8;
++    pub(crate) const MAX_PALETTE_SCROLL: usize = 16;
+ 
+     /// Shift the full grid and paint the recycled rows in output order.
+     pub(crate) fn scroll_certified_palette_rows<'a>(

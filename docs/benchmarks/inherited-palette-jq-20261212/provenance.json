@@ -1,0 +1,14 @@
+{
+  "previous_source": "../direct-history-viewport-20261212/final-engine.tar.gz",
+  "previous_source_sha256": "5f7341a4c58ef8c132c739dcf775257be7cb53ed30538bb619f119fe64dd259f",
+  "final_source_sha256": "36171075851c1de1cbc13eff76795132b9f4319e2710f5c9b3b8a5425dbe92de",
+  "previous_ordinary_sha256": "8a43c143446e7dd1fb89ebcae08959e4e1edca104965b830b6f8055ea21ec17a",
+  "final_ordinary_sha256": "73001badb0eb26c2f4eee2cf34ac5704f9afae2e305ca1222278deb4cabd96a6",
+  "final_native_ingest_sha256": "b06f0c8fbed5ce5da8d1f9b10e5efdcb4b98c1a0d2d0a4674e0f1f7ba2c4fccc",
+  "jq_payload_sha256": "5b5dd8062dcd688e9a8e408e9062a59d560c90fbd0255051b30d04e5ffab0a8d",
+  "pressure_adapter_sha256": "6bc39ac59e686df20c41d0f7fe6bf179468f13af4b5f6362648eb11e0c5b86bf",
+  "full_history_digest_binary_sha256": "2ed53d62d51d47cb8ebc133410402f2861b5e8db0cc268999c094df2f77a73da",
+  "viewport_digest_binary_sha256": "a55ca66bd013f01e753dcd5597befffef390c9a4413078a2ba07319f5228ad1c",
+  "image_number_final_receipt": "../kitty-image-numbers-20261212/final-release-rerun.json",
+  "image_number_receipt_sha256": "d5452e0b7d7be29248acc167e70a3bfd7d75271a67e82851e91944e9a6049f3f"
+}

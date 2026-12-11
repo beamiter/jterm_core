@@ -1,0 +1,76 @@
+{
+  "identities": {
+    "baseline": {
+      "path": "/tmp/jterm-template-patch.ETdHtT/git-matrix-complete",
+      "sha256": "4cec39636c5847b6662432dd6a79a893fc8a1eaee57628a263e44b3aaedf6c6c"
+    },
+    "candidate": {
+      "path": "/tmp/jterm-sparse-archive.U68JXy/git-matrix-final",
+      "sha256": "064e40dd05f37087d08a56d5ba68932ba188a38b17928a69b1ae073980672355"
+    },
+    "ghostty": {
+      "path": "/tmp/jterm-ghostty-tip-audit/ghostty-tip",
+      "sha256": "15c46e5c2033c02bda3d204dfc73f94c14260fc967daf42b9a4f08e822febf69"
+    },
+    "libvte": {
+      "path": "/nix/store/sz7gyy4p0gcxv20c4km8dmvnjjr8qlas-jterm-libvte-unicode-peer/bin/libvte-peer",
+      "sha256": "425d582363492a64804f589cdaafa767066fd9cfd20b2e0f9490324dcce11c56"
+    },
+    "payload": {
+      "path": "/tmp/jterm-git-worddiff/git-output.bin",
+      "sha256": "57e8c6e0c31bce601cccaf8eef4b85ce72ffc61df2cb8c74fb7ce115d774dcd9"
+    }
+  },
+  "additional_identities": {
+    "candidate_rlib": {
+      "path": "/tmp/jterm-sparse-archive.U68JXy/final-ordinary-target/release/deps/libjterm_engine-2536c36c4e492c22.rlib",
+      "sha256": "471f7f9f773072a36d9561225e29e0579c8e62d0fbd79d994530e581a317db68"
+    },
+    "charge_final": {
+      "path": "/tmp/jterm-sparse-archive.U68JXy/git-charge-final",
+      "sha256": "d82ca83d877e2de769234df422f4841dc5bcc1b076dad0c7268f74303cfebf7e"
+    },
+    "charge_baseline": {
+      "path": "/tmp/jterm-worddiff-cert/charge-baseline",
+      "sha256": "4039f196a41d121e8f70b8ec88e54fad3ee78a19b3b1218d4239258c2c866a10"
+    },
+    "candidate_depth": {
+      "path": "/tmp/jterm-worddiff-cert/candidate-depth",
+      "sha256": "a78879550b0c363e2638a5b3cc7d4b4b3fb03449e86585f57f064c8aeec77f0e"
+    },
+    "baseline_depth": {
+      "path": "/tmp/jterm-git-worddiff/current-depth",
+      "sha256": "4dc23dacdc4ca1dcaf48ac0f71f555c9684546ea3b899e2a57d1593ade73c87a"
+    },
+    "ghostty_depth": {
+      "path": "/tmp/jterm-git-worddiff/ghostty-depth",
+      "sha256": "df6976f7fd7abe0b42cab39af6d1b8891c1afb44da499305c4644c13b713afe2"
+    }
+  },
+  "baseline_source_binding": "../git-feed-profile-20261211/complete-tip/reference-matrix.json.gz",
+  "candidate_source_binding": {
+    "path": "../archive-rgb-scan-20261212/final-engine.tar.gz",
+    "sha256": "48ac9d5f57d06937be2988fbe367cc5efb4ba399111f2b8ae740b4e044f8cdc7",
+    "scope": "production final source plus witness test update, exact ordinary ELF bound above"
+  },
+  "payload_reference": "../git-worddiff-20261212/git-output.bin",
+  "ghostty_reference": "../ghostty-tip-20261212/provenance.json",
+  "libvte_scope": "actual Nix VTE0.84.1 normal realized GTK3 widget under isolated Xvfb; GLib ordered feed barrier; text/columns/cursor only, style API unsupported",
+  "command": "xvfb-run -a python3 certify.py --repo REPO --baseline BASELINE --candidate CANDIDATE --ghostty GHOSTTY_TIP --libvte LIBVTE_PEER --payload git-output.bin --cpu 8 --trials 10 --repeats 76 --output peer-final.json.gz",
+  "initial_receipt": "peer-result.json.gz is preliminary smoke; separate charge query launched near runner startup, so final timing is peer-final.json.gz after it completed",
+  "artifact_sha256": {
+    "charge-final.stdout.gz": "908624be4e88bf68d429c5a47d5eb496766df849c426a867291c36521f9bc084",
+    "charge-baseline.stderr": "0c7acc6ed732844cb3d0ae1719628eed814724fdb6e86f106f3022eae9fff885",
+    "charge-final.stderr": "4144b99d3ce0b132d90ccdeb7dda39bc7cfe058e864b894fbe3d873693cab84e",
+    "charge-baseline.stdout.gz": "bd59b95d1be74722686080523ace5e28861c5c50159e8ea7128eae55fc8f1e19",
+    "charge-adapter.rs": "602ea25375e77e1781c12ee7c5147900aad56dff3884c4189141f90a98345de5",
+    "ghostty550.csv": "7f0737f8acc389da803bb2a8039a87f430063d6fc50125529e2324070e257585",
+    "README.md": "66357d1400f19bc37bf6296ef9368ab33736113cd9cceb02462469205021a95d",
+    "summary.json": "c59174c554083d841be78dde52027191806d30c2883126fed7aada4599bc02cf",
+    "peer-result.json.gz": "12a8fa598e1ab058cfc2d2694a7fca04aecd2d988102086e053e86c9604ac1f2",
+    "peer-final.json.gz": "477c8d7e8b80bcad4eaa8c6e67b374fd60e240c4b6d5d4f199ac42f4f59de35d",
+    "baseline360.csv": "4d3730a4be027b3beb355d423ed055902ce6d8910d512cef741fb42e124a40d8",
+    "certify.py": "755d731aa584eeef56759b70115145b3bc4f1b33018a7e359ef234ba02e7220f",
+    "candidate360.csv": "4d3730a4be027b3beb355d423ed055902ce6d8910d512cef741fb42e124a40d8"
+  }
+}

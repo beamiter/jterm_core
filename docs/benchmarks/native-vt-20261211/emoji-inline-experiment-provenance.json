@@ -1,0 +1,14 @@
+{
+  "base_revision": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "status": "isolated experiment",
+  "implementation": "The emoji cache and row writes use the existing inline text representation with a 22-byte capacity on 64-bit targets. The production run keeps its preceding representation.",
+  "replay": "Extract crates/jterm_engine at the base revision. Apply the decompressed base patch, then the experiment patch for the candidate. Both native binaries were reconstructed with matching SHA-256 values.",
+  "build": "RUSTFLAGS=\"-C target-cpu=native\" cargo build --locked --release --manifest-path crates/jterm_engine/Cargo.toml --example native_peer_ingest",
+  "command": "python3 RUNNER --jterm CANDIDATE --baseline BASELINE --cpu 14 --trials 10 --mib 24 --extended-history --complex-unicode --dense-cjk --workload mixed-emoji-history --workload mixed-emoji-redraw --workload changing-emoji-redraw --workload high-cardinality-emoji-redraw --workload singleton-annotation-redraw --workload cluster-history --workload cluster-entropy-history --workload retained-unicode --workload retained-cjk --output emoji-inline-experiment.json",
+  "raw_sha256": {
+    "emoji-inline-experiment-base.patch.gz": "c45d6e362fef9edc8746485f0f409dc3a6bd617b093223797537d6db1cc2d703",
+    "emoji-inline-experiment.patch.gz": "0668019615afab52f459ff31268486204674bcbdf79f9e747aff1f0ac950327d",
+    "emoji-inline-experiment-runner.py.gz": "bc196d4b833c62be522b7627ad6d2e360adee8622cc5c4b1f344aa4845182e28",
+    "emoji-inline-experiment.json": "4ee1f5144e57f5890f193fe92c0b665cc608a7ac255d90a6ba4682500c09e1c5"
+  }
+}

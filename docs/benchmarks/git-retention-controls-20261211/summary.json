@@ -1,0 +1,302 @@
+{
+  "disabled": {
+    "arguments": {
+      "local_base": 0,
+      "preturn": 0,
+      "candidate": 0,
+      "ghostty": 0,
+      "libvte": 0
+    },
+    "observed_saved_rows": {
+      "local_base": 0,
+      "preturn": 0,
+      "candidate": 0,
+      "ghostty": 0,
+      "libvte": 0
+    },
+    "median_cpu_mib_s": {
+      "local_base": 138.1579895774385,
+      "preturn": 143.54848028629448,
+      "candidate": 138.65454645210588,
+      "ghostty": 138.9647647171008,
+      "libvte": 93.7907912891201
+    },
+    "median_wall_mib_s": {
+      "local_base": 26.52789981681702,
+      "preturn": 27.709209785912122,
+      "candidate": 26.457662865349786,
+      "ghostty": 26.90725867249831,
+      "libvte": 17.943802091191966
+    },
+    "median_wall_cpu_ratio": {
+      "local_base": 5.208026098638779,
+      "preturn": 5.189627314750597,
+      "candidate": 5.216636155076014,
+      "ghostty": 5.193111251999884,
+      "libvte": 5.201029656370451
+    },
+    "comparison": {
+      "local_base": {
+        "raw": {
+          "cursor_equal": true,
+          "history_rows_equal": true,
+          "row_text_equal": true,
+          "nonblank_column_heads_equal": true,
+          "fully_equal": true
+        },
+        "observed_saved_rows": 0,
+        "selected_saved_rows": 0,
+        "source_row_offset": 0,
+        "common_suffix": {
+          "cursor_equal": true,
+          "history_rows_equal": true,
+          "row_text_equal": true,
+          "nonblank_column_heads_equal": true,
+          "fully_equal": true,
+          "nonblank_styles_equal": true,
+          "decorated_blank_styles_equal": true,
+          "background_columns_equal": true,
+          "styled_projection_equal": true
+        }
+      },
+      "preturn": {
+        "raw": {
+          "cursor_equal": true,
+          "history_rows_equal": true,
+          "row_text_equal": true,
+          "nonblank_column_heads_equal": true,
+          "fully_equal": true
+        },
+        "observed_saved_rows": 0,
+        "selected_saved_rows": 0,
+        "source_row_offset": 0,
+        "common_suffix": {
+          "cursor_equal": true,
+          "history_rows_equal": true,
+          "row_text_equal": true,
+          "nonblank_column_heads_equal": true,
+          "fully_equal": true,
+          "nonblank_styles_equal": true,
+          "decorated_blank_styles_equal": true,
+          "background_columns_equal": true,
+          "styled_projection_equal": true
+        }
+      },
+      "candidate": {
+        "raw": {
+          "cursor_equal": true,
+          "history_rows_equal": true,
+          "row_text_equal": true,
+          "nonblank_column_heads_equal": true,
+          "fully_equal": true
+        },
+        "observed_saved_rows": 0,
+        "selected_saved_rows": 0,
+        "source_row_offset": 0,
+        "common_suffix": {
+          "cursor_equal": true,
+          "history_rows_equal": true,
+          "row_text_equal": true,
+          "nonblank_column_heads_equal": true,
+          "fully_equal": true,
+          "nonblank_styles_equal": true,
+          "decorated_blank_styles_equal": true,
+          "background_columns_equal": true,
+          "styled_projection_equal": true
+        }
+      },
+      "ghostty": {
+        "raw": {
+          "cursor_equal": true,
+          "history_rows_equal": true,
+          "row_text_equal": true,
+          "nonblank_column_heads_equal": true,
+          "fully_equal": true
+        },
+        "observed_saved_rows": 0,
+        "selected_saved_rows": 0,
+        "source_row_offset": 0,
+        "common_suffix": {
+          "cursor_equal": true,
+          "history_rows_equal": true,
+          "row_text_equal": true,
+          "nonblank_column_heads_equal": true,
+          "fully_equal": true,
+          "nonblank_styles_equal": true,
+          "decorated_blank_styles_equal": true,
+          "background_columns_equal": true,
+          "styled_projection_equal": true
+        }
+      },
+      "libvte": {
+        "raw": {
+          "cursor_equal": true,
+          "history_rows_equal": true,
+          "row_text_equal": true,
+          "nonblank_column_heads_equal": true,
+          "fully_equal": true
+        },
+        "observed_saved_rows": 0,
+        "selected_saved_rows": 0,
+        "source_row_offset": 0,
+        "common_suffix": {
+          "cursor_equal": true,
+          "history_rows_equal": true,
+          "row_text_equal": true,
+          "nonblank_column_heads_equal": true,
+          "fully_equal": true
+        }
+      }
+    }
+  },
+  "aligned360": {
+    "arguments": {
+      "local_base": 360,
+      "preturn": 360,
+      "candidate": 360,
+      "ghostty": 64,
+      "libvte": 400
+    },
+    "observed_saved_rows": {
+      "local_base": 360,
+      "preturn": 360,
+      "candidate": 360,
+      "ghostty": 360,
+      "libvte": 360
+    },
+    "median_cpu_mib_s": {
+      "local_base": 64.66873667605326,
+      "preturn": 64.14295754298347,
+      "candidate": 62.30425002790161,
+      "ghostty": 167.3666535961699,
+      "libvte": 57.94995122744378
+    },
+    "median_wall_mib_s": {
+      "local_base": 12.40045431155875,
+      "preturn": 12.293655462425368,
+      "candidate": 12.012023491977118,
+      "ghostty": 32.454883009692416,
+      "libvte": 11.067045028882061
+    },
+    "median_wall_cpu_ratio": {
+      "local_base": 5.225504003431627,
+      "preturn": 5.20898710745332,
+      "candidate": 5.214547080412191,
+      "ghostty": 5.140561113007419,
+      "libvte": 5.21137672178719
+    },
+    "comparison": {
+      "local_base": {
+        "raw": {
+          "cursor_equal": true,
+          "history_rows_equal": true,
+          "row_text_equal": true,
+          "nonblank_column_heads_equal": true,
+          "fully_equal": true
+        },
+        "observed_saved_rows": 360,
+        "selected_saved_rows": 360,
+        "source_row_offset": 0,
+        "common_suffix": {
+          "cursor_equal": true,
+          "history_rows_equal": true,
+          "row_text_equal": true,
+          "nonblank_column_heads_equal": true,
+          "fully_equal": true,
+          "nonblank_styles_equal": true,
+          "decorated_blank_styles_equal": true,
+          "background_columns_equal": true,
+          "styled_projection_equal": true
+        }
+      },
+      "preturn": {
+        "raw": {
+          "cursor_equal": true,
+          "history_rows_equal": true,
+          "row_text_equal": true,
+          "nonblank_column_heads_equal": true,
+          "fully_equal": true
+        },
+        "observed_saved_rows": 360,
+        "selected_saved_rows": 360,
+        "source_row_offset": 0,
+        "common_suffix": {
+          "cursor_equal": true,
+          "history_rows_equal": true,
+          "row_text_equal": true,
+          "nonblank_column_heads_equal": true,
+          "fully_equal": true,
+          "nonblank_styles_equal": true,
+          "decorated_blank_styles_equal": true,
+          "background_columns_equal": true,
+          "styled_projection_equal": true
+        }
+      },
+      "candidate": {
+        "raw": {
+          "cursor_equal": true,
+          "history_rows_equal": true,
+          "row_text_equal": true,
+          "nonblank_column_heads_equal": true,
+          "fully_equal": true
+        },
+        "observed_saved_rows": 360,
+        "selected_saved_rows": 360,
+        "source_row_offset": 0,
+        "common_suffix": {
+          "cursor_equal": true,
+          "history_rows_equal": true,
+          "row_text_equal": true,
+          "nonblank_column_heads_equal": true,
+          "fully_equal": true,
+          "nonblank_styles_equal": true,
+          "decorated_blank_styles_equal": true,
+          "background_columns_equal": true,
+          "styled_projection_equal": true
+        }
+      },
+      "ghostty": {
+        "raw": {
+          "cursor_equal": true,
+          "history_rows_equal": true,
+          "row_text_equal": true,
+          "nonblank_column_heads_equal": true,
+          "fully_equal": true
+        },
+        "observed_saved_rows": 360,
+        "selected_saved_rows": 360,
+        "source_row_offset": 0,
+        "common_suffix": {
+          "cursor_equal": true,
+          "history_rows_equal": true,
+          "row_text_equal": true,
+          "nonblank_column_heads_equal": true,
+          "fully_equal": true,
+          "nonblank_styles_equal": true,
+          "decorated_blank_styles_equal": true,
+          "background_columns_equal": true,
+          "styled_projection_equal": true
+        }
+      },
+      "libvte": {
+        "raw": {
+          "cursor_equal": true,
+          "history_rows_equal": true,
+          "row_text_equal": true,
+          "nonblank_column_heads_equal": true,
+          "fully_equal": true
+        },
+        "observed_saved_rows": 360,
+        "selected_saved_rows": 360,
+        "source_row_offset": 0,
+        "common_suffix": {
+          "cursor_equal": true,
+          "history_rows_equal": true,
+          "row_text_equal": true,
+          "nonblank_column_heads_equal": true,
+          "fully_equal": true
+        }
+      }
+    }
+  }
+}

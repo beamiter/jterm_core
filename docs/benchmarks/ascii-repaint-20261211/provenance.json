@@ -1,0 +1,57 @@
+{
+  "engine_base_revision": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "engine_source": {
+    "prior": "before-engine.tar.gz",
+    "final": "after-engine.tar.gz"
+  },
+  "source_description": "Prior and final working-tree snapshots, including untracked sources used by the engine.",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6",
+  "kernel": "Linux 6.8.0-149-generic",
+  "profiles": {
+    "native": "RUSTFLAGS='-C target-cpu=native' cargo build --locked --release --example native_peer_ingest",
+    "ordinary": "cargo build --locked --release --example native_peer_ingest"
+  },
+  "native_reporting": "Each native sample includes adapter wall time for feed and Linux whole-child user+system CPU time from RUSAGE_CHILDREN. Only one child runs per sample. CPU includes setup and final verification.",
+  "peer_identity": "../native-vt-20261211/provenance.json",
+  "match": "Identical payload bytes, final cell checksums, logical cursor, pending wrap and retained count.",
+  "git_capture": "../git-styled-history-20261211/application-capture.zip",
+  "git_probe": "Project final live and retained raw text, foreground and rendition on heads and decorated blanks, physical backgrounds, and cursor. Time only feed with CLOCK_PROCESS_CPUTIME_ID and Instant.",
+  "vim_capture": "../vim-tui-20261211/capture.zip",
+  "vim_probe": "Nine externally captured application prefixes. Validate prefix hashes and recorded VTE live PTY cursor, then compare raw visible text, nonblank logical column heads and cursor.",
+  "experiment_archive": "Isolated timing variants and the E-core native reader profile. Comparisons in the archive have their own binary hashes and CPU scope.",
+  "artifact_sha256": {
+    "README.md": "f1777851701913f7abb3dc2eb0d0bbc5acce9c34064b07700fd04877f57084e1",
+    "after-engine.tar.gz": "c1dbabf9f2b57e1929820c59ace5ef494d3154df335d05e4fbe2199a257ba6c7",
+    "before-engine.tar.gz": "8da4a2204c5234c1ec15082d58936558be3b2df46159e790ea15ee7e2dfd10dd",
+    "clippy.log.gz": "929a550149e5b0c1aeeb90a93ee7390abadfaed682b6b26e4298c7f757f23c1a",
+    "doc.log.gz": "01a80cd78540ef4e3181e6103e4127269242a90b1613da9c0abe5f007ce31059",
+    "e-ab.json": "1defd30eb7418b0207adb722e02b149780d1d1c113c7f104cc1240952abac736",
+    "e-peer.json": "da7c47ef56d98ea6d33649979660a515e5ac843b8eaa5f26258a183a4a63aa83",
+    "engine.log.gz": "0135c96982184f5083222db236f3dc35aa9c12427fdbbfa8858677a9c53f30f9",
+    "generic-ab.json": "af7595b70784dba59769e6714d741ee2830f87c4793288e1e5ae471a4c0a8273",
+    "generic-peer.json": "20ba6c173e30d4710eeabf5ba7afb52530811d6ae5de417b5c941738aff41cff",
+    "git-cpu-ab.json": "47f11abf191759da7a06d3a6e425d68d88c0bd3a480f715c7cb5d0e44e8cc8b0",
+    "git-cpu-ab.py.gz": "ed3b973ad8e2d1e52a3e225a71f5deee21c82a4d94176a38806332c28d431344",
+    "git-final-matrix.json.gz": "76e54667d60d7f2004c074b1c0d1f5c7494fa2442b49bf7a0d3f49f024d2e636",
+    "git-final-summary.json": "f9ec8f7cec593f7d6561db8887f6a4d1c8c442e9c3916e15390807f3e899de7b",
+    "gtk.log.gz": "3aaf3ec22293049df2a1c9c3f8eb679079e23e4000a484702ac9e2c21fdf3dc0",
+    "isolated-timings.tar.gz": "a3e95b76341bc6e136a0b380f8831ea306adc1d522066b12d5174dfded9a1846",
+    "p-ab.json": "bb26a631338374552111d6287f0d0e45dae7106746a00456ccef74068414ff43",
+    "p-peer.json": "065f7957c6136cc170c7f28aea6b03d6bcec5006c2bb4c79bef51f0eacdcfc40",
+    "probe-sources.tar.gz": "983de9c9148fc80485e1e69da3c6e67b8696598b33c6d43cc0c3d294a6d23c92",
+    "runner-child-cpu.py.gz": "17f25ac81c73e3f41d6b2a2ca2cb6742b386fd52004e4438afa417f471127479",
+    "runtime.log.gz": "76389be1794a2945912a086c300f026c9cfe3f544d93277a4b8c7d74989b2293",
+    "vim-checkpoints.json.gz": "9b2c706a3ebedb88087969022218dcffadb904aaa58dbb777e1b6b5f7c05e5fe"
+  },
+  "git_final_matrix": {
+    "engine": "Final ordinary release from after-engine.tar.gz",
+    "reference_adapters": "../git-retention-controls-20261211/provenance.json",
+    "method": "styled-retention-matrix.py, logical CPU 4, ten alternating trials with 8,784,375 bytes per sample and forty visible rows. Native 360, Ghostty requested 64, VTE total 400, all observed 360.",
+    "state": "Raw row depths and text, nonblank logical heads and cursor match across all engines. Rendition and background projections cover Jterm and Ghostty.",
+    "adapter_build": "rustc --edition=2021 -C opt-level=3 scripts/terminal-performance/styled-app-native.rs --extern jterm_engine=ORDINARY_RELEASE_RLIB -L dependency=RELEASE_DEPS",
+    "receipts": [
+      "git-final-matrix.json.gz",
+      "git-final-summary.json"
+    ]
+  }
+}

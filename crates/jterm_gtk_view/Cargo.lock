@@ -568,6 +568,7 @@ dependencies = [
 name = "jterm_engine"
 version = "0.1.0"
 dependencies = [
+ "miniz_oxide 0.8.9",
  "simdutf8",
  "smallvec",
  "unicode-normalization",

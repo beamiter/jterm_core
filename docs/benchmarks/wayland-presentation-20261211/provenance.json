@@ -1,0 +1,32 @@
+{
+  "scope": "Actual wp_presentation compositor protocol receipts on an isolated headless Pixman Sway1.9 compositor, no hardware timestamp or physical-display claim",
+  "producer": "Thirty public alternating truecolor rectangles,100ms between flushes. Requests were not joined to individual writes or keys. No input-to-present latency is derived.",
+  "compositor_image": "sha256:415a790c77260d44359a67d4048e72ca9a066bda1cb8ec6eb0759f6faefd87ea",
+  "compositor_command": "docker run --rm --name jterm-presentation-headless --network none --user 1000:1000 --entrypoint dbus-run-session -e XDG_RUNTIME_DIR=/probe/run -e WLR_BACKENDS=headless -e WLR_RENDERER=pixman -e WLR_LIBINPUT_NO_DEVICES=1 -v /tmp/jterm-wayland-present:/probe jterm-plan-gtk-wayland:ubuntu24 -- sway --unsupported-gpu -c /probe/sway.conf",
+  "client_environment": {
+    "XDG_RUNTIME_DIR": "/tmp/jterm-wayland-present/run",
+    "WAYLAND_DISPLAY": "wayland-1",
+    "GDK_BACKEND": "wayland",
+    "WAYLAND_DEBUG": "client"
+  },
+  "hosted_command": "docker run --rm --name jterm-presentation-hosted --network none --user 1000:1000 --entrypoint dbus-run-session -e XDG_RUNTIME_DIR=/probe/run -e WAYLAND_DISPLAY=wayland-1 -e GDK_BACKEND=wayland -e GSK_RENDERER=cairo -e GTK_A11Y=none -e WAYLAND_DEBUG=client -v /tmp/jterm-wayland-present:/probe -v /tmp/jterm-goal-gtk.702E23/target:/target:ro five-gtk-sdk:ubuntu24-2ccc048 -- /target/release/examples/native_pixel_probe /probe /usr/bin/python3 /probe/producer.py",
+  "hosted_binary_sha256": "db0fd33524360d1dbb3fbc2f40f0716631a993b50a9eddfecf59300e4ef7319e",
+  "hosted_source": "Same exact frozen executable/source patch as ../native-gui-20261211/frozen-hosted-interleaved/provenance.json",
+  "ghostty_command": "/nix/store/y0gjazzxvy1fdr8kyq104q07j12fyfyn-ghostty-1.4.0/bin/ghostty --gtk-single-instance=false --font-family=Monospace --font-size=11 -e python3 /tmp/jterm-wayland-present/producer.py",
+  "ghostty_environment": {
+    "GSK_RENDERER": "cairo",
+    "LIBGL_ALWAYS_SOFTWARE": "1",
+    "__EGL_VENDOR_LIBRARY_FILENAMES": "/nix/store/4pagimvxqnx65d4ac72jyvzmq56yj3wy-mesa-26.3.1/share/glvnd/egl_vendor.d/50_mesa.json",
+    "LIBGL_DRIVERS_PATH": "/nix/store/4pagimvxqnx65d4ac72jyvzmq56yj3wy-mesa-26.3.1/lib/dri"
+  },
+  "ghostty_executable_sha256": "7999edb48d35c7667cf44fd19958b27b4e399952d00b880b40cf415624ed66b7",
+  "vte_command": "/nix/store/4pkbr9qhdlmyng6rgxhc30d8zx18dg6v-vte-0.84.1/bin/vte-2.91 --geometry=120x40 -- python3 /tmp/jterm-wayland-present/producer.py",
+  "vte_binary_sha256": "e8650cff9d9b64073671c6611244ec138bec7c6b70723830b40f2486da7dc337",
+  "interpretation": {
+    "hosted": "32presented1discarded,flags0,rawrefresh0,clock registration absent from trace;clock identity remainsnull",
+    "ghostty": "36presented1discarded,flags0,rawrefresh0,clock_id1observed",
+    "vte": "wp_presentation advertised by compositor, client issued no feedback requests. Commits and callbacks exist. This does not establish missing frame delivery."
+  },
+  "cleanup": "All probe application containers and isolated compositor stopped; no global display configuration changed",
+  "extractor_sha256": "35769f57aa629bb69efd7395118ce49ed35ebdefc3756eec83bbc407e63abd11"
+}

@@ -1,0 +1,33 @@
+--- a/src/terminal.rs
++++ b/src/terminal.rs
+@@ -4966,17 +4966,17 @@
+         if room < 2 {
+             return 0;
+         }
+-        let mut glyphs = ['\0'; 64];
+-        glyphs[0] = first;
++        let mut glyphs = smallvec::SmallVec::<[char; 64]>::new();
++        glyphs.push(first);
+         let mut count = 1;
+         let mut remaining = rest.as_bytes();
+-        for slot in &mut glyphs[1..room.min(64)] {
++        for _ in 1..room.min(64) {
+             match remaining {
+                 // ASCII keycap bases still need the streaming writer.
+                 [byte @ b' '..=b'~', rest @ ..]
+                     if mixed_ascii && !graphemes::ascii_may_grow(*byte) =>
+                 {
+-                    *slot = char::from(*byte);
++                    glyphs.push(char::from(*byte));
+                     remaining = rest;
+                 }
+                 [lead @ 0xc3..=0xd9, tail, rest @ ..] => {
+@@ -4986,7 +4986,7 @@
+                     if !Self::fixed_narrow_glyph(ch) {
+                         break;
+                     }
+-                    *slot = ch;
++                    glyphs.push(ch);
+                     remaining = rest;
+                 }
+                 _ => break,

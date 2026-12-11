@@ -1,0 +1,36 @@
+--- a/crates/jterm_engine/src/grid.rs
++++ b/crates/jterm_engine/src/grid.rs
+@@ -5477,16 +5477,28 @@
+         } else {
+             &[]
+         };
+-        let wide_count = wide_cells
+-            .iter()
+-            .filter(|cell| cell.flags.wide_continuation())
+-            .count();
++        let mut staged = [0u16; 128];
++        let stage_wide = !wide_cells.is_empty() && wide_cells.len() <= staged.len();
++        let wide_count = if stage_wide {
++            let mut count = 0;
++            for (column, cell) in wide_cells.iter().enumerate() {
++                if cell.flags.wide_continuation() {
++                    staged[count] = column as u16;
++                    count += 1;
++                }
++            }
++            count
++        } else {
++            wide_cells.iter().filter(|cell| cell.flags.wide_continuation()).count()
++        };
+         let space_words = last_drawn.map_or(0, |last| last / 16 + 1);
+         // Both streams share one allocation. Dense wide rows previously grew
+         // the coordinate list several times before appending the space bitmap.
+         let mut reflow_wide_continuations =
+             ArchiveGeometry::with_capacity(wide_count + space_words);
+-        if wide_count != 0 {
++        if stage_wide {
++            reflow_wide_continuations.extend_from_slice(&staged[..wide_count]);
++        } else if wide_count != 0 {
+             reflow_wide_continuations.extend(wide_cells.iter().enumerate().filter_map(
+                 |(column, cell)| cell.flags.wide_continuation().then_some(column as u16),
+             ));

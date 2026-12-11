@@ -1,0 +1,507 @@
+{
+  "scope": "native VT ingestion with matched retained row counts",
+  "status": "passed",
+  "reference": "ghostty",
+  "binary_sha256": {
+    "jterm": "6e4fd514485ca989d148fa86cd520c94f6b3d42d33e916774b4960e19a4ed2e1",
+    "ghostty": "14c21994ace7c0c637c0370f3076c7feb33a0fab6adad00c805d236b3c11335e"
+  },
+  "runner_sha256": "8df93ec6a09e89d5b70cf9f34cc4812f8586afaab17635e31af912de9972d101",
+  "cpu": 2,
+  "smt_siblings": [
+    3
+  ],
+  "cpu_model": "Intel(R) Core(TM) i9-14900K",
+  "governor": "powersave",
+  "system": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+  "columns": 120,
+  "rows": 40,
+  "chunk_bytes": 4096,
+  "trials": 12,
+  "requested_mib": 32,
+  "without_history": false,
+  "jterm_underline_colors": false,
+  "workloads": {
+    "ascii-redraw": {
+      "payload_sha256": "a017db8890e1756198693b8c223898d789f499d566f9ec4b22da1b3bad56d402",
+      "payload_bytes": 22728,
+      "repeats": 1477,
+      "measured_bytes": 33569256,
+      "history_rows": 0,
+      "timings_ns": {
+        "jterm": [
+          44082697,
+          47736933,
+          46886049,
+          47629465,
+          45674319,
+          44032544,
+          44492279,
+          46827597,
+          46893091,
+          46714078,
+          45596669,
+          46456599
+        ],
+        "ghostty": [
+          47110946,
+          48626233,
+          51378284,
+          51131629,
+          49495996,
+          52069281,
+          49035776,
+          46916822,
+          50359514,
+          48678213,
+          52478391,
+          47065268
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3180,
+          3172,
+          3160,
+          3124,
+          3132,
+          3164,
+          3124,
+          3140,
+          3140,
+          3128,
+          3124,
+          3208
+        ],
+        "ghostty": [
+          3252,
+          3424,
+          3352,
+          3352,
+          3428,
+          3348,
+          3376,
+          3212,
+          3268,
+          3252,
+          3196,
+          3348
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 69,
+          "pending_wrap": 0,
+          "cells": "d4c70ac64bfc184d"
+        },
+        "ghostty": {
+          "row": 39,
+          "col": 69,
+          "pending_wrap": 0,
+          "cells": "d4c70ac64bfc184d"
+        }
+      },
+      "smt_sibling_ticks": [
+        {
+          "3": {
+            "busy": 11,
+            "total": 11
+          }
+        },
+        {
+          "3": {
+            "busy": 11,
+            "total": 11
+          }
+        },
+        {
+          "3": {
+            "busy": 10,
+            "total": 10
+          }
+        },
+        {
+          "3": {
+            "busy": 11,
+            "total": 11
+          }
+        },
+        {
+          "3": {
+            "busy": 10,
+            "total": 10
+          }
+        },
+        {
+          "3": {
+            "busy": 10,
+            "total": 10
+          }
+        },
+        {
+          "3": {
+            "busy": 11,
+            "total": 11
+          }
+        },
+        {
+          "3": {
+            "busy": 10,
+            "total": 10
+          }
+        },
+        {
+          "3": {
+            "busy": 11,
+            "total": 11
+          }
+        },
+        {
+          "3": {
+            "busy": 11,
+            "total": 11
+          }
+        },
+        {
+          "3": {
+            "busy": 10,
+            "total": 10
+          }
+        },
+        {
+          "3": {
+            "busy": 10,
+            "total": 10
+          }
+        }
+      ],
+      "mib_per_second": {
+        "jterm": 687.2148684304699,
+        "ghostty": 649.8236379645422
+      },
+      "median_paired_throughput_ratio": 1.0737255930972265
+    },
+    "retained-scroll": {
+      "payload_sha256": "648df0004cb784319392a301f0342275d9f525fcc9baf1d8b72f080315af6093",
+      "payload_bytes": 53255,
+      "repeats": 631,
+      "measured_bytes": 33603905,
+      "history_rows": 473,
+      "timings_ns": {
+        "jterm": [
+          427635481,
+          428667180,
+          431593606,
+          435657449,
+          438475884,
+          429751700,
+          429028677,
+          429234737,
+          432820670,
+          431793535,
+          431514229,
+          431503280
+        ],
+        "ghostty": [
+          335225523,
+          340878527,
+          337358146,
+          340686840,
+          339835711,
+          340621723,
+          329944499,
+          337231302,
+          341541431,
+          336781754,
+          340766098,
+          341414247
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3324,
+          3356,
+          3320,
+          3356,
+          3316,
+          3304,
+          3336,
+          3296,
+          3324,
+          3332,
+          3296,
+          3304
+        ],
+        "ghostty": [
+          3688,
+          3796,
+          3836,
+          3696,
+          3688,
+          3836,
+          3920,
+          3772,
+          3792,
+          3916,
+          3736,
+          3696
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "3936043e7d4bdbc1"
+        },
+        "ghostty": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "3936043e7d4bdbc1"
+        }
+      },
+      "smt_sibling_ticks": [
+        {
+          "3": {
+            "busy": 79,
+            "total": 79
+          }
+        },
+        {
+          "3": {
+            "busy": 78,
+            "total": 78
+          }
+        },
+        {
+          "3": {
+            "busy": 78,
+            "total": 78
+          }
+        },
+        {
+          "3": {
+            "busy": 80,
+            "total": 80
+          }
+        },
+        {
+          "3": {
+            "busy": 79,
+            "total": 79
+          }
+        },
+        {
+          "3": {
+            "busy": 79,
+            "total": 79
+          }
+        },
+        {
+          "3": {
+            "busy": 76,
+            "total": 76
+          }
+        },
+        {
+          "3": {
+            "busy": 78,
+            "total": 78
+          }
+        },
+        {
+          "3": {
+            "busy": 78,
+            "total": 78
+          }
+        },
+        {
+          "3": {
+            "busy": 80,
+            "total": 80
+          }
+        },
+        {
+          "3": {
+            "busy": 78,
+            "total": 78
+          }
+        },
+        {
+          "3": {
+            "busy": 79,
+            "total": 79
+          }
+        }
+      ],
+      "mib_per_second": {
+        "jterm": 74.26774264774636,
+        "ghostty": 94.1930516977953
+      },
+      "median_paired_throughput_ratio": 0.7847809501932663
+    },
+    "retained-styled-spans": {
+      "payload_sha256": "3b5bc9b4bb14414d778ed9cd726b4c639c79d24d90cd0809477d32533ecee530",
+      "payload_bytes": 74759,
+      "repeats": 449,
+      "measured_bytes": 33566791,
+      "history_rows": 473,
+      "timings_ns": {
+        "jterm": [
+          373100527,
+          372920079,
+          372845801,
+          369991923,
+          375404363,
+          372357876,
+          375795372,
+          374219173,
+          375274343,
+          376704833,
+          379272627,
+          367680994
+        ],
+        "ghostty": [
+          371789711,
+          371918319,
+          366561642,
+          368905963,
+          369824061,
+          375687639,
+          372082213,
+          372222041,
+          369105842,
+          370936313,
+          370512600,
+          363299726
+        ]
+      },
+      "peak_rss_kib": {
+        "jterm": [
+          3372,
+          3356,
+          3404,
+          3376,
+          3412,
+          3412,
+          3412,
+          3416,
+          3408,
+          3376,
+          3372,
+          3404
+        ],
+        "ghostty": [
+          3808,
+          3720,
+          3816,
+          3720,
+          3920,
+          3704,
+          3788,
+          3852,
+          3988,
+          3932,
+          3940,
+          3920
+        ]
+      },
+      "states": {
+        "jterm": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "9b89a197e6e2e011"
+        },
+        "ghostty": {
+          "row": 39,
+          "col": 0,
+          "pending_wrap": 0,
+          "cells": "9b89a197e6e2e011"
+        }
+      },
+      "smt_sibling_ticks": [
+        {
+          "3": {
+            "busy": 75,
+            "total": 75
+          }
+        },
+        {
+          "3": {
+            "busy": 76,
+            "total": 76
+          }
+        },
+        {
+          "3": {
+            "busy": 76,
+            "total": 76
+          }
+        },
+        {
+          "3": {
+            "busy": 74,
+            "total": 74
+          }
+        },
+        {
+          "3": {
+            "busy": 77,
+            "total": 77
+          }
+        },
+        {
+          "3": {
+            "busy": 75,
+            "total": 75
+          }
+        },
+        {
+          "3": {
+            "busy": 76,
+            "total": 76
+          }
+        },
+        {
+          "3": {
+            "busy": 76,
+            "total": 76
+          }
+        },
+        {
+          "3": {
+            "busy": 76,
+            "total": 76
+          }
+        },
+        {
+          "3": {
+            "busy": 76,
+            "total": 76
+          }
+        },
+        {
+          "3": {
+            "busy": 76,
+            "total": 76
+          }
+        },
+        {
+          "3": {
+            "busy": 73,
+            "total": 73
+          }
+        }
+      ],
+      "mib_per_second": {
+        "jterm": 85.67092895015737,
+        "ghostty": 86.34927073087897
+      },
+      "median_paired_throughput_ratio": 0.9891016253454346
+    }
+  },
+  "ghostty_version": "1.1.0"
+}

@@ -1,0 +1,19 @@
+--- a/src/parser.rs
++++ b/src/parser.rs
+@@ -673,7 +673,15 @@
+         tail: &[u8],
+         max: usize,
+     ) -> Option<(usize, usize)> {
+-        if max < 2 || !self.bounded || !self.admits_hosted_utf8() {
++        // The sole caller just consumed a complete Hosted palette SGR.
++        debug_assert!(
++            self.bounded
++                && !self.frost()
++                && matches!(self.state, State::Ground)
++                && self.utf8.is_empty()
++                && self.replacements == 0
++        );
++        if max < 2 || !self.ascii_batching {
+             return None;
+         }
+         let len = printable_ascii_prefix(&tail[..tail.len().min(max)]);

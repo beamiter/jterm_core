@@ -1,0 +1,115 @@
+--- a/crates/jterm_engine/src/terminal.rs
++++ b/crates/jterm_engine/src/terminal.rs
+@@ -5371,6 +5371,33 @@
+         Some(hits.iter().map(|hit| usize::from(hit.len) + 1).sum())
+     }
+ 
++    fn try_print_wide_ascii(&mut self, ch: char, rest: &str) -> usize {
++        let screen = &self.vt.screen;
++        if screen.pending_wrap || screen.insert_mode || screen.has_partial_horizontal_margins() { return 0; }
++        let len = crate::parser::printable_ascii_prefix(rest.as_bytes());
++        if len < 2 || graphemes::ascii_may_grow(rest.as_bytes()[len - 1]) { return 0; }
++        let limit = screen.write_column_limit();
++        if screen.cursor_col + 2 + len >= limit { return 0; }
++        let stable = graphemes::is_fixed_wide_ideograph(ch) || self.graphemes.as_mut()
++            .is_some_and(|input| {
++                input.cache.scalars.natural_layout(ch) == (2, false)
++                    && input.cache.scalars.scalar_extension(ch, char::from(rest.as_bytes()[0]),
++                        &mut [0; MAX_CLUSTER_BYTES + 4]).is_none()
++            });
++        if !stable { return 0; }
++        let (row, col) = (self.vt.screen.cursor_row, self.vt.screen.cursor_col);
++        if !self.vt.screen.try_write_hosted_wide_ascii(ch, &rest.as_bytes()[..len], limit) { return 0; }
++        if let Some(input) = &mut self.graphemes {
++            input.active = Some(GraphicPosition { row, col: col + 1 + len, width: 1 });
++            input.clear_provisional();
++            input.clear_last_cluster();
++        }
++        self.apply_row_underline(row, col..col + 2 + len);
++        self.vt.screen.last_printed_char = Some(char::from(rest.as_bytes()[len - 1]));
++        self.vt.parser.set_repeat_source(true);
++        len
++    }
++
+     #[inline(never)]
+     fn dispatch_hosted_utf8_text(
+         &mut self,
+@@ -5528,11 +5555,15 @@
+                     preceding_fixed_width = fixed_width;
+                     self.vt.parser.set_repeat_source(true);
+                 } else if fixed_boundary {
++                    let fused = if mixed_ascii && fixed_width == 2 { self.try_print_wide_ascii(ch, &text[at..]) } else { 0 };
++                    if fused != 0 { at += fused; preceding_fixed_width = 0; continue; }
+                     self.write_fixed_graphic(ch, fixed_width);
+                     self.vt.parser.set_repeat_source(true);
+                 } else if !starts_grapheme && self.extend_grapheme(ch, ch) {
+                     preceding_fixed_width = 0;
+                 } else {
++                    let fused = if mixed_ascii { self.try_print_wide_ascii(ch, &text[at..]) } else { 0 };
++                    if fused != 0 { at += fused; preceding_fixed_width = 0; continue; }
+                     if matches!(unicode_segmentation::UNICODE_VERSION, (17, 0, 0))
+                         && matches!(unicode_width::UNICODE_VERSION, (18, 0, 0))
+                         && matches!(ch, '\u{2300}'..='\u{27bf}' | '\u{1f000}'..='\u{1faff}')
+--- a/crates/jterm_engine/src/screen.rs
++++ b/crates/jterm_engine/src/screen.rs
+@@ -2583,6 +2583,18 @@
+         written
+     }
+ 
++    pub(crate) fn try_write_hosted_wide_ascii(&mut self, ch: char, bytes: &[u8], limit: usize) -> bool {
++        let col = self.cursor_col;
++        if col + 2 + bytes.len() >= limit { return false; }
++        let blank = self.create_blank_cell();
++        let rendition = TerminalCell { character: ' ', foreground: self.current_fg,
++            background: self.current_bg, flags: self.current_flags, hyperlink_id: self.current_hyperlink };
++        if !self.grid.try_overwrite_wide_ascii(self.cursor_row, col, ch, bytes, rendition, blank) { return false; }
++        self.hosted_cir_column = None;
++        self.cursor_col += 2 + bytes.len();
++        true
++    }
++
+     pub(crate) fn write_hosted_fitting_cluster(
+         &mut self,
+         base: char,
+--- a/crates/jterm_engine/src/grid.rs
++++ b/crates/jterm_engine/src/grid.rs
+@@ -2003,6 +2003,39 @@
+             cells.copy_from_slice(&[lead, continuation, space]);
+         }
+         written
++    }
++
++    pub(crate) fn try_overwrite_wide_ascii(
++        &mut self, row: usize, col: usize, character: char, bytes: &[u8],
++        rendition: TerminalCell, blank: TerminalCell,
++    ) -> bool {
++        let end = col + 2 + bytes.len();
++        if end >= self.cols
++            || self.fresh_copy_rows.get(row) == Some(&true)
++            || self.copy_padding.get(row).is_some_and(Option::is_some)
++            || self.resized_wrap_boundaries.get(row).is_some_and(Option::is_some)
++            || self.underline_colors.get(row).is_some_and(Option::is_some)
++            || self.row_annotations(row).is_some_and(|row| row.end() > col)
++        { return false; }
++        let offset = self.cells.physical_offset(row * self.cols);
++        let target = &self.cells.storage[offset + col..offset + end];
++        if target[0].flags.wide_continuation()
++            || target.last().is_some_and(|cell| cell.flags.wide() || cell.flags.wide_continuation())
++        { return false; }
++        self.extend_archive_content(row, end);
++        self.mark_row_changed(row);
++        let mut lead = rendition;
++        lead.character = character;
++        lead.flags.set_wide(true);
++        lead.flags.set_wide_continuation(false);
++        let mut continuation = blank;
++        continuation.flags.set_wide_continuation(true);
++        continuation.flags.set_protected(rendition.flags.protected());
++        continuation.hyperlink_id = rendition.hyperlink_id;
++        let target = &mut self.cells.storage[offset + col..offset + end];
++        target[..2].copy_from_slice(&[lead, continuation]);
++        Self::write_ascii_cells::<false>(&mut target[2..], bytes, rendition, self.track_printed_spaces, char::from);
++        true
+     }
+ 
+     pub(crate) fn append_painted_clusters(

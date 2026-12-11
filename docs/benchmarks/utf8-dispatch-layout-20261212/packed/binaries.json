@@ -1,0 +1,10 @@
+{
+  "base-native": {
+    "sha256": "fd4e6e002cef504f78a85955c5fe7b0f465cc98310408401bc9824311a8f0992",
+    "bytes": 5466792
+  },
+  "module-native": {
+    "sha256": "5e65e8e6f4d2407afb8f880a171273f2534a1a3a1367f84ca1359dc46e237a31",
+    "bytes": 5466968
+  }
+}

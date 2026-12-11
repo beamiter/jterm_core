@@ -1,0 +1,115 @@
+{
+  "cmd": [
+    "/home/ubuntu/projects/anvil/target/release/anvil",
+    "--config",
+    "/tmp/peer-pixels-matched-20261211/2-anvil/config.toml",
+    "--mode",
+    "block",
+    "--no-restore",
+    "--execute",
+    "python3",
+    "/home/ubuntu/projects/jterm_core/scripts/terminal-performance/terminal-key-to-pixel.py",
+    "witness",
+    "/tmp/peer-pixels-matched-20261211/2-anvil",
+    "--samples",
+    "100",
+    "--stage-timing",
+    "--await-geometry"
+  ],
+  "pid": 3495872,
+  "binary": "/home/ubuntu/projects/anvil/target/release/anvil",
+  "sha256": "5885256085a6376de634151defb84b3936b7d371133ea7718037f47e6ba3ef1b",
+  "geometry": "WINDOW=4194308\nX=0\nY=0\nWIDTH=1245\nHEIGHT=784\nSCREEN=0\n",
+  "adjustments": [
+    {
+      "grid": [
+        135,
+        35
+      ],
+      "next_window": [
+        1236,
+        784
+      ]
+    },
+    {
+      "grid": [
+        118,
+        40
+      ],
+      "next_window": [
+        1238,
+        784
+      ]
+    },
+    {
+      "grid": [
+        119,
+        40
+      ],
+      "next_window": [
+        1239,
+        784
+      ]
+    },
+    {
+      "grid": [
+        119,
+        40
+      ],
+      "next_window": [
+        1240,
+        784
+      ]
+    },
+    {
+      "grid": [
+        119,
+        40
+      ],
+      "next_window": [
+        1241,
+        784
+      ]
+    },
+    {
+      "grid": [
+        119,
+        40
+      ],
+      "next_window": [
+        1242,
+        784
+      ]
+    },
+    {
+      "grid": [
+        119,
+        40
+      ],
+      "next_window": [
+        1243,
+        784
+      ]
+    },
+    {
+      "grid": [
+        119,
+        40
+      ],
+      "next_window": [
+        1244,
+        784
+      ]
+    },
+    {
+      "grid": [
+        119,
+        40
+      ],
+      "next_window": [
+        1245,
+        784
+      ]
+    }
+  ]
+}

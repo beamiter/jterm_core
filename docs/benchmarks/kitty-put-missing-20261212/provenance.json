@@ -1,0 +1,363 @@
+{
+  "release_marker": "PUT_MISSING_FROZEN_20261212_A",
+  "status": "implemented and frozen",
+  "scope": "Only positive-ID a=p absent resource/expired raster returns ENOENT. Private result/status handling; no public Error variant or budget change.",
+  "reference": "Kitty0.51.1 official executable/client pins in ../kitty-graphics-zlib-20261212/research.json",
+  "client_source": "https://github.com/kovidgoyal/kitty/blob/v0.51.1/kittens/tui/images.py#L490",
+  "native": [
+    {
+      "name": "missing-q0",
+      "input_hex": "1b5f47613d702c693d313030312c713d301b5c",
+      "reply_hex": "1b5f47693d313030313b454e4f454e543a50757420636f6d6d616e642072656665727320746f206e6f6e2d6578697374656e7420696d61676520776974682069643a203130303120616e64206e756d6265723a20301b5c1b5b3f36323b35323b63",
+      "graphics_hex": [
+        "1b5f47693d313030313b454e4f454e543a50757420636f6d6d616e642072656665727320746f206e6f6e2d6578697374656e7420696d61676520776974682069643a203130303120616e64206e756d6265723a20301b5c"
+      ]
+    },
+    {
+      "name": "missing-q1",
+      "input_hex": "1b5f47613d702c693d313030322c713d311b5c",
+      "reply_hex": "1b5f47693d313030323b454e4f454e543a50757420636f6d6d616e642072656665727320746f206e6f6e2d6578697374656e7420696d61676520776974682069643a203130303220616e64206e756d6265723a20301b5c1b5b3f36323b35323b63",
+      "graphics_hex": [
+        "1b5f47693d313030323b454e4f454e543a50757420636f6d6d616e642072656665727320746f206e6f6e2d6578697374656e7420696d61676520776974682069643a203130303220616e64206e756d6265723a20301b5c"
+      ]
+    },
+    {
+      "name": "missing-q2",
+      "input_hex": "1b5f47613d702c693d313030332c713d321b5c",
+      "reply_hex": "1b5b3f36323b35323b63",
+      "graphics_hex": []
+    },
+    {
+      "name": "max-id",
+      "input_hex": "1b5f47613d702c693d343239343936373239351b5c",
+      "reply_hex": "1b5f47693d343239343936373239353b454e4f454e543a50757420636f6d6d616e642072656665727320746f206e6f6e2d6578697374656e7420696d61676520776974682069643a203432393439363732393520616e64206e756d6265723a20301b5c1b5b3f36323b35323b63",
+      "graphics_hex": [
+        "1b5f47693d343239343936373239353b454e4f454e543a50757420636f6d6d616e642072656665727320746f206e6f6e2d6578697374656e7420696d61676520776974682069643a203432393439363732393520616e64206e756d6265723a20301b5c"
+      ]
+    },
+    {
+      "name": "display",
+      "input_hex": "1b5f47613d542c693d313030342c733d312c763d312c433d313b415149442f773d3d1b5c",
+      "reply_hex": "1b5f47693d313030343b4f4b1b5c1b5b3f36323b35323b63",
+      "graphics_hex": [
+        "1b5f47693d313030343b4f4b1b5c"
+      ]
+    },
+    {
+      "name": "clear-then-put",
+      "input_hex": "1b5f47613d642c643d411b5c1b5f47613d702c693d313030341b5c",
+      "reply_hex": "1b5f47693d313030343b454e4f454e543a50757420636f6d6d616e642072656665727320746f206e6f6e2d6578697374656e7420696d61676520776974682069643a203130303420616e64206e756d6265723a20301b5c1b5b3f36323b35323b63",
+      "graphics_hex": [
+        "1b5f47693d313030343b454e4f454e543a50757420636f6d6d616e642072656665727320746f206e6f6e2d6578697374656e7420696d61676520776974682069643a203130303420616e64206e756d6265723a20301b5c"
+      ]
+    },
+    {
+      "name": "display-soft",
+      "input_hex": "1b5f47613d542c693d313030352c733d312c763d312c433d313b415149442f773d3d1b5c",
+      "reply_hex": "1b5f47693d313030353b4f4b1b5c1b5b3f36323b35323b63",
+      "graphics_hex": [
+        "1b5f47693d313030353b4f4b1b5c"
+      ]
+    },
+    {
+      "name": "soft-then-put",
+      "input_hex": "1b5f47613d641b5c1b5f47613d702c693d313030351b5c",
+      "reply_hex": "1b5f47693d313030353b4f4b1b5c1b5b3f36323b35323b63",
+      "graphics_hex": [
+        "1b5f47693d313030353b4f4b1b5c"
+      ]
+    },
+    {
+      "name": "existing-q1",
+      "input_hex": "1b5f47613d702c693d313030352c713d311b5c",
+      "reply_hex": "1b5b3f36323b35323b63",
+      "graphics_hex": []
+    },
+    {
+      "name": "unknown-delete",
+      "input_hex": "1b5f47613d642c643d492c693d31323334351b5c",
+      "reply_hex": "1b5b3f36323b35323b63",
+      "graphics_hex": []
+    }
+  ],
+  "hosted_before": {
+    "command": [
+      "docker",
+      "run",
+      "--rm",
+      "--name",
+      "jterm-graphics-research-791282",
+      "--network",
+      "none",
+      "--pid",
+      "host",
+      "--cpuset-cpus",
+      "10",
+      "--user",
+      "1000:1000",
+      "--entrypoint",
+      "dbus-run-session",
+      "-e",
+      "DISPLAY",
+      "-e",
+      "XAUTHORITY=/display-auth",
+      "-e",
+      "GDK_BACKEND=x11",
+      "-e",
+      "GTK_IM_MODULE=simple",
+      "-e",
+      "GTK_A11Y=none",
+      "-e",
+      "GSK_RENDERER=cairo",
+      "-v",
+      "/tmp/jterm-put-missing/display-auth:/display-auth:ro",
+      "-v",
+      "/tmp/.X11-unix:/tmp/.X11-unix:ro",
+      "-v",
+      "/tmp/jterm-put-missing:/tmp/jterm-put-missing",
+      "-v",
+      "/tmp/jterm-kitty-compression:/tmp/jterm-kitty-compression:ro",
+      "five-gtk-sdk:ubuntu24-2ccc048",
+      "--",
+      "/tmp/jterm-put-missing/native_pixel_probe",
+      "/tmp/jterm-put-missing/hosted-root",
+      "/usr/bin/python3",
+      "/tmp/jterm-put-missing/native-child.py",
+      "/tmp/jterm-put-missing/hosted-before.json"
+    ],
+    "binary_sha256": "6e6e09facfada21bc7df6851a937e279f4b052b84d5746fb189567da429d185f",
+    "queries": [
+      {
+        "name": "missing-q0",
+        "input_hex": "1b5f47613d702c693d313030312c713d301b5c",
+        "reply_hex": "1b5f47693d313030313b45494e56414c3a696e76616c696420696d616765207472616e736665721b5c1b5b3f36323b323263",
+        "graphics_hex": [
+          "1b5f47693d313030313b45494e56414c3a696e76616c696420696d616765207472616e736665721b5c"
+        ]
+      },
+      {
+        "name": "missing-q1",
+        "input_hex": "1b5f47613d702c693d313030322c713d311b5c",
+        "reply_hex": "1b5f47693d313030323b45494e56414c3a696e76616c696420696d616765207472616e736665721b5c1b5b3f36323b323263",
+        "graphics_hex": [
+          "1b5f47693d313030323b45494e56414c3a696e76616c696420696d616765207472616e736665721b5c"
+        ]
+      },
+      {
+        "name": "missing-q2",
+        "input_hex": "1b5f47613d702c693d313030332c713d321b5c",
+        "reply_hex": "1b5b3f36323b323263",
+        "graphics_hex": []
+      },
+      {
+        "name": "max-id",
+        "input_hex": "1b5f47613d702c693d343239343936373239351b5c",
+        "reply_hex": "1b5f47693d343239343936373239353b45494e56414c3a696e76616c696420696d616765207472616e736665721b5c1b5b3f36323b323263",
+        "graphics_hex": [
+          "1b5f47693d343239343936373239353b45494e56414c3a696e76616c696420696d616765207472616e736665721b5c"
+        ]
+      },
+      {
+        "name": "display",
+        "input_hex": "1b5f47613d542c693d313030342c733d312c763d312c433d313b415149442f773d3d1b5c",
+        "reply_hex": "1b5f47693d313030343b4f4b1b5c1b5b3f36323b323263",
+        "graphics_hex": [
+          "1b5f47693d313030343b4f4b1b5c"
+        ]
+      },
+      {
+        "name": "clear-then-put",
+        "input_hex": "1b5f47613d642c643d411b5c1b5f47613d702c693d313030341b5c",
+        "reply_hex": "1b5f47693d313030343b45494e56414c3a696e76616c696420696d616765207472616e736665721b5c1b5b3f36323b323263",
+        "graphics_hex": [
+          "1b5f47693d313030343b45494e56414c3a696e76616c696420696d616765207472616e736665721b5c"
+        ]
+      },
+      {
+        "name": "display-soft",
+        "input_hex": "1b5f47613d542c693d313030352c733d312c763d312c433d313b415149442f773d3d1b5c",
+        "reply_hex": "1b5f47693d313030353b4f4b1b5c1b5b3f36323b323263",
+        "graphics_hex": [
+          "1b5f47693d313030353b4f4b1b5c"
+        ]
+      },
+      {
+        "name": "soft-then-put",
+        "input_hex": "1b5f47613d641b5c1b5f47613d702c693d313030351b5c",
+        "reply_hex": "1b5f47693d313030353b4f4b1b5c1b5b3f36323b323263",
+        "graphics_hex": [
+          "1b5f47693d313030353b4f4b1b5c"
+        ]
+      },
+      {
+        "name": "existing-q1",
+        "input_hex": "1b5f47613d702c693d313030352c713d311b5c",
+        "reply_hex": "1b5b3f36323b323263",
+        "graphics_hex": []
+      },
+      {
+        "name": "unknown-delete",
+        "input_hex": "1b5f47613d642c643d492c693d31323334351b5c",
+        "reply_hex": "1b5f47693d31323334353b4f4b1b5c1b5b3f36323b323263",
+        "graphics_hex": [
+          "1b5f47693d31323334353b4f4b1b5c"
+        ]
+      }
+    ]
+  },
+  "hosted_final": {
+    "command": [
+      "docker",
+      "run",
+      "--rm",
+      "--name",
+      "jterm-graphics-research-807161",
+      "--network",
+      "none",
+      "--pid",
+      "host",
+      "--cpuset-cpus",
+      "10",
+      "--user",
+      "1000:1000",
+      "--entrypoint",
+      "dbus-run-session",
+      "-e",
+      "DISPLAY",
+      "-e",
+      "XAUTHORITY=/display-auth",
+      "-e",
+      "GDK_BACKEND=x11",
+      "-e",
+      "GTK_IM_MODULE=simple",
+      "-e",
+      "GTK_A11Y=none",
+      "-e",
+      "GSK_RENDERER=cairo",
+      "-v",
+      "/tmp/jterm-put-missing/display-auth:/display-auth:ro",
+      "-v",
+      "/tmp/.X11-unix:/tmp/.X11-unix:ro",
+      "-v",
+      "/tmp/jterm-put-missing:/tmp/jterm-put-missing",
+      "-v",
+      "/tmp/jterm-kitty-compression:/tmp/jterm-kitty-compression:ro",
+      "five-gtk-sdk:ubuntu24-2ccc048",
+      "--",
+      "/tmp/jterm-put-missing/native_pixel_probe",
+      "/tmp/jterm-put-missing/hosted-root",
+      "/usr/bin/python3",
+      "/tmp/jterm-put-missing/native-child.py",
+      "/tmp/jterm-put-missing/hosted-final.json"
+    ],
+    "binary_sha256": "554e0e06d58dd4eb9e531a9ddf7d224ecc9e872b18cc41c8385503195129526f",
+    "queries": [
+      {
+        "name": "missing-q0",
+        "input_hex": "1b5f47613d702c693d313030312c713d301b5c",
+        "reply_hex": "1b5f47693d313030313b454e4f454e543a50757420636f6d6d616e642072656665727320746f206e6f6e2d6578697374656e7420696d61676520776974682069643a203130303120616e64206e756d6265723a20301b5c1b5b3f36323b323263",
+        "graphics_hex": [
+          "1b5f47693d313030313b454e4f454e543a50757420636f6d6d616e642072656665727320746f206e6f6e2d6578697374656e7420696d61676520776974682069643a203130303120616e64206e756d6265723a20301b5c"
+        ]
+      },
+      {
+        "name": "missing-q1",
+        "input_hex": "1b5f47613d702c693d313030322c713d311b5c",
+        "reply_hex": "1b5f47693d313030323b454e4f454e543a50757420636f6d6d616e642072656665727320746f206e6f6e2d6578697374656e7420696d61676520776974682069643a203130303220616e64206e756d6265723a20301b5c1b5b3f36323b323263",
+        "graphics_hex": [
+          "1b5f47693d313030323b454e4f454e543a50757420636f6d6d616e642072656665727320746f206e6f6e2d6578697374656e7420696d61676520776974682069643a203130303220616e64206e756d6265723a20301b5c"
+        ]
+      },
+      {
+        "name": "missing-q2",
+        "input_hex": "1b5f47613d702c693d313030332c713d321b5c",
+        "reply_hex": "1b5b3f36323b323263",
+        "graphics_hex": []
+      },
+      {
+        "name": "max-id",
+        "input_hex": "1b5f47613d702c693d343239343936373239351b5c",
+        "reply_hex": "1b5f47693d343239343936373239353b454e4f454e543a50757420636f6d6d616e642072656665727320746f206e6f6e2d6578697374656e7420696d61676520776974682069643a203432393439363732393520616e64206e756d6265723a20301b5c1b5b3f36323b323263",
+        "graphics_hex": [
+          "1b5f47693d343239343936373239353b454e4f454e543a50757420636f6d6d616e642072656665727320746f206e6f6e2d6578697374656e7420696d61676520776974682069643a203432393439363732393520616e64206e756d6265723a20301b5c"
+        ]
+      },
+      {
+        "name": "display",
+        "input_hex": "1b5f47613d542c693d313030342c733d312c763d312c433d313b415149442f773d3d1b5c",
+        "reply_hex": "1b5f47693d313030343b4f4b1b5c1b5b3f36323b323263",
+        "graphics_hex": [
+          "1b5f47693d313030343b4f4b1b5c"
+        ]
+      },
+      {
+        "name": "clear-then-put",
+        "input_hex": "1b5f47613d642c643d411b5c1b5f47613d702c693d313030341b5c",
+        "reply_hex": "1b5f47693d313030343b454e4f454e543a50757420636f6d6d616e642072656665727320746f206e6f6e2d6578697374656e7420696d61676520776974682069643a203130303420616e64206e756d6265723a20301b5c1b5b3f36323b323263",
+        "graphics_hex": [
+          "1b5f47693d313030343b454e4f454e543a50757420636f6d6d616e642072656665727320746f206e6f6e2d6578697374656e7420696d61676520776974682069643a203130303420616e64206e756d6265723a20301b5c"
+        ]
+      },
+      {
+        "name": "display-soft",
+        "input_hex": "1b5f47613d542c693d313030352c733d312c763d312c433d313b415149442f773d3d1b5c",
+        "reply_hex": "1b5f47693d313030353b4f4b1b5c1b5b3f36323b323263",
+        "graphics_hex": [
+          "1b5f47693d313030353b4f4b1b5c"
+        ]
+      },
+      {
+        "name": "soft-then-put",
+        "input_hex": "1b5f47613d641b5c1b5f47613d702c693d313030351b5c",
+        "reply_hex": "1b5f47693d313030353b4f4b1b5c1b5b3f36323b323263",
+        "graphics_hex": [
+          "1b5f47693d313030353b4f4b1b5c"
+        ]
+      },
+      {
+        "name": "existing-q1",
+        "input_hex": "1b5f47613d702c693d313030352c713d311b5c",
+        "reply_hex": "1b5b3f36323b323263",
+        "graphics_hex": []
+      },
+      {
+        "name": "unknown-delete",
+        "input_hex": "1b5f47613d642c643d492c693d31323334351b5c",
+        "reply_hex": "1b5f47693d31323334353b4f4b1b5c1b5b3f36323b323263",
+        "graphics_hex": [
+          "1b5f47693d31323334353b4f4b1b5c"
+        ]
+      }
+    ]
+  },
+  "comparison": "Nine in-scope graphic envelopes exactly equal native; DA model bytes retained separately. Unknown-delete is a tenth independently observed mismatch, deliberately unchanged.",
+  "client_recovery": [
+    {
+      "input": "hosted-before.json",
+      "resend_calls": []
+    },
+    {
+      "input": "hosted-final.json",
+      "resend_calls": [
+        1001
+      ]
+    },
+    {
+      "input": "native.json",
+      "resend_calls": [
+        1001
+      ]
+    }
+  ],
+  "client_recovery_scope": "Actual bundled ImageManager.handle_response invoked with recorded replies; only resend callback replaced by a recorder. Old EINVAL schedules no resend; final/native ENOENT schedules one.",
+  "production_source_sha256": "b75d6b86e881f98b9c0cebe54be98bc81bd22baad52003629ed683bde4c76a15",
+  "verification": [
+    "Two new exact-message/quiet/all-split/no-side-effect tests pass",
+    "Expired-raster private unit passes",
+    "Six prior icat clear tests and three feature query tests pass, only four absent-put expectation prefixes updated",
+    "All64 graphics tests pass",
+    "Strict engine all-targets Clippy -D warnings passes"
+  ],
+  "quiet": "Missing q0/q1 emits the native ENOENT message, q2 silent; success q1/q2 quiet behavior unchanged.",
+  "unchanged": "Other Invalid/ENOTSUP/ENOSPC statuses, invalid metadata, transports, image data, geometry/budgets and delete response policy remain."
+}

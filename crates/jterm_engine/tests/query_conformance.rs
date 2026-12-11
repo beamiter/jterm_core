@@ -232,7 +232,7 @@ fn tertiary_unit_id_is_anonymous_read_only_and_has_a_distinct_namespace() {
 fn hosted_terminal_version_is_explicit_and_independent_of_device_attributes() {
     use jterm_engine::terminal::Terminal;
     let mut terminal = Terminal::new(2, 12).unwrap();
-    assert!(terminal.feed(b"\x1b[>q\x1b[c").unwrap().is_empty());
+    assert_eq!(terminal.feed(b"\x1b[>q\x1b[c").unwrap(), b"\x1b[?62;22c");
     terminal.enable_device_answers();
     assert_eq!(
         terminal.feed(b"\x1b[>q\x1b[c").unwrap(),
@@ -249,9 +249,54 @@ fn hosted_terminal_version_is_explicit_and_independent_of_device_attributes() {
         }
         let mut replies = terminal.feed(&queries[..split]).unwrap();
         replies.extend(terminal.feed(&queries[split..]).unwrap());
-        assert_eq!(replies, answer.repeat(3), "split={split}");
+        assert_eq!(
+            replies,
+            [
+                answer.as_slice(),
+                answer.as_slice(),
+                b"\x1b[?62;22c",
+                answer.as_slice()
+            ]
+            .concat(),
+            "split={split}"
+        );
         terminal.enable_device_answers();
         replies = terminal.feed(b"\x1b[>q\x1b[c").unwrap();
         assert_eq!(replies, [answer.as_slice(), b"\x1b[?1;2c"].concat());
+    }
+}
+
+#[test]
+fn hosted_termcap_name_is_ordered_bounded_and_survives_every_partition() {
+    use jterm_engine::terminal::Terminal;
+    let packet =
+        b"\x1bP+q544e;6e616d65;436f;524742\x1b\\\x1bP+q544e;5a5a;436f\x1b\\\x1bP+q746e\x1b\\";
+    let expected = b"\x1bP1+r544e=6A7465726D2D323536636F6C6F72;6e616d65=6A7465726D2D323536636F6C6F72;436f=323536;524742=38\x1b\\\x1bP1+r544e=6A7465726D2D323536636F6C6F72\x1b\\\x1bP0+r\x1b\\";
+    for split in 0..=packet.len() {
+        let mut terminal = Terminal::new(2, 8).unwrap();
+        terminal.feed(b"\x1b[31m12345678").unwrap();
+        let before = terminal.frame().unwrap();
+        let mut reply = terminal.feed(&packet[..split]).unwrap();
+        reply.extend(terminal.feed(&packet[split..]).unwrap());
+        assert_eq!(reply, expected, "split={split}");
+        assert_eq!(terminal.frame().unwrap(), before);
+        assert_eq!(terminal.negative_query_replies(), 1);
+    }
+    let mut terminal = Terminal::new(2, 8).unwrap();
+    assert_eq!(
+        terminal.feed(b"\x1b G\x1bP+q544E\x1b\\").unwrap(),
+        b"\x901+r544E=6A7465726D2D323536636F6C6F72\x9c"
+    );
+}
+
+#[test]
+fn legacy_decrqss_geometry_names_keep_their_profile_admission() {
+    for enabled in [false, true] {
+        check(
+            b"\x1bP$qt\x1b\\\x1bP$q$|\x1b\\",
+            enabled,
+            true,
+            &[b"\x1bP0$r\x1b\\", b"\x1bP0$r\x1b\\"],
+        );
     }
 }

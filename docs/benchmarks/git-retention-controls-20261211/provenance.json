@@ -1,0 +1,44 @@
+{
+  "scope": "Interleaved real Git output replay at exactly zero saved rows and aligned final360saved rows, with process CPU and wall clocks.",
+  "payload_ref": "../git-styled-history-20261211/application-capture.zip",
+  "payload_sha256": "8f6e8f2ec9d56065810f9f558ebfeaedcbeb9dfe414878c67e70e5631d2748f8",
+  "payload_bytes": 585625,
+  "bytes_per_sample": 8784375,
+  "repeats": 15,
+  "source_identity": "captured-current-engine.tar.gz plus captured-current-files.json identify the exact ordinary-release worktree snapshot. It precedes the parent final repaint/direct-reset integration. The final combined engine is not measured here.",
+  "engine_source_base": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "other_baselines": "Exact local-base and parent preturn source archives in ../git-styled-history-20261211. Those are not current remote publication.",
+  "binary_sha256": {
+    "local_base": "565b32bf604f5899aea26795506d658f48462d19a852865c05d2dc153905fa24",
+    "preturn": "094fc27e3c80e81034dd0f0e074eb81faf2bd3327e2006b2b390ffaf69768e3f",
+    "candidate": "3b50dde084c9f1d93c5a89ba659cf56ea1a65a1d536b3d8b7b29b6a25a424044",
+    "ghostty": "5ae0ef115168f0426a4a857958ba6e070fd9ed4dd36815e01c05089be1a46e70",
+    "libvte": "425d582363492a64804f589cdaafa767066fd9cfd20b2e0f9490324dcce11c56"
+  },
+  "probe_source_sha256": {
+    "styled-retention-matrix.py": "91f4e1b24a26a023048c22db74e66b406ccf00d071f030aa09f921505715a86f",
+    "styled-app-compare.py": "959f0968ced41ffd01718d20f94da16b5dfea60694f8b9479227478266c80e77",
+    "styled-app-native.rs": "e968eff3f2c0cbdfde458ea75ae222557419ac2c90e2da2d14c6714026bae0f6",
+    "styled-app-ghostty.c": "25a518a715cf78a8d477e6a91c6d99901cb658be7a57a7065ca589252b8e81c6",
+    "libvte-unicode-peer.c": "1f4a88fac39094fdf5f9b12039704b06753592123f1f67cc3c8935772464e01f",
+    "libvte-unicode-compare.py": "7740946f67acdcd66a4078c5f715640982199f5f21ed901a2f8550494aa9eea0",
+    "test_styled_app_compare.py": "5d468da91642554600573f33c2f65f6549b22fc3518843cda5b6a13a2357d57e"
+  },
+  "captured_engine_archive_sha256": "cf69d1f8f3706320a365bafcfcef58bef99ac3a8f617871025fb7c70916d38d0",
+  "cpu": 4,
+  "scheduling": "Within every rotating engine order, run both retention settings adjacently and reverse their order by trial/position. Ten fresh-process samples per engine per regime,100samples total.",
+  "process_clock": "All five probes measure CLOCK_PROCESS_CPUTIME_ID during the same feed interval as wall time. Core adapters use Linux timespec/c_long ABI and clock ID2. VTE uses the normal public widget timer. State extraction remains outside both intervals.",
+  "time_observation": "Median wall/process-CPU ratio is about5.2 across engines in this run. Raw earlier wall-only runs are retained as diagnostic controls, not used for archive-cost attribution. Waiting and CPU execution remain separate; no cause is assigned to the wait.",
+  "retention": "Disabled regime observes0saved everywhere. Aligned regime observes360saved everywhere, with native360,VTE400total and Ghosttyestimated64. Thus final raw row windows coincide and need no suffix truncation. Per-line eviction trajectories still differ by backend.",
+  "state_checks": "Every final live/retained raw text row, nonblank column observation and relative cursor matches. Native/Ghostty foreground/rendition, decorated blanks and every physical background slot also match after repeated eviction. VTE styles remain unverified.",
+  "eviction_evidence": "Input is continuous application output with no injected clears. Each sample replays the full captured stream15times, far beyond the400-row final window; actual old history is discarded.",
+  "limits": [
+    "CPU measurements describe the captured engine, not the final integrated candidate. Source differences at archive time are recorded separately.",
+    "VTE widget feed and synchronous core feed involve different scheduling/rendering work. These are component costs, not end-to-end application speed or hardware latency.",
+    "Final saved count equality does not imply identical retention trajectories or memory footprint.",
+    "Rendered pixels,private width flags,active pen,soft-wrap provenance and invisible blank foreground remain unverified."
+  ],
+  "run_command": "xvfb-run -a taskset -c 4 python3 scripts/terminal-performance/styled-retention-matrix.py --corpus /tmp/jterm-git-styled-changing --local-base /tmp/styled-retention-cpu-base --preturn /tmp/styled-retention-cpu-preturn --candidate /tmp/styled-retention-cpu-current --ghostty /tmp/styled-retention-cpu-ghostty --libvte /nix/store/sz7gyy4p0gcxv20c4km8dmvnjjr8qlas-jterm-libvte-unicode-peer/bin/libvte-peer --cpu 4 --trials 10 --mib 8 --output FRESH_JSON",
+  "build": "Ordinary cargo --release --lib with RUSTFLAGS unset. Compile styled-app-native.rs with rustc --edition=2021 -C opt-level=3 against each frozen rlib. Compile styled-app-ghostty.c against the same signed1.1.0 static library as prior Git evidence.",
+  "cleanup": "All owned sample processes and private display exited and were reaped."
+}

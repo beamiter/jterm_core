@@ -23,6 +23,12 @@ def trace(arguments='1, 2, 3, 0, 4, 5, 0'):
 
 
 class PresentationFeedbackTests(unittest.TestCase):
+    def test_modern_libwayland_debug_hash_ids_match_legacy_trace(self):
+        legacy = trace()
+        modern = [f'[11:37:51.423053] {{Default Queue}} {line.replace("@", "#")}'
+                  for line in legacy]
+        self.assertEqual(EXTRACTOR['extract'](legacy), EXTRACTOR['extract'](modern))
+
     def test_unsigned_halves_and_zero_refresh_decode_exactly(self):
         result = FEEDBACK['decode_presented']([1, 2, 3, 0, 4, 5, 6])
         self.assertEqual(result, {

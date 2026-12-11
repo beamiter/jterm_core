@@ -1,0 +1,9 @@
+{
+  "baseline_engine_source": "../crop-query-and-archive-screens-20261212/final-engine.tar.gz",
+  "baseline_engine_source_sha256": "9fa0ee9a8083f68de1c9caacf2281726aa85593458b8f7155cc45e83dddac7e3",
+  "ordinary_binary_sha256": "a00f1aec783c3cfd470f3b6399c62c9569f22b69f00e37a1920501a098ffc6f8",
+  "native_binary_sha256": "9eb9ebf438f1eb40b0e8666243cd5c33ad2f45c45c41ac15239f34624385c41f",
+  "pressure_binary_sha256": "aeba85419a39a5ee02248696f20ba510e3b5ac319a3b6ee6911501af2d3ebba5",
+  "charge_binary_sha256": "d1b34cac021ad2a8f6a2287d8fdf8ed885c80ef2607d1b466e77b6c4a3376f80",
+  "ripgrep_payload_sha256": "884c41764c2c6f824ac62393b6f061c3a81c685c3c75282dc75e8f264827e1cf"
+}

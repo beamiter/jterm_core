@@ -1,0 +1,52 @@
+{
+  "identities": {
+    "baseline": {
+      "path": "/tmp/jterm-dispatch-split/base-ordinary",
+      "sha256": "c57c20bca7846ccb44440779d8dc06db2975442aa5a947f4dd9624a33c073871"
+    },
+    "rebuilt_baseline": {
+      "path": "/tmp/jterm-dispatch-split/git-rebuilt-base",
+      "sha256": "c57c20bca7846ccb44440779d8dc06db2975442aa5a947f4dd9624a33c073871"
+    },
+    "outline": {
+      "path": "/tmp/jterm-dispatch-split/git-outline",
+      "sha256": "7454cc0c929850b9a163c89c6d6c17f1cda930399f98da4a01bf6e929c42b33a"
+    },
+    "sgr_outline": {
+      "path": "/tmp/jterm-dispatch-split/git-sgr-outline",
+      "sha256": "92d5b6931daaa344ca4e616d61681b37fd07fc33c99e0bfa4cee43f60f70d1d1"
+    },
+    "admission": {
+      "path": "/tmp/jterm-dispatch-split/git-admission",
+      "sha256": "638ff8b0947eb7a5c6e31cc75a269c8754987440dd0b1f38daee4d76138006ea"
+    }
+  },
+  "baseline_rebuild_bit_identical": true,
+  "source": "authoritative packed-styled-ripgrep-20261212/final-engine.tar.gz; durable copy base-engine.tar.gz",
+  "build": "RUSTFLAGS/CARGO_ENCODED_RUSTFLAGS unset; ordinary cargo build --locked --offline --release --lib in independent targets; rustc --edition=2021 -C opt-level=3 adapter.rs against exactrlib/deps",
+  "measurement": "CPU18 ordinary target;8MiBtargets;12trials;realcasesalternatepairs;4-armcontrolsrotatedpositionseachtrial;internalfeedprocessCPU andfullrawprojectiondigests",
+  "verdict": "all rejected; no shared production changes",
+  "profile_reference": "../packed-styled-ripgrep-20261212/profile/final-ripgrep360-cum.txt",
+  "artifact_sha256": {
+    "sgr-outline-symbols.txt": "a94eef7ab377c04ffb3bec303ec559c76566089e8c5af305bf19d3cd65fb7f64",
+    "base-symbols.txt": "0065c9f8fbcd855a679f02b04e083ecf83146550afdc251ba954e9a7eca2f3a5",
+    "admission-rejected.patch": "1359a846fbe50a0aebe0cd9a1782879f0624b8f8b531c1d6408beab1c0871665",
+    "sgr-outline-driver-prologue.txt": "5ac0e5dafe3c6a839f46508e6a7dd97960ff82e9707bf77e123ba60ddcf64d27",
+    "sgr-outline-e18.json.gz": "fd6c025d0e224e9b535b6dd841681e8870f26027d254e36a324817b0ecd48348",
+    "outline-rejected.patch": "a1099d3f1807683240aba65b685746884fe861a422ab27b1c75eb759c2dd03c3",
+    "base-build.log": "ba0a3043e6a665194adf2afe3fead98749094b6bc37a0f3dcc086a06d1d019e6",
+    "outline-symbols.txt": "44cf26ee3023e6474ca893e75f5634b2a3649ee12bbe600c0ff4799f8a8b3679",
+    "adapter.rs": "e968eff3f2c0cbdfde458ea75ae222557419ac2c90e2da2d14c6714026bae0f6",
+    "base-driver-prologue.txt": "4a7f8cbabd662a1b43337ddabc6c7cc98ce7ae960bcc92a502d063ab22f19ced",
+    "outline-e18.json.gz": "c47bb25f72bd7e2cb1838a705e2df69787722d106bba4e2aaa0f5afb45181cd4",
+    "controls-e18.json.gz": "021d0b52a56d4246a0a0aae0d6428d02407ecee4735c26b76f2235791adc9677",
+    "README.md": "8d16cfaf426f7e1fe06841680e3027f9417fffc21272836e7563aaf2cf579601",
+    "summary.json": "2227cb611f9d332d57b54a787fcee353399b636b835c0edc68390c1089b7849e",
+    "admission-e18.json.gz": "432450094c6ee572ecb86b0b2f9cccb0b834036f286613823b84f11f7f5029a5",
+    "sgr-outline-rejected.patch": "8ee13f08007f244264ba1893514dae7309b97d4fd0cf1d42252678956f79b446",
+    "fixtures.zip": "ddcef9fff39a5a70bd9f08acec32de574c0017651faaec57700365206e3050a6",
+    "replay.py": "3c3c2fbfa34e95d3eb17d831b032ddca36c0163b2b909c96e7b8d61fa55fed52",
+    "outline-driver-prologue.txt": "a4171e4fb89ffb2f9ee9135cb27ae1e6c929f61e1be4ffee6ff8efdd568dbfb9",
+    "base-engine.tar.gz": "04216e7319b9a626ad342e05cb0a28d30b5850fb5f8e88988343638b22069d5c"
+  }
+}

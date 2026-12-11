@@ -1,0 +1,28 @@
+{
+  "0": {
+    "cpu_mib_s": {
+      "native": 331.08510444099255,
+      "stable": 287.8890381415622,
+      "tip": 292.7957111220326
+    },
+    "saved": {
+      "native": 0,
+      "stable": 0,
+      "tip": 0
+    },
+    "all_styled_equal": true
+  },
+  "550": {
+    "cpu_mib_s": {
+      "native": 192.40277563310758,
+      "stable": 365.8767293734615,
+      "tip": 370.5883764452162
+    },
+    "saved": {
+      "native": 360,
+      "stable": 360,
+      "tip": 360
+    },
+    "all_styled_equal": true
+  }
+}

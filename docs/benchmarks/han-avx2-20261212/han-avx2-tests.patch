@@ -1,0 +1,90 @@
+--- a/crates/jterm_engine/src/terminal/han_avx2.rs
++++ b/crates/jterm_engine/src/terminal/han_avx2.rs
+@@ -54,3 +54,44 @@
+     count
+ }
+ 
++#[cfg(test)]
++mod tests {
++    use super::*;
++    fn reference(input: &[u8], output: &mut [char]) -> usize {
++        let mut count=0;
++        while count+8<=output.len() && count*3+28<=input.len() {
++            let Ok(text)=std::str::from_utf8(&input[count*3..count*3+24]) else {break};
++            if text.chars().count()!=8 || !text.chars().all(|ch| ('\u{4e00}'..='\u{9fff}').contains(&ch)) {break;}
++            for (slot,ch) in output[count..count+8].iter_mut().zip(text.chars()){*slot=ch;}
++            count+=8;
++        }count
++    }
++    fn check(input:&[u8],capacity:usize){
++        let mut a=vec!['X';capacity+2];let mut b=a.clone();
++        // SAFETY: Each test checks AVX2 before reaching this helper.
++        let actual=unsafe{decode(input,&mut a[1..1+capacity])};
++        let expected=reference(input,&mut b[1..1+capacity]);
++        assert_eq!(actual,expected,"input {input:?} capacity{capacity}");assert_eq!(a,b);
++    }
++    #[test]
++    fn every_core_han_scalar_and_corruption_matches_standard_utf8(){
++        if !std::is_x86_feature_detected!("avx2"){return;}
++        for scalar in 0x4e00..=0x9fff {
++            for lane in 0..8 {
++                let mut chars=['界';8];chars[lane]=char::from_u32(scalar).unwrap();
++                let mut bytes=chars.iter().collect::<String>().into_bytes();bytes.extend_from_slice(&[0xff,0,0xe4,0xbf]);check(&bytes,8);
++            }
++        }
++        let mut bytes="一界中鿿一界中鿿".as_bytes().to_vec();bytes.extend_from_slice(&[0,0,0,0]);
++        for position in 0..24 {for value in 0..=255 {let mut changed=bytes.clone();changed[position]=value;check(&changed,8);}}
++    }
++    #[test]
++    fn lengths_capacity_unaligned_windows_and_lookahead_stay_bounded(){
++        if !std::is_x86_feature_detected!("avx2"){return;}
++        let mut bytes="一界中鿿一界中鿿".repeat(6).into_bytes();bytes.extend_from_slice(&[0xff,0xe4,0x80,0]);
++        for offset in 0..16 {
++            let mut window=vec![0;offset];window.extend_from_slice(&bytes);
++            for len in 0..=bytes.len() {for capacity in [0,1,7,8,9,15,16,31,42,43,48] {check(&window[offset..offset+len],capacity);}}
++        }
++    }
++}
+--- /dev/null
++++ b/crates/jterm_engine/tests/han_vector.rs
+@@ -0,0 +1,40 @@
++use jterm_engine::terminal::Terminal;
++fn same(a: &Terminal, b: &Terminal) {
++    assert_eq!(a.unsupported_count(), b.unsupported_count());
++    assert_eq!(a.history_extent(), b.history_extent());
++    assert_eq!(a.history_retained_bytes(), b.history_retained_bytes());
++    let (x,y)=(a.frame().unwrap(),b.frame().unwrap());
++    assert_eq!(x.rows(),y.rows());
++    assert_eq!(x.cursor(),y.cursor());
++    assert_eq!(x.retained_delivery_bytes(),y.retained_delivery_bytes());
++    assert_eq!(x.synthetic_wrap_gaps(),y.synthetic_wrap_gaps());
++    for row in 0..x.rows().len() {
++        assert_eq!(x.wrap_margin(row),y.wrap_margin(row));
++        assert_eq!(x.synthetic_copy_suffix_start(row),y.synthetic_copy_suffix_start(row));
++        assert_eq!(x.underline_color_runs(row),y.underline_color_runs(row));
++        for col in 0..x.cols() { assert_eq!(x.cluster_text(row,col),y.cluster_text(row,col)); }
++    }
++    let (x,y)=(a.history_page(0,16).unwrap(),b.history_page(0,16).unwrap());
++    assert_eq!(x.text,y.text);
++    assert_eq!(x.retained_delivery_bytes(),y.retained_delivery_bytes());
++    for row in 0..x.row_count {
++        assert_eq!(x.row(row),y.row(row));
++        assert_eq!(x.synthetic_margin_gap(row),y.synthetic_margin_gap(row));
++        assert_eq!(x.synthetic_copy_suffix_start(row),y.synthetic_copy_suffix_start(row));
++        assert_eq!(x.underline_color_runs(row),y.underline_color_runs(row));
++        for col in 0..32 { assert_eq!(x.cluster_text(row,col),y.cluster_text(row,col)); }
++    }
++}
++fn make(cols:usize)->Terminal{let mut t=Terminal::new(3,cols).unwrap();t.enable_grapheme_clusters();t.enable_underline_colors();t.set_history_row_limit(16);t}
++#[test]
++fn han_groups_match_scalar_byte_feed_at_every_input_split(){
++    let texts=["一界中鿿一界中鿿", "一界中鿿一界中鿿\u{fe0e}A", "一界中鿿一界中鿿\u{301}A", "一界中鿿一界中鿿🙂 e\u{301}", "一界中鿿一界中鿿\x1b[3b", "一界中鿿一界中鿿\u{a000}漢"];
++    for cols in [8,9,12,32,120] {for style in ["","\x1b[1;38;2;31;71;119m","\x1b[4:3;58:2::11:22:33m","\x1b[?7l","\x1b[4h"] {for text in texts {
++        let bytes=format!("{style}{text}\r\n").into_bytes();
++        for cut in 0..=bytes.len(){
++            let mut a=make(cols);let mut b=make(cols);let mut x=Vec::new();let mut y=Vec::new();
++            x.extend(a.feed(&bytes[..cut]).unwrap());for byte in &bytes[..cut]{y.extend(b.feed(&[*byte]).unwrap());}assert_eq!(x,y);same(&a,&b);
++            x.extend(a.feed(&bytes[cut..]).unwrap());for byte in &bytes[cut..]{y.extend(b.feed(&[*byte]).unwrap());}assert_eq!(x,y);same(&a,&b);
++        }
++    }}}
++}

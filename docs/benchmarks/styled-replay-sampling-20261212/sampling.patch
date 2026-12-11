@@ -1,0 +1,20 @@
+--- a/crates/jterm_engine/src/terminal.rs
++++ b/crates/jterm_engine/src/terminal.rs
+@@ -1271,7 +1271,7 @@
+ }
+ 
+ const UTF8_REPLAY_MAX: usize = 256;
+-const STYLED_UTF8_REPLAY_SKIP_ROWS: u8 = 7;
++const STYLED_UTF8_REPLAY_SKIP_ROWS: u8 = 31;
+ 
+ #[derive(Clone, Copy)]
+ enum Utf8ReplayEnding {
+@@ -5870,7 +5870,7 @@
+             .utf8_replay
+             .as_ref()
+             .is_some_and(|entry| entry.styled_line == Some(line));
+-        cache.sgr_sample_at = Some((identity, if admitted { 1 } else { 8 }));
++        cache.sgr_sample_at = Some((identity, if admitted { 1 } else { 32 }));
+         replay
+     }
+ 

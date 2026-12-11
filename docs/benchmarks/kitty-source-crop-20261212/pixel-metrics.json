@@ -1,0 +1,230 @@
+{
+  "native-pixels": {
+    "whole": {
+      "(255, 0, 0)": {
+        "pure_pixels": 612,
+        "bounds": [
+          0,
+          3,
+          18,
+          37
+        ]
+      },
+      "(0, 255, 0)": {
+        "pure_pixels": 612,
+        "bounds": [
+          18,
+          3,
+          36,
+          37
+        ]
+      },
+      "(0, 0, 255)": {
+        "pure_pixels": 612,
+        "bounds": [
+          0,
+          39,
+          18,
+          73
+        ]
+      },
+      "(255, 255, 0)": {
+        "pure_pixels": 612,
+        "bounds": [
+          18,
+          39,
+          36,
+          73
+        ]
+      }
+    },
+    "crop": {
+      "(255, 0, 0)": {
+        "pure_pixels": 0,
+        "bounds": null
+      },
+      "(0, 255, 0)": {
+        "pure_pixels": 0,
+        "bounds": null
+      },
+      "(0, 0, 255)": {
+        "pure_pixels": 0,
+        "bounds": null
+      },
+      "(255, 255, 0)": {
+        "pure_pixels": 2380,
+        "bounds": [
+          1,
+          3,
+          35,
+          73
+        ]
+      }
+    },
+    "right": {
+      "(255, 0, 0)": {
+        "pure_pixels": 0,
+        "bounds": null
+      },
+      "(0, 255, 0)": {
+        "pure_pixels": 1156,
+        "bounds": [
+          1,
+          3,
+          35,
+          37
+        ]
+      },
+      "(0, 0, 255)": {
+        "pure_pixels": 0,
+        "bounds": null
+      },
+      "(255, 255, 0)": {
+        "pure_pixels": 1156,
+        "bounds": [
+          1,
+          39,
+          35,
+          73
+        ]
+      }
+    },
+    "scroll": {
+      "(255, 0, 0)": {
+        "pure_pixels": 0,
+        "bounds": null
+      },
+      "(0, 255, 0)": {
+        "pure_pixels": 0,
+        "bounds": null
+      },
+      "(0, 0, 255)": {
+        "pure_pixels": 0,
+        "bounds": null
+      },
+      "(255, 255, 0)": {
+        "pure_pixels": 1156,
+        "bounds": [
+          1,
+          3,
+          35,
+          37
+        ]
+      }
+    }
+  },
+  "gtk-pixels": {
+    "whole": {
+      "(255, 0, 0)": {
+        "pure_pixels": 630,
+        "bounds": [
+          6,
+          40,
+          24,
+          75
+        ]
+      },
+      "(0, 255, 0)": {
+        "pure_pixels": 630,
+        "bounds": [
+          24,
+          40,
+          42,
+          75
+        ]
+      },
+      "(0, 0, 255)": {
+        "pure_pixels": 630,
+        "bounds": [
+          6,
+          77,
+          24,
+          112
+        ]
+      },
+      "(255, 255, 0)": {
+        "pure_pixels": 630,
+        "bounds": [
+          24,
+          77,
+          42,
+          112
+        ]
+      }
+    },
+    "crop": {
+      "(255, 0, 0)": {
+        "pure_pixels": 0,
+        "bounds": null
+      },
+      "(0, 255, 0)": {
+        "pure_pixels": 0,
+        "bounds": null
+      },
+      "(0, 0, 255)": {
+        "pure_pixels": 0,
+        "bounds": null
+      },
+      "(255, 255, 0)": {
+        "pure_pixels": 2485,
+        "bounds": [
+          7,
+          41,
+          42,
+          112
+        ]
+      }
+    },
+    "right": {
+      "(255, 0, 0)": {
+        "pure_pixels": 0,
+        "bounds": null
+      },
+      "(0, 255, 0)": {
+        "pure_pixels": 1225,
+        "bounds": [
+          7,
+          40,
+          42,
+          75
+        ]
+      },
+      "(0, 0, 255)": {
+        "pure_pixels": 0,
+        "bounds": null
+      },
+      "(255, 255, 0)": {
+        "pure_pixels": 1225,
+        "bounds": [
+          7,
+          77,
+          42,
+          112
+        ]
+      }
+    },
+    "scroll": {
+      "(255, 0, 0)": {
+        "pure_pixels": 0,
+        "bounds": null
+      },
+      "(0, 255, 0)": {
+        "pure_pixels": 0,
+        "bounds": null
+      },
+      "(0, 0, 255)": {
+        "pure_pixels": 0,
+        "bounds": null
+      },
+      "(255, 255, 0)": {
+        "pure_pixels": 1225,
+        "bounds": [
+          7,
+          41,
+          42,
+          76
+        ]
+      }
+    }
+  }
+}

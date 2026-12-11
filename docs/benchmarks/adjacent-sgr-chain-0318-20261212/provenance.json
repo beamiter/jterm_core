@@ -1,0 +1,27 @@
+{
+  "scope": {
+    "source_archive": "/home/ubuntu/projects/jterm_core/docs/benchmarks/palette-certificate-cost-20261212/final-engine.tar.gz",
+    "source_sha256": "c970cad5a6fc9d7d87dd727e6cf15e583f8f6a00591473f4a4ce83641dfb28be",
+    "baseline_sha256": "f7adb5d418d5b3af30379de240526e748a38af06d432161bde71b6ae9fff5698"
+  },
+  "status": "both rejected; no shared edits",
+  "tests": {
+    "original_chain_selected_passed": 38,
+    "csi_refinement": "performance rejected; not separately conformance certified"
+  },
+  "artifacts": {
+    "scope.json": "06492c91e94c570d31facc7f560dbc72a0e442d57bed0bb23cce99582c4f0bc9",
+    "pair-p8.json.gz": "3913ce8a6b32c730809ea562ec5cbe7e73a1b4fc32690bcaa3280c9ef8885aca",
+    "csi-chain-rejected.patch": "9d488e20770813eb38c263304f730fad86696b76855d120b881addb2672598cc",
+    "three-arm-e18.json.gz": "4af202d69687b8c683b1d5e632d1441f8a01ec94746872b0a97c692df97b8c1d",
+    "adapter.rs": "e968eff3f2c0cbdfde458ea75ae222557419ac2c90e2da2d14c6714026bae0f6",
+    "README.md": "e2515bdf2083cddd4616c5f852a96408e6688f5c449e91e1f5906660cf8c5437",
+    "summary.json": "cc8c7351160cdc55d32be8b1c2a27baec8570fd8d904060340cc4fa3e78cf317",
+    "base-files.sha256.json": "991a2d6920086d03a38ba1036164ca77a32d7d27462d385445db4e2e978100fb",
+    "fixtures.zip": "4fd09063086b1a5bd8a35d7f2eadf3fea3eaa5828fb717ffd7e8c5f24f9c8c04",
+    "tests.log": "6e933fb92ac05eb15f5efd5a470df19dce7a0be9354046bef43ae9d233a35809",
+    "replay.py": "3c3c2fbfa34e95d3eb17d831b032ddca36c0163b2b909c96e7b8d61fa55fed52",
+    "chain-rejected.patch": "953846e76787ffc9440089b42e45b8281b8b2548bbddddfe2b333490c564dacd",
+    "base-engine.tar.gz": "516c943c13c9cf4a61274cea1dcce7e1bb040e9c6593b202cf61d34744dc9fd2"
+  }
+}

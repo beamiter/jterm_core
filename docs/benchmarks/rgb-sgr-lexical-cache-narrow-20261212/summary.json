@@ -1,0 +1,92 @@
+{
+  "real-e18": {
+    "cpu": 18,
+    "binary_sha256": {
+      "base": "f2534e0d43130a46c95eebc69ed1e7334ce288a12b77b8825f8be73e2cee1a48",
+      "candidate": "77d9ea6e7a3545f7711d7d9c72514ddd9c36e21f308c2739884fd675b7c58c4d"
+    },
+    "ratios": {
+      "main0": 1.0011694443835673,
+      "main360": 1.003357871706479,
+      "worddiff0": 1.0024897729084503,
+      "worddiff360": 0.9903604803958591,
+      "ripgrep0": 0.9749616845273845,
+      "ripgrep360": 1.0019823406223738
+    }
+  },
+  "real-p8": {
+    "cpu": 8,
+    "binary_sha256": {
+      "base": "f2534e0d43130a46c95eebc69ed1e7334ce288a12b77b8825f8be73e2cee1a48",
+      "candidate": "77d9ea6e7a3545f7711d7d9c72514ddd9c36e21f308c2739884fd675b7c58c4d"
+    },
+    "ratios": {
+      "main0": 1.0225326134606427,
+      "main360": 1.0027713088339287,
+      "worddiff0": 1.0296912861993808,
+      "worddiff360": 1.0233138122669438,
+      "ripgrep0": 1.0145328257800976,
+      "ripgrep360": 0.9842905050362922
+    }
+  },
+  "colors-e18": {
+    "cpu": 18,
+    "binary_sha256": {
+      "base": "f2534e0d43130a46c95eebc69ed1e7334ce288a12b77b8825f8be73e2cee1a48",
+      "candidate": "77d9ea6e7a3545f7711d7d9c72514ddd9c36e21f308c2739884fd675b7c58c4d"
+    },
+    "ratios": {
+      "repeated-rgb0": 1.0184632177903579,
+      "repeated-rgb360": 0.9947000937221488,
+      "changing-rgb0": 0.9721290531895413,
+      "changing-rgb360": 0.9846337344810256
+    }
+  },
+  "colors-p8": {
+    "cpu": 8,
+    "binary_sha256": {
+      "base": "f2534e0d43130a46c95eebc69ed1e7334ce288a12b77b8825f8be73e2cee1a48",
+      "candidate": "77d9ea6e7a3545f7711d7d9c72514ddd9c36e21f308c2739884fd675b7c58c4d"
+    },
+    "ratios": {
+      "repeated-rgb0": 1.0137098463162664,
+      "repeated-rgb360": 1.046318814870506,
+      "changing-rgb0": 0.9619630599451904,
+      "changing-rgb360": 0.9986669149755293
+    }
+  },
+  "wide-e18": {
+    "cpu": 18,
+    "binary_sha256": {
+      "base": "f2534e0d43130a46c95eebc69ed1e7334ce288a12b77b8825f8be73e2cee1a48",
+      "candidate": "77d9ea6e7a3545f7711d7d9c72514ddd9c36e21f308c2739884fd675b7c58c4d"
+    },
+    "ratios": {
+      "ascii-redraw": 1.016252100125132,
+      "retained-cjk": 0.9893972108076845,
+      "retained-styled-spans": 1.0184124058882373,
+      "mixed-emoji-history": 1.0177399575515098,
+      "mixed-emoji-redraw": 1.0090539294708436,
+      "sustained-history-changing-utf8": 0.8998453439221388,
+      "sustained-history-changing-styled-utf8": 0.912164989206443,
+      "sustained-history-repeated-styled-utf8": 0.9806500701299596
+    }
+  },
+  "wide-p8": {
+    "cpu": 8,
+    "binary_sha256": {
+      "base": "f2534e0d43130a46c95eebc69ed1e7334ce288a12b77b8825f8be73e2cee1a48",
+      "candidate": "77d9ea6e7a3545f7711d7d9c72514ddd9c36e21f308c2739884fd675b7c58c4d"
+    },
+    "ratios": {
+      "ascii-redraw": 1.0398796072859575,
+      "retained-cjk": 1.000522535824986,
+      "retained-styled-spans": 0.9011858517780507,
+      "mixed-emoji-history": 1.003274063868774,
+      "mixed-emoji-redraw": 0.9873060321982108,
+      "sustained-history-changing-utf8": 0.9812024135992552,
+      "sustained-history-changing-styled-utf8": 0.9726873444639559,
+      "sustained-history-repeated-styled-utf8": 0.9808849613573873
+    }
+  }
+}

@@ -8,6 +8,7 @@ pub mod grid;
 pub mod history_reflow;
 pub mod history_search;
 pub mod hyperlink;
+mod palette_stack;
 mod rectangular_edit;
 mod row_annotations;
 mod sgr_stack;
@@ -18,6 +19,8 @@ pub use hyperlink::{
 pub use row_annotations::RowClusters;
 /// Existing Ember admission bound; unchanged by extraction.
 pub const MAX_TERMINAL_COLS: usize = 1024;
+/// Terminal description used by the maintained Hosted runtime and XTGETTCAP.
+pub const HOSTED_TERMINFO_NAME: &str = "jterm-256color";
 pub mod input;
 pub mod kitty_graphics;
 pub mod mouse;

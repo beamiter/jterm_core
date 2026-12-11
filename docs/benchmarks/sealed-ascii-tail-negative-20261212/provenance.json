@@ -1,0 +1,16 @@
+{
+  "status": "isolated_rejected",
+  "baseline_archive": "/home/ubuntu/projects/jterm_core/docs/benchmarks/inherited-palette-jq-20261212/final-engine.tar.gz",
+  "baseline_archive_sha256": "36171075851c1de1cbc13eff76795132b9f4319e2710f5c9b3b8a5425dbe92de",
+  "binary_sha256": {
+    "fused-native": "693c0b9e72b1ede1da1de9d92e64408d325dbce5a389c5617494d31dc2c16faa",
+    "base-native": "725361759a6baad909c781b553496932c89bab6bef7db40e43e08f6ae1269598",
+    "sealed-native": "380af04a1bb64d281692376b9df8099cdb61fb1597def111853efb0937cf702c"
+  },
+  "terminal_sha256": {
+    "base": "0e7a74a294ed7c3beb0ad87774ac3ac2484a7c2e75606d460f0eb2c9f9859f4b",
+    "sealed": "f3a2aa7b3e3c9f730fdd74527a735138adc45ffbffd514ca835de8fc1108ac2e",
+    "fused": "fc32aae2f603a6a52f362c7ac453615f95ad16a1be80ba308da652ed5e31d762"
+  },
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6\n"
+}

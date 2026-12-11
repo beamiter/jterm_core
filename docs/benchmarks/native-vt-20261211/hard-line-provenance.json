@@ -1,0 +1,69 @@
+{
+  "base_revision": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "files": {
+    "hard-line-engine-and-peer.patch.gz": {
+      "sha256": "39c716b8989c1e7c23f6b8d8b070e0127debda1a602e4dd6966fa231c5352a10",
+      "gzip_sha256": "cfc66f312a696e98eac17752af38669b37be39418016ed7171a78be87f4fc0ed"
+    },
+    "hard-line-runner.py.gz": {
+      "sha256": "023c925a2984f61195b3622137da1b95085b28f5292dd405034bd27909f26ff1",
+      "gzip_sha256": "ba0912df161ec4042a69e1291aebea5499d270f5775c0a764d5137717aac3249"
+    },
+    "hard-line-sustained-runner.py.gz": {
+      "sha256": "5eeb54497a1f53f8f1c939133082a55280c1a171b5b9486a8c8a1d2c3239c8f6",
+      "gzip_sha256": "4f2dcfa3e8157117fdf1c766f3b692ed218c08ffefd1e1eabe0b52f0eb4aa5f3"
+    },
+    "hard-line-ab.json": {
+      "sha256": "9aaea945a8c556aaddd0299b83ad37000bb7193c75c8a8aa66b39c0e7e3bdbd0"
+    },
+    "ghostty-1.1.0-hard-line.json": {
+      "sha256": "bd3775765cbec9ef1aa1ef24489c97254d199d7acb7c27a9123433d154c26d0f"
+    },
+    "hard-line-sustained-ab.json": {
+      "sha256": "1d7fc00faf0439b0ee98abb53b85973e65afdeaa215d70f598034afc33ad4993"
+    },
+    "hard-line-peer-repeat.json": {
+      "sha256": "f4230e52f0de0ce0b5209b9611592caf3fa5f20a084844c6591b0c35e65016e7"
+    },
+    "hard-line-rendition-v1.json": {
+      "sha256": "968914bd5aa65f5a514984f11c3d9c4b47ba5bf6b0a3c0ee04379420418a0392"
+    },
+    "hard-line-generic-ab.json": {
+      "sha256": "62bbafb8bcf128a5d8afaf9079ae2c3d021c34c6430f79384e409f80d1603458"
+    },
+    "hard-line-generic-repeat.json": {
+      "sha256": "07588f9d9b65c65754b7e2813cec3d9b717a41cf90044eda407d06b606ba80d9"
+    }
+  },
+  "source_note": "The measured engine snapshot includes the hard-line replay and the first alternate-only lock selection. It predates later keyboard-only changes and extra replay guard assertions.",
+  "engine_build": "RUSTFLAGS=\"-C target-cpu=native\" cargo build --locked --release --manifest-path crates/jterm_engine/Cargo.toml --example native_peer_ingest",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6",
+  "binary_sha256": {
+    "jterm": "422f6e8f28246f0d6f1a00e21fe1f48a43db503da0b247e7470042cb6fbdeb0e",
+    "baseline": "c227a770a4866d6d75eae3b7e8528e664a484823d59fcffc1d7e18ebab06789e",
+    "ghostty": "14c21994ace7c0c637c0370f3076c7feb33a0fab6adad00c805d236b3c11335e"
+  },
+  "reference_provenance": "emoji-triad-provenance.json identifies the JTERM A/B baseline and the same signed libghostty-vt 1.1.0 adapter.",
+  "replay_commands": {
+    "hard-line-ab.json": "python3 RUNNER --jterm JTERM --baseline BASELINE --cpu 13 --trials 10 --mib 16 --extended-history --dense-cjk --archive-variability --complex-unicode --output hard-line-ab.json",
+    "ghostty-1.1.0-hard-line.json": "python3 RUNNER --jterm JTERM --ghostty GHOSTTY --cpu 13 --trials 10 --mib 16 --extended-history --dense-cjk --archive-variability --complex-unicode --output ghostty-1.1.0-hard-line.json",
+    "hard-line-sustained-ab.json": "python3 RUNNER --jterm JTERM --baseline BASELINE --cpu 6 --trials 12 --mib 24 --sustained-history --workload sustained-history-repeated-utf8 --workload sustained-history-changing-utf8 --workload sustained-history-clusters --output hard-line-sustained-ab.json",
+    "hard-line-peer-repeat.json": "python3 RUNNER --jterm JTERM --ghostty GHOSTTY --cpu 14 --trials 10 --mib 24 --extended-history --complex-unicode --workload non-cjk-history --workload retained-unicode --workload mixed-emoji-history --workload singleton-annotation-redraw --output hard-line-peer-repeat.json",
+    "hard-line-generic-ab.json": "python3 RUNNER --jterm GENERIC_JTERM --baseline GENERIC_BASELINE --cpu 4 --trials 10 --mib 16 --extended-history --complex-unicode --workload non-cjk-history --workload retained-unicode --workload mixed-emoji-history --workload cluster-entropy-history --workload singleton-annotation-redraw --output hard-line-generic-ab.json",
+    "hard-line-generic-repeat.json": "python3 RUNNER --jterm GENERIC_JTERM --baseline GENERIC_BASELINE --cpu 13 --trials 10 --mib 24 --extended-history --complex-unicode --workload non-cjk-history --workload retained-unicode --workload mixed-emoji-history --workload cluster-entropy-history --workload singleton-annotation-redraw --output hard-line-generic-repeat.json"
+  },
+  "runners": {
+    "hard-line-ab.json": "hard-line-runner.py.gz",
+    "ghostty-1.1.0-hard-line.json": "hard-line-runner.py.gz",
+    "hard-line-sustained-ab.json": "hard-line-sustained-runner.py.gz",
+    "hard-line-peer-repeat.json": "hard-line-sustained-runner.py.gz",
+    "hard-line-generic-ab.json": "hard-line-runner.py.gz",
+    "hard-line-generic-repeat.json": "hard-line-runner.py.gz"
+  },
+  "rendition_replay": "Use workloads(True, True, True, True) from hard-line-runner.py.gz. Give each peer the generated file, enough repeats for 2 MiB, the recorded history row count and --rendition-v1. Compare receipt fields 2 through 5.",
+  "generic_engine_build": "cargo build --locked --release --manifest-path crates/jterm_engine/Cargo.toml --example native_peer_ingest",
+  "generic_binary_sha256": {
+    "jterm": "1f11f9f2a986520c0a6fe252dc5d45c6eb368731ae9d9f4125a9d787bc7486ca",
+    "baseline": "a56d95891acd9aeaf042dbb4ef2436c40a318d0c1712691842d5fac586ccd59b"
+  }
+}

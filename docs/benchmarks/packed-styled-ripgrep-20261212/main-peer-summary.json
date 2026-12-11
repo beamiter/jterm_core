@@ -1,0 +1,77 @@
+{
+  "status": "projections_matched",
+  "cpu": 4,
+  "feed_bytes_per_sample": 8784375,
+  "payload_sha256": "8f6e8f2ec9d56065810f9f558ebfeaedcbeb9dfe414878c67e70e5631d2748f8",
+  "binary_sha256": {
+    "local_base": "565b32bf604f5899aea26795506d658f48462d19a852865c05d2dc153905fa24",
+    "preturn": "1f4b72d518036cf7fcb67bc19abe1fdcd6c624273a03243ac06fb877e7d25df7",
+    "candidate": "c57c20bca7846ccb44440779d8dc06db2975442aa5a947f4dd9624a33c073871",
+    "ghostty": "15c46e5c2033c02bda3d204dfc73f94c14260fc967daf42b9a4f08e822febf69",
+    "libvte": "425d582363492a64804f589cdaafa767066fd9cfd20b2e0f9490324dcce11c56"
+  },
+  "regimes": {
+    "disabled": {
+      "median_feed_cpu_mib_s": {
+        "local_base": 301.14910011258274,
+        "preturn": 394.1681384989803,
+        "candidate": 389.4003615459075,
+        "ghostty": 294.5644234764947,
+        "libvte": 188.01570378957533
+      },
+      "median_wall_mib_s": {
+        "local_base": 300.32007415451073,
+        "preturn": 393.0229445928512,
+        "candidate": 388.14295530552596,
+        "ghostty": 293.85297349520164,
+        "libvte": 184.80752642393583
+      },
+      "median_wall_cpu_ratio": {
+        "local_base": 1.0027604270367374,
+        "preturn": 1.0032822074602143,
+        "candidate": 1.003280350082855,
+        "ghostty": 1.002421115655693,
+        "libvte": 1.0190469502525539
+      },
+      "observed_saved_rows": {
+        "local_base": 0,
+        "preturn": 0,
+        "candidate": 0,
+        "ghostty": 0,
+        "libvte": 0
+      },
+      "samples": 50
+    },
+    "aligned360": {
+      "median_feed_cpu_mib_s": {
+        "local_base": 139.216647329999,
+        "preturn": 222.57250912381653,
+        "candidate": 220.51810979339643,
+        "ghostty": 373.4002223116903,
+        "libvte": 111.47068971877928
+      },
+      "median_wall_mib_s": {
+        "local_base": 139.05524524833965,
+        "preturn": 222.02862945792543,
+        "candidate": 220.1852247178394,
+        "ghostty": 372.30898543470914,
+        "libvte": 107.91823499127626
+      },
+      "median_wall_cpu_ratio": {
+        "local_base": 1.0013222019737404,
+        "preturn": 1.0021702508993613,
+        "candidate": 1.0017976405581774,
+        "ghostty": 1.0031037464328199,
+        "libvte": 1.011121806897466
+      },
+      "observed_saved_rows": {
+        "local_base": 360,
+        "preturn": 360,
+        "candidate": 360,
+        "ghostty": 360,
+        "libvte": 360
+      },
+      "samples": 50
+    }
+  }
+}

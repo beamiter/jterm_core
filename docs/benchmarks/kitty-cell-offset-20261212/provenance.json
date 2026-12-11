@@ -1,0 +1,26 @@
+{
+  "release_marker": "CELL_OFFSET_FROZEN_20261212_A",
+  "scope": "Hosted direct inline nonempty a=T/a=p placement admits X/Y pixel offsets when C=1 and both c/r are explicitly positive. Raw requested offsets remain immutable placement metadata; GTK clamps each to current cell size minus one, insets destination left/top and keeps explicit rectangle right/bottom fixed. Source crop intersection and row clipping are preserved.",
+  "omissions": "Moving/default C=0, missing/zero c/r, empty source intersections, placement IDs, additional layer semantics and external transports remain unsupported. Feature queries conservatively omit X/Y. Existing one-represented-placement-per-image identity model is unchanged.",
+  "reference": {
+    "native": "Stock Kitty0.51.1 executable pins in ../kitty-graphics-zlib-20261212/research.json",
+    "offset_clamp": "https://github.com/kovidgoyal/kitty/blob/v0.51.1/kitty/graphics.c#L1520",
+    "destination_geometry": "https://github.com/kovidgoyal/kitty/blob/v0.51.1/kitty/graphics.c#L1659"
+  },
+  "native_gtk_fixture": "Five fresh stages: whole, X3/Y4, clampedX999/Y999, offset+bottom-rightsourcecrop, two-row scroll. d=i before each replacement isolates one native placement and avoids native p=0 extra-reference layering. All graphics reply envelopes match exactly. Pixel bounds/colors are peer-specific due font metrics.",
+  "render_checks": "Offsets inset left/top and anchor right/bottom; oversized values clamp; crop contains no red/green/blue pixels after destination-rowclip intersection; scrolling keeps only remaining image strips.",
+  "resource_checks": "Original raster dimensions/bytes remain unchanged, immutable source-crop and offset metadata survive all feed splits and scroll; C=1 preserves cursor. No pixel copy, decode-budget increase or Grid changes.",
+  "checks": {
+    "new_tests": 2,
+    "focused_integration_tests": 25,
+    "strict_engine_all_targets_clippy": "passed",
+    "gtk_build": "passed"
+  },
+  "source_sha256": {
+    "crates/jterm_engine/src/kitty_graphics/inline.rs": "3b7b3e5462fc6c9c1bb9d827a6eaa3d68ee59019aaede8eebbb99988d50cb76b",
+    "crates/jterm_engine/src/terminal/inline_image.rs": "9d7f9ca0eb35e2fe03d01aee8483541e2eb3c3984703846624f7625e0e0b4fe1",
+    "crates/jterm_gtk_view/src/inline_images.rs": "d078a331c9e5ab4fb1e99b0309de9eb0a3b47bcc74700e9f7eba8d71ca5ab196",
+    "crates/jterm_engine/tests/kitty_cell_offsets.rs": "0ad523acf6e2ea7daed9cc3e4a3c3eb23642ed4638811f364539586c8847f5a1"
+  },
+  "gtk_binary_sha256": "8610c1cdb31a31796910feab3133ecbe26959c6d52b2086fcc88df91b289bd80"
+}

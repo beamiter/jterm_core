@@ -174,15 +174,6 @@ impl KittyKeyReport {
         {
             return None;
         }
-        if event == KittyEventType::Press {
-            if let Some((escape, value)) = self.legacy_press {
-                return Some(if escape {
-                    vec![0x1b, value]
-                } else {
-                    vec![value]
-                });
-            }
-        }
         let alternates = if flags & KITTY_REPORT_ALTERNATE_KEYS != 0 {
             (
                 self.alternates.0.filter(|_| modifiers.shift),
@@ -191,6 +182,19 @@ impl KittyKeyReport {
         } else {
             (None, None)
         };
+        if event == KittyEventType::Press
+            && alternates == (None, None)
+            && !locks.caps_lock
+            && !locks.num_lock
+        {
+            if let Some((escape, value)) = self.legacy_press {
+                return Some(if escape {
+                    vec![0x1b, value]
+                } else {
+                    vec![value]
+                });
+            }
+        }
         let associated = text.filter(|_| {
             event != KittyEventType::Release
                 && flags & (KITTY_REPORT_ALL_KEYS | KITTY_REPORT_ASSOCIATED_TEXT)
@@ -217,15 +221,53 @@ pub fn kitty_text_report(
     modifiers: Modifiers,
     flags: u16,
 ) -> Option<KittyKeyReport> {
+    kitty_text_report_with_locks(key, modifiers, KeyboardLocks::default(), flags)
+}
+
+/// Select non-text chord reports using the event's lock state and any
+/// requested alternate fields before choosing a legacy press.
+pub fn kitty_text_report_with_locks(
+    key: KittyTextKey,
+    modifiers: Modifiers,
+    locks: KeyboardLocks,
+    flags: u16,
+) -> Option<KittyKeyReport> {
     if key.base.is_control() {
         return None;
     }
     let report_all = flags & KITTY_REPORT_ALL_KEYS != 0;
     let disambiguate = flags & u16::from(KITTY_DISAMBIGUATE) != 0;
+    let alternates = (
+        key.shifted.filter(|ch| *ch != key.base && !ch.is_control()),
+        key.base_layout
+            .filter(|ch| *ch != key.base && !ch.is_control()),
+    );
+    let reports_alternates = flags & KITTY_REPORT_ALTERNATE_KEYS != 0
+        && ((modifiers.shift && alternates.0.is_some()) || alternates.1.is_some());
+    let legacy_press = if report_all || disambiguate {
+        None
+    } else {
+        legacy_event_only_text_press(key, modifiers)
+    };
+    let enhanced_chord = flags & KITTY_REPORT_ALTERNATE_KEYS != 0
+        && (reports_alternates || legacy_press.is_none() || locks.caps_lock || locks.num_lock);
     if !report_all
-        && (!(disambiguate || flags & KITTY_REPORT_EVENT_TYPES != 0)
+        && (!(disambiguate || flags & KITTY_REPORT_EVENT_TYPES != 0 || enhanced_chord)
             || !(modifiers.ctrl || modifiers.alt || modifiers.super_key))
     {
+        return None;
+    }
+    Some(KittyKeyReport {
+        alternates,
+        legacy_press,
+        ..KittyKeyReport::new(u32::from(key.base), b'u')
+    })
+}
+
+/// Retain a physical printable identity after the host sends its ordinary
+/// committed text. This report is for key release; text repeats stay text.
+pub fn kitty_text_release_report(key: KittyTextKey, flags: u16) -> Option<KittyKeyReport> {
+    if flags & KITTY_REPORT_EVENT_TYPES == 0 || key.base.is_control() {
         return None;
     }
     Some(KittyKeyReport {
@@ -234,11 +276,6 @@ pub fn kitty_text_report(
             key.base_layout
                 .filter(|ch| *ch != key.base && !ch.is_control()),
         ),
-        legacy_press: if report_all || disambiguate {
-            None
-        } else {
-            legacy_event_only_text_press(key, modifiers)
-        },
         ..KittyKeyReport::new(u32::from(key.base), b'u')
     })
 }
@@ -247,22 +284,48 @@ fn legacy_event_only_text_press(key: KittyTextKey, mods: Modifiers) -> Option<(b
     if mods.super_key {
         return None;
     }
-    let character = key.shifted.filter(|_| mods.shift).unwrap_or(key.base);
+    let legacy_ascii = |ch: char| ch.is_ascii() && !ch.is_control() && !ch.is_ascii_uppercase();
+    // An unshifted non-ASCII chord can use the physical PC101 key for its
+    // legacy press. The report itself retains the original layout identity.
+    let key = if !mods.shift
+        && (mods.ctrl || mods.alt)
+        && !legacy_ascii(key.base)
+        && !key.shifted.is_some_and(legacy_ascii)
+    {
+        KittyTextKey {
+            base: key.base_layout.filter(|&base| legacy_ascii(base))?,
+            shifted: None,
+            base_layout: None,
+        }
+    } else {
+        key
+    };
+    let mut shift = mods.shift;
+    let character = match key.shifted.filter(|&shifted| {
+        shift && shifted != key.base && (!mods.ctrl || !key.base.is_ascii_lowercase())
+    }) {
+        Some(shifted) => {
+            shift = false;
+            shifted
+        }
+        None => key.base,
+    };
+    if shift && (character != ' ' || (mods.ctrl && mods.alt)) {
+        return None;
+    }
     let ascii = character.is_ascii().then_some(character as u8)?;
     let value = if mods.ctrl {
-        if mods.shift && key.base.is_ascii_lowercase() {
-            return None;
-        }
         match ascii {
             b'a'..=b'z' => ascii & 0x1f,
             b' ' | b'2' | b'@' => 0,
             b'3' | b'[' => 27,
             b'4' | b'\\' => 28,
             b'5' | b']' => 29,
-            b'6' | b'^' => 30,
+            b'6' | b'^' | b'~' => 30,
             b'7' | b'/' | b'_' => 31,
             b'8' | b'?' => 127,
             b'0' | b'1' | b'9' => ascii,
+            b'!'..=b'~' if !ascii.is_ascii_uppercase() => ascii,
             _ => return None,
         }
     } else {
@@ -284,7 +347,7 @@ pub fn encode_kitty_text_press(
         return None;
     }
     match key {
-        Some(key) => kitty_text_report(key, modifiers, flags)?.encode(
+        Some(key) => kitty_text_report_with_locks(key, modifiers, locks, flags)?.encode(
             KittyEventType::Press,
             modifiers,
             locks,
@@ -605,7 +668,7 @@ fn event_only_keypad_press_matches_the_native_report() {
             Key::Character('*'),
             ctrl,
             false,
-            b"\x1b[42;5u".as_slice(),
+            b"*".as_slice(),
         ),
         (
             KeypadKey::Multiply,
@@ -782,13 +845,79 @@ pub fn encode_kitty_named_press(key: Key, modifiers: Modifiers, flags: u16) -> O
     )
 }
 
+/// Select Kitty's canonical F13–F35 identities once functional reporting is
+/// negotiated. Platform key symbols and legacy routing stay with the host.
+pub fn kitty_extended_function_report(number: u8, flags: u16) -> Option<KittyKeyReport> {
+    if !(13..=35).contains(&number)
+        || flags
+            & (u16::from(KITTY_DISAMBIGUATE)
+                | KITTY_REPORT_EVENT_TYPES
+                | KITTY_REPORT_ALTERNATE_KEYS
+                | KITTY_REPORT_ALL_KEYS)
+            == 0
+    {
+        return None;
+    }
+    Some(KittyKeyReport::new(57363 + u32::from(number), b'u'))
+}
+
+/// Canonical Kitty identities for additional nonmodifier system keys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KittySystemKey {
+    PrintScreen,
+    Pause,
+    Menu,
+}
+
+/// Select negotiated system-key reports. Alternate-only Menu retains Kitty's
+/// compatible F16 encoding until disambiguation, events or all-keys is active.
+pub fn kitty_system_report(key: KittySystemKey, flags: u16) -> Option<KittyKeyReport> {
+    let canonical = flags
+        & (u16::from(KITTY_DISAMBIGUATE) | KITTY_REPORT_EVENT_TYPES | KITTY_REPORT_ALL_KEYS)
+        != 0;
+    if !canonical && flags & KITTY_REPORT_ALTERNATE_KEYS == 0 {
+        return None;
+    }
+    let (code, trailer) = match key {
+        KittySystemKey::PrintScreen => (57361, b'u'),
+        KittySystemKey::Pause => (57362, b'u'),
+        KittySystemKey::Menu if !canonical => (29, b'~'),
+        KittySystemKey::Menu => (57363, b'u'),
+    };
+    Some(KittyKeyReport::new(code, trailer))
+}
+
 /// Select a named key for reporting. Main Enter, Tab and Backspace keep
 /// working in a shell while only event reporting is active.
 pub fn kitty_named_report(key: Key, modifiers: Modifiers, flags: u16) -> Option<KittyKeyReport> {
+    kitty_named_report_with_locks(key, modifiers, KeyboardLocks::default(), flags)
+}
+
+/// Select named reports with lock metadata. Alternate-key mode also uses
+/// F3's canonical number when modified, avoiding cursor-reply overlap.
+pub fn kitty_named_report_with_locks(
+    key: Key,
+    modifiers: Modifiers,
+    locks: KeyboardLocks,
+    flags: u16,
+) -> Option<KittyKeyReport> {
     let report_all = flags & KITTY_REPORT_ALL_KEYS != 0;
     let disambiguate = flags & u16::from(KITTY_DISAMBIGUATE) != 0;
     let reports_events = flags & KITTY_REPORT_EVENT_TYPES != 0;
-    if !(report_all || disambiguate || reports_events) {
+    let enhanced_functional = flags & KITTY_REPORT_ALTERNATE_KEYS != 0
+        && (locks.caps_lock
+            || locks.num_lock
+            || (key == Key::F3 && modifiers != Modifiers::default()))
+        && !matches!(
+            key,
+            Key::Enter
+                | Key::Tab
+                | Key::Backspace
+                | Key::Escape
+                | Key::Character(_)
+                | Key::Unidentified
+        );
+    if !(report_all || disambiguate || reports_events || enhanced_functional) {
         return None;
     }
     let parameter = u32::from(kitty_modifier_value(modifiers));

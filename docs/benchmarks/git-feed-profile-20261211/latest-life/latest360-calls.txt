@@ -1,0 +1,2495 @@
+events: Hits
+
+fl=(1) ./malloc/arena.c
+fn=(1) arena_for_chunk
+162 1
+
+fl=(2) ./malloc/malloc.c
+fn=(2) checked_request2size
+1362 4
+
+fl=(2)
+fn=(3) tcache_put
+3181 1
+
+fl=(2)
+fn=(3)
+3185 2
+
+fl=(2)
+fn=(4) tcache_get
+3193 2
+
+fl=(2)
+fn=(4)
+3194 2
+
+fl=(2)
+fn=(4)
+3196 12
+
+fl=(2)
+fn=(5) __GI___libc_malloc
+3287 3
+
+fl=(2)
+fn=(5)
+3306 1
+
+fl=(2)
+fn=(5)
+3309 4
+
+fl=(2)
+fn=(5)
+3311 1
+
+fl=(2)
+fn=(5)
+cfl=(2)
+cfn=(6) _int_malloc
+calls=1 3998
+3321 1
+
+fl=(2)
+fn=(5)
+cfl=(2)
+cfn=(6)
+calls=1 4183
+3321 1
+
+fl=(2)
+fn=(5)
+cfl=(2)
+cfn=(6)
+calls=2 3845
+3321 2
+
+fl=(2)
+fn=(5)
+cfl=(2)
+cfn=(6)
+calls=1 3874
+3321 1
+
+fl=(2)
+fn=(5)
+cfl=(2)
+cfn=(6)
+calls=1 4054
+3321 1
+
+fl=(2)
+fn=(7) __GI___libc_free
+3352 2
+
+fl=(2)
+fn=(7)
+3364 1
+
+fl=(2)
+fn=(7)
+3366 1
+
+fl=(2)
+fn=(7)
+3385 2
+
+fl=(2)
+fn=(7)
+cfl=(2)
+cfn=(3)
+calls=1 3181
+3391 1
+
+fl=(2)
+fn=(7)
+cfl=(2)
+cfn=(8) _int_free
+calls=4 4453
+3391 4
+
+fl=(2)
+fn=(7)
+cfl=(2)
+cfn=(8)
+calls=2 4437
+3391 2
+
+fl=(2)
+fn=(7)
+cfl=(2)
+cfn=(8)
+calls=3 4450
+3391 3
+
+fl=(2)
+fn=(7)
+cfl=(2)
+cfn=(8)
+calls=4 4421
+3391 4
+
+fl=(2)
+fn=(7)
+cfl=(2)
+cfn=(3)
+calls=2 3185
+3391 2
+
+fl=(2)
+fn=(7)
+cfl=(2)
+cfn=(8)
+calls=2 4493
+3391 2
+
+fl=(2)
+fn=(7)
+cfl=(2)
+cfn=(8)
+calls=7 4479
+3391 7
+
+fl=(2)
+fn=(7)
+cfl=(2)
+cfn=(8)
+calls=2 4702
+3391 2
+
+fl=(2)
+fn=(7)
+cfl=(2)
+cfn=(8)
+calls=1 4431
+3391 1
+
+fl=(2)
+fn=(7)
+3395 2
+
+fl=(2)
+fn=(6)
+3845 2
+
+fl=(2)
+fn=(6)
+3874 1
+
+fl=(2)
+fn=(6)
+3998 1
+
+fl=(2)
+fn=(6)
+4054 1
+
+fl=(2)
+fn=(6)
+4183 1
+
+fl=(2)
+fn=(8)
+4421 4
+
+fl=(2)
+fn=(8)
+4431 1
+
+fl=(2)
+fn=(8)
+4437 2
+
+fl=(2)
+fn=(8)
+4450 3
+
+fl=(2)
+fn=(8)
+4453 4
+
+fl=(2)
+fn=(8)
+4479 7
+
+fl=(2)
+fn=(8)
+4493 2
+
+fl=(2)
+fn=(8)
+4702 2
+
+fl=(3) ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S
+fn=(9) __memcpy_avx_unaligned_erms
+307 13
+
+fl=(3)
+fn=(9)
+308 2
+
+fl=(3)
+fn=(9)
+318 2
+
+fl=(3)
+fn=(9)
+323 1
+
+fl=(3)
+fn=(9)
+324 2
+
+fl=(3)
+fn=(9)
+327 3
+
+fl=(3)
+fn=(9)
+371 3
+
+fl=(3)
+fn=(9)
+373 4
+
+fl=(3)
+fn=(9)
+375 3
+
+fl=(3)
+fn=(9)
+417 1
+
+fl=(3)
+fn=(9)
+419 3
+
+fl=(3)
+fn=(9)
+444 3
+
+fl=(3)
+fn=(9)
+457 1
+
+fl=(3)
+fn=(9)
+462 1
+
+fl=(3)
+fn=(9)
+465 3
+
+fl=(3)
+fn=(9)
+469 1
+
+fl=(3)
+fn=(9)
+495 1
+
+fl=(3)
+fn=(9)
+514 1
+
+fl=(3)
+fn=(9)
+519 4
+
+fl=(3)
+fn=(9)
+527 1
+
+fl=(3)
+fn=(9)
+529 2
+
+fl=(3)
+fn=(9)
+535 4
+
+fl=(3)
+fn=(9)
+536 12
+
+fl=(3)
+fn=(9)
+537 3
+
+fl=(3)
+fn=(9)
+538 1
+
+fl=(3)
+fn=(9)
+539 7
+
+fl=(3)
+fn=(9)
+540 2
+
+fl=(3)
+fn=(9)
+541 5
+
+fl=(3)
+fn=(9)
+543 1
+
+fl=(3)
+fn=(9)
+544 4
+
+fl=(3)
+fn=(9)
+549 2
+
+fl=(3)
+fn=(9)
+550 2
+
+fl=(3)
+fn=(9)
+553 1
+
+fl=(3)
+fn=(9)
+570 3
+
+fl=(3)
+fn=(9)
+589 1
+
+fl=(3)
+fn=(9)
+595 1
+
+fl=(3)
+fn=(9)
+596 1
+
+fl=(3)
+fn=(9)
+605 1
+
+fl=(4) ./string/../sysdeps/x86_64/multiarch/memset-vec-unaligned-erms.S
+fn=(10) __memset_avx2_unaligned_erms
+181 1
+
+fl=(4)
+fn=(10)
+260 2
+
+fl=(5) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/intrinsics/mod.rs
+fn=(11) core::slice::memchr::memchr_aligned
+cfl=(6) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/slice/memchr.rs
+cfn=(12) core::slice::memchr::memchr_aligned::runtime[inline]
+calls=1 80
+2450 1
+
+fl=(5)
+fn=(11)
+cfl=(6)
+cfn=(12)
+calls=1 90
+2450 1
+
+fl=(5)
+fn=(11)
+cfl=??
+cfn=(13) core::slice::memchr::memchr_aligned[inline]
+calls=2 0
+2450 2
+
+fl=(5)
+fn=(11)
+cfl=(6)
+cfn=(12)
+calls=2 74
+2450 2
+
+fl=(7) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/num/mod.rs
+fn=(14) ::repeat_u8[inline]
+1481 1
+
+fl=(8) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/num/uint_macros.rs
+fn=(15) ::wrapping_sub[inline]
+2621 2
+
+fl=(9) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/ops/function.rs
+fn=(16) ::call_once[inline]
+cfl=(10) styled_app_native.44079778afc5da62-cgu.2
+cfn=(17) _RNCINvNtCs2AWtUsOyxgP_3std2rt10lang_startINtNtCs4NRVxsYgnAr_4core6result6ResultuINtNtCscdodAO9FK5_5alloc5boxed3BoxDNtNtBI_5error5ErrorEL_EEE0Cs5Q7sgH8o9MY_17styled_app_native.llvm.10197270107390968542
+calls=1795 0
+287 1795
+
+fl=(6)
+fn=(18) core::slice::memchr::memchr_naive[inline]
+39 1
+
+fl=(6)
+fn=(18)
+44 1
+
+fl=(6)
+fn=(12)
+cfl=(6)
+cfn=(18)
+calls=1 39
+74 1
+
+fl=(6)
+fn=(12)
+cfl=(6)
+cfn=(18)
+calls=1 44
+74 1
+
+fl=(6)
+fn=(12)
+cfl=(7)
+cfn=(14)
+calls=1 1481
+80 1
+
+fl=(6)
+fn=(12)
+90 1
+
+fl=(11) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/str/converts.rs
+fn=(19) core::str::converts::from_utf8
+89 1
+
+fl=(11)
+fn=(19)
+cfl=(12) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/str/validations.rs
+cfn=(20) core::str::validations::run_utf8_validation[inline]
+calls=4 166
+91 4
+
+fl=(11)
+fn=(19)
+cfl=(12)
+cfn=(20)
+calls=1 242
+91 1
+
+fl=(11)
+fn=(19)
+cfl=(12)
+cfn=(20)
+calls=9 241
+91 9
+
+fl=(11)
+fn=(19)
+cfl=(12)
+cfn=(20)
+calls=4 164
+91 4
+
+fl=(11)
+fn=(19)
+cfl=(12)
+cfn=(20)
+calls=2 224
+91 2
+
+fl=(11)
+fn=(19)
+cfl=??
+cfn=(21) core::str::converts::from_utf8[inline]
+calls=3 0
+91 3
+
+fl=(11)
+fn=(19)
+cfl=(12)
+cfn=(20)
+calls=2 187
+91 2
+
+fl=(11)
+fn=(19)
+cfl=(12)
+cfn=(20)
+calls=4 222
+91 4
+
+fl=(11)
+fn=(19)
+cfl=(12)
+cfn=(20)
+calls=2 145
+91 2
+
+fl=(11)
+fn=(19)
+cfl=(12)
+cfn=(20)
+calls=1 155
+91 1
+
+fl=(11)
+fn=(19)
+cfl=(12)
+cfn=(20)
+calls=1 194
+91 1
+
+fl=(11)
+fn=(19)
+cfl=(12)
+cfn=(20)
+calls=4 245
+91 4
+
+fl=(11)
+fn=(19)
+cfl=(12)
+cfn=(20)
+calls=1 208
+91 1
+
+fl=(11)
+fn=(19)
+94 1
+
+fl=(11)
+fn=(19)
+98 1
+
+fl=(12)
+fn=(20)
+145 2
+
+fl=(12)
+fn=(20)
+155 1
+
+fl=(12)
+fn=(20)
+164 4
+
+fl=(12)
+fn=(20)
+cfl=(12)
+cfn=(22) core::str::validations::utf8_char_width[inline]
+calls=4 279
+166 4
+
+fl=(12)
+fn=(20)
+187 2
+
+fl=(12)
+fn=(20)
+194 1
+
+fl=(12)
+fn=(20)
+208 1
+
+fl=(12)
+fn=(20)
+cfl=(8)
+cfn=(15)
+calls=2 2621
+222 2
+
+fl=(12)
+fn=(20)
+222 2
+
+fl=(12)
+fn=(20)
+224 2
+
+fl=(12)
+fn=(20)
+241 9
+
+fl=(12)
+fn=(20)
+242 1
+
+fl=(12)
+fn=(20)
+245 4
+
+fl=(12)
+fn=(22)
+279 4
+
+fl=(13) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/std/src/alloc.rs
+fn=(23) __rustc::__rdl_alloc
+cfl=(14) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/std/src/sys/alloc/unix.rs
+cfn=(24) ::alloc[inline]
+calls=2 14
+455 2
+
+fl=(15) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/std/src/panic.rs
+fn=(25) std::panic::catch_unwind::[inline]
+cfl=(16) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/std/src/panicking.rs
+cfn=(26) std::panicking::catch_unwind::[inline]
+calls=1749 544
+359 1749
+
+fl=(16)
+fn=(26)
+cfl=(16)
+cfn=(27) std::panicking::catch_unwind::do_call::[inline]
+calls=1786 581
+544 1786
+
+fl=(16)
+fn=(27)
+cfl=(9)
+cfn=(16)
+calls=1795 287
+581 1795
+
+fl=(14)
+fn=(24)
+14 2
+
+fl=(17) /rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/std/src/sys/pal/unix/time.rs
+fn=(28) ::now
+cfl=??
+cfn=(29) clock_gettime
+calls=2 0
+107 2
+
+fl=??
+fn=(30) ::slide_up
+cfl=(3)
+cfn=(9)
+calls=1 538
+0 1
+
+fl=??
+fn=(30)
+cfl=(3)
+cfn=(9)
+calls=1 543
+0 1
+
+fl=??
+fn=(31) ::next
+0 1
+
+fl=??
+fn=(32) ::feed_bounded_at
+cfl=(18) jterm_engine.c906daba27923f79-cgu.08
+cfn=(33) jterm_engine::feed::drive_feed_with::
+calls=1792 0
+0 1792
+
+fl=??
+fn=(34) __rustc::__rust_no_alloc_shim_is_unstable_v2
+0 3
+
+fl=??
+fn=(30)
+cfl=(3)
+cfn=(9)
+calls=1 544
+0 1
+
+fl=??
+fn=(30)
+cfl=(3)
+cfn=(9)
+calls=2 444
+0 2
+
+fl=??
+fn=(35) ::drop_slow
+0 10
+
+fl=??
+fn=(30)
+0 12
+
+fl=??
+fn=(36) ::overwrite_graphic
+0 43
+
+fl=??
+fn=(37) ::reset_blank_row_metadata
+0 9
+
+fl=??
+fn=(21)
+0 3
+
+fl=??
+fn=(30)
+cfl=(3)
+cfn=(9)
+calls=1 519
+0 1
+
+fl=??
+fn=(38) ::append_history
+cfl=(19) jterm_engine.c906daba27923f79-cgu.15
+cfn=(39) ::retain_latest_line
+calls=119 0
+0 119
+
+fl=??
+fn=(30)
+cfl=(3)
+cfn=(9)
+calls=4 541
+0 4
+
+fl=??
+fn=(13)
+0 2
+
+fl=??
+fn=(40) ::finish_grapheme
+0 5
+
+fl=??
+fn=(38)
+0 2
+
+fl=??
+fn=(41) ::erase_annotations
+0 13
+
+fl=??
+fn=(42) __rustc::__rust_alloc
+0 3
+
+fl=??
+fn=(43) ::synthetic_copy_suffix_start
+0 2
+
+fl=??
+fn=(30)
+cfl=(3)
+cfn=(9)
+calls=5 539
+0 5
+
+fl=??
+fn=(30)
+cfl=(3)
+cfn=(9)
+calls=1 596
+0 1
+
+fl=??
+fn=(41)
+cfl=(20) jterm_engine.c906daba27923f79-cgu.13
+cfn=(44) ::erase_shared
+calls=17 0
+0 17
+
+fl=??
+fn=(38)
+cfl=(19)
+cfn=(45) ::retire_for_output
+calls=4 0
+0 4
+
+fl=??
+fn=(36)
+cfl=??
+cfn=(41)
+calls=11 0
+0 11
+
+fl=??
+fn=(37)
+cfl=(4)
+cfn=(10)
+calls=1 181
+0 1
+
+fl=??
+fn=(46) ::expanded_wide_span
+0 1
+
+fl=??
+fn=(30)
+cfl=(3)
+cfn=(9)
+calls=1 529
+0 1
+
+fl=??
+fn=(47) ::step_ascii_write
+cfl=(21) jterm_engine.c906daba27923f79-cgu.14
+cfn=(48) _RNvMs4_NtCshg3LJQcYjJB_12jterm_engine6screenNtB5_11ScreenState19write_ascii_profile.llvm.8470838740638038618
+calls=5 0
+0 5
+
+fl=??
+fn=(49) ::prepare_vertical_region
+0 10
+
+fl=??
+fn=(37)
+cfl=(22) jterm_engine.c906daba27923f79-cgu.04
+cfn=(50) ::spec_fill
+calls=20 0
+0 20
+
+fl=??
+fn=(30)
+cfl=(3)
+cfn=(9)
+calls=3 570
+0 3
+
+fl=??
+fn=(31)
+cfl=(23) jterm_engine.c906daba27923f79-cgu.10
+cfn=(51) ::decode
+calls=2 0
+0 2
+
+fl=??
+fn=(35)
+cfl=(2)
+cfn=(7)
+calls=3 3391
+0 3
+
+fl=??
+fn=(30)
+cfl=(3)
+cfn=(9)
+calls=8 536
+0 8
+
+fl=??
+fn=(52) ::feed
+cfl=(17)
+cfn=(28)
+calls=2 107
+0 2
+
+fl=??
+fn=(30)
+cfl=(3)
+cfn=(9)
+calls=1 589
+0 1
+
+fl=??
+fn=(30)
+cfl=(3)
+cfn=(9)
+calls=1 595
+0 1
+
+fl=??
+fn=(30)
+cfl=(3)
+cfn=(9)
+calls=1 605
+0 1
+
+fl=??
+fn=(53) ::feed_at
+cfl=??
+cfn=(32)
+calls=1792 0
+0 1792
+
+fl=??
+fn=(30)
+cfl=(3)
+cfn=(9)
+calls=4 535
+0 4
+
+fl=??
+fn=(36)
+cfl=(24) jterm_engine.c906daba27923f79-cgu.01
+cfn=(54) _RNvMsa_NtCshg3LJQcYjJB_12jterm_engine4gridNtB5_12TerminalGrid17prepare_row_paint.llvm.18258991131854967469
+calls=10 0
+0 10
+
+fl=??
+fn=(30)
+cfl=(3)
+cfn=(9)
+calls=1 537
+0 1
+
+fl=??
+fn=(29)
+0 2
+
+fl=(25) jterm_engine.c906daba27923f79-cgu.00
+fn=(55) ::capture_styled_utf8_replay
+0 1
+
+fl=(25)
+fn=(56) ::write_ascii_cells::
+cfl=(5)
+cfn=(11)
+calls=6 2450
+0 6
+
+fl=(25)
+fn=(57) ::dispatch_feed_step
+cfl=(26) jterm_engine.c906daba27923f79-cgu.02
+cfn=(58) jterm_engine::semantics::apply_hosted_sgr
+calls=1 0
+0 1
+
+fl=(25)
+fn=(59) ::extend_grapheme
+cfl=(27) jterm_engine.c906daba27923f79-cgu.11
+cfn=(60) ::scalar_extension
+calls=2 0
+0 2
+
+fl=(25)
+fn=(61) ::try_replay_utf8
+cfl=(24)
+cfn=(62) ::replay_utf8
+calls=1 0
+0 1
+
+fl=(25)
+fn=(63) ::try_print_before_short_sgr
+0 1
+
+fl=(25)
+fn=(64) ::try_attach_combining_marks
+cfl=(3)
+cfn=(9)
+calls=2 307
+0 2
+
+fl=(25)
+fn=(65) ::line_feed
+cfl=??
+cfn=(38)
+calls=125 0
+0 125
+
+fl=(25)
+fn=(66) ::ascii_extends_active
+0 4
+
+fl=(25)
+fn=(67) ::prepare_utf8_replay
+cfl=(25)
+cfn=(68) core::ptr::drop_glue::
+calls=1 0
+0 1
+
+fl=(25)
+fn=(69) ::try_print_ascii_row::
+cfl=(25)
+cfn=(56)
+calls=120 0
+0 120
+
+fl=(25)
+fn=(70) _RINvNtCs4NRVxsYgnAr_4core3ptr9drop_glueINtNtB4_6option6OptionNtNtCshg3LJQcYjJB_12jterm_engine8terminal16ProvisionalPrintEEB11_.llvm.16231012984092964627
+0 3
+
+fl=(25)
+fn=(71) ::print_ascii
+cfl=(25)
+cfn=(69)
+calls=258 0
+0 258
+
+fl=(25)
+fn=(67)
+0 34
+
+fl=(25)
+fn=(67)
+cfl=(25)
+cfn=(72) core::slice::ascii::is_ascii::runtime
+calls=5 0
+0 5
+
+fl=(25)
+fn=(73) ::print_hosted_sgr_cells
+cfl=(25)
+cfn=(63)
+calls=1 0
+0 1
+
+fl=(25)
+fn=(74) ::narrow_overwrite_cells
+cfl=??
+cfn=(41)
+calls=17 0
+0 17
+
+fl=(25)
+fn=(75) ::dispatch_hosted_utf8_text
+cfl=(25)
+cfn=(61)
+calls=7 0
+0 7
+
+fl=(25)
+fn=(64)
+0 17
+
+fl=(25)
+fn=(65)
+cfl=(21)
+cfn=(76) ::hosted_vertical_motion::
+calls=729 0
+0 729
+
+fl=(25)
+fn=(69)
+0 77
+
+fl=(25)
+fn=(77) ::write_graphic_with_nonfit_policy
+0 1
+
+fl=(25)
+fn=(78) ::print_cell_at_width
+cfl=(25)
+cfn=(77)
+calls=5 0
+0 5
+
+fl=(25)
+fn=(79) ::write_fixed_graphic
+cfl=(25)
+cfn=(70)
+calls=3 0
+0 3
+
+fl=(25)
+fn=(80) ::utf8_replay_pen
+cfl=(21)
+cfn=(81) ::uses_british_charset
+calls=1 0
+0 1
+
+fl=(25)
+fn=(64)
+cfl=(3)
+cfn=(9)
+calls=1 371
+0 1
+
+fl=(25)
+fn=(82) ::commit_fixed_run::
+0 1
+
+fl=(25)
+fn=(75)
+cfl=(25)
+cfn=(79)
+calls=86 0
+0 86
+
+fl=(25)
+fn=(71)
+cfl=(25)
+cfn=(78)
+calls=5 0
+0 5
+
+fl=(25)
+fn=(68)
+cfl=(2)
+cfn=(7)
+calls=1 3364
+0 1
+
+fl=(25)
+fn=(75)
+0 80
+
+fl=(25)
+fn=(69)
+cfl=(25)
+cfn=(66)
+calls=13 0
+0 13
+
+fl=(25)
+fn=(61)
+cfl=(25)
+cfn=(65)
+calls=8 0
+0 8
+
+fl=(25)
+fn=(74)
+0 52
+
+fl=(25)
+fn=(80)
+0 10
+
+fl=(25)
+fn=(73)
+cfl=(25)
+cfn=(69)
+calls=21 0
+0 21
+
+fl=(25)
+fn=(66)
+cfl=(27)
+cfn=(60)
+calls=9 0
+0 9
+
+fl=(25)
+fn=(77)
+cfl=(27)
+cfn=(83) ::presentation_can_change
+calls=1 0
+0 1
+
+fl=(25)
+fn=(75)
+cfl=(25)
+cfn=(64)
+calls=74 0
+0 74
+
+fl=(25)
+fn=(61)
+0 13
+
+fl=(25)
+fn=(75)
+cfl=(25)
+cfn=(59)
+calls=9 0
+0 9
+
+fl=(25)
+fn=(84) ::prepare_sgr_tail_replay
+0 6
+
+fl=(25)
+fn=(79)
+0 21
+
+fl=(25)
+fn=(84)
+cfl=(25)
+cfn=(67)
+calls=25 0
+0 25
+
+fl=(25)
+fn=(82)
+cfl=(24)
+cfn=(85) ::overwrite_fixed_run::
+calls=6 0
+0 6
+
+fl=(25)
+fn=(59)
+0 7
+
+fl=(25)
+fn=(72)
+0 5
+
+fl=(25)
+fn=(69)
+cfl=(25)
+cfn=(74)
+calls=69 0
+0 69
+
+fl=(25)
+fn=(71)
+cfl=??
+cfn=(47)
+calls=5 0
+0 5
+
+fl=(25)
+fn=(61)
+cfl=(24)
+cfn=(86) ::can_replay_utf8_span
+calls=2 0
+0 2
+
+fl=(25)
+fn=(87) ::try_print_following_ideographs
+cfl=(25)
+cfn=(82)
+calls=7 0
+0 7
+
+fl=(25)
+fn=(56)
+0 114
+
+fl=(25)
+fn=(75)
+cfl=(27)
+cfn=(88) ::natural_layout
+calls=9 0
+0 9
+
+fl=(25)
+fn=(75)
+cfl=(25)
+cfn=(87)
+calls=7 0
+0 7
+
+fl=(25)
+fn=(77)
+cfl=(24)
+cfn=(89) ::checkpoint_hosted_print
+calls=1 0
+0 1
+
+fl=(25)
+fn=(65)
+0 1
+
+fl=(25)
+fn=(77)
+cfl=(21)
+cfn=(90) ::write_hosted_char_in_row
+calls=2 0
+0 2
+
+fl=(25)
+fn=(64)
+cfl=(24)
+cfn=(91) ::set_cluster_text_with::
+calls=54 0
+0 54
+
+fl=(25)
+fn=(75)
+cfl=(25)
+cfn=(67)
+calls=26 0
+0 26
+
+fl=(25)
+fn=(79)
+cfl=??
+cfn=(36)
+calls=62 0
+0 62
+
+fl=(25)
+fn=(71)
+0 10
+
+fl=(25)
+fn=(67)
+cfl=(25)
+cfn=(80)
+calls=11 0
+0 11
+
+fl=(25)
+fn=(75)
+cfl=(25)
+cfn=(71)
+calls=182 0
+0 182
+
+fl=(25)
+fn=(75)
+cfl=(23)
+cfn=(92) ::hosted_utf8_text
+calls=62 0
+0 62
+
+fl=(25)
+fn=(73)
+0 1
+
+fl=(25)
+fn=(55)
+cfl=(25)
+cfn=(71)
+calls=2 0
+0 2
+
+fl=(24)
+fn=(93) ::shift_rows::
+0 16
+
+fl=(24)
+fn=(54)
+0 11
+
+fl=(24)
+fn=(94) _RNvMsa_NtCshg3LJQcYjJB_12jterm_engine4gridNtB5_12TerminalGrid23archive_row_with_policy.llvm.18258991131854967469
+cfl=(24)
+cfn=(95) _RNvMsl_NtCshg3LJQcYjJB_12jterm_engine4gridNtB5_14ScrollbackLine25compress_with_content_end.llvm.18258991131854967469
+calls=61 0
+0 61
+
+fl=(24)
+fn=(93)
+cfl=(22)
+cfn=(96) _RINvNtNtCs4NRVxsYgnAr_4core5slice6rotate10ptr_rotateINtNtB6_6option6OptionINtNtCscdodAO9FK5_5alloc4sync3ArcNtNtCshg3LJQcYjJB_12jterm_engine15row_annotations14RowAnnotationsEEEB1L_.llvm.4501989930703449144
+calls=24 0
+0 24
+
+fl=(24)
+fn=(93)
+cfl=(3)
+cfn=(9)
+calls=3 519
+0 3
+
+fl=(24)
+fn=(93)
+cfl=(3)
+cfn=(9)
+calls=1 308
+0 1
+
+fl=(24)
+fn=(91)
+cfl=(3)
+cfn=(9)
+calls=4 373
+0 4
+
+fl=(24)
+fn=(93)
+cfl=(3)
+cfn=(9)
+calls=2 540
+0 2
+
+fl=(24)
+fn=(93)
+cfl=(3)
+cfn=(9)
+calls=1 529
+0 1
+
+fl=(24)
+fn=(97) ::write_cluster_text
+0 3
+
+fl=(24)
+fn=(98) ::attach_decorations
+cfl=??
+cfn=(42)
+calls=1 0
+0 1
+
+fl=(24)
+fn=(99) _RNvMsi_NtCshg3LJQcYjJB_12jterm_engine4gridNtB5_18CompressedLineData10heap_bytes.llvm.18258991131854967469
+cfl=(24)
+cfn=(99)
+calls=12 0
+0 12
+
+fl=(24)
+fn=(86)
+0 1
+
+fl=(24)
+fn=(99)
+0 35
+
+fl=(24)
+fn=(94)
+cfl=(22)
+cfn=(100) ::observe
+calls=14 0
+0 14
+
+fl=(24)
+fn=(93)
+cfl=(3)
+cfn=(9)
+calls=1 537
+0 1
+
+fl=(24)
+fn=(85)
+0 5
+
+fl=(24)
+fn=(94)
+cfl=(24)
+cfn=(101) _RNvXs3_NtCshg3LJQcYjJB_12jterm_engine4gridNtB5_9GridCellsINtNtNtCs4NRVxsYgnAr_4core3ops5index5IndexINtNtBY_5range5RangejEE5index.llvm.18258991131854967469
+calls=4 0
+0 4
+
+fl=(24)
+fn=(95)
+0 19
+
+fl=(24)
+fn=(93)
+cfl=(3)
+cfn=(9)
+calls=1 541
+0 1
+
+fl=(24)
+fn=(93)
+cfl=(3)
+cfn=(9)
+calls=1 539
+0 1
+
+fl=(24)
+fn=(102) ::encode_color
+0 1
+
+fl=(24)
+fn=(103) ::finish_archive_row
+cfl=(24)
+cfn=(98)
+calls=19 0
+0 19
+
+fl=(24)
+fn=(91)
+cfl=(24)
+cfn=(97)
+calls=27 0
+0 27
+
+fl=(24)
+fn=(93)
+cfl=(3)
+cfn=(9)
+calls=1 469
+0 1
+
+fl=(24)
+fn=(95)
+cfl=(24)
+cfn=(104) ::encode_cells_into
+calls=1 0
+0 1
+
+fl=(24)
+fn=(103)
+cfl=??
+cfn=(43)
+calls=2 0
+0 2
+
+fl=(24)
+fn=(93)
+cfl=(3)
+cfn=(9)
+calls=2 324
+0 2
+
+fl=(24)
+fn=(95)
+cfl=(28) jterm_engine.c906daba27923f79-cgu.06
+cfn=(105) ::extend::
+calls=2 0
+0 2
+
+fl=(24)
+fn=(94)
+cfl=(22)
+cfn=(106) ::reuse
+calls=408 0
+0 408
+
+fl=(24)
+fn=(94)
+0 19
+
+fl=(24)
+fn=(62)
+cfl=(24)
+cfn=(54)
+calls=1 0
+0 1
+
+fl=(24)
+fn=(93)
+cfl=(3)
+cfn=(9)
+calls=1 444
+0 1
+
+fl=(24)
+fn=(93)
+cfl=(3)
+cfn=(9)
+calls=1 527
+0 1
+
+fl=(24)
+fn=(91)
+cfl=(3)
+cfn=(9)
+calls=2 371
+0 2
+
+fl=(24)
+fn=(93)
+cfl=(3)
+cfn=(9)
+calls=3 327
+0 3
+
+fl=(24)
+fn=(93)
+cfl=(3)
+cfn=(9)
+calls=1 536
+0 1
+
+fl=(24)
+fn=(89)
+cfl=??
+cfn=(46)
+calls=1 0
+0 1
+
+fl=(24)
+fn=(93)
+cfl=??
+cfn=(30)
+calls=48 0
+0 48
+
+fl=(24)
+fn=(95)
+cfl=(22)
+cfn=(107) jterm_engine::grid::compact_wide::encode
+calls=33 0
+0 33
+
+fl=(24)
+fn=(95)
+cfl=(28)
+cfn=(108) ::resize
+calls=3 0
+0 3
+
+fl=(24)
+fn=(93)
+cfl=(3)
+cfn=(9)
+calls=3 544
+0 3
+
+fl=(24)
+fn=(93)
+cfl=(3)
+cfn=(9)
+calls=4 307
+0 4
+
+fl=(24)
+fn=(93)
+cfl=(3)
+cfn=(9)
+calls=1 514
+0 1
+
+fl=(24)
+fn=(93)
+cfl=??
+cfn=(37)
+calls=30 0
+0 30
+
+fl=(24)
+fn=(91)
+0 18
+
+fl=(24)
+fn=(91)
+cfl=(3)
+cfn=(9)
+calls=3 375
+0 3
+
+fl=(24)
+fn=(94)
+cfl=(24)
+cfn=(103)
+calls=55 0
+0 55
+
+fl=(24)
+fn=(95)
+cfl=(24)
+cfn=(102)
+calls=1 0
+0 1
+
+fl=(24)
+fn=(109) _RINvNtCs4NRVxsYgnAr_4core3ptr9drop_glueNtNtCshg3LJQcYjJB_12jterm_engine4grid18CompressedLineDataEBF_.llvm.18258991131854967469
+0 3
+
+fl=(24)
+fn=(93)
+cfl=(3)
+cfn=(9)
+calls=1 323
+0 1
+
+fl=(24)
+fn=(103)
+0 27
+
+fl=(24)
+fn=(97)
+cfl=(20)
+cfn=(110) ::with_text::
+calls=21 0
+0 21
+
+fl=(24)
+fn=(85)
+cfl=??
+cfn=(41)
+calls=1 0
+0 1
+
+fl=(24)
+fn=(97)
+cfl=(24)
+cfn=(111) ::retire_fresh_copy_origin
+calls=3 0
+0 3
+
+fl=(24)
+fn=(101)
+0 5
+
+fl=(24)
+fn=(93)
+cfl=(3)
+cfn=(9)
+calls=2 318
+0 2
+
+fl=(24)
+fn=(98)
+cfl=(24)
+cfn=(109)
+calls=3 0
+0 3
+
+fl=(24)
+fn=(103)
+cfl=(29) jterm_engine.c906daba27923f79-cgu.09
+cfn=(112) ::from_iter
+calls=7 0
+0 7
+
+fl=(24)
+fn=(98)
+0 12
+
+fl=(24)
+fn=(111)
+0 3
+
+fl=(24)
+fn=(86)
+cfl=(24)
+cfn=(101)
+calls=1 0
+0 1
+
+fl=(24)
+fn=(104)
+cfl=(3)
+cfn=(9)
+calls=1 417
+0 1
+
+fl=(24)
+fn=(95)
+cfl=(29)
+cfn=(113) ::extend_trusted::
+calls=2 0
+0 2
+
+fl=(24)
+fn=(98)
+cfl=(2)
+cfn=(5)
+calls=3 3321
+0 3
+
+fl=(26)
+fn=(114) jterm_engine::semantics::hosted_semicolon_color
+0 1
+
+fl=(26)
+fn=(115) jterm_engine::semantics::apply_hosted_short_sgr
+cfl=(26)
+cfn=(116) ::apply
+calls=2 0
+0 2
+
+fl=(26)
+fn=(116)
+0 2
+
+fl=(26)
+fn=(115)
+0 40
+
+fl=(26)
+fn=(58)
+cfl=(26)
+cfn=(114)
+calls=1 0
+0 1
+
+fl=(22)
+fn=(106)
+0 321
+
+fl=(22)
+fn=(117) ::clone
+cfl=(3)
+cfn=(9)
+calls=1 462
+0 1
+
+fl=(22)
+fn=(96)
+0 6
+
+fl=(22)
+fn=(118) ::copy_archive
+cfl=(22)
+cfn=(117)
+calls=21 0
+0 21
+
+fl=(22)
+fn=(96)
+cfl=(3)
+cfn=(9)
+calls=3 419
+0 3
+
+fl=(22)
+fn=(107)
+cfl=(2)
+cfn=(4)
+calls=2 3196
+0 2
+
+fl=(22)
+fn=(100)
+0 10
+
+fl=(22)
+fn=(117)
+cfl=(2)
+cfn=(5)
+calls=2 3321
+0 2
+
+fl=(22)
+fn=(96)
+cfl=(3)
+cfn=(9)
+calls=1 553
+0 1
+
+fl=(22)
+fn=(118)
+cfl=(28)
+cfn=(119) _RNvMsc_Cs7zMEZjGrd1T_8smallvecINtB5_8SmallVecAtj4_E8try_growCshg3LJQcYjJB_12jterm_engine.llvm.11258983365563593542
+calls=25 0
+0 25
+
+fl=(22)
+fn=(117)
+0 3
+
+fl=(22)
+fn=(117)
+cfl=(2)
+cfn=(4)
+calls=1 3194
+0 1
+
+fl=(22)
+fn=(117)
+cfl=(3)
+cfn=(9)
+calls=1 457
+0 1
+
+fl=(22)
+fn=(96)
+cfl=(3)
+cfn=(9)
+calls=2 549
+0 2
+
+fl=(22)
+fn=(106)
+cfl=(22)
+cfn=(120) ::reaches_legacy_bound
+calls=1 0
+0 1
+
+fl=(22)
+fn=(117)
+cfl=(2)
+cfn=(5)
+calls=1 3287
+0 1
+
+fl=(22)
+fn=(96)
+cfl=(3)
+cfn=(9)
+calls=3 536
+0 3
+
+fl=(22)
+fn=(117)
+cfl=(3)
+cfn=(9)
+calls=3 465
+0 3
+
+fl=(22)
+fn=(107)
+cfl=(4)
+cfn=(10)
+calls=2 260
+0 2
+
+fl=(22)
+fn=(117)
+cfl=(2)
+cfn=(4)
+calls=1 3193
+0 1
+
+fl=(22)
+fn=(96)
+cfl=(3)
+cfn=(9)
+calls=1 537
+0 1
+
+fl=(22)
+fn=(100)
+cfl=(24)
+cfn=(99)
+calls=4 0
+0 4
+
+fl=(22)
+fn=(106)
+cfl=(22)
+cfn=(118)
+calls=85 0
+0 85
+
+fl=(22)
+fn=(117)
+cfl=(2)
+cfn=(5)
+calls=1 3309
+0 1
+
+fl=(22)
+fn=(96)
+cfl=(3)
+cfn=(9)
+calls=2 550
+0 2
+
+fl=(22)
+fn=(50)
+0 20
+
+fl=(22)
+fn=(120)
+0 1
+
+fl=(22)
+fn=(117)
+cfl=(2)
+cfn=(4)
+calls=5 3196
+0 5
+
+fl=(22)
+fn=(107)
+0 28
+
+fl=(22)
+fn=(121) ::has_default_suffix
+0 1
+
+fl=(22)
+fn=(96)
+cfl=(3)
+cfn=(9)
+calls=1 495
+0 1
+
+fl=(22)
+fn=(96)
+cfl=(3)
+cfn=(9)
+calls=4 307
+0 4
+
+fl=(22)
+fn=(118)
+0 37
+
+fl=(22)
+fn=(107)
+cfl=(2)
+cfn=(5)
+calls=1 3287
+0 1
+
+fl=(22)
+fn=(117)
+cfl=(2)
+cfn=(2)
+calls=1 1362
+0 1
+
+fl=(22)
+fn=(106)
+cfl=(22)
+cfn=(121)
+calls=1 0
+0 1
+
+fl=(22)
+fn=(118)
+cfl=(3)
+cfn=(9)
+calls=1 308
+0 1
+
+fl=(22)
+fn=(117)
+cfl=(3)
+cfn=(9)
+calls=1 307
+0 1
+
+fl=(22)
+fn=(96)
+cfl=(3)
+cfn=(9)
+calls=1 539
+0 1
+
+fl=(22)
+fn=(118)
+cfl=(3)
+cfn=(9)
+calls=1 307
+0 1
+
+fl=(28)
+fn=(105)
+0 2
+
+fl=(28)
+fn=(119)
+cfl=??
+cfn=(34)
+calls=2 0
+0 2
+
+fl=(28)
+fn=(108)
+0 3
+
+fl=(28)
+fn=(119)
+0 10
+
+fl=(28)
+fn=(119)
+cfl=(2)
+cfn=(2)
+calls=3 1362
+0 3
+
+fl=(28)
+fn=(119)
+cfl=(2)
+cfn=(4)
+calls=3 3196
+0 3
+
+fl=(28)
+fn=(119)
+cfl=(2)
+cfn=(4)
+calls=1 3193
+0 1
+
+fl=(28)
+fn=(119)
+cfl=(2)
+cfn=(5)
+calls=1 3287
+0 1
+
+fl=(28)
+fn=(119)
+cfl=(2)
+cfn=(5)
+calls=1 3311
+0 1
+
+fl=(28)
+fn=(119)
+cfl=(3)
+cfn=(9)
+calls=1 307
+0 1
+
+fl=(28)
+fn=(119)
+cfl=(2)
+cfn=(5)
+calls=1 3321
+0 1
+
+fl=(28)
+fn=(119)
+cfl=(2)
+cfn=(5)
+calls=1 3306
+0 1
+
+fl=(28)
+fn=(119)
+cfl=??
+cfn=(42)
+calls=1 0
+0 1
+
+fl=(18)
+fn=(33)
+cfl=(25)
+cfn=(71)
+calls=94 0
+0 94
+
+fl=(18)
+fn=(33)
+cfl=(18)
+cfn=(68)
+calls=4 0
+0 4
+
+fl=(18)
+fn=(33)
+cfl=??
+cfn=(40)
+calls=5 0
+0 5
+
+fl=(18)
+fn=(33)
+0 87
+
+fl=(18)
+fn=(33)
+cfl=(25)
+cfn=(65)
+calls=847 0
+0 847
+
+fl=(18)
+fn=(33)
+cfl=(25)
+cfn=(55)
+calls=3 0
+0 3
+
+fl=(18)
+fn=(33)
+cfl=(25)
+cfn=(84)
+calls=31 0
+0 31
+
+fl=(18)
+fn=(33)
+cfl=(25)
+cfn=(75)
+calls=542 0
+0 542
+
+fl=(18)
+fn=(68)
+0 4
+
+fl=(18)
+fn=(33)
+cfl=(23)
+cfn=(122) jterm_engine::parser::parse_hosted_short_sgr
+calls=93 0
+0 93
+
+fl=(18)
+fn=(33)
+cfl=??
+cfn=(31)
+calls=3 0
+0 3
+
+fl=(18)
+fn=(33)
+cfl=(25)
+cfn=(57)
+calls=1 0
+0 1
+
+fl=(18)
+fn=(33)
+cfl=(25)
+cfn=(61)
+calls=17 0
+0 17
+
+fl=(18)
+fn=(33)
+cfl=(26)
+cfn=(115)
+calls=42 0
+0 42
+
+fl=(18)
+fn=(33)
+cfl=(25)
+cfn=(73)
+calls=23 0
+0 23
+
+fl=(29)
+fn=(112)
+cfl=(29)
+cfn=(123) _RINvYINtNtNtCs4NRVxsYgnAr_4core5slice4iter7ChunkByNtNtCshg3LJQcYjJB_12jterm_engine4grid5ColorNCNvMsa_BO_NtBO_12TerminalGrid20underline_color_runs0ENtNtNtNtBa_4iter6traits8iterator8Iterator8try_folduNCINvNvXs0_NtNtB2r_8adapters4scanINtB3l_4ScanpppEB2l_8try_fold4scanRSBM_jTjjBM_EuINtNtNtBa_3ops12control_flow11ControlFlowNtBO_17UnderlineColorRunENCB1v_s_0NCINvNvB2l_8find_map5checkB4l_B58_QNCB1v_s0_0E0E0IB4u_B4t_EEBQ_.llvm.3377566348314269694
+calls=1 0
+0 1
+
+fl=(29)
+fn=(113)
+0 2
+
+fl=(29)
+fn=(123)
+0 1
+
+fl=(29)
+fn=(112)
+0 6
+
+fl=(23)
+fn=(92)
+cfl=(11)
+cfn=(19)
+calls=1 89
+0 1
+
+fl=(23)
+fn=(92)
+cfl=(11)
+cfn=(19)
+calls=1 98
+0 1
+
+fl=(23)
+fn=(92)
+0 21
+
+fl=(23)
+fn=(92)
+cfl=(11)
+cfn=(19)
+calls=38 91
+0 38
+
+fl=(23)
+fn=(92)
+cfl=(11)
+cfn=(19)
+calls=1 94
+0 1
+
+fl=(23)
+fn=(124) jterm_engine::parser::decode_csi_fields
+0 2
+
+fl=(23)
+fn=(51)
+cfl=(23)
+cfn=(124)
+calls=2 0
+0 2
+
+fl=(23)
+fn=(122)
+0 93
+
+fl=(27)
+fn=(60)
+0 11
+
+fl=(27)
+fn=(88)
+0 9
+
+fl=(27)
+fn=(83)
+0 1
+
+fl=(20)
+fn=(110)
+cfl=(2)
+cfn=(4)
+calls=1 3194
+0 1
+
+fl=(20)
+fn=(44)
+0 17
+
+fl=(20)
+fn=(110)
+cfl=(2)
+cfn=(4)
+calls=2 3196
+0 2
+
+fl=(20)
+fn=(110)
+cfl=(13)
+cfn=(23)
+calls=2 455
+0 2
+
+fl=(20)
+fn=(110)
+0 11
+
+fl=(20)
+fn=(110)
+cfl=??
+cfn=(34)
+calls=1 0
+0 1
+
+fl=(20)
+fn=(110)
+cfl=(2)
+cfn=(5)
+calls=3 3309
+0 3
+
+fl=(20)
+fn=(110)
+cfl=??
+cfn=(42)
+calls=1 0
+0 1
+
+fl=(21)
+fn=(76)
+cfl=(24)
+cfn=(93)
+calls=148 0
+0 148
+
+fl=(21)
+fn=(81)
+0 1
+
+fl=(21)
+fn=(90)
+cfl=??
+cfn=(36)
+calls=2 0
+0 2
+
+fl=(21)
+fn=(48)
+0 4
+
+fl=(21)
+fn=(76)
+0 10
+
+fl=(21)
+fn=(76)
+cfl=??
+cfn=(49)
+calls=10 0
+0 10
+
+fl=(21)
+fn=(48)
+cfl=??
+cfn=(41)
+calls=1 0
+0 1
+
+fl=(21)
+fn=(76)
+cfl=(24)
+cfn=(94)
+calls=561 0
+0 561
+
+fl=(19)
+fn=(39)
+cfl=(1)
+cfn=(1)
+calls=1 162
+0 1
+
+fl=(19)
+fn=(39)
+cfl=(24)
+cfn=(99)
+calls=31 0
+0 31
+
+fl=(19)
+fn=(125) _RINvNtCs4NRVxsYgnAr_4core3ptr9drop_glueNtNtCshg3LJQcYjJB_12jterm_engine4grid18CompressedLineDataEBF_.llvm.12635023067262142883
+cfl=(2)
+cfn=(7)
+calls=2 3395
+0 2
+
+fl=(19)
+fn=(39)
+0 32
+
+fl=(19)
+fn=(45)
+0 4
+
+fl=(19)
+fn=(39)
+cfl=(2)
+cfn=(7)
+calls=10 3391
+0 10
+
+fl=(19)
+fn=(125)
+0 10
+
+fl=(19)
+fn=(125)
+cfl=??
+cfn=(35)
+calls=13 0
+0 13
+
+fl=(19)
+fn=(39)
+cfl=(2)
+cfn=(7)
+calls=1 3366
+0 1
+
+fl=(19)
+fn=(39)
+cfl=(19)
+cfn=(125)
+calls=42 0
+0 42
+
+fl=(19)
+fn=(39)
+cfl=(2)
+cfn=(7)
+calls=2 3352
+0 2
+
+fl=(19)
+fn=(125)
+cfl=(19)
+cfn=(125)
+calls=1 0
+0 1
+
+fl=(19)
+fn=(125)
+cfl=(2)
+cfn=(7)
+calls=15 3391
+0 15
+
+fl=(19)
+fn=(125)
+cfl=(2)
+cfn=(7)
+calls=2 3385
+0 2
+
+fl=(30) styled_app_native.44079778afc5da62-cgu.0
+fn=(126) styled_app_native::main
+0 1
+
+fl=(30)
+fn=(126)
+cfl=??
+cfn=(53)
+calls=1792 0
+0 1792
+
+fl=(30)
+fn=(126)
+cfl=??
+cfn=(52)
+calls=2 0
+0 2
+
+fl=(10)
+fn=(17)
+cfl=(10)
+cfn=(127) core::result::Result>
+calls=1795 0
+0 1795
+
+fl=(10)
+fn=(127)
+cfl=(30)
+cfn=(126)
+calls=1795 0
+0 1795
+

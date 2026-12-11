@@ -1,0 +1,10 @@
+    Checking adler2 v2.0.1
+    Checking tinyvec v1.13.3
+    Checking smallvec v1.16.5
+    Checking unicode-segmentation v1.13.3
+    Checking simdutf8 v0.1.5
+    Checking unicode-width v0.2.3
+    Checking miniz_oxide v0.8.9
+    Checking unicode-normalization v0.1.26
+    Checking jterm_engine v0.1.0 (/tmp/jterm-tui-redraw-e_ioqeo8/mask-copyfill/jterm_engine)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.71s

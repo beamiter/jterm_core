@@ -1,0 +1,79 @@
+{
+  "adopted": false,
+  "scope": "Three rejected codec-only experiments on captured Git output; no production changes.",
+  "head": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "cpu": 6,
+  "timing": "CLOCK_PROCESS_CPUTIME_ID; 12 alternating paired trials; ceil(8 MiB / 585625) repeats = 15; each sample 8784375 bytes; history limits 0 and64. Exact terminal physical rows, cluster heads, cursor, and styled projection checked by git-ab.py.",
+  "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6\n",
+  "payload_sha256": "8f6e8f2ec9d56065810f9f558ebfeaedcbeb9dfe414878c67e70e5631d2748f8",
+  "histogram": {
+    "encoded_observed": 3462,
+    "v4_observed": 3203,
+    "ascii_v1_v3_observed": 256,
+    "dense_observed": 0,
+    "interleaved_observed": 0,
+    "familiar_layout": 1744,
+    "record_admission": 381,
+    "wide_recordings": 381,
+    "ascii_recordings": 0,
+    "wide_template_present": 5495,
+    "ascii_template_present": 0,
+    "wide_reuse_hits": 2162,
+    "ascii_reuse_hits": 0,
+    "varied_rewrites": 0,
+    "ninth_scalar_changes": 0,
+    "unused": 0,
+    "v4_continuations_0": 0,
+    "v4_continuations_1": 14,
+    "v4_continuations_2": 3061,
+    "v4_continuations_3": 0,
+    "v4_continuations_4": 128,
+    "v4_continuations_5": 0,
+    "v4_continuations_6": 0,
+    "v4_continuations_7_or_more": 0,
+    "shape_size_wrap_rejections": 0,
+    "passed_quick_guard": 2162,
+    "pen_rejections": 0,
+    "space_rejections": 0,
+    "utf8_length_rejections": 0,
+    "unused29": 0,
+    "default_suffix_rejections": 0,
+    "legacy_bound_rejections": 0,
+    "cooldown_rejections": 666
+  },
+  "early_pen_or_end_geometry_rejections": 2667,
+  "diagnostic_scope": "Untimed baseline, one full payload, history64. Atomic counters are absent from all timing binaries. wide_template_present includes cooldown skips.",
+  "results": {
+    "interleaved": {
+      "0": {
+        "paired_cpu_throughput_percent": -0.723003825264501,
+        "styled_projection_equal": true
+      },
+      "64": {
+        "paired_cpu_throughput_percent": -0.6807056126824862,
+        "styled_projection_equal": true
+      }
+    },
+    "sparse-wide": {
+      "0": {
+        "paired_cpu_throughput_percent": -0.3578340813875869,
+        "styled_projection_equal": true
+      },
+      "64": {
+        "paired_cpu_throughput_percent": -0.778130919171538,
+        "styled_projection_equal": true
+      }
+    },
+    "pen-reuse": {
+      "0": {
+        "paired_cpu_throughput_percent": -1.0689035362362542,
+        "styled_projection_equal": true
+      },
+      "64": {
+        "paired_cpu_throughput_percent": -2.2738419492550177,
+        "styled_projection_equal": true
+      }
+    }
+  }
+}

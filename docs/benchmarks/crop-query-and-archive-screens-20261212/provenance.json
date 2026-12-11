@@ -1,0 +1,11 @@
+{
+  "baseline_engine_source": "../palette-certificate-cost-20261212/final-engine.tar.gz",
+  "baseline_engine_source_sha256": "c970cad5a6fc9d7d87dd727e6cf15e583f8f6a00591473f4a4ce83641dfb28be",
+  "ordinary_binary_sha256": "d6a4b14053b8f69fd5eff20a27fba957bac07016f33ef97d2421db4f9c36c1ac",
+  "native_binary_sha256": "273a2f31d500e6ebbb3b067dc79cb411d5be7d6ae3669379f6da598673c211a6",
+  "inline_query_native_binary_sha256": "93ce514c69a96c172fe11f35e7d321e523f39c49afc956ec6c56da17236469a1",
+  "pressure_binary_sha256": "5e7f06a858e143529b9ea2269391c9b1b6ab4203f4ecc75b63513bf72424a46c",
+  "charge_binary_sha256": "b22e605c999a84410a780aa7079191a7a1c8c089fe321e7d01550c2fa87721d8",
+  "ripgrep_payload_sha256": "884c41764c2c6f824ac62393b6f061c3a81c685c3c75282dc75e8f264827e1cf",
+  "inline_wire_proof": "../kitty-crop-query-20261212/provenance.json"
+}

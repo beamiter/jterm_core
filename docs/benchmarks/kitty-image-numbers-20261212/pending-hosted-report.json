@@ -1,0 +1,93 @@
+{
+  "command": [
+    "docker",
+    "run",
+    "--rm",
+    "--name",
+    "jterm-graphics-research-1367043",
+    "--network",
+    "none",
+    "--pid",
+    "host",
+    "--cpuset-cpus",
+    "16-23",
+    "--user",
+    "1000:1000",
+    "--entrypoint",
+    "dbus-run-session",
+    "-e",
+    "DISPLAY",
+    "-e",
+    "XAUTHORITY=/display-auth",
+    "-e",
+    "GDK_BACKEND=x11",
+    "-e",
+    "GTK_IM_MODULE=simple",
+    "-e",
+    "GTK_A11Y=none",
+    "-e",
+    "GSK_RENDERER=cairo",
+    "-v",
+    "/tmp/jterm-image-number/display-auth:/display-auth:ro",
+    "-v",
+    "/tmp/.X11-unix:/tmp/.X11-unix:ro",
+    "-v",
+    "/tmp/jterm-image-number:/tmp/jterm-image-number",
+    "-v",
+    "/tmp/jterm-kitty-compression:/tmp/jterm-kitty-compression:ro",
+    "five-gtk-sdk:ubuntu24-2ccc048",
+    "--",
+    "/tmp/jterm-image-number/native_pixel_probe",
+    "/tmp/jterm-image-number/hosted-root",
+    "/usr/bin/python3",
+    "/tmp/jterm-image-number/pending-child.py",
+    "/tmp/jterm-image-number/pending-hosted.json"
+  ],
+  "binary_sha256": "8823ef00a42dab8f06c13fde0554447a973a1df6474506e48f72184c2579f92d",
+  "queries": [
+    {
+      "name": "prefix",
+      "input_hex": "1b5f47613d542c493d31372c733d322c763d322c433d312c6d3d313b41514944424155471b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "query-only-I",
+      "input_hex": "1b5f47613d712c493d39392c733d312c763d313b415149442f773d3d1b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "conflict",
+      "input_hex": "1b5f47613d702c693d352c493d39391b5c",
+      "reply_hex": "1b5f47693d352c493d39393b45494e56414c3a4d757374206e6f74207370656369667920626f746820696d61676520696420616e6420696d616765206e756d6265721b5c1b5b3f36323b323263",
+      "graphics_hex": [
+        "1b5f47693d352c493d39393b45494e56414c3a4d757374206e6f74207370656369667920626f746820696d61676520696420616e6420696d616765206e756d6265721b5c"
+      ]
+    },
+    {
+      "name": "feature",
+      "input_hex": "1b5f47613d712c693d37312c653d642c643d6e1b5c",
+      "reply_hex": "1b5f47693d37312c653d642c643d6e3b4f4b1b5c1b5b3f36323b323263",
+      "graphics_hex": [
+        "1b5f47693d37312c653d642c643d6e3b4f4b1b5c"
+      ]
+    },
+    {
+      "name": "final",
+      "input_hex": "1b5f473b4277674a4367734d4451345045413d3d1b5c",
+      "reply_hex": "1b5f47693d312c493d31373b4f4b1b5c1b5b3f36323b323263",
+      "graphics_hex": [
+        "1b5f47693d312c493d31373b4f4b1b5c"
+      ]
+    },
+    {
+      "name": "put",
+      "input_hex": "1b5f47613d702c493d31372c433d311b5c",
+      "reply_hex": "1b5f47693d312c493d31373b4f4b1b5c1b5b3f36323b323263",
+      "graphics_hex": [
+        "1b5f47693d312c493d31373b4f4b1b5c"
+      ]
+    }
+  ]
+}

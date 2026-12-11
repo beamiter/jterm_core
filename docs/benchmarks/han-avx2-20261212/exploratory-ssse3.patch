@@ -1,0 +1,82 @@
+--- a/crates/jterm_engine/src/terminal.rs
++++ b/crates/jterm_engine/src/terminal.rs
+@@ -1,4 +1,9 @@
+ //! Bounded terminal owner for standalone sessions.
++
++#[cfg(target_arch = "x86_64")]
++#[path = "terminal/han_ssse3.rs"]
++mod han_ssse3;
++
+ 
+ use crate::TerminalCell;
+ use crate::{
+@@ -4868,7 +4873,12 @@
+         let mut glyphs = ['\0'; crate::parser::HOSTED_UTF8_LOOKAHEAD / 3];
+         let capacity = room.min(glyphs.len());
+         let mut count = 0;
+-        for (slot, triple) in glyphs[..capacity].iter_mut().zip(input.chunks_exact(3)) {
++        #[cfg(target_arch = "x86_64")]
++        if std::is_x86_feature_detected!("ssse3") {
++            // SAFETY: Runtime dispatch checks the required feature.
++            count = unsafe { han_ssse3::decode(input, &mut glyphs[..capacity]) };
++        }
++        for (slot, triple) in glyphs[count..capacity].iter_mut().zip(input[count * 3..].chunks_exact(3)) {
+             let [lead, middle, tail] = [triple[0], triple[1], triple[2]];
+             if !(0xe4..=0xe9).contains(&lead)
+                 || !(0x80..=0xbf).contains(&middle)
+--- /dev/null
++++ b/crates/jterm_engine/src/terminal/han_ssse3.rs
+@@ -0,0 +1,53 @@
++//! Four validated core-Han triples per decode step; scalar parsing handles tails.
++use std::arch::x86_64::*;
++
++/// Caller checks SSSE3. The output holds complete Rust `char` values only.
++#[target_feature(enable = "ssse3")]
++pub(super) unsafe fn decode(input: &[u8], output: &mut [char]) -> usize {
++    let mut count = 0;
++    // Every load stays within input, including the four ignored lookahead bytes.
++    while count + 4 <= output.len() && count * 3 + 16 <= input.len() {
++        // SAFETY: The loop bounds cover the unaligned 16-byte load. SSSE3 is
++        // a caller precondition. Validated E4 B8 80..E9 BF BF triples decode
++        // to U+4E00..U+9FFF, so all four stored u32 lanes are valid chars.
++        unsafe {
++            let bytes = _mm_loadu_si128(input.as_ptr().add(count * 3).cast());
++            let continuation = _mm_cmpeq_epi8(
++                _mm_and_si128(bytes, _mm_set1_epi8(0xc0u8 as i8)),
++                _mm_set1_epi8(0x80u8 as i8),
++            );
++            if _mm_movemask_epi8(continuation) & 0x0db6 != 0x0db6 {
++                break;
++            }
++            let adjusted = _mm_sub_epi8(bytes, _mm_set1_epi8(0xe4u8 as i8));
++            let leads = _mm_cmpeq_epi8(_mm_min_epu8(adjusted, _mm_set1_epi8(5)), adjusted);
++            if _mm_movemask_epi8(leads) & 0x0249 != 0x0249 {
++                break;
++            }
++            let too_low = _mm_cmplt_epi8(bytes, _mm_set1_epi8(0xb8u8 as i8));
++            let bad_low_han = _mm_and_si128(
++                _mm_cmpeq_epi8(bytes, _mm_set1_epi8(0xe4u8 as i8)),
++                _mm_srli_si128::<1>(too_low),
++            );
++            if _mm_movemask_epi8(bad_low_han) & 0x0249 != 0 {
++                break;
++            }
++            let lead = _mm_shuffle_epi8(bytes, _mm_setr_epi8(
++                0,-128,-128,-128,3,-128,-128,-128,6,-128,-128,-128,9,-128,-128,-128));
++            let middle = _mm_shuffle_epi8(bytes, _mm_setr_epi8(
++                1,-128,-128,-128,4,-128,-128,-128,7,-128,-128,-128,10,-128,-128,-128));
++            let tail = _mm_shuffle_epi8(bytes, _mm_setr_epi8(
++                2,-128,-128,-128,5,-128,-128,-128,8,-128,-128,-128,11,-128,-128,-128));
++            let decoded = _mm_or_si128(
++                _mm_slli_epi32::<12>(_mm_and_si128(lead, _mm_set1_epi32(15))),
++                _mm_or_si128(
++                    _mm_slli_epi32::<6>(_mm_and_si128(middle, _mm_set1_epi32(63))),
++                    _mm_and_si128(tail, _mm_set1_epi32(63)),
++                ),
++            );
++            _mm_storeu_si128(output.as_mut_ptr().add(count).cast(), decoded);
++        }
++        count += 4;
++    }
++    count
++}

@@ -1,0 +1,28 @@
+{
+  "release_marker": "OFFSET_LAYOUT_FROZEN_20261212_A",
+  "scope": "Extend stationary C=1 direct inline X/Y to natural-size and one-axis placements whose complete painted extent fits native effective row/column coverage. Natural reservations include clamped offsets; one-axis reservations use pinned native coverage calculation. Existing GTK immutable metadata rendering requires no source changes.",
+  "omissions": "Moving/defaultC=0 offsets, empty crops, placement IDs/additional overlap semantics, external transports and feature-query X/Y advertising remain unsupported. Rare one-axis perpendicular offsets painting outside native logical coverage retain ENOTSUP without mutating/replacing the existing image.",
+  "reference": {
+    "native": "Kitty0.51.1 official executable pins in ../kitty-graphics-zlib-20261212/research.json",
+    "coverage_source": "https://github.com/kovidgoyal/kitty/blob/v0.51.1/kitty/graphics.c#L1191",
+    "raster_source": "https://github.com/kovidgoyal/kitty/blob/v0.51.1/kitty/graphics.c#L1659"
+  },
+  "native_gtk_pixel_fixture": "Seven fresh-placement stages: unchanged whole64x64, naturaloffset64x64, naturalclamp64x64, c3offset24x24, afterscroll24x10, r2cropoffset16x32, afterscroll16x18. All graphics envelopes and every aligned RGB patch match byte-for-byte. Fresh d=i before each put isolates current represented placement model.",
+  "rgb_evidence": "aligned-rgb.json records full patch extents, bounds, hashes and zero differing RGB pixels across seven stages. No inference of invisible output from pure-color counts.",
+  "wire": "Twelve actual native/GTK q0/1/2 cases over natural/hugeclamped/columns-only/rows-onlycrop offsets have identical graphics replies and unchanged CPR3;5.",
+  "tests": {
+    "focused_integration_tests": 29,
+    "new_tests": 2,
+    "prior_expectations": "Only newly supported stationary cases updated; moving-offset and perpendicular-spill refusal assertions retained.",
+    "strict_engine_all_targets_clippy": "passed",
+    "gtk_build": "passed",
+    "graphics_library_tests": 64
+  },
+  "source_sha256": {
+    "crates/jterm_engine/src/kitty_graphics/inline.rs": "8c94312379d9589b97dec7f6055b16e5c0a622388d0a6ca8d23e99df6e636210",
+    "crates/jterm_engine/tests/kitty_offset_layouts.rs": "bb35b301cff2df8dbe432416b6dcef896ded0a5716b2b3dc3f717c05517f2dbb",
+    "crates/jterm_engine/tests/kitty_cell_offsets.rs": "d79cda4749a5e4592208a046b4884bcbaad8f9456459efa307e4019d61f8823b",
+    "crates/jterm_engine/tests/kitty_crop.rs": "6c3030bdd443d5d0029708cbc741f31aae3beae30ed810432c518e745563f4e6"
+  },
+  "gtk_binary_sha256": "a9616633c2fd372d506cac41b8709de75837dec5a152848d1a48acaec6660514"
+}

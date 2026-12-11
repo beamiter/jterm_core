@@ -1,0 +1,28 @@
+{
+  "scope": "Exact attached SHM pixels of presented commits from real Hosted and Ghostty clients on separate isolated Sway headless/Pixman runs. Physical monitor presentation remains unverified.",
+  "cpu_configuration": "Controller and clients requested CPUs 4\u20137. Both compositor and Hosted Docker commands also enforce cpuset 4\u20137, excluding 13 and 14.",
+  "font_requested": "DejaVu Sans Mono 11 at scale 1. Actual colored rectangle is 360\u00d7180 in Hosted and 360\u00d7170 in Ghostty because renderer line metrics differ.",
+  "runs": "Twelve sequential phases each, including startup. This is an instrumented software witness, not a cross-application latency ranking.",
+  "instrumentation": "wl_proxy_marshal_flags arguments are converted using public wl_interface request signatures. Constructor arguments retain private extension metadata. Core event proxies use exported interface objects. The real array marshaller forwards requests. Unknown metadata/signatures fail the private audit.",
+  "shm_growth": "Retained backing fds permit read-only remapping when a pool grows. File extent and buffer bounds are validated before capture. Buffer descriptors retain the pool object rather than obsolete mapping addresses.",
+  "source_basis": "Actual Ubuntu GTK imports wl_proxy_marshal_flags, whose libwayland1.22 implementation calls array_flags by local direct binding. The public argument types were checked against Wayland1.22 source https://raw.githubusercontent.com/wayland-mirror/wayland/1.22.0/src/connection.c",
+  "hosted_source": "Same exact executable and source patch as ../correlated-hosted/provenance.json",
+  "hosted_binary_sha256": "9ca27fa6f05c6d59d332c902f5245a91f879e19b0fae6a45709690c7617f4eae",
+  "ghostty_source": "Nix Ghostty 1.4.0 and Mesa 26.3.1 identities as ../provenance.json",
+  "ghostty_binary_sha256": "7999edb48d35c7667cf44fd19958b27b4e399952d00b880b40cf415624ed66b7",
+  "capture_library_sha256": "67b835f43198be5ebf35ea77d25a759d3c49184888f8d0236b31bcee4a8f78e6",
+  "source_sha256": {
+    "wayland-shm-audit.c": "01e1db5769f35d9d31be730564797c815c0d527099a139cae66100892609843c",
+    "wayland-write-presentation.py": "848c262869e66a539f29ce46e4b1c96620b63f3a23c50d430e8f74b43b456901",
+    "wayland_shm_pixels.py": "5ffb2dc6596b1cd9f55dd5c26295085601dd0794da83032a5356a14971fd366c",
+    "wayland-marshaller-fixture.c": "d23b75fa2cbe74a9419f646913844c792f1f50e89b8eed3e9a2ba5d8daaf8e59",
+    "test_wayland_shm_marshaller.py": "52661a8a15e2cf05cdae92682bb8c26f1256a16e040bf7b1dd1a2fb2e5698f7f"
+  },
+  "replay": "Unpack each buffers.zip and client.trace.gz. Analyze writes.jsonl with identity.json and --shm-directory. Hosted additionally requires its compositor.trace.gz through --compositor-trace.",
+  "limits": [
+    "Synchronous full-buffer capture, filesystem writes and color verification add overhead. Shared-host scheduling remains possible.",
+    "Each selected commit carries exact unique phase-color pixels in its attached buffer. This does not establish physical scanout or hardware completion.",
+    "Unknown server-created private protocol interfaces remain unsupported unless public metadata is available. The hook does not guess argument layouts."
+  ],
+  "cleanup": "All private app and compositor containers were stopped and process handles reaped."
+}

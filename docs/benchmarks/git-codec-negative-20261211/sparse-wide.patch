@@ -1,0 +1,24 @@
+--- a/crates/jterm_engine/src/grid/compact_wide.rs
++++ b/crates/jterm_engine/src/grid/compact_wide.rs
+@@ -155,7 +155,7 @@
+ fn interleaved_wide_row(columns: usize, continuations: usize) -> bool {
+     // Leave dense wide pairs to the fixed-width template. An interleaved
+     // row has about one or more narrow cells alongside each wide pair.
+-    continuations >= 8 && columns + 1 >= continuations * 3
++    continuations >= 1 && columns + 1 >= continuations * 3
+ }
+ 
+ /// Bounded examples of repeated Hosted wide and styled ASCII rows.
+@@ -242,6 +242,12 @@
+                 continue;
+             }
+             if change_count == MAX_SCALAR_PATCHES {
++                let continuations = usize::from(self.line.reflow_wide_count);
++                if !dense_wide_row(self.active_columns, continuations)
++                    && interleaved_wide_row(self.active_columns, continuations)
++                {
++                    return self.rewrite_varied_text(cells, is_wrapped);
++                }
+                 return self.rewrite_dense_text(cells, column);
+             }
+             if current.character == ' '

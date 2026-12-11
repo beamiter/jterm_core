@@ -132,24 +132,58 @@ fn string_boundary_position(input: &[u8], osc: bool) -> Option<usize> {
     if input.len() < 32 {
         return input.iter().copied().position(is_boundary);
     }
-    let mut words = input.chunks_exact(8);
-    for (index, bytes) in words.by_ref().enumerate() {
-        let word = u64::from_le_bytes(bytes.try_into().unwrap());
-        let esc_or_sub = (word & 0xfefe_fefe_fefe_fefe) ^ 0x1a1a_1a1a_1a1a_1a1a;
-        let cancel = word ^ 0x1818_1818_1818_1818;
-        let mut boundary = zero_byte_high_bits(esc_or_sub) | zero_byte_high_bits(cancel);
-        if osc {
-            boundary |= zero_byte_high_bits(word ^ 0x0707_0707_0707_0707);
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+    {
+        use std::arch::x86_64::{
+            _mm_and_si128, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_or_si128,
+            _mm_set1_epi8,
+        };
+        let mut chunks = input.chunks_exact(16);
+        for (index, bytes) in chunks.by_ref().enumerate() {
+            // Each chunk covers the complete unaligned SSE2 load. Masking
+            // bit zero lets one comparison recognize both ESC and SUB.
+            let boundary = unsafe {
+                let word = _mm_loadu_si128(bytes.as_ptr().cast());
+                let esc_or_sub =
+                    _mm_cmpeq_epi8(_mm_and_si128(word, _mm_set1_epi8(-2)), _mm_set1_epi8(0x1a));
+                let cancel = _mm_cmpeq_epi8(word, _mm_set1_epi8(0x18));
+                let mut boundary = _mm_or_si128(esc_or_sub, cancel);
+                if osc {
+                    boundary = _mm_or_si128(boundary, _mm_cmpeq_epi8(word, _mm_set1_epi8(7)));
+                }
+                _mm_movemask_epi8(boundary) as u32
+            };
+            if boundary != 0 {
+                return Some(index * 16 + boundary.trailing_zeros() as usize);
+            }
         }
-        if boundary != 0 {
-            return Some(index * 8 + boundary.trailing_zeros() as usize / 8);
-        }
+        let tail = chunks.remainder();
+        tail.iter()
+            .copied()
+            .position(is_boundary)
+            .map(|index| input.len() - tail.len() + index)
     }
-    let tail = words.remainder();
-    tail.iter()
-        .copied()
-        .position(is_boundary)
-        .map(|index| input.len() - tail.len() + index)
+    #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
+    {
+        let mut words = input.chunks_exact(8);
+        for (index, bytes) in words.by_ref().enumerate() {
+            let word = u64::from_le_bytes(bytes.try_into().unwrap());
+            let esc_or_sub = (word & 0xfefe_fefe_fefe_fefe) ^ 0x1a1a_1a1a_1a1a_1a1a;
+            let cancel = word ^ 0x1818_1818_1818_1818;
+            let mut boundary = zero_byte_high_bits(esc_or_sub) | zero_byte_high_bits(cancel);
+            if osc {
+                boundary |= zero_byte_high_bits(word ^ 0x0707_0707_0707_0707);
+            }
+            if boundary != 0 {
+                return Some(index * 8 + boundary.trailing_zeros() as usize / 8);
+            }
+        }
+        let tail = words.remainder();
+        tail.iter()
+            .copied()
+            .position(is_boundary)
+            .map(|index| input.len() - tail.len() + index)
+    }
 }
 
 /// Versioned scanner compatibility, not terminal semantic dispatch.
@@ -631,6 +665,31 @@ impl Parser {
         true
     }
 
+    /// Take a fitting printable ASCII span and its complete visual reset.
+    /// The terminal has already admitted the preceding palette SGR.
+    #[inline]
+    pub(crate) fn take_hosted_ascii_reset_span(
+        &mut self,
+        tail: &[u8],
+        max: usize,
+    ) -> Option<(usize, usize)> {
+        if max < 2 || !self.bounded || !self.admits_hosted_utf8() {
+            return None;
+        }
+        let len = printable_ascii_prefix(&tail[..tail.len().min(max)]);
+        if len < 2 {
+            return None;
+        }
+        let reset = match &tail[len..] {
+            [0x1b, b'[', b'm', ..] => 3,
+            [0x1b, b'[', b'0', b'm', ..] => 4,
+            _ => return None,
+        };
+        let total = len + reset;
+        self.consume_hosted_ground_text(total);
+        Some((len, total))
+    }
+
     #[inline]
     pub(crate) fn consume_hosted_ground_text(&mut self, len: usize) {
         self.feed_start = false;
@@ -701,6 +760,10 @@ impl Parser {
             && self.replacements == 0
     }
 
+    pub(crate) fn admits_hosted_utf8_replay(&self) -> bool {
+        !self.hosted_c1 && self.admits_hosted_utf8()
+    }
+
     /// Valid printable UTF-8 at Ground, with incomplete and malformed bytes
     /// left to the ordinary scanner. The caller has seen a UTF-8 lead byte.
     pub(crate) fn hosted_utf8_text<'a>(&self, input: &'a [u8]) -> Option<&'a str> {
@@ -743,6 +806,26 @@ impl Parser {
             return Some(&text[..=last_utf8_byte]);
         }
         (!text.is_empty()).then_some(text)
+    }
+
+    /// Consume a complete visual reset, leaving all other SGRs to the short parser.
+    #[inline]
+    pub(crate) fn take_hosted_sgr_reset(&mut self, body: &[u8]) -> Option<usize> {
+        let consumed = match body {
+            [b'm', ..] => 3,
+            [b'0', b'm', ..] => 4,
+            _ => return None,
+        };
+        if !self.bounded
+            || self.frost()
+            || !matches!(self.state, State::Ground)
+            || !self.utf8.is_empty()
+            || self.replacements != 0
+        {
+            return None;
+        }
+        self.consume_hosted_ground_text(consumed);
+        Some(consumed)
     }
 
     /// Take a contiguous Hosted SGR containing only explicit decimal fields.
@@ -1883,13 +1966,15 @@ impl Parser {
 
 /// Read one explicit decimal channel and consume its delimiter.
 #[inline(always)]
-fn parse_hosted_rgb_number<const DELIMITER: u8>(body: &[u8]) -> Option<(u16, &[u8])> {
+fn parse_hosted_rgb_number<const DELIMITER: u8, const ALTERNATE: u8>(
+    body: &[u8],
+) -> Option<(u16, u8, &[u8])> {
     let [first @ b'0'..=b'9', next, body @ ..] = body else {
         return None;
     };
     let value = u16::from(first - b'0');
-    if *next == DELIMITER {
-        return Some((value, body));
+    if *next == DELIMITER || *next == ALTERNATE {
+        return Some((value, *next, body));
     }
     let second = next.wrapping_sub(b'0');
     if second > 9 {
@@ -1899,23 +1984,49 @@ fn parse_hosted_rgb_number<const DELIMITER: u8>(body: &[u8]) -> Option<(u16, &[u
     let [next, body @ ..] = body else {
         return None;
     };
-    if *next == DELIMITER {
-        return Some((value, body));
+    if *next == DELIMITER || *next == ALTERNATE {
+        return Some((value, *next, body));
     }
     let [delimiter, body @ ..] = body else {
         return None;
     };
     let third = next.wrapping_sub(b'0');
-    (*delimiter == DELIMITER && third <= 9).then_some((value * 10 + u16::from(third), body))
+    ((*delimiter == DELIMITER || *delimiter == ALTERNATE) && third <= 9).then_some((
+        value * 10 + u16::from(third),
+        *delimiter,
+        body,
+    ))
 }
 
 #[inline(always)]
 fn parse_hosted_rgb_channels(body: &[u8], params: &mut [u16; 5]) -> Option<usize> {
-    let (red, rest) = parse_hosted_rgb_number::<b';'>(body)?;
-    let (green, rest) = parse_hosted_rgb_number::<b';'>(rest)?;
-    let (blue, rest) = parse_hosted_rgb_number::<b'm'>(rest)?;
+    let (red, _, rest) = parse_hosted_rgb_number::<b';', b';'>(body)?;
+    let (green, _, rest) = parse_hosted_rgb_number::<b';', b';'>(rest)?;
+    let (blue, _, rest) = parse_hosted_rgb_number::<b'm', b'm'>(rest)?;
     params[2..].copy_from_slice(&[red, green, blue]);
     Some(body.len() - rest.len() - 1)
+}
+
+#[inline(always)]
+fn parse_hosted_rgb_foreground(body: &[u8], params: &mut [u16]) -> Option<(usize, usize)> {
+    let (red, _, rest) = parse_hosted_rgb_number::<b';', b';'>(body)?;
+    let (green, _, rest) = parse_hosted_rgb_number::<b';', b';'>(rest)?;
+    let (blue, delimiter, rest) = parse_hosted_rgb_number::<b'm', b';'>(rest)?;
+    let (end, count) = if delimiter == b'm' {
+        (body.len() - rest.len() - 1, 5)
+    } else {
+        // A complete paired background shares the foreground's first pass.
+        let next = rest.strip_prefix(b"48;2;")?;
+        let right = params.get_mut(5..)?.first_chunk_mut::<5>()?;
+        let end = body.len() - next.len() + parse_hosted_rgb_channels(next, right)?;
+        right[0] = 48;
+        right[1] = 2;
+        (end, 10)
+    };
+    params
+        .get_mut(..5)?
+        .copy_from_slice(&[38, 2, red, green, blue]);
+    Some((end, count))
 }
 
 #[inline(never)]
@@ -1930,7 +2041,17 @@ fn parse_hosted_short_sgr(body: &[u8], params: &mut [u16]) -> Option<(usize, usi
         _ => (body, 0),
     };
     if let [plane @ (b'3' | b'4' | b'5'), b'8', b';', b'2', b';', channels @ ..] = color {
-        if let Some(rgb) = params
+        if *plane == b'3' {
+            if let Some((end, count)) = params
+                .get_mut(bold..)
+                .and_then(|p| parse_hosted_rgb_foreground(channels, p))
+            {
+                if bold != 0 {
+                    params[0] = 1;
+                }
+                return Some((end + 5 + 2 * bold, count + bold));
+            }
+        } else if let Some(rgb) = params
             .get_mut(bold..)
             .and_then(<[u16]>::first_chunk_mut::<5>)
         {
@@ -1966,6 +2087,32 @@ fn parse_hosted_short_sgr(body: &[u8], params: &mut [u16]) -> Option<(usize, usi
         }
     }
     None
+}
+
+// Starting at an SGR, certify a bounded sequence of printable text and short
+// SGRs with a hard line ending. C1 interpretation is already disabled.
+pub(crate) fn hosted_styled_utf8_tail(input: &[u8]) -> Option<usize> {
+    if !input.starts_with(b"\x1b[") {
+        return None;
+    }
+    let mut rest = input;
+    let mut params = [0; 12];
+    loop {
+        match rest {
+            [b'\r', b'\n', ..] => return Some(input.len() - rest.len()),
+            [0x1b, b'[', body @ ..] => {
+                let (end, _) = parse_hosted_short_sgr(body, &mut params)?;
+                rest = &body[end + 1..];
+            }
+            _ => {
+                let end = Parser::utf8_ground_end::<false>(rest);
+                if end == 0 || std::str::from_utf8(&rest[..end]).is_err() {
+                    return None;
+                }
+                rest = &rest[end..];
+            }
+        }
+    }
 }
 
 // Complete contiguous CSI commands without building parser carry. Include a
@@ -2284,6 +2431,26 @@ mod hot_path_parity {
                 string_boundary_position(&data, osc),
                 Some(if osc { 8 } else { 14 })
             );
+        }
+    }
+
+    #[test]
+    fn styled_utf8_tail_certifies_short_sgr_and_crlf() {
+        let tail = "\x1b[0m café\x1b[1;38;2;58;59;81m倉庫\r\n";
+        assert_eq!(
+            hosted_styled_utf8_tail(tail.as_bytes()),
+            Some(tail.len() - 2)
+        );
+        for rejected in [
+            b"\x1b[0m\xff\r\n".as_slice(),
+            b"\x1b[0m\xc3\r\n",
+            b"\x1b[0m\x7f\r\n",
+            b"\x1b[4:3mword\r\n",
+            b"\x1b[0m\x1b]0;title\x07\r\n",
+            b"\x1b[2J\r\n",
+            b"\x1b[0mword\r",
+        ] {
+            assert_eq!(hosted_styled_utf8_tail(rejected), None, "{rejected:?}");
         }
     }
 

@@ -1,0 +1,92 @@
+{
+  "peer-p8": {
+    "cpu": 8,
+    "repeats": 119,
+    "bytes": 8583946,
+    "rates": {
+      "0": {
+        "jterm": 468.849744062842,
+        "ghostty": 346.7224641829575,
+        "libvte": 258.5017040306706
+      },
+      "360": {
+        "jterm": 330.34151970252253,
+        "ghostty": 399.205325307611,
+        "libvte": 115.44774755187649
+      }
+    },
+    "saved": {
+      "0": {
+        "jterm": 0,
+        "ghostty": 0,
+        "libvte": 0
+      },
+      "360": {
+        "jterm": 360,
+        "ghostty": 371,
+        "libvte": 360
+      }
+    },
+    "all_projected_equal": true
+  },
+  "context-peer-p8": {
+    "cpu": 8,
+    "repeats": 2286,
+    "bytes": 8391906,
+    "rates": {
+      "0": {
+        "jterm": 346.6193465088093,
+        "ghostty": 287.5206764820764,
+        "libvte": 211.5600694631787
+      },
+      "360": {
+        "jterm": 397.05430138218867,
+        "ghostty": 312.7977091059693,
+        "libvte": 89.5596761187359
+      }
+    },
+    "saved": {
+      "0": {
+        "jterm": 0,
+        "ghostty": 0,
+        "libvte": 0
+      },
+      "360": {
+        "jterm": 360,
+        "ghostty": 414,
+        "libvte": 360
+      }
+    },
+    "all_projected_equal": true
+  },
+  "context-peer-e18": {
+    "cpu": 18,
+    "repeats": 2286,
+    "bytes": 8391906,
+    "rates": {
+      "0": {
+        "jterm": 212.7028051529358,
+        "ghostty": 163.05856910247581,
+        "libvte": 122.33041927215451
+      },
+      "360": {
+        "jterm": 239.4476169042734,
+        "ghostty": 174.295913917272,
+        "libvte": 70.79791015133739
+      }
+    },
+    "saved": {
+      "0": {
+        "jterm": 0,
+        "ghostty": 0,
+        "libvte": 0
+      },
+      "360": {
+        "jterm": 360,
+        "ghostty": 414,
+        "libvte": 360
+      }
+    },
+    "all_projected_equal": true
+  }
+}

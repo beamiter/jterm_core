@@ -1,0 +1,13 @@
+{
+  "scope": "Prior crop-query final ordinary baseline, not parent current complete-palette-line final update.",
+  "baseline": "/tmp/jterm-ascii-proof.GPg4AM/git-final-ordinary",
+  "baseline_source": "../crop-query-and-archive-screens-20261212/final-engine.tar.gz",
+  "peer_identity": {
+    "ghostty": "Signed official tip1.1.1-dev+90c6085; ../ghostty-tip-20261212",
+    "libvte": "Actual GTK VTE0.84.1 widget; public style API unavailable"
+  },
+  "projection": "All common suffixes text/nonblank columns/cursor, Jterm/Ghostty additionally styled heads/decorated blanks/backgrounds.",
+  "timing": "6 engine-order rotations per regime, modes alternate by trial, CPU20,869 payload repeats=8395409B, feed processCPU only; VTE widget boundary differs from headless cores.",
+  "calibration": "None; requested360 gives Jterm/VTE360 actual rows, Ghostty136; no matched-depth historical ranking claim.",
+  "scratch": "/tmp/jterm-cargo-tree-09xlk0v_"
+}

@@ -1,0 +1,2 @@
+0000000000096620 0000000000000ca0 t jterm_engine::feed::drive_feed_with::<jterm_engine::terminal::Terminal, alloc::string::String, <jterm_engine::terminal::Terminal>::feed_bounded_at::{closure#1}, <jterm_engine::terminal::Terminal>::feed_bounded_at::{closure#2}, <jterm_engine::terminal::Terminal>::feed_bounded_at::{closure#3}>
+0000000000059150 00000000000005c7 t <jterm_engine::terminal::Terminal>::dispatch_hosted_sgr

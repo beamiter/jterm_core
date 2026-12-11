@@ -1,0 +1,274 @@
+{
+  "scope": "Diagnostic ordinary engine vs signed tip and actual VTE widget, no trajectory calibration.",
+  "cpu": 20,
+  "repeats": 869,
+  "measured_bytes": 8395409,
+  "trials": 6,
+  "binary_sha256": {
+    "jterm": "d6a4b14053b8f69fd5eff20a27fba957bac07016f33ef97d2421db4f9c36c1ac",
+    "ghostty": "15c46e5c2033c02bda3d204dfc73f94c14260fc967daf42b9a4f08e822febf69",
+    "libvte": "425d582363492a64804f589cdaafa767066fd9cfd20b2e0f9490324dcce11c56"
+  },
+  "results": {
+    "0": {
+      "observed_rows": {
+        "libvte": 0,
+        "jterm": 0,
+        "ghostty": 0
+      },
+      "comparison": {
+        "libvte": {
+          "raw": {
+            "cursor_equal": true,
+            "history_rows_equal": true,
+            "row_text_equal": true,
+            "nonblank_column_heads_equal": true,
+            "fully_equal": true
+          },
+          "observed_saved_rows": 0,
+          "selected_saved_rows": 0,
+          "source_row_offset": 0,
+          "common_suffix": {
+            "cursor_equal": true,
+            "history_rows_equal": true,
+            "row_text_equal": true,
+            "nonblank_column_heads_equal": true,
+            "fully_equal": true
+          }
+        },
+        "jterm": {
+          "raw": {
+            "cursor_equal": true,
+            "history_rows_equal": true,
+            "row_text_equal": true,
+            "nonblank_column_heads_equal": true,
+            "fully_equal": true
+          },
+          "observed_saved_rows": 0,
+          "selected_saved_rows": 0,
+          "source_row_offset": 0,
+          "common_suffix": {
+            "cursor_equal": true,
+            "history_rows_equal": true,
+            "row_text_equal": true,
+            "nonblank_column_heads_equal": true,
+            "fully_equal": true,
+            "nonblank_styles_equal": true,
+            "decorated_blank_styles_equal": true,
+            "background_columns_equal": true,
+            "styled_projection_equal": true
+          }
+        },
+        "ghostty": {
+          "raw": {
+            "cursor_equal": true,
+            "history_rows_equal": true,
+            "row_text_equal": true,
+            "nonblank_column_heads_equal": true,
+            "fully_equal": true
+          },
+          "observed_saved_rows": 0,
+          "selected_saved_rows": 0,
+          "source_row_offset": 0,
+          "common_suffix": {
+            "cursor_equal": true,
+            "history_rows_equal": true,
+            "row_text_equal": true,
+            "nonblank_column_heads_equal": true,
+            "fully_equal": true,
+            "nonblank_styles_equal": true,
+            "decorated_blank_styles_equal": true,
+            "background_columns_equal": true,
+            "styled_projection_equal": true
+          }
+        }
+      },
+      "timings_cpu_ns": {
+        "jterm": [
+          65566062,
+          65719233,
+          65598765,
+          65912161,
+          65792475,
+          65544294
+        ],
+        "ghostty": [
+          53490836,
+          53507451,
+          53149865,
+          53897120,
+          53853831,
+          53702497
+        ],
+        "libvte": [
+          65453688,
+          65349351,
+          65539954,
+          64975135,
+          65467149,
+          65236618
+        ]
+      },
+      "mib_per_cpu_second": {
+        "jterm": 121.94042036836228,
+        "ghostty": 149.3608772019156,
+        "libvte": 122.42048809012577
+      },
+      "archived_trial0_full_jterm_libvte_text_columns_cursor": {
+        "cursor_equal": true,
+        "history_rows_equal": true,
+        "row_text_equal": true,
+        "nonblank_column_heads_equal": true,
+        "fully_equal": true
+      }
+    },
+    "360": {
+      "observed_rows": {
+        "libvte": 360,
+        "jterm": 360,
+        "ghostty": 136
+      },
+      "comparison": {
+        "libvte": {
+          "raw": {
+            "cursor_equal": true,
+            "history_rows_equal": false,
+            "row_text_equal": false,
+            "nonblank_column_heads_equal": false,
+            "fully_equal": false,
+            "first_row_text_difference": {
+              "index": 0,
+              "jterm": "\u251c\u2500\u2500 companion-protocol v0.1.0 (https://github.com/beamiter/jcompanion.git?rev=240fe5ac33f34d86906e40ad5baa64fc2a9d90d9#2",
+              "libvte": "\u2502   \u251c\u2500\u2500 libsqlite3-sys v0.39.1"
+            },
+            "first_nonblank_column_heads_difference": {
+              "index": 0,
+              "jterm": [
+                0,
+                0,
+                "\u251c"
+              ],
+              "libvte": [
+                0,
+                0,
+                "\u2502"
+              ]
+            }
+          },
+          "observed_saved_rows": 360,
+          "selected_saved_rows": 136,
+          "source_row_offset": 224,
+          "common_suffix": {
+            "cursor_equal": true,
+            "history_rows_equal": true,
+            "row_text_equal": true,
+            "nonblank_column_heads_equal": true,
+            "fully_equal": true
+          }
+        },
+        "jterm": {
+          "raw": {
+            "cursor_equal": true,
+            "history_rows_equal": false,
+            "row_text_equal": false,
+            "nonblank_column_heads_equal": false,
+            "fully_equal": false,
+            "first_row_text_difference": {
+              "index": 0,
+              "jterm": "\u251c\u2500\u2500 companion-protocol v0.1.0 (https://github.com/beamiter/jcompanion.git?rev=240fe5ac33f34d86906e40ad5baa64fc2a9d90d9#2",
+              "libvte": "\u2502   \u251c\u2500\u2500 libsqlite3-sys v0.39.1"
+            },
+            "first_nonblank_column_heads_difference": {
+              "index": 0,
+              "jterm": [
+                0,
+                0,
+                "\u251c"
+              ],
+              "libvte": [
+                0,
+                0,
+                "\u2502"
+              ]
+            }
+          },
+          "observed_saved_rows": 360,
+          "selected_saved_rows": 136,
+          "source_row_offset": 224,
+          "common_suffix": {
+            "cursor_equal": true,
+            "history_rows_equal": true,
+            "row_text_equal": true,
+            "nonblank_column_heads_equal": true,
+            "fully_equal": true,
+            "nonblank_styles_equal": true,
+            "decorated_blank_styles_equal": true,
+            "background_columns_equal": true,
+            "styled_projection_equal": true
+          }
+        },
+        "ghostty": {
+          "raw": {
+            "cursor_equal": true,
+            "history_rows_equal": true,
+            "row_text_equal": true,
+            "nonblank_column_heads_equal": true,
+            "fully_equal": true
+          },
+          "observed_saved_rows": 136,
+          "selected_saved_rows": 136,
+          "source_row_offset": 0,
+          "common_suffix": {
+            "cursor_equal": true,
+            "history_rows_equal": true,
+            "row_text_equal": true,
+            "nonblank_column_heads_equal": true,
+            "fully_equal": true,
+            "nonblank_styles_equal": true,
+            "decorated_blank_styles_equal": true,
+            "background_columns_equal": true,
+            "styled_projection_equal": true
+          }
+        }
+      },
+      "timings_cpu_ns": {
+        "jterm": [
+          137228488,
+          137210977,
+          135298713,
+          137226281,
+          135865841,
+          136478713
+        ],
+        "ghostty": [
+          50219365,
+          50486890,
+          50226801,
+          50686905,
+          50205598,
+          50380165
+        ],
+        "libvte": [
+          112827708,
+          111962428,
+          112504062,
+          112815322,
+          114088685,
+          112812660
+        ]
+      },
+      "mib_per_cpu_second": {
+        "jterm": 58.507764315315484,
+        "ghostty": 159.1636495434298,
+        "libvte": 70.97068251956337
+      },
+      "archived_trial0_full_jterm_libvte_text_columns_cursor": {
+        "cursor_equal": true,
+        "history_rows_equal": true,
+        "row_text_equal": true,
+        "nonblank_column_heads_equal": true,
+        "fully_equal": true
+      }
+    }
+  }
+}

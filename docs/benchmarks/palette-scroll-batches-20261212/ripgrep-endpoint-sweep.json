@@ -1,0 +1,102 @@
+{
+  "rule": "smallest complete repeat count exceeding 8 MiB with at least 360 final Ghostty rows",
+  "selected": 119,
+  "results": {
+    "117": {
+      "sampled_mean": 359.00077017156343,
+      "final_history": 171,
+      "bytes": 8439678,
+      "samples": 2106
+    },
+    "118": {
+      "sampled_mean": 358.71889087775907,
+      "final_history": 271,
+      "bytes": 8511812,
+      "samples": 2124
+    },
+    "119": {
+      "sampled_mean": 358.73381705802905,
+      "final_history": 371,
+      "bytes": 8583946,
+      "samples": 2142
+    },
+    "120": {
+      "sampled_mean": 359.03812857552145,
+      "final_history": 471,
+      "bytes": 8656080,
+      "samples": 2160
+    },
+    "121": {
+      "sampled_mean": 358.97565527151374,
+      "final_history": 188,
+      "bytes": 8728214,
+      "samples": 2178
+    },
+    "122": {
+      "sampled_mean": 358.8425680439001,
+      "final_history": 288,
+      "bytes": 8800348,
+      "samples": 2196
+    },
+    "123": {
+      "sampled_mean": 358.8174019400659,
+      "final_history": 388,
+      "bytes": 8872482,
+      "samples": 2214
+    },
+    "124": {
+      "sampled_mean": 358.8975459650811,
+      "final_history": 488,
+      "bytes": 8944616,
+      "samples": 2232
+    },
+    "125": {
+      "sampled_mean": 358.97419646768515,
+      "final_history": 205,
+      "bytes": 9016750,
+      "samples": 2250
+    },
+    "126": {
+      "sampled_mean": 358.8076635151246,
+      "final_history": 305,
+      "bytes": 9088884,
+      "samples": 2268
+    },
+    "127": {
+      "sampled_mean": 358.9174231510079,
+      "final_history": 405,
+      "bytes": 9161018,
+      "samples": 2286
+    },
+    "128": {
+      "sampled_mean": 359.12709375953085,
+      "final_history": 505,
+      "bytes": 9233152,
+      "samples": 2304
+    },
+    "129": {
+      "sampled_mean": 358.82560428556417,
+      "final_history": 222,
+      "bytes": 9305286,
+      "samples": 2322
+    },
+    "130": {
+      "sampled_mean": 358.6288156017327,
+      "final_history": 322,
+      "bytes": 9377420,
+      "samples": 2340
+    },
+    "131": {
+      "sampled_mean": 358.866360041966,
+      "final_history": 422,
+      "bytes": 9449554,
+      "samples": 2358
+    },
+    "132": {
+      "sampled_mean": 358.8693370335176,
+      "final_history": 522,
+      "bytes": 9521688,
+      "samples": 2376
+    }
+  }
+}

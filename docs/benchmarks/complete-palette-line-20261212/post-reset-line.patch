@@ -1,0 +1,304 @@
+--- a/crates/jterm_engine/src/terminal.rs
++++ b/crates/jterm_engine/src/terminal.rs
+@@ -4543,6 +4543,14 @@
+                     blocks.can_skip_sgr_observation(self.vt.screen.use_alt_buffer)
+                 }) {
+                     if let Some(consumed) = self.vt.parser.take_hosted_sgr_reset(body) {
++                        if self.history_row_limit != 0
++                            && self.vt.screen.cursor_col == 0
++                            && self.command_blocks.is_none()
++                        {
++                            if let Some(tail) = self.try_write_palette_line(&input[consumed..]) {
++                                return consumed + tail;
++                            }
++                        }
+                         self.finish_grapheme();
+                         semantics::reset_hosted_sgr(
+                             &mut self.vt.screen,
+@@ -4660,6 +4668,97 @@
+             self.line_feed();
+         }
+         consumed
++    }
++
++    #[inline(never)]
++    fn try_write_palette_line(&mut self, input: &[u8]) -> Option<usize> {
++        let screen = &self.vt.screen;
++        if screen.pending_wrap
++            || screen.insert_mode
++            || !screen.ascii_graphics()
++            || screen.single_shift_pending()
++            || !screen.current_hyperlink.is_none()
++            || !self.history_admitted()
++            || !self.vt.parser.admits_hosted_utf8()
++            || !screen.grid.admits_certified_palette_line(screen.cursor_row)
++        {
++            return None;
++        }
++        // The parser has consumed a visual reset and the screen has not yet
++        // applied it. Leave screen state alone unless the entire row fits.
++        let limit = screen.grid.cols().saturating_sub(1).min(128);
++        let mut rest = input;
++        let mut default_pen = TerminalCell::default();
++        default_pen
++            .flags
++            .set_protected(screen.current_flags.protected());
++        let mut pen = default_pen;
++        let mut spans = [(&[][..], default_pen); 8];
++        let mut count = 0;
++        let mut cells = 0;
++        let mut controls = 0;
++        let mut colored = false;
++        loop {
++            match rest {
++                [0x1b, b'[', b'm', tail @ ..] | [0x1b, b'[', b'0', b'm', tail @ ..] => {
++                    pen = default_pen;
++                    rest = tail;
++                }
++                [0x1b, b'[', b'1', b'm', tail @ ..] => {
++                    pen.flags.set_bold(true);
++                    rest = tail;
++                }
++                [0x1b, b'[', b'3', color @ b'0'..=b'7', b'm', tail @ ..] => {
++                    pen.foreground = semantics::ANSI_COLORS[usize::from(color - b'0')];
++                    rest = tail;
++                }
++                [0x1b, b'[', b'9', color @ b'0'..=b'7', b'm', tail @ ..] => {
++                    pen.foreground = semantics::ANSI_BRIGHT_COLORS[usize::from(color - b'0')];
++                    rest = tail;
++                }
++                [b'\r', b'\n', ..] => break,
++                _ => {
++                    let length = crate::parser::printable_ascii_prefix(
++                        &rest[..rest.len().min(limit - cells)],
++                    );
++                    if length == 0 || count == spans.len() {
++                        return None;
++                    }
++                    let (text, tail) = rest.split_at(length);
++                    spans[count] = (text, pen);
++                    colored |= pen.foreground != Color::Default;
++                    count += 1;
++                    cells += length;
++                    rest = tail;
++                    continue;
++                }
++            }
++            controls += 1;
++            if controls > 16 {
++                return None;
++            }
++        }
++        if !colored {
++            return None;
++        }
++        let last = *spans[count - 1].0.last()?;
++        self.finish_grapheme();
++        self.vt
++            .screen
++            .write_hosted_palette_line(&spans[..count], cells);
++        semantics::reset_hosted_sgr(&mut self.vt.screen, self.underline_pen.as_mut());
++        self.vt.screen.current_fg = pen.foreground;
++        self.vt.screen.current_flags = pen.flags;
++        self.vt.screen.last_printed_char = Some(char::from(last));
++        if let Some(input) = &mut self.graphemes {
++            input.clear_last_cluster();
++        }
++        let consumed = input.len() - rest.len() + 2;
++        self.vt.parser.consume_hosted_ground_text(consumed);
++        self.vt.parser.clear_repeat_source_at_ground();
++        self.vt.screen.carriage_return();
++        self.line_feed();
++        Some(consumed)
+     }
+ 
+     #[inline(never)]
+--- a/crates/jterm_engine/src/screen.rs
++++ b/crates/jterm_engine/src/screen.rs
+@@ -2813,6 +2813,12 @@
+         self.write_hosted_ascii_in_row_impl::<REPAINT, false>(bytes, limit);
+     }
+ 
++    pub(crate) fn write_hosted_palette_line(&mut self, spans: &[(&[u8], TerminalCell)], end: usize) {
++        debug_assert!(self.is_hosted && self.cursor_col == 0 && !self.pending_wrap);
++        self.hosted_cir_column = None;
++        self.grid.write_certified_palette_line(self.cursor_row, spans, end);
++    }
++
+     #[inline]
+     pub(crate) fn write_hosted_palette_ascii_in_row(&mut self, bytes: &[u8], limit: usize) {
+         self.write_hosted_ascii_in_row_impl::<false, true>(bytes, limit);
+--- a/crates/jterm_engine/src/grid.rs
++++ b/crates/jterm_engine/src/grid.rs
+@@ -1553,6 +1553,50 @@
+             return self.overwrite_ascii_styled(row, col, bytes, rendition, blank);
+         }
+         self.overwrite_ascii_inner::<false>(row, col, bytes, rendition, blank, policy)
++    }
++
++    pub(crate) fn admits_certified_palette_line(&self, row: usize) -> bool {
++        self.archive_content_ends.get(row).copied() == Some(0)
++            && !self.track_printed_spaces
++            && self.fresh_copy_rows.get(row) != Some(&true)
++            && !self.has_print_checkpoint_metadata(row)
++            && self.underline_colors.get(row).is_none_or(Option::is_none)
++    }
++
++    pub(crate) fn write_certified_palette_line(&mut self, row: usize, spans: &[(&[u8], TerminalCell)], end: usize) {
++        debug_assert!(self.admits_certified_palette_line(row) && end <= 128 && end < self.cols);
++        self.record_resized_wrap_rewrite(row, 0..end);
++        self.prepare_row_paint(row, 0..end);
++        let offset = self.cells.physical_offset(row * self.cols);
++        let mut column = 0;
++        let mut span_count = 0;
++        let mut span_ends = [0; 8];
++        let mut previous = None;
++        for &(bytes, pen) in spans {
++            let next = column + bytes.len();
++            Self::write_ascii_cells::<false>(
++                &mut self.cells.storage[offset + column..offset + next],
++                bytes, pen, false, char::from,
++            );
++            if previous != Some(pen) {
++                span_count += 1;
++            }
++            span_ends[span_count - 1] = next as u8;
++            column = next;
++            previous = Some(pen);
++        }
++        debug_assert_eq!(column, end);
++        if span_count >= 2 {
++            if self.ascii_archive.is_empty() {
++                self.ascii_archive.resize(self.rows, None);
++            }
++            self.ascii_archive[row] = Some(AsciiArchiveCertificate {
++                text_len: end as u16,
++                space_flags: 0,
++                span_count: span_count as u8,
++                span_ends,
++            });
++        }
+     }
+ 
+     pub(crate) fn overwrite_palette_ascii(
+--- a/crates/jterm_engine/src/semantics.rs
++++ b/crates/jterm_engine/src/semantics.rs
+@@ -1536,7 +1536,7 @@
+     Hosted(Option<&'a [u8]>),
+ }
+ 
+-const ANSI_COLORS: [Color; 8] = [
++pub(crate) const ANSI_COLORS: [Color; 8] = [
+     Color::Black,
+     Color::Red,
+     Color::Green,
+@@ -1546,7 +1546,7 @@
+     Color::Cyan,
+     Color::White,
+ ];
+-const ANSI_BRIGHT_COLORS: [Color; 8] = [
++pub(crate) const ANSI_BRIGHT_COLORS: [Color; 8] = [
+     Color::BrightBlack,
+     Color::BrightRed,
+     Color::BrightGreen,
+--- a/crates/jterm_engine/src/terminal/tests.rs
++++ b/crates/jterm_engine/src/terminal/tests.rs
+@@ -6217,3 +6217,98 @@
+         }
+     }
+ }
++
++#[test]
++fn complete_palette_lines_match_ordinary_dispatch_at_every_split() {
++    const PALETTE_LINE: &[u8] =
++        b"\x1b[0m\x1b[32m19\x1b[0m: a \x1b[1m\x1b[31mmatch\x1b[0m and a tail 3\r\n";
++    let setup = |columns: usize, tracked: bool, observer: bool| {
++        let mut terminal = Terminal::new(3, columns).unwrap();
++        terminal.enable_grapheme_clusters();
++        terminal.enable_underline_colors();
++        terminal.enable_hyperlinks(|_, _| true);
++        if tracked {
++            terminal.track_printed_spaces();
++        }
++        if observer {
++            terminal.observe_command_blocks();
++        }
++        terminal
++    };
++
++    let mut witness = setup(64, false, false);
++    assert_eq!(
++        witness.vt.parser.take_hosted_sgr_reset(&PALETTE_LINE[2..]),
++        Some(4)
++    );
++    assert_eq!(
++        witness.try_write_palette_line(&PALETTE_LINE[4..]),
++        Some(PALETTE_LINE.len() - 4)
++    );
++    assert_eq!(witness.vt.screen.grid.get(0, 0).foreground, Color::Green);
++    assert_eq!(witness.vt.screen.cursor_row, 1);
++
++    let mut stream = PALETTE_LINE.repeat(4);
++    stream.extend_from_slice(b"\x1b[3b\x1b[6n\x1b[1\"q\x1b[58;5;9m");
++    stream.extend_from_slice(PALETTE_LINE);
++    stream.extend_from_slice(b"\x1b[0\"q\x1b]8;;https://example.test/a\x07");
++    stream.extend_from_slice(PALETTE_LINE);
++    stream.extend_from_slice(b"\x1b]8;;\x07\x1b[0m\x1b[32m4\tQ\r\n");
++    stream.extend_from_slice("\x1b[0m\x1b[31mkeycap 1\u{fe0f}\u{20e3}\r\n".as_bytes());
++    stream.extend_from_slice(b"\x1b[0m\x1b[32minvalid\xff\r\n");
++    stream.extend_from_slice(b"\x1b(0\x1b[0m\x1b[31mmapped q\r\n\x1b(B");
++    stream.extend_from_slice(b"\x1b[0m\x1b[32mcursor\x1b[2C move\r\n");
++    stream.extend_from_slice(b"\x1b[0m\x1b[32mplain\x1b[4:3m curved\r\n");
++    stream.extend_from_slice(b"old suffix\r");
++    stream.extend_from_slice(PALETTE_LINE);
++    stream.extend_from_slice(b"\x1b[0m\x1b[91mfinal rendition survives CRLF\r\n\x1b[3bZ\x1b[6n");
++
++    let now = Instant::now();
++    for (columns, tracked, observer) in [
++        (64, false, false),
++        (12, false, false),
++        (64, true, false),
++        (64, false, true),
++    ] {
++        for split in 0..=stream.len() {
++            let (mut fast, mut ordinary) = (
++                setup(columns, tracked, observer),
++                setup(columns, tracked, observer),
++            );
++            ordinary.vt.parser.set_ascii_batching(false);
++            for part in [&stream[..split], &stream[split..]] {
++                let expected = ordinary_feed(&mut ordinary, part, now);
++                let actual = fast.feed_bounded_at(part, now).unwrap();
++                assert_eq!(
++                    (actual.bytes, actual.limit_error),
++                    (expected.bytes, expected.limit_error)
++                );
++                assert_eq!(
++                    fast.frame().unwrap(),
++                    ordinary.frame().unwrap(),
++                    "width {columns}, split {split}"
++                );
++                assert_eq!(fast.history_extent(), ordinary.history_extent());
++                assert_eq!(
++                    fast.history_retained_bytes(),
++                    ordinary.history_retained_bytes()
++                );
++                for (actual, expected) in fast.history.iter().zip(ordinary.history.iter()) {
++                    assert_eq!(actual.decompress(), expected.decompress());
++                    assert_eq!(actual.search_text(), expected.search_text());
++                }
++                assert_eq!(fast.vt.screen.current_fg, ordinary.vt.screen.current_fg);
++                assert_eq!(fast.vt.screen.current_bg, ordinary.vt.screen.current_bg);
++                assert_eq!(
++                    fast.vt.screen.current_flags,
++                    ordinary.vt.screen.current_flags
++                );
++                assert_eq!(
++                    fast.vt.parser.has_repeat_source(),
++                    ordinary.vt.parser.has_repeat_source()
++                );
++                assert_eq!(fast.unsupported_events(), ordinary.unsupported_events());
++            }
++        }
++    }
++}

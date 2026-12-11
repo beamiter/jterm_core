@@ -1,0 +1,88 @@
+{
+  "scope": "Paired exact Git graph and changing-diff payload on two native engine builds.",
+  "payload_sha256": "8f6e8f2ec9d56065810f9f558ebfeaedcbeb9dfe414878c67e70e5631d2748f8",
+  "measured_bytes": 8784375,
+  "trials": 12,
+  "binary_sha256": {
+    "base": "cbba9d63209fc61d88533233e803fe94a99e43bcc2e554a34f5af7ddbd82001e",
+    "candidate": "b5a8e95af9cf150159cbff07dd0bc31bb5e328cf5c9644430a43c596a7e499d7"
+  },
+  "results": {
+    "0": {
+      "median_paired_throughput_ratio": 0.9965881856605878,
+      "mib_per_second": {
+        "base": 304.14260335163124,
+        "candidate": 302.83785559513024
+      },
+      "timings_ns": {
+        "base": [
+          27718730,
+          27473615,
+          27361617,
+          27902025,
+          27573196,
+          27515652,
+          27598247,
+          27593206,
+          27711514,
+          27425046,
+          27323525,
+          27512978
+        ],
+        "candidate": [
+          27905958,
+          27696292,
+          27809745,
+          27584204,
+          27706829,
+          27570808,
+          27779620,
+          27642578,
+          27440435,
+          27377540,
+          27683615,
+          27302723
+        ]
+      },
+      "styled_projection_equal": true
+    },
+    "360": {
+      "median_paired_throughput_ratio": 0.9940021687249747,
+      "mib_per_second": {
+        "base": 162.9751769682149,
+        "candidate": 161.43081441687013
+      },
+      "timings_ns": {
+        "base": [
+          52243045,
+          51395143,
+          51688753,
+          51486631,
+          51702217,
+          51071606,
+          51411100,
+          50899616,
+          51639448,
+          51032065,
+          51315810,
+          51263421
+        ],
+        "candidate": [
+          50867871,
+          51302978,
+          52034653,
+          52566729,
+          51980216,
+          51810299,
+          51943825,
+          50634280,
+          51845936,
+          51978446,
+          50909470,
+          52127055
+        ]
+      },
+      "styled_projection_equal": true
+    }
+  }
+}

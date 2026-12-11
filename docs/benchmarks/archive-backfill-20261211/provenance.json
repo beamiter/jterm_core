@@ -1,0 +1,56 @@
+{
+  "scope": "Hosted encoded wide-row scalar patches and reuse in physical resize backfill, with exact styled application and runtime checks.",
+  "worktree_base": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6",
+  "kernel": "Linux 6.8.0-149-generic",
+  "engine_sources": {
+    "prior": "before-engine.tar.gz",
+    "final": "after-engine.tar.gz"
+  },
+  "ordinary_build": "cargo build --locked --release --example native_peer_ingest with RUSTFLAGS unset. Link adapter.rs with rustc --edition=2021 -C opt-level=3 and the engine rlib.",
+  "native_build": "RUSTFLAGS='-C target-cpu=native' cargo build --locked --release --example native_peer_ingest. Link adapter.rs with rustc --edition=2021 -C opt-level=3 -C target-cpu=native.",
+  "primary_capture": "../git-styled-history-20261211/application-capture.zip",
+  "secondary_capture": "../archive-shapes-20261211/second-git-capture.tar.gz",
+  "vim_capture": "../vim-tui-20261211/capture.zip",
+  "git_pairs": {
+    "ordinary_mode_adapter": "adapter.rs.gz",
+    "physical_backfill_mode_adapter": "adapter-backfill.rs.gz",
+    "primary_reflow_and_underline_colors_adapter": "adapter-reflow.rs.gz",
+    "runner": "git-cpu-ab.py.gz",
+    "method": "From repository root, after decompression run taskset -c LOGICAL_CPU python3 git-cpu-ab.py PAYLOAD BASE_BINARY CANDIDATE_BINARY SAMPLE_MIB TRIALS RESULT.json."
+  },
+  "peer_matrix": {
+    "method": "styled-retention-matrix.py, CPU 4, 10 trials per engine per depth, 8 MiB target. Prior Jterm is the integrated archive-shapes build. Use the external and local-base probes pinned in the earlier retention control.",
+    "peer_adapters": "../git-retention-controls-20261211/provenance.json",
+    "prior_integrated_engine": "../archive-shapes-20261211/provenance.json"
+  },
+  "controls": "Decompress runner-child-cpu.py.gz. Run on logical CPU 28 with 12 trials at approximately 24 MiB per trial. Workload labels, retained depths and binaries are in controls.json and e-peer.json.",
+  "offset_isolation": "../git-wide-offsets-20261211/README.md",
+  "system_key_conformance": "../kitty-keyboard-20261211/system-keys.json",
+  "artifact_sha256": {
+    "README.md": "eadab94e4e40bf7fa44d08d0f01223d5dc7e6c461564881005c9cfd7fb01f244",
+    "adapter-backfill.rs.gz": "c57425059fd5d8f4199b19598abc12fe04b1bb8ae0ca53b041d86c2af595bea2",
+    "adapter-reflow.rs.gz": "8f7eece7ea6de483585fa550b34327937070f7267134982fac4604284758b5f0",
+    "adapter.rs.gz": "cd43937bcc5254bdbf3ecf3af962116b458a8a30231d2ad395288aaf6d15b13d",
+    "after-engine.tar.gz": "10c2e51d5eab6fe9c519e92563eac617b295d1848b459bd69fee09358c10236a",
+    "backfill-ab.json": "93b26c1db1d589f76643a540343cc35db6fa0245d03716a826785e56b22c21d2",
+    "backfill-second.json": "adaf7e7243bb4c082b3cf818e0ecb6a88aac06c9dce5c6afaccfba08c63601ab",
+    "before-engine.tar.gz": "f0b68ed85969c30b2d096d42ee0583be245b69ccec01fda07939dddeb7023cea",
+    "clippy.log.gz": "818a4e8cdccaf0aa2d0be51d5099536f6b97eda405a7ba857d4d249b6de94e3e",
+    "controls.json": "8766a39f8f33d80eeed8eb566506415b57ad35860ba92f77d61d344b413b0a81",
+    "doc.log.gz": "2fde29347aff74491f290d3f20972da03d1a2bdd9d9546d657a99c73be86794b",
+    "e-peer.json": "d869f2f788e362bbb2a5d799e222ac7468a5543bff35d48663f85d434cde99ab",
+    "engine.log.gz": "e2b01308ba01a06e1716d67738501ba5bc1f3ebe30e972b6dccefa0360697a00",
+    "git-cpu-ab.py.gz": "832c0c4e36b7bfc6d6b4f9c5761078e3f63866dd429fc917d1c308ffc6bf8db6",
+    "git-peer-matrix.json.gz": "1696115eb0345e3ae199cb98a34d0d0b8f85505bc675f73e6d881b57bcc6d204",
+    "git-peer-summary.json": "f1e1aed09f435274a520faff154080db30cdf7a0a269798d1efeab7585eacac0",
+    "gtk.log.gz": "32ff4e96d6173fbea51fcb0be6e9543b748f769a01c1db9745cacd4bf6599284",
+    "isolated-variants.tar.gz": "cc56bf9be0dc60f0c24f124a972084c1571dba626a03f0c29e5225dc96e2902d",
+    "probe-sources.tar.gz": "71b36ef0397ec5dfb7d1189677fd0005220f137b287aa32b4ec3d9b81f23f309",
+    "reflow-ab.json": "d876b531fadf073467b9a7ff4d6479316911f327ae32e36e1ae29dc585e86a4b",
+    "runner-child-cpu.py.gz": "17f25ac81c73e3f41d6b2a2ca2cb6742b386fd52004e4438afa417f471127479",
+    "runtime.log.gz": "452cdbe005c69659b174a3ebffae9bca0af744cea35658ca9ec543653d8d6b94",
+    "standard-ab.json": "279c1db0d42ad3748ea1c58a8e739ec9630e058e638b83bac31b7753452bf8e8",
+    "vim-checkpoints.json.gz": "e923681d7ed57aa949bda951901160e3931994c144e4312a35bcbd7e91deecea"
+  }
+}

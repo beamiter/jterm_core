@@ -1,0 +1,140 @@
+
+/tmp/jterm-git-retention.7ggNqn/git-matrix-final:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+00000000000b9e70 <<jterm_engine::retained_history::RetainedHistory<jterm_engine::grid::ScrollbackLine>>::retain_latest_line>:
+   b9e70:	55                   	push   %rbp
+   b9e71:	41 57                	push   %r15
+   b9e73:	41 56                	push   %r14
+   b9e75:	41 55                	push   %r13
+   b9e77:	41 54                	push   %r12
+   b9e79:	53                   	push   %rbx
+   b9e7a:	48 81 ec a8 00 00 00 	sub    $0xa8,%rsp
+   b9e81:	49 89 d7             	mov    %rdx,%r15
+   b9e84:	48 89 f3             	mov    %rsi,%rbx
+   b9e87:	49 89 fe             	mov    %rdi,%r14
+   b9e8a:	48 8b 6f 18          	mov    0x18(%rdi),%rbp
+   b9e8e:	48 39 d5             	cmp    %rdx,%rbp
+   b9e91:	0f 85 6c 01 00 00    	jne    ba003 <<jterm_engine::retained_history::RetainedHistory<jterm_engine::grid::ScrollbackLine>>::retain_latest_line+0x193>
+   b9e97:	4d 85 ff             	test   %r15,%r15
+   b9e9a:	0f 84 63 01 00 00    	je     ba003 <<jterm_engine::retained_history::RetainedHistory<jterm_engine::grid::ScrollbackLine>>::retain_latest_line+0x193>
+   b9ea0:	49 8b 46 30          	mov    0x30(%r14),%rax
+   b9ea4:	49 39 46 28          	cmp    %rax,0x28(%r14)
+   b9ea8:	0f 87 55 01 00 00    	ja     ba003 <<jterm_engine::retained_history::RetainedHistory<jterm_engine::grid::ScrollbackLine>>::retain_latest_line+0x193>
+   b9eae:	49 8b 76 10          	mov    0x10(%r14),%rsi
+   b9eb2:	49 8b 0e             	mov    (%r14),%rcx
+   b9eb5:	49 8b 56 08          	mov    0x8(%r14),%rdx
+   b9eb9:	31 c0                	xor    %eax,%eax
+   b9ebb:	48 39 ce             	cmp    %rcx,%rsi
+   b9ebe:	48 89 0c 24          	mov    %rcx,(%rsp)
+   b9ec2:	48 0f 43 c1          	cmovae %rcx,%rax
+   b9ec6:	48 89 74 24 58       	mov    %rsi,0x58(%rsp)
+   b9ecb:	48 89 f1             	mov    %rsi,%rcx
+   b9ece:	48 29 c1             	sub    %rax,%rcx
+   b9ed1:	48 8d 04 c9          	lea    (%rcx,%rcx,8),%rax
+   b9ed5:	48 8d 3c c2          	lea    (%rdx,%rax,8),%rdi
+   b9ed9:	48 89 54 24 08       	mov    %rdx,0x8(%rsp)
+   b9ede:	48 8b 44 c2 30       	mov    0x30(%rdx,%rax,8),%rax
+   b9ee3:	48 83 f8 05          	cmp    $0x5,%rax
+   b9ee7:	4c 8d 6c 00 48       	lea    0x48(%rax,%rax,1),%r13
+   b9eec:	b8 48 00 00 00       	mov    $0x48,%eax
+   b9ef1:	4c 0f 42 e8          	cmovb  %rax,%r13
+   b9ef5:	e8 86 08 fc ff       	call   7a780 <_RNvMsi_NtCshg3LJQcYjJB_12jterm_engine4gridNtB5_18CompressedLineData10heap_bytes.llvm.9184134112940407361>
+   b9efa:	49 89 c4             	mov    %rax,%r12
+   b9efd:	4d 01 ec             	add    %r13,%r12
+   b9f00:	48 8b 43 30          	mov    0x30(%rbx),%rax
+   b9f04:	48 83 f8 05          	cmp    $0x5,%rax
+   b9f08:	4c 8d 6c 00 48       	lea    0x48(%rax,%rax,1),%r13
+   b9f0d:	b8 48 00 00 00       	mov    $0x48,%eax
+   b9f12:	4c 0f 42 e8          	cmovb  %rax,%r13
+   b9f16:	48 89 df             	mov    %rbx,%rdi
+   b9f19:	e8 62 08 fc ff       	call   7a780 <_RNvMsi_NtCshg3LJQcYjJB_12jterm_engine4gridNtB5_18CompressedLineData10heap_bytes.llvm.9184134112940407361>
+   b9f1e:	4c 01 e8             	add    %r13,%rax
+   b9f21:	49 39 c4             	cmp    %rax,%r12
+   b9f24:	0f 85 d9 00 00 00    	jne    ba003 <<jterm_engine::retained_history::RetainedHistory<jterm_engine::grid::ScrollbackLine>>::retain_latest_line+0x193>
+   b9f2a:	48 8b 54 24 58       	mov    0x58(%rsp),%rdx
+   b9f2f:	48 8d 42 01          	lea    0x1(%rdx),%rax
+   b9f33:	31 c9                	xor    %ecx,%ecx
+   b9f35:	4c 8b 04 24          	mov    (%rsp),%r8
+   b9f39:	4c 39 c0             	cmp    %r8,%rax
+   b9f3c:	4c 89 c0             	mov    %r8,%rax
+   b9f3f:	48 0f 42 c1          	cmovb  %rcx,%rax
+   b9f43:	48 f7 d8             	neg    %rax
+   b9f46:	48 01 d0             	add    %rdx,%rax
+   b9f49:	48 ff c0             	inc    %rax
+   b9f4c:	49 89 46 10          	mov    %rax,0x10(%r14)
+   b9f50:	48 8d 14 d2          	lea    (%rdx,%rdx,8),%rdx
+   b9f54:	48 8b 7c 24 08       	mov    0x8(%rsp),%rdi
+   b9f59:	48 8b 74 d7 40       	mov    0x40(%rdi,%rdx,8),%rsi
+   b9f5e:	48 89 74 24 50       	mov    %rsi,0x50(%rsp)
+   b9f63:	0f 10 04 d7          	movups (%rdi,%rdx,8),%xmm0
+   b9f67:	0f 10 4c d7 10       	movups 0x10(%rdi,%rdx,8),%xmm1
+   b9f6c:	0f 10 54 d7 20       	movups 0x20(%rdi,%rdx,8),%xmm2
+   b9f71:	0f 10 5c d7 30       	movups 0x30(%rdi,%rdx,8),%xmm3
+   b9f76:	0f 29 5c 24 40       	movaps %xmm3,0x40(%rsp)
+   b9f7b:	0f 29 54 24 30       	movaps %xmm2,0x30(%rsp)
+   b9f80:	0f 29 4c 24 20       	movaps %xmm1,0x20(%rsp)
+   b9f85:	0f 29 44 24 10       	movaps %xmm0,0x10(%rsp)
+   b9f8a:	4d 89 7e 18          	mov    %r15,0x18(%r14)
+   b9f8e:	4c 01 f8             	add    %r15,%rax
+   b9f91:	48 ff c8             	dec    %rax
+   b9f94:	4c 39 c0             	cmp    %r8,%rax
+   b9f97:	4c 0f 42 c1          	cmovb  %rcx,%r8
+   b9f9b:	4c 29 c0             	sub    %r8,%rax
+   b9f9e:	48 8d 04 c0          	lea    (%rax,%rax,8),%rax
+   b9fa2:	48 8b 4b 40          	mov    0x40(%rbx),%rcx
+   b9fa6:	48 89 4c c7 40       	mov    %rcx,0x40(%rdi,%rax,8)
+   b9fab:	0f 10 03             	movups (%rbx),%xmm0
+   b9fae:	0f 10 4b 10          	movups 0x10(%rbx),%xmm1
+   b9fb2:	0f 10 53 20          	movups 0x20(%rbx),%xmm2
+   b9fb6:	0f 10 5b 30          	movups 0x30(%rbx),%xmm3
+   b9fba:	0f 11 5c c7 30       	movups %xmm3,0x30(%rdi,%rax,8)
+   b9fbf:	0f 11 54 c7 20       	movups %xmm2,0x20(%rdi,%rax,8)
+   b9fc4:	0f 11 4c c7 10       	movups %xmm1,0x10(%rdi,%rax,8)
+   b9fc9:	0f 11 04 c7          	movups %xmm0,(%rdi,%rax,8)
+   b9fcd:	80 7c 24 57 02       	cmpb   $0x2,0x57(%rsp)
+   b9fd2:	74 28                	je     b9ffc <<jterm_engine::retained_history::RetainedHistory<jterm_engine::grid::ScrollbackLine>>::retain_latest_line+0x18c>
+   b9fd4:	48 8d 7c 24 10       	lea    0x10(%rsp),%rdi
+   b9fd9:	e8 12 e8 ff ff       	call   b87f0 <_RINvNtCs4NRVxsYgnAr_4core3ptr9drop_glueNtNtCshg3LJQcYjJB_12jterm_engine4grid18CompressedLineDataEBF_.llvm.14592950998611540246>
+   b9fde:	48 8b 74 24 40       	mov    0x40(%rsp),%rsi
+   b9fe3:	48 83 fe 05          	cmp    $0x5,%rsi
+   b9fe7:	72 13                	jb     b9ffc <<jterm_engine::retained_history::RetainedHistory<jterm_engine::grid::ScrollbackLine>>::retain_latest_line+0x18c>
+   b9fe9:	48 8b 7c 24 30       	mov    0x30(%rsp),%rdi
+   b9fee:	48 01 f6             	add    %rsi,%rsi
+   b9ff1:	ba 02 00 00 00       	mov    $0x2,%edx
+   b9ff6:	ff 15 cc fa 05 00    	call   *0x5facc(%rip)        # 119ac8 <_DYNAMIC+0x250>
+   b9ffc:	b0 01                	mov    $0x1,%al
+   b9ffe:	e9 cb 02 00 00       	jmp    ba2ce <<jterm_engine::retained_history::RetainedHistory<jterm_engine::grid::ScrollbackLine>>::retain_latest_line+0x45e>
+   ba003:	48 8b 4b 30          	mov    0x30(%rbx),%rcx
+   ba007:	48 8d 04 09          	lea    (%rcx,%rcx,1),%rax
+   ba00b:	48 89 04 24          	mov    %rax,(%rsp)
+   ba00f:	48 83 f9 05          	cmp    $0x5,%rcx
+   ba013:	48 89 4c 24 08       	mov    %rcx,0x8(%rsp)
+   ba018:	4c 8d 64 09 48       	lea    0x48(%rcx,%rcx,1),%r12
+   ba01d:	b8 48 00 00 00       	mov    $0x48,%eax
+   ba022:	4c 0f 42 e0          	cmovb  %rax,%r12
+   ba026:	48 89 df             	mov    %rbx,%rdi
+   ba029:	e8 52 07 fc ff       	call   7a780 <_RNvMsi_NtCshg3LJQcYjJB_12jterm_engine4gridNtB5_18CompressedLineData10heap_bytes.llvm.9184134112940407361>
+   ba02e:	49 89 c5             	mov    %rax,%r13
+   ba031:	4d 01 e5             	add    %r12,%r13
+   ba034:	eb 0e                	jmp    ba044 <<jterm_engine::retained_history::RetainedHistory<jterm_engine::grid::ScrollbackLine>>::retain_latest_line+0x1d4>
+   ba036:	66 2e 0f 1f 84 00 00 	cs nopw 0x0(%rax,%rax,1)
+   ba03d:	00 00 00 
+   ba040:	49 8b 6e 18          	mov    0x18(%r14),%rbp
+   ba044:	4c 39 fd             	cmp    %r15,%rbp
+   ba047:	73 57                	jae    ba0a0 <<jterm_engine::retained_history::RetainedHistory<jterm_engine::grid::ScrollbackLine>>::retain_latest_line+0x230>
+   ba049:	49 8b 46 30          	mov    0x30(%r14),%rax
+   ba04d:	49 2b 46 28          	sub    0x28(%r14),%rax
+   ba051:	b9 00 00 00 00       	mov    $0x0,%ecx
+   ba056:	48 0f 42 c1          	cmovb  %rcx,%rax
+   ba05a:	49 39 c5             	cmp    %rax,%r13
+   ba05d:	77 41                	ja     ba0a0 <<jterm_engine::retained_history::RetainedHistory<jterm_engine::grid::ScrollbackLine>>::retain_latest_line+0x230>
+   ba05f:	4d 85 ed             	test   %r13,%r13
+   ba062:	0f 84 a6 01 00 00    	je     ba20e <<jterm_engine::retained_history::RetainedHistory<jterm_engine::grid::ScrollbackLine>>::retain_latest_line+0x39e>
+   ba068:	49 8b 56 20          	mov    0x20(%r14),%rdx
+   ba06c:	48 8b 4a 10          	mov    0x10(%rdx),%rcx
+   ba070:	48 8b 42 18          	mov    0x18(%rdx),%rax
+   ba074:	66 66 66 2e 0f 1f 84 	data16 data16 cs nopw 0x0(%rax,%rax,1)
+   ba07b:	00 00 00 00 00 

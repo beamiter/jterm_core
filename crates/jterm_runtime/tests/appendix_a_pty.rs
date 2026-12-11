@@ -75,8 +75,34 @@ try:
                     b"\033]10;#112233\007\033]10;?\007\033[?7l\033[?7$p"
                     b"\033[?9999h\033[?7$p")
         replies = [read_reply(int(sys.argv[2]))]
+    elif sys.argv[1] == "device-identity":
+        packet = (b"\033[2;3HX\033[c\033[>c\033Z\033[6n"
+                  b"\033 G\033[c\033[>c\033Z\033[6n\033 F")
+        replies = write_shapes(packet, int(sys.argv[2]))
     elif sys.argv[1] == "sgr-status":
         packet = b"\033[2;3H\033[1;4;38;2;11;22;33;48;5;240mA\033P$qm\033\\\033[6n"
+        replies = write_shapes(packet, int(sys.argv[2]))
+    elif sys.argv[1] == "named-colors":
+        packet = (b"\033[2;3HX\033]10;red;LightGoldenrodYellow;gray50\007"
+                  b"\033]4;1;RebeccaPurple\007\033]10;?;?;?\007\033]4;1;?\007\033[6n")
+        replies = write_shapes(packet, int(sys.argv[2]))
+    elif sys.argv[1] == "rectangular-bounds":
+        packet = (b"\033c\033[1;1HABCDEFGH\033[5;1Habcdefgh\033[3;4H"
+                  b"\033[88;6;1;99;99$x\033[1;9;99;99$z"
+                  b"\033[1;1;1;2;1;6;1;1$v\033[1;1;1;2;1;1;9;1$v"
+                  b"\033[6n")
+        replies = write_shapes(packet, int(sys.argv[2]))
+    elif sys.argv[1] == "page-geometry":
+        packet = (b"\033[2;4r\033[?6h\033[2;3HX"
+                  b"\033P$qt\033\\\033P$q$|\033\\\033P$q*|\033\\\033[6n")
+        replies = write_shapes(packet, int(sys.argv[2]))
+    elif sys.argv[1] == "palette-stack":
+        packet = (b"\033[2;3H\033[31mX"
+                  b"\033]10;#112233\033\\\033]11;#223344\033\\"
+                  b"\033]12;#334455\033\\\033]4;1;#445566\033\\"
+                  b"\033[#P\033[#R\033]10;#abcdef\033\\\033]4;1;#123456\033\\\033[#Q"
+                  b"\033]10;?\033\\\033]11;?\033\\\033]12;?\033\\\033]4;1;?\033\\"
+                  b"\033[#R\033[6n")
         replies = write_shapes(packet, int(sys.argv[2]))
     elif sys.argv[1] == "history-backfill":
         assert os.ttyname(0).startswith("/dev/pts/")
@@ -329,6 +355,16 @@ fn vt003_mixed_queries_keep_their_wire_order_on_the_pty() {
     let frame = session.terminal().frame().unwrap();
     assert_eq!((frame.cursor().row, frame.cursor().col), (3, 4));
     assert_eq!(frame.paint_colors().unwrap().dynamic_fg, Some((17, 34, 51)));
+}
+
+#[test]
+fn hosted_device_identity_preserves_query_order_and_control_width_on_the_pty() {
+    let reply =
+        b"\x1b[?62;22c\x1b[>1;0;0c\x1b[?62;22c\x1b[2;4R\x9b?62;22c\x9b>1;0;0c\x9b?62;22c\x9b2;4R";
+    let session = exchange("device-identity", &[reply.as_slice(); 2]);
+    let frame = session.terminal().frame().unwrap();
+    assert_eq!(frame.rows()[1].cells[2].character, 'X');
+    assert_eq!(session.dropped_reply_bytes(), 0);
 }
 
 #[test]
@@ -594,7 +630,8 @@ fn grapheme_mode_negotiation_changes_cursor_columns_on_the_pty() {
         &[b"\x1b[?2027;2$y\x1b[1;5R\x1b[?2027;1$y\x1b[2;3R"],
     );
     let frame = session.terminal().frame().unwrap();
-    assert_eq!(frame.cluster_text(0, 0), None);
+    assert_eq!(frame.cluster_text(0, 0), Some("👩\u{200d}"));
+    assert_eq!(frame.rows()[0].cells[2].character, '💻');
     assert_eq!(frame.cluster_text(1, 0), Some("👩\u{200d}💻"));
 }
 
@@ -959,4 +996,136 @@ fn physical_growth_backfills_saved_rows_on_the_real_pty() {
     );
     assert_eq!(session.dropped_reply_bytes(), 0);
     session.close().unwrap();
+}
+
+#[test]
+fn hosted_termcap_name_matches_the_runtime_term_in_a_real_pty() {
+    let child = r#"
+import os, select, termios, time, tty
+saved = termios.tcgetattr(0)
+try:
+    tty.setraw(0)
+    assert os.ttyname(0).startswith('/dev/pts/')
+    name = os.environ['TERM'].encode().hex().upper().encode()
+    cases = [
+        (b'\x1bP+q544e;6e616d65;436f\x1b\\', b'\x1bP1+r544e=' + name + b';6e616d65=' + name + b';436f=323536\x1b\\'),
+        (b'\x1bP+q5a5a;544e\x1b\\', b'\x1bP0+r\x1b\\'),
+    ]
+    for chunk in (4096, 1):
+        for query, expected in cases:
+            for offset in range(0, len(query), chunk):
+                os.write(1, query[offset:offset+chunk])
+                if chunk == 1:
+                    time.sleep(.001)
+            actual = b''
+            deadline = time.monotonic() + 5
+            while len(actual) < len(expected):
+                assert select.select([0], [], [], max(0, deadline-time.monotonic()))[0], actual
+                actual += os.read(0, 4096)
+            assert actual == expected, (os.environ['TERM'], expected, actual)
+    os.write(1, b'TERMCAP_NAME_MATCHES_TERM')
+finally:
+    termios.tcsetattr(0, termios.TCSANOW, saved)
+"#;
+    let argv = ["/usr/bin/python3", "-c", child].map(OsString::from);
+    let environment: Vec<_> = jterm_runtime::terminal_profile::environment()
+        .into_iter()
+        .map(|(name, value)| (OsString::from(name), OsString::from(value)))
+        .collect();
+    let mut session = Session::spawn_command(5, 80, &argv, None, &environment).unwrap();
+    drive_until(&mut session, Session::is_drained);
+    assert_eq!(session.exit_code(), Some(0), "{}", session.terminal().visible_text());
+    assert!(session.terminal().visible_text().contains("TERMCAP_NAME_MATCHES_TERM"));
+    assert_eq!(session.dropped_reply_bytes(), 0);
+    session.close().unwrap();
+}
+
+#[test]
+fn palette_stack_restores_theme_colors_and_preserves_pty_paint() {
+    let reply = b"\x1b[?1;1#Q\x1b]10;rgb:1111/2222/3333\x1b\\\x1b]11;rgb:2222/3333/4444\x1b\\\x1b]12;rgb:3333/4444/5555\x1b\\\x1b]4;1;rgb:4444/5555/6666\x1b\\\x1b[?0;1#Q\x1b[2;4R";
+    let session = exchange("palette-stack", &[reply.as_slice(); 2]);
+    let frame = session.terminal().frame().unwrap();
+    assert_eq!(frame.rows()[1].cells[2].character, 'X');
+    assert_eq!(frame.rows()[1].cells[2].foreground, Color::Red);
+    let colors = frame.paint_colors().unwrap();
+    assert_eq!(colors.effective_foreground(), (17,34,51));
+    assert_eq!(colors.effective_background(), (34,51,68));
+    assert_eq!(colors.effective_cursor(), (51,68,85));
+    assert_eq!(colors.palette_color(1), (68,85,102));
+    assert_eq!(session.dropped_reply_bytes(), 0);
+}
+
+#[test]
+fn decrqss_logical_page_geometry_matches_xterm_on_the_real_pty() {
+    let reply = b"\x1bP1$r24t\x1b\\\x1bP1$r80$|\x1b\\\x1bP1$r5*|\x1b\\\x1b[2;4R";
+    let session = exchange("page-geometry", &[reply.as_slice(); 2]);
+    assert_eq!(session.terminal().frame().unwrap().rows()[2].cells[2].character, 'X');
+    assert_eq!(session.dropped_reply_bytes(), 0);
+}
+
+#[test]
+fn authorized_empty_clipboard_set_crosses_the_actual_pty_as_a_clear_effect() {
+    let child = r#"
+import os, select, termios, tty
+saved = termios.tcgetattr(0)
+try:
+    tty.setraw(0)
+    os.write(1, b'CLIP_READY\r\n')
+    assert os.read(0, 1) == b'B'
+    for index, end in enumerate((b'\x07', b'\x1b\\')):
+        os.write(1, b'\x1b]52;c;U0VFRA==\x07\x1b]52;c;' + end + b'\x1b[5n')
+        reply = b''
+        while len(reply) < 4:
+            assert select.select([0], [], [], 3)[0], reply
+            reply += os.read(0, 4096)
+        assert reply == b'\x1b[0n', reply
+        os.write(1, f'\r\nEMPTY_{index}\r\n'.encode())
+        assert os.read(0, 1) == b'B'
+    os.write(1, b'EMPTY_DONE')
+finally:
+    termios.tcsetattr(0, termios.TCSANOW, saved)
+"#;
+    for allowed in [false,true] {
+        let argv=["/usr/bin/python3", "-c", child].map(OsString::from);
+        let mut session=Session::spawn_command(5,40,&argv,None,&[]).unwrap();
+        drive_until(&mut session, |s|s.terminal().visible_text().contains("CLIP_READY"));
+        session.set_remote_clipboard_write(allowed,|_|false);
+        session.submit_input(b"B".to_vec()).unwrap();
+        for stage in ["EMPTY_0","EMPTY_1"] {
+            drive_until(&mut session,|s|s.terminal().visible_text().contains(stage));
+            assert_eq!(session.take_remote_clipboard_write().as_deref(),allowed.then_some(""));
+            session.submit_input(b"B".to_vec()).unwrap();
+        }
+        drive_until(&mut session,Session::is_drained);
+        assert_eq!(session.exit_code(),Some(0));
+        assert_eq!(session.dropped_reply_bytes(),0);
+        assert!(session.terminal().visible_text().contains("EMPTY_DONE"));
+        session.close().unwrap();
+    }
+}
+
+#[test]
+fn off_page_rectangular_edits_preserve_paint_on_the_real_pty() {
+    let session = exchange("rectangular-bounds", &[b"\x1b[3;4R".as_slice(); 2]);
+    let frame = session.terminal().frame().unwrap();
+    for (row, expected) in [(0, "ABCDEFGH"), (4, "abcdefgh")] {
+        let text = frame.rows()[row].cells.iter().map(|cell| cell.character).collect::<String>();
+        assert_eq!(text, expected);
+    }
+    assert_eq!(session.terminal().history_rows(), 0);
+    assert_eq!(session.dropped_reply_bytes(), 0);
+}
+
+#[test]
+fn named_osc_colors_match_xterm411_through_the_hosted_pty() {
+    let reply = b"\x1b]10;rgb:ffff/0000/0000\x07\x1b]11;rgb:fafa/fafa/d2d2\x07\x1b]12;rgb:7f7f/7f7f/7f7f\x07\x1b]4;1;rgb:6666/3333/9999\x07\x1b[2;4R";
+    let session = exchange("named-colors", &[reply.as_slice(); 2]);
+    let frame = session.terminal().frame().unwrap();
+    assert_eq!(frame.rows()[1].cells[2].character, 'X');
+    let colors = frame.paint_colors().unwrap();
+    assert_eq!(colors.effective_foreground(), (255, 0, 0));
+    assert_eq!(colors.effective_background(), (250, 250, 210));
+    assert_eq!(colors.effective_cursor(), (127, 127, 127));
+    assert_eq!(colors.palette_color(1), (102, 51, 153));
+    assert_eq!(session.dropped_reply_bytes(), 0);
 }

@@ -1,0 +1,143 @@
+--- a/crates/jterm_engine/src/parser.rs
++++ b/crates/jterm_engine/src/parser.rs
+@@ -663,6 +663,31 @@
+         }
+         self.consume_hosted_ground_text(1);
+         true
++    }
++
++    /// Take a fitting printable ASCII span and its complete visual reset.
++    /// The terminal has already admitted the preceding palette SGR.
++    #[inline]
++    pub(crate) fn take_hosted_ascii_reset_span(
++        &mut self,
++        tail: &[u8],
++        max: usize,
++    ) -> Option<(usize, usize)> {
++        if max < 2 || !self.bounded || !self.admits_hosted_utf8() {
++            return None;
++        }
++        let len = printable_ascii_prefix(tail);
++        if len < 2 || len > max {
++            return None;
++        }
++        let reset = match &tail[len..] {
++            [0x1b, b'[', b'm', ..] => 3,
++            [0x1b, b'[', b'0', b'm', ..] => 4,
++            _ => return None,
++        };
++        let total = len + reset;
++        self.consume_hosted_ground_text(total);
++        Some((len, total))
+     }
+ 
+     #[inline]
+--- a/crates/jterm_engine/src/terminal.rs
++++ b/crates/jterm_engine/src/terminal.rs
+@@ -4583,7 +4583,17 @@
+                             self.underline_pen.as_mut(),
+                         );
+                         self.vt.parser.set_repeat_source(false);
+-                        if self.command_blocks.is_none()
++                        let palette_span = if self.command_blocks.is_none()
++                            && count == 1
++                            && matches!(params[0], 30..=37 | 90..=97)
++                        {
++                            self.try_print_palette_ascii_reset(&input[consumed..])
++                        } else {
++                            0
++                        };
++                        if palette_span != 0 {
++                            consumed += palette_span;
++                        } else if self.command_blocks.is_none()
+                             && self.vt.parser.take_hosted_sgr_cell(&input[consumed..])
+                         {
+                             consumed +=
+@@ -4650,6 +4660,41 @@
+             self.line_feed();
+         }
+         consumed
++    }
++
++    #[inline(never)]
++    fn try_print_palette_ascii_reset(&mut self, tail: &[u8]) -> usize {
++        let Some(graphemes) = self.graphemes.as_mut() else {
++            return 0;
++        };
++        debug_assert!(graphemes.active.is_none() && graphemes.provisional.is_none());
++        let screen = &self.vt.screen;
++        let limit = screen.write_column_limit();
++        if screen.pending_wrap
++            || screen.insert_mode
++            || !screen.ascii_graphics()
++            || screen.single_shift_pending()
++            || screen.grid.has_print_checkpoint_metadata(screen.cursor_row)
++        {
++            return 0;
++        }
++        let Some((len, total)) = self
++            .vt
++            .parser
++            .take_hosted_ascii_reset_span(tail, limit - screen.cursor_col)
++        else {
++            return 0;
++        };
++        let (row, start) = (self.vt.screen.cursor_row, self.vt.screen.cursor_col);
++        self.vt
++            .screen
++            .write_hosted_ascii_in_row::<false>(&tail[..len], limit);
++        graphemes.clear_last_cluster();
++        self.apply_row_underline(row, start..start + len);
++        self.vt.screen.last_printed_char = Some(char::from(tail[len - 1]));
++        semantics::reset_hosted_sgr(&mut self.vt.screen, self.underline_pen.as_mut());
++        self.vt.parser.set_repeat_source(false);
++        total
+     }
+ 
+     #[inline(never)]
+--- a/crates/jterm_engine/tests/wide_ascii_fusion.rs
++++ b/crates/jterm_engine/tests/wide_ascii_fusion.rs
+@@ -202,3 +202,43 @@
+         }
+     }
+ }
++
++#[test]
++fn palette_ascii_spans_preserve_sgr_and_hostile_split_boundaries() {
++    let sequences: &[&[u8]] = &[
++        b"\x1b[32m1234\x1b[0m:line\r\n",
++        b"\x1b[1m\x1b[31mgrapheme\x1b[0ms\r\n",
++        b"\x1b[35mpath/to/file.rs\x1b[m\r\n",
++        b"\x1b[32m1234\x1b[38;2;11;22;33mxyz\x1b[0m",
++        b"\x1b[32m1234\x1b[0;1mX\x1b[0m",
++        b"\x1b[32m1234\x1b[999999mX",
++        b"\x1b[32m1234\x1b[4:3mX",
++        b"\x1b[32m1234\x1b[3bZ",
++        b"\x1b[32m1234\x1b[0m\x1b[3bZ",
++        "\x1b[32m1234\x1b[0m\u{fe0f}\u{20e3}Z".as_bytes(),
++        "\x1b[32m12#\x1b[0m\u{301}Z".as_bytes(),
++        b"\x1b[32m1234\x1b[0m\xff\xf0\x9f",
++    ];
++    for cols in [1, 2, 3, 7, 32] {
++        for setup in ["", "\x1b[4h", "\x1b[?7l", "\x1b(0", "\x1b[4:3;58:2::11:22:33m", "界e\u{301}\r"] {
++            for seq in sequences {
++                let mut raw = setup.as_bytes().to_vec();
++                raw.extend_from_slice(seq);
++                raw.extend_from_slice(b"\r\n\x1b[6n");
++                for cut in 0..=raw.len() {
++                    let mut reference = terminal(cols, true, true);
++                    let mut candidate = terminal(cols, true, true);
++                    let mut expected = Vec::new();
++                    for byte in &raw[..cut] { expected.extend(reference.feed(&[*byte]).unwrap()); }
++                    let mut replies = candidate.feed(&raw[..cut]).unwrap();
++                    assert_eq!(replies, expected);
++                    same(&candidate, &reference);
++                    for byte in &raw[cut..] { expected.extend(reference.feed(&[*byte]).unwrap()); }
++                    replies.extend(candidate.feed(&raw[cut..]).unwrap());
++                    assert_eq!(replies, expected);
++                    same(&candidate, &reference);
++                }
++            }
++        }
++    }
++}

@@ -1,0 +1,30 @@
+{
+  "canonical-jterm": {
+    "final": 360,
+    "min": 9,
+    "max": 360,
+    "mean_post_chunk_byte_weighted": 359.27804205664853,
+    "samples": 2142
+  },
+  "canonical-ghostty": {
+    "final": 371,
+    "min": 9,
+    "max": 550,
+    "mean_post_chunk_byte_weighted": 358.73381705802905,
+    "samples": 2142
+  },
+  "context-jterm": {
+    "final": 360,
+    "min": 19,
+    "max": 360,
+    "mean_post_chunk_byte_weighted": 359.48556430446195,
+    "samples": 2286
+  },
+  "context-ghostty": {
+    "final": 414,
+    "min": 19,
+    "max": 550,
+    "mean_post_chunk_byte_weighted": 358.5752405949256,
+    "samples": 2286
+  }
+}

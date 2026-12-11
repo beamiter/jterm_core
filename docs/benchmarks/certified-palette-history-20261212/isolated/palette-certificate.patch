@@ -1,0 +1,472 @@
+--- a/crates/jterm_engine/src/grid.rs
++++ b/crates/jterm_engine/src/grid.rs
+@@ -442,6 +442,8 @@
+ struct AsciiArchiveCertificate {
+     text_len: u16,
+     space_flags: u8,
++    span_count: u8,
++    span_ends: [u8; 8],
+ }
+ 
+ const MAX_ASCII_REPAINT_BYTES: usize = 128;
+@@ -1542,7 +1545,70 @@
+         blank: TerminalCell,
+         policy: AsciiOverwritePolicy,
+     ) -> Range<usize> {
++        if policy == AsciiOverwritePolicy::SharedScreen
++            && self
++                .ascii_archive
++                .get(row)
++                .is_some_and(|certificate| certificate.is_some_and(|prefix| prefix.span_count != 0))
++        {
++            return self.overwrite_ascii_styled(row, col, bytes, rendition, blank);
++        }
+         self.overwrite_ascii_inner::<false>(row, col, bytes, rendition, blank, policy)
++    }
++
++    pub(crate) fn overwrite_palette_ascii(
++        &mut self,
++        row: usize,
++        col: usize,
++        bytes: &[u8],
++        rendition: TerminalCell,
++        blank: TerminalCell,
++    ) {
++        if self.archive_content_ends.is_empty() {
++            self.overwrite_ascii_inner::<false>(
++                row,
++                col,
++                bytes,
++                rendition,
++                blank,
++                AsciiOverwritePolicy::SharedScreen,
++            );
++        } else {
++            self.overwrite_ascii_styled(row, col, bytes, rendition, blank);
++        }
++    }
++
++    #[inline(never)]
++    fn overwrite_ascii_styled(
++        &mut self,
++        row: usize,
++        col: usize,
++        bytes: &[u8],
++        rendition: TerminalCell,
++        blank: TerminalCell,
++    ) -> Range<usize> {
++        let styled = if bytes.is_empty() {
++            None
++        } else {
++            self.extend_styled_ascii_certificate(row, col, bytes, &rendition)
++        };
++        let changed = self.overwrite_ascii_inner::<false>(
++            row,
++            col,
++            bytes,
++            rendition,
++            blank,
++            AsciiOverwritePolicy::SharedScreen,
++        );
++        if let Some(certificate) = styled {
++            if changed.start == col && changed.end == col + bytes.len() {
++                if self.ascii_archive.is_empty() {
++                    self.ascii_archive.resize(self.rows, None);
++                }
++                self.ascii_archive[row] = Some(certificate);
++            }
++        }
++        changed
+     }
+ 
+     #[inline]
+@@ -1713,6 +1834,8 @@
+                 self.ascii_archive[row] = Some(AsciiArchiveCertificate {
+                     text_len: bytes.len() as u16,
+                     space_flags,
++                    span_count: 0,
++                    span_ends: [0; 8],
+                 });
+             }
+         }
+@@ -2341,23 +2464,52 @@
+         if compact && !preserve_blink {
+             if let Some(Some(certificate)) = self.ascii_archive.get(row) {
+                 let text_len = usize::from(certificate.text_len);
+-                let trailing = (self.cols - text_len) as u16;
+-                let line = ScrollbackLine {
+-                    data: CompressedLineData::plain(&cells[..text_len], trailing, true),
+-                    is_wrapped: wrapped,
+-                    archive_flags: ARCHIVE_PLAIN_ASCII
+-                        | certificate.space_flags
+-                        | (u8::from(wrapped && trailing != 0) * ARCHIVE_UNPROVEN_WRAP_EDGE),
+-                    cols: self.cols as u16,
+-                    reflow_content_len: certificate.text_len,
+-                    reflow_wide_continuations: SmallVec::new(),
+-                    reflow_wide_count: 0,
+-                    raw_row_id: RawRowId::UNTRACKED,
+-                };
+-                if let Some(cache) = cache {
+-                    cache.retain_within(ARCHIVE_SCRATCH_LIMIT.saturating_sub(scratch.capacity()));
++                if certificate.span_count != 0 {
++                    if certificate.span_count >= 2
++                        && text_len < self.cols
++                        && cells[..text_len]
++                            .last()
++                            .is_some_and(|cell| cell.character != ' ')
++                    {
++                        let ends = &certificate.span_ends[..usize::from(certificate.span_count)];
++                        if let Some(encoded) =
++                            compact_ascii_spans::encode_certified_named(&cells[..text_len], ends)
++                        {
++                            let line = ScrollbackLine::finish_styled_ascii(
++                                text_len,
++                                self.cols as u16,
++                                wrapped,
++                                encoded,
++                            );
++                            if let Some(cache) = cache {
++                                cache.retain_within(
++                                    ARCHIVE_SCRATCH_LIMIT.saturating_sub(scratch.capacity()),
++                                );
++                            }
++                            return self.finish_archive_row(row, allow_margin, line);
++                        }
++                    }
++                } else {
++                    let trailing = (self.cols - text_len) as u16;
++                    let line = ScrollbackLine {
++                        data: CompressedLineData::plain(&cells[..text_len], trailing, true),
++                        is_wrapped: wrapped,
++                        archive_flags: ARCHIVE_PLAIN_ASCII
++                            | certificate.space_flags
++                            | (u8::from(wrapped && trailing != 0) * ARCHIVE_UNPROVEN_WRAP_EDGE),
++                        cols: self.cols as u16,
++                        reflow_content_len: certificate.text_len,
++                        reflow_wide_continuations: SmallVec::new(),
++                        reflow_wide_count: 0,
++                        raw_row_id: RawRowId::UNTRACKED,
++                    };
++                    if let Some(cache) = cache {
++                        cache.retain_within(
++                            ARCHIVE_SCRATCH_LIMIT.saturating_sub(scratch.capacity()),
++                        );
++                    }
++                    return self.finish_archive_row(row, allow_margin, line);
+                 }
+-                return self.finish_archive_row(row, allow_margin, line);
+             }
+         }
+         let archive_end = self.archive_content_end(row, cells);
+@@ -5144,12 +5311,25 @@
+         }
+ 
+         *spans_rejected = true;
+-        let (bytes, flags, space_mask) =
+-            compact_ascii_spans::encode_with_flags(active, preserve_blink)?;
++        let encoded = compact_ascii_spans::encode_with_flags(active, preserve_blink)?;
++        Some(Self::finish_styled_ascii(
++            active.len(),
++            columns,
++            is_wrapped,
++            encoded,
++        ))
++    }
++
++    fn finish_styled_ascii(
++        active_len: usize,
++        columns: u16,
++        is_wrapped: bool,
++        (bytes, flags, space_mask): (Box<[u8]>, u16, u128),
++    ) -> Self {
+         let words = (u128::BITS - space_mask.leading_zeros()).div_ceil(16) as usize;
+         let mut spaces = SmallVec::with_capacity(words);
+         spaces.extend((0..words).map(|index| (space_mask >> (index * 16)) as u16));
+-        Some(Self {
++        Self {
+             data: CompressedLineData::Encoded(bytes),
+             is_wrapped,
+             archive_flags: (u8::from(StyleFlags(flags).printed_space()) * ARCHIVE_PRINTED_SPACES)
+@@ -5157,11 +5337,11 @@
+                     * ARCHIVE_EXTENDED_RENDITION)
+                 | (u8::from(is_wrapped) * ARCHIVE_UNPROVEN_WRAP_EDGE),
+             cols: columns,
+-            reflow_content_len: active.len() as u16,
++            reflow_content_len: active_len as u16,
+             reflow_wide_continuations: spaces,
+             reflow_wide_count: 0,
+             raw_row_id: RawRowId::UNTRACKED,
+-        })
++        }
+     }
+ 
+     fn compress_with_policy(
+--- a/crates/jterm_engine/src/grid/compact_ascii_spans.rs
++++ b/crates/jterm_engine/src/grid/compact_ascii_spans.rs
+@@ -75,7 +75,7 @@
+ }
+ 
+ #[inline]
+-fn named_pen(cell: &TerminalCell) -> bool {
++pub(super) fn named_pen(cell: &TerminalCell) -> bool {
+     !matches!(cell.foreground, Color::Rgb(..) | Color::Indexed(..))
+         && !matches!(cell.background, Color::Rgb(..) | Color::Indexed(..))
+         && cell.hyperlink_id.is_none()
+@@ -154,10 +154,52 @@
+     }
+     let length = cells.len();
+     records[span_count - 1] |= (length - 1) as u32;
++    write_named_drawn(
++        &text[..length],
++        &records[..span_count],
++        flags,
++        collect_drawn_spaces,
++    )
++}
++
++// The grid proves each span is printable ASCII with the same named pen and
++// knows that its spaces were painted with the untracked drawn-space marker.
++pub(super) fn encode_certified_named(
++    cells: &[TerminalCell],
++    ends: &[u8],
++) -> Option<(Box<[u8]>, u16, u128)> {
++    debug_assert!((2..=MAX_SPANS).contains(&ends.len()) && cells.len() <= STAGED_CELLS);
++    let mut text = [0; STAGED_CELLS];
++    for (target, cell) in text.iter_mut().zip(cells) {
++        debug_assert!(matches!(cell.character, ' '..='~'));
++        *target = cell.character as u8;
++    }
++    let mut records = [0; MAX_SPANS];
++    let mut start = 0;
++    let mut flags = 0;
++    for (&end, record) in ends.iter().zip(&mut records) {
++        let head = &cells[start];
++        debug_assert!(named_pen(head));
++        let base = StyleFlags(head.flags.0 & !SPACE_BITS);
++        *record = encode_named_rendition(head, base, false) | u32::from(end - 1);
++        flags |= base.0;
++        start = usize::from(end);
++    }
++    debug_assert_eq!(start, cells.len());
++    write_named_drawn(&text[..cells.len()], &records[..ends.len()], flags, true)
++}
++
++fn write_named_drawn(
++    text: &[u8],
++    records: &[u32],
++    flags: u16,
++    collect_drawn_spaces: bool,
++) -> Option<(Box<[u8]>, u16, u128)> {
++    let length = text.len();
++    let span_count = records.len();
+     let total = HEADER_LEN + length + NAMED_RECORD_LEN * span_count;
+-    let text = &text[..length];
+     let mut spans = [(0, StyleFlags(0)); MAX_SPANS];
+-    for (span, record) in spans.iter_mut().zip(&records[..span_count]) {
++    for (span, record) in spans.iter_mut().zip(records) {
+         span.0 = ((record & 0x7f) + 1) as u16;
+     }
+     if !smaller_than_legacy(text, &spans[..span_count], total) {
+@@ -174,7 +216,7 @@
+         span_count as u8,
+     ]);
+     data.extend_from_slice(text);
+-    for record in &records[..span_count] {
++    for record in records {
+         data.extend_from_slice(&record.to_le_bytes());
+     }
+     // All printable spaces in this format have an untracked drawn marker.
+--- a/crates/jterm_engine/src/grid/ascii_archive_tests.rs
++++ b/crates/jterm_engine/src/grid/ascii_archive_tests.rs
+@@ -405,3 +405,133 @@
+     let ordinary = grid.archive_row_compact_cached(0, true, &mut scratch, &mut cache);
+     assert!(!ordinary.decompress()[0].flags.blink());
+ }
++
++fn palette_row() -> TerminalGrid {
++    let mut grid = TerminalGrid::with_row_ids(4, 120, RawRowId::allocate_process_unique);
++    grid.track_archive_content_ends(true, true);
++    let blank = TerminalCell::DEFAULT;
++    let line_number = TerminalCell {
++        foreground: Color::Green,
++        ..blank
++    };
++    let mut matched = TerminalCell {
++        foreground: Color::Red,
++        ..blank
++    };
++    matched.flags.set_bold(true);
++    grid.overwrite_palette_ascii(2, 0, b"12", line_number, blank);
++    grid.overwrite_ascii(
++        2,
++        2,
++        b"3",
++        line_number,
++        blank,
++        AsciiOverwritePolicy::SharedScreen,
++    );
++    grid.overwrite_ascii(
++        2,
++        3,
++        b": source ",
++        blank,
++        blank,
++        AsciiOverwritePolicy::SharedScreen,
++    );
++    grid.overwrite_palette_ascii(2, 12, b"match", matched, blank);
++    grid.overwrite_ascii(
++        2,
++        17,
++        b" in archived text",
++        blank,
++        blank,
++        AsciiOverwritePolicy::SharedScreen,
++    );
++    grid
++}
++
++fn assert_styled_certificate_matches_scan(grid: &TerminalGrid, row: usize) {
++    let mut scanned = grid.clone();
++    scanned.ascii_archive.clear();
++    let fast = grid.archive_row_compact(row, true, &mut Vec::new());
++    let slow = scanned.archive_row_compact(row, true, &mut Vec::new());
++    let ScrollbackContent::Encoded(fast_data) = fast.content() else {
++        panic!("expected named spans");
++    };
++    let ScrollbackContent::Encoded(slow_data) = slow.content() else {
++        panic!("expected scanned named spans");
++    };
++    assert_eq!(fast_data, slow_data);
++    assert_eq!(fast.decompress(), slow.decompress());
++    assert_eq!(fast.retained_bytes(), slow.retained_bytes());
++    assert_eq!(
++        fast.reflow_wide_continuations,
++        slow.reflow_wide_continuations
++    );
++    assert_eq!(fast.reflow_content_len, slow.reflow_content_len);
++    assert_eq!(fast.raw_row_id(), slow.raw_row_id());
++    assert_eq!(fast.archive_flags, slow.archive_flags);
++}
++
++#[test]
++fn palette_archive_certificate_matches_scan_before_and_after_a_shift() {
++    let mut grid = palette_row();
++    let cert = grid.ascii_archive[2].unwrap();
++    assert_eq!(cert.span_count, 4);
++    assert_eq!(&cert.span_ends[..4], &[3, 12, 17, 34]);
++    for wrap in [false, true] {
++        grid.row_wrapped[2] = wrap;
++        assert_styled_certificate_matches_scan(&grid, 2);
++    }
++    grid.shift_rows(
++        RegionDirection::Up,
++        0..=3,
++        1,
++        TerminalCell::DEFAULT,
++        RegionWrapPolicy::MoveWithRows,
++        RawRowId::allocate_process_unique,
++    );
++    assert!(grid.ascii_archive[1].is_some());
++    assert_styled_certificate_matches_scan(&grid, 1);
++}
++
++#[test]
++fn palette_archive_certificate_retires_on_edits_or_unproven_appends() {
++    let blank = TerminalCell::DEFAULT;
++    for mutation in [
++        |grid: &mut TerminalGrid| grid.get_mut(2, 4).character = '界',
++        |grid: &mut TerminalGrid| {
++            grid.set_cluster_text(2, 1, "1\u{fe0f}");
++        },
++        |grid: &mut TerminalGrid| {
++            let pen = TerminalCell {
++                foreground: Color::Rgb(7, 8, 9),
++                ..TerminalCell::DEFAULT
++            };
++            grid.overwrite_ascii(
++                2,
++                34,
++                b" other pen",
++                pen,
++                TerminalCell::DEFAULT,
++                AsciiOverwritePolicy::SharedScreen,
++            );
++        },
++        |grid: &mut TerminalGrid| {
++            grid.track_printed_spaces = true;
++            grid.overwrite_ascii(
++                2,
++                34,
++                b" now recorded",
++                TerminalCell::DEFAULT,
++                TerminalCell::DEFAULT,
++                AsciiOverwritePolicy::SharedScreen,
++            );
++        },
++    ] {
++        let mut grid = palette_row();
++        mutation(&mut grid);
++        assert!(grid.ascii_archive[2].is_none());
++        grid.overwrite_palette_ascii(2, 42, b"new tail", blank, blank);
++        assert!(grid.ascii_archive[2].is_none());
++        assert_archives_match(&grid);
++    }
++}
+--- a/crates/jterm_engine/src/grid/ascii_scroll_padding_tests.rs
++++ b/crates/jterm_engine/src/grid/ascii_scroll_padding_tests.rs
+@@ -71,6 +71,8 @@
+                 self.ascii_archive[row] = Some(AsciiArchiveCertificate {
+                     text_len: bytes.len() as u16,
+                     space_flags,
++                    span_count: 0,
++                    span_ends: [0; 8],
+                 });
+             }
+         }
+--- a/crates/jterm_engine/src/screen.rs
++++ b/crates/jterm_engine/src/screen.rs
+@@ -2810,6 +2810,20 @@
+         bytes: &[u8],
+         limit: usize,
+     ) {
++        self.write_hosted_ascii_in_row_impl::<REPAINT, false>(bytes, limit);
++    }
++
++    #[inline]
++    pub(crate) fn write_hosted_palette_ascii_in_row(&mut self, bytes: &[u8], limit: usize) {
++        self.write_hosted_ascii_in_row_impl::<false, true>(bytes, limit);
++    }
++
++    #[inline]
++    fn write_hosted_ascii_in_row_impl<const REPAINT: bool, const PALETTE: bool>(
++        &mut self,
++        bytes: &[u8],
++        limit: usize,
++    ) {
+         debug_assert!(self.is_hosted && !self.insert_mode && !self.pending_wrap);
+         debug_assert!(!bytes.is_empty() && self.cursor_col + bytes.len() <= limit);
+         self.hosted_cir_column = None;
+@@ -2825,7 +2839,11 @@
+         };
+         if REPAINT {
+             debug_assert_eq!(col, 0);
+-            self.grid.overwrite_ascii_repaint(row, bytes, rendition, blank);
++            self.grid
++                .overwrite_ascii_repaint(row, bytes, rendition, blank);
++        } else if PALETTE {
++            self.grid
++                .overwrite_palette_ascii(row, col, bytes, rendition, blank);
+         } else {
+             self.grid.overwrite_ascii(
+                 row,
+--- a/crates/jterm_engine/src/terminal.rs
++++ b/crates/jterm_engine/src/terminal.rs
+@@ -4688,7 +4688,7 @@
+         let (row, start) = (self.vt.screen.cursor_row, self.vt.screen.cursor_col);
+         self.vt
+             .screen
+-            .write_hosted_ascii_in_row::<false>(&tail[..len], limit);
++            .write_hosted_palette_ascii_in_row(&tail[..len], limit);
+         graphemes.clear_last_cluster();
+         self.apply_row_underline(row, start..start + len);
+         self.vt.screen.last_printed_char = Some(char::from(tail[len - 1]));

@@ -1,0 +1,80 @@
+{
+  "controls-e18": {
+    "cpu": 18,
+    "binary_sha256": {
+      "base": "04df588df9a692add2ad3c0192d41c6949e048c3c9ba3bee1628cde7f749905f",
+      "candidate": "0fe27acf0d542b3ef480952fdf01e9655eaa511b498502d207debd053f601940"
+    },
+    "ratios": {
+      "main0": 1.0309192733146482,
+      "main360": 1.0373873411791985,
+      "worddiff0": 1.0133146110041285,
+      "worddiff360": 1.0217510309620461,
+      "styledASCII0": 0.9959116222921032,
+      "styledASCII360": 1.0037216223630987,
+      "Greek0": 1.0098767102848993,
+      "Greek360": 0.9914743038614267,
+      "mixedEmoji0": 0.9809798374056508,
+      "mixedEmoji360": 1.0014188410578537,
+      "ASCII0": 1.0042490399190673,
+      "ASCII360": 0.9921582831638911,
+      "GreekMixed0": 1.0426957570234432,
+      "GreekMixed360": 1.0061833622065515,
+      "CJK0": 1.0038714859727889,
+      "CJK360": 0.9993444569426182
+    },
+    "full_state_styles_equal": true
+  },
+  "controls-p8-final": {
+    "cpu": 8,
+    "binary_sha256": {
+      "base": "04df588df9a692add2ad3c0192d41c6949e048c3c9ba3bee1628cde7f749905f",
+      "candidate": "0fe27acf0d542b3ef480952fdf01e9655eaa511b498502d207debd053f601940"
+    },
+    "ratios": {
+      "main0": 1.0351522169817398,
+      "main360": 1.003902968612338,
+      "worddiff0": 1.0104675026059389,
+      "worddiff360": 1.0018171926184123
+    },
+    "full_state_styles_equal": true
+  },
+  "mixed-repeat-e18": {
+    "cpu": 18,
+    "binary_sha256": {
+      "base": "04df588df9a692add2ad3c0192d41c6949e048c3c9ba3bee1628cde7f749905f",
+      "candidate": "0fe27acf0d542b3ef480952fdf01e9655eaa511b498502d207debd053f601940"
+    },
+    "ratios": {
+      "mixedEmoji0": 0.9859413401068396,
+      "mixedEmoji360": 0.9979389891234892
+    },
+    "full_state_styles_equal": true
+  },
+  "route-mixed-e18": {
+    "cpu": 18,
+    "binary_sha256": {
+      "base": "04df588df9a692add2ad3c0192d41c6949e048c3c9ba3bee1628cde7f749905f",
+      "candidate": "fda456305d3261d8a817a252581b8e1d7fe78a5382b5356044d3178d9bd8bd2b"
+    },
+    "ratios": {
+      "mixedEmoji0": 0.9872894530925829,
+      "mixedEmoji360": 0.9849692868316113
+    },
+    "full_state_styles_equal": true
+  },
+  "route-real-p8": {
+    "cpu": 8,
+    "binary_sha256": {
+      "base": "04df588df9a692add2ad3c0192d41c6949e048c3c9ba3bee1628cde7f749905f",
+      "candidate": "fda456305d3261d8a817a252581b8e1d7fe78a5382b5356044d3178d9bd8bd2b"
+    },
+    "ratios": {
+      "main0": 1.0062436219842403,
+      "main360": 1.0061670151824647,
+      "worddiff0": 0.9963742656565597,
+      "worddiff360": 0.9907712243311038
+    },
+    "full_state_styles_equal": true
+  }
+}

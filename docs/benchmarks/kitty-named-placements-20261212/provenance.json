@@ -1,0 +1,36 @@
+{
+  "release_marker": "NAMED_PLACEMENT_FROZEN_20261212_A",
+  "scope": "Positive placement IDs for stationary C=1 non-overlapping represented views. Multiple views share original raster; matching named ID moves/replaces only that view. PID-filtered i/I/n/N deletion preserves other represented views and releases selected resource binding only when appropriate. Scalar cells/styles are preserved underneath named images; cluster/wide anchors and unsupported overlap are refused before mutation.",
+  "bounds": "32 total represented placements per image (including existing anonymous view), 128 globally. Existing max32 image resources/4MiB pixel budgets unchanged. No pixel copies or new InlineGraphics/Transfer fields.",
+  "validation": "Only immutable flagged scalar-overlay images relax the blank-anchor check; legacy image validation remains blank-only and wide/continuation checks remain strict.",
+  "consumer_audit": [
+    "RowAnnotations text access falls back to original scalar cells; image enumeration remains separate.",
+    "Frame validation uses only the precise image flag.",
+    "History projection copies raw cells and the same image lease; archive/restore preserves flagged metadata.",
+    "Copy/projection regression retains ABCD and cell styles while image exists.",
+    "GTK rendering uses existing raster overlay path; no GTK source change."
+  ],
+  "omissions": "Moving named placement IDs, overlapping represented images, cluster/wide anchor overlay, p feature-query advertising, new independent graphics-plane behavior and broader historical ID-editing semantics remain outside this iteration. Existing unnamed/history editing policy is unchanged; no full Kitty placement/scrollback equivalence is claimed.",
+  "reference": {
+    "native": "Stock Kitty0.51.1 executable pins in ../kitty-graphics-zlib-20261212/research.json",
+    "named_reference_reuse": "https://github.com/kovidgoyal/kitty/blob/v0.51.1/kitty/graphics.c#L1483",
+    "filtered_delete": "https://github.com/kovidgoyal/kitty/blob/v0.51.1/kitty/graphics.c#L2650"
+  },
+  "native_gtk": "10 lifecycle reply stages match native, original Hosted and final Hosted. Nine painted64x64 components across six stages have matching RGB hashes and relative positions. Styled underlying text before image and after final deletion is byte-identical on each frontend. Nine additional final raw PID envelopes match native.",
+  "checks": {
+    "new_integration_tests": 7,
+    "focused_integration_tests": 43,
+    "graphics_library_tests": 64,
+    "raw_flagged_anchor_invariant_tests": 1,
+    "strict_engine_all_targets_clippy": "passed"
+  },
+  "source_sha256": {
+    "crates/jterm_engine/src/kitty_graphics.rs": "f87dbfcd30588c2897fe5279e5efd4b362dede2e4fed46c10f1c848e279f76fa",
+    "crates/jterm_engine/src/kitty_graphics/inline.rs": "db8e2084f8ce6d0d1c970e71a906811153fee2411b83996739cf3630e8dfc764",
+    "crates/jterm_engine/src/terminal/inline_image.rs": "181104cf5d96ffca17d776199d213210d2e15da5fc96b99525a0507b94ba38e7",
+    "crates/jterm_engine/src/row_annotations.rs": "90309e006881d3e21d4137d9ecac038f45fb8fd7439c32d6c23620637125bd5a",
+    "crates/jterm_engine/tests/kitty_named_placements.rs": "ea4aef7b7bba0743568d425a7b8de82bf85836d0a83e6caa5df72900445f7f4b",
+    "crates/jterm_engine/tests/kitty_crop.rs": "05daf7e35f4a40185759ff84c74b29a7575bcd3fd3c6e2909975e6e5f238b3e6"
+  },
+  "remaining_history_limitation": "Targeted named move/delete paths retain the existing live-grid removal policy; previously archived image annotations are not purged by those paths. Global visible a/A continues to use its existing accounted history purge. Historical named re-placement/deletion equivalence is not claimed and needs a separately verified follow-up."
+}

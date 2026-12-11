@@ -1,0 +1,398 @@
+{
+  "schema": "wayland-write-marker-presentation/v1",
+  "scope": "write to selected presented commit following parsed title marker; pixel inclusion unverified",
+  "clock_proof": {
+    "boot_id": "f2dd7083-7ab3-425c-99c8-6935cd828d69",
+    "monotonic_offset": [
+      0,
+      0
+    ]
+  },
+  "status": "observed",
+  "phases": [
+    {
+      "phase": 1,
+      "write_start_ns": 295736510987038,
+      "write_finished_ns": 295736510996256,
+      "dsr_received_ns": 295736511142059,
+      "dsr_reply_hex": "1b5b31313b3152",
+      "status": "observed",
+      "title_line": 231,
+      "receipt": {
+        "feedback_id": 38,
+        "presentation_manager": 13,
+        "surface_id": 9,
+        "request_line": 237,
+        "commit": 4,
+        "outputs": [
+          24
+        ],
+        "status": "presented",
+        "commit_line": 238,
+        "outcome_line": 244,
+        "timestamp_ns": 295736543177676,
+        "refresh_ns": null,
+        "sequence": 0,
+        "flags": 0,
+        "hardware_clock": false,
+        "hardware_completion": false,
+        "hardware_timing_reported": false,
+        "clock_id": 1,
+        "clock_source": "corroborated compositor trace"
+      },
+      "write_to_selected_present_ns": 32181420
+    },
+    {
+      "phase": 2,
+      "write_start_ns": 295736567164835,
+      "write_finished_ns": 295736567175439,
+      "dsr_received_ns": 295736567278005,
+      "dsr_reply_hex": "1b5b31313b3152",
+      "status": "observed",
+      "title_line": 245,
+      "receipt": {
+        "feedback_id": 45,
+        "presentation_manager": 13,
+        "surface_id": 9,
+        "request_line": 249,
+        "commit": 5,
+        "outputs": [
+          24
+        ],
+        "status": "presented",
+        "commit_line": 250,
+        "outcome_line": 256,
+        "timestamp_ns": 295736593947548,
+        "refresh_ns": null,
+        "sequence": 0,
+        "flags": 0,
+        "hardware_clock": false,
+        "hardware_completion": false,
+        "hardware_timing_reported": false,
+        "clock_id": 1,
+        "clock_source": "corroborated compositor trace"
+      },
+      "write_to_selected_present_ns": 26772109
+    },
+    {
+      "phase": 3,
+      "write_start_ns": 295736598017764,
+      "write_finished_ns": 295736598029000,
+      "dsr_received_ns": 295736598109592,
+      "dsr_reply_hex": "1b5b31313b3152",
+      "status": "observed",
+      "title_line": 257,
+      "receipt": {
+        "feedback_id": 38,
+        "presentation_manager": 13,
+        "surface_id": 9,
+        "request_line": 261,
+        "commit": 6,
+        "outputs": [
+          24
+        ],
+        "status": "presented",
+        "commit_line": 262,
+        "outcome_line": 268,
+        "timestamp_ns": 295736629121439,
+        "refresh_ns": null,
+        "sequence": 0,
+        "flags": 0,
+        "hardware_clock": false,
+        "hardware_completion": false,
+        "hardware_timing_reported": false,
+        "clock_id": 1,
+        "clock_source": "corroborated compositor trace"
+      },
+      "write_to_selected_present_ns": 31092439
+    },
+    {
+      "phase": 4,
+      "write_start_ns": 295736659584108,
+      "write_finished_ns": 295736659595933,
+      "dsr_received_ns": 295736659761401,
+      "dsr_reply_hex": "1b5b31313b3152",
+      "status": "observed",
+      "title_line": 269,
+      "receipt": {
+        "feedback_id": 45,
+        "presentation_manager": 13,
+        "surface_id": 9,
+        "request_line": 273,
+        "commit": 7,
+        "outputs": [
+          24
+        ],
+        "status": "presented",
+        "commit_line": 274,
+        "outcome_line": 280,
+        "timestamp_ns": 295736678950213,
+        "refresh_ns": null,
+        "sequence": 0,
+        "flags": 0,
+        "hardware_clock": false,
+        "hardware_completion": false,
+        "hardware_timing_reported": false,
+        "clock_id": 1,
+        "clock_source": "corroborated compositor trace"
+      },
+      "write_to_selected_present_ns": 19354280
+    },
+    {
+      "phase": 5,
+      "write_start_ns": 295736695439429,
+      "write_finished_ns": 295736695450444,
+      "dsr_received_ns": 295736695705427,
+      "dsr_reply_hex": "1b5b31313b3152",
+      "status": "observed",
+      "title_line": 281,
+      "receipt": {
+        "feedback_id": 38,
+        "presentation_manager": 13,
+        "surface_id": 9,
+        "request_line": 285,
+        "commit": 8,
+        "outputs": [
+          24
+        ],
+        "status": "presented",
+        "commit_line": 286,
+        "outcome_line": 292,
+        "timestamp_ns": 295736715180648,
+        "refresh_ns": null,
+        "sequence": 0,
+        "flags": 0,
+        "hardware_clock": false,
+        "hardware_completion": false,
+        "hardware_timing_reported": false,
+        "clock_id": 1,
+        "clock_source": "corroborated compositor trace"
+      },
+      "write_to_selected_present_ns": 19730204
+    },
+    {
+      "phase": 6,
+      "write_start_ns": 295736726538936,
+      "write_finished_ns": 295736726550809,
+      "dsr_received_ns": 295736726705146,
+      "dsr_reply_hex": "1b5b31313b3152",
+      "status": "observed",
+      "title_line": 293,
+      "receipt": {
+        "feedback_id": 45,
+        "presentation_manager": 13,
+        "surface_id": 9,
+        "request_line": 297,
+        "commit": 9,
+        "outputs": [
+          24
+        ],
+        "status": "presented",
+        "commit_line": 298,
+        "outcome_line": 304,
+        "timestamp_ns": 295736750358612,
+        "refresh_ns": null,
+        "sequence": 0,
+        "flags": 0,
+        "hardware_clock": false,
+        "hardware_completion": false,
+        "hardware_timing_reported": false,
+        "clock_id": 1,
+        "clock_source": "corroborated compositor trace"
+      },
+      "write_to_selected_present_ns": 23807803
+    },
+    {
+      "phase": 7,
+      "write_start_ns": 295736757461610,
+      "write_finished_ns": 295736757474239,
+      "dsr_received_ns": 295736757567976,
+      "dsr_reply_hex": "1b5b31313b3152",
+      "status": "observed",
+      "title_line": 305,
+      "receipt": {
+        "feedback_id": 38,
+        "presentation_manager": 13,
+        "surface_id": 9,
+        "request_line": 309,
+        "commit": 10,
+        "outputs": [
+          24
+        ],
+        "status": "presented",
+        "commit_line": 310,
+        "outcome_line": 316,
+        "timestamp_ns": 295736785159232,
+        "refresh_ns": null,
+        "sequence": 0,
+        "flags": 0,
+        "hardware_clock": false,
+        "hardware_completion": false,
+        "hardware_timing_reported": false,
+        "clock_id": 1,
+        "clock_source": "corroborated compositor trace"
+      },
+      "write_to_selected_present_ns": 27684993
+    },
+    {
+      "phase": 8,
+      "write_start_ns": 295736819051887,
+      "write_finished_ns": 295736819064326,
+      "dsr_received_ns": 295736819156222,
+      "dsr_reply_hex": "1b5b31313b3152",
+      "status": "observed",
+      "title_line": 317,
+      "receipt": {
+        "feedback_id": 45,
+        "presentation_manager": 13,
+        "surface_id": 9,
+        "request_line": 321,
+        "commit": 11,
+        "outputs": [
+          24
+        ],
+        "status": "presented",
+        "commit_line": 322,
+        "outcome_line": 328,
+        "timestamp_ns": 295736844029553,
+        "refresh_ns": null,
+        "sequence": 0,
+        "flags": 0,
+        "hardware_clock": false,
+        "hardware_completion": false,
+        "hardware_timing_reported": false,
+        "clock_id": 1,
+        "clock_source": "corroborated compositor trace"
+      },
+      "write_to_selected_present_ns": 24965227
+    },
+    {
+      "phase": 9,
+      "write_start_ns": 295736849862915,
+      "write_finished_ns": 295736849873703,
+      "dsr_received_ns": 295736849942149,
+      "dsr_reply_hex": "1b5b31313b3152",
+      "status": "observed",
+      "title_line": 329,
+      "receipt": {
+        "feedback_id": 38,
+        "presentation_manager": 13,
+        "surface_id": 9,
+        "request_line": 333,
+        "commit": 12,
+        "outputs": [
+          24
+        ],
+        "status": "presented",
+        "commit_line": 334,
+        "outcome_line": 340,
+        "timestamp_ns": 295736878892641,
+        "refresh_ns": null,
+        "sequence": 0,
+        "flags": 0,
+        "hardware_clock": false,
+        "hardware_completion": false,
+        "hardware_timing_reported": false,
+        "clock_id": 1,
+        "clock_source": "corroborated compositor trace"
+      },
+      "write_to_selected_present_ns": 29018938
+    },
+    {
+      "phase": 10,
+      "write_start_ns": 295736885686179,
+      "write_finished_ns": 295736885700488,
+      "dsr_received_ns": 295736885794172,
+      "dsr_reply_hex": "1b5b31313b3152",
+      "status": "observed",
+      "title_line": 341,
+      "receipt": {
+        "feedback_id": 45,
+        "presentation_manager": 13,
+        "surface_id": 9,
+        "request_line": 345,
+        "commit": 13,
+        "outputs": [
+          24
+        ],
+        "status": "presented",
+        "commit_line": 346,
+        "outcome_line": 352,
+        "timestamp_ns": 295736913836602,
+        "refresh_ns": null,
+        "sequence": 0,
+        "flags": 0,
+        "hardware_clock": false,
+        "hardware_completion": false,
+        "hardware_timing_reported": false,
+        "clock_id": 1,
+        "clock_source": "corroborated compositor trace"
+      },
+      "write_to_selected_present_ns": 28136114
+    },
+    {
+      "phase": 11,
+      "write_start_ns": 295736947046402,
+      "write_finished_ns": 295736947059349,
+      "dsr_received_ns": 295736947227747,
+      "dsr_reply_hex": "1b5b31313b3152",
+      "status": "observed",
+      "title_line": 353,
+      "receipt": {
+        "feedback_id": 38,
+        "presentation_manager": 13,
+        "surface_id": 9,
+        "request_line": 357,
+        "commit": 14,
+        "outputs": [
+          24
+        ],
+        "status": "presented",
+        "commit_line": 358,
+        "outcome_line": 364,
+        "timestamp_ns": 295736966600375,
+        "refresh_ns": null,
+        "sequence": 0,
+        "flags": 0,
+        "hardware_clock": false,
+        "hardware_completion": false,
+        "hardware_timing_reported": false,
+        "clock_id": 1,
+        "clock_source": "corroborated compositor trace"
+      },
+      "write_to_selected_present_ns": 19541026
+    },
+    {
+      "phase": 12,
+      "write_start_ns": 295736977925252,
+      "write_finished_ns": 295736977937123,
+      "dsr_received_ns": 295736978257073,
+      "dsr_reply_hex": "1b5b31313b3152",
+      "status": "observed",
+      "title_line": 365,
+      "receipt": {
+        "feedback_id": 45,
+        "presentation_manager": 13,
+        "surface_id": 9,
+        "request_line": 369,
+        "commit": 15,
+        "outputs": [
+          24
+        ],
+        "status": "presented",
+        "commit_line": 370,
+        "outcome_line": 376,
+        "timestamp_ns": 295737001563523,
+        "refresh_ns": null,
+        "sequence": 0,
+        "flags": 0,
+        "hardware_clock": false,
+        "hardware_completion": false,
+        "hardware_timing_reported": false,
+        "clock_id": 1,
+        "clock_source": "corroborated compositor trace"
+      },
+      "write_to_selected_present_ns": 23626400
+    }
+  ]
+}

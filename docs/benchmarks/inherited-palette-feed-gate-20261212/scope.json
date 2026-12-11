@@ -1,0 +1,7 @@
+{
+  "source": "inherited-palette-jq-20261212/final-engine.tar.gz",
+  "source_sha256": "36171075851c1de1cbc13eff76795132b9f4319e2710f5c9b3b8a5425dbe92de",
+  "final_baseline_sha256": "73001badb0eb26c2f4eee2cf34ac5704f9afae2e305ca1222278deb4cabd96a6",
+  "preceding_sha256": "8a43c143446e7dd1fb89ebcae08959e4e1edca104965b830b6f8055ea21ec17a",
+  "baseline_path_resolution": "git-final-ordinary now contains another later image; authoritative73001bad matched git-release-ordinary; no assay used the mismatched alias"
+}

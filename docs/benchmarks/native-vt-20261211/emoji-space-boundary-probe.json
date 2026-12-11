@@ -1,0 +1,5003 @@
+{
+  "status": "passed",
+  "scope": "Native adapter cursor, pending wrap, visible/retained scalar and grapheme checksum. Each process uses one fresh terminal. Does not attest underline/link/protection/copy metadata or all input partitions.",
+  "cases": 384,
+  "binary_sha256": {
+    "/tmp/jterm-cluster-combined.J1Lrgz/target/release/examples/native_peer_ingest": "b22f54555342158113cb27a628943bace573308c035af10e20b584b739fd4a22",
+    "/tmp/jterm-emoji-fused.6JkqnC/target/release/examples/native_peer_ingest": "f7b45a0a21da0207bf74183139de263a360306690c2b69b2dc4507ae27c4bae2"
+  },
+  "records": [
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x301",
+      "column": 1,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "4",
+        "0",
+        "a74080c87d25dc66"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x301",
+      "column": 1,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "1",
+        "7",
+        "0",
+        "d245d569117cc722"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x301",
+      "column": 1,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "4",
+        "0",
+        "1aa41c6a7c6959b2"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x301",
+      "column": 1,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "1",
+        "7",
+        "0",
+        "077c2e5b095b44f6"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x301",
+      "column": 115,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "118",
+        "0",
+        "2037ddbce2d1c9c2"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x301",
+      "column": 115,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "7c62ae8f6167b4a2"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x301",
+      "column": 115,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "118",
+        "0",
+        "0ae629fa62181f86"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x301",
+      "column": 115,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "e786643ee91018ce"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x301",
+      "column": 117,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "119",
+        "1",
+        "37a419b99b1e5da6"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x301",
+      "column": 117,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "3",
+        "0",
+        "3c3979ca07bf214a"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x301",
+      "column": 117,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "119",
+        "1",
+        "f8ea09c878f0d47a"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x301",
+      "column": 117,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "3",
+        "0",
+        "0d3b3740e745917e"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x301",
+      "column": 118,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "951a971c44d4a1ce"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x301",
+      "column": 118,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "24c2b99e61d858b2"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x301",
+      "column": 118,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "62fa7b97b532486a"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x301",
+      "column": 118,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "66b9f8061bbf1d62"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x301",
+      "column": 119,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "2",
+        "0",
+        "540110aaf205bc12"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x301",
+      "column": 119,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "5",
+        "0",
+        "347ace440ebafd7a"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x301",
+      "column": 119,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "2",
+        "0",
+        "fb530b0bb236c0d9"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x301",
+      "column": 119,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "5",
+        "0",
+        "4b2957b78a6a3469"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x301",
+      "column": 120,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "bf740ed38f42734e"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x301",
+      "column": 120,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "7",
+        "0",
+        "00648c4e426482ca"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x301",
+      "column": 120,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "f63343ccbbd6ee26"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x301",
+      "column": 120,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "7",
+        "0",
+        "a4432c3c4a4c0d1a"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0e",
+      "column": 1,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "4",
+        "0",
+        "4efaf78c5ad3b6a5"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0e",
+      "column": 1,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "1",
+        "7",
+        "0",
+        "521a4cca4b5ec9d5"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0e",
+      "column": 1,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "4",
+        "0",
+        "11bc6474d28afaf1"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0e",
+      "column": 1,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "1",
+        "7",
+        "0",
+        "0ce825ce31c255d5"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0e",
+      "column": 115,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "118",
+        "0",
+        "8acbc7bc49b305f1"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0e",
+      "column": 115,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "f64b852c49532b3d"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0e",
+      "column": 115,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "118",
+        "0",
+        "fd84267d1fd44931"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0e",
+      "column": 115,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "cb0fd2a71cfd9e35"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0e",
+      "column": 117,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "119",
+        "1",
+        "d5f81b70f932c3c5"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0e",
+      "column": 117,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "3",
+        "0",
+        "20ebac426f42e8ed"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0e",
+      "column": 117,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "119",
+        "1",
+        "4ab862ac05155235"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0e",
+      "column": 117,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "3",
+        "0",
+        "c07b6593afcb7e6d"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0e",
+      "column": 118,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "f807c617bfb7855b"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0e",
+      "column": 118,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "527e404082b16abb"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0e",
+      "column": 118,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "5ef53d5c7657cae7"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0e",
+      "column": 118,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "e845feccc13aed1f"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0e",
+      "column": 119,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "2",
+        "0",
+        "173a61bceb49c3f1"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0e",
+      "column": 119,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "5",
+        "0",
+        "a9c1b02524c1e625"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0e",
+      "column": 119,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "2",
+        "0",
+        "6e9881966c0bf5de"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0e",
+      "column": 119,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "5",
+        "0",
+        "f8506e6cd3563c12"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0e",
+      "column": 120,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "659b60eb6966ce9d"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0e",
+      "column": 120,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "7",
+        "0",
+        "4e2a854571d87f0d"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0e",
+      "column": 120,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "5a6a56a19d44b839"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0e",
+      "column": 120,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "7",
+        "0",
+        "a7766a02eadd532d"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0f",
+      "column": 1,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "4",
+        "0",
+        "883fe6584cda3bb8"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0f",
+      "column": 1,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "1",
+        "7",
+        "0",
+        "f3dd784ae5c6ad20"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0f",
+      "column": 1,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "4",
+        "0",
+        "5baca3596d6b8970"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0f",
+      "column": 1,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "1",
+        "7",
+        "0",
+        "b2c594a9450178b0"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0f",
+      "column": 115,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "118",
+        "0",
+        "2a9c2e7a312352e8"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0f",
+      "column": 115,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "04156778d5eaf52c"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0f",
+      "column": 115,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "118",
+        "0",
+        "f15de6c0086ad8c8"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0f",
+      "column": 115,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "373ada9bd30f2e54"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0f",
+      "column": 117,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "119",
+        "1",
+        "248cbd8e69bbb030"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0f",
+      "column": 117,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "3",
+        "0",
+        "f6c2b7b7ee0a52d0"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0f",
+      "column": 117,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "119",
+        "1",
+        "90ee2fbeb38b15b0"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0f",
+      "column": 117,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "3",
+        "0",
+        "045db50431523364"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0f",
+      "column": 118,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "847254565f3a8a4c"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0f",
+      "column": 118,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "41304776a8f5a704"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0f",
+      "column": 118,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "0f970a9416e1cfb4"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0f",
+      "column": 118,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "6a47363789deb3b4"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0f",
+      "column": 119,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "2",
+        "0",
+        "357149607114f6f0"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0f",
+      "column": 119,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "5",
+        "0",
+        "d21c77694f731c0c"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0f",
+      "column": 119,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "2",
+        "0",
+        "3ef2392acd25859b"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0f",
+      "column": 119,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "5",
+        "0",
+        "eed76252b2a4ebdf"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0f",
+      "column": 120,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "b9377bc34e534320"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0f",
+      "column": 120,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "7",
+        "0",
+        "e71dd410d9d84b88"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0f",
+      "column": 120,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "2da9d301634e67a8"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0xfe0f",
+      "column": 120,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "7",
+        "0",
+        "49346bcc50c7bf68"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x200d",
+      "column": 1,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "4",
+        "0",
+        "07ac26f8f66c394a"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x200d",
+      "column": 1,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "1",
+        "7",
+        "0",
+        "b403eb1ff36fc2ee"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x200d",
+      "column": 1,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "4",
+        "0",
+        "77926f100f1b881e"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x200d",
+      "column": 1,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "1",
+        "7",
+        "0",
+        "b36c0e582716a1f2"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x200d",
+      "column": 115,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "118",
+        "0",
+        "f2bbd87e5e37db66"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x200d",
+      "column": 115,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "14a69b93fc36478e"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x200d",
+      "column": 115,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "118",
+        "0",
+        "90105b08ebc3aa3a"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x200d",
+      "column": 115,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "08e9a5e8c504eeea"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x200d",
+      "column": 117,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "119",
+        "1",
+        "d0b17a8965c31c82"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x200d",
+      "column": 117,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "3",
+        "0",
+        "eadefc0b87d4ef3e"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x200d",
+      "column": 117,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "119",
+        "1",
+        "70cb4daa1657ae46"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x200d",
+      "column": 117,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "3",
+        "0",
+        "9ffae7cf07714372"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x200d",
+      "column": 118,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "e5297326d9ea4162"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x200d",
+      "column": 118,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "756e771f8afb41be"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x200d",
+      "column": 118,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "e840eb16a33e00ce"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x200d",
+      "column": 118,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "9ba84f9821dc6256"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x200d",
+      "column": 119,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "2",
+        "0",
+        "0a8ffc95e166dc2e"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x200d",
+      "column": 119,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "5",
+        "0",
+        "2fe173bc8c9c524e"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x200d",
+      "column": 119,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "2",
+        "0",
+        "00fc5b67a8c0a655"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x200d",
+      "column": 119,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "5",
+        "0",
+        "720840812ce66dbd"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x200d",
+      "column": 120,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "c158e6674b326332"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x200d",
+      "column": 120,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "7",
+        "0",
+        "1dde054dfaec8016"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x200d",
+      "column": 120,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "b2df416a43aa3ea2"
+      ]
+    },
+    {
+      "emoji": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "mark": "0x200d",
+      "column": 120,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "7",
+        "0",
+        "4d4905c9a49f7f26"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x301",
+      "column": 1,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "4",
+        "0",
+        "b451e060b7129ed1"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x301",
+      "column": 1,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "1",
+        "7",
+        "0",
+        "635e25f8063edcb9"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x301",
+      "column": 1,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "4",
+        "0",
+        "3c11a62c25b67c55"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x301",
+      "column": 1,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "1",
+        "7",
+        "0",
+        "f7405b34582bd109"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x301",
+      "column": 115,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "118",
+        "0",
+        "8a1fd924d54f5ced"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x301",
+      "column": 115,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "fc4900b37ff763a1"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x301",
+      "column": 115,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "118",
+        "0",
+        "6a9a2817a6bdf0bd"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x301",
+      "column": 115,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "5bbd7ee049a76229"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x301",
+      "column": 117,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "119",
+        "1",
+        "44e34e8eba46d019"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x301",
+      "column": 117,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "3",
+        "0",
+        "6fb7ccd8433c35c9"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x301",
+      "column": 117,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "119",
+        "1",
+        "3f2be865bf359b99"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x301",
+      "column": 117,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "3",
+        "0",
+        "f288de3e926a01c9"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x301",
+      "column": 118,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "b55de6527bdeeaa9"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x301",
+      "column": 118,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "2c28df2fe495917d"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x301",
+      "column": 118,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "608c488d9ab098e1"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x301",
+      "column": 118,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "f93f6d77e9ec1fd9"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x301",
+      "column": 119,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "2",
+        "0",
+        "e1cd81a88e81d275"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x301",
+      "column": 119,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "5",
+        "0",
+        "77ba6e707f048501"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x301",
+      "column": 119,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "2",
+        "0",
+        "c4d9d7c97c627aa2"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x301",
+      "column": 119,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "5",
+        "0",
+        "c28f9faf27135b9e"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x301",
+      "column": 120,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "36f817710448dbc9"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x301",
+      "column": 120,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "7",
+        "0",
+        "0b1632b4bca59631"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x301",
+      "column": 120,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "2189969e86d90eed"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x301",
+      "column": 120,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "7",
+        "0",
+        "48d3fda3dcf82a51"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0e",
+      "column": 1,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "4",
+        "0",
+        "34ffd13615ebb08a"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0e",
+      "column": 1,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "1",
+        "7",
+        "0",
+        "2cb3d4dea51935ae"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0e",
+      "column": 1,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "4",
+        "0",
+        "88e657ef985ee49e"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0e",
+      "column": 1,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "1",
+        "7",
+        "0",
+        "39f28c4334deee72"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0e",
+      "column": 115,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "118",
+        "0",
+        "3ee7270d3d9bbd06"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0e",
+      "column": 115,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "da09432d60dd016e"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0e",
+      "column": 115,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "118",
+        "0",
+        "316062613531e15a"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0e",
+      "column": 115,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "5567f42a9b7e51ca"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0e",
+      "column": 117,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "119",
+        "1",
+        "2d2c1a2ca76a6d82"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0e",
+      "column": 117,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "3",
+        "0",
+        "c2bb9fe65b65f83e"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0e",
+      "column": 117,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "119",
+        "1",
+        "9b28ca85803ce8c6"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0e",
+      "column": 117,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "3",
+        "0",
+        "121b3cdccaebb3f2"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0e",
+      "column": 118,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "a08a6a6f85bcc3a0"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0e",
+      "column": 118,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "41a27e5acf08e7f0"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0e",
+      "column": 118,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "e1e83698c38ca688"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0e",
+      "column": 118,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "1dcf61fa8213cbf8"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0e",
+      "column": 119,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "2",
+        "0",
+        "e5ae52bf3502dc0e"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0e",
+      "column": 119,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "5",
+        "0",
+        "c4f610ea103c9c6e"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0e",
+      "column": 119,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "2",
+        "0",
+        "2a4cb797d28a5eb5"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0e",
+      "column": 119,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "5",
+        "0",
+        "a9f8cfa331c6b85d"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0e",
+      "column": 120,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "04797a82e731d8f2"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0e",
+      "column": 120,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "7",
+        "0",
+        "57e28c069b8b3656"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0e",
+      "column": 120,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "3c7fa6449f947d62"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0e",
+      "column": 120,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "7",
+        "0",
+        "2b4a6bb523455de6"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0f",
+      "column": 1,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "4",
+        "0",
+        "1b1ed67093d78ef7"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0f",
+      "column": 1,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "1",
+        "7",
+        "0",
+        "19351dffdd8a41a3"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0f",
+      "column": 1,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "4",
+        "0",
+        "7fbc407e90103797"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0f",
+      "column": 1,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "1",
+        "7",
+        "0",
+        "cfe00c4346f20d37"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0f",
+      "column": 115,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "118",
+        "0",
+        "3fbd773f5853aa0f"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0f",
+      "column": 115,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "fa83b3ead35538ff"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0f",
+      "column": 115,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "118",
+        "0",
+        "5f3c654733e6cd83"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0f",
+      "column": 115,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "5d5de273052f6a7b"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0f",
+      "column": 117,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "119",
+        "1",
+        "d29af121fccd6387"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0f",
+      "column": 117,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "3",
+        "0",
+        "c02100f84d08b19b"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0f",
+      "column": 117,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "119",
+        "1",
+        "4206d916744b947b"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0f",
+      "column": 117,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "3",
+        "0",
+        "506bda8d40b3475b"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0f",
+      "column": 118,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "d59208e65fab8bdf"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0f",
+      "column": 118,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "e9aaf9aebbc7b917"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0f",
+      "column": 118,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "826b62e46291951b"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0f",
+      "column": 118,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "93906be418f65393"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0f",
+      "column": 119,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "2",
+        "0",
+        "dcd742fe7a8fe65f"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0f",
+      "column": 119,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "5",
+        "0",
+        "cf9f31b6a03e1907"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0f",
+      "column": 119,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "2",
+        "0",
+        "c52a110cb53c0698"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0f",
+      "column": 119,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "5",
+        "0",
+        "0c96d69998116468"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0f",
+      "column": 120,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "3f40412c65d2db2f"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0f",
+      "column": 120,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "7",
+        "0",
+        "138c1070f188a21b"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0f",
+      "column": 120,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "03a5d9cbad43d50b"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0xfe0f",
+      "column": 120,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "7",
+        "0",
+        "eac8e9f25800a66b"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x200d",
+      "column": 1,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "4",
+        "0",
+        "8459cd34d724b2e5"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x200d",
+      "column": 1,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "1",
+        "7",
+        "0",
+        "6129cab2de89e395"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x200d",
+      "column": 1,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "4",
+        "0",
+        "c2e6386a68e76b71"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x200d",
+      "column": 1,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "1",
+        "7",
+        "0",
+        "9b0d7f917ae70a55"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x200d",
+      "column": 115,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "118",
+        "0",
+        "a54f647befbc5091"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x200d",
+      "column": 115,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "c3468f8466e6b21d"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x200d",
+      "column": 115,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "118",
+        "0",
+        "2edce9cc87b615d1"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x200d",
+      "column": 115,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "642f088b3083cb95"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x200d",
+      "column": 117,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "119",
+        "1",
+        "97d4dc52384ab4c5"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x200d",
+      "column": 117,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "3",
+        "0",
+        "787c79a0a781e5ed"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x200d",
+      "column": 117,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "119",
+        "1",
+        "52ce9190e367beb5"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x200d",
+      "column": 117,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "3",
+        "0",
+        "d87e7bee64c334ed"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x200d",
+      "column": 118,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "521e4a1d469c6585"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x200d",
+      "column": 118,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "bff3770237158451"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x200d",
+      "column": 118,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "51873b0a4400394d"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x200d",
+      "column": 118,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "eb41ca69099279f5"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x200d",
+      "column": 119,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "2",
+        "0",
+        "cba0eee68636c7d1"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x200d",
+      "column": 119,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "5",
+        "0",
+        "8e74c85dbbd7f545"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x200d",
+      "column": 119,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "2",
+        "0",
+        "97192fe213b1febe"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x200d",
+      "column": 119,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "5",
+        "0",
+        "3881f3a8eda65f32"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x200d",
+      "column": 120,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "8ea4a3bc7ea97b5d"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x200d",
+      "column": 120,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "7",
+        "0",
+        "d9d067dd0e2b1c4d"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x200d",
+      "column": 120,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "8e6553ea01671ff9"
+      ]
+    },
+    {
+      "emoji": "\u2764\ufe0f",
+      "mark": "0x200d",
+      "column": 120,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "7",
+        "0",
+        "cd65469bbd4790ed"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x301",
+      "column": 1,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "4",
+        "0",
+        "a27da0777419d573"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x301",
+      "column": 1,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "1",
+        "7",
+        "0",
+        "6535de2edcdb50c7"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x301",
+      "column": 1,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "4",
+        "0",
+        "c1eae44be2a0a82b"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x301",
+      "column": 1,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "1",
+        "7",
+        "0",
+        "715ddf8738e7f52b"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x301",
+      "column": 115,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "118",
+        "0",
+        "8b8acee022f22bdb"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x301",
+      "column": 115,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "006b01aa0ec388c3"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x301",
+      "column": 115,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "118",
+        "0",
+        "f7417bcd9969c95f"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x301",
+      "column": 115,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "276be5c0e50f65bf"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x301",
+      "column": 117,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "119",
+        "1",
+        "ad22818ef200547b"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x301",
+      "column": 117,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "3",
+        "0",
+        "fc58143f17edcc67"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x301",
+      "column": 117,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "119",
+        "1",
+        "59c44f5f19c7d2ff"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x301",
+      "column": 117,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "3",
+        "0",
+        "5f2e0358ca79ed67"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x301",
+      "column": 118,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "ffb9351bfbdc0d5f"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x301",
+      "column": 118,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "62390928e2afb497"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x301",
+      "column": 118,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "df3d29c9fa0f659b"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x301",
+      "column": 118,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "5962f59737e48a13"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x301",
+      "column": 119,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "2",
+        "0",
+        "6bbceab29bc61b53"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x301",
+      "column": 119,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "5",
+        "0",
+        "580cb69afba21943"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x301",
+      "column": 119,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "2",
+        "0",
+        "049f0ac3706b3b7c"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x301",
+      "column": 119,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "5",
+        "0",
+        "c7b2c8e1c7f3e154"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x301",
+      "column": 120,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "7d5d943903696fab"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x301",
+      "column": 120,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "7",
+        "0",
+        "eb29b3a76605993f"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x301",
+      "column": 120,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "57b39764e3b2f54f"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x301",
+      "column": 120,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "7",
+        "0",
+        "43ca6d7be169ca0f"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0e",
+      "column": 1,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "4",
+        "0",
+        "0ef8cf21808794f8"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0e",
+      "column": 1,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "1",
+        "7",
+        "0",
+        "e0c1b935c518f3e0"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0e",
+      "column": 1,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "4",
+        "0",
+        "e317b945513d1e50"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0e",
+      "column": 1,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "1",
+        "7",
+        "0",
+        "2c610cc974a957d0"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0e",
+      "column": 115,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "118",
+        "0",
+        "917d55519e891e48"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0e",
+      "column": 115,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "91c8bd33745426cc"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0e",
+      "column": 115,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "118",
+        "0",
+        "4048b75b4f1ad8a8"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0e",
+      "column": 115,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "0ca25bd25309cdf4"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0e",
+      "column": 117,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "119",
+        "1",
+        "23ebb2e7416f2760"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0e",
+      "column": 117,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "3",
+        "0",
+        "bd256ce753abb500"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0e",
+      "column": 117,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "119",
+        "1",
+        "14efda0ef93287e0"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0e",
+      "column": 117,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "3",
+        "0",
+        "387d5c3f0ea560b4"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0e",
+      "column": 118,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "cf38a397cf86730a"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0e",
+      "column": 118,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "96953508baa2dac6"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0e",
+      "column": 118,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "7170dbd335e56386"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0e",
+      "column": 118,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "d3d5f81ab2354fde"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0e",
+      "column": 119,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "2",
+        "0",
+        "90148fc7103dd510"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0e",
+      "column": 119,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "5",
+        "0",
+        "e40adbd11b4c64ec"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0e",
+      "column": 119,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "2",
+        "0",
+        "a71363042180adbb"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0e",
+      "column": 119,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "5",
+        "0",
+        "321432a5958619bf"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0e",
+      "column": 120,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "beb59be673c49de0"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0e",
+      "column": 120,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "7",
+        "0",
+        "2b9898fe26414ac8"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0e",
+      "column": 120,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "b1a642c8b9a7b268"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0e",
+      "column": 120,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "7",
+        "0",
+        "883b0fa5a0681628"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0f",
+      "column": 1,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "4",
+        "0",
+        "5600a653b87863e5"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0f",
+      "column": 1,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "1",
+        "7",
+        "0",
+        "dc119cd9b19b7895"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0f",
+      "column": 1,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "4",
+        "0",
+        "b66505238eb239d1"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0f",
+      "column": 1,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "1",
+        "7",
+        "0",
+        "af05bfc4a53f27f5"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0f",
+      "column": 115,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "118",
+        "0",
+        "4ceafe40d3789851"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0f",
+      "column": 115,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "12ed0af84f33e95d"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0f",
+      "column": 115,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "118",
+        "0",
+        "d187d8bcb6331a11"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0f",
+      "column": 115,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "83bd9d68facf9ad5"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0f",
+      "column": 117,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "119",
+        "1",
+        "563ba92782069875"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0f",
+      "column": 117,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "3",
+        "0",
+        "db1524bd324ac3dd"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0f",
+      "column": 117,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "119",
+        "1",
+        "8b50aa5e89f6cc65"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0f",
+      "column": 117,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "3",
+        "0",
+        "2f6553c9fba1747d"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0f",
+      "column": 118,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "c37d023c952d7e29"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0f",
+      "column": 118,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "e3e3feb23fbdcefd"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0f",
+      "column": 118,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "ce21821b7d1c2361"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0f",
+      "column": 118,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "182db76abfd4e459"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0f",
+      "column": 119,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "2",
+        "0",
+        "099ee09f131d6e91"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0f",
+      "column": 119,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "5",
+        "0",
+        "ae151eee7f1e1185"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0f",
+      "column": 119,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "2",
+        "0",
+        "1a98b3c174cdb87e"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0f",
+      "column": 119,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "5",
+        "0",
+        "2df2c27899f435f2"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0f",
+      "column": 120,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "47bbb231f5c9235d"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0f",
+      "column": 120,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "7",
+        "0",
+        "b50222e531fa744d"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0f",
+      "column": 120,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "585ee924e86542f9"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0xfe0f",
+      "column": 120,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "7",
+        "0",
+        "4fa3cc29fff7b7ed"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x200d",
+      "column": 1,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "4",
+        "0",
+        "9b6f5f2002805ff7"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x200d",
+      "column": 1,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "1",
+        "7",
+        "0",
+        "fc675cede4c806a3"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x200d",
+      "column": 1,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "4",
+        "0",
+        "6df0f16e5390ccf7"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x200d",
+      "column": 1,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "1",
+        "7",
+        "0",
+        "457a1aab4abf49d7"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x200d",
+      "column": 115,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "118",
+        "0",
+        "2c05f47c6f80bccf"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x200d",
+      "column": 115,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "fb33bf77c158c93f"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x200d",
+      "column": 115,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "118",
+        "0",
+        "b1f04a71d64639c3"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x200d",
+      "column": 115,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "9c48c29ed9b69dbb"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x200d",
+      "column": 117,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "119",
+        "1",
+        "cd5e11df79ad0cb7"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x200d",
+      "column": 117,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "3",
+        "0",
+        "9733933e3620210b"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x200d",
+      "column": 117,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "119",
+        "1",
+        "62379ea91b90dfeb"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x200d",
+      "column": 117,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "3",
+        "0",
+        "13e6cf817aa2adab"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x200d",
+      "column": 118,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "01b859f88d3a7723"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x200d",
+      "column": 118,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "b3370a5d78b363a3"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x200d",
+      "column": 118,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "8db87dcd0748afdf"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x200d",
+      "column": 118,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "a16c9d6fe93ba827"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x200d",
+      "column": 119,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "2",
+        "0",
+        "8c3870720998451f"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x200d",
+      "column": 119,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "5",
+        "0",
+        "cf17bad1bee4ff47"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x200d",
+      "column": 119,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "2",
+        "0",
+        "9ffdb49747815b58"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x200d",
+      "column": 119,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "5",
+        "0",
+        "bd4faa355c5ac628"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x200d",
+      "column": 120,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "167ff396df15f32f"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x200d",
+      "column": 120,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "7",
+        "0",
+        "e26e6ee649ba8a1b"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x200d",
+      "column": 120,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "678d9e36f65d800b"
+      ]
+    },
+    {
+      "emoji": "\u270c\ud83c\udffd",
+      "mark": "0x200d",
+      "column": 120,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "7",
+        "0",
+        "18a6c9e7e22e2d6b"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x301",
+      "column": 1,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "4",
+        "0",
+        "46975650ac774def"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x301",
+      "column": 1,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "1",
+        "7",
+        "0",
+        "13a49c8031c690fb"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x301",
+      "column": 1,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "4",
+        "0",
+        "01960b5341c18def"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x301",
+      "column": 1,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "1",
+        "7",
+        "0",
+        "08a49210ed69318f"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x301",
+      "column": 115,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "118",
+        "0",
+        "2ef97f8e815414df"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x301",
+      "column": 115,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "290e1d1f44db308f"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x301",
+      "column": 115,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "118",
+        "0",
+        "a8b310d03b61d2d3"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x301",
+      "column": 115,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "4603e3620a717e8b"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x301",
+      "column": 117,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "119",
+        "1",
+        "7f697e9120d1c41f"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x301",
+      "column": 117,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "3",
+        "0",
+        "513b4abb13722913"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x301",
+      "column": 117,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "119",
+        "1",
+        "1d312b9329f7fc13"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x301",
+      "column": 117,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "3",
+        "0",
+        "0c033afa9152f7b3"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x301",
+      "column": 118,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "75486df431a61b63"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x301",
+      "column": 118,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "d1ac4ea5f3deb463"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x301",
+      "column": 118,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "e9223267e7e6315f"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x301",
+      "column": 118,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "03a7ec176d1a2fa7"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x301",
+      "column": 119,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "2",
+        "0",
+        "96d6f221d0d6fd6f"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x301",
+      "column": 119,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "5",
+        "0",
+        "b3164fd61e2ee1d7"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x301",
+      "column": 119,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "2",
+        "0",
+        "de12037417ae71e8"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x301",
+      "column": 119,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "5",
+        "0",
+        "f6a6a94c77e9b778"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x301",
+      "column": 120,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "c5e93762ffe733e7"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x301",
+      "column": 120,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "7",
+        "0",
+        "343436b589e93e33"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x301",
+      "column": 120,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "a20872a40d8fc823"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x301",
+      "column": 120,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "7",
+        "0",
+        "1dfe153b85b67203"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0e",
+      "column": 1,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "4",
+        "0",
+        "1baf4750f6813d3c"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0e",
+      "column": 1,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "1",
+        "7",
+        "0",
+        "e28cdcf7466af27c"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0e",
+      "column": 1,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "4",
+        "0",
+        "9800fe2c1d5311ec"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0e",
+      "column": 1,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "1",
+        "7",
+        "0",
+        "1ec5ba21b003cadc"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0e",
+      "column": 115,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "118",
+        "0",
+        "281013a00bcef394"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0e",
+      "column": 115,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "4f8cc57dd2995030"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0e",
+      "column": 115,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "118",
+        "0",
+        "5e065c52bd9a17c4"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0e",
+      "column": 115,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "13599df1b6eebd58"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0e",
+      "column": 117,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "119",
+        "1",
+        "6a3b7defc870699c"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0e",
+      "column": 117,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "3",
+        "0",
+        "56884012f8246b84"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0e",
+      "column": 117,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "119",
+        "1",
+        "f31bb15cf138052c"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0e",
+      "column": 117,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "3",
+        "0",
+        "0dcee7d4df34a408"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0e",
+      "column": 118,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "5a6fc34e2e6bab66"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0e",
+      "column": 118,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "b0bec17d470467ea"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0e",
+      "column": 118,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "ae49036c550087d2"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0e",
+      "column": 118,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "b5314b380ddeccba"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0e",
+      "column": 119,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "2",
+        "0",
+        "b59cddec71a266e4"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0e",
+      "column": 119,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "5",
+        "0",
+        "9805b7f035292fa8"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0e",
+      "column": 119,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "2",
+        "0",
+        "5bd3e90b669dc40f"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0e",
+      "column": 119,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "5",
+        "0",
+        "3e9b6c60238de6db"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0e",
+      "column": 120,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "da6664466a5b71a4"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0e",
+      "column": 120,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "7",
+        "0",
+        "1003a86d51699964"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0e",
+      "column": 120,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "5197c27a84335054"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0e",
+      "column": 120,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "7",
+        "0",
+        "ac101c2d2cb34584"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0f",
+      "column": 1,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "4",
+        "0",
+        "7c8925076901a199"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0f",
+      "column": 1,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "1",
+        "7",
+        "0",
+        "2300e9ba97534261"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0f",
+      "column": 1,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "4",
+        "0",
+        "b31bc653de78ba7d"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0f",
+      "column": 1,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "1",
+        "7",
+        "0",
+        "03024ab61e969e31"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0f",
+      "column": 115,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "118",
+        "0",
+        "947138b239010dbd"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0f",
+      "column": 115,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "356691bf52fdceb1"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0f",
+      "column": 115,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "118",
+        "0",
+        "d54d95e867309d0d"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0f",
+      "column": 115,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "022672eb44ac82b9"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0f",
+      "column": 117,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "119",
+        "1",
+        "03e0730ab4e906e1"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0f",
+      "column": 117,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "3",
+        "0",
+        "e3f3e96e092c0211"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0f",
+      "column": 117,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "119",
+        "1",
+        "0d4ad5cb04125561"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0f",
+      "column": 117,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "3",
+        "0",
+        "9fd89f2bb5cf52b1"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0f",
+      "column": 118,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "32072f47f8767645"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0f",
+      "column": 118,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "b59cd168da927b91"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0f",
+      "column": 118,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "2b735165e7437f4d"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0f",
+      "column": 118,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "6b31bebaf3c55bf5"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0f",
+      "column": 119,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "2",
+        "0",
+        "4dfa3112a33e3dc5"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0f",
+      "column": 119,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "5",
+        "0",
+        "4b3020647aa9d0d1"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0f",
+      "column": 119,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "2",
+        "0",
+        "e17601a5db0795f2"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0f",
+      "column": 119,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "5",
+        "0",
+        "b64a94982937daee"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0f",
+      "column": 120,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "9b91bc4db5ae1611"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0f",
+      "column": 120,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "7",
+        "0",
+        "d364db184c9e6ad9"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0f",
+      "column": 120,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "66c19ae1c0661535"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0xfe0f",
+      "column": 120,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "7",
+        "0",
+        "cf8750aa114336b9"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x200d",
+      "column": 1,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "4",
+        "0",
+        "076e5226a7a29f1b"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x200d",
+      "column": 1,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "1",
+        "7",
+        "0",
+        "9863a4c590b34c4f"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x200d",
+      "column": 1,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "4",
+        "0",
+        "7cf85fcd171c0013"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x200d",
+      "column": 1,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "1",
+        "7",
+        "0",
+        "e670157884cabd93"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x200d",
+      "column": 115,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "118",
+        "0",
+        "eb15cd5568cd61eb"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x200d",
+      "column": 115,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "d4f1b59721c1ab13"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x200d",
+      "column": 115,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "118",
+        "0",
+        "b7255b652cbdbcaf"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x200d",
+      "column": 115,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "a62896862193924f"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x200d",
+      "column": 117,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "1",
+        "119",
+        "1",
+        "0f864f3def2cc9b3"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x200d",
+      "column": 117,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "3",
+        "0",
+        "acc59703dcfc2fff"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x200d",
+      "column": 117,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "1",
+        "119",
+        "1",
+        "350b8fcdb89b5877"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x200d",
+      "column": 117,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "3",
+        "0",
+        "f9714d913a6f97bf"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x200d",
+      "column": 118,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "ee2ae69672bb3e9f"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x200d",
+      "column": 118,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "a96d06d648688b57"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x200d",
+      "column": 118,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "1",
+        "0",
+        "cbe36d33a1e6f71b"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x200d",
+      "column": 118,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "274ba34609fac193"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x200d",
+      "column": 119,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "2",
+        "0",
+        "2d28071622062c63"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x200d",
+      "column": 119,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "5",
+        "0",
+        "a179faa7563aea93"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x200d",
+      "column": 119,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "2",
+        "0",
+        "4c62e84be58c894c"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x200d",
+      "column": 119,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "5",
+        "0",
+        "dc9e648d3e0d2ca4"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x200d",
+      "column": 120,
+      "ring_scrolled": false,
+      "rep": false,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "5afdadb293bda5d3"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x200d",
+      "column": 120,
+      "ring_scrolled": false,
+      "rep": true,
+      "state": [
+        "2",
+        "7",
+        "0",
+        "01041e57e1546147"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x200d",
+      "column": 120,
+      "ring_scrolled": true,
+      "rep": false,
+      "state": [
+        "2",
+        "4",
+        "0",
+        "3c70dc5d0532fad7"
+      ]
+    },
+    {
+      "emoji": "\ud83c\udde8\ud83c\udded",
+      "mark": "0x200d",
+      "column": 120,
+      "ring_scrolled": true,
+      "rep": true,
+      "state": [
+        "2",
+        "7",
+        "0",
+        "10e505bcf19ebad7"
+      ]
+    }
+  ]
+}

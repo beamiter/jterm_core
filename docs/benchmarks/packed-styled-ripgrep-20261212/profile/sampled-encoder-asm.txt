@@ -1,0 +1,1067 @@
+   2    92be0:	55                   	push   %rbp
+   0    92be1:	41 57                	push   %r15
+   0    92be3:	41 56                	push   %r14
+   0    92be5:	41 55                	push   %r13
+   0    92be7:	41 54                	push   %r12
+   0    92be9:	53                   	push   %rbx
+   0    92bea:	48 81 ec a8 01 00 00 	sub    $0x1a8,%rsp
+   0    92bf1:	44 89 44 24 64       	mov    %r8d,0x64(%rsp)
+   0    92bf6:	89 4c 24 68          	mov    %ecx,0x68(%rsp)
+   0    92bfa:	48 89 7c 24 38       	mov    %rdi,0x38(%rsp)
+   0    92bff:	0f 57 c0             	xorps  %xmm0,%xmm0
+   0    92c02:	0f 29 84 24 80 00 00 	movaps %xmm0,0x80(%rsp)
+   0    92c09:	00 
+   0    92c0a:	0f 29 44 24 70       	movaps %xmm0,0x70(%rsp)
+   0    92c0f:	0f 29 84 24 10 01 00 	movaps %xmm0,0x110(%rsp)
+   0    92c16:	00 
+   0    92c17:	0f 29 84 24 00 01 00 	movaps %xmm0,0x100(%rsp)
+   0    92c1e:	00 
+   0    92c1f:	0f 29 84 24 f0 00 00 	movaps %xmm0,0xf0(%rsp)
+   0    92c26:	00 
+   1    92c27:	0f 29 84 24 e0 00 00 	movaps %xmm0,0xe0(%rsp)
+   0    92c2e:	00 
+   0    92c2f:	0f 29 84 24 d0 00 00 	movaps %xmm0,0xd0(%rsp)
+   0    92c36:	00 
+   0    92c37:	0f 29 84 24 c0 00 00 	movaps %xmm0,0xc0(%rsp)
+   0    92c3e:	00 
+   0    92c3f:	0f 29 84 24 b0 00 00 	movaps %xmm0,0xb0(%rsp)
+   0    92c46:	00 
+   0    92c47:	0f 29 84 24 a0 00 00 	movaps %xmm0,0xa0(%rsp)
+   0    92c4e:	00 
+   0    92c4f:	48 85 d2             	test   %rdx,%rdx
+   0    92c52:	0f 84 9d 0a 00 00    	je     936f5 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xb15>
+   0    92c58:	49 89 d7             	mov    %rdx,%r15
+   0    92c5b:	b8 01 00 00 00       	mov    $0x1,%eax
+   2    92c60:	31 c9                	xor    %ecx,%ecx
+   0    92c62:	48 89 b4 24 98 00 00 	mov    %rsi,0x98(%rsp)
+   0    92c69:	00 
+   0    92c6a:	49 89 f3             	mov    %rsi,%r11
+   0    92c6d:	48 89 54 24 08       	mov    %rdx,0x8(%rsp)
+   0    92c72:	eb 58                	jmp    92ccc <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xec>
+   0    92c74:	66 66 66 2e 0f 1f 84 	data16 data16 cs nopw 0x0(%rax,%rax,1)
+   0    92c7b:	00 00 00 00 00 
+   0    92c80:	31 ff                	xor    %edi,%edi
+   0    92c82:	4c 8b 7c 24 08       	mov    0x8(%rsp),%r15
+   0    92c87:	4c 8b 64 24 10       	mov    0x10(%rsp),%r12
+   6    92c8c:	41 f6 c0 01          	test   $0x1,%r8b
+   2    92c90:	41 0f 45 c9          	cmovne %r9d,%ecx
+   0    92c94:	48 29 fe             	sub    %rdi,%rsi
+   0    92c97:	44 89 f8             	mov    %r15d,%eax
+   1    92c9a:	29 f0                	sub    %esi,%eax
+   0    92c9c:	48 c1 e7 04          	shl    $0x4,%rdi
+   1    92ca0:	4c 8b 5c 24 28       	mov    0x28(%rsp),%r11
+   3    92ca5:	49 01 fb             	add    %rdi,%r11
+   0    92ca8:	48 8b 7c 24 40       	mov    0x40(%rsp),%rdi
+   3    92cad:	66 89 44 bc 70       	mov    %ax,0x70(%rsp,%rdi,4)
+   0    92cb2:	66 89 4c bc 72       	mov    %cx,0x72(%rsp,%rdi,4)
+   0    92cb7:	48 8d 4f 01          	lea    0x1(%rdi),%rcx
+   0    92cbb:	49 8d 44 24 01       	lea    0x1(%r12),%rax
+   0    92cc0:	48 89 f2             	mov    %rsi,%rdx
+   1    92cc3:	48 85 f6             	test   %rsi,%rsi
+   0    92cc6:	0f 84 f9 04 00 00    	je     931c5 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5e5>
+   1    92ccc:	48 83 f9 08          	cmp    $0x8,%rcx
+   0    92cd0:	0f 84 1f 0a 00 00    	je     936f5 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xb15>
+   1    92cd6:	45 8b 33             	mov    (%r11),%r14d
+   3    92cd9:	41 83 fe 1f          	cmp    $0x1f,%r14d
+   0    92cdd:	0f 86 12 0a 00 00    	jbe    936f5 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xb15>
+   0    92ce3:	45 0f b7 4b 0c       	movzwl 0xc(%r11),%r9d
+   0    92ce8:	41 f7 c1 00 06 00 00 	test   $0x600,%r9d
+   0    92cef:	0f 85 00 0a 00 00    	jne    936f5 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xb15>
+   0    92cf5:	41 83 fe 7e          	cmp    $0x7e,%r14d
+   0    92cf9:	0f 87 f6 09 00 00    	ja     936f5 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xb15>
+   0    92cff:	48 89 cf             	mov    %rcx,%rdi
+   0    92d02:	49 89 c0             	mov    %rax,%r8
+   4    92d05:	44 89 c9             	mov    %r9d,%ecx
+   0    92d08:	81 e1 ff cf 00 00    	and    $0xcfff,%ecx
+   0    92d0e:	41 83 fe 20          	cmp    $0x20,%r14d
+   1    92d12:	0f 95 c0             	setne  %al
+   0    92d15:	66 41 39 c9          	cmp    %cx,%r9w
+   0    92d19:	40 0f 95 c6          	setne  %sil
+   0    92d1d:	40 84 c6             	test   %al,%sil
+   0    92d20:	0f 85 cf 09 00 00    	jne    936f5 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xb15>
+   0    92d26:	48 89 7c 24 40       	mov    %rdi,0x40(%rsp)
+   1    92d2b:	4c 89 ff             	mov    %r15,%rdi
+   0    92d2e:	48 29 d7             	sub    %rdx,%rdi
+   0    92d31:	48 83 ff 7f          	cmp    $0x7f,%rdi
+   0    92d35:	0f 87 c4 0e 00 00    	ja     93bff <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x101f>
+   0    92d3b:	44 88 b4 3c a0 00 00 	mov    %r14b,0xa0(%rsp,%rdi,1)
+   0    92d42:	00 
+   0    92d43:	48 ff c7             	inc    %rdi
+   0    92d46:	49 39 d7             	cmp    %rdx,%r15
+   0    92d49:	0f 82 ff 0d 00 00    	jb     93b4e <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xf6e>
+   0    92d4f:	4c 89 44 24 10       	mov    %r8,0x10(%rsp)
+   0    92d54:	49 8d 43 10          	lea    0x10(%r11),%rax
+   0    92d58:	48 89 44 24 28       	mov    %rax,0x28(%rsp)
+   0    92d5d:	48 8d 72 ff          	lea    -0x1(%rdx),%rsi
+   2    92d61:	4c 8d 14 3c          	lea    (%rsp,%rdi,1),%r10
+   5    92d65:	49 81 c2 a0 00 00 00 	add    $0xa0,%r10
+   0    92d6c:	45 0f b6 6b 04       	movzbl 0x4(%r11),%r13d
+   1    92d71:	41 0f b6 43 05       	movzbl 0x5(%r11),%eax
+   1    92d76:	88 44 24 18          	mov    %al,0x18(%rsp)
+   0    92d7a:	41 0f b6 43 06       	movzbl 0x6(%r11),%eax
+   1    92d7f:	88 44 24 30          	mov    %al,0x30(%rsp)
+   0    92d83:	41 0f b6 43 07       	movzbl 0x7(%r11),%eax
+   4    92d88:	88 44 24 20          	mov    %al,0x20(%rsp)
+   1    92d8c:	41 0f b6 5b 08       	movzbl 0x8(%r11),%ebx
+   0    92d91:	41 0f b6 6b 09       	movzbl 0x9(%r11),%ebp
+   1    92d96:	41 0f b6 43 0a       	movzbl 0xa(%r11),%eax
+   2    92d9b:	88 44 24 1f          	mov    %al,0x1f(%rsp)
+   1    92d9f:	41 0f b6 43 0b       	movzbl 0xb(%r11),%eax
+   1    92da4:	88 44 24 1e          	mov    %al,0x1e(%rsp)
+   0    92da8:	41 83 fd 11          	cmp    $0x11,%r13d
+   0    92dac:	0f 84 ee 00 00 00    	je     92ea0 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x2c0>
+   0    92db2:	41 83 fd 12          	cmp    $0x12,%r13d
+   0    92db6:	0f 85 44 01 00 00    	jne    92f00 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x320>
+   0    92dbc:	83 fb 12             	cmp    $0x12,%ebx
+   0    92dbf:	0f 85 3b 01 00 00    	jne    92f00 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x320>
+   0    92dc5:	45 31 c0             	xor    %r8d,%r8d
+   0    92dc8:	41 83 fe 20          	cmp    $0x20,%r14d
+   1    92dcc:	41 0f 94 c0          	sete   %r8b
+   0    92dd0:	48 b8 ff ff ff ff ff 	movabs $0xfffffffffffffff,%rax
+   0    92dd7:	ff ff 0f 
+   0    92dda:	48 01 c2             	add    %rax,%rdx
+   0    92ddd:	48 21 c2             	and    %rax,%rdx
+   0    92de0:	4c 89 f8             	mov    %r15,%rax
+   0    92de3:	48 29 f8             	sub    %rdi,%rax
+   0    92de6:	48 39 d0             	cmp    %rdx,%rax
+   0    92de9:	48 0f 43 c2          	cmovae %rdx,%rax
+   0    92ded:	48 85 c0             	test   %rax,%rax
+   0    92df0:	4c 8b 64 24 10       	mov    0x10(%rsp),%r12
+   0    92df5:	0f 84 a0 03 00 00    	je     9319b <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5bb>
+   0    92dfb:	41 0f b7 53 0e       	movzwl 0xe(%r11),%edx
+   0    92e00:	49 83 c3 1e          	add    $0x1e,%r11
+   0    92e04:	31 ff                	xor    %edi,%edi
+   1    92e06:	eb 25                	jmp    92e2d <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x24d>
+   0    92e08:	0f 1f 84 00 00 00 00 	nopl   0x0(%rax,%rax,1)
+   0    92e0f:	00 
+   4    92e10:	66 39 cd             	cmp    %cx,%bp
+   0    92e13:	0f 85 74 03 00 00    	jne    9318d <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5ad>
+   5    92e19:	41 88 1c 3a          	mov    %bl,(%r10,%rdi,1)
+  10    92e1d:	48 ff c7             	inc    %rdi
+   5    92e20:	49 83 c3 10          	add    $0x10,%r11
+   5    92e24:	48 39 f8             	cmp    %rdi,%rax
+   0    92e27:	0f 84 7a 03 00 00    	je     931a7 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5c7>
+  13    92e2d:	66 41 39 13          	cmp    %dx,(%r11)
+   0    92e31:	0f 85 56 03 00 00    	jne    9318d <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5ad>
+  17    92e37:	41 80 7b f6 12       	cmpb   $0x12,-0xa(%r11)
+   9    92e3c:	0f 85 4b 03 00 00    	jne    9318d <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5ad>
+   7    92e42:	41 80 7b fa 12       	cmpb   $0x12,-0x6(%r11)
+   3    92e47:	0f 85 40 03 00 00    	jne    9318d <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5ad>
+   5    92e4d:	41 8b 5b f2          	mov    -0xe(%r11),%ebx
+   8    92e51:	8d 6b 81             	lea    -0x7f(%rbx),%ebp
+   6    92e54:	83 fd a1             	cmp    $0xffffffa1,%ebp
+   0    92e57:	0f 82 30 03 00 00    	jb     9318d <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5ad>
+  11    92e5d:	41 0f b7 6b fe       	movzwl -0x2(%r11),%ebp
+  17    92e62:	83 fb 20             	cmp    $0x20,%ebx
+   0    92e65:	75 a9                	jne    92e10 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x230>
+   2    92e67:	41 89 ee             	mov    %ebp,%r14d
+   6    92e6a:	41 81 e6 ff cf 00 00 	and    $0xcfff,%r14d
+   6    92e71:	66 41 39 ce          	cmp    %cx,%r14w
+   0    92e75:	0f 85 12 03 00 00    	jne    9318d <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5ad>
+   7    92e7b:	66 41 83 f8 01       	cmp    $0x1,%r8w
+   0    92e80:	75 0a                	jne    92e8c <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x2ac>
+   3    92e82:	66 41 39 e9          	cmp    %bp,%r9w
+   0    92e86:	0f 85 32 03 00 00    	jne    931be <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5de>
+   0    92e8c:	66 41 b8 01 00       	mov    $0x1,%r8w
+   1    92e91:	41 89 e9             	mov    %ebp,%r9d
+   2    92e94:	eb 83                	jmp    92e19 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x239>
+   0    92e96:	66 2e 0f 1f 84 00 00 	cs nopw 0x0(%rax,%rax,1)
+   0    92e9d:	00 00 00 
+   0    92ea0:	83 fb 12             	cmp    $0x12,%ebx
+   0    92ea3:	75 5b                	jne    92f00 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x320>
+   0    92ea5:	45 31 c0             	xor    %r8d,%r8d
+   0    92ea8:	41 83 fe 20          	cmp    $0x20,%r14d
+   0    92eac:	41 0f 94 c0          	sete   %r8b
+   0    92eb0:	48 b8 ff ff ff ff ff 	movabs $0xfffffffffffffff,%rax
+   0    92eb7:	ff ff 0f 
+   0    92eba:	48 01 c2             	add    %rax,%rdx
+   0    92ebd:	48 21 c2             	and    %rax,%rdx
+   0    92ec0:	4c 89 f8             	mov    %r15,%rax
+   0    92ec3:	48 29 f8             	sub    %rdi,%rax
+   0    92ec6:	48 39 d0             	cmp    %rdx,%rax
+   0    92ec9:	48 0f 43 c2          	cmovae %rdx,%rax
+   0    92ecd:	48 85 c0             	test   %rax,%rax
+   0    92ed0:	4c 8b 64 24 10       	mov    0x10(%rsp),%r12
+   0    92ed5:	0f 84 c0 02 00 00    	je     9319b <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5bb>
+   0    92edb:	41 0f b7 53 0e       	movzwl 0xe(%r11),%edx
+   0    92ee0:	49 83 c3 1e          	add    $0x1e,%r11
+   0    92ee4:	31 ff                	xor    %edi,%edi
+   0    92ee6:	44 0f b6 6c 24 30    	movzbl 0x30(%rsp),%r13d
+   0    92eec:	e9 f0 01 00 00       	jmp    930e1 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x501>
+   0    92ef1:	66 66 66 66 66 66 2e 	data16 data16 data16 data16 data16 cs nopw 0x0(%rax,%rax,1)
+   0    92ef8:	0f 1f 84 00 00 00 00 
+   0    92eff:	00 
+   1    92f00:	45 31 c0             	xor    %r8d,%r8d
+   0    92f03:	41 83 fe 20          	cmp    $0x20,%r14d
+   0    92f07:	41 0f 94 c0          	sete   %r8b
+   0    92f0b:	48 b8 ff ff ff ff ff 	movabs $0xfffffffffffffff,%rax
+   0    92f12:	ff ff 0f 
+   0    92f15:	48 01 c2             	add    %rax,%rdx
+   1    92f18:	48 21 c2             	and    %rax,%rdx
+   0    92f1b:	49 29 ff             	sub    %rdi,%r15
+   0    92f1e:	49 39 d7             	cmp    %rdx,%r15
+   0    92f21:	4c 0f 43 fa          	cmovae %rdx,%r15
+   0    92f25:	4d 85 ff             	test   %r15,%r15
+   0    92f28:	0f 84 52 fd ff ff    	je     92c80 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xa0>
+   1    92f2e:	45 0f b7 5b 0e       	movzwl 0xe(%r11),%r11d
+   0    92f33:	48 8b 54 24 28       	mov    0x28(%rsp),%rdx
+   1    92f38:	31 ff                	xor    %edi,%edi
+   0    92f3a:	89 5c 24 6c          	mov    %ebx,0x6c(%rsp)
+   1    92f3e:	eb 21                	jmp    92f61 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x381>
+   0    92f40:	66 41 39 c9          	cmp    %cx,%r9w
+   0    92f44:	45 89 f1             	mov    %r14d,%r9d
+   2    92f47:	0f 85 33 02 00 00    	jne    93180 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5a0>
+   0    92f4d:	45 88 24 3a          	mov    %r12b,(%r10,%rdi,1)
+   2    92f51:	48 ff c7             	inc    %rdi
+   1    92f54:	48 83 c2 10          	add    $0x10,%rdx
+   7    92f58:	49 39 ff             	cmp    %rdi,%r15
+   0    92f5b:	0f 84 4b 02 00 00    	je     931ac <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5cc>
+   2    92f61:	45 89 ce             	mov    %r9d,%r14d
+   2    92f64:	44 38 6a 04          	cmp    %r13b,0x4(%rdx)
+   0    92f68:	0f 85 12 02 00 00    	jne    93180 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5a0>
+   1    92f6e:	44 0f b7 4a 0e       	movzwl 0xe(%rdx),%r9d
+   4    92f73:	41 83 fd 10          	cmp    $0x10,%r13d
+   0    92f77:	74 37                	je     92fb0 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x3d0>
+   2    92f79:	41 83 fd 11          	cmp    $0x11,%r13d
+   0    92f7d:	75 3f                	jne    92fbe <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x3de>
+   0    92f7f:	0f b6 44 24 18       	movzbl 0x18(%rsp),%eax
+   0    92f84:	38 42 05             	cmp    %al,0x5(%rdx)
+   0    92f87:	0f 85 f3 01 00 00    	jne    93180 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5a0>
+   0    92f8d:	0f b6 44 24 30       	movzbl 0x30(%rsp),%eax
+   0    92f92:	38 42 06             	cmp    %al,0x6(%rdx)
+   0    92f95:	0f 85 e5 01 00 00    	jne    93180 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5a0>
+   0    92f9b:	0f b6 44 24 20       	movzbl 0x20(%rsp),%eax
+   0    92fa0:	38 42 07             	cmp    %al,0x7(%rdx)
+   0    92fa3:	74 19                	je     92fbe <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x3de>
+   0    92fa5:	e9 d6 01 00 00       	jmp    93180 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5a0>
+   0    92faa:	66 0f 1f 44 00 00    	nopw   0x0(%rax,%rax,1)
+   0    92fb0:	0f b6 44 24 18       	movzbl 0x18(%rsp),%eax
+   0    92fb5:	38 42 05             	cmp    %al,0x5(%rdx)
+   0    92fb8:	0f 85 c2 01 00 00    	jne    93180 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5a0>
+   2    92fbe:	38 5a 08             	cmp    %bl,0x8(%rdx)
+   0    92fc1:	0f 85 b9 01 00 00    	jne    93180 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5a0>
+   4    92fc7:	83 fb 10             	cmp    $0x10,%ebx
+   0    92fca:	74 54                	je     93020 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x440>
+   3    92fcc:	83 fb 11             	cmp    $0x11,%ebx
+   0    92fcf:	75 6f                	jne    93040 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x460>
+   0    92fd1:	40 38 6a 09          	cmp    %bpl,0x9(%rdx)
+   0    92fd5:	0f 85 a5 01 00 00    	jne    93180 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5a0>
+   0    92fdb:	41 bc 0b 00 00 00    	mov    $0xb,%r12d
+   0    92fe1:	0f b6 44 24 1e       	movzbl 0x1e(%rsp),%eax
+   0    92fe6:	89 cb                	mov    %ecx,%ebx
+   0    92fe8:	44 89 c1             	mov    %r8d,%ecx
+   0    92feb:	45 89 d8             	mov    %r11d,%r8d
+   0    92fee:	41 89 eb             	mov    %ebp,%r11d
+   0    92ff1:	4c 89 d5             	mov    %r10,%rbp
+   0    92ff4:	49 89 f2             	mov    %rsi,%r10
+   0    92ff7:	0f b6 74 24 1f       	movzbl 0x1f(%rsp),%esi
+   0    92ffc:	40 38 72 0a          	cmp    %sil,0xa(%rdx)
+   0    93000:	4c 89 d6             	mov    %r10,%rsi
+   0    93003:	49 89 ea             	mov    %rbp,%r10
+   0    93006:	44 89 dd             	mov    %r11d,%ebp
+   0    93009:	45 89 c3             	mov    %r8d,%r11d
+   0    9300c:	41 89 c8             	mov    %ecx,%r8d
+   0    9300f:	89 d9                	mov    %ebx,%ecx
+   0    93011:	8b 5c 24 6c          	mov    0x6c(%rsp),%ebx
+   0    93015:	74 11                	je     93028 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x448>
+   0    93017:	e9 64 01 00 00       	jmp    93180 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5a0>
+   0    9301c:	0f 1f 40 00          	nopl   0x0(%rax)
+   0    93020:	41 bc 09 00 00 00    	mov    $0x9,%r12d
+   0    93026:	89 e8                	mov    %ebp,%eax
+   0    93028:	42 38 04 22          	cmp    %al,(%rdx,%r12,1)
+   0    9302c:	41 0f 95 c4          	setne  %r12b
+   0    93030:	66 45 39 d9          	cmp    %r11w,%r9w
+   0    93034:	74 17                	je     9304d <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x46d>
+   0    93036:	e9 45 01 00 00       	jmp    93180 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5a0>
+   0    9303b:	0f 1f 44 00 00       	nopl   0x0(%rax,%rax,1)
+   0    93040:	45 31 e4             	xor    %r12d,%r12d
+   1    93043:	66 45 39 d9          	cmp    %r11w,%r9w
+   0    93047:	0f 85 33 01 00 00    	jne    93180 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5a0>
+   0    9304d:	45 84 e4             	test   %r12b,%r12b
+   0    93050:	0f 85 2a 01 00 00    	jne    93180 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5a0>
+   1    93056:	44 8b 22             	mov    (%rdx),%r12d
+   8    93059:	41 8d 44 24 81       	lea    -0x7f(%r12),%eax
+   1    9305e:	83 f8 a1             	cmp    $0xffffffa1,%eax
+   0    93061:	0f 82 19 01 00 00    	jb     93180 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5a0>
+   1    93067:	44 0f b7 4a 0c       	movzwl 0xc(%rdx),%r9d
+   2    9306c:	41 83 fc 20          	cmp    $0x20,%r12d
+   0    93070:	0f 85 ca fe ff ff    	jne    92f40 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x360>
+   0    93076:	44 89 c8             	mov    %r9d,%eax
+   0    93079:	25 ff cf 00 00       	and    $0xcfff,%eax
+   0    9307e:	66 39 c8             	cmp    %cx,%ax
+   0    93081:	0f 85 f9 00 00 00    	jne    93180 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5a0>
+   0    93087:	66 41 83 f8 01       	cmp    $0x1,%r8w
+   0    9308c:	75 22                	jne    930b0 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x4d0>
+   0    9308e:	66 41 b8 01 00       	mov    $0x1,%r8w
+   0    93093:	66 45 39 ce          	cmp    %r9w,%r14w
+   0    93097:	0f 84 b0 fe ff ff    	je     92f4d <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x36d>
+   0    9309d:	e9 0f 01 00 00       	jmp    931b1 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5d1>
+   0    930a2:	66 66 66 66 66 2e 0f 	data16 data16 data16 data16 cs nopw 0x0(%rax,%rax,1)
+   0    930a9:	1f 84 00 00 00 00 00 
+   0    930b0:	66 41 b8 01 00       	mov    $0x1,%r8w
+   0    930b5:	e9 93 fe ff ff       	jmp    92f4d <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x36d>
+   0    930ba:	66 0f 1f 44 00 00    	nopw   0x0(%rax,%rax,1)
+   0    930c0:	66 41 39 c9          	cmp    %cx,%r9w
+   0    930c4:	41 89 d9             	mov    %ebx,%r9d
+   0    930c7:	0f 85 d5 00 00 00    	jne    931a2 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5c2>
+   0    930cd:	45 88 34 3a          	mov    %r14b,(%r10,%rdi,1)
+   0    930d1:	48 ff c7             	inc    %rdi
+   0    930d4:	49 83 c3 10          	add    $0x10,%r11
+   0    930d8:	48 39 f8             	cmp    %rdi,%rax
+   0    930db:	0f 84 c6 00 00 00    	je     931a7 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5c7>
+   0    930e1:	44 89 cb             	mov    %r9d,%ebx
+   0    930e4:	41 80 7b fa 12       	cmpb   $0x12,-0x6(%r11)
+   0    930e9:	0f 85 b3 00 00 00    	jne    931a2 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5c2>
+   0    930ef:	41 80 7b f6 11       	cmpb   $0x11,-0xa(%r11)
+   0    930f4:	0f 85 a8 00 00 00    	jne    931a2 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5c2>
+   0    930fa:	66 41 39 13          	cmp    %dx,(%r11)
+   0    930fe:	0f 85 9e 00 00 00    	jne    931a2 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5c2>
+   0    93104:	44 0f b6 4c 24 18    	movzbl 0x18(%rsp),%r9d
+   0    9310a:	45 38 4b f7          	cmp    %r9b,-0x9(%r11)
+   0    9310e:	0f 85 8e 00 00 00    	jne    931a2 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5c2>
+   0    93114:	45 38 6b f8          	cmp    %r13b,-0x8(%r11)
+   0    93118:	0f 85 84 00 00 00    	jne    931a2 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5c2>
+   0    9311e:	44 0f b6 4c 24 20    	movzbl 0x20(%rsp),%r9d
+   0    93124:	45 38 4b f9          	cmp    %r9b,-0x7(%r11)
+   0    93128:	75 78                	jne    931a2 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5c2>
+   0    9312a:	45 8b 73 f2          	mov    -0xe(%r11),%r14d
+   0    9312e:	45 8d 4e 81          	lea    -0x7f(%r14),%r9d
+   0    93132:	41 83 f9 a1          	cmp    $0xffffffa1,%r9d
+   0    93136:	72 6a                	jb     931a2 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5c2>
+   0    93138:	45 0f b7 4b fe       	movzwl -0x2(%r11),%r9d
+   0    9313d:	41 83 fe 20          	cmp    $0x20,%r14d
+   0    93141:	0f 85 79 ff ff ff    	jne    930c0 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x4e0>
+   0    93147:	44 89 cd             	mov    %r9d,%ebp
+   0    9314a:	81 e5 ff cf 00 00    	and    $0xcfff,%ebp
+   0    93150:	66 39 cd             	cmp    %cx,%bp
+   0    93153:	75 4d                	jne    931a2 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5c2>
+   0    93155:	66 41 83 f8 01       	cmp    $0x1,%r8w
+   0    9315a:	75 14                	jne    93170 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x590>
+   0    9315c:	66 41 b8 01 00       	mov    $0x1,%r8w
+   0    93161:	66 44 39 cb          	cmp    %r9w,%bx
+   0    93165:	0f 84 62 ff ff ff    	je     930cd <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x4ed>
+   0    9316b:	eb 4e                	jmp    931bb <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5db>
+   0    9316d:	0f 1f 00             	nopl   (%rax)
+   0    93170:	66 41 b8 01 00       	mov    $0x1,%r8w
+   0    93175:	e9 53 ff ff ff       	jmp    930cd <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x4ed>
+   0    9317a:	66 0f 1f 44 00 00    	nopw   0x0(%rax,%rax,1)
+   4    93180:	45 89 f1             	mov    %r14d,%r9d
+   5    93183:	4c 8b 7c 24 08       	mov    0x8(%rsp),%r15
+   2    93188:	4c 8b 64 24 10       	mov    0x10(%rsp),%r12
+   4    9318d:	48 39 f7             	cmp    %rsi,%rdi
+   0    93190:	0f 86 f6 fa ff ff    	jbe    92c8c <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xac>
+   0    93196:	e9 8b 09 00 00       	jmp    93b26 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xf46>
+   0    9319b:	31 ff                	xor    %edi,%edi
+   0    9319d:	e9 ea fa ff ff       	jmp    92c8c <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xac>
+   0    931a2:	41 89 d9             	mov    %ebx,%r9d
+   0    931a5:	eb e6                	jmp    9318d <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5ad>
+   0    931a7:	48 89 c7             	mov    %rax,%rdi
+   0    931aa:	eb e1                	jmp    9318d <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5ad>
+   0    931ac:	4c 89 ff             	mov    %r15,%rdi
+   0    931af:	eb d2                	jmp    93183 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5a3>
+   0    931b1:	45 89 f1             	mov    %r14d,%r9d
+   0    931b4:	66 41 b8 01 00       	mov    $0x1,%r8w
+   0    931b9:	eb c8                	jmp    93183 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5a3>
+   0    931bb:	41 89 d9             	mov    %ebx,%r9d
+   0    931be:	66 41 b8 01 00       	mov    $0x1,%r8w
+   0    931c3:	eb c8                	jmp    9318d <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x5ad>
+   0    931c5:	48 85 ff             	test   %rdi,%rdi
+   0    931c8:	48 8b 84 24 98 00 00 	mov    0x98(%rsp),%rax
+   0    931cf:	00 
+   1    931d0:	0f 84 1f 05 00 00    	je     936f5 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xb15>
+   1    931d6:	0f 57 c0             	xorps  %xmm0,%xmm0
+   0    931d9:	0f 29 84 24 90 01 00 	movaps %xmm0,0x190(%rsp)
+   0    931e0:	00 
+   0    931e1:	0f 29 84 24 80 01 00 	movaps %xmm0,0x180(%rsp)
+   0    931e8:	00 
+   0    931e9:	0f 29 84 24 70 01 00 	movaps %xmm0,0x170(%rsp)
+   0    931f0:	00 
+   1    931f1:	0f 29 84 24 60 01 00 	movaps %xmm0,0x160(%rsp)
+   0    931f8:	00 
+   0    931f9:	0f 29 84 24 50 01 00 	movaps %xmm0,0x150(%rsp)
+   0    93200:	00 
+   0    93201:	0f 29 84 24 40 01 00 	movaps %xmm0,0x140(%rsp)
+   0    93208:	00 
+   0    93209:	0f 29 84 24 30 01 00 	movaps %xmm0,0x130(%rsp)
+   0    93210:	00 
+   0    93211:	0f 29 84 24 20 01 00 	movaps %xmm0,0x120(%rsp)
+   0    93218:	00 
+   1    93219:	48 89 4c 24 30       	mov    %rcx,0x30(%rsp)
+   0    9321e:	48 8d 0c 8c          	lea    (%rsp,%rcx,4),%rcx
+   0    93222:	48 83 c1 70          	add    $0x70,%rcx
+   0    93226:	48 89 4c 24 20       	mov    %rcx,0x20(%rsp)
+   0    9322b:	48 8d 4c 24 70       	lea    0x70(%rsp),%rcx
+   0    93230:	31 ff                	xor    %edi,%edi
+   0    93232:	c7 44 24 18 00 00 00 	movl   $0x0,0x18(%rsp)
+   0    93239:	00 
+   0    9323a:	45 31 ed             	xor    %r13d,%r13d
+   1    9323d:	0f 1f 00             	nopl   (%rax)
+   0    93240:	4c 39 ff             	cmp    %r15,%rdi
+   0    93243:	0f 83 c8 09 00 00    	jae    93c11 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x1031>
+   0    93249:	49 8d 6d 02          	lea    0x2(%r13),%rbp
+   0    9324d:	49 83 fd 7f          	cmp    $0x7f,%r13
+   0    93251:	0f 83 0c 09 00 00    	jae    93b63 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xf83>
+   0    93257:	0f b7 19             	movzwl (%rcx),%ebx
+   4    9325a:	48 89 4c 24 28       	mov    %rcx,0x28(%rsp)
+   0    9325f:	44 0f b7 61 02       	movzwl 0x2(%rcx),%r12d
+   0    93264:	48 c1 e7 04          	shl    $0x4,%rdi
+   0    93268:	4c 8d 34 38          	lea    (%rax,%rdi,1),%r14
+   1    9326c:	44 0f b7 7c 38 0c    	movzwl 0xc(%rax,%rdi,1),%r15d
+   0    93272:	66 42 89 9c 2c 20 01 	mov    %bx,0x120(%rsp,%r13,1)
+   0    93279:	00 00 
+   0    9327b:	41 8b 7e 04          	mov    0x4(%r14),%edi
+   0    9327f:	ba 7e 00 00 00       	mov    $0x7e,%edx
+   2    93284:	4c 29 ea             	sub    %r13,%rdx
+   0    93287:	48 8d 34 2c          	lea    (%rsp,%rbp,1),%rsi
+   1    9328b:	48 81 c6 20 01 00 00 	add    $0x120,%rsi
+   0    93292:	e8 69 dc fe ff       	call   80f00 <_RNvMsl_NtCs5TnaSbKOipT_12jterm_engine4gridNtB5_14ScrollbackLine12encode_color>
+   2    93297:	49 89 c5             	mov    %rax,%r13
+   0    9329a:	49 01 ed             	add    %rbp,%r13
+   0    9329d:	49 81 fd 80 00 00 00 	cmp    $0x80,%r13
+   0    932a4:	0f 87 d1 08 00 00    	ja     93b7b <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xf9b>
+   0    932aa:	41 8b 7e 08          	mov    0x8(%r14),%edi
+   0    932ae:	ba 80 00 00 00       	mov    $0x80,%edx
+   0    932b3:	4c 29 ea             	sub    %r13,%rdx
+   0    932b6:	4a 8d 34 2c          	lea    (%rsp,%r13,1),%rsi
+   1    932ba:	48 81 c6 20 01 00 00 	add    $0x120,%rsi
+   1    932c1:	e8 3a dc fe ff       	call   80f00 <_RNvMsl_NtCs5TnaSbKOipT_12jterm_engine4gridNtB5_14ScrollbackLine12encode_color>
+   0    932c6:	4a 8d 2c 28          	lea    (%rax,%r13,1),%rbp
+   2    932ca:	49 01 c5             	add    %rax,%r13
+   0    932cd:	49 83 c5 06          	add    $0x6,%r13
+   0    932d1:	48 83 fd 7b          	cmp    $0x7b,%rbp
+   0    932d5:	0f 83 5b 08 00 00    	jae    93b36 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xf56>
+   0    932db:	0f b7 fb             	movzwl %bx,%edi
+   0    932de:	44 89 f8             	mov    %r15d,%eax
+   0    932e1:	25 ff cf 00 00       	and    $0xcfff,%eax
+   0    932e6:	8b 4c 24 18          	mov    0x18(%rsp),%ecx
+   0    932ea:	44 09 e1             	or     %r12d,%ecx
+   2    932ed:	09 c1                	or     %eax,%ecx
+   0    932ef:	89 4c 24 18          	mov    %ecx,0x18(%rsp)
+   0    932f3:	44 89 f9             	mov    %r15d,%ecx
+   0    932f6:	83 e1 1c             	and    $0x1c,%ecx
+   0    932f9:	66 83 f9 19          	cmp    $0x19,%cx
+   0    932fd:	41 b9 00 00 00 00    	mov    $0x0,%r9d
+   0    93303:	41 0f 43 c9          	cmovae %r9d,%ecx
+   0    93307:	44 89 fa             	mov    %r15d,%edx
+   0    9330a:	83 e2 63             	and    $0x63,%edx
+   0    9330d:	44 89 f8             	mov    %r15d,%eax
+   0    93310:	d1 e8                	shr    %eax
+   0    93312:	25 80 00 00 00       	and    $0x80,%eax
+   0    93317:	09 d0                	or     %edx,%eax
+   0    93319:	09 c8                	or     %ecx,%eax
+   0    9331b:	44 89 fe             	mov    %r15d,%esi
+   0    9331e:	c1 ee 09             	shr    $0x9,%esi
+   2    93321:	40 80 e6 63          	and    $0x63,%sil
+   0    93325:	41 c0 ef 05          	shr    $0x5,%r15b
+   0    93329:	41 80 e7 04          	and    $0x4,%r15b
+   0    9332d:	41 0f b6 cf          	movzbl %r15b,%ecx
+   1    93331:	44 89 e2             	mov    %r12d,%edx
+   0    93334:	c0 ea 05             	shr    $0x5,%dl
+   0    93337:	80 e2 04             	and    $0x4,%dl
+   0    9333a:	80 7c 24 68 00       	cmpb   $0x0,0x68(%rsp)
+   2    9333f:	41 0f 44 c9          	cmove  %r9d,%ecx
+   0    93343:	0f b6 d2             	movzbl %dl,%edx
+   0    93346:	41 0f 44 d1          	cmove  %r9d,%edx
+   0    9334a:	40 08 f1             	or     %sil,%cl
+   0    9334d:	45 89 e0             	mov    %r12d,%r8d
+   0    93350:	41 83 e0 1c          	and    $0x1c,%r8d
+   0    93354:	66 41 83 f8 19       	cmp    $0x19,%r8w
+   1    93359:	45 0f 43 c1          	cmovae %r9d,%r8d
+   1    9335d:	41 0f b7 76 0e       	movzwl 0xe(%r14),%esi
+   0    93362:	45 89 e1             	mov    %r12d,%r9d
+   0    93365:	41 83 e1 63          	and    $0x63,%r9d
+   0    93369:	45 89 e2             	mov    %r12d,%r10d
+   0    9336c:	41 d1 ea             	shr    %r10d
+   0    9336f:	41 81 e2 80 00 00 00 	and    $0x80,%r10d
+   0    93376:	45 09 ca             	or     %r9d,%r10d
+   0    93379:	45 09 c2             	or     %r8d,%r10d
+   6    9337c:	45 89 e0             	mov    %r12d,%r8d
+   0    9337f:	41 c1 e8 09          	shr    $0x9,%r8d
+   0    93383:	41 80 e0 6b          	and    $0x6b,%r8b
+   0    93387:	41 f7 d4             	not    %r12d
+   0    9338a:	41 f7 c4 00 30 00 00 	test   $0x3000,%r12d
+   0    93391:	41 0f 94 c1          	sete   %r9b
+   0    93395:	41 c0 e1 04          	shl    $0x4,%r9b
+   2    93399:	45 08 c1             	or     %r8b,%r9b
+   1    9339c:	41 08 d1             	or     %dl,%r9b
+   0    9339f:	88 84 2c 20 01 00 00 	mov    %al,0x120(%rsp,%rbp,1)
+   0    933a6:	88 8c 2c 21 01 00 00 	mov    %cl,0x121(%rsp,%rbp,1)
+   0    933ad:	44 88 94 2c 22 01 00 	mov    %r10b,0x122(%rsp,%rbp,1)
+   0    933b4:	00 
+   0    933b5:	44 88 8c 2c 23 01 00 	mov    %r9b,0x123(%rsp,%rbp,1)
+   0    933bc:	00 
+   0    933bd:	66 89 b4 2c 24 01 00 	mov    %si,0x124(%rsp,%rbp,1)
+   0    933c4:	00 
+   0    933c5:	48 8b 4c 24 28       	mov    0x28(%rsp),%rcx
+   0    933ca:	48 83 c1 04          	add    $0x4,%rcx
+   3    933ce:	48 3b 4c 24 20       	cmp    0x20(%rsp),%rcx
+   0    933d3:	4c 8b 7c 24 08       	mov    0x8(%rsp),%r15
+   0    933d8:	48 8b 84 24 98 00 00 	mov    0x98(%rsp),%rax
+   0    933df:	00 
+   0    933e0:	0f 85 5a fe ff ff    	jne    93240 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x660>
+   0    933e6:	4f 8d 34 2f          	lea    (%r15,%r13,1),%r14
+   0    933ea:	49 83 c6 06          	add    $0x6,%r14
+   0    933ee:	41 69 ce 8f e3 00 00 	imul   $0xe38f,%r14d,%ecx
+   0    933f5:	c1 e9 13             	shr    $0x13,%ecx
+   0    933f8:	49 8d 77 ff          	lea    -0x1(%r15),%rsi
+   0    933fc:	89 f7                	mov    %esi,%edi
+   0    933fe:	83 e7 07             	and    $0x7,%edi
+   0    93401:	48 83 e6 f8          	and    $0xfffffffffffffff8,%rsi
+   0    93405:	b8 01 00 00 00       	mov    $0x1,%eax
+   0    9340a:	31 d2                	xor    %edx,%edx
+   0    9340c:	49 b8 55 55 55 55 55 	movabs $0x5555555555555555,%r8
+   0    93413:	55 55 55 
+   0    93416:	49 b9 33 33 33 33 33 	movabs $0x3333333333333333,%r9
+   0    9341d:	33 33 33 
+   0    93420:	49 ba 0f 0f 0f 0f 0f 	movabs $0xf0f0f0f0f0f0f0f,%r10
+   0    93427:	0f 0f 0f 
+   0    9342a:	49 bb 01 01 01 01 01 	movabs $0x101010101010101,%r11
+   0    93431:	01 01 01 
+   0    93434:	66 66 66 2e 0f 1f 84 	data16 data16 cs nopw 0x0(%rax,%rax,1)
+   0    9343b:	00 00 00 00 00 
+   1    93440:	48 39 d6             	cmp    %rdx,%rsi
+   0    93443:	74 72                	je     934b7 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x8d7>
+   0    93445:	48 8b 9c 14 a1 00 00 	mov    0xa1(%rsp,%rdx,1),%rbx
+   0    9344c:	00 
+   3    9344d:	48 33 9c 14 a0 00 00 	xor    0xa0(%rsp,%rdx,1),%rbx
+   0    93454:	00 
+   0    93455:	4d 89 f4             	mov    %r14,%r12
+   0    93458:	49 be 7f 7f 7f 7f 7f 	movabs $0x7f7f7f7f7f7f7f7f,%r14
+   0    9345f:	7f 7f 7f 
+   1    93462:	4c 01 f3             	add    %r14,%rbx
+   0    93465:	49 be 80 80 80 80 80 	movabs $0x8080808080808080,%r14
+   0    9346c:	80 80 80 
+   0    9346f:	4c 21 f3             	and    %r14,%rbx
+   0    93472:	49 89 de             	mov    %rbx,%r14
+   0    93475:	49 d1 ee             	shr    %r14
+   3    93478:	4d 21 c6             	and    %r8,%r14
+   2    9347b:	4c 29 f3             	sub    %r14,%rbx
+   0    9347e:	49 89 de             	mov    %rbx,%r14
+   2    93481:	4d 21 ce             	and    %r9,%r14
+   0    93484:	48 c1 eb 02          	shr    $0x2,%rbx
+   0    93488:	4c 21 cb             	and    %r9,%rbx
+   0    9348b:	4c 01 f3             	add    %r14,%rbx
+   1    9348e:	49 89 de             	mov    %rbx,%r14
+   3    93491:	49 c1 ee 04          	shr    $0x4,%r14
+   0    93495:	49 01 de             	add    %rbx,%r14
+   1    93498:	4d 21 d6             	and    %r10,%r14
+   4    9349b:	4d 0f af f3          	imul   %r11,%r14
+   1    9349f:	49 c1 ee 38          	shr    $0x38,%r14
+   0    934a3:	4c 01 f0             	add    %r14,%rax
+   0    934a6:	4d 89 e6             	mov    %r12,%r14
+   2    934a9:	48 83 c2 08          	add    $0x8,%rdx
+   0    934ad:	48 39 c8             	cmp    %rcx,%rax
+   0    934b0:	76 8e                	jbe    93440 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x860>
+   7    934b2:	e9 43 01 00 00       	jmp    935fa <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xa1a>
+   0    934b7:	48 85 ff             	test   %rdi,%rdi
+   0    934ba:	0f 84 df 00 00 00    	je     9359f <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x9bf>
+   0    934c0:	44 0f b6 84 34 a0 00 	movzbl 0xa0(%rsp,%rsi,1),%r8d
+   0    934c7:	00 00 
+   0    934c9:	31 d2                	xor    %edx,%edx
+   0    934cb:	44 3a 84 34 a1 00 00 	cmp    0xa1(%rsp,%rsi,1),%r8b
+   0    934d2:	00 
+   0    934d3:	0f 95 c2             	setne  %dl
+   0    934d6:	83 ff 01             	cmp    $0x1,%edi
+   0    934d9:	0f 84 c2 00 00 00    	je     935a1 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x9c1>
+   0    934df:	44 0f b6 84 34 a1 00 	movzbl 0xa1(%rsp,%rsi,1),%r8d
+   0    934e6:	00 00 
+   0    934e8:	45 31 c9             	xor    %r9d,%r9d
+   0    934eb:	44 3a 84 34 a2 00 00 	cmp    0xa2(%rsp,%rsi,1),%r8b
+   0    934f2:	00 
+   0    934f3:	41 0f 95 c1          	setne  %r9b
+   0    934f7:	4c 01 ca             	add    %r9,%rdx
+   0    934fa:	83 ff 02             	cmp    $0x2,%edi
+   0    934fd:	0f 84 9e 00 00 00    	je     935a1 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x9c1>
+   0    93503:	44 0f b6 84 34 a2 00 	movzbl 0xa2(%rsp,%rsi,1),%r8d
+   0    9350a:	00 00 
+   0    9350c:	45 31 c9             	xor    %r9d,%r9d
+   0    9350f:	44 3a 84 34 a3 00 00 	cmp    0xa3(%rsp,%rsi,1),%r8b
+   0    93516:	00 
+   0    93517:	41 0f 95 c1          	setne  %r9b
+   0    9351b:	4c 01 ca             	add    %r9,%rdx
+   0    9351e:	83 ff 03             	cmp    $0x3,%edi
+   0    93521:	74 7e                	je     935a1 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x9c1>
+   0    93523:	44 0f b6 84 34 a3 00 	movzbl 0xa3(%rsp,%rsi,1),%r8d
+   0    9352a:	00 00 
+   0    9352c:	45 31 c9             	xor    %r9d,%r9d
+   0    9352f:	44 3a 84 34 a4 00 00 	cmp    0xa4(%rsp,%rsi,1),%r8b
+   0    93536:	00 
+   0    93537:	41 0f 95 c1          	setne  %r9b
+   0    9353b:	4c 01 ca             	add    %r9,%rdx
+   0    9353e:	83 ff 04             	cmp    $0x4,%edi
+   0    93541:	74 5e                	je     935a1 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x9c1>
+   0    93543:	44 0f b6 84 34 a4 00 	movzbl 0xa4(%rsp,%rsi,1),%r8d
+   0    9354a:	00 00 
+   0    9354c:	45 31 c9             	xor    %r9d,%r9d
+   0    9354f:	44 3a 84 34 a5 00 00 	cmp    0xa5(%rsp,%rsi,1),%r8b
+   0    93556:	00 
+   0    93557:	41 0f 95 c1          	setne  %r9b
+   0    9355b:	4c 01 ca             	add    %r9,%rdx
+   0    9355e:	83 ff 05             	cmp    $0x5,%edi
+   0    93561:	74 3e                	je     935a1 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x9c1>
+   0    93563:	44 0f b6 84 34 a5 00 	movzbl 0xa5(%rsp,%rsi,1),%r8d
+   0    9356a:	00 00 
+   0    9356c:	45 31 c9             	xor    %r9d,%r9d
+   0    9356f:	44 3a 84 34 a6 00 00 	cmp    0xa6(%rsp,%rsi,1),%r8b
+   0    93576:	00 
+   0    93577:	41 0f 95 c1          	setne  %r9b
+   0    9357b:	4c 01 ca             	add    %r9,%rdx
+   0    9357e:	83 ff 06             	cmp    $0x6,%edi
+   0    93581:	74 1e                	je     935a1 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x9c1>
+   0    93583:	0f b6 bc 34 a6 00 00 	movzbl 0xa6(%rsp,%rsi,1),%edi
+   0    9358a:	00 
+   0    9358b:	45 31 c0             	xor    %r8d,%r8d
+   0    9358e:	40 3a bc 34 a7 00 00 	cmp    0xa7(%rsp,%rsi,1),%dil
+   0    93595:	00 
+   0    93596:	41 0f 95 c0          	setne  %r8b
+   0    9359a:	4c 01 c2             	add    %r8,%rdx
+   0    9359d:	eb 02                	jmp    935a1 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x9c1>
+   0    9359f:	31 d2                	xor    %edx,%edx
+   0    935a1:	48 01 c2             	add    %rax,%rdx
+   0    935a4:	31 f6                	xor    %esi,%esi
+   0    935a6:	45 31 c0             	xor    %r8d,%r8d
+   0    935a9:	0f 1f 80 00 00 00 00 	nopl   0x0(%rax)
+   0    935b0:	0f b7 7c b4 70       	movzwl 0x70(%rsp,%rsi,4),%edi
+   0    935b5:	48 8d 47 ff          	lea    -0x1(%rdi),%rax
+   0    935b9:	4c 39 f8             	cmp    %r15,%rax
+   0    935bc:	0f 83 6f 06 00 00    	jae    93c31 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x1051>
+   0    935c2:	49 39 ff             	cmp    %rdi,%r15
+   0    935c5:	0f 86 56 06 00 00    	jbe    93c21 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x1041>
+   0    935cb:	0f b6 84 3c 9f 00 00 	movzbl 0x9f(%rsp,%rdi,1),%eax
+   0    935d2:	00 
+   0    935d3:	45 31 c9             	xor    %r9d,%r9d
+   0    935d6:	3a 84 3c a0 00 00 00 	cmp    0xa0(%rsp,%rdi,1),%al
+   0    935dd:	41 0f 94 c1          	sete   %r9b
+   0    935e1:	4d 01 c8             	add    %r9,%r8
+   0    935e4:	48 ff c6             	inc    %rsi
+   0    935e7:	48 39 74 24 40       	cmp    %rsi,0x40(%rsp)
+   0    935ec:	75 c2                	jne    935b0 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x9d0>
+   0    935ee:	4c 01 c2             	add    %r8,%rdx
+   0    935f1:	48 39 ca             	cmp    %rcx,%rdx
+   0    935f4:	0f 86 fb 00 00 00    	jbe    936f5 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xb15>
+   0    935fa:	ff 15 a0 5f 09 00    	call   *0x95fa0(%rip)        # 1295a0 <_DYNAMIC+0x238>
+   0    93600:	be 01 00 00 00       	mov    $0x1,%esi
+   0    93605:	4c 89 f7             	mov    %r14,%rdi
+   0    93608:	ff 15 9a 5f 09 00    	call   *0x95f9a(%rip)        # 1295a8 <_DYNAMIC+0x240>
+   0    9360e:	48 85 c0             	test   %rax,%rax
+   0    93611:	0f 84 2d 06 00 00    	je     93c44 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x1064>
+   0    93617:	48 89 c3             	mov    %rax,%rbx
+   0    9361a:	4c 89 74 24 48       	mov    %r14,0x48(%rsp)
+   0    9361f:	48 89 44 24 50       	mov    %rax,0x50(%rsp)
+   0    93624:	66 c7 00 00 53       	movw   $0x5300,(%rax)
+   0    93629:	c6 40 02 03          	movb   $0x3,0x2(%rax)
+   0    9362d:	44 88 78 03          	mov    %r15b,0x3(%rax)
+   0    93631:	c6 40 04 00          	movb   $0x0,0x4(%rax)
+   0    93635:	48 8b 44 24 30       	mov    0x30(%rsp),%rax
+   0    9363a:	88 43 05             	mov    %al,0x5(%rbx)
+   0    9363d:	48 c7 44 24 58 06 00 	movq   $0x6,0x58(%rsp)
+   0    93644:	00 00 
+   0    93646:	4d 8d 67 06          	lea    0x6(%r15),%r12
+   1    9364a:	4c 01 e5             	add    %r12,%rbp
+   0    9364d:	bf 06 00 00 00       	mov    $0x6,%edi
+   0    93652:	49 39 ef             	cmp    %rbp,%r15
+   0    93655:	0f 87 3a 05 00 00    	ja     93b95 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xfb5>
+   0    9365b:	48 01 df             	add    %rbx,%rdi
+   0    9365e:	48 8d b4 24 a0 00 00 	lea    0xa0(%rsp),%rsi
+   0    93665:	00 
+   0    93666:	4c 89 fa             	mov    %r15,%rdx
+   0    93669:	ff 15 41 5f 09 00    	call   *0x95f41(%rip)        # 1295b0 <memcpy@GLIBC_2.14>
+   0    9366f:	4c 89 64 24 58       	mov    %r12,0x58(%rsp)
+   0    93674:	4d 29 e6             	sub    %r12,%r14
+   0    93677:	4d 39 f5             	cmp    %r14,%r13
+   0    9367a:	8b 6c 24 18          	mov    0x18(%rsp),%ebp
+   0    9367e:	4c 89 e6             	mov    %r12,%rsi
+   0    93681:	0f 87 48 05 00 00    	ja     93bcf <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xfef>
+   0    93687:	48 8d 3c 33          	lea    (%rbx,%rsi,1),%rdi
+   0    9368b:	49 89 f6             	mov    %rsi,%r14
+   0    9368e:	48 8d b4 24 20 01 00 	lea    0x120(%rsp),%rsi
+   0    93695:	00 
+   0    93696:	4c 89 ea             	mov    %r13,%rdx
+   0    93699:	ff 15 11 5f 09 00    	call   *0x95f11(%rip)        # 1295b0 <memcpy@GLIBC_2.14>
+   0    9369f:	4d 01 ee             	add    %r13,%r14
+   0    936a2:	4c 89 74 24 28       	mov    %r14,0x28(%rsp)
+   0    936a7:	4c 89 74 24 58       	mov    %r14,0x58(%rsp)
+   0    936ac:	45 31 e4             	xor    %r12d,%r12d
+   0    936af:	80 7c 24 64 00       	cmpb   $0x0,0x64(%rsp)
+   0    936b4:	48 89 5c 24 20       	mov    %rbx,0x20(%rsp)
+   0    936b9:	0f 84 33 02 00 00    	je     938f2 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xd12>
+   0    936bf:	89 e8                	mov    %ebp,%eax
+   0    936c1:	41 bd 00 00 00 00    	mov    $0x0,%r13d
+   0    936c7:	25 00 20 00 00       	and    $0x2000,%eax
+   0    936cc:	0f 84 f5 03 00 00    	je     93ac7 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xee7>
+   0    936d2:	49 c7 c0 ff ff ff ff 	mov    $0xffffffffffffffff,%r8
+   1    936d9:	4c 8b 74 24 10       	mov    0x10(%rsp),%r14
+   0    936de:	49 83 e6 fe          	and    $0xfffffffffffffffe,%r14
+   1    936e2:	45 31 d2             	xor    %r10d,%r10d
+   0    936e5:	31 ff                	xor    %edi,%edi
+   0    936e7:	31 f6                	xor    %esi,%esi
+   0    936e9:	31 c0                	xor    %eax,%eax
+   0    936eb:	45 31 c9             	xor    %r9d,%r9d
+   0    936ee:	4c 8b 64 24 30       	mov    0x30(%rsp),%r12
+   0    936f3:	eb 38                	jmp    9372d <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xb4d>
+   0    936f5:	48 8b 44 24 38       	mov    0x38(%rsp),%rax
+   0    936fa:	48 c7 00 00 00 00 00 	movq   $0x0,(%rax)
+   1    93701:	48 81 c4 a8 01 00 00 	add    $0x1a8,%rsp
+   0    93708:	5b                   	pop    %rbx
+   0    93709:	41 5c                	pop    %r12
+   0    9370b:	41 5d                	pop    %r13
+   1    9370d:	41 5e                	pop    %r14
+   0    9370f:	41 5f                	pop    %r15
+   0    93711:	5d                   	pop    %rbp
+   0    93712:	c3                   	ret    
+   0    93713:	66 66 66 66 2e 0f 1f 	data16 data16 data16 cs nopw 0x0(%rax,%rax,1)
+   0    9371a:	84 00 00 00 00 00 
+   1    93720:	49 83 c1 02          	add    $0x2,%r9
+   0    93724:	4d 39 ce             	cmp    %r9,%r14
+   0    93727:	0f 84 b4 00 00 00    	je     937e1 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xc01>
+   0    9372d:	42 0f b7 54 8c 70    	movzwl 0x70(%rsp,%r9,4),%edx
+   0    93733:	42 0f b7 4c 8c 72    	movzwl 0x72(%rsp,%r9,4),%ecx
+   0    93739:	81 e1 00 30 00 00    	and    $0x3000,%ecx
+   0    9373f:	81 f9 00 20 00 00    	cmp    $0x2000,%ecx
+   0    93745:	75 3d                	jne    93784 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xba4>
+   0    93747:	89 c1                	mov    %eax,%ecx
+   0    93749:	29 d1                	sub    %edx,%ecx
+   0    9374b:	49 c7 c3 ff ff ff ff 	mov    $0xffffffffffffffff,%r11
+   0    93752:	4d 0f ad db          	shrd   %cl,%r11,%r11
+   0    93756:	48 c7 c3 ff ff ff ff 	mov    $0xffffffffffffffff,%rbx
+   0    9375d:	48 d3 eb             	shr    %cl,%rbx
+   0    93760:	f6 c1 40             	test   $0x40,%cl
+   0    93763:	4c 0f 45 db          	cmovne %rbx,%r11
+   0    93767:	49 0f 45 da          	cmovne %r10,%rbx
+   0    9376b:	89 c1                	mov    %eax,%ecx
+   0    9376d:	4c 0f a5 db          	shld   %cl,%r11,%rbx
+   0    93771:	49 d3 e3             	shl    %cl,%r11
+   0    93774:	a8 40                	test   $0x40,%al
+   0    93776:	49 0f 45 db          	cmovne %r11,%rbx
+   0    9377a:	4d 0f 45 da          	cmovne %r10,%r11
+   0    9377e:	48 09 de             	or     %rbx,%rsi
+   0    93781:	4c 09 df             	or     %r11,%rdi
+   0    93784:	42 0f b7 44 8c 74    	movzwl 0x74(%rsp,%r9,4),%eax
+   0    9378a:	42 0f b7 4c 8c 76    	movzwl 0x76(%rsp,%r9,4),%ecx
+   0    93790:	81 e1 00 30 00 00    	and    $0x3000,%ecx
+   0    93796:	81 f9 00 20 00 00    	cmp    $0x2000,%ecx
+   0    9379c:	75 82                	jne    93720 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xb40>
+   0    9379e:	89 d1                	mov    %edx,%ecx
+   0    937a0:	29 c1                	sub    %eax,%ecx
+   0    937a2:	49 c7 c3 ff ff ff ff 	mov    $0xffffffffffffffff,%r11
+   0    937a9:	4d 0f ad db          	shrd   %cl,%r11,%r11
+   0    937ad:	48 c7 c3 ff ff ff ff 	mov    $0xffffffffffffffff,%rbx
+   1    937b4:	48 d3 eb             	shr    %cl,%rbx
+   0    937b7:	f6 c1 40             	test   $0x40,%cl
+   1    937ba:	4c 0f 45 db          	cmovne %rbx,%r11
+   0    937be:	49 0f 45 da          	cmovne %r10,%rbx
+   0    937c2:	89 d1                	mov    %edx,%ecx
+   0    937c4:	4c 0f a5 db          	shld   %cl,%r11,%rbx
+   0    937c8:	49 d3 e3             	shl    %cl,%r11
+   1    937cb:	f6 c2 40             	test   $0x40,%dl
+   0    937ce:	49 0f 45 db          	cmovne %r11,%rbx
+   0    937d2:	4d 0f 45 da          	cmovne %r10,%r11
+   0    937d6:	48 09 de             	or     %rbx,%rsi
+   0    937d9:	4c 09 df             	or     %r11,%rdi
+   1    937dc:	e9 3f ff ff ff       	jmp    93720 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xb40>
+   0    937e1:	41 f6 c4 01          	test   $0x1,%r12b
+   0    937e5:	74 53                	je     9383a <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xc5a>
+   0    937e7:	42 0f b7 4c 8c 72    	movzwl 0x72(%rsp,%r9,4),%ecx
+   0    937ed:	81 e1 00 30 00 00    	and    $0x3000,%ecx
+   0    937f3:	81 f9 00 20 00 00    	cmp    $0x2000,%ecx
+   0    937f9:	75 3f                	jne    9383a <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xc5a>
+   0    937fb:	42 0f b7 54 8c 70    	movzwl 0x70(%rsp,%r9,4),%edx
+   0    93801:	89 c1                	mov    %eax,%ecx
+   0    93803:	29 d1                	sub    %edx,%ecx
+   0    93805:	48 c7 c2 ff ff ff ff 	mov    $0xffffffffffffffff,%rdx
+   0    9380c:	48 0f ad d2          	shrd   %cl,%rdx,%rdx
+   0    93810:	49 d3 e8             	shr    %cl,%r8
+   0    93813:	45 31 c9             	xor    %r9d,%r9d
+   0    93816:	f6 c1 40             	test   $0x40,%cl
+   0    93819:	49 0f 45 d0          	cmovne %r8,%rdx
+   0    9381d:	4d 0f 45 c1          	cmovne %r9,%r8
+   0    93821:	89 c1                	mov    %eax,%ecx
+   0    93823:	49 0f a5 d0          	shld   %cl,%rdx,%r8
+   0    93827:	48 d3 e2             	shl    %cl,%rdx
+   0    9382a:	a8 40                	test   $0x40,%al
+   0    9382c:	4c 0f 45 c2          	cmovne %rdx,%r8
+   0    93830:	49 0f 45 d1          	cmovne %r9,%rdx
+   0    93834:	4c 09 c6             	or     %r8,%rsi
+   0    93837:	48 09 d7             	or     %rdx,%rdi
+   0    9383a:	48 89 f8             	mov    %rdi,%rax
+   0    9383d:	48 09 f0             	or     %rsi,%rax
+   0    93840:	0f 84 b4 00 00 00    	je     938fa <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xd1a>
+   0    93846:	44 89 f8             	mov    %r15d,%eax
+   0    93849:	83 e0 07             	and    $0x7,%eax
+   0    9384c:	48 89 44 24 40       	mov    %rax,0x40(%rsp)
+   0    93851:	4c 89 f8             	mov    %r15,%rax
+   0    93854:	48 25 f8 00 00 00    	and    $0xf8,%rax
+   0    9385a:	0f 84 a5 00 00 00    	je     93905 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xd25>
+   0    93860:	45 31 c0             	xor    %r8d,%r8d
+   0    93863:	49 b9 20 20 20 20 20 	movabs $0x2020202020202020,%r9
+   0    9386a:	20 20 20 
+   0    9386d:	49 ba 81 40 20 10 08 	movabs $0x2040810204081,%r10
+   0    93874:	04 02 00 
+   0    93877:	45 31 db             	xor    %r11d,%r11d
+   0    9387a:	45 31 e4             	xor    %r12d,%r12d
+   0    9387d:	45 31 ed             	xor    %r13d,%r13d
+   1    93880:	48 bd 80 80 80 80 80 	movabs $0x8080808080808080,%rbp
+   0    93887:	80 80 80 
+   0    9388a:	48 ba 7f 7f 7f 7f 7f 	movabs $0x7f7f7f7f7f7f7f7f,%rdx
+   0    93891:	7f 7f 7f 
+   0    93894:	66 66 66 2e 0f 1f 84 	data16 data16 cs nopw 0x0(%rax,%rax,1)
+   0    9389b:	00 00 00 00 00 
+   1    938a0:	4a 8b 8c 1c a0 00 00 	mov    0xa0(%rsp,%r11,1),%rcx
+   0    938a7:	00 
+   4    938a8:	48 89 cb             	mov    %rcx,%rbx
+   1    938ab:	48 21 d3             	and    %rdx,%rbx
+   2    938ae:	4c 31 cb             	xor    %r9,%rbx
+   0    938b1:	48 01 d3             	add    %rdx,%rbx
+   1    938b4:	48 09 cb             	or     %rcx,%rbx
+   1    938b7:	48 f7 d3             	not    %rbx
+   1    938ba:	48 21 eb             	and    %rbp,%rbx
+   2    938bd:	49 0f af da          	imul   %r10,%rbx
+   3    938c1:	48 c1 eb 38          	shr    $0x38,%rbx
+   2    938c5:	44 89 d9             	mov    %r11d,%ecx
+   2    938c8:	80 e1 38             	and    $0x38,%cl
+   0    938cb:	45 31 f6             	xor    %r14d,%r14d
+   1    938ce:	49 0f a5 de          	shld   %cl,%rbx,%r14
+   7    938d2:	48 d3 e3             	shl    %cl,%rbx
+   3    938d5:	41 f6 c3 40          	test   $0x40,%r11b
+   0    938d9:	4c 0f 45 f3          	cmovne %rbx,%r14
+   1    938dd:	49 0f 45 d8          	cmovne %r8,%rbx
+   1    938e1:	4d 09 f5             	or     %r14,%r13
+   0    938e4:	49 09 dc             	or     %rbx,%r12
+   1    938e7:	49 83 c3 08          	add    $0x8,%r11
+   0    938eb:	4c 39 d8             	cmp    %r11,%rax
+   0    938ee:	75 b0                	jne    938a0 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xcc0>
+   0    938f0:	eb 19                	jmp    9390b <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xd2b>
+   0    938f2:	45 31 ed             	xor    %r13d,%r13d
+   0    938f5:	e9 cd 01 00 00       	jmp    93ac7 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xee7>
+   0    938fa:	45 31 e4             	xor    %r12d,%r12d
+   0    938fd:	45 31 ed             	xor    %r13d,%r13d
+   0    93900:	e9 c2 01 00 00       	jmp    93ac7 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xee7>
+   0    93905:	45 31 e4             	xor    %r12d,%r12d
+   0    93908:	45 31 ed             	xor    %r13d,%r13d
+   1    9390b:	48 8b 54 24 40       	mov    0x40(%rsp),%rdx
+   5    93910:	48 85 d2             	test   %rdx,%rdx
+   0    93913:	8b 6c 24 18          	mov    0x18(%rsp),%ebp
+   1    93917:	0f 84 a4 01 00 00    	je     93ac1 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xee1>
+   0    9391d:	45 31 c0             	xor    %r8d,%r8d
+   0    93920:	80 bc 04 a0 00 00 00 	cmpb   $0x20,0xa0(%rsp,%rax,1)
+   0    93927:	20 
+   0    93928:	41 0f 94 c0          	sete   %r8b
+   0    9392c:	44 89 f9             	mov    %r15d,%ecx
+   1    9392f:	80 e1 38             	and    $0x38,%cl
+   0    93932:	45 31 c9             	xor    %r9d,%r9d
+   0    93935:	4d 0f a5 c1          	shld   %cl,%r8,%r9
+   0    93939:	45 31 d2             	xor    %r10d,%r10d
+   0    9393c:	49 d3 e0             	shl    %cl,%r8
+   0    9393f:	41 f6 c7 40          	test   $0x40,%r15b
+   0    93943:	4d 0f 45 c8          	cmovne %r8,%r9
+   0    93947:	4d 0f 45 c2          	cmovne %r10,%r8
+   0    9394b:	4d 09 cd             	or     %r9,%r13
+   0    9394e:	4d 09 c4             	or     %r8,%r12
+   0    93951:	83 fa 01             	cmp    $0x1,%edx
+   0    93954:	0f 84 67 01 00 00    	je     93ac1 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xee1>
+   0    9395a:	45 31 c0             	xor    %r8d,%r8d
+   0    9395d:	80 bc 04 a1 00 00 00 	cmpb   $0x20,0xa1(%rsp,%rax,1)
+   0    93964:	20 
+   0    93965:	41 0f 94 c0          	sete   %r8b
+   1    93969:	44 89 f9             	mov    %r15d,%ecx
+   0    9396c:	80 e1 78             	and    $0x78,%cl
+   0    9396f:	fe c1                	inc    %cl
+   0    93971:	45 31 c9             	xor    %r9d,%r9d
+   0    93974:	4d 0f a5 c1          	shld   %cl,%r8,%r9
+   1    93978:	45 31 d2             	xor    %r10d,%r10d
+   0    9397b:	49 d3 e0             	shl    %cl,%r8
+   0    9397e:	f6 c1 40             	test   $0x40,%cl
+   0    93981:	4d 0f 45 c8          	cmovne %r8,%r9
+   0    93985:	4d 0f 45 c2          	cmovne %r10,%r8
+   0    93989:	4d 09 cd             	or     %r9,%r13
+   0    9398c:	4d 09 c4             	or     %r8,%r12
+   0    9398f:	83 fa 02             	cmp    $0x2,%edx
+   0    93992:	0f 84 29 01 00 00    	je     93ac1 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xee1>
+   0    93998:	45 31 c0             	xor    %r8d,%r8d
+   0    9399b:	80 bc 04 a2 00 00 00 	cmpb   $0x20,0xa2(%rsp,%rax,1)
+   0    939a2:	20 
+   1    939a3:	41 0f 94 c0          	sete   %r8b
+   1    939a7:	44 89 f9             	mov    %r15d,%ecx
+   0    939aa:	80 e1 78             	and    $0x78,%cl
+   0    939ad:	80 c9 02             	or     $0x2,%cl
+   0    939b0:	45 31 c9             	xor    %r9d,%r9d
+   0    939b3:	4d 0f a5 c1          	shld   %cl,%r8,%r9
+   0    939b7:	45 31 d2             	xor    %r10d,%r10d
+   0    939ba:	49 d3 e0             	shl    %cl,%r8
+   0    939bd:	f6 c1 40             	test   $0x40,%cl
+   0    939c0:	4d 0f 45 c8          	cmovne %r8,%r9
+   0    939c4:	4d 0f 45 c2          	cmovne %r10,%r8
+   0    939c8:	4d 09 cd             	or     %r9,%r13
+   0    939cb:	4d 09 c4             	or     %r8,%r12
+   0    939ce:	83 fa 03             	cmp    $0x3,%edx
+   0    939d1:	0f 84 ea 00 00 00    	je     93ac1 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xee1>
+   0    939d7:	45 31 c0             	xor    %r8d,%r8d
+   0    939da:	80 bc 04 a3 00 00 00 	cmpb   $0x20,0xa3(%rsp,%rax,1)
+   0    939e1:	20 
+   0    939e2:	41 0f 94 c0          	sete   %r8b
+   1    939e6:	44 89 f9             	mov    %r15d,%ecx
+   0    939e9:	80 e1 78             	and    $0x78,%cl
+   0    939ec:	80 c9 03             	or     $0x3,%cl
+   0    939ef:	45 31 c9             	xor    %r9d,%r9d
+   0    939f2:	4d 0f a5 c1          	shld   %cl,%r8,%r9
+   0    939f6:	45 31 d2             	xor    %r10d,%r10d
+   0    939f9:	49 d3 e0             	shl    %cl,%r8
+   0    939fc:	f6 c1 40             	test   $0x40,%cl
+   0    939ff:	4d 0f 45 c8          	cmovne %r8,%r9
+   0    93a03:	4d 0f 45 c2          	cmovne %r10,%r8
+   0    93a07:	4d 09 cd             	or     %r9,%r13
+   0    93a0a:	4d 09 c4             	or     %r8,%r12
+   0    93a0d:	83 fa 04             	cmp    $0x4,%edx
+   0    93a10:	0f 84 ab 00 00 00    	je     93ac1 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xee1>
+   0    93a16:	45 31 c0             	xor    %r8d,%r8d
+   0    93a19:	80 bc 04 a4 00 00 00 	cmpb   $0x20,0xa4(%rsp,%rax,1)
+   0    93a20:	20 
+   0    93a21:	41 0f 94 c0          	sete   %r8b
+   0    93a25:	44 89 f9             	mov    %r15d,%ecx
+   0    93a28:	80 e1 78             	and    $0x78,%cl
+   0    93a2b:	80 c9 04             	or     $0x4,%cl
+   0    93a2e:	45 31 c9             	xor    %r9d,%r9d
+   0    93a31:	4d 0f a5 c1          	shld   %cl,%r8,%r9
+   0    93a35:	45 31 d2             	xor    %r10d,%r10d
+   0    93a38:	49 d3 e0             	shl    %cl,%r8
+   0    93a3b:	f6 c1 40             	test   $0x40,%cl
+   0    93a3e:	4d 0f 45 c8          	cmovne %r8,%r9
+   0    93a42:	4d 0f 45 c2          	cmovne %r10,%r8
+   0    93a46:	4d 09 cd             	or     %r9,%r13
+   0    93a49:	4d 09 c4             	or     %r8,%r12
+   0    93a4c:	83 fa 05             	cmp    $0x5,%edx
+   0    93a4f:	74 70                	je     93ac1 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xee1>
+   0    93a51:	45 31 c0             	xor    %r8d,%r8d
+   0    93a54:	80 bc 04 a5 00 00 00 	cmpb   $0x20,0xa5(%rsp,%rax,1)
+   0    93a5b:	20 
+   0    93a5c:	41 0f 94 c0          	sete   %r8b
+   0    93a60:	44 89 f9             	mov    %r15d,%ecx
+   0    93a63:	80 e1 78             	and    $0x78,%cl
+   0    93a66:	80 c9 05             	or     $0x5,%cl
+   0    93a69:	45 31 c9             	xor    %r9d,%r9d
+   0    93a6c:	4d 0f a5 c1          	shld   %cl,%r8,%r9
+   0    93a70:	45 31 d2             	xor    %r10d,%r10d
+   0    93a73:	49 d3 e0             	shl    %cl,%r8
+   0    93a76:	f6 c1 40             	test   $0x40,%cl
+   0    93a79:	4d 0f 45 c8          	cmovne %r8,%r9
+   0    93a7d:	4d 0f 45 c2          	cmovne %r10,%r8
+   0    93a81:	4d 09 cd             	or     %r9,%r13
+   0    93a84:	4d 09 c4             	or     %r8,%r12
+   0    93a87:	83 fa 06             	cmp    $0x6,%edx
+   0    93a8a:	74 35                	je     93ac1 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xee1>
+   0    93a8c:	31 d2                	xor    %edx,%edx
+   0    93a8e:	80 bc 04 a6 00 00 00 	cmpb   $0x20,0xa6(%rsp,%rax,1)
+   0    93a95:	20 
+   0    93a96:	0f 94 c2             	sete   %dl
+   0    93a99:	41 80 e7 78          	and    $0x78,%r15b
+   0    93a9d:	41 80 cf 06          	or     $0x6,%r15b
+   0    93aa1:	31 c0                	xor    %eax,%eax
+   0    93aa3:	44 89 f9             	mov    %r15d,%ecx
+   0    93aa6:	48 0f a5 d0          	shld   %cl,%rdx,%rax
+   0    93aaa:	48 d3 e2             	shl    %cl,%rdx
+   0    93aad:	31 c9                	xor    %ecx,%ecx
+   1    93aaf:	41 f6 c7 40          	test   $0x40,%r15b
+   0    93ab3:	48 0f 45 c2          	cmovne %rdx,%rax
+   0    93ab7:	48 0f 45 d1          	cmovne %rcx,%rdx
+   0    93abb:	49 09 c5             	or     %rax,%r13
+   0    93abe:	49 09 d4             	or     %rdx,%r12
+   2    93ac1:	49 21 fc             	and    %rdi,%r12
+   4    93ac4:	49 21 f5             	and    %rsi,%r13
+   0    93ac7:	4c 8b 74 24 48       	mov    0x48(%rsp),%r14
+   0    93acc:	48 8b 5c 24 28       	mov    0x28(%rsp),%rbx
+   0    93ad1:	49 39 de             	cmp    %rbx,%r14
+   0    93ad4:	76 2e                	jbe    93b04 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xf24>
+   0    93ad6:	ba 01 00 00 00       	mov    $0x1,%edx
+   0    93adb:	4c 8b 7c 24 20       	mov    0x20(%rsp),%r15
+   0    93ae0:	4c 89 ff             	mov    %r15,%rdi
+   0    93ae3:	4c 89 f6             	mov    %r14,%rsi
+   0    93ae6:	48 89 d9             	mov    %rbx,%rcx
+   0    93ae9:	ff 15 51 5c 09 00    	call   *0x95c51(%rip)        # 129740 <_DYNAMIC+0x3d8>
+   0    93aef:	48 85 c0             	test   %rax,%rax
+   0    93af2:	75 15                	jne    93b09 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xf29>
+   0    93af4:	bf 01 00 00 00       	mov    $0x1,%edi
+   0    93af9:	48 89 de             	mov    %rbx,%rsi
+   0    93afc:	ff 15 be 5a 09 00    	call   *0x95abe(%rip)        # 1295c0 <_DYNAMIC+0x258>
+   0    93b02:	0f 0b                	ud2    
+   0    93b04:	48 8b 44 24 20       	mov    0x20(%rsp),%rax
+   1    93b09:	48 8b 4c 24 38       	mov    0x38(%rsp),%rcx
+   0    93b0e:	48 89 01             	mov    %rax,(%rcx)
+   0    93b11:	48 89 59 08          	mov    %rbx,0x8(%rcx)
+   0    93b15:	66 89 69 10          	mov    %bp,0x10(%rcx)
+   0    93b19:	4c 89 61 20          	mov    %r12,0x20(%rcx)
+   0    93b1d:	4c 89 69 28          	mov    %r13,0x28(%rcx)
+   0    93b21:	e9 db fb ff ff       	jmp    93701 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xb21>
+   0    93b26:	48 8d 0d eb 17 09 00 	lea    0x917eb(%rip),%rcx        # 125318 <anon.3a531083cc577755a83a140b8f3be64a.245.llvm.7294094729338996326+0x4c0>
+   0    93b2d:	48 89 f2             	mov    %rsi,%rdx
+   0    93b30:	ff 15 a2 5c 09 00    	call   *0x95ca2(%rip)        # 1297d8 <_DYNAMIC+0x470>
+   0    93b36:	48 8d 0d 93 17 09 00 	lea    0x91793(%rip),%rcx        # 1252d0 <anon.3a531083cc577755a83a140b8f3be64a.245.llvm.7294094729338996326+0x478>
+   0    93b3d:	ba 80 00 00 00       	mov    $0x80,%edx
+   0    93b42:	48 89 ef             	mov    %rbp,%rdi
+   0    93b45:	4c 89 ee             	mov    %r13,%rsi
+   0    93b48:	ff 15 8a 5c 09 00    	call   *0x95c8a(%rip)        # 1297d8 <_DYNAMIC+0x470>
+   0    93b4e:	48 8d 0d f3 17 09 00 	lea    0x917f3(%rip),%rcx        # 125348 <anon.3a531083cc577755a83a140b8f3be64a.245.llvm.7294094729338996326+0x4f0>
+   0    93b55:	ba 80 00 00 00       	mov    $0x80,%edx
+   0    93b5a:	4c 89 fe             	mov    %r15,%rsi
+   0    93b5d:	ff 15 75 5c 09 00    	call   *0x95c75(%rip)        # 1297d8 <_DYNAMIC+0x470>
+   0    93b63:	48 8d 0d 96 17 09 00 	lea    0x91796(%rip),%rcx        # 125300 <anon.3a531083cc577755a83a140b8f3be64a.245.llvm.7294094729338996326+0x4a8>
+   0    93b6a:	ba 80 00 00 00       	mov    $0x80,%edx
+   0    93b6f:	4c 89 ef             	mov    %r13,%rdi
+   0    93b72:	48 89 ee             	mov    %rbp,%rsi
+   0    93b75:	ff 15 5d 5c 09 00    	call   *0x95c5d(%rip)        # 1297d8 <_DYNAMIC+0x470>
+   0    93b7b:	48 8d 0d 66 17 09 00 	lea    0x91766(%rip),%rcx        # 1252e8 <anon.3a531083cc577755a83a140b8f3be64a.245.llvm.7294094729338996326+0x490>
+   0    93b82:	be 80 00 00 00       	mov    $0x80,%esi
+   0    93b87:	ba 80 00 00 00       	mov    $0x80,%edx
+   0    93b8c:	4c 89 ef             	mov    %r13,%rdi
+   0    93b8f:	ff 15 43 5c 09 00    	call   *0x95c43(%rip)        # 1297d8 <_DYNAMIC+0x470>
+   0    93b95:	48 8d 7c 24 48       	lea    0x48(%rsp),%rdi
+   0    93b9a:	be 06 00 00 00       	mov    $0x6,%esi
+   0    93b9f:	b9 01 00 00 00       	mov    $0x1,%ecx
+   0    93ba4:	41 b8 01 00 00 00    	mov    $0x1,%r8d
+   0    93baa:	4c 89 fa             	mov    %r15,%rdx
+   0    93bad:	e8 8e 46 00 00       	call   98240 <_RINvNvMs2_NtCscdodAO9FK5_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalECs5TnaSbKOipT_12jterm_engine>
+   0    93bb2:	48 8b 7c 24 58       	mov    0x58(%rsp),%rdi
+   0    93bb7:	4c 8b 74 24 48       	mov    0x48(%rsp),%r14
+   0    93bbc:	48 8b 5c 24 50       	mov    0x50(%rsp),%rbx
+   0    93bc1:	4c 8b 7c 24 08       	mov    0x8(%rsp),%r15
+   0    93bc6:	4e 8d 24 3f          	lea    (%rdi,%r15,1),%r12
+   0    93bca:	e9 8c fa ff ff       	jmp    9365b <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xa7b>
+   0    93bcf:	48 8d 7c 24 48       	lea    0x48(%rsp),%rdi
+   0    93bd4:	b9 01 00 00 00       	mov    $0x1,%ecx
+   0    93bd9:	41 b8 01 00 00 00    	mov    $0x1,%r8d
+   0    93bdf:	4c 89 ea             	mov    %r13,%rdx
+   0    93be2:	e8 59 46 00 00       	call   98240 <_RINvNvMs2_NtCscdodAO9FK5_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalECs5TnaSbKOipT_12jterm_engine>
+   0    93be7:	48 8b 5c 24 50       	mov    0x50(%rsp),%rbx
+   0    93bec:	48 8b 74 24 58       	mov    0x58(%rsp),%rsi
+   0    93bf1:	4c 8b 7c 24 08       	mov    0x8(%rsp),%r15
+   0    93bf6:	8b 6c 24 18          	mov    0x18(%rsp),%ebp
+   0    93bfa:	e9 88 fa ff ff       	jmp    93687 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0xaa7>
+   0    93bff:	48 8d 15 2a 17 09 00 	lea    0x9172a(%rip),%rdx        # 125330 <anon.3a531083cc577755a83a140b8f3be64a.245.llvm.7294094729338996326+0x4d8>
+   0    93c06:	be 80 00 00 00       	mov    $0x80,%esi
+   0    93c0b:	ff 15 cf 59 09 00    	call   *0x959cf(%rip)        # 1295e0 <_DYNAMIC+0x278>
+   0    93c11:	48 8d 15 a0 16 09 00 	lea    0x916a0(%rip),%rdx        # 1252b8 <anon.3a531083cc577755a83a140b8f3be64a.245.llvm.7294094729338996326+0x460>
+   0    93c18:	4c 89 fe             	mov    %r15,%rsi
+   0    93c1b:	ff 15 bf 59 09 00    	call   *0x959bf(%rip)        # 1295e0 <_DYNAMIC+0x278>
+   0    93c21:	48 8d 15 50 17 09 00 	lea    0x91750(%rip),%rdx        # 125378 <anon.3a531083cc577755a83a140b8f3be64a.245.llvm.7294094729338996326+0x520>
+   0    93c28:	4c 89 fe             	mov    %r15,%rsi
+   0    93c2b:	ff 15 af 59 09 00    	call   *0x959af(%rip)        # 1295e0 <_DYNAMIC+0x278>
+   0    93c31:	48 8d 15 28 17 09 00 	lea    0x91728(%rip),%rdx        # 125360 <anon.3a531083cc577755a83a140b8f3be64a.245.llvm.7294094729338996326+0x508>
+   0    93c38:	48 89 c7             	mov    %rax,%rdi
+   0    93c3b:	4c 89 fe             	mov    %r15,%rsi
+   0    93c3e:	ff 15 9c 59 09 00    	call   *0x9599c(%rip)        # 1295e0 <_DYNAMIC+0x278>
+   0    93c44:	bf 01 00 00 00       	mov    $0x1,%edi
+   0    93c49:	4c 89 f6             	mov    %r14,%rsi
+   0    93c4c:	ff 15 6e 59 09 00    	call   *0x9596e(%rip)        # 1295c0 <_DYNAMIC+0x258>
+   0    93c52:	48 89 c3             	mov    %rax,%rbx
+   0    93c55:	48 8b 74 24 48       	mov    0x48(%rsp),%rsi
+   0    93c5a:	48 85 f6             	test   %rsi,%rsi
+   0    93c5d:	74 20                	je     93c7f <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x109f>
+   0    93c5f:	48 8b 7c 24 50       	mov    0x50(%rsp),%rdi
+   0    93c64:	ba 01 00 00 00       	mov    $0x1,%edx
+   0    93c69:	eb 0e                	jmp    93c79 <_RINvNtNtCs5TnaSbKOipT_12jterm_engine4grid19compact_ascii_spans10encode_rowKb1_EB6_.llvm.13998594772160781663+0x1099>
+   0    93c6b:	48 89 c3             	mov    %rax,%rbx
+   0    93c6e:	ba 01 00 00 00       	mov    $0x1,%edx
+   0    93c73:	4c 89 ff             	mov    %r15,%rdi
+   0    93c76:	4c 89 f6             	mov    %r14,%rsi
+   0    93c79:	ff 15 39 59 09 00    	call   *0x95939(%rip)        # 1295b8 <_DYNAMIC+0x250>
+   0    93c7f:	48 89 df             	mov    %rbx,%rdi
+   0    93c82:	e8 39 e5 08 00       	call   1221c0 <_Unwind_Resume@plt>

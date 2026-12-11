@@ -1,0 +1,10 @@
+{
+  "binary_sha256": "17d33f2f5a9d5e212fc1bf80ace47ddbd1807953ce569533dbf11d7e5e621068",
+  "payload_sha256": "57e8c6e0c31bce601cccaf8eef4b85ce72ffc61df2cb8c74fb7ce115d774dcd9",
+  "cpu": 6,
+  "repeats": 8192,
+  "input_bytes": 440926208,
+  "history_rows": 360,
+  "samples": 1668,
+  "complete_projection_equals_preturn": true
+}

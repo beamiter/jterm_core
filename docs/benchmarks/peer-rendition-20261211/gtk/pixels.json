@@ -1,0 +1,132 @@
+{
+  "image_sha256": {
+    "00.png": "1857103e13418e5b1bb5e7b5d132fbd3aff7297e8b2b9659cc3183ff823fee1c",
+    "01.png": "9200ad2fc6fa25f792d22115e12e7a4f5063addbbb7eb94072981abc5205aa73",
+    "02.png": "1857103e13418e5b1bb5e7b5d132fbd3aff7297e8b2b9659cc3183ff823fee1c",
+    "03.png": "1857103e13418e5b1bb5e7b5d132fbd3aff7297e8b2b9659cc3183ff823fee1c",
+    "04.png": "f152ee2df9896c328b8b0bcf46d1f8a4c2b3dc899daaa89a56045be784d53399",
+    "05.png": "f152ee2df9896c328b8b0bcf46d1f8a4c2b3dc899daaa89a56045be784d53399",
+    "06.png": "c618763a665326a8472cbb141d80f0c08aeaeb614ccd2d8fd8deaae74c85a972",
+    "07.png": "cd77962d5dbcd8170967401a840bc802f7ff13c0c860224c2c1ac596e95916ad",
+    "08.png": "c618763a665326a8472cbb141d80f0c08aeaeb614ccd2d8fd8deaae74c85a972",
+    "09.png": "c618763a665326a8472cbb141d80f0c08aeaeb614ccd2d8fd8deaae74c85a972",
+    "10.png": "27ffc57b3cda4ff54588c5055f2acd4c37e7ab766b87d41a98e3034534483972",
+    "11.png": "27ffc57b3cda4ff54588c5055f2acd4c37e7ab766b87d41a98e3034534483972",
+    "12.png": "8c672f9e8fcfc8b921c15724a26ffc5783361a5e083a212c73860bbce1d4457e",
+    "13.png": "8c672f9e8fcfc8b921c15724a26ffc5783361a5e083a212c73860bbce1d4457e",
+    "14.png": "1d8bf0567a930c62e54e006d592b7ce5b0b1b86ee6a864d79230e3dcd12b1faf",
+    "15.png": "1d8bf0567a930c62e54e006d592b7ce5b0b1b86ee6a864d79230e3dcd12b1faf",
+    "16.png": "69e4f54d9f5691e673bc7967b43b0f60aff563518a75eefd6db0c98c361dc3e8",
+    "17.png": "bd32023f25ba06a732e69d5562c86d7fe9f7004fb4c108cd77baca1bc4b25996",
+    "18.png": "0b31f635d4677685d3b2b43ad27b98c7110fac640605458f60d0cdf538eee2fb",
+    "19.png": "56bb526a6a3b40df1e82072cd7753a09b19d4dd7821aaad1e8ab18e2f0c4b8a1",
+    "20.png": "bd4edd8385fa85972c30607154cf02f1e40915beb50ee020e4dd7ec1c523c169",
+    "21.png": "bd4edd8385fa85972c30607154cf02f1e40915beb50ee020e4dd7ec1c523c169",
+    "22.png": "fb2bfc51cd5ce7f7dc9435c403d16533cd0d3d0ced95e37253e6fd18a3554d7a",
+    "23.png": "fb2bfc51cd5ce7f7dc9435c403d16533cd0d3d0ced95e37253e6fd18a3554d7a",
+    "24.png": "ee698f76086be2c1168bb41924cecf59ba54e16f2f23a4eda6687c2ca6ca9cfd",
+    "25.png": "11dbf01db57066643b45a0a2a188f13777e55cd18fc0c5355f3d4928dbeb17bf",
+    "26.png": "68d8bc9c10983d51b56b25eb88a27b442ffdd80dfe148e0364fabd0e85e2b86d",
+    "27.png": "d3a03a9f5c51b27833c180c34251f2ada95c7b82f29e8e64bfff37e9cc99b3e3"
+  },
+  "pairs": [
+    {
+      "left": "00.png",
+      "right": "01.png",
+      "width": 500,
+      "height": 130,
+      "different_pixels": 653
+    },
+    {
+      "left": "02.png",
+      "right": "03.png",
+      "width": 500,
+      "height": 130,
+      "different_pixels": 0
+    },
+    {
+      "left": "04.png",
+      "right": "05.png",
+      "width": 500,
+      "height": 130,
+      "different_pixels": 0
+    },
+    {
+      "left": "06.png",
+      "right": "07.png",
+      "width": 500,
+      "height": 130,
+      "different_pixels": 653
+    },
+    {
+      "left": "08.png",
+      "right": "09.png",
+      "width": 500,
+      "height": 130,
+      "different_pixels": 0
+    },
+    {
+      "left": "10.png",
+      "right": "11.png",
+      "width": 500,
+      "height": 130,
+      "different_pixels": 0
+    },
+    {
+      "left": "12.png",
+      "right": "13.png",
+      "width": 500,
+      "height": 130,
+      "different_pixels": 0
+    },
+    {
+      "left": "14.png",
+      "right": "15.png",
+      "width": 500,
+      "height": 130,
+      "different_pixels": 0
+    },
+    {
+      "left": "16.png",
+      "right": "17.png",
+      "width": 500,
+      "height": 130,
+      "different_pixels": 3380
+    },
+    {
+      "left": "18.png",
+      "right": "19.png",
+      "width": 500,
+      "height": 130,
+      "different_pixels": 3380
+    },
+    {
+      "left": "20.png",
+      "right": "21.png",
+      "width": 500,
+      "height": 130,
+      "different_pixels": 0
+    },
+    {
+      "left": "22.png",
+      "right": "23.png",
+      "width": 500,
+      "height": 130,
+      "different_pixels": 0
+    },
+    {
+      "left": "24.png",
+      "right": "25.png",
+      "width": 500,
+      "height": 130,
+      "different_pixels": 3380
+    },
+    {
+      "left": "26.png",
+      "right": "27.png",
+      "width": 500,
+      "height": 130,
+      "different_pixels": 3380
+    }
+  ]
+}

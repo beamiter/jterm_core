@@ -1,0 +1,52 @@
+{
+  "scope": {
+    "source": "retained-row-charge-20261212/final-engine.tar.gz",
+    "source_sha256": "bf51d0b39d8295ae5dfb0de86b7f2700b5d6714de8f01bbad811092f10f5907d",
+    "baseline_sha256": "123737a6f2869df40a5ecfe2b895bc26b261ebaabf8f0fb09155fb977dfde32a",
+    "capture_relation": "actualdefaultoutputminusexactELbytes==separatelycapturedactualnemode;ne wasnotcreatedbystripping"
+  },
+  "identities": {
+    "jterm": {
+      "path": "/tmp/jterm-gnu-grep/jterm-current",
+      "sha256": "123737a6f2869df40a5ecfe2b895bc26b261ebaabf8f0fb09155fb977dfde32a"
+    },
+    "ghostty": {
+      "path": "/tmp/jterm-ghostty-tip-audit/ghostty-tip",
+      "sha256": "15c46e5c2033c02bda3d204dfc73f94c14260fc967daf42b9a4f08e822febf69"
+    },
+    "libvte": {
+      "path": "/nix/store/sz7gyy4p0gcxv20c4km8dmvnjjr8qlas-jterm-libvte-unicode-peer/bin/libvte-peer",
+      "sha256": "425d582363492a64804f589cdaafa767066fd9cfd20b2e0f9490324dcce11c56"
+    }
+  },
+  "source_reference": "../retained-row-charge-20261212/final-engine.tar.gz",
+  "profile": {
+    "cpu": 18,
+    "repeats": 32768,
+    "history0samples": 2914,
+    "history360samples": 3836,
+    "scope": "validatedtwoCPUclockreads,feedonly"
+  },
+  "measurement": "12rotatedpeertrials/mode/regime,CPU8/18,same2153actualappcopies,120x40/4096bytefeeds,internalfeedCPU,projectionexcluded",
+  "limits": "coresynchronousversusnormalVTEwidget/GLib;noGUIlatency;ordinaryJtermnotnative-target;nohidden-stateclaim",
+  "source_edits": "none for baseline receipt;experimental scanner is separate,unqualified follow-on",
+  "artifact_sha256": {
+    "profile360-cum.txt": "7913fbc62801ced3be0f34d06355f48c9c62e13de2ab44a4291f8ae69a9ce46e",
+    "scope.json": "e56d76f307ca4b092ebcbf9cd1ca5a0a90f614a85613e5e81f5bdef3af12ea81",
+    "ne-p8.json.gz": "df4caa7e105253688a87f1cae380743943913c4e5c77b916522a7ea6e2494027",
+    "cross-mode.json": "42257b2bbd6019e721953e58fd6472be5839110c88de6c5f3938fe23c3ad64e4",
+    "default0.prof.gz": "bb9180abef9ca6833cf729c69ab1a6c0ea618eedbae24fb33d52c35df3edf90c",
+    "ne-e18.json.gz": "091e6654e93668cd4339eb3a8338429cb9453b2d9f42b2c9cbc9cbe2853e013b",
+    "window360.json": "bb0bdfa42b9caad18e15df41c03e14373876760dc034be5eceee5c35a813db6f",
+    "compare.py": "dee7f6b6942e14d7a8c0e171fd827659902e5fe1c975319851fe72e60956a28b",
+    "README.md": "fcbd87db3e8dbcd9b073026692d2b99014f7ab4d8199008602b054bd325c6a94",
+    "summary.json": "2a5e346445f7f9d64f1313ccab87180349ca81c4d381605d021b709f30202aa9",
+    "application-captures.zip": "a950c19c3a2d91b752e8bd36be820c15f7ebed1f045aa458f7ac940781f3f31f",
+    "profile0-cum.txt": "ae1e2e828c674a9c5610f387837b7fe596fa82d0d00e679455c0c8c8204f98cd",
+    "default360.prof.gz": "c4919cafb823cd9a2d5f75cfeacb61025d0a2cc03e128948713305611f889b21",
+    "default-p8.json.gz": "6e82d23c06e04cd1a891a4e8b79a819371023a4296aaab3fc8899851e35b6841",
+    "window0.json": "bb0bdfa42b9caad18e15df41c03e14373876760dc034be5eceee5c35a813db6f",
+    "default-e18.json.gz": "54852ec12ce8ac7b88efe689c4cd5fd0bf866eabc32655ced554b02f68dc5d78",
+    "endpoint.json": "bf8418debd786afd3e20eed1dacadd99b8a9753b8b362d923c074353108038ee"
+  }
+}

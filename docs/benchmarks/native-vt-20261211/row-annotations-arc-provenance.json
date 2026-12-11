@@ -1,0 +1,39 @@
+{
+  "baseline_revision": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "baseline_patch": "row-annotations-arc-baseline.patch.gz",
+  "variant_patch": "row-annotations-arc.patch.gz",
+  "sha256": {
+    "baseline_executable": "9d205fb475827d09da73c8c598381910186bcd2ab30ca2632b2142e93aebf2f4",
+    "variant_executable": "92f273acd1387df3bae67b01d1b40abb4238d808c2fe5846606ddeb2d9423756",
+    "profile_executable": "0b2af3dc8f6dd26bd1e7ca48e6555018d4e4f9acd99943e8d8b48167c6cb57ab",
+    "baseline_patch": "27694cdd337723b584182a680ab4b251d12e11ac4d7a132d7b1b15a220867f57",
+    "variant_patch": "42fb0b07b14ac1cc3099ee36c352e2beaf6e538086383eb90ef319a4c6a0861a",
+    "raw_profile": "a6a4bb2229658586e71211805752633e0e1ba16766f25a373c0737009006dfb9"
+  },
+  "build": "RUSTFLAGS=\"-C target-cpu=native\" cargo build --locked --release --manifest-path crates/jterm_engine/Cargo.toml --example native_peer_ingest",
+  "profile_build": "CARGO_PROFILE_RELEASE_DEBUG=2 RUSTFLAGS=\"-C target-cpu=native -C force-frame-pointers=yes\" cargo build --locked --release --manifest-path crates/jterm_engine/Cargo.toml --example native_peer_ingest",
+  "profile_command": "taskset -c6 env CPUPROFILE=PROFILE CPUPROFILE_FREQUENCY=1000 LD_PRELOAD=libprofiler.so.0 NATIVE_PEER mixed-emoji-history 10000 473",
+  "profile_frequency_hz": 1000,
+  "profile_payload_sha256": "b4a291625ea28065ce2e69eae72c938da3a4cc01d91b68c0bb57610efc37520c",
+  "profile_scope": "Baseline source, 7490CPU samples, raw .prof stays in /tmp/jterm-emoji-alloc-bd2_kagx",
+  "dependency": {
+    "name": "triomphe",
+    "version": "0.1.16",
+    "features": [
+      "std"
+    ],
+    "default_features": false,
+    "declared_rust_version": "1.81"
+  },
+  "validation": "Release build and three native state-checked workload comparisons passed. Full private test type migration, MSRV runtime/GTK builds, and broader performance controls remain unverified; no production adoption proposed.",
+  "excluded_run": "invalid-baseline-copy.json was aborted after an old baseline executable was copied following a failed compile. This data is excluded from archived measurements. A fresh successful build produced the distinct variant executable used in row-annotations-arc.json.",
+  "scratch_directory": "/tmp/jterm-emoji-alloc-bd2_kagx",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6",
+  "runner_sha256": "bc196d4b833c62be522b7627ad6d2e360adee8622cc5c4b1f344aa4845182e28",
+  "reproduction_verified": {
+    "method": "Extract recorded base revision, apply baseline patch and variant patch, compare all72 build source/manifest/lock/adapter files with measured variant, then cargo build --offline --locked --release",
+    "source_files_identical": 72,
+    "release_build_passed": true,
+    "scratch_directory": "/tmp/row-arc-repro-crmpfg9t"
+  }
+}

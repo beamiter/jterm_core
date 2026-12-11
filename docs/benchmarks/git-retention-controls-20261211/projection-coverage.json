@@ -1,0 +1,46 @@
+{
+  "disabled": {
+    "local_base": {
+      "background_columns": 4800,
+      "nonblank_styles": 1508,
+      "decorated_spaces": 3
+    },
+    "preturn": {
+      "background_columns": 4800,
+      "nonblank_styles": 1508,
+      "decorated_spaces": 3
+    },
+    "candidate": {
+      "background_columns": 4800,
+      "nonblank_styles": 1508,
+      "decorated_spaces": 3
+    },
+    "ghostty": {
+      "background_columns": 4800,
+      "nonblank_styles": 1508,
+      "decorated_spaces": 3
+    }
+  },
+  "aligned360": {
+    "local_base": {
+      "background_columns": 48000,
+      "nonblank_styles": 14678,
+      "decorated_spaces": 27
+    },
+    "preturn": {
+      "background_columns": 48000,
+      "nonblank_styles": 14678,
+      "decorated_spaces": 27
+    },
+    "candidate": {
+      "background_columns": 48000,
+      "nonblank_styles": 14678,
+      "decorated_spaces": 27
+    },
+    "ghostty": {
+      "background_columns": 48000,
+      "nonblank_styles": 14678,
+      "decorated_spaces": 27
+    }
+  }
+}

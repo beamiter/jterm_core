@@ -1,0 +1,14 @@
+{
+  "pub(crate) fn take_hosted_sgr_cell(": {
+    "equal": true,
+    "sha256": "427a45905b92898be8fb2d413b5623e8c2b0f44b15b68c2a4b12aed1754e079f"
+  },
+  "fn print_hosted_sgr_cells(": {
+    "equal": true,
+    "sha256": "3c33b71f2665ae199a060bab4f31eacdef9b04d496342c3cf91749c4beeb0007"
+  },
+  "fn try_print_before_short_sgr(": {
+    "equal": true,
+    "sha256": "e4593e14d0b7c3a551e7f425741d3618cb39ca1ea751fb3e0582f7a50565e269"
+  }
+}

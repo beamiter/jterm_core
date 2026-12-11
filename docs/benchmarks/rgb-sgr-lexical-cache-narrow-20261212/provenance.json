@@ -1,0 +1,56 @@
+{
+  "scope": {
+    "source": "narrow-utf8-history-20261212/final-engine.tar.gz",
+    "source_sha256": "55b30e20a50c420effea795101621cf9a47ff2ef472b4419132ce9ae0d4dd8f2",
+    "baseline_sha256": "f2534e0d43130a46c95eebc69ed1e7334ce288a12b77b8825f8be73e2cee1a48",
+    "parser_cache_source": "rebased pure lexical four-entry/cooldown, no other files edited"
+  },
+  "identities": {
+    "baseline": {
+      "path": "/tmp/jterm-rgb-cache-narrow/base-ordinary",
+      "sha256": "f2534e0d43130a46c95eebc69ed1e7334ce288a12b77b8825f8be73e2cee1a48"
+    },
+    "candidate": {
+      "path": "/tmp/jterm-rgb-cache-narrow/candidate",
+      "sha256": "77d9ea6e7a3545f7711d7d9c72514ddd9c36e21f308c2739884fd675b7c58c4d"
+    }
+  },
+  "status": "reject on current base; no shared edits",
+  "tests": {
+    "targeted_units": 2,
+    "structural_comparisons": 92160,
+    "integration": 84,
+    "memory": {
+      "cache_payload": 464,
+      "entry": 104,
+      "cache_pointer": 8,
+      "parser_baseline": 264,
+      "parser_candidate": 272,
+      "terminal_both": 4112,
+      "scope": "sizeof receipts;allocator overhead excluded;not historycharge/RSS"
+    }
+  },
+  "measurement": "ordinaryCPU8/18,12alternatingpairs8MiBtargets;120x40/4096bytefeeds;internalfeedCPU;allfullprojectedstate/style digests equal",
+  "build": "RUSTFLAGS/CARGO_ENCODED_RUSTFLAGS unset;independenttarget cargo release locked offline lib;rustc edition2021 opt3 exactadapter/rlib/deps",
+  "old_positive_scope": "../rgb-sgr-lexical-cache-20261212/README.md,not current-base proof",
+  "artifact_sha256": {
+    "size-receipt.json": "baf4bf8f9f06ab8a7525f2ace611cde98ee56f83c8bd391f0a3f13372f508735",
+    "rejected.patch": "f26b430eeb062acf8bb2400d7bf9a4a4c2821946e2f3608cb24ed39c226cedae",
+    "scope.json": "7e360ec838676284778a318c1a8381280021e5f889f4f87f5585d2ff5e592546",
+    "real-p8.json.gz": "30f5e370c77b099156711af736b882c29409e95d87fba6af9cadcd08ba934a6e",
+    "wide-e18.json.gz": "25da0b1b1167c2e4a8550fdaf94e9f0915bbbeeba2b3c610e031be5ad93af2d3",
+    "adapter.rs": "e968eff3f2c0cbdfde458ea75ae222557419ac2c90e2da2d14c6714026bae0f6",
+    "real-e18.json.gz": "b974274c02c312f49dfbceae6faef7d97200d0e05caea8e1f687b2244c9552cc",
+    "README.md": "64b9f34e28627f51e1eac5767ffdd4bbc32f5bc86fc6cddeb02299c53c03a2aa",
+    "summary.json": "ab0f8fe820a6f10641d3953eaa915d2802e4d5e4ff087f1418aa6fe67a43b92a",
+    "unit-tests.log": "597fcceb8ccd96c94986a519b09cebb17efc7ad6ba9f08a532ec121f871161d7",
+    "wide-p8.json.gz": "51cb8a0c5e4cdfab970c6a9afc328a776422d1e9a919c6f7564a8511b49b79a8",
+    "fixtures.zip": "5c565b0bfa3281777813ffa51da9efd522c892f5378ff3cc1def84ac3ee3daa7",
+    "colors-p8.json.gz": "b5f7857b67d8099728ab236216d7fd36e05ededccc95fe955c5923bb50237ad4",
+    "replay.py": "3c3c2fbfa34e95d3eb17d831b032ddca36c0163b2b909c96e7b8d61fa55fed52",
+    "colors-e18.json.gz": "86032e964d609d2635b34250c13153966a71bfb0b50f343d873e6bcdecb6525f",
+    "base-engine.tar.gz": "2184bbdb392dcdf1f9a318a748f71395dc134d3aeb0c2acbbb2122cfacc809d7",
+    "integration-tests.log": "76ee09d3661f01ffe27bc9f50a17d08967ddf59bef71d65da991ca96fc50e5ca",
+    "sizes.rs": "4812336bbe06e11c46ef7e3392aaec3eceee4ffd55268e0ea040990473fa6248"
+  }
+}

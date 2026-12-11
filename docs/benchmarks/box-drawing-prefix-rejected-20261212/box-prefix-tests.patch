@@ -1,0 +1,77 @@
+--- a/crates/jterm_engine/src/terminal.rs
++++ b/crates/jterm_engine/src/terminal.rs
+@@ -7661,3 +7661,7 @@
+         assert_eq!(before.synthetic_copy_suffix_start(0), Some(8));
+     }
+ }
++
++#[cfg(test)]
++#[path = "terminal/box_run_tests.rs"]
++mod box_run_tests;
+--- /dev/null
++++ b/crates/jterm_engine/src/terminal/box_run_tests.rs
+@@ -0,0 +1,13 @@
++use super::*;
++use unicode_segmentation::UnicodeSegmentation;
++#[test]
++fn pinned_box_run_members_have_fixed_layout_and_pair_boundaries(){
++    if !matches!(unicode_width::UNICODE_VERSION,(18,0,0)) || !matches!(unicode_segmentation::UNICODE_VERSION,(17,0,0)){return;}
++    let mut cache=graphemes::ScalarCache::default();
++    for scalar in 0x2500..=0x257f {
++        let ch=char::from_u32(scalar).unwrap();assert!(Terminal::fixed_box_glyph(ch));assert_eq!(cache.natural_layout(ch),(1,false));
++        for next in (0x20..=0x7e).chain(0x2500..=0x257f) {
++            let next=char::from_u32(next).unwrap();let text=format!("{ch}{next}");assert_eq!(text.graphemes(true).count(),2,"{text:?}");
++        }
++    }
++}
+--- /dev/null
++++ b/crates/jterm_engine/tests/box_runs.rs
+@@ -0,0 +1,48 @@
++use jterm_engine::terminal::Terminal;
++
++fn terminal(cols: usize, clusters: bool, tracked: bool) -> Terminal {
++    let mut t = Terminal::new(4, cols).unwrap();
++    if clusters { t.enable_grapheme_clusters(); }
++    if tracked { t.enable_underline_colors(); }
++    t.set_history_row_limit(16);
++    t
++}
++fn same(a: &Terminal, b: &Terminal) {
++    assert_eq!(a.unsupported_count(), b.unsupported_count());
++    assert_eq!(a.history_extent(), b.history_extent());
++    assert_eq!(a.history_retained_bytes(), b.history_retained_bytes());
++    let (x,y)=(a.frame().unwrap(),b.frame().unwrap());
++    assert_eq!(x.rows(),y.rows());
++    assert_eq!(x.cursor(),y.cursor());
++    assert_eq!(x.retained_delivery_bytes(),y.retained_delivery_bytes());
++    assert_eq!(x.synthetic_wrap_gaps(),y.synthetic_wrap_gaps());
++    for row in 0..x.rows().len() {
++        assert_eq!(x.wrap_margin(row),y.wrap_margin(row));
++        assert_eq!(x.synthetic_copy_suffix_start(row),y.synthetic_copy_suffix_start(row));
++        assert_eq!(x.underline_color_runs(row),y.underline_color_runs(row));
++        for col in 0..x.cols() { assert_eq!(x.cluster_text(row,col),y.cluster_text(row,col)); }
++    }
++    let (x,y)=(a.history_page(0,16).unwrap(),b.history_page(0,16).unwrap());
++    assert_eq!(x.text,y.text);
++    assert_eq!(x.retained_delivery_bytes(),y.retained_delivery_bytes());
++    for row in 0..x.row_count {
++        assert_eq!(x.row(row),y.row(row));
++        assert_eq!(x.synthetic_margin_gap(row),y.synthetic_margin_gap(row));
++        assert_eq!(x.synthetic_copy_suffix_start(row),y.synthetic_copy_suffix_start(row));
++        assert_eq!(x.underline_color_runs(row),y.underline_color_runs(row));
++        for col in 0..32 { assert_eq!(x.cluster_text(row,col),y.cluster_text(row,col)); }
++    }
++}
++#[test]
++fn box_runs_match_scalar_prefixes_splits_modes_and_overwrite(){
++    let texts=["├── alpha v1.2", "│   ├── dependency (*)", "└── beta", "╔═╦═╗ abc", "├─\u{301}─ tail", "├──ab\u{301} Z", "├──1\u{fe0f}\u{20e3}", "\u{600}├── label", "👩\u{200d}💻├── tail", "├──\x1b[3b", "├──\u{fe0f}x"];
++    let setups=["","\x1b[1;38;2;31;71;119m","\x1b[4:3;58:2::11:22:33m","\x1b[4h","\x1b[?7l","\x1b[?69h\x1b[3;10s\x1b[2;3H","e\u{301}👩\u{200d}💻xxxx\r","界界界界\r\x1b[1C","1","\x1b(0","\x1b*0\x1bN","\x1b]8;;https://example.test/\x1b\\","\x1b[1\"q"];
++    for cols in [8,12,32] {for clusters in [false,true] {for underline in [false,true] {for setup in setups {for text in texts {
++        let bytes=format!("{setup}{text}\r\n").into_bytes();
++        for cut in 0..=bytes.len(){
++            let mut a=terminal(cols,clusters,underline);let mut b=terminal(cols,clusters,underline);let mut x=Vec::new();let mut y=Vec::new();
++            x.extend(a.feed(&bytes[..cut]).unwrap());for byte in &bytes[..cut]{y.extend(b.feed(&[*byte]).unwrap());}assert_eq!(x,y);same(&a,&b);
++            x.extend(a.feed(&bytes[cut..]).unwrap());for byte in &bytes[cut..]{y.extend(b.feed(&[*byte]).unwrap());}assert_eq!(x,y);same(&a,&b);
++        }
++    }}}}}
++}

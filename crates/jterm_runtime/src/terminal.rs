@@ -111,7 +111,7 @@ impl<P: Pty> TerminalOutput<P> {
             TerminalProfile::Standalone => engine.enable_primary_reflow(),
             TerminalProfile::Embedded => {
                 engine.enable_history_preserving_resize();
-                engine.enable_device_answers();
+                engine.enable_hosted_device_answers();
                 engine.track_printed_spaces();
             }
         }
@@ -330,6 +330,32 @@ impl<P: Pty> TerminalHandle<P> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn maintained_profiles_answer_with_hosted_identity_and_version() {
+        for profile in [TerminalProfile::Standalone, TerminalProfile::Embedded] {
+            let events = Rc::new(RefCell::new(Vec::new()));
+            let expected = match profile {
+                TerminalProfile::Standalone => b"\x1b[?62;22c\x1b[>1;0;0c".as_slice(),
+                TerminalProfile::Embedded => b"\x1b[?62;22c\x1b[>1;0;0c\x1bP>|jterm\x1b\\",
+            };
+            let output = TerminalOutput::new(
+                ReplySink {
+                    events: Rc::clone(&events),
+                    expected: expected.to_vec().into(),
+                    pixels: Cell::new(None),
+                    refuse: false,
+                },
+                20,
+                4,
+                profile,
+                |_, _| false,
+            )
+            .unwrap();
+            output.apply(b"\x1b[c\x1b[>c\x1b[>q").unwrap();
+            assert_eq!(events.borrow().as_slice(), &["reply queued"]);
+        }
+    }
 
     struct ReplySink {
         events: Rc<RefCell<Vec<&'static str>>>,

@@ -1,0 +1,23 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.01s
+     Running unittests src/lib.rs (/tmp/jterm-inherited-feed-gate/test-target/debug/deps/jterm_engine-fa7254ca71a40b4c)
+
+running 16 tests
+test grid::ascii_archive_tests::palette_archive_certificate_matches_scan_before_and_after_a_shift ... ok
+test grid::ascii_archive_tests::palette_archive_certificate_retires_on_edits_or_unproven_appends ... ok
+test grid::ascii_archive_tests::palette_certificate_extends_same_pen_after_a_drawn_space ... ok
+test grid::compact_wide::tests::malformed_palette_never_exposes_partial_cells ... ok
+test grid::compact_wide::tests::narrow_utf8_palette_rows_preserve_retained_cells_and_copy_geometry ... ok
+test grid::compact_wide::tests::wide_palette_checks_long_utf8_payload_and_scalar_count ... ok
+test grid::compact_wide::tests::wide_palette_keeps_legacy_when_color_dense_or_runs_are_smaller ... ok
+test grid::compact_wide::tests::wide_palette_matches_legacy_cells_text_and_search ... ok
+test grid::compact_wide::tests::wide_palette_rejects_out_of_range_selectors_across_long_rows ... ok
+test native_alternate::tests::frost_family_disabled_admission_and_palette_do_not_block_exit ... ok
+test terminal::tests::complete_palette_lines_match_ordinary_dispatch_at_every_split ... ok
+test terminal::tests::inherited_jq_palette_lines_preserve_raw_pen_history_and_command_sources ... ok
+test terminal::tests::inherited_palette_control_only_line_falls_back_before_paint ... ok
+test terminal::tests::inherited_palette_preflight_rejects_invalid_anchor_and_carry_without_mutation ... ok
+test terminal::tests::palette_queries_keep_order_and_only_changed_colors_publish ... ok
+test terminal::tests::wide_palette_matches_legacy_through_copy_search_and_projection ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 686 filtered out; finished in 4.62s
+

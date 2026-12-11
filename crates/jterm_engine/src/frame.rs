@@ -456,6 +456,16 @@ impl Delta {
         self.annotations
             .reserve_exact(remaining * self.annotations.len() / prefix);
     }
+
+    fn push_row(&mut self, frame: &CellFrame, index: usize, row: &Row) {
+        self.rows.push((index, row.clone()));
+        if let Some(runs) = frame.underline_row(index) {
+            self.underline_colors.push((index, runs.clone()));
+        }
+        if let Some(line) = frame.row_annotations(index) {
+            self.annotations.push((index, line.clone()));
+        }
+    }
 }
 impl CellFrame {
     pub fn new(
@@ -853,6 +863,16 @@ impl CellFrame {
         if self.shares_paint_rows(next) {
             return Ok(delta);
         }
+        if self.can_use_captured_rows(next) {
+            for (index, after) in self.changed_captured_rows(next) {
+                delta.push_row(next, index, after);
+            }
+            debug_assert!(self
+                .changed_rows(next)
+                .map(|(index, _)| index)
+                .eq(delta.rows.iter().map(|(index, _)| *index)));
+            return Ok(delta);
+        }
         const DENSE_ROW_PREFIX: usize = 8;
         for (index, after) in self.changed_rows(next) {
             if delta.rows.len() == DENSE_ROW_PREFIX
@@ -863,13 +883,7 @@ impl CellFrame {
                 // Bound speculative allocation to the hosted terminal's grid.
                 delta.reserve_following_rows(next.rows.len() - index);
             }
-            delta.rows.push((index, after.clone()));
-            if let Some(runs) = next.underline_row(index) {
-                delta.underline_colors.push((index, runs.clone()));
-            }
-            if let Some(line) = next.row_annotations(index) {
-                delta.annotations.push((index, line.clone()));
-            }
+            delta.push_row(next, index, after);
         }
         Ok(delta)
     }
@@ -909,15 +923,11 @@ impl CellFrame {
         if self.shares_paint_rows(next) {
             return Ok(Vec::new());
         }
-        if next
-            .captured
-            .oldest_base
-            .is_some_and(|base| base <= self.stamp.revision)
-            && self.captured.lineage.is_some()
-            && self.captured.lineage == next.captured.lineage
-            && self.copy_suffixes == next.copy_suffixes
-        {
-            let changed = self.changed_captured_rows(next);
+        if self.can_use_captured_rows(next) {
+            let changed: Vec<_> = self
+                .changed_captured_rows(next)
+                .map(|(index, _)| index)
+                .collect();
             debug_assert!(self
                 .changed_rows(next)
                 .map(|(index, _)| index)
@@ -973,25 +983,38 @@ impl CellFrame {
             && same_shared_table(&self.annotations, &next.annotations)
     }
 
-    #[inline(never)]
-    fn changed_captured_rows(&self, next: &Self) -> Vec<usize> {
+    fn can_use_captured_rows(&self, next: &Self) -> bool {
+        next.captured
+            .oldest_base
+            .is_some_and(|base| base <= self.stamp.revision)
+            && self.captured.lineage.is_some()
+            && self.captured.lineage == next.captured.lineage
+            && self.copy_suffixes == next.copy_suffixes
+    }
+
+    fn changed_captured_rows<'a>(
+        &'a self,
+        next: &'a Self,
+    ) -> impl Iterator<Item = (usize, &'a Row)> + 'a {
         let margins = (self.wrap_provenance.synthetic_gaps ^ next.wrap_provenance.synthetic_gaps)
             | (self.wrap_provenance.resized_boundaries ^ next.wrap_provenance.resized_boundaries);
         let mut candidates = next.captured.touched | margins;
-        let mut changed = Vec::new();
-        while candidates != 0 {
-            let row = candidates.trailing_zeros() as usize;
-            let bit = 1 << row;
-            candidates &= candidates - 1;
-            if self.rows[row] != next.rows[row]
-                || margins & bit != 0
-                || !same_underline_runs(self.underline_row(row), next.underline_row(row))
-                || self.row_annotations(row) != next.row_annotations(row)
-            {
-                changed.push(row);
+        std::iter::from_fn(move || {
+            if candidates == 0 {
+                return None;
             }
-        }
-        changed
+            let index = candidates.trailing_zeros() as usize;
+            candidates &= candidates - 1;
+            Some(index)
+        })
+        .filter_map(move |index| {
+            let after = &next.rows[index];
+            (self.rows[index] != *after
+                || margins & (1 << index) != 0
+                || !same_underline_runs(self.underline_row(index), next.underline_row(index))
+                || self.row_annotations(index) != next.row_annotations(index))
+            .then_some((index, after))
+        })
     }
 
     fn changed_rows<'a>(&'a self, next: &'a Self) -> impl Iterator<Item = (usize, &'a Row)> + 'a {
@@ -1328,12 +1351,55 @@ fn captured_row_hints_cover_skips_and_reset_when_paint_spreads() {
     assert_eq!(before.changed_row_indices(&reverted).unwrap(), [3]);
     assert_eq!(first.changed_row_indices(&reverted).unwrap(), [1, 3]);
     assert_eq!(second.changed_row_indices(&reverted).unwrap(), [1]);
+    let limits = Limits {
+        max_rows: 12,
+        max_cols: 16,
+        max_cells: 192,
+    };
+    for (base, expected) in [(&before, &[3][..]), (&first, &[1, 3]), (&second, &[1])] {
+        let delta = base.delta_to(&reverted).unwrap();
+        assert!(delta
+            .rows
+            .iter()
+            .map(|(index, _)| *index)
+            .eq(expected.iter().copied()));
+        assert_eq!(base.apply(&delta, limits).unwrap(), reverted);
+    }
 
     terminal.feed(b"\x1b[5;1HC\x1b[6;1HD\x1b[7;1HE").unwrap();
     let wider = terminal.frame().unwrap();
     assert_eq!(wider.captured.oldest_base, Some(reverted.stamp.revision));
     assert_eq!(before.changed_row_indices(&wider).unwrap(), [3, 4, 5, 6]);
     assert_eq!(reverted.changed_row_indices(&wider).unwrap(), [4, 5, 6]);
+}
+
+#[cfg(test)]
+#[test]
+fn matching_stream_stamps_do_not_share_capture_hints_across_terminals() {
+    let mut source = crate::terminal::Terminal::new(128, 8).unwrap();
+    let mut other = crate::terminal::Terminal::new(128, 8).unwrap();
+    source.feed(b"\x1b[128;1HA").unwrap();
+    other.feed(b"\x1b[128;1HB").unwrap();
+    let base = source.frame().unwrap();
+    assert_eq!(base.stamp(), other.frame().unwrap().stamp());
+    other.feed(b"\x1b[1;1HC").unwrap();
+    let next = other.frame().unwrap();
+    assert_eq!(next.captured.oldest_base, Some(base.stamp.revision));
+    assert!(!base.can_use_captured_rows(&next));
+    let delta = base.delta_to(&next).unwrap();
+    assert!(delta.rows.iter().map(|(index, _)| *index).eq([0, 127]));
+    assert_eq!(
+        base.apply(
+            &delta,
+            Limits {
+                max_rows: 128,
+                max_cols: 8,
+                max_cells: 1024,
+            },
+        )
+        .unwrap(),
+        next,
+    );
 }
 
 #[cfg(test)]

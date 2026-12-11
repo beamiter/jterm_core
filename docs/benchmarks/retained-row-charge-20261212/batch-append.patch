@@ -1,0 +1,51 @@
+--- a/src/terminal.rs
++++ b/src/terminal.rs
+@@ -2906,6 +2906,24 @@
+             .checked_add(1)
+             .expect("terminal history row identity exhausted");
+     }
++    fn archive_top_rows(&mut self, count: usize) {
++        if self.row_sources.is_some() {
++            for row in 0..count {
++                let line = self.vt.screen.capture_archive_row(row, true);
++                self.append_history(line);
++            }
++            return;
++        }
++        if let Ok(cache) = self.retained_layout.get_mut() {
++            cache.retire_for_output();
++        }
++        self.history_end = self.history_end.checked_add(count as u64).expect("terminal history row identity exhausted");
++        for row in 0..count {
++            let line = self.vt.screen.capture_archive_row(row, true);
++            self.history.retain_latest_line(line, self.history_row_limit);
++        }
++    }
++
+     fn history_admitted(&self) -> bool {
+         // Inline TUIs can reserve bottom rows for their editor while committed
+         // output scrolls off the top of the primary screen.
+@@ -4907,10 +4925,7 @@
+         );
+         // The surviving bottom row was just painted. Each outgoing row is
+         // already present before any of the later lines reaches the grid.
+-        for row in 0..count {
+-            let captured = self.vt.screen.capture_archive_row(row, true);
+-            self.append_history(captured);
+-        }
++        self.archive_top_rows(count);
+         self.vt.screen.grid.scroll_certified_palette_rows(
+             lines
+                 .iter()
+@@ -5116,10 +5131,7 @@
+         if capture {
+             // The batch retains at least the old bottom row. Every outgoing
+             // row is already present before any following line is painted.
+-            for row in 0..count {
+-                let line = self.vt.screen.capture_archive_row(row, true);
+-                self.append_history(line);
+-            }
++            self.archive_top_rows(count);
+         }
+         let lines = &lines[count.saturating_sub(rows)..];
+         let screen = &mut self.vt.screen;

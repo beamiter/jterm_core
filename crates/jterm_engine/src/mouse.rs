@@ -9,6 +9,8 @@ pub enum MouseInput {
     Motion(Option<u8>),
     WheelUp,
     WheelDown,
+    WheelLeft,
+    WheelRight,
 }
 
 /// A zero-based point in the live grid or its measured physical text area.

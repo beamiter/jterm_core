@@ -1,0 +1,23 @@
+{
+  "adoption": "original copyfill hunk applied after combined mask controls; parent final combined freeze authoritative",
+  "baseline_archive": "/home/ubuntu/projects/jterm_core/docs/benchmarks/retained-row-charge-20261212/final-engine.tar.gz",
+  "baseline_archive_sha256": "bf51d0b39d8295ae5dfb0de86b7f2700b5d6714de8f01bbad811092f10f5907d",
+  "vim_capture": "../vim-tui-20261211/capture.zip",
+  "vim_payload_sha256": "44daf6330a07239542195d177e4aa52de71177f89cb2283e47fe2bc009b30170",
+  "binary_sha256": {
+    "copyfill-native": "09c3758ec8606118468713fda3c2f3693291f12ced45366d8e4174a78eff29a5",
+    "base-native": "61f10949cdf26df27b5422401d6367888d437b9763a6cbdd07ff6f73958991bf",
+    "ed-native": "bc56c8edcf3786fb14c29850fb793232f9d606a590e11827c13ed9755b069ad7",
+    "mask-base-native": "79b3bd7a00106b6461aaddbff2a5c18ef8b94c2b5710e0cfb572f5eb0881a675",
+    "outline-native": "85afa36099a29939ee505d7984c81c1f34fb8d1ffa832218ea9ab3d8bc68fb1b",
+    "aa-native": "61f10949cdf26df27b5422401d6367888d437b9763a6cbdd07ff6f73958991bf",
+    "mask-copyfill-native": "b7bc429266875b2dfeaa9db73cefc890f3bb6d53bcadc72ac2366e25f938eaf7",
+    "base-ordinary": "1e0be8681aee9b04eaf86fe9df13a2c91afeb6383da0c5eda5f69323067a7983",
+    "copyfill-ordinary": "00925189ffd1693c54ab778aeb4d2c07ff89a80074c89e7975d6e3a3bd057141"
+  },
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6\n",
+  "shared_at_packaging": {
+    "src/grid.rs": "b12f4c93e1c1bdf92099ee55e0a19120d74804d53fddf45087f5d29ac32d2ce0",
+    "src/grid/shift_specialization_tests.rs": "8ddfaa55ffcf67ab39aeed319498af2b99e95b709be9aa32dd04373def0c8415"
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "scope": {
+    "source": "inherited-palette-jq-20261212/final-engine.tar.gz",
+    "source_sha256": "36171075851c1de1cbc13eff76795132b9f4319e2710f5c9b3b8a5425dbe92de",
+    "final_baseline_sha256": "73001badb0eb26c2f4eee2cf34ac5704f9afae2e305ca1222278deb4cabd96a6",
+    "preceding_sha256": "8a43c143446e7dd1fb89ebcae08959e4e1edca104965b830b6f8055ea21ec17a",
+    "baseline_path_resolution": "git-final-ordinary now contains another later image; authoritative73001bad matched git-release-ordinary; no assay used the mismatched alias"
+  },
+  "identities": {
+    "preceding": {
+      "path": "/tmp/jterm-inherited-feed-gate/preceding",
+      "sha256": "8a43c143446e7dd1fb89ebcae08959e4e1edca104965b830b6f8055ea21ec17a"
+    },
+    "authoritative_final": {
+      "path": "/tmp/jterm-inherited-feed-gate/base-final",
+      "sha256": "73001badb0eb26c2f4eee2cf34ac5704f9afae2e305ca1222278deb4cabd96a6"
+    },
+    "candidate": {
+      "path": "/tmp/jterm-inherited-feed-gate/candidate",
+      "sha256": "b6f785e17d8091eff221be0364a57b6b1d1bda125bbf50b26398011f2f65e06c"
+    }
+  },
+  "status": "rejected, no shared edits",
+  "measurement": "ordinaryCPU8/18,12rotatedthree-armtrials8MiB;internalfeedprocessCPU;fullprojectedstate/stylehash equality;120x40/4096bytechunks",
+  "focused_gate": "ordinaryE18,24alternatingpairs16MiB,currentfinalvsimmediatepreceding,primaryretained360",
+  "tests": {
+    "new_history_switch_carry_RIS_observer": 1,
+    "palette_selected": 16
+  },
+  "limitations": "no native-target or hardware-presentation claim; layout cause not isolated; ordinaryE18 gate must not replace published native/P14 scope",
+  "artifact_sha256": {
+    "rejected.patch": "f406ec5119d4611bb8c7cbd08a408bbd524582cf0217691a2d7e4e0a7c6fe2b5",
+    "scope.json": "cf9a2242e6d0c3e9c44ebdb45b43c91ea5ff847885b8707c0f89228c4a8949af",
+    "palette-tests.log": "ed4534f6d5206e976063717846bf06f5da0659ff5c39aa9dbbebf059bf8733c1",
+    "final-vs-preceding-focus-e18.json.gz": "7545eab3f494901adc813d2cf42bb64ce78ffbcc10485565491e566fb200cd17",
+    "typed-test.log": "d8425fb11fa210a82aea65a166d20f56440d178943ba224f64bab9dc2ebd39b5",
+    "adapter.rs": "e968eff3f2c0cbdfde458ea75ae222557419ac2c90e2da2d14c6714026bae0f6",
+    "README.md": "436203adb71348b0a2070353fab4c3fec1e592d2a6e87a65ee0ff06ca27a5e19",
+    "summary.json": "43c5a5ce9868a1af3de9b320bae02c364cb099e156ca85469b42227beb1e013c",
+    "actual-p8.json.gz": "408aef3f70541938485261c35bddefac93b88bb2a551d93d98f2eb73fa068db1",
+    "fixtures.zip": "59bc13a7d5e206e9add031ce9bb97c635d69bf4aea6182ebdbfcff1b72704576",
+    "replay.py": "3c3c2fbfa34e95d3eb17d831b032ddca36c0163b2b909c96e7b8d61fa55fed52",
+    "base-engine.tar.gz": "7dc1cf3b5d87f724f4d52112957ec857828396de3e84e5b38d384a0133fe52fb",
+    "actual-e18.json.gz": "ebce3a958bf00c14f1e08846b234b08fbb2101f8431c17610a49c267103281cc"
+  }
+}

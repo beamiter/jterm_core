@@ -1,0 +1,407 @@
+{
+  "command": [
+    "docker",
+    "run",
+    "--rm",
+    "--name",
+    "jterm-graphics-research-860193",
+    "--network",
+    "none",
+    "--pid",
+    "host",
+    "--cpuset-cpus",
+    "16-23",
+    "--user",
+    "1000:1000",
+    "--entrypoint",
+    "dbus-run-session",
+    "-e",
+    "DISPLAY",
+    "-e",
+    "XAUTHORITY=/display-auth",
+    "-e",
+    "GDK_BACKEND=x11",
+    "-e",
+    "GTK_IM_MODULE=simple",
+    "-e",
+    "GTK_A11Y=none",
+    "-e",
+    "GSK_RENDERER=cairo",
+    "-v",
+    "/tmp/jterm-delete-reply/display-auth:/display-auth:ro",
+    "-v",
+    "/tmp/.X11-unix:/tmp/.X11-unix:ro",
+    "-v",
+    "/tmp/jterm-delete-reply:/tmp/jterm-delete-reply",
+    "-v",
+    "/tmp/jterm-kitty-compression:/tmp/jterm-kitty-compression:ro",
+    "five-gtk-sdk:ubuntu24-2ccc048",
+    "--",
+    "/tmp/jterm-delete-reply/native_pixel_probe",
+    "/tmp/jterm-delete-reply/hosted-root",
+    "/usr/bin/python3",
+    "/tmp/jterm-delete-reply/child.py",
+    "/tmp/jterm-delete-reply/hosted-final.json"
+  ],
+  "binary_sha256": "f31a342e65a6a9a13be6f239d85335382a65eece5a165b38f47a3d6b3d526460",
+  "queries": [
+    {
+      "name": "seed-i-0",
+      "input_hex": "1b5f47613d542c693d3130302c733d312c763d312c433d313b415149442f773d3d1b5c",
+      "reply_hex": "1b5f47693d3130303b4f4b1b5c1b5b3f36323b323263",
+      "graphics_hex": [
+        "1b5f47693d3130303b4f4b1b5c"
+      ]
+    },
+    {
+      "name": "delete-i-q0-known",
+      "input_hex": "1b5f47613d642c693d3130302c713d302c643d691b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "delete-i-q0-unknown",
+      "input_hex": "1b5f47613d642c693d3130322c713d302c643d691b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "seed-i-1",
+      "input_hex": "1b5f47613d542c693d3130332c733d312c763d312c433d313b415149442f773d3d1b5c",
+      "reply_hex": "1b5f47693d3130333b4f4b1b5c1b5b3f36323b323263",
+      "graphics_hex": [
+        "1b5f47693d3130333b4f4b1b5c"
+      ]
+    },
+    {
+      "name": "delete-i-q1-known",
+      "input_hex": "1b5f47613d642c693d3130332c713d312c643d691b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "delete-i-q1-unknown",
+      "input_hex": "1b5f47613d642c693d3130352c713d312c643d691b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "seed-i-2",
+      "input_hex": "1b5f47613d542c693d3130362c733d312c763d312c433d313b415149442f773d3d1b5c",
+      "reply_hex": "1b5f47693d3130363b4f4b1b5c1b5b3f36323b323263",
+      "graphics_hex": [
+        "1b5f47693d3130363b4f4b1b5c"
+      ]
+    },
+    {
+      "name": "delete-i-q2-known",
+      "input_hex": "1b5f47613d642c693d3130362c713d322c643d691b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "delete-i-q2-unknown",
+      "input_hex": "1b5f47613d642c693d3130382c713d322c643d691b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "seed-I-0",
+      "input_hex": "1b5f47613d542c693d3130392c733d312c763d312c433d313b415149442f773d3d1b5c",
+      "reply_hex": "1b5f47693d3130393b4f4b1b5c1b5b3f36323b323263",
+      "graphics_hex": [
+        "1b5f47693d3130393b4f4b1b5c"
+      ]
+    },
+    {
+      "name": "delete-I-q0-known",
+      "input_hex": "1b5f47613d642c693d3130392c713d302c643d491b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "delete-I-q0-unknown",
+      "input_hex": "1b5f47613d642c693d3131312c713d302c643d491b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "seed-I-1",
+      "input_hex": "1b5f47613d542c693d3131322c733d312c763d312c433d313b415149442f773d3d1b5c",
+      "reply_hex": "1b5f47693d3131323b4f4b1b5c1b5b3f36323b323263",
+      "graphics_hex": [
+        "1b5f47693d3131323b4f4b1b5c"
+      ]
+    },
+    {
+      "name": "delete-I-q1-known",
+      "input_hex": "1b5f47613d642c693d3131322c713d312c643d491b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "delete-I-q1-unknown",
+      "input_hex": "1b5f47613d642c693d3131342c713d312c643d491b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "seed-I-2",
+      "input_hex": "1b5f47613d542c693d3131352c733d312c763d312c433d313b415149442f773d3d1b5c",
+      "reply_hex": "1b5f47693d3131353b4f4b1b5c1b5b3f36323b323263",
+      "graphics_hex": [
+        "1b5f47693d3131353b4f4b1b5c"
+      ]
+    },
+    {
+      "name": "delete-I-q2-known",
+      "input_hex": "1b5f47613d642c693d3131352c713d322c643d491b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "delete-I-q2-unknown",
+      "input_hex": "1b5f47613d642c693d3131372c713d322c643d491b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "seed-a-0",
+      "input_hex": "1b5f47613d542c693d3131382c733d312c763d312c433d313b415149442f773d3d1b5c",
+      "reply_hex": "1b5f47693d3131383b4f4b1b5c1b5b3f36323b323263",
+      "graphics_hex": [
+        "1b5f47693d3131383b4f4b1b5c"
+      ]
+    },
+    {
+      "name": "delete-a-q0-known",
+      "input_hex": "1b5f47613d642c693d3131382c713d302c643d611b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "delete-a-q0-unknown",
+      "input_hex": "1b5f47613d642c693d3132302c713d302c643d611b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "seed-a-1",
+      "input_hex": "1b5f47613d542c693d3132312c733d312c763d312c433d313b415149442f773d3d1b5c",
+      "reply_hex": "1b5f47693d3132313b4f4b1b5c1b5b3f36323b323263",
+      "graphics_hex": [
+        "1b5f47693d3132313b4f4b1b5c"
+      ]
+    },
+    {
+      "name": "delete-a-q1-known",
+      "input_hex": "1b5f47613d642c693d3132312c713d312c643d611b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "delete-a-q1-unknown",
+      "input_hex": "1b5f47613d642c693d3132332c713d312c643d611b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "seed-a-2",
+      "input_hex": "1b5f47613d542c693d3132342c733d312c763d312c433d313b415149442f773d3d1b5c",
+      "reply_hex": "1b5f47693d3132343b4f4b1b5c1b5b3f36323b323263",
+      "graphics_hex": [
+        "1b5f47693d3132343b4f4b1b5c"
+      ]
+    },
+    {
+      "name": "delete-a-q2-known",
+      "input_hex": "1b5f47613d642c693d3132342c713d322c643d611b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "delete-a-q2-unknown",
+      "input_hex": "1b5f47613d642c693d3132362c713d322c643d611b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "seed-A-0",
+      "input_hex": "1b5f47613d542c693d3132372c733d312c763d312c433d313b415149442f773d3d1b5c",
+      "reply_hex": "1b5f47693d3132373b4f4b1b5c1b5b3f36323b323263",
+      "graphics_hex": [
+        "1b5f47693d3132373b4f4b1b5c"
+      ]
+    },
+    {
+      "name": "delete-A-q0-known",
+      "input_hex": "1b5f47613d642c693d3132372c713d302c643d411b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "delete-A-q0-unknown",
+      "input_hex": "1b5f47613d642c693d3132392c713d302c643d411b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "seed-A-1",
+      "input_hex": "1b5f47613d542c693d3133302c733d312c763d312c433d313b415149442f773d3d1b5c",
+      "reply_hex": "1b5f47693d3133303b4f4b1b5c1b5b3f36323b323263",
+      "graphics_hex": [
+        "1b5f47693d3133303b4f4b1b5c"
+      ]
+    },
+    {
+      "name": "delete-A-q1-known",
+      "input_hex": "1b5f47613d642c693d3133302c713d312c643d411b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "delete-A-q1-unknown",
+      "input_hex": "1b5f47613d642c693d3133322c713d312c643d411b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "seed-A-2",
+      "input_hex": "1b5f47613d542c693d3133332c733d312c763d312c433d313b415149442f773d3d1b5c",
+      "reply_hex": "1b5f47693d3133333b4f4b1b5c1b5b3f36323b323263",
+      "graphics_hex": [
+        "1b5f47693d3133333b4f4b1b5c"
+      ]
+    },
+    {
+      "name": "delete-A-q2-known",
+      "input_hex": "1b5f47613d642c693d3133332c713d322c643d411b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "delete-A-q2-unknown",
+      "input_hex": "1b5f47613d642c693d3133352c713d322c643d411b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "seed--0",
+      "input_hex": "1b5f47613d542c693d3133362c733d312c763d312c433d313b415149442f773d3d1b5c",
+      "reply_hex": "1b5f47693d3133363b4f4b1b5c1b5b3f36323b323263",
+      "graphics_hex": [
+        "1b5f47693d3133363b4f4b1b5c"
+      ]
+    },
+    {
+      "name": "delete-default-q0-known",
+      "input_hex": "1b5f47613d642c693d3133362c713d301b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "delete-default-q0-unknown",
+      "input_hex": "1b5f47613d642c693d3133382c713d301b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "seed--1",
+      "input_hex": "1b5f47613d542c693d3133392c733d312c763d312c433d313b415149442f773d3d1b5c",
+      "reply_hex": "1b5f47693d3133393b4f4b1b5c1b5b3f36323b323263",
+      "graphics_hex": [
+        "1b5f47693d3133393b4f4b1b5c"
+      ]
+    },
+    {
+      "name": "delete-default-q1-known",
+      "input_hex": "1b5f47613d642c693d3133392c713d311b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "delete-default-q1-unknown",
+      "input_hex": "1b5f47613d642c693d3134312c713d311b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "seed--2",
+      "input_hex": "1b5f47613d542c693d3134322c733d312c763d312c433d313b415149442f773d3d1b5c",
+      "reply_hex": "1b5f47693d3134323b4f4b1b5c1b5b3f36323b323263",
+      "graphics_hex": [
+        "1b5f47693d3134323b4f4b1b5c"
+      ]
+    },
+    {
+      "name": "delete-default-q2-known",
+      "input_hex": "1b5f47613d642c693d3134322c713d321b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "delete-default-q2-unknown",
+      "input_hex": "1b5f47613d642c693d3134342c713d321b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "invalid-selector",
+      "input_hex": "1b5f47613d642c643d5a2c693d393030303b1b5c",
+      "reply_hex": "1b5f47693d393030303b454e4f545355503a756e737570706f7274656420696d616765206f7065726174696f6e1b5c1b5b3f36323b323263",
+      "graphics_hex": [
+        "1b5f47693d393030303b454e4f545355503a756e737570706f7274656420696d616765206f7065726174696f6e1b5c"
+      ]
+    },
+    {
+      "name": "invalid-data",
+      "input_hex": "1b5f47613d642c643d692c693d393030313b41413d3d1b5c",
+      "reply_hex": "1b5f47693d393030313b45494e56414c3a696e76616c696420696d616765207472616e736665721b5c1b5b3f36323b323263",
+      "graphics_hex": [
+        "1b5f47693d393030313b45494e56414c3a696e76616c696420696d616765207472616e736665721b5c"
+      ]
+    },
+    {
+      "name": "invalid-more",
+      "input_hex": "1b5f47613d642c643d692c693d393030322c6d3d313b1b5c",
+      "reply_hex": "1b5f47693d393030323b45494e56414c3a696e76616c696420696d616765207472616e736665721b5c1b5b3f36323b323263",
+      "graphics_hex": [
+        "1b5f47693d393030323b45494e56414c3a696e76616c696420696d616765207472616e736665721b5c"
+      ]
+    },
+    {
+      "name": "invalid-transport",
+      "input_hex": "1b5f47613d642c643d692c693d393030332c743d663b1b5c",
+      "reply_hex": "1b5f47693d393030333b454e4f545355503a756e737570706f7274656420696d616765206f7065726174696f6e1b5c1b5b3f36323b323263",
+      "graphics_hex": [
+        "1b5f47693d393030333b454e4f545355503a756e737570706f7274656420696d616765206f7065726174696f6e1b5c"
+      ]
+    },
+    {
+      "name": "pending-prefix",
+      "input_hex": "1b5f47613d542c693d393530302c733d312c763d312c433d312c6d3d313b415149441b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "pending-delete",
+      "input_hex": "1b5f47613d642c643d412c693d393530311b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "pending-final",
+      "input_hex": "1b5f473b42413d3d1b5c",
+      "reply_hex": "1b5b3f36323b323263",
+      "graphics_hex": []
+    },
+    {
+      "name": "pending-put",
+      "input_hex": "1b5f47613d702c693d393530301b5c",
+      "reply_hex": "1b5f47693d393530303b454e4f454e543a50757420636f6d6d616e642072656665727320746f206e6f6e2d6578697374656e7420696d61676520776974682069643a203935303020616e64206e756d6265723a20301b5c1b5b3f36323b323263",
+      "graphics_hex": [
+        "1b5f47693d393530303b454e4f454e543a50757420636f6d6d616e642072656665727320746f206e6f6e2d6578697374656e7420696d61676520776974682069643a203935303020616e64206e756d6265723a20301b5c"
+      ]
+    }
+  ]
+}

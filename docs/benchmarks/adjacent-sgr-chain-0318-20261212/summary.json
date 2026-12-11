@@ -1,0 +1,129 @@
+{
+  "three-arm-e18": {
+    "cpu": 18,
+    "binary_sha256": {
+      "base": "f7adb5d418d5b3af30379de240526e748a38af06d432161bde71b6ae9fff5698",
+      "chain": "9e2717dbd77ea67beca1af88541b56b56300da90972fd27571edb765a4146a13",
+      "csi-chain": "ee63e6c84399d049297a1ada867861bcfa841737d1fb4c761f58783d29b7ae0e"
+    },
+    "ratios": {
+      "ripgrep0": {
+        "base": 1.0,
+        "chain": 0.995175010685919,
+        "csi-chain": 1.0210245405339626
+      },
+      "ripgrep360": {
+        "base": 1.0,
+        "chain": 1.0260209076494395,
+        "csi-chain": 1.021089107375744
+      },
+      "main0": {
+        "base": 1.0,
+        "chain": 0.986794071506428,
+        "csi-chain": 0.977156263077909
+      },
+      "main360": {
+        "base": 1.0,
+        "chain": 0.9887659237730626,
+        "csi-chain": 0.9545152720741601
+      },
+      "worddiff0": {
+        "base": 1.0,
+        "chain": 1.0015124121349828,
+        "csi-chain": 0.9725353071757314
+      },
+      "worddiff360": {
+        "base": 1.0,
+        "chain": 0.9865903061671991,
+        "csi-chain": 0.9409111446011529
+      },
+      "ascii-redraw": {
+        "base": 1.0,
+        "chain": 0.9970218053632305,
+        "csi-chain": 1.014317575491003
+      },
+      "retained-ascii": {
+        "base": 1.0,
+        "chain": 1.0022561565129613,
+        "csi-chain": 1.0029496868405001
+      },
+      "retained-cjk": {
+        "base": 1.0,
+        "chain": 0.9808440068195848,
+        "csi-chain": 0.942656471961454
+      },
+      "mixed-emoji-redraw": {
+        "base": 1.0,
+        "chain": 0.9988449980006295,
+        "csi-chain": 1.0004491233020256
+      },
+      "sustained-history-mixed-emoji": {
+        "base": 1.0,
+        "chain": 1.019907895896017,
+        "csi-chain": 1.0040162878509808
+      },
+      "plain-mixed-emoji": {
+        "base": 1.0,
+        "chain": 0.9936438727715884,
+        "csi-chain": 1.0109613983974852
+      }
+    }
+  },
+  "pair-p8": {
+    "cpu": 8,
+    "binary_sha256": {
+      "base": "f7adb5d418d5b3af30379de240526e748a38af06d432161bde71b6ae9fff5698",
+      "candidate": "9e2717dbd77ea67beca1af88541b56b56300da90972fd27571edb765a4146a13"
+    },
+    "ratios": {
+      "ripgrep0": {
+        "base": 1.0,
+        "candidate": 1.049615622063908
+      },
+      "ripgrep360": {
+        "base": 1.0,
+        "candidate": 1.0046356333198507
+      },
+      "main0": {
+        "base": 1.0,
+        "candidate": 0.9951193458698483
+      },
+      "main360": {
+        "base": 1.0,
+        "candidate": 0.9990045047558556
+      },
+      "worddiff0": {
+        "base": 1.0,
+        "candidate": 1.0048488513364642
+      },
+      "worddiff360": {
+        "base": 1.0,
+        "candidate": 0.9985909395800615
+      },
+      "ascii-redraw": {
+        "base": 1.0,
+        "candidate": 0.9511536474366358
+      },
+      "retained-ascii": {
+        "base": 1.0,
+        "candidate": 1.0027347870713927
+      },
+      "retained-cjk": {
+        "base": 1.0,
+        "candidate": 0.9667140829456364
+      },
+      "mixed-emoji-redraw": {
+        "base": 1.0,
+        "candidate": 0.9685871150780575
+      },
+      "sustained-history-mixed-emoji": {
+        "base": 1.0,
+        "candidate": 0.9883246528058791
+      },
+      "plain-mixed-emoji": {
+        "base": 1.0,
+        "candidate": 0.9925579560734217
+      }
+    }
+  }
+}

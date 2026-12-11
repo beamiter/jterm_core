@@ -1,0 +1,14 @@
+{
+  "README.md": "2f0d6e2e62f4fc34067ae5f3d3b5421182ac5bfb76c1b8018caa3ea3ec70965f",
+  "baseline-source-hashes.json": "2c3ef9f9da439f368777f86354a728ab64556040cc5cd07dd844436499a64d65",
+  "baseline-source.tar.gz": "8b9a6d50b2062b2a38e3c15c370616ec42e0d9119bc6232348ed419c9e32e8de",
+  "git-ab.py.gz": "8c9ba50752ebd7646bf07c9f358dac7916e46eadc5ddde9757aff02c66f7356f",
+  "pairs.py.gz": "bfd80edd94ad2a942c9ef8e5ea32a06816e13883fa921a6f1b8c9fedfa46258c",
+  "runner.py.gz": "f2b66aca489b994d48e73f9434ed48161c37d696fbbf676d2f6d6883b36ecb5f",
+  "staged-controls.json": "7114e9d3709598bff7b9d343c354496f94751a21abc97e6ab0f9f0d08bb59be4",
+  "staged-main-repeat.json": "50d8379e847e18b63f431a96673850fab0f448ef94753eb66382975a4a474c40",
+  "staged-main.json": "72db0e0469b593b8acc732ce2a1942509054e5930f1b88edbc1ffba8468f4d6b",
+  "staged-ripgrep.json": "7702b3385ce379eaeac4979bb61125c329b89c177824654b4a110439c03a8a76",
+  "staged-worddiff.json": "242e7e2e88a0cd5e9b7e31ab6e929d66cb0cb851e650dda3e7a09296c3de06c9",
+  "staging.patch": "7c729a101fe4396abf9aa8d615b3843df3c28ff50c43fe6bad70ce88b7d36c4f"
+}

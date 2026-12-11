@@ -160,6 +160,22 @@ counts immutable cell allocations reused across any row relocation.
 `retained_delivery_bytes` is frame delivery accounting. Native pixel, selection,
 and history viewport evidence have separate probes.
 
+Sparse deltas reuse the row changes recorded during capture when both frames
+belong to the same terminal and the recorded revisions cover the receiver's
+base. Twelve counterbalanced release pairs against `1d427dad` on CPU 12 of an
+Intel Core i9-14900K used the same default Rust 1.97.1 build and 400 samples per
+case. The table shows the median of the process medians for delta creation.
+
+| Grid | One edited row | Grapheme edit |
+| --- | ---: | ---: |
+| 120×40 | 212.5 → 71.0 ns | 233.0 → 68.5 ns |
+| 256×128 | 457.0 → 75.5 ns | 523.5 → 70.0 ns |
+
+Every measured delta reconstructed its full frame. Full and regional scroll
+delta medians moved by less than 3%. Cursor-only delta medians increased by
+4.0 to 4.5 ns. The probe times frame delta generation before transport encoding
+or presentation.
+
 To measure the receiver in isolation, run the release delta application probe
 on both builds with the same CPU affinity. It verifies frame reconstruction for
 cursor-only, sparse row and dense redraw updates before timing each case.
@@ -2425,3 +2441,692 @@ Successful attempts are reused after their raw digests are checked. If Docker
 no longer has the recorded container, the matrix preserves that attempt as
 interrupted and gives a retry its own directory. Existing v1 runs retain
 their original frozen driver and output path.
+
+## Ghostty 1.1.0 comparison on 2026-12-11
+
+Ten alternating 16 MiB pairs on CPU 12 of the i9-14900K matched all 22
+live and retained state checks against signed libghostty-vt 1.1.0. Zig
+0.17.1 built the reference with ReleaseFast. The existing C adapter
+compiled unchanged. Raw samples, signed archive checksums, source patch,
+binary digests and reproduction commands are retained under
+`docs/benchmarks/native-vt-20261211`.
+
+| Workload | jterm MiB/s | libghostty-vt 1.1.0 MiB/s |
+| --- | ---: | ---: |
+| ASCII redraw | 2434.29 | 2391.15 |
+| Styled redraw | 1245.36 | 1014.60 |
+| Unicode redraw | 189.75 | 167.27 |
+| Retained ASCII | 435.94 | 528.61 |
+| Retained Unicode | 152.44 | 182.16 |
+| Dense CJK redraw | 1018.79 | 113.57 |
+| Cluster entropy history | 76.91 | 95.43 |
+| Mixed emoji history | 95.78 | 118.19 |
+
+The median paired throughput favors jterm in 12 of 22 streams. Retained
+ASCII, Unicode and emoji remain behind. This comparison covers ingestion
+and the declared fixture state checks on one machine. Presentation and
+the full VT command set have separate probes.
+
+CPU sampling on the same host attributed about one quarter of the 511
+retained-ASCII samples to staging default-paint text, and over a fifth of
+the 3,773 cluster-entropy samples to sampled `Arc` clone and drop paths.
+An isolated branchless ASCII staging prototype matched all five compared
+states and lost about 8% on retained ASCII in nine 16 MiB pairs on CPU 8.
+
+### Retaining rows from default ASCII batches
+
+When Hosted paints a complete default-rendition ASCII line and erases its
+tail, the grid records the exact text length and space provenance. The
+archive can then pack that prefix directly. The proof moves with physical
+rows and expires before ordinary mutation or resize. Wrapped state, row
+identity, and copy metadata pass through the ordinary archive finalizer.
+
+The four grid regression tests compare certified and scanned rows, including
+both space policies, cell edits, partial row moves, and resize. An independent
+audit compared 6,372 archive pairs across 1,296 grid states and found identical
+encoding, retained charge, and decompressed cells.
+
+The first version gained 50.68% on retained ASCII over twelve 24 MiB pairs
+on CPU 12, with exact state matches across all 22 workloads. A sixteen-pair
+64 MiB repeat gained 45.38% on retained ASCII and lost 3.84% on styled
+scrolling. Keeping the row revision updates inline recovered 3.31% on
+styled scrolling and 3.79% on fixed-shape CJK rows with changing text in a
+second twelve-pair run. Retained ASCII changed by +1.19%. A separate CPU 14
+run measured +2.03% for styled scrolling and −0.70% for retained ASCII.
+These last two comparisons use the first version as their base.
+
+Ten 24 MiB pairs on CPU 12 compared the resulting build, including the
+shared ledger change, directly with the engine before either change. In
+the five focused streams, retained ASCII improved 54.04%. Styled scrolling,
+changing-text CJK, retained Unicode, and mixed emoji history declined by
+1.36%, 1.04%, 0.94%, and 1.87%, respectively. All compared states matched.
+
+Ten 16 MiB pairs on CPU 14 with the shared ledger change included matched all
+22 states against the same signed libghostty-vt 1.1.0. Retained ASCII measured
+668.73 versus 538.97 MiB/s, a 24.33% paired throughput lead. Median paired
+throughput favored jterm in 12 of 22 streams. Retained Unicode measured
+153.16 versus 184.49 MiB/s, and mixed emoji history 92.14 versus 116.84 MiB/s.
+The exact source patch, binary digests and raw samples are under
+`docs/benchmarks/native-vt-20261211` with the `certified-ascii` receipts.
+
+### Physical rendition peer checks
+
+`peer-rendition.py` selects the optional `--rendition-v1` checksum on both
+the Rust and C peers. It covers stored foreground and background colors,
+seven style flags, underline style, and physical wide continuation cells.
+The default ingestion checksum remains available for the existing timing
+corpus. Across twelve mutation checks, the new checksum detected a change
+to each tested style on both engines, while the default checksum stayed
+the same.
+
+Five of seven fixtures matched signed libghostty-vt 1.1.0. In one raw
+comparison, Ghostty stores the lead's style flags on the continuation,
+while jterm resolves those flags during paint. The other first mismatch
+is the stored foreground of an unstyled blank. The blank's background
+matches. The receipts identify the first cells and fields that differ.
+These checks compare physical cell state before rendering.
+
+A mapped GTK 4.14.5 Cairo probe compared the stored variants with their
+explicit paint equivalents. Both pairs produced identical pixels with
+and without global reverse video and selection. The positive controls
+changed pixels when the wide lead's style was removed or when inverse
+made the blank's foreground visible as its background. The probe covers
+these fixtures and uses software-rendered GTK textures. The observations
+are retained in `docs/benchmarks/peer-rendition-20261211/gtk`.
+
+Run `peer-rendition.py --jterm JTERM_PEER --ghostty GHOSTTY_PEER --output
+RECEIPT.json`. The comparison records a mismatch exit for differing
+physical states. The fixture and sensitivity receipts, adapter build
+commands and all 22 default checksum matches are under
+`docs/benchmarks/peer-rendition-20261211`.
+
+### Shared history accounting under concurrent ingestion
+
+The retained-byte ledger reads its high-water mark before attempting an
+atomic write. A charge below that mark still reserves against the process
+limit. A charge that may set a new peak updates it atomically. The
+concurrent-reservation test checks both reuse below a previous peak and
+establishing a new peak, including observations after the owners release
+their charges.
+
+Ten counterbalanced 24 MiB pairs on CPU 14 of the i9-14900K matched all eleven
+state checks. Median paired retained ASCII throughput rose 2.1%. The ten
+other streams, including redraw, sustained eviction and retained Unicode,
+changed by −1.0% to +0.9%.
+
+The same release configurations ran eight independent Hosted terminal owners in
+one process on CPUs 16–23. Each worker consumed at least 16 MiB in 4096-byte
+feeds. Workers started together, and the probe recorded the slowest worker's
+feed time. In twelve counterbalanced trials, retained ASCII gained 13.25%
+median paired throughput and improved in eleven pairs. The median time
+went from 135.77 to 121.91 ms. The three controls, retained
+styled spans and sustained ASCII and cluster history, changed by −0.63%
+to −0.06%. Retained text cells, cursor positions, row counts and byte
+charges agreed. Process charges returned to zero after each launch. The
+probe and raw receipts are in `docs/benchmarks/native-vt-20261211`.
+
+### Short combining clusters and wide archive patches
+
+Hosted stores an ASCII base with up to three admitted two-byte combining
+marks directly in its annotation. The row and REP state both carry the
+text without a separate heap allocation. String equality, retained charges
+and history projection use the same semantics for inline and shared text,
+so a feed split that takes the scalar path still produces the same frame.
+
+Ten 24 MiB pairs on CPU 14, with native code generation, matched all 22
+ingestion states. High-entropy combining history gained 45.12%, retained
+Unicode gained 3.80%, and mixed emoji history declined 0.85%. A separate
+8 MiB instrumented replay counted 1,273,843 versus 361,997 allocations and
+reallocations during high-entropy combining ingestion. Requested bytes fell
+from 94.21 MB to 72.33 MB. The counters include transient allocations and
+cover the feed interval. The eight-byte inline emoji prototype declined
+1.22% in mixed emoji history and was left out of the combined build.
+
+The wide archive template stores its first eight scalar patches in a fixed
+array. A ninth still selects the dense rewrite. Its isolated 64 MiB repeat
+gained 2.50% in retained Unicode and 0.85% in mixed emoji history. The
+22-workload run measured 2.66% and 2.25% declines in ASCII scrolling and
+retained ASCII, respectively. The new test compares the compressed bytes,
+projection metadata and decoded cells on both sides of the patch limit.
+
+In the combined default release build, ten 24 MiB pairs gained 48.92% in
+high-entropy combining history, 2.55% in retained Unicode and 4.38% in
+non-CJK history. Mixed emoji history declined 1.03% in that run.
+
+Ten 16 MiB reference pairs on CPU 14 matched all 22 states against signed
+libghostty-vt 1.1.0. Median paired throughput favored jterm in 14 streams.
+High-entropy combining history measured 111.96 versus 98.00 MiB/s. Retained
+Unicode measured 161.15 versus 189.89 MiB/s, and mixed emoji history
+97.21 versus 123.09 MiB/s. The frozen patch, instrumented probe and raw
+receipts are in `docs/benchmarks/native-vt-20261211`.
+
+### Painting a complete emoji with its following space
+
+Hosted can paint a complete two-column emoji and its following literal
+space in one grid update when another UTF-8 scalar follows in the same
+span. Admission requires room in the current row and leaves command
+observation, split wide pairs, and existing copy or underline sidecars
+on the ordinary path. The space takes over the active grapheme anchor and
+REP source, so a later combining mark or selector still affects that cell.
+
+The scalar-reference test compares frames, replies and retained text at
+every split of a stream with Unicode selectors, ZWJ and REP. It covers
+hyperlinks, protected paint, underline colors and alternate-screen rows.
+An independent state comparison matched 384 cases across margin widths,
+saved cursor restoration and retained rows.
+
+Ten native 24 MiB pairs matched all 22 default states. Mixed emoji history
+gained 11.20% and fixed complex grapheme history gained 10.10%. In ten
+generic-build pairs, those changes were 12.35% and 6.31%. Singleton emoji
+redraw declined 3.86% and 4.37%, respectively. The generic retained Unicode
+and retained ASCII controls declined 2.78% and 2.49%.
+
+Ten same-machine reference pairs matched all 22 default states against
+libghostty-vt 1.1.0. Median paired throughput favored jterm in 14 streams.
+Mixed emoji history measured 100.29 versus 111.35 MiB/s, and retained
+Unicode 146.82 versus 174.82 MiB/s. The reference build also reproduces
+the two recorded physical rendition differences. Exact source and raw
+samples are under `docs/benchmarks/native-vt-20261211` in the `emoji-space`
+receipts.
+
+### Painting two cached emoji clusters together
+
+The row writer can paint two cached wide clusters and their literal
+spaces in one update. Both cache entries must prove the cluster boundaries,
+and both clusters must fit the same row and annotation budget. It preserves
+the cache order of two sequential hits, including when they share a bucket.
+The tests cover shared-bucket order, the case where only the first cluster
+fits the row's byte budget, and byte-split frame, reply and retained-text
+parity against scalar dispatch.
+
+Ten alternating 24 MiB pairs on CPU 6 compared the final build with the
+previous fused-space engine. Mixed emoji history gained 6.05%, and fixed
+complex grapheme history gained 4.41%. Mixed emoji redraw and singleton
+emoji redraw declined 2.57% and 1.91%. All nine workload states matched.
+
+Against signed libghostty-vt 1.1.0 on CPU 14, ten alternating 16 MiB pairs
+matched all 22 default states and favored jterm in 14 streams. Mixed emoji
+history measured 98.17 versus 102.75 MiB/s, a 4.92% median paired deficit.
+Retained Unicode measured 135.98 versus 158.27 MiB/s. The source patch and
+raw receipts are under `docs/benchmarks/native-vt-20261211` with the
+`emoji-pair` results.
+
+### Batching three cached emoji clusters
+
+The cached write path also admits a third wide cluster with its separator.
+The entire span must fit the annotation budget and preserve wide partners
+and row metadata. If the third glyph fails any of these checks, the first
+two can still use the paired write. Each cache bucket ends in the order
+established by its last hit. Regression cases cover three hits in one
+bucket, budget and wide-partner fallback, and every UTF-8 split in a
+stream that combines, repeats and archives the painted cells.
+
+Ten 24 MiB pairs on CPU 2 improved mixed emoji history by 2.21% and fixed
+complex grapheme history by 4.06%. The largest measured control decline
+was 2.04% for high-cardinality emoji redraw. A CPU 14 repeat improved both
+history targets by 3.41% and 3.93%, respectively, with nine wins each.
+The generic release build improved mixed emoji history by 2.44% and
+declined 2.02% in retained Unicode. All compared states matched.
+
+Ten reference pairs on CPU 13 matched 22 states against libghostty-vt 1.1.0
+and favored jterm in 14 streams. Mixed emoji history measured 100.95
+versus 104.22 MiB/s, a 3.37% median paired deficit, and retained Unicode
+measured 139.26 versus 159.11 MiB/s. The sibling CPU was busy during this
+run. The source patch and raw receipts are under
+`docs/benchmarks/native-vt-20261211` with the `emoji-triad` results.
+
+### Replaying a repeated UTF-8 tail during scrollback
+
+The engine can reuse one rendered UTF-8 tail on the bottom of a primary
+scroll region that admits history. The payload must repeat exactly, fit
+the same clean row suffix with the same pen and column, and end with
+CRLF or SGR 0 followed by CRLF. Two equal inputs warm the cache. The
+replayed write restores its cells and grapheme annotations, then uses the
+normal carriage return, line feed and history path. The byte-split test
+checks frames, replies, retained text and memory accounting against
+ordinary dispatch.
+
+Ten alternating 16 MiB pairs against the previous engine matched all
+22 state summaries. Repeated non-CJK history gained 62.61% by the median
+paired ratio. Retained Unicode declined 2.51%, mixed emoji history
+declined 1.83%, and singleton-annotation redraw gained 6.31%. A separate
+12-pair run filled and maintained 1,024 saved rows. Repeated plain UTF-8
+lines gained 43.94%, and changing lines declined 2.83%.
+A generic release repeat on CPU 13 improved the non-CJK target by 63.19%.
+
+The native comparison against signed libghostty-vt 1.1.0 matched all
+22 state summaries and favored jterm in 15 workloads. The non-CJK target
+reached 290.17 MiB/s against 217.32 MiB/s. A separate CPU 14 run
+reproduced the lead at 298.65 versus 227.04 MiB/s. The same repeat
+measured 157.50 versus 190.14 MiB/s for retained Unicode and
+113.72 versus 122.32 MiB/s for mixed emoji history. The full reference run
+recorded sibling activity on some workloads. The optional physical
+rendition checksum matched the previous engine across all 22 workloads.
+Eleven physical rendition differences with Ghostty were already present
+in the previous build. The provenance includes the
+exact source patch, raw samples, runner files and replay commands.
+[Hard-line benchmark provenance](../../docs/benchmarks/native-vt-20261211/hard-line-provenance.json)
+
+### Repeated UTF-8 tails with multiple SGR spans
+
+The same scrolling-row cache can retain a tail of up to 256 bytes with
+multiple complete short SGR sequences. A second exact match certifies the
+printable UTF-8 and SGR boundaries before the regular dispatcher renders
+the template. A replay restores the final foreground, background and
+style before the line feed. Underline color sidecars and tails that wrap
+use the regular writes. On changing styled output, the cache samples
+less often after a mismatch to limit the cost of probing.
+
+In ten alternating 16 MiB pairs, retained Unicode gained 82.82% and
+repeated grapheme history gained 87.35% by the median paired ratios.
+Twelve 24 MiB pairs reproduced gains of 85.98% and 90.81%. Retained CJK
+declined 4.69% and mixed emoji history declined 1.05% in that repeat.
+With 1,024 saved rows, repeated styled UTF-8 gained 61.46% and changing
+styled UTF-8 declined 1.79% in a separate ten-pair run.
+
+All 22 default state summaries matched libghostty-vt 1.1.0 and jterm led
+on 16 workloads. A targeted peer repeat measured 287.67 versus 185.59
+MiB/s for retained Unicode, 282.95 versus 138.24 MiB/s for repeated
+graphemes, and 113.38 versus 121.23 MiB/s for mixed emoji history. The
+opt-in physical rendition summary matched the previous jterm build in
+all 22 streams. The exact sources, receipts and commands are retained.
+[Styled-tail benchmark provenance](../../docs/benchmarks/native-vt-20261211/styled-tail-provenance.json)
+
+### Longer cached emoji runs
+
+The grid can paint a run of up to 16 cached emoji and their literal
+separators with a single rendition setup and annotation append. The
+run stops at its available columns, annotation budget or the first group
+that needs wide-cell repair. Hosted can use it when underline colors
+are enabled and the current color and target row admit the normal
+default-color write. An exact cached grapheme at the end of a text span
+can also use the fast path when immediately followed by a complete
+CRLF or SGR 0. Both controls close the grapheme and clear the repeat
+source.
+
+Ten native A/B pairs gained 28.24% for mixed emoji history, 36.83%
+for mixed emoji redraw and 17.57% for changing emoji redraw. With
+`JTERM_BENCH_UNDERLINE_COLORS=1`, twelve pairs gained 58.52% for
+mixed history. Ten additional pairs gained 70.57% with 1,024 saved
+rows and ongoing eviction. Tests compare archived text, cell
+frames, cursor replies and annotation charges at every byte split.
+
+Against signed libghostty-vt 1.1.0, all 22 default state summaries
+matched and jterm led on 17 workloads. The underline-enabled repeat
+measured 146.99 versus 123.41 MiB/s for mixed emoji history and
+186.73 versus 131.36 MiB/s for mixed emoji redraw. Changing emoji
+and high-cardinality redraw remained 3.70% and 6.65% behind by the
+median paired ratios. All 22 physical rendition summaries matched
+the previous jterm build with underline colors enabled.
+[Emoji run benchmark provenance](../../docs/benchmarks/native-vt-20261211/emoji-run-provenance.json)
+
+An isolated inline-text experiment gained 14.68% on high-cardinality
+emoji redraw and declined 5.99% on mixed emoji history. Both executables
+were reconstructed with matching digests. The experiment remains separate
+from the production run.
+[Inline emoji experiment](../../docs/benchmarks/native-vt-20261211/emoji-inline-experiment-provenance.json)
+
+### Uncached emoji before a complete terminal boundary
+
+An emoji cache miss can now finish a grapheme at the end of a printable
+span when a complete CRLF or SGR 0 follows. Both controls finish the
+grapheme and clear the repeat source within the same feed. The cached
+form still checks the following scalar when later used in a printable
+run. Tests compare cold writes with ordinary dispatch across all splits
+of the emoji, control and subsequent repeat command.
+
+High-cardinality emoji redraw gained 16.74% in ten native pairs and
+16.66% in a separate fourteen-pair repeat. A generic release build gained
+16.20%. In the native repeat, styled scroll and singleton annotation
+redraw declined 5.25% and 4.84%. All 22 default state summaries matched.
+With underline colors enabled, all 22 physical rendition summaries
+also matched the preceding build.
+
+The libghostty-vt 1.1.0 comparison matched all 22 default state summaries
+and favored jterm in 18 workloads. In the underline-enabled repeat,
+high-cardinality emoji redraw reached 146.04 versus 133.63 MiB/s.
+Changing emoji redraw measured 107.07 versus 111.41 MiB/s.
+[Uncached emoji benchmark provenance](../../docs/benchmarks/native-vt-20261211/emoji-cold-provenance.json)
+
+The isolated alternatives include larger or delayed cache admission,
+reuse of evicted emoji text, and the cache policy for emoji at a
+verified boundary. Skipping cache insertion for newly closed emoji
+reduced throughput by 5.08% in the mixed ASCII log with emoji suffixes.
+The archive carries the source deltas, raw paired trials and CPU
+profile summaries.
+[Isolated redraw experiments](../../docs/benchmarks/native-vt-20261211/emoji-cold-experiments.tar.gz)
+
+### Partial annotation overwrite during redraw
+
+When a final wide emoji replaces only part of a uniquely owned annotation
+row, the engine can restore the capacity of the ordinary copy-on-write
+result without cloning the row's entries. Whole-row replacements and rows
+with another owner use the general path. The parity test compares charged
+capacity, content, saved frames and weak references after successive writes.
+
+Changing emoji redraw gained 7.28% across ten native pairs against the
+build with uncached emoji completion and the mode 2027 fix. All 22 default
+state summaries and all 22 physical rendition summaries matched that
+baseline. The combined build led libghostty-vt 1.1.0 on 19 of 22 workloads
+with matching default state summaries. The underline-enabled repeat
+measured 107.80 versus 104.05 MiB/s on changing emoji redraw and 135.12
+versus 123.58 MiB/s on high-cardinality emoji redraw. ASCII redraw and
+the retained styled workloads remain behind the peer.
+[Partial overwrite benchmark provenance](../../docs/benchmarks/native-vt-20261211/emoji-cow-provenance.json)
+
+### ASCII writes and styled history
+
+On x86-64, the default ASCII writer uses AVX2 when the CPU supports it.
+It constructs four cells at a time and keeps the scalar writer for short
+spans and other configurations. The test compares typed cells at each
+length and alignment, including both space-tracking modes.
+
+The line-tail replay admits a recurring ASCII tail that begins with SGR.
+The prefix is parsed normally and only a certified remainder is replayed
+before CRLF. The replay checks its covered cells and preserves cells beyond
+the cached span. Archived styled ASCII rows also reuse an encoded template
+when the pen and space geometry match and a bounded set of printable
+characters changes. ASCII and wide rows retain separate templates within
+the same scratch budget.
+
+All 22 default peer state summaries matched. The physical rendition,
+history extent and charged bytes also matched the preceding jterm build
+on all 22 inputs. The focused comparisons with libghostty-vt 1.1.0 ran on
+two core types of the same mixed-core host.
+
+| Workload | P-core jterm / Ghostty, MiB/s | E-core jterm / Ghostty, MiB/s |
+| --- | ---: | ---: |
+| ASCII redraw | 2082.05 / 1918.94 | 1287.68 / 1450.30 |
+| Retained styled scroll | 291.50 / 327.71 | 190.76 / 210.66 |
+| Retained styled spans | 322.23 / 314.88 | 216.79 / 190.55 |
+
+[Styled history benchmark provenance](../../docs/benchmarks/native-vt-20261211/styled-history-provenance.json)
+
+On the real changing Git trace, the integrated native adapter measured
+236.26 versus 207.85 MiB/s with zero saved rows and matching frame
+projections. With history enabled, it measured 93.91 versus 291.17 MiB/s.
+jterm retained 64 rows, and Ghostty retained 360 under its page-granular
+limit. The latest common 64 rows and visible frame agreed in text,
+columns, cursor and compared styles.
+[Integrated Git trace timing](../../docs/benchmarks/git-styled-history-20261211/native-integrated.json)
+
+### Retained Unicode experiments
+
+The decoded narrow-run cache records the bytes that end a run, so its
+proof covers both the cached glyphs and the boundary. In isolation, the
+best cache variant gained 2.31% on non-CJK history and declined 1.76% on
+retained Unicode. Moving cache replay before UTF-8 span validation gave
+a near-neutral non-CJK result. Other isolated trials checked stack
+initialization, fully admitted UTF-8 lead-byte ranges, and SGR reset with
+a following CRLF.
+
+Eight inline archive geometry words removed 47,301 allocation calls in
+100 non-CJK repeats and reduced the representative row charge from 344 to
+328 bytes with a 72-byte row header. The clean CPU 12 comparison measured
+a 2.65% non-CJK throughput decline against four inline words with the same
+SmallVec layout feature. The combined broader run measured a 3.91% decline
+against the current implementation. These candidates remain experimental.
+Raw paired samples and allocation evidence are under
+`docs/benchmarks/native-vt-20261211` in the retained Unicode experiment
+receipts.
+
+### Packaged GTK3 libvte ASCII ingestion witness
+
+The 2026-12-11 witness uses an unrealized 40×120 GTK3 libvte terminal with
+scrollback disabled. The fixture homes the cursor, rewrites 39 ASCII lines,
+and finishes the last row with a carriage return. Each process consumes
+25,090,000 bytes in 10,000 repetitions. Seven fresh process pairs alternate
+execution order on CPU 6 of an Intel Core i9-14900K.
+
+`libvte-peer.c` queues the same input pieces as `native_peer_ingest`, appends
+an OSC title completion marker, and services GLib until that title is observed.
+Its timer includes input queue allocation, event dispatch, completion-marker
+processing and scheduling. jterm's feed consumes input synchronously.
+Both extract cells after timing. The default-attribute ASCII checksum and
+cursor match in all 14 samples. The probe's pending-wrap field is fixed to
+zero because this fixture ends in CR. Widget creation and text extraction
+fall outside the timer. The widget remains unrealized, so these measurements
+cover ingestion through completion without GTK painting.
+
+The installed Ubuntu 22.04 `libvte-2.91-0` package is
+`0.68.0-1ubuntu0.1`. Its median completion time was 279.475 ms, or
+85.62 MiB/s. jterm's median was 10.312 ms, or 2320.35 MiB/s.
+This comparison covers the packaged version and this ASCII fixture.
+The reference library uses distribution compiler settings. jterm uses the
+Rust release profile with `target-cpu=native`, and the C adapter uses `-O3`.
+Raw samples, binary and source digests, CPU affinity and PTY identity bytes
+are retained in `docs/benchmarks/native-vt-20261211/libvte-0.68.0.json` and
+`libvte-0.68.0-samples.csv`.
+
+Build against a GTK3 `libvte-2.91-dev` installation and reuse the native Rust
+adapter built above. Run from the repository root with `JTERM_PEER` set to
+that executable. The C probe admits printable ASCII, CR, LF and cursor home.
+Its state digest assumes default attributes. The command generates a fixed
+non-scrolling fixture for the comparison.
+
+```sh
+cc -std=c11 -Wall -Wextra -Werror -O3 \
+  scripts/terminal-performance/libvte-peer.c \
+  $(pkg-config --cflags --libs vte-2.91) -lutil -o /tmp/libvte-peer
+xvfb-run -a /tmp/libvte-peer --identity
+taskset -c 6 xvfb-run -a python3 - "$JTERM_PEER" /tmp/libvte-peer <<'PY'
+import csv
+import subprocess
+import sys
+import tempfile
+
+writer = csv.writer(sys.stdout, lineterminator="\n")
+writer.writerow(["sample", "engine", "nanoseconds", "cursor_row", "cursor_col",
+                 "pending_wrap", "checksum", "cpu_nanoseconds"])
+with tempfile.NamedTemporaryFile() as payload:
+    line = b"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ\r\n"
+    payload.write(b"\x1b[H" + line * 39 + b"last line\r")
+    payload.flush()
+    for sample in range(7):
+        order = ["native", "libvte"] if sample % 2 == 0 else ["libvte", "native"]
+        for engine in order:
+            command = [sys.argv[1 if engine == "native" else 2], payload.name, "10000"]
+            if engine == "native":
+                command.append("0")
+            fields = subprocess.check_output(command, text=True).strip().split(",")
+            assert fields[1:5] == ["39", "0", "0", "b1254979b07d5958"], fields
+            if engine == "native":
+                fields[-1] = ""
+            writer.writerow([sample, engine, *fields])
+PY
+```
+
+The final column records process CPU nanoseconds for libvte. Throughput uses
+the first timing column and the 25,090,000-byte input count. The identity mode
+attaches a real raw PTY, writes
+`ESC [ c` and `ESC [ > c` through its slave, and reads the replies from that
+slave. The installed 0.68.0 runtime returned `ESC [ ? 65 ; 1 ; 9 c` and
+`ESC [ > 65 ; 6800 ; 1 c`.
+
+The same frozen jterm source and adapter also ran inside
+`five-gtk-sdk:ubuntu24-2ccc048` after installing Ubuntu 24.04's
+`libvte-2.91-dev` package `0.76.0-1ubuntu0.1`. All 14 states matched again.
+The seven-pair medians were 12.677 ms / 1887.54 MiB/s for jterm and
+160.242 ms / 149.32 MiB/s for libvte. Host activity caused variation,
+including a 60.147 ms jterm sample. Every sample is retained in
+`libvte-0.76.0-samples.csv`, with package, container and library identities
+in `libvte-0.76.0.json`. Both reports identify the frozen source revision and
+decompressed `engine.patch.gz` digest alongside the executable digest.
+
+libvte 0.76.0 spent a median 65.420 ms of process CPU time in the timed
+interval, compared with its 160.242 ms wall median. The wall measurement
+includes GLib dispatch and completion waits. The rates describe each ingestion
+path through completion. Frontend presentation has its own measurement.
+Its real PTY identity replies were `ESC [ ? 61 ; 1 ; 21 ; 22 c` and
+`ESC [ > 61 ; 7600 ; 1 c`.
+
+The packaged GTK3 VTE 0.84.1 reference also matched all 14 ASCII states in
+seven counterbalanced CPU 12 pairs. The frozen jterm build with the ASCII
+archive optimization measured 2,327.52 MiB/s, and VTE measured 183.88 MiB/s.
+The VTE adapter includes asynchronous queueing, GLib dispatch and the title
+completion wait. A separate real PTY witness recorded the results of ten queries,
+including device attributes, version, cursor position and DEC mode status.
+The exact package source, builds, samples and replay commands are retained
+in `docs/benchmarks/libvte-0.84.1-20261211`.
+
+## Native software pixel trials on 2026-12-11
+
+The existing deployed Anvil executable and GNOME Terminal 3.44.0 with VTE
+0.68.0 each completed three fresh-process, 100-key trials in one private
+Xvfb display. Trial order alternated by pair. Both requested Monospace 11
+at scale 1 and calibrated the actual PTY to 120×40. Every trial consumed all
+keys and matched the expected visible colors. The evidence identifies the
+exact executable digests and includes raw key, PTY and pixel timestamps under
+`docs/benchmarks/native-gui-20261211`.
+
+| Application | Per-process median ms | Per-process P95 ms |
+| --- | --- | --- |
+| Deployed Anvil | 4.66, 4.65, 4.67 | 12.90, 9.57, 13.90 |
+| GNOME Terminal / VTE 0.68.0 | 10.23, 10.27, 10.24 | 12.01, 11.31, 11.33 |
+
+These observations include XTEST input dispatch, the real PTY and synchronous
+XGetImage sampling. The applications use different GTK frontends and the
+Anvil executable's source revision was unverified. Font resolution inside
+GNOME Terminal was unobserved. Shared-host scheduling was uncontrolled. The
+Anvil tail values vary across processes. Each receipt records the application
+invocation, window geometry and executable digest. Run the existing witness
+and observer with the same
+private Xvfb display, 120×40 PTY, `--samples 100`, `--stage-timing`, and
+`--display-kind xvfb`. GNOME used `--geometry=120x40`; Anvil used
+`--mode block --no-restore --execute` to launch the witness. The isolated
+GSettings keyfiles are retained alongside the receipts.
+
+A subsequent series exercised actual Ghostty 1.4.0 from the Nix binary
+cache, using matching Mesa 26.3.1 EGL/DRI drivers. Three fresh processes
+completed 100 keys each at the same 120×40 PTY and requested Monospace 11,
+scale 1. Per-process medians were 13.16, 13.15 and 13.22 ms, with P95
+14.62, 14.44 and 14.45 ms. Exact binary and Nix store identities, environment,
+raw timings and application logs are retained in the `ghostty-1.4.0`
+subdirectory of the native GUI evidence.
+
+Ghostty used GTK 4.24.1 and software OpenGL, with CPU presentation fallback
+recorded after DMABUF export failed. These trials followed the earlier
+Anvil/VTE series and used a different GTK/Mesa stack. They establish an
+independent successful GUI witness for Ghostty under this software setup.
+A controlled comparison on matched hardware presentation remains pending.
+
+### Isolated Wayland presentation feedback
+
+An isolated Sway 1.9 compositor ran with the headless backend and Pixman
+renderer. The Hosted probe received 32 `presented` and one `discarded`
+feedback event across 34 surface commits. Ghostty 1.4.0 received 36
+`presented` and one `discarded` across 39 commits. Both traces report
+feedback flags and refresh values of zero. The VTE 0.84.1 GTK3 trace shows
+50 surface commits and no `wp_presentation.feedback` requests.
+
+The producer made 30 periodic color writes. Its writes were not correlated
+with individual commits and feedback events. These receipts establish
+software-compositor behavior in this session. They leave input-to-present
+latency and physical display timing unmeasured.
+
+The parser accepts legacy `@` and current `#` object ID formats. The
+compressed protocol traces, parsed receipts, compositor state and replay
+information are in `docs/benchmarks/wayland-presentation-20261211`.
+[Wayland presentation protocol](https://wayland.app/protocols/presentation-time)
+
+A separate 12-phase Ghostty run associated each PTY write and its DSR
+reply with a unique title marker, surface commit and `presented` receipt.
+The producer and compositor shared a boot ID and equal monotonic time
+namespace offsets, and the compositor reported `CLOCK_MONOTONIC`. The
+measured intervals from write completion to the selected presented commit
+ranged from 18.28 to 27.60 ms. Pixel inclusion remains unverified. The
+replayable trace and clock receipts are in the `correlated-ghostty`
+subdirectory of the Wayland evidence.
+
+A fresh Hosted GTK probe completed the same twelve-write protocol. Its
+client trace omitted the clock registration. The isolated compositor
+trace supplied `CLOCK_MONOTONIC` and corroborated the single binding,
+the complete feedback-request sequence, and the observed presentation
+outcomes. Producer and compositor time namespace offsets matched. The
+selected intervals ranged from 19.35 to 32.18 ms. This run has its own
+startup and scheduling conditions. The Hosted source patch, both protocol
+traces and replayable receipt are in `correlated-hosted`.
+
+### Fresh Hosted GTK build, interleaved with both peers
+
+A release probe built from the frozen Hosted engine and GTK view used the
+normal `RuntimeShell` and `TerminalPane` PTY path. It ran in three alternating
+three-way rounds with GNOME Terminal and Ghostty. The applications shared a
+private Xvfb display, CPUs 4, 5, 14 and 15, a calibrated 120×40 grid, and
+requested DejaVu Sans Mono 11 at scale 1. All nine runs consumed 100 keys
+and matched the expected visible colors.
+
+| Application | Per-process median ms | Per-process P95 ms |
+| --- | --- | --- |
+| Hosted GTK 4.14 / Cairo | 2.29, 2.28, 2.36 | 2.89, 3.09, 4.05 |
+| GNOME Terminal / VTE 0.68 | 10.33, 10.31, 10.48 | 10.58, 11.21, 10.79 |
+| Ghostty 1.4 / software OpenGL | 29.88, 29.40, 29.49 | 68.10, 30.04, 66.08 |
+
+Ghostty reported CPU presentation fallback at this affinity. The figures
+cover software X11 readback on the stated rendering paths. The source
+patch, binary digests, command arguments, and raw key, PTY and pixel records
+are in `docs/benchmarks/native-gui-20261211/frozen-hosted-interleaved`.
+
+## Exact SHM content and presentation on 2026-12-11
+
+An isolated Ghostty 1.4.0 run now identifies the phase pixels in the exact
+attached buffer of a presented surface commit. A diagnostic preload maps the
+client's SHM pools read-only and records each attached buffer immediately
+before forwarding `wl_surface.commit`. The verifier checks the buffer ID and
+commit ordinal against the raw protocol trace, then joins that commit to its
+`wp_presentation` outcome.
+
+All twelve phases presented the complete solid 400×210 rectangle, with 84,000
+opaque pixels of the unique phase color. Each phase also had an earlier
+presented commit containing zero pixels of that color. Those twelve stale
+commits are retained as negative controls. The producer waits for verified
+content before advancing. Actual producer and compositor clock receipts
+establish the same boot and MONOTONIC offsets, and the protocol reports clock 1.
+
+`docs/benchmarks/wayland-presentation-20261211/exact-shm-ghostty` retains the raw
+trace, SHM snapshots, buffer hashes, phase records, process clock identities,
+source snapshot and replay commands. Extracting the archived buffers and
+rerunning the analyzer reproduces the recorded JSON byte-for-byte.
+
+The run uses headless Sway/Pixman and software Ghostty rendering. Flags and
+refresh remain zero. Synchronous full-buffer capture adds substantial I/O
+and copy overhead, so the intervals describe the instrumented run. Physical
+monitor scanout remains unmeasured. Hosted GTK 4.14 bypassed the initial
+array-marshalling hook. The public-signature extension below covers that build.
+
+In this instrumented series, write completion to the verified presented commit
+ranged from 34.89 to 44.74 ms. The preceding stale presentations ranged from
+18.24 to 28.23 ms. Their snapshots contain zero pixels of the new phase color;
+for phases 2–12 they retain all 84,000 pixels of the preceding phase color.
+
+### Exact Hosted SHM capture
+
+GTK 4.14 imports `wl_proxy_marshal_flags`; Ubuntu's libwayland binds its internal
+array call locally. The diagnostic preload now decodes the public request
+signature and forwards the corresponding argument array. Constructor interface
+metadata covers private extensions, while exported core interfaces cover core
+proxies. Unknown metadata or signature types fail the capture. Read-only pool
+mappings also follow validated backing-file growth.
+
+Both clients completed twelve exact-content phases with the same capture library
+on configured CPUs 4–7, excluding 13 and 14. All selected presented commits carry
+a solid rectangle of the unique phase color. The archived buffers replay
+byte-for-byte through the verifier.
+
+| Software client | Matching pixels per phase | Observed stale post-marker commits | Instrumented selected range |
+| --- | ---: | ---: | ---: |
+| Hosted GTK 4.14 | 64,800, rectangle 360×180 | 0 | 17.81–28.46 ms |
+| Ghostty 1.4.0 | 61,200, rectangle 360×170 | 13 | 34.78–60.31 ms |
+
+Both requested DejaVu Sans Mono 11 at scale 1. Their line metrics differ, startup
+is included, and the series ran sequentially. Full-buffer capture and filesystem
+I/O add overhead. These measurements establish exact software presentation
+witnesses under the recorded configurations. Physical monitor timing and a
+controlled cross-application latency ranking remain unverified.
+
+`docs/benchmarks/wayland-presentation-20261211/exact-shm-hosted` retains both
+series, exact executable identities, clock proofs, public-marshaller tests,
+Ubuntu disassembly and a frozen probe source archive. The Hosted analysis
+corroborates its missing client clock registration with the isolated server trace.
+Twenty Wayland tests cover the extraction, phase association, clock checks,
+SHM attachment and public-signature forwarding.

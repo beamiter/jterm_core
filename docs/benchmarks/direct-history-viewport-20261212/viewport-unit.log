@@ -1,0 +1,13 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+   Compiling jterm_engine v0.1.0 (/home/ubuntu/projects/jterm_core/crates/jterm_engine)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.57s
+     Running unittests src/lib.rs (/tmp/jterm-line-proof.bZIYSC/production-test-target/debug/deps/jterm_engine-fa7254ca71a40b4c)
+
+running 1 test
+test terminal::history_view::underline_projection_tests::packed_source_projection_matches_staged_cells_across_reflow_and_decorations ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 695 filtered out; finished in 0.00s
+

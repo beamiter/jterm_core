@@ -1,0 +1,27 @@
+
+/tmp/jterm-dispatch-split/git-sgr-outline:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+0000000000096620 <_RINvNtCs5TnaSbKOipT_12jterm_engine4feed15drive_feed_withNtNtB4_8terminal8TerminalNtNtCscdodAO9FK5_5alloc6string6StringNCNvMsc_BU_BS_15feed_bounded_ats_0NCB1U_s0_0NCB1U_s1_0EB4_>:
+   96620:	55                   	push   %rbp
+   96621:	41 57                	push   %r15
+   96623:	41 56                	push   %r14
+   96625:	41 55                	push   %r13
+   96627:	41 54                	push   %r12
+   96629:	53                   	push   %rbx
+   9662a:	48 81 ec b8 02 00 00 	sub    $0x2b8,%rsp
+   96631:	4c 89 cb             	mov    %r9,%rbx
+   96634:	45 89 c5             	mov    %r8d,%r13d
+   96637:	49 89 cf             	mov    %rcx,%r15
+   9663a:	48 89 94 24 88 00 00 	mov    %rdx,0x88(%rsp)
+   96641:	00 
+   96642:	49 89 f6             	mov    %rsi,%r14
+   96645:	48 89 7c 24 30       	mov    %rdi,0x30(%rsp)
+   9664a:	48 b8 07 00 00 00 00 	movabs $0x8000000000000007,%rax
+   96651:	00 00 80 
+   96654:	c6 86 81 0c 00 00 01 	movb   $0x1,0xc81(%rsi)
+   9665b:	48                   	rex.W
+   9665c:	c7                   	.byte 0xc7
+   9665d:	86 70 0c             	xchg   %dh,0xc(%rax)

@@ -1,0 +1,57 @@
+{
+  "status": "isolated working evidence; no shared edits or adoption request; wide controls/additive latest-source comparison pending",
+  "identities": {
+    "baseline": {
+      "path": "/tmp/jterm-git-feed-current/base-ordinary",
+      "sha256": "a00f1aec783c3cfd470f3b6399c62c9569f22b69f00e37a1920501a098ffc6f8"
+    },
+    "two_entry": {
+      "path": "/tmp/jterm-git-feed-current/candidate",
+      "sha256": "27fabe1bc003680a2f341c944f0a36d98ce890a9e9e3d4421abbc2cfa8233100"
+    },
+    "four_entry_cooldown": {
+      "path": "/tmp/jterm-git-feed-current/adaptive",
+      "sha256": "109016379bef2b6fb6b7bb442474a905ff4566656f0052d5e3c30f65b5b79507"
+    }
+  },
+  "baseline_scope": {
+    "source": "complete-palette-line-20261212/final-engine.tar.gz",
+    "source_sha256": "225a683e889c23eb90474823dc8fab72bde4229ff0bc7620c77db6a51e322211",
+    "baseline_sha256": "a00f1aec783c3cfd470f3b6399c62c9569f22b69f00e37a1920501a098ffc6f8",
+    "cpu": 18,
+    "repeats": 512,
+    "history": 360
+  },
+  "build": "ordinary release,unsetRUSTFLAGS/CARGO_ENCODED_RUSTFLAGS,private targets;rustc edition2021 opt3 exactadapter/rlib/deps",
+  "measurement": "12alternatingpairs8MiBtargets,CPU8/18,120x40,4096bytefeeds;internalprocessCPU;fullprojectedstate/style hashes equal",
+  "profile": "exactbaseline E18,512primaryreplays,1865feed-only samples;two clock receipt",
+  "source_mutations": "parser only in scratch",
+  "memory_scope": "one lazy boxed cache,capacity4,at most512B payload by test assertion;additional Option<Box> field is one pointer,allocator/Parser-layout effects not a history-charge claim",
+  "tests": {
+    "targeted_units_passed": 2,
+    "structural_comparisons": 92160,
+    "wide_integration": "pending"
+  },
+  "artifact_sha256": {
+    "rgb-adaptive.patch": "ce8b7ee67bc13abb31dae794d38d3cf1aaff00eccbc11326a9a543995bbac114",
+    "adaptive-real-p8.json.gz": "1a08589a6278bfe6a3d9b6f40031cfd645832326c78e53022af91671f0691c0b",
+    "scope.json": "e583968f0f70cf0bdae063f36eefd01bcb2fcf1d79e32cd84372d65567c12352",
+    "adapter.rs": "e968eff3f2c0cbdfde458ea75ae222557419ac2c90e2da2d14c6714026bae0f6",
+    "real-e18.json.gz": "0cf2ce090eea7406be3038fb55904631bcfaa392fba26b8a3f56b810a6192a67",
+    "README.md": "bced03efb06eb420003b13fe476cb2d7c1bb4473708217496a74e03580e96ad3",
+    "summary.json": "39c40d2dd67b8c9630963396177256691052adeb2826e113a4c4afb449ee95ac",
+    "unit-tests.log": "b1d1aaa875adab2ce4f2a42113f417ae39a5089d6247f4994173a5887d5f7bab",
+    "cum.txt": "16ddfef0dbdfb6a2c56b62ff575d4fb126b7e600f654ea711091abc0aacd1504",
+    "scope-window.json": "c7e851a55408a6757a2d37b6267d7e49f34bd584e284eb4e0e8859c2a37da7b2",
+    "fixtures.zip": "85594d6df77653af8b51c678f85ed55d1104238cd5929fbb0db2187b7be4ddaa",
+    "adaptive-colors-p8.json.gz": "2f159a09e08268301302322045ff7f32ac3e5ea0f617e920d6169b3f20258300",
+    "rgb-cache.patch": "b4e8c3ea444bc17d6f12ff40c73012a5bbd697bed24e661648bbe421de2ad6ea",
+    "colors-e18.json.gz": "679dbd9151ca992785201427e23cea640c0bf65722d52232d76fd2a5a9125733",
+    "adaptive-colors-e18.json.gz": "f3142acc3fefb0bb8dc9026c69a7ee87140da0af3c8d41528b9da2a129ece04c",
+    "self.txt": "32f5be41344f2d576b4770ba1597199b4571bce0fb96e112feae0e9df282ab49",
+    "primary360.prof.gz": "007ddf362921f4cf9ff8abffa17e5e5d5c58937d0511021c25295a4e87f6426d",
+    "profile.stdout.gz": "1424b0ebed53dce5942bb7c306ef9d573b7ff5efd3db24246f3f064ea1bcdb41",
+    "base-engine.tar.gz": "4f9ff1770366e89fae82e817b01178cc1ec49cdf045b0c0af859ed3d50d29d3f",
+    "adaptive-real-e18.json.gz": "a5acd2984e6dbb6f5dd2e2709af879f7ce332ab245ab3983170c3f9a2776e946"
+  }
+}

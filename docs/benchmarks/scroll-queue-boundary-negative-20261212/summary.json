@@ -1,0 +1,15 @@
+{
+  "adopted": false,
+  "baseline_archive_sha256": "c970cad5a6fc9d7d87dd727e6cf15e583f8f6a00591473f4a4ce83641dfb28be",
+  "head": "1d427dad76d4d0bb4255cee8b87820c707b288ec",
+  "timing_cpu": 20,
+  "timing_clock": "CLOCK_PROCESS_CPUTIME_ID",
+  "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6\n",
+  "binaries": {
+    "git-baseline": "b5bba4683152b10a29c91e4e59c4e96e9d1ebda21ac440bded39f85201880c06",
+    "git-slot": "b1dab6921d98ba4c4e88a63ba97c17c6885f2ffc1864417a1ee7035eab628632",
+    "git-motion-inline": "30152e98b704826dca99ffc0b8283d207f99c3a6ead58b6fbb6e995d48c96a8a"
+  },
+  "validation": "All sampled ripgrep0/360 and sustained constant-size history/emoji styled projections matched. No new unit/MSRV/renderer validation after negative timings."
+}
