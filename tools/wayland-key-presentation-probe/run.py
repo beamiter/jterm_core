@@ -13,6 +13,7 @@ parser.add_argument("binary", type=Path)
 parser.add_argument("source_revision")
 parser.add_argument("output", type=Path)
 parser.add_argument("observers", type=Path)
+parser.add_argument("keyboard", type=Path)
 args = parser.parse_args()
 assert os.getuid() != 0, "requires a normal user in an isolated runner"
 root = Path(__file__).resolve().parent
@@ -116,12 +117,18 @@ with (out / 'sway.log').open('w') as sway_log, (out / 'application.log').open('w
             return json.loads(subprocess.check_output(['swaymsg', '-s', str(ipc), '-t', 'get_tree'], env=env))
         until(lambda: focused(get_tree(), app.pid), 'private foreground surface lacks keyboard focus')
         dispatched = []
+        keyboard = args.keyboard.resolve(strict=True)
         for index, (key, code, marker) in enumerate((('a', 30, 0x13579B), ('b', 48, 0x2468AC), ('c', 46, 0x5AA5C3)), start=1):
             assert focused(get_tree(), app.pid)
             sent = time.monotonic_ns()
-            helper_command = ['wtype', '-s', '200', key, '-s', '100']
+            # Map the real Linux keycodes to the ordinary US keymap. In the
+            # failed run wtype sent keycode 1 while GTK used the normal seat
+            # map. Ensure the protocol and bytes both match this cohort.
+            helper_command = [str(keyboard), str(code), 'none']
             helper = subprocess.run(helper_command, env=env, text=True, capture_output=True, check=True, timeout=5)
-            dispatched.append({'key': key, 'command': helper_command, 'marker': marker, 'requested_ns': sent,
+            assert f"US keycode={code} " in helper.stdout, helper.stdout
+            dispatched.append({'key': key, 'evdev_code': code,
+                               'command': helper_command, 'marker': marker, 'requested_ns': sent,
                                'helper_returned_ns': time.monotonic_ns(), 'helper_stdout': helper.stdout.strip()})
             save('input-dispatch.json', dispatched)
             until(lambda: len(arrivals()) == index, 'native key failed to reach the expected PTY')
@@ -136,6 +143,12 @@ with (out / 'sway.log').open('w') as sway_log, (out / 'application.log').open('w
         save('launch.json', {'command': command, 'sway': sway_command, 'app_exit': status,
                              'close': close.stdout, 'clock': 'CLOCK_MONOTONIC'})
         assert status == 0
+        import re
+        transport = (out / "application.log").read_text()
+        seen = [int(number) for number in re.findall(
+            r"wl_keyboard@\d+\.key\(\d+, \d+, (\d+), 1\)", transport)]
+        assert seen == [item["evdev_code"] for item in dispatched], seen
+        save("keyboard-transport.json", {"press_evdev_codes": seen, "seat_map": "us"})
     finally:
         if app is not None and app.poll() is None:
             app.terminate()

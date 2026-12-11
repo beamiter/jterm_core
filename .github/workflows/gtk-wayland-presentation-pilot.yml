@@ -25,7 +25,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git rev-parse HEAD^1)" = 1d427dad76d4d0bb4255cee8b87820c707b288ec
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-4-dev libpcre2-dev libwayland-dev sway wtype dbus-x11 fonts-dejavu-core
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libpcre2-dev libwayland-dev libwayland-bin libxkbcommon-dev sway dbus-x11 fonts-dejavu-core
           work="$RUNNER_TEMP/wayland-gtk-presentation"
           mkdir -p "$work/receipts" "$work/probes"
           previous=8221ee558a79404f86fcd5dec5d8a736b56dbd1c
@@ -39,13 +39,22 @@ jobs:
           pilot="$PWD/tools/wayland-key-presentation-probe"
           cc -shared -fPIC -O2 "$pilot/server-probe.c" -o "$work/probes/server-probe.so" $(pkg-config --cflags --libs wayland-server) -ldl
           cc -shared -fPIC -O2 "$pilot/gdk-probe.c" -o "$work/probes/gdk-probe.so" $(pkg-config --cflags --libs gtk4) -ldl
+          curl --fail --silent --show-error --location --retry 2 --max-time 60 \
+            https://archive.ubuntu.com/ubuntu/pool/universe/w/wlroots/wlroots_0.17.1.orig.tar.gz -o "$work/wlroots.tar.gz"
+          printf '%s  %s\n' b4b1b08daf0728cd2648fb57660493e5b3eafe4fcc081c138de895181cdfe "$work/wlroots.tar.gz" | sha256sum --check
+          tar -xzf "$work/wlroots.tar.gz" -C "$work" wlroots-0.17.1/protocol/virtual-keyboard-unstable-v1.xml
+          protocol="$work/wlroots-0.17.1/protocol/virtual-keyboard-unstable-v1.xml"
+          wayland-scanner client-header "$protocol" "$work/probes/virtual-keyboard-unstable-v1-client-protocol.h"
+          wayland-scanner private-code "$protocol" "$work/probes/virtual-keyboard-unstable-v1-protocol.c"
+          cc -Wall -Wextra -O2 -I"$work/probes" "$work/current/crates/jterm_gtk_view/tests/wayland_keyboard.c" \
+            "$work/probes/virtual-keyboard-unstable-v1-protocol.c" -o "$work/probes/native-keyboard" $(pkg-config --cflags --libs wayland-client xkbcommon)
           base="$work/base-build/release/examples/native_rectangle_probe"
           current="$work/current-build/release/examples/native_rectangle_probe"
           { printf 'previous=%s\nlatest=%s\n' "$previous" "$latest"; rustc -Vv; sway --version; sha256sum "$base" "$current"; } > "$work/receipts/sources.txt"
           for variant in base current control; do
             binary="$base"; revision="$previous"
             if [[ "$variant" == current ]]; then binary="$current"; revision="$latest"; fi
-            dbus-run-session -- python3 -B "$pilot/run.py" "$binary" "$revision" "$work/receipts/$variant" "$work/probes"
+            dbus-run-session -- python3 -B "$pilot/run.py" "$binary" "$revision" "$work/receipts/$variant" "$work/probes" "$work/probes/native-keyboard"
             python3 -B "$pilot/verify.py" "$work/receipts/$variant" > "$work/receipts/$variant/verified.json"
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
