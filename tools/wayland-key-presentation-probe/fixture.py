@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Echo three known private Wayland keys to distinct VT background markers."""
+"""Echo the private Wayland cohort into distinct VT background markers."""
 import json
 import os
 from pathlib import Path
@@ -8,7 +8,7 @@ import termios
 import time
 import tty
 
-MARKERS = {ord('a'): 0x13579B, ord('b'): 0x2468AC, ord('c'): 0x5AA5C3}
+from cohort import samples
 directory = Path(sys.argv[1])
 
 
@@ -33,12 +33,11 @@ try:
     save('pty-owner.json', {'pid': os.getpid(), 'session': os.getsid(0), 'pgrp': os.getpgrp(),
                            'foreground_pgrp': os.tcgetpgrp(0), 'tty': os.ttyname(0)})
     observations = []
-    for expected in MARKERS:
+    for key, _, marker in samples():
         observed, = os.read(0, 1)
         read_ns = time.monotonic_ns()
-        if observed != expected:
+        if observed != ord(key):
             raise RuntimeError('unexpected key delivered to the controlled PTY')
-        marker = MARKERS[observed]
         stream = paint_marker(marker)
         start = time.monotonic_ns()
         left = memoryview(stream)

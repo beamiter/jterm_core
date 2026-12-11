@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import sys
 
+from cohort import samples
 from presentation_feedback import hardware_timing_reported
 from verify import events, presented_commits, require
 
@@ -22,8 +23,11 @@ require(pointer["protocol_button272"] is True, "expected traced pane focus click
 commands = read("input-dispatch.json")
 reads = read("vt-output.json")
 evdev = read("keyboard-transport.json")["press_evdev_codes"]
-require(evdev == [30, 48, 46] == [k["evdev_code"] for k in commands], "key cohort differs")
-require(len(commands) == len(reads) == 3 and len({k["marker"] for k in commands}) == 3,
+expected = list(samples())
+require(evdev == [code for _, code, _ in expected] == [k["evdev_code"] for k in commands],
+        "key cohort differs")
+require([(k["key"], k["evdev_code"], k["marker"]) for k in commands] == expected
+        and len(reads) == len(expected) == len({k["marker"] for k in commands}),
         "missing expected unique markers")
 commits = presented_commits(events(root / "protocol.jsonl"), identity["app_pid"])
 result = []

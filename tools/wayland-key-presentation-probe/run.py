@@ -10,6 +10,8 @@ import select
 import subprocess
 import time
 
+from cohort import samples
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("binary", type=Path)
 parser.add_argument("source_revision")
@@ -187,7 +189,7 @@ with (out / 'sway.log').open('w') as sway_log, (out / 'application.log').open('w
         app_trace = out / "application.log"
         until(lambda: re.search(r"wl_keyboard@\d+\.enter\(", app_trace.read_text()),
               "client did not acquire and enter its virtual keyboard before input")
-        for index, (key, code, marker) in enumerate((('a', 30, 0x13579B), ('b', 48, 0x2468AC), ('c', 46, 0x5AA5C3)), start=1):
+        for index, (key, code, marker) in enumerate(samples(), start=1):
             assert focused(get_tree(), app.pid)
             sent = time.monotonic_ns()
             keyboard.stdin.write(f"{code}\n")
