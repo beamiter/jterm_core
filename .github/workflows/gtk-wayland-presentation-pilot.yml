@@ -26,7 +26,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$JTERM_DIAGNOSTIC_HEAD"
-          test "$(git rev-parse HEAD^1)" = 0ae0320cf6ad9b229c0de4de1d297846b8c6a837
+          test "$(git rev-parse HEAD^1)" = d07218ff6ff0a1c67ee6e6ad4dcb04af5100aa43
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libgtk-4-dev libpcre2-dev libwayland-dev libwayland-bin libxkbcommon-dev sway dbus-x11 fonts-dejavu-core
           work="$RUNNER_TEMP/wayland-gtk-presentation"

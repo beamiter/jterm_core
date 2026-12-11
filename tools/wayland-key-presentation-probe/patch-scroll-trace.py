@@ -9,7 +9,7 @@ source = path.read_text()
 for before, after in [
     [
         "    fn paint(&self) {\n        if !self.can_paint() {",
-        "    fn paint(&self) {\n        let stage_trace = std::env::var_os(\"JTERM_SCROLL_TRACE\").is_some();\n        let stage_now = || unsafe { glib::ffi::g_get_monotonic_time() };\n        let trace_enter = stage_trace.then(stage_now);\n        if !self.can_paint() {"
+        "    fn paint(&self) {\n        let stage_trace = std::env::var_os(\"JTERM_SCROLL_TRACE\").is_some();\n        let stage_now = glib::monotonic_time;\n        let trace_enter = stage_trace.then(stage_now);\n        if !self.can_paint() {"
     ],
     [
         "        #[cfg(target_os = \"linux\")]\n        let paint_started =\n            matches!(&self.backend, Backend::Runtime(_)).then(std::time::Instant::now);",
