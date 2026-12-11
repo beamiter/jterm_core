@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Preserve a frontend's locked registry dependency closure for an engine probe.
+"""Validate the locked registry dependency closure for an engine probe.
 
-Only the root jterm_engine package changes from a Git package to a local package.
-Registry versions, checksums and dependency qualifiers remain verbatim. This
-does not reproduce application-wide Cargo feature unification or a GUI build;
-the generated private lock must still pass a real cargo build --locked.
+For production, only the root jterm_engine package changes from a Git package
+to a local package. A distinct candidate retains its committed standalone
+lock verbatim. Both private builds must still pass cargo --locked.
 """
 from __future__ import annotations
 
@@ -18,6 +17,10 @@ import tomllib
 
 class ClosureError(ValueError):
     pass
+
+
+FRONTEND_LOCK = "frontend-lock"
+CANDIDATE_LOCK = "candidate-engine-lock"
 
 
 def _digest(value):
@@ -76,11 +79,7 @@ def _blocks(raw, packages):
     return result
 
 
-def engine_closure(frontend_lock: Path) -> dict:
-    """Read the exact reachable graph rooted at the one locked jterm_engine."""
-    path = Path(frontend_lock).resolve(strict=True)
-    raw_bytes = path.read_bytes()
-    raw = raw_bytes.decode("utf-8")
+def _read_lock(raw):
     lock = tomllib.loads(raw)
     if set(lock) != {"version", "package"} or lock["version"] not in (3, 4):
         raise ClosureError("only ordinary Cargo lock format 3/4 is supported")
@@ -93,13 +92,11 @@ def engine_closure(frontend_lock: Path) -> dict:
     blocks = _blocks(raw, packages)
     roots = [package for package in packages if package["name"] == "jterm_engine"]
     if len(roots) != 1:
-        raise ClosureError("expected exactly one jterm_engine package in the frontend lock")
-    root = roots[0]
-    source = root.get("source", "")
-    match = re.fullmatch(
-        r"git\+https://github\.com/beamiter/jterm_core(?:\.git)?\?rev=([0-9a-f]{40})#([0-9a-f]{40})", source)
-    if not match or match[1] != match[2]:
-        raise ClosureError("jterm_engine must have an immutable beamiter/jterm_core Git source")
+        raise ClosureError("expected exactly one jterm_engine package in the lock")
+    return lock["version"], packages, blocks, roots[0]
+
+
+def _registry_graph(packages, root):
     todo = [root]
     selected = {}
     while todo:
@@ -121,8 +118,22 @@ def engine_closure(frontend_lock: Path) -> dict:
         for reference in dependencies:
             dependency = _resolve(reference, packages)
             if dependency is root:
-                raise ClosureError("registry graph unexpectedly depends on the Git engine root")
+                raise ClosureError("registry graph unexpectedly depends on the engine root")
             todo.append(dependency)
+    return selected
+
+
+def engine_closure(frontend_lock: Path) -> dict:
+    """Read the exact reachable graph rooted at the one locked Git engine."""
+    path = Path(frontend_lock).resolve(strict=True)
+    raw_bytes = path.read_bytes()
+    lock_format, packages, blocks, root = _read_lock(raw_bytes.decode("utf-8"))
+    source = root.get("source", "")
+    match = re.fullmatch(
+        r"git\+https://github\.com/beamiter/jterm_core(?:\.git)?\?rev=([0-9a-f]{40})#([0-9a-f]{40})", source)
+    if not match or match[1] != match[2]:
+        raise ClosureError("jterm_engine must have an immutable beamiter/jterm_core Git source")
+    selected = _registry_graph(packages, root)
     normalized, retained_blocks = [], []
     for identity in sorted(selected):
         package = copy.deepcopy(selected[identity])
@@ -139,10 +150,60 @@ def engine_closure(frontend_lock: Path) -> dict:
     # revision. The caller separately keys builds by engine revision + this hash.
     return {
         "packages": normalized, "sha256": _digest(_canonical(normalized)),
-        "lock_format": lock["version"], "package_blocks": retained_blocks,
+        "lock_source": FRONTEND_LOCK,
+        "lock_format": lock_format, "package_blocks": retained_blocks,
         "frontend_lock": str(path), "frontend_lock_sha256": _digest(raw_bytes),
         "source_engine": copy.deepcopy(root), "source_engine_revision": match[1],
         "scope": "locked registry versions/checksums/dependency edges; application feature unification is not reproduced",
+    }
+
+
+def standalone_engine_closure(raw_bytes: bytes, revision: str) -> dict:
+    """Verify the registry graph from the standalone lock at a committed revision."""
+    if not re.fullmatch(r"[0-9a-f]{40}", revision):
+        raise ClosureError("candidate lock requires an immutable engine revision")
+    _, packages, _, root = _read_lock(raw_bytes.decode("utf-8"))
+    if "source" in root or "checksum" in root:
+        raise ClosureError("standalone jterm_engine must be a local package")
+    selected = _registry_graph(packages, root)
+    if len(selected) != len(packages):
+        raise ClosureError("standalone lock contains packages outside the engine closure")
+    normalized = [copy.deepcopy(selected[identity]) for identity in sorted(selected)]
+    return {
+        "packages": normalized, "sha256": _digest(_canonical(normalized)),
+        "lock_source": CANDIDATE_LOCK,
+        "candidate_lock_sha256": _digest(raw_bytes),
+        "source_engine_revision": revision,
+        "scope": "candidate standalone lock; locked registry versions/checksums/dependency edges with isolated engine features",
+    }
+
+
+def _check_engine_manifest(manifest_path, root):
+    manifest_bytes = manifest_path.read_bytes()
+    manifest = tomllib.loads(manifest_bytes.decode())
+    if any(manifest.get("package", {}).get(key) != root[key] for key in ("name", "version")):
+        raise ClosureError("private engine name/version differs from the captured root")
+    return manifest_bytes
+
+
+def verify_standalone_engine_lock(engine_dir: Path, closure: dict) -> dict:
+    """Keep the archive's exact Cargo.lock and verify its captured provenance."""
+    lock_bytes = (engine_dir / "Cargo.lock").read_bytes()
+    if (_digest(lock_bytes) != closure["candidate_lock_sha256"]
+            or standalone_engine_closure(lock_bytes, closure["source_engine_revision"]) != closure):
+        raise ClosureError("private engine lock differs from the committed standalone lock")
+    root = next(package for package in closure["packages"] if package["name"] == "jterm_engine")
+    manifest_bytes = _check_engine_manifest(engine_dir / "Cargo.toml", root)
+    return {
+        "lock_sha256": closure["candidate_lock_sha256"],
+        "candidate_lock_sha256": closure["candidate_lock_sha256"],
+        "closure_sha256": closure["sha256"],
+        "lock_source": CANDIDATE_LOCK,
+        "source_engine_revision": closure["source_engine_revision"],
+        "engine_manifest_sha256": _digest(manifest_bytes),
+        "packages": copy.deepcopy(closure["packages"]),
+        "cargo_locked_build_required": True,
+        "scope": closure["scope"],
     }
 
 
@@ -166,10 +227,7 @@ def apply_engine_closure(engine_dir: Path, closure: dict) -> dict:
     roots = [package for package in packages if package["name"] == "jterm_engine"]
     if len(roots) != 1 or roots[0].get("source") is not None:
         raise ClosureError("closure requires one local engine root")
-    manifest_bytes = (directory / "Cargo.toml").read_bytes()
-    manifest = tomllib.loads(manifest_bytes.decode())
-    if any(manifest.get("package", {}).get(key) != roots[0][key] for key in ("name", "version")):
-        raise ClosureError("private engine name/version differs from the captured root")
+    manifest_bytes = _check_engine_manifest(directory / "Cargo.toml", roots[0])
     content = (
         "# This file is automatically @generated by Cargo.\n"
         "# Private differential probe: exact registry closure from the frontend lock.\n"
@@ -190,6 +248,7 @@ def apply_engine_closure(engine_dir: Path, closure: dict) -> dict:
         "lock_sha256": _digest(lock_path.read_bytes()),
         "previous_engine_lock_sha256": before,
         "closure_sha256": closure["sha256"],
+        "lock_source": FRONTEND_LOCK,
         "frontend_lock_sha256": closure["frontend_lock_sha256"],
         "frontend_lock_unchanged": True,
         "engine_manifest_sha256": _digest(manifest_bytes),
