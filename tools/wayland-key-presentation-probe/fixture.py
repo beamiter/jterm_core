@@ -9,6 +9,7 @@ import time
 import tty
 
 from cohort import samples
+from burst import descriptor, payload
 directory = Path(sys.argv[1])
 
 
@@ -30,6 +31,9 @@ def paint_marker(marker):
 before = termios.tcgetattr(0)
 try:
     tty.setcbreak(0)
+    attrs = termios.tcgetattr(0)
+    attrs[1] &= ~termios.OPOST
+    termios.tcsetattr(0, termios.TCSANOW, attrs)
     save('pty-owner.json', {'pid': os.getpid(), 'session': os.getsid(0), 'pgrp': os.getpgrp(),
                            'foreground_pgrp': os.tcgetpgrp(0), 'tty': os.ttyname(0)})
     observations = []
@@ -39,13 +43,19 @@ try:
         if observed != ord(key):
             raise RuntimeError('unexpected key delivered to the controlled PTY')
         stream = paint_marker(marker)
+        burst = payload(marker)
         start = time.monotonic_ns()
+        left = memoryview(burst)
+        while left:
+            left = left[os.write(1, left):]
+        marker_write_ns = time.monotonic_ns()
         left = memoryview(stream)
         while left:
             left = left[os.write(1, left):]
         observations.append({'marker': marker, 'key': chr(observed), 'pty_read_ns': read_ns,
-                             'before_write_ns': start, 'after_write_ns': time.monotonic_ns(),
-                             'stream_hex': stream.hex()})
+                             'before_write_ns': start, 'before_marker_write_ns': marker_write_ns,
+                             'after_write_ns': time.monotonic_ns(),
+                             'burst': descriptor(burst), 'stream_hex': stream.hex()})
         save('vt-output.json', observations)
     save('finished.json', {'ns': time.monotonic_ns()})
     while os.read(0, 1):

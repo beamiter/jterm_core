@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 
 from cohort import samples
+from burst import descriptor, payload
 from presentation_feedback import hardware_timing_reported
 from verify import events, presented_commits, require
 
@@ -34,7 +35,8 @@ result = []
 for command, echo in zip(commands, reads, strict=True):
     key, marker = command["key"], command["marker"]
     require((key, marker) == (echo["key"], echo["marker"]), "PTY witness marker differs")
-    require(len(bytes.fromhex(echo["stream_hex"])) > 0, "missing PTY output")
+    require(len(bytes.fromhex(echo["stream_hex"])) > 0, "missing PTY marker output")
+    require(echo["burst"] == descriptor(payload(marker)), "loaded PTY input differs by arm")
     matches = [tx for tx in commits if tx["commit"].get("marker_valid")
                and tx["commit"].get("marker") == marker]
     require(len(matches) == 1, f"no unique presented buffer for marker {marker}")
@@ -46,12 +48,14 @@ for command, echo in zip(commands, reads, strict=True):
     decoded = sum(1 << bit for bit, pixel in enumerate(samples) if pixel == [250, 250, 250])
     require(decoded == marker, "submitted buffer does not contain the key marker")
     require(command["requested_ns"] <= echo["pty_read_ns"] <= echo["before_write_ns"]
-            <= frame["ns"] <= timing["timestamp_ns"], "CLOCK_MONOTONIC stage order differs")
+            <= echo["before_marker_write_ns"] <= frame["ns"] <= timing["timestamp_ns"],
+            "CLOCK_MONOTONIC stage order differs")
     require(tx.get("output_object", 0) > 0, "presented frame lacks output association")
     result.append({
         "key": key, "marker": hex(marker), "surface": frame["id"], "commit": frame["commit"],
         "requested_ns": command["requested_ns"], "pty_read_ns": echo["pty_read_ns"],
         "pty_write_started_ns": echo["before_write_ns"], "commit_ns": frame["ns"],
+        "pty_marker_write_ns": echo["before_marker_write_ns"], "burst": echo["burst"],
         "presented_ns": timing["timestamp_ns"], "refresh_ns": timing["refresh_ns"],
         "feedback_flags": timing["flags"], "hardware_timing": hardware_timing_reported(timing["flags"]),
     })
