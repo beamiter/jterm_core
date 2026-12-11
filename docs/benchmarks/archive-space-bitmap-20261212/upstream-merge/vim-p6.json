@@ -1,0 +1,253 @@
+{
+  "cpu": "p6",
+  "binary_sha256": {
+    "base": "1e0be8681aee9b04eaf86fe9df13a2c91afeb6383da0c5eda5f69323067a7983",
+    "candidate": "202b2658ae8f4301486ae4c182c4c138398734298f5860464281e00fc31e8813"
+  },
+  "payload_sha256": "44daf6330a07239542195d177e4aa52de71177f89cb2283e47fe2bc009b30170",
+  "bytes": 16811578,
+  "trials": 16,
+  "results": {
+    "0": {
+      "ratio": 1.105813400622417,
+      "cpu_ns": {
+        "base": [
+          228644095,
+          105386449,
+          106372567,
+          105887309,
+          105330544,
+          105735265,
+          104737544,
+          106146266,
+          108320301,
+          105625748,
+          106947523,
+          104591609,
+          105014889,
+          106949501,
+          104999132,
+          104749515
+        ],
+        "candidate": [
+          95521766,
+          95344438,
+          96151361,
+          95556941,
+          94717397,
+          95706569,
+          95201084,
+          95346712,
+          94885206,
+          97728083,
+          95742949,
+          94663643,
+          95191662,
+          95787246,
+          95367104,
+          94965791
+        ]
+      },
+      "full_styled_state_equal": true,
+      "actual_saved_rows": 0
+    },
+    "360": {
+      "ratio": 1.1040945465212184,
+      "cpu_ns": {
+        "base": [
+          105667013,
+          105477198,
+          106044471,
+          105094933,
+          105746100,
+          106958809,
+          104508609,
+          105821251,
+          106374819,
+          103447432,
+          104530181,
+          105312207,
+          106419031,
+          104248462,
+          104364517,
+          110612014
+        ],
+        "candidate": [
+          95343881,
+          96159566,
+          94941630,
+          95979590,
+          95263950,
+          96632599,
+          96801907,
+          96213005,
+          96084895,
+          93598518,
+          95214015,
+          95481093,
+          95702805,
+          95914807,
+          97486471,
+          96073308
+        ]
+      },
+      "full_styled_state_equal": true,
+      "actual_saved_rows": 0
+    }
+  },
+  "checkpoints": [
+    {
+      "checkpoint": {
+        "step": 1,
+        "label": "initial",
+        "offset": 3373,
+        "cursor0": [
+          0,
+          4
+        ],
+        "page": 1,
+        "alternate_mode": 1,
+        "cpr_hex": "1b5b3f313b353b3152",
+        "mode_report_hex": "1b5b3f313034393b312479",
+        "prefix_sha256": "cad844d2e0d3686e255ebec406add3f0fa77592c36ece3221529c2b0f37af01a"
+      },
+      "full_styled_state_equal": true
+    },
+    {
+      "checkpoint": {
+        "step": 2,
+        "label": "edited-line",
+        "offset": 12188,
+        "cursor0": [
+          11,
+          4
+        ],
+        "page": 1,
+        "alternate_mode": 1,
+        "cpr_hex": "1b5b3f31323b353b3152",
+        "mode_report_hex": "1b5b3f313034393b312479",
+        "prefix_sha256": "2ff5e579748788b23a28e8810a9f2281edcc1a84ef218cb65b113d1f3de101a4"
+      },
+      "full_styled_state_equal": true
+    },
+    {
+      "checkpoint": {
+        "step": 3,
+        "label": "search-scroll",
+        "offset": 15747,
+        "cursor0": [
+          0,
+          4
+        ],
+        "page": 1,
+        "alternate_mode": 1,
+        "cpr_hex": "1b5b3f313b353b3152",
+        "mode_report_hex": "1b5b3f313034393b312479",
+        "prefix_sha256": "80e8746af5b2ad92f384564f707db5aaef02b812e4e54bac8867a3cfbe68f6f8"
+      },
+      "full_styled_state_equal": true
+    },
+    {
+      "checkpoint": {
+        "step": 4,
+        "label": "wide-cursor",
+        "offset": 19308,
+        "cursor0": [
+          15,
+          26
+        ],
+        "page": 1,
+        "alternate_mode": 1,
+        "cpr_hex": "1b5b3f31363b32373b3152",
+        "mode_report_hex": "1b5b3f313034393b312479",
+        "prefix_sha256": "b619471571b0931cec56c1350f14d9cba10310dcd32840641b32c43c8c68c1be"
+      },
+      "full_styled_state_equal": true
+    },
+    {
+      "checkpoint": {
+        "step": 5,
+        "label": "horizontal-scroll",
+        "offset": 20211,
+        "cursor0": [
+          15,
+          4
+        ],
+        "page": 1,
+        "alternate_mode": 1,
+        "cpr_hex": "1b5b3f31363b353b3152",
+        "mode_report_hex": "1b5b3f313034393b312479",
+        "prefix_sha256": "55eb054331b9312dcd4bc3c2f1b2d264e9ab26cb2affed8d6588d4cf7488439d"
+      },
+      "full_styled_state_equal": true
+    },
+    {
+      "checkpoint": {
+        "step": 6,
+        "label": "wrapped-long-line",
+        "offset": 24859,
+        "cursor0": [
+          0,
+          4
+        ],
+        "page": 1,
+        "alternate_mode": 1,
+        "cpr_hex": "1b5b3f313b353b3152",
+        "mode_report_hex": "1b5b3f313034393b312479",
+        "prefix_sha256": "3d6893301416fa218fa669223f5f1442ffb75ea60beeab131116d7b1a44935f4"
+      },
+      "full_styled_state_equal": true
+    },
+    {
+      "checkpoint": {
+        "step": 7,
+        "label": "highlighted-home",
+        "offset": 28789,
+        "cursor0": [
+          0,
+          4
+        ],
+        "page": 1,
+        "alternate_mode": 1,
+        "cpr_hex": "1b5b3f313b353b3152",
+        "mode_report_hex": "1b5b3f313034393b312479",
+        "prefix_sha256": "f3ba74ce8e1f9cd50be31a9ccd695c8fade204797fab3fd192b675111e6ebc6b"
+      },
+      "full_styled_state_equal": true
+    },
+    {
+      "checkpoint": {
+        "step": 8,
+        "label": "vertical-split",
+        "offset": 37035,
+        "cursor0": [
+          0,
+          65
+        ],
+        "page": 1,
+        "alternate_mode": 1,
+        "cpr_hex": "1b5b3f313b36363b3152",
+        "mode_report_hex": "1b5b3f313034393b312479",
+        "prefix_sha256": "174f497b2541b68995209217ffabb42757d341253bf59ec13b7cbd8362a6fb45"
+      },
+      "full_styled_state_equal": true
+    },
+    {
+      "checkpoint": {
+        "step": 9,
+        "label": "restored-window",
+        "offset": 40574,
+        "cursor0": [
+          0,
+          4
+        ],
+        "page": 1,
+        "alternate_mode": 1,
+        "cpr_hex": "1b5b3f313b353b3152",
+        "mode_report_hex": "1b5b3f313034393b312479",
+        "prefix_sha256": "17f0410d8b929f5f6082d578cffdd5a53a5a3f0f5c848fc68fb2c9be4d6b5296"
+      },
+      "full_styled_state_equal": true
+    }
+  ]
+}

@@ -941,7 +941,8 @@ impl TerminalGrid {
 
     /// Shared row metadata that would participate in checkpoint copy-on-write.
     pub(crate) fn has_print_checkpoint_metadata(&self, row: usize) -> bool {
-        self.row_annotations(row).is_some() || self.copy_padding.get(row).is_some_and(Option::is_some)
+        self.row_annotations(row).is_some()
+            || self.copy_padding.get(row).is_some_and(Option::is_some)
     }
 
     pub(crate) fn checkpoint_hosted_print(

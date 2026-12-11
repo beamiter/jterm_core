@@ -86,3 +86,12 @@ The snapshot passes 1,542 engine tests, 214 runtime tests, 29 Linux PTY
 tests and the GTK embedding test.
 [Combined source snapshot](combined-engine.tar.gz) ·
 [Combined controls and test logs](combined-controls/)
+
+After merging upstream master, the ordinary release reaches 227.72 MiB
+per feed CPU second on the E-core 26 ripgrep replay with 360 common rows.
+Ghostty reaches 223.04 and libvte reaches 82.14. P-core 6 Vim improves by
+10.41% at the 360-row limit, with all nine styled checkpoints matching.
+The merged engine passes 1,544 tests and seven doctests. The runtime,
+Linux PTY, GTK, Rust 1.86 and strict Clippy checks also pass.
+[Merged peer replay](upstream-merge/ripgrep-e26.json.gz) ·
+[Merged Vim replay](upstream-merge/vim-p6.json)
