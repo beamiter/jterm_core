@@ -1,0 +1,48 @@
+name: xterm398 EL0 selection bounds and rewrite oracle
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/xterm-el0-selection-bounds.yml'
+      - 'tools/xterm-el0-selection-bounds/**'
+permissions:
+  contents: read
+jobs:
+  native:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 12
+    env:
+      EXACT_HEAD: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends xterm=398-1 ca-certificates git             xvfb xauth libxtst6 libx11-6 fonts-dejavu-core python3
+          test "$(xterm -version)" = 'XTerm(398)'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Calibrate and record exact native PRIMARY bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          git_check() { git -c safe.directory="$GITHUB_WORKSPACE" "$@"; }
+          test "$(git_check rev-parse HEAD)" = "$EXACT_HEAD"
+          test "$(git_check rev-parse HEAD^)" = "1595885734cad65a78f392c160dcebbdfed8ffd2"
+          out="$RUNNER_TEMP/xterm-el0"
+          oracle=tests/terminal-family/differential/xterm_oracle.py
+          probe=tools/xterm-el0-selection-bounds/fixture.py
+          python3 "$probe" "$out"
+          xvfb-run -a python3 "$oracle" --self-test "$out/controls"
+          for mode in whole byte; do
+            xvfb-run -a python3 "$oracle" "$out/corpus.json" "$out/$mode" --fragmentation "$mode"
+          done
+          python3 "$probe" "$out" --summarize
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: native-xterm398-el0-selection-bounds
+          path: ${{ runner.temp }}/xterm-el0
+          if-no-files-found: warn
