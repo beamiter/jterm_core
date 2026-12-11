@@ -107,6 +107,7 @@ with (out / 'sway.log').open('w') as sway_log, (out / 'application.log').open('w
     sway = subprocess.Popen(sway_command, env=server, stdout=sway_log, stderr=sway_log)
     app = None
     keyboard = None
+    pointer = None
     try:
         runtime = out / 'runtime'
         display = until(lambda: next((p for p in runtime.glob('wayland-*') if p.is_socket()), None), 'no private Wayland socket')
@@ -137,17 +138,42 @@ with (out / 'sway.log').open('w') as sway_log, (out / 'application.log').open('w
         x, y = rect["x"] + rect["width"] // 2, rect["y"] + rect["height"] // 2
         assert 0 <= x < screen["width"] and 0 <= y < screen["height"], (screen, rect)
         offset = app_trace.stat().st_size
-        clicked = subprocess.run([str(args.pointer.resolve(strict=True))],
-                                 input=f"click {x} {y} {screen['width']} {screen['height']}\n",
-                                 env=env, text=True, capture_output=True, check=True, timeout=6)
-        assert clicked.stdout.splitlines() == ["ready", "done"], clicked.stdout
-        def click_delivered():
+        pulse = {"point": [x, y], "view_rect": rect, "output": active["name"], "phases": []}
+        save("focus-preamble.json", pulse)
+        pointer_command = [str(args.pointer.resolve(strict=True))]
+        pointer = subprocess.Popen(pointer_command, env=env, text=True,
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+
+        def read_pointer():
+            assert select.select([pointer.stdout], [], [], 5)[0], "virtual pointer receipt timeout"
+            return pointer.stdout.readline().strip()
+
+        def since(byte):
             with app_trace.open("rb") as trace:
-                trace.seek(offset)
-                return re.search(rb"wl_pointer@\d+\.button\(\d+, \d+, 272, 1\)", trace.read())
-        until(click_delivered, "Wayland pointer click reached the pane")
-        save("focus-preamble.json", {"click": [x, y], "view_rect": rect,
-                                    "output": active["name"], "protocol_button272": True})
+                trace.seek(byte)
+                return trace.read()
+
+        def pointer_step(action, event):
+            start = app_trace.stat().st_size
+            pointer.stdin.write(f"{action} {x} {y} {screen['width']} {screen['height']}\n")
+            pointer.stdin.flush()
+            assert read_pointer() == "done", action
+            if event is not None:
+                until(lambda: re.search(event, since(start)), f"Wayland pointer {action} did not reach the pane")
+            pulse["phases"].append(action)
+            save("focus-preamble.json", pulse)
+
+        assert read_pointer() == "ready"
+        pointer_step("move", None)
+        def entered():
+            events = re.findall(rb"wl_pointer@\d+\.(enter|leave)\(", since(offset))
+            return events and events[-1] == b"enter"
+        until(entered, "Wayland pointer did not acquire the pane before pressing")
+        pointer_step("down", rb"wl_pointer@\d+\.button\(\d+, \d+, 272, 1\)")
+        pointer_step("up", rb"wl_pointer@\d+\.button\(\d+, \d+, 272, 0\)")
+        assert focused(get_tree(), app.pid)
+        pulse["protocol_button272"] = True
+        save("focus-preamble.json", pulse)
         dispatched = []
         # Register one keyboard and keep it alive. In the previous attempt
         # the client acquired wl_keyboard after keydown and only received keyup.
@@ -190,6 +216,13 @@ with (out / 'sway.log').open('w') as sway_log, (out / 'application.log').open('w
         assert seen == [item["evdev_code"] for item in dispatched], seen
         save("keyboard-transport.json", {"press_evdev_codes": seen, "seat_map": "us"})
     finally:
+        if pointer is not None and pointer.poll() is None:
+            pointer.stdin.close()
+            try:
+                pointer.wait(timeout=4)
+            except subprocess.TimeoutExpired:
+                pointer.terminate()
+                pointer.wait(timeout=4)
         if keyboard is not None and keyboard.poll() is None:
             if keyboard.stdin is not None:
                 keyboard.stdin.close()
