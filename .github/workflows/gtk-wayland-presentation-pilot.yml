@@ -1,4 +1,4 @@
-name: Exact GTK Wayland scroll-burst presentation pilot
+name: Exact GTK scroll-burst stage attribution
 on:
   pull_request:
     paths:
@@ -26,16 +26,19 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$JTERM_DIAGNOSTIC_HEAD"
-          test "$(git rev-parse HEAD^1)" = 85336adea1f00188ef4238be29315fb0b8c5e3e7
+          test "$(git rev-parse HEAD^1)" = d07218ff6ff0a1c67ee6e6ad4dcb04af5100aa43
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libgtk-4-dev libpcre2-dev libwayland-dev libwayland-bin libxkbcommon-dev sway dbus-x11 fonts-dejavu-core
           work="$RUNNER_TEMP/wayland-gtk-presentation"
           mkdir -p "$work/receipts" "$work/probes"
-          previous=8221ee558a79404f86fcd5dec5d8a736b56dbd1c
+          previous=32fa0fe3d5a6830bf183614177e624b62ec63205
           latest=32fa0fe3d5a6830bf183614177e624b62ec63205
           git worktree add --detach "$work/base" "$previous"
           git worktree add --detach "$work/current" "$latest"
           pilot="$PWD/tools/wayland-key-presentation-probe"
+          python3 -B "$pilot/patch-scroll-trace.py" "$work/current"
+          git -C "$work/current" diff --check
+          test "$(git -C "$work/current" diff --name-only)" = crates/jterm_gtk_view/src/pane.rs
           cc -shared -fPIC -O2 "$pilot/server-probe.c" -o "$work/probes/server-probe.so" $(pkg-config --cflags --libs wayland-server) -ldl
           cc -shared -fPIC -O2 "$pilot/gdk-probe.c" -o "$work/probes/gdk-probe.so" $(pkg-config --cflags --libs gtk4) -ldl
           # Authenticate the exact source through Ubuntu's signed Sources index,
@@ -89,10 +92,11 @@ jobs:
             block=$((block+1))
           done
           python3 -B "$pilot/summarize_interleaved.py" "$work/receipts"
+          python3 -B "$pilot/verify_loaded_stages.py" "$work/receipts"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: exact-native-wayland-scroll-burst-pilot
+          name: exact-native-wayland-scroll-burst-attribution
           path: |
             ${{ runner.temp }}/wayland-gtk-presentation/receipts/**/*.json
             ${{ runner.temp }}/wayland-gtk-presentation/receipts/**/*.jsonl

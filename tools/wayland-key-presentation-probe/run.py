@@ -36,7 +36,7 @@ for key, leaf in (('HOME', 'home'), ('XDG_RUNTIME_DIR', 'runtime'),
     env[key] = str(path)
 env.update(WLR_BACKENDS='headless', WLR_RENDERER='pixman', WLR_LIBINPUT_NO_DEVICES='1',
            GDK_BACKEND='wayland', GSK_RENDERER='cairo', GTK_A11Y='none',
-           JTERM_GTK_TIMING='1', JTERM_GTK_PRESENTATION_TRACE='1')
+           JTERM_GTK_TIMING='1', JTERM_GTK_PRESENTATION_TRACE='1', JTERM_SCROLL_TRACE='1')
 settings = Path(env['XDG_CONFIG_HOME']) / 'gtk-4.0'
 settings.mkdir()
 (settings / 'settings.ini').write_text('[Settings]\ngtk-cursor-blink=0\ngtk-enable-animations=0\n')
