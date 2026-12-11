@@ -118,6 +118,26 @@ class ClosureTests(unittest.TestCase):
         with self.assertRaisesRegex(ClosureError, 'changed after'):
             apply_engine_closure(self.private, closure)
 
+    def test_missing_direct_dependency_blocks_even_if_transitive_and_preserves_files(self):
+        original = fixture()
+        closure = self.capture(original)
+        engine_lock = self.private / "Cargo.lock"
+        engine_lock.write_bytes(b"retained lock")
+        manifest = (self.private / "Cargo.toml")
+        manifest.write_text(manifest.read_text() + '[dependencies]\nb = "1"\n')
+        with self.assertRaisesRegex(ClosureError, "missing required direct engine dependencies: b;"):
+            apply_engine_closure(self.private, closure)
+        self.assertEqual(self.lock.read_text(), original)
+        self.assertEqual(engine_lock.read_bytes(), b"retained lock")
+
+    def test_direct_alias_is_resolved_and_optional_edge_is_not_required(self):
+        closure = self.capture(fixture())
+        manifest = self.private / "Cargo.toml"
+        manifest.write_text(manifest.read_text() + '[dependencies]\na_alias = {package = "a", version = "1"}\n'
+                            + 'optional = {version = "1", optional = true}\n')
+        receipt = apply_engine_closure(self.private, closure)
+        self.assertTrue(receipt["frontend_lock_unchanged"])
+
     def test_refuses_original_lock_as_destination(self):
         destination = self.private / 'Cargo.lock'
         destination.write_text(fixture())
