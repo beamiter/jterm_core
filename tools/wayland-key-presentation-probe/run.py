@@ -5,6 +5,8 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
+import select
 import subprocess
 import time
 
@@ -103,6 +105,7 @@ sway_command = ['sway', '--unsupported-gpu', '-c', str(out / 'sway.conf')]
 with (out / 'sway.log').open('w') as sway_log, (out / 'application.log').open('w') as app_log:
     sway = subprocess.Popen(sway_command, env=server, stdout=sway_log, stderr=sway_log)
     app = None
+    keyboard = None
     try:
         runtime = out / 'runtime'
         display = until(lambda: next((p for p in runtime.glob('wayland-*') if p.is_socket()), None), 'no private Wayland socket')
@@ -117,19 +120,28 @@ with (out / 'sway.log').open('w') as sway_log, (out / 'application.log').open('w
             return json.loads(subprocess.check_output(['swaymsg', '-s', str(ipc), '-t', 'get_tree'], env=env))
         until(lambda: focused(get_tree(), app.pid), 'private foreground surface lacks keyboard focus')
         dispatched = []
-        keyboard = args.keyboard.resolve(strict=True)
+        # Register one keyboard and keep it alive. In the previous attempt
+        # the client acquired wl_keyboard after keydown and only received keyup.
+        keyboard_command = [str(args.keyboard.resolve(strict=True)), "30", "none"]
+        keyboard = subprocess.Popen(keyboard_command, env=env, text=True,
+                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        def read_keyboard():
+            assert select.select([keyboard.stdout], [], [], 5)[0], "virtual keyboard receipt timeout"
+            return keyboard.stdout.readline().strip()
+        assert read_keyboard() == "ready"
+        app_trace = out / "application.log"
+        until(lambda: re.search(r"wl_keyboard@\d+\.enter\(", app_trace.read_text()),
+              "client did not acquire and enter its virtual keyboard before input")
         for index, (key, code, marker) in enumerate((('a', 30, 0x13579B), ('b', 48, 0x2468AC), ('c', 46, 0x5AA5C3)), start=1):
             assert focused(get_tree(), app.pid)
             sent = time.monotonic_ns()
-            # Map the real Linux keycodes to the ordinary US keymap. In the
-            # failed run wtype sent keycode 1 while GTK used the normal seat
-            # map. Ensure the protocol and bytes both match this cohort.
-            helper_command = [str(keyboard), str(code), 'none']
-            helper = subprocess.run(helper_command, env=env, text=True, capture_output=True, check=True, timeout=5)
-            assert f"US keycode={code} " in helper.stdout, helper.stdout
+            keyboard.stdin.write(f"{code}\n")
+            keyboard.stdin.flush()
+            returned = read_keyboard()
+            assert returned == f"US keycode={code}", returned
             dispatched.append({'key': key, 'evdev_code': code,
-                               'command': helper_command, 'marker': marker, 'requested_ns': sent,
-                               'helper_returned_ns': time.monotonic_ns(), 'helper_stdout': helper.stdout.strip()})
+                               'command': keyboard_command, 'marker': marker, 'requested_ns': sent,
+                               'helper_returned_ns': time.monotonic_ns(), 'helper_stdout': returned})
             save('input-dispatch.json', dispatched)
             until(lambda: len(arrivals()) == index, 'native key failed to reach the expected PTY')
             until(lambda: presented(marker), 'no presented receipt for the key-driven submitted pixels')
@@ -143,13 +155,20 @@ with (out / 'sway.log').open('w') as sway_log, (out / 'application.log').open('w
         save('launch.json', {'command': command, 'sway': sway_command, 'app_exit': status,
                              'close': close.stdout, 'clock': 'CLOCK_MONOTONIC'})
         assert status == 0
-        import re
         transport = (out / "application.log").read_text()
         seen = [int(number) for number in re.findall(
             r"wl_keyboard@\d+\.key\(\d+, \d+, (\d+), 1\)", transport)]
         assert seen == [item["evdev_code"] for item in dispatched], seen
         save("keyboard-transport.json", {"press_evdev_codes": seen, "seat_map": "us"})
     finally:
+        if keyboard is not None and keyboard.poll() is None:
+            if keyboard.stdin is not None:
+                keyboard.stdin.close()
+            try:
+                keyboard.wait(timeout=4)
+            except subprocess.TimeoutExpired:
+                keyboard.terminate()
+                keyboard.wait(timeout=4)
         if app is not None and app.poll() is None:
             app.terminate()
             app.wait(timeout=5)
