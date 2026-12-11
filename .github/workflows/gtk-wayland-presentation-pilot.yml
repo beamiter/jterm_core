@@ -47,13 +47,18 @@ jobs:
           apt_source=(-o "Dir::Etc::sourcelist=$work/wlroots.sources" -o 'Dir::Etc::sourceparts=-')
           sudo apt-get "${apt_source[@]}" update
           (cd "$work"; apt-get "${apt_source[@]}" source --download-only wlroots=0.17.1-2.1build1)
-          tar -xzf "$work/wlroots_0.17.1.orig.tar.gz" -C "$work" wlroots-0.17.1/protocol/virtual-keyboard-unstable-v1.xml
+          tar -xzf "$work/wlroots_0.17.1.orig.tar.gz" -C "$work" wlroots-0.17.1/protocol/virtual-keyboard-unstable-v1.xml wlroots-0.17.1/protocol/wlr-virtual-pointer-unstable-v1.xml
           sha256sum "$work/wlroots_0.17.1.orig.tar.gz" > "$work/receipts/protocol-source.txt"
           protocol="$work/wlroots-0.17.1/protocol/virtual-keyboard-unstable-v1.xml"
           wayland-scanner client-header "$protocol" "$work/probes/virtual-keyboard-unstable-v1-client-protocol.h"
           wayland-scanner private-code "$protocol" "$work/probes/virtual-keyboard-unstable-v1-protocol.c"
           cc -Wall -Wextra -O2 -I"$work/probes" "$pilot/held-keyboard.c" \
             "$work/probes/virtual-keyboard-unstable-v1-protocol.c" -o "$work/probes/native-keyboard" $(pkg-config --cflags --libs wayland-client xkbcommon)
+          pointer_protocol="$work/wlroots-0.17.1/protocol/wlr-virtual-pointer-unstable-v1.xml"
+          wayland-scanner client-header "$pointer_protocol" "$work/probes/wlr-virtual-pointer-unstable-v1-client-protocol.h"
+          wayland-scanner private-code "$pointer_protocol" "$work/probes/wlr-virtual-pointer-unstable-v1-protocol.c"
+          cc -Wall -Wextra -O2 -I"$work/probes" "$work/current/crates/jterm_gtk_view/tests/wayland_pointer.c" \
+            "$work/probes/wlr-virtual-pointer-unstable-v1-protocol.c" -o "$work/probes/native-pointer" $(pkg-config --cflags --libs wayland-client)
           for arm in base current; do
             cargo build --locked --release --manifest-path "$work/$arm/crates/jterm_gtk_view/Cargo.toml" \
               --target-dir "$work/$arm-build" --example native_rectangle_probe
@@ -64,7 +69,7 @@ jobs:
           for variant in base current control; do
             binary="$base"; revision="$previous"
             if [[ "$variant" == current ]]; then binary="$current"; revision="$latest"; fi
-            dbus-run-session -- python3 -B "$pilot/run.py" "$binary" "$revision" "$work/receipts/$variant" "$work/probes" "$work/probes/native-keyboard"
+            dbus-run-session -- python3 -B "$pilot/run.py" "$binary" "$revision" "$work/receipts/$variant" "$work/probes" "$work/probes/native-keyboard" "$work/probes/native-pointer"
             python3 -B "$pilot/verify.py" "$work/receipts/$variant" > "$work/receipts/$variant/verified.json"
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

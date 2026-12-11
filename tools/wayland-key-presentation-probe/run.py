@@ -16,6 +16,7 @@ parser.add_argument("source_revision")
 parser.add_argument("output", type=Path)
 parser.add_argument("observers", type=Path)
 parser.add_argument("keyboard", type=Path)
+parser.add_argument("pointer", type=Path)
 args = parser.parse_args()
 assert os.getuid() != 0, "requires a normal user in an isolated runner"
 root = Path(__file__).resolve().parent
@@ -119,6 +120,34 @@ with (out / 'sway.log').open('w') as sway_log, (out / 'application.log').open('w
         def get_tree():
             return json.loads(subprocess.check_output(['swaymsg', '-s', str(ipc), '-t', 'get_tree'], env=env))
         until(lambda: focused(get_tree(), app.pid), 'private foreground surface lacks keyboard focus')
+        app_trace = out / "application.log"
+        def active_view(node):
+            if node.get("pid") == app.pid and node.get("focused"):
+                return node
+            return next((child for branch in node.get("nodes", []) + node.get("floating_nodes", [])
+                         if (child := active_view(branch)) is not None), None)
+
+        view = until(lambda: active_view(get_tree()), "private pane surface")
+        output_list = json.loads(subprocess.check_output(
+            ["swaymsg", "-s", str(ipc), "-t", "get_outputs"], env=env))
+        active, = [item for item in output_list if item["active"]]
+        screen = active["rect"]
+        rect = view["rect"]
+        assert (screen["x"], screen["y"], screen["width"], screen["height"]) == (0, 0, 1280, 800)
+        x, y = rect["x"] + rect["width"] // 2, rect["y"] + rect["height"] // 2
+        assert 0 <= x < screen["width"] and 0 <= y < screen["height"], (screen, rect)
+        offset = app_trace.stat().st_size
+        clicked = subprocess.run([str(args.pointer.resolve(strict=True))],
+                                 input=f"click {x} {y} {screen['width']} {screen['height']}\n",
+                                 env=env, text=True, capture_output=True, check=True, timeout=6)
+        assert clicked.stdout.splitlines() == ["ready", "done"], clicked.stdout
+        def click_delivered():
+            with app_trace.open("rb") as trace:
+                trace.seek(offset)
+                return re.search(rb"wl_pointer@\d+\.button\(\d+, \d+, 272, 1\)", trace.read())
+        until(click_delivered, "Wayland pointer click reached the pane")
+        save("focus-preamble.json", {"click": [x, y], "view_rect": rect,
+                                    "output": active["name"], "protocol_button272": True})
         dispatched = []
         # Register one keyboard and keep it alive. In the previous attempt
         # the client acquired wl_keyboard after keydown and only received keyup.
