@@ -6,7 +6,15 @@ import tempfile
 import tomllib
 import unittest
 
-from dependency_closure import ClosureError, apply_engine_closure, engine_closure
+from dependency_closure import (
+    CANDIDATE_LOCK,
+    ClosureError,
+    apply_engine_closure,
+    engine_closure,
+    standalone_engine_closure,
+    verify_standalone_engine_lock,
+)
+from run import engine_build_identity
 
 
 REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
@@ -61,6 +69,23 @@ class ClosureTests(unittest.TestCase):
     def capture(self, source):
         self.lock.write_text(source)
         return engine_closure(self.lock)
+
+    def test_candidate_identity_and_lock_are_separate_even_when_packages_match(self):
+        production = self.capture(fixture())
+        apply_engine_closure(self.private, production)
+        private_lock = self.private / "Cargo.lock"
+        committed_bytes = private_lock.read_bytes()
+        candidate = standalone_engine_closure(committed_bytes, REVISION)
+        self.assertEqual(candidate["sha256"], production["sha256"])
+        self.assertNotEqual(
+            engine_build_identity(REVISION, candidate), engine_build_identity(REVISION, production)
+        )
+        receipt = verify_standalone_engine_lock(self.private, candidate)
+        self.assertEqual(receipt["lock_source"], CANDIDATE_LOCK)
+        self.assertEqual(private_lock.read_bytes(), committed_bytes)
+        private_lock.write_bytes(committed_bytes + b"\n")
+        with self.assertRaises(ClosureError):
+            verify_standalone_engine_lock(self.private, candidate)
 
     def test_reachable_versions_and_qualifiers_survive_private_lock(self):
         raw = fixture()
