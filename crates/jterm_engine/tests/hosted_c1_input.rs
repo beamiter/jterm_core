@@ -106,6 +106,10 @@ fn input_negotiation_preserves_default_utf8_recovery_and_resets_on_ris() {
         replies.extend(terminal.feed(&input[cut..]).unwrap());
         assert_eq!(replies, b"\x1b[2;2R\x1b[1;6R", "cut {cut}");
         let visible = terminal.visible_text();
-        assert_eq!(visible.lines().next().unwrap().trim_end(), "�31mZ", "cut {cut}");
+        assert_eq!(
+            visible.lines().next().unwrap().trim_end(),
+            "�31mZ",
+            "cut {cut}"
+        );
     }
 }
