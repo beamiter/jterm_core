@@ -688,6 +688,40 @@ mod precise_content_tests {
         assert_eq!(metadata.screen.grid.get(0, 0).character, 'A');
     }
     #[test]
+    fn frost_legacy_erase_wrap_probe() {
+        let break_logical_wrap = std::env::var_os("JTERM_DIAG_BREAK_WRAP").is_some();
+        for (command, value, targeted) in [
+            ('K', 0, true),
+            ('X', 1, true),
+            ('K', 1, false),
+            ('K', 2, false),
+            ('@', 1, false),
+            ('P', 1, false),
+        ] {
+            let mut host = Host::new(false);
+            let rows = host.screen.grid.row_wrapped.clone();
+            let raw = value.to_string();
+            execute(&mut host, &[value], raw.as_bytes(), command, None, b"");
+            let mut expected = rows;
+            if break_logical_wrap && targeted {
+                expected[1] = false;
+            }
+            assert_eq!(host.screen.grid.row_wrapped, expected, "{command} {value}");
+            assert!(host.screen.pending_wrap, "{command} {value}");
+            assert_eq!((host.screen.cursor_row, host.screen.cursor_col), (1, 3));
+            assert_eq!(host.mutations.len(), 1);
+            assert_eq!(host.screen.grid.get(2, 0).character, 'C');
+            if matches!(command, 'K' | 'X') {
+                assert_eq!(host.screen.grid.get(1, 3).background, Color::Blue);
+            }
+            eprintln!(
+                "frost-legacy command={command} param={value} logical_wrap={} pending_wrap={}",
+                host.screen.grid.row_wrapped[1], host.screen.pending_wrap
+            );
+        }
+    }
+
+    #[test]
     fn line_erase_and_edit_callbacks_include_only_requested_content_and_wide_repairs() {
         for (command, param, expected) in [
             ('K', 0, 3..8),

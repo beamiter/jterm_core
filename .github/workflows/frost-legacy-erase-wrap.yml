@@ -1,0 +1,51 @@
+name: Frost legacy erase logical wrap boundary
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/frost-legacy-erase-wrap.yml'
+permissions:
+  contents: read
+jobs:
+  profile:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      EXACT_HEAD: ${{ github.event.pull_request.head.sha }}
+      CORE_BASE: 32fa0fe3d5a6830bf183614177e624b62ec63205
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          # Keep the exact core base visible after diagnostic-only commits.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - name: Compare old and isolated proposed logical wrap state
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXACT_HEAD"
+          git merge-base --is-ancestor "$CORE_BASE" HEAD
+          test "$(git diff --name-only "$CORE_BASE" HEAD | sort)" = "$(printf '%s\n' '.github/workflows/frost-legacy-erase-wrap.yml' 'crates/jterm_engine/src/frost_csi.rs')"
+          log="$RUNNER_TEMP/frost-legacy-wrap"
+          mkdir -p "$log"
+          cargo test --locked -p jterm_engine --lib frost_legacy_erase_wrap_probe -- --nocapture |& tee "$log/unchanged.log"
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('crates/jterm_engine/src/semantics.rs')
+          source = path.read_text()
+          before = "    Some(RowMutation {\n        row,\n        row_id: screen.grid.row_id(row),\n        changed,\n        printed: None,\n    })\n}\n\nfn kitty_keyboard_csi"
+          after = "    if cmd == b'X' || (cmd == b'K' && first.unwrap_or(0) == 0) {\n        screen.grid.row_wrapped[row] = false;\n    }\n    Some(RowMutation {\n        row,\n        row_id: screen.grid.row_id(row),\n        changed,\n        printed: None,\n    })\n}\n\nfn kitty_keyboard_csi"
+          assert source.count(before) == 1
+          path.write_text(source.replace(before, after))
+          PY
+          git diff -- crates/jterm_engine/src/semantics.rs > "$log/temporary-logical-wrap.patch"
+          JTERM_DIAG_BREAK_WRAP=1 cargo test --locked -p jterm_engine --lib frost_legacy_erase_wrap_probe -- --nocapture |& tee "$log/candidate.log"
+          JTERM_DIAG_BREAK_WRAP=1 cargo test --locked -p jterm_engine --lib frost_csi::precise_content_tests |& tee "$log/legacy-controls.log"
+          cargo test --locked -p jterm_engine --test line_erase_wrapping |& tee "$log/hosted-controls.log"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: frost-legacy-wrap-boundary
+          path: ${{ runner.temp }}/frost-legacy-wrap
+          if-no-files-found: warn
