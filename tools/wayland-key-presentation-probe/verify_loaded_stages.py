@@ -27,7 +27,11 @@ for proof in sorted(root.glob("*-current/external-verified.json")):
         a,b,c,d,e = (trace[k] for k in ("enter_us","viewport_us","view_us","view_done_us","paint_done_us"))
         assert a <= b <= c <= d <= e
         ns = lambda x: x * 1000
+        worker = trace.get("worker_us", 0) * 1000
+        has_worker = before_marker - 1000 <= worker <= ns(b) + 1000
         item = dict(marker=row["marker"], block=proof.parent.name,
+                    worker_to_viewport_ms=(ns(b)-worker)/1e6 if has_worker else None,
+                    marker_write_to_worker_ms=(worker-before_marker)/1e6 if has_worker else None,
                     marker_write_to_viewport_ms=(ns(b)-before_marker)/1e6,
                     viewport_call_ms=(ns(b-a))/1e6,
                     prepared_view_call_ms=(ns(d-c))/1e6,
@@ -35,8 +39,9 @@ for proof in sorted(root.glob("*-current/external-verified.json")):
                     total_ms=(row["presented_ns"]-row["pty_read_ns"])/1e6)
         observed[proof.parent.name].append(item)
         counts["matches"] += 1
+        counts["worker_matches"] += int(has_worker)
 assert len(observed) == 6 and counts["matches"] == 144, counts
 result = dict(scope="instrumented current Linux GTK pane + independent software Wayland commit; not a product performance ranking",
               observations=observed)
 (root / "paint-stages.json").write_text(json.dumps(result, indent=2)+"\n")
-print(json.dumps({"trace_paths":len(observed),"trace_joins":counts["matches"]}))
+print(json.dumps({"trace_paths":len(observed),"trace_joins":counts["matches"], "worker_joins":counts["worker_matches"]}))
