@@ -53,7 +53,9 @@ fn report_hosted_key_formats(protocol: &ProtocolState, raw_params: &[u8], effect
             u16::MAX
         } else {
             field.iter().fold(0u16, |value, &digit| {
-                value.saturating_mul(10).saturating_add(u16::from(digit - b'0'))
+                value
+                    .saturating_mul(10)
+                    .saturating_add(u16::from(digit - b'0'))
             })
         };
         let format = match selector {
@@ -62,7 +64,9 @@ fn report_hosted_key_formats(protocol: &ProtocolState, raw_params: &[u8], effect
             0..=7 => continue,
             _ => u16::MAX,
         };
-        effects.push(Effect::Reply(format!("\x1b[>{selector};{format}f").into_bytes()));
+        effects.push(Effect::Reply(
+            format!("\x1b[>{selector};{format}f").into_bytes(),
+        ));
     }
 }
 

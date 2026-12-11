@@ -1,6 +1,7 @@
 //! Bounded terminal owner for standalone sessions.
 
 use crate::{
+    c1::{C1Width, ReplyFrame},
     colors::{ColorState, TerminalDefaultColors},
     command_blocks::{CommandBlock, CommandBlocks},
     frame::{
@@ -22,7 +23,6 @@ use crate::{
     parser::{Event, Parser, ParserLimits, ParserProfile, StringKind},
     protocol_state::{GraphemeClusterMode, ProtocolState},
     retained_history::RetainedHistory,
-    c1::{C1Width, ReplyFrame},
     row_annotations::RowAnnotations,
     screen::{
         rows_to_archive_on_height_shrink, AsciiWriteStep, RegionDirection, RegionMutation,
@@ -1627,9 +1627,7 @@ impl Terminal {
         Ok(self
             .subscribed_text_area_size()
             .filter(|size| Some(size) != previous.as_ref())
-            .map(|size| {
-                self.c1_width.reply_bytes(size.in_band_report())
-            }))
+            .map(|size| self.c1_width.reply_bytes(size.in_band_report())))
     }
 
     fn commit_window_pixels(&mut self, pixels: NativeWindowPixels) {
@@ -3682,11 +3680,7 @@ impl Terminal {
                 self.vt.protocol.in_band_resize = Some(set);
                 if let Some(size) = self.subscribed_text_area_size() {
                     // Repeat the current size on every enable, including a re-enable.
-                    replies.push_owned_control(
-                        size.in_band_report(),
-                        self.c1_width,
-                        "reply limit",
-                    );
+                    replies.push_owned_control(size.in_band_report(), self.c1_width, "reply limit");
                 }
                 return;
             }
@@ -5317,11 +5311,7 @@ impl Terminal {
                 self.device_answers,
                 self.terminal_version_answer.as_deref(),
             ) {
-                replies.push_control(
-                    reply,
-                    self.c1_width,
-                    "reply byte limit",
-                );
+                replies.push_control(reply, self.c1_width, "reply byte limit");
                 return Ok(());
             }
         }
@@ -5361,11 +5351,7 @@ impl Terminal {
                     _ => {}
                 }
                 if !reply.is_empty() {
-                    replies.push_owned_control(
-                        reply,
-                        self.c1_width,
-                        "reply byte limit",
-                    );
+                    replies.push_owned_control(reply, self.c1_width, "reply byte limit");
                     return Ok(());
                 }
             }
@@ -5380,11 +5366,7 @@ impl Terminal {
                 if selector == b"s" {
                     let columns = self.vt.screen.horizontal_margins();
                     let reply = format!("\x1bP1$r{};{}s\x1b\\", columns.start + 1, columns.end);
-                    replies.push_owned_control(
-                        reply.into_bytes(),
-                        self.c1_width,
-                        "reply limit",
-                    );
+                    replies.push_owned_control(reply.into_bytes(), self.c1_width, "reply limit");
                     return Ok(());
                 }
                 if let Some(reply) = self
@@ -5392,18 +5374,19 @@ impl Terminal {
                     .as_ref()
                     .and_then(|window| window.title_protocol.report_modes(selector))
                 {
-                    replies.push_owned_control(
-                        reply,
-                        self.c1_width,
-                        "reply limit",
-                    );
+                    replies.push_owned_control(reply, self.c1_width, "reply limit");
                     return Ok(());
                 }
                 if selector == b"\"p" {
                     if self.hosted_conformance.dec > 61 {
                         let mode = u8::from(self.c1_width == C1Width::SevenBit);
-                        let reply = format!("\x1bP1$r{};{mode}\"p\x1b\\", self.hosted_conformance.dec);
-                        replies.push_owned_control(reply.into_bytes(), self.c1_width, "reply limit");
+                        let reply =
+                            format!("\x1bP1$r{};{mode}\"p\x1b\\", self.hosted_conformance.dec);
+                        replies.push_owned_control(
+                            reply.into_bytes(),
+                            self.c1_width,
+                            "reply limit",
+                        );
                     }
                     return Ok(());
                 }
@@ -5414,21 +5397,15 @@ impl Terminal {
                     self.underline_pen.as_ref().map(|pen| pen.current),
                     true,
                 );
-                replies.push_owned_control(
-                    reply,
-                    self.c1_width,
-                    "reply limit",
-                );
+                replies.push_owned_control(reply, self.c1_width, "reply limit");
                 return Ok(());
             }
-            if let Some(reply) =
-                crate::termcap_query::hosted_termcap_query(payload, &self.vt.protocol, self.c1_width)
-            {
-                replies.push_control(
-                    &reply,
-                    self.c1_width,
-                    "reply limit",
-                );
+            if let Some(reply) = crate::termcap_query::hosted_termcap_query(
+                payload,
+                &self.vt.protocol,
+                self.c1_width,
+            ) {
+                replies.push_control(&reply, self.c1_width, "reply limit");
                 if reply.as_ref() == crate::termcap_query::NEGATIVE_TERMCAP_REPLY {
                     if replies.limit_error.is_none() {
                         self.negative_query_replies = self.negative_query_replies.saturating_add(1);
@@ -5454,11 +5431,7 @@ impl Terminal {
                 raw_params,
                 intermediates,
             ) {
-                replies.push_control(
-                    reply,
-                    self.c1_width,
-                    "reply limit",
-                );
+                replies.push_control(reply, self.c1_width, "reply limit");
             } else {
                 let before = self.unsupported;
                 self.unsupported();
@@ -5521,11 +5494,7 @@ impl Terminal {
                     _ => None,
                 };
             if let Some(reply) = reply {
-                replies.push_control(
-                    reply,
-                    self.c1_width,
-                    "reply limit",
-                );
+                replies.push_control(reply, self.c1_width, "reply limit");
                 return Ok(());
             }
         }
@@ -5593,7 +5562,11 @@ impl Terminal {
                         Effect::Reply(bytes) => {
                             if matches!(
                                 event,
-                                Event::Csi { private_prefix: Some(b'?'), final_byte: b'u', .. }
+                                Event::Csi {
+                                    private_prefix: Some(b'?'),
+                                    final_byte: b'u',
+                                    ..
+                                }
                             ) {
                                 replies.push_owned(bytes, "reply limit");
                             } else {

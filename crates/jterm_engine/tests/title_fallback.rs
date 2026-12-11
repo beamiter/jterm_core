@@ -104,7 +104,10 @@ fn hosted_plain_title_validates_the_tail_beyond_its_storage_limit() {
             let mut terminal = Terminal::new(4, 8).unwrap();
             terminal.enable_window_updates();
             terminal.feed(b"\x1b]0;seed\x07").unwrap();
-            assert_eq!(terminal.take_window_updates().title.as_deref(), Some("seed"));
+            assert_eq!(
+                terminal.take_window_updates().title.as_deref(),
+                Some("seed")
+            );
             terminal.feed(&value[..split]).unwrap();
             terminal.feed(&value[split..]).unwrap();
             assert_eq!(terminal.feed(query).unwrap(), report.as_bytes(), "{split}");

@@ -79,15 +79,20 @@ fn reply_and_functional_key_framing_capture_the_negotiated_mode() {
         terminal.encode_key("ArrowUp", false, false, false).unwrap(),
         b"\x9bA"
     );
-    assert_eq!(terminal.encode_key("F1", false, false, false).unwrap(), b"\x8fP");
-    assert_eq!(terminal.encode_key("[", false, true, false).unwrap(), b"\x1b[");
+    assert_eq!(
+        terminal.encode_key("F1", false, false, false).unwrap(),
+        b"\x8fP"
+    );
+    assert_eq!(
+        terminal.encode_key("[", false, true, false).unwrap(),
+        b"\x1b["
+    );
     terminal.feed(b"\x1b[?1h").unwrap();
     assert_eq!(
         terminal.encode_key("ArrowUp", false, false, false).unwrap(),
         b"\x8fA"
     );
 }
-
 
 #[test]
 fn decscl_keeps_the_live_wrap_and_saves_it_at_home() {
