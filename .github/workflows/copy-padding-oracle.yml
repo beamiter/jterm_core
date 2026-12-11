@@ -1,0 +1,44 @@
+name: Native xterm hard-line and resize padding oracle
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/copy-padding-oracle.yml'
+      - 'tools/copy-padding-oracle/**'
+permissions:
+  contents: read
+jobs:
+  padding-oracle:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 18
+    steps:
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends xterm=398-1 xvfb xauth libxtst6 fonts-dejavu-core python3 git ca-certificates
+          test "$(xterm -version)" = 'XTerm(398)'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Record only exact reference-terminal bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = 1d427dad76d4d0bb4255cee8b87820c707b288ec
+          out="$RUNNER_TEMP/copy-padding"
+          mkdir -p "$out"
+          corpus="$PWD/tools/copy-padding-oracle/corpus.json"
+          driver="$PWD/tests/terminal-family/differential/xterm_oracle.py"
+          xvfb-run -a python3 -B "$driver" --self-test "$out/coordinate-control"
+          for mode in whole byte; do
+            xvfb-run -a python3 -B "$driver" "$corpus" "$out/$mode" --fragmentation "$mode"
+          done
+          python3 -B tools/copy-padding-oracle/summarize.py "$corpus" "$out/whole/oracle.json" "$out/byte/oracle.json" "$out/summary.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: xterm398-copy-padding-oracle
+          path: ${{ runner.temp }}/copy-padding
+          if-no-files-found: warn
