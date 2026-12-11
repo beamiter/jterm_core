@@ -439,8 +439,21 @@ def main() -> int:
                 report["status"] = "runtime_error"
                 report["reason"] = "production host did not produce a valid selection for every case"
             else:
-                report["status"] = "observed"
-                report["reason"] = "byte observations complete; compare them with independent xterm receipts"
+                matches = re.findall(
+                    r"(?m)^\s*Running unittests .+ \(([^\n]+)\)\s*$", log
+                )
+                if len(matches) != 1:
+                    raise ValueError("Cargo log must identify exactly one test executable")
+                binary = Path(matches[0]).resolve(strict=True)
+                target = Path(environment["CARGO_TARGET_DIR"]).resolve(strict=True)
+                if not binary.is_relative_to(target) or not binary.is_file():
+                    raise ValueError("published test executable is outside its private Cargo target")
+                report.update(
+                    status="observed",
+                    reason="byte observations complete; compare them with independent xterm receipts",
+                    test_binary=str(binary),
+                    test_binary_sha256=digest(binary.read_bytes()),
+                )
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         report["reason"] = str(error)
     report["elapsed_seconds"] = round(time.monotonic() - started, 3)
