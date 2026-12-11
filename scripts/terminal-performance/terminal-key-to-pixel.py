@@ -13,6 +13,7 @@ import re
 import runpy
 import select
 import statistics
+import random
 import subprocess
 import sys
 import termios
@@ -46,13 +47,20 @@ def await_geometry_ready(directory):
         time.sleep(0.02)
 
 
-def inside_terminal(directory, samples, stage_timing=False, await_geometry=False):
-    def paint(index):
+def inside_terminal(directory, samples, stage_timing=False, await_geometry=False, scroll_burst_lines=0):
+    # Force real lower-pane scrolling while the marker stays outside those
+    # margins. The colored marker is ordered after the burst in one PTY write.
+    line = b'\x1b[38;2;90;156;222m' + b'view telemetry test 123 ' * 3 + b'\x1b[0m\r\n'
+    burst = (b'\x1b[12;40r\x1b[40;1H' + line * scroll_burst_lines + b'\x1b[r'
+             if scroll_burst_lines else b'')
+    def paint(index, prelude=b''):
         red, green, blue = COLORS[index]
         output = ''.join(f'\x1b[{row};4H\x1b[48;2;{red};{green};{blue}m' + ' ' * 18
                          for row in range(3, 8)) + '\x1b[0m'
         before_write = time.perf_counter_ns() if stage_timing else None
-        sys.stdout.buffer.write(output.encode())
+        payload = prelude + output.encode()
+        if sys.stdout.buffer.write(payload) != len(payload):
+            raise OSError('partial ordered scroll/marker write')
         sys.stdout.buffer.flush()
         return before_write
 
@@ -82,7 +90,7 @@ def inside_terminal(directory, samples, stage_timing=False, await_geometry=False
             if os.read(0, 1) != b'x':
                 raise ValueError(f'unexpected input at sample {index}')
             received = time.perf_counter_ns() if stage_timing else None
-            before_write = paint((index + 1) % 2)
+            before_write = paint((index + 1) % 2, burst)
             if stage_timing:
                 stages.append(dict(pty_key_read_ns=received, pty_output_write_ns=before_write,
                                    pty_output_flushed_ns=time.perf_counter_ns()))
@@ -90,6 +98,9 @@ def inside_terminal(directory, samples, stage_timing=False, await_geometry=False
             raise ValueError('terminal geometry changed during measurement')
         if stage_timing:
             (directory / 'pixel-stages.json').write_text(json.dumps(stages))
+        (directory / 'pixel-burst.json').write_text(json.dumps(dict(
+            scroll_lines=scroll_burst_lines, bytes_per_key=len(burst),
+            sha256=hashlib.sha256(burst).hexdigest(), keys=samples + WARMUP)))
         (directory / 'pixel-consumed').touch()
         # Keep the last color visible until the observer records it.
         deadline = time.monotonic() + 5
@@ -209,6 +220,7 @@ def measure_pixels(directory, samples, window, pid, stage_timing=False):
             raise RuntimeError('the witness moved before measurement')
         elapsed_ns = []
         pixels = []
+        cadence = random.Random(1243)
         for index in range(samples + WARMUP):
             expected = rgb[(index + 1) % 2]
             sync(display, 0)
@@ -232,7 +244,7 @@ def measure_pixels(directory, samples, window, pid, stage_timing=False):
                     check_witness(directory)
                     raise TimeoutError(f'pixel did not change at sample {index}')
                 time.sleep(0.0005)
-            time.sleep(0.02)
+            time.sleep(0.012 + cadence.random() * 0.016)
         consumed = directory / 'pixel-consumed'
         deadline = time.monotonic() + 1
         while not consumed.is_file() and time.monotonic() < deadline:
@@ -270,6 +282,7 @@ def main():
         command.add_argument('directory', type=Path)
         command.add_argument('--samples', type=int, default=100)
         command.add_argument('--stage-timing', action='store_true', help='record PTY dispatch and root pixel times for diagnosis')
+    witness.add_argument('--scroll-burst-lines', type=int, choices=range(0, 257), default=0)
     witness.add_argument('--await-geometry', action='store_true',
                          help='report actual foreground PTY dimensions before the measuring arm begins')
     measure.add_argument('--window-id', required=True, type=lambda value: int(value, 0))
@@ -283,7 +296,7 @@ def main():
     if not 1 <= args.samples <= 10000:
         parser.error('samples must be 1..10000')
     if args.mode == 'witness':
-        inside_terminal(args.directory, args.samples, args.stage_timing, args.await_geometry)
+        inside_terminal(args.directory, args.samples, args.stage_timing, args.await_geometry, args.scroll_burst_lines)
         return 0
     if not re.fullmatch('[0-9a-f]{64}', args.binary_sha256):
         parser.error('binary SHA-256 must be 64 lowercase hex characters')
