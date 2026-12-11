@@ -1,4 +1,4 @@
-name: Exact GTK scroll-burst stage attribution
+name: Exact GTK scroll-burst worker versus main-loop attribution
 on:
   pull_request:
     paths:
@@ -26,7 +26,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$JTERM_DIAGNOSTIC_HEAD"
-          test "$(git rev-parse HEAD^1)" = d07218ff6ff0a1c67ee6e6ad4dcb04af5100aa43
+          test "$(git rev-parse HEAD^1)" = ca2356862e7caf6eab73a967e9deb7318a0f9019
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libgtk-4-dev libpcre2-dev libwayland-dev libwayland-bin libxkbcommon-dev sway dbus-x11 fonts-dejavu-core
           work="$RUNNER_TEMP/wayland-gtk-presentation"
@@ -38,7 +38,7 @@ jobs:
           pilot="$PWD/tools/wayland-key-presentation-probe"
           python3 -B "$pilot/patch-scroll-trace.py" "$work/current"
           git -C "$work/current" diff --check
-          test "$(git -C "$work/current" diff --name-only)" = crates/jterm_gtk_view/src/pane.rs
+          printf '%s\n' crates/jterm_gtk_view/src/{pane,runtime_shell}.rs | diff - <(git -C "$work/current" diff --name-only)
           cc -shared -fPIC -O2 "$pilot/server-probe.c" -o "$work/probes/server-probe.so" $(pkg-config --cflags --libs wayland-server) -ldl
           cc -shared -fPIC -O2 "$pilot/gdk-probe.c" -o "$work/probes/gdk-probe.so" $(pkg-config --cflags --libs gtk4) -ldl
           # Authenticate the exact source through Ubuntu's signed Sources index,
@@ -96,7 +96,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: exact-native-wayland-scroll-burst-attribution
+          name: exact-native-wayland-scroll-worker-attribution
           path: |
             ${{ runner.temp }}/wayland-gtk-presentation/receipts/**/*.json
             ${{ runner.temp }}/wayland-gtk-presentation/receipts/**/*.jsonl
