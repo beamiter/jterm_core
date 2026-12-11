@@ -166,7 +166,14 @@ def build_hosted(core, revision, closure, build, cargo, rustc):
     identity = revision + "-" + closure["sha256"][:12]
     root = snapshot(core, revision, build / identity)
     engine = root / "crates/jterm_engine"
-    closure_receipt = apply_engine_closure(engine, closure)
+    if closure.get("standalone_candidate"):
+        expected = closure["sha256"]
+        require(digest((engine / "Cargo.lock").read_bytes()) == expected,
+                "standalone candidate lock differs from the committed input")
+        closure_receipt = {"scope": "standalone candidate committed engine lock, not a frontend graph",
+                           "lock_sha256": expected, "closure_sha256": expected}
+    else:
+        closure_receipt = apply_engine_closure(engine, closure)
     save(build.parent / f"dependencies-{identity}.json", closure_receipt)
     expected_lock = digest((engine / "Cargo.lock").read_bytes())
     target = root / "target"
@@ -193,7 +200,7 @@ def build_hosted(core, revision, closure, build, cargo, rustc):
     binary = Path(binaries[0])
     sources = {str(path.relative_to(engine)): digest(path.read_bytes()) for path in sorted((engine / "src").rglob("*.rs"))}
     return {"root": root, "binary": binary, "revision": revision, "source_sha256": digest(canonical(sources)),
-            "lock_sha256": expected_lock, "dependency_closure_sha256": closure["sha256"], "dependency_scope": "frontend locked engine package versions/checksums; isolated engine features, not whole-application feature unification", "copy_suffix_capability": suffix}
+            "lock_sha256": expected_lock, "dependency_closure_sha256": closure["sha256"], "dependency_scope": ("standalone candidate committed engine lock, not a frontend graph" if closure.get("standalone_candidate") else "frontend locked engine package versions/checksums; isolated engine features, not whole-application feature unification"), "copy_suffix_capability": suffix}
 
 
 def wire(corpus, profile, fragmentation):
@@ -312,6 +319,16 @@ def run(args):
     save(output / "inventory.json", inv)
     revision = git(args.core, "rev-parse", "HEAD")
     require(not git(args.core, "status", "--porcelain", "--untracked-files=no", "--", "crates/jterm_engine", "crates/jterm_gtk_view/src/view.rs"), "candidate production engine/view source is dirty; commit it before attributing results")
+    candidate_closure = None
+    if args.candidate_locked_engine:
+        committed_lock = subprocess.check_output([
+            "git", "-C", str(args.core), "show", revision + ":crates/jterm_engine/Cargo.lock"
+        ])
+        candidate_closure = {"standalone_candidate": True, "sha256": digest(committed_lock)}
+    def closure_for(app, phase):
+        if phase == "candidate" and candidate_closure is not None:
+            return candidate_closure
+        return closures.get(app)
     oracle = oracle_receipts(args, corpus, output)
     builds, frames, adapter_runs, rows, failed_builds = {}, {}, {}, [], {}
     cargo = shutil.which(args.cargo)
@@ -323,7 +340,7 @@ def run(args):
         for phase, rev in (("production", info["core_revision"]), ("candidate", revision)):
             for fragmentation in args.fragmentation:
                 profile = "aether" if app == "aether" else "reflow"
-                closure = closures[app]
+                closure = closure_for(app, phase)
                 build_id = rev + "-" + closure["sha256"][:12]
                 key = f"{build_id}-{profile}-{fragmentation}"
                 adapterkey = key + ("-aether" if app == "aether" else "-gtk")
@@ -368,7 +385,8 @@ def run(args):
                 rev = info.get("core_revision") if phase == "production" else revision
                 if app in ("anvil", "forge", "aether"):
                     profile = "aether" if app == "aether" else "reflow"
-                    closure_key = closures[app]["sha256"][:12] if app in closures else "unavailable"
+                    selected_closure = closure_for(app, phase)
+                    closure_key = selected_closure["sha256"][:12] if selected_closure else "unavailable"
                     run_id = f"{rev}-{closure_key}-{profile}-{fragmentation}" + ("-aether" if app == "aether" else "-gtk")
                     observation = adapter_runs.get(run_id, {"status": "blocked", "reason": info.get("reason", "unavailable"), "records": []})
                 else:
@@ -469,6 +487,8 @@ def main():
     parser.add_argument("--rustc", default="rustc")
     parser.add_argument("--node", default="node")
     parser.add_argument("--allow-current-frontends", action="store_true")
+    parser.add_argument("--candidate-locked-engine", action="store_true",
+                        help="diagnostic: candidate only uses its own committed engine lock")
     args = parser.parse_args()
     args.family, args.core, args.corpus = args.family.resolve(), args.core.resolve(), args.corpus.resolve()
     require(len(set(args.fragmentation)) == len(args.fragmentation), "duplicate fragmentation modes")
