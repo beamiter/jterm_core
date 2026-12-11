@@ -1,0 +1,44 @@
+name: Native xterm alternate resize suffix boundary oracle
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/copy-resize-suffix-oracle.yml'
+      - 'tools/copy-resize-suffix-oracle/**'
+permissions:
+  contents: read
+jobs:
+  padding-oracle:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 21
+    steps:
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends xterm=398-1 xvfb xauth libxtst6 fonts-dejavu-core python3 git ca-certificates
+          test "$(xterm -version)" = 'XTerm(398)'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Record only exact reference-terminal bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD^1)" = 84df4021acf75ead8638d7abf7ddc752993f1faf
+          out="$RUNNER_TEMP/copy-padding"
+          mkdir -p "$out"
+          corpus="$PWD/tools/copy-resize-suffix-oracle/corpus.json"
+          driver="$PWD/tests/terminal-family/differential/xterm_oracle.py"
+          xvfb-run -a python3 -B "$driver" --self-test "$out/coordinate-control"
+          for mode in whole byte; do
+            xvfb-run -a python3 -B "$driver" "$corpus" "$out/$mode" --fragmentation "$mode"
+          done
+          python3 -B tools/copy-resize-suffix-oracle/summarize.py "$corpus" "$out/whole/oracle.json" "$out/byte/oracle.json" "$out/summary.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: xterm398-resize-suffix-oracle
+          path: ${{ runner.temp }}/copy-padding
+          if-no-files-found: warn
