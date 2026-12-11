@@ -938,6 +938,43 @@ impl<'a> RowSource<'a> {
         (end < row.cells.len()).then_some(end)
     }
 
+    /// Linear copy that crosses a live hard-line break can omit an unwritten
+    /// background-only erase tail. Ordinary copy metadata used by rectangular
+    /// selection and links stays unchanged.
+    fn linear_colored_erase_end(self) -> Option<usize> {
+        let Self::Live(..) = self else {
+            return None;
+        };
+        let row = self.row()?;
+        if row.wrapped
+            || self.has_image()
+            || self.clusters().next().is_some()
+            || !self.underline_colors().is_empty()
+        {
+            return None;
+        }
+        let blank = jterm_engine::TerminalCell::default();
+        let mut end = row.cells.len();
+        let mut colored = false;
+        for cell in row.cells.iter().rev() {
+            if cell.character != ' '
+                || cell.is_written_space()
+                || !cell.flags.is_default_style()
+                || cell.foreground != blank.foreground
+                || !cell.hyperlink_id.is_none()
+            {
+                break;
+            }
+            colored |= cell.background != blank.background;
+            end -= 1;
+        }
+        (colored
+            && row.cells[..end].iter().any(|cell| {
+                !cell.flags.wide_continuation() && (cell.character != ' ' || cell.is_written_space())
+            }))
+        .then_some(end)
+    }
+
     fn underline_colors(self) -> &'a [UnderlineColorRun] {
         match self {
             Self::Live(frame, index, _) => frame.underline_color_runs(index),
@@ -2766,20 +2803,29 @@ fn selected_text(view: &gtk4::TextView, shown: Option<&Presentation>) -> Option<
     }
     let (start, end) = buffer.selection_bounds()?;
     let selected = buffer.text(&start, &end, true);
-    let rows = shown
-        .filter(|shown| shown.buffer == buffer)
-        .map_or(&[][..], |shown| shown.rows.as_slice());
-    Some(logical_selection(
-        &selected,
-        start.line() as usize,
-        start.line_offset() as usize,
-        |index| {
-            rows.get(index).map_or_else(
-                || (CopyRow::default(), &[][..]),
-                |row| (row.copy, row.line_separators.as_slice()),
-            )
-        },
-    ))
+    let shown = shown.filter(|shown| shown.buffer == buffer);
+    let rows = shown.map_or(&[][..], |shown| shown.rows.as_slice());
+    let live = shown
+        .filter(|shown| shown.history.is_none())
+        .and_then(|shown| shown.live.as_ref());
+    let first_row = start.line() as usize;
+    let first_offset = start.line_offset() as usize;
+    let last_row = end.line() as usize;
+    Some(logical_selection(&selected, first_row, first_offset, |index| {
+        let Some(row) = rows.get(index) else {
+            return (CopyRow::default(), &[][..]);
+        };
+        let mut copy = row.copy;
+        if let Some(cutoff) = live
+            .filter(|_| index < last_row)
+            .and_then(|(frame, gaps)| RowSource::Live(frame, index, *gaps).linear_colored_erase_end())
+            .map(|column| row.character_offset(column) as usize)
+            .filter(|&cutoff| index != first_row || first_offset < cutoff)
+        {
+            copy.suffix_start = Some(copy.suffix_start.map_or(cutoff, |old| old.min(cutoff)));
+        }
+        (copy, row.line_separators.as_slice())
+    }))
 }
 
 fn logical_selection<'a>(
@@ -7688,6 +7734,20 @@ mod hard_line_copy_suffix_tests {
         assert_eq!(live(&f, 0).copy_suffix_start(), Some(1));
         assert_eq!(f.cluster_text(0, 0), Some(" \u{301}"));
     }
+    #[test]
+    fn colored_erase_is_separate_from_written_background_spaces_and_full_blank_rows() {
+        let mut t = Terminal::new(3, 8).unwrap();
+        t.feed(b"abc\x1b[41m  \x1b[K\x1b[0m\r\nB").unwrap();
+        let frame = t.frame().unwrap();
+        let row = live(&frame, 0);
+        assert_eq!(row.copy_suffix_start(), None, "rectangle and link policy unchanged");
+        assert_eq!(row.linear_colored_erase_end(), Some(5));
+        let mut t = Terminal::new(2, 8).unwrap();
+        t.feed(b"\x1b[41m\x1b[2K\r\nB").unwrap();
+        let frame = t.frame().unwrap();
+        assert_eq!(live(&frame, 0).linear_colored_erase_end(), None);
+    }
+
     #[test]
     fn erasing_ascii_content_changes_copy_metadata_without_changing_width() {
         let mut t = Terminal::new(2, 12).unwrap();
