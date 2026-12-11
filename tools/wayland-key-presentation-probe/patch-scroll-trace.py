@@ -36,7 +36,7 @@ worker_path = root / "crates/jterm_gtk_view/src/runtime_shell.rs"
 worker = worker_path.read_text()
 before, after = [
     "        self.captured_viewport = Some(CapturedViewport {\n            request,\n            revision: self.view_revision,\n            frame,\n        });",
-    "        if std::env::var_os(\"JTERM_SCROLL_TRACE\").is_some()\n            && let Ok((prepared, _)) = &frame\n            && let Some(marker) = crate::pane::scroll_probe_marker(&prepared.frame)\n        {\n            crate::pane::scroll_probe_worker_ready(marker, gtk4::glib::monotonic_time());\n        }\n        self.captured_viewport = Some(CapturedViewport {\n            request,\n            revision: self.view_revision,\n            frame,\n        });"
+    "        let marker = std::env::var_os(\"JTERM_SCROLL_TRACE\")\n            .and_then(|_| frame.as_ref().ok())\n            .and_then(|(prepared, _)| crate::pane::scroll_probe_marker(&prepared.frame));\n        if let Some(marker) = marker {\n            crate::pane::scroll_probe_worker_ready(marker, gtk4::glib::monotonic_time());\n        }\n        self.captured_viewport = Some(CapturedViewport {\n            request,\n            revision: self.view_revision,\n            frame,\n        });"
 ]
 assert worker.count(before) == 1
 worker_path.write_text(worker.replace(before, after))
