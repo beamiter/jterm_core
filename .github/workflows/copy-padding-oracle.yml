@@ -27,7 +27,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD^1)" = 1d427dad76d4d0bb4255cee8b87820c707b288ec
+          test "$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD^1)" = a398878ec1734365d82f2ee22644f9d2fc8366ad
           out="$RUNNER_TEMP/copy-padding"
           mkdir -p "$out"
           corpus="$PWD/tools/copy-padding-oracle/corpus.json"
@@ -42,7 +42,7 @@ jobs:
         run: |
           set -euo pipefail
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE"
-          python3 -B tools/copy-padding-oracle/compare-jterm.py 1d427dad76d4d0bb4255cee8b87820c707b288ec "$RUNNER_TEMP/copy-padding"
+          python3 -B tools/copy-padding-oracle/compare-jterm.py a398878ec1734365d82f2ee22644f9d2fc8366ad "$RUNNER_TEMP/copy-padding"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

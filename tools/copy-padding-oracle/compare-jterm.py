@@ -4,7 +4,6 @@ import hashlib
 import json
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 
@@ -24,7 +23,13 @@ engine = source_root / "crates/jterm_engine"
 example = engine / "examples/family_copy_probe.rs"
 assert not example.exists()
 example.parent.mkdir(exist_ok=True)
-shutil.copy2(root / "tests/terminal-family/differential/hosted_probe.rs", example)
+probe = (root / "tests/terminal-family/differential/hosted_probe.rs").read_text()
+before = r'write!(output, "{{\"text\":{},\"width\":{width}}}", quoted(text)).unwrap();'
+after = r'''write!(output, "{{\"text\":{},\"width\":{width},\"written_space\":{}}}",
+                   quoted(text), cell.is_written_space()).unwrap();'''
+assert probe.count(before) == 1
+example.write_text(probe.replace(before, after))
+probe_sha256 = hashlib.sha256(example.read_bytes()).hexdigest()
 lock = engine / "Cargo.lock"
 locked = lock.read_bytes()
 target = source_root / "target"
@@ -57,12 +62,30 @@ with build_adapter(root, revision) as (binary, provenance):
                 assert got["status"] == "observed", got
                 assert got["id"] == name and got["selection"] == oracle["selection"]
                 got.update(cpr=frame["cpr"], geometry=frame["geometry"])
-                results[name] = compare(case, dict(oracle, status="observed"), got)
+                comparison = compare(case, dict(oracle, status="observed"), got)
+                if name.startswith("hard-") or name in {"erase-el0-hard-break", "selection-hard-newline"}:
+                    row = frame["frame"]["rows"][0]
+                    start = case["selection"]["start"][1]
+                    assert all(cell["width"] == 1 and type(cell["written_space"]) is bool for cell in row)
+                    copy_end = max((index + 1 for index, cell in enumerate(row)
+                                    if cell["text"] != " " or cell["written_space"]), default=0)
+                    modeled = "".join(cell["text"] for cell in row[start:copy_end]).encode()
+                    expected_before_newline, sep, _ = bytes.fromhex(oracle["copy_hex"]).partition(b"\n")
+                    assert sep
+                    comparison["hard_line_cell_observation"] = {
+                        "painted_row": "".join(cell["text"] for cell in row),
+                        "written_space_columns": [index for index, cell in enumerate(row)
+                                                  if cell["written_space"]],
+                        "candidate_copy_end": copy_end, "projected_prefix_hex": modeled.hex(),
+                        "xterm_prefix_hex": expected_before_newline.hex(),
+                        "metadata_distinguishes": modeled == expected_before_newline,
+                    }
+                results[name] = comparison
             modes[mode] = results
         assert modes["whole"] == modes["byte"], (profile, modes)
         matrix[profile] = modes
 report = {"scope": "isolated Hosted engine and verbatim copy function; no native GTK clipboard",
-          "commit": revision, "engine_source_manifest_sha256": source_sha,
+          "commit": revision, "engine_source_manifest_sha256": source_sha, "probe_sha256": probe_sha256,
           "lock_sha256": hashlib.sha256(locked).hexdigest(), "adapter": provenance,
           "results": matrix}
 (out / "jterm-gtk-copy-comparison.json").write_text(json.dumps(report, indent=2) + "\n")

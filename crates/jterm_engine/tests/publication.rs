@@ -179,6 +179,141 @@ fn sized_frame(revision: u64, layout: u64, cols: usize, rows: usize) -> CellFram
 }
 
 #[test]
+fn slow_subscriber_recovers_latest_resize_after_rejecting_an_old_delta() {
+    let limits = Limits {
+        max_rows: 2,
+        max_cols: 2,
+        max_cells: 4,
+    };
+    let mut slow = Subscriber::new(1).unwrap();
+    let mut fast = Subscriber::new(1).unwrap();
+    let mut slow_receiver = Receiver::new(1);
+    let mut fast_receiver = Receiver::new(1);
+    let first = sized_frame(1, 1, 2, 1);
+    for (subscriber, receiver) in [
+        (&mut slow, &mut slow_receiver),
+        (&mut fast, &mut fast_receiver),
+    ] {
+        subscriber.offer(first.clone()).unwrap();
+        let Update::Full(full) = subscriber.take().unwrap() else {
+            panic!("the first publication must be a full frame");
+        };
+        assert_eq!(full, first);
+        receiver.full(full).unwrap();
+        subscriber.acknowledge(first.stamp()).unwrap();
+    }
+
+    let second = sized_frame(2, 1, 2, 1);
+    slow.offer(second.clone()).unwrap();
+    fast.offer(second.clone()).unwrap();
+    let Update::Delta(held) = slow.take().unwrap() else {
+        panic!("the slow subscriber must have an old-layout delta in flight");
+    };
+    assert_eq!(held.base, first.stamp());
+    assert_eq!(held.next, second.stamp());
+    let Update::Delta(delta) = fast.take().unwrap() else {
+        panic!("the unchanged layout must send a delta to the fast subscriber");
+    };
+    fast_receiver.delta(&delta, limits).unwrap();
+    fast.acknowledge(delta.next).unwrap();
+    assert_eq!(fast_receiver.frame(), Some(&second));
+
+    let intermediate = sized_frame(3, 2, 2, 2);
+    let newest = sized_frame(4, 3, 1, 2);
+    let mut rows = newest.rows().to_vec();
+    rows[1].cells = vec![TerminalCell {
+        character: 'x',
+        ..TerminalCell::default()
+    }]
+    .into();
+    let newest = CellFrame::new(
+        newest.stamp(),
+        newest.cols(),
+        rows.into(),
+        newest.cursor(),
+        limits,
+    )
+    .unwrap();
+    for resized in [&intermediate, &newest] {
+        slow.offer(resized.clone()).unwrap();
+        assert_eq!(slow.retained_frames(), 3);
+        assert!(slow.take().is_none());
+
+        fast.offer(resized.clone()).unwrap();
+        let Update::Full(full) = fast.take().unwrap() else {
+            panic!("each new layout must reach the fast subscriber as a full frame");
+        };
+        fast_receiver.full(full).unwrap();
+        fast.acknowledge(resized.stamp()).unwrap();
+        assert_eq!(fast_receiver.frame(), Some(resized));
+    }
+
+    for wrong in [
+        held.base,
+        intermediate.stamp(),
+        newest.stamp(),
+        Stamp {
+            epoch: 2,
+            ..held.next
+        },
+        Stamp {
+            layout: 2,
+            ..held.next
+        },
+        Stamp {
+            screen: Screen::Alternate,
+            ..held.next
+        },
+    ] {
+        assert_eq!(slow.acknowledge(wrong), Err(publication::Error::Ack));
+        assert_eq!(slow.reject(wrong), Err(publication::Error::Ack));
+        assert_eq!(slow.retained_frames(), 3);
+        assert!(slow.take().is_none());
+    }
+
+    assert_eq!(
+        slow_receiver.delta(
+            &held,
+            Limits {
+                max_cells: 1,
+                ..limits
+            }
+        ),
+        Err(Error::Bounds)
+    );
+    assert_eq!(slow_receiver.frame(), Some(&first));
+    slow.reject(held.next).unwrap();
+    assert_eq!(slow.retained_frames(), 1);
+    let Update::Full(full) = slow.take().unwrap() else {
+        panic!("the slow subscriber must recover with the newest pending full frame");
+    };
+    assert_eq!(full, newest);
+    slow_receiver.full(full).unwrap();
+
+    let following = sized_frame(5, 3, 1, 2);
+    slow.offer(following.clone()).unwrap();
+    fast.offer(following.clone()).unwrap();
+    let Update::Delta(delta) = fast.take().unwrap() else {
+        panic!("the fast subscriber must keep using the current layout");
+    };
+    assert_eq!(delta.base, newest.stamp());
+    fast_receiver.delta(&delta, limits).unwrap();
+    fast.acknowledge(delta.next).unwrap();
+
+    assert_eq!(slow.acknowledge(held.next), Err(publication::Error::Ack));
+    assert!(slow.take().is_none());
+    slow.acknowledge(newest.stamp()).unwrap();
+    let Update::Delta(delta) = slow.take().unwrap() else {
+        panic!("the recovered full frame must be the next delta's baseline");
+    };
+    assert_eq!(delta.base, newest.stamp());
+    slow_receiver.delta(&delta, limits).unwrap();
+    slow.acknowledge(delta.next).unwrap();
+    assert_eq!(slow_receiver.frame(), Some(&following));
+    assert_eq!(fast_receiver.frame(), Some(&following));
+}
+
+#[test]
 fn unchanged_layout_rejects_resize_without_losing_pending_frame() {
     for (cols, rows) in [(2, 1), (1, 2)] {
         let mut subscriber = Subscriber::new(1).unwrap();
