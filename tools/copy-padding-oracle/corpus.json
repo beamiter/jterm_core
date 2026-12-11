@@ -1,0 +1,374 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "selection-hard-newline",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "abc\r\ndef"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          1
+        ],
+        "end": [
+          1,
+          2
+        ]
+      },
+      "categories": [
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "erase-el0-hard-break",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "ABCDEFGHI\u001b[1;2H\u001b[K"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          0
+        ],
+        "end": [
+          1,
+          1
+        ]
+      },
+      "categories": [
+        "erase",
+        "selection"
+      ],
+      "comparison": "xterm398",
+      "reference": "crates/jterm_engine/tests/line_erase_wrapping.rs"
+    },
+    {
+      "id": "selection-suffix-only",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            10
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          8
+        ],
+        "end": [
+          1,
+          1
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "hard-explicit-one",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "abc \r\ndef"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          1
+        ],
+        "end": [
+          1,
+          2
+        ]
+      },
+      "categories": [
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "hard-explicit-two",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "abc  \r\ndef"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          1
+        ],
+        "end": [
+          1,
+          2
+        ]
+      },
+      "categories": [
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "hard-colored-two",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "abc\u001b[41m  \u001b[0m\r\ndef"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          1
+        ],
+        "end": [
+          1,
+          2
+        ]
+      },
+      "categories": [
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "hard-cleared-tail",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "abcPQ\u001b[1;4H\u001b[K\r\ndef"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          1
+        ],
+        "end": [
+          1,
+          2
+        ]
+      },
+      "categories": [
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "hard-explicit-then-erase",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "abc  PQ\u001b[1;6H\u001b[K\r\ndef"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          1
+        ],
+        "end": [
+          1,
+          2
+        ]
+      },
+      "categories": [
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "hard-colored-erase",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "abcPQ\u001b[1;4H\u001b[41m\u001b[K\u001b[0m\r\ndef"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          1
+        ],
+        "end": [
+          1,
+          2
+        ]
+      },
+      "categories": [
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "suffix-from-last-glyph",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            10
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          7
+        ],
+        "end": [
+          1,
+          1
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "suffix-second-cell",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            10
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          9
+        ],
+        "end": [
+          1,
+          1
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "suffix-only-current-row",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            10
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          8
+        ],
+        "end": [
+          0,
+          10
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "suffix-ends-at-next-row-zero",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            10
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          8
+        ],
+        "end": [
+          1,
+          0
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    }
+  ]
+}
