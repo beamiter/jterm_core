@@ -2811,7 +2811,21 @@ fn selected_text(view: &gtk4::TextView, shown: Option<&Presentation>) -> Option<
     let first_row = start.line() as usize;
     let first_offset = start.line_offset() as usize;
     let last_row = end.line() as usize;
-    Some(logical_selection(&selected, first_row, first_offset, |index| {
+    // xterm's selection at the first certified alternate resize pad owns
+    // one leading space. Starting before or deeper in that suffix does not.
+    // Keep the rule in the live linear copy entry, not in row/rectangle
+    // metadata shared by link extraction and other copy consumers.
+    let starts_at_alternate_boundary = selected.starts_with(' ')
+        && live
+            .filter(|(frame, _)| frame.stamp().screen == jterm_engine::frame::Screen::Alternate)
+            .and_then(|(frame, _)| frame.synthetic_copy_suffix_start(first_row))
+            .zip(rows.get(first_row))
+            .is_some_and(|(column, row)| {
+                row.copy.wrapped
+                    && row.copy.suffix_start == Some(first_offset)
+                    && row.character_offset(column) as usize == first_offset
+            });
+    let mut copied = logical_selection(&selected, first_row, first_offset, |index| {
         let Some(row) = rows.get(index) else {
             return (CopyRow::default(), &[][..]);
         };
@@ -2825,7 +2839,11 @@ fn selected_text(view: &gtk4::TextView, shown: Option<&Presentation>) -> Option<
             copy.suffix_start = Some(copy.suffix_start.map_or(cutoff, |old| old.min(cutoff)));
         }
         (copy, row.line_separators.as_slice())
-    }))
+    });
+    if starts_at_alternate_boundary {
+        copied.insert(0, ' ');
+    }
+    Some(copied)
 }
 
 fn logical_selection<'a>(
