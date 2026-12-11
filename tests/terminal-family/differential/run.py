@@ -161,12 +161,21 @@ def snapshot(core, revision, directory):
     return directory
 
 
+def engine_build_identity(revision, closure):
+    from dependency_closure import CANDIDATE_LOCK
+    scope = "-candidate-lock" if closure["lock_source"] == CANDIDATE_LOCK else ""
+    return revision + "-" + closure["sha256"][:12] + scope
+
+
 def build_hosted(core, revision, closure, build, cargo, rustc):
-    from dependency_closure import apply_engine_closure
-    identity = revision + "-" + closure["sha256"][:12]
+    from dependency_closure import CANDIDATE_LOCK, apply_engine_closure, verify_standalone_engine_lock
+    identity = engine_build_identity(revision, closure)
     root = snapshot(core, revision, build / identity)
     engine = root / "crates/jterm_engine"
-    closure_receipt = apply_engine_closure(engine, closure)
+    if closure["lock_source"] == CANDIDATE_LOCK:
+        closure_receipt = verify_standalone_engine_lock(engine, closure)
+    else:
+        closure_receipt = apply_engine_closure(engine, closure)
     save(build.parent / f"dependencies-{identity}.json", closure_receipt)
     expected_lock = digest((engine / "Cargo.lock").read_bytes())
     target = root / "target"
@@ -193,7 +202,7 @@ def build_hosted(core, revision, closure, build, cargo, rustc):
     binary = Path(binaries[0])
     sources = {str(path.relative_to(engine)): digest(path.read_bytes()) for path in sorted((engine / "src").rglob("*.rs"))}
     return {"root": root, "binary": binary, "revision": revision, "source_sha256": digest(canonical(sources)),
-            "lock_sha256": expected_lock, "dependency_closure_sha256": closure["sha256"], "dependency_scope": "frontend locked engine package versions/checksums; isolated engine features, not whole-application feature unification", "copy_suffix_capability": suffix}
+            "lock_sha256": expected_lock, "dependency_closure_sha256": closure["sha256"], "dependency_scope": closure_receipt["scope"], "dependency_lock_source": closure_receipt["lock_source"], "copy_suffix_capability": suffix}
 
 
 def wire(corpus, profile, fragmentation):
@@ -297,7 +306,7 @@ def run(args):
     save(output / "frontends.lock.json", lock)
     inv = inventory(args.family, lock, args.allow_current_frontends)
     save(output / "inventory.json", inv)
-    from dependency_closure import engine_closure
+    from dependency_closure import engine_closure, standalone_engine_closure
     from native_frontend import validate_recorded_report
     closures = {}
     for app in ("anvil", "forge", "aether"):
@@ -312,6 +321,17 @@ def run(args):
     save(output / "inventory.json", inv)
     revision = git(args.core, "rev-parse", "HEAD")
     require(not git(args.core, "status", "--porcelain", "--untracked-files=no", "--", "crates/jterm_engine", "crates/jterm_gtk_view/src/view.rs"), "candidate production engine/view source is dirty; commit it before attributing results")
+    candidate_lock = subprocess.check_output([
+        "git", "-C", str(args.core), "show", f"{revision}:crates/jterm_engine/Cargo.lock",
+    ])
+    candidate_closure = standalone_engine_closure(candidate_lock, revision)
+    inv["candidate_engine_lock"] = {
+        "revision": revision,
+        "closure_sha256": candidate_closure["sha256"],
+        "lock_sha256": candidate_closure["candidate_lock_sha256"],
+        "lock_source": candidate_closure["lock_source"],
+    }
+    save(output / "inventory.json", inv)
     oracle = oracle_receipts(args, corpus, output)
     builds, frames, adapter_runs, rows, failed_builds = {}, {}, {}, [], {}
     cargo = shutil.which(args.cargo)
@@ -323,8 +343,8 @@ def run(args):
         for phase, rev in (("production", info["core_revision"]), ("candidate", revision)):
             for fragmentation in args.fragmentation:
                 profile = "aether" if app == "aether" else "reflow"
-                closure = closures[app]
-                build_id = rev + "-" + closure["sha256"][:12]
+                closure = closures[app] if phase == "production" else candidate_closure
+                build_id = engine_build_identity(rev, closure)
                 key = f"{build_id}-{profile}-{fragmentation}"
                 adapterkey = key + ("-aether" if app == "aether" else "-gtk")
                 if adapterkey in adapter_runs:
@@ -356,7 +376,7 @@ def run(args):
                     for observation, frame in zip(observations, frames[key], strict=True):
                         observation.update(cpr=frame["cpr"], geometry=frame["geometry"], retained_hex=frame["retained_hex"])
                     adapter_runs[adapterkey] = {"status": "observed", "records": observations, "scope": "production-js-copy" if app == "aether" else "production-gtk-copy-function", "engine_revision": rev, "profile": profile,
-                        "engine_source_sha256": build["source_sha256"], "engine_lock_sha256": build["lock_sha256"], "dependency_closure_sha256": build["dependency_closure_sha256"], "dependency_scope": build["dependency_scope"], "copy_suffix_capability": build["copy_suffix_capability"]}
+                        "engine_source_sha256": build["source_sha256"], "engine_lock_sha256": build["lock_sha256"], "dependency_closure_sha256": build["dependency_closure_sha256"], "dependency_scope": build["dependency_scope"], "dependency_lock_source": build["dependency_lock_source"], "copy_suffix_capability": build["copy_suffix_capability"]}
                 except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
                     adapter_runs[adapterkey] = {"status": "blocked", "reason": str(error), "records": []}
                 save(output / f"observations-{adapterkey}.json", adapter_runs[adapterkey])
@@ -368,8 +388,9 @@ def run(args):
                 rev = info.get("core_revision") if phase == "production" else revision
                 if app in ("anvil", "forge", "aether"):
                     profile = "aether" if app == "aether" else "reflow"
-                    closure_key = closures[app]["sha256"][:12] if app in closures else "unavailable"
-                    run_id = f"{rev}-{closure_key}-{profile}-{fragmentation}" + ("-aether" if app == "aether" else "-gtk")
+                    closure = closures.get(app) if phase == "production" else candidate_closure
+                    build_id = engine_build_identity(rev, closure) if closure is not None else f"{rev}-unavailable"
+                    run_id = f"{build_id}-{profile}-{fragmentation}" + ("-aether" if app == "aether" else "-gtk")
                     observation = adapter_runs.get(run_id, {"status": "blocked", "reason": info.get("reason", "unavailable"), "records": []})
                 else:
                     run_id = f"{app}-{fragmentation}"
