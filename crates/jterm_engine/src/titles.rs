@@ -171,7 +171,10 @@ impl HostedTitleProtocol {
 
     pub(crate) fn report_modes(&self, selector: &[u8]) -> Option<Vec<u8>> {
         let fields = selector.strip_prefix(b">")?.strip_suffix(b"t")?;
-        if !fields.iter().all(|&byte| byte.is_ascii_digit() || byte == b';') {
+        if !fields
+            .iter()
+            .all(|&byte| byte.is_ascii_digit() || byte == b';')
+        {
             return None;
         }
         let first = fields.split(|&byte| byte == b';').next()?;
@@ -228,7 +231,9 @@ impl HostedTitleProtocol {
                 std::str::from_utf8(tail).ok()?;
             }
             // SAFETY: The retained prefix has been checked for printable ASCII.
-            return Some(Cow::Borrowed(unsafe { std::str::from_utf8_unchecked(prefix) }));
+            return Some(Cow::Borrowed(unsafe {
+                std::str::from_utf8_unchecked(prefix)
+            }));
         }
         Some(Cow::Owned(TitleState::reportable_title(
             std::str::from_utf8(value).ok()?,
@@ -275,7 +280,8 @@ impl HostedTitleProtocol {
             const HEX: &[u8; 16] = b"0123456789ABCDEF";
             reply.reserve(title.len() * 2 + 2);
             for byte in title.bytes() {
-                reply.extend_from_slice(&[HEX[usize::from(byte >> 4)], HEX[usize::from(byte & 15)]]);
+                reply
+                    .extend_from_slice(&[HEX[usize::from(byte >> 4)], HEX[usize::from(byte & 15)]]);
             }
         }
         reply.extend_from_slice(b"\x1b\\");
