@@ -33,7 +33,10 @@ jobs:
           driver="$PWD/tests/terminal-family/differential/xterm_oracle.py"
           xvfb-run -a python3 -B "$driver" --self-test "$out/coordinate-control"
           for mode in whole byte; do
-            xvfb-run -a python3 -B "$driver" "$corpus" "$out/$mode" --fragmentation "$mode"
+            code=0
+            xvfb-run -a python3 -B "$driver" "$corpus" "$out/$mode" --fragmentation "$mode" || code=$?
+            test "$code" -eq 1
+            test -s "$out/$mode/oracle.json"
           done
           python3 -B tools/copy-resize-suffix-oracle/summarize.py "$corpus" "$out/whole/oracle.json" "$out/byte/oracle.json" "$out/summary.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
