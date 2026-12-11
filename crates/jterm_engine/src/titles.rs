@@ -1,6 +1,7 @@
 //! Profiled title ownership. Hosts sanitize incoming text before admitting it here;
 //! application chrome policy and window geometry are deliberately not engine state.
 use crate::semantics::{Effect, Effects};
+use std::borrow::Cow;
 
 pub const MAX_WINDOW_TITLE_CHARS: usize = 200;
 pub const MAX_TITLE_STACK_DEPTH: usize = 16;
@@ -43,12 +44,20 @@ impl<const LIMIT: usize> ProfiledTitleState<LIMIT> {
         if !matches!(command, "0" | "1" | "2") {
             return;
         }
-        let value: String = sanitized.chars().take(LIMIT).collect();
+        let value = if sanitized.len() <= LIMIT {
+            sanitized
+        } else {
+            let end = sanitized
+                .char_indices()
+                .nth(LIMIT)
+                .map_or(sanitized.len(), |(offset, _)| offset);
+            &sanitized[..end]
+        };
         if command != "1" {
-            self.window_title.clone_from(&value);
+            value.clone_into(&mut self.window_title);
         }
         if command != "2" {
-            self.icon_title = value;
+            self.icon_title = value.to_owned();
         }
     }
 
@@ -57,14 +66,19 @@ impl<const LIMIT: usize> ProfiledTitleState<LIMIT> {
         if self.title_stack.len() >= MAX_TITLE_STACK_DEPTH {
             self.title_stack.remove(0);
         }
-        self.title_stack.push(match target {
+        let fields = self.saved_fields(target);
+        self.title_stack.push(fields);
+    }
+
+    fn saved_fields(&self, target: u16) -> (Option<String>, Option<String>) {
+        match target {
             1 => (Some(self.icon_title.clone()), None),
             2 => (None, Some(self.window_title.clone())),
             _ => (
                 Some(self.icon_title.clone()),
                 Some(self.window_title.clone()),
             ),
-        });
+        }
     }
 
     /// Pop is unconditional even if the selected field was not saved.
@@ -78,36 +92,6 @@ impl<const LIMIT: usize> ProfiledTitleState<LIMIT> {
             }
         }
         if target != 1 {
-            if let Some(window) = window {
-                self.window_title = window;
-            }
-        }
-    }
-
-    /// Hosted title pop fills missing fields from older frames without
-    /// consuming those frames. Native owners retain their historical pop.
-    fn restore_hosted(&mut self, target: u16) {
-        let Some((icon, window)) = self.title_stack.pop() else {
-            return;
-        };
-        if target != 2 {
-            let icon = icon.or_else(|| {
-                self.title_stack
-                    .iter()
-                    .rev()
-                    .find_map(|entry| entry.0.clone())
-            });
-            if let Some(icon) = icon {
-                self.icon_title = icon;
-            }
-        }
-        if target != 1 {
-            let window = window.or_else(|| {
-                self.title_stack
-                    .iter()
-                    .rev()
-                    .find_map(|entry| entry.1.clone())
-            });
             if let Some(window) = window {
                 self.window_title = window;
             }
@@ -137,15 +121,6 @@ impl<const LIMIT: usize> ProfiledTitleState<LIMIT> {
 }
 
 impl ProfiledTitleState<200> {
-    pub(crate) fn apply_hosted_window_op(&mut self, params: &[u16]) -> Effects {
-        if params.first() == Some(&23) {
-            self.restore_hosted(params.get(1).copied().unwrap_or(0));
-            Effects::new()
-        } else {
-            self.apply_window_op(params)
-        }
-    }
-
     /// Only title-related XTWINOPS are handled. Geometry remains host-owned.
     /// Reports always use ST, independent of the most recent OSC terminator.
     pub fn apply_window_op(&mut self, params: &[u16]) -> Effects {
@@ -161,6 +136,220 @@ impl ProfiledTitleState<200> {
         title.chars().filter(|&ch| !ch.is_control() && !matches!(ch,
             '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
         )).take(MAX_WINDOW_TITLE_CHARS).collect()
+    }
+}
+
+const HOSTED_TITLE_SLOTS: usize = 10;
+const SET_HEX_TITLE: u8 = 1;
+const QUERY_HEX_TITLE: u8 = 1 << 1;
+const MAX_HEX_TITLE_BYTES: usize = 1_000;
+
+#[derive(Default)]
+pub(crate) struct HostedTitleProtocol {
+    modes: u8,
+    next_slot: u8,
+}
+
+impl HostedTitleProtocol {
+    pub(crate) fn change_modes(&mut self, set: bool, raw: &[u8], params: &[u16]) {
+        // Distinguish omitted fields from explicit mode zero.
+        for (field, &mode) in raw.split(|&byte| byte == b';').zip(params) {
+            if !field.is_empty() && mode < 4 {
+                let mask = 1 << mode;
+                if set {
+                    self.modes |= mask;
+                } else {
+                    self.modes &= !mask;
+                }
+            }
+        }
+    }
+
+    pub(crate) fn reset_modes(&mut self) {
+        self.modes = 0;
+    }
+
+    pub(crate) fn report_modes(&self, selector: &[u8]) -> Option<Vec<u8>> {
+        let fields = selector.strip_prefix(b">")?.strip_suffix(b"t")?;
+        if !fields.iter().all(|&byte| byte.is_ascii_digit() || byte == b';') {
+            return None;
+        }
+        let first = fields.split(|&byte| byte == b';').next()?;
+        let bit = |mode: u8| b'0' + ((self.modes >> mode) & 1);
+        let mut reply = b"\x1bP1$r>".to_vec();
+        if first.is_empty() {
+            reply.extend_from_slice(&[bit(0), b';', bit(1), b';', bit(2), b';', bit(3)]);
+        } else {
+            let mode = first.iter().fold(0u8, |mode, &byte| {
+                mode.saturating_mul(10).saturating_add(byte - b'0')
+            });
+            if mode >= 4 {
+                return None;
+            }
+            reply.push(bit(mode));
+        }
+        reply.extend_from_slice(b"t\x1b\\");
+        Some(reply)
+    }
+
+    pub(crate) fn report_position(&self) -> Vec<u8> {
+        format!("\x1b[{};{HOSTED_TITLE_SLOTS}#S", self.next_slot).into_bytes()
+    }
+
+    #[inline(never)]
+    pub(crate) fn set_title(
+        &self,
+        titles: &mut TitleState,
+        command: &str,
+        value: &[u8],
+    ) -> Option<bool> {
+        let title = if self.modes & SET_HEX_TITLE == 0 {
+            Self::plain_title(value)?
+        } else {
+            let value = std::str::from_utf8(value).ok()?;
+            if value.is_empty() || value.len() > MAX_HEX_TITLE_BYTES {
+                return Some(false);
+            }
+            let Some(title) = Self::hex_title(value) else {
+                return Some(false);
+            };
+            Cow::Owned(title)
+        };
+        let changed = command != "1" && title.as_ref() != titles.window_title;
+        titles.set_osc(command, &title);
+        Some(changed)
+    }
+
+    fn plain_title(value: &[u8]) -> Option<Cow<'_, str>> {
+        let end = value.len().min(MAX_WINDOW_TITLE_CHARS);
+        let (prefix, tail) = value.split_at(end);
+        if crate::parser::printable_ascii_prefix(prefix) == end {
+            if !tail.is_empty() {
+                std::str::from_utf8(tail).ok()?;
+            }
+            // SAFETY: The retained prefix has been checked for printable ASCII.
+            return Some(Cow::Borrowed(unsafe { std::str::from_utf8_unchecked(prefix) }));
+        }
+        Some(Cow::Owned(TitleState::reportable_title(
+            std::str::from_utf8(value).ok()?,
+        )))
+    }
+
+    fn hex_title(value: &str) -> Option<String> {
+        if value.len() % 2 != 0 {
+            return None;
+        }
+        let bytes: Option<Vec<_>> = value
+            .as_bytes()
+            .chunks_exact(2)
+            .map(|pair| {
+                let high = char::from(pair[0]).to_digit(16)? as u8;
+                let low = char::from(pair[1]).to_digit(16)? as u8;
+                Some(high * 16 + low)
+            })
+            .collect();
+        let bytes = bytes?;
+        // A decoded C0 byte ends the XTerm label. Validate all hex pairs first.
+        let label = bytes.split(|&byte| byte < b' ').next()?;
+        // Normalize explicit hex writes to the same UTF-8 label as plain OSC.
+        Some(match std::str::from_utf8(label) {
+            Ok(text) => TitleState::reportable_title(text),
+            Err(_) => {
+                let text: String = label.iter().map(|&byte| char::from(byte)).collect();
+                TitleState::reportable_title(&text)
+            }
+        })
+    }
+
+    pub(crate) fn report_title(&self, titles: &TitleState, operation: u16) -> Vec<u8> {
+        let (kind, label) = if operation == 20 {
+            (b'L', &titles.icon_title)
+        } else {
+            (b'l', &titles.window_title)
+        };
+        let title = TitleState::reportable_title(label);
+        let mut reply = vec![0x1b, b']', kind];
+        if self.modes & QUERY_HEX_TITLE == 0 {
+            reply.extend_from_slice(title.as_bytes());
+        } else {
+            const HEX: &[u8; 16] = b"0123456789ABCDEF";
+            reply.reserve(title.len() * 2 + 2);
+            for byte in title.bytes() {
+                reply.extend_from_slice(&[HEX[usize::from(byte >> 4)], HEX[usize::from(byte & 15)]]);
+            }
+        }
+        reply.extend_from_slice(b"\x1b\\");
+        reply
+    }
+
+    pub(crate) fn save(&mut self, titles: &mut TitleState, target: u16, slot: u16) {
+        let index = Self::explicit_slot(slot).unwrap_or_else(|| {
+            let index = usize::from(self.next_slot);
+            self.next_slot = ((index + 1) % HOSTED_TITLE_SLOTS) as u8;
+            index
+        });
+        let saved = match target {
+            0..=2 => titles.saved_fields(target),
+            _ => (None, None),
+        };
+        if index >= titles.title_stack.len() {
+            titles.title_stack.resize_with(index + 1, Default::default);
+        }
+        titles.title_stack[index] = saved;
+    }
+
+    pub(crate) fn restore(&mut self, titles: &mut TitleState, target: u16, slot: u16) -> bool {
+        let explicit = Self::explicit_slot(slot);
+        let index = match explicit {
+            Some(index) => index,
+            None if self.next_slot > 0 => {
+                self.next_slot -= 1;
+                usize::from(self.next_slot)
+            }
+            None => return false,
+        };
+        let saved = titles.title_stack.get_mut(index).map(|saved| {
+            if explicit.is_some() {
+                saved.clone()
+            } else {
+                std::mem::take(saved)
+            }
+        });
+        let (icon, window) = saved.unwrap_or_default();
+        let mut previous = (1..HOSTED_TITLE_SLOTS).filter_map(|offset| {
+            titles
+                .title_stack
+                .get((index + HOSTED_TITLE_SLOTS - offset) % HOSTED_TITLE_SLOTS)
+        });
+        if matches!(target, 0 | 1) {
+            let icon = icon.or_else(|| previous.clone().find_map(|saved| saved.0.clone()));
+            if let Some(icon) = self.restored_title(icon) {
+                titles.icon_title = icon;
+            }
+        }
+        if matches!(target, 0 | 2) {
+            let window = window.or_else(|| previous.find_map(|saved| saved.1.clone()));
+            if let Some(window) = self.restored_title(window) {
+                let changed = titles.window_title != window;
+                titles.window_title = window;
+                return changed;
+            }
+        }
+        false
+    }
+
+    fn restored_title(&self, title: Option<String>) -> Option<String> {
+        let title = title?;
+        if self.modes & SET_HEX_TITLE != 0 {
+            Self::hex_title(&title)
+        } else {
+            Some(title)
+        }
+    }
+
+    fn explicit_slot(slot: u16) -> Option<usize> {
+        slot.checked_sub(1)
+            .map(|index| usize::from(index) % HOSTED_TITLE_SLOTS)
     }
 }
 

@@ -3,14 +3,28 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 pub(crate) const MAX_CLUSTER_BYTES: usize = 64;
 
-const CACHE_SLOTS: usize = 64;
+const PRESENTATION_CACHE_BITS: u32 = 7;
+const CACHE_SLOTS: usize = 1 << PRESENTATION_CACHE_BITS;
 const BREAK_CACHE_SLOTS: usize = 128;
+const LIGHT_SKIN_TONE: char = '\u{1f3fb}';
+
+// The core CJK Unified Ideographs block has fixed width two and GCB Other.
+// Recheck these properties when the Unicode tables are upgraded.
+pub(crate) const CORE_HAN_HAS_FIXED_LAYOUT: bool =
+    matches!(unicode_width::UNICODE_VERSION, (18, 0, 0))
+        && matches!(unicode_segmentation::UNICODE_VERSION, (17, 0, 0));
+
+#[inline]
+pub(crate) fn is_fixed_wide_ideograph(ch: char) -> bool {
+    CORE_HAN_HAS_FIXED_LAYOUT && matches!(ch, '\u{4e00}'..='\u{9fff}')
+}
 
 #[derive(Clone, Copy)]
 struct PresentationEntry {
     glyph: char,
     narrow: bool,
     can_change: bool,
+    natural: bool,
 }
 
 /// Cache pure scalar decisions across input spans. The full grapheme string
@@ -18,6 +32,7 @@ struct PresentationEntry {
 pub(crate) struct ScalarCache {
     presentations: [Option<PresentationEntry>; CACHE_SLOTS],
     breaks: [Option<[char; 2]>; BREAK_CACHE_SLOTS],
+    previous_breaks: [Option<[char; 2]>; BREAK_CACHE_SLOTS],
 }
 
 impl Default for ScalarCache {
@@ -25,18 +40,54 @@ impl Default for ScalarCache {
         Self {
             presentations: [None; CACHE_SLOTS],
             breaks: [None; BREAK_CACHE_SLOTS],
+            previous_breaks: [None; BREAK_CACHE_SLOTS],
         }
     }
 }
 
 impl ScalarCache {
+    fn presentation_slot(glyph: char) -> usize {
+        let mixed = (glyph as u32).wrapping_mul(0x9e37_79b9);
+        (mixed >> (u32::BITS - PRESENTATION_CACHE_BITS)) as usize
+    }
+
+    /// Width and presentation for a decoded non-ASCII scalar. An entry
+    /// prepared for a clipped or repeated width needs the natural lookup.
+    pub(crate) fn natural_layout(&mut self, glyph: char) -> (usize, bool) {
+        debug_assert!(!glyph.is_ascii());
+        let slot = Self::presentation_slot(glyph);
+        let cached = &mut self.presentations[slot];
+        let previous = cached.filter(|entry| entry.glyph == glyph);
+        if let Some(entry) = previous.filter(|entry| entry.natural) {
+            return (if entry.narrow { 1 } else { 2 }, entry.can_change);
+        }
+        let width = glyph.width().unwrap_or(0);
+        if !matches!(width, 1 | 2) {
+            return (width, false);
+        }
+        let narrow = width == 1;
+        let can_change = if let Some(entry) = previous.filter(|entry| entry.narrow == narrow) {
+            entry.can_change
+        } else if narrow {
+            !fixed_narrow_presentation(glyph) && may_grow(glyph)
+        } else {
+            width_with(glyph, '\u{fe0e}') == 1
+        };
+        *cached = Some(PresentationEntry {
+            glyph,
+            narrow,
+            can_change,
+            natural: true,
+        });
+        (width, can_change)
+    }
+
     pub(crate) fn presentation_can_change(&mut self, glyph: char, width: usize) -> bool {
         let narrow = width == 1;
         if glyph.is_ascii() {
             return narrow && may_grow(glyph);
         }
-        let scalar = glyph as usize;
-        let slot = (scalar ^ (scalar >> 6)) % CACHE_SLOTS;
+        let slot = Self::presentation_slot(glyph);
         let entry = &mut self.presentations[slot];
         if let Some(entry) = entry.filter(|entry| entry.glyph == glyph && entry.narrow == narrow) {
             return entry.can_change;
@@ -50,6 +101,7 @@ impl ScalarCache {
             glyph,
             narrow,
             can_change,
+            natural: false,
         });
         can_change
     }
@@ -70,40 +122,183 @@ impl ScalarCache {
         if *cached == Some(pair) {
             return None;
         }
+        let previous = &mut self.previous_breaks[slot];
+        if *previous == Some(pair) {
+            std::mem::swap(cached, previous);
+            return None;
+        }
         let mut scalar = [0; 4];
         let result = extension(base.encode_utf8(&mut scalar), next, buf);
         if result.is_none() {
-            *cached = Some(pair);
+            *previous = cached.replace(pair);
         }
         result
     }
+}
+
+// In the pinned tables, these naturally narrow scalars need no reversible
+// print for VS16, emoji modifiers, regional pairs, or Indic conjuncts.
+#[inline]
+fn fixed_narrow_presentation(ch: char) -> bool {
+    matches!(unicode_width::UNICODE_VERSION, (18, 0, 0))
+        && matches!(unicode_segmentation::UNICODE_VERSION, (17, 0, 0))
+        && matches!(ch, '\u{b0}'..='\u{8ff}')
+}
+
+// These pinned GCB categories contain neither Prepend nor ZWJ.
+pub(crate) fn emoji_cache_simple_tail(cluster: &str) -> bool {
+    matches!(
+        cluster.chars().next_back(),
+        Some('\u{2300}'..='\u{27bf}' | '\u{1f000}'..='\u{1faff}' | '\u{fe0e}'..='\u{fe0f}')
+    )
+}
+
+// In Unicode 17 these scalars are GCB Other or Extended_Pictographic and
+// are never InCB Consonant. A simple emoji tail therefore breaks before them.
+pub(crate) fn emoji_cache_simple_following(ch: char) -> bool {
+    matches!(unicode_segmentation::UNICODE_VERSION, (17, 0, 0))
+        && matches!(
+            ch,
+            ' '..='~'
+                | '\u{2300}'..='\u{27bf}'
+                | '\u{4e00}'..='\u{9fff}'
+                | '\u{1f000}'..='\u{1f1e5}'
+                | '\u{1f200}'..='\u{1f3fa}'
+                | '\u{1f400}'..='\u{1faff}'
+        )
+}
+
+// These ranges are Extended_Pictographic in the pinned Unicode tables.
+#[inline]
+fn joined_emoji_pictograph(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{2640}' | '\u{2642}' | '\u{2695}' | '\u{26a7}' | '\u{2764}'
+            | '\u{1f266}'..='\u{1f321}'
+            | '\u{1f324}'..='\u{1f393}'
+            | '\u{1f39e}'..='\u{1f3f0}'
+            | '\u{1f3f3}'..='\u{1f3f5}'
+            | '\u{1f400}'..='\u{1f4fd}'
+            | '\u{1f4ff}'..='\u{1f53d}'
+            | '\u{1f5fa}'..='\u{1f64f}'
+            | '\u{1f680}'..='\u{1f6c5}'
+            | '\u{1f6d5}'..='\u{1f6e5}'
+            | '\u{1f90c}'..='\u{1f93a}'
+            | '\u{1f947}'..='\u{1f9ff}'
+            | '\u{1fa6e}'..='\u{1faff}'
+    )
+}
+
+#[inline(never)]
+fn completed_joined_emoji(text: &str, base: char) -> Option<(&str, char, char)> {
+    if !matches!(unicode_segmentation::UNICODE_VERSION, (17, 0, 0)) {
+        return None;
+    }
+    let mut suffix = text[base.len_utf8()..].chars();
+    let second = suffix.next()?;
+    let joiner = if matches!(second, '\u{fe0f}' | '\u{1f3fb}'..='\u{1f3ff}') {
+        suffix.next()?
+    } else {
+        second
+    };
+    if joiner != '\u{200d}'
+        || !joined_emoji_pictograph(base)
+        || !joined_emoji_pictograph(suffix.next()?)
+    {
+        return None;
+    }
+    // GB9 includes the optional modifier and joiner. GB11 includes the
+    // second pictograph. Prove its final boundary before committing.
+    let mut end = text.len() - suffix.as_str().len();
+    let mut following = suffix.next()?;
+    if following == '\u{fe0f}' {
+        end = text.len() - suffix.as_str().len();
+        following = suffix.next()?;
+    }
+    // Latin letters and modifiers in this block are GCB Other and have no
+    // Indic-conjunct rule. They break after the proved pictograph or VS16.
+    (emoji_cache_simple_following(following) || matches!(following, '\u{c0}'..='\u{2af}'))
+        .then(|| (&text[..end], following, second))
+}
+
+#[inline(never)]
+pub(crate) fn complete_emoji_boundary(text: &str, base: char) -> Option<(&str, char, char)> {
+    if let Some(joined) = completed_joined_emoji(text, base) {
+        return Some(joined);
+    }
+    let cluster = unicode_segmentation::UnicodeSegmentation::graphemes(text, true).next()?;
+    if cluster.len() > MAX_CLUSTER_BYTES {
+        return None;
+    }
+    let following = text[cluster.len()..].chars().next()?;
+    let second = cluster[base.len_utf8()..].chars().next()?;
+    Some((cluster, following, second))
 }
 
 fn regional_indicator(ch: char) -> bool {
     ('\u{1f1e6}'..='\u{1f1ff}').contains(&ch)
 }
 
+fn indic_consonant(ch: char) -> bool {
+    if ch.is_ascii() {
+        return false;
+    }
+    // The pinned InCB consonants occupy only these Unicode pages.
+    if matches!(unicode_segmentation::UNICODE_VERSION, (17, 0, 0))
+        && !matches!(
+            (ch as u32) >> 8,
+            0x09..=0x0d | 0x10 | 0x17 | 0x1a..=0x1b | 0xa9..=0xab
+                | 0x10a | 0x111 | 0x113 | 0x119..=0x11a | 0x11f
+        )
+    {
+        return false;
+    }
+    indic_consonant_probe(ch)
+}
+
+#[inline(never)]
+fn indic_consonant_probe(ch: char) -> bool {
+    // Before KA, the only applicable no-break rule here is GB9c. Reuse the
+    // segmenter's Unicode version to recognize InCB=Consonant on the left.
+    const SUFFIX: &str = "\u{094d}\u{0915}";
+    let mut bytes = [0; 4 + SUFFIX.len()];
+    let start = ch.encode_utf8(&mut bytes).len();
+    let end = start + SUFFIX.len();
+    bytes[start..end].copy_from_slice(SUFFIX.as_bytes());
+    let sample = std::str::from_utf8(&bytes[..end]).expect("scalar, virama, and KA");
+    !GraphemeCursor::new(end - '\u{0915}'.len_utf8(), end, true)
+        .is_boundary(sample, 0)
+        .expect("complete GB9c probe")
+}
+
+#[inline]
+pub(crate) fn ascii_may_grow(first: u8) -> bool {
+    matches!(first, b'#' | b'*' | b'0'..=b'9')
+}
+
 /// Only keep a reversible narrow write for bases that can widen in this profile.
 pub(crate) fn may_grow(first: char) -> bool {
     if first.is_ascii() {
-        return matches!(first, '#' | '*' | '0'..='9');
+        return ascii_may_grow(first as u8);
     }
     if regional_indicator(first) {
         return true;
     }
-    selector_width(first, '\u{fe0f}') == 2
+    width_with(first, '\u{fe0f}') == 2
+        || width_with(first, LIGHT_SKIN_TONE) == 2
+        || indic_consonant(first)
 }
 
 pub(crate) fn may_contract(first: char) -> bool {
-    first.width() == Some(2) && selector_width(first, '\u{fe0e}') == 1
+    first.width() == Some(2) && width_with(first, '\u{fe0e}') == 1
 }
 
-fn selector_width(first: char, selector: char) -> usize {
-    let mut bytes = [0; 7];
+fn width_with(first: char, second: char) -> usize {
+    let mut bytes = [0; 8];
     let len = first.encode_utf8(&mut bytes).len();
-    let end = len + selector.encode_utf8(&mut bytes[len..]).len();
+    let end = len + second.encode_utf8(&mut bytes[len..]).len();
     std::str::from_utf8(&bytes[..end])
-        .expect("UTF-8 scalar and selector")
+        .expect("two UTF-8 scalars")
         .width()
 }
 
@@ -111,13 +306,59 @@ pub(crate) fn has_narrow_text_presentation(cluster: &str) -> bool {
     cluster.chars().nth(1) == Some('\u{fe0e}') && cluster.width() == 1
 }
 
-pub(crate) fn has_wide_emoji_presentation(cluster: &str) -> bool {
+/// Whether an already segmented cluster can widen its narrow base.
+pub(crate) fn widens_cluster(cluster: &str) -> bool {
     let mut chars = cluster.chars();
     let (Some(first), Some(next)) = (chars.next(), chars.next()) else {
         return false;
     };
-    (next == '\u{fe0f}' || (regional_indicator(first) && regional_indicator(next)))
-        && cluster.width() == 2
+    let emoji_wide = if (LIGHT_SKIN_TONE..='\u{1f3ff}').contains(&next) {
+        // The pair has emoji width only for a modifier base. Later marks
+        // or ZWJ components do not undo that presentation.
+        width_with(first, next) == 2
+    } else {
+        (next == '\u{fe0f}' || (regional_indicator(first) && regional_indicator(next)))
+            && cluster.width() == 2
+    };
+    // GB9c is what allows a second consonant to remain in this cluster.
+    // A virama or joiner by itself contributes no additional column.
+    emoji_wide
+        || (!chars.as_str().is_empty() && indic_consonant(first) && chars.any(indic_consonant))
+}
+
+fn concatenate<'a>(base: &str, next: char, buf: &'a mut [u8; MAX_CLUSTER_BYTES + 4]) -> &'a str {
+    buf[..base.len()].copy_from_slice(base.as_bytes());
+    let len = base.len() + next.encode_utf8(&mut buf[base.len()..]).len();
+    // SAFETY: the slice contains exactly a UTF-8 string and an encoded scalar.
+    unsafe { std::str::from_utf8_unchecked(&buf[..len]) }
+}
+
+// Common GCB Extend and ZWJ groups from the segmenter's Unicode tables.
+#[inline]
+fn common_extension_mark(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{300}'..='\u{36f}'
+            | '\u{200c}'..='\u{200d}'
+            | '\u{20e3}'
+            | '\u{fe00}'..='\u{fe0f}'
+            | '\u{1f3fb}'..='\u{1f3ff}'
+            | '\u{e0020}'..='\u{e007f}'
+            | '\u{e0100}'..='\u{e01ef}'
+    )
+}
+
+// GB9 suppresses a break before an Extend or ZWJ, unless the preceding
+// scalar is CR, LF, or Control. These groups contain none of those categories.
+#[inline]
+fn common_extension_base(ch: char) -> bool {
+    matches!(
+        ch,
+        ' '..='~'
+            | '\u{2300}'..='\u{27bf}'
+            | '\u{4e00}'..='\u{9fff}'
+            | '\u{1f000}'..='\u{1faff}'
+    ) || common_extension_mark(ch)
 }
 
 /// The base is one retained grapheme (or one scalar). Test its boundary
@@ -128,10 +369,14 @@ pub(crate) fn extension<'a>(
     next: char,
     buf: &'a mut [u8; MAX_CLUSTER_BYTES + 4],
 ) -> Option<&'a str> {
-    buf[..base.len()].copy_from_slice(base.as_bytes());
-    let len = base.len() + next.encode_utf8(&mut buf[base.len()..]).len();
-    let candidate = std::str::from_utf8(&buf[..len]).expect("UTF-8 cluster and scalar");
-    let boundary = GraphemeCursor::new(base.len(), len, true)
+    if matches!(unicode_segmentation::UNICODE_VERSION, (17, 0, 0))
+        && common_extension_mark(next)
+        && base.chars().next_back().is_some_and(common_extension_base)
+    {
+        return Some(concatenate(base, next, buf));
+    }
+    let candidate = concatenate(base, next, buf);
+    let boundary = GraphemeCursor::new(base.len(), candidate.len(), true)
         .is_boundary(candidate, 0)
         .expect("complete UTF-8 candidate");
     (!boundary).then_some(candidate)
@@ -140,6 +385,207 @@ pub(crate) fn extension<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scalar_boundary_bucket_retains_colliding_breaks() {
+        let mut cache = ScalarCache::default();
+        let mut buf = [0; MAX_CLUSTER_BYTES + 4];
+        let first = ['ά', 'A'];
+        let second = ['γ', 'N'];
+        let third = ['Ж', 'E'];
+        for [left, right] in [first, second, first, second, third] {
+            assert!(cache.scalar_extension(left, right, &mut buf).is_none());
+        }
+        assert!(cache.breaks.contains(&Some(third)));
+        assert!(cache.previous_breaks.contains(&Some(second)));
+        assert!(!cache.previous_breaks.contains(&Some(first)));
+    }
+
+    #[test]
+    fn indic_page_rejection_matches_the_pinned_consonant_probe() {
+        if !matches!(unicode_segmentation::UNICODE_VERSION, (17, 0, 0)) {
+            return;
+        }
+        for glyph in (0..=0x10ffff).filter_map(char::from_u32) {
+            assert_eq!(
+                indic_consonant(glyph),
+                indic_consonant_probe(glyph),
+                "{glyph:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn pinned_narrow_presentations_match_the_general_width_rules() {
+        let mut cache = ScalarCache::default();
+        for glyph in ('\u{b0}'..='\u{8ff}').filter(|ch| fixed_narrow_presentation(*ch)) {
+            if glyph.width() == Some(1) {
+                assert!(!may_grow(glyph), "{glyph:?} can change presentation");
+                // An override must not stand in for the natural width.
+                assert!(!cache.presentation_can_change(glyph, 2));
+                assert_eq!(cache.natural_layout(glyph), (1, false));
+            }
+        }
+    }
+
+    #[test]
+    fn completed_joined_emoji_matches_pinned_boundaries() {
+        if !matches!(unicode_segmentation::UNICODE_VERSION, (17, 0, 0)) {
+            return;
+        }
+        use unicode_segmentation::UnicodeSegmentation;
+
+        for glyph in (0..=0x10ffff).filter_map(char::from_u32) {
+            if !joined_emoji_pictograph(glyph) {
+                continue;
+            }
+            for (base, right) in [(glyph, '💻'), ('👩', glyph)] {
+                for extend in ["", "\u{fe0f}", "🏽"] {
+                    for selector in ["", "\u{fe0f}"] {
+                        let cluster = format!("{base}{extend}\u{200d}{right}{selector}");
+                        let text = format!("{cluster}界");
+                        assert_eq!(text.graphemes(true).next(), Some(cluster.as_str()));
+                        let (actual, following, second) =
+                            completed_joined_emoji(&text, base).expect("pinned joined emoji");
+                        assert_eq!((actual, following), (cluster.as_str(), '界'));
+                        assert_eq!(Some(second), cluster.chars().nth(1));
+                    }
+                }
+            }
+        }
+        for following in '\u{c0}'..='\u{2af}' {
+            let cluster = "👩\u{200d}🛠";
+            let text = format!("{cluster}{following}");
+            assert_eq!(Some(cluster), text.graphemes(true).next());
+            assert_eq!(
+                completed_joined_emoji(&text, '👩'),
+                Some((cluster, following, '\u{200d}'))
+            );
+        }
+        for text in [
+            "👩\u{200d}💻",
+            "👩\u{200d}💻\u{fe0f}",
+            "👩\u{200d}💻\u{301}x",
+            "👩\u{200d}💻\u{200d}🔬x",
+            "👩\u{200d}💻\u{fe0f}\u{200d}🔬x",
+            "👩\u{200d}💻🏽x",
+            "👩\u{200d}界x",
+            "👩\u{fe0e}\u{200d}💻x",
+            "👩\u{200d}\u{200d}💻x",
+        ] {
+            assert_eq!(completed_joined_emoji(text, '👩'), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn emoji_cache_break_ranges_match_pinned_rules() {
+        if !matches!(unicode_segmentation::UNICODE_VERSION, (17, 0, 0)) {
+            return;
+        }
+        let breaks = |left: &str, right| {
+            let mut candidate = [0; MAX_CLUSTER_BYTES + 4];
+            let text = concatenate(left, right, &mut candidate);
+            GraphemeCursor::new(left.len(), text.len(), true)
+                .is_boundary(text, 0)
+                .unwrap()
+        };
+        for ch in (0..=0x10ffff).filter_map(char::from_u32) {
+            if emoji_cache_simple_following(ch) {
+                for left in ["a", "\r", "ᄀ", "ᅡ", "🇦", "क्"] {
+                    assert!(breaks(left, ch), "{left:?} + {ch:?}");
+                }
+            }
+            let mut scalar = [0; 4];
+            if emoji_cache_simple_tail(ch.encode_utf8(&mut scalar)) {
+                assert!(breaks(ch.encode_utf8(&mut scalar), 'a'), "{ch:?} + 'a'");
+                let mut wide = [0; 8];
+                wide[..4].copy_from_slice("👩".as_bytes());
+                let end = 4 + ch.encode_utf8(&mut wide[4..]).len();
+                let left = std::str::from_utf8(&wide[..end]).unwrap();
+                assert!(breaks(left, '💻'), "{left:?} + '💻'");
+            }
+        }
+        assert!(!emoji_cache_simple_tail("👩\u{200d}"));
+        assert!(!emoji_cache_simple_following('🏻'));
+        assert!(!emoji_cache_simple_following('🇨'));
+    }
+
+    #[test]
+    fn common_extension_ranges_match_pinned_grapheme_rules() {
+        if !matches!(unicode_segmentation::UNICODE_VERSION, (17, 0, 0)) {
+            return;
+        }
+        let joins = |left: char, right: char| {
+            let mut base = [0; 4];
+            let base = left.encode_utf8(&mut base);
+            let mut bytes = [0; MAX_CLUSTER_BYTES + 4];
+            let candidate = concatenate(base, right, &mut bytes);
+            !GraphemeCursor::new(base.len(), candidate.len(), true)
+                .is_boundary(candidate, 0)
+                .unwrap()
+        };
+        for ch in (0..=0x10ffff).filter_map(char::from_u32) {
+            if common_extension_mark(ch) {
+                assert!(joins('a', ch), "{ch:?} does not extend an ordinary base");
+            }
+            if common_extension_base(ch) {
+                assert!(joins(ch, '\u{301}'), "{ch:?} has a control boundary");
+            }
+        }
+        let mut buf = [0; MAX_CLUSTER_BYTES + 4];
+        for start in ["\r", "\n", "\u{2028}", "\u{fff9}", "\u{1343f}"] {
+            assert!(extension(start, '\u{301}', &mut buf).is_none());
+        }
+    }
+
+    #[test]
+    fn fixed_ideographs_match_the_pinned_unicode_tables() {
+        if !is_fixed_wide_ideograph('界') {
+            return;
+        }
+        let mut buf = [0; MAX_CLUSTER_BYTES + 4];
+        for codepoint in 0x4e00..=0x9fff {
+            let ch = char::from_u32(codepoint).unwrap();
+            assert!(is_fixed_wide_ideograph(ch));
+            assert_eq!(ch.width(), Some(2), "U+{codepoint:04X}");
+            assert!(!may_contract(ch), "U+{codepoint:04X}");
+            let mut left = [0; 4];
+            assert!(extension("界", ch, &mut buf).is_none(), "U+{codepoint:04X}");
+            assert!(
+                extension(ch.encode_utf8(&mut left), '界', &mut buf).is_none(),
+                "U+{codepoint:04X}"
+            );
+        }
+        assert!(extension("\u{600}", '界', &mut buf).is_some());
+    }
+
+    #[test]
+    fn natural_scalar_layout_survives_width_overrides() {
+        let glyphs = ['界', 'é', '✈', '⌚', '🙂', 'ד', 'क', '\u{0600}', '\u{301}'];
+        let mut cache = ScalarCache::default();
+        for _ in 0..3 {
+            for glyph in glyphs {
+                let width = glyph.width().unwrap_or(0);
+                let can_change = match width {
+                    1 => may_grow(glyph),
+                    2 => may_contract(glyph),
+                    _ => false,
+                };
+                let override_width = if width == 1 { 2 } else { 1 };
+                cache.presentation_can_change(glyph, override_width);
+                assert_eq!(
+                    cache.natural_layout(glyph),
+                    (width, can_change),
+                    "{glyph:?}"
+                );
+                assert_eq!(
+                    cache.natural_layout(glyph),
+                    (width, can_change),
+                    "{glyph:?}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn scalar_cache_matches_unicode_rules_across_hits_and_evictions() {

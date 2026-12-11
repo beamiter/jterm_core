@@ -888,6 +888,7 @@ impl VtState {
                         protocol,
                         &payload[2..],
                         None,
+                        false,
                     );
                     h.csi_effect(crate::frost_csi::FrostCsiEffect::Reply(reply));
                 }

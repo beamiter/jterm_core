@@ -274,8 +274,7 @@ fn drain_exited_pty_output(
 }
 
 fn paste_closure(bytes: &[u8], written: usize) -> Option<(&[u8], &[u8])> {
-    const OPEN: &[u8] = b"\x1b[200~";
-    const CLOSE: &[u8] = b"\x1b[201~";
+    const MARKERS: [(&[u8], &[u8]); 2] = [(b"\x1b[200~", b"\x1b[201~"), (b"\x9b200~", b"\x9b201~")];
     // Prompt insertion can send a clear-line byte before the opener. A
     // stop inside that prefix does not start a bracketed paste.
     let (bytes, written) = match bytes.strip_prefix(b"\x15") {
@@ -288,9 +287,11 @@ fn paste_closure(bytes: &[u8], written: usize) -> Option<(&[u8], &[u8])> {
     if written == 0 || written >= framed.len() {
         return None;
     }
-    framed.strip_prefix(OPEN)?.strip_suffix(CLOSE)?;
-    let open = &OPEN[written.min(OPEN.len())..];
-    let close = &CLOSE[written.saturating_sub(framed.len() - CLOSE.len())..];
+    let (open, close) = MARKERS
+        .into_iter()
+        .find(|(open, close)| framed.starts_with(open) && framed.ends_with(close))?;
+    let open = &open[written.min(open.len())..];
+    let close = &close[written.saturating_sub(framed.len() - close.len())..];
     Some((open, close))
 }
 

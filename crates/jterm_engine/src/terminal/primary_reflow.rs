@@ -137,6 +137,7 @@ impl Terminal {
             autowrap: saved.autowrap,
         });
         let track_printed_spaces = primary.track_printed_spaces;
+        let cursor_wraps = primary.separate_hosted_cursor_wraps().to_vec();
         let (raw, protection) = primary_rows(primary, current, saved, columns);
         let layout = HistoryLayout::new(&raw, 0..raw.len() as u64, columns);
         let archived = layout.len().saturating_sub(rows);
@@ -181,6 +182,16 @@ impl Terminal {
                     underline,
                     rendered.annotations,
                 );
+                // A wrap inside horizontal margins survives on an unsplit
+                // source row. Reflow already supplies the wrap for a split row.
+                let origin = projected_row.anchor.row as usize;
+                if !rendered.row.wrapped
+                    && projected_row.anchor.column == 0
+                    && cursor_wraps.get(origin) == Some(&true)
+                    && !raw[origin].is_wrapped
+                {
+                    grid.record_hosted_wrap(index - archived, false);
+                }
             }
         }
         for id in grid.row_ids_mut() {
@@ -191,10 +202,13 @@ impl Terminal {
 
         // The visible alternate remains physical even while its hidden primary
         // document is reflowed. Retire rows above a clipped alternate cursor.
-        let discard_top = self
-            .vt
-            .screen
-            .alternate_discard_top_for_resize(rows, columns);
+        let discard_top = if hidden {
+            self.vt
+                .screen
+                .hosted_physical_rows_displaced_by_shrink(rows)
+        } else {
+            0
+        };
         if hidden {
             self.invalidate_active_clipped_sources(columns, discard_top);
         }
@@ -321,7 +335,7 @@ fn restore_wide_glyph(
     let wide = if lead.character.width() == Some(2) {
         !cluster.is_some_and(graphemes::has_narrow_text_presentation)
     } else {
-        cluster.is_some_and(graphemes::has_wide_emoji_presentation)
+        cluster.is_some_and(graphemes::widens_cluster)
     };
     if !wide {
         return None;

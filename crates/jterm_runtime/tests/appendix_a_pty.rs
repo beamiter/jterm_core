@@ -1,7 +1,9 @@
 #![cfg(all(target_os = "linux", feature = "linux-pty"))]
 
 //! Independent wire expectations exercised through an actual PTY child.
-use jterm_engine::colors::TerminalDefaultColors;
+use jterm_engine::{
+    colors::TerminalDefaultColors, native_window_ops::NativeWindowPixels, Color, UnderlineStyle,
+};
 use jterm_runtime::{pty_session::Session, viewport::ViewportRequest};
 use std::{
     ffi::OsString,
@@ -12,7 +14,7 @@ use std::{
 };
 
 const CHILD: &str = r#"
-import os, select, sys, termios, time, tty
+import fcntl, os, select, struct, sys, termios, time, tty
 from pathlib import Path
 
 def read_reply(size):
@@ -32,6 +34,16 @@ def read_reply(size):
 def await_step(expected):
     assert select.select([0], [], [], 5)[0], expected
     assert os.read(0, 1) == expected, expected
+
+def write_shapes(packet, reply_size):
+    replies = []
+    for chunk in (len(packet), 1):
+        for offset in range(0, len(packet), chunk):
+            os.write(1, packet[offset:offset + chunk])
+            if chunk == 1:
+                time.sleep(.002)
+        replies.append(read_reply(reply_size))
+    return replies
 
 def sync_scenario(output):
     os.write(1, b"A")
@@ -63,6 +75,180 @@ try:
                     b"\033]10;#112233\007\033]10;?\007\033[?7l\033[?7$p"
                     b"\033[?9999h\033[?7$p")
         replies = [read_reply(int(sys.argv[2]))]
+    elif sys.argv[1] == "sgr-status":
+        packet = b"\033[2;3H\033[1;4;38;2;11;22;33;48;5;240mA\033P$qm\033\\\033[6n"
+        replies = write_shapes(packet, int(sys.argv[2]))
+    elif sys.argv[1] == "history-backfill":
+        assert os.ttyname(0).startswith("/dev/pts/")
+        def size():
+            return struct.unpack("HHHH", fcntl.ioctl(0, termios.TIOCGWINSZ, bytes(8)))[:2]
+        assert size() == (3, 8)
+        os.write(1, b"A\r\nB\r\nC\r\nD\r\nE\033[6n")
+        replies = [read_reply(6)]
+        Path(sys.argv[3]).with_suffix(".ready").touch()
+        deadline = time.monotonic() + 5
+        while size() != (4, 8):
+            if time.monotonic() >= deadline:
+                raise TimeoutError(size())
+            time.sleep(.01)
+        os.write(1, b"\033[6n")
+        replies.append(read_reply(6))
+    elif sys.argv[1] == "active-primary-resize":
+        assert os.ttyname(0).startswith("/dev/pts/")
+        def size():
+            return struct.unpack("HHHH", fcntl.ioctl(0, termios.TIOCGWINSZ, bytes(8)))[:2]
+        assert size() == (5, 8)
+        seed = (b"\033[1;1HA\033[1;8Ha\033[2;1HB\033[2;8Hb\033[3;1HC\033[4;1HD"
+                b"\033[5;1HE\033[4;7H\0337\033[5;8HX")
+        report = b"\033[6n\033[1$w"
+        os.write(1, seed + report)
+        reply_size = int(sys.argv[2])
+        replies = [read_reply(reply_size)]
+        Path(sys.argv[3]).with_suffix(".ready").touch()
+        deadline = time.monotonic() + 5
+        while size() != (3, 6):
+            if time.monotonic() >= deadline:
+                raise TimeoutError(size())
+            time.sleep(.01)
+        os.write(1, report + b"\0338" + report)
+        replies.append(read_reply(2 * reply_size))
+    elif sys.argv[1] == "hidden-primary-resize":
+        assert os.ttyname(0).startswith("/dev/pts/")
+        def size():
+            return struct.unpack("HHHH", fcntl.ioctl(0, termios.TIOCGWINSZ, bytes(8)))[:2]
+        assert size() == (5, 8)
+        seed = (b"\033[1;1HA\033[2;1HB\033[3;1HC\033[4;1HD\033[5;1HE\033[5;2H\033[?1049h"
+                b"\033[1;1HK\033[2;1HL\033[3;1HM\033[4;1HN\033[5;1HO\033[5;3H\033[6n")
+        os.write(1, seed)
+        replies = [read_reply(6)]
+        Path(sys.argv[3]).with_suffix(".ready").touch()
+        deadline = time.monotonic() + 5
+        while size() != (3, 8):
+            if time.monotonic() >= deadline:
+                raise TimeoutError(size())
+            time.sleep(.01)
+        os.write(1, b"\033[6n\033[?1049l\033[6n")
+        replies.append(read_reply(12))
+    elif sys.argv[1] == "partial-horizontal-reverse-wrap":
+        assert os.ttyname(0).startswith("/dev/pts/")
+        packet = (b"\033[?69l\033[r\033[2J\033[?45l\033[?69h\033[3;6s\033[2;4r"
+                  b"\033[2;3HABCDE\033[3;3H\033[D\033[6n\033[?45h\033[3;3H\033[D\033[6n"
+                  b"\033[?1049h\033[3;3H\033[D\033[6n\033[?1049l\033[3;3H\033[D\033[6n"
+                  b"\033[2;4H\033[2K\033[3;3H\033[D\033[6n\033[2;4H\033[0K\033[3;3H\033[D\033[6n"
+                  b"\033[4;3HFFFF\033[6nG\033[6n\033[4;3H\033[D\033[6n\033[5;3H\033[D\033[6nY\033[6n")
+        replies = write_shapes(packet, int(sys.argv[2]))
+    elif sys.argv[1] == "classic-reverse-wrap":
+        assert os.ttyname(0).startswith("/dev/pts/")
+        packet = (b"\033[?69l\033[r\033[2J\033[?45h\033[2;1HXXXXXXXXX\033[?69h\033[3;6s\033[2;4r\033[3;3H\033[1D\033[6n"
+                  b"\033[1;1H\010\033[6n\033[1;1H\0336\033[6n\033[3;5H" + "界".encode()
+                  + b"\033[6n\033[1$w\033[2D\033[6n\033[1$wY\033[6n")
+        replies = write_shapes(packet, int(sys.argv[2]))
+    elif sys.argv[1] == "extended-reverse-wrap":
+        assert os.ttyname(0).startswith("/dev/pts/")
+        packet = (b"\033[?1045h\033[?69h\033[3;6s\033[3;4r\033[1;1H\033[6n\033[1D\033[6n"
+                  b"\033[2;1H\010\033[6n\033[2;1H\0336\033[6n\033[2;7H" + "界".encode()
+                  + b"\033[6n\033[1$w\033[2D\033[6n\033[1$wY\033[6n")
+        replies = write_shapes(packet, int(sys.argv[2]))
+    elif sys.argv[1] == "column-index-edge":
+        assert os.ttyname(0).startswith("/dev/pts/")
+        packet = (b"\033[?69h\033[3;6s\033[2;4r\033[?6l\033[?1045h\033[3;1H\0336\033[6n"
+                  b"\033[3;7H" + "界".encode() + b"\033[6n\033[1$w\0339\033[6n\033[1$wY\033[6n")
+        replies = write_shapes(packet, int(sys.argv[2]))
+    elif sys.argv[1] == "relative-position":
+        assert os.ttyname(0).startswith("/dev/pts/")
+        wide = "界".encode()
+        packet = (b"\033[?69h\033[3;6s\033[2;4r\033[?6l\033[3;5H" + wide + b"\033[6n\033[a\033[6n"
+                  b"\033[4;5H" + wide + b"\033[6n\033[e\033[6n\033[?6h\033[2;3H"
+                  b"\033[3a\033[3e\033[6n\033[?6l\033[3;5H\033[5C\033[5B\033[6n")
+        replies = write_shapes(packet, int(sys.argv[2]))
+    elif sys.argv[1] == "rectangular-fill":
+        packet = (b"\033[H\033[0;1;31;45;7mA\033[1;34;42mB\033[0;4m"
+                  b"\033[88;1;1;1;2$x\033[1;1;1;1#|\033[1;2;1;2#|\033[6n")
+        replies = write_shapes(packet, int(sys.argv[2]))
+    elif sys.argv[1] == "rectangular-selective-erase":
+        line = "L界R".encode()
+        packet = (b"\033[H\033[0;1;4;7;31;45m" + line + b"\033[2;1H" + line
+                  + b"\033[2;3;2;3;0$r\033[1;2;1;2${\033[2;3;2;3${"
+                    b"\033[1;2;1;2#|\033[1;3;1;3#|\033[2;2;2;2#|\033[2;3;2;3#|\033[6n")
+        replies = write_shapes(packet, int(sys.argv[2]))
+    elif sys.argv[1] == "rectangular-underline":
+        assert os.ttyname(0).startswith("/dev/pts/")
+        packet = (b"\033[H\033[0;21;31;44m" + "界".encode() +
+                  b"\033[0m\033[2*x\033[1;1;1;2;4$r\033[1;2;1;2;24$r"
+                  b"\033[1;1;1;1#|\033[1;2;1;2#|\033[1;1;1;2#|\033[6n")
+        replies = write_shapes(packet, int(sys.argv[2]))
+    elif sys.argv[1] == "rectangular-conceal":
+        assert os.ttyname(0).startswith("/dev/pts/")
+        packet = (b"\033[H\033[0;1;31;45mABCD\033[0;32;46m"
+                  b"\033[1;1;1;1;8;28;8$r\033[1;2;1;2;8;8$t\033[1;3;1;3;8;28$r\033[1;4;1;4;8;28;8;8$t"
+                  b"\033[1;1;1;1#|\033[1;2;1;2#|\033[1;3;1;3#|\033[1;4;1;4#|\033P$qm\033\\\033[6n")
+        replies = write_shapes(packet, int(sys.argv[2]))
+    elif sys.argv[1] == "selective-rectangle-drawn-blanks":
+        assert os.ttyname(0).startswith("/dev/pts/")
+        packet = (b"\033[1;1H\033[1;4;31;45mL" + "界R".encode() + b"\033[0m"
+                  b"\033[1;3;1;3;0$r\033[2;1HA\t\033[3;4H\033[0;32;46m\033[6n\033P$qm\033\\"
+                  b"\033[1;2;1;2${\033[1;2;1;3;5$r\033[2;5;2;5${\033[2;4;2;6;7$r"
+                  b"\033[1;2;1;2#|\033[1;3;1;3#|\033[2;4;2;4#|\033[2;5;2;5#|\033[2;6;2;6#|\033[6n\033P$qm\033\\")
+        replies = write_shapes(packet, int(sys.argv[2]))
+    elif sys.argv[1] == "rectangular-copy-clipped-source":
+        assert os.ttyname(0).startswith("/dev/pts/")
+        packet = (b"\033[H\033[1;4;31;44m" + "界A".encode() + b"\033[m"
+                  b"\033[3;1HA\t\033[4;3H\033[0;32m\033P$qm\033\\\033[6n"
+                  b"\033[1;2;1;2;1;2;3;1$v\033[2;3;2;3#|"
+                  b"\033[3;3;3;3;1;2;4;1$v\033[2;4;2;4;7$r\033[3;3;3;3#|\033[2;4;2;4#|"
+                  b"\033P$qm\033\\\033[6n")
+        replies = write_shapes(packet, int(sys.argv[2]))
+    elif sys.argv[1] == "wide-rendition-report":
+        assert os.ttyname(0).startswith("/dev/pts/")
+        packet = (b"\033[H\033[0;1;4;31;44m" + "界A".encode() + b"\033[0m"
+                  b"\033[1;1;1;1#|\033[1;2;1;2#|\033[1;1;1;2#|\033[1;1;1;4#|"
+                  b"\033[1;2;1;2;0$r\033[1;2;1;2#|\033[1;1;1;2#|\033[6n")
+        replies = write_shapes(packet, int(sys.argv[2]))
+    elif sys.argv[1] == "grapheme-mode":
+        query = b"\033[?2027$p"
+        text = "👩\u200d💻".encode()
+        os.write(1, query + text + b"\033[6n\033[?2027h\033[2;1H" + query + text + b"\033[6n")
+        replies = [read_reply(int(sys.argv[2]))]
+    elif sys.argv[1] == "color-scheme":
+        def expect(reply):
+            assert read_reply(len(reply)) == reply.hex(), reply
+
+        os.write(1, b"\033[?996n\033[?2031h\033[?2031$p")
+        expect(b"\033[?997;1n\033[?2031;1$y")
+        os.write(1, b"SUBSCRIBED")
+        expect(b"\033[?997;2n")
+        os.write(1, b"\033[?996n\033[?2031l\033[?2031$p")
+        expect(b"\033[?997;2n\033[?2031;2$y")
+        os.write(1, b" UNSUBSCRIBED")
+        await_step(b"B")
+        os.write(1, b"\033[?996n")
+        expect(b"\033[?997;1n")
+        sys.exit(0)
+    elif sys.argv[1] == "resize-reports":
+        def expect(reply):
+            assert read_reply(len(reply)) == reply.hex(), reply
+
+        def kernel_size():
+            return struct.unpack("HHHH", fcntl.ioctl(0, termios.TIOCGWINSZ, bytes(8)))
+
+        os.write(1, b"\033[?2048$p\033[?2048h\033[?2048h\033[?2048$p")
+        initial = b"\033[48;5;28;0;0t"
+        expect(b"\033[?2048;2$y" + initial + initial + b"\033[?2048;1$y")
+        os.write(1, b"SUBSCRIBED")
+        expect(b"\033[48;7;12;140;120t")
+        assert kernel_size() == (7, 12, 120, 140), kernel_size()
+        os.write(1, b"\r\nUPDATED")
+        expect(b"\033[48;7;12;147;132t")
+        assert kernel_size() == (7, 12, 132, 147), kernel_size()
+        os.write(1, b"\r\nPRESERVE")
+        await_step(b"C")
+        assert kernel_size() == (7, 12, 132, 147), kernel_size()
+        os.write(1, b"\033[?2048l\033[?2048$p")
+        expect(b"\033[?2048;2$y")
+        os.write(1, b"\r\nOFF")
+        await_step(b"B")
+        assert kernel_size() == (8, 16, 0, 0), kernel_size()
+        sys.exit(0)
     else:
         replies = []
         for intro in b"]P_X^":
@@ -145,6 +331,273 @@ fn vt003_mixed_queries_keep_their_wire_order_on_the_pty() {
     assert_eq!(frame.paint_colors().unwrap().dynamic_fg, Some((17, 34, 51)));
 }
 
+#[test]
+fn sgr_status_keeps_extended_params_grouped_across_pty_writes() {
+    let reply = b"\x1bP1$r0;1;4;38:2::11:22:33;48:5:240m\x1b\\\x1b[2;4R";
+    let session = exchange("sgr-status", &[reply.as_slice(); 2]);
+    let frame = session.terminal().frame().unwrap();
+    let cell = frame.rows()[1].cells[2];
+    assert_eq!(cell.character, 'A');
+    assert!(cell.flags.bold());
+    assert_eq!(cell.flags.underline(), UnderlineStyle::Single);
+    assert_eq!(cell.foreground, Color::Rgb(11, 22, 33));
+    assert_eq!(cell.background, Color::Indexed(240));
+    assert_eq!(session.dropped_reply_bytes(), 0);
+}
+
+#[test]
+fn rectangular_fill_reports_preserved_paint_on_the_pty() {
+    let reply = b"\x1b[0;4;31;45m\x1b[0;4;34;42m\x1b[1;3R";
+    let session = exchange("rectangular-fill", &[reply.as_slice(); 2]);
+    let frame = session.terminal().frame().unwrap();
+    for (cell, (fg, bg)) in frame.rows()[0]
+        .cells
+        .iter()
+        .zip([(Color::Red, Color::Magenta), (Color::Blue, Color::Green)])
+    {
+        assert_eq!(cell.character, 'X');
+        assert_eq!((cell.foreground, cell.background), (fg, bg));
+        assert_eq!(cell.flags.underline(), UnderlineStyle::Single);
+        assert!(!cell.flags.bold() && !cell.flags.inverse());
+    }
+    assert_eq!(session.dropped_reply_bytes(), 0);
+}
+
+#[test]
+fn selective_rectangle_erase_reports_each_wide_half_paint_on_the_pty() {
+    let reply = b"\x1b[0;1;4;7;31;45m\x1b[0;1;4;7;31;45m\x1b[0;1;4;7;31;45m\x1b[0;31;45m\x1b[2;5R";
+    let session = exchange("rectangular-selective-erase", &[reply.as_slice(); 2]);
+    let frame = session.terminal().frame().unwrap();
+    for row in 0..2 {
+        assert_eq!(frame.rows()[row].cells[0].character, 'L');
+        assert_eq!(frame.rows()[row].cells[3].character, 'R');
+        for column in 1..3 {
+            let cell = frame.rows()[row].cells[column];
+            let styled = (row, column) != (1, 2);
+            assert_eq!(cell.character, ' ');
+            assert!(!cell.flags.wide() && !cell.flags.wide_continuation());
+            assert!(cell.foreground == Color::Red && cell.background == Color::Magenta);
+            assert_eq!(cell.flags.bold() && cell.flags.inverse(), styled);
+            assert_eq!(cell.flags.underline() == UnderlineStyle::Single, styled);
+        }
+    }
+    assert_eq!(session.dropped_reply_bytes(), 0);
+}
+
+#[test]
+fn partial_horizontal_reverse_wrap_preserves_physical_line_state_on_the_pty() {
+    let reply = concat!(
+        "\x1b[3;3R\x1b[2;6R\x1b[3;3R\x1b[2;6R\x1b[2;6R\x1b[3;3R",
+        "\x1b[4;6R\x1b[4;4R\x1b[4;3R\x1b[4;6R\x1b[4;6R",
+    );
+    let session = exchange("partial-horizontal-reverse-wrap", &[reply.as_bytes(); 2]);
+    let terminal = session.terminal();
+    let frame = terminal.frame().unwrap();
+    assert_eq!(frame.rows()[3].cells[2].character, 'G');
+    assert_eq!(frame.rows()[3].cells[5].character, 'Y');
+    assert_eq!(frame.rows()[4].cells[2].character, ' ');
+    assert!(frame.rows().iter().all(|row| !row.wrapped));
+    assert_eq!(terminal.history_rows(), 0);
+    assert_eq!(session.dropped_reply_bytes(), 0);
+}
+
+#[test]
+fn classic_reverse_wrap_replies_for_margins_and_pending_wide_on_the_pty() {
+    let reply = b"\x1b[2;6R\x1b[2;1R\x1b[2;1R\x1b[3;6R\x1bP1$u3;6;1;@;@;H;0;2;@;BBBB\x1b\\\x1b[3;6R\x1bP1$u3;6;1;@;@;@;0;2;@;BBBB\x1b\\\x1b[3;6R";
+    let session = exchange("classic-reverse-wrap", &[reply.as_slice(); 2]);
+    let terminal = session.terminal();
+    let frame = terminal.frame().unwrap();
+    assert_eq!(frame.rows()[2].cells[5].character, 'Y');
+    assert_eq!(frame.rows()[3].cells[2].character, ' ');
+    assert_eq!(terminal.history_rows(), 0);
+    assert_eq!(session.dropped_reply_bytes(), 0);
+}
+
+#[test]
+fn extended_reverse_wrap_reports_page_edge_and_counts_pending_wide_on_the_pty() {
+    let reply = b"\x1b[1;1R\x1b[5;6R\x1b[5;6R\x1b[5;6R\x1b[2;8R\x1bP1$u2;8;1;@;@;H;0;2;@;BBBB\x1b\\\x1b[2;8R\x1bP1$u2;8;1;@;@;@;0;2;@;BBBB\x1b\\\x1b[2;8R";
+    let session = exchange("extended-reverse-wrap", &[reply.as_slice(); 2]);
+    let terminal = session.terminal();
+    let frame = terminal.frame().unwrap();
+    assert_eq!(frame.cursor().paint_position(), (1, 7));
+    assert_eq!(frame.rows()[1].cells[7].character, 'Y');
+    assert_eq!(frame.rows()[2].cells[2].character, ' ');
+    assert_eq!(terminal.history_rows(), 0);
+    assert_eq!(session.dropped_reply_bytes(), 0);
+}
+
+#[test]
+fn column_index_at_physical_edges_returns_exact_cursor_and_wrap_replies_on_the_pty() {
+    let reply = concat!(
+        "\x1b[2;6R\x1b[3;8R\x1bP1$u3;8;1;@;@;H;0;2;@;BBBB\x1b\\",
+        "\x1b[3;8R\x1bP1$u3;8;1;@;@;@;0;2;@;BBBB\x1b\\\x1b[3;8R",
+    );
+    let session = exchange("column-index-edge", &[reply.as_bytes(); 2]);
+    let terminal = session.terminal();
+    let frame = terminal.frame().unwrap();
+    assert_eq!(frame.cursor().paint_position(), (2, 7));
+    assert_eq!(frame.rows()[2].cells[7].character, 'Y');
+    assert_eq!(frame.rows()[3].cells[2].character, ' ');
+    assert_eq!(terminal.history_rows(), 0);
+    assert_eq!(session.dropped_reply_bytes(), 0);
+}
+
+#[test]
+fn relative_position_uses_page_bounds_after_wide_glyphs_on_the_pty() {
+    let reply = b"\x1b[3;6R\x1b[3;7R\x1b[4;6R\x1b[5;6R\x1b[3;4R\x1b[4;6R";
+    let session = exchange("relative-position", &[reply.as_slice(); 2]);
+    let terminal = session.terminal();
+    let frame = terminal.frame().unwrap();
+    for row in [2, 3] {
+        let cells = &frame.rows()[row].cells;
+        assert_eq!(cells[4].character, '界');
+        assert!(cells[4].flags.wide() && cells[5].flags.wide_continuation());
+    }
+    assert_eq!(frame.cursor().paint_position(), (3, 5));
+    assert!(!frame.cursor().pending_wrap);
+    assert_eq!(terminal.history_rows(), 0);
+    assert_eq!(session.dropped_reply_bytes(), 0);
+}
+
+#[test]
+fn rectangular_attribute_edit_reports_independent_double_underline_on_the_pty() {
+    let reply = b"\x1b[0;4;21;31;44m\x1b[0;21;31;44m\x1b[0;21;31;44m\x1b[1;3R";
+    let session = exchange("rectangular-underline", &[reply.as_slice(); 2]);
+    let frame = session.terminal().frame().unwrap();
+    let pair = &frame.rows()[0].cells[..2];
+    assert_eq!(pair[0].character, '界');
+    assert!(pair[0].flags.wide() && pair[1].flags.wide_continuation());
+    for cell in pair {
+        assert_eq!(cell.flags.underline(), UnderlineStyle::Double);
+        assert_eq!(
+            (cell.foreground, cell.background),
+            (Color::Red, Color::Blue)
+        );
+    }
+    assert_eq!((frame.cursor().row, frame.cursor().col), (0, 2));
+    assert_eq!(session.dropped_reply_bytes(), 0);
+}
+
+#[test]
+fn rectangular_conceal_replies_and_glyphs_survive_pty_fragmentation() {
+    let reply = concat!(
+        "\x1b[0;1;8;31;45m\x1b[0;1;31;45m\x1b[0;1;31;45m\x1b[0;1;8;31;45m",
+        "\x1bP1$r0;32;46m\x1b\\\x1b[1;5R",
+    );
+    let session = exchange("rectangular-conceal", &[reply.as_bytes(); 2]);
+    let frame = session.terminal().frame().unwrap();
+    let cells = &frame.rows()[0].cells[..4];
+    for (cell, (glyph, hidden)) in
+        cells
+            .iter()
+            .zip([('A', true), ('B', false), ('C', false), ('D', true)])
+    {
+        assert_eq!(cell.character, glyph);
+        assert_eq!(cell.flags.concealed(), hidden);
+        assert!(cell.flags.bold());
+        assert_eq!(
+            (cell.foreground, cell.background),
+            (Color::Red, Color::Magenta)
+        );
+    }
+    assert_eq!((frame.cursor().row, frame.cursor().col), (0, 4));
+    assert_eq!(session.dropped_reply_bytes(), 0);
+}
+
+#[test]
+fn selective_rectangle_blanks_participate_in_stream_attributes_on_the_pty() {
+    let reply = concat!(
+        "\x1b[3;4R\x1bP1$r0;32;46m\x1b\\",
+        "\x1b[0;1;4;5;31;45m\x1b[0;5;31;45m\x1b[0m\x1b[0;7m\x1b[0m",
+        "\x1b[3;4R\x1bP1$r0;32;46m\x1b\\",
+    );
+    let session = exchange("selective-rectangle-drawn-blanks", &[reply.as_bytes(); 2]);
+    let frame = session.terminal().frame().unwrap();
+    assert!(session.terminal().visible_text().starts_with("L  R"));
+    for cell in &frame.rows()[0].cells[1..3] {
+        assert!(cell.is_written_space() && cell.flags.blink());
+        assert!(!cell.flags.wide() && !cell.flags.wide_continuation());
+        assert_eq!(
+            (cell.foreground, cell.background),
+            (Color::Red, Color::Magenta)
+        );
+    }
+    assert!(
+        frame.rows()[1].cells[4].flags.inverse() && frame.rows()[1].cells[4].is_written_space()
+    );
+    assert!(
+        !frame.rows()[1].cells[3].is_written_space()
+            && !frame.rows()[1].cells[5].is_written_space()
+    );
+    assert_eq!((frame.cursor().row, frame.cursor().col), (2, 3));
+    assert_eq!(session.dropped_reply_bytes(), 0);
+}
+
+#[test]
+fn rectangular_copy_clipped_source_style_and_tab_occupancy_survive_pty_fragmentation() {
+    let reply = concat!(
+        "\x1bP1$r0;32m\x1b\\",
+        "\x1b[4;3R",
+        "\x1b[0;1;4;31;44m\x1b[0m\x1b[0;7m",
+        "\x1bP1$r0;32m\x1b\\",
+        "\x1b[4;3R",
+    );
+    let session = exchange("rectangular-copy-clipped-source", &[reply.as_bytes(); 2]);
+    let frame = session.terminal().frame().unwrap();
+    assert_eq!(frame.rows()[0].cells[0].character, '界');
+    assert!(
+        frame.rows()[0].cells[0].flags.wide() && frame.rows()[0].cells[1].flags.wide_continuation()
+    );
+    let tail = frame.rows()[1].cells[2];
+    assert!(tail.is_written_space() && tail.flags.bold());
+    assert_eq!(tail.flags.underline(), UnderlineStyle::Single);
+    assert_eq!(
+        (tail.foreground, tail.background),
+        (Color::Red, Color::Blue)
+    );
+    assert!(
+        frame.rows()[1].cells[3].is_written_space() && frame.rows()[1].cells[3].flags.inverse()
+    );
+    assert!(!frame.rows()[2].cells[2].is_written_space());
+    assert_eq!((frame.cursor().row, frame.cursor().col), (3, 2));
+    assert_eq!(session.dropped_reply_bytes(), 0);
+}
+
+#[test]
+fn wide_rendition_report_preserves_tail_inheritance_and_resets_on_the_pty() {
+    let reply = concat!(
+        "\x1b[0;1;4;31;44m\x1b[0;1;4;31;44m\x1b[0;1;4;31;44m\x1b[0m",
+        "\x1b[0;31;44m\x1b[0;31;44m\x1b[1;4R",
+    );
+    let session = exchange("wide-rendition-report", &[reply.as_bytes(); 2]);
+    let frame = session.terminal().frame().unwrap();
+    let cells = &frame.rows()[0].cells[..3];
+    assert_eq!((cells[0].character, cells[2].character), ('界', 'A'));
+    assert!(cells[0].flags.wide() && cells[1].flags.wide_continuation());
+    assert!(cells[0].flags.bold() && !cells[1].flags.bold());
+    assert_eq!(cells[0].flags.underline(), UnderlineStyle::Single);
+    assert_eq!(cells[1].flags.underline(), UnderlineStyle::None);
+    for cell in cells {
+        assert_eq!(
+            (cell.foreground, cell.background),
+            (Color::Red, Color::Blue)
+        );
+    }
+    assert_eq!((frame.cursor().row, frame.cursor().col), (0, 3));
+    assert_eq!(session.dropped_reply_bytes(), 0);
+}
+
+#[test]
+fn grapheme_mode_negotiation_changes_cursor_columns_on_the_pty() {
+    let session = exchange(
+        "grapheme-mode",
+        &[b"\x1b[?2027;2$y\x1b[1;5R\x1b[?2027;1$y\x1b[2;3R"],
+    );
+    let frame = session.terminal().frame().unwrap();
+    assert_eq!(frame.cluster_text(0, 0), None);
+    assert_eq!(frame.cluster_text(1, 0), Some("👩\u{200d}💻"));
+}
+
 fn drive_until(session: &mut Session, condition: impl Fn(&Session) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
@@ -159,6 +612,213 @@ fn drive_until(session: &mut Session, condition: impl Fn(&Session) -> bool) {
         );
         thread::sleep(Duration::from_millis(2));
     }
+}
+
+#[test]
+fn color_scheme_subscription_delivers_theme_changes_to_the_pty_child() {
+    let command = ["/usr/bin/python3", "-c", CHILD, "color-scheme"].map(OsString::from);
+    let mut session = Session::spawn_command(5, 28, &command, None, &[]).unwrap();
+    let dark = TerminalDefaultColors::default();
+    session.set_color_defaults(dark);
+    drive_until(&mut session, |session| {
+        session.terminal().visible_text().starts_with("SUBSCRIBED")
+    });
+    session.set_color_defaults(TerminalDefaultColors {
+        background: (255, 255, 255),
+        ..dark
+    });
+    drive_until(&mut session, |session| {
+        session.terminal().visible_text().contains("UNSUBSCRIBED")
+    });
+    session.set_color_defaults(dark);
+    assert_eq!(session.write(b"B").unwrap(), 1);
+    drive_until(&mut session, Session::is_drained);
+    assert_eq!(
+        session.exit_code(),
+        Some(0),
+        "{}",
+        session.terminal().visible_text()
+    );
+    assert_eq!(session.dropped_reply_bytes(), 0);
+    session.close().unwrap();
+}
+
+#[test]
+fn active_primary_shrink_preserves_pty_latch_saved_cursor_and_history_policy() {
+    let pre = b"\x1b[5;8R\x1bP1$u5;8;1;@;@;H;0;2;@;BBBB\x1b\\";
+    let post = concat!(
+        "\x1b[3;6R\x1bP1$u3;6;1;@;@;H;0;2;@;BBBB\x1b\\",
+        "\x1b[3;6R\x1bP1$u3;6;1;@;@;@;0;2;@;BBBB\x1b\\",
+    );
+    let expected_wire: Vec<String> = [pre.as_slice(), post.as_bytes()]
+        .iter()
+        .map(|reply| reply.iter().map(|byte| format!("{byte:02x}")).collect())
+        .collect();
+    for (history, copied_text) in [(true, "A      a\nB      b\nC\nD\nE"), (false, "C\nD\nE")] {
+        let directory = std::env::temp_dir().join(format!(
+            "jterm-appendix-a-{}-active-primary-resize-{history}",
+            std::process::id()
+        ));
+        fs::create_dir(&directory).unwrap();
+        let workspace = Scratch(directory);
+        let output = workspace.0.join("resize-wire.txt");
+        let command = [
+            OsString::from("/usr/bin/python3"),
+            OsString::from("-c"),
+            OsString::from(CHILD),
+            OsString::from("active-primary-resize"),
+            OsString::from(pre.len().to_string()),
+            output.clone().into_os_string(),
+        ];
+        let mut session = Session::spawn_command(5, 8, &command, Some(&workspace.0), &[]).unwrap();
+        if !history {
+            session.set_history_row_limit(0);
+        }
+        drive_until(&mut session, |_| output.with_extension("ready").is_file());
+        assert_eq!(session.terminal().history_rows(), 0);
+        session.resize(3, 6).unwrap();
+        drive_until(&mut session, Session::is_drained);
+        assert_eq!(session.exit_code(), Some(0));
+        let terminal = session.terminal();
+        let frame = terminal.frame().unwrap();
+        let markers: String = frame
+            .rows()
+            .iter()
+            .map(|row| row.cells[0].character)
+            .collect();
+        assert_eq!(markers, "CDE");
+        assert_eq!(terminal.history_rows(), if history { 2 } else { 0 });
+        let mut copied = Vec::new();
+        terminal.write_retained_text(&mut copied).unwrap();
+        assert_eq!(String::from_utf8(copied).unwrap(), copied_text);
+        let observed = fs::read_to_string(output).unwrap();
+        assert_eq!(observed.lines().collect::<Vec<_>>(), expected_wire);
+        println!(
+            "active primary resize PTY history={history}: {}",
+            observed.trim_end().replace('\n', " ")
+        );
+        assert_eq!(session.dropped_reply_bytes(), 0);
+        session.close().unwrap();
+    }
+}
+
+#[test]
+fn hidden_primary_height_shrink_restores_pty_cursor_and_cells() {
+    for (profile, retained_rows) in [("physical", 0), ("history-preserving", 2), ("reflow", 2)] {
+        let directory = std::env::temp_dir().join(format!(
+            "jterm-appendix-a-{}-hidden-primary-resize-{profile}",
+            std::process::id()
+        ));
+        fs::create_dir(&directory).unwrap();
+        let workspace = Scratch(directory);
+        let output = workspace.0.join("resize-wire.txt");
+        let command = [
+            OsString::from("/usr/bin/python3"),
+            OsString::from("-c"),
+            OsString::from(CHILD),
+            OsString::from("hidden-primary-resize"),
+            OsString::from("0"),
+            output.clone().into_os_string(),
+        ];
+        let mut session = Session::spawn_command(5, 8, &command, Some(&workspace.0), &[]).unwrap();
+        match profile {
+            "history-preserving" => session.enable_history_preserving_resize(),
+            "reflow" => session.enable_primary_reflow(),
+            _ => {}
+        }
+        let first_column = |session: &Session| -> String {
+            session
+                .terminal()
+                .frame()
+                .unwrap()
+                .rows()
+                .iter()
+                .map(|row| row.cells[0].character)
+                .collect()
+        };
+        drive_until(&mut session, |_| output.with_extension("ready").is_file());
+        let terminal = session.terminal();
+        assert!(terminal.alternate_screen_active());
+        assert_eq!(terminal.history_rows(), 0);
+        assert_eq!(first_column(&session), "KLMNO");
+        session.resize(3, 8).unwrap();
+        drive_until(&mut session, Session::is_drained);
+        assert_eq!(session.exit_code(), Some(0));
+        let terminal = session.terminal();
+        assert!(!terminal.alternate_screen_active());
+        assert_eq!(first_column(&session), "CDE", "{profile}");
+        assert_eq!(terminal.history_rows(), retained_rows, "{profile}");
+        let mut copied = Vec::new();
+        terminal.write_retained_text(&mut copied).unwrap();
+        let expected = if retained_rows == 0 {
+            "C\nD\nE"
+        } else {
+            "A\nB\nC\nD\nE"
+        };
+        assert_eq!(String::from_utf8(copied).unwrap(), expected, "{profile}");
+        let observed = fs::read_to_string(output).unwrap();
+        assert_eq!(
+            observed.lines().collect::<Vec<_>>(),
+            ["1b5b353b3352", "1b5b333b33521b5b333b3252"]
+        );
+        println!(
+            "hidden primary {profile} resize PTY replies: {}",
+            observed.trim_end().replace('\n', " ")
+        );
+        assert_eq!(session.dropped_reply_bytes(), 0);
+        session.close().unwrap();
+    }
+}
+
+#[test]
+fn in_band_resize_reports_follow_committed_kernel_geometry() {
+    let command = ["/usr/bin/python3", "-c", CHILD, "resize-reports"].map(OsString::from);
+    let mut session = Session::spawn_command(5, 28, &command, None, &[]).unwrap();
+    drive_until(&mut session, |session| {
+        session.terminal().visible_text().contains("SUBSCRIBED")
+    });
+    session
+        .resize_with_window_pixels(
+            7,
+            12,
+            Some(NativeWindowPixels::Cell {
+                width: 10,
+                height: 20,
+            }),
+        )
+        .unwrap();
+    drive_until(&mut session, |session| {
+        session.terminal().visible_text().contains("UPDATED")
+    });
+    session
+        .set_window_pixels(
+            7,
+            12,
+            NativeWindowPixels::Viewport {
+                width: 132,
+                height: 147,
+            },
+        )
+        .unwrap();
+    drive_until(&mut session, |session| {
+        session.terminal().visible_text().contains("PRESERVE")
+    });
+    session.resize(7, 12).unwrap();
+    assert_eq!(session.write(b"C").unwrap(), 1);
+    drive_until(&mut session, |session| {
+        session.terminal().visible_text().contains("OFF")
+    });
+    session.resize(8, 16).unwrap();
+    assert_eq!(session.write(b"B").unwrap(), 1);
+    drive_until(&mut session, Session::is_drained);
+    assert_eq!(
+        session.exit_code(),
+        Some(0),
+        "{}",
+        session.terminal().visible_text()
+    );
+    assert_eq!(session.dropped_reply_bytes(), 0);
+    session.close().unwrap();
 }
 
 #[test]
@@ -252,5 +912,51 @@ fn vt007_synchronized_output_keeps_pty_replies_and_releases_current_frames() {
         "sync PTY replies: {}; captured A -> B -> resized C -> CD -> R -> X",
         final_wire.trim_end().replace('\n', " ")
     );
+    session.close().unwrap();
+}
+
+#[test]
+fn physical_growth_backfills_saved_rows_on_the_real_pty() {
+    let directory = std::env::temp_dir().join(format!(
+        "jterm-appendix-a-{}-history-backfill",
+        std::process::id()
+    ));
+    fs::create_dir(&directory).unwrap();
+    let workspace = Scratch(directory);
+    let output = workspace.0.join("resize-wire.txt");
+    let command = [
+        OsString::from("/usr/bin/python3"),
+        OsString::from("-c"),
+        OsString::from(CHILD),
+        OsString::from("history-backfill"),
+        OsString::from("0"),
+        output.clone().into_os_string(),
+    ];
+    let mut session = Session::spawn_command(3, 8, &command, Some(&workspace.0), &[]).unwrap();
+    session.enable_physical_resize_history_backfill();
+    drive_until(&mut session, |_| output.with_extension("ready").is_file());
+    assert_eq!(session.terminal().history_page(0, 2).unwrap().text, "A\nB");
+    session.resize(4, 8).unwrap();
+    drive_until(&mut session, Session::is_drained);
+    assert_eq!(session.exit_code(), Some(0));
+    let terminal = session.terminal();
+    let markers: String = terminal
+        .frame()
+        .unwrap()
+        .rows()
+        .iter()
+        .map(|row| row.cells[0].character)
+        .collect();
+    assert_eq!(markers, "BCDE");
+    assert_eq!(terminal.history_page(0, 1).unwrap().text, "A");
+    let mut copied = Vec::new();
+    terminal.write_retained_text(&mut copied).unwrap();
+    assert_eq!(copied, b"A\nB\nC\nD\nE");
+    let observed = fs::read_to_string(output).unwrap();
+    assert_eq!(
+        observed.lines().collect::<Vec<_>>(),
+        ["1b5b333b3252", "1b5b343b3252"]
+    );
+    assert_eq!(session.dropped_reply_bytes(), 0);
     session.close().unwrap();
 }

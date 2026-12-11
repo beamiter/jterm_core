@@ -83,10 +83,20 @@ impl<'a> NativeRichRow<'a> {
         columns: Range<usize>,
         max_bytes: usize,
     ) -> Result<String, CopyError> {
+        let mut output = String::new();
+        self.append_columns(columns, &mut output, max_bytes)?;
+        Ok(output)
+    }
+
+    pub(crate) fn append_columns(
+        &self,
+        columns: Range<usize>,
+        output: &mut String,
+        max_bytes: usize,
+    ) -> Result<(), CopyError> {
         if columns.start > columns.end {
             return Err(CopyError::InvalidRange);
         }
-        let mut output = String::new();
         for col in columns.start.min(self.cells.len())..columns.end.min(self.cells.len()) {
             let cell = &self.cells[col];
             if cell.flags.wide_continuation()
@@ -105,6 +115,6 @@ impl<'a> NativeRichRow<'a> {
             }
             output.push_str(text);
         }
-        Ok(output)
+        Ok(())
     }
 }

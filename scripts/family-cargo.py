@@ -74,15 +74,16 @@ def is_core_git(source):
     return source.split("?", 1)[0].split("#", 1)[0].removesuffix(".git") == f"git+{CORE_GIT.removesuffix('.git')}"
 
 
-def all_core_patches(paths, lock):
-    packages = tomllib.loads(lock.read_text())["package"]
-    git_names = {
+def locked_core_packages(lock):
+    packages = tomllib.loads(lock.read_text()).get("package", [])
+    return {
         row["name"] for row in packages
         if is_core_git(row.get("source"))
     }
-    if unknown := git_names - CORE_NAMES:
-        raise ValueError(f"unrecognized terminal core packages in lock: {', '.join(sorted(unknown))}")
-    return [part for name in sorted(git_names) for part in (
+
+
+def core_patches(paths, packages):
+    return [part for name in sorted(packages) for part in (
         "--config", f'patch."{CORE_GIT}".{name}.path=' + json.dumps(str(paths[name])),
     )]
 
@@ -401,12 +402,6 @@ def main() -> int:
                 'patch."https://github.com/beamiter/jagent.git".jagent.path='
                 + json.dumps(str(root / "jagent")),
             ]
-        if "jterm_core" in required:
-            patches += [
-                "--config",
-                'patch."https://github.com/beamiter/jterm_core.git".jterm_core.path='
-                + json.dumps(str(root / "jterm_core")),
-            ]
         for project in selected:
             print(f"\n[{project}] local family sources, private Cargo.lock", flush=True)
             if project in AETHER_CRATES:
@@ -426,49 +421,39 @@ def main() -> int:
             environment["CARGO_TARGET_DIR"] = str(Path(environment["CARGO_TARGET_DIR"]).resolve())
             if cargo_args[0] == "test":
                 native_test_runner(root, original, environment)
+            lock = cargo_root / "Cargo.lock"
             if candidate_receipt:
-                lock = cargo_root / "Cargo.lock"
-                project_patches = all_core_patches(mirror_paths, lock)
+                packages = locked_core_packages(lock)
+                if unknown := packages - CORE_NAMES:
+                    raise ValueError(f"unrecognized terminal core packages in lock: {', '.join(sorted(unknown))}")
+                project_patches = core_patches(mirror_paths, packages)
                 candidate_args = cargo_args + (["--features", "shared-terminal"] if project in gtk_apps and project in published_gtk else [])
                 return candidate_build(cargo_root, mirror_paths, project_patches, candidate_args,
                                        environment, candidate_receipt)
             # External Cargo subcommands (notably clippy) must receive the
             # overrides themselves; global flags before the subcommand can
             # be lost when cargo-clippy launches its inner cargo check.
-            project_patches = patches.copy()
+            packages = {"jterm_core"} if "jterm_core" in required else set()
+            if project in {"anvil", "forge", "ember", "frost"} and lock.is_file():
+                # A direct Git dependency must use the same candidate crate as
+                # the local core's path dependency for shared Rust types.
+                packages.update(name for name in locked_core_packages(lock) & CORE_NAMES
+                                if (mirror_paths[name] / "Cargo.toml").is_file())
+            features = []
             if project in published_gtk:
-                project_patches += [
-                    "--config",
-                    'patch."https://github.com/beamiter/jterm_core.git".jterm_gtk_view.path='
-                    + json.dumps(str(mirror_paths["jterm_gtk_view"])),
-                ]
+                packages.add("jterm_gtk_view")
                 if project in gtk_apps:
-                    project_patches += ["--features", "shared-terminal"]
+                    features += ["--features", "shared-terminal"]
             if project in {"ember", "frost"} or (project in AETHER_CRATES and not local_aether_engine):
-                project_patches += [
-                    "--config",
-                    'patch."https://github.com/beamiter/jterm_core.git".jterm_engine.path='
-                    + json.dumps(str(mirror_paths["jterm_engine"])),
-                ]
+                packages.add("jterm_engine")
             if project in AETHER_CRATES and aether_git_runtime:
-                project_patches += [
-                    "--config",
-                    'patch."https://github.com/beamiter/jterm_core.git".jterm_runtime.path='
-                    + json.dumps(str(mirror_paths["jterm_runtime"])),
-                ]
+                packages.add("jterm_runtime")
             if project == "aether" and "jterm_remote_client" in required:
-                project_patches += [
-                    "--config",
-                    'patch."https://github.com/beamiter/jterm_core.git".jterm_remote_client.path='
-                    + json.dumps(str(mirror_paths["jterm_remote_client"])),
-                ]
+                packages.add("jterm_remote_client")
             if project in {"aether", "aether-bridge"} and "jterm_protocol" in required:
-                project_patches += [
-                    "--config",
-                    'patch."https://github.com/beamiter/jterm_core.git".jterm_protocol.path='
-                    + json.dumps(str(mirror_paths["jterm_protocol"])),
-                ]
-            command = ["cargo", cargo_args[0], *project_patches, "--offline", *cargo_args[1:]]
+                packages.add("jterm_protocol")
+            command = ["cargo", cargo_args[0], *patches, *core_patches(mirror_paths, packages),
+                       *features, "--offline", *cargo_args[1:]]
             result = subprocess.run(command, cwd=cargo_root, env=environment)
             if result.returncode:
                 failures.append(project)

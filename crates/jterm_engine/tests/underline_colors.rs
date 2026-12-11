@@ -161,10 +161,10 @@ fn alternate_and_saved_cursor_restore_their_color_states() {
 
     terminal.feed(b"\x1b[?47h").unwrap();
     assert_eq!(terminal.frame().unwrap().underline_color(0, 0), altered);
-    terminal.feed(b"\x1b[?47lE").unwrap();
+    terminal.feed(b"\x1b[58;5;2m\x1b[?47lE").unwrap();
     assert_eq!(
         &line(&terminal, 0)[..5],
-        &[primary, primary, primary, None, None]
+        &[primary, primary, primary, altered, None]
     );
 
     terminal.feed(b"\x1b[?1047h").unwrap();
@@ -222,4 +222,34 @@ fn scrolling_and_selective_erasure_preserve_exact_archive_color_coordinates() {
     assert!(terminal.frame().unwrap().underline_color_runs(1).is_empty());
     assert_eq!(terminal.history_rows(), 0);
     assert_eq!(archive.underline_color(0, 0), first);
+}
+
+#[test]
+fn default_underline_repaint_keeps_colored_neighbors_and_publishes_the_row() {
+    let mut terminal = terminal(3, 16);
+    terminal.enable_grapheme_clusters();
+    terminal.feed(b"\x1b[4;58;5;17mABCD").unwrap();
+    let before = terminal.frame().unwrap();
+
+    terminal
+        .feed("\x1b[59m\x1b[1;2HXY\x1b[2;1Hελληνικά text".as_bytes())
+        .unwrap();
+    let after = terminal.frame().unwrap();
+    let color = Some(Color::Indexed(17));
+    assert_eq!(&line(&terminal, 0)[..4], &[color, None, None, color]);
+    assert!(after.underline_color_runs(1).is_empty());
+    assert_eq!(before.underline_color(0, 1), color);
+    assert_eq!(after.rows()[1].cells[0].character, 'ε');
+
+    let limits = Limits {
+        max_rows: 3,
+        max_cols: 16,
+        max_cells: 48,
+    };
+    let delta = before.delta_to(&after).unwrap();
+    assert_eq!(
+        delta.rows.iter().map(|(row, _)| *row).collect::<Vec<_>>(),
+        [0, 1]
+    );
+    assert_eq!(before.apply(&delta, limits).unwrap(), after);
 }

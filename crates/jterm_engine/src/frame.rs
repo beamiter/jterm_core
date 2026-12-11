@@ -94,13 +94,31 @@ pub struct Row {
     pub wrapped: bool,
 }
 
+/// Borrowed physical cells and logical-text provenance of one visual row.
+pub struct RowText<'a> {
+    pub cells: &'a [TerminalCell],
+    pub wrapped: bool,
+    pub clusters: RowClusters<'a>,
+    pub synthetic_gap: Option<usize>,
+    pub synthetic_copy_suffix: Option<usize>,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct WrapProvenance {
     pub(crate) synthetic_gaps: u128,
     pub(crate) resized_boundaries: u128,
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Copy, Default)]
+struct CapturedRows {
+    // Public stream stamps can be reused by independently constructed terminals.
+    lineage: Option<NonZeroU64>,
+    // When present, touched covers every paint change since this capture.
+    oldest_base: Option<FrameRevision>,
+    touched: u128,
+}
+
+#[derive(Clone)]
 pub struct CellFrame {
     stamp: AdmittedStamp,
     cols: usize,
@@ -114,7 +132,27 @@ pub struct CellFrame {
     hyperlinks: Option<HyperlinkResources>,
     annotations: Option<AnnotationRows>,
     paint_colors: Option<Arc<ColorState>>,
+    captured: CapturedRows,
 }
+
+impl PartialEq for CellFrame {
+    fn eq(&self, other: &Self) -> bool {
+        self.stamp == other.stamp
+            && self.cols == other.cols
+            && self.rows == other.rows
+            && self.cursor == other.cursor
+            && self.cursor_blink == other.cursor_blink
+            && self.reverse_video == other.reverse_video
+            && self.wrap_provenance == other.wrap_provenance
+            && self.copy_suffixes == other.copy_suffixes
+            && self.underline_colors == other.underline_colors
+            && self.hyperlinks == other.hyperlinks
+            && self.annotations == other.annotations
+            && self.paint_colors == other.paint_colors
+    }
+}
+
+impl Eq for CellFrame {}
 
 impl fmt::Debug for CellFrame {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -165,14 +203,28 @@ fn patch_row_metadata<T: ?Sized>(
     {
         return before.cloned();
     }
-    let mut table = before.map_or_else(|| vec![None; row_count], |current| current.to_vec());
+    // delta_to emits metadata in row order. A complete replacement can
+    // fill the final allocation from the patch values directly.
+    if patches.len() == row_count {
+        return Some(
+            patches
+                .iter()
+                .map(|(_, value)| Some(value.clone()))
+                .collect(),
+        );
+    }
+    let mut table: RowMetadata<T> = before.map_or_else(
+        || (0..row_count).map(|_| None).collect(),
+        |current| Arc::from(current.as_ref()),
+    );
+    let target = Arc::get_mut(&mut table).expect("new metadata table is unique");
     for (index, _) in edited {
-        table[*index] = None;
+        target[*index] = None;
     }
     for (index, patch) in patches {
-        table[*index] = Some(patch.clone());
+        target[*index] = Some(patch.clone());
     }
-    table.iter().any(Option::is_some).then(|| table.into())
+    target.iter().any(Option::is_some).then_some(table)
 }
 
 #[inline(never)]
@@ -472,6 +524,7 @@ impl CellFrame {
             hyperlinks: None,
             paint_colors: None,
             annotations: None,
+            captured: CapturedRows::default(),
         })
     }
     /// Exclusive physical copy endpoint of a certified synthetic blank suffix.
@@ -483,6 +536,7 @@ impl CellFrame {
 
     pub(crate) fn with_copy_suffixes(mut self, suffixes: Option<Arc<[Option<usize>]>>) -> Self {
         self.copy_suffixes = suffixes;
+        self.captured = CapturedRows::default();
         self
     }
 
@@ -492,6 +546,7 @@ impl CellFrame {
 
     pub(crate) fn with_wrap_provenance(mut self, provenance: WrapProvenance) -> Self {
         self.wrap_provenance = provenance;
+        self.captured = CapturedRows::default();
         self
     }
 
@@ -638,6 +693,7 @@ impl CellFrame {
             hyperlinks: self.shared_hyperlinks(),
             annotations: self.shared_annotations(),
             paint_colors,
+            captured: CapturedRows::default(),
         })
     }
 
@@ -763,6 +819,7 @@ impl CellFrame {
                     .all(|(line, row)| line.as_ref().is_none_or(|line| line.valid_for(&row.cells)))
         }));
         self.annotations = annotations;
+        self.captured = CapturedRows::default();
         self
     }
 
@@ -817,6 +874,32 @@ impl CellFrame {
         Ok(delta)
     }
 
+    pub(crate) fn with_captured_rows(
+        mut self,
+        lineage: Option<NonZeroU64>,
+        parent: Option<&Self>,
+        mut touched: u128,
+    ) -> Self {
+        let oldest_base = parent.filter(|_| touched.count_ones() <= 8).map(|parent| {
+            let union = touched | parent.captured.touched;
+            // Keep skipped captures cheap while bounding the work for the
+            // most common consumer, which compares adjacent frames.
+            if let Some(oldest) = parent.captured.oldest_base {
+                if parent.captured.lineage == lineage && union.count_ones() <= 4 {
+                    touched = union;
+                    return oldest;
+                }
+            }
+            parent.stamp.revision
+        });
+        self.captured = CapturedRows {
+            lineage,
+            oldest_base,
+            touched,
+        };
+        self
+    }
+
     /// Indices of rows whose cells, wrapping, margin provenance or decorations
     /// changed. Uses the same stream/revision/layout checks as `delta_to`,
     /// without constructing a delta or cloning row/resource metadata.
@@ -826,7 +909,28 @@ impl CellFrame {
         if self.shares_paint_rows(next) {
             return Ok(Vec::new());
         }
-        Ok(self.changed_rows(next).map(|(index, _)| index).collect())
+        if next
+            .captured
+            .oldest_base
+            .is_some_and(|base| base <= self.stamp.revision)
+            && self.captured.lineage.is_some()
+            && self.captured.lineage == next.captured.lineage
+            && self.copy_suffixes == next.copy_suffixes
+        {
+            let changed = self.changed_captured_rows(next);
+            debug_assert!(self
+                .changed_rows(next)
+                .map(|(index, _)| index)
+                .eq(changed.iter().copied()));
+            return Ok(changed);
+        }
+        Ok(self.scan_changed_row_indices(next))
+    }
+
+    // Keep the complete scan out of the inlined sparse path.
+    #[inline(never)]
+    fn scan_changed_row_indices(&self, next: &Self) -> Vec<usize> {
+        self.changed_rows(next).map(|(index, _)| index).collect()
     }
 
     /// Check whether a row can use the same paint and resource references in
@@ -867,6 +971,27 @@ impl CellFrame {
             && self.copy_suffixes == next.copy_suffixes
             && same_shared_table(&self.underline_colors, &next.underline_colors)
             && same_shared_table(&self.annotations, &next.annotations)
+    }
+
+    #[inline(never)]
+    fn changed_captured_rows(&self, next: &Self) -> Vec<usize> {
+        let margins = (self.wrap_provenance.synthetic_gaps ^ next.wrap_provenance.synthetic_gaps)
+            | (self.wrap_provenance.resized_boundaries ^ next.wrap_provenance.resized_boundaries);
+        let mut candidates = next.captured.touched | margins;
+        let mut changed = Vec::new();
+        while candidates != 0 {
+            let row = candidates.trailing_zeros() as usize;
+            let bit = 1 << row;
+            candidates &= candidates - 1;
+            if self.rows[row] != next.rows[row]
+                || margins & bit != 0
+                || !same_underline_runs(self.underline_row(row), next.underline_row(row))
+                || self.row_annotations(row) != next.row_annotations(row)
+            {
+                changed.push(row);
+            }
+        }
+        changed
     }
 
     fn changed_rows<'a>(&'a self, next: &'a Self) -> impl Iterator<Item = (usize, &'a Row)> + 'a {
@@ -1054,6 +1179,7 @@ impl CellFrame {
             underline_colors,
             hyperlinks,
             annotations,
+            captured: CapturedRows::default(),
         })
     }
 }
@@ -1184,6 +1310,30 @@ fn applying_cursor_only_delta_reuses_rows_and_preserves_paint_metadata() {
         applied.underline_color_runs(0),
         base.underline_color_runs(0)
     );
+}
+
+#[cfg(test)]
+#[test]
+fn captured_row_hints_cover_skips_and_reset_when_paint_spreads() {
+    let mut terminal = crate::terminal::Terminal::new(12, 16).unwrap();
+    let before = terminal.frame().unwrap();
+    terminal.feed(b"\x1b[2;1HA").unwrap();
+    let first = terminal.frame().unwrap();
+    terminal.feed(b"\x1b[4;1HB").unwrap();
+    let second = terminal.frame().unwrap();
+    terminal.feed(b"\x1b[2;1H\x1b[K").unwrap();
+    let reverted = terminal.frame().unwrap();
+
+    assert_eq!(reverted.captured.oldest_base, Some(before.stamp.revision));
+    assert_eq!(before.changed_row_indices(&reverted).unwrap(), [3]);
+    assert_eq!(first.changed_row_indices(&reverted).unwrap(), [1, 3]);
+    assert_eq!(second.changed_row_indices(&reverted).unwrap(), [1]);
+
+    terminal.feed(b"\x1b[5;1HC\x1b[6;1HD\x1b[7;1HE").unwrap();
+    let wider = terminal.frame().unwrap();
+    assert_eq!(wider.captured.oldest_base, Some(reverted.stamp.revision));
+    assert_eq!(before.changed_row_indices(&wider).unwrap(), [3, 4, 5, 6]);
+    assert_eq!(reverted.changed_row_indices(&wider).unwrap(), [4, 5, 6]);
 }
 
 #[cfg(test)]

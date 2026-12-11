@@ -64,7 +64,7 @@ fn retained_rows_keep_the_height_only_latch_and_physical_column() {
 }
 
 #[test]
-fn history_transfer_retains_the_latch_but_a_cropped_cursor_row_does_not() {
+fn cursor_gravity_retains_the_primary_latch_in_both_resize_policies() {
     for preserve in [false, true] {
         let mut terminal = Terminal::new(4, 8).unwrap();
         if preserve {
@@ -76,15 +76,15 @@ fn history_transfer_retains_the_latch_but_a_cropped_cursor_row_does_not() {
         terminal.resize(2, 8).unwrap();
         let frame = terminal.frame().unwrap();
         assert_eq!(frame.cursor().row, 1);
-        assert_eq!(frame.cursor().pending_wrap, preserve);
+        assert!(frame.cursor().pending_wrap);
         let text: String = frame.rows()[1]
             .cells
             .iter()
             .map(|cell| cell.character)
             .collect();
-        // Xterm's bottom-retaining resize matches the history-preserving owner.
-        // The existing top-retaining crop is deliberately outside this patch.
-        assert_eq!(text, if preserve { "ABCDEFGH" } else { "22222222" });
+        assert_eq!(text, "ABCDEFGH");
+        assert_eq!(terminal.history_rows(), 2);
+        assert_eq!(terminal.history_page(0, 1).unwrap().text, "22222222");
     }
 }
 
@@ -97,4 +97,98 @@ fn native_height_only_resize_still_clears_its_latch() {
         .resize_geometry(5, 8, 0, || RawRowId::UNTRACKED)
         .is_some());
     assert!(!screen.pending_wrap);
+}
+
+#[test]
+fn raw_primary_shrink_moves_only_rows_above_the_live_cursor() {
+    use jterm_engine::history_reflow::HistoryAnchor;
+
+    for keep_history in [false, true] {
+        for (saved, live, expected, transferred) in [(2, 4, "BCD", 1), (5, 2, "ABC", 0)] {
+            let mut terminal = Terminal::new(5, 8).unwrap();
+            terminal.track_transcript_rows();
+            if !keep_history {
+                terminal.set_history_row_limit(0);
+            }
+            terminal
+                .feed(b"\x1b[?47h\x1b[1;1HK\x1b[2;1HL\x1b[3;1HM\x1b[4;1HN\x1b[5;1HO\x1b[?47l")
+                .unwrap();
+            terminal
+                .feed(b"\x1b[1;1HA\x1b[2;1HB\x1b[3;1HC\x1b[4;1HD\x1b[5;1HE")
+                .unwrap();
+            terminal
+                .feed(format!("\x1b[{saved};7H\x1b7\x1b[{live};2H").as_bytes())
+                .unwrap();
+            let ambient = terminal.transcript_cursor().unwrap();
+            let first = HistoryAnchor { row: 0, column: 0 };
+            let departing = terminal.transcript_source_at(first).unwrap();
+            let archive = if keep_history { transferred } else { 0 };
+            assert!(terminal
+                .resize_with(3, 6, || Err("PTY rejected resize".into()))
+                .is_err());
+            assert_eq!(terminal.transcript_cursor(), Some(ambient));
+            assert_eq!(terminal.history_extent(), 0..0);
+            terminal.resize(3, 6).unwrap();
+
+            let frame = terminal.frame().unwrap();
+            let markers: String = frame
+                .rows()
+                .iter()
+                .map(|row| row.cells[0].character)
+                .collect();
+            assert_eq!(markers, expected);
+            assert_eq!(frame.cursor().row, live.min(3) - 1);
+            assert_eq!(terminal.history_rows(), archive);
+            assert_eq!(terminal.transcript_cursor(), Some(ambient));
+            assert_eq!(
+                terminal.locate_transcript_source(departing),
+                (keep_history || transferred == 0).then_some(first)
+            );
+            if archive != 0 {
+                assert_eq!(terminal.history_page(0, 1).unwrap().text, "A");
+            }
+            terminal.feed(b"\x1b[?47h").unwrap();
+            let alternate = terminal.frame().unwrap();
+            let markers: String = alternate
+                .rows()
+                .iter()
+                .map(|row| row.cells[0].character)
+                .collect();
+            assert_eq!(markers, if transferred == 0 { "KLM" } else { "LMN" });
+            assert_eq!(terminal.history_rows(), 0);
+            terminal.feed(b"\x1b[?47l").unwrap();
+            assert_eq!(
+                terminal.feed(b"\x1b8\x1b[6n").unwrap(),
+                format!("\x1b[{};6R", saved.min(3)).as_bytes()
+            );
+            terminal.resize(5, 8).unwrap();
+            assert_eq!(
+                terminal.feed(b"\x1b8\x1b[6n").unwrap(),
+                format!("\x1b[{saved};7R").as_bytes()
+            );
+            assert_eq!(terminal.history_rows(), archive);
+        }
+    }
+}
+
+#[test]
+fn raw_primary_physical_width_changes_keep_the_pending_wrap() {
+    for (columns, reported, expected) in [(6, 6, "ABCDEF"), (10, 8, "ABCDEFGH")] {
+        let mut terminal = Terminal::new(4, 8).unwrap();
+        terminal.feed(b"\x1b[4;1HABCDEFGH").unwrap();
+        terminal.resize(2, columns).unwrap();
+        assert_eq!(
+            terminal.feed(b"\x1b[6n\x1b[1$w").unwrap(),
+            format!("\x1b[2;{reported}R\x1bP1$u2;{reported};1;@;@;H;0;2;@;BBBB\x1b\\").as_bytes()
+        );
+        assert!(terminal.frame().unwrap().cursor().pending_wrap);
+        terminal.feed(b"X").unwrap();
+        let frame = terminal.frame().unwrap();
+        assert_eq!(frame.rows()[1].cells[0].character, 'X');
+        let mut text = Vec::new();
+        terminal.write_retained_text(&mut text).unwrap();
+        assert!(String::from_utf8(text)
+            .unwrap()
+            .ends_with(&format!("{expected}X")));
+    }
 }

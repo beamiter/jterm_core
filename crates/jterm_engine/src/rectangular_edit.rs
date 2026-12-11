@@ -57,10 +57,16 @@ pub(crate) fn prepare_rectangular_edit(
         end_row: 0,
         left: 0,
         right: 0,
-        operation: if cmd == '{' {
-            Operation::Selective
-        } else {
-            Operation::Erase
+        operation: match cmd {
+            '{' => Operation::Selective,
+            'z' if screen.is_hosted() => Operation::Fill {
+                cell: TerminalCell {
+                    flags: screen.current_flags,
+                    ..screen.create_blank_cell()
+                },
+                underline: Color::Default,
+            },
+            _ => Operation::Erase,
         },
     };
     if rows == 0 || cols == 0 {
@@ -189,13 +195,18 @@ pub(crate) fn prepare_rectangular_attributes(
     edit.operation = Operation::Attributes {
         rectangle_extent,
         first_row: edit.next_row,
-        rendition: RectangularRendition::compile(params.get(4..).unwrap_or_default(), cmd == 't'),
+        rendition: RectangularRendition::compile(
+            params.get(4..).unwrap_or_default(),
+            cmd == 't',
+            screen.is_hosted(),
+        ),
     };
     Some(edit)
 }
 
-/// XTerm XTREPORTSGR reports common stored cell rendition, including blank
-/// cells. It neither moves the cursor nor expands clipped wide glyphs.
+/// XTerm XTREPORTSGR reports common cell rendition, including blank cells.
+/// Hosted wide continuations can inherit flags while keeping their own colors.
+/// The query neither moves the cursor nor adds columns to the rectangle.
 pub(crate) fn report_rectangular_sgr(
     screen: &ScreenState,
     params: &[u16],
@@ -210,17 +221,26 @@ pub(crate) fn report_rectangular_sgr(
     }
     let rectangle = prepare_rectangular_edit(screen, params, 'z', None, b"$")?;
     let mut common: Option<(StyleFlags, [Color; 3])> = None;
+    let hosted = screen.is_hosted();
     for row in rectangle.next_row..rectangle.end_row {
+        let cells = &screen.grid[row];
         let underlines = screen.grid.underline_colors(row);
         for col in rectangle.left..rectangle.right {
-            let cell = screen.grid.get(row, col);
+            let cell = &cells[col];
+            let mut rendition = cell.flags;
+            if hosted && col > 0 && rendition.wide_continuation() && !rendition.wide() {
+                let lead = cells[col - 1].flags;
+                if lead.wide() && !lead.wide_continuation() {
+                    rendition = rendition.resolve_wide_tail_paint(lead);
+                }
+            }
             let colors = [
                 canonical_color(cell.foreground),
                 canonical_color(cell.background),
                 canonical_color(underlines.get(col).copied().unwrap_or(Color::Default)),
             ];
-            let (flags, common_colors) = common.get_or_insert((cell.flags, colors));
-            *flags = flags.common_sgr(cell.flags);
+            let (flags, common_colors) = common.get_or_insert((rendition, colors));
+            *flags = flags.common_sgr(rendition);
             for (common, color) in common_colors.iter_mut().zip(colors) {
                 if *common != color {
                     *common = Color::Default;
@@ -368,9 +388,16 @@ impl RectangularEdit {
             } else {
                 screen.grid.cols()
             };
+            let hosted = screen.is_hosted();
             let mutations = screen
                 .grid
-                .apply_rectangular_rendition(row, left..right, *rectangle_extent, *rendition)
+                .apply_rectangular_rendition(
+                    row,
+                    left..right,
+                    *rectangle_extent,
+                    *rendition,
+                    hosted,
+                )
                 .map(|changed| RowMutation {
                     row,
                     row_id: screen.grid.row_id(row),
@@ -387,12 +414,14 @@ impl RectangularEdit {
             };
             self.next_row += 1;
             let row = copy.target_top + offset;
+            let hosted = screen.is_hosted();
             let changed = screen.grid.copy_rectangular_row(
                 copy.source_top + offset,
                 self.left..self.right,
                 row,
                 copy.target_left,
                 &mut copy.scratch,
+                hosted,
             );
             return Some(smallvec::smallvec![RowMutation {
                 row,
@@ -412,6 +441,9 @@ impl RectangularEdit {
                         .grid
                         .erase_cells(row, self.left..self.right, TerminalCell::default())
                 }
+                Operation::Fill { cell, underline } if screen.is_hosted() => screen
+                    .grid
+                    .fill_hosted_rectangular_span(row, self.left..self.right, *cell, *underline),
                 Operation::Fill { cell, underline } => {
                     screen
                         .grid
@@ -460,16 +492,11 @@ impl RectangularEdit {
             }
             col = end;
         }
+        let hosted = screen.is_hosted();
         for mutation in &mutations {
-            let affected = &mutation.changed;
-            // Content annotations are erased as one run. The separate
-            // underline rendition stays attached to the physical cells.
-            for cell in screen.grid.row_cells_mut(row, affected.clone()) {
-                cell.character = ' ';
-                cell.hyperlink_id = HyperlinkId::NONE;
-                cell.flags.clear_cell_contents();
-            }
-            screen.grid.erase_annotations(row, affected.clone());
+            screen
+                .grid
+                .erase_selective_rectangular_span(row, mutation.changed.clone(), hosted);
         }
         Some(mutations)
     }
@@ -907,6 +934,58 @@ mod tests {
         assert!(!screen.grid.row_changed_after(0, 9));
         assert_eq!((screen.cursor_col, screen.pending_wrap), (2, true));
         assert!(screen.grid.row_wrapped[0]);
+    }
+    #[test]
+    fn report_sgr_resolves_only_hosted_intact_tail_flags_and_keeps_physical_colors() {
+        for mut screen in [ScreenState::new(1, 5), ScreenState::new_hosted(1, 5, 5)] {
+            let mut lead = TerminalCell {
+                character: '界',
+                foreground: Color::Red,
+                background: Color::Blue,
+                ..TerminalCell::default()
+            };
+            lead.flags.set_wide(true);
+            lead.flags.set_bold(true);
+            lead.flags.set_underline(crate::UnderlineStyle::Single);
+            let mut tail = TerminalCell {
+                foreground: Color::Rgb(4, 5, 6),
+                background: Color::Yellow,
+                ..TerminalCell::default()
+            };
+            tail.flags.set_wide_continuation(true);
+            *screen.grid.get_mut(0, 0) = tail;
+            *screen.grid.get_mut(0, 1) = lead;
+            *screen.grid.get_mut(0, 2) = tail;
+            *screen.grid.get_mut(0, 3) = TerminalCell {
+                character: 'X',
+                flags: lead.flags.archive_rendition(),
+                ..TerminalCell::default()
+            };
+            *screen.grid.get_mut(0, 4) = tail;
+            screen.grid.set_underline_color(0, 1..2, Color::Indexed(21));
+            screen.grid.set_underline_color(0, 2..3, Color::Indexed(93));
+            let (tail_report, pair_report) = if screen.is_hosted() {
+                (
+                    b"\x1b[0;1;4;38:2::4:5:6;43;58:5:93m".as_slice(),
+                    b"\x1b[0;1;4m".as_slice(),
+                )
+            } else {
+                (
+                    b"\x1b[0;38:2::4:5:6;43;58:5:93m".as_slice(),
+                    b"\x1b[0m".as_slice(),
+                )
+            };
+            assert_eq!(report(&screen, &[1, 3, 1, 3]), tail_report);
+            assert_eq!(report(&screen, &[1, 2, 1, 3]), pair_report);
+            for column in [1, 5] {
+                assert_eq!(
+                    report(&screen, &[1, column, 1, column]),
+                    b"\x1b[0;38:2::4:5:6;43m"
+                );
+            }
+            assert_eq!(*screen.grid.get(0, 1), lead);
+            assert_eq!(*screen.grid.get(0, 2), tail);
+        }
     }
     #[test]
     fn report_sgr_geometry_admission_defaults_and_rgb_indexed_distinction() {

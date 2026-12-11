@@ -4,19 +4,19 @@
 mod operation_clock;
 
 use jterm_engine::{
-    history_reflow::HistoryAnchor,
+    history_reflow::{HistoryAnchor, HistoryLayout},
     history_search::{HistorySearch, HistorySearchProgress},
     retained_history::{process_history_usage, RETAINED_HISTORY_BYTES},
     terminal::Terminal,
 };
 use operation_clock::OperationClock;
-use std::hint::black_box;
+use std::{hint::black_box, sync::Arc};
 
 const SEARCH_BYTES: usize = 256 * 1024;
 const ABSENT: &str = "absent-needle-7ed7606e";
 const PRESENT: &str = "present-token";
 
-fn line(index: usize) -> (String, String) {
+fn line(index: usize, mixed_style: bool) -> (String, String) {
     let prefix = format!("row={index:07} present-token ");
     let text = match index % 8 {
         0 => format!("{prefix}public ascii 0123456789"),
@@ -33,6 +33,10 @@ fn line(index: usize) -> (String, String) {
     };
     let encoded = match index % 8 {
         4 => format!("\x1b]8;;https://example.org/public\x07{text}\x1b]8;;\x07"),
+        0 | 1 | 6 if mixed_style => {
+            let (label, remainder) = text.split_at(prefix.len() + 6);
+            format!("\x1b[1;38;2;171;121;51m{label}\x1b[0m{remainder}")
+        }
         6 => format!("\x1b[1;31m{text}\x1b[0m"),
         _ => text.clone(),
     };
@@ -47,7 +51,7 @@ struct Fixture {
     input_bytes: usize,
 }
 
-fn fixture(lines: usize) -> Fixture {
+fn fixture(lines: usize, mixed_style: bool) -> Fixture {
     let mut terminal = Terminal::new(40, 120).unwrap();
     terminal.enable_grapheme_clusters();
     terminal.enable_underline_colors();
@@ -57,7 +61,7 @@ fn fixture(lines: usize) -> Fixture {
     let mut witness = None;
     let mut input_bytes = 0;
     for index in 0..lines {
-        let (encoded, text) = line(index);
+        let (encoded, text) = line(index, mixed_style);
         let start = terminal.primary_cursor_anchor().unwrap();
         terminal.feed(encoded.as_bytes()).unwrap();
         if index % 8 == 5 {
@@ -116,9 +120,14 @@ fn search(terminal: &Terminal, query: &str, first_only: bool) -> (usize, usize, 
     (steps, matches, max_slice_cpu_ns)
 }
 
-fn run(lines: usize, smoke: bool) {
+fn run(lines: usize, smoke: bool, mixed_style: bool) {
+    let corpus = if mixed_style {
+        "mixed_style_public"
+    } else {
+        "mixed_public"
+    };
     let setup = OperationClock::start();
-    let mut fixture = fixture(lines);
+    let mut fixture = fixture(lines, mixed_style);
     let (setup_wall, setup_cpu) = setup.finish();
     let samples = if smoke { 10 } else { 100 };
     let mut narrow = false;
@@ -231,21 +240,102 @@ fn run(lines: usize, smoke: bool) {
         } else {
             sample / 10
         };
-        println!("{lines},mixed_public,{operation},{operation_sample},{wall_ns},{cpu_ns},{steps},{matches},{},{},{RETAINED_HISTORY_BYTES},{},{},{page_bytes},{},{},{max_slice_cpu_ns},{},{setup_wall},{setup_cpu},{sample}",
+        println!("{lines},{corpus},{operation},{operation_sample},{wall_ns},{cpu_ns},{steps},{matches},{},{},{RETAINED_HISTORY_BYTES},{},{},{page_bytes},{},{},{max_slice_cpu_ns},{},{setup_wall},{setup_cpu},{sample}",
             fixture.terminal.history_rows(), fixture.terminal.history_retained_bytes(),
             extent.start, extent.end, usage.retained_bytes, usage.peak_retained_bytes, fixture.input_bytes);
     }
 }
 
+fn viewport_eviction(smoke: bool, hold_reader: bool) {
+    println!("retained_rows,corpus,operation,sample,wall_ns,thread_cpu_ns,visual_rows,anchor_row,visual_anchor,lookup_thread_cpu_ns");
+    let samples = if smoke { 16 } else { 1000 };
+    for rows in [1024usize, 16_384, 49_152] {
+        for (corpus, line, physical_rows) in [
+            ("hard_breaks", "ordinary public terminal output 0123456789\r\n", 1),
+            ("soft_wraps", "longer public terminal output repeated beyond one physical row and continued with an explicit ending\r\n", 2),
+        ] {
+            let mut terminal = Terminal::new(40, 80).unwrap();
+            terminal.set_history_row_limit(rows);
+            let input = line.repeat(64);
+            for _ in 0..(rows + 64).div_ceil(64 * physical_rows) {
+                terminal.feed(input.as_bytes()).unwrap();
+            }
+            assert_eq!(terminal.history_rows(), rows);
+            let written = terminal.history_extent();
+            let mut anchor = None;
+            let mut reader: Option<Arc<HistoryLayout>> = None;
+            for sample in 0..samples {
+                // Commit exactly one physical row. In the wrapped corpus the
+                // eviction alternately cuts a logical line and a hard break.
+                terminal.feed(b"\r\n").unwrap();
+                let expected_extent = written.start + sample as u64 + 1..written.end + sample as u64 + 1;
+                assert_eq!(terminal.history_extent(), expected_extent);
+                let clock = OperationClock::start();
+                let layout = if hold_reader {
+                    terminal.history_layout().unwrap()
+                } else {
+                    terminal.history_layout_for_viewport().unwrap()
+                };
+                let (wall, cpu) = clock.finish();
+                if let Some(previous) = &reader {
+                    assert_eq!(previous.anchor_at(0).unwrap().row, expected_extent.start - 1);
+                }
+                let visual_rows = layout.len();
+                let lookup_rows: [usize; 32] =
+                    std::array::from_fn(|index| (sample * 97 + index * 1511) % visual_rows);
+                let clock = OperationClock::start();
+                let mapped = lookup_rows.map(|row| {
+                    let anchor = black_box(layout.anchor_at(row).unwrap());
+                    black_box(layout.row_at(anchor))
+                });
+                let (_, lookup_cpu) = clock.finish();
+                assert_eq!(mapped, lookup_rows);
+                // Check a fixed source anchor as rows evict around it. Verify
+                // a cold rebuild once per cohort, outside the timed samples.
+                let anchor = *anchor.get_or_insert_with(|| layout.anchor_at(rows / 2).unwrap());
+                let visual_anchor = layout.row_at(anchor);
+                if terminal.retains_history_anchor(anchor) {
+                    assert_eq!(layout.anchor_at(visual_anchor), Some(anchor));
+                } else {
+                    assert_eq!(visual_anchor, 0);
+                }
+                if sample == samples - 1 {
+                    terminal.release_history_viewport();
+                    let saved: Vec<_> = (0..visual_rows).map(|row| layout.anchor_at(row)).collect();
+                    drop(layout);
+                    drop(reader.take());
+                    let rebuilt = terminal.history_layout().unwrap();
+                    assert_eq!(rebuilt.len(), visual_rows);
+                    assert!((0..visual_rows).all(|row| rebuilt.anchor_at(row) == saved[row]));
+                } else if hold_reader {
+                    reader = Some(layout);
+                }
+                let operation = if sample == 0 { "cold" } else { "refresh" };
+                println!("{rows},{corpus},{operation},{sample},{wall},{cpu},{visual_rows},{},{visual_anchor},{lookup_cpu}", anchor.row);
+            }
+            terminal.release_history_viewport();
+        }
+    }
+}
+
 fn main() {
     let smoke = std::env::args().any(|argument| argument == "--smoke");
+    if std::env::args().any(|argument| argument == "--viewport-eviction") {
+        let hold_reader = std::env::args().any(|argument| argument == "--viewport-held");
+        viewport_eviction(smoke, hold_reader);
+        return;
+    }
+    let mixed_style = std::env::args().any(|argument| argument == "--mixed-style");
     println!("input_lines,corpus,operation,sample,nanoseconds,thread_cpu_ns,steps,matches,retained_rows,retained_bytes,history_budget_bytes,extent_start,extent_end,page_bytes,process_history_current_bytes,process_history_peak_bytes,max_search_slice_cpu_ns,input_bytes,setup_wall_ns,setup_cpu_ns,sequence");
-    for lines in if smoke {
-        [100, 1000, 10000]
+    let volumes: &[usize] = if mixed_style {
+        &[10_000]
+    } else if smoke {
+        &[100, 1_000, 10_000]
     } else {
-        [10000, 100000, 1000000]
-    } {
-        run(lines, smoke);
+        &[10_000, 100_000, 1_000_000]
+    };
+    for &lines in volumes {
+        run(lines, smoke, mixed_style);
     }
     assert_eq!(
         process_history_usage().retained_bytes,

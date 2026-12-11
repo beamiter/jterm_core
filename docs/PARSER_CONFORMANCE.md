@@ -103,6 +103,13 @@ incremental UTF-8 validator's replacement boundaries. Invalid lead bytes such
 as C0 and AF as a standalone continuation each produce a replacement in both
 profiles.
 
+Hosted retains the bounded UTF-8 recovery rules by default. An application can
+enable compatible C1 input by selecting eight-bit transmission with S8C1T or
+DECSCL. A later S7C1T selects seven-bit output while retaining negotiated
+input recognition. RIS or selection of DEC level 1 retires that input
+recognition. The negotiated profile keeps UTF-8 and uses ESC backslash for OSC
+and DCS string termination. Kitty APC framing uses its existing ESC form.
+
 An empty final feed generates no partial scalar. Reset clears the retained
 prefix before reuse. The unbounded Frost constructor retains its historical
 read-sized lookahead.

@@ -1,4 +1,4 @@
-use gtk4::{graphene, gsk, gsk::prelude::*, pango, prelude::*};
+use gtk4::{gdk, graphene, gsk, gsk::prelude::*, pango, prelude::*};
 const MARKER: &str = "jterm-concealed-";
 pub(super) fn tag_name() -> String {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -15,6 +15,7 @@ pub(super) fn rectangles_excluding(
     skipped: &std::collections::HashSet<i32>,
 ) -> Vec<graphene::Rect> {
     let buffer = view.buffer();
+    let mut visible_x = None;
     if (0..buffer.line_count()).all(|line| skipped.contains(&line)) {
         return Vec::new();
     }
@@ -174,6 +175,34 @@ pub(super) fn rectangles_excluding(
                 let end_x = caret(&part_end);
                 left = left.min(start_x).min(end_x);
                 right = right.max(start_x).max(end_x);
+                if run_rtl != paragraph_rtl
+                    && part_end.offset() - position.offset() > 1
+                    && position.is_cursor_position()
+                    && part_end.is_cursor_position()
+                {
+                    // GtkTextIter rectangles and caret positions can miss
+                    // part of a shaped grapheme at a bidi boundary. Check
+                    // the exposed pixels against the native hit map.
+                    let y = first.y().saturating_add(first.height() / 2);
+                    let belongs = |x| {
+                        view.iter_at_position(x, y)
+                            .is_some_and(|(hit, _)| hit >= position && hit < part_end)
+                    };
+                    let viewport = visible_x.get_or_insert_with(|| {
+                        let visible = view.visible_rect();
+                        visible.x()..visible.x().saturating_add(visible.width())
+                    });
+                    let mut x = left.min(viewport.end);
+                    while x > viewport.start && belongs(x - 1) {
+                        x -= 1;
+                        left = x;
+                    }
+                    let mut x = right.max(viewport.start);
+                    while x < viewport.end && belongs(x) {
+                        x += 1;
+                        right = x;
+                    }
+                }
                 let (line_y, height) = view.line_yrange(&position);
                 let (x, y) =
                     view.buffer_to_window_coords(gtk4::TextWindowType::Widget, left, line_y);
@@ -502,13 +531,16 @@ struct Areas<'a> {
     all: &'a [graphene::Rect],
     bands: Vec<Band>,
     indexed: bool,
+    integer_x_edges: bool,
     full_mask: std::cell::OnceCell<gsk::RenderNode>,
 }
 impl<'a> Areas<'a> {
     fn new(all: &'a [graphene::Rect]) -> Self {
         let mut bands: Vec<Band> = Vec::new();
         let mut indexed = true;
+        let mut integer_x_edges = true;
         for (index, area) in all.iter().enumerate() {
+            integer_x_edges &= area.x().fract() == 0.0 && area.width().fract() == 0.0;
             if let Some(last) = bands
                 .last_mut()
                 .filter(|last| last.y == area.y() && last.bottom == area.y() + area.height())
@@ -533,6 +565,7 @@ impl<'a> Areas<'a> {
             all,
             bands,
             indexed,
+            integer_x_edges,
             full_mask: std::cell::OnceCell::new(),
         }
     }
@@ -566,6 +599,25 @@ impl<'a> Areas<'a> {
             .iter()
             .any(|area| area.contains_point(point))
     }
+    fn glyph_coverage(&self, start: graphene::Point, end: graphene::Point) -> (bool, bool) {
+        let (whole, overlap) = self.coverage(start, end);
+        if whole || !overlap || !self.integer_x_edges || start.y() != end.y() {
+            return (whole, overlap);
+        }
+        // GTK reports these cell edges with PANGO_PIXELS rounding. In a
+        // boundary comparison, apply the same rounding to the advance so
+        // a wholly hidden glyph loses any ink spilling beyond its cell.
+        let first = (start.x() + 0.5).floor();
+        let last = (end.x() + 0.5).floor();
+        if first == last {
+            return (whole, overlap);
+        }
+        self.coverage(
+            graphene::Point::new(first, start.y()),
+            graphene::Point::new(last, end.y()),
+        )
+    }
+
     fn coverage(&self, start: graphene::Point, end: graphene::Point) -> (bool, bool) {
         if !self.indexed || start.y() != end.y() || start.x() == end.x() {
             return coverage(start, end, self.all);
@@ -591,6 +643,38 @@ pub(super) fn rewrite(
     rewrite_inner(node, &Areas::new(masks), matrix)
 }
 
+fn text_color(text: &gsk::TextNode) -> Option<gdk::RGBA> {
+    // GTK 4.16–4.20 can return the address of its color-state pointer
+    // instead of the RGBA channels. Read the serialized sRGB color only
+    // when a partially concealed text node needs to be rebuilt.
+    if gtk4::major_version() != 4 || !(16..22).contains(&gtk4::minor_version()) {
+        return Some(text.color());
+    }
+    let serialized = text.upcast_ref().serialize();
+    let node = std::str::from_utf8(serialized.as_ref()).ok()?;
+    let first_property = node.split_once("text {\n")?.1.lines().next()?.trim();
+    if first_property.starts_with("font: ") {
+        return Some(gdk::RGBA::BLACK); // The GSK format omits the default black.
+    }
+    let value = first_property.strip_prefix("color: ")?.strip_suffix(';')?;
+    let Some(channels) = value
+        .strip_prefix("color(srgb ")
+        .and_then(|v| v.strip_suffix(')'))
+    else {
+        return gdk::RGBA::parse(value).ok();
+    };
+    let mut parts = channels.split_ascii_whitespace();
+    let red = parts.next()?.parse().ok()?;
+    let green = parts.next()?.parse().ok()?;
+    let blue = parts.next()?.parse().ok()?;
+    let alpha = match parts.next() {
+        None => 1.0,
+        Some("/") => parts.next()?.parse().ok()?,
+        _ => return None,
+    };
+    Some(gdk::RGBA::new(red, green, blue, alpha))
+}
+
 fn rewrite_inner(
     node: &gsk::RenderNode,
     areas: &Areas<'_>,
@@ -612,7 +696,7 @@ fn rewrite_inner(
             let (whole, partial) = if width != 0. {
                 let end = matrix
                     .transform_point(&graphene::Point::new(pen + width, text.offset().y() - 0.5));
-                areas.coverage(
+                areas.glyph_coverage(
                     matrix.transform_point(&graphene::Point::new(pen, text.offset().y() - 0.5)),
                     end,
                 )
@@ -643,6 +727,12 @@ fn rewrite_inner(
             pen += width;
         }
         let output = if changed {
+            if hidden.iter().all(|hide| *hide) {
+                return None;
+            }
+            let Some(color) = text_color(text) else {
+                return Some(exclude_logical_cells(node, areas, matrix));
+            };
             // TextNode::new discards GLYPH_EMPTY advances. Instead start every
             // visible run at its original absolute pen position: neither font
             // shaping nor the positions after a concealed run can move.
@@ -669,7 +759,7 @@ fn rewrite_inner(
                 if let Some(run) = gsk::TextNode::new(
                     &text.font(),
                     &run,
-                    &text.color(),
+                    &color,
                     &graphene::Point::new(x, text.offset().y()),
                 ) {
                     children.push(run.upcast());
@@ -802,7 +892,12 @@ fn glyph_admission_preserves_geometry_and_fails_closed_for_opaque_nodes() {
     assert_eq!(glyphs.num_glyphs(), 4);
     let font = runs[0].item().analysis().font();
     let offset = graphene::Point::new(0., 20.);
-    let source = gsk::TextNode::new(&font, &glyphs, &gtk4::gdk::RGBA::WHITE, &offset).unwrap();
+    let color = gdk::RGBA::new(0.125, 0.34567, 0.75, 0.52345);
+    let source = gsk::TextNode::new(&font, &glyphs, &color, &offset).unwrap();
+    for foreground in [gdk::RGBA::BLACK, gdk::RGBA::WHITE, color] {
+        let node = gsk::TextNode::new(&font, &glyphs, &foreground, &offset).unwrap();
+        assert_eq!(text_color(&node), Some(foreground));
+    }
     let width = glyphs.glyph_info()[0].geometry().width() as f32 / pango::SCALE as f32;
     let mask = graphene::Rect::new(width, 0., width, 40.);
     let painted = rewrite(
@@ -850,7 +945,7 @@ fn glyph_admission_preserves_geometry_and_fails_closed_for_opaque_nodes() {
         expected
     );
     for node in &after {
-        assert_eq!(source.color(), node.color());
+        assert_eq!(text_color(node), Some(color));
         assert_eq!(source.font(), node.font());
     }
     let transform = gsk::Transform::new().translate(&graphene::Point::new(100., 10.));
@@ -904,6 +999,27 @@ fn glyph_admission_preserves_geometry_and_fails_closed_for_opaque_nodes() {
     )
     .unwrap();
     assert_eq!(kept.as_ptr(), opaque.upcast_ref().as_ptr());
+}
+
+#[cfg(test)]
+#[test]
+fn clip_admission_ignores_rounding_overlap_at_native_cell_edges() {
+    let rect = [graphene::Rect::new(15., 0., 21., 20.)];
+    let mask = Areas::new(&rect);
+    let point = |x| graphene::Point::new(x, 10.);
+    let classify = |first, last| mask.glyph_coverage(point(first), point(last));
+    assert_eq!(classify(35.5547, 45.1875), (false, false));
+    assert_eq!(classify(31.25, 40.5), (false, true));
+    assert_eq!(classify(33., 36.39), (true, true));
+    assert_eq!(classify(33., 36.51), (false, true));
+    assert_eq!(classify(35.75, 36.25), (false, true));
+    assert_eq!(classify(15.2, 35.5547), (true, true));
+
+    let fractional = [graphene::Rect::new(15.125, 0., 20.875, 20.)];
+    assert_eq!(
+        Areas::new(&fractional).glyph_coverage(point(35.5547), point(45.1875)),
+        (false, true)
+    );
 }
 
 #[cfg(test)]

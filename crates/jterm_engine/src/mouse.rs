@@ -1,5 +1,5 @@
 //! Mouse reporting encoders extracted from Ember, including legacy limits.
-use crate::protocol_state::TerminalModes;
+use crate::{c1::C1Width, protocol_state::TerminalModes};
 
 /// Pointer action before encoding for the PTY.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -60,7 +60,8 @@ fn append_decimal(output: &mut Vec<u8>, mut value: usize) {
 }
 
 fn decimal_mouse_report(
-    prefix: &[u8],
+    c1: C1Width,
+    sgr: bool,
     button: usize,
     col: usize,
     row: usize,
@@ -68,8 +69,13 @@ fn decimal_mouse_report(
 ) -> Vec<u8> {
     // CSI prefix, three decimal fields, two separators, and final byte.
     let coordinate_digits = usize::MAX.ilog10() as usize + 1;
-    let mut output = Vec::with_capacity(prefix.len() + 3 + 2 * coordinate_digits + 3);
-    output.extend_from_slice(prefix);
+    let csi = c1.csi();
+    let mut output =
+        Vec::with_capacity(csi.len() + usize::from(sgr) + 3 + 2 * coordinate_digits + 3);
+    output.extend_from_slice(csi);
+    if sgr {
+        output.push(b'<');
+    }
     append_decimal(&mut output, button);
     output.push(b';');
     append_decimal(&mut output, col.saturating_add(1));
@@ -118,6 +124,16 @@ impl TerminalModes {
 
     /// Encode already validated coordinates in the negotiated coordinate space.
     pub fn get_mouse_report(&self, button: u8, col: usize, row: usize) -> Option<Vec<u8>> {
+        self.get_mouse_report_with_c1(C1Width::SevenBit, button, col, row)
+    }
+
+    pub(crate) fn get_mouse_report_with_c1(
+        &self,
+        c1: C1Width,
+        button: u8,
+        col: usize,
+        row: usize,
+    ) -> Option<Vec<u8>> {
         let tracking = self.mouse_tracking()?;
         let button = if tracking == MouseTracking::PressOnly {
             let base = button & !0x1c;
@@ -130,11 +146,11 @@ impl TerminalModes {
         };
         Some(match self.mouse_encoding() {
             MouseEncoding::Sgr | MouseEncoding::SgrPixels => {
-                decimal_mouse_report(b"\x1b[<", usize::from(button), col, row, b'M')
+                decimal_mouse_report(c1, true, usize::from(button), col, row, b'M')
             }
-            MouseEncoding::Urxvt => Self::urxvt_mouse_report(button, col, row),
-            MouseEncoding::Utf8 => Self::utf8_mouse_report(button, col, row),
-            MouseEncoding::Legacy => Self::x10_mouse_report(button, col, row),
+            MouseEncoding::Urxvt => Self::urxvt_mouse_report(c1, button, col, row),
+            MouseEncoding::Utf8 => Self::utf8_mouse_report(c1, button, col, row),
+            MouseEncoding::Legacy => Self::x10_mouse_report(c1, button, col, row),
         })
     }
 
@@ -142,18 +158,23 @@ impl TerminalModes {
     /// Coordinates are 1-indexed, offset by 32, and capped at 223 so the
     /// encoded value fits in one byte. Clamp before narrowing to u8; casting
     /// first makes coordinates >= 256 wrap around.
-    fn x10_mouse_report(button: u8, col: usize, row: usize) -> Vec<u8> {
+    fn x10_mouse_report(c1: C1Width, button: u8, col: usize, row: usize) -> Vec<u8> {
         let button_byte = button.saturating_add(32);
         let col_byte = 32 + col.saturating_add(1).min(223) as u8;
         let row_byte = 32 + row.saturating_add(1).min(223) as u8;
-        vec![b'\x1b', b'[', b'M', button_byte, col_byte, row_byte]
+        let csi = c1.csi();
+        let mut output = Vec::with_capacity(csi.len() + 4);
+        output.extend_from_slice(csi);
+        output.extend_from_slice(&[b'M', button_byte, col_byte, row_byte]);
+        output
     }
 
     /// Mode 1005 keeps the X10 frame but writes button+32 and each coordinate+32
     /// as UTF-8 scalars, lifting the 223-column cap to xterm's 2015.
-    fn utf8_mouse_report(button: u8, col: usize, row: usize) -> Vec<u8> {
+    fn utf8_mouse_report(c1: C1Width, button: u8, col: usize, row: usize) -> Vec<u8> {
         let mut output = Vec::with_capacity(12);
-        output.extend_from_slice(b"\x1b[M");
+        output.extend_from_slice(c1.csi());
+        output.push(b'M');
         // Mode 1005 encodes Cb as UTF-8 too, not just the coordinates.
         // Extended buttons can exceed ASCII; a raw byte would be invalid UTF-8.
         // Widen before adding the protocol offset so high button codes do not
@@ -172,24 +193,34 @@ impl TerminalModes {
     }
 
     /// Mode 1015 (urxvt): decimal fields, button still offset by 32.
-    fn urxvt_mouse_report(button: u8, col: usize, row: usize) -> Vec<u8> {
-        decimal_mouse_report(b"\x1b[", usize::from(button) + 32, col, row, b'M')
+    fn urxvt_mouse_report(c1: C1Width, button: u8, col: usize, row: usize) -> Vec<u8> {
+        decimal_mouse_report(c1, false, usize::from(button) + 32, col, row, b'M')
     }
 
     /// `button` is the encoded Cb value, including Shift/Meta/Control bits.
     /// Legacy releases discard button/motion/extension bits, retaining modifiers.
     pub fn get_mouse_release_report(&self, button: u8, col: usize, row: usize) -> Option<Vec<u8>> {
+        self.get_mouse_release_report_with_c1(C1Width::SevenBit, button, col, row)
+    }
+
+    pub(crate) fn get_mouse_release_report_with_c1(
+        &self,
+        c1: C1Width,
+        button: u8,
+        col: usize,
+        row: usize,
+    ) -> Option<Vec<u8>> {
         if self.mouse_tracking()? == MouseTracking::PressOnly {
             return None;
         }
         let legacy_release = 3 | (button & 0x1c);
         Some(match self.mouse_encoding() {
             MouseEncoding::Sgr | MouseEncoding::SgrPixels => {
-                decimal_mouse_report(b"\x1b[<", usize::from(button), col, row, b'm')
+                decimal_mouse_report(c1, true, usize::from(button), col, row, b'm')
             }
-            MouseEncoding::Urxvt => Self::urxvt_mouse_report(legacy_release, col, row),
-            MouseEncoding::Utf8 => Self::utf8_mouse_report(legacy_release, col, row),
-            MouseEncoding::Legacy => Self::x10_mouse_report(legacy_release, col, row),
+            MouseEncoding::Urxvt => Self::urxvt_mouse_report(c1, legacy_release, col, row),
+            MouseEncoding::Utf8 => Self::utf8_mouse_report(c1, legacy_release, col, row),
+            MouseEncoding::Legacy => Self::x10_mouse_report(c1, legacy_release, col, row),
         })
     }
 

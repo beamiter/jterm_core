@@ -1,14 +1,16 @@
 use std::{
     cell::{Cell, RefCell},
+    ops::Range,
     rc::Rc,
     time::{Duration, Instant},
 };
 
 use gtk4::glib;
+use jterm_pcre_subject::UtfRegex;
 use pcre2::bytes::{Regex, RegexBuilder};
 
 use crate::viewport::ScrollTarget;
-use crate::{EmbeddedTerminal, FindFrame, FindMatch, FindRegion, Pty, TerminalPane};
+use crate::{EmbeddedTerminal, FindFrame, FindMatch, FindRegion, FindWindow, Pty, TerminalPane};
 
 const MAX_QUERY_BYTES: usize = 8192;
 const MAX_CAPTURE_BYTES: usize = 2 * 1024 * 1024;
@@ -29,13 +31,72 @@ pub enum TerminalFindStatus {
 
 #[derive(Default)]
 struct SearchState {
-    query: Option<Regex>,
+    query: Option<FindQuery>,
     frame: Option<FindFrame>,
     origin: Option<ScrollTarget>,
     matches: Rc<[FindMatch]>,
     current: Option<usize>,
     truncated: bool,
     status: TerminalFindStatus,
+}
+
+#[derive(Clone)]
+enum FindQuery {
+    Subject(Rc<UtfRegex>),
+    Bytes(Regex),
+}
+
+impl FindQuery {
+    fn matches<'a>(
+        &'a self,
+        text: &'a str,
+    ) -> Box<dyn Iterator<Item = Result<Range<usize>, String>> + 'a> {
+        match self {
+            Self::Subject(regex) => match regex.find_iter(text) {
+                Some(matches) => {
+                    Box::new(matches.map(|found| found.map_err(|err| err.to_string())))
+                }
+                None => Box::new(std::iter::once(Err(
+                    "PCRE2: could not allocate match data".into()
+                ))),
+            },
+            Self::Bytes(regex) => Box::new(regex.find_iter(text.as_bytes()).map(|found| {
+                found
+                    .map(|found| found.start()..found.end())
+                    .map_err(|err| err.to_string())
+            })),
+        }
+    }
+}
+
+fn collect_find_matches(
+    query: &FindQuery,
+    windows: &[FindWindow],
+    deadline: Instant,
+    mut truncated: bool,
+) -> Result<(Vec<FindMatch>, bool), String> {
+    let mut matches = Vec::new();
+    'windows: for window in windows {
+        let mut mapper = window.match_mapper();
+        for found in query.matches(window.text()) {
+            let found = found?;
+            if Instant::now() >= deadline {
+                truncated = true;
+                break 'windows;
+            }
+            if found.start == found.end {
+                continue;
+            }
+            if matches.len() >= MAX_MATCHES {
+                truncated = true;
+                break 'windows;
+            }
+            if let Some(found) = mapper.match_at(found) {
+                matches.push(found);
+            }
+        }
+    }
+    Ok((matches, truncated))
 }
 
 type StatusHandler = Rc<dyn Fn(TerminalFindStatus)>;
@@ -183,31 +244,18 @@ impl<P: Pty> TerminalFind<P> {
             return;
         };
         let deadline = Instant::now() + SEARCH_BUDGET;
-        let mut matches = Vec::new();
-        let mut truncated = snapshot.incomplete;
-        'windows: for window in &snapshot.windows {
-            for found in query.find_iter(window.text().as_bytes()) {
-                let found = match found {
-                    Ok(found) if found.start() != found.end() => found,
-                    Ok(_) => continue,
-                    Err(error) => {
-                        self.source.clear_find();
-                        self.state.borrow_mut().frame = None;
-                        self.report(TerminalFindStatus::Error(format!(
-                            "Search stopped: {error}"
-                        )));
-                        return;
-                    }
-                };
-                if matches.len() >= MAX_MATCHES || Instant::now() >= deadline {
-                    truncated = true;
-                    break 'windows;
+        let (matches, truncated) =
+            match collect_find_matches(&query, &snapshot.windows, deadline, snapshot.incomplete) {
+                Ok(found) => found,
+                Err(error) => {
+                    self.source.clear_find();
+                    self.state.borrow_mut().frame = None;
+                    self.report(TerminalFindStatus::Error(format!(
+                        "Search stopped: {error}"
+                    )));
+                    return;
                 }
-                if let Some(found) = window.match_at(found.start()..found.end()) {
-                    matches.push(found);
-                }
-            }
-        }
+            };
         let mut state = self.state.borrow_mut();
         let current = state
             .current
@@ -290,7 +338,7 @@ fn compile_query(
     query: &str,
     use_regex: bool,
     case_sensitive: bool,
-) -> Result<Regex, pcre2::Error> {
+) -> Result<FindQuery, pcre2::Error> {
     let mut pattern = String::from("(*LIMIT_MATCH=100000)(*LIMIT_DEPTH=1000)(*LIMIT_HEAP=1024)");
     if use_regex {
         pattern.push_str(query);
@@ -305,11 +353,24 @@ fn compile_query(
             pattern.push(character);
         }
     }
-    RegexBuilder::new()
-        .utf(true)
-        .multi_line(true)
-        .caseless(!case_sensitive)
-        .build(&pattern)
+    let mut builder = RegexBuilder::new();
+    builder.utf(true).multi_line(true).caseless(!case_sensitive);
+    if use_regex {
+        if let Some(regex) = UtfRegex::compile(&pattern, case_sensitive) {
+            return Ok(FindQuery::Subject(Rc::new(regex)));
+        }
+    } else {
+        // Escaped literals keep their Unicode folding under UCP. It lets the
+        // JIT match and validate UTF-8 together as it advances through the text.
+        return builder
+            .clone()
+            .ucp(true)
+            .jit(true)
+            .build(&pattern)
+            .or_else(|_| builder.build(&pattern))
+            .map(FindQuery::Bytes);
+    }
+    builder.build(&pattern).map(FindQuery::Bytes)
 }
 
 #[cfg(test)]
@@ -318,28 +379,85 @@ mod tests {
 
     #[test]
     fn ordinary_patterns_keep_pcre2_lookaround_backreferences_case_and_literal_semantics() {
-        let lookahead = compile_query("foo(?=bar)", true, true).unwrap();
-        assert_eq!(lookahead.find(b"foobar").unwrap().unwrap().end(), 3);
-        let backreference = compile_query(r"(word) \1", true, true).unwrap();
-        assert!(backreference.is_match(b"word word").unwrap());
-        assert!(compile_query("literal[.]", false, true)
-            .unwrap()
-            .is_match(b"literal[.]")
-            .unwrap());
-        assert!(!compile_query("Value", false, true)
-            .unwrap()
-            .is_match(b"value")
-            .unwrap());
-        assert!(compile_query("Value", false, false)
-            .unwrap()
-            .is_match(b"value")
-            .unwrap());
+        let first = |query, use_regex, case_sensitive, text| {
+            compile_query(query, use_regex, case_sensitive)
+                .unwrap()
+                .matches(text)
+                .next()
+                .transpose()
+        };
+        assert_eq!(
+            first("foo(?=bar)", true, true, "foobar").unwrap(),
+            Some(0..3)
+        );
+        assert_eq!(
+            first(r"(word) \1", true, true, "word word").unwrap(),
+            Some(0..9)
+        );
+        assert_eq!(
+            first("literal[.]", false, true, "literal[.]").unwrap(),
+            Some(0..10)
+        );
+        assert_eq!(first("Value", false, true, "value").unwrap(), None);
+        assert_eq!(first("Value", false, false, "value").unwrap(), Some(0..5));
         assert!(compile_query("[", true, true).is_err());
-        let bounded = compile_query("(*NO_START_OPT)(a+)+$", true, true).unwrap();
-        assert!(bounded
-            .is_match(format!("{}!", "a".repeat(4096)).as_bytes())
-            .is_err());
+        assert!(first(
+            "(*NO_START_OPT)(a+)+$",
+            true,
+            true,
+            &format!("{}!", "a".repeat(4096))
+        )
+        .is_err());
+
+        // The same fallback keeps the upstream error after a byte escape
+        // leaves the next search inside a UTF-8 scalar.
+        let bytes = compile_query(r"\C", true, true).unwrap();
+        assert!(matches!(bytes, FindQuery::Bytes(_)));
+        let mut matches = bytes.matches("é");
+        assert_eq!(matches.next().unwrap().unwrap(), 0..1);
+        assert!(matches.next().unwrap().is_err());
     }
+
+    #[test]
+    fn literal_find_keeps_unicode_folding_and_match_boundaries() {
+        let ranges = |query: &str, text: &str, case_sensitive| {
+            compile_query(query, false, case_sensitive)
+                .unwrap()
+                .matches(text)
+                .map(|result| text[result.unwrap()].to_owned())
+                .collect::<Vec<_>>()
+        };
+        let text = "prefix: k[K] K[K] s(s) ſ(ſ) é e é 👩‍💻";
+        assert_eq!(ranges("k", text, false), ["k", "K", "K", "K"]);
+        assert_eq!(ranges("s(s)", text, false), ["s(s)", "ſ(ſ)"]);
+        assert_eq!(ranges("k", text, true), ["k"]);
+        assert_eq!(ranges("[K]", text, false), ["[K]", "[K]"]);
+        assert_eq!(ranges("é", text, true), ["é"]);
+        assert_eq!(ranges("👩‍💻", text, true), ["👩‍💻"]);
+        assert!(ranges(".", text, false).is_empty());
+    }
+
+    #[test]
+    fn the_search_deadline_also_covers_empty_matches() {
+        let mut terminal = jterm_engine::terminal::Terminal::new(4, 20).unwrap();
+        terminal.feed(b"ASCII row").unwrap();
+        let snapshot = crate::find::capture(
+            &terminal,
+            std::rc::Weak::new(),
+            FindRegion::Screen,
+            None,
+            4096,
+            &mut || false,
+        )
+        .unwrap();
+        assert!(!snapshot.windows.is_empty());
+        let query = compile_query("(?=.)", true, true).unwrap();
+        let (matches, truncated) =
+            collect_find_matches(&query, &snapshot.windows, Instant::now(), false).unwrap();
+        assert!(matches.is_empty());
+        assert!(truncated);
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     #[ignore = "requires private GTK and a real runtime PTY; run alone"]

@@ -160,6 +160,1570 @@ counts immutable cell allocations reused across any row relocation.
 `retained_delivery_bytes` is frame delivery accounting. Native pixel, selection,
 and history viewport evidence have separate probes.
 
+To measure the receiver in isolation, run the release delta application probe
+on both builds with the same CPU affinity. It verifies frame reconstruction for
+cursor-only, sparse row and dense redraw updates before timing each case.
+Retain the CSV from each round and alternate the baseline and candidate order.
+Set `JTERM_COUNT_ALLOCS=1` in a separate run to record allocation calls and bytes.
+
+```sh
+cargo run --locked --release --manifest-path crates/jterm_engine/Cargo.toml \
+  --example delta_apply_baseline > delta-apply.csv
+```
+
+Hyperlink collection checks eight cells at a time before collecting IDs
+from a nonempty block. In paired CPU 12 runs, the dedicated OSC 8 workload
+edited every row, with one linked cell per row. Frame capture took 13.8% to
+15.5% less time in the native build and 22.6% to 25.9% less in the default
+build at 120×40 and 256×128. The generic builds' no-link controls took
+2.5% to 2.8% more time in this probe. Captured cursor, cells, and resolved
+targets matched across the sparse, dense, scrolling, and no-link cases.
+The combined default build reduced capture time for this workload by 21.7%
+to 28.4%. On CPU 12, the combined native replay retired 10.9% fewer
+instructions and used 7.8% fewer cycles in the linked redraw. Rebuilding
+the combined source with the previous link scan put the no-link control
+at 4.35% more cycles than the preceding source, versus 4.10% with the new
+scan.
+
+## Native VT ingestion against libghostty-vt
+
+This Linux comparison feeds the same bytes in 4096-byte chunks to both engines
+at 120×40. The timer covers input through the VT state update. The final checks
+cover cursor coordinates and a checksum of glyphs, widths, bold flags, and RGB
+foreground colors across every live and retained cell. The redraw and ordinary
+scrolling workloads disable history. The retained-history workload clears the
+archive before each batch and verifies exactly 473 retained rows at the end.
+Report throughput for these streams and use frontend probes for presentation
+and PTY timings. Process peak RSS comes from Linux `VmHWM` immediately after the
+timed replay and includes process startup, the engine, and its adapter.
+
+Use the signed libghostty-vt 1.0.2 source and dependency archives. Build the
+native library with Zig 0.17 `ReleaseFast` and use the install prefix below.
+The adapter links the static library so its executable digest includes the
+reference engine. Keep the compiler settings and the archive and library hashes
+alongside the output. Choose an idle CPU and leave its SMT sibling idle.
+[Upstream build and signature verification](https://lib.ghostty.org/vt/installing.html)
+
+```sh
+RUSTFLAGS='-C target-cpu=native' cargo build --locked --release \
+  --manifest-path crates/jterm_engine/Cargo.toml --example native_peer_ingest
+cc -std=c11 -Wall -Wextra -Werror -O3 -march=native -DGHOSTTY_STATIC \
+  -I "$GHOSTTY_PREFIX/include" scripts/terminal-performance/native_peer_ingest.c \
+  "$GHOSTTY_PREFIX/lib/libghostty-vt.a" -o /tmp/ghostty-peer
+python3 scripts/terminal-performance/native-peer-ingest.py \
+  --jterm crates/jterm_engine/target/release/examples/native_peer_ingest \
+  --ghostty /tmp/ghostty-peer --cpu 2 --trials 10 --mib 16 \
+  --output /tmp/native-peer-ingest.json
+```
+
+The report retains input and binary digests, raw timing and memory samples,
+median throughput for each engine, and the median paired throughput ratio of
+jterm to the reference. Trials start fresh processes and alternate engine
+order. A cursor or cell mismatch fails the comparison.
+On SMT cores the report also records per-pair busy and total `/proc/stat`
+ticks for each sibling. Those samples enclose the whole pair, including
+validation, and can flag other CPU activity without attributing it to a process.
+
+For a jterm before-and-after comparison, pass `--baseline PATH` with the earlier
+`native_peer_ingest` executable in place of `--ghostty`. Build both executables
+with the same compiler and target CPU flags. The runner uses the same streams,
+state checks, alternating order, and process memory measurement.
+
+Pass `--extended-history` to add retained plain ASCII, several style spans,
+per-cell style changes, and mixed Unicode. Each added stream also verifies
+473 retained rows and checks the final cursor, live cells, and retained cells.
+
+Pass `--dense-cjk` to add redraw and retained-history streams containing runs
+of adjacent styled Han ideographs. These streams exercise dense CJK separately
+from the mixed Unicode workload, which includes combining marks and emoji.
+
+Pass `--archive-variability` to add two retained CJK streams with the same row
+width, styles, and UTF-8 length. One varies the four trailing ideographs and
+one varies every ideograph. Both use a fixed seed and check 473 retained rows.
+
+Pass `--complex-unicode` to add mixed Greek, Cyrillic, Latin, and emoji,
+repeated emoji sequences with variation selectors and joiners, and a seeded
+corpus of letters with varied combining marks. A separate seeded emoji corpus
+exercises both history and redraw. A changing-frame stream varies the emoji
+and moves their columns before erasing each line's remainder. A corpus of 810
+distinct joined emoji tests cache misses, and a one-annotation-per-row corpus
+exercises complete annotation replacement. The retained streams check 473
+rows and all streams check the final cell state.
+
+For jterm A/B runs, add `--sustained-history` to exercise eviction at the
+1,024-row limit with plain ASCII, styled ASCII, CJK, and joined emoji. Input
+keeps appending without clearing the archive. Each stream verifies all
+1,024 retained rows alongside the live screen. The libghostty-vt 1.0.2
+line limit prunes whole pages, so this exact-row comparison uses `--baseline`.
+Repeat `--workload NAME` to time only selected enabled streams.
+
+Pass `--without-history` with a retained workload to replay the same bytes
+with scrollback disabled on both engines. The report preserves its input
+digest and verifies zero retained rows. This controls for archive work while
+keeping the parser, live grid, and scroll operations in the measured path.
+
+The 2026-12-10 comparison used ten alternating trials at 16 MiB per stream on
+CPU 8 of an Intel Core i7-13650HX. The jterm build includes grouped ASCII line
+feeds and circular grid rows. All six final cursor and cell checks matched.
+
+| Stream | jterm MiB/s | libghostty-vt 1.0.2 MiB/s |
+| --- | ---: | ---: |
+| ASCII redraw | 826.1 | 1,221.3 |
+| ASCII scroll | 351.1 | 932.1 |
+| Styled redraw | 175.1 | 502.9 |
+| Styled scroll | 189.1 | 363.4 |
+| Mixed Unicode redraw | 27.6 | 81.2 |
+| Retained-history scroll | 52.0 | 162.0 |
+
+A separate same-machine jterm A/B on CPU 2 measured 2.45× ASCII redraw and
+2.00× ASCII scrolling relative to the build before those two changes. Retained
+scrolling rose from 45.6 to 51.1 MiB/s. All six state checks also matched in
+that run.
+
+In a CPU-time sampling run on the same jterm binary and retained-history
+stream, row compression accounted for 61% of 5,797 stacks. The legacy
+cell-by-cell encoder accounted for 41%, including 25% in its byte copies.
+The retained rows mix plain text with styled spans and fall back from the
+single-style ASCII codec.
+
+After adding the multi-style archive codec and short ASCII batching, eleven
+alternating 16 MiB trials on CPU 8 increased styled redraw from 178.6 to
+272.2 MiB/s, retained styled scrolling from 52.9 to 73.6 MiB/s, and retained
+plain ASCII from 128.9 to 137.2 MiB/s. The ten extended-corpus state checks
+matched. ASCII redraw, ASCII scroll, and densely styled history were slower
+by 2.9%, 1.6%, and 2.8% respectively in this pair.
+
+The styled fixtures retain 473 rows in both builds. The ordinary styled
+fixture's charged history decreases from 373,316 to 94,127 bytes, and the
+fixture with several style spans decreases from 457,983 to 122,034 bytes.
+In a separate same-CPU comparison against libghostty-vt 1.0.2, ordinary
+styled history ingestion reached 74.5 versus 168.8 MiB/s. Retained Unicode
+reached 25.8 versus 91.4 MiB/s.
+
+The subsequent Unicode write changes check the first ASCII boundary after a
+non-ASCII grapheme and copy shared annotations only when an erased span owns
+an annotation. In eleven alternating 16 MiB trials on CPU 8, Unicode redraw
+rose from 30.0 to 37.4 MiB/s and retained Unicode from 25.3 to 27.9 MiB/s.
+Retained plain ASCII fell from 137.1 to 129.0 MiB/s. All ten state checks
+matched. The separate same-CPU libghostty-vt 1.0.2 comparison measured 37.6
+versus 81.3 MiB/s for Unicode redraw and 27.8 versus 91.3 MiB/s for retained
+Unicode.
+
+With bounded mixed UTF-8 dispatch, short SGR, and a wide-row history palette,
+eleven alternating 16 MiB trials on CPU 8 moved styled redraw from 280.0 to
+405.2 MiB/s, Unicode redraw from 38.1 to 48.6 MiB/s, and retained Unicode from
+27.8 to 33.1 MiB/s. ASCII redraw and scrolling fell by 2.0% and 6.0% in this
+comparison. All ten cursor and cell checks matched. A second run with command
+observation enabled measured styled scrolling at 108.0 versus 136.8 MiB/s
+on CPU 16.
+
+Replaying the Unicode rows without clearing history between batches retained
+12,710 physical rows within the 8 MiB limit, up from 6,460 at the same
+absolute end row. The separate libghostty-vt 1.0.2 comparison measured 403.1
+versus 506.9 MiB/s for styled redraw and 32.3 versus 89.4 MiB/s for retained
+Unicode.
+
+In seven alternating runs of a 10,000-line mixed-style history probe, both
+builds retained 12,501 physical rows. The wide palette reduced the initial
+history charge from 5,026,392 to 3,786,322 bytes. Cold projection used 4.9%
+less CPU time. Present and absent searches used 7.2% and 4.8% more CPU time
+with identical match and page receipts.
+
+The next build recycles the old top cells directly on a contiguous full-height
+upward scroll, skips constructing unused departure and row records in Hosted
+motions, and keys the V4 archive palette by packed colors, raw style flags, and
+hyperlink ID. Eleven alternating 16 MiB trials on CPU 8 measured ASCII scroll
+at 492.0 versus 340.1 MiB/s (+44.7%), styled scroll at 308.0 versus 249.2
+MiB/s (+23.6%), and retained Unicode at 35.8 versus 33.2 MiB/s (+7.8%). Styled
+redraw and three retained ASCII or styled fixtures ran 1.7% to 2.5% slower.
+All ten cursor, grid, and history receipts matched.
+
+The separate libghostty-vt 1.0.2 comparison on CPU 8 again matched all ten
+receipts. It measured 491.2 versus 943.8 MiB/s for ASCII scroll, 307.4 versus
+370.0 MiB/s for styled scroll, and 35.1 versus 89.0 MiB/s for retained Unicode.
+
+The V4 encoder produced identical bytes and admission decisions across 4,560
+rows with varied widths, colors, palette sizes, and rendition flags. Both
+builds retained 12,710 rows and reached 8,388,600 charged bytes in the 8 MiB
+history stress replay. In the 10,000-line mixed-style operation probe, cold
+projection used 8.4% more CPU time on CPU 12 and 6.2% more on CPU 18. Both
+comparisons used nine alternating runs with matching history, copy, and page
+receipts.
+
+The next build locates both wide-cell boundaries from one physical row,
+clears metadata across the painted span in one operation, and reports the
+printed columns from Hosted scalar writes. The V4 palette keeps the common
+default and RGB keys in its lookup loop. Cold history layout emits complete
+hard rows directly and reads the cached underline endpoint from the row record.
+
+In eleven alternating 16 MiB trials on CPU 8, Unicode redraw reached 55.7
+versus 48.3 MiB/s (+15.2%), retained Unicode 41.1 versus 36.0 MiB/s (+14.2%),
+and densely styled history 138.6 versus 120.7 MiB/s (+14.8%). ASCII redraw and
+scroll were within 0.2%. All ten cursor, grid, and history receipts matched.
+Against libghostty-vt 1.0.2 on the same CPU, Unicode redraw reached 54.2
+versus 80.4 MiB/s, retained Unicode 40.3 versus 89.9 MiB/s, and ASCII scroll
+489.2 versus 941.3 MiB/s. All ten receipts matched in that run as well.
+
+In nine alternating 10,000-line mixed-style trials on each of two CPUs, cold
+projection fell from 262.0 to 219.0 µs on CPU 12 and from 276.1 to 232.2 µs on
+CPU 17. Resize and anchor recovery used 15.9% and 12.9% less CPU time. Hot
+projection stayed within 1.1%. Full absent search used 1.8% and 3.0% more CPU
+time. All operation receipts matched. In the standard 1,000,000-line replay,
+both builds retained 28,387 physical rows at 8,387,964 charged bytes and
+matched all 300 operation receipts across the three input volumes.
+
+Nine alternating E07 launches on CPU 16 reduced cold feed CPU time by 15.1%
+for Chinese, 9.6% for flags, and 12.0% for mixed styles. Each operation kept
+the same corpus and copy receipts. The probes assert exact original Unicode
+bytes after both cold and warm feed.
+
+The following build groups consecutive full-screen ASCII lines ending in CRLF.
+It moves the grid and row metadata once, paints into the recycled rows, and
+clears the unpainted suffixes. It limits a group to sixteen lines, or eight
+when the outgoing rows enter history. The command-output observer receives
+the original events and byte positions. The compact Unicode archive uses a
+fixed stack buffer to stage indices and UTF-8 for rows up to 128 cells.
+
+In eleven alternating 16 MiB trials on CPU 8, ASCII scroll rose from 490.8
+to 852.7 MiB/s (+73.8%) and retained ASCII from 135.3 to 188.2 MiB/s (+39.1%).
+ASCII redraw declined 4.3%. All ten cursor, grid, and history receipts matched.
+The same-machine libghostty-vt 1.0.2 comparison measured 845.2 versus 955.3
+MiB/s in ASCII scroll, 189.9 versus 237.2 MiB/s in retained ASCII, and 40.6
+versus 90.7 MiB/s in retained Unicode, with ten matching receipts.
+At 240 columns, seven alternating trials on CPU 16 measured 2.6% lower
+throughput for long Unicode history rows and 1.1% lower throughput for dense
+Unicode rows using the legacy encoding. Both workloads matched their receipts.
+
+In nine alternating CPU 17 trials of 160 short log lines per observed shell
+command, ingestion rose from 146.9 to 260.4 MiB/s with history disabled and
+from 64.3 to 80.7 MiB/s with a 512-row history limit. This probe checks the
+exact captured command text and its original byte interval, along with the
+final cursor, grid checksum, history extent, and transcript row identity.
+
+Search now uses checked UTF-8 spans for V4 rows with ordinary copy boundaries.
+In nine rotating 10,000-line mixed-style trials on CPU 12, the complete absent
+search fell from 6.49 to 5.18 ms and the first present hit fell from 36.7 to
+29.0 µs. Match and page receipts agreed. In the operation cycle that interleaves
+search with resizing and projection, cold projection rose from 222.5 to
+241.7 µs, and exact copy rose from 9.90 to 10.38 µs. CPU 17 repeated the same
+direction, with absent search 22.3% faster, cold projection 11.2% slower,
+and exact copy 5.3% slower. In a separate fixed-width probe with fresh
+processes, cold projection used 3.7% to 5.5% less CPU time and exact copy time
+stayed within 0.7%.
+
+The next build scans printable ASCII in 32-byte blocks on x86-64 with SSE2.
+The Hosted ASCII writer uses the admitted column range directly, and wide-edge
+repair and painting share one physical row offset. Adjacent core Han ideographs
+use the fixed width and grapheme boundary properties of the pinned Unicode
+tables. The first scalar and other grapheme boundaries use the general path.
+
+Eleven alternating 16 MiB trials on CPU 8 measured ASCII redraw at 1,024.0
+versus 875.0 MiB/s, ASCII scroll at 932.7 versus 855.2 MiB/s, and styled scroll
+at 368.6 versus 317.1 MiB/s. Dense CJK redraw rose from 54.6 to 67.7 MiB/s and
+retained CJK from 34.5 to 40.5 MiB/s. Mixed Unicode history rose from 40.7 to
+42.6 MiB/s, while densely styled ASCII history declined 1.9%. All twelve
+cursor, grid, and history receipts matched. In a separate seven-trial run
+at 240 columns on CPU 17, long Unicode rows and dense Unicode rows using the
+legacy encoding gained 6.4% and 9.0%, respectively, with matching receipts.
+The same-CPU comparison against libghostty-vt 1.0.2 matched all twelve states.
+It measured 66.7 versus 52.7 MiB/s for dense CJK redraw, 938.7 versus 952.2
+MiB/s for ASCII scroll, 365.8 versus 371.5 MiB/s for styled scroll, and 40.5
+versus 93.6 MiB/s for retained dense CJK.
+
+The V4 search formatter reserves the checked UTF-8 payload length in its
+reused row buffer before it appends spans. In nine rotating trials of the
+10,000-line mixed-style probe on each of two CPUs, median cold projection
+fell from 239.4 to 221.9 µs on CPU 12 and from 259.7 to 229.0 µs on CPU 17.
+Exact copy fell from 10.44 to 9.98 µs and from 11.32 to 10.56 µs, respectively.
+All operation receipts matched. Complete absent search took 4.7% and 0.8%
+more CPU time than the preceding build. On CPU 12 it still took 18.3% less
+CPU time than the build before the V4 search optimization.
+
+The next build writes the resolved width and protection flags directly to
+the lead and continuation cells. The Hosted UTF-8 path reuses cached natural
+width and presentation decisions after checking whether a scalar extends the
+preceding grapheme. A primary range copy now borrows live cells and decodes
+archived rows into one reusable buffer. Its text formatter walks the row's
+annotations in column order.
+
+Eleven alternating 16 MiB trials on CPU 8 measured dense CJK redraw at
+95.2 versus 67.4 MiB/s and retained CJK at 47.9 versus 40.2 MiB/s. Mixed
+Unicode redraw rose from 56.3 to 60.0 MiB/s and retained mixed Unicode from
+41.0 to 42.4 MiB/s. All twelve states matched the preceding build. In nine
+separate 12 MiB trials with seeded row lengths and style changes, retained
+CJK improved 11.3% and retained mixed Unicode improved 3.2%, with exact
+state matches.
+
+A separate same-CPU comparison had exact state matches on all twelve
+streams against libghostty-vt 1.0.2. Dense CJK redraw ran at 96.0 versus
+52.3 MiB/s. ASCII scroll reached 97.8% and styled scroll reached 99.0% of the
+reference throughput. Retained CJK ran at 48.0 versus 94.0 MiB/s, and
+retained mixed Unicode ran at 43.5 versus 91.9 MiB/s.
+
+In nine paired trials on CPU 12, the median thread CPU time for a 117-row
+mixed-width range fell from 208.6 to 115.1 µs in the archive and from 209.2
+to 110.8 µs across the archive and live screen. The archive-only range used
+2 allocations and 6 reallocations, down from 236 and 10. Copy output and
+source mappings matched across 92,644 ranges. Copying a selection from an
+already materialized 80-row page added 1.45 µs for raw rows and 0.98 µs for
+reflowed rows. The median paired difference for UTF-16 offset calculation
+stayed within 1%.
+
+Hosted V4 archive capture now considers one prior row as a template when
+successive encoded rows agree on layout and an interior byte sample. A hit
+checks each physical cell's rendition and accepts a limited number of
+non-space scalar changes of equal UTF-8 length. The prior row's palette and
+reflow geometry can then be copied, and the current row supplies decorations
+and identity. The template shares the 8 KiB retained scratch allowance with
+the archive encoder. Exact archive and ledger comparisons include resizing,
+eviction, and process charge after the terminal closes.
+
+Eleven alternating 16 MiB trials on CPU 8 measured retained CJK at 59.5
+versus 47.8 MiB/s and retained mixed Unicode at 49.8 versus 43.5 MiB/s.
+Fixed-shape rows with changing fields rose from 47.7 to 57.0 MiB/s. Fully
+varied text in that same shape fell from 46.9 to 45.2 MiB/s, and retained
+plain ASCII fell from 198.8 to 194.3 MiB/s. All fourteen states matched. A
+separate same-CPU comparison against libghostty-vt 1.0.2 also matched all
+fourteen states. Retained CJK reached 63.5% of the reference throughput,
+retained mixed Unicode reached 54.6%, and the fully varied fixed-layout
+CJK stream reached 48.2%.
+
+Page selection copies initialize only the ASCII prefix they append and
+allocate its stack buffer inside the ASCII helper. In nine rotating trials
+on CPU 12, the median mixed raw page selection fell from 39.14 to 34.98 µs
+and its reflowed counterpart fell from 17.54 to 15.34 µs. The 320-column
+reflowed ASCII page fell from 29.48 to 26.27 µs and the 117-row range across
+the archive and live screen fell from 110.87 to 100.68 µs. All 92,644
+boundary and offset receipts matched.
+
+The next Hosted build paints consecutive fixed-width Han ideographs that
+fit on one row in a single grid write. The first scalar uses normal
+grapheme handling. The batch applies wide-pair repair and row decorations
+over the affected columns, while command tracking still sees each scalar
+at its original byte offset. Pending wraps and insert mode use the
+existing scalar writer.
+
+Eleven alternating 16 MiB trials on CPU 8 measured dense CJK redraw at
+225.8 versus 94.6 MiB/s and retained CJK at 89.6 versus 57.8 MiB/s.
+Retained CJK with fixed layout and fully varied text rose from 45.1 to
+65.2 MiB/s. Retained plain ASCII rose from 186.6 to 191.3 MiB/s and the
+ordinary retained styled stream fell from 89.7 to 85.8 MiB/s. All fourteen
+states matched. The retained styled stream rose from 53.8 to 54.6 MiB/s in
+nine separate CPU 18 trials. Seeded changes in row length and style raised
+retained CJK from 48.3 to 53.4 MiB/s and retained mixed Unicode from 29.2
+to 30.3 MiB/s on CPU 8.
+
+Against libghostty-vt 1.0.2, all fourteen states also matched. Dense CJK
+redraw ran at 231.2 versus 51.6 MiB/s and retained CJK at 91.7 versus
+93.7 MiB/s. The fixed-layout stream with fully varied CJK reached 69.4%
+of reference throughput, and retained mixed Unicode reached 55.4%.
+
+In nine alternating trials on CPU 16 with OSC 133 command tracking, CJK
+output rose from 29.9 to 43.8 MiB/s with history disabled and from 22.8 to
+30.1 MiB/s with a 512-row history limit. Captured command text, byte
+intervals, final cursor row and history charge matched.
+
+V4 template admission now waits for three consecutive matching eligible
+observations.
+Rows without a wide continuation bypass template observation and still
+trim the cache to the available scratch budget. V4 search calculates cell
+spans from the lead bytes of validated UTF-8. In nine rotating operation
+trials, an absent search took 5.06 ms with the reader and 5.39 ms with the
+writer changes alone at 10,000 input lines. At 100,000 lines it took
+13.96 and 14.35 ms, respectively, versus 13.73 ms on the prior complete
+build. All operation and standalone search receipts matched.
+
+The next build uses a dedicated Hosted write when a fixed-width glyph fits
+in the current row outside insert mode. Adjacent Han can use the row batch
+at the start of a run when there is no active grapheme. The UTF-8 lookahead
+scans ASCII controls eight bytes at a time and keeps its existing bounds
+for malformed and incomplete input.
+
+A V4 template now stores the physical cells through the last non-default
+cell. Each hit verifies the omitted suffix against the default cell and
+checks the explicit rendition before considering scalar substitutions.
+Projection emits intact hard rows directly and runs the wide-cut logic
+on groups that need wrapping. The planner stores source rows as offsets
+within the retained extent.
+
+In eleven alternating 16 MiB trials on CPU 8, dense CJK redraw rose from
+230.0 to 294.8 MiB/s and retained CJK from 90.0 to 104.9 MiB/s. Retained
+mixed Unicode rose from 48.9 to 51.1 MiB/s, non-CJK history from 26.5 to
+28.1 MiB/s, and the grapheme-rich stream from 15.1 to 15.3 MiB/s. All
+sixteen final states matched. Styled ASCII scroll fell 7.3% in that run.
+Focused trials with the same executables measured a 0.5% gain on CPU 8
+and a 0.9% decline on CPU 18.
+
+The same-CPU libghostty-vt 1.0.2 run matched all sixteen states. Dense CJK
+redraw measured 294.0 versus 52.2 MiB/s and retained CJK measured 109.2
+versus 95.0 MiB/s. Retained mixed Unicode reached 57.2% of the reference
+throughput, non-CJK history reached 26.3%, and grapheme-rich history
+reached 24.7%.
+
+In nine alternating E05 trials on CPU 12, median cold projection time fell
+from 206.6 to 194.2 µs at 10,000 input lines and from 400.0 to 366.0 µs at
+100,000 lines. The median paired setup time for the 100,000-line fixture
+increased 5.8%. Copy, search, projection, and retention receipts matched.
+
+### Grapheme ingestion, archive reuse, and retained export
+
+Hosted grapheme input shares identical annotation text through a 32-entry
+cache. Common combining marks use a Unicode 17 GB9 shortcut after verifying
+the preceding scalar. A reversible print can leave earlier annotations in
+the row when its overwrite footprint and suffix contain none. A later width
+change accounts for those earlier annotations before it rewrites the glyph.
+
+Dense V4 rows reuse a template even when most glyphs change. Reuse checks
+every changed cell's rendition and UTF-8 length, verifies the default
+suffix, and applies the existing RLE admission bound. Retained text export
+shares the borrowed-row copy formatter for the viewport and handles single
+physical cells directly in archived rows.
+
+In eleven alternating 16 MiB trials on CPU 8, grapheme-rich history rose
+from 15.24 to 20.51 MiB/s, fixed-layout CJK history with randomized text rose
+from 71.83 to 92.73 MiB/s, and ordinary retained Unicode rose from 52.55 to
+54.57 MiB/s. All sixteen cell and cursor states matched. Nine alternating
+12 MiB trials on CPU 10 put varied grapheme history at 14.10 versus 11.78
+MiB/s and varied grapheme redraw at 16.74 versus 15.75 MiB/s. In thirteen
+focused 24 MiB trials on CPU 8, median paired throughput fell 5.2% for
+dense styled history and 2.6% for styled scroll.
+
+The separate libghostty-vt 1.0.2 comparison on CPU 10 matched all sixteen
+states. Grapheme-rich history measured 20.79 versus 62.69 MiB/s, CJK redraw
+297.46 versus 52.78 MiB/s, and fixed-layout randomized CJK history 90.36
+versus 91.93 MiB/s.
+
+At the 8 MiB history budget, the dense grapheme fixture retained 4,029 rows
+after previously retaining 3,401. The 777,440 shared trailing export bytes
+matched at input chunk sizes of 19, 4,096 and 32,749 bytes. All 300 E05
+copy, search, projection, and retention receipts matched. With archive
+history fixed at 2,048 rows, nine alternating CPU 12 pairs reduced median
+paired streamed export time by 13.4% for dense graphemes, 9.5% for mixed
+text, and 19.7% for ASCII. Live-only export time fell 53.3%, 44.8% and
+60.9%, respectively. The full exports and bounded-write prefixes matched
+byte for byte in both export benchmarks.
+
+Whole-terminal export also uses the checked wide-palette text formatter
+for dense wide pairs with ordinary copy boundaries. The embedded
+selection reader groups writes in a 4 KiB buffer before calling the
+application's size- and time-bounded clipboard writer. A sink error ends
+the copy, and the caller controls flushing.
+
+In seven alternating runs per release configuration on CPU 12, exporting
+2,048 retained dense Han rows into a reusable byte vector took 78.5% less
+thread CPU time in the native build and 79.0% less in the default build.
+The native ASCII and mixed text controls changed by +0.3% and +0.6%.
+With a fresh deadline-checking writer on each copy, grouping writes used
+51% to 53% less CPU time in ASCII, 35% to 36% less in styled ASCII, and
+15% to 16% less in the mixed fixture in the isolated grouping comparison.
+The complete exports and bounded output prefixes matched byte for byte.
+
+### Singleton ASCII output, Unicode width lookup, and archive search
+
+Hosted output admits a single printable ASCII glyph to the existing in-row
+writer under the same charset, placement, and grapheme checks as a longer
+run. The short SGR parser confirms that every decimal operand is explicit, which
+lets its color handler read numeric zero without examining the raw spelling.
+Legacy RGB foreground records with an ASCII glyph and default background
+append their fixed layout directly. The Unicode width cache uses 128 slots
+and records the natural width and presentation in one lookup. Its fixed
+narrow range is gated on the Unicode table versions and tested against the
+general width rules. Archived wide-row search skips empty text fragments
+and appends the validated suffix directly.
+
+In eleven alternating 16 MiB trials on CPU 8, dense styled history rose
+from 133.90 to 162.74 MiB/s, non-CJK history from 29.82 to 37.92 MiB/s,
+and styled redraw from 477.70 to 503.71 MiB/s. Another nine 10 MiB trials
+on CPU 18, with changing RGB triples and explicit zeros, put dense styled
+history at 86.74 versus 71.57 MiB/s. The varied multilingual history and
+redraw rose from 8.04 to 10.23 MiB/s and from 9.68 to 12.94 MiB/s.
+
+In thirteen focused 24 MiB trials on CPU 8, styled scroll was within 0.1%
+of the preceding build and 2.3% below the build before the grapheme
+changes. Dense styled retention was 15.9% faster than that earlier build.
+Relative to the preceding build, multi-span styled history fell 1.8%,
+CJK redraw fell 1.7%, and fixed-layout randomized CJK history fell 1.0%.
+These percentages use the median paired throughput change.
+
+All sixteen ingestion states matched the preceding build and libghostty-vt
+1.0.2. On CPU 10, dense styled history measured 163.53 versus 200.12 MiB/s,
+non-CJK history 38.45 versus 108.85 MiB/s, and CJK redraw 292.03 versus
+52.98 MiB/s. The four styled and mixed retention fixtures kept their exact
+history and budget receipts through resize. All 3,072 legacy archive records
+matched byte for byte.
+
+Nine alternating E05 pairs on CPU 14 at 10,000, 100,000, and 1,000,000
+input lines matched all 300 operation receipts per run. Median paired CPU
+time for an absent search fell 1.3% at 10,000 lines and 4.0% at 100,000.
+The fixed 24,576-row mixed-history control on CPU 13 measured a 5.0% drop
+for absent search and a 0.71 µs increase for hot projection. The search
+result and progress digests matched at both tested window budgets.
+
+An isolated one-cell ASCII store raised native dense styled throughput by
+about 3% with history and 4% without it. Multi-pen and non-CJK controls in
+the default build declined by about 2% to 2.5%. A second prototype gated the
+store on Hosted mode, absent optional row metadata, and ordinary neighboring
+cells. Its dense styled gains were smaller and native multi-pen history
+declined by 4.5%. Across the two prototypes, all 728 paired states and
+history charges agreed.
+
+### Single-column Unicode runs and styled history spans
+
+The Hosted UTF-8 writer batches fixed one-column runs of selected Latin,
+Greek, Cyrillic, Armenian, Hebrew, and Arabic scalars on the pinned Unicode
+tables. It keeps the final glyph available to the normal grapheme path and
+uses the same row span writer as fixed-width Han. The classifier was checked
+against 1,086 scalars and 1,179,396 adjacent pairs. The scalar comparison
+also exercises wide-cell repair, underline colors, and copy provenance.
+
+The V3 encoder scans each run with its first cell's pen and counts the
+legacy records needed for its admission check. An 8,192-case comparison
+matched the previous encoder's admission and bytes. The V4 decoder checks
+its palette selectors with a maximum reduction. A regression test rejects
+each possible position of an invalid selector in a 137-column row.
+
+In eleven alternating 16 MiB trials on CPU 8, non-CJK history rose from
+37.84 to 48.86 MiB/s, multi-span styled history from 83.80 to 96.56 MiB/s,
+and ordinary styled history from 89.02 to 107.49 MiB/s. Nine alternating
+trials on CPU 18 put varied multilingual history at 11.39 versus 10.00
+MiB/s, redraw at 15.35 versus 12.58 MiB/s, and varied styled spans at 49.27
+versus 47.42 MiB/s. Focused CPU 8 and CPU 10 reruns measured paired declines
+of 2.4% to 4.5% in ASCII, styled, and mixed Unicode redraw. Paired dense
+styled history throughput was within 0.5% of the preceding build.
+
+All sixteen ingestion states matched the preceding build and libghostty-vt
+1.0.2. On CPU 10, non-CJK history measured 49.48 versus 108.79 MiB/s,
+multi-span styled history 101.55 versus 159.88 MiB/s, and CJK redraw
+294.75 versus 52.62 MiB/s. Six retention and resize corpora matched in
+content, metadata, and budget charge. All 3,072 legacy archive records
+matched byte for byte.
+
+Across nine alternating E05 pairs on CPU 14 with 300 exact receipts per run,
+absent-search CPU time improved 8.3%, 5.1%, and 3.9% at 10,000, 100,000,
+and 1,000,000 input lines. For the separate fixed 24,576-row workload,
+uninterrupted absent search improved 6.5% on CPU 13 and fixed-width cold
+projection improved 5.1% on CPU 12. Interleaving the large absent search
+with resizing and projection increased absent-search CPU time by 3.2% to
+4.7% on those two CPUs. Search and projection receipts matched in both
+workloads.
+
+### In-viewport line feed and interleaved history search
+
+Hosted line feed moves the cursor directly when there is no pending wrap
+and the cursor is away from the scrolling boundary. The shared motion path
+handles a pending wrap and region shifts. Contiguous output only clears
+grapheme checkpoints and retained text when present. The UTF-8 dispatcher
+checks the following lead byte before classifying a possible narrow run.
+The Indic width probe skips pages outside the pinned InCB consonant table.
+
+Plain ASCII archival stages rows with default rendition and a uniform
+literal-space marker. It checks the suffix first and uses the generic
+codec for other rows. V3 stages the style records before allocating the
+final encoded row. The V4 search formatter reads space markers back from
+the tail only when the formatted row ends in spaces.
+
+In eleven alternating 16 MiB trials on CPU 8, ASCII redraw rose from
+987.64 to 1,144.16 MiB/s, styled redraw from 482.53 to 527.12 MiB/s, mixed
+Unicode redraw from 71.17 to 74.05 MiB/s, and CJK redraw from 293.76 to
+310.00 MiB/s. The same matrix measured paired declines of 4.9% in ordinary
+styled history and 3.5% in multi-span styled history. The separate
+libghostty-vt 1.0.2 comparison measured 1,123.87 versus 1,208.18 MiB/s for
+ASCII redraw, 519.96 versus 500.31 MiB/s for styled redraw, and 299.58
+versus 51.26 MiB/s for CJK redraw. All sixteen states matched in both runs.
+
+The nine-pair CPU 18 archive control measured paired gains of 13.4% for
+retained plain ASCII, 2.3% for multi-span styled history, and 2.6% for
+varied styled spans. The late-tab control fell 1.1%, and rows with late
+color changes gained 1.5% to 2.6%. The eighteen retention and resize
+corpora matched in viewport text, copy offsets, metadata, and budget
+charge. All 3,072 legacy archive records matched byte for byte.
+
+Removing only the direct plain ASCII entry in a seven-pair ablation
+changed the CPU 10 multi-span result from 2.6% below the preceding build
+to 5.6% above it. On CPU 18 the same ablation reduced the plain ASCII
+history gain from 12.6% to less than 0.1%. The final build keeps the
+direct entry and the measurements from both cores.
+
+With history fixed at 24,576 rows, nine alternating E05 pairs on each of
+CPU 12 and CPU 13 reduced interleaved absent-search CPU time by 5.1% and
+5.0%, respectively. All eighteen pairs improved. The direct large mixed
+search improved 2.2%. In the default E05 matrix on CPU 14, absent search
+improved 1.8% at 100,000 lines and 3.7% at 1,000,000 lines. Cold projection
+took 2.9% to 3.2% longer in that matrix. All 300 E05 operation receipts per
+run, 32 full search digests, and nine projection receipts matched.
+
+### Single-row scrolling, grapheme reuse, and history projection
+
+Hosted vertical motion sends a captured row directly to the retained-history
+ledger. The same cursor motion and grid shift preserve row identities, wrap
+metadata, and rectangular scrolling. Grapheme extension reads the attached
+text from the active print. A second exact-match entry per cache bucket can
+reuse colliding cluster text. Tests cover failed REP attachment, a rejected
+extension, and a width change that relocates the active anchor. Projection
+skips a continuation lookup when the boundary falls past the last wide
+continuation in the source row.
+
+In eleven alternating 16 MiB trials on CPU 8, ordinary styled history rose
+from 102.88 to 111.41 MiB/s and multi-span history from 99.98 to 106.12 MiB/s.
+The paired median throughput gains were 8.3% and 6.7%, with all eleven pairs
+faster for both workloads. On CPU 18, nine alternating 12 MiB trials measured
+paired gains of 4.7% and 3.9%. The same CPU 18 run measured a 1.5% decrease in
+plain retained ASCII and a 2.9% decrease in CJK redraw. The initial CPU 8
+ASCII redraw medians were 1,140.89 and 1,065.75 MiB/s. The paired median was
+1.6% slower, and two focused reruns measured paired decreases of 0.7% and
+1.8%. Focused runs on CPU 10 and CPU 11 were within 0.1%.
+
+Nine alternating 10 MiB trials on CPU 16 raised varied grapheme history
+throughput from 9.90 to 11.03 MiB/s and redraw from 10.97 to 11.57 MiB/s.
+High-entropy grapheme history rose from 10.39 to 10.53 MiB/s. Eleven focused
+CPU 8 trials measured paired gains of 14.0% for varied grapheme history and
+6.2% for its redraw, with a 1.5% decrease for high-entropy history. All
+sixteen standard ingestion states matched the preceding build and
+libghostty-vt 1.0.2. In the CPU 6 comparison, styled redraw measured 485.52
+versus 449.23 MiB/s, CJK redraw 290.80 versus 51.39 MiB/s, and retained
+cluster history 19.50 versus 58.61 MiB/s.
+
+Nine default E05 pairs on CPU 13 reduced cold projection CPU time by 3.9%,
+3.7%, and 3.1% at 10,000, 100,000, and 1,000,000 input lines. Complete absent
+searches were 3.2% to 3.6% faster. At 1,000,000 lines, anchor mapping took
+5.7% longer, and exact copy took 0.06 to 0.23 µs longer across the three
+scales. All 300 receipts per launch matched, including the retained bytes
+and process history peak. The nine-width layout comparison, thirteen
+retention and resize inputs, and 3,072 legacy archive encodings matched
+exactly. Six Aether PTY scenarios, eight xterm query vectors, and 31 native
+screen checkpoints passed.
+
+### Combining mark runs and history anchor lookup
+
+Hosted input groups consecutive U+0300–U+036F marks after a plain ASCII letter
+on the pinned Unicode tables. It commits one annotation when the full run
+fits the cluster and row limits. Scalar dispatch handles a run whose prefix
+may fit a tighter row budget. The grid uses the position validated during
+admission to write the annotation. The scalar boundary cache retains two
+exact break pairs per slot.
+
+Eleven 16 MiB CPU 8 pairs raised throughput from 15.74 to 32.78 MiB/s for
+the seeded combining-mark corpus, from 20.24 to 21.58 MiB/s for the fixed
+complex-grapheme corpus, and from 47.81 to 54.35 MiB/s for non-CJK history.
+The paired median changes were +109.5%, +8.4%, and +8.4%. Ordinary styled
+history fell 4.6%, multi-span styled history fell 1.3%, and CJK redraw fell
+2.7%. Nine 12 MiB CPU 16 pairs measured +102.2% for the seeded corpus,
++8.0% for fixed complex graphemes, and +3.7% for non-CJK history. ASCII and
+styled redraw were 2.5% and 2.4% slower on CPU 16.
+
+On CPU 6, libghostty-vt 1.0.2 and jterm matched all seventeen ingestion
+states. The seeded corpus measured 27.34 versus 43.21 MiB/s, fixed complex
+graphemes 22.44 versus 61.53 MiB/s, and CJK redraw 307.39 versus 52.75 MiB/s.
+
+History uses a packed source-row and column key for the binary search.
+Reverse mapping validates the held layout against the current cache identity
+without constructing a new projection. Five paired CPU 13 trials reduced
+held-layout lookup time by 51.7% on ordinary history and 56.2% on one long
+soft-wrapped group. Reverse mapping was 37.9% and 33.9% faster. Nine default
+E05 pairs on CPU 12 reduced anchor mapping CPU time by 1.7%, 4.0%, and
+7.9% at 10,000, 100,000, and 1,000,000 input lines. At 100,000 lines,
+exact copy was about 0.25 µs slower. The nine-width layout comparison and
+all E05 operation receipts matched, including history extent, retained
+bytes, and process peak charge.
+
+### Complete emoji writes and bounded narrow projection
+
+Hosted UTF-8 input can paint an emoji once at its final two-column width
+when its following grapheme boundary is already visible in the input span.
+The 16-entry cache verifies the cluster text and the exact next scalar before
+reusing a boundary. The direct write requires room on the current row and
+checks the existing row annotations and byte budget. The scalar path handles
+margin writes, edits over existing annotations, and graphemes split across
+feeds. Styled archive spans now emit their encoded records during the scan,
+and compact archives skip unmarked default blank tails in blocks.
+
+In eleven 16 MiB CPU 8 pairs, fixed complex-grapheme history rose from
+21.73 to 33.41 MiB/s and seeded emoji history from 18.99 to 24.87 MiB/s.
+The paired gains were 53.3% and 30.2%. Nine 12 MiB CPU 16 pairs measured
+46.5% and 28.2%. CPU 8 ordinary and dense styled history gained 1.8% and
+7.0%. The same run measured 3.8% slower mixed Unicode redraw and 2.4%
+slower seeded emoji redraw. On CPU 6, all nineteen states matched
+libghostty-vt 1.0.2. Fixed complex-grapheme history measured 32.48 versus
+58.65 MiB/s, seeded emoji history 23.85 versus 53.19 MiB/s, and seeded
+emoji redraw 17.00 versus 56.30 MiB/s.
+
+For two- to four-column viewports, a dense source prefix can establish
+that projection will exceed the existing row cap. Seven CPU 12 pairs
+reduced planning time for such inputs by 93.7% to 96.5%. Layout and anchor
+receipts matched for nine widths. In nine default E05 pairs on CPU 13,
+fixture setup was 7.6% to 8.5% faster and cold projection stayed within 1%.
+Interleaved complete absent search took 2.5% to 5.6% longer, and the
+million-line anchor operation took 4.6% longer. All E05 receipts and
+process history charges matched. The fifteen retained-history and resize
+corpora matched, as did 3,072 legacy records. Six Aether PTY scenarios and
+31 native screen checkpoints passed.
+
+### Complete emoji overwrites
+
+The Hosted direct write can also cover an existing row annotation. Admission
+uses the same two-column displacement and byte budget as a full-width
+rewrite. A naturally wide glyph whose original path takes a checkpoint keeps
+the corresponding annotation row shared through the write. For immediate
+widening from one column, the direct write releases the previous checkpoint
+at the same stage as the scalar path. This preserves the allocation charge
+and immutable frame contents when either type of print replaces old text.
+The admission check can skip span lookups when the row already has enough
+space for the new text without crediting the displaced annotations.
+
+In eleven 16 MiB CPU 8 pairs, redraw of seeded emoji rose from 17.56 to
+34.20 MiB/s, and redraw with changing content and position from 19.21 to
+28.68 MiB/s. The paired gains were 94.5% and 48.1%. Nine 12 MiB CPU 16 pairs
+measured 88.6% and 45.1%. Fixed complex-grapheme history gained 11.4% and
+12.8% on the two CPUs. CPU 8 non-CJK history fell 2.9%. CPU 16 retained CJK
+and the CJK corpus with varying trailing fields fell 5.5% and 4.8%.
+
+All twenty ingestion states matched the preceding engine build and
+libghostty-vt 1.0.2. On CPU 6 the two emoji redraws measured 34.00 versus
+56.95 MiB/s and 28.48 versus 50.15 MiB/s. Fifteen history and resize corpora
+matched, and the 260-cycle image and pinned-frame test preserved the frame
+contents, history pages, and charges. The 3,072 legacy records and six
+Aether PTY scenarios matched the previous acceptance results.
+
+Nine default E05 pairs on CPU 13 reduced complete absent search CPU time by
+0.4% to 1.7%, and the million-line anchor operation took 1.3% less time.
+Cold projection took 1.8% to 2.3% longer and exact copy took about 0.1 to
+0.2 µs longer. Operation receipts and nine-width layout results matched.
+
+The changing frame stream uses EL so stale wide partners at its varying
+right edge have consistent foreground metadata. A separate no-EL diagnostic
+matches the preceding jterm build. It differs from libghostty-vt in the
+foreground attribute on the blank cell created by wide-partner repair.
+Five [xterm wire vectors](../../tests/terminal-family/alternate/query-wire.json)
+confirm the Hosted foreground and background on the cleared cell when ASCII
+or a wide glyph overwrites either half. The replies match xterm398 when fed
+in one chunk and one byte at a time.
+
+### Emoji boundary reuse and dense CJK suffix validation
+
+The Hosted emoji cache retains two entries per bucket. A hit first matches
+the complete UTF-8 prefix. When the following scalar changes, the cache
+checks its boundary against the pinned Unicode rules, with an exact
+grapheme-cursor check for cases outside the classified ranges. The cached
+text still has to pass the row overwrite and byte-budget checks. Prefix
+matching is outlined to keep the fixed-width and ASCII paths compact.
+
+The V4 archive reuse and rewrite paths validate the implicit default suffix
+in eight-cell blocks using the same full cell equality as archive trimming.
+Flags, color, and hyperlink changes still invalidate that assumption.
+
+The native i7-13650HX comparison used eleven 16 MiB pairs on CPU 4
+(performance core) and nine 12 MiB pairs on CPU 16 (efficiency core).
+All twenty ingestion states matched the preceding build. Throughput changes
+are medians of same-trial ratios.
+
+| Stream | CPU 4 | CPU 16 |
+| --- | ---: | ---: |
+| Repeated emoji redraw | +9.5% | +7.3% |
+| Changing emoji redraw | +7.3% | +4.5% |
+| Mixed emoji history | +8.1% | +6.5% |
+| Retained CJK | +0.4% | +9.9% |
+| Fixed CJK with varying fields | +0.8% | +9.5% |
+| Fixed CJK with varying glyphs | +0.2% | +6.1% |
+
+Fixed complex-grapheme history throughput fell 4.0% on CPU 16. A separate
+seven-pair CPU 0 holdout with 810 distinct emoji clusters fell 3.4%, while
+the repeated and changing emoji controls gained 9.0% and 7.6%.
+Dense styled history fell 4.8% on CPU 4 by paired ratio and 2.4% by
+median throughput in a separate nine-pair CPU 8 run. Styled history spans
+and ordinary retained scrolling were within 0.5% by median throughput on
+CPU 8.
+
+The separate CPU 6 run matched all twenty libghostty-vt 1.0.2 ingestion
+states. Repeated and changing emoji redraw measured 36.00 and 29.39 MiB/s,
+compared with 56.36 and 48.31 MiB/s for libghostty-vt. Retained CJK measured
+105.60 and 83.11 MiB/s, respectively. All fifteen retained and resize
+corpora, 3,072 legacy records, and the 260-cycle held-frame trace matched.
+Six live Aether PTY scenarios passed.
+
+Nine default E05 pairs on CPU 12 reduced cold projection CPU time by 2.0%
+at 10,000 and 100,000 lines, with a 0.1% increase at one million lines.
+All 5,400 operation receipts and eleven layout phases across nine widths
+matched. A separate dense 31-column fixture took about 9.7% longer on
+CPUs 12 and 13, including 665 to 726 µs on CPU 12. Its layout matched and
+the planner source was identical.
+
+### Joined emoji cache misses and full annotation erases
+
+On a cache miss, Hosted can prove a two-pictograph ZWJ boundary directly
+under the pinned Unicode tables. The bounded form covers an optional
+modifier or emoji selector before the joiner and an optional emoji selector
+after the second pictograph. The same helper runs general grapheme segmentation
+when the fast proof cannot establish the boundary. Painting and row byte
+admission use the resulting grapheme as before.
+
+An erase that covers every annotation drops the live row reference. An
+outstanding frame or print checkpoint keeps the previous row's contents.
+An erase that leaves annotations in the grid still uses copy-on-write.
+
+Nine 8 MiB pairs on the i7-13650HX matched all twenty-two ingestion states
+against the preceding build. High-cardinality emoji redraw gained 23.6% on
+CPU 4 and 27.0% on CPU 16. The singleton-annotation redraw gained 15.6% and
+8.1%. A longer run measured 26.3% for the high-cardinality stream on both
+cores. The seven-pair libghostty-vt 1.0.2 run matched all twenty-two states.
+The high-cardinality stream reached about 54% of Ghostty's throughput
+by median rate on the same core.
+
+On CPU 4, dense CJK redraw and dense styled history fell 6.9% and 3.9%
+in the nine-pair run. A separate three-pair hardware-counter run found
+2.7% more cycles and approximately twice the branch misses for dense CJK
+redraw, with retired instructions within 0.1%.
+
+Fifteen retained and resize corpora, 3,072 legacy records, and the 260-cycle
+held-frame trace matched. Six live Aether PTY scenarios passed. A separate
+native differential checked the new ZWJ admission route at 1,298 split
+positions under six configurations.
+
+In nine CPU 12 E05 pairs, cold projection CPU time changed by +0.8%, +0.3%,
+and −0.9% at 10,000, 100,000, and one million lines, respectively. The 5,400
+operation receipts matched across all pairs. A seven-pair CPU 13 run placed
+the dense 31-column cold projection within 0.1% of the preceding build by
+paired ratio. A sparse 80-column fixture took 5.8% longer, and a 2-column
+fit fixture took 5.1% longer. The nine-width layout digest matched.
+
+A fixed-window continuation lookup tested in isolation reduced dense
+31-column projection time by 33.7%. Default E05 cold projections took 4.3%
+to 7.6% longer, so the production planner stayed at the preceding revision.
+
+### Core Han decoding, emoji annotation replacement, and short RGB SGR
+
+At a grapheme boundary, the Hosted decoder can validate and decode a run
+of at least four core Han scalars in one pass. Admission uses the pinned
+Unicode layout rules and the available columns. The decoder leaves the
+rest of the input for the ordinary parser, including incomplete triples,
+malformed input and following combining scalars.
+
+A complete emoji memo miss now allocates the text used by the annotation,
+memo, and REP directly. When painting displaces part of an annotation row,
+the replacement can reuse the first displaced slot. Shared rows take the
+same copy-on-write step and preserve the charged allocation capacity.
+
+The short SGR path directly sets explicit RGB foreground, background, and
+underline colors when the only parameters are a color plane, mode 2, and
+three valid components. The short parser checks field grammar first.
+
+The isolated Han and emoji-cache build matched the dense CJK redraw state
+in four paired hardware-counter runs on CPU 4. It retired 21.8% fewer
+instructions and 34.6% fewer branches and used 29.6% fewer cycles.
+
+Eleven 16 MiB pairs on CPU 4 and nine 12 MiB pairs on CPU 16 matched all
+twenty-two ingestion states against the preceding build. The table gives
+median paired throughput changes.
+
+| Stream | CPU 4 | CPU 16 |
+| --- | ---: | ---: |
+| Dense CJK redraw | +48.1% | +37.0% |
+| Retained CJK | +15.7% | +15.6% |
+| Retained dense styles | +11.0% | +8.9% |
+| High-cardinality emoji redraw | +15.6% | +16.5% |
+| Mixed emoji redraw | +7.9% | +12.3% |
+
+On CPU 4, singleton-annotation and changing emoji redraw fell 5.2% and
+2.0% in the same run. The single-annotation slowdown also measured 5.2%
+in a separate seven-pair process-CPU check. Their CPU 16 results were within
+0.8%.
+
+On CPU 6, nine pairs of the final build and libghostty-vt 1.0.2 matched
+all twenty-two ingestion states. Dense CJK history measured 136.28 versus
+94.25 MiB/s. High-cardinality emoji redraw measured 39.21 versus
+60.46 MiB/s, about 65% of Ghostty's median throughput.
+
+Sixteen wire cases passed against xterm398, including three new cases for
+Han REP, Han wrapping, and explicit RGB foreground and background. Fifteen
+history and resize corpora, 3,072 legacy archives, and the held-frame edit
+trace matched the previous build. Six live Aether PTY scenarios passed.
+
+The final build matched all 5,400 E05 operation receipts and the
+nine-width layout digest. In nine CPU 13 pairs, mixed-history setup CPU
+time increased 4.8%, 6.1%, and 6.3% at 10,000, 100,000, and one million
+input lines. Cold projection increased 2.6%, 1.3%, and 1.3% at those sizes.
+In separate seven-pair CPU 12 tests, sparse 80-column and short 2-column
+projection took 7.8% and 7.0% less time. The 31-column dense fixture was
+within 0.1%, and the long wrapped 31-column fixture took up to 12.1% longer.
+
+### Immutable emoji annotation reuse
+
+An overwrite can keep its row annotations when the cached text, occupied
+column, and expected post-write capacity match. Cell rendition still updates
+through the regular paint path. Other overwrites use copy-on-write or create
+the replacement row with the initial four-entry capacity. A partial overwrite
+walks the affected entries once to find the end and account for their text.
+When no entries are displaced, the insertion reuses the position from that
+lookup and happens after the prior provisional reference is released. This
+preserves the allocation and archive charge of the original write order.
+
+When UTF-8 validation stops at an invalid or split scalar, the Hosted parser
+uses the prefix the validator already checked. The remaining bytes stay with
+the same parser recovery path.
+
+Four CPU 8 hardware-counter pairs on the isolated reuse build matched the
+single-annotation redraw state. Retired instructions fell 18.8% and cycles
+fell 22.4%.
+
+Eleven 16 MiB pairs on CPU 4 and nine 12 MiB pairs on CPU 16 matched all
+twenty-two ingestion states against the preceding release. The rates below
+are median paired throughput changes.
+
+| Stream | CPU 4 | CPU 16 |
+| --- | ---: | ---: |
+| Single-annotation emoji redraw | +39.6% | +24.1% |
+| Mixed emoji redraw | +15.1% | +15.1% |
+| Changing emoji redraw | +3.5% | +1.5% |
+| High-cardinality emoji redraw | +3.4% | +3.4% |
+
+Nine CPU 6 pairs against libghostty-vt 1.0.2 matched all twenty-two ingestion
+states. Single-annotation redraw measured 125.72 versus 92.73 MiB/s, mixed
+emoji redraw measured 47.69 versus 58.55 MiB/s, and high-cardinality redraw
+measured 39.61 versus 60.66 MiB/s.
+
+In seven paired 12 MiB runs on CPU 12, reusing the insertion position with
+the Hosted Standalone and Embedded options raised mixed emoji history
+throughput by 2.2% and 2.8% in the native build and by 2.2% and 2.9% in the
+default build. Changing emoji redraw improved by 0.9% to 3.6% across those
+four combinations. Screen, cursor, color and retained-charge digests matched.
+Three separate corpora also matched through retained frames, reflow, and
+image lease checks.
+
+The combined build with the Hosted rectangle changes improved changing
+emoji redraw by 2.2% to 4.4% across the same four profile and build
+combinations. The default Standalone build lost 2.8% on mixed emoji history.
+Five 48 MiB hardware-counter pairs measured 2.3% more cycles on that history
+stream and 2.2% fewer cycles on changing emoji redraw. The screen and
+retained-charge checks matched in both streams.
+
+Nine CPU 13 E05 pairs matched all 5,400 receipts. At 10,000, 100,000, and
+one million input lines, cold projection took 3.2%, 5.2%, and 3.2% less CPU
+time, respectively. Setup changed by −0.2%, +1.3%, and −1.6%. The exact
+nine-width layout digest matched. In a separate seven-pair CPU 12 run,
+the dense 31-column projection took 7.6% less time and the single-column
+fit fixture took 8.1% longer.
+
+Five direct CPU 12 pairs against the release before the Han, fused emoji,
+and RGB changes measured 3.4%, 2.6%, and 4.1% longer setup at the same
+three sizes. All 3,000 receipts matched. Fifteen retention and resize
+corpora, 3,072 legacy archives, the 260-cycle held-frame test, sixteen
+xterm398 wire cases, and six live Aether PTY scenarios passed.
+
+### Styled scrollback, single-column projection, and varied emoji
+
+Hosted archive compression uses the failed plain-text check to identify rows
+eligible for the multi-pen ASCII format. It builds the row record from the
+encoder's rendition flags and writes any drawn-space bitmap at the original
+charge. Hosted short SGR applies a leading bold field and an explicit RGB
+foreground, background, or underline color together. The joined-emoji scanner
+proves more transport pictographs and following Latin characters with the
+same Unicode 17 boundary rules.
+
+The single-column projector counts visible cells before allocating and emits
+the ranges between wide continuation cells. Empty logical lines, soft-wrap
+anchors, and uncertain reference boundaries are preserved. In seven paired
+runs on each of CPUs 12 and 13, single-column short rows took 49.1% to 50.3%
+less CPU time, dense wide rows took 58.8% to 59.3% less, and long soft-wrapped
+rows took 73.9% to 74.1% less. Sparse 80-column and dense 120-column controls
+took 2.1% to 3.7% longer. All 21 geometry cases and the nine-width layout
+digest matched.
+
+The default ASCII and erase cell templates are aligned to 16 bytes. Across
+three CPU 18 hardware-counter runs per build, aligning an otherwise identical
+intermediate build reduced split loads from 132.9 million to 10.0 million.
+In seven paired throughput runs, ASCII scrolling recovered from 443.50 to
+539.79 MiB/s. The baseline measured 535.85 MiB/s.
+
+Eleven 16 MiB pairs on CPU 4 and nine 12 MiB pairs on CPU 16 matched all
+twenty-two ingestion states. The table reports median paired throughput
+changes against the preceding release.
+
+| Stream | CPU 4 | CPU 16 |
+| --- | ---: | ---: |
+| High-cardinality emoji redraw | +6.01% | +4.43% |
+| Styled redraw | +3.12% | +2.89% |
+| Dense CJK redraw | +3.80% | +2.99% |
+| Retained styled scroll | +9.62% | +6.54% |
+| Retained multi-pen ASCII spans | +7.04% | +6.55% |
+| ASCII scroll | −0.60% | +0.85% |
+| Retained dense styles | −2.70% | −3.62% |
+| Mixed emoji history | −1.41% | −3.98% |
+
+Nine CPU 6 pairs against libghostty-vt 1.0.2 matched all twenty-two states.
+Retained CJK measured 125.76 versus 90.19 MiB/s. High-cardinality emoji
+redraw measured 42.25 versus 58.77 MiB/s, and mixed emoji history measured
+29.07 versus 54.44 MiB/s.
+
+Nine CPU 17 E05 pairs matched all 5,400 operation receipts. Cold projection
+took 3.6% to 4.1% less CPU time at 10,000, 100,000, and one million input
+lines. Setup changed by −0.8%, −0.1%, and +0.2%. Full absent search took
+0.9%, 4.8%, and 3.1% longer. Fifteen retention and resize corpora, 3,072
+legacy archives, 260 held-frame cycles, sixteen xterm398 query cases,
+thirty-one alternate-screen reference checkpoints, thirty Ghostty Unicode
+width cases, and six live Aether PTY scenarios passed.
+
+Five direct E05 pairs on each of CPUs 12 and 17 compared the final build
+with the release before the Han, fused emoji, and RGB changes. Setup took
+4.2% to 4.3%, 6.4% to 6.5%, and 6.2% to 6.3% longer at the same three input
+sizes. Cold projection took 3.9% to 5.4% less CPU time. All 6,000 receipts
+matched across the two runs.
+
+### Emoji stream boundaries and ASCII-prefixed history search
+
+Hosted reuses the proven boundary when a complete emoji cluster is followed
+by ASCII. A span starting with `F0 9F` can borrow up to 256 validated UTF-8
+bytes, and the ordinary span limit stays at 128 bytes. Append-only cluster
+painting attaches preflighted annotations directly after releasing the
+previous grapheme checkpoint. Hosted consumes complete, unobserved OSC 8
+packets directly and parses explicit RGB channels in the short SGR reader.
+The multi-pen ASCII encoder writes its records after the row passes the
+span-count check.
+
+Eleven 16 MiB pairs on CPU 4 and nine 12 MiB pairs on CPU 16 matched all
+twenty-two native ingestion states against the preceding release. The table
+reports median paired changes in throughput.
+
+| Stream | CPU 4 | CPU 16 |
+| --- | ---: | ---: |
+| Complex grapheme history | +32.90% | +35.33% |
+| Mixed emoji history | +14.94% | +13.45% |
+| Mixed emoji redraw | +17.17% | +17.72% |
+| High-cardinality emoji redraw | +18.98% | +16.52% |
+| Retained dense styles | +1.84% | +9.27% |
+| Retained ASCII | +1.12% | +0.01% |
+| ASCII scroll | −0.08% | −0.01% |
+| Styled redraw | −3.51% | +0.87% |
+| Unicode redraw | −4.34% | −0.10% |
+
+Nine CPU 6 pairs against libghostty-vt 1.0.2 matched all twenty-two states.
+High-cardinality emoji redraw measured 50.77 versus 60.55 MiB/s, mixed emoji
+redraw measured 52.41 versus 55.11 MiB/s, and mixed emoji history measured
+33.17 versus 53.81 MiB/s. Retained CJK measured 145.70 versus 94.41 MiB/s.
+
+The wide-palette search formatter skips printable ASCII before the first
+wide continuation or grapheme annotation. In nine E05 pairs on CPU 17,
+absent searches took 22.0%, 18.3%, and 8.5% less CPU time at 10,000,
+100,000, and one million input lines. Present searches took 16.5%, 15.1%,
+and 10.4% less time. Mixed-history setup took 4.9%, 6.9%, and 4.8% less
+time, while cold projection changed by −0.4%, +1.3%, and +4.8%. All 5,400
+operation receipts matched. Five paired runs against the release before
+the Han, fused emoji, and RGB changes put setup at −1.2%, +1.1%, and +1.0%
+at those volumes, with all 3,000 receipts equal.
+
+In direct full-scan controls with no ASCII prefix, dense CJK and emoji-heavy
+searches took 1.8% and 10.2% longer on CPU 13. The 32 exact query digests and
+the nine-width layout digest matched. The V3 codec matched 8,192 frozen
+encoding decisions and payloads. Fifteen retained and resize corpora,
+3,072 native legacy archives, and 260 held-frame cycles matched. The
+expanded UTF-8 and RGB split checks, sixteen xterm398 wire cases,
+thirty-one native reference checkpoints, thirty Ghostty width cases, and
+six live Aether PTY cases passed.
+
+### SIMD validation for long Hosted UTF-8 spans
+
+Hosted sends printable spans of 96 bytes or more to the SIMD-compatible
+validator. Shorter spans keep the standard Rust validator in their existing
+path. The parser uses the validated prefix length to preserve error recovery
+and feed boundaries.
+
+The final build includes the xterm mode-admission correction. Seven paired
+12 MiB trials on CPU 4 of the i7-13650HX matched all 22 ingestion states
+against the preceding engine. Eight focused 8 MiB pairs on CPU 16 used
+generic x86-64 builds and matched all nine states. Both sets used Rust 1.97.1.
+The changes below are medians of paired throughput ratios.
+
+| Stream | Native CPU 4 | Generic CPU 16 |
+| --- | ---: | ---: |
+| Mixed Unicode redraw | +3.9% | +1.2% |
+| Mixed emoji redraw | +8.5% | +5.3% |
+| Mixed emoji history | +7.4% | +6.6% |
+| Changing emoji redraw | +6.3% | +3.4% |
+| High-cardinality emoji redraw | +6.3% | +4.9% |
+| Non-CJK history | +5.7% | +7.1% |
+
+Retained CJK and the fixture that varies the trailing four ideographs were
+3.8% and 4.1% slower on CPU 4. Generic styled redraw was 1.0% slower.
+The initial inlined SIMD dispatch slowed generic mixed Unicode redraw by
+7.6%. Moving long-span validation to a separate call recovered that loss.
+
+Seven 12 MiB pairs on CPU 6 matched all 22 states with libghostty-vt 1.0.2.
+Hosted measured 59.59 versus 56.85 MiB/s for mixed emoji redraw, 36.54 versus
+55.65 MiB/s for mixed emoji history, and 139.84 versus 93.99 MiB/s for
+retained CJK.
+
+### Short emoji cache matches
+
+For cached emoji texts of 4–16 bytes, Hosted compares fixed-width slices
+from both ends. Those slices cover the entire cached text. It decodes the
+following scalar once and checks its grapheme boundary when it differs from
+the cached follower. Consuming a validated Hosted span advances the feed
+offset without updating the incremental UTF-8 decoder's expected width.
+
+The isolated change matched every cursor, live cell, and retained cell
+checksum in six 9 MiB pairs on CPU 4 and eight 8 MiB pairs on CPU 16 of the
+i7-13650HX. The table reports median paired throughput changes.
+
+| Stream | CPU 4 | CPU 16 |
+| --- | ---: | ---: |
+| High-cardinality emoji redraw | +3.1% | +3.0% |
+| Mixed emoji redraw | +4.2% | +2.4% |
+| Complex grapheme history | +4.8% | +4.5% |
+| Styled redraw | −1.5% | −0.03% |
+| Dense CJK redraw | −4.9% | +0.7% |
+
+On CPU 16, mixed emoji history rose 2.7% and ASCII scrolling fell 1.1%.
+
+The final build also includes the DEC extended cursor report fix. Nine
+12 MiB pairs on CPU 6 matched all 22 states against the preceding build.
+Complex grapheme history gained 6.2%, mixed emoji history gained 3.6%, and
+emoji redraw workloads gained 3.8%–5.4%. CJK redraw gained 1.9%. Mixed
+Unicode redraw, retained CJK, and styled scrolling fell 3.8%, 3.5%, and 2.9%.
+
+Seven further 12 MiB pairs on CPU 6 matched libghostty-vt 1.0.2 in all 22
+state checks. Hosted measured 63.47 versus 58.64 MiB/s for mixed emoji
+redraw and 38.47 versus 56.27 MiB/s for mixed emoji history.
+
+### Fixed-width Unicode runs and wide history search
+
+Hosted starts a fixed-width run at a proved single ASCII grapheme boundary.
+This lets narrow two-byte scalars and Han ideographs enter the existing run
+writes immediately. In isolated tests, non-CJK history ingestion gained
+10.8% in seven 10 MiB pairs on CPU 4 and 8.2% in six 8 MiB pairs on CPU 16.
+Mixed Unicode redraw gained 1.1% and 0.2%. Both runs matched every tested
+cursor, live cell, and retained cell checksum.
+
+The wide-palette decoder uses SIMD to validate UTF-8 payloads of 96 bytes
+or longer. Find can omit the single-byte continuation in each dense wide
+pair after checking its physical column and the three-byte scalar boundary.
+Rows with text annotations or other shapes use the general formatter.
+
+Seven paired CPU 13 trials on 30,000 input lines reduced dense CJK absent
+search CPU time from 23.60 to 8.87 ms. Dense emoji absent and complete
+present searches took 20.2% and 10.0% less CPU time. On 100,000 ordinary
+mixed input lines, absent and present searches took 0.8% and 1.3% less.
+Search steps, matches, history extent, and retained bytes agreed.
+
+The general E05 probe matched all 3,000 operation receipts in five CPU 13
+pairs. At 100,000 input lines, the median complete absent scan rose from
+7.39 to 7.99 ms. At one million input lines, median exact soft-wrap copy
+rose from 5.64 to 6.16 µs and cold projection rose from 341 to 355 µs.
+The retained and process peak history charges agreed in all trials.
+
+The final build includes both changes and Hosted mode 1046. Seven paired
+CPU 13 trials measured dense CJK absent search at 23.43 versus 8.87 ms.
+Dense emoji absent and complete present searches took 14.9% and 7.1% less
+CPU time. Both ordinary mixed search controls were within 0.6%.
+
+Seven 12 MiB pairs on CPU 6 matched all 22 state checks against the previous
+engine build. Non-CJK history ingestion gained 11.3% and mixed Unicode
+redraw gained 4.0%. Retained multi-pen ASCII and CJK gained 5.5% and 2.2%.
+Mixed emoji history gained 1.4% and high-cardinality emoji redraw fell 1.7%.
+
+Seven 12 MiB pairs on CPU 6 matched libghostty-vt 1.0.2 on all 22 state
+checks. Non-CJK history measured 66.09 versus 109.95 MiB/s and mixed emoji
+history measured 38.89 versus 56.37 MiB/s. Mixed Unicode redraw measured
+84.37 versus 83.06 MiB/s.
+
+### SIMD reverse literal matching
+
+Find checks the first and last query bytes at 16 candidate starts at a
+time on x86-64 with SSE2. A byte-for-byte check verifies each match.
+Eight unsuccessful candidates trigger the standard reverse string matcher
+on the remaining prefix. The search budget still charges the input window,
+including the prefix needed for matches across a soft wrap.
+
+Seven paired CPU 13 trials against the preceding engine found every
+occurrence of the joined emoji in the dense corpus in 6.31 ms of CPU time
+versus 9.56 ms. Complete present search in 100,000 mixed input lines took
+12.7% less CPU time. Dense CJK and dense emoji absent scans took 2.3% and
+5.0% less, and the mixed absent control differed by 0.1%. All five probes
+matched their search steps, hit counts, retained bytes, and history extents.
+
+Seven paired E05 trials on CPU 4 matched all 4,200 operation receipts.
+Complete absent scans took 3.5%, 3.0%, and 4.6% less CPU time at 10,000,
+100,000, and one million input lines. Exact soft-wrap copy changed by
+−2.1%, −0.5%, and +4.2%, respectively. The one-million copy medians
+were 2.96 and 3.03 µs.
+
+The combined build with Hosted DECERA and the UTF-8 observer guard reduced
+dense joined emoji complete present search from 9.33 to 6.20 ms on CPU 13.
+The ordinary mixed absent and complete present scans took 9.3% less CPU time.
+Dense CJK and dense emoji absent scans took 3.5% and 9.6% less CPU time.
+
+The combined CPU 4 E05 run matched all 4,200 receipts in seven pairs.
+Complete absent scans took 4.5%, 2.1%, and 0.5% less CPU time at the three
+input sizes. Copy medians remained close to 3 µs. At 100,000 input lines,
+anchor mapping went from 143.4 to 150.4 µs and the median paired CPU time
+increased by 7.1%.
+
+### Wide archive text for Find
+
+The wide-row search decoder keeps only the palette flags used for copying
+text. It shares validation of colors, selectors, and UTF-8 with the cell
+decoder. Dense rows with three-byte wide glyphs omit their continuation
+cells four at a time after checking the byte pattern and saved column
+geometry. Other rows continue through the general text formatter, including
+rows with annotations and synthetic margins.
+
+Seven alternating runs on CPU 12 compared the preceding and updated engine
+using identical 120×40 fixtures. The dense fixtures fed 30,000 logical lines
+of 78 Han characters or repeated joined and modified emoji with combining
+marks. The mixed control used 100,000 input lines of the E05 corpus. All
+five workloads matched their search step counts, hits, history extent,
+and retained-byte charge. The table reports median thread CPU time for a
+complete scan.
+
+| Search workload | Before | After |
+| --- | ---: | ---: |
+| Dense CJK, absent | 9.70 ms | 7.81 ms |
+| Dense emoji, absent | 5.47 ms | 4.87 ms |
+| Dense emoji, all hits | 7.67 ms | 7.05 ms |
+| Mixed, absent | 8.09 ms | 7.65 ms |
+| Mixed, all hits | 9.46 ms | 9.20 ms |
+
+The interleaved E05 run matched all 3,000 operation receipts. Complete
+absent-search CPU time rose by 9.4% and 6.6% at 10,000 and 100,000 input
+lines and fell by 8.8% at one million. Fixture setup took 7% to 10% longer
+in that run. A separate five-pair ingestion run at 8 MiB per workload
+matched all 22 final states, with paired throughput changes from −2.4%
+to +2.7%.
+
+The next wide-row formatter walks the archived continuation columns and
+grapheme annotations in order. It seeks UTF-8 scalar boundaries at those
+columns and copies the intervening spans together. Copying still handles
+continuations that hold non-ASCII scalars, annotations on continuation
+columns, and trailing written spaces. The dense three-byte path remains
+available.
+
+Seven alternating pairs on CPU 12 matched the focused workloads' search
+steps, hits, retained rows and byte charges. For the formatter change
+alone, median paired CPU time fell 14.7% for dense emoji with an absent
+query and 9.8% for dense emoji with all matches. Dense CJK was within
+0.1%. The standalone mixed fixture changed by −2.8% for an absent query
+and +0.4% for all matches.
+
+The interleaved E05 run matched all 4,200 receipts. Single search slices
+took 4.3%, 3.3%, and 3.0% less CPU time at 10,000, 100,000, and 1,000,000
+input lines. Complete absent queries changed by −2.1%, +0.7%, and −4.6%.
+Fixture setup was 2.1% to 3.5% slower in that run.
+
+With the V3 archive change also applied, seven alternating pairs again
+matched all 4,200 E05 receipts. Single search slices used 3.0%, 2.3%, and
+3.2% less CPU time. Complete absent queries changed by +1.1%, −1.7%,
+and −2.9% at the same input sizes. Dense emoji scans used 10.5% less
+CPU time for an absent query and 10.4% less for all matches. The first
+combined CJK run was 7.3% slower. Twelve additional alternating runs
+on each of CPUs 12 and 14 both measured a 0.1% increase.
+
+An isolated follow-up compared eight continuation columns at a time and
+tried reserving the whole UTF-8 destination before packing dense wide
+pairs. In seven alternating native trials on CPU 12, the pre-reserved
+writer used 2.9% less CPU time on the 30,000-line dense CJK absent search.
+Grouping continuation columns used 1.9% less. Combining both reduced that
+scan by 2.1% and increased mixed absent search by 4.7%. Search steps,
+matches, retained rows, and byte charges matched in all five workloads.
+In the generic build, grouping continuation columns used 2.0% less CPU
+time on dense CJK and 4.9% more on the mixed complete present scan.
+
+### Hosted UTF-8 command observation
+
+Hosted captures whether command-block tracking is active before dispatching
+each validated UTF-8 span. It constructs text events only when an observer
+is active and supplies the same byte offsets for ordinary and batched text.
+
+Adding Hosted DECERA initially reduced singleton-annotation redraw by about
+14% on the Intel P cores in the native build. On CPU 10, retired instructions
+changed by −0.12% and decoded-stream-buffer to legacy-decoder penalty cycles
+rose from 86.8 million to 239.1 million for the same replay.
+
+The observer guard recovered throughput in eight 12 MiB pairs on CPU 10 and
+seven 8 MiB pairs on CPU 16. Relative to the preceding engine, singleton
+redraw gained 1.1% and 3.3%, and mixed Unicode redraw gained 4.2% and 5.8%.
+Non-CJK history gained 3.7% and 8.0%. The retained-scroll control changed by
+−4.5% and +3.1%. Every compared cursor and cell checksum matched.
+
+Seven 12 MiB pairs on CPU 6 matched all 22 state checks against the preceding
+engine. Median paired throughput rose 1.0% in singleton redraw, 2.8% in
+mixed Unicode redraw, and 4.0% in non-CJK history. Mixed emoji history gained
+0.5% and the retained-scroll control declined 0.6%. The default release build
+on CPU 2 gained 5.1% in mixed Unicode redraw and 4.5% in non-CJK history.
+Singleton redraw declined 0.8% in that build.
+
+Seven 12 MiB pairs on CPU 6 matched libghostty-vt 1.0.2 on all 22 state
+checks. Non-CJK history measured 68.47 versus 109.66 MiB/s, mixed emoji
+history measured 39.08 versus 56.31 MiB/s, and mixed Unicode redraw measured
+87.85 versus 83.55 MiB/s.
+
+### Complete Emoji grapheme boundaries
+
+Hosted paints the complete Emoji cluster into the row when a following
+scalar proves its boundary in the current UTF-8 span. The row owns the
+cluster text directly. The next scalar establishes the new extension and
+repeat state. A cluster at a feed edge uses the streaming path so later
+feeds can extend or repeat it.
+
+In seven 16 MiB pairs on CPU 4, the isolated change improved mixed Emoji
+history by 4.1%, complex cluster history by 6.0%, and singleton annotation
+redraw by 11.0%. High-cardinality Emoji redraw gained 4.6% and styled ASCII
+redraw declined 1.5%. On CPU 14, the same workloads changed by +3.2%, +3.2%,
++4.0%, +3.8%, and −2.3%, respectively. All ten compared state receipts
+agreed on both cores.
+
+### Native peer checkpoint after complete emoji ingestion
+
+Ten paired 16 MiB trials on CPU 6 of the i7-13650HX matched libghostty-vt
+1.0.2 on all 22 final cursor and cell checks. The jterm build used Rust
+1.97.1 with `target-cpu=native`. Selected median ingestion throughputs are
+shown below.
+
+| Stream | jterm MiB/s | libghostty-vt MiB/s |
+| --- | ---: | ---: |
+| Styled redraw | 578.60 | 509.29 |
+| Mixed Unicode redraw | 86.18 | 83.05 |
+| Dense CJK redraw | 479.82 | 52.91 |
+| Retained dense CJK | 145.92 | 94.10 |
+| Retained styled spans | 115.78 | 162.33 |
+| Non-CJK history | 69.27 | 109.46 |
+| Mixed emoji history | 39.57 | 55.58 |
+
+Median process peak RSS for mixed emoji history was 3,908 KiB for jterm and
+4,582 KiB for libghostty-vt. For retained dense CJK it was 3,322 and 4,056 KiB.
+
+### Variable-length text in wide history rows
+
+Hosted reuses the V4 archive palette and row geometry when repeated
+interleaved wide rows vary in UTF-8 length. It checks every raw pen and blank
+position before re-encoding the text and reevaluates the legacy run-length
+admission bound at the new size.
+
+In seven paired 12 MiB trials on CPU 6, changing only the codec raised mixed
+emoji history from 40.13 to 45.73 MiB/s with `target-cpu=native` (+14.0% median
+paired) and from 40.69 to 46.01 MiB/s with the default x86-64 release build
+(+13.0%). Ten workload states matched in both builds. Retained mixed Unicode
+changed by +0.5% and +0.6%. In the native build, retained CJK, changed-field
+CJK, and retained styled spans declined by 2.6%, 3.1%, and 3.2%. The same
+controls gained 3.0%, 3.7%, and 5.7% in the default build.
+
+For the mixed emoji measurement, build the two codec revisions with the same
+Rust settings and use `--baseline` with `--complex-unicode --workload
+mixed-emoji-history --cpu 6 --trials 7 --mib 12`. A separate state comparison
+of the combined engine against signed libghostty-vt 1.0.2 matched all 22
+workloads in three 4 MiB pairs.
+
+On the later combined build, `WideTemplate::reuse` accounted for 12.1%
+of Embedded non-CJK history samples. Its cell proof accounted for 87.1%
+of the samples within that function. An isolated RGB equality change and
+a cached same-color interval both matched the canonical archive and charge.
+The interval covered 72 cells in the measured row, but native retained
+throughput fell 1.7% to 3.4% in the two Hosted profiles. The default build
+gained 0.8% to 1.0%, with slower no-history controls in both profiles.
+
+On sparse counter changes, the existing pen-run lower bound already proved
+V4 admission in all 7,550 hits that patched glyphs in each of three corpora.
+Caching another lower bound saved no scan in those replays. Fixed byte
+offset checkpoints reduced retired instructions for the changed-field CJK
+fixture but native CJK retained throughput declined in the paired controls.
+Both alternatives remain isolated.
+
+### Mixed single-column writes
+
+Hosted can write selected fixed-width Unicode scalars and neighboring ASCII
+as one admitted row span. The batching path preserves printed spaces, wide
+cell repair, and the final grapheme and REP state. Command observers continue
+to receive separate ASCII and scalar events.
+
+In nine paired 16 MiB trials on CPU 6, the isolated writer change raised
+non-CJK ingestion with scrollback disabled from 91.49 to 111.68 MiB/s
+with `target-cpu=native` (+21.7% median paired) and from 90.65 to 108.48
+MiB/s with the default x86-64 release build (+19.2%). With 473 retained rows,
+the paired gains were 17.3% and 13.8%. The mixed emoji controls changed by
+less than 0.7% in both builds and retention modes. Twelve additional control
+states matched on both builds. The default release's ASCII redraw and
+cluster history changed by −2.9% and −1.7%, respectively.
+
+For reproduction, pass `--baseline BASELINE_BINARY --complex-unicode
+--workload non-cjk-history --cpu 6 --trials 9 --mib 16`. Include
+`--without-history` for the live-grid-only control.
+
+The combined engine matched signed libghostty-vt 1.0.2 across 22 workloads.
+In nine additional live-grid-only pairs on the same CPU, non-CJK ingestion
+measured 109.69 MiB/s for jterm and 131.19 MiB/s for libghostty-vt. All three
+live-grid-only workload states matched.
+
+In a 256 MiB replay of the same non-CJK stream, sampled user cycles fell from
+7.29 billion to 6.05 billion. The ASCII row writer accounted for 18.0% of
+the baseline and 10.5% of the candidate's sampled cycles.
+
+The following change scans the already validated UTF-8 bytes when extending
+a narrow run. It decodes only admissible two-byte leads and printable ASCII
+and still checks each non-ASCII scalar against the pinned narrow set. The
+ASCII write path and narrow-run scanner use the same ASCII keycap predicate.
+The scalar differential extends across a non-admitted two-byte scalar and
+combining marks at the Cyrillic and Arabic boundaries.
+
+On CPU 12, twelve alternating 16 MiB pairs with `target-cpu=native`
+improved non-CJK ingestion by 4.9% with history disabled and 4.2% with
+473 rows retained. The default build improved 5.0% and 3.0% in nine
+16 MiB pairs. All compared screen, cursor and retained-row states matched.
+In the default build, mixed emoji history gained 0.5% and the styled-span
+history control declined 2.3%. In a 256 MiB live-grid replay, the narrow
+scanner's share of sampled user cycles changed from 15.8% to 12.8%.
+
+Hosted uses the combining-mark run path for one admitted mark after an ASCII
+letter. It consumes only the mark bytes before continuing with the next
+grapheme. The scalar differential covers a following letter, a split UTF-8
+scalar, byte and row limits, and REP.
+
+On CPU 12, twelve alternating 16 MiB pairs with `target-cpu=native` raised
+non-CJK throughput by 4.5% with history disabled and 3.1% with 473 retained
+rows. The default x86-64 release build gained 1.8% and 3.3% in nine 16 MiB
+pairs. Cluster history gained 2.6% and 2.8%. Across both builds, all eight
+workloads matched the baseline screen, cursor, and retained-row state. The
+native cluster-entropy control changed by −0.3% and the default Unicode
+redraw control changed by −0.4%.
+
+The combined engine gained 4.2% with history disabled and 5.8% with 473
+retained rows in nine additional native 16 MiB pairs against the preceding
+engine. It matched all 22 libghostty-vt 1.0.2 workload states in five 8 MiB
+pairs. Non-CJK and multi-pen retained throughput reached 84.6% and 79.7% of
+the reference on the same CPU.
+
+Hosted graphic writes skip an update to the default underline color when
+the active grid has no underline color storage. Existing colored overlays
+still clear on repaint. Non-CJK throughput gained 1.5% to 4.1% with history
+and 2.9% to 5.6% without history in seven 12 MiB pairs on CPU 12, across
+Standalone and Embedded with native and default builds. The default
+colored-underline controls declined 1.7% to 2.0%. In five 48 MiB pairs on
+CPU 6, non-CJK retention used 1.6% to 2.3% fewer cycles and the colored
+controls retired about 0.1% more instructions. Screen and history checks
+matched. Native Aether also verified a two-cell default-color repaint with
+explicit underline color retained on both sides.
+
+### V3 styled ASCII archive staging
+
+For bounded styled ASCII rows, Hosted stages text while validating V3 spans.
+It derives drawn-space words from the contiguous text and each span's raw
+space flags. The existing encoded bytes and retained charges match across
+plain, printed, untracked, and tab-padding space modes.
+
+In nine alternating 12 MiB pairs on CPU 6, the isolated codec change raised
+native multi-pen history from 116.13 to 124.63 MiB/s (+7.3% median paired).
+Ordinary and sustained styled retention gained 12.5% and 13.3%. Native
+dense-style history and styled redraw declined by 3.5% and 2.6%. With the
+default x86-64 release build, ordinary and sustained styled retention gained
+6.0% and 5.8% in the focused 12 MiB controls. An additional nine 16 MiB pairs
+raised default multi-pen history from 118.47 to 124.21 MiB/s (+4.8%). The
+256 MiB native replay reduced sampled user cycles from 5.72 billion to 5.43
+billion with matching state and zero lost samples.
+
+The native dense-style difference also appeared with history disabled.
+In twelve 32 MiB pairs, its throughput changed by −4.9% with history
+disabled and −2.9% with 473 retained rows. Relinking the same engine rlibs
+with LLD's `--shuffle-sections=.text.*=815` changed those results to +4.7%
+and +4.1%, with matching final states. The front-end fetch penalty changed
+with the link order while retired instructions remained within 1.8% of the
+baseline in both layouts. The normal release measurements above use the
+default link order.
+
+Hosted now counts the legacy run bound from the staged text, eight adjacent
+byte pairs at a time, after validating the spans. The count can stop once it
+proves V3 is smaller. Equal glyphs split by a pen change still count as
+separate legacy runs. The fallback and encoded bytes match the scalar check.
+
+On CPU 6, nine alternating 16 MiB pairs raised retained multi-pen throughput
+by 6.4% with `target-cpu=native` and 3.8% with the default x86-64 build.
+Ordinary styled retention gained 4.1% and 3.1%. Sustained styled retention
+gained 2.5% and 3.3%. With history disabled, multi-pen throughput changed by
++0.3% and +2.8%, and the default build gained 3.7% on the ordinary styled
+stream. Native dense-style throughput declined by 2.6% with retention and
+2.5% without it. The dense live replay retired the same number of
+instructions within 0.01%. The default build's dense retention gained 3.0%
+and its plain ASCII retention declined by 1.3%.
+
+The 256 MiB native multi-pen replay at 473 retained rows used 5.19 billion
+user cycles, down from 5.49 billion, and retired 23.55 billion instructions,
+down from 24.30 billion. The default build used 5.18 billion cycles and
+23.88 billion instructions, down from 5.42 billion and 24.55 billion. Both
+builds matched signed libghostty-vt 1.0.2 across all 22 workload states.
+The combined engine also matched all 22 final states in five 8 MiB pairs
+on CPU 12. In nine 16 MiB pairs against the preceding engine on that core,
+its multi-pen and ordinary styled retention gained 4.8% and 5.9%.
+
+Use `--baseline BASELINE_BINARY --extended-history --workload
+retained-styled-spans --cpu 6 --trials 9 --mib 12`. Use `--mib 16` for the
+staged run-count comparison. The fixture payload SHA-256 is
+`3b5bc9b4bb14414d778ed9cd726b4c639c79d24d90cd0809477d32533ecee530`.
+Add `--sustained-history --workload sustained-history-styled` for the
+1,024-row eviction control. The combined engine matched the signed
+libghostty-vt 1.0.2 final states on all 22 workloads.
+
+An isolated V3 prototype recorded up to eight style spans while appending
+ASCII to a row. Its writer retired the record on general cell mutations.
+It used the existing archive admission bound and was measured under the
+Hosted Standalone and Embedded configurations, including underline colors.
+In seven paired 12 MiB trials on CPU 12, retained multi-pen throughput gained
+9.3% and 9.6% with `target-cpu=native`, and 10.7% and 10.1% in the default
+build. All paired screen, cursor, color, and retained-charge checks matched.
+Dense styled retention declined 2.9% to 5.6% across the four build and profile
+combinations.
+
+In two paired 128 MiB native Embedded trials, the dense control retired 6.4%
+more instructions. The same profile retired 1.4% more instructions when
+replaying the multi-pen fixture with history disabled. A separate validity-mask
+prototype reduced ring access on invalid rows. The default build still lost
+3.4% and 3.6% on dense retention and about 2.5% on plain ASCII retention.
+
+A second prototype enabled recording after two consecutive V3 captures and
+stopped after eight misses beyond the first viewport. It matched 227,976
+archive rows byte for byte and 72 state and charge receipts, including
+bytewise input. CPU 6 continuous styled retention gained about 14% in the
+native build and 26% in the default build. The native dense control retired
+1.31% more instructions and the history-disabled control retired 1.36% more.
+Both controls recorded zero table allocations. With 97-byte input, default
+plain ASCII retention declined about 5% in both profiles.
+
+The V3 scan now checks printable ASCII, color and link before checking
+space rendition, and advances the staging slice with the input cells.
+An audit of 12,000 shapes matched the direct encoders and complete archive
+records byte for byte, including flags, occupancy and retained charge.
+In seven 12 MiB pairs on CPU 12, multi-pen retention gained 3.1% to 3.8%
+across native and default builds with Hosted Standalone and Embedded
+options. Sustained styled retention gained 2.9% to 4.8%. Dense, plain and
+non-CJK controls ranged from −1.2% to +2.2%.
+
+The general V3 encoder now stages active prefixes of up to 128 cells
+in the same span pass that validates rendition. It counts legacy runs from
+the certified bytes and reuses those bytes for emission. Longer prefixes
+keep the scalar path. The caller that uses drawn-space occupancy still
+collects that mask. All 25,284 paired codec checks matched admission and
+encoded bytes, and all 22 final states matched signed libghostty-vt 1.0.2.
+
+In ten counterbalanced 24 MiB pairs on CPU 6 with the Hosted Standalone
+and Embedded options, retained multi-pen throughput gained 4.9% in the
+default builds and 3.1% to 3.2% with `target-cpu=native`. In the native
+Embedded 32 MiB replay, the same retained stream retired 3.7% fewer
+instructions. The history-disabled native multi-pen controls declined
+2.1% and 1.3%. The Embedded history-disabled run used 1.1% more cycles
+with unchanged retired instructions. In an independent four-pair
+64 MiB replay, the untracked native adapter's retained ASCII control
+used 3.38% more cycles with unchanged retired instructions.
+
+A separate Hosted parser prototype batched complete styled rows after an
+ASCII prefix, with command observers disabled. At 4 KiB input, multi-pen
+throughput gained 22.7% to 24.1% across the four Standalone and Embedded
+build combinations. In the default build, dense styled retention declined
+about 4.8% and colored-underline retention declined 3.8% to 4.5%. The
+prefix-triggered batch remains an experiment. Independent differential
+coverage of the initial version matched 49,776 state and reply checks
+and 2,140 raw archive rows.
+
+Moving the probe to the completed CRLF raised multi-pen throughput by
+23.4% to 25.6% at 4 KiB, and by 8.4% to 11.5% at 512 bytes. The default
+build still lost about 4% on dense styled retention. Moving the probe
+after the ordinary tail write and bounding the remaining slice at 128
+bytes gave 18.9% to 20.7% higher multi-pen throughput on the newer source
+freeze. Dense retained controls used 7.4% to 9.4% more CPU cycles, so
+both CRLF variants remain in isolated experiments.
+
 ## Repeated component experiments and source identity
 
 `experiments.json` defines E01 through E08, their scopes, workloads, proposed
@@ -322,6 +1886,18 @@ extent, charged bytes and process history current/peak. Configured row capacity
 can exceed retained capacity. Input generation and setup have their own CPU and
 wall fields, repeated as dataset metadata in operation rows.
 
+To reproduce the mixed-style archive measurements, run the history example with
+`--mixed-style` on each revision. This selects 10,000 input lines and adds RGB
+style boundaries within otherwise identical ASCII rows. Use the same example
+source on both builds and alternate fresh processes on the same pinned CPU.
+
+```sh
+cargo build --locked --release --manifest-path crates/jterm_engine/Cargo.toml \
+  --example history_operation_baseline
+taskset -c 8 crates/jterm_engine/target/release/examples/history_operation_baseline \
+  --mixed-style > /tmp/mixed-style-history.csv
+```
+
 Each dataset performs 100 operations in a fixed ten-operation cycle. Each cycle
 captures a cold projection, a primed cached viewport, an alternating 120/80-column
 resize with anchor mapping, a present search, a complete absent search, cursor
@@ -341,6 +1917,48 @@ primary reflow policy and checks that the saved physical anchor remains retained
 Cancellation here drops a component cursor before constructing a new one. UI query
 generation and asynchronous callback rejection retain their native test scope.
 The final fixture release must return process history charges to zero.
+
+### Viewport refresh during steady eviction
+
+Build the same history example on both revisions and alternate fresh processes
+on the same CPU. `--viewport-eviction` fills the archive to its row limit,
+then advances it by one physical row per sample. Use `--viewport-held` to keep
+the previous layout alive, as the GTK scrollbar does. The timer covers layout
+refresh. It excludes input, viewport cell decoding, and drawing. Each run
+checks stable source-anchor mapping and compares the last layout with a cold
+rebuild.
+
+```sh
+taskset -c 12 crates/jterm_engine/target/release/examples/history_operation_baseline \
+  --viewport-eviction --viewport-held > /tmp/viewport-eviction-held.csv
+```
+
+Seven alternating release pairs at each reader setting on CPU 12 matched all
+84,000 layout receipts against the working tree frozen before the index change.
+At 49,152 retained rows, the per-run median thread CPU time for a refresh
+changed as follows. The table reports the median across runs.
+
+| Reader | Hard breaks | Soft wraps |
+| --- | ---: | ---: |
+| Terminal cache only | 59.60 → 1.43 µs | 809.83 → 1.61 µs |
+| Previous layout held | 286.14 → 25.47 µs | 847.02 → 26.23 µs |
+
+The first cold layout with a held reader fixture took 0.71 → 0.77 ms for hard
+breaks and 1.10 → 1.23 ms for soft wraps. The cold operation has one sample
+per process. That version copied the compact index when the previous layout
+was still held.
+
+Large held indexes now share 512-row pages. The first refresh converts the
+dense index to pages. Subsequent refreshes retain unchanged pages and update
+the affected edges. The cached layout charges the full size of its referenced
+pages against the viewport budget.
+
+Seven new release pairs against the index-copying version matched all 84,000
+layout receipts. With a held layout at 49,152 rows, steady median thread CPU
+time dropped from 25.18 to 3.61 µs for hard breaks and from 25.24 to 3.85 µs
+for soft wraps. The separate group of 32 anchor round trips took 6.08 to 5.13 µs
+for soft wraps. Cache-only refresh stayed within 0.05 µs at this size. The
+first hard-break refresh, including page conversion, took 0.262 to 0.294 ms.
 
 E07 runs seven corpora at 120×40, with approximately 4 KiB of original text per
 corpus. Each corpus records 100 samples of cold feed, first frame capture, repeated
@@ -613,6 +2231,149 @@ indexed color. The measured write updates only OSC 4 index 200 and adds a DSR
 for acknowledgement. The driver checks the real window pixels, unchanged PTY
 geometry and counter identities. Its reference background strip makes the color
 change observable alongside intrinsic color emoji.
+
+### Adjacent background runs with editor line spacing
+
+At the 1.15 line spacing used by the Anvil and Forge editor panes, GTK
+extends the terminal backgrounds into the added line padding. Adjacent
+colored runs now share one GTK iterator-coordinate lookup. A paper or
+transparent run clears the saved boundary.
+
+The mapped GTK 4.18.6 probe on Debian Trixie used 32 rows of 124 cells with
+CJK and Latin combining marks, Noto CJK coverage, and alternating colors.
+The view test crate was compiled with `-C opt-level=2`. Each run measured
+36 paint callbacks in `snapshot_line_padding`. Each cell below gives the
+before and after medians of three interleaved runs in milliseconds. The
+backend was verified on the mapped window, with Mesa software rendering
+for NGL.
+
+| Renderer and background | Dense redraw | Selection | Find | Scroll |
+| --- | ---: | ---: | ---: | ---: |
+| NGL, paper gaps | 7.234 → 4.588 | 15.708 → 12.326 | 30.681 → 25.887 | 7.249 → 4.591 |
+| NGL, solid | 8.344 → 4.599 | 17.240 → 12.387 | 32.609 → 25.858 | 8.353 → 4.641 |
+| Cairo, paper gaps | 7.198 → 4.560 | 15.619 → 12.199 | 30.384 → 25.664 | 7.253 → 4.606 |
+| Cairo, solid | 8.323 → 4.615 | 16.968 → 12.260 | 32.082 → 25.984 | 8.328 → 4.636 |
+
+At 1× and 2× GTK scale, all 64 paired render textures matched byte for
+byte. An X11 root-window readback with `xcompmgr` also matched RGB in all
+16 pairs of paper-gap frames, covering 35,389,440 physical pixels in total.
+
+### Find highlights on dense rows
+
+Find restores native GTK ink and paper on the rows crossed by its highlights.
+The remaining rows keep their dense paint path. Native styles retain their
+priority when the view restores rows for a selection or a buffer edit.
+
+On GTK 4.18.6, two Find hits covered three of 32 mixed-color Unicode rows.
+At 1× scale, median Find preparation fell from 15.63 to 1.61 ms on NGL and
+from 24.18 to 2.54 ms on Cairo. Median line-padding paint after opening Find
+fell from 28.77 to 5.85 ms on NGL and from 56.17 to 12.10 ms on Cairo. Each
+opening median used 16 initializations and each padding median used 36 mapped
+paint callbacks. Both renderers matched offscreen textures and composited
+X11 RGB at 1× and 2×, covering 36 frame pairs and 79,626,240 physical pixels.
+The comparison includes Next, selection, scroll, and tags applied by the host.
+
+The guarded implementation reproduced the NGL result at 1×. Find preparation
+fell from 15.50 to 1.65 ms and line-padding paint from 28.59 to 5.84 ms, with
+nine exact frame pairs. After a direct buffer deletion, both buffers retained
+the same current-hit tags. The guarded view immediately matched the pixels
+both views produced after rebuilding the GTK layout. The preceding view
+retained the old multiline highlight until the rebuild.
+
+The current-match tag now requests line-range invalidation with a unity font
+scale. On GTK 4.18.6 and 4.22.4 with Cairo and NGL, advancing from a multiline
+match immediately matched a fresh layout. A host scale of 1.35 retained the
+same text and line geometry.
+
+The native line-padding painter reads active backgrounds at the start of a
+row and follows tag toggles between runs. On GTK 4.18 at 1×, median selection
+paint fell from 12.45 to 7.67 ms on Cairo and from 12.49 to 7.61 ms on NGL.
+With restored native rows and translucent host tags, the same paint fell
+from 34.33 to 12.67 ms and from 35.30 to 13.01 ms. Cairo and NGL on GTK 4.18
+and 4.22 matched 120 paired render textures and 212,336,640 composited pixels,
+covering retained-page Find, selection and host tag changes.
+
+Dense foreground-heavy rows record their opaque paper when every style run
+uses that color. The padding painter skips these rows when the current
+opaque paper matches. In the 32-row mixed Unicode probe, foreground-only
+padding fell from about 0.25 ms to 0.004–0.008 ms. The mapped main-thread
+CPU time per frame fell by about 11% to 24%. The GTK 4.18 GL custom-paper
+control measured 4.576 and 4.562 ms for padding before and after.
+
+Across five Cairo and GL runs on GTK 4.18 and 4.22, the comparison matched
+144 texture and composited frame pairs with 204,374,016 physical pixels.
+The controls cover selection, retained Find, OSC palette and default paper,
+and opaque-to-translucent theme changes. A paper key mismatch restored the
+ordinary paint path and kept the same pixels.
+
+The dense layout uses one full-row Pango color attribute when the foreground
+or a custom background is uniform. The varying channel keeps its byte
+ranges, including default-paper gaps. In paired mixed-Unicode fixtures,
+full dense presentation preparation took 3.4% to 3.5% less time and the
+three-row retained-page splice took 2.0% to 3.2% less time. The varying-both
+and default-paper controls were within 0.2% in full preparation. Cairo and
+GL on GTK 4.18 and 4.22 matched 208 texture and composited frame pairs,
+including the clipboard, selection and retained Find controls.
+
+### Literal Find in captured history
+
+Find compiles escaped literals with PCRE2 JIT and Unicode matching when
+the local library supports that combination. This lets validation advance
+with the search instead of rechecking the remaining UTF-8 on each match.
+A failed JIT compile uses the original interpreter settings.
+
+With the same captured text and match coordinates, complete literal
+matching and hit mapping took 0.19–0.40 ms versus 83.66–113.13 ms across
+ASCII logs, combining text, and mixed history before and after a resize.
+Across twelve paired ASCII captures, the 20 ms matching allowance covered
+all captured hits with JIT, with a median of 1,029 hits versus 261 before.
+These measurements start after history projection and text capture. In 32
+interleaved startup trials, median compile time for an escaped 8 KiB
+literal rose from 0.33 to 1.11 ms, and its first match fell from 91 to 5 µs.
+
+Find can visit projected archive rows directly. It builds match text and
+coordinates from physical cells, wrap provenance, and a single ordered
+walk of grapheme annotations. In 24 paired samples per workload, complete
+captures produced identical text and hit coordinates. With the standard
+20 ms capture allowance, the median projected row counts rose as follows.
+
+| History fixture | Complete capture before | Complete capture after | Rows in 20 ms before → after |
+| --- | ---: | ---: | ---: |
+| ASCII log | 37.78 ms | 18.06 ms | 3,151 → 6,001 |
+| Latin combining characters | 59.34 ms | 15.47 ms | 800 → 2,401 |
+| Mixed CJK and emoji | 86.99 ms | 57.41 ms | 528 → 812 |
+| Mixed history after resize | 90.83 ms | 62.45 ms | 960 → 1,388 |
+
+Projected Find borrows decoded cells and rebases grapheme columns when a
+visual row comes from one archived source row. Rows spanning multiple
+sources and single-column wide-glyph normalization use the general projector.
+In GTK 4.18, the median full capture took 3.60 ms for ASCII logs, 6.97 ms
+for Latin combining text, 12.40 ms for mixed CJK and emoji, and 13.60 ms
+for resized mixed history. The matched baselines were 4.13, 10.58, 15.41,
+and 16.99 ms. Complete text, match coordinates, and results within the
+20 ms allowance matched. Cairo and NGL each matched seven native frame
+pairs, including the visible pixels, selection, and clipboard text.
+
+### Reversing a scroll within retained history
+
+When the entire viewport shows the same immutable history layout, GTK
+keeps paint for up to eight dense rows that just left the viewport. Reversing
+a multirow scroll can reuse those shapes while rebuilding text and style
+ranges from the current viewport. Replacing the presentation or changing
+the Pango context invalidates the saved shapes.
+
+The mapped 32-row mixed-Unicode fixture alternated three-row scrolls in
+opposite directions. The median synchronous presentation time per scroll
+fell by 70.4% to 75.8% across six paired runs. They covered Cairo and NGL
+at 1× on GTK 4.18 and 4.22, and NGL at 2× on GTK 4.18. Median one-way
+archived scroll changed by −6.7% to +3.0% and live scroll changed by −1.4%
+to +2.7%. The timer covered synchronous view preparation and included input
+for live scroll.
+
+All 98 texture and composited frame pairs matched, covering 115,900,416
+physical pixel positions. Controls also checked line coordinates, clipboard
+text, Find, active selection, an OSC palette change, and a change to the
+Pango language context.
 
 ## Matched native GTK trials
 

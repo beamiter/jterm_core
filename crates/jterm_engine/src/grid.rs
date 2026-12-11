@@ -1,9 +1,21 @@
 use super::hyperlink::HyperlinkId;
-use crate::{graphemes::MAX_CLUSTER_BYTES, row_annotations::RowAnnotations};
+use crate::{
+    graphemes::MAX_CLUSTER_BYTES,
+    row_annotations::{RowAnnotations, TextWrite},
+};
 use smallvec::SmallVec;
-use std::ops::{Deref, DerefMut, Range, RangeInclusive};
+use std::ops::{Index, IndexMut, Range, RangeInclusive};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+
+#[cfg(test)]
+#[path = "grid/compact_ascii_span_tests.rs"]
+mod compact_ascii_span_tests;
+#[path = "grid/compact_ascii_spans.rs"]
+mod compact_ascii_spans;
+#[path = "grid/compact_wide.rs"]
+mod compact_wide;
+pub(crate) use compact_wide::WideArchiveCache;
 
 /// Reusable snapshot of one source row for overlap-safe rectangular copies.
 #[derive(Default)]
@@ -13,7 +25,7 @@ pub(crate) struct RectangularCopyScratch {
 }
 
 enum RectangularCopyMode {
-    Text,
+    Text { hosted: bool },
     Cells(Option<Range<usize>>),
 }
 
@@ -84,6 +96,10 @@ pub enum WrapMargin {
     Resized,
 }
 
+// Keep whole-cell loads from these immutable paint templates aligned.
+#[repr(align(16))]
+struct CellTemplate<const LEN: usize>([TerminalCell; LEN]);
+
 // Certified blanks allocated by physical alternate width growth. Kept apart
 // from cell flags: identical real spaces must retain their copy meaning.
 #[derive(Clone, Debug)]
@@ -103,21 +119,55 @@ pub(crate) struct PrintCheckpoint {
     resized_wrap: Option<usize>,
     copy_padding: Option<Arc<CopyPadding>>,
     fresh_copy: bool,
+    preserves_annotation_prefix: bool,
 }
 
 pub(crate) struct WrapCheckpoint {
     row: usize,
     wrapped: bool,
+    cursor_wrapped: bool,
     margin_origin: MarginOrigin,
 }
 
 impl PrintCheckpoint {
     pub(crate) fn row_annotations(&self) -> Option<&RowAnnotations> {
+        debug_assert!(!self.preserves_annotation_prefix);
         self.annotations.as_deref()
+    }
+
+    pub(crate) fn can_store_after_restoring(
+        &self,
+        live: Option<&RowAnnotations>,
+        displaced: Range<usize>,
+        bytes: usize,
+    ) -> bool {
+        if self.preserves_annotation_prefix {
+            let start = self.cols.start;
+            let displaced_prefix = displaced.start.min(start)..displaced.end.min(start);
+            live.is_none_or(|line| {
+                line.can_store_after_displacing_ranges(displaced_prefix, self.cols.clone(), bytes)
+            })
+        } else {
+            self.annotations
+                .as_deref()
+                .is_none_or(|line| line.can_store_after_displacing(displaced, bytes))
+        }
+    }
+
+    pub(crate) fn advance_annotations(
+        &mut self,
+        before: Option<&Arc<RowAnnotations>>,
+        after: Option<&Arc<RowAnnotations>>,
+    ) {
+        debug_assert!(!self.preserves_annotation_prefix);
+        if self.annotations.as_ref().map(Arc::as_ptr) == before.map(Arc::as_ptr) {
+            self.annotations = after.cloned();
+        }
     }
 }
 
-/// The visible cells form a contiguous window in the backing allocation.
+/// A fixed-size row ring. `start` moves only by whole rows, so each physical
+/// row remains contiguous even when the visible row order wraps.
 struct GridCells {
     storage: Vec<TerminalCell>,
     start: usize,
@@ -128,121 +178,259 @@ impl GridCells {
         Self { storage, start: 0 }
     }
 
-    fn scroll_spare(visible: usize, expanded: bool) -> usize {
-        const MAX_SPARE_BYTES: usize = 64 * 1024;
-        let headroom = if expanded { visible } else { visible / 4 };
-        headroom.min(MAX_SPARE_BYTES / std::mem::size_of::<TerminalCell>())
+    #[inline]
+    fn split_index(&self) -> usize {
+        self.storage.len() - self.start
+    }
+
+    #[inline]
+    fn physical_offset(&self, logical: usize) -> usize {
+        let offset = self.start + logical;
+        if offset < self.storage.len() {
+            offset
+        } else {
+            offset - self.storage.len()
+        }
+    }
+
+    fn make_contiguous(&mut self) -> &mut [TerminalCell] {
+        self.storage.rotate_left(self.start);
+        self.start = 0;
+        &mut self.storage
+    }
+
+    fn iter_rows(&self, columns: usize) -> GridRows<'_> {
+        let (head, tail) = self.storage.split_at(self.start);
+        GridRows(tail.chunks(columns).chain(head.chunks(columns)))
+    }
+
+    fn fill(&mut self, rows: Range<usize>, blank: TerminalCell) {
+        let split = self.split_index();
+        if rows.start < split {
+            self.storage[self.start + rows.start..self.start + rows.end.min(split)].fill(blank);
+        }
+        if rows.end > split {
+            self.storage[rows.start.saturating_sub(split)..rows.end - split].fill(blank);
+        }
+    }
+
+    fn copy_within(&mut self, source: Range<usize>, target: usize) {
+        if self.start == 0 {
+            self.storage.copy_within(source, target);
+        } else if target < source.start {
+            self.copy_forward(source, target);
+        } else if target > source.start {
+            self.copy_backward(source, target);
+        }
+    }
+
+    // Split the transfer at each physical end. The logical copy direction
+    // keeps overlapping sections safe even when their real addresses wrap.
+    fn copy_forward(&mut self, source: Range<usize>, target: usize) {
+        let len = self.storage.len();
+        let mut from = (self.start + source.start) % len;
+        let mut to = (self.start + target) % len;
+        let mut remaining = source.len();
+        while remaining != 0 {
+            let count = remaining.min(len - from).min(len - to);
+            self.storage.copy_within(from..from + count, to);
+            remaining -= count;
+            from += count;
+            to += count;
+            if from == len {
+                from = 0;
+            }
+            if to == len {
+                to = 0;
+            }
+        }
+    }
+
+    fn copy_backward(&mut self, source: Range<usize>, target: usize) {
+        let len = self.storage.len();
+        let mut from = (self.start + source.end) % len;
+        let mut to = (self.start + target + source.len()) % len;
+        let mut remaining = source.len();
+        while remaining != 0 {
+            if from == 0 {
+                from = len;
+            }
+            if to == 0 {
+                to = len;
+            }
+            let count = remaining.min(from).min(to);
+            self.storage.copy_within(from - count..from, to - count);
+            remaining -= count;
+            from -= count;
+            to -= count;
+        }
+    }
+
+    fn clear_cells(cells: &mut [TerminalCell], blank: TerminalCell) {
+        static BLANK_CELLS: CellTemplate<128> = CellTemplate([TerminalCell::DEFAULT; 128]);
+        if blank == TerminalCell::DEFAULT {
+            for chunk in cells.chunks_mut(BLANK_CELLS.0.len()) {
+                chunk.copy_from_slice(&BLANK_CELLS.0[..chunk.len()]);
+            }
+        } else {
+            cells.fill(blank);
+        }
     }
 
     fn slide_up(&mut self, region: Range<usize>, count: usize, blank: TerminalCell) {
-        let start = self.start;
-        let end = self.storage.len();
-        let visible = end - start;
-        let next_end = end + count;
-        if next_end > self.storage.capacity() {
-            let reserved_end = visible + Self::scroll_spare(visible, start != 0);
-            if next_end > reserved_end
-                || self.storage.try_reserve_exact(reserved_end - end).is_err()
-            {
-                // Reclaim the prefix, copying each surviving cell at most once.
-                if region.start != 0 {
-                    self.storage.copy_within(start..start + region.start, 0);
-                }
-                self.storage.copy_within(
-                    start + region.start + count..start + region.end,
-                    region.start,
-                );
-                if region.end != visible {
-                    self.storage
-                        .copy_within(start + region.end..end, region.end);
-                }
-                self.storage[region.end - count..region.end].fill(blank);
-                self.storage.truncate(visible);
-                self.start = 0;
-                return;
-            }
+        let len = self.storage.len();
+        let next = self.start + count;
+        if region.start == 0 && region.end == len && next <= len {
+            // Before rebasing, the new bottom cells are the old top cells.
+            let recycled = &mut self.storage[self.start..next];
+            Self::clear_cells(recycled, blank);
+            self.start = if next == len { 0 } else { next };
+            return;
         }
-
-        // Retained region cells already lie at their destination in the new
-        // window. Move the stationary rows before filling the vacated cells.
-        self.storage.resize(next_end, blank);
         if region.start != 0 {
-            self.storage
-                .copy_within(start..start + region.start, start + count);
+            self.copy_backward(0..region.start, count);
         }
-        if region.end != visible {
-            let suffix = start + region.end;
-            self.storage.copy_within(suffix..end, suffix + count);
-            self.storage[suffix..suffix + count].fill(blank);
+        if region.end != len {
+            self.copy_backward(region.end..len, region.end + count);
         }
-        self.start = start + count;
+        self.start += count;
+        if self.start >= len {
+            self.start -= len;
+        }
+        self.fill(region.end - count..region.end, blank);
     }
 
-    fn slide_down(&mut self, region: Range<usize>, count: usize, blank: TerminalCell) -> bool {
-        let visible = self.storage.len() - self.start;
-        if count > self.start {
-            // Put the spare cells before the live window so sustained downward
-            // scrolls can consume it just as upward scrolls consume the tail.
-            let end = self.storage.len();
-            let mut spare = self.storage.capacity() - visible;
-            let requested = Self::scroll_spare(visible, spare != 0);
-            if spare < requested
-                && requested > count
-                && self
-                    .storage
-                    .try_reserve_exact(visible + requested - end)
-                    .is_ok()
-            {
-                spare = requested;
-            }
-            if spare <= count {
-                return false;
-            }
-            self.storage.resize(visible + spare, blank);
-            self.storage.copy_within(self.start..end, spare);
-            self.start = spare;
+    fn slide_down(&mut self, region: Range<usize>, count: usize, blank: TerminalCell) {
+        let len = self.storage.len();
+        if region.end != len {
+            self.copy_forward(region.end..len, region.end - count);
         }
-
-        let start = self.start;
-        let next_start = start - count;
         if region.start != 0 {
-            self.storage
-                .copy_within(start..start + region.start, next_start);
+            self.copy_forward(0..region.start, len - count);
         }
-        if region.end != visible {
-            self.storage
-                .copy_within(start + region.end..start + visible, next_start + region.end);
-        }
-        self.storage[next_start + region.start..start + region.start].fill(blank);
-        self.storage.truncate(next_start + visible);
-        self.start = next_start;
-        true
+        self.start = if count <= self.start {
+            self.start - count
+        } else {
+            len - (count - self.start)
+        };
+        self.fill(region.start..region.start + count, blank);
     }
 }
 
 impl Clone for GridCells {
     fn clone(&self) -> Self {
-        Self::new(self.to_vec())
+        let (head, tail) = self.storage.split_at(self.start);
+        let mut storage = Vec::with_capacity(self.storage.len());
+        storage.extend_from_slice(tail);
+        storage.extend_from_slice(head);
+        Self::new(storage)
     }
 }
 
-impl Deref for GridCells {
-    type Target = [TerminalCell];
+impl Index<usize> for GridCells {
+    type Output = TerminalCell;
 
     #[inline]
-    fn deref(&self) -> &[TerminalCell] {
-        &self.storage[self.start..]
+    fn index(&self, index: usize) -> &Self::Output {
+        let split = self.split_index();
+        if index < split {
+            &self.storage[self.start + index]
+        } else {
+            &self.storage[..self.start][index - split]
+        }
     }
 }
 
-impl DerefMut for GridCells {
+impl IndexMut<usize> for GridCells {
     #[inline]
-    fn deref_mut(&mut self) -> &mut [TerminalCell] {
-        &mut self.storage[self.start..]
+    fn index_mut(&mut self, index: usize) -> &mut Self::Output {
+        let split = self.split_index();
+        if index < split {
+            &mut self.storage[self.start + index]
+        } else {
+            &mut self.storage[..self.start][index - split]
+        }
     }
 }
 
-/// A row-major grid with a contiguous view of its visible cells.
+impl Index<Range<usize>> for GridCells {
+    type Output = [TerminalCell];
+
+    // These ranges stay within a single row; multirow operations use copy or fill.
+    #[inline]
+    fn index(&self, range: Range<usize>) -> &Self::Output {
+        if self.start == 0 {
+            return &self.storage[range];
+        }
+        let split = self.split_index();
+        if range.start < split {
+            &self.storage[self.start..][range]
+        } else {
+            &self.storage[..self.start][range.start - split..range.end - split]
+        }
+    }
+}
+
+impl IndexMut<Range<usize>> for GridCells {
+    #[inline]
+    fn index_mut(&mut self, range: Range<usize>) -> &mut Self::Output {
+        if self.start == 0 {
+            return &mut self.storage[range];
+        }
+        let split = self.split_index();
+        if range.start < split {
+            &mut self.storage[self.start..][range]
+        } else {
+            &mut self.storage[..self.start][range.start - split..range.end - split]
+        }
+    }
+}
+
+/// Contiguous rows in the terminal's current visible order.
+#[derive(Clone, Debug)]
+pub struct GridRows<'a>(
+    std::iter::Chain<std::slice::Chunks<'a, TerminalCell>, std::slice::Chunks<'a, TerminalCell>>,
+);
+
+impl<'a> Iterator for GridRows<'a> {
+    type Item = &'a [TerminalCell];
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.0.next()
+    }
+
+    fn nth(&mut self, n: usize) -> Option<Self::Item> {
+        self.0.nth(n)
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.0.size_hint()
+    }
+
+    fn count(self) -> usize {
+        self.0.count()
+    }
+
+    fn last(self) -> Option<Self::Item> {
+        self.0.last()
+    }
+}
+
+impl DoubleEndedIterator for GridRows<'_> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        self.0.next_back()
+    }
+
+    fn nth_back(&mut self, n: usize) -> Option<Self::Item> {
+        self.0.nth_back(n)
+    }
+}
+
+impl ExactSizeIterator for GridRows<'_> {}
+
+impl std::iter::FusedIterator for GridRows<'_> {}
+
+/// A logical row-major grid. Each row occupies one contiguous slice.
 #[derive(Clone)]
 pub struct TerminalGrid {
     cells: GridCells,
@@ -251,6 +439,9 @@ pub struct TerminalGrid {
     /// Legacy wrap bits. Hosts opting into certified archive gaps must use
     /// engine structural edits, not rewrite these bits independently of cells.
     pub row_wrapped: Vec<bool>,
+    // Hosted cursor wrap marks use the logical wrap bits until their
+    // lifecycle diverges, for example when a wrap crosses partial margins.
+    cursor_wrapped: Vec<bool>,
     /// Stable identity travels with retained physical rows across structural
     /// moves. `UNTRACKED` is fail-closed after allocator exhaustion.
     row_ids: Vec<RawRowId>,
@@ -280,6 +471,7 @@ impl TerminalGrid {
             rows,
             cols,
             row_wrapped: vec![false; rows],
+            cursor_wrapped: Vec::new(),
             row_ids: vec![RawRowId::UNTRACKED; rows],
             identity_revision: 1,
             margin_origin: vec![MarginOrigin::VirginDefault; rows],
@@ -391,7 +583,7 @@ impl TerminalGrid {
         }
         self.underline_colors = Vec::new();
         self.annotations = Vec::new();
-        &mut self.cells
+        self.cells.make_contiguous()
     }
 
     /// Stable row identities in physical row order.
@@ -413,6 +605,12 @@ impl TerminalGrid {
 
     fn bump_identity_revision(&mut self) {
         self.identity_revision = self.identity_revision.wrapping_add(1).max(1);
+    }
+
+    /// Account for the individual line feeds covered by one physical shift.
+    fn record_batched_line_shifts(&mut self, count: usize) {
+        let (revision, overflow) = self.identity_revision.overflowing_add((count - 1) as u64);
+        self.identity_revision = revision + u64::from(overflow);
     }
 
     pub fn row_slice(&self, row: usize) -> Option<&[TerminalCell]> {
@@ -455,20 +653,63 @@ impl TerminalGrid {
         col: usize,
         text: &str,
     ) -> Option<Arc<str>> {
-        if text.len() > MAX_CLUSTER_BYTES
-            || self
-                .row_annotations(row)
-                .is_some_and(|line| !line.can_store(col, text.len()))
-        {
+        self.set_cluster_text_with(row, col, text.len(), || Arc::from(text))
+    }
+
+    pub(crate) fn set_cluster_text_with(
+        &mut self,
+        row: usize,
+        col: usize,
+        bytes: usize,
+        text: impl FnOnce() -> Arc<str>,
+    ) -> Option<Arc<str>> {
+        if bytes > MAX_CLUSTER_BYTES {
             return None;
         }
+        let write = match self.row_annotations(row) {
+            Some(line) => line.prepare_text_write(col, bytes)?,
+            None => TextWrite::first(bytes),
+        };
+        let text = text();
+        debug_assert_eq!(text.len(), bytes);
+        self.write_cluster_text(row, col, write, text.clone());
+        Some(text)
+    }
+
+    pub(crate) fn write_cluster_text(
+        &mut self,
+        row: usize,
+        col: usize,
+        write: TextWrite,
+        text: Arc<str>,
+    ) {
         self.retire_fresh_copy_origin(row);
         self.mark_row_changed(row);
-        self.annotations.resize_with(self.rows, || None);
-        let line = self.annotations[row].get_or_insert_with(Arc::default);
-        let text: Arc<str> = Arc::from(text);
-        Arc::make_mut(line).set(col, text.clone());
-        Some(text)
+        if self.annotations.len() != self.rows {
+            self.annotations.resize_with(self.rows, || None);
+        }
+        let slot = &mut self.annotations[row];
+        if let Some(line) = slot {
+            Arc::make_mut(line).write_text(write, col, text);
+        } else {
+            *slot = Some(RowAnnotations::with_text(col, text));
+        }
+    }
+
+    /// Attach a validated cluster after painting a span beyond this row's
+    /// last annotation. The paint has already marked the row changed.
+    pub(crate) fn append_painted_cluster(&mut self, row: usize, col: usize, text: Arc<str>) {
+        debug_assert!(text.len() <= MAX_CLUSTER_BYTES);
+        self.retire_fresh_copy_origin(row);
+        if self.annotations.len() != self.rows {
+            self.annotations.resize_with(self.rows, || None);
+        }
+        let slot = &mut self.annotations[row];
+        if let Some(line) = slot {
+            Arc::make_mut(line).append_preflighted_text(col, text);
+        } else {
+            *slot = Some(RowAnnotations::with_text(col, text));
+        }
     }
 
     pub(crate) fn set_image(
@@ -509,15 +750,40 @@ impl TerminalGrid {
     }
 
     pub(crate) fn erase_annotations(&mut self, row: usize, cols: Range<usize>) {
-        if self
-            .row_annotations(row)
-            .is_some_and(|line| line.end() > cols.start)
-        {
-            self.edit_annotations(row, |line| line.erase(cols));
+        let Some(slot) = self.annotations.get_mut(row) else {
+            return;
+        };
+        if RowAnnotations::erase_shared(slot, cols) {
+            self.mark_row_changed(row);
         }
     }
 
     pub(crate) fn checkpoint_print(
+        &self,
+        row: usize,
+        col: usize,
+        width: usize,
+        insert: bool,
+    ) -> PrintCheckpoint {
+        self.make_print_checkpoint::<false>(row, col, width, insert)
+    }
+
+    /// Shared row metadata that would participate in checkpoint copy-on-write.
+    pub(crate) fn has_print_checkpoint_metadata(&self, row: usize) -> bool {
+        self.row_annotations(row).is_some() || self.copy_padding.get(row).is_some_and(Option::is_some)
+    }
+
+    pub(crate) fn checkpoint_hosted_print(
+        &self,
+        row: usize,
+        col: usize,
+        width: usize,
+        insert: bool,
+    ) -> PrintCheckpoint {
+        self.make_print_checkpoint::<true>(row, col, width, insert)
+    }
+
+    fn make_print_checkpoint<const HOSTED: bool>(
         &self,
         row: usize,
         col: usize,
@@ -536,20 +802,32 @@ impl TerminalGrid {
             .underline_colors(row)
             .get(cols.clone())
             .map_or_else(SmallVec::new, SmallVec::from_slice);
+        let annotations = self.row_annotations(row);
+        // A Hosted grapheme can only edit its own footprint until the next
+        // terminal action. Keep earlier annotations in the live row when
+        // that footprint and the remaining suffix contain none.
+        let preserves_annotation_prefix =
+            HOSTED && !insert && annotations.is_some_and(|line| line.end() <= cols.start);
         PrintCheckpoint {
             cols,
             cells,
             colors,
-            annotations: self.row_annotations(row).cloned(),
+            annotations: if preserves_annotation_prefix {
+                None
+            } else {
+                annotations.cloned()
+            },
             margin_origin: self.margin_origin[row],
             resized_wrap: self.resized_wrap_boundaries.get(row).copied().flatten(),
             copy_padding: self.copy_padding.get(row).cloned().flatten(),
             fresh_copy: self.fresh_copy_rows.get(row) == Some(&true),
+            preserves_annotation_prefix,
         }
     }
 
     /// Fail closed if a host callback changed any source restored by a print.
     pub(crate) fn print_checkpoint_matches(&self, row: usize, p: &PrintCheckpoint) -> bool {
+        debug_assert!(!p.preserves_annotation_prefix);
         if row >= self.rows || p.cols.end > self.cols {
             return false;
         }
@@ -583,13 +861,15 @@ impl TerminalGrid {
         self.cells[start..start + checkpoint.cells.len()].copy_from_slice(&checkpoint.cells);
         if let Some(Some(colors)) = self.underline_colors.get_mut(row) {
             if checkpoint.colors.is_empty() {
-                colors[checkpoint.cols].fill(Color::Default);
+                colors[checkpoint.cols.clone()].fill(Color::Default);
             } else {
-                colors[checkpoint.cols].copy_from_slice(&checkpoint.colors);
+                colors[checkpoint.cols.clone()].copy_from_slice(&checkpoint.colors);
             }
         }
         // The live row table persists after an empty row's last cluster dies.
-        if let Some(slot) = self.annotations.get_mut(row) {
+        if checkpoint.preserves_annotation_prefix {
+            self.erase_annotations(row, checkpoint.cols);
+        } else if let Some(slot) = self.annotations.get_mut(row) {
             *slot = checkpoint.annotations;
         }
         self.margin_origin[row] = checkpoint.margin_origin;
@@ -602,16 +882,60 @@ impl TerminalGrid {
         }
     }
 
+    pub(crate) fn hosted_cursor_wrapped(&self, row: usize) -> bool {
+        self.cursor_wrapped
+            .get(row)
+            .copied()
+            .unwrap_or(self.row_wrapped[row])
+    }
+
+    pub(crate) fn separate_hosted_cursor_wraps(&self) -> &[bool] {
+        &self.cursor_wrapped
+    }
+
+    fn set_hosted_cursor_wrap(&mut self, row: usize, wrapped: bool) {
+        if self.cursor_wrapped.is_empty() && self.row_wrapped[row] != wrapped {
+            self.cursor_wrapped.clone_from(&self.row_wrapped);
+        }
+        if let Some(mark) = self.cursor_wrapped.get_mut(row) {
+            *mark = wrapped;
+        }
+    }
+
+    pub(crate) fn record_hosted_wrap(&mut self, row: usize, joins_logical_line: bool) {
+        self.row_wrapped[row] = joins_logical_line;
+        self.set_hosted_cursor_wrap(row, true);
+    }
+
+    pub(crate) fn break_hosted_wrap(&mut self, row: usize) {
+        self.row_wrapped[row] = false;
+        self.set_hosted_cursor_wrap(row, false);
+    }
+
+    pub(crate) fn reset_hosted_wraps(&mut self) {
+        self.row_wrapped.fill(false);
+        self.cursor_wrapped.clear();
+    }
+
+    // Snapshot physical marks before an edit discards only logical joins.
+    pub(crate) fn preserve_hosted_cursor_wraps(&mut self, affected: Range<usize>) {
+        if self.cursor_wrapped.is_empty() && self.row_wrapped[affected].contains(&true) {
+            self.cursor_wrapped.clone_from(&self.row_wrapped);
+        }
+    }
+
     pub(crate) fn checkpoint_wrap(&self, row: usize) -> WrapCheckpoint {
         WrapCheckpoint {
             row,
             wrapped: self.row_wrapped[row],
+            cursor_wrapped: self.hosted_cursor_wrapped(row),
             margin_origin: self.margin_origin[row],
         }
     }
 
     pub(crate) fn restore_wrap(&mut self, checkpoint: WrapCheckpoint) {
         self.row_wrapped[checkpoint.row] = checkpoint.wrapped;
+        self.set_hosted_cursor_wrap(checkpoint.row, checkpoint.cursor_wrapped);
         self.margin_origin[checkpoint.row] = checkpoint.margin_origin;
     }
 
@@ -640,6 +964,14 @@ impl TerminalGrid {
                     color,
                 })
             })
+    }
+
+    /// Update underline color after the caller has painted the row.
+    #[inline]
+    pub(crate) fn apply_painted_underline(&mut self, row: usize, cols: Range<usize>, color: Color) {
+        if color != Color::Default || !self.underline_colors.is_empty() {
+            self.set_underline_color(row, cols, color);
+        }
     }
 
     pub(crate) fn set_underline_color(&mut self, row: usize, cols: Range<usize>, color: Color) {
@@ -800,7 +1132,7 @@ impl TerminalGrid {
         }
     }
 
-    fn retire_fresh_copy_origin(&mut self, row: usize) {
+    pub(crate) fn retire_fresh_copy_origin(&mut self, row: usize) {
         self.take_fresh_copy_row(row);
         if let Some(slot) = self.copy_padding.get_mut(row) {
             if slot
@@ -829,13 +1161,17 @@ impl TerminalGrid {
     }
 
     #[inline]
-    fn begin_fresh_graphic(&mut self, row: usize, columns: Range<usize>) -> bool {
+    fn begin_fresh_graphic(
+        &mut self,
+        row: usize,
+        repairs_pair: impl FnOnce(&Self) -> bool,
+    ) -> bool {
         if self.fresh_copy_rows.get(row) != Some(&true) {
             return false;
         }
         // Wide-partner repair is not a literal write. Preserve it using the
         // existing mask path instead of inferring occupancy from the repair.
-        if self.expanded_wide_span(row, columns.clone()) != columns {
+        if repairs_pair(self) {
             self.materialize_fresh_copy_row(row);
         }
         self.take_fresh_copy_row(row)
@@ -946,13 +1282,14 @@ impl TerminalGrid {
         }
     }
 
-    // Called only for retained Hosted alternate rows after physical resize.
-    pub(crate) fn certify_width_growth_padding(&mut self, old_cols: usize, retained_rows: usize) {
-        if old_cols >= self.cols {
+    // Record cells allocated to the right of physical rows retained by resize.
+    pub(crate) fn certify_width_growth_padding(&mut self, old_cols: usize, rows: Range<usize>) {
+        let rows = rows.start..rows.end.min(self.rows);
+        if old_cols >= self.cols || rows.is_empty() {
             return;
         }
         self.copy_padding.resize(self.rows, None);
-        for row in 0..retained_rows.min(self.rows) {
+        for row in rows {
             let slot = self.copy_padding[row].get_or_insert_with(|| {
                 Arc::new(CopyPadding {
                     growth_start: old_cols,
@@ -977,14 +1314,19 @@ impl TerminalGrid {
         row: usize,
         cols: std::ops::Range<usize>,
     ) -> &mut [TerminalCell] {
-        self.mark_row_changed(row);
         self.take_fresh_copy_row(row);
-        self.clear_copy_padding(row, cols.clone());
-        if cols.end == self.cols && !cols.is_empty() {
-            self.margin_origin[row] = MarginOrigin::Unknown;
-        }
+        self.prepare_row_paint(row, cols.clone());
         let base = row * self.cols;
         &mut self.cells[base + cols.start..base + cols.end]
+    }
+
+    #[inline]
+    fn prepare_row_paint(&mut self, row: usize, columns: Range<usize>) {
+        self.mark_row_changed(row);
+        if columns.end == self.cols && !columns.is_empty() {
+            self.margin_origin[row] = MarginOrigin::Unknown;
+        }
+        self.clear_copy_padding(row, columns);
     }
 
     /// Write printable ASCII to a physical row span. Hosts handle cursor
@@ -1029,6 +1371,53 @@ impl TerminalGrid {
         changed
     }
 
+    /// Recycle the newly exposed rows and paint the surviving line prefixes.
+    /// The caller paints the old bottom row if it survives.
+    pub(crate) fn scroll_ascii_lines(
+        &mut self,
+        lines: &[&[u8]],
+        scrolled_rows: usize,
+        blank: TerminalCell,
+        rendition: TerminalCell,
+        mut allocate_id: impl FnMut() -> RawRowId,
+    ) {
+        let count = lines.len() + 1;
+        let first = self.rows - count;
+        debug_assert!(count <= scrolled_rows);
+        debug_assert!(count == scrolled_rows || count == self.rows);
+        // Allocate identities in original scroll order, including rows
+        // which already left the screen within this batch.
+        for _ in count..scrolled_rows {
+            allocate_id();
+        }
+        self.shift_rows_impl::<true>(
+            RegionDirection::Up,
+            0..=self.rows - 1,
+            count,
+            blank,
+            RegionWrapPolicy::MoveWithRows,
+            allocate_id,
+        );
+        self.record_batched_line_shifts(scrolled_rows);
+        let all_rows = lines.iter().copied().chain(std::iter::once(&[][..]));
+        for (row, bytes) in (first..self.rows).zip(all_rows) {
+            if bytes.len() == self.cols {
+                self.margin_origin[row] = MarginOrigin::Unknown;
+            }
+            let offset = self.cells.physical_offset(row * self.cols);
+            let (target, padding) =
+                self.cells.storage[offset..offset + self.cols].split_at_mut(bytes.len());
+            Self::write_ascii_cells::<false>(
+                target,
+                bytes,
+                rendition,
+                self.track_printed_spaces,
+                char::from,
+            );
+            GridCells::clear_cells(padding, blank);
+        }
+    }
+
     /// Write printable bytes mapped to single-column graphics. The supported
     /// character sets preserve spaces as well as the number of columns.
     pub(crate) fn overwrite_mapped_ascii(
@@ -1062,7 +1451,13 @@ impl TerminalGrid {
         blank: TerminalCell,
         policy: AsciiOverwritePolicy,
     ) -> (&mut [TerminalCell], Range<usize>, bool) {
-        let changed = self.expanded_wide_span(row, columns.clone());
+        debug_assert!(row < self.rows && columns.end <= self.cols);
+        let offset = self.cells.physical_offset(row * self.cols);
+        let changed = if columns.is_empty() {
+            columns.clone()
+        } else {
+            self.expand_physical_span(offset, columns.clone())
+        };
         let fresh = if self.fresh_copy_rows.get(row) == Some(&true) {
             if changed != columns {
                 self.materialize_fresh_copy_row(row);
@@ -1081,7 +1476,8 @@ impl TerminalGrid {
                     *self.get_mut(row, columns.end) = blank;
                 }
                 self.erase_annotations(row, columns.clone());
-                self.row_cells_mut(row, columns)
+                self.prepare_row_paint(row, columns.clone());
+                &mut self.cells.storage[offset + columns.start..offset + columns.end]
             }
             AsciiOverwritePolicy::FrostLegacy => {
                 let (col, end) = (columns.start, columns.end);
@@ -1125,7 +1521,7 @@ impl TerminalGrid {
     ) {
         rendition.flags.set_wide(false);
         rendition.flags.set_wide_continuation(false);
-        if track_spaces || bytes.contains(&b' ') {
+        let space_cell = || {
             let mut space = rendition;
             space.character = ' ';
             if track_spaces {
@@ -1133,15 +1529,57 @@ impl TerminalGrid {
             } else if !space.flags.printed_space() {
                 space.flags.mark_untracked_drawn_space();
             }
-            if bytes.first() == Some(&b' ') {
-                let mut chunks = bytes.chunks_exact(8);
-                if chunks.by_ref().all(|chunk| chunk == b"        ")
-                    && chunks.remainder().iter().all(|&byte| byte == b' ')
-                {
-                    target.fill(space);
-                    return;
-                }
+            space
+        };
+        if bytes.first() == Some(&b' ') {
+            let mut chunks = bytes.chunks_exact(8);
+            if chunks.by_ref().all(|chunk| chunk == b"        ")
+                && chunks.remainder().iter().all(|&byte| byte == b' ')
+            {
+                target.fill(space_cell());
+                return;
             }
+        }
+        if !MAPPED
+            && rendition.flags.0 == 0
+            && rendition.foreground == Color::Default
+            && rendition.background == Color::Default
+            && rendition.hyperlink_id == HyperlinkId::NONE
+        {
+            const fn default_ascii_cells(space_flag: u16) -> [TerminalCell; 256] {
+                let mut cells = [TerminalCell {
+                    character: ' ',
+                    foreground: Color::Default,
+                    background: Color::Default,
+                    flags: StyleFlags(0),
+                    hyperlink_id: HyperlinkId::NONE,
+                }; 256];
+                let mut index = 0;
+                while index < cells.len() {
+                    cells[index].character = index as u8 as char;
+                    index += 1;
+                }
+                cells[b' ' as usize].flags = StyleFlags(space_flag);
+                cells
+            }
+
+            static TRACKED: CellTemplate<256> =
+                CellTemplate(default_ascii_cells(PRINTED_SPACE_BIT));
+            static UNTRACKED: CellTemplate<256> =
+                CellTemplate(default_ascii_cells(TAB_PADDING_BIT));
+            let cells = if track_spaces {
+                &TRACKED.0
+            } else {
+                &UNTRACKED.0
+            };
+            // Copy each complete default cell, including its space provenance.
+            for (target, &byte) in target.iter_mut().zip(bytes) {
+                *target = cells[usize::from(byte)];
+            }
+            return;
+        }
+        if track_spaces || bytes.contains(&b' ') {
+            let space = space_cell();
             if track_spaces {
                 rendition.flags.set_printed_space(false);
             }
@@ -1183,7 +1621,7 @@ impl TerminalGrid {
         mut rendition: TerminalCell,
         blank: TerminalCell,
     ) -> Range<usize> {
-        self.mark_drawn_space(&mut rendition);
+        self.mark_drawn_space(rendition.character, &mut rendition.flags);
         rendition.flags.set_wide(false);
         rendition.flags.set_wide_continuation(false);
         let (target, changed, fresh) =
@@ -1196,13 +1634,11 @@ impl TerminalGrid {
     }
 
     #[inline]
-    fn mark_drawn_space(&self, rendition: &mut TerminalCell) {
+    fn mark_drawn_space(&self, character: char, flags: &mut StyleFlags) {
         if self.track_printed_spaces {
-            rendition
-                .flags
-                .set_printed_space(rendition.character == ' ');
-        } else if rendition.character == ' ' && !rendition.flags.printed_space() {
-            rendition.flags.mark_untracked_drawn_space();
+            flags.set_printed_space(character == ' ');
+        } else if character == ' ' && !flags.printed_space() {
+            flags.mark_untracked_drawn_space();
         }
     }
 
@@ -1217,30 +1653,172 @@ impl TerminalGrid {
         row: usize,
         col: usize,
         width: usize,
-        mut rendition: TerminalCell,
+        rendition: TerminalCell,
         blank: TerminalCell,
         protection: WideContinuationProtection,
     ) {
-        assert!(row < self.rows && col < self.cols && width > 0);
-        let fresh = self.begin_fresh_graphic(row, col..col.saturating_add(width).min(self.cols));
-        self.repair_wide_edges(row, col..col.saturating_add(width), blank);
-        self.mark_drawn_space(&mut rendition);
-        rendition.flags.set_wide(width == 2);
-        rendition.flags.set_wide_continuation(false);
-        *self.get_mut(row, col) = rendition;
-        if width == 2 && col + 1 < self.cols {
-            let mut continuation = blank;
-            continuation.hyperlink_id = rendition.hyperlink_id;
-            continuation.flags.set_wide_continuation(true);
-            if protection == WideContinuationProtection::FromLead {
-                continuation
-                    .flags
-                    .set_protected(rendition.flags.protected());
+        self.overwrite_graphic_with(row, col, width, rendition, blank, |grid, changed| {
+            if !grid.annotations.is_empty() {
+                grid.erase_annotations(row, changed);
             }
-            *self.get_mut(row, col + 1) = continuation;
+            (protection, ())
+        });
+    }
+
+    pub(crate) fn overwrite_complete_cluster(
+        &mut self,
+        row: usize,
+        col: usize,
+        rendition: TerminalCell,
+        blank: TerminalCell,
+        text: &Arc<str>,
+    ) -> Option<TextWrite> {
+        self.overwrite_graphic_with(row, col, 2, rendition, blank, |grid, changed| {
+            let write = grid.annotations.get_mut(row).map_or_else(
+                || Some(TextWrite::first(text.len())),
+                |slot| RowAnnotations::overwrite_or_plan_text(slot, changed, col, text),
+            );
+            (WideContinuationProtection::FromLead, write)
+        })
+    }
+
+    #[inline]
+    fn overwrite_graphic_with<T>(
+        &mut self,
+        row: usize,
+        col: usize,
+        width: usize,
+        rendition: TerminalCell,
+        blank: TerminalCell,
+        write_annotations: impl FnOnce(&mut Self, Range<usize>) -> (WideContinuationProtection, T),
+    ) -> T {
+        assert!(row < self.rows && col < self.cols && width > 0);
+        let offset = self.cells.physical_offset(row * self.cols);
+        let end = col.saturating_add(width).min(self.cols);
+        let affected = self.expand_physical_span(offset, col..end);
+        let fresh = self.begin_fresh_graphic(row, |_| affected != (col..end));
+        let paired = width == 2 && col + 1 < self.cols;
+        let painted_end = col + 1 + usize::from(paired);
+        // A legacy width above two writes only the lead. Clear a distant
+        // right partner separately so untouched intervening cells retain metadata.
+        let right_partner = affected.end > end;
+        if right_partner && end != painted_end {
+            *self.get_mut(row, end) = blank;
         }
-        let painted = 1 + usize::from(width == 2 && col + 1 < self.cols);
-        self.record_resized_wrap_rewrite(row, col..col + painted);
+        let changed_end = painted_end + usize::from(right_partner && end == painted_end);
+        let changed = affected.start..changed_end;
+        self.prepare_row_paint(row, changed.clone());
+        if let Some(Some(colors)) = self.underline_colors.get_mut(row) {
+            colors[changed.clone()].fill(Color::Default);
+        }
+        let (protection, annotations) = write_annotations(self, changed);
+        // Keep the updated flags separate from the incoming cell while painting.
+        let mut lead_flags = rendition.flags;
+        self.mark_drawn_space(rendition.character, &mut lead_flags);
+        lead_flags.set_wide(width == 2);
+        lead_flags.set_wide_continuation(false);
+        let row_cells = &mut self.cells.storage[offset..offset + self.cols];
+        if affected.start < col {
+            row_cells[affected.start] = blank;
+        }
+        if changed_end > painted_end {
+            row_cells[painted_end] = blank;
+        }
+        let lead = &mut row_cells[col];
+        lead.character = rendition.character;
+        lead.foreground = rendition.foreground;
+        lead.background = rendition.background;
+        lead.flags = lead_flags;
+        lead.hyperlink_id = rendition.hyperlink_id;
+        if paired {
+            let mut flags = blank.flags;
+            flags.set_wide_continuation(true);
+            if protection == WideContinuationProtection::FromLead {
+                flags.set_protected(rendition.flags.protected());
+            }
+            let continuation = &mut row_cells[col + 1];
+            continuation.character = blank.character;
+            continuation.foreground = blank.foreground;
+            continuation.background = blank.background;
+            continuation.flags = flags;
+            continuation.hyperlink_id = rendition.hyperlink_id;
+        }
+        self.record_resized_wrap_rewrite(row, col..painted_end);
+        if fresh {
+            self.restore_fresh_copy_row(row, true);
+        }
+        annotations
+    }
+
+    /// Paint consecutive fixed-width Hosted glyphs in one physical row.
+    pub(crate) fn overwrite_fixed_run<const WIDTH: usize, const MIXED_ASCII: bool>(
+        &mut self,
+        row: usize,
+        col: usize,
+        glyphs: &[char],
+        mut rendition: TerminalCell,
+        mut blank: TerminalCell,
+    ) {
+        let end = col + WIDTH * glyphs.len();
+        debug_assert!(
+            matches!(WIDTH, 1 | 2)
+                && (!MIXED_ASCII || WIDTH == 1)
+                && row < self.rows
+                && !glyphs.is_empty()
+                && end <= self.cols
+        );
+        let offset = self.cells.physical_offset(row * self.cols);
+        let changed = self.expand_physical_span(offset, col..end);
+        let fresh = self.begin_fresh_graphic(row, |grid| {
+            changed != (col..end)
+                || grid.cells.storage[offset + col + WIDTH..offset + end]
+                    .iter()
+                    .step_by(WIDTH)
+                    .any(|cell| cell.flags.wide_continuation())
+        });
+        self.clear_copy_padding(row, changed.clone());
+        if changed.end == self.cols {
+            self.margin_origin[row] = MarginOrigin::Unknown;
+        }
+        self.set_underline_color(row, changed.clone(), Color::Default);
+        self.erase_annotations(row, changed.clone());
+        self.record_resized_wrap_rewrite(row, col..end);
+
+        let first = if MIXED_ASCII { '\0' } else { glyphs[0] };
+        self.mark_drawn_space(first, &mut rendition.flags);
+        rendition.flags.set_wide(WIDTH == 2);
+        rendition.flags.set_wide_continuation(false);
+        let mut space_flags = rendition.flags;
+        if MIXED_ASCII {
+            self.mark_drawn_space(' ', &mut space_flags);
+        }
+        let cells = &mut self.cells.storage[offset..offset + self.cols];
+        if changed.start < col {
+            cells[changed.start] = blank;
+        }
+        if changed.end > end {
+            cells[end] = blank;
+        }
+        if WIDTH == 2 {
+            blank.flags.set_wide_continuation(true);
+            blank.flags.set_protected(rendition.flags.protected());
+            blank.hyperlink_id = rendition.hyperlink_id;
+        }
+        let cells = &mut self.cells.storage[offset + col..offset + end];
+        for (pair, &character) in cells.chunks_exact_mut(WIDTH).zip(glyphs) {
+            pair[0] = TerminalCell {
+                character,
+                flags: if MIXED_ASCII && character == ' ' {
+                    space_flags
+                } else {
+                    rendition.flags
+                },
+                ..rendition
+            };
+            if WIDTH == 2 {
+                pair[1] = blank;
+            }
+        }
         if fresh {
             self.restore_fresh_copy_row(row, true);
         }
@@ -1252,16 +1830,27 @@ impl TerminalGrid {
         allow_margin: bool,
         scratch: &mut Vec<u8>,
     ) -> ScrollbackLine {
-        self.archive_row_with_policy(row, allow_margin, scratch, false)
+        self.archive_row_with_policy(row, allow_margin, scratch, false, None)
     }
 
+    #[cfg(test)]
     pub(crate) fn archive_row_compact(
         &self,
         row: usize,
         allow_margin: bool,
         scratch: &mut Vec<u8>,
     ) -> ScrollbackLine {
-        self.archive_row_with_policy(row, allow_margin, scratch, true)
+        self.archive_row_with_policy(row, allow_margin, scratch, true, None)
+    }
+
+    pub(crate) fn archive_row_compact_cached(
+        &self,
+        row: usize,
+        allow_margin: bool,
+        scratch: &mut Vec<u8>,
+        cache: &mut WideArchiveCache,
+    ) -> ScrollbackLine {
+        self.archive_row_with_policy(row, allow_margin, scratch, true, Some(cache))
     }
 
     fn archive_row_with_policy(
@@ -1270,15 +1859,70 @@ impl TerminalGrid {
         allow_margin: bool,
         scratch: &mut Vec<u8>,
         compact: bool,
+        mut cache: Option<&mut WideArchiveCache>,
     ) -> ScrollbackLine {
         let wrapped = self.row_wrapped[row];
-        let mut line = ScrollbackLine::compress_with_policy(
-            &self[row],
-            wrapped,
-            false,
+        let cells = &self[row];
+        let cached = cache
+            .as_deref_mut()
+            .and_then(|cache| cache.reuse(cells, wrapped));
+        let line = if let Some(line) = cached {
+            line
+        } else {
+            let line =
+                ScrollbackLine::compress_with_policy(cells, wrapped, false, Some(scratch), compact);
+            if let Some(cache) = cache {
+                let budget = ARCHIVE_SCRATCH_LIMIT.saturating_sub(scratch.capacity());
+                if line.reflow_wide_count == 0 {
+                    cache.retain_within(budget);
+                } else {
+                    cache.observe(cells, &line, budget);
+                }
+            }
+            line
+        };
+        self.finish_archive_row(row, allow_margin, line)
+    }
+
+    pub(crate) fn archive_revivable_row(
+        &self,
+        row: usize,
+        allow_margin: bool,
+        scratch: &mut Vec<u8>,
+    ) -> ScrollbackLine {
+        let cells = &self[row];
+        let line = ScrollbackLine::compress_with_policy(
+            cells,
+            self.row_wrapped[row],
+            true,
             Some(scratch),
-            compact,
+            true,
         );
+        let mut line = self.finish_archive_row(row, allow_margin, line);
+        let protected: Vec<_> = cells
+            .iter()
+            .enumerate()
+            .filter_map(|(column, cell)| cell.flags.protected().then_some(column as u16))
+            .collect();
+        let cursor_wrapped = self.hosted_cursor_wrapped(row);
+        if cursor_wrapped != line.is_wrapped || !protected.is_empty() {
+            let base =
+                std::mem::replace(&mut line.data, CompressedLineData::Encoded(Box::default()));
+            line.data = CompressedLineData::Revivable(Box::new(RevivableLineData {
+                base,
+                cursor_wrapped,
+                protected: protected.into_boxed_slice(),
+            }));
+        }
+        line
+    }
+
+    fn finish_archive_row(
+        &self,
+        row: usize,
+        allow_margin: bool,
+        mut line: ScrollbackLine,
+    ) -> ScrollbackLine {
         line.attach_decorations(
             self.underline_color_runs(row).collect(),
             self.row_annotations(row).cloned(),
@@ -1366,6 +2010,87 @@ impl TerminalGrid {
         }
     }
 
+    /// Restore a physical archive row. Keep its raw identity if the resize
+    /// did not discard source cells or decorations.
+    pub(crate) fn install_revived_archive_row(
+        &mut self,
+        row: usize,
+        line: &ScrollbackLine,
+        scratch: &mut Vec<TerminalCell>,
+    ) -> bool {
+        let columns = self.cols;
+        let same_width = columns == line.columns();
+        let mut cursor_wrapped = line.is_wrapped;
+        line.decompress_into(scratch);
+        let complete = scratch.len() == line.columns();
+        if let CompressedLineData::Revivable(data) = &line.data {
+            cursor_wrapped = data.cursor_wrapped;
+            for &column in &data.protected {
+                if let Some(cell) = scratch.get_mut(usize::from(column)) {
+                    cell.flags.set_protected(true);
+                }
+            }
+        }
+        let clipped = scratch
+            .get(columns..)
+            .is_some_and(|tail| tail.iter().any(|cell| cell.is_resize_source_content(true)))
+            || line.underline_color_end() > columns
+            || line
+                .row_annotations()
+                .is_some_and(|notes| notes.end() > columns);
+        scratch.resize(columns, TerminalCell::default());
+        let clipped_wide = scratch[columns - 1].flags.wide();
+        let wide_gap = same_width && line.synthetic_margin_gap().is_some();
+        let underline: SmallVec<[UnderlineColorRun; 4]> = line
+            .underline_color_runs()
+            .iter()
+            .filter_map(|run| {
+                let end = usize::from(run.end).min(columns) as u16;
+                (run.start < end).then_some(UnderlineColorRun { end, ..*run })
+            })
+            .collect();
+        let mut annotations = line.row_annotations().cloned();
+        RowAnnotations::erase_shared(&mut annotations, columns..usize::MAX);
+        if let Some(slot) = self.annotations.get_mut(row) {
+            *slot = None;
+        }
+        self.set_underline_color(row, 0..columns, Color::Default);
+        self.restore_copy_padding(row, None);
+        self.margin_origin[row] = MarginOrigin::Unknown;
+        if let Some(boundary) = self.resized_wrap_boundaries.get_mut(row) {
+            *boundary = None;
+        }
+        self.install_projected_row(
+            row,
+            scratch,
+            line.is_wrapped,
+            false,
+            &underline,
+            annotations,
+        );
+        self.set_hosted_cursor_wrap(row, cursor_wrapped);
+        if wide_gap {
+            self.margin_origin[row] = MarginOrigin::WideGap;
+        }
+        self.clear_dangling_wide_at_row_end(row, TerminalCell::default());
+        if line.is_wrapped && (!same_width || line.archive_flags & ARCHIVE_UNCERTAIN_REFERENCE != 0)
+        {
+            self.mark_resized_wrap_boundary(row);
+        }
+        if line.is_wrapped {
+            let copy_end = line.synthetic_copy_suffix_start().unwrap_or_else(|| {
+                if wide_gap {
+                    columns
+                } else {
+                    line.synthetic_margin_gap()
+                        .unwrap_or_else(|| line.columns())
+                }
+            });
+            self.certify_width_growth_padding(copy_end, row..row + 1);
+        }
+        complete && !clipped && !clipped_wide && line.raw_row_id().is_tracked()
+    }
+
     /// Fill a control-command span without cursor movement or output ownership.
     /// Repair clipped wide partners with default blanks, never the fill glyph.
     pub(crate) fn fill_rectangular_span(
@@ -1375,7 +2100,9 @@ impl TerminalGrid {
         mut cell: TerminalCell,
         underline: Color,
     ) {
-        let fresh = self.begin_fresh_graphic(row, columns.clone());
+        let fresh = self.begin_fresh_graphic(row, |grid| {
+            grid.expanded_wide_span(row, columns.clone()) != columns
+        });
         if columns == (0..self.cols) {
             self.record_resized_wrap_rewrite(row, columns.clone());
         }
@@ -1396,12 +2123,101 @@ impl TerminalGrid {
         }
     }
 
+    /// XTerm DECERA and DECFRA apply the current rendition within the rectangle.
+    /// A clipped wide partner becomes a blank with its previous paint.
+    pub(crate) fn fill_hosted_rectangular_span(
+        &mut self,
+        row: usize,
+        columns: Range<usize>,
+        mut fill: TerminalCell,
+        underline: Color,
+    ) {
+        let affected = self.expanded_wide_span(row, columns.clone());
+        let fresh = self.begin_fresh_graphic(row, |_| affected != columns);
+        if columns == (0..self.cols) {
+            self.record_resized_wrap_rewrite(row, columns.clone());
+        }
+        fill.flags.clear_cell_contents();
+        self.mark_drawn_space(fill.character, &mut fill.flags);
+        let target = self.blank_hosted_wide_partners(row, columns.clone(), affected.clone());
+        if fill.foreground == Color::Default && fill.background == Color::Default {
+            // An all-default pen leaves the existing pair of colors attached.
+            for cell in target {
+                *cell = TerminalCell {
+                    foreground: cell.foreground,
+                    background: cell.background,
+                    ..fill
+                };
+            }
+        } else {
+            target.fill(fill);
+        }
+        self.erase_annotations(row, affected);
+        self.set_underline_color(row, columns, underline);
+        if fresh {
+            self.restore_fresh_copy_row(row, true);
+        }
+    }
+
+    fn blank_hosted_wide_partners(
+        &mut self,
+        row: usize,
+        columns: Range<usize>,
+        affected: Range<usize>,
+    ) -> &mut [TerminalCell] {
+        let track_spaces = self.track_printed_spaces;
+        let cells = self.row_cells_mut(row, affected.clone());
+        let (left, cells) = cells.split_at_mut(columns.start - affected.start);
+        let (target, right) = cells.split_at_mut(columns.len());
+        if let Some(tail) = right.first_mut() {
+            tail.flags = tail
+                .flags
+                .resolve_wide_tail_paint(target.last().unwrap().flags);
+        }
+        for partner in left.iter_mut().chain(right) {
+            partner.character = ' ';
+            partner.hyperlink_id = HyperlinkId::NONE;
+            partner.flags.clear_cell_contents();
+            if track_spaces {
+                partner.flags.set_printed_space(true);
+            } else {
+                partner.flags.mark_untracked_drawn_space();
+            }
+        }
+        target
+    }
+
+    pub(crate) fn erase_selective_rectangular_span(
+        &mut self,
+        row: usize,
+        columns: Range<usize>,
+        hosted: bool,
+    ) {
+        let mut previous = StyleFlags::default();
+        for cell in self.row_cells_mut(row, columns.clone()) {
+            if hosted && cell.flags.wide_continuation() && previous.wide() {
+                cell.flags = cell.flags.resolve_wide_tail_paint(previous);
+            }
+            previous = cell.flags;
+            cell.character = ' ';
+            cell.hyperlink_id = HyperlinkId::NONE;
+            cell.flags.clear_cell_contents();
+            if hosted {
+                // DECSERA replaces the glyph with a drawn space.
+                cell.flags.mark_untracked_drawn_space();
+            }
+        }
+        // Separate underline paint stays at its physical column.
+        self.erase_annotations(row, columns);
+    }
+
     pub(crate) fn apply_rectangular_rendition(
         &mut self,
         row: usize,
         columns: Range<usize>,
         rectangle_extent: bool,
         rendition: RectangularRendition,
+        hosted: bool,
     ) -> Option<Range<usize>> {
         self.retire_fresh_copy_origin(row);
         let base = row * self.cols;
@@ -1411,18 +2227,45 @@ impl TerminalGrid {
             if !rectangle_extent && !drawn {
                 continue;
             }
-            let cell = &mut self.cells[base + column];
-            let mut flags = rendition.apply(cell.flags);
+            let original = self.cells[base + column].flags;
+            let hosted_tail = hosted
+                && original.wide_continuation()
+                && column > 0
+                && self.cells[base + column - 1].flags.wide();
+            let before = if hosted_tail {
+                original.resolve_wide_tail_paint(self.cells[base + column - 1].flags)
+            } else {
+                original
+            };
+            let mut flags = rendition.apply(before, hosted);
             if !drawn {
                 flags.mark_untracked_drawn_space();
             }
-            if flags != cell.flags {
-                cell.flags = flags;
-                if let Some(span) = &mut changed {
-                    span.end = column + 1;
-                } else {
-                    changed = Some(column..column + 1);
+            if flags == before {
+                continue;
+            }
+            if hosted_tail {
+                flags = flags.with_explicit_wide_tail_paint();
+            }
+            let mut end = column + 1;
+            if hosted && original.wide() && end < self.cols {
+                let next = &mut self.cells[base + end].flags;
+                if next.wide_continuation() {
+                    // Preserve the old continuation before changing its lead.
+                    let paint = next
+                        .resolve_wide_tail_paint(original)
+                        .with_explicit_wide_tail_paint();
+                    if *next != paint {
+                        *next = paint;
+                        end += 1;
+                    }
                 }
+            }
+            self.cells[base + column].flags = flags;
+            if let Some(span) = &mut changed {
+                span.end = span.end.max(end);
+            } else {
+                changed = Some(column..end);
             }
         }
         if changed.is_some() {
@@ -1490,6 +2333,7 @@ impl TerminalGrid {
         target_row: usize,
         target_col: usize,
         scratch: &mut RectangularCopyScratch,
+        hosted: bool,
     ) -> Range<usize> {
         self.copy_rectangular_row_impl(
             source_row,
@@ -1497,7 +2341,7 @@ impl TerminalGrid {
             target_row,
             target_col,
             scratch,
-            RectangularCopyMode::Text,
+            RectangularCopyMode::Text { hosted },
         )
     }
 
@@ -1510,9 +2354,9 @@ impl TerminalGrid {
         scratch: &mut RectangularCopyScratch,
         mode: RectangularCopyMode,
     ) -> Range<usize> {
-        let (move_images, clear_annotations) = match mode {
-            RectangularCopyMode::Text => (false, None),
-            RectangularCopyMode::Cells(clear) => (true, clear),
+        let (move_images, clear_annotations, hosted_copy) = match mode {
+            RectangularCopyMode::Text { hosted } => (false, None, hosted),
+            RectangularCopyMode::Cells(clear) => (true, clear, false),
         };
         debug_assert!(
             clear_annotations.is_some()
@@ -1533,9 +2377,29 @@ impl TerminalGrid {
         for column in [source.start, source.end - 1] {
             if !text_columns.contains(&column) {
                 let cell = &mut scratch.cells[column - source.start];
+                if hosted_copy && column > 0 && cell.flags.wide_continuation() && !cell.flags.wide()
+                {
+                    let lead = self.cells[base + column - 1].flags;
+                    if lead.wide() && !lead.wide_continuation() {
+                        cell.flags = cell.flags.resolve_wide_tail_paint(lead);
+                    }
+                }
                 cell.character = ' ';
                 cell.hyperlink_id = HyperlinkId::NONE;
                 cell.flags.clear_cell_contents();
+            }
+        }
+        if hosted_copy {
+            for cell in &mut scratch.cells {
+                if cell.character == ' '
+                    && !cell.flags.wide()
+                    && !cell.flags.wide_continuation()
+                    && !cell.is_written_space()
+                {
+                    // DECCRA draws destination blanks, including copied tab
+                    // padding. The original tab cells remain untouched.
+                    cell.flags.mark_untracked_drawn_space();
+                }
             }
         }
         scratch.colors.clear();
@@ -1546,10 +2410,16 @@ impl TerminalGrid {
         if let Some(clear) = clear_annotations {
             self.erase_annotations(target_row, clear);
         }
-        self.repair_wide_edges(target_row, target.clone(), TerminalCell::default());
-        self.row_cells_mut(target_row, target.clone())
-            .copy_from_slice(&scratch.cells);
-        self.erase_annotations(target_row, target.clone());
+        if hosted_copy && affected != target {
+            self.blank_hosted_wide_partners(target_row, target.clone(), affected.clone())
+                .copy_from_slice(&scratch.cells);
+            self.erase_annotations(target_row, affected.clone());
+        } else {
+            self.repair_wide_edges(target_row, target.clone(), TerminalCell::default());
+            self.row_cells_mut(target_row, target.clone())
+                .copy_from_slice(&scratch.cells);
+            self.erase_annotations(target_row, target.clone());
+        }
         self.set_underline_color(target_row, target.clone(), Color::Default);
         let mut offset = 0;
         for run in scratch.colors.chunk_by(|a, b| a == b) {
@@ -1814,6 +2684,18 @@ impl TerminalGrid {
         count: usize,
         blank: TerminalCell,
         wrap_policy: RegionWrapPolicy,
+        allocate_id: impl FnMut() -> RawRowId,
+    ) -> Option<Range<usize>> {
+        self.shift_rows_impl::<false>(direction, region, count, blank, wrap_policy, allocate_id)
+    }
+
+    fn shift_rows_impl<const REPAINT: bool>(
+        &mut self,
+        direction: RegionDirection,
+        region: RangeInclusive<usize>,
+        count: usize,
+        blank: TerminalCell,
+        wrap_policy: RegionWrapPolicy,
         mut allocate_id: impl FnMut() -> RawRowId,
     ) -> Option<Range<usize>> {
         let (top, bottom) = (*region.start(), *region.end());
@@ -1876,20 +2758,23 @@ impl TerminalGrid {
             // cache-sized region can instead copy it without rebasing often.
             const SMALL_COPY_CELLS: usize = 48 * 1024 / std::mem::size_of::<TerminalCell>();
             let retained = height - count;
-            let full_up = direction == RegionDirection::Up && height == self.rows;
-            let slide = full_up
+            let slide = height == self.rows
                 || (self.rows - height < retained
                     && (count == 1 || retained * self.cols >= SMALL_COPY_CELLS));
             if slide {
                 let cells = top * self.cols..end * self.cols;
                 let count = count * self.cols;
-                slid = match direction {
+                match direction {
                     RegionDirection::Up => {
-                        self.cells.slide_up(cells, count, blank);
-                        true
+                        if REPAINT {
+                            self.cells.start = self.cells.physical_offset(count);
+                        } else {
+                            self.cells.slide_up(cells, count, blank);
+                        }
                     }
                     RegionDirection::Down => self.cells.slide_down(cells, count, blank),
-                };
+                }
+                slid = true;
             }
             if !slid {
                 self.cells.copy_within(
@@ -1902,6 +2787,9 @@ impl TerminalGrid {
             }
             if move_wraps {
                 self.row_wrapped.copy_within(source.clone(), target);
+                if !self.cursor_wrapped.is_empty() {
+                    self.cursor_wrapped.copy_within(source.clone(), target);
+                }
             }
             if !self.resized_wrap_boundaries.is_empty() {
                 self.resized_wrap_boundaries
@@ -1909,8 +2797,12 @@ impl TerminalGrid {
             }
             self.row_ids.copy_within(source, target);
         }
-        if !slid {
-            self.cells[blank_rows.start * self.cols..blank_rows.end * self.cols].fill(blank);
+        let repaint_full_grid = REPAINT && count == self.rows;
+        if !(slid || repaint_full_grid) {
+            self.cells.fill(
+                blank_rows.start * self.cols..blank_rows.end * self.cols,
+                blank,
+            );
         }
         self.reset_blank_row_metadata(blank_rows.clone(), blank);
         if !preserve_margin {
@@ -1918,6 +2810,9 @@ impl TerminalGrid {
         }
         if move_wraps {
             self.row_wrapped[blank_rows.clone()].fill(false);
+            if !self.cursor_wrapped.is_empty() {
+                self.cursor_wrapped[blank_rows.clone()].fill(false);
+            }
         }
         for row in blank_rows {
             self.row_ids[row] = allocate_id();
@@ -1936,10 +2831,7 @@ impl TerminalGrid {
 
     /// 获取所有行为 `Vec<Vec<_>>`（用于兼容旧代码）。
     pub fn to_vec(&self) -> Vec<Vec<TerminalCell>> {
-        self.cells
-            .chunks_exact(self.cols)
-            .map(|chunk| chunk.to_vec())
-            .collect()
+        self.iter().map(<[TerminalCell]>::to_vec).collect()
     }
 
     /// 在行内指定列插入一个cell，右侧cell右移，末尾cell被丢弃
@@ -2004,18 +2896,21 @@ impl TerminalGrid {
 
     /// Expand a valid overwrite span to include any adjacent wide partners.
     pub fn expanded_wide_span(&self, row: usize, cols: Range<usize>) -> Range<usize> {
-        let mut start = cols.start.min(self.cols);
-        let mut end = cols.end.min(self.cols);
+        let start = cols.start.min(self.cols);
+        let end = cols.end.min(self.cols);
         if row >= self.rows || start >= end {
             return start..end;
         }
-        if start > 0 && self.get(row, start - 1).flags.wide() {
-            start -= 1;
-        }
-        if end < self.cols && self.get(row, end).flags.wide_continuation() {
-            end += 1;
-        }
-        start..end
+        let offset = self.cells.physical_offset(row * self.cols);
+        self.expand_physical_span(offset, start..end)
+    }
+
+    #[inline]
+    fn expand_physical_span(&self, offset: usize, cols: Range<usize>) -> Range<usize> {
+        let cells = &self.cells.storage;
+        let left = cols.start > 0 && cells[offset + cols.start - 1].flags.wide();
+        let right = cols.end < self.cols && cells[offset + cols.end].flags.wide_continuation();
+        cols.start - usize::from(left)..cols.end + usize::from(right)
     }
 
     /// Blank the partners left outside an overwrite span.
@@ -2282,6 +3177,9 @@ impl TerminalGrid {
         let mut new_wrapped = vec![false; new_rows];
         new_wrapped[..copy_rows].copy_from_slice(&self.row_wrapped[..copy_rows]);
         self.row_wrapped = new_wrapped;
+        if !self.cursor_wrapped.is_empty() {
+            self.cursor_wrapped.resize(new_rows, false);
+        }
         if !self.resized_wrap_boundaries.is_empty() {
             self.resized_wrap_boundaries.resize(new_rows, None);
         }
@@ -2348,6 +3246,21 @@ impl TerminalGrid {
         }
     }
 
+    pub(crate) fn make_room_for_backfilled_history(&mut self, count: usize) {
+        let end = self.rows - count;
+        let margins = self.margin_origin[..end].to_vec();
+        self.shift_rows(
+            RegionDirection::Down,
+            0..=self.rows - 1,
+            count,
+            TerminalCell::default(),
+            RegionWrapPolicy::MoveWithRows,
+            || RawRowId::UNTRACKED,
+        );
+        // Backfill repositions unchanged rows. Keep their margin proofs.
+        self.margin_origin[count..].copy_from_slice(&margins);
+    }
+
     /// 向上滚动 n 行:丢弃顶部 n 行,其余行上移,底部补 blank。缩小高度前调用,
     /// 把底部内容(光标行/近期输出)上移保留;调用方负责把被丢弃的顶部行存入 scrollback。
     pub fn scroll_up_by(&mut self, n: usize, blank: TerminalCell) {
@@ -2368,8 +3281,8 @@ impl TerminalGrid {
     }
 
     /// 获取只读访问所有行
-    pub fn iter(&self) -> std::slice::Chunks<'_, TerminalCell> {
-        self.cells.chunks(self.cols)
+    pub fn iter(&self) -> GridRows<'_> {
+        self.cells.iter_rows(self.cols)
     }
 }
 
@@ -2515,7 +3428,7 @@ enum RectangularUnderline {
 }
 
 impl RectangularRendition {
-    pub(crate) fn compile(params: &[u16], reverse: bool) -> Self {
+    pub(crate) fn compile(params: &[u16], reverse: bool, hosted: bool) -> Self {
         let mut result = Self {
             keep: u16::MAX,
             xor: 0,
@@ -2528,6 +3441,7 @@ impl RectangularRendition {
                 4 | 24 if !reverse || parameter == 4 => (0, true),
                 5 | 25 if !reverse || parameter == 5 => (BLINK_BIT, false),
                 7 | 27 if !reverse || parameter == 7 => (INVERSE_BIT, false),
+                8 | 28 if hosted && (!reverse || parameter == 8) => (CONCEALED_BIT, false),
                 _ => continue,
             };
             if reverse {
@@ -2543,7 +3457,7 @@ impl RectangularRendition {
                     };
                 }
             } else {
-                let enabled = matches!(parameter, 1 | 4 | 5 | 7);
+                let enabled = matches!(parameter, 1 | 4 | 5 | 7 | 8);
                 result.keep &= !bits;
                 if enabled {
                     result.xor |= bits;
@@ -2558,20 +3472,30 @@ impl RectangularRendition {
         result
     }
 
-    pub(crate) fn apply(self, flags: StyleFlags) -> StyleFlags {
+    pub(crate) fn apply(self, flags: StyleFlags, hosted: bool) -> StyleFlags {
         let mut result = StyleFlags((flags.0 & self.keep) ^ self.xor);
+        // DEC rectangular rendition edits address the basic underscore bit.
+        // Hosted SGR can store it alongside the independent double underline.
+        let keep_double = hosted && flags.double_underline();
         let enabled = match self.underline {
             RectangularUnderline::Preserve { toggle: false } => return result,
+            RectangularUnderline::Preserve { toggle: true } if keep_double => {
+                !flags.single_underline()
+            }
             RectangularUnderline::Preserve { toggle: true } => {
                 flags.underline() == UnderlineStyle::None
             }
             RectangularUnderline::Constant { enabled } => enabled,
         };
-        result.set_underline(if enabled {
-            UnderlineStyle::Single
+        if keep_double {
+            result.set_basic_underline_component(false, enabled);
         } else {
-            UnderlineStyle::None
-        });
+            result.set_underline(if enabled {
+                UnderlineStyle::Single
+            } else {
+                UnderlineStyle::None
+            });
+        }
         result
     }
 }
@@ -2619,6 +3543,22 @@ impl StyleFlags {
                     | OVERLINE_BIT
                     | CONCEALED_BIT),
         )
+    }
+
+    pub(crate) fn resolve_wide_tail_paint(self, lead: Self) -> Self {
+        if self.archive_rendition() == Self::default() && !self.tab_padding() {
+            Self(self.0 | lead.archive_rendition().0)
+        } else {
+            self
+        }
+    }
+
+    fn with_explicit_wide_tail_paint(self) -> Self {
+        debug_assert!(self.wide_continuation());
+        // Space provenance is unused on a wide continuation. The tab pattern
+        // distinguishes explicit paint from paint inherited from its lead,
+        // even when the archive drops a blink-only rendition.
+        Self(self.0 | PRINTED_SPACE_BIT | TAB_PADDING_BIT)
     }
 
     #[inline(always)]
@@ -2912,7 +3852,7 @@ fn structural_grid_revision_stays_nonzero_after_wrap() {
 
 #[cfg(test)]
 #[test]
-fn scroll_storage_preserves_flat_access_through_compaction_and_resize() {
+fn scroll_ring_preserves_flat_access_through_wrap_and_resize() {
     let (rows, cols) = (12, 8);
     let mut grid = TerminalGrid::new(rows, cols);
     let mut expected: Vec<TerminalCell> = (0..rows * cols)
@@ -2926,21 +3866,21 @@ fn scroll_storage_preserves_flat_access_through_compaction_and_resize() {
         background: Color::Rgb(1, 2, 3),
         ..TerminalCell::default()
     };
-    let mut reclaimed = false;
+    let mut wrapped = false;
     for step in 0..rows * 2 {
         let before = grid.cells.start;
         grid.scroll_up_by(1, blank);
-        reclaimed |= grid.cells.start < before;
+        wrapped |= grid.cells.start < before;
         expected.rotate_left(cols);
         expected[(rows - 1) * cols..].fill(blank);
-        assert_eq!(grid.cells_mut(), expected.as_slice());
+        assert!(grid.iter().flatten().eq(&expected));
 
         if step == 0 {
             assert_ne!(grid.cells.start, 0);
             let cloned = grid.clone();
             assert_eq!(cloned.cells.start, 0);
             assert_eq!(cloned.cells.storage.len(), expected.len());
-            assert_eq!(&*cloned.cells, expected.as_slice());
+            assert!(cloned.iter().flatten().eq(&expected));
 
             grid.shift_rows(
                 RegionDirection::Down,
@@ -2953,11 +3893,15 @@ fn scroll_storage_preserves_flat_access_through_compaction_and_resize() {
             expected[cols..3 * cols].rotate_right(cols);
             expected[cols..2 * cols].fill(blank);
         }
-        grid.iter_mut().next_back().unwrap()[cols - 1].character = 'z';
+        grid.get_mut(rows - 1, cols - 1).character = 'z';
         expected[rows * cols - 1].character = 'z';
         assert!(grid.iter().flatten().eq(&expected));
     }
-    assert!(reclaimed);
+    assert!(wrapped);
+    assert_eq!(grid.cells_mut(), expected.as_slice());
+    assert_eq!(grid.cells.start, 0);
+    grid.iter_mut().next_back().unwrap()[cols - 1].character = 'b';
+    expected[rows * cols - 1].character = 'b';
 
     grid.scroll_up_by(1, blank);
     expected.rotate_left(cols);
@@ -2969,31 +3913,24 @@ fn scroll_storage_preserves_flat_access_through_compaction_and_resize() {
 
 #[cfg(test)]
 #[test]
-fn full_screen_scroll_storage_grows_after_the_initial_reserve_fills() {
+fn full_screen_scroll_storage_stays_fixed_across_wraps() {
     let (rows, cols) = (40, 120);
     let visible = rows * cols;
     let blank = TerminalCell::default();
     let mut grid = TerminalGrid::new(rows, cols);
+    let pointer = grid.cells.storage.as_ptr();
 
-    assert_eq!(grid.cells.storage.capacity(), visible);
-    grid.scroll_up_by(rows / 4 + 1, blank);
-    assert_eq!(grid.cells.storage.capacity(), visible);
-
-    for _ in 0..rows / 4 {
+    for step in 0..rows * 2 {
         grid.scroll_up_by(1, blank);
-        assert_eq!(grid.cells.storage.capacity(), visible + visible / 4);
-    }
-
-    let capped_spare = visible.min(64 * 1024 / std::mem::size_of::<TerminalCell>());
-    for _ in 0..rows * 2 {
-        grid.scroll_up_by(1, blank);
-        assert_eq!(grid.cells.storage.capacity(), visible + capped_spare);
+        assert_eq!(grid.cells.start, ((step + 1) % rows) * cols);
+        assert_eq!(grid.cells.storage.capacity(), visible);
+        assert_eq!(grid.cells.storage.as_ptr(), pointer);
     }
 }
 
 #[cfg(test)]
 #[test]
-fn scrolling_a_region_preserves_stationary_cells_across_storage_rebases() {
+fn scrolling_a_region_preserves_stationary_cells_across_ring_wraps() {
     const ROWS: usize = 40;
     const COLS: usize = 96;
     let mut grid = TerminalGrid::new(ROWS, COLS);
@@ -3049,14 +3986,102 @@ fn scrolling_a_region_preserves_stationary_cells_across_storage_rebases() {
                     region[..shift].fill(blank);
                 }
             }
-            assert_eq!(&*grid.cells, expected.as_slice(), "{direction:?} step {i}");
             assert!(
-                (grid.cells.storage.capacity() - expected.len())
-                    * std::mem::size_of::<TerminalCell>()
-                    <= 64 * 1024
+                grid.iter().flatten().eq(&expected),
+                "{direction:?} step {i}"
             );
+            assert_eq!(grid.cells.storage.capacity(), expected.len());
         }
-        assert!(advanced && retreated, "{direction:?} must slide and rebase");
+        assert!(advanced && retreated, "{direction:?} must slide and wrap");
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn scroll_ring_agrees_with_flat_rows_at_each_wrap_position() {
+    const ROWS: usize = 6;
+    const COLS: usize = 7;
+    let cells = (0..ROWS * COLS)
+        .map(|index| TerminalCell {
+            character: char::from(b'A' + index as u8),
+            ..TerminalCell::default()
+        })
+        .collect::<Vec<_>>();
+    let blank = TerminalCell {
+        background: Color::Rgb(15, 16, 17),
+        ..TerminalCell::default()
+    };
+    for offset in 0..ROWS {
+        for top in 0..ROWS {
+            for end in top + 1..=ROWS {
+                for count in 1..=end - top {
+                    for direction in [RegionDirection::Up, RegionDirection::Down] {
+                        let mut grid = TerminalGrid::new(ROWS, COLS);
+                        grid.cells.storage.copy_from_slice(&cells);
+                        grid.cells.start = offset * COLS;
+                        let mut expected = cells.clone();
+                        expected.rotate_left(offset * COLS);
+                        let region = &mut expected[top * COLS..end * COLS];
+                        match direction {
+                            RegionDirection::Up => {
+                                region.rotate_left(count * COLS);
+                                let retained = region.len() - count * COLS;
+                                region[retained..].fill(blank);
+                            }
+                            RegionDirection::Down => {
+                                region.rotate_right(count * COLS);
+                                region[..count * COLS].fill(blank);
+                            }
+                        }
+                        grid.shift_rows(
+                            direction,
+                            top..=end - 1,
+                            count,
+                            blank,
+                            RegionWrapPolicy::MoveWithRows,
+                            || RawRowId::UNTRACKED,
+                        );
+                        assert!(
+                            grid.iter().flatten().eq(&expected),
+                            "{direction:?}, offset={offset}, rows={top}..{end}, count={count}"
+                        );
+                        assert!(grid.iter().rev().eq(expected.chunks(COLS).rev()));
+                        let mut iter = grid.iter();
+                        assert_eq!(iter.len(), ROWS);
+                        assert_eq!(iter.nth(1), Some(&expected[COLS..2 * COLS]));
+                        assert_eq!(iter.nth_back(1), Some(&expected[4 * COLS..5 * COLS]));
+                        assert_eq!(iter.len(), 2);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn full_up_scroll_blanks_wide_rows_at_the_ring_boundary() {
+    let cols = 129;
+    let blank = TerminalCell::default();
+    let cells = ['a', 'b', 'c', 'd']
+        .into_iter()
+        .flat_map(|character| std::iter::repeat_n(TerminalCell { character, ..blank }, cols))
+        .collect::<Vec<_>>();
+
+    for start in [0, cols, 2 * cols, 3 * cols] {
+        for count in [cols, 2 * cols] {
+            let mut grid = GridCells::new(cells.clone());
+            grid.start = start;
+            let mut expected = cells.clone();
+            expected.rotate_left(start);
+            expected.rotate_left(count);
+            let blank_start = expected.len() - count;
+            expected[blank_start..].fill(blank);
+
+            grid.slide_up(0..cells.len(), count, blank);
+            assert_eq!(grid.start, (start + count) % cells.len());
+            assert!(grid.iter_rows(cols).flatten().eq(expected.iter()));
+        }
     }
 }
 
@@ -3113,6 +4138,9 @@ const ARCHIVE_CELL_OVERLINE: u8 = 1 << 5;
 const ARCHIVE_CELL_CONCEALED: u8 = 1 << 6;
 const ARCHIVE_PLAIN_DRAWN_SPACES: u8 = 1 << 7;
 const ARCHIVE_SCRATCH_LIMIT: usize = 8 * 1024;
+const ARCHIVE_ERASE_BLOCK_CELLS: usize = 8;
+const ARCHIVE_COLOR_DEFAULT: u8 = 0;
+const ARCHIVE_COLOR_RGB: u8 = 18;
 // Fit short text in the space already required by the String variant.
 const INLINE_PLAIN_BYTES: usize = size_of::<String>();
 
@@ -3121,8 +4149,13 @@ enum CompressedLineData {
     Plain(String, u16),
     InlinePlain(inline_plain::Text, u16),
     Encoded(Box<[u8]>),
-    Decorated(Box<DecoratedLineData>),
+    Decorated {
+        data: Box<DecoratedLineData>,
+        // Projection needs this bound for every hard row during a cold scan.
+        underline_end: u16,
+    },
     CopySuffix(Box<CopySuffixLineData>),
+    Revivable(Box<RevivableLineData>),
 }
 
 // Rare physical-growth copy metadata must not enlarge every archived row.
@@ -3130,6 +4163,13 @@ enum CompressedLineData {
 struct CopySuffixLineData {
     base: CompressedLineData,
     start: u16,
+}
+
+#[derive(Clone, Debug)]
+struct RevivableLineData {
+    base: CompressedLineData,
+    cursor_wrapped: bool,
+    protected: Box<[u16]>,
 }
 
 #[derive(Clone, Debug)]
@@ -3142,7 +4182,8 @@ struct DecoratedLineData {
 impl CompressedLineData {
     fn set_copy_suffix(&mut self, start: u16) {
         match self {
-            Self::Decorated(data) => data.base.set_copy_suffix(start),
+            Self::Decorated { data, .. } => data.base.set_copy_suffix(start),
+            Self::Revivable(data) => data.base.set_copy_suffix(start),
             Self::CopySuffix(data) => data.start = start,
             _ => {
                 let base = std::mem::replace(self, Self::Encoded(Box::default()));
@@ -3153,7 +4194,8 @@ impl CompressedLineData {
 
     fn copy_suffix_start(&self) -> Option<usize> {
         match self {
-            Self::Decorated(data) => data.base.copy_suffix_start(),
+            Self::Decorated { data, .. } => data.base.copy_suffix_start(),
+            Self::Revivable(data) => data.base.copy_suffix_start(),
             Self::CopySuffix(data) => Some(usize::from(data.start)),
             _ => None,
         }
@@ -3179,8 +4221,9 @@ impl CompressedLineData {
             Self::Plain(text, trailing) => ScrollbackContent::Plain(text, *trailing),
             Self::InlinePlain(text, trailing) => ScrollbackContent::Plain(text.as_str(), *trailing),
             Self::Encoded(bytes) => ScrollbackContent::Encoded(bytes),
-            Self::Decorated(data) => data.base.content(),
+            Self::Decorated { data, .. } => data.base.content(),
             Self::CopySuffix(data) => data.base.content(),
+            Self::Revivable(data) => data.base.content(),
         }
     }
 
@@ -3190,7 +4233,12 @@ impl CompressedLineData {
             Self::InlinePlain(..) => 0,
             Self::Encoded(bytes) => bytes.len(),
             Self::CopySuffix(data) => size_of::<CopySuffixLineData>() + data.base.heap_bytes(),
-            Self::Decorated(data) => {
+            Self::Revivable(data) => {
+                size_of::<RevivableLineData>()
+                    + size_of_val(data.protected.as_ref())
+                    + data.base.heap_bytes()
+            }
+            Self::Decorated { data, .. } => {
                 size_of::<DecoratedLineData>()
                     + data.base.heap_bytes()
                     + size_of_val(data.underline_colors.as_ref())
@@ -3204,7 +4252,7 @@ impl CompressedLineData {
 }
 
 mod inline_plain {
-    use super::{TerminalCell, INLINE_PLAIN_BYTES};
+    use super::{Color, TerminalCell, INLINE_PLAIN_BYTES, PRINTED_SPACE_BIT};
 
     #[derive(Clone, Debug)]
     pub(super) struct Text {
@@ -3237,6 +4285,32 @@ mod inline_plain {
                 bytes,
                 length: u8::try_from(length).ok()?,
             })
+        }
+
+        #[inline(never)]
+        pub(super) fn stage_archive_ascii(cells: &[TerminalCell]) -> Option<(Self, bool)> {
+            let mut bytes = [0; INLINE_PLAIN_BYTES];
+            let mut printed_spaces = false;
+            for (byte, cell) in bytes.get_mut(..cells.len())?.iter_mut().zip(cells) {
+                let is_space = cell.character == ' ';
+                if !cell.character.is_ascii()
+                    || cell.foreground != Color::Default
+                    || cell.background != Color::Default
+                    || !cell.hyperlink_id.is_none()
+                    || cell.flags.0 != u16::from(is_space) * PRINTED_SPACE_BIT
+                {
+                    return None;
+                }
+                *byte = cell.character as u8;
+                printed_spaces |= is_space;
+            }
+            Some((
+                Self {
+                    bytes,
+                    length: cells.len() as u8,
+                },
+                printed_spaces,
+            ))
         }
 
         pub(super) fn as_str(&self) -> &str {
@@ -3371,6 +4445,135 @@ impl ScrollbackLine {
         Self::compress_with_policy(cells, is_wrapped, preserve_blink, scratch, false)
     }
 
+    #[inline(never)]
+    fn stage_default_ascii<'a>(
+        cells: &'a [TerminalCell],
+        trailing: u16,
+    ) -> Result<(CompressedLineData, u8), &'a TerminalCell> {
+        if cells.len() <= INLINE_PLAIN_BYTES {
+            return inline_plain::Text::stage_archive_ascii(cells)
+                .map(|(text, printed)| {
+                    (
+                        CompressedLineData::InlinePlain(text, trailing),
+                        u8::from(printed) * ARCHIVE_PRINTED_SPACES,
+                    )
+                })
+                .ok_or(&cells[0]);
+        }
+        let mut bytes = [0; 128];
+        let text = &mut bytes[..cells.len()];
+        // Check the tail first so a final color, link or tab runs through
+        // the existing codec without a redundant scan of preceding text.
+        let (prefix, suffix) = cells.split_at(cells.len() - 8);
+        let (text_prefix, text_suffix) = text.split_at_mut(prefix.len());
+        let mut drawn_spaces = false;
+        let mut encode_cell = |(byte, cell): (&mut u8, &'a TerminalCell)| {
+            let is_space = cell.character == ' ';
+            if !cell.character.is_ascii()
+                || cell.foreground != Color::Default
+                || cell.background != Color::Default
+                || !cell.hyperlink_id.is_none()
+                || cell.flags.0 != u16::from(is_space) * TAB_PADDING_BIT
+            {
+                return Err(cell);
+            }
+            *byte = cell.character as u8;
+            drawn_spaces |= is_space;
+            Ok(())
+        };
+        text_suffix
+            .iter_mut()
+            .zip(suffix)
+            .try_for_each(&mut encode_cell)?;
+        text_prefix
+            .iter_mut()
+            .zip(prefix)
+            .try_for_each(encode_cell)?;
+        let text = String::from_utf8(text.to_vec()).expect("validated ASCII");
+        Ok((
+            CompressedLineData::Plain(text, trailing),
+            u8::from(drawn_spaces) * ARCHIVE_PLAIN_DRAWN_SPACES,
+        ))
+    }
+
+    #[inline]
+    fn archive_without_default_tail_blocks(mut cells: &[TerminalCell]) -> &[TerminalCell] {
+        while let Some((prefix, block)) = cells.split_last_chunk::<ARCHIVE_ERASE_BLOCK_CELLS>() {
+            // All comparisons are independent, so the common untouched
+            // erase suffix can be tested as a block.
+            let untouched = block.iter().fold(true, |all, cell| {
+                all & (cell.character == ' ')
+                    & (cell.flags.0 == 0)
+                    & (cell.foreground == Color::Default)
+                    & (cell.background == Color::Default)
+                    & cell.hyperlink_id.is_none()
+            });
+            if !untouched {
+                break;
+            }
+            cells = prefix;
+        }
+        cells
+    }
+
+    fn write_archive_space_words(cells: &[TerminalCell], words: &mut [u16]) {
+        for (word, block) in words.iter_mut().zip(cells.chunks(16)) {
+            *word = block.iter().rev().fold(0, |bits, cell| {
+                (bits << 1) | u16::from(cell.flags.untracked_drawn_space())
+            });
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn archive_styled_ascii(
+        active: &[TerminalCell],
+        columns: u16,
+        is_wrapped: bool,
+        preserve_blink: bool,
+        rejected: &TerminalCell,
+        spans_rejected: &mut bool,
+    ) -> Option<Self> {
+        let default_pen = |cell: &TerminalCell| {
+            cell.foreground == Color::Default
+                && cell.background == Color::Default
+                && cell.hyperlink_id.is_none()
+        };
+        let first = &active[0];
+        // The active end is a graphic, followed by untouched default cells.
+        // A second pen forces encoded storage and disproves the single-pen
+        // format for the active prefix.
+        if active.len() == usize::from(columns)
+            || !matches!(rejected.character, ' '..='~')
+            || first.flags.0 != 0
+            || !default_pen(first)
+            || (default_pen(rejected)
+                && rejected.flags.0 & !(PRINTED_SPACE_BIT | TAB_PADDING_BIT | PROTECTED_BIT) == 0)
+        {
+            return None;
+        }
+
+        *spans_rejected = true;
+        let (bytes, flags, space_mask) =
+            compact_ascii_spans::encode_with_flags(active, preserve_blink)?;
+        let words = (u128::BITS - space_mask.leading_zeros()).div_ceil(16) as usize;
+        let mut spaces = SmallVec::with_capacity(words);
+        spaces.extend((0..words).map(|index| (space_mask >> (index * 16)) as u16));
+        Some(Self {
+            data: CompressedLineData::Encoded(bytes),
+            is_wrapped,
+            archive_flags: (u8::from(StyleFlags(flags).printed_space()) * ARCHIVE_PRINTED_SPACES)
+                | (u8::from(flags & (OVERLINE_BIT | CONCEALED_BIT) != 0)
+                    * ARCHIVE_EXTENDED_RENDITION)
+                | (u8::from(is_wrapped) * ARCHIVE_UNPROVEN_WRAP_EDGE),
+            cols: columns,
+            reflow_content_len: active.len() as u16,
+            reflow_wide_continuations: spaces,
+            reflow_wide_count: 0,
+            raw_row_id: RawRowId::UNTRACKED,
+        })
+    }
+
     fn compress_with_policy(
         cells: &[TerminalCell],
         is_wrapped: bool,
@@ -3386,7 +4589,12 @@ impl ScrollbackLine {
                 && cell.hyperlink_id.is_none()
         };
         let mut scanned_flags = 0;
-        let active_len = cells
+        let suffix = if compact {
+            Self::archive_without_default_tail_blocks(cells)
+        } else {
+            cells
+        };
+        let active_len = suffix
             .iter()
             .rposition(|cell| {
                 scanned_flags |= cell.flags.0;
@@ -3396,6 +4604,46 @@ impl ScrollbackLine {
             })
             .map_or(0, |column| column + 1);
         let active = &cells[..active_len];
+        let mut spans_rejected = false;
+        if compact
+            && cells.len() <= usize::from(u16::MAX)
+            && active_len <= 128
+            && scanned_flags == 0
+            && active.last().is_some_and(|cell| cell.character != ' ')
+        {
+            let trailing = (cells.len() - active_len) as u16;
+            let rejected = match Self::stage_default_ascii(active, trailing) {
+                Ok((data, space_flags)) => {
+                    // The proved row has only default cells after its text.
+                    let archive_flags = ARCHIVE_PLAIN_ASCII
+                        | space_flags
+                        | (u8::from(is_wrapped && trailing != 0) * ARCHIVE_UNPROVEN_WRAP_EDGE);
+                    return Self {
+                        data,
+                        is_wrapped,
+                        archive_flags,
+                        cols: cells.len() as u16,
+                        reflow_content_len: active_len as u16,
+                        reflow_wide_continuations: SmallVec::new(),
+                        reflow_wide_count: 0,
+                        raw_row_id: RawRowId::UNTRACKED,
+                    };
+                }
+                Err(cell) => cell,
+            };
+            if active_len > INLINE_PLAIN_BYTES {
+                if let Some(line) = Self::archive_styled_ascii(
+                    active,
+                    cells.len() as u16,
+                    is_wrapped,
+                    preserve_blink,
+                    rejected,
+                    &mut spans_rejected,
+                ) {
+                    return line;
+                }
+            }
+        }
         // Storage can keep styled trailing cells that reflow omits.
         let reflow_content_len = active
             .iter()
@@ -3468,14 +4716,10 @@ impl ScrollbackLine {
         let reflow_wide_count = wide_count as u16;
         if let Some(last) = last_drawn {
             reflow_wide_continuations.resize(wide_count + space_words, 0);
-            for (word, block) in reflow_wide_continuations[wide_count..]
-                .iter_mut()
-                .zip(cells[..=last].chunks(16))
-            {
-                *word = block.iter().rev().fold(0, |bits, cell| {
-                    (bits << 1) | u16::from(cell.flags.untracked_drawn_space())
-                });
-            }
+            Self::write_archive_space_words(
+                &cells[..=last],
+                &mut reflow_wide_continuations[wide_count..],
+            );
         }
         let (data, archive_flags) = if stores_plain {
             (
@@ -3488,6 +4732,12 @@ impl ScrollbackLine {
         } else {
             let compact_bytes = (compact && cells.len() <= usize::from(u16::MAX))
                 .then(|| {
+                    if row_flags.wide() || row_flags.wide_continuation() {
+                        return compact_wide::encode(active, preserve_blink);
+                    }
+                    if spans_rejected {
+                        return None;
+                    }
                     if active_len == cells.len() && active_len - reflow_content_len > 2 {
                         let mut shape_rejected = false;
                         if let Some(bytes) = Self::encode_compact_ascii_erased_tail(
@@ -3501,10 +4751,17 @@ impl ScrollbackLine {
                         // A prefix that breaks the compact row rules cannot
                         // become valid by adding erased cells to its end.
                         if shape_rejected {
-                            return None;
+                            return compact_ascii_spans::encode(active, preserve_blink);
                         }
                     }
-                    Self::encode_compact_ascii(active, preserve_blink, &mut false)
+                    let mut shape_rejected = false;
+                    let bytes =
+                        Self::encode_compact_ascii(active, preserve_blink, &mut shape_rejected);
+                    if shape_rejected {
+                        compact_ascii_spans::encode(active, preserve_blink)
+                    } else {
+                        bytes
+                    }
                 })
                 .flatten();
             let bytes = if let Some(bytes) = compact_bytes {
@@ -3609,6 +4866,11 @@ impl ScrollbackLine {
     }
 
     #[inline]
+    pub(crate) fn has_reflow_wide_continuations(&self) -> bool {
+        self.reflow_wide_count != 0
+    }
+
+    #[inline]
     pub fn reflow_wide_continuations(&self) -> &[u16] {
         &self.reflow_wide_continuations[..usize::from(self.reflow_wide_count)]
     }
@@ -3634,11 +4896,14 @@ impl ScrollbackLine {
             }
             let base =
                 std::mem::replace(&mut self.data, CompressedLineData::Encoded(Box::default()));
-            self.data = CompressedLineData::Decorated(Box::new(DecoratedLineData {
-                base,
-                underline_colors: colors.into_boxed_slice(),
-                annotations,
-            }));
+            self.data = CompressedLineData::Decorated {
+                underline_end: colors.last().map_or(0, |run| run.end),
+                data: Box::new(DecoratedLineData {
+                    base,
+                    underline_colors: colors.into_boxed_slice(),
+                    annotations,
+                }),
+            };
         }
     }
 
@@ -3653,16 +4918,31 @@ impl ScrollbackLine {
         self.archive_flags = (self.archive_flags & !1) | u8::from(present);
     }
 
-    pub(crate) fn underline_color_runs(&self) -> &[UnderlineColorRun] {
+    fn data_with_decorations(&self) -> &CompressedLineData {
         match &self.data {
-            CompressedLineData::Decorated(data) => &data.underline_colors,
+            CompressedLineData::Revivable(data) => &data.base,
+            data => data,
+        }
+    }
+
+    #[inline]
+    pub(crate) fn underline_color_end(&self) -> usize {
+        match self.data_with_decorations() {
+            CompressedLineData::Decorated { underline_end, .. } => usize::from(*underline_end),
+            _ => 0,
+        }
+    }
+
+    pub(crate) fn underline_color_runs(&self) -> &[UnderlineColorRun] {
+        match self.data_with_decorations() {
+            CompressedLineData::Decorated { data, .. } => &data.underline_colors,
             _ => &[],
         }
     }
 
     pub(crate) fn row_annotations(&self) -> Option<&Arc<RowAnnotations>> {
-        match &self.data {
-            CompressedLineData::Decorated(data) => data.annotations.as_ref(),
+        match self.data_with_decorations() {
+            CompressedLineData::Decorated { data, .. } => data.annotations.as_ref(),
             _ => None,
         }
     }
@@ -3676,22 +4956,33 @@ impl ScrollbackLine {
     // Keep compact decoding out of the common plain-row formatting path.
     #[inline(never)]
     pub(crate) fn compact_copy_text<'a>(&self, bytes: &'a [u8]) -> Option<(&'a str, usize)> {
-        let compact = Self::compact_ascii(bytes, self.columns(), self.archive_flags)?;
-        // SAFETY: compact_ascii checked every byte is printable ASCII. Its
-        // borrowed payload is immutable, so it is already valid UTF-8.
-        let text = unsafe { std::str::from_utf8_unchecked(compact.text) };
+        let (text, end) = if compact_ascii_spans::has_tag(bytes) {
+            let compact = compact_ascii_spans::decode(bytes, self.columns(), self.archive_flags)?;
+            (compact.text, compact.copy_end())
+        } else {
+            let compact = Self::compact_ascii(bytes, self.columns(), self.archive_flags)?;
+            let end = if compact.space.printed_space() {
+                compact.text.len()
+            } else {
+                compact
+                    .text
+                    .iter()
+                    .rposition(|&byte| byte != b' ')
+                    .map_or(0, |column| column + 1)
+            };
+            (compact.text, end)
+        };
         let written_end = self.drawn_space_end();
         if written_end > text.len() {
             // The bitmap names cells omitted from the compact text payload.
             // The streaming reader reconstructs their bytes as needed.
             return None;
         }
-        let end = if compact.space.printed_space() {
-            text.len()
-        } else {
-            text.trim_end_matches(' ').len().max(written_end)
-        };
-        Some((&text[..end], self.columns() - end))
+        let end = end.max(written_end);
+        // SAFETY: the compact decoders validate printable ASCII. All byte
+        // boundaries in the borrowed payload are UTF-8 boundaries.
+        let prefix = unsafe { std::str::from_utf8_unchecked(&text[..end]) };
+        Some((prefix, self.columns() - end))
     }
 
     pub(crate) fn has_printed_spaces(&self) -> bool {
@@ -3713,14 +5004,19 @@ impl ScrollbackLine {
         }
     }
 
-    fn decode_plain_into(&self, text: &str, trailing: u16, cells: &mut Vec<TerminalCell>) {
-        let ascii = self.archive_flags & ARCHIVE_PLAIN_ASCII != 0;
-        debug_assert_eq!(ascii, text.is_ascii());
-        let space_flags = if self.archive_flags & ARCHIVE_PLAIN_DRAWN_SPACES != 0 {
+    #[inline]
+    fn plain_space_flags(&self) -> u16 {
+        if self.archive_flags & ARCHIVE_PLAIN_DRAWN_SPACES != 0 {
             TAB_PADDING_BIT
         } else {
             PRINTED_SPACE_BIT * u16::from(self.has_printed_spaces())
-        };
+        }
+    }
+
+    fn decode_plain_into(&self, text: &str, trailing: u16, cells: &mut Vec<TerminalCell>) {
+        let ascii = self.archive_flags & ARCHIVE_PLAIN_ASCII != 0;
+        debug_assert_eq!(ascii, text.is_ascii());
+        let space_flags = self.plain_space_flags();
         let cell = |character| Self::plain_cell_with_space(character, space_flags);
         if ascii {
             cells.extend(text.bytes().map(|byte| cell(char::from(byte))));
@@ -3754,30 +5050,50 @@ impl ScrollbackLine {
         }
         let first = columns.start;
         let end = columns.end;
-        let ScrollbackContent::Encoded(data) = self.content() else {
-            return None;
-        };
-        let compact = Self::compact_ascii(data, self.columns(), self.archive_flags)?;
-        let erased = compact.erased_cell();
-        let mut cells: Arc<[TerminalCell]> = columns
-            .map(|column| {
-                if let Some(&byte) = compact.text.get(column) {
-                    TerminalCell {
-                        character: char::from(byte),
-                        flags: if byte == b' ' {
-                            compact.space
-                        } else {
-                            compact.pen.flags
-                        },
-                        ..compact.pen
-                    }
-                } else if compact.erased != 0 {
-                    erased
+        let mut cells: Arc<[TerminalCell]> = match self.content() {
+            ScrollbackContent::Plain(text, _) if self.archive_flags & ARCHIVE_PLAIN_ASCII != 0 => {
+                let bytes = text.as_bytes();
+                let start = first.min(bytes.len());
+                let stop = end.min(bytes.len());
+                let space_flags = self.plain_space_flags();
+                let trailing = columns.len() - (stop - start);
+                bytes[start..stop]
+                    .iter()
+                    .map(|&byte| Self::plain_cell_with_space(char::from(byte), space_flags))
+                    .chain(std::iter::repeat_n(TerminalCell::DEFAULT, trailing))
+                    .collect()
+            }
+            ScrollbackContent::Plain(..) => return None,
+            ScrollbackContent::Encoded(data) => {
+                if compact_ascii_spans::has_tag(data) {
+                    let compact =
+                        compact_ascii_spans::decode(data, self.columns(), self.archive_flags)?;
+                    compact.cells_in(columns)
                 } else {
-                    TerminalCell::default()
+                    let compact = Self::compact_ascii(data, self.columns(), self.archive_flags)?;
+                    let erased = compact.erased_cell();
+                    columns
+                        .map(|column| {
+                            if let Some(&byte) = compact.text.get(column) {
+                                TerminalCell {
+                                    character: char::from(byte),
+                                    flags: if byte == b' ' {
+                                        compact.space
+                                    } else {
+                                        compact.pen.flags
+                                    },
+                                    ..compact.pen
+                                }
+                            } else if compact.erased != 0 {
+                                erased
+                            } else {
+                                TerminalCell::default()
+                            }
+                        })
+                        .collect()
                 }
-            })
-            .collect();
+            }
+        };
         let occupancy = &self.reflow_wide_continuations[usize::from(self.reflow_wide_count)..];
         if cells.is_empty() || occupancy.is_empty() {
             return Some(cells);
@@ -3851,6 +5167,14 @@ impl ScrollbackLine {
         }
     }
 
+    /// Borrow checked compact UTF-8 text and copy metadata for a wide row.
+    pub(crate) fn wide_search_text(&self) -> Option<compact_wide::WideSearchText<'_>> {
+        let ScrollbackContent::Encoded(bytes) = self.content() else {
+            return None;
+        };
+        compact_wide::decode_search(bytes, self.columns(), self.archive_flags)
+    }
+
     /// Visit the stored text and its copy boundaries in physical column order.
     pub(crate) fn visit_text_runs(&self, mut visit: impl FnMut(ArchiveTextRun)) {
         let printed_spaces = self.has_printed_spaces();
@@ -3868,6 +5192,36 @@ impl ScrollbackLine {
             }
             ScrollbackContent::Encoded(data) => {
                 let cols = self.columns();
+                if compact_wide::has_tag(data) {
+                    if let Some(compact) = compact_wide::decode(data, cols, self.archive_flags) {
+                        for (column, cell) in compact.cells().enumerate() {
+                            visit(ArchiveTextRun {
+                                column,
+                                count: 1,
+                                character: cell.character,
+                                wide_continuation: cell.flags.wide_continuation(),
+                                printed_space: cell.flags.printed_space(),
+                            });
+                        }
+                    }
+                    return;
+                }
+                if compact_ascii_spans::has_tag(data) {
+                    if let Some(compact) =
+                        compact_ascii_spans::decode(data, cols, self.archive_flags)
+                    {
+                        for (column, cell) in compact.cells().enumerate() {
+                            visit(ArchiveTextRun {
+                                column,
+                                count: 1,
+                                character: cell.character,
+                                wide_continuation: false,
+                                printed_space: cell.flags.printed_space(),
+                            });
+                        }
+                    }
+                    return;
+                }
                 if let Some(compact) = Self::compact_ascii(data, cols, self.archive_flags) {
                     for (column, &byte) in compact.text.iter().enumerate() {
                         let flags = if byte == b' ' {
@@ -3921,6 +5275,22 @@ impl ScrollbackLine {
         archive_flags: u8,
         mut visit: impl FnMut(usize, TerminalCell),
     ) {
+        if compact_wide::has_tag(data) {
+            if let Some(compact) = compact_wide::decode(data, cols, archive_flags) {
+                for (column, cell) in compact.cells().enumerate() {
+                    visit(column, cell);
+                }
+            }
+            return;
+        }
+        if compact_ascii_spans::has_tag(data) {
+            if let Some(compact) = compact_ascii_spans::decode(data, cols, archive_flags) {
+                for (column, cell) in compact.cells().enumerate() {
+                    visit(column, cell);
+                }
+            }
+            return;
+        }
         if let Some(compact) = Self::compact_ascii(data, cols, archive_flags) {
             for (column, cell) in compact.cells().enumerate() {
                 visit(column, cell);
@@ -3987,6 +5357,16 @@ impl ScrollbackLine {
                 }
             }
             ScrollbackContent::Encoded(data) => {
+                if compact_wide::has_tag(data) {
+                    compact_wide::decode(data, cols, self.archive_flags)?
+                        .decode_into(&mut cells, cols);
+                    return Some(cells);
+                }
+                if compact_ascii_spans::has_tag(data) {
+                    compact_ascii_spans::decode(data, cols, self.archive_flags)?
+                        .decode_into(&mut cells, cols);
+                    return Some(cells);
+                }
                 if let Some(compact) = Self::compact_ascii(data, cols, self.archive_flags) {
                     compact.decode_into(&mut cells, cols);
                     return Some(cells);
@@ -4225,7 +5605,7 @@ impl ScrollbackLine {
 
     fn encode_color(color: Color, bytes: &mut [u8]) -> usize {
         bytes[0] = match color {
-            Color::Default => 0,
+            Color::Default => ARCHIVE_COLOR_DEFAULT,
             Color::Black => 1,
             Color::Red => 2,
             Color::Green => 3,
@@ -4247,7 +5627,7 @@ impl ScrollbackLine {
                 return 2;
             }
             Color::Rgb(r, g, b) => {
-                bytes[..4].copy_from_slice(&[18, r, g, b]);
+                bytes[..4].copy_from_slice(&[ARCHIVE_COLOR_RGB, r, g, b]);
                 return 4;
             }
         };
@@ -4258,7 +5638,7 @@ impl ScrollbackLine {
     fn color_payload_len(tag: u8) -> usize {
         match tag {
             17 => 1,
-            18 => 3,
+            ARCHIVE_COLOR_RGB => 3,
             _ => 0,
         }
     }
@@ -4266,7 +5646,7 @@ impl ScrollbackLine {
     #[inline]
     fn read_color_tag(data: &[u8], pos: &mut usize) -> (u8, usize) {
         let Some(&tag) = data.get(*pos) else {
-            return (0, *pos);
+            return (ARCHIVE_COLOR_DEFAULT, *pos);
         };
         let payload = *pos + 1;
         *pos = payload + Self::color_payload_len(tag);
@@ -4276,7 +5656,7 @@ impl ScrollbackLine {
     fn decode_color(data: &[u8], pos: &mut usize) -> Color {
         let (tag, payload) = Self::read_color_tag(data, pos);
         match tag {
-            0 => Color::Default,
+            ARCHIVE_COLOR_DEFAULT => Color::Default,
             1 => Color::Black,
             2 => Color::Red,
             3 => Color::Green,
@@ -4297,7 +5677,7 @@ impl ScrollbackLine {
                 let i = data.get(payload).copied().unwrap_or(0);
                 Color::Indexed(i)
             }
-            18 => {
+            ARCHIVE_COLOR_RGB => {
                 let r = data.get(payload).copied().unwrap_or(0);
                 let g = data.get(payload + 1).copied().unwrap_or(0);
                 let b = data.get(payload + 2).copied().unwrap_or(0);
@@ -4422,37 +5802,40 @@ impl ScrollbackLine {
                 }
             }
 
+            let f = Self::encode_flags(&cell.flags);
+            let extra = Self::archive_extra(cell.flags, preserve_blink);
+            let [link_low, link_high] = cell.hyperlink_id.as_raw().to_le_bytes();
+            if let (true, Color::Rgb(r, g, b), Color::Default) =
+                (cell.character.is_ascii(), cell.foreground, cell.background)
+            {
+                // The single-byte glyph and color tags fix every field offset.
+                buf.extend_from_slice(&[
+                    1,
+                    cell.character as u8,
+                    ARCHIVE_COLOR_RGB,
+                    r,
+                    g,
+                    b,
+                    ARCHIVE_COLOR_DEFAULT,
+                    f,
+                    extra,
+                    link_low,
+                    link_high,
+                    run,
+                ]);
+                i += run as usize;
+                continue;
+            }
+
             // Format: [char_len:1][char_bytes][fg][bg][flags:1]
             //         [extra_flags:1][hyperlink_id:2][run:1]
-            // Assemble one record before appending it to the archive.
             let mut record = [0; 1 + 4 + 4 + 4 + 5];
             let glyph_len = cell.character.encode_utf8(&mut record[1..5]).len();
             record[0] = glyph_len as u8;
             let mut end = 1 + glyph_len;
             end += Self::encode_color(cell.foreground, &mut record[end..]);
             end += Self::encode_color(cell.background, &mut record[end..]);
-            let f = Self::encode_flags(&cell.flags);
-            let extra_flags = if cell.flags.wide() { 1u8 } else { 0 }
-                | if cell.flags.wide_continuation() { 2 } else { 0 }
-                | if preserve_blink && cell.flags.blink() {
-                    4
-                } else {
-                    0
-                }
-                | if cell.flags.printed_space() { 8 } else { 0 }
-                | if cell.flags.tab_padding() { 16 } else { 0 }
-                | if cell.flags.overline() {
-                    ARCHIVE_CELL_OVERLINE
-                } else {
-                    0
-                }
-                | if cell.flags.concealed() {
-                    ARCHIVE_CELL_CONCEALED
-                } else {
-                    0
-                };
-            let [link_low, link_high] = cell.hyperlink_id.as_raw().to_le_bytes();
-            record[end..end + 5].copy_from_slice(&[f, extra_flags, link_low, link_high, run]);
+            record[end..end + 5].copy_from_slice(&[f, extra, link_low, link_high, run]);
             buf.extend_from_slice(&record[..end + 5]);
 
             i += run as usize;
@@ -4472,6 +5855,22 @@ impl ScrollbackLine {
         archive_flags: u8,
         cells: &mut Vec<TerminalCell>,
     ) {
+        if compact_wide::has_tag(data) {
+            if let Some(compact) = compact_wide::decode(data, cols, archive_flags) {
+                compact.decode_into(cells, cols);
+            } else {
+                cells.resize(cols, TerminalCell::default());
+            }
+            return;
+        }
+        if compact_ascii_spans::has_tag(data) {
+            if let Some(compact) = compact_ascii_spans::decode(data, cols, archive_flags) {
+                compact.decode_into(cells, cols);
+            } else {
+                cells.resize(cols, TerminalCell::default());
+            }
+            return;
+        }
         if let Some(compact) = Self::compact_ascii(data, cols, archive_flags) {
             compact.decode_into(cells, cols);
             return;
@@ -4658,23 +6057,31 @@ pub struct TerminalCell {
 
 impl Default for TerminalCell {
     fn default() -> Self {
-        TerminalCell {
-            character: ' ',
-            foreground: Color::Default,
-            background: Color::Default,
-            flags: StyleFlags::new(),
-            hyperlink_id: HyperlinkId::NONE,
-        }
+        Self::DEFAULT
     }
 }
 
 impl TerminalCell {
+    const DEFAULT: Self = Self {
+        character: ' ',
+        foreground: Color::Default,
+        background: Color::Default,
+        flags: StyleFlags(0),
+        hyperlink_id: HyperlinkId::NONE,
+    };
+
     /// A space explicitly drawn into this cell, rather than tab or erase padding.
     pub fn is_written_space(&self) -> bool {
         self.character == ' '
             && !self.flags.wide_continuation()
             && (self.flags.untracked_drawn_space()
                 || (self.flags.printed_space() && !self.flags.tab_padding()))
+    }
+
+    /// Physical archive revival preserves explicit occupancy and protection.
+    pub(crate) fn is_resize_source_content(&self, preserve_occupancy: bool) -> bool {
+        !self.is_reflow_trimmable_blank()
+            || (preserve_occupancy && (self.flags.protected() || self.is_written_space()))
     }
 
     /// Omit trailing padding from a joined logical line. An overline marks
@@ -4841,6 +6248,169 @@ fn ascii_overwrite_changes_only_the_expected_space_and_width_flags() {
 
 #[cfg(test)]
 #[test]
+fn ascii_overwrite_matches_scalar_cells_for_default_and_styled_renditions() {
+    let printable: Vec<u8> = (b' '..=b'~').collect();
+    let mut styled = TerminalCell {
+        foreground: Color::Rgb(5, 150, 201),
+        background: Color::Blue,
+        hyperlink_id: HyperlinkId::from_raw(2),
+        ..TerminalCell::default()
+    };
+    styled.flags.set_bold(true);
+    let blank = TerminalCell::default();
+
+    for input in [printable.as_slice(), &[b' '; 19]] {
+        for rendition in [blank, styled] {
+            for track_spaces in [false, true] {
+                let mut ascii = TerminalGrid::new(1, input.len());
+                let mut scalar = TerminalGrid::new(1, input.len());
+                ascii.track_printed_spaces = track_spaces;
+                scalar.track_printed_spaces = track_spaces;
+
+                ascii.overwrite_ascii(
+                    0,
+                    0,
+                    input,
+                    rendition,
+                    blank,
+                    AsciiOverwritePolicy::SharedScreen,
+                );
+                for (column, &byte) in input.iter().enumerate() {
+                    scalar.overwrite_graphic(
+                        0,
+                        column,
+                        1,
+                        TerminalCell {
+                            character: char::from(byte),
+                            ..rendition
+                        },
+                        blank,
+                        WideContinuationProtection::FromLead,
+                    );
+                }
+                assert_eq!(ascii[0], scalar[0]);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn fixed_runs_match_scalar_pair_repair_and_copy_provenance() {
+    let blank = TerminalCell {
+        background: Color::Blue,
+        ..TerminalCell::default()
+    };
+    let mut rendition = TerminalCell {
+        foreground: Color::Rgb(5, 81, 171),
+        background: blank.background,
+        hyperlink_id: HyperlinkId::from_raw(12),
+        ..TerminalCell::default()
+    };
+    rendition.flags.set_protected(true);
+    rendition.flags.set_bold(true);
+    rendition.flags.set_printed_space(true);
+
+    for fresh in [false, true] {
+        for tracked in [false, true] {
+            for parity in [0, 1] {
+                let mut initial = TerminalGrid::new(2, 15);
+                initial.track_printed_spaces = tracked;
+                if fresh {
+                    initial.seed_fresh_alternate_copy_rows();
+                }
+                for col in (parity..14).step_by(2) {
+                    initial.overwrite_graphic(
+                        0,
+                        col,
+                        2,
+                        TerminalCell {
+                            character: '界',
+                            ..rendition
+                        },
+                        blank,
+                        WideContinuationProtection::FromLead,
+                    );
+                    if !fresh {
+                        initial.set_cluster_text(0, col, "界\u{fe00}").unwrap();
+                    }
+                }
+                initial.set_underline_color(0, 0..15, Color::Red);
+                initial.row_wrapped[0] = true;
+                initial.mark_resized_wrapped_boundaries();
+                initial.begin_capture_revision(11);
+
+                for start in 0..initial.cols() {
+                    for (width, mixed, text) in [
+                        (1, false, "Ελ"),
+                        (1, false, "אבג"),
+                        (1, false, "برجل"),
+                        (1, true, " α café "),
+                        (2, false, "甲乙"),
+                        (2, false, "甲乙丙"),
+                        (2, false, "甲乙丙丁"),
+                    ] {
+                        let end = start + width * text.chars().count();
+                        if end > initial.cols() {
+                            continue;
+                        }
+                        let (mut batch, mut scalar) = (initial.clone(), initial.clone());
+                        let glyphs: Vec<_> = text.chars().collect();
+                        match (width, mixed) {
+                            (1, true) => batch.overwrite_fixed_run::<1, true>(
+                                0, start, &glyphs, rendition, blank,
+                            ),
+                            (1, false) => batch.overwrite_fixed_run::<1, false>(
+                                0, start, &glyphs, rendition, blank,
+                            ),
+                            _ => batch.overwrite_fixed_run::<2, false>(
+                                0, start, &glyphs, rendition, blank,
+                            ),
+                        }
+                        for (index, character) in text.chars().enumerate() {
+                            scalar.overwrite_graphic(
+                                0,
+                                start + width * index,
+                                width,
+                                TerminalCell {
+                                    character,
+                                    ..rendition
+                                },
+                                blank,
+                                WideContinuationProtection::FromLead,
+                            );
+                        }
+
+                        assert_eq!(batch[0], scalar[0]);
+                        assert!(batch.margin_origin == scalar.margin_origin);
+                        assert_eq!(
+                            batch.resized_wrap_boundaries,
+                            scalar.resized_wrap_boundaries
+                        );
+                        assert_eq!(batch.fresh_copy_rows, scalar.fresh_copy_rows);
+                        fn padding(
+                            row: &Option<Arc<CopyPadding>>,
+                        ) -> Option<(usize, usize, &[bool])> {
+                            row.as_deref()
+                                .map(|row| (row.growth_start, row.copy_floor, row.cells.as_slice()))
+                        }
+                        assert!(batch
+                            .copy_padding
+                            .iter()
+                            .map(padding)
+                            .eq(scalar.copy_padding.iter().map(padding)));
+                        assert_eq!(batch.row_annotations(0), scalar.row_annotations(0));
+                        assert_eq!(batch.underline_colors, scalar.underline_colors);
+                        assert_eq!(batch.row_changes, scalar.row_changes);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
 fn mapped_ascii_keeps_literal_spaces_out_of_the_character_map() {
     let mut grid = TerminalGrid::new(1, 3);
     grid.track_printed_spaces = true;
@@ -4956,6 +6526,106 @@ fn graphic_overwrite_repairs_both_partners_with_bce_and_preserves_archive_proven
 
 #[cfg(test)]
 #[test]
+fn legacy_graphic_repairs_distant_partner_without_touching_intervening_metadata() {
+    let cols = 7;
+    let mut grid = TerminalGrid::new(2, cols);
+    grid.cells.start = cols;
+    let blank = TerminalCell {
+        background: Color::Blue,
+        ..TerminalCell::default()
+    };
+    let wide = TerminalCell {
+        character: '界',
+        ..blank
+    };
+    let narrow = TerminalCell {
+        character: 'x',
+        ..blank
+    };
+    let policy = WideContinuationProtection::FromBlank;
+    grid.overwrite_graphic(0, 1, 2, wide, blank, policy);
+    grid.overwrite_graphic(0, 3, 1, narrow, blank, policy);
+    grid.overwrite_graphic(0, 4, 2, wide, blank, policy);
+    grid.set_cluster_text(0, 1, "界\u{301}").unwrap();
+    grid.set_cluster_text(0, 3, "x\u{301}").unwrap();
+    grid.set_cluster_text(0, 4, "界\u{308}").unwrap();
+    grid.set_underline_color(0, 1..7, Color::Red);
+    grid.seed_fresh_alternate_copy_rows();
+    grid.row_wrapped[0] = true;
+    grid.resized_wrap_boundaries = vec![Some(2), None];
+    grid.begin_capture_revision(2);
+    grid.begin_capture_revision(3);
+    let previous = grid[0].to_vec();
+
+    grid.overwrite_graphic(0, 2, 3, narrow, blank, policy);
+
+    assert_eq!(
+        grid[0],
+        [
+            previous[0],
+            blank,
+            narrow,
+            previous[3],
+            previous[4],
+            blank,
+            previous[6]
+        ]
+    );
+    assert_eq!(grid.row_annotations(0).unwrap().text(1), None);
+    assert_eq!(grid.row_annotations(0).unwrap().text(3), Some("x\u{301}"));
+    assert_eq!(grid.row_annotations(0).unwrap().text(4), Some("界\u{308}"));
+    assert_eq!(
+        grid.underline_colors(0),
+        [
+            Color::Default,
+            Color::Default,
+            Color::Default,
+            Color::Red,
+            Color::Red,
+            Color::Default,
+            Color::Red,
+        ]
+    );
+    assert!(!grid.fresh_copy_rows[0]);
+    assert!(grid.copy_padding[0].is_some());
+    assert_eq!(grid.resized_wrap_boundaries[0], Some(3));
+    assert_eq!(grid.row_changes, [3, 2]);
+}
+
+#[cfg(test)]
+#[test]
+fn graphic_overwrite_only_copies_shared_annotations_when_a_column_is_removed() {
+    let mut grid = TerminalGrid::new(1, 8);
+    grid[0][5].character = 'e';
+    grid[0][6].character = 'o';
+    grid.set_cluster_text(0, 5, "e\u{301}").unwrap();
+    grid.set_cluster_text(0, 6, "o\u{308}").unwrap();
+    let retained = Arc::clone(grid.row_annotations(0).unwrap());
+    let blank = TerminalCell::default();
+    let wide = TerminalCell {
+        character: '界',
+        ..blank
+    };
+
+    grid.overwrite_graphic(0, 2, 2, wide, blank, WideContinuationProtection::FromLead);
+    assert!(Arc::ptr_eq(grid.row_annotations(0).unwrap(), &retained));
+
+    grid.overwrite_graphic(0, 4, 2, wide, blank, WideContinuationProtection::FromLead);
+    let live = grid.row_annotations(0).unwrap();
+    assert!(!Arc::ptr_eq(live, &retained));
+    assert_eq!(live.text(5), None);
+    assert_eq!(live.text(6), Some("o\u{308}"));
+    assert_eq!(retained.text(5), Some("e\u{301}"));
+
+    let partially_erased = Arc::clone(live);
+    grid.overwrite_graphic(0, 6, 1, blank, blank, WideContinuationProtection::FromLead);
+    assert!(grid.row_annotations(0).is_none());
+    assert_eq!(partially_erased.text(6), Some("o\u{308}"));
+    assert_eq!(retained.text(5), Some("e\u{301}"));
+}
+
+#[cfg(test)]
+#[test]
 fn clipped_right_edge_erase_repairs_wide_lead_and_retains_outside_metadata() {
     let mut grid = TerminalGrid::new(1, 7);
     let blank = TerminalCell {
@@ -5050,8 +6720,8 @@ fn middle_erase_matches_scalar_order_for_all_small_wide_flag_patterns() {
                     let mut expected = seed.clone();
                     actual.erase_cells(0, start..end, blank);
                     scalar(&mut expected, start..end, blank);
-                    assert_eq!(
-                        &*actual.cells, &*expected.cells,
+                    assert!(
+                        actual.iter().flatten().eq(expected.iter().flatten()),
                         "bits={bits} span={start}..{end} blank={blank_bits}"
                     );
                     assert_eq!(actual.underline_colors, expected.underline_colors);
@@ -5084,6 +6754,8 @@ fn archived_underline_colors_keep_the_original_row_payload_and_size() {
             decorated.search_encoded_bytes()
         );
         assert_eq!(original.decompress(), decorated.decompress());
+        assert_eq!(crate::history_reflow::source_columns(&original), 2);
+        assert_eq!(crate::history_reflow::source_columns(&decorated), 3);
         assert_eq!(
             decorated.underline_color_runs(),
             [UnderlineColorRun {
@@ -5115,6 +6787,8 @@ fn archived_cluster_preserves_the_codec_and_counts_decorated_space_as_content() 
     assert_eq!(original.decompress(), decorated.decompress());
     assert_eq!(original.reflow_content_len(), 2);
     assert_eq!(decorated.reflow_content_len(), 6);
+    assert_eq!(decorated.underline_color_end(), 0);
+    assert_eq!(crate::history_reflow::source_columns(&decorated), 6);
     assert_eq!(
         decorated.row_annotations().unwrap().text(5),
         Some(" \u{300}")
@@ -5874,10 +7548,13 @@ mod rectangular_copy_tests {
             .clone();
         let mut scratch = RectangularCopyScratch::default();
         assert!(grid.rectangular_copy_fits(0, 0..5, 0, 2));
-        assert_eq!(grid.copy_rectangular_row(0, 0..5, 0, 2, &mut scratch), 2..7);
         assert_eq!(
-            grid.cells
-                .iter()
+            grid.copy_rectangular_row(0, 0..5, 0, 2, &mut scratch, false),
+            2..7
+        );
+        assert_eq!(
+            grid.iter()
+                .flatten()
                 .map(|cell| cell.character)
                 .collect::<String>(),
             "ababcdeh"
@@ -5907,7 +7584,10 @@ mod rectangular_copy_tests {
         grid.get_mut(1, 3).flags.set_wide(true);
         grid.get_mut(1, 4).flags.set_wide_continuation(true);
         let mut scratch = RectangularCopyScratch::default();
-        assert_eq!(grid.copy_rectangular_row(0, 2..5, 1, 1, &mut scratch), 0..5);
+        assert_eq!(
+            grid.copy_rectangular_row(0, 2..5, 1, 1, &mut scratch, false),
+            0..5
+        );
         for column in [1, 3] {
             assert_eq!(grid.get(1, column).character, ' ');
             assert!(!grid.get(1, column).flags.wide());
@@ -5928,12 +7608,88 @@ mod rectangular_rendition_tests {
     use super::*;
 
     #[test]
+    fn explicit_wide_tail_rendition_round_trips_through_both_archives() {
+        let mut grid = TerminalGrid::new(1, 80);
+        let blank = TerminalCell {
+            foreground: Color::Red,
+            background: Color::Magenta,
+            ..TerminalCell::default()
+        };
+        let mut pen = TerminalCell {
+            character: '界',
+            ..blank
+        };
+        pen.flags.set_bold(true);
+        pen.flags.set_inverse(true);
+        pen.flags.set_underline(UnderlineStyle::Single);
+        for column in (0..80).step_by(2) {
+            grid.overwrite_graphic(
+                0,
+                column,
+                2,
+                pen,
+                blank,
+                WideContinuationProtection::FromLead,
+            );
+        }
+        let ordinary_tail = grid[0][1];
+        assert_eq!(
+            ordinary_tail.flags.archive_rendition(),
+            StyleFlags::default()
+        );
+        assert!(!ordinary_tail.flags.tab_padding());
+        grid.apply_rectangular_rendition(
+            0,
+            1..2,
+            true,
+            RectangularRendition::compile(&[0], false, false),
+            true,
+        );
+        assert!(grid[0][1].flags.tab_padding());
+        assert!(!grid[0][1].is_written_space());
+        assert_eq!(grid[0][3], ordinary_tail);
+        grid.apply_rectangular_rendition(
+            0,
+            5..6,
+            true,
+            RectangularRendition::compile(&[0, 5], false, false),
+            true,
+        );
+        let mut expected = grid[0].to_vec();
+        expected[5].flags.set_blink(false);
+
+        for compact in [false, true] {
+            let archive =
+                ScrollbackLine::compress_with_policy(&grid[0], true, false, None, compact);
+            let ScrollbackContent::Encoded(bytes) = archive.content() else {
+                panic!("wide archive must be encoded");
+            };
+            assert_eq!(bytes.starts_with(&[0, b'S', 4]), compact);
+            let cells = archive.decompress();
+            assert_eq!(cells, expected);
+            assert_eq!(archive.drawn_space_end(), 0);
+            let mut restored = TerminalGrid::new(1, 80);
+            restored.install_projected_row(0, &cells, true, false, &[], None);
+            restored.erase_selective_rectangular_span(0, 0..6, true);
+            assert!(restored[0][..6].iter().all(TerminalCell::is_written_space));
+            assert_eq!(restored[0][0].flags.archive_rendition(), pen.flags);
+            assert_eq!(restored[0][2].flags.archive_rendition(), pen.flags);
+            assert_eq!(restored[0][3].flags.archive_rendition(), pen.flags);
+            let mut erased = blank;
+            erased.flags.mark_untracked_drawn_space();
+            assert_eq!(restored[0][1], erased);
+            assert_eq!(restored[0][5], erased);
+        }
+    }
+
+    #[test]
     fn compiled_dec_edits_preserve_unrelated_bits_and_compose_in_order() {
         let affected = BOLD_BIT | BLINK_BIT | INVERSE_BIT | UNDERLINE_MASK;
         for bits in 0..=u16::MAX {
             let original = StyleFlags(bits);
-            for parameter in [0, 1, 4, 5, 7, 22, 24, 25, 27, 8, 65535] {
-                let changed = RectangularRendition::compile(&[parameter], false).apply(original);
+            for parameter in [0, 1, 4, 5, 7, 22, 24, 25, 27, 8, 28, 65535] {
+                let changed = RectangularRendition::compile(&[parameter], false, false)
+                    .apply(original, false);
                 assert_eq!(changed.0 & !affected, bits & !affected);
                 let mut expected = original;
                 match parameter {
@@ -5954,17 +7710,18 @@ mod rectangular_rendition_tests {
                     _ => {}
                 }
                 assert_eq!(changed, expected);
-                let doubled =
-                    RectangularRendition::compile(&[parameter, parameter], true).apply(original);
+                let doubled = RectangularRendition::compile(&[parameter, parameter], true, false)
+                    .apply(original, false);
                 assert_eq!(doubled, original);
             }
             assert_eq!(
-                RectangularRendition::compile(&[1, 22, 4, 24, 5, 25, 7, 27], false).apply(original),
-                RectangularRendition::compile(&[0], false).apply(original)
+                RectangularRendition::compile(&[1, 22, 4, 24, 5, 25, 7, 27], false, false)
+                    .apply(original, false),
+                RectangularRendition::compile(&[0], false, false).apply(original, false)
             );
             assert_eq!(
-                RectangularRendition::compile(&[], false).apply(original),
-                RectangularRendition::compile(&[0], false).apply(original)
+                RectangularRendition::compile(&[], false, false).apply(original, false),
+                RectangularRendition::compile(&[0], false, false).apply(original, false)
             );
         }
     }
@@ -5982,12 +7739,12 @@ mod rectangular_rendition_tests {
             let mut original = StyleFlags::default();
             original.set_underline(style);
             assert_eq!(
-                RectangularRendition::compile(&[4, 0, 4, 0], true).apply(original),
+                RectangularRendition::compile(&[4, 0, 4, 0], true, false).apply(original, false),
                 original
             );
             assert_eq!(
-                RectangularRendition::compile(&[4], true)
-                    .apply(original)
+                RectangularRendition::compile(&[4], true, false)
+                    .apply(original, false)
                     .underline(),
                 if style == UnderlineStyle::None {
                     UnderlineStyle::Single
@@ -5995,6 +7752,63 @@ mod rectangular_rendition_tests {
                     UnderlineStyle::None
                 }
             );
+        }
+    }
+
+    #[test]
+    fn hosted_rectangular_underline_edits_preserve_the_independent_double_bit() {
+        for single in [false, true] {
+            let mut original = StyleFlags::default();
+            original.set_protected(true);
+            original.set_bold(true);
+            original.set_basic_underline_component(true, true);
+            original.set_basic_underline_component(false, single);
+            for (params, reverse, expected_single, expected_bold) in [
+                (&[4][..], false, true, true),
+                (&[24][..], false, false, true),
+                (&[0][..], false, false, false),
+                (&[4][..], true, !single, true),
+                (&[0][..], true, !single, false),
+                (&[4, 0][..], true, single, false),
+                (&[4, 24, 4][..], false, true, true),
+            ] {
+                let mut expected = original;
+                expected.set_basic_underline_component(false, expected_single);
+                expected.set_bold(expected_bold);
+                expected.set_blink(reverse && params.contains(&0));
+                expected.set_inverse(reverse && params.contains(&0));
+                let result =
+                    RectangularRendition::compile(params, reverse, true).apply(original, true);
+                assert_eq!(result, expected, "params {params:?} and reverse {reverse}");
+            }
+        }
+    }
+    #[test]
+    fn hosted_rectangular_conceal_uses_only_explicit_set_clear_and_reverse_parameters() {
+        for concealed in [false, true] {
+            let mut original = StyleFlags::default();
+            original.set_concealed(concealed);
+            original.set_protected(true);
+            original.set_basic_underline_component(true, true);
+            for (params, reverse, expected_conceal) in [
+                (&[0][..], false, concealed),
+                (&[8][..], false, true),
+                (&[28][..], false, false),
+                (&[8, 28, 8][..], false, true),
+                (&[28, 8, 28][..], false, false),
+                (&[0][..], true, concealed),
+                (&[8][..], true, !concealed),
+                (&[28][..], true, concealed),
+                (&[8, 28, 8][..], true, concealed),
+            ] {
+                let result =
+                    RectangularRendition::compile(params, reverse, true).apply(original, true);
+                assert_eq!(result.concealed(), expected_conceal);
+                assert!(result.protected() && result.double_underline());
+                let legacy =
+                    RectangularRendition::compile(params, reverse, false).apply(original, false);
+                assert_eq!(legacy.concealed(), concealed);
+            }
         }
     }
 }
@@ -6068,6 +7882,7 @@ mod retained_drawn_space_tests {
             "x".into(),
             "\0\u{7f}  ".into(),
             "short  row".into(),
+            "0000 Finished tool phase".into(),
             "abc\u{80}".into(),
             "abcé  ".into(),
             "界 abc".into(),
@@ -6088,21 +7903,25 @@ mod retained_drawn_space_tests {
                 .collect();
             cells.extend([TerminalCell::default(); 2]);
 
-            let line = ScrollbackLine::compress(&cells, false);
-            assert!(matches!(
-                line.content(),
-                ScrollbackContent::Plain(stored, 2) if stored == text.as_str()
-            ));
-            assert_eq!(line.decompress(), cells);
             let inline = !text.is_empty() && text.len() <= INLINE_PLAIN_BYTES;
-            assert_eq!(
-                matches!(line.data, CompressedLineData::InlinePlain(..)),
-                inline
-            );
-            if text.is_empty() || inline {
-                assert_eq!(line.retained_bytes(), size_of::<ScrollbackLine>());
-            } else {
-                assert!(line.retained_bytes() >= size_of::<ScrollbackLine>() + text.len());
+            for line in [
+                ScrollbackLine::compress(&cells, false),
+                ScrollbackLine::compress_hosted_preserving_blink(&cells, false),
+            ] {
+                assert!(matches!(
+                    line.content(),
+                    ScrollbackContent::Plain(stored, 2) if stored == text.as_str()
+                ));
+                assert_eq!(line.decompress(), cells);
+                assert_eq!(
+                    matches!(line.data, CompressedLineData::InlinePlain(..)),
+                    inline
+                );
+                if text.is_empty() || inline {
+                    assert_eq!(line.retained_bytes(), size_of::<ScrollbackLine>());
+                } else {
+                    assert!(line.retained_bytes() >= size_of::<ScrollbackLine>() + text.len());
+                }
             }
         }
     }
@@ -6151,17 +7970,67 @@ mod retained_drawn_space_tests {
             (tail, false),
             (marked_glyph, false),
         ] {
-            let line = ScrollbackLine::compress(&cells, false);
-            assert!(matches!(
-                line.content(),
-                ScrollbackContent::Plain(stored, 2) if stored == text
-            ));
-            assert_eq!(line.reflow_content_len(), text.len());
-            assert_eq!(line.reflow_wide_continuations.is_empty(), inferred);
-            assert_eq!(line.decompress(), cells);
-            line.decompress_into(&mut scratch);
-            assert_eq!(scratch, cells);
+            for wrapped in [false, true] {
+                let legacy = ScrollbackLine::compress(&cells, wrapped);
+                let line = ScrollbackLine::compress_with_policy(&cells, wrapped, false, None, true);
+                assert!(matches!(
+                    line.content(),
+                    ScrollbackContent::Plain(stored, 2) if stored == text
+                ));
+                assert_eq!(line.reflow_content_len(), text.len());
+                assert_eq!(line.archive_flags, legacy.archive_flags);
+                assert_eq!(line.retained_bytes(), legacy.retained_bytes());
+                assert_eq!(line.reflow_wide_continuations.is_empty(), inferred);
+                assert_eq!(line.decompress(), cells);
+                line.decompress_into(&mut scratch);
+                assert_eq!(scratch, cells);
+            }
         }
+    }
+
+    #[test]
+    fn ascii_plain_spans_match_the_full_row_with_space_occupancy() {
+        for text_len in [0, 18, 40] {
+            for (printed, drawn) in [(false, false), (true, false), (false, true)] {
+                let mut cells = vec![TerminalCell::default(); 72];
+                for (index, cell) in cells[..text_len].iter_mut().enumerate() {
+                    if index % 3 == 1 && index + 1 < text_len {
+                        cell.flags.set_printed_space(printed);
+                        if drawn && index % 2 == 1 {
+                            cell.flags.mark_untracked_drawn_space();
+                        }
+                    } else {
+                        cell.character = 'a';
+                    }
+                }
+                if drawn {
+                    for index in [48, 63, 64, 70] {
+                        cells[index].flags.mark_untracked_drawn_space();
+                    }
+                }
+                for compact in [false, true] {
+                    let line =
+                        ScrollbackLine::compress_with_policy(&cells, false, false, None, compact);
+                    assert!(matches!(line.content(), ScrollbackContent::Plain(..)));
+                    let decoded = line.decompress();
+                    for range in [0..0, 0..72, 4..23, 15..16, 33..56, 62..65, 69..72, 72..72] {
+                        assert_eq!(
+                            line.ascii_cells_in(range.clone()).unwrap().as_ref(),
+                            &decoded[range],
+                        );
+                    }
+                }
+            }
+        }
+
+        let unicode = ScrollbackLine::compress(
+            &[TerminalCell {
+                character: 'é',
+                ..TerminalCell::default()
+            }],
+            false,
+        );
+        assert!(unicode.ascii_cells_in(0..1).is_none());
     }
 
     #[test]
@@ -6188,7 +8057,12 @@ mod retained_drawn_space_tests {
                 if encoded { &[3][..] } else { &[][..] }
             );
             assert_eq!(line.decompress(), cells);
-            assert!(line.ascii_cells_in(0..cells.len()).is_none());
+            let ascii = line.ascii_cells_in(0..cells.len());
+            if encoded {
+                assert!(ascii.is_none());
+            } else {
+                assert_eq!(ascii.unwrap().as_ref(), cells.as_slice());
+            }
             let mut scratch = Vec::new();
             line.decompress_into(&mut scratch);
             assert_eq!(scratch, cells);
@@ -6539,7 +8413,7 @@ mod growth_copy_padding_tests {
     fn padded() -> TerminalGrid {
         let mut grid = TerminalGrid::new(3, 8);
         grid.resize(3, 10, TerminalCell::default());
-        grid.certify_width_growth_padding(8, 3);
+        grid.certify_width_growth_padding(8, 0..3);
         grid.row_wrapped[0] = true;
         grid
     }
@@ -6609,8 +8483,10 @@ mod growth_copy_padding_tests {
                     color: Color::Red,
                 }]
             );
-            assert!(matches!(&line.data, CompressedLineData::Decorated(data)
-                if matches!(data.base, CompressedLineData::CopySuffix(_))));
+            assert!(
+                matches!(&line.data, CompressedLineData::Decorated { data, .. }
+                if matches!(data.base, CompressedLineData::CopySuffix(_)))
+            );
             assert!(
                 line.retained_bytes()
                     >= size_of::<ScrollbackLine>() + size_of::<CopySuffixLineData>()
@@ -6683,7 +8559,7 @@ mod fresh_alternate_copy_tests {
                 grid.set_cluster_text(0, 0, "A\u{301}");
             }
             grid.resize(2, 10, TerminalCell::default());
-            grid.certify_width_growth_padding(8, 2);
+            grid.certify_width_growth_padding(8, 0..2);
             grid.publish_retained_lr_copy_row(0);
             grid.row_wrapped[0] = true;
             assert_eq!(grid.synthetic_copy_suffix_start(0), Some(8));
@@ -6704,7 +8580,7 @@ mod fresh_alternate_copy_tests {
         grid.get_mut(0, 0).character = 'B';
         grid.restore_print(0, checkpoint);
         grid.resize(2, 10, TerminalCell::default());
-        grid.certify_width_growth_padding(8, 2);
+        grid.certify_width_growth_padding(8, 0..2);
         grid.publish_retained_lr_copy_row(0);
         grid.row_wrapped[0] = true;
         assert_eq!(grid.synthetic_copy_suffix_start(0), Some(7));

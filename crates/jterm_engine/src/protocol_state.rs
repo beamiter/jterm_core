@@ -111,6 +111,13 @@ impl TerminalModes {
     }
 }
 
+/// Hosted grapheme clustering is a session mode with a frontend-set RIS default.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct GraphemeClusterMode {
+    pub(crate) initial: bool,
+    pub(crate) enabled: bool,
+}
+
 /// Active/inactive are relative to the displayed screen, not primary/alternate.
 /// Switching screens swaps only the Kitty flags and stacks.
 #[derive(Clone, Default)]
@@ -118,7 +125,13 @@ pub struct ProtocolState {
     modes: TerminalModes,
     pub(crate) sgr_stack: crate::sgr_stack::SgrStack,
     attribute_change_extent: u8,
-    pub(crate) saved_dec_private_modes: [Option<u8>; 21],
+    pub(crate) saved_dec_private_modes: [Option<u8>; 24],
+    /// Present when the Hosted frontend admits mode 2027.
+    pub(crate) grapheme_cluster_mode: Option<GraphemeClusterMode>,
+    /// Present when the Hosted PTY owner can deliver asynchronous resize reports.
+    pub(crate) in_band_resize: Option<bool>,
+    /// XTerm's mode 1046 inhibition flag, shared by both Hosted buffers.
+    pub(crate) hosted_alternate_inhibited: bool,
     saved_primary_cursor_blink: Option<bool>,
     keyboard_enhancement_flags: u16,
     keyboard_enhancement_stack: Vec<u16>,
@@ -230,6 +243,10 @@ impl ProtocolState {
         if let Some(blinking) = self.saved_primary_cursor_blink.take() {
             self.set_cursor_blink(blinking);
         }
+    }
+
+    pub(crate) fn discard_saved_primary_cursor_blink(&mut self) {
+        self.saved_primary_cursor_blink = None;
     }
 
     pub fn keyboard_enhancement_flags(&self) -> u16 {

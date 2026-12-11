@@ -53,6 +53,60 @@ fn hosted_sgr_stack_restores_both_attributes_and_reset_clears_them() {
     assert!(cells[2].flags.is_plain_text());
 }
 
+#[test]
+fn hosted_sgr_status_color_groups_restore_the_exact_rendition() {
+    const QUERY: &[u8] = b"\x1bP$qm\x1b\\";
+    let cases: &[(&[u8], &[u8])] = &[
+        (
+            b"\x1b[1;4;38;2;1;4;7;48;2;22;33;44m",
+            b"\x1bP1$r0;1;4;38:2::1:4:7;48:2::22:33:44m\x1b\\",
+        ),
+        (
+            b"\x1b[4:3;38:5:1;48:5:240;58;5;9m",
+            b"\x1bP1$r0;4:3;38:5:1;48:5:240;58;5;9m\x1b\\",
+        ),
+    ];
+    for &(rendition, expected) in cases {
+        let request = [rendition, QUERY].concat();
+        for split in 0..=request.len() {
+            let mut terminal = Terminal::new(2, 12).unwrap();
+            terminal.enable_underline_colors();
+            let mut reply = terminal.feed(&request[..split]).unwrap();
+            reply.extend(terminal.feed(&request[split..]).unwrap());
+            assert_eq!(reply, expected, "split {split}");
+        }
+
+        let mut source = Terminal::new(2, 12).unwrap();
+        source.enable_underline_colors();
+        let mut reply = Vec::new();
+        for byte in request.chunks(1) {
+            reply.extend(source.feed(byte).unwrap());
+        }
+        assert_eq!(reply, expected, "bytewise input");
+        source.feed(b"X").unwrap();
+
+        let mut restored = Terminal::new(2, 12).unwrap();
+        restored.enable_underline_colors();
+        restored.feed(b"\x1b[8;53;32;44;58;5;23m").unwrap();
+        let params = reply
+            .strip_prefix(b"\x1bP1$r")
+            .and_then(|payload| payload.strip_suffix(b"\x1b\\"))
+            .unwrap();
+        restored.feed(&[b"\x1b[", params, b"X"].concat()).unwrap();
+        let source_frame = source.frame().unwrap();
+        let restored_frame = restored.frame().unwrap();
+        assert_eq!(
+            restored_frame.rows()[0].cells[0],
+            source_frame.rows()[0].cells[0]
+        );
+        assert_eq!(
+            restored_frame.underline_color(0, 0),
+            source_frame.underline_color(0, 0)
+        );
+        assert_eq!(restored.feed(QUERY).unwrap(), expected);
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Rendition {
     fg: Color,

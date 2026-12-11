@@ -4,7 +4,7 @@ use unicode_properties::{EmojiStatus, UnicodeEmoji};
 
 // Each alternate GTK attribute costs a buffer mutation and a layout
 // invalidation. Sparse rows stay in the text view's normal renderer.
-const MIN_STYLE_RUNS: usize = 32;
+pub(super) const MIN_STYLE_RUNS: usize = 32;
 const STYLE_RUNS_PER_SCRIPT_CHANGE: usize = 10;
 const MAX_SCRIPT_CHANGES: usize = 8;
 
@@ -16,6 +16,8 @@ pub(super) enum DenseRowPart {
 
 pub(super) struct DenseRow {
     pub(super) run_lengths: Box<[i32]>,
+    // The terminal paper when every run uses it.
+    pub(super) default_background_only: Option<gdk::RGBA>,
     layout: pango::Layout,
     rendered: RefCell<RenderedRow>,
 }
@@ -55,8 +57,33 @@ impl DenseRow {
         font.set_weight(pango::Weight::Normal);
         font.set_style(pango::Style::Normal);
         let attributes = pango::AttrList::new();
+        // A boundary in one channel does not require another identical
+        // attribute in the other channel.
+        let foreground = styles[0].style.foreground;
+        let background = styles[0].style.background;
+        let uniform_foreground = styles.iter().all(|run| run.style.foreground == foreground);
+        let uniform_background =
+            background != paper && styles.iter().all(|run| run.style.background == background);
+        let whole_row = 0..text.len() as u32;
+        if uniform_foreground {
+            add_color(
+                &attributes,
+                pango::AttrColor::new_foreground,
+                foreground,
+                whole_row.clone(),
+            );
+        }
+        if uniform_background {
+            add_color(
+                &attributes,
+                pango::AttrColor::new_background,
+                background,
+                whole_row,
+            );
+        }
         // GTK advances through scalars. Pango attributes use UTF-8 byte offsets.
         let mut start = 0;
+        let mut default_background_only = Some(paper);
         let mut chars = text.chars();
         for (run, &length) in styles.iter().zip(run_lengths) {
             let end = if ascii {
@@ -65,19 +92,24 @@ impl DenseRow {
                 chars.nth(length as usize - 1)?;
                 (text.len() - chars.as_str().len()) as u32
             };
-            add_color(
-                &attributes,
-                pango::AttrColor::new_foreground,
-                run.style.foreground,
-                start..end,
-            );
-            if run.style.background != paper {
+            if !uniform_foreground {
                 add_color(
                     &attributes,
-                    pango::AttrColor::new_background,
-                    run.style.background,
+                    pango::AttrColor::new_foreground,
+                    run.style.foreground,
                     start..end,
                 );
+            }
+            if run.style.background != paper {
+                default_background_only = None;
+                if !uniform_background {
+                    add_color(
+                        &attributes,
+                        pango::AttrColor::new_background,
+                        run.style.background,
+                        start..end,
+                    );
+                }
             }
             start = end;
         }
@@ -91,10 +123,16 @@ impl DenseRow {
         if ink.y() < logical.y() || ink.y() + ink.height() > logical.y() + logical.height() {
             return None;
         }
+        // Pango's missing-glyph placeholders rasterize differently when
+        // clipped into the two paint bands. Keep their native row intact.
+        if layout.unknown_glyphs_count() != 0 {
+            return None;
+        }
         let node = render(&layout)?;
         let serial = layout.serial();
         Some(Self {
             run_lengths: run_lengths.into(),
+            default_background_only,
             layout,
             rendered: RefCell::new(RenderedRow {
                 serial,
@@ -102,6 +140,10 @@ impl DenseRow {
                 split: None,
             }),
         })
+    }
+
+    pub(super) fn matches_text(&self, text: &str) -> bool {
+        self.layout.text().as_str() == text
     }
 
     pub(super) fn snapshot(&self, snapshot: &gtk4::Snapshot, part: DenseRowPart) {
@@ -120,8 +162,14 @@ impl DenseRow {
         let RenderedRow { whole, split, .. } = &mut *rendered;
         let node = match part {
             DenseRowPart::Whole => Some(&*whole),
-            DenseRowPart::Top => split.get_or_insert_with(|| split_row(whole)).top.as_ref(),
-            DenseRowPart::Rest => split.get_or_insert_with(|| split_row(whole)).rest.as_ref(),
+            DenseRowPart::Top => split
+                .get_or_insert_with(|| split_row(whole, &self.layout))
+                .top
+                .as_ref(),
+            DenseRowPart::Rest => split
+                .get_or_insert_with(|| split_row(whole, &self.layout))
+                .rest
+                .as_ref(),
         };
         if let Some(node) = node {
             snapshot.append_node(node);
@@ -129,50 +177,85 @@ impl DenseRow {
     }
 }
 
-fn split_row(node: &gsk::RenderNode) -> RowSplit {
-    let top = gtk4::Snapshot::new();
-    let rest = gtk4::Snapshot::new();
-    append_split(node, &top, &rest);
+const TEXT_RASTER_MARGIN: f32 = 1.0;
+
+fn split_row(node: &gsk::RenderNode, layout: &pango::Layout) -> RowSplit {
+    // GTK rounds the row origin to pixels while Pango can paint a fractional
+    // background into the next row. Clip the cached scene as a unit at an
+    // integer edge so its original fills and glyphs composite together.
+    const TOP_EDGE: f32 = 1.0;
+    let bounds = node.bounds().round_extents();
+    let band = |top, bottom| {
+        (top < bottom).then(|| {
+            let clip = graphene::Rect::new(bounds.x(), top, bounds.width(), bottom - top);
+            gsk::ClipNode::new(node, &clip).upcast()
+        })
+    };
+    let ink_top = layout.extents().0.y() as f32 / pango::SCALE as f32;
+    let top = if ink_top < TOP_EDGE + TEXT_RASTER_MARGIN {
+        top_band(node, TOP_EDGE)
+    } else {
+        band(bounds.y(), TOP_EDGE)
+    };
     RowSplit {
-        top: top.to_node(),
-        rest: rest.to_node(),
+        top,
+        rest: band(TOP_EDGE, bounds.y() + bounds.height()),
     }
 }
 
-fn append_split(node: &gsk::RenderNode, top: &gtk4::Snapshot, rest: &gtk4::Snapshot) {
-    // GTK rounds the row origin to pixels while Pango can paint a fractional
-    // background into the next row. Keep the original fills and glyphs in
-    // order within each band to preserve color at antialiased boundaries.
-    const TOP_EDGE: f32 = 1.0;
-    let bounds = node.bounds();
-    let start = bounds.y();
-    let end = start + bounds.height();
-    if end <= TOP_EDGE {
-        top.append_node(node);
-    } else if start >= TOP_EDGE {
-        rest.append_node(node);
-    } else if let Some(container) = node.downcast_ref::<gsk::ContainerNode>() {
-        for index in 0..container.n_children() {
-            append_split(&container.child(index), top, rest);
-        }
-    } else {
-        let fill = node
-            .downcast_ref::<gsk::ColorNode>()
-            .map(|fill| fill.color());
-        for (snapshot, y, height) in [
-            (top, start, TOP_EDGE - start),
-            (rest, TOP_EDGE, end - TOP_EDGE),
-        ] {
-            let area = graphene::Rect::new(bounds.x(), y, bounds.width(), height);
-            if let Some(fill) = fill {
-                snapshot.append_color(&fill, &area);
-            } else {
-                snapshot.push_clip(&area);
-                snapshot.append_node(node);
-                snapshot.pop();
-            }
-        }
+fn top_band(node: &gsk::RenderNode, edge: f32) -> Option<gsk::RenderNode> {
+    if let Some(container) = node.downcast_ref::<gsk::ContainerNode>() {
+        let children = (0..container.n_children())
+            .filter_map(|index| top_band(&container.child(index), edge))
+            .collect::<Vec<_>>();
+        return (!children.is_empty()).then(|| gsk::ContainerNode::new(&children).upcast());
     }
+
+    let bounds = node.bounds();
+    if node.node_type() == gsk::RenderNodeType::TextNode {
+        if bounds.y() >= edge + TEXT_RASTER_MARGIN {
+            return None;
+        }
+        // Hinted glyphs can reach above their reported ink bounds. A clip at
+        // the seam can drop that coverage before it is rasterized. Give the
+        // glyphs room to render and mask the lower band after painting.
+        let padded = bounds
+            .inset_r(-TEXT_RASTER_MARGIN, -TEXT_RASTER_MARGIN)
+            .round_extents();
+        let mask_height = padded.y() + padded.height() - edge;
+        if mask_height <= 0.0 {
+            return Some(node.clone());
+        }
+        let transparent = gsk::ColorNode::new(&gdk::RGBA::TRANSPARENT, &padded).upcast();
+        let source = gsk::ContainerNode::new(&[transparent, node.clone()]);
+        let mask_area = graphene::Rect::new(padded.x(), edge, padded.width(), mask_height);
+        let mask = gsk::ColorNode::new(&gdk::RGBA::WHITE, &mask_area);
+        return Some(
+            gsk::MaskNode::new(
+                source.upcast_ref(),
+                mask.upcast_ref(),
+                gsk::MaskMode::InvertedAlpha,
+            )
+            .upcast(),
+        );
+    }
+
+    // Draw backgrounds directly in Pango's original order. An isolated
+    // mask group for the entire band would change antialiasing at fill edges.
+    if bounds.y() >= edge {
+        return None;
+    }
+    if bounds.y() + bounds.height() <= edge {
+        return Some(node.clone());
+    }
+    let rounded = bounds.round_extents();
+    let clip = graphene::Rect::new(
+        rounded.x(),
+        rounded.y(),
+        rounded.width(),
+        edge - rounded.y(),
+    );
+    Some(gsk::ClipNode::new(node, &clip).upcast())
 }
 
 fn supports_dense_text(text: &str, ascii: bool, style_runs: usize) -> bool {

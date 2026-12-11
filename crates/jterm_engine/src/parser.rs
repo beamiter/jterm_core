@@ -2,6 +2,9 @@
 //! Events are delivered one at a time, before any following input is interpreted.
 use std::{borrow::Cow, ops::Range};
 
+pub(crate) const HOSTED_UTF8_LOOKAHEAD: usize = 128;
+const HOSTED_UTF8_SIMD_THRESHOLD: usize = 96;
+
 #[cold]
 fn nul_prefix(input: &[u8]) -> usize {
     let mut words = input.chunks_exact(8);
@@ -32,34 +35,74 @@ fn rejected_ascii_bits(word: u64) -> u64 {
 pub(crate) fn printable_ascii_prefix(input: &[u8]) -> usize {
     let mut remainder = input;
     let mut base = 0;
-    // Check common short spans before loading the rest of a long block.
-    for _ in 0..2 {
-        let Some((bytes, tail)) = remainder.split_first_chunk::<8>() else {
-            break;
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+    {
+        use std::arch::x86_64::{
+            _mm_cmpeq_epi8, _mm_cmplt_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_or_si128,
+            _mm_set1_epi8,
         };
-        let rejected = rejected_ascii_bits(u64::from_le_bytes(*bytes));
-        if rejected != 0 {
-            return base + rejected.trailing_zeros() as usize / 8;
-        }
-        remainder = tail;
-        base += 8;
-    }
-    while let Some((bytes, tail)) = remainder.split_first_chunk::<32>() {
-        let rejected = [
-            rejected_ascii_bits(u64::from_le_bytes(bytes[..8].try_into().unwrap())),
-            rejected_ascii_bits(u64::from_le_bytes(bytes[8..16].try_into().unwrap())),
-            rejected_ascii_bits(u64::from_le_bytes(bytes[16..24].try_into().unwrap())),
-            rejected_ascii_bits(u64::from_le_bytes(bytes[24..32].try_into().unwrap())),
-        ];
-        if rejected[0] | rejected[1] | rejected[2] | rejected[3] != 0 {
-            for (word, bits) in rejected.into_iter().enumerate() {
-                if bits != 0 {
-                    return base + word * 8 + bits.trailing_zeros() as usize / 8;
-                }
+
+        #[inline]
+        fn rejected_ascii_bytes(bytes: &[u8; 16]) -> u32 {
+            // The fixed-size slice covers the complete unaligned SSE2 load.
+            unsafe {
+                let input = _mm_loadu_si128(bytes.as_ptr().cast());
+                let below = _mm_cmplt_epi8(input, _mm_set1_epi8(0x20));
+                let del = _mm_cmpeq_epi8(input, _mm_set1_epi8(0x7f));
+                _mm_movemask_epi8(_mm_or_si128(below, del)) as u32
             }
         }
-        remainder = tail;
-        base += 32;
+
+        while let Some((bytes, tail)) = remainder.split_first_chunk::<32>() {
+            let (head, back) = bytes.split_first_chunk::<16>().unwrap();
+            let rejected =
+                rejected_ascii_bytes(head) | (rejected_ascii_bytes(back.try_into().unwrap()) << 16);
+            if rejected != 0 {
+                return base + rejected.trailing_zeros() as usize;
+            }
+            remainder = tail;
+            base += 32;
+        }
+        if let Some((bytes, tail)) = remainder.split_first_chunk::<16>() {
+            let rejected = rejected_ascii_bytes(bytes);
+            if rejected != 0 {
+                return base + rejected.trailing_zeros() as usize;
+            }
+            remainder = tail;
+            base += 16;
+        }
+    }
+    #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
+    {
+        // Check common short spans before loading the rest of a long block.
+        for _ in 0..2 {
+            let Some((bytes, tail)) = remainder.split_first_chunk::<8>() else {
+                break;
+            };
+            let rejected = rejected_ascii_bits(u64::from_le_bytes(*bytes));
+            if rejected != 0 {
+                return base + rejected.trailing_zeros() as usize / 8;
+            }
+            remainder = tail;
+            base += 8;
+        }
+        while let Some((bytes, tail)) = remainder.split_first_chunk::<32>() {
+            let rejected = [
+                rejected_ascii_bits(u64::from_le_bytes(bytes[..8].try_into().unwrap())),
+                rejected_ascii_bits(u64::from_le_bytes(bytes[8..16].try_into().unwrap())),
+                rejected_ascii_bits(u64::from_le_bytes(bytes[16..24].try_into().unwrap())),
+                rejected_ascii_bits(u64::from_le_bytes(bytes[24..32].try_into().unwrap())),
+            ];
+            if rejected[0] | rejected[1] | rejected[2] | rejected[3] != 0 {
+                for (word, bits) in rejected.into_iter().enumerate() {
+                    if bits != 0 {
+                        return base + word * 8 + bits.trailing_zeros() as usize / 8;
+                    }
+                }
+            }
+            remainder = tail;
+            base += 32;
+        }
     }
     let mut words = remainder.chunks_exact(8);
     for (index, bytes) in words.by_ref().enumerate() {
@@ -289,6 +332,7 @@ pub struct Step<'a> {
 #[derive(Debug)]
 enum State {
     Ground,
+    RawC1(u8),
     DiscardString {
         kind: StringKind,
         previous_escape: bool,
@@ -342,6 +386,7 @@ pub struct Parser {
     // The hosted terminal admits a REP source after displaying a graphic.
     // The scanner can retire it when a control does not emit an event.
     repeat_source: bool,
+    hosted_c1: bool,
     bounded: bool,
     apc_bytes: Option<usize>,
     osc52_bytes: Option<usize>,
@@ -384,6 +429,7 @@ impl Parser {
             capture: None,
             ascii_batching: true,
             repeat_source: false,
+            hosted_c1: false,
             bounded: false,
             apc_bytes: None,
             osc52_bytes: None,
@@ -424,6 +470,38 @@ impl Parser {
                 colon_flags,
             });
         }
+    }
+
+    pub(crate) fn set_hosted_c1(&mut self, enabled: bool) {
+        self.hosted_c1 = enabled;
+    }
+
+    #[inline(never)]
+    fn hosted_c1(&mut self, byte: u8) -> Option<Event<'static>> {
+        let kind = match byte {
+            0x90 => StringKind::Dcs,
+            0x98 => StringKind::Sos,
+            0x9d => StringKind::Osc,
+            0x9e => StringKind::Pm,
+            0x84 | 0x85 | 0x88 | 0x8d | 0x8e | 0x8f => {
+                return Some(Event::Escape {
+                    intermediates: Vec::new(),
+                    final_byte: byte - 0x40,
+                });
+            }
+            0x9b => {
+                self.state = self.start_csi();
+                return None;
+            }
+            0x9c => return Some(Event::Boundary),
+            _ => unreachable!("supported C1"),
+        };
+        self.state = State::String {
+            kind,
+            data: Vec::new(),
+        };
+        self.string_carried = false;
+        None
     }
 
     fn start_csi(&mut self) -> State {
@@ -516,9 +594,220 @@ impl Parser {
     pub fn set_ascii_batching(&mut self, enabled: bool) {
         self.ascii_batching = enabled;
     }
+
+    /// Take ordinary Hosted output without materializing parser events.
+    /// Return the printable length and the length of an adjacent LF or CRLF.
+    #[inline]
+    pub(crate) fn take_hosted_text(&mut self, input: &[u8]) -> (usize, usize) {
+        if !matches!(input.first(), Some(32..=126 | b'\r' | b'\n'))
+            || self.frost()
+            || !self.ascii_batching
+            || !matches!(self.state, State::Ground)
+            || !self.utf8.is_empty()
+            || self.replacements != 0
+        {
+            return (0, 0);
+        }
+        let text = printable_ascii_prefix(input);
+        let line_end = match &input[text..] {
+            [b'\r', b'\n', ..] => 2,
+            [b'\n', ..] => 1,
+            _ => 0,
+        };
+        if text + line_end != 0 {
+            self.consume_hosted_ground_text(text + line_end);
+        }
+        (text, line_end)
+    }
+
+    /// Include a standalone ASCII graphic after an admitted short SGR.
+    /// An upcoming escape proves that no additional text or LF can join it.
+    #[inline]
+    pub(crate) fn take_hosted_sgr_cell(&mut self, tail: &[u8]) -> bool {
+        if !matches!(tail, [b' '..=b'~', 0x1b, ..]) || !self.ascii_batching {
+            return false;
+        }
+        self.consume_hosted_ground_text(1);
+        true
+    }
+
+    #[inline]
+    pub(crate) fn consume_hosted_ground_text(&mut self, len: usize) {
+        self.feed_start = false;
+        self.feed_offset += len;
+    }
+
+    fn utf8_ground_end<const C1: bool>(bytes: &[u8]) -> usize {
+        const LOW_BITS: u64 = u64::from_ne_bytes([1; 8]);
+        const HIGH_BITS: u64 = u64::from_ne_bytes([0x80; 8]);
+        const C0_MASK: u64 = u64::from_ne_bytes([0xe0; 8]);
+        const DEL: u64 = u64::from_ne_bytes([0x7f; 8]);
+
+        let mut words = bytes.chunks_exact(8);
+        for (index, word) in words.by_ref().enumerate() {
+            let word = u64::from_le_bytes(word.try_into().unwrap());
+            let c0 = word & C0_MASK;
+            let del = word ^ DEL;
+            let controls = ((c0.wrapping_sub(LOW_BITS) & !c0)
+                | (del.wrapping_sub(LOW_BITS) & !del))
+                & HIGH_BITS;
+            if C1 {
+                let mut c2 = zero_byte_high_bits(word ^ 0xc2c2_c2c2_c2c2_c2c2);
+                while c2 != 0 {
+                    let offset = usize::try_from(c2.trailing_zeros() / 8).unwrap();
+                    let position = index * 8 + offset;
+                    if bytes
+                        .get(position + 1)
+                        .is_some_and(|&byte| admitted_hosted_c1(byte))
+                    {
+                        if controls == 0 || c2.trailing_zeros() < controls.trailing_zeros() {
+                            return position;
+                        }
+                        break;
+                    }
+                    c2 &= c2 - 1;
+                }
+            }
+            if controls != 0 {
+                // Byte subtraction can carry toward a later byte, so the
+                // first marked byte always identifies an actual control.
+                return index * 8 + controls.trailing_zeros() as usize / 8;
+            }
+        }
+        let tail = words.remainder();
+        let offset = bytes.len() - tail.len();
+        offset
+            + tail
+                .iter()
+                .enumerate()
+                .position(|(index, &byte)| {
+                    byte < b' '
+                        || byte == 0x7f
+                        || (C1
+                            && byte == 0xc2
+                            && tail
+                                .get(index + 1)
+                                .is_some_and(|&next| admitted_hosted_c1(next)))
+                })
+                .unwrap_or(tail.len())
+    }
+
+    #[inline]
+    pub(crate) fn admits_hosted_utf8(&self) -> bool {
+        !self.frost()
+            && self.ascii_batching
+            && matches!(self.state, State::Ground)
+            && self.utf8.is_empty()
+            && self.replacements == 0
+    }
+
+    /// Valid printable UTF-8 at Ground, with incomplete and malformed bytes
+    /// left to the ordinary scanner. The caller has seen a UTF-8 lead byte.
+    pub(crate) fn hosted_utf8_text<'a>(&self, input: &'a [u8]) -> Option<&'a str> {
+        if !self.admits_hosted_utf8() {
+            return None;
+        }
+        // Bound the lookahead even when malformed input repeatedly leaves
+        // short valid prefixes before the next control byte.
+        let lookahead = if input.starts_with(&[0xf0, 0x9f]) {
+            HOSTED_UTF8_LOOKAHEAD * 2
+        } else {
+            HOSTED_UTF8_LOOKAHEAD
+        };
+        let probe = &input[..input.len().min(lookahead)];
+        let end = if self.hosted_c1 {
+            Self::utf8_ground_end::<true>(probe)
+        } else {
+            Self::utf8_ground_end::<false>(probe)
+        };
+        let printable = &probe[..end];
+        // Longer spans amortize SIMD setup. Retain the standard decoder for
+        // the short fragments common around controls and PTY read boundaries.
+        let text = if printable.len() >= HOSTED_UTF8_SIMD_THRESHOLD {
+            validated_long_utf8_prefix(printable)
+        } else {
+            match std::str::from_utf8(printable) {
+                Ok(text) => text,
+                Err(error) => {
+                    // SAFETY: Utf8Error certifies the prefix before valid_up_to().
+                    unsafe { std::str::from_utf8_unchecked(&printable[..error.valid_up_to()]) }
+                }
+            }
+        };
+        if text.len() == lookahead
+            && text.as_bytes().last().is_some_and(u8::is_ascii)
+            && matches!(input.get(lookahead), Some(b' '..=b'~'))
+        {
+            // Leave a truncated ASCII run whole for the existing dispatcher.
+            let last_utf8_byte = text.as_bytes().iter().rposition(|&byte| !byte.is_ascii())?;
+            return Some(&text[..=last_utf8_byte]);
+        }
+        (!text.is_empty()).then_some(text)
+    }
+
+    /// Take a contiguous Hosted SGR containing only explicit decimal fields.
+    /// The caller identifies the CSI introducer before passing its body.
+    #[inline]
+    pub(crate) fn take_hosted_sgr<'a>(
+        &mut self,
+        body: &'a [u8],
+        params: &mut [u16],
+    ) -> Option<(&'a [u8], usize)> {
+        if !matches!(body.first(), Some(b'm' | b'0'..=b'9'))
+            || !self.bounded
+            || self.frost()
+            || !matches!(self.state, State::Ground)
+            || !self.utf8.is_empty()
+            || self.replacements != 0
+        {
+            return None;
+        }
+        if let Some(bytes) = body.first_chunk::<8>() {
+            // Reject an early non-SGR terminator without decoding the fields.
+            // Set the high bit in each lane to prevent cross-byte borrows.
+            const HIGH_BITS: u64 = 0x8080_8080_8080_8080;
+            const LOWER: u64 = 0x3030_3030_3030_3030;
+            const UPPER: u64 = 0x3c3c_3c3c_3c3c_3c3c;
+            let word = u64::from_le_bytes(*bytes);
+            let lanes = word | HIGH_BITS;
+            let below = !lanes.wrapping_sub(LOWER);
+            let above = lanes.wrapping_sub(UPPER);
+            let rejected = (word | below | above) & HIGH_BITS;
+            if rejected != 0 && bytes[rejected.trailing_zeros() as usize / 8] != b'm' {
+                return None;
+            }
+        }
+        let (end, count) = parse_hosted_short_sgr(body, params)?;
+        self.feed_start = false;
+        self.feed_offset += end + 3;
+        Some((&body[..end], count))
+    }
+
+    /// The host has identified `ESC ] 8 ;`. Take its bounded fields only
+    /// when the entire string can complete without scanner carry or recovery.
+    #[inline(never)]
+    pub(crate) fn take_hosted_osc8<'a>(&mut self, fields: &'a [u8]) -> Option<(&'a [u8], usize)> {
+        if !self.bounded || !self.admits_hosted_utf8() {
+            return None;
+        }
+        // The ordinary scanner counts the two bytes `8;` in the OSC payload.
+        let scan_len = fields
+            .len()
+            .min(self.limits.pending_bytes.saturating_sub(1));
+        let end = string_boundary_position(&fields[..scan_len], true)?;
+        let terminator = match &fields[end..] {
+            [7, ..] => 1,
+            [0x1b, b'\\', ..] => 2,
+            _ => return None,
+        };
+        let consumed = 4 + end + terminator;
+        self.consume_hosted_ground_text(consumed);
+        Some((&fields[..end], consumed))
+    }
+
     pub fn pending_kind(&self) -> PendingKind {
         match self.state {
-            State::Ground => PendingKind::None,
+            State::Ground | State::RawC1(_) => PendingKind::None,
             State::Escape(_) => PendingKind::Escape,
             State::Charset(_) => PendingKind::Charset,
             State::Csi { .. } | State::DiscardCsi => PendingKind::Csi,
@@ -575,7 +864,7 @@ impl Parser {
             | State::DiscardString { .. }
             | State::DiscardEscape
             | State::DiscardCsi => private = true,
-            State::Ground => {}
+            State::Ground | State::RawC1(_) => {}
         }
         *capture = Some(OpenCapture {
             prefix,
@@ -615,7 +904,7 @@ impl Parser {
             self.utf8_expected
         };
         match &self.state {
-            State::Ground => {}
+            State::Ground | State::RawC1(_) => {}
             State::Escape(intermediates) => {
                 result.pending_escape.push(0x1b);
                 result.pending_escape.extend(intermediates);
@@ -666,6 +955,7 @@ impl Parser {
         !matches!(
             self.state,
             State::Ground
+                | State::RawC1(_)
                 | State::DiscardApc { .. }
                 | State::DiscardString { .. }
                 | State::DiscardEscape
@@ -679,6 +969,7 @@ impl Parser {
             + match &self.state {
                 State::Escape(v) => v.len() + 1,
                 State::Charset(_) => 2,
+                State::RawC1(_) => 1,
                 State::Csi {
                     params,
                     intermediates,
@@ -796,6 +1087,13 @@ impl Parser {
                             Ok(text) => {
                                 let ch = text.chars().next().unwrap();
                                 self.utf8.clear();
+                                if self.hosted_c1 && ch <= '\u{9e}' && admitted_hosted_c1(ch as u8)
+                                {
+                                    if let Some(event) = self.hosted_c1(ch as u8) {
+                                        emit!(event);
+                                    }
+                                    continue;
+                                }
                                 emit!(Event::Print(ch));
                             }
                             Err(error) => {
@@ -880,6 +1178,15 @@ impl Parser {
                                 let bytes = &input[at - 1..at - 1 + expected as usize];
                                 if let Some(ch) = complete_utf8_scalar(bytes) {
                                     at += expected as usize - 1;
+                                    if self.hosted_c1
+                                        && ch <= '\u{9e}'
+                                        && admitted_hosted_c1(ch as u8)
+                                    {
+                                        if let Some(event) = self.hosted_c1(ch as u8) {
+                                            emit!(event);
+                                        }
+                                        continue;
+                                    }
                                     emit!(Event::Print(ch));
                                 }
                             }
@@ -907,6 +1214,9 @@ impl Parser {
                                 emit!(Event::Boundary);
                             }
                             self.utf8.push(byte);
+                        }
+                        0x80..=0x9e if self.hosted_c1 && admitted_hosted_c1(byte) => {
+                            self.state = State::RawC1(byte);
                         }
                         0x80..=0xff => emit!(Event::Print('\u{fffd}')),
                         7..=15 => emit!(Event::Control(byte)),
@@ -1002,6 +1312,18 @@ impl Parser {
             }
             let state = std::mem::replace(&mut self.state, State::Ground);
             match state {
+                State::RawC1(byte) => match input.get(at) {
+                    Some(0x21..=0x7f) => {
+                        if let Some(event) = self.hosted_c1(byte) {
+                            emit!(event);
+                        }
+                    }
+                    Some(_) => emit!(Event::Print('\u{fffd}')),
+                    None => {
+                        self.state = State::RawC1(byte);
+                        abandon!(None);
+                    }
+                },
                 State::DiscardString {
                     kind,
                     mut previous_escape,
@@ -1559,6 +1881,93 @@ impl Parser {
     }
 }
 
+/// Read one explicit decimal channel and consume its delimiter.
+#[inline(always)]
+fn parse_hosted_rgb_number<const DELIMITER: u8>(body: &[u8]) -> Option<(u16, &[u8])> {
+    let [first @ b'0'..=b'9', next, body @ ..] = body else {
+        return None;
+    };
+    let value = u16::from(first - b'0');
+    if *next == DELIMITER {
+        return Some((value, body));
+    }
+    let second = next.wrapping_sub(b'0');
+    if second > 9 {
+        return None;
+    }
+    let value = value * 10 + u16::from(second);
+    let [next, body @ ..] = body else {
+        return None;
+    };
+    if *next == DELIMITER {
+        return Some((value, body));
+    }
+    let [delimiter, body @ ..] = body else {
+        return None;
+    };
+    let third = next.wrapping_sub(b'0');
+    (*delimiter == DELIMITER && third <= 9).then_some((value * 10 + u16::from(third), body))
+}
+
+#[inline(always)]
+fn parse_hosted_rgb_channels(body: &[u8], params: &mut [u16; 5]) -> Option<usize> {
+    let (red, rest) = parse_hosted_rgb_number::<b';'>(body)?;
+    let (green, rest) = parse_hosted_rgb_number::<b';'>(rest)?;
+    let (blue, rest) = parse_hosted_rgb_number::<b'm'>(rest)?;
+    params[2..].copy_from_slice(&[red, green, blue]);
+    Some(body.len() - rest.len() - 1)
+}
+
+#[inline(never)]
+fn parse_hosted_short_sgr(body: &[u8], params: &mut [u16]) -> Option<(usize, usize)> {
+    if body.first() == Some(&b'm') {
+        return Some((0, 0));
+    }
+    // The explicit RGB forms allow a leading bold command before the
+    // selector. Other spellings use the ordinary field parser below.
+    let (color, bold) = match body {
+        [b'1', b';', color @ ..] => (color, 1),
+        _ => (body, 0),
+    };
+    if let [plane @ (b'3' | b'4' | b'5'), b'8', b';', b'2', b';', channels @ ..] = color {
+        if let Some(rgb) = params
+            .get_mut(bold..)
+            .and_then(<[u16]>::first_chunk_mut::<5>)
+        {
+            if let Some(end) = parse_hosted_rgb_channels(channels, rgb) {
+                rgb[0] = u16::from(plane - b'0') * 10 + 8;
+                rgb[1] = 2;
+                if bold != 0 {
+                    params[0] = 1;
+                }
+                return Some((end + 5 + 2 * bold, 5 + bold));
+            }
+        }
+    }
+    let mut rest = body;
+    for (index, param) in params.iter_mut().enumerate() {
+        let [first @ b'0'..=b'9', after @ ..] = rest else {
+            return None;
+        };
+        let mut value = u16::from(*first - b'0');
+        rest = after;
+        for _ in 0..2 {
+            let [digit @ b'0'..=b'9', after @ ..] = rest else {
+                break;
+            };
+            value = value * 10 + u16::from(*digit - b'0');
+            rest = after;
+        }
+        *param = value;
+        match rest {
+            [b'm', ..] => return Some((body.len() - rest.len(), index + 1)),
+            [b';', after @ ..] => rest = after,
+            _ => return None,
+        }
+    }
+    None
+}
+
 // Complete contiguous CSI commands without building parser carry. Include a
 // paired RGB foreground/background and other ordinary rendition fields. Split
 // input, intermediates and longer lists still enter the state machine.
@@ -1606,6 +2015,22 @@ fn complete_short_csi<'a>(
             final_byte,
         },
     ))
+}
+
+// Keep SIMD dispatch out of the short-span UTF-8 path.
+#[inline(never)]
+fn validated_long_utf8_prefix(bytes: &[u8]) -> &str {
+    match simdutf8::compat::from_utf8(bytes) {
+        Ok(text) => text,
+        Err(error) => {
+            // SAFETY: Utf8Error certifies the prefix before valid_up_to().
+            unsafe { std::str::from_utf8_unchecked(&bytes[..error.valid_up_to()]) }
+        }
+    }
+}
+
+fn admitted_hosted_c1(byte: u8) -> bool {
+    matches!(byte, 0x84 | 0x85 | 0x88 | 0x8d..=0x90 | 0x98 | 0x9b..=0x9e)
 }
 
 // Keep whole-scalar validation out of the scanner's ASCII hot loop.
@@ -1859,6 +2284,135 @@ mod hot_path_parity {
                 string_boundary_position(&data, osc),
                 Some(if osc { 8 } else { 14 })
             );
+        }
+    }
+
+    #[test]
+    fn hosted_utf8_leaves_malformed_and_split_scalars_in_the_input() {
+        let parser = Parser::with_bounded_profile(
+            ParserLimits {
+                pending_bytes: 4096,
+                kitty_recovery_bytes: 4096,
+            },
+            ParserProfile::EmberV1,
+        )
+        .unwrap();
+        let prefix = "界👩\u{200d}💻";
+        let malformed: &[&[u8]] = &[
+            b"\x80",
+            b"\xc0\xaf",
+            b"\xc2A",
+            b"\xe0\x80\x80",
+            b"\xed\xa0\x80",
+            b"\xf0\x8f\x80\x80",
+            b"\xf4\x90\x80\x80",
+            b"\xff",
+        ];
+        for invalid in malformed {
+            for end in 1..=invalid.len() {
+                let mut input = prefix.as_bytes().to_vec();
+                input.extend_from_slice(&invalid[..end]);
+                assert_eq!(parser.hosted_utf8_text(&input), Some(prefix));
+            }
+            let mut input = prefix.as_bytes().to_vec();
+            input.extend_from_slice(invalid);
+            input.extend_from_slice("界".as_bytes());
+            assert_eq!(parser.hosted_utf8_text(&input), Some(prefix));
+        }
+        for scalar in ["¢", "界", "🥹"] {
+            for seen in 1..scalar.len() {
+                let mut short = prefix.as_bytes().to_vec();
+                short.extend_from_slice(&scalar.as_bytes()[..seen]);
+                assert_eq!(parser.hosted_utf8_text(&short), Some(prefix));
+                let padding = HOSTED_UTF8_LOOKAHEAD - prefix.len() - "界".len() - seen;
+                let capped = format!("{prefix}{}界", "x".repeat(padding));
+                let input = format!("{capped}{scalar}end");
+                assert_eq!(
+                    parser.hosted_utf8_text(input.as_bytes()),
+                    Some(capped.as_str())
+                );
+            }
+        }
+        assert_eq!(parser.hosted_utf8_text(b"\xf0\x9f\x91"), None);
+        assert_eq!(parser.hosted_utf8_text(b"\xed\xa0\x80"), None);
+    }
+
+    #[test]
+    fn hosted_utf8_cuts_emoji_and_normal_spans_at_their_checked_bounds() {
+        let parser = Parser::with_bounded_profile(
+            ParserLimits {
+                pending_bytes: 4096,
+                kitty_recovery_bytes: 4096,
+            },
+            ParserProfile::EmberV1,
+        )
+        .unwrap();
+        for (first, lookahead) in [("界", 128), ("👩", 256)] {
+            let ascii = format!("{first}{}", "x".repeat(lookahead));
+            assert_eq!(parser.hosted_utf8_text(ascii.as_bytes()), Some(first));
+            for at in [63, 64, 65, 94, 95, 96, 97, 127, 128, 129, 255, 256, 257] {
+                let rest = at - first.len();
+                let prefix = format!("{first}{}{}", "x".repeat(rest % 3), "界".repeat(rest / 3));
+                let mut end = at.min(lookahead);
+                while !prefix.is_char_boundary(end) {
+                    end -= 1;
+                }
+                for delimiter in [
+                    &b"\x1b[6n"[..],
+                    &b"\x00x"[..],
+                    &b"\x7fx"[..],
+                    &b"\xf0\x8f\x80\x80x"[..],
+                    &b"\xf0\x9f\x91"[..],
+                    &b"\xed\xa0\x80x"[..],
+                ] {
+                    let mut input = prefix.as_bytes().to_vec();
+                    input.extend_from_slice(delimiter);
+                    assert_eq!(
+                        parser.hosted_utf8_text(&input),
+                        Some(&prefix[..end]),
+                        "{first:?} at {at}, {delimiter:?}",
+                    );
+                }
+                for seen in 1..4 {
+                    let mut input = prefix.as_bytes().to_vec();
+                    input.extend_from_slice(&"🥹".as_bytes()[..seen]);
+                    assert_eq!(parser.hosted_utf8_text(&input), Some(&prefix[..end]));
+                }
+            }
+        }
+        assert_eq!(parser.hosted_utf8_text(b"\xf0\x9f"), None);
+    }
+
+    #[test]
+    fn utf8_ground_word_scan_matches_scalar_control_boundary() {
+        let mut data = [0xff; 137];
+        for alignment in 0..8 {
+            for index in alignment..data.len() {
+                for byte in u8::MIN..=u8::MAX {
+                    data[index] = byte;
+                    let bytes = &data[alignment..];
+                    let expected = if byte < b' ' || byte == 0x7f {
+                        index - alignment
+                    } else {
+                        bytes.len()
+                    };
+                    assert_eq!(Parser::utf8_ground_end::<false>(bytes), expected);
+                }
+                data[index] = 0xff;
+            }
+        }
+        let mut seed = 0xbc290bc5_u32;
+        for case in 0..512 {
+            for byte in &mut data {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                *byte = (seed >> 18) as u8;
+            }
+            let bytes = &data[..case % (data.len() + 1)];
+            let expected = bytes
+                .iter()
+                .position(|&byte| byte < b' ' || byte == 0x7f)
+                .unwrap_or(bytes.len());
+            assert_eq!(Parser::utf8_ground_end::<false>(bytes), expected);
         }
     }
 

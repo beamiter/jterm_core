@@ -116,3 +116,64 @@ fn backward_index_on_a_pending_wide_tail_inside_two_column_margins_moves_without
         assert!(frame.rows()[0].cells[3].flags.wide_continuation());
     }
 }
+
+#[test]
+fn forward_index_at_the_physical_right_edge_consumes_ascii_and_wide_wrap() {
+    let packet = b"\x1b9\x1b[6n\x1b[1$w";
+    for (graphic, column) in [("X", 8), ("界", 7)] {
+        for split in 0..=packet.len() {
+            let mut terminal = Terminal::new(5, 8).unwrap();
+            let setup = format!("\x1b[?69h\x1b[3;6s\x1b[2;4r\x1b[3;{column}H{graphic}");
+            terminal.feed(setup.as_bytes()).unwrap();
+            let before = terminal.frame().unwrap();
+            assert!(before.cursor().pending_wrap);
+            let mut reply = terminal.feed(&packet[..split]).unwrap();
+            reply.extend(terminal.feed(&packet[split..]).unwrap());
+            assert_eq!(reply, b"\x1b[3;8R\x1bP1$u3;8;1;@;@;@;0;2;@;BBBB\x1b\\");
+            let after = terminal.frame().unwrap();
+            assert!(!after.cursor().pending_wrap);
+            assert_eq!(after.cursor().paint_position(), (2, 7));
+            assert_eq!(after.rows(), before.rows());
+
+            assert_eq!(terminal.feed(b"Y\x1b[6n").unwrap(), b"\x1b[3;8R");
+            let written = terminal.frame().unwrap();
+            assert_eq!(written.rows()[2].cells[7].character, 'Y');
+            assert_eq!(written.rows()[3], before.rows()[3]);
+            assert_eq!(terminal.history_rows(), 0);
+        }
+    }
+}
+
+#[test]
+fn back_index_at_the_physical_left_edge_uses_extended_reverse_wrap() {
+    let packet = b"\x1b6\x1b[6n";
+    for prior_wrap in [false, true] {
+        for (modes, expected, cursor) in [
+            ("\x1b[?1045h", b"\x1b[3;6R".as_slice(), (2, 5)),
+            ("\x1b[?1045h\x1b[?7l", b"\x1b[4;1R".as_slice(), (3, 0)),
+            ("", b"\x1b[4;1R".as_slice(), (3, 0)),
+        ] {
+            for split in 0..=packet.len() {
+                let mut terminal = Terminal::new(5, 8).unwrap();
+                let content = if prior_wrap {
+                    b"\x1b[3;1HABCDEFGHI".as_slice()
+                } else {
+                    b"\x1b[3;1HABC".as_slice()
+                };
+                terminal.feed(content).unwrap();
+                let setup = format!("\x1b[?69h\x1b[3;6s\x1b[2;4r{modes}\x1b[4;1H");
+                terminal.feed(setup.as_bytes()).unwrap();
+                let before = terminal.frame().unwrap();
+                assert_eq!(before.rows()[2].wrapped, prior_wrap);
+                let mut reply = terminal.feed(&packet[..split]).unwrap();
+                reply.extend(terminal.feed(&packet[split..]).unwrap());
+                assert_eq!(reply, expected, "{modes:?}, split {split}");
+                let after = terminal.frame().unwrap();
+                assert_eq!(after.cursor().paint_position(), cursor);
+                assert!(!after.cursor().pending_wrap);
+                assert_eq!(after.rows(), before.rows());
+                assert_eq!(terminal.history_rows(), 0);
+            }
+        }
+    }
+}

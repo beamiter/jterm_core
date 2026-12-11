@@ -85,18 +85,18 @@ pub(crate) fn prepare_column_index(
     let margins = screen.horizontal_margins();
     let left = margins.start;
     let right = margins.end - 1;
+    // Outside the scrolling edge, Hosted uses XTerm's ordinary cursor motion
+    // even at the physical page boundary.
     if backward && column != left {
-        if column == 0 {
-            return None;
+        if screen.is_hosted() || column != 0 {
+            screen.move_cursor_backward_with_wrap(1, protocol);
         }
-        screen.move_cursor_backward_with_wrap(1, protocol);
         return None;
     }
     if !backward && column != right {
-        if column + 1 >= cols {
-            return None;
+        if screen.is_hosted() || column + 1 < cols {
+            screen.move_cursor_forward(1);
         }
-        screen.move_cursor_forward(1);
         return None;
     }
     let (top, bottom) = (screen.scroll_region_top, screen.scroll_region_bottom);
@@ -137,6 +137,9 @@ impl ColumnEdit {
         let row = self.next_row;
         self.next_row += 1;
         let changed = if screen.has_partial_horizontal_margins() {
+            if self.insert && screen.is_hosted() {
+                screen.grid.preserve_hosted_cursor_wraps(row..row + 1);
+            }
             screen.grid.shift_rectangular_cells(
                 row,
                 self.column..self.end_column,
@@ -174,7 +177,11 @@ impl ColumnEdit {
         if !self.insert {
             // XTerm's raw column deletion invalidates the soft-wrap relation;
             // insertion preserves the destination row's existing line flag.
-            screen.grid.row_wrapped[row] = false;
+            if screen.is_hosted() {
+                screen.grid.break_hosted_wrap(row);
+            } else {
+                screen.grid.row_wrapped[row] = false;
+            }
         }
         if let Some(column) = self.latched_column {
             if row == screen.cursor_row && changed.contains(&screen.cursor_col) {
@@ -602,6 +609,26 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn native_column_index_keeps_physical_edge_no_ops_outside_margins() {
+        let mut protocol = crate::protocol_state::ProtocolState::default();
+        protocol.modes_mut().insert(7);
+        protocol.modes_mut().insert(1045);
+        for (backward, column, pending) in [(true, 0, false), (false, 7, true)] {
+            let mut screen = ScreenState::new(4, 8);
+            screen.set_horizontal_margin_mode(true);
+            assert!(screen.set_horizontal_margins(3, 6));
+            screen.cursor_row = 2;
+            screen.cursor_col = column;
+            screen.pending_wrap = pending;
+            assert!(prepare_column_index(&mut screen, backward, &protocol).is_none());
+            assert_eq!(
+                (screen.cursor_row, screen.cursor_col, screen.pending_wrap),
+                (2, column, pending)
+            );
+        }
+    }
+
     #[test]
     fn horizontal_scroll_admission_does_not_claim_plain_commands_or_outside_rows() {
         let mut screen = ScreenState::new(3, 6);

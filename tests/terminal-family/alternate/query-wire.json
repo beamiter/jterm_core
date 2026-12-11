@@ -1,0 +1,707 @@
+[
+  {
+    "id": "cursor-and-status-order",
+    "write": "\u001b[2;3H\u001b[6n\u001b[5n\u001b[4;5H\u001b[6n",
+    "reply": "\u001b[2;3R\u001b[0n\u001b[4;5R"
+  },
+  {
+    "id": "extended-cursor-report-page",
+    "write": "\u001b[2;40HX\u001b[6n\u001b[?6n\u001b[3;7r\u001b[?69h\u001b[4;12s\u001b[?6h\u001b[2;9HY\u001b[?6n\u001b[6nZ\u001b[?6n\u001b[?6l\u001b[?1049h\u001b[4;5H\u001b[?6n\u001b[?1049l\u001b[?6n",
+    "reply": "\u001b[2;40R\u001b[?2;40;1R\u001b[?2;9;1R\u001b[2;9R\u001b[?3;2;1R\u001b[?4;5;1R\u001b[?1;1;1R"
+  },
+  {
+    "id": "ansi-and-dec-modes",
+    "write": "\u001b[4h\u001b[4$p\u001b[?25l\u001b[?25$p\u001b[4l\u001b[4$p\u001b[?25h\u001b[?25$p",
+    "reply": "\u001b[4;1$y\u001b[?25;2$y\u001b[4;2$y\u001b[?25;1$y"
+  },
+  {
+    "id": "colon-in-mode-controls",
+    "write": "\u001b[?25;1049:7l\u001b[?1004:1049h\u001b[20:4h\u001b[?25$p\u001b[?7$p\u001b[?1049$p\u001b[?1004$p\u001b[20$p\u001b[4$p",
+    "reply": "\u001b[?25;1$y\u001b[?7;1$y\u001b[?1049;2$y\u001b[?1004;2$y\u001b[20;2$y\u001b[4;2$y"
+  },
+  {
+    "id": "colon-in-mode-queries",
+    "write": "\u001b[?25:7$p\u001b[?1048:7$p\u001b[?7;25:6$p\u001b[4:6$p\u001b[?7;25$p",
+    "reply": "\u001b[?7;1$y"
+  },
+  {
+    "id": "margins-and-origin",
+    "write": "\u001b[3;8r\u001bP$qr\u001b\\\u001b[?6h\u001b[?6$p\u001b[2;4H\u001b[6n\u001b[?6l\u001b[?6$p\u001b[6n",
+    "reply": "\u001bP1$r3;8r\u001b\\\u001b[?6;1$y\u001b[2;4R\u001b[?6;2$y\u001b[1;1R"
+  },
+  {
+    "id": "relative-hpr-crosses-right-margin",
+    "write": "\u001b[?69h\u001b[5;19s\u001b[4;18H\u001b[3C\u001b[6n\u001b[4;18H\u001b[3a\u001b[6n",
+    "reply": "\u001b[4;19R\u001b[4;21R"
+  },
+  {
+    "id": "relative-vpr-crosses-bottom-margin",
+    "write": "\u001b[3;8r\u001b[7;4H\u001b[3B\u001b[6n\u001b[7;4H\u001b[3e\u001b[6n",
+    "reply": "\u001b[8;4R\u001b[10;4R"
+  },
+  {
+    "id": "relative-origin-switch",
+    "write": "\u001b[?69h\u001b[5;19s\u001b[3;8r\u001b[?6h\u001b[5;13H\u001b[3a\u001b[6n\u001b[5;13H\u001b[3e\u001b[6n\u001b[?6l\u001b[7;17H\u001b[3a\u001b[6n\u001b[7;17H\u001b[3e\u001b[6n",
+    "reply": "\u001b[5;15R\u001b[6;13R\u001b[7;20R\u001b[10;17R"
+  },
+  {
+    "id": "relative-default-zero-large",
+    "write": "\u001b[?69h\u001b[5;19s\u001b[3;8r\u001b[7;18H\u001b[0a\u001b[6n\u001b[a\u001b[6n\u001b[65535a\u001b[6n\u001b[0e\u001b[6n\u001b[e\u001b[6n\u001b[65535e\u001b[6n",
+    "reply": "\u001b[7;19R\u001b[7;20R\u001b[7;40R\u001b[8;40R\u001b[9;40R\u001b[10;40R"
+  },
+  {
+    "id": "relative-preserves-wide-and-uses-physical-wrap-column",
+    "write": "\u001b[?69h\u001b[5;19s\u001b[3;8r\u001b[7;18H界\u001b[6n\u001b[a\u001b[6n\u001b[8;18H界\u001b[6n\u001b[e\u001b[6n\u001b[1$w",
+    "reply": "\u001b[7;19R\u001b[7;20R\u001b[8;19R\u001b[9;19R\u001bP1$u9;19;1;@;@;@;0;2;@;BBBB\u001b\\"
+  },
+  {
+    "id": "relative-tab-control",
+    "write": "\u001b[?69h\u001b[5;19s\u001b[3;8r\u001b[5;18H\u001b[I\u001b[6n\u001b[5;18H\u001b[a\u001b[6n\u001b[2Z\u001b[6n\u001b[5;18H\u001b[6a\u001b[6n\u001b[I\u001b[6n",
+    "reply": "\u001b[5;19R\u001b[5;19R\u001b[5;9R\u001b[5;24R\u001b[5;19R"
+  },
+  {
+    "id": "relative-runtime-exact",
+    "write": "\u001b[?69h\u001b[3;6s\u001b[2;4r\u001b[?6l\u001b[3;5H界\u001b[6n\u001b[a\u001b[6n\u001b[4;5H界\u001b[6n\u001b[e\u001b[6n\u001b[?6h\u001b[2;3H\u001b[3a\u001b[3e\u001b[6n\u001b[?6l\u001b[3;5H\u001b[5C\u001b[5B\u001b[6n",
+    "reply": "\u001b[3;6R\u001b[3;7R\u001b[4;6R\u001b[5;6R\u001b[3;4R\u001b[4;6R"
+  },
+  {
+    "id": "cub-top-outside-margins",
+    "write": "\u001b[?1045h\u001b[?69h\u001b[5;19s\u001b[3;8r\u001b[1;1H\u001b[6n\u001b[1D\u001b[6n\u001b[1$w",
+    "reply": "\u001b[1;1R\u001b[10;19R\u001bP1$u10;19;1;@;@;@;0;2;@;BBBB\u001b\\"
+  },
+  {
+    "id": "cub-second-outside-margins",
+    "write": "\u001b[?1045h\u001b[?69h\u001b[5;19s\u001b[3;8r\u001b[2;1H\u001b[6n\u001b[1D\u001b[6n\u001b[1$w",
+    "reply": "\u001b[2;1R\u001b[10;19R\u001bP1$u10;19;1;@;@;@;0;2;@;BBBB\u001b\\"
+  },
+  {
+    "id": "cub-second-no-vertical-margin",
+    "write": "\u001b[?1045h\u001b[2;1H\u001b[6n\u001b[1D\u001b[6n\u001b[1$w",
+    "reply": "\u001b[2;1R\u001b[10;40R\u001bP1$u10;40;1;@;@;@;0;2;@;BBBB\u001b\\"
+  },
+  {
+    "id": "cub-decom-at-physical-second-row",
+    "write": "\u001b[?1045h\u001b[?69h\u001b[5;19s\u001b[1;6r\u001b[?6h\u001b[2;1H\u001b[6n\u001b[1D\u001b[6n\u001b[1$w",
+    "reply": "\u001b[2;1R\u001b[6;15R\u001bP1$u6;19;1;@;@;A;0;2;@;BBBB\u001b\\"
+  },
+  {
+    "id": "cub-pending-ascii-count-default",
+    "write": "\u001b[?1045h\u001b[2;40HX\u001b[1$w\u001b[1D\u001b[6n\u001b[1$w\u001b[2;40HX\u001b[2D\u001b[6n\u001b[1$w\u001b[2;40HX\u001b[3D\u001b[6n\u001b[1$w",
+    "reply": "\u001bP1$u2;40;1;@;@;H;0;2;@;BBBB\u001b\\\u001b[2;40R\u001bP1$u2;40;1;@;@;@;0;2;@;BBBB\u001b\\\u001b[2;40R\u001bP1$u2;40;1;@;@;@;0;2;@;BBBB\u001b\\\u001b[2;39R\u001bP1$u2;39;1;@;@;@;0;2;@;BBBB\u001b\\"
+  },
+  {
+    "id": "cub-pending-wide-count-partial",
+    "write": "\u001b[?1045h\u001b[?69h\u001b[5;19s\u001b[3;8r\u001b[?6h\u001b[2;14H界\u001b[1$w\u001b[2D\u001b[6n\u001b[1$w\u001b[2;14H界\u001b[3D\u001b[6n\u001b[1$w",
+    "reply": "\u001bP1$u4;19;1;@;@;I;0;2;@;BBBB\u001b\\\u001b[2;15R\u001bP1$u4;19;1;@;@;A;0;2;@;BBBB\u001b\\\u001b[2;14R\u001bP1$u4;18;1;@;@;A;0;2;@;BBBB\u001b\\"
+  },
+  {
+    "id": "cub-large-crossing-partial-rectangle",
+    "write": "\u001b[?1045h\u001b[?69h\u001b[5;19s\u001b[3;8r\u001b[2;1H\u001b[65535D\u001b[6n\u001b[1$w\u001b[4;5H\u001b[65535D\u001b[6n\u001b[1$w",
+    "reply": "\u001b[5;16R\u001bP1$u5;16;1;@;@;@;0;2;@;BBBB\u001b\\\u001b[3;5R\u001bP1$u3;5;1;@;@;@;0;2;@;BBBB\u001b\\"
+  },
+  {
+    "id": "classic-above-region-ordinary-cub",
+    "write": "\u001b[?45h\u001b[?69h\u001b[5;19s\u001b[3;8r\u001b[2;1H\u001b[6n\u001b[1$w\u001b[1D\u001b[6n\u001b[1$w",
+    "reply": "\u001b[2;1R\u001bP1$u2;1;1;@;@;@;0;2;@;BBBB\u001b\\\u001b[3;1R\u001bP1$u3;1;1;@;@;@;0;2;@;BBBB\u001b\\"
+  },
+  {
+    "id": "classic-above-region-reaches-margin-without-crossing",
+    "write": "\u001b[?45h\u001b[?69h\u001b[5;19s\u001b[3;8r\u001b[2;8H\u001b[3D\u001b[6n\u001b[2;8H\u001b[4D\u001b[6n",
+    "reply": "\u001b[2;5R\u001b[3;5R"
+  },
+  {
+    "id": "classic-soft-wrap-before-margins-cub",
+    "write": "\u001b[?45h\u001b[3;1HXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\u001b[?69h\u001b[5;19s\u001b[3;8r\u001b[4;5H\u001b[6n\u001b[1$w\u001b[1D\u001b[6n\u001b[1$w",
+    "reply": "\u001b[4;5R\u001bP1$u4;5;1;@;@;@;0;2;@;BBBB\u001b\\\u001b[3;19R\u001bP1$u3;19;1;@;@;@;0;2;@;BBBB\u001b\\"
+  },
+  {
+    "id": "classic-soft-wrap-before-margins-decbi",
+    "write": "\u001b[?45h\u001b[3;1HXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\u001b[?69h\u001b[5;19s\u001b[3;8r\u001b[4;1H\u001b6\u001b[6n",
+    "reply": "\u001b[3;19R"
+  },
+  {
+    "id": "classic-soft-wrap-before-margins-origin",
+    "write": "\u001b[?45h\u001b[3;1HXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\u001b[?69h\u001b[5;19s\u001b[3;8r\u001b[?6h\u001b[2;1H\u001b[6n\u001b[1D\u001b[6n\u001b[1$w",
+    "reply": "\u001b[2;1R\u001b[1;15R\u001bP1$u3;19;1;@;@;A;0;2;@;BBBB\u001b\\"
+  },
+  {
+    "id": "classic-soft-wrap-before-margins-counted",
+    "write": "\u001b[?45h\u001b[3;1HXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\u001b[?69h\u001b[5;19s\u001b[3;8r\u001b[4;8H\u001b[35D\u001b[6n\u001b[1$w",
+    "reply": "\u001b[3;5R\u001bP1$u3;5;1;@;@;@;0;2;@;BBBB\u001b\\"
+  },
+  {
+    "id": "classic-pending-ascii-counts-partial",
+    "write": "\u001b[?45h\u001b[?69h\u001b[5;19s\u001b[3;8r\u001b[4;19HX\u001b[1D\u001b[6n\u001b[1$w\u001b[4;19HX\u001b[2D\u001b[6n\u001b[1$w\u001b[4;19HX\u001b[3D\u001b[6n\u001b[1$w\u001b[4;19HX\u001b[4D\u001b[6n\u001b[1$w",
+    "reply": "\u001b[4;19R\u001bP1$u4;19;1;@;@;@;0;2;@;BBBB\u001b\\\u001b[4;19R\u001bP1$u4;19;1;@;@;@;0;2;@;BBBB\u001b\\\u001b[4;18R\u001bP1$u4;18;1;@;@;@;0;2;@;BBBB\u001b\\\u001b[4;17R\u001bP1$u4;17;1;@;@;@;0;2;@;BBBB\u001b\\"
+  },
+  {
+    "id": "classic-pending-wide-counts-origin",
+    "write": "\u001b[?45h\u001b[?69h\u001b[5;19s\u001b[3;8r\u001b[?6h\u001b[2;14H界\u001b[1D\u001b[6n\u001b[1$w\u001b[2;14H界\u001b[2D\u001b[6n\u001b[1$w\u001b[2;14H界\u001b[3D\u001b[6n\u001b[1$w\u001b[2;14H界\u001b[4D\u001b[6n\u001b[1$w",
+    "reply": "\u001b[2;15R\u001bP1$u4;19;1;@;@;A;0;2;@;BBBB\u001b\\\u001b[2;15R\u001bP1$u4;19;1;@;@;A;0;2;@;BBBB\u001b\\\u001b[2;14R\u001bP1$u4;18;1;@;@;A;0;2;@;BBBB\u001b\\\u001b[2;13R\u001bP1$u4;17;1;@;@;A;0;2;@;BBBB\u001b\\"
+  },
+  {
+    "id": "index-back-left-unwrapped-1045",
+    "write": "\u001b[?69h\u001b[5;19s\u001b[3;8r\u001b[?1045h\u001b[4;1H\u001b[6n\u001b[1$w\u001b6\u001b[6n\u001b[1$w",
+    "reply": "\u001b[4;1R\u001bP1$u4;1;1;@;@;@;0;2;@;BBBB\u001b\\\u001b[3;19R\u001bP1$u3;19;1;@;@;@;0;2;@;BBBB\u001b\\"
+  },
+  {
+    "id": "index-back-left-soft-wrapped-1045",
+    "write": "\u001b[3;1HXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\u001b[?69h\u001b[5;19s\u001b[3;8r\u001b[?1045h\u001b[4;1H\u001b[6n\u001b[1$w\u001b6\u001b[6n\u001b[1$w",
+    "reply": "\u001b[4;1R\u001bP1$u4;1;1;@;@;@;0;2;@;BBBB\u001b\\\u001b[3;19R\u001bP1$u3;19;1;@;@;@;0;2;@;BBBB\u001b\\"
+  },
+  {
+    "id": "index-back-left-1045-top-margin-cycles",
+    "write": "\u001b[?69h\u001b[5;19s\u001b[3;8r\u001b[?1045h\u001b[3;1H\u001b[6n\u001b[1$w\u001b6\u001b[6n\u001b[1$w",
+    "reply": "\u001b[3;1R\u001bP1$u3;1;1;@;@;@;0;2;@;BBBB\u001b\\\u001b[8;19R\u001bP1$u8;19;1;@;@;@;0;2;@;BBBB\u001b\\"
+  },
+  {
+    "id": "index-forward-physical-right-ascii",
+    "write": "\u001b[?69h\u001b[5;19s\u001b[3;8r\u001b[4;40HX\u001b[1$w\u001b9\u001b[6n\u001b[1$wY\u001b[6n",
+    "reply": "\u001bP1$u4;40;1;@;@;H;0;2;@;BBBB\u001b\\\u001b[4;40R\u001bP1$u4;40;1;@;@;@;0;2;@;BBBB\u001b\\\u001b[4;40R"
+  },
+  {
+    "id": "index-forward-physical-right-wide",
+    "write": "\u001b[?69h\u001b[5;19s\u001b[3;8r\u001b[4;39H界\u001b[1$w\u001b9\u001b[6n\u001b[1$wY\u001b[6n",
+    "reply": "\u001bP1$u4;40;1;@;@;H;0;2;@;BBBB\u001b\\\u001b[4;40R\u001bP1$u4;40;1;@;@;@;0;2;@;BBBB\u001b\\\u001b[4;40R"
+  },
+  {
+    "id": "index-forward-physical-right-autowrap-off",
+    "write": "\u001b[?69h\u001b[5;19s\u001b[3;8r\u001b[?7l\u001b[4;40HX\u001b[1$w\u001b9\u001b[1$w\u001b[?7hY\u001b[6n",
+    "reply": "\u001bP1$u4;40;1;@;@;H;0;2;@;BBBB\u001b\\\u001bP1$u4;40;1;@;@;@;0;2;@;BBBB\u001b\\\u001b[4;40R"
+  },
+  {
+    "id": "index-forward-decom-active-right-margin",
+    "write": "\u001b[?69h\u001b[5;19s\u001b[3;8r\u001b[?6h\u001b[2;14H界\u001b[1$w\u001b9\u001b[6n\u001b[1$wY\u001b[6n",
+    "reply": "\u001bP1$u4;19;1;@;@;I;0;2;@;BBBB\u001b\\\u001b[2;15R\u001bP1$u4;19;1;@;@;I;0;2;@;BBBB\u001b\\\u001b[3;2R"
+  },
+  {
+    "id": "saved-modes-around-ris",
+    "write": "\u001b[?1h\u001b[?1s\u001b[?1l\u001b[?1$p\u001bc\u001b[?1$p\u001b[?1r\u001b[?1$p",
+    "reply": "\u001b[?1;2$y\u001b[?1;2$y\u001b[?1;1$y"
+  },
+  {
+    "id": "alternate-mode-and-cursor",
+    "write": "\u001b[2;3H\u001b[?1049h\u001b[?1049$p\u001b[5;7H\u001b[6n\u001b[?1049l\u001b[?1049$p\u001b[6n",
+    "reply": "\u001b[?1049;1$y\u001b[5;7R\u001b[?1049;2$y\u001b[2;3R"
+  },
+  {
+    "id": "alternate-inhibit-switch-and-block",
+    "write": "\u001b[?1046$p\u001b[?1049h\u001b[?1049$p\u001b[?1046l\u001b[?1046$p\u001b[?1049$p\u001b[?47;1047;1049h\u001b[?47$p\u001b[?1047$p\u001b[?1049$p\u001b[?1046;1047h\u001b[?1046$p\u001b[?1049$p\u001b[?1046l\u001b[?1049$p\u001b[?1046h\u001b[?47h\u001b[?1049$p",
+    "reply": "\u001b[?1046;2$y\u001b[?1049;1$y\u001b[?1046;1$y\u001b[?1049;2$y\u001b[?47;2$y\u001b[?1047;2$y\u001b[?1049;2$y\u001b[?1046;2$y\u001b[?1049;1$y\u001b[?1049;2$y\u001b[?1049;1$y"
+  },
+  {
+    "id": "alternate-inhibit-save-and-reset",
+    "write": "\u001b[?1046l\u001b[?1046r\u001b[?1046$p\u001b[?1046s\u001b[?1046l\u001b[!p\u001b[?1046$p\u001b[?1049h\u001b[?1049$p\u001bc\u001b[?1046$p\u001b[?1046r\u001b[?1046$p\u001b[?1046l\u001b[?1046s\u001b[?1046h\u001b[?1049h\u001b[5;6H\u001b[?1046r\u001b[?1046$p\u001b[?1049$p\u001b[6n\u001bc\u001b[?1046$p\u001b[?1046h\u001b[?1046r\u001b[?1046$p",
+    "reply": "\u001b[?1046;2$y\u001b[?1046;1$y\u001b[?1049;2$y\u001b[?1046;1$y\u001b[?1046;2$y\u001b[?1046;1$y\u001b[?1049;2$y\u001b[5;6R\u001b[?1046;1$y\u001b[?1046;1$y"
+  },
+  {
+    "id": "alternate-inhibit-preserves-live-state",
+    "write": "\u001b[31m\u001b[2;3H\u001b[?1049h\u001b[44m\u001b[3;8r\u001b[?69h\u001b[4;16s\u001b[?6h\u001b[2;4H\u001b[?7l\u001b[?1046l\u001b[6n\u001b[?6$p\u001b[?7$p\u001b[?69$p\u001bP$qm\u001b\\\u001b[?1046h\u001b[?1048l\u001b[6n\u001bP$qm\u001b\\",
+    "reply": "\u001b[2;4R\u001b[?6;1$y\u001b[?7;2$y\u001b[?69;1$y\u001bP1$r0;31;44m\u001b\\\u001b[2;3R\u001bP1$r0;31m\u001b\\"
+  },
+  {
+    "id": "alternate-inhibit-cursor-slots",
+    "write": "\u001b[2;3H\u001b[?1048h\u001b[5;7H\u001b[?1046l\u001b[?1048h\u001b[7;8H\u001b[?1048l\u001b[6n\u001b[?1049h\u001b[6n\u001b[?1049l\u001b[6n\u001b[?1046h\u001b[?1048l\u001b[6n\u001b[?1046l\u001b7\u001b[5;7H\u001b8\u001b[6n",
+    "reply": "\u001b[7;8R\u001b[7;8R\u001b[7;8R\u001b[2;3R\u001b[2;3R"
+  },
+  {
+    "id": "private-cursor-save-and-restore",
+    "write": "\u001b[?1048$p\u001b[2;3H\u001b[?1048s\u001b[5;7H\u001b[?1048r\u001b[6n\u001b[?1046l\u001b[?1048$p\u001b[4;6H\u001b[?1048s\u001b[8;9H\u001b[?1048r\u001b[6n\u001b[?1046h\u001b[?1048r\u001b[6n\u001b[?1047h\u001b[?1048$p\u001b[6;8H\u001b[?1048s\u001b[9;7H\u001b[?1048r\u001b[6n\u001b[?1047l\u001b[?1048r\u001b[6n\u001bc\u001b[?1048$p",
+    "reply": "\u001b[?1048;1$y\u001b[2;3R\u001b[?1048;1$y\u001b[8;9R\u001b[2;3R\u001b[?1048;1$y\u001b[6;8R\u001b[2;3R\u001b[?1048;1$y"
+  },
+  {
+    "id": "private-cursor-restore-inhibit-order",
+    "write": "\u001b[2;3H\u001b[?1048s\u001b[?1046l\u001b[4;5H\u001b[?1048;1046r\u001b[6n\u001b[?1046l\u001b[5;8H\u001b[?1046;1048r\u001b[6n",
+    "reply": "\u001b[4;5R\u001b[2;3R"
+  },
+  {
+    "id": "alternate-mode-restore-uses-buffer-only",
+    "write": "\u001b[?1049h\u001b[3;8r\u001b[5;2H\u001b[0;31;44mA\u001b[?1049r\u001b[?1049$p\u001b[6n\u001bP$qr\u001b\\\u001bP$qm\u001b\\\u001b[?1047h\u001b[?1047s\u001b[?1046l\u001b[?1049r\u001b[?1049$p\u001b[?1046h\u001b[6;4H\u001b[0;33m\u001b[?47r\u001b[?47$p\u001b[6n\u001bP$qr\u001b\\\u001bP$qm\u001b\\\u001b[5;2;5;2#|",
+    "reply": "\u001b[?1049;2$y\u001b[5;3R\u001bP1$r3;8r\u001b\\\u001bP1$r0;31;44m\u001b\\\u001b[?1049;2$y\u001b[?47;1$y\u001b[6;4R\u001bP1$r3;8r\u001b\\\u001bP1$r0;33m\u001b\\\u001b[0;31;44m"
+  },
+  {
+    "id": "alternate-mode-restore-retains-pending-wrap",
+    "write": "\u001b[?47s\u001b[?1047h\u001b[3;40HA\u001b[?1047r\u001b[6nB\u001b[6n",
+    "reply": "\u001b[3;40R\u001b[4;2R"
+  },
+  {
+    "id": "alternate-47-retains-margins",
+    "write": "\u001b[3;8r\u001b[?69h\u001b[4;16s\u001b[?6h\u001b[2;4H\u001b[?47h\u001b[6n\u001bP$qr\u001b\\\u001bP$qs\u001b\\\u001b[?47l\u001b[6n\u001bP$qr\u001b\\\u001bP$qs\u001b\\",
+    "reply": "\u001b[2;4R\u001bP1$r3;8r\u001b\\\u001bP1$r4;16s\u001b\\\u001b[2;4R\u001bP1$r3;8r\u001b\\\u001bP1$r4;16s\u001b\\"
+  },
+  {
+    "id": "alternate-47-exit-keeps-wrap-and-rendition",
+    "write": "\u001b[?1047h\u001b[0;1;31;45m\u001b[3;40HA\u001b[?47l\u001b[6nB\u001b[6n\u001bP$qm\u001b\\\u001b[?47h\u001b[3;40;3;40#|",
+    "reply": "\u001b[3;40R\u001b[4;2R\u001bP1$r0;1;31;45m\u001b\\\u001b[0;1;31;45m"
+  },
+  {
+    "id": "alternate-1047-exit-erases-with-current-rendition",
+    "write": "\u001b[?1047h\u001b[0;1;31;45m\u001b[3;40HA\u001b[?1047l\u001b[6nB\u001b[6n\u001bP$qm\u001b\\\u001b[?47h\u001b[3;40;3;40#|",
+    "reply": "\u001b[3;40R\u001b[3;40R\u001bP1$r0;1;31;45m\u001b\\\u001b[0;31;45m"
+  },
+  {
+    "id": "alternate-1049-entry-47-exit-retains-live-state",
+    "write": "\u001b[0;1;32m\u001b[3 q\u001b[3;9r\u001b[2;4H\u001b[?1049h\u001b[0;4;31;45m\u001b[6 q\u001b[4;8r\u001b[?6h\u001b[?7l\u001b[3;6H\u001b[?47l\u001b[6n\u001bP$qm\u001b\\\u001bP$qr\u001b\\\u001b[?6$p\u001b[?7$p\u001bP$q q\u001b\\\u001b[?12$p",
+    "reply": "\u001b[3;6R\u001bP1$r0;4;31;45m\u001b\\\u001bP1$r4;8r\u001b\\\u001b[?6;1$y\u001b[?7;2$y\u001bP1$r6 q\u001b\\\u001b[?12;2$y"
+  },
+  {
+    "id": "alternate-inhibit-contents",
+    "write": "\u001b[1;1H\u001b[31mP\u001b[?1047h\u001b[3;4H\u001b[44mA\u001b[?1046l\u001b[1;1;1;1#|\u001b[3;4;3;4#|\u001b[?1046h\u001b[?1049$p\u001b[?47h\u001b[3;4;3;4#|",
+    "reply": "\u001b[0;31m\u001b[0m\u001b[?1049;2$y\u001b[0;31;44m"
+  },
+  {
+    "id": "alternate-inhibit-pending-wrap",
+    "write": "\u001b[?1049h\u001b[2;40HA\u001b[?1046l\u001b[6nB\u001b[6n",
+    "reply": "\u001b[2;40R\u001b[3;2R"
+  },
+  {
+    "id": "alternate-inhibit-ordered-restore",
+    "write": "\u001b[?1046l\u001b[?1046s\u001b[?1046h\u001b[?47h\u001b[?47s\u001b[?47l\u001b[?1046;47r\u001b[?1046$p\u001b[?1049$p\u001b[?1046h\u001b[?47;1046r\u001b[?1046$p\u001b[?1049$p",
+    "reply": "\u001b[?1046;1$y\u001b[?1049;2$y\u001b[?1046;1$y\u001b[?1049;2$y"
+  },
+  {
+    "id": "rendition-and-protection",
+    "write": "\u001b[1;4;31m\u001bP$qm\u001b\\\u001b[1\"q\u001bP$q\"q\u001b\\\u001b[m\u001bP$qm\u001b\\\u001b[0\"q\u001bP$q\"q\u001b\\",
+    "reply": "\u001bP1$r0;1;4;31m\u001b\\\u001bP1$r1\"q\u001b\\\u001bP1$r0m\u001b\\\u001bP1$r0\"q\u001b\\"
+  },
+  {
+    "id": "rendition-status-rgb-groups",
+    "write": "\u001b[2;3H\u001b[1;4;38;2;11;22;33;48;2;44;55;66m\u001bP$qm\u001b\\\u001b[6n",
+    "reply": "\u001bP1$r0;1;4;38:2::11:22:33;48:2::44:55:66m\u001b\\\u001b[2;3R"
+  },
+  {
+    "id": "rendition-status-indexed-groups",
+    "write": "\u001b[?1049h\u001b[38:5:201;48;5;240m\u001bP$qm\u001b\\\u001b[39;49m\u001bP$qm\u001b\\\u001b[?1049l",
+    "reply": "\u001bP1$r0;38:5:201;48:5:240m\u001b\\\u001bP1$r0m\u001b\\"
+  },
+  {
+    "id": "stream-attributes-preserve-double-underline",
+    "write": "\u001b[H\u001b[0;21;31;44mABCD\u001b[0m\u001b[1;1;1;1;4$r\u001b[1;2;1;2;24$r\u001b[1;3;1;3;4$t\u001b[1;4;1;4;0$r\u001b[1;1;1;1#|\u001b[1;2;1;2#|\u001b[1;3;1;3#|\u001b[1;4;1;4#|\u001b[6n",
+    "reply": "\u001b[0;4;21;31;44m\u001b[0;21;31;44m\u001b[0;4;21;31;44m\u001b[0;21;31;44m\u001b[1;5R"
+  },
+  {
+    "id": "rectangular-attributes-preserve-wide-double-underline",
+    "write": "\u001b[H\u001b[0;21;31;44m界\u001b[0m\u001b[2*x\u001b[1;1;1;2;4$r\u001b[1;2;1;2;24$r\u001b[1;1;1;1#|\u001b[1;2;1;2#|\u001b[1;1;1;2#|\u001b[6n",
+    "reply": "\u001b[0;4;21;31;44m\u001b[0;21;31;44m\u001b[0;21;31;44m\u001b[1;3R"
+  },
+  {
+    "id": "rectangular-reverse-zero-keeps-double-underline",
+    "write": "\u001b[H\u001b[0;1;4;5;7;21;31;44mA\u001b[0m\u001b[2*x\u001b[1;1;1;1;0$t\u001b[1;1;1;1#|\u001b[6n\u001b[1;1;1;1;4;0;4;0$t\u001b[1;1;1;1#|\u001b[6n\u001b[1;1;1;1;0$t\u001b[1;1;1;1#|\u001b[6n",
+    "reply": "\u001b[0;21;31;44m\u001b[1;2R\u001b[0;21;31;44m\u001b[1;2R\u001b[0;1;4;5;7;21;31;44m\u001b[1;2R"
+  },
+  {
+    "id": "rectangular-attributes-basic-underline-control",
+    "write": "\u001b[H\u001b[0;1;4;5;7;31;44mAB\u001b[0m\u001b[1;1;1;1;0$r\u001b[1;2;1;2;4$t\u001b[1;1;1;1#|\u001b[1;2;1;2#|\u001b[6n",
+    "reply": "\u001b[0;31;44m\u001b[0;1;5;7;31;44m\u001b[1;3R"
+  },
+  {
+    "id": "rectangular-conceal-set-minimal",
+    "write": "X\u001b[1;1;1;1;8$r\u001b[1;1;1;1#|\u001b[6n",
+    "reply": "\u001b[0;8m\u001b[1;2R"
+  },
+  {
+    "id": "rectangular-conceal-clear-minimal",
+    "write": "\u001b[8mX\u001b[0m\u001b[1;1;1;1;28$r\u001b[1;1;1;1#|\u001b[6n",
+    "reply": "\u001b[0m\u001b[1;2R"
+  },
+  {
+    "id": "rectangular-conceal-reverse-minimal",
+    "write": "X\u001b[1;1;1;1;8$t\u001b[1;1;1;1#|\u001b[1;1;1;1;8$t\u001b[1;1;1;1#|\u001b[6n",
+    "reply": "\u001b[0;8m\u001b[0m\u001b[1;2R"
+  },
+  {
+    "id": "rectangular-conceal-default-preserves-invisible",
+    "write": "\u001b[1;4;21;8;31;45mAB\u001b[0m\u001b[1;1;1;1;0$r\u001b[1;2;1;2;0$t\u001b[1;1;1;1#|\u001b[1;2;1;2#|",
+    "reply": "\u001b[0;8;21;31;45m\u001b[0;5;7;8;21;31;45m"
+  },
+  {
+    "id": "rectangular-conceal-stream-blank",
+    "write": "A\tB\u001b[1;1;1;9;8$r\u001b[1;1;1;1#|\u001b[1;3;1;3#|\u001b[1;9;1;9#|\u001b[6n",
+    "reply": "\u001b[0;8m\u001b[0m\u001b[0;8m\u001b[1;10R"
+  },
+  {
+    "id": "rectangular-conceal-rectangle-blank",
+    "write": "A\tB\u001b[2*x\u001b[1;3;1;3;8$r\u001b[1;2;1;2#|\u001b[1;3;1;3#|\u001b[1;4;1;4#|\u001b[6n",
+    "reply": "\u001b[0m\u001b[0;8m\u001b[0m\u001b[1;10R"
+  },
+  {
+    "id": "rectangular-conceal-cumulative",
+    "write": "\u001b[0;1;31;45mABCD\u001b[0;32;46m\u001b[1;1;1;1;8;28;8$r\u001b[1;2;1;2;8;8$t\u001b[1;3;1;3;8;28$r\u001b[1;4;1;4;8;28;8;8$t\u001b[1;1;1;1#|\u001b[1;2;1;2#|\u001b[1;3;1;3#|\u001b[1;4;1;4#|\u001bP$qm\u001b\\\u001b[6n",
+    "reply": "\u001b[0;1;8;31;45m\u001b[0;1;31;45m\u001b[0;1;31;45m\u001b[0;1;8;31;45m\u001bP1$r0;32;46m\u001b\\\u001b[1;5R"
+  },
+  {
+    "id": "rectangular-conceal-wide-tail-protected",
+    "write": "\u001b[0;1;4;31;45m\u001b[1\"qL界R\u001b[0\"q\u001b[0;32m\u001b[1;3;1;3;8$r\u001b[1;2;1;2#|\u001b[1;3;1;3#|\u001b[1;3;1;3${\u001b[1;3;1;3#|\u001b[1;3;1;3;28$r\u001b[1;2;1;2#|\u001b[1;3;1;3#|\u001bP$q\"q\u001b\\\u001b[6n",
+    "reply": "\u001b[0;1;4;31;45m\u001b[0;1;4;8;31;45m\u001b[0;1;4;8;31;45m\u001b[0;1;4;31;45m\u001b[0;1;4;31;45m\u001bP1$r0\"q\u001b\\\u001b[1;5R"
+  },
+  {
+    "id": "rectangular-conceal-wide-lead",
+    "write": "\u001b[1;4;31;45mL界R\u001b[0m\u001b[1;2;1;2;8$r\u001b[1;2;1;2#|\u001b[1;3;1;3#|\u001b[1;2;1;3#|\u001b[1;2;1;3;8$t\u001b[1;2;1;2#|\u001b[1;3;1;3#|\u001b[6n",
+    "reply": "\u001b[0;1;4;8;31;45m\u001b[0;1;4;31;45m\u001b[0;1;4;31;45m\u001b[0;1;4;31;45m\u001b[0;1;4;8;31;45m\u001b[1;5R"
+  },
+  {
+    "id": "rectangular-conceal-edit-and-copy",
+    "write": "\u001b[1;4;31;45mL界R\u001b[0m\u001b[1;3;1;3;8$r\u001b[1;3;1;3;1;2;3;1$v\u001b[1;3;1;3#|\u001b[2;3;2;3#|\u001b[6n",
+    "reply": "\u001b[0;1;4;8;31;45m\u001b[0;1;4;8;31;45m\u001b[1;5R"
+  },
+  {
+    "id": "rectangular-conceal-origin-pending",
+    "write": "\u001b[?69h\u001b[4;9s\u001b[2;8r\u001b[?6h\u001b[2;5H\u001b[0;1;4;31;45m界\u001b[1$w\u001b[2;6;2;6;8$r\u001b[2;5;2;5#|\u001b[2;6;2;6#|\u001b[1$w\u001bP$qm\u001b\\Z\u001b[6n",
+    "reply": "\u001bP1$u3;9;1;C;@;I;0;2;@;BBBB\u001b\\\u001b[0;1;4;31;45m\u001b[0;1;4;8;31;45m\u001bP1$u3;9;1;C;@;I;0;2;@;BBBB\u001b\\\u001bP1$r0;1;4;31;45m\u001b\\\u001b[3;2R"
+  },
+  {
+    "id": "rectangular-conceal-reverse-28-ignored",
+    "write": "\u001b[8mX\u001b[0m\u001b[1;1;1;1;28$t\u001b[1;1;1;1#|\u001b[6n",
+    "reply": "\u001b[0;8m\u001b[1;2R"
+  },
+  {
+    "id": "palette-and-background",
+    "write": "\u001b]4;7;#123456\u0007\u001b]4;7;?\u0007\u001b]11;#abcdef\u001b\\\u001b]11;?\u001b\\\u001b[6n",
+    "reply": "\u001b]4;7;rgb:1212/3434/5656\u0007\u001b]11;rgb:abab/cdcd/efef\u001b\\\u001b[1;1R"
+  },
+  {
+    "id": "osc-x11-hash-colors",
+    "write": "\u001b]10;#123;#123456789;#123456789abc\u0007\u001b]10;?;?;?\u0007",
+    "reply": "\u001b]10;rgb:1010/2020/3030\u0007\u001b]11;rgb:1212/4545/7878\u0007\u001b]12;rgb:1212/5656/9a9a\u0007"
+  },
+  {
+    "id": "osc-x11-rgb-precision",
+    "write": "\u001b]4;23;RGB:7/80/ffff;24;rgb:008/009/00f;25;rgb:ff00/0081/ff80;26;rgb:1/22/333\u001b\\\u001b]4;23;?;24;?;25;?;26;?\u001b\\",
+    "reply": "\u001b]4;23;rgb:7777/8080/ffff\u001b\\\u001b]4;24;rgb:0000/0000/0000\u001b\\\u001b]4;25;rgb:ffff/0000/ffff\u001b\\\u001b]4;26;rgb:1111/2222/3333\u001b\\"
+  },
+  {
+    "id": "osc-x11-malformed-colors",
+    "write": "\u001b]10;#123456;#123456;#123456\u0007\u001b]10;rgb:+1/+2/+3;#1234;rgb: ff/00/00\u0007\u001b]10;?;?;?\u0007\u001b]4;2;#aabbcc;3;#89abcd\u001b\\\u001b]4;2;#ff000080;3;rgb:1/2/3/4\u001b\\\u001b]4;2;?;3;?\u001b\\",
+    "reply": "\u001b]10;rgb:1212/3434/5656\u0007\u001b]11;rgb:1212/3434/5656\u0007\u001b]12;rgb:1212/3434/5656\u0007\u001b]4;2;rgb:aaaa/bbbb/cccc\u001b\\\u001b]4;3;rgb:8989/abab/cdcd\u001b\\"
+  },
+  {
+    "id": "osc-x11-hash-rgb-each-channel",
+    "write": "\u001b]4;23;#abc;23;?;24;#fedcba987;24;?;25;#abcd1234ef98;25;?\u001b\\\u001b]12;rgb:f/01/fff\u001b\\\u001b]12;?\u001b\\",
+    "reply": "\u001b]4;23;rgb:a0a0/b0b0/c0c0\u001b\\\u001b]4;24;rgb:fefe/cbcb/9898\u001b\\\u001b]4;25;rgb:abab/1212/efef\u001b\\\u001b]12;rgb:ffff/0101/ffff\u001b\\"
+  },
+  {
+    "id": "cancelled-query-and-unknown-mode",
+    "write": "\u001b[?7$p\u001b[?7$\u0018p\u001bP$qr\u0018\u001b[?65000$p\u001b[?7l\u001b[?7$p",
+    "reply": "\u001b[?7;1$y\u001b[?65000;0$y\u001b[?7;2$y"
+  },
+  {
+    "id": "report-sgr-wide-intact",
+    "write": "\u001b[1;4;31;44m界A\u001b[0m\u001b[1;1;1;1#|\u001b[1;2;1;2#|\u001b[1;1;1;2#|\u001b[1;1;1;3#|\u001b[1;2;1;4#|\u001b[6n",
+    "reply": "\u001b[0;1;4;31;44m\u001b[0;1;4;31;44m\u001b[0;1;4;31;44m\u001b[0;1;4;31;44m\u001b[0m\u001b[1;4R"
+  },
+  {
+    "id": "report-sgr-wide-runtime-packet",
+    "write": "\u001b[H\u001b[0;1;4;31;44m界A\u001b[0m\u001b[1;1;1;1#|\u001b[1;2;1;2#|\u001b[1;1;1;2#|\u001b[1;1;1;4#|\u001b[1;2;1;2;0$r\u001b[1;2;1;2#|\u001b[1;1;1;2#|\u001b[6n",
+    "reply": "\u001b[0;1;4;31;44m\u001b[0;1;4;31;44m\u001b[0;1;4;31;44m\u001b[0m\u001b[0;31;44m\u001b[0;31;44m\u001b[1;4R"
+  },
+  {
+    "id": "report-sgr-wide-intact-rich-style",
+    "write": "\u001b[1;2;3;4;5;7;8;9;21;31;44m界\u001b[0m\u001b[1;1;1;1#|\u001b[1;2;1;2#|\u001b[1;1;1;2#|\u001b[1;1;1;3#|\u001b[1;2;1;4#|\u001b[6n",
+    "reply": "\u001b[0;1;4;5;7;8;2;3;9;21;31;44m\u001b[0;1;4;5;7;8;2;3;9;21;31;44m\u001b[0;1;4;5;7;8;2;3;9;21;31;44m\u001b[0m\u001b[0m\u001b[1;3R"
+  },
+  {
+    "id": "report-sgr-wide-intact-rgb-indexed",
+    "write": "\u001b[1;4;38:2::11:22:33;48:5:240m界\u001b[0m\u001b[1;1;1;1#|\u001b[1;2;1;2#|\u001b[1;1;1;2#|\u001b[1;1;1;3#|\u001b[1;2;1;4#|\u001b[6n",
+    "reply": "\u001b[0;1;4;38:2::11:22:33;48:5:240m\u001b[0;1;4;38:2::11:22:33;48:5:240m\u001b[0;1;4;38:2::11:22:33;48:5:240m\u001b[0m\u001b[0m\u001b[1;3R"
+  },
+  {
+    "id": "report-sgr-wide-underline-color-hosted-extension",
+    "write": "\u001b[4;31;44;58:2::17:93:141m界\u001b[0m\u001b[1;1;1;1#|\u001b[1;2;1;2#|\u001b[1;1;1;2#|\u001b[1;1;1;3#|\u001b[1;2;1;4#|\u001b[6n",
+    "reply": "\u001b[0;4;31;44m\u001b[0;4;31;44m\u001b[0;4;31;44m\u001b[0m\u001b[0m\u001b[1;3R"
+  },
+  {
+    "id": "report-sgr-wide-intact-copy",
+    "write": "\u001b[1;4;31;44m界A\u001b[0m\u001b[1;1;1;2;1;2;3;1$v\u001b[2;3;2;3#|\u001b[2;4;2;4#|\u001b[2;3;2;4#|\u001b[2;4;2;5#|\u001b[6n",
+    "reply": "\u001b[0;1;4;31;44m\u001b[0;1;4;31;44m\u001b[0;1;4;31;44m\u001b[0m\u001b[1;4R"
+  },
+  {
+    "id": "report-sgr-wide-margins-and-pending-wrap",
+    "write": "\u001b[?69h\u001b[4;8s\u001b[3;8r\u001b[?6h\u001b[2;4H\u001b[1;4;31;44m界\u001b[1$w\u001b[2;5;2;5#|\u001b[2;4;2;5#|\u001b[1$w\u001b[0mZ\u001b[6n",
+    "reply": "\u001bP1$u4;8;1;C;@;I;0;2;@;BBBB\u001b\\\u001b[0;1;4;31;44m\u001b[0;1;4;31;44m\u001bP1$u4;8;1;C;@;I;0;2;@;BBBB\u001b\\\u001b[3;2R"
+  },
+  {
+    "id": "report-sgr-wide-rightmost-tail-wrap",
+    "write": "\u001b[4;39H\u001b[1;4;31;44m界\u001b[1$w\u001b[4;40;4;40#|\u001b[4;39;4;40#|\u001b[1$w\u001b[0mZ\u001b[6n",
+    "reply": "\u001bP1$u4;40;1;C;@;H;0;2;@;BBBB\u001b\\\u001b[0;1;4;31;44m\u001b[0;1;4;31;44m\u001bP1$u4;40;1;C;@;H;0;2;@;BBBB\u001b\\\u001b[5;2R"
+  },
+  {
+    "id": "report-sgr-wide-two-rows-enclosure",
+    "write": "\u001b[1;4;31;44m界\u001b[2;1H\u001b[0;1;31;45m界\u001b[0m\u001b[1;2;2;2#|\u001b[1;1;2;2#|\u001b[1;1;2;3#|\u001b[6n",
+    "reply": "\u001b[0;1;31m\u001b[0;1;31m\u001b[0m\u001b[2;3R"
+  },
+  {
+    "id": "wide-partner-wide-right",
+    "write": "\u001b[2G界\u001b[1G\u001b[31;45m終\u001b[1;1;1;1#|\u001b[1;2;1;2#|\u001b[1;3;1;3#|\u001b[1;4;1;4#|",
+    "reply": "\u001b[0;31;45m\u001b[0;31;45m\u001b[0;31;45m\u001b[0m"
+  },
+  {
+    "id": "wide-partner-wide-left",
+    "write": "界\u001b[2G\u001b[31;45m終\u001b[1;1;1;1#|\u001b[1;2;1;2#|\u001b[1;3;1;3#|\u001b[1;4;1;4#|",
+    "reply": "\u001b[0;31;45m\u001b[0;31;45m\u001b[0;31;45m\u001b[0m"
+  },
+  {
+    "id": "wide-partner-ascii-right",
+    "write": "界\u001b[1G\u001b[31;45mQ\u001b[1;1;1;1#|\u001b[1;2;1;2#|\u001b[1;3;1;3#|",
+    "reply": "\u001b[0;31;45m\u001b[0;31;45m\u001b[0m"
+  },
+  {
+    "id": "wide-partner-ascii-left",
+    "write": "界\u001b[2G\u001b[31;45mQ\u001b[1;1;1;1#|\u001b[1;2;1;2#|\u001b[1;3;1;3#|",
+    "reply": "\u001b[0;31;45m\u001b[0;31;45m\u001b[0m"
+  },
+  {
+    "id": "wide-partner-new-inverse",
+    "write": "界\u001b[1G\u001b[31;45;7mQ\u001b[1;1;1;1#|\u001b[1;2;1;2#|\u001b[1;3;1;3#|",
+    "reply": "\u001b[0;7;31;45m\u001b[0;31;45m\u001b[0m"
+  },
+  {
+    "id": "han-run-repeat",
+    "write": "\u001b[1;2H\u001b[31;45m一丁七万丈鿿\u001b[2b\u001b[6n\u001b[1;2;1;17#|",
+    "reply": "\u001b[1;18R\u001b[0;31;45m"
+  },
+  {
+    "id": "deccra-clipped-inherited-tail",
+    "write": "\u001b[H\u001b[1;4;31;44m界A\u001b[m\u001b[1;2;1;2;1;2;3;1$v\u001b[2;3;2;3#|\u001b[6n",
+    "reply": "\u001b[0;1;4;31;44m\u001b[1;4R"
+  },
+  {
+    "id": "deccra-runtime-source-packet",
+    "write": "\u001b[H\u001b[1;4;31;44m界A\u001b[m\u001b[3;1HA\t\u001b[4;3H\u001b[0;32m\u001bP$qm\u001b\\\u001b[6n\u001b[1;2;1;2;1;2;3;1$v\u001b[2;3;2;3#|\u001b[3;3;3;3;1;2;4;1$v\u001b[2;4;2;4;7$r\u001b[3;3;3;3#|\u001b[2;4;2;4#|\u001bP$qm\u001b\\\u001b[6n",
+    "reply": "\u001bP1$r0;32m\u001b\\\u001b[4;3R\u001b[0;1;4;31;44m\u001b[0m\u001b[0;7m\u001bP1$r0;32m\u001b\\\u001b[4;3R"
+  },
+  {
+    "id": "deccra-clipped-explicit-reset",
+    "write": "\u001b[H\u001b[1;4;31;44m界A\u001b[m\u001b[2*x\u001b[1;2;1;2;0$r\u001b[1;2;1;2;1;2;3;1$v\u001b[2;3;2;3#|\u001b[6n",
+    "reply": "\u001b[0;31;44m\u001b[1;4R"
+  },
+  {
+    "id": "deccra-clipped-lead",
+    "write": "\u001b[H\u001b[1;4;31;44m界A\u001b[m\u001b[1;1;1;1;1;2;3;1$v\u001b[2;3;2;3#|\u001b[6n",
+    "reply": "\u001b[0;1;4;31;44m\u001b[1;4R"
+  },
+  {
+    "id": "deccra-same-row-overlap",
+    "write": "\u001b[H\u001b[1;4;31;44m界A\u001b[m\u001b[1;2;1;2;1;1;1;1$v\u001b[1;1;1;1#|\u001b[1;3;1;3#|\u001b[6n",
+    "reply": "\u001b[0;1;4;31;44m\u001b[0;1;4;31;44m\u001b[1;4R"
+  },
+  {
+    "id": "deccra-clipped-tail-stream-occupancy",
+    "write": "\u001b[H\u001b[1;4;31;44m界A\u001b[m\u001b[1;2;1;2;1;2;3;1$v\u001b[2;3;2;3;7$r\u001b[2;3;2;3#|\u001b[6n",
+    "reply": "\u001b[0;1;4;7;31;44m\u001b[1;4R"
+  },
+  {
+    "id": "deccra-default-source-blank-stream-occupancy",
+    "write": "\u001b[H\u001b[1;4;31;44m界A\u001b[m\u001b[1;4;1;4;1;2;3;1$v\u001b[2;3;2;3;7$r\u001b[2;3;2;3#|\u001b[6n",
+    "reply": "\u001b[0;7m\u001b[1;4R"
+  },
+  {
+    "id": "deccra-copy-overlap-start-to-right",
+    "write": "\u001b[H\u001b[1;4;31;44m界A\u001b[m\u001b[1;2;1;3;1;1;3;1$v\u001b[1;1;1;1#|\u001b[1;2;1;2#|\u001b[1;3;1;3#|\u001b[1;4;1;4#|\u001b[6n",
+    "reply": "\u001b[0;1;4;31;44m\u001b[0;1;4;31;44m\u001b[0;1;4;31;44m\u001b[0;1;4;31;44m\u001b[1;4R"
+  },
+  {
+    "id": "deccra-copy-overlap-two-rows-down",
+    "write": "\u001b[H\u001b[1;4;31;44m界A\u001b[m\u001b[2;1H\u001b[1;32;45m界B\u001b[0m\u001b[1;2;2;3;1;2;1;1$v\u001b[2;1;2;1#|\u001b[2;2;2;2#|\u001b[3;1;3;1#|\u001b[3;2;3;2#|\u001b[6n",
+    "reply": "\u001b[0;1;4;31;44m\u001b[0;1;4;31;44m\u001b[0;1;32;45m\u001b[0;1;32;45m\u001b[2;4R"
+  },
+  {
+    "id": "deccra-shift-origin-and-horizontal-margins",
+    "write": "\u001b[?69h\u001b[4;11s\u001b[2;8r\u001b[?6h\u001b[2;2H\u001b[1;4;21;7;38:2::12:23:34;48:5:202m界A\u001b[0m\u001b[4;7H\u001b[6n\u001b[1$w\u001b[2;3;2;3;1;3;4;1$v\u001b[3;4;3;4#|\u001b[3;4;3;4;5$r\u001b[3;4;3;4#|\u001b[6n\u001b[1$w",
+    "reply": "\u001b[4;7R\u001bP1$u5;10;1;@;@;A;0;2;@;BBBB\u001b\\\u001b[0;1;4;7;21;38:2::12:23:34;48:5:202m\u001b[0;1;4;5;7;21;38:2::12:23:34;48:5:202m\u001b[4;7R\u001bP1$u5;10;1;@;@;A;0;2;@;BBBB\u001b\\"
+  },
+  {
+    "id": "deccra-different-current-pen",
+    "write": "\u001b[H\u001b[1;4;31;44m界A\u001b[m\u001b[3;15H\u001b[4;7;38:2::32:64:128;48:5:17m\u001bP$qm\u001b\\\u001b[6n\u001b[1$w\u001b[1;2;1;2;1;2;3;1$v\u001b[2;3;2;3#|\u001bP$qm\u001b\\\u001b[6n\u001b[1$w",
+    "reply": "\u001bP1$r0;4;7;38:2::32:64:128;48:5:17m\u001b\\\u001b[3;15R\u001bP1$u3;15;1;J;@;@;0;2;@;BBBB\u001b\\\u001b[0;1;4;31;44m\u001bP1$r0;4;7;38:2::32:64:128;48:5:17m\u001b\\\u001b[3;15R\u001bP1$u3;15;1;J;@;@;0;2;@;BBBB\u001b\\"
+  },
+  {
+    "id": "deccra-pending-wrap-current-pen",
+    "write": "\u001b[H\u001b[1;4;31;44m界A\u001b[m\u001b[4;39H\u001b[1;4;21;7;38:2::12:23:34;48:5:202m界\u001b[6n\u001b[1$w\u001b[1;2;1;2;1;2;3;1$v\u001b[2;3;2;3#|\u001b[6n\u001b[1$wZ\u001b[6n",
+    "reply": "\u001b[4;40R\u001bP1$u4;40;1;K;@;H;0;2;@;BBBB\u001b\\\u001b[0;1;4;31;44m\u001b[4;40R\u001bP1$u4;40;1;K;@;H;0;2;@;BBBB\u001b\\\u001b[5;2R"
+  },
+  {
+    "id": "deccra-materialize-tab-source",
+    "write": "\u001b[HA\tB\u001b[1;3;1;3;1;2;3;1$v\u001b[1;3;1;3;7$r\u001b[2;3;2;3;7$r\u001b[1;3;1;3#|\u001b[2;3;2;3#|\u001b[6n",
+    "reply": "\u001b[0m\u001b[0;7m\u001b[1;10R"
+  },
+  {
+    "id": "deccra-materialize-tab-contiguous",
+    "write": "\u001b[HM\tN\u001b[1;1;1;10;1;2;1;1$v\u001b[2;2;2;8;1$r\u001b[1;2;1;8#|\u001b[2;2;2;8#|\u001b[6n",
+    "reply": "\u001b[0m\u001b[0;1m\u001b[1;10R"
+  },
+  {
+    "id": "deccra-literal-and-undrawn-source-blanks",
+    "write": "\u001b[HA B\u001b[1;5HC\u001b[1;1;1;5;1;2;1;1$v\u001b[2;1;2;5;7$r\u001b[1;2;1;2#|\u001b[1;4;1;4#|\u001b[2;1;2;5#|\u001b[6n",
+    "reply": "\u001b[0m\u001b[0m\u001b[0;7m\u001b[1;6R"
+  },
+  {
+    "id": "deccra-materialize-default-colored-erase-blank",
+    "write": "\u001b[H\u001b[4;31;44mP\u001b[0K\u001b[0m\u001b[1;2;1;2;1;2;3;1$v\u001b[2;3;2;3;7$r\u001b[1;2;1;2#|\u001b[2;3;2;3#|\u001b[6n",
+    "reply": "\u001b[0;31;44m\u001b[0;7;31;44m\u001b[1;2R"
+  },
+  {
+    "id": "deccra-destination-clips-head",
+    "write": "\u001b[HQ\u001b[2;1H\u001b[1;4;21;7;38:2::12:23:34;48:5:202m界R\u001b[0m\u001b[1;1;1;1;1;2;1;1$v\u001b[2;1;2;1#|\u001b[2;2;2;2#|\u001b[2;3;2;3#|\u001b[6n",
+    "reply": "\u001b[0m\u001b[0;1;4;7;21;38:2::12:23:34;48:5:202m\u001b[0;1;4;7;21;38:2::12:23:34;48:5:202m\u001b[2;4R"
+  },
+  {
+    "id": "deccra-destination-clips-tail",
+    "write": "\u001b[HQ\u001b[2;1H\u001b[1;4;21;7;38:2::12:23:34;48:5:202m界R\u001b[0m\u001b[1;1;1;1;1;2;2;1$v\u001b[2;1;2;1#|\u001b[2;2;2;2#|\u001b[2;3;2;3#|\u001b[6n",
+    "reply": "\u001b[0;1;4;7;21;38:2::12:23:34;48:5:202m\u001b[0m\u001b[0;1;4;7;21;38:2::12:23:34;48:5:202m\u001b[2;4R"
+  },
+  {
+    "id": "deccra-source-outside-destination-clip",
+    "write": "\u001b[H\u001b[1;4;31;44mx界\u001b[0m\u001b[1;1;1;3;1;2;39;1$v\u001b[2;39;2;39#|\u001b[2;40;2;40#|\u001b[6n",
+    "reply": "\u001b[0;1;4;31;44m\u001b[0;1;4;31;44m\u001b[1;4R"
+  },
+  {
+    "id": "decera-styled-wide-partners",
+    "write": "\u001b[1;31;45;7mL界R\u001b[2;1HL界R\u001b[0;4;36;42m\u001b[1;2;1;2$z\u001b[2;3;2;3$z\u001b[1;2;1;2#|\u001b[1;3;1;3#|\u001b[2;2;2;2#|\u001b[2;3;2;3#|\u001b[6n",
+    "reply": "\u001b[0;4;36;42m\u001b[0;1;7;31;45m\u001b[0;1;7;31;45m\u001b[0;4;36;42m\u001b[2;5R"
+  },
+  {
+    "id": "decera-default-color-pair",
+    "write": "\u001b[1;31;45;7mA\u001b[1;34;42mB\u001b[0;4m\u001b[1;1;1;2$z\u001b[1;1;1;1#|\u001b[1;2;1;2#|\u001b[6n",
+    "reply": "\u001b[0;4;31;45m\u001b[0;4;34;42m\u001b[1;3R"
+  },
+  {
+    "id": "decera-wide-margin-anchor",
+    "write": "\u001b[?69h\u001b[4;12s\u001b[3;7r\u001b[?6h\u001b[2;1H\u001b[1;31;45;7mabcdefg界\u001b[0;4;36;42m\u001b[2;9;2;9$z\u001b[6n\u001b[2;8;2;8#|\u001b[2;9;2;9#|Y\u001b[6n",
+    "reply": "\u001b[2;9R\u001b[0;1;7;31;45m\u001b[0;4;36;42m\u001b[3;2R"
+  },
+  {
+    "id": "decsera-styled-wide-partners",
+    "write": "\u001b[0;1;4;7;31;45mL界R\u001b[2;1HL界R\u001b[0;3;36;42m\u001b[1;2;1;2${\u001b[2;3;2;3${\u001b[1;2;1;2#|\u001b[1;3;1;3#|\u001b[2;2;2;2#|\u001b[2;3;2;3#|\u001bP$qm\u001b\\\u001b[6n",
+    "reply": "\u001b[0;1;4;7;31;45m\u001b[0;1;4;7;31;45m\u001b[0;1;4;7;31;45m\u001b[0;1;4;7;31;45m\u001bP1$r0;3;36;42m\u001b\\\u001b[2;5R"
+  },
+  {
+    "id": "decsera-wide-tail-partial-reset",
+    "write": "\u001b[0;1;4;7;31;45mL界R\u001b[2*x\u001b[1;3;1;3;24$r\u001b[1;3;1;3${\u001b[1;2;1;2#|\u001b[1;3;1;3#|\u001b[6n",
+    "reply": "\u001b[0;1;4;7;31;45m\u001b[0;1;7;31;45m\u001b[1;5R"
+  },
+  {
+    "id": "decsera-wide-tail-explicit-empty",
+    "write": "\u001b[0;1;4;7;31;45mL界R\u001b[2*x\u001b[1;3;1;3;0$r\u001b[1;3;1;3${\u001b[1;2;1;2#|\u001b[1;3;1;3#|\u001b[6n",
+    "reply": "\u001b[0;1;4;7;31;45m\u001b[0;31;45m\u001b[1;5R"
+  },
+  {
+    "id": "decsera-drawn-new-default-blank",
+    "write": "\u001b[1;1;1;1${\u001b[1;1;1;1;5$r\u001b[1;1;1;1#|",
+    "reply": "\u001b[0;5m"
+  },
+  {
+    "id": "decsera-drawn-style-and-pen-separation",
+    "write": "\u001b[1;4;31;45mXY\u001b[0;32;46m\u001b[6n\u001bP$qm\u001b\\\u001b[1;1;1;1${\u001b[1;1;1;1;5$r\u001b[1;1;1;1#|\u001b[1;2;1;2#|\u001b[6n\u001bP$qm\u001b\\",
+    "reply": "\u001b[1;3R\u001bP1$r0;32;46m\u001b\\\u001b[0;1;4;5;31;45m\u001b[0;1;4;31;45m\u001b[1;3R\u001bP1$r0;32;46m\u001b\\"
+  },
+  {
+    "id": "decsera-drawn-clipped-wide-head",
+    "write": "\u001b[1;1H\u001b[1;4;31;45mL界R\u001b[0m\u001b[1;2;1;2${\u001b[1;2;1;3;5$r\u001b[1;2;1;2#|\u001b[1;3;1;3#|\u001b[6n",
+    "reply": "\u001b[0;1;4;5;31;45m\u001b[0;1;4;5;31;45m\u001b[1;5R"
+  },
+  {
+    "id": "decsera-drawn-clipped-wide-tail",
+    "write": "\u001b[1;1H\u001b[1;4;31;45mL界R\u001b[0m\u001b[1;3;1;3${\u001b[1;2;1;3;5$r\u001b[1;2;1;2#|\u001b[1;3;1;3#|\u001b[6n",
+    "reply": "\u001b[0;1;4;5;31;45m\u001b[0;1;4;5;31;45m\u001b[1;5R"
+  },
+  {
+    "id": "decsera-drawn-explicit-wide-tail-style",
+    "write": "\u001b[1;1H\u001b[1;4;31;45mL界R\u001b[0m\u001b[1;3;1;3;0$r\u001b[1;2;1;2${\u001b[1;2;1;3;5$r\u001b[1;2;1;2#|\u001b[1;3;1;3#|\u001b[6n",
+    "reply": "\u001b[0;1;4;5;31;45m\u001b[0;5;31;45m\u001b[1;5R"
+  },
+  {
+    "id": "decsera-drawn-overwriting-tab-expansion",
+    "write": "A\tB\u001b[1;4;1;4${\u001b[1;3;1;5;7$r\u001b[1;3;1;3#|\u001b[1;4;1;4#|\u001b[1;5;1;5#|\u001b[6n",
+    "reply": "\u001b[0m\u001b[0;7m\u001b[0m\u001b[1;10R"
+  },
+  {
+    "id": "decsera-drawn-protected-normal-split",
+    "write": "L\u001b[1\"qP\u001b[0\"qR\u001b[1;1;1;3${\u001b[1;1;1;3;5$r\u001b[1;1;1;1#|\u001b[1;2;1;2#|\u001b[1;3;1;3#|\u001b[6n",
+    "reply": "\u001b[0;5m\u001b[0;5m\u001b[0;5m\u001b[1;4R"
+  },
+  {
+    "id": "decsera-drawn-origin-and-margin",
+    "write": "\u001b[?69h\u001b[4;12s\u001b[3;8r\u001b[?6h\u001b[2;4H\u001b[1;4;31;45m界X\u001b[0;32;46m\u001b[1$w\u001b[6n\u001b[2;5;2;5${\u001b[2;4;2;5;5$r\u001b[2;4;2;5#|\u001b[1$w\u001b[6n\u001bP$qm\u001b\\",
+    "reply": "\u001bP1$u4;10;1;@;@;A;0;2;@;BBBB\u001b\\\u001b[2;7R\u001b[0;1;4;5;31;45m\u001bP1$u4;10;1;@;@;A;0;2;@;BBBB\u001b\\\u001b[2;7R\u001bP1$r0;32;46m\u001b\\"
+  },
+  {
+    "id": "decsera-drawn-wide-pending-wrap",
+    "write": "\u001b[1;39H\u001b[1;4;31;45m界\u001b[1$w\u001b[1;40;1;40${\u001b[1;39;1;40;5$r\u001b[1;39;1;40#|\u001b[1$wZ\u001b[6n",
+    "reply": "\u001bP1$u1;40;1;C;@;H;0;2;@;BBBB\u001b\\\u001b[0;1;4;5;31;45m\u001bP1$u1;40;1;C;@;H;0;2;@;BBBB\u001b\\\u001b[2;2R"
+  },
+  {
+    "id": "decfra-default-color-pair",
+    "write": "\u001b[1;31;45;7mA\u001b[1;34;42mB\u001b[0;4m\u001b[88;1;1;1;2$x\u001b[1;1;1;1#|\u001b[1;2;1;2#|\u001b[6n",
+    "reply": "\u001b[0;4;31;45m\u001b[0;4;34;42m\u001b[1;3R"
+  },
+  {
+    "id": "decfra-styled-wide-partners",
+    "write": "\u001b[1;31;45;7mL界R\u001b[2;1HL界R\u001b[0;4;36;42m\u001b[88;1;2;1;2$x\u001b[88;2;3;2;3$x\u001b[1;2;1;2#|\u001b[1;3;1;3#|\u001b[2;2;2;2#|\u001b[2;3;2;3#|\u001b[6n",
+    "reply": "\u001b[0;4;36;42m\u001b[0;1;7;31;45m\u001b[0;1;7;31;45m\u001b[0;4;36;42m\u001b[2;5R"
+  },
+  {
+    "id": "han-run-wrap",
+    "write": "\u001b[1;33H\u001b[31;45m一二三四終\u001b[6n\u001b[2;1;2;2#|",
+    "reply": "\u001b[2;3R\u001b[0;31;45m"
+  },
+  {
+    "id": "explicit-rgb-planes",
+    "write": "\u001b[38;2;11;22;33m\u001b[48;2;44;55;66mX\u001b[1;1;1;1#|\u001b[6n",
+    "reply": "\u001b[0;38:2::11:22:33;48:2::44:55:66m\u001b[1;2R"
+  },
+  {
+    "id": "macro-checksum-ids-and-reply-order",
+    "write": "\u001b[2;3H\u001b[?63n\u001b[?63;0n\u001b[?0063;002718n\u001b[?63;65536n\u001b[6n",
+    "reply": "\u001bP0!~0000\u001b\\\u001bP0!~0000\u001b\\\u001bP2718!~0000\u001b\\\u001bP65535!~0000\u001b\\\u001b[2;3R"
+  },
+  {
+    "id": "macro-checksum-private-ordinary-syntax",
+    "write": "\u001b[63;7n\u001b[>63;7n\u001b[?63;7$n\u001b[?63:7n\u001b[?63;7:8n\u001b[?63;7n\u001b[5n",
+    "reply": "\u001bP7!~0000\u001b\\\u001b[0n"
+  },
+  {
+    "id": "partial-classic-wrap-pty-sequence",
+    "write": "\u001b[?69l\u001b[r\u001b[2J\u001b[?45l\u001b[?69h\u001b[3;6s\u001b[2;4r\u001b[2;3HABCDE\u001b[3;3H\u001b[D\u001b[6n\u001b[?45h\u001b[3;3H\u001b[D\u001b[6n\u001b[?1049h\u001b[3;3H\u001b[D\u001b[6n\u001b[?1049l\u001b[3;3H\u001b[D\u001b[6n\u001b[2;4H\u001b[2K\u001b[3;3H\u001b[D\u001b[6n\u001b[2;4H\u001b[0K\u001b[3;3H\u001b[D\u001b[6n\u001b[4;3HFFFF\u001b[6nG\u001b[6n\u001b[4;3H\u001b[D\u001b[6n\u001b[5;3H\u001b[D\u001b[6nY\u001b[6n",
+    "reply": "\u001b[3;3R\u001b[2;6R\u001b[3;3R\u001b[2;6R\u001b[2;6R\u001b[3;3R\u001b[4;6R\u001b[4;4R\u001b[4;3R\u001b[4;6R\u001b[4;6R"
+  },
+  {
+    "id": "partial-classic-wrap-wide-scroll-bottom",
+    "write": "\u001b[?45h\u001b[?69h\u001b[5;19s\u001b[3;8r\u001b[8;19H界\u001b[6n\u001b[8;5H\u001b[D\u001b[6n\u001b[9;5H\u001b[D\u001b[6n",
+    "reply": "\u001b[8;7R\u001b[8;5R\u001b[8;19R"
+  },
+  {
+    "id": "partial-classic-wrap-whole-line-scroll",
+    "write": "\u001b[?45h\u001b[?69h\u001b[5;19s\u001b[3;8r\u001b[4;5HWWWWWWWWWWWWWWWW\u001b[?69l\u001b[4;8H\u001b[T\u001b[?69h\u001b[5;19s\u001b[4;5H\u001b[D\u001b[6n\u001b[5;5H\u001b[D\u001b[6n\u001b[6;5H\u001b[D\u001b[6n",
+    "reply": "\u001b[4;5R\u001b[5;5R\u001b[5;19R"
+  },
+  {
+    "id": "partial-classic-wrap-selective-display-protected",
+    "write": "\u001b[?45h\u001b[?69h\u001b[5;19s\u001b[3;8r\u001b[3;5H\u001b[1\"qXXXXXXXXXXXXXXXX\u001b[0\"q\u001b[3;8H\u001b[?2J\u001b[4;5H\u001b[D\u001b[6n",
+    "reply": "\u001b[3;19R"
+  },
+  {
+    "id": "partial-classic-wrap-osc-hyperlink",
+    "write": "\u001b[?45h\u001b[?69h\u001b[5;19s\u001b[3;8r\u001b[3;5H\u001b]8;;https://example.test/wrap\u001b\\XXXXXXXXXXXXXXXX\u001b]8;;\u001b\\\u001b[4;5H\u001b[D\u001b[6n",
+    "reply": "\u001b[3;19R"
+  },
+  {
+    "id": "partial-classic-wrap-copy-does-not-transfer-wrap",
+    "write": "\u001b[?45h\u001b[?69h\u001b[5;19s\u001b[3;8r\u001b[3;5HXXXXXXXXXXXXXXXX\u001b[3;1;3;40;1;4;1;1$v\u001b[4;5H\u001b[D\u001b[6n\u001b[5;5H\u001b[D\u001b[6n",
+    "reply": "\u001b[3;19R\u001b[5;5R"
+  },
+  {
+    "id": "partial-classic-wrap-alt-buffer-1047",
+    "write": "\u001b[?45h\u001b[?69h\u001b[5;19s\u001b[3;8r\u001b[3;5HXXXXXXXXXXXXXXXX\u001b[?1047h\u001b[4;5HZZZZZZZZZZZZZZZZ\u001b[5;5H\u001b[D\u001b[6n\u001b[?1047l\u001b[4;5H\u001b[D\u001b[6n\u001b[5;5H\u001b[D\u001b[6n\u001b[?47h\u001b[5;5H\u001b[D\u001b[6n",
+    "reply": "\u001b[4;19R\u001b[3;19R\u001b[5;5R\u001b[5;5R"
+  },
+  {
+    "id": "partial-classic-wrap-back-index-retains-mark",
+    "write": "\u001b[?45h\u001b[?69h\u001b[5;19s\u001b[3;8r\u001b[3;5HXXXXXXXXXXXXXXXX\u001b[3;5H\u001b6\u001b[4;5H\u001b[D\u001b[6n",
+    "reply": "\u001b[3;19R"
+  },
+  {
+    "id": "partial-classic-wrap-forward-index-clears-mark",
+    "write": "\u001b[?45h\u001b[?69h\u001b[5;19s\u001b[3;8r\u001b[3;5HXXXXXXXXXXXXXXXX\u001b[3;19H\u001b9\u001b[4;5H\u001b[D\u001b[6n",
+    "reply": "\u001b[4;5R"
+  }
+]

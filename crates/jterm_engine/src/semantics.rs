@@ -33,16 +33,37 @@ fn modify_other_keys_status(protocol: &ProtocolState) -> u16 {
     protocol.xterm_modify_other_keys().min(2)
 }
 
-fn format_other_keys_status(protocol: &ProtocolState) -> u8 {
-    u8::from(protocol.xterm_format_other_keys() == 1)
+fn format_other_keys_status(protocol: &ProtocolState, hosted: bool) -> u8 {
+    let format = protocol.xterm_format_other_keys();
+    u8::from(format == 1 || (hosted && format != 0))
 }
 
 fn modify_other_keys_reply(protocol: &ProtocolState) -> Vec<u8> {
     format!("\x1b[>4;{}m", modify_other_keys_status(protocol)).into_bytes()
 }
 
-fn format_other_keys_reply(protocol: &ProtocolState) -> Vec<u8> {
-    format!("\x1b[>4;{}f", format_other_keys_status(protocol)).into_bytes()
+fn format_other_keys_reply(protocol: &ProtocolState, hosted: bool) -> Vec<u8> {
+    format!("\x1b[>4;{}f", format_other_keys_status(protocol, hosted)).into_bytes()
+}
+
+fn report_hosted_key_formats(protocol: &ProtocolState, raw_params: &[u8], effects: &mut Effects) {
+    for field in raw_params.split(|&byte| byte == b';') {
+        // The Hosted parser drops empty fields. XTQFMTKEYS reports them in place.
+        let selector = if field.is_empty() {
+            u16::MAX
+        } else {
+            field.iter().fold(0u16, |value, &digit| {
+                value.saturating_mul(10).saturating_add(u16::from(digit - b'0'))
+            })
+        };
+        let format = match selector {
+            4 => protocol.xterm_format_other_keys(),
+            // These XTerm resources have their own encoders and state.
+            0..=7 => continue,
+            _ => u16::MAX,
+        };
+        effects.push(Effect::Reply(format!("\x1b[>{selector};{format}f").into_bytes()));
+    }
 }
 
 fn tab_stop_report(screen: &ScreenState) -> Vec<u8> {
@@ -251,6 +272,20 @@ pub(crate) fn dispatch_cursor_csi(
     let first = params.first().copied();
     let count = first.unwrap_or(1).max(1) as usize;
     match cmd {
+        b'a' if screen.is_hosted() => {
+            let mut column = screen.physical_cursor_column();
+            if screen.origin_mode {
+                column = column.saturating_sub(screen.horizontal_margins().start);
+            }
+            screen.set_cursor_column(column + count + 1);
+        }
+        b'e' if screen.is_hosted() => {
+            let mut row = screen.cursor_row;
+            if screen.origin_mode {
+                row = row.saturating_sub(screen.scroll_region_top);
+            }
+            screen.set_cursor_row(row + count + 1);
+        }
         b'A' | b'k' => screen.move_cursor_up(count),
         b'B' | b'e' => screen.move_cursor_down(count),
         b'C' | b'a' => screen.move_cursor_forward(count),
@@ -398,7 +433,7 @@ pub fn dispatch_frost_legacy_csi(
     }
     if cmd == b'g' && private_prefix == Some(b'?') && intermediates.is_empty() {
         let effects = if params == [4] && raw_params.iter().all(u8::is_ascii_digit) {
-            [Effect::Reply(format_other_keys_reply(protocol))]
+            [Effect::Reply(format_other_keys_reply(protocol, false))]
                 .into_iter()
                 .collect()
         } else {
@@ -614,6 +649,34 @@ fn dispatch_local_with_rendition(
         Event::Csi {
             raw_params,
             params,
+            private_prefix: Some(b'?'),
+            intermediates,
+            final_byte: b'n',
+            ..
+        } if hosted && intermediates.is_empty() && params.first() == Some(&63) => {
+            let mut fields = raw_params.splitn(2, |&byte| byte == b';');
+            if !fields
+                .next()
+                .is_some_and(|field| field.iter().all(u8::is_ascii_digit))
+            {
+                return Dispatch::Unhandled;
+            }
+            // DECCKSR identifies the empty macro store announced by DECMSR.
+            // Keep the parser's bounded decimal ID and XTerm's bare-query 0.
+            let id = match (params.as_slice(), fields.next()) {
+                ([63], None) => 0,
+                ([63, id], Some(field))
+                    if !field.is_empty() && field.iter().all(u8::is_ascii_digit) =>
+                {
+                    *id
+                }
+                _ => return Dispatch::Unhandled,
+            };
+            effects.push(Effect::Reply(format!("\x1bP{id}!~0000\x1b\\").into_bytes()));
+        }
+        Event::Csi {
+            raw_params,
+            params,
             private_prefix: Some(b'>'),
             intermediates,
             final_byte: b'n',
@@ -772,6 +835,20 @@ fn dispatch_local_with_rendition(
             screen.reset_eight_column_tab_stops();
         }
         Event::Csi {
+            raw_params,
+            private_prefix: Some(b'>'),
+            intermediates,
+            final_byte: b'g',
+            ..
+        } if hosted
+            && intermediates.is_empty()
+            && raw_params
+                .iter()
+                .all(|byte| byte.is_ascii_digit() || *byte == b';') =>
+        {
+            report_hosted_key_formats(protocol, raw_params, &mut effects);
+        }
+        Event::Csi {
             params,
             colon_flags,
             private_prefix: Some(b'?'),
@@ -780,7 +857,7 @@ fn dispatch_local_with_rendition(
             ..
         } if intermediates.is_empty() => {
             if params.as_slice() == [4] && !colon_flags.iter().any(|colon| *colon) {
-                effects.push(Effect::Reply(format_other_keys_reply(protocol)));
+                effects.push(Effect::Reply(format_other_keys_reply(protocol, hosted)));
             }
         }
         Event::Csi {
@@ -859,19 +936,9 @@ fn dispatch_local_with_rendition(
             let pending_column = (hosted && screen.pending_wrap)
                 .then(|| crate::cursor_report::hosted_cursor_column(screen));
             soft_reset(screen, protocol);
-            if let Some(column) = pending_column {
-                // DECSTR resets the bounds and drawing state, but xterm keeps
-                // the latch, its physical column and the retained paint head.
-                screen.pending_wrap = true;
-                screen.hosted_cir_column = Some((
-                    screen.cursor_row,
-                    screen.cursor_col,
-                    screen.write_column_limit(),
-                    column,
-                ));
-            }
+            restore_hosted_pending_wrap(screen, pending_column);
             if hosted {
-                protocol.set_xterm_modify_other_keys(0);
+                reset_hosted_other_key_modes(protocol);
                 protocol.modes_mut().remove(&1045);
             }
             if let Some(underline) = underline {
@@ -890,6 +957,7 @@ fn dispatch_local_with_rendition(
                 protocol,
                 &payload[2..],
                 underline.as_deref().map(|pen| pen.current),
+                hosted,
             )));
         }
         Event::Control(byte) if matches!(byte, 7 | 8 | 9 | 13 | 14 | 15) => match byte {
@@ -1125,7 +1193,7 @@ fn dispatch_local_with_rendition(
                         if hosted {
                             // XTerm EL0 breaks the logical continuation even
                             // when selective erase finds only protected cells.
-                            screen.grid.row_wrapped[screen.cursor_row] = false;
+                            screen.grid.break_hosted_wrap(screen.cursor_row);
                         }
                     }
                     let column = if hosted {
@@ -1168,7 +1236,7 @@ fn dispatch_local_with_rendition(
                     if hosted {
                         screen.materialize_hosted_cursor_column();
                         // ECH shares xterm's ClearRight wrap-mark policy.
-                        screen.grid.row_wrapped[screen.cursor_row] = false;
+                        screen.grid.break_hosted_wrap(screen.cursor_row);
                     }
                     let end = screen
                         .cursor_col
@@ -1194,16 +1262,19 @@ fn dispatch_local_with_rendition(
                     if first == Some(5) {
                         effects.push(Effect::Reply(b"\x1b[0n".to_vec()));
                     } else {
+                        let private = *private_prefix == Some(b'?');
                         let (row, col) = if hosted {
                             hosted_cursor_position(screen)
                         } else {
                             reported_cursor_position(screen)
                         };
-                        effects.push(Effect::Reply(cursor_position_wire(
-                            row,
-                            col,
-                            *private_prefix == Some(b'?'),
-                        )));
+                        let reply = if hosted && private {
+                            // The active screen occupies DEC page 1 in Hosted.
+                            format!("\x1b[?{row};{col};1R").into_bytes()
+                        } else {
+                            cursor_position_wire(row, col, private)
+                        };
+                        effects.push(Effect::Reply(reply));
                     }
                 }
                 _ => unreachable!(),
@@ -1402,7 +1473,7 @@ fn parse_sgr_semicolon_color(params: &[u16], i: usize) -> Option<(Color, usize)>
     }
 }
 
-fn hosted_semicolon_color(params: &[u16], raw: &[u8], i: usize) -> (Option<Color>, usize) {
+fn hosted_semicolon_color(params: &[u16], raw: Option<&[u8]>, i: usize) -> (Option<Color>, usize) {
     let Some(&mode) = params.get(i + 1) else {
         return (None, i + 1);
     };
@@ -1418,12 +1489,14 @@ fn hosted_semicolon_color(params: &[u16], raw: &[u8], i: usize) -> (Option<Color
     // Numeric zero and absent trailing operands are valid. An explicit
     // empty field normalizes to zero in the parser, but rejects this color.
     if operands.iter().any(|&value| value > 255)
-        || (operands.contains(&0)
-            && raw
-                .split(|&byte| matches!(byte, b';' | b':'))
-                .skip(start)
-                .take(operands.len())
-                .any(<[u8]>::is_empty))
+        || raw.is_some_and(|raw| {
+            operands.contains(&0)
+                && raw
+                    .split(|&byte| matches!(byte, b';' | b':'))
+                    .skip(start)
+                    .take(operands.len())
+                    .any(<[u8]>::is_empty)
+        })
     {
         return (None, end);
     }
@@ -1437,7 +1510,7 @@ fn hosted_semicolon_color(params: &[u16], raw: &[u8], i: usize) -> (Option<Color
 
 enum SemicolonColorPolicy<'a> {
     Native { reject_range: bool },
-    Hosted(&'a [u8]),
+    Hosted(Option<&'a [u8]>),
 }
 
 const ANSI_COLORS: [Color; 8] = [
@@ -1569,11 +1642,12 @@ fn handle_sgr(
 
 /// The hosted owner keeps background rendition in its immutable frame and
 /// does not consume the native GlobalBackground notification.
+/// A missing raw spelling means the short parser verified explicit fields.
 pub(crate) fn apply_hosted_sgr(
     screen: &mut ScreenState,
     params: &[u16],
     colon_flags: &[bool],
-    raw_params: &[u8],
+    raw_params: Option<&[u8]>,
     underline: Option<&mut UnderlinePen>,
 ) {
     handle_sgr_background(
@@ -1584,6 +1658,47 @@ pub(crate) fn apply_hosted_sgr(
         underline.map(|pen| &mut pen.current),
         true,
         SemicolonColorPolicy::Hosted(raw_params),
+    );
+}
+
+// The short Hosted parser has already checked that each field is an explicit
+// number and that the sequence has no colon groups.
+pub(crate) fn apply_hosted_short_sgr(
+    screen: &mut ScreenState,
+    params: &[u16],
+    underline: Option<&mut UnderlinePen>,
+) {
+    let rgb = match params {
+        [plane @ (38 | 48 | 58), 2, red, green, blue] => Some((plane, red, green, blue, false)),
+        [1, plane @ (38 | 48 | 58), 2, red, green, blue] => Some((plane, red, green, blue, true)),
+        _ => None,
+    };
+    if let Some((plane, red, green, blue, bold)) = rgb {
+        if red | green | blue <= 255 {
+            if bold {
+                screen.current_flags.set_bold(true);
+            }
+            let color = Color::Rgb(*red as u8, *green as u8, *blue as u8);
+            match plane {
+                38 => screen.current_fg = color,
+                48 => screen.current_bg = color,
+                _ => {
+                    if let Some(pen) = underline {
+                        pen.current = color;
+                    }
+                }
+            }
+            return;
+        }
+    }
+    handle_sgr_background(
+        screen,
+        params,
+        &[],
+        |_| {},
+        underline.map(|pen| &mut pen.current),
+        true,
+        SemicolonColorPolicy::Hosted(None),
     );
 }
 
@@ -1599,9 +1714,9 @@ fn handle_sgr_background(
     // DECSCA is independent of Ember's visual rendition reset by SGR 0.
     let preserve_protection = screen.current_flags.protected();
     let ignore_basic_subparameters = screen.is_hosted();
-    let (hosted_bytes, reject_semicolon_color_range) = match semicolon_colors {
-        SemicolonColorPolicy::Hosted(raw) => (Some(raw), true),
-        SemicolonColorPolicy::Native { reject_range } => (None, reject_range),
+    let (hosted, raw, reject_semicolon_color_range) = match semicolon_colors {
+        SemicolonColorPolicy::Hosted(raw) => (true, raw, true),
+        SemicolonColorPolicy::Native { reject_range } => (false, None, reject_range),
     };
     let mut rendition = Rendition {
         foreground: &mut screen.current_fg,
@@ -1615,7 +1730,6 @@ fn handle_sgr_background(
         return;
     }
 
-    let hosted = matches!(&semicolon_colors, SemicolonColorPolicy::Hosted(_));
     let mut i = 0;
     while i < params.len() {
         let param = params[i];
@@ -1651,7 +1765,7 @@ fn handle_sgr_background(
                     .and_then(|color| rendition.color(param, color))
             }
             38 | 48 | 58 => {
-                if let (38 | 48, Some(raw)) = (param, hosted_bytes) {
+                if hosted && matches!(param, 38 | 48) {
                     let (color, end) = hosted_semicolon_color(params, raw, i);
                     next = end;
                     color.and_then(|color| rendition.color(param, color))
@@ -1914,6 +2028,53 @@ fn soft_reset(screen: &mut ScreenState, protocol: &mut ProtocolState) {
     protocol.modes_mut().remove(&66);
 }
 
+/// XTerm's DECSCL resets the active view and installs a home-position DECSC
+/// save while preserving the visible cells, history and physical cursor.
+pub(crate) fn reset_hosted_conformance(
+    screen: &mut ScreenState,
+    protocol: &mut ProtocolState,
+    mut underline: Option<&mut UnderlinePen>,
+) {
+    let pending_column = screen
+        .pending_wrap
+        .then(|| crate::cursor_report::hosted_cursor_column(screen));
+    reset_local_attributes(screen, protocol);
+    protocol.modes_mut().remove(&1);
+    protocol.modes_mut().remove(&66);
+    protocol.modes_mut().remove(&1045);
+    reset_hosted_other_key_modes(protocol);
+    if let Some(pen) = underline.as_deref_mut() {
+        pen.current = Color::Default;
+    }
+    restore_hosted_pending_wrap(screen, pending_column);
+    save_cursor_state(screen, protocol, underline);
+    if let Some(saved) = &mut screen.saved_state {
+        saved.row = 0;
+        saved.col = 0;
+    }
+    // The reset installs a home-position DECSC with the same wrap latch.
+    screen.saved_hosted_cir_column_offset = pending_column.map(|_| 0);
+}
+
+fn reset_hosted_other_key_modes(protocol: &mut ProtocolState) {
+    protocol.set_xterm_modify_other_keys(0);
+    protocol.set_xterm_format_other_keys(0);
+}
+
+fn restore_hosted_pending_wrap(screen: &mut ScreenState, pending_column: Option<usize>) {
+    if let Some(column) = pending_column {
+        // DECSTR and DECSCL reset bounds without changing the live latch,
+        // physical report column or retained wide glyph paint position.
+        screen.pending_wrap = true;
+        screen.hosted_cir_column = Some((
+            screen.cursor_row,
+            screen.cursor_col,
+            screen.write_column_limit(),
+            column,
+        ));
+    }
+}
+
 fn reset_local_attributes(screen: &mut ScreenState, protocol: &mut ProtocolState) {
     screen.current_fg = Color::Default;
     screen.current_bg = Color::Default;
@@ -1939,6 +2100,7 @@ fn decrqss_reply(
     protocol: &ProtocolState,
     pt: &[u8],
     underline_color: Option<Color>,
+    hosted: bool,
 ) -> Vec<u8> {
     let reply = match pt {
         [b'>', zeros @ .., b'4', final_byte @ (b'm' | b'f')]
@@ -1947,7 +2109,7 @@ fn decrqss_reply(
             let status = if *final_byte == b'm' {
                 modify_other_keys_status(protocol)
             } else {
-                u16::from(format_other_keys_status(protocol))
+                u16::from(format_other_keys_status(protocol, hosted))
             };
             format!("\x1bP1$r>4;{status}{}\x1b\\", char::from(*final_byte))
         }
@@ -1991,9 +2153,10 @@ pub(crate) fn restorable_decrqss_reply(
     protocol: &ProtocolState,
     pt: &[u8],
     underline_color: Option<Color>,
+    hosted: bool,
 ) -> Vec<u8> {
     if pt != b"m" {
-        return decrqss_reply(screen, protocol, pt, underline_color);
+        return decrqss_reply(screen, protocol, pt, underline_color, hosted);
     }
     let sgr = decrqss_sgr_payload(screen, underline_color);
     if sgr == "0m" {
@@ -2035,8 +2198,11 @@ fn decrqss_sgr_payload(screen: &ScreenState, underline_color: Option<Color>) -> 
     if screen.current_flags.strikethrough() {
         params.push("9".into());
     }
-    params.extend(sgr_color_params(screen.current_fg, true));
-    params.extend(sgr_color_params(screen.current_bg, false));
+    // Hosted reports each extended color as one SGR parameter, including
+    // the empty color-space ID in the RGB form. Keep explicit palette indices.
+    let grouped_colors = screen.is_hosted();
+    params.extend(sgr_color_param(screen.current_fg, true, grouped_colors));
+    params.extend(sgr_color_param(screen.current_bg, false, grouped_colors));
     if screen.current_flags.overline() {
         params.push("53".into());
     }
@@ -2058,16 +2224,14 @@ fn decrqss_sgr_payload(screen: &ScreenState, underline_color: Option<Color>) -> 
     }
 }
 
-fn sgr_color_params(color: Color, foreground: bool) -> Vec<String> {
+fn sgr_color_param(color: Color, foreground: bool, grouped: bool) -> Option<String> {
+    let plane = if foreground { 38 } else { 48 };
     let named = |n: u8| {
-        vec![if foreground {
-            n.to_string()
-        } else {
-            (n + 10).to_string()
-        }]
+        let code = if foreground { n } else { n + 10 };
+        Some(code.to_string())
     };
     match color {
-        Color::Default => Vec::new(),
+        Color::Default => None,
         Color::Black => named(30),
         Color::Red => named(31),
         Color::Green => named(32),
@@ -2084,18 +2248,10 @@ fn sgr_color_params(color: Color, foreground: bool) -> Vec<String> {
         Color::BrightMagenta => named(95),
         Color::BrightCyan => named(96),
         Color::BrightWhite => named(97),
-        Color::Indexed(index) => vec![
-            if foreground { "38" } else { "48" }.into(),
-            "5".into(),
-            index.to_string(),
-        ],
-        Color::Rgb(red, green, blue) => vec![
-            if foreground { "38" } else { "48" }.into(),
-            "2".into(),
-            red.to_string(),
-            green.to_string(),
-            blue.to_string(),
-        ],
+        Color::Indexed(index) if grouped => Some(format!("{plane}:5:{index}")),
+        Color::Indexed(index) => Some(format!("{plane};5;{index}")),
+        Color::Rgb(red, green, blue) if grouped => Some(format!("{plane}:2::{red}:{green}:{blue}")),
+        Color::Rgb(red, green, blue) => Some(format!("{plane};2;{red};{green};{blue}")),
     }
 }
 

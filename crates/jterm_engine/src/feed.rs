@@ -34,7 +34,20 @@ pub fn drive_feed<'input, T, E>(
     terminal: &mut T,
     input: &'input [u8],
     tail: FeedTail,
+    parser: impl FnMut(&mut T) -> &mut Parser,
+    dispatch: impl FnMut(&mut T, FeedStep<'input>) -> Result<(), E>,
+) -> Result<(), FeedError<E>> {
+    drive_feed_with(terminal, input, tail, parser, |_, _, _| 0, dispatch)
+}
+
+/// The text dispatcher can consume a prefix directly. It returns zero to
+/// leave that prefix for the scanner and advances the live parser on success.
+pub(crate) fn drive_feed_with<'input, T, E>(
+    terminal: &mut T,
+    input: &'input [u8],
+    tail: FeedTail,
     mut parser: impl FnMut(&mut T) -> &mut Parser,
+    mut dispatch_text: impl FnMut(&mut T, &'input [u8], usize) -> usize,
     mut dispatch: impl FnMut(&mut T, FeedStep<'input>) -> Result<(), E>,
 ) -> Result<(), FeedError<E>> {
     parser(terminal).begin_feed();
@@ -44,6 +57,11 @@ pub fn drive_feed<'input, T, E>(
         remaining_steps = remaining_steps
             .checked_sub(1)
             .ok_or(FeedError::NoProgress)?;
+        let consumed = dispatch_text(terminal, &input[at..], at);
+        if consumed != 0 {
+            at += consumed;
+            continue;
+        }
         let parser = parser(terminal);
         let rejected_before = parser.rejected_count();
         let step = parser.next(&input[at..]);

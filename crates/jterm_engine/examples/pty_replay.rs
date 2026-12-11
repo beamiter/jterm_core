@@ -1,4 +1,4 @@
-use jterm_engine::terminal::Terminal;
+use jterm_engine::{colors::TerminalDefaultColors, terminal::Terminal};
 use std::io::{self, BufRead, Write};
 
 fn hex(b: &[u8]) -> String {
@@ -12,9 +12,20 @@ fn main() {
     )
     .unwrap();
     t.enable_grapheme_clusters();
-    t.enable_primary_reflow();
     t.enable_device_answers();
     t.enable_window_updates();
+    let mut physical = false;
+    for option in args {
+        if option == "--color-answers" {
+            t.set_color_defaults(TerminalDefaultColors::default());
+        } else if option == "--physical-history-backfill" {
+            t.enable_physical_resize_history_backfill();
+            physical = true;
+        }
+    }
+    if !physical {
+        t.enable_primary_reflow();
+    }
     for line in io::stdin().lock().lines() {
         let s = line.unwrap();
         let mut it = s.split_whitespace();

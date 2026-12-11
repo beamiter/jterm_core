@@ -15,7 +15,7 @@ const PIXEL_ENCODING_MODES: &[u16] = &[1005, 1006, 1015, 1016];
 fn saved_mode_slot(
     profile: SavedDecModeProfile,
     mode: u16,
-    pixel_mouse: bool,
+    protocol: &ProtocolState,
 ) -> Option<(usize, &'static [u16])> {
     let result = match mode {
         1 => (0, &[1][..]),
@@ -31,7 +31,9 @@ fn saved_mode_slot(
         2004 => (10, &[2004][..]),
         9 => (11, TRACKING_MODES),
         1000 | 1002 | 1003 => (12, TRACKING_MODES),
-        1005 | 1006 | 1015 | 1016 if pixel_mouse => (13, PIXEL_ENCODING_MODES),
+        1005 | 1006 | 1015 | 1016 if protocol.modes().supports_pixel_mouse() => {
+            (13, PIXEL_ENCODING_MODES)
+        }
         1005 | 1006 | 1015 => (13, ENCODING_MODES),
         47 | 1047 | 1049 => (14, &[47][..]),
         45 => (15, &[45][..]),
@@ -40,6 +42,15 @@ fn saved_mode_slot(
         69 if profile == SavedDecModeProfile::Hosted => (18, &[69][..]),
         1045 if profile == SavedDecModeProfile::Hosted => (19, &[1045][..]),
         5 if profile == SavedDecModeProfile::Hosted => (20, &[5][..]),
+        2048 if profile == SavedDecModeProfile::Hosted && protocol.in_band_resize.is_some() => {
+            (21, &[2048][..])
+        }
+        2027 if profile == SavedDecModeProfile::Hosted
+            && protocol.grapheme_cluster_mode.is_some() =>
+        {
+            (22, &[2027][..])
+        }
+        1046 if profile == SavedDecModeProfile::Hosted => (23, &[1046][..]),
         _ => return None,
     };
     if (mode == 12 && profile == SavedDecModeProfile::FrostLegacy)
@@ -57,13 +68,9 @@ pub(crate) fn retain_hosted_mode_saves_after_ris(
     next: &mut ProtocolState,
 ) {
     for mode in [
-        1, 6, 7, 12, 25, 1004, 1007, 9, 1000, 47, 45, 42, 69, 1045, 5,
+        1, 6, 7, 12, 25, 1004, 1007, 9, 1000, 47, 45, 42, 69, 1045, 5, 1046,
     ] {
-        if let Some((slot, _)) = saved_mode_slot(
-            SavedDecModeProfile::Hosted,
-            mode,
-            previous.modes().supports_pixel_mouse(),
-        ) {
+        if let Some((slot, _)) = saved_mode_slot(SavedDecModeProfile::Hosted, mode, previous) {
             next.saved_dec_private_modes[slot] = previous.saved_dec_private_modes[slot];
         }
     }
@@ -77,9 +84,7 @@ pub(crate) fn save_dec_private_modes(
     params: &[u16],
 ) {
     for &mode in params {
-        let Some((slot, modes)) =
-            saved_mode_slot(profile, mode, protocol.modes().supports_pixel_mouse())
-        else {
+        let Some((slot, modes)) = saved_mode_slot(profile, mode, protocol) else {
             continue;
         };
         let mut bits = 0;
@@ -88,6 +93,11 @@ pub(crate) fn save_dec_private_modes(
                 6 => screen.origin_mode,
                 47 => screen.use_alt_buffer,
                 69 => screen.horizontal_margin_mode(),
+                1046 => !protocol.hosted_alternate_inhibited,
+                2027 => protocol
+                    .grapheme_cluster_mode
+                    .is_some_and(|mode| mode.enabled),
+                2048 => protocol.in_band_resize == Some(true),
                 _ => protocol.modes().contains(&mode),
             };
             bits |= u8::from(enabled) << index;
@@ -103,13 +113,22 @@ pub(crate) fn restore_dec_private_modes(
 ) -> smallvec::SmallVec<[(u16, bool); 16]> {
     let mut result = smallvec::SmallVec::new();
     for &mode in params {
-        let Some((slot, modes)) =
-            saved_mode_slot(profile, mode, protocol.modes().supports_pixel_mouse())
-        else {
+        if profile == SavedDecModeProfile::Hosted && mode == 1048 {
+            // 1048 restores the cursor itself. Keep it ordered with 1046 and
+            // the alternate buffer aliases so the live slot is selected.
+            result.push((1048, false));
+            continue;
+        }
+        let Some((slot, modes)) = saved_mode_slot(profile, mode, protocol) else {
             continue;
         };
-        let Some(bits) = protocol.saved_dec_private_modes[slot] else {
-            continue;
+        let bits = match protocol.saved_dec_private_modes[slot] {
+            Some(bits) => bits,
+            // XTerm's previously unused inhibition save slot restores allowed.
+            None if mode == 1046 => 1,
+            // XTerm's alternate buffer restore defaults to the primary grid.
+            None if profile == SavedDecModeProfile::Hosted && matches!(mode, 47 | 1047 | 1049) => 0,
+            None => continue,
         };
         if profile == SavedDecModeProfile::Hosted
             && matches!(mode, 9 | 1000 | 1002 | 1003 | 1005 | 1006 | 1015 | 1016)

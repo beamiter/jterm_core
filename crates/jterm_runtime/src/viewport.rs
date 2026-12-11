@@ -11,6 +11,12 @@ use jterm_engine::{
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+enum HistoryCapture {
+    Text,
+    Paint,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct HistoricalWindow {
     top: HistoryAnchor,
     rows: usize,
@@ -20,6 +26,7 @@ pub struct HistoricalWindow {
     live_revision: Option<u64>,
     palette_revision: u64,
     reverse_video: bool,
+    capture: HistoryCapture,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -81,6 +88,25 @@ impl ViewportRequest {
         terminal: &Terminal,
         exited: bool,
     ) -> Result<Option<ViewportFrame>, String> {
+        self.capture_with_history(terminal, exited, HistoryCapture::Text)
+    }
+
+    /// Capture a viewport for painting. Delivered history pages carry rows
+    /// and resources with an empty preassembled copy-text buffer.
+    pub fn capture_for_paint(
+        self,
+        terminal: &Terminal,
+        exited: bool,
+    ) -> Result<Option<ViewportFrame>, String> {
+        self.capture_with_history(terminal, exited, HistoryCapture::Paint)
+    }
+
+    fn capture_with_history(
+        self,
+        terminal: &Terminal,
+        exited: bool,
+        capture: HistoryCapture,
+    ) -> Result<Option<ViewportFrame>, String> {
         if terminal.publication_held() && !exited {
             return Ok(None);
         }
@@ -94,7 +120,7 @@ impl ViewportRequest {
             .filter(|_| !extent.is_empty())
             .map(|target| {
                 let palette_revision = colors.as_ref().map_or(0, |(revision, _)| *revision);
-                self.capture_history(terminal, &frame, &extent, target, palette_revision)
+                self.capture_history(terminal, &frame, &extent, target, palette_revision, capture)
             })
             .transpose()?
             .flatten();
@@ -115,6 +141,7 @@ impl ViewportRequest {
         extent: &Range<u64>,
         target: ScrollTarget,
         palette_revision: u64,
+        capture: HistoryCapture,
     ) -> Result<Option<HistoryViewport>, String> {
         let layout = terminal.history_layout()?;
         let first = target.row(&layout);
@@ -137,9 +164,17 @@ impl ViewportRequest {
             live_revision: (available < rows).then(|| frame.stamp().revision),
             palette_revision,
             reverse_video: frame.reverse_video(),
+            capture,
         };
         let page = (self.painted_history != Some(window))
-            .then(|| terminal.projected_history_viewport_page(&layout, first, window.history_rows))
+            .then(|| match capture {
+                HistoryCapture::Text => {
+                    terminal.projected_history_viewport_page(&layout, first, window.history_rows)
+                }
+                HistoryCapture::Paint => {
+                    terminal.projected_history_viewport_rows(&layout, first, window.history_rows)
+                }
+            })
             .transpose()?;
         Ok(Some(HistoryViewport {
             layout,
@@ -250,4 +285,112 @@ fn live_viewport_uses_the_wrap_provenance_of_its_exact_frame() {
     assert_eq!(after.live_margin_gaps, 0);
     assert_eq!(after.live_margin_gaps, terminal.live_margin_gaps());
     assert_eq!(before.live_margin_gaps, before.frame.synthetic_wrap_gaps());
+}
+
+#[cfg(test)]
+#[test]
+fn paint_and_text_windows_share_rows_without_reusing_the_wrong_payload() {
+    use jterm_engine::grid::Color;
+
+    let mut terminal = Terminal::new(2, 6).unwrap();
+    terminal.enable_grapheme_clusters();
+    terminal.enable_underline_colors();
+    let link = "https://example.test/history";
+    terminal.enable_hyperlinks(|_, target| target == "https://example.test/history");
+    terminal.set_color_defaults(Default::default());
+    terminal
+        .feed(
+            "\x1b]8;;https://example.test/history\x07a\x1b[4;58;2;9;8;7me\u{301}\x1b[0mcde界Z\x1b]8;;\x07\r\nnext\r\n"
+                .as_bytes(),
+        )
+        .unwrap();
+    terminal.resize(2, 4).unwrap();
+    let anchor = terminal.history_layout().unwrap().anchor_at(0).unwrap();
+    let first = ViewportRequest {
+        top: Some(ScrollTarget::Source(anchor)),
+        painted_history: None,
+    };
+    let text = first.capture(&terminal, false).unwrap().unwrap();
+    let text_history = text.history.as_ref().unwrap();
+    let text_page = text_history.page.as_ref().unwrap();
+    assert_eq!(text_page.text, "ae\u{301}cde界Z");
+
+    let change_to_paint = ViewportRequest {
+        painted_history: Some(text_history.window),
+        ..first
+    };
+    let paint = change_to_paint
+        .capture_for_paint(&terminal, false)
+        .unwrap()
+        .unwrap();
+    let history = paint.history.as_ref().unwrap();
+    let page = history.page.as_ref().unwrap();
+    assert!(history.window != text_history.window);
+    assert_eq!(history.anchor, text_history.anchor);
+    assert_eq!(history.first, text_history.first);
+    assert_eq!(page.revision, text_page.revision);
+    assert_eq!(page.row_count, 2);
+    assert_eq!(page.text.capacity(), 0);
+    assert_eq!(paint.frame.stamp(), text.frame.stamp());
+    assert_eq!(paint.extent, text.extent);
+    assert_eq!(paint.live_margin_gaps, text.live_margin_gaps);
+    for row in 0..page.row_count {
+        assert!(Arc::ptr_eq(
+            &page.row(row).unwrap().cells,
+            &text_page.row(row).unwrap().cells,
+        ));
+    }
+    assert_eq!(page.cluster_text(0, 1), Some("e\u{301}"));
+    assert_eq!(page.underline_color(0, 1), Some(Color::Rgb(9, 8, 7)));
+    let wide = &page.row(1).unwrap().cells;
+    assert!(wide[1].flags.wide() && wide[2].flags.wide_continuation());
+    assert_eq!(page.hyperlink_target(wide[1].hyperlink_id), Some(link));
+    assert!(std::ptr::eq(
+        page.paint_colors().unwrap(),
+        text_page.paint_colors().unwrap(),
+    ));
+    assert_eq!(
+        page.selection_text(0, 0, page.row_count, 0).unwrap(),
+        text_page.text,
+    );
+    assert_eq!(
+        page.copy_offsets_utf16().unwrap(),
+        text_page.copy_offsets_utf16().unwrap(),
+    );
+
+    let same_paint = ViewportRequest {
+        painted_history: Some(history.window),
+        ..first
+    };
+    assert!(same_paint
+        .capture_for_paint(&terminal, false)
+        .unwrap()
+        .unwrap()
+        .history
+        .unwrap()
+        .page
+        .is_none());
+    let restored = same_paint.capture(&terminal, false).unwrap().unwrap();
+    let restored_history = restored.history.as_ref().unwrap();
+    let restored_page = restored_history.page.as_ref().unwrap();
+    assert!(restored_history.window == text_history.window);
+    assert_eq!(restored_page.text, text_page.text);
+    assert!(Arc::ptr_eq(
+        &page.row(1).unwrap().cells,
+        &restored_page.row(1).unwrap().cells,
+    ));
+
+    // Overlap installs per-row hyperlink summaries lazily. Compare two
+    // captures after those summaries have been cached.
+    assert_eq!(
+        restored_page.retained_delivery_bytes(),
+        page.retained_delivery_bytes() + restored_page.text.capacity(),
+    );
+    let charged = paint.frame.retained_delivery_bytes() + page.retained_delivery_bytes();
+    let budget = Arc::new(RetainedBytesBudget::new(charged));
+    let lease = paint.reserve_delivery(&budget).unwrap();
+    assert_eq!(budget.usage().retained_bytes, charged);
+    drop(lease);
+    assert_eq!(budget.usage().retained_bytes, 0);
+    assert!(restored.reserve_delivery(&budget).is_none());
 }

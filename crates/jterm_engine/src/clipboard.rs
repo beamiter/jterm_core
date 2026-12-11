@@ -126,20 +126,69 @@ mod tests {
     }
 }
 
+/// Framing captured when an OSC 52 query is admitted, before host authorization.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReadReplyFrame {
+    bell: bool,
+    width: crate::c1::C1Width,
+}
+
+impl ReadReplyFrame {
+    pub(crate) fn new(requested: &[u8], width: crate::c1::C1Width) -> Self {
+        Self {
+            bell: requested == b"\x07",
+            width,
+        }
+    }
+
+    pub(crate) fn requested_terminator(self) -> &'static [u8] {
+        if self.bell {
+            b"\x07"
+        } else {
+            b"\x1b\\"
+        }
+    }
+
+    pub fn terminator(self) -> &'static [u8] {
+        if self.bell {
+            b"\x07"
+        } else if self.width == crate::c1::C1Width::EightBit {
+            b"\x9c"
+        } else {
+            b"\x1b\\"
+        }
+    }
+
+    fn prefix(self) -> &'static [u8] {
+        if self.width == crate::c1::C1Width::EightBit {
+            b"\x9d52;c;"
+        } else {
+            b"\x1b]52;c;"
+        }
+    }
+
+    pub fn response(self, text: &str) -> Vec<u8> {
+        encode_read_response(text, self)
+    }
+}
+
 /// A host may complete only the oldest query in its current authorization.
 /// Fields stay private so a stale or foreign token cannot be reconstructed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReadQuery {
     generation: u64,
     sequence: u64,
-    terminator: &'static [u8],
+    frame: ReadReplyFrame,
 }
 impl ReadQuery {
     pub fn generation(&self) -> u64 {
         self.generation
     }
     pub fn terminator(&self) -> &'static [u8] {
-        self.terminator
+        self.frame.requested_terminator()
+    }
+    pub fn frame(&self) -> ReadReplyFrame {
+        self.frame
     }
 }
 
@@ -154,14 +203,14 @@ impl ReadQueries {
     pub(crate) fn generation(&self) -> u64 {
         self.generation
     }
-    pub(crate) fn retire(&mut self) -> Vec<&'static [u8]> {
+    pub(crate) fn retire(&mut self) -> Vec<ReadReplyFrame> {
         use std::sync::atomic::{AtomicU64, Ordering};
         static GENERATION: AtomicU64 = AtomicU64::new(1);
         let mut denied = Vec::new();
         if let Some(query) = self.in_flight.take() {
-            denied.push(query.terminator);
+            denied.push(query.frame);
         }
-        denied.extend(self.pending.drain(..).map(|query| query.terminator));
+        denied.extend(self.pending.drain(..).map(|query| query.frame));
         // try_update is newer than this crate's MSRV.
         #[allow(deprecated)]
         let generation = GENERATION
@@ -173,7 +222,7 @@ impl ReadQueries {
         self.sequence = 0;
         denied
     }
-    pub(crate) fn admit(&mut self, terminator: &'static [u8]) {
+    pub(crate) fn admit(&mut self, frame: ReadReplyFrame) {
         if self.generation == 0
             || self.pending.len() + usize::from(self.in_flight.is_some()) >= MAX_CLIPBOARD_QUERIES
         {
@@ -186,7 +235,7 @@ impl ReadQueries {
         self.pending.push_back(ReadQuery {
             generation: self.generation,
             sequence,
-            terminator,
+            frame,
         });
     }
     pub(crate) fn take(&mut self) -> Option<ReadQuery> {
@@ -215,20 +264,22 @@ pub fn max_read_text_bytes(terminator: &[u8]) -> usize {
 /// One UTF-8 text response, or an empty refusal when the host exceeds the cap.
 /// Base64 keeps clipboard control characters inside data, never terminal syntax.
 pub fn read_response(text: &str, terminator: &[u8]) -> Vec<u8> {
-    let terminator = if matches!(terminator, b"\x07" | b"\x1b\\") {
-        terminator
-    } else {
-        b"\x1b\\"
-    };
+    ReadReplyFrame::new(terminator, crate::c1::C1Width::SevenBit).response(text)
+}
+
+fn encode_read_response(text: &str, frame: ReadReplyFrame) -> Vec<u8> {
+    let terminator = frame.terminator();
+    let prefix = frame.prefix();
     const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let max_text = max_read_text_bytes(terminator);
+    let max_text = max_read_text_bytes(frame.requested_terminator());
     let bytes = if text.len() <= max_text {
         text.as_bytes()
     } else {
         &[]
     };
-    let mut reply = Vec::with_capacity(7 + bytes.len().div_ceil(3) * 4 + terminator.len());
-    reply.extend_from_slice(b"\x1b]52;c;");
+    let mut reply =
+        Vec::with_capacity(prefix.len() + bytes.len().div_ceil(3) * 4 + terminator.len());
+    reply.extend_from_slice(prefix);
     for chunk in bytes.chunks(3) {
         let bits = (u32::from(chunk[0]) << 16)
             | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8)
@@ -258,13 +309,13 @@ mod read_tests {
         let mut queries = ReadQueries::default();
         queries.retire();
         for _ in 0..(MAX_CLIPBOARD_QUERIES + 3) {
-            queries.admit(b"\x07");
+            queries.admit(ReadReplyFrame::new(b"\x07", crate::c1::C1Width::SevenBit));
         }
         let first = queries.take().unwrap();
         assert!(queries.take().is_none());
         let mut foreign = ReadQueries::default();
         foreign.retire();
-        foreign.admit(b"\x07");
+        foreign.admit(ReadReplyFrame::new(b"\x07", crate::c1::C1Width::SevenBit));
         assert!(!queries.complete(&foreign.take().unwrap()));
         assert!(queries.complete(&first));
         assert!(!queries.complete(&first));
@@ -272,7 +323,7 @@ mod read_tests {
         assert_eq!(queries.retire().len(), MAX_CLIPBOARD_QUERIES - 1);
         assert!(!queries.complete(&stale));
         assert!(queries.take().is_none());
-        queries.admit(b"\x1b\\");
+        queries.admit(ReadReplyFrame::new(b"\x1b\\", crate::c1::C1Width::SevenBit));
         assert_eq!(queries.take().unwrap().terminator(), b"\x1b\\");
     }
     #[test]

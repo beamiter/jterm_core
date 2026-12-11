@@ -573,6 +573,22 @@ fn interrupted_bracketed_paste_only_repairs_its_markers() {
         paste_closure(paste, paste.len() - 2),
         Some((b"".as_slice(), b"1~".as_slice()))
     );
+    let paste = b"\x15\x9b200~sample\x9b201~\r";
+    assert_eq!(paste_closure(paste, 1), None);
+    assert_eq!(
+        paste_closure(paste, 3),
+        Some((b"00~".as_slice(), b"\x9b201~".as_slice()))
+    );
+    assert_eq!(
+        paste_closure(paste, paste.len() - 6),
+        Some((b"".as_slice(), b"\x9b201~".as_slice()))
+    );
+    assert_eq!(
+        paste_closure(paste, paste.len() - 2),
+        Some((b"".as_slice(), b"~".as_slice()))
+    );
+    assert_eq!(paste_closure(paste, paste.len() - 1), None);
+    assert_eq!(paste_closure(b"\x9b200~sample\x1b[201~", 3), None);
 }
 
 #[test]

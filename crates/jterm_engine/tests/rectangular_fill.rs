@@ -1,4 +1,4 @@
-use jterm_engine::{frame::CellFrame, terminal::Terminal, Color, TerminalCell, UnderlineStyle};
+use jterm_engine::{frame::CellFrame, terminal::Terminal, Color, UnderlineStyle};
 
 fn row_text(frame: &CellFrame, row: usize) -> String {
     frame.rows()[row]
@@ -92,21 +92,87 @@ fn decfra_uses_current_rendition_and_charset_without_moving_the_cursor() {
 }
 
 #[test]
-fn decfra_repairs_clipped_wide_halves_and_overwrites_old_protection() {
-    let mut terminal = Terminal::new(3, 8).unwrap();
-    terminal
-        .feed("\x1b[31m\x1b[1\"qA界B\x1b[2;1HA界B\x1b[0\"q\x1b[32m".as_bytes())
-        .unwrap();
-    terminal
-        .feed(b"\x1b[233;1;3;1;3$x\x1b[35;2;2;2;2$x")
-        .unwrap();
-    let frame = terminal.frame().unwrap();
-    assert_eq!(row_text(&frame, 0), "A éB    ");
-    assert_eq!(row_text(&frame, 1), "A# B    ");
-    assert_eq!(frame.rows()[0].cells[1], TerminalCell::default());
-    assert_eq!(frame.rows()[1].cells[2], TerminalCell::default());
-    assert!(!frame.rows()[0].cells[2].flags.protected());
-    assert_eq!(frame.rows()[0].cells[2].foreground, Color::Green);
+fn hosted_decfra_applies_live_rendition_and_preserves_an_all_default_color_pair() {
+    for (pen, expected_colors, reply) in [
+        (
+            b"\x1b[0;4m".as_slice(),
+            (Color::Red, Color::Magenta),
+            b"\x1b[0;4;31;45m".as_slice(),
+        ),
+        (
+            b"\x1b[0;4;33m",
+            (Color::Yellow, Color::Default),
+            b"\x1b[0;4;33m",
+        ),
+        (
+            b"\x1b[0;4;46m",
+            (Color::Default, Color::Cyan),
+            b"\x1b[0;4;46m",
+        ),
+    ] {
+        let mut terminal = Terminal::new(2, 8).unwrap();
+        terminal.feed(b"\x1b[1;31;45;7mA").unwrap();
+        terminal.feed(pen).unwrap();
+        assert_eq!(
+            terminal.feed(b"\x1b[88;1;1;1;1$x\x1b[1;1;1;1#|").unwrap(),
+            reply
+        );
+        let cell = terminal.frame().unwrap().rows()[0].cells[0];
+        assert_eq!(cell.character, 'X');
+        assert_eq!((cell.foreground, cell.background), expected_colors);
+        assert!(!cell.flags.bold() && !cell.flags.inverse());
+        assert_eq!(cell.flags.underline(), UnderlineStyle::Single);
+    }
+}
+
+#[test]
+fn hosted_decfra_blanks_clipped_wide_partners_with_their_previous_paint() {
+    for (column, text, expected) in [
+        (
+            2,
+            "Lé R",
+            b"\x1b[0;4;36;42m\x1b[0;1;7;31;45m\x1b[1;5R".as_slice(),
+        ),
+        (3, "L éR", b"\x1b[0;1;7;31;45m\x1b[0;4;36;42m\x1b[1;5R"),
+    ] {
+        let packet = format!("\x1b[233;1;{column};1;{column}$x\x1b[1;2;1;2#|\x1b[1;3;1;3#|\x1b[6n");
+        let packet = packet.as_bytes();
+        for split in 0..=packet.len() {
+            let mut terminal = Terminal::new(2, 8).unwrap();
+            terminal.enable_grapheme_clusters();
+            terminal.enable_hyperlinks(|_, _| true);
+            let initial = concat!(
+                "\x1b[1;31;45;7mL\x1b[1\"q",
+                "\x1b]8;;https://example.invalid/old\x07界\u{301}\x1b]8;;\x07R",
+                "\x1b[0\"q\x1b[0;4;36;42m\x1b]8;;https://example.invalid/current\x07",
+            );
+            terminal.feed(initial.as_bytes()).unwrap();
+            let before = terminal.frame().unwrap();
+            assert!(before.cluster_text(0, 1).is_some());
+            assert!(!before.rows()[0].cells[1].hyperlink_id.is_none());
+            let mut replies = terminal.feed(&packet[..split]).unwrap();
+            replies.extend(terminal.feed(&packet[split..]).unwrap());
+            assert_eq!(replies, expected, "column {column}, split {split}");
+
+            let after = terminal.frame().unwrap();
+            assert!(row_text(&after, 0).starts_with(text));
+            assert!(after.cluster_text(0, 1).is_none());
+            assert_eq!(after.rows()[0].cells[0], before.rows()[0].cells[0]);
+            assert_eq!(after.rows()[0].cells[3], before.rows()[0].cells[3]);
+            assert_eq!(after.cursor(), before.cursor());
+            for (col, cell) in after.rows()[0].cells.iter().enumerate().take(3).skip(1) {
+                assert!(!cell.flags.wide() && !cell.flags.wide_continuation());
+                assert!(cell.hyperlink_id.is_none());
+                assert_eq!(cell.flags.protected(), col != column - 1);
+            }
+            terminal.feed(b"\x1b[1\"q\x1b[89;1;1;1;1$xZ").unwrap();
+            let after = terminal.frame().unwrap();
+            assert_eq!(after.rows()[0].cells[0].character, 'Y');
+            assert!(after.rows()[0].cells[0].flags.protected());
+            assert!(after.rows()[0].cells[0].hyperlink_id.is_none());
+            assert!(!after.rows()[0].cells[4].hyperlink_id.is_none());
+        }
+    }
 }
 
 #[test]

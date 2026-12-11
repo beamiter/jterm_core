@@ -18,26 +18,49 @@ The standalone `terminal::Terminal` owns one parser, primary and alternate
 screens, modes, bounded physical history, normalized input encoding, and
 immutable frame publication. Aether's PTY forwards bytes and lifecycle events
 to it. The default profile retains scalar-width cells and bounded OSC and DCS
-handling. Hosts can call `enable_grapheme_clusters()` before the first feed to
-retain combining marks and extended graphemes. Emoji presentation and
-regional-indicator continuations can widen a provisional narrow glyph.
+handling. Hosts can call `enable_grapheme_clusters()` to start with combining
+marks and extended graphemes, or `enable_grapheme_cluster_negotiation()` to
+allow DEC private mode 2027 with a scalar-width default. Emoji presentation
+and regional-indicator continuations can widen a provisional narrow glyph.
 Text presentation selectors can shrink a reversible wide glyph. A committed
 scroll retains the wide span. Frames and history expose full text at the head
 column.
 Ember and Frost continue to use their compatibility dispatch and host policies.
 
-Dependencies are `std`, `smallvec`, `unicode-segmentation`, and `unicode-width`.
+Dependencies are `std`, `simdutf8`, `smallvec`, `unicode-normalization`,
+`unicode-segmentation`, and `unicode-width`.
 The engine is independent of GUI, PTY, Agent, companion, jterm_core, global
 application identity, filesystem and network services. The engine interns
 hyperlink targets under a caller-supplied validation policy. The host owns
 opening links and allocating row IDs. Zero means an untracked row. Fixed-length
 mutable slices support existing region moves while retaining storage invariants.
 
-The storage algorithms and dimension assumptions are deliberately unchanged.
-Hosts must clamp dimensions before grid construction and preserve wide-cell and
-row-identity invariants during structural changes. The historical generic
-scrollback decoder is not newly hardened by this extraction; bounded search
-admission uses the existing checked decoder.
+The visible grid stores one fixed-size ring of contiguous rows. Full-height
+scrolls rotate row order and fill the newly exposed rows. Cell backing uses
+one slot per visible cell and reuses the same allocation across scrolls at a
+fixed size. Row metadata still follows each logical row. Hosts must clamp
+dimensions before grid construction and preserve wide-cell and row-identity
+invariants during structural changes. Bounded search uses the checked
+scrollback decoder.
+
+Hosted scrollback can store a printable ASCII row as a text slice and up to
+eight rendition spans when that representation is smaller than the cell-run
+format. Span decoding checks each boundary before exposing cells to search,
+copy, and viewport reflow. Row annotations and drawn-space occupancy remain
+separate from the text and span payload.
+
+Wide Hosted rows can use UTF-8 and one palette index per physical column
+when a small rendition palette saves space. The palette preserves wide lead
+and continuation attributes independently.
+
+Annotation erasure checks for occupied columns before taking a writable copy
+of a row shared with a frame or a provisional grapheme print.
+
+`TerminalGrid::iter()` returns `GridRows<'_>`, an exact-size, double-ended
+iterator over borrowed row slices in visible order. Explicit read iterator
+types can use `GridRows<'_>` or the iterator traits. The flat `cells_mut()`
+and `iter_mut()` views restore contiguous visible order in the same
+allocation when the ring is wrapped.
 
 ## Validation
 
@@ -59,9 +82,18 @@ no separate engine repository or sibling checkout is required. Local family
 experiments use `scripts/family-cargo.py` with command-scoped overrides.
 
 Run the boundary checker with `--engine-only` in an isolated core checkout.
-The full checker additionally requires Ember and Frost beside jterm_core.
-This development branch packages a partial architecture migration, not a
-finished shared runtime, native visual acceptance or a release.
+The full checker reads the sibling frontend sources. To audit isolated
+Ember and Frost adapters against this core, pass their checkout roots:
+
+```sh
+python3 crates/jterm_engine/scripts/check_boundary.py \
+    --ember-checkout /path/to/ember-candidate \
+    --frost-checkout /path/to/frost-candidate
+```
+
+The same checker accepts `--aether-checkout` for a private Aether source
+tree. Run the corresponding frontend tests to validate the build and
+terminal behavior under its effective Cargo graph.
 
 Source originated in beamiter/ember (d6d8637) and the matching framing code in
 beamiter/frost (4c1196f). Original MIT/Apache-2.0 license texts are retained.

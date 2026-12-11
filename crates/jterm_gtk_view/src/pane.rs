@@ -447,7 +447,13 @@ impl<P: Pty> EmbeddedTerminal<P> {
             if !self.retains_text_source(terminal, source) {
                 return Err(io::Error::other("terminal text selection expired"));
             }
-            terminal.write_retained_text(output)
+            let mut buffered = io::BufWriter::with_capacity(4096, output);
+            let result = terminal.write_retained_text(&mut buffered);
+            // An error from the caller's bounded sink ends the copy. Take the
+            // buffer apart before returning so its destructor cannot retry.
+            let (output, pending) = buffered.into_parts();
+            result?;
+            io::Write::write_all(output, &pending.expect("selection writer did not panic"))
         })
     }
 
@@ -1993,7 +1999,7 @@ impl<P: Pty> TerminalPane<P> {
         let exited = self.exited.get();
         let request = self.viewport_request();
         let snapshot = match &self.backend {
-            Backend::Host { terminal, .. } => terminal.viewport(request).map(|frame| {
+            Backend::Host { terminal, .. } => terminal.viewport_for_paint(request).map(|frame| {
                 frame.map(|frame| {
                     (
                         frame,
@@ -3193,10 +3199,7 @@ impl<P: Pty> TerminalPane<P> {
                 || session.input_method_delegated.get()
                 || session.preedit_active.get()
                 || modifiers.intersects(
-                    gdk::ModifierType::SHIFT_MASK
-                        | gdk::ModifierType::ALT_MASK
-                        | gdk::ModifierType::CONTROL_MASK
-                        | gdk::ModifierType::META_MASK
+                    gdk::ModifierType::META_MASK
                         | gdk::ModifierType::SUPER_MASK
                         | gdk::ModifierType::HYPER_MASK,
                 )
@@ -3206,24 +3209,22 @@ impl<P: Pty> TerminalPane<P> {
             let num_locked = controller
                 .current_event_device()
                 .is_some_and(|device| device.is_num_locked());
-            let Ok(Some(sequence)) = session.inspect(|terminal| {
-                if terminal.keyboard_report_state().0
-                    & (KITTY_REPORT_ALL_KEYS | KITTY_REPORT_EVENT_TYPES)
-                    != 0
+            let wire_modifiers = key_modifiers(key, modifiers);
+            let encode = |terminal: &Terminal| {
+                let flags = terminal.keyboard_report_state().0;
+                if flags & (KITTY_REPORT_ALL_KEYS | KITTY_REPORT_EVENT_TYPES) != 0
+                    || (flags != 0 && wire_modifiers != Modifiers::default())
                 {
                     return None;
                 }
-                terminal.encode_keypad_override(
-                    &name,
-                    key_modifiers(key, modifiers),
-                    position,
-                    num_locked,
-                )
-            }) else {
-                return glib::Propagation::Proceed;
+                terminal.encode_keypad_override(&name, wire_modifiers, position, num_locked)
             };
+            if !matches!(session.inspect(&encode), Ok(Some(_))) {
+                return glib::Propagation::Proceed;
+            }
             if !session.scroll_key(key, modifiers) {
-                session.send_input(|_| Ok(sequence));
+                // Re-encode at admission, after any intervening terminal mode changes.
+                session.send_input(|terminal| Ok(encode(terminal).unwrap_or_default()));
             }
             glib::Propagation::Stop
         });

@@ -9,6 +9,47 @@ const START: &[u8] =
 const END: &[u8] = b"\x1b]133;D;7;id=one;session_id=other;seq=999;started_at_ms=999\x1b\\";
 
 #[test]
+fn inhibited_alternate_controls_preserve_literal_primary_output_at_every_split() {
+    let output = b"A\x1b[?1046;1049l\x1b[?1049hB\x1b[?1048;1049l\x1b[?1046s\
+                   \x1b[?47;1046hC\x1b[?1046r\x1b[?1046$pD";
+    let packet = [START, output, END].concat();
+    for split in 0..=packet.len() {
+        let mut terminal = Terminal::new(6, 40).unwrap();
+        terminal.observe_command_blocks();
+        let mut replies = terminal.feed(&packet[..split]).unwrap();
+        replies.extend(terminal.feed(&packet[split..]).unwrap());
+        assert_eq!(replies, b"\x1b[?1046;1$y");
+        assert!(!terminal.alternate_screen_active());
+        let records = terminal.completed_command_blocks().unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].output.as_deref(), Ok("ABCD"), "split {split}");
+        assert_eq!(
+            records[0].output_source.as_ref().unwrap().bytes,
+            START.len() as u64..(START.len() + output.len()) as u64
+        );
+    }
+}
+
+#[test]
+fn forced_alternate_exit_with_a_live_cursor_keeps_the_screen_operation_fallback() {
+    for setup in [b"\x1b[?1046l".as_slice(), b"\x1b[?1046r"] {
+        let mut terminal = Terminal::new(6, 40).unwrap();
+        terminal.observe_command_blocks();
+        terminal.feed(b"\x1b[?1046l\x1b[?1046s\x1b[?1046h").unwrap();
+        terminal.feed(START).unwrap();
+        terminal.feed(b"before\x1b[?1049h\x1b[1;1HALT").unwrap();
+        assert!(terminal.alternate_screen_active());
+        terminal.feed(setup).unwrap();
+        assert!(!terminal.alternate_screen_active());
+        terminal.feed(b"after").unwrap();
+        terminal.feed(END).unwrap();
+        let records = terminal.completed_command_blocks().unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].output, Err(OutputUnavailable::ScreenOperation));
+    }
+}
+
+#[test]
 fn submitting_a_line_revokes_recall_until_the_next_complete_prompt() {
     let mut terminal = Terminal::new(3, 16).unwrap();
     terminal.observe_command_blocks();

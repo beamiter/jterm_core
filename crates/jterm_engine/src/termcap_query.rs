@@ -110,20 +110,22 @@ pub(crate) fn termcap_query(
     payload: &[u8],
     protocol: &ProtocolState,
 ) -> Option<Cow<'static, [u8]>> {
-    query_with_key_profile(payload, protocol, false)
+    query_with_key_profile(payload, protocol, false, crate::c1::C1Width::SevenBit)
 }
 
 pub(crate) fn hosted_termcap_query(
     payload: &[u8],
     protocol: &ProtocolState,
+    width: crate::c1::C1Width,
 ) -> Option<Cow<'static, [u8]>> {
-    query_with_key_profile(payload, protocol, true)
+    query_with_key_profile(payload, protocol, true, width)
 }
 
 fn query_with_key_profile(
     payload: &[u8],
     protocol: &ProtocolState,
     hosted: bool,
+    width: crate::c1::C1Width,
 ) -> Option<Cow<'static, [u8]>> {
     let names = payload.strip_prefix(b"+q")?;
     if names.len() > MAX_QUERY_BYTES {
@@ -165,7 +167,13 @@ fn query_with_key_profile(
                         protocol.modes().contains(&1),
                     )
                     .expect("admitted functional key");
-                    append_hex(&mut reply, sequence.as_bytes());
+                    if width == crate::c1::C1Width::EightBit {
+                        let (prefix, body) = width.key_parts(sequence.as_bytes());
+                        append_hex(&mut reply, prefix);
+                        append_hex(&mut reply, body);
+                    } else {
+                        append_hex(&mut reply, sequence.as_bytes());
+                    }
                 }
             }
         }

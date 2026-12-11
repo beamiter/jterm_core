@@ -1,4 +1,5 @@
 use crate::process_input_budget::{shared_budget, Charge};
+use jterm_engine::terminal::BracketedPasteFraming;
 use std::{collections::VecDeque, num::NonZeroU16};
 
 pub(super) const INPUT_LIMIT: usize = 16 * 1024;
@@ -17,7 +18,7 @@ pub(super) struct InputQueue {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct InputRecord {
     length: NonZeroU16,
-    bracketed_paste: bool,
+    paste_framing: Option<BracketedPasteFraming>,
 }
 
 impl Default for InputQueue {
@@ -61,19 +62,23 @@ impl InputQueue {
         bytes: Vec<u8>,
         limit: usize,
     ) -> Result<(), String> {
-        self.enqueue_record(bytes, limit, false)
+        self.enqueue_record(bytes, limit, None)
     }
 
-    pub(super) fn enqueue_paste(&mut self, bytes: Vec<u8>, limit: usize) -> Result<(), String> {
-        let bracketed = bytes.starts_with(b"\x1b[200~") && bytes.ends_with(b"\x1b[201~");
-        self.enqueue_record(bytes, limit, bracketed)
+    pub(super) fn enqueue_paste(
+        &mut self,
+        bytes: Vec<u8>,
+        limit: usize,
+        framing: Option<BracketedPasteFraming>,
+    ) -> Result<(), String> {
+        self.enqueue_record(bytes, limit, framing)
     }
 
     fn enqueue_record(
         &mut self,
         bytes: Vec<u8>,
         limit: usize,
-        bracketed_paste: bool,
+        paste_framing: Option<BracketedPasteFraming>,
     ) -> Result<(), String> {
         let limit = limit.min(u16::MAX as usize);
         if bytes.len() > limit.saturating_sub(self.len()) {
@@ -86,7 +91,7 @@ impl InputQueue {
             self.bytes.extend(bytes);
             self.lengths.push_back(InputRecord {
                 length,
-                bracketed_paste,
+                paste_framing,
             });
         }
         Ok(())
@@ -105,15 +110,16 @@ impl InputQueue {
     /// logical events are discarded when the input owner retires.
     pub(super) fn paste_repair(&self) -> Option<Vec<u8>> {
         let record = self.lengths.front()?;
-        if !record.bracketed_paste || self.head_written == 0 {
+        if self.head_written == 0 {
             return None;
         }
-        const OPEN: &[u8] = b"\x1b[200~";
-        const CLOSE: &[u8] = b"\x1b[201~";
+        let framing = record.paste_framing?;
+        let open = framing.opening();
+        let close = framing.closing();
         let written = usize::from(self.head_written);
         let length = usize::from(record.length.get());
-        let mut repair = OPEN[written.min(OPEN.len())..].to_vec();
-        repair.extend_from_slice(&CLOSE[written.saturating_sub(length - CLOSE.len())..]);
+        let mut repair = open[written.min(open.len())..].to_vec();
+        repair.extend_from_slice(&close[written.saturating_sub(length - close.len())..]);
         Some(repair)
     }
 
@@ -162,27 +168,41 @@ mod tests {
 
     #[test]
     fn paste_repair_covers_every_partial_marker_and_excludes_opaque_records() {
-        let paste = b"\x1b[200~payload\x1b[201~";
-        for written in 0..=paste.len() {
-            let mut queue = InputQueue::default();
-            queue.enqueue_paste(paste.to_vec(), INPUT_LIMIT).unwrap();
-            queue.flush(|_| Ok(written)).unwrap();
-            let expected = match written {
-                0 => None,
-                n if n == paste.len() => None,
-                n if n < 6 => Some([&b"\x1b[200~"[n..], b"\x1b[201~"].concat()),
-                n if n <= paste.len() - 6 => Some(b"\x1b[201~".to_vec()),
-                n => Some(paste[n..].to_vec()),
-            };
-            assert_eq!(queue.paste_repair(), expected, "written={written}");
+        for framing in [
+            BracketedPasteFraming::SevenBit,
+            BracketedPasteFraming::EightBit,
+        ] {
+            let open = framing.opening();
+            let close = framing.closing();
+            let paste = [open, b"payload", close].concat();
+            for written in 0..=paste.len() {
+                let mut queue = InputQueue::default();
+                queue
+                    .enqueue_paste(paste.clone(), INPUT_LIMIT, Some(framing))
+                    .unwrap();
+                queue.flush(|_| Ok(written)).unwrap();
+                let expected = match written {
+                    0 => None,
+                    n if n == paste.len() => None,
+                    n if n < open.len() => Some([&open[n..], close].concat()),
+                    n if n <= paste.len() - close.len() => Some(close.to_vec()),
+                    n => Some(close[n - (paste.len() - close.len())..].to_vec()),
+                };
+                assert_eq!(
+                    queue.paste_repair(),
+                    expected,
+                    "{framing:?} written={written}"
+                );
+            }
         }
+        let paste = b"\x9b200~payload\x9b201~";
         let mut queue = InputQueue::default();
         queue.enqueue(paste.to_vec()).unwrap();
         queue.flush(|_| Ok(3)).unwrap();
         assert!(queue.paste_repair().is_none());
         queue.clear();
         queue
-            .enqueue_paste(b"unbracketed".to_vec(), INPUT_LIMIT)
+            .enqueue_paste(b"unbracketed".to_vec(), INPUT_LIMIT, None)
             .unwrap();
         queue.flush(|_| Ok(3)).unwrap();
         assert!(queue.paste_repair().is_none());

@@ -150,7 +150,7 @@ fn hosted_manual_last_column_reports_retain_literal_physical_columns_and_saved_s
             assert_eq!(terminal.feed(b"\x1b[1$w").unwrap(), report);
             assert_eq!(
                 terminal.feed(b"\x1b[6n\x1b[?6n").unwrap(),
-                format!("\x1b[2;{column}R\x1b[?2;{column}R").as_bytes()
+                format!("\x1b[2;{column}R\x1b[?2;{column};1R").as_bytes()
             );
             terminal
                 .feed(b"\x1bP1$t99;3;1;@;@;H;0;2;@;BBBB\x1b\\")
@@ -187,7 +187,7 @@ fn hosted_saved_manual_last_column_report_survives_physical_row_clamping() {
     assert!(cursor.pending_wrap);
     assert_eq!(
         terminal.feed(b"\x1b[6n\x1b[?6n").unwrap(),
-        b"\x1b[3;3R\x1b[?3;3R"
+        b"\x1b[3;3R\x1b[?3;3;1R"
     );
     assert_eq!(
         terminal.feed(b"\x1b[1$w").unwrap(),

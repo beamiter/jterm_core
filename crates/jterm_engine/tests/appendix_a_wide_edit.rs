@@ -29,7 +29,13 @@ fn row_text(frame: &CellFrame, row: usize) -> String {
         .collect()
 }
 
-fn assert_annotated_row(frame: &CellFrame, line: &str, heads: [Option<usize>; 3], context: &str) {
+fn assert_annotated_row(
+    frame: &CellFrame,
+    line: &str,
+    heads: [Option<usize>; 3],
+    rectangular_paint: Option<(usize, usize)>,
+    context: &str,
+) {
     assert_eq!(row_text(frame, 0), line, "{context}");
     let [cjk, emoji, combining] = heads;
     for (column, cell) in frame.rows()[0].cells.iter().enumerate() {
@@ -37,6 +43,8 @@ fn assert_annotated_row(frame: &CellFrame, line: &str, heads: [Option<usize>; 3]
         let wide_tail = cjk.is_some_and(|head| head + 1 == column)
             || emoji.is_some_and(|head| head + 1 == column);
         let retained = wide_head || wide_tail || combining == Some(column);
+        let filled = rectangular_paint.is_some_and(|(target, _)| column == target);
+        let clipped = rectangular_paint.is_some_and(|(_, partner)| column == partner);
         let cluster = if emoji == Some(column) {
             Some(EMOJI)
         } else if combining == Some(column) {
@@ -58,21 +66,21 @@ fn assert_annotated_row(frame: &CellFrame, line: &str, heads: [Option<usize>; 3]
         );
         assert_eq!(
             frame.underline_color(0, column),
-            retained.then_some(Color::Rgb(1, 2, 3)),
+            (retained || clipped).then_some(Color::Rgb(1, 2, 3)),
             "{context} {column}"
         );
-        if retained {
-            assert_eq!(
-                (cell.foreground, cell.background),
-                (Color::Red, Color::Blue)
-            );
+        let colors = if retained || filled || clipped {
+            (Color::Red, Color::Blue)
         } else {
+            (Color::Default, Color::Default)
+        };
+        assert_eq!(
+            (cell.foreground, cell.background),
+            colors,
+            "{context} {column}"
+        );
+        if !retained {
             assert!(cell.hyperlink_id.is_none(), "{context} {column}");
-            assert_eq!(
-                (cell.foreground, cell.background),
-                (Color::Default, Color::Default),
-                "{context} {column}"
-            );
         }
     }
 }
@@ -195,6 +203,13 @@ fn uni004_hosted_wide_edit_repairs_cells_annotations_and_copy() {
         ),
     ];
     for (name, packet, line, heads, copy) in vectors {
+        // A default rectangle pen preserves both colors. The clipped
+        // partner also keeps its original underline paint.
+        let rectangular_paint = match name {
+            "rectangular tail fill" => Some((4, 3)),
+            "rectangular head fill" => Some((1, 2)),
+            _ => None,
+        };
         for cut in 0..=packet.len() {
             let mut terminal = fixture();
             let old = terminal.frame().unwrap();
@@ -202,7 +217,7 @@ fn uni004_hosted_wide_edit_repairs_cells_annotations_and_copy() {
             terminal.feed(&packet[..cut]).unwrap();
             terminal.feed(&packet[cut..]).unwrap();
             let current = terminal.frame().unwrap();
-            assert_annotated_row(&current, line, heads, name);
+            assert_annotated_row(&current, line, heads, rectangular_paint, name);
             match name {
                 "horizontal left scroll" => assert_eq!(row_text(&current, 1), "ARD         "),
                 "horizontal right scroll" => assert_eq!(row_text(&current, 1), "  GUARD     "),
@@ -221,6 +236,7 @@ fn uni004_hosted_wide_edit_repairs_cells_annotations_and_copy() {
                 &old,
                 "A界 👩 e B    ",
                 [Some(1), Some(3), Some(5)],
+                None,
                 "retained old frame",
             );
             assert_archive_copy(&mut terminal, copy);
@@ -233,12 +249,13 @@ fn uni004_hosted_resize_removes_truncated_grapheme_and_its_resources() {
     let mut terminal = fixture();
     terminal.resize(3, 4).unwrap();
     let narrow = terminal.frame().unwrap();
-    assert_annotated_row(&narrow, "A界  ", [Some(1), None, None], "narrow");
+    assert_annotated_row(&narrow, "A界  ", [Some(1), None, None], None, "narrow");
     terminal.resize(3, 12).unwrap();
     assert_annotated_row(
         &terminal.frame().unwrap(),
         "A界          ",
         [Some(1), None, None],
+        None,
         "expanded",
     );
     assert_archive_copy(&mut terminal, "A界");

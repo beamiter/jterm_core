@@ -48,14 +48,29 @@ pub(crate) type HyperlinkResources = Arc<[(HyperlinkId, Arc<str>)]>;
 
 pub(crate) fn capture_row_hyperlinks(cells: &[TerminalCell], ids: &mut Vec<HyperlinkId>) {
     ids.clear();
+    // Discard empty blocks before collecting the few linked cells in a row.
+    let mut blocks = cells.chunks_exact(8);
+    for block in &mut blocks {
+        let block: &[TerminalCell; 8] = block.try_into().expect("8-cell block");
+        let mask = block
+            .iter()
+            .fold(0, |mask, cell| mask | cell.hyperlink_id.as_raw());
+        if mask != 0 {
+            append_row_hyperlinks(block, ids);
+        }
+    }
+    append_row_hyperlinks(blocks.remainder(), ids);
+    ids.sort_unstable();
+    ids.dedup();
+}
+
+fn append_row_hyperlinks(cells: &[TerminalCell], ids: &mut Vec<HyperlinkId>) {
     for cell in cells {
         let id = cell.hyperlink_id;
         if !id.is_none() && ids.last() != Some(&id) {
             ids.push(id);
         }
     }
-    ids.sort_unstable();
-    ids.dedup();
 }
 
 pub(crate) fn resolve_resource(
@@ -110,6 +125,15 @@ pub(crate) fn retain_resources(
     Some(targets.into())
 }
 
+fn rejects_link_text(text: &str) -> bool {
+    // Printable ASCII needs neither Unicode classification nor a separate
+    // replacement-character scan. The prefix always ends at a UTF-8 boundary.
+    let prefix = crate::parser::printable_ascii_prefix(text.as_bytes());
+    text[prefix..]
+        .chars()
+        .any(|ch| ch.is_control() || ch == '\u{fffd}')
+}
+
 impl HyperlinkTable {
     pub(crate) fn is_empty(&self) -> bool {
         self.targets.is_empty()
@@ -131,10 +155,8 @@ impl HyperlinkTable {
         if params.len() > MAX_OSC8_PARAMS_BYTES
             || uri.is_empty()
             || uri.len() > MAX_OSC8_URI_BYTES
-            || params.chars().any(char::is_control)
-            || uri.chars().any(char::is_control)
-            || params.contains('\u{fffd}')
-            || uri.contains('\u{fffd}')
+            || rejects_link_text(params)
+            || rejects_link_text(uri)
             || !policy(params, uri)
         {
             return None;
@@ -418,6 +440,26 @@ mod frost_tests {
 #[cfg(test)]
 mod snapshot_tests {
     use super::*;
+
+    #[test]
+    fn row_link_capture_keeps_boundaries_and_deduplicates_across_empty_blocks() {
+        let mut cells = [TerminalCell::default(); 31];
+        for (index, id) in [(0, 65), (7, 2), (8, 65), (23, 65), (24, u16::MAX), (30, 2)] {
+            cells[index].hyperlink_id = HyperlinkId::from_raw(id);
+        }
+        let mut captured = vec![HyperlinkId::from_raw(99)];
+        for width in 0..=cells.len() {
+            let mut expected: Vec<_> = cells[..width]
+                .iter()
+                .map(|cell| cell.hyperlink_id)
+                .filter(|id| !id.is_none())
+                .collect();
+            expected.sort_unstable();
+            expected.dedup();
+            capture_row_hyperlinks(&cells[..width], &mut captured);
+            assert_eq!(captured, expected, "width {width}");
+        }
+    }
 
     #[test]
     fn filter_retains_only_references_to_sparse_resources() {

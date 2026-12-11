@@ -3,6 +3,8 @@
 use crate::protocol_state::ProtocolState;
 use std::time::{Duration, Instant};
 
+const NATIVE_TIMEOUT: Duration = Duration::from_secs(1);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SyncProfile {
     Ember,
@@ -60,18 +62,18 @@ impl SynchronizedOutput {
             phase: 0,
         }
     }
-    pub fn timeout_with(&self, now: impl FnOnce() -> Instant) -> Option<NativeSyncEnd> {
-        if self.started.is_none() || (self.profile == SyncProfile::Ember && !self.active) {
+    fn timeout_start(&self) -> Option<Instant> {
+        if self.profile == SyncProfile::Ember && !self.active {
             return None;
         }
-        self.timeout(now())
+        self.started
     }
-    pub fn timeout(&self, now: Instant) -> Option<NativeSyncEnd> {
-        let started = self.started?;
-        let age = now.saturating_duration_since(started);
+    pub fn timeout_with(&self, now: impl FnOnce() -> Instant) -> Option<NativeSyncEnd> {
+        let started = self.timeout_start()?;
+        let age = now().saturating_duration_since(started);
         let due = match self.profile {
-            SyncProfile::Ember => self.active && age > Duration::from_secs(1),
-            SyncProfile::FrostLegacy => age >= Duration::from_secs(1),
+            SyncProfile::Ember => age > NATIVE_TIMEOUT,
+            SyncProfile::FrostLegacy => age >= NATIVE_TIMEOUT,
             SyncProfile::Hosted => false,
         };
         due.then_some(NativeSyncEnd {
@@ -79,6 +81,18 @@ impl SynchronizedOutput {
             cause: EndCause::Timeout,
             phase: 0,
         })
+    }
+    pub fn timeout(&self, now: Instant) -> Option<NativeSyncEnd> {
+        self.timeout_with(|| now)
+    }
+    /// Time until the native watchdog should poll. Ember's strict timeout may
+    /// still be pending at the exact deadline.
+    pub fn timeout_delay_with(&self, now: impl FnOnce() -> Instant) -> Option<Duration> {
+        if self.profile == SyncProfile::Hosted {
+            return None;
+        }
+        let started = self.timeout_start()?;
+        Some(NATIVE_TIMEOUT.saturating_sub(now().saturating_duration_since(started)))
     }
     pub fn begin_hosted(&mut self, now: Instant) {
         assert_eq!(self.profile, SyncProfile::Hosted);
@@ -162,12 +176,28 @@ mod tests {
             let mut s = SynchronizedOutput::new(profile);
             s.begin_native(&mut p, || at);
             assert!(s.timeout(earlier).is_none());
+            assert_eq!(
+                s.timeout_delay_with(|| earlier),
+                Some(Duration::from_secs(1))
+            );
             assert_eq!(s.started, Some(at));
             assert!(p.modes().contains(&2026));
             assert!(s.timeout(at + Duration::from_millis(999)).is_none());
             assert_eq!(
+                s.timeout_delay_with(|| at + Duration::from_millis(999)),
+                Some(Duration::from_millis(1)),
+            );
+            assert_eq!(
                 s.timeout(at + Duration::from_secs(1)).is_some(),
                 profile == SyncProfile::FrostLegacy
+            );
+            assert_eq!(
+                s.timeout_delay_with(|| at + Duration::from_secs(1)),
+                Some(Duration::ZERO),
+            );
+            assert_eq!(
+                s.timeout_delay_with(|| at + Duration::from_secs(2)),
+                Some(Duration::ZERO),
             );
             let mut end = s
                 .timeout(at + Duration::from_secs(1) + Duration::from_nanos(1))
@@ -179,6 +209,10 @@ mod tests {
             assert_eq!(end.step(&mut s, &mut p), Some(SyncEndEffect::Dirty));
             assert!(!s.active);
             assert!(s.started.is_none());
+            assert_eq!(
+                s.timeout_delay_with(|| panic!("cleared clock must stay lazy")),
+                None
+            );
             assert!(!p.modes().contains(&2026));
             assert!(end.step(&mut s, &mut p).is_none());
         }
@@ -190,16 +224,29 @@ mod tests {
         assert!(e
             .timeout_with(|| panic!("inactive clock must stay lazy"))
             .is_none());
+        assert_eq!(
+            e.timeout_delay_with(|| panic!("inactive clock must stay lazy")),
+            None
+        );
         e.active = true;
         assert!(e
             .timeout_with(|| panic!("missing start must stay lazy"))
             .is_none());
+        assert_eq!(
+            e.timeout_delay_with(|| panic!("missing start must stay lazy")),
+            None
+        );
         e.started = Some(at);
         e.active = false;
         assert!(e.timeout(at + Duration::from_secs(2)).is_none());
+        assert_eq!(
+            e.timeout_delay_with(|| panic!("inactive clock must stay lazy")),
+            None
+        );
         let mut f = SynchronizedOutput::new(SyncProfile::FrostLegacy);
         f.started = Some(at);
         assert!(f.timeout(at + Duration::from_secs(1)).is_some());
+        assert_eq!(f.timeout_delay_with(|| at), Some(Duration::from_secs(1)));
         let mut p = ProtocolState::default();
         let mut end = f.explicit_end();
         assert_eq!(end.step(&mut f, &mut p), Some(SyncEndEffect::Archive));
@@ -212,6 +259,10 @@ mod tests {
         let mut s = SynchronizedOutput::new(SyncProfile::Hosted);
         let mut p = ProtocolState::default();
         s.begin_hosted(at);
+        assert_eq!(
+            s.timeout_delay_with(|| panic!("hosted clock must stay lazy")),
+            None
+        );
         s.begin_hosted(at + Duration::from_millis(249));
         assert_eq!(s.started, Some(at));
         assert!(s.publication_held_at(earlier));

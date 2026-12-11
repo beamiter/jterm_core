@@ -142,6 +142,37 @@ fn one_embedded_view_keeps_the_app_grid_and_orders_the_fullscreen_reply() {
     let mut copied = Vec::new();
     embedded.write_retained_text(&source, &mut copied).unwrap();
     assert_eq!(copied, b"shell> run\nworking");
+    let mut bounded = [0; 13];
+    assert_eq!(
+        embedded
+            .write_retained_text(&source, &mut &mut bounded[..])
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::WriteZero
+    );
+    assert_eq!(bounded, copied[..bounded.len()]);
+
+    struct RejectWrite(usize);
+    impl std::io::Write for RejectWrite {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            self.0 += 1;
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            panic!("embedded export must leave flushing to the caller");
+        }
+    }
+    let mut rejected = RejectWrite(0);
+    assert_eq!(
+        embedded
+            .write_retained_text(&source, &mut rejected)
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::BrokenPipe
+    );
+    assert_eq!(rejected.0, 1);
+
     embedded.resize(17, 8).unwrap();
     copied.clear();
     assert!(embedded.write_retained_text(&source, &mut copied).is_err());

@@ -99,3 +99,71 @@ Use `frost` with its own build receipt. Pass `--vulkan-icd` with the
 software Vulkan ICD JSON when the display requires that renderer. The
 output keeps the independent outside and inside PTY byte streams, native
 screenshots, the Vim file and a JSON report tied to the executable digest.
+
+### Exact query replies against xterm398
+
+The [wire corpus](alternate/query-wire.json) checks the reply order and bytes for
+cursor and status reports, ANSI and DEC mode queries, margin and rendition
+queries, palette and background queries, saved modes around RIS, alternate
+screen transitions, wide-glyph partner repair, and cancelled queries. Each
+vector starts a fresh `XTerm(398)` at 40 × 10 under Xvfb. xterm's `boldColors`
+resource is disabled so SGR's bold and ANSI color stay independent, matching
+the Hosted profile.
+[XTerm manual](https://invisible-island.net/xterm/manpage/xterm.html)
+
+A final query for an unrecognized DEC mode marks the end of the same PTY
+stream. The harness compares the full reply against the literal expectation
+and the Hosted engine's replies from both whole and bytewise feeds.
+
+The HPR and VPR vectors compare relative addresses with CUF and CUD
+at scrolling margins, including origin mode and a wide pending-wrap cursor.
+
+The DECBI and DECFI vectors cover the physical page edges outside partial
+margins, including reverse wrapping, wide pending-wrap and origin mode.
+
+The extended reverse-wrap vectors exercise the page and scroll-region row
+cycles, origin mode, large CUB counts and the pending-wrap count on ASCII
+and wide cells.
+
+The classic reverse-wrap vectors exercise movement from above the vertical
+region, full-width soft-wrap evidence under active horizontal margins, and
+pending ASCII and wide cursor positions.
+
+The wide-glyph vectors address the repaired cell with `XTREPORTSGR` after
+overwriting either half of a wide glyph. They cover narrow and wide replacement
+text, and verify that the cleared partner keeps the current foreground and
+background while the inverse attribute applies to the replacement glyph.
+The Han run vectors check the cursor and rendition after REP and right-margin
+wrapping. The RGB vector checks the explicit foreground and background on a
+printed cell. The `DECRQSS` SGR vectors check grouped RGB and indexed
+foreground and background colors, including after switching to the alternate
+screen and resetting both color planes. The `DECFRA` vectors check that both
+default pen colors preserve each cell's existing pair and that clipping a
+wide glyph preserves the untouched partner's paint. The `DECSERA` vectors
+check the independent rendition of both wide cells after selective erase,
+including a continuation whose rendition was explicitly removed. They also
+verify that erased blanks participate in stream attributes while neighboring
+tab padding retains its original state.
+The `DECCARA` and `DECRARA` vectors check that single-underline edits preserve
+the double underline on ordinary and wide text, including compound edits in
+stream and rectangle extent. Conceal vectors cover setting, clearing and
+reversing conceal on ordinary text, protected wide pairs and tab padding.
+They also check active pen and cursor reports with origin mode and pending wrap.
+The `XTREPORTSGR` wide-cell vectors check inherited and explicitly edited
+tail styles, shared rendition when the rectangle contains an entire glyph,
+and cursor reports before and after pending wrap.
+The `DECCRA` vectors check clipped source and destination pairs, the paint of
+resulting blanks, overlapping copies, and whether copied spaces participate
+in later stream attribute edits.
+[XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.pdf#page=33)
+
+```sh
+cargo build --manifest-path crates/jterm_engine/Cargo.toml --locked --example pty_replay
+xvfb-run -a python3 tests/terminal-family/alternate/query_wire.py \
+  /tmp/jterm-query-wire --engine crates/jterm_engine/target/debug/examples/pty_replay
+```
+
+Use an unused output directory. Pass `--xterm PATH` for an xterm398 outside
+`PATH`. The output saves the raw xterm replies and reports exact input, expected
+and observed bytes with digests for the executables, harness and corpus. The
+alternate-screen CI job retains these files in its evidence artifact.

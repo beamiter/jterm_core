@@ -28,12 +28,12 @@ pub(crate) struct ProjectedHistoryRow {
     pub wrapped: bool,
 }
 
-/// Source ordinals fit because projection admits at most 65,536 source rows.
-#[derive(Clone, Copy)]
+/// The low 16 bits identify a source row within a retained extent of at most
+/// 65,536 rows. Compare keys relative to the current extent's start.
+#[derive(Clone, Copy, Default)]
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 pub(crate) struct StoredProjectedRow {
-    source_row: u16,
-    column: u16,
+    key: u32,
     cells: u16,
     wrapped: bool,
     uncertain_reference: bool,
@@ -43,11 +43,19 @@ const _: () = assert!(size_of::<StoredProjectedRow>() == 8);
 
 impl StoredProjectedRow {
     #[inline]
-    fn new(anchor: HistoryAnchor, first: u64, cells: usize, wrapped: bool) -> Self {
-        debug_assert!(anchor.row >= first && anchor.row - first <= u64::from(u16::MAX));
+    fn key(source_row: u16, column: u16) -> u32 {
+        (u32::from(source_row) << 16) | u32::from(column)
+    }
+
+    #[inline]
+    fn relative_key(self, first: u64) -> u32 {
+        self.key.wrapping_sub(Self::key(first as u16, 0))
+    }
+
+    #[inline]
+    fn new((source_row, column): (u16, u16), cells: usize, wrapped: bool) -> Self {
         Self {
-            source_row: (anchor.row - first) as u16,
-            column: anchor.column,
+            key: Self::key(source_row, column),
             cells: cells as u16,
             wrapped,
             uncertain_reference: false,
@@ -58,8 +66,8 @@ impl StoredProjectedRow {
     fn absolute(self, first: u64) -> ProjectedHistoryRow {
         ProjectedHistoryRow {
             anchor: HistoryAnchor {
-                row: first + u64::from(self.source_row),
-                column: self.column,
+                row: first + u64::from(self.relative_key(first) >> 16),
+                column: self.key as u16,
             },
             cells: self.cells,
             wrapped: self.wrapped,
@@ -67,14 +75,169 @@ impl StoredProjectedRow {
     }
 }
 
+const PROJECTED_PAGE_ROWS: usize = 512;
+// Small indexes are cheaper to copy than to allocate and share pages.
+const SHARE_PROJECTED_ROWS: usize = 8192;
+type ProjectedPage = [StoredProjectedRow; PROJECTED_PAGE_ROWS];
+
+#[cfg_attr(test, derive(Debug))]
+pub(crate) enum ProjectionIndex {
+    Ring(VecDeque<StoredProjectedRow>),
+    Shared(ProjectedPages),
+}
+
+/// All pages are full allocations. The first and last may expose only part
+/// of their storage. A refresh can reuse interior pages across readers.
+#[derive(Clone, Default)]
+#[cfg_attr(test, derive(Debug))]
+pub(crate) struct ProjectedPages {
+    pages: VecDeque<Arc<ProjectedPage>>,
+    first: usize,
+    len: usize,
+}
+
+impl ProjectedPages {
+    fn get(&self, index: usize) -> &StoredProjectedRow {
+        let offset = self.first + index;
+        &self.pages[offset / PROJECTED_PAGE_ROWS][offset % PROJECTED_PAGE_ROWS]
+    }
+
+    fn partition_point(&self, mut before: impl FnMut(&StoredProjectedRow) -> bool) -> usize {
+        if self.pages.is_empty() {
+            return 0;
+        }
+        // Find the first page that may contain the split, then search one
+        // contiguous slice. Only the last page can lack a logical last row.
+        let mut low = 0;
+        let mut high = self.pages.len() - 1;
+        while low < high {
+            let middle = low + (high - low) / 2;
+            if before(&self.pages[middle][PROJECTED_PAGE_ROWS - 1]) {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        let base = low * PROJECTED_PAGE_ROWS;
+        let begin = if low == 0 { self.first } else { 0 };
+        let end = (self.first + self.len - base).min(PROJECTED_PAGE_ROWS);
+        base + begin + self.pages[low][begin..end].partition_point(before) - self.first
+    }
+
+    fn retain(&mut self, range: Range<usize>) {
+        if range.is_empty() {
+            self.pages.clear();
+            self.first = 0;
+            self.len = 0;
+            return;
+        }
+        let start = self.first + range.start;
+        let end = self.first + range.end;
+        self.pages.truncate(end.div_ceil(PROJECTED_PAGE_ROWS));
+        self.pages.drain(..start / PROJECTED_PAGE_ROWS);
+        self.first = start % PROJECTED_PAGE_ROWS;
+        self.len = range.len();
+    }
+
+    fn append(&mut self, mut rows: &[StoredProjectedRow]) {
+        while !rows.is_empty() {
+            let offset = (self.first + self.len) % PROJECTED_PAGE_ROWS;
+            if offset == 0 {
+                self.pages.push_back(Arc::new(
+                    [StoredProjectedRow::default(); PROJECTED_PAGE_ROWS],
+                ));
+            }
+            let count = rows.len().min(PROJECTED_PAGE_ROWS - offset);
+            let page = Arc::make_mut(self.pages.back_mut().expect("page for appended rows"));
+            page[offset..offset + count].copy_from_slice(&rows[..count]);
+            self.len += count;
+            rows = &rows[count..];
+        }
+    }
+
+    fn prepend(&mut self, mut rows: &[StoredProjectedRow]) {
+        while !rows.is_empty() {
+            if self.first == 0 {
+                self.pages.push_front(Arc::new(
+                    [StoredProjectedRow::default(); PROJECTED_PAGE_ROWS],
+                ));
+                self.first = PROJECTED_PAGE_ROWS;
+            }
+            let count = rows.len().min(self.first);
+            let (rest, chunk) = rows.split_at(rows.len() - count);
+            let page = Arc::make_mut(self.pages.front_mut().expect("page for prepended rows"));
+            page[self.first - count..self.first].copy_from_slice(chunk);
+            self.first -= count;
+            self.len += count;
+            rows = rest;
+        }
+    }
+}
+
+impl ProjectionIndex {
+    fn len(&self) -> usize {
+        match self {
+            Self::Ring(rows) => rows.len(),
+            Self::Shared(rows) => rows.len,
+        }
+    }
+
+    fn get(&self, index: usize) -> Option<&StoredProjectedRow> {
+        match self {
+            Self::Ring(rows) => rows.get(index),
+            Self::Shared(rows) => (index < rows.len).then(|| rows.get(index)),
+        }
+    }
+
+    fn partition_point(&self, before: impl FnMut(&StoredProjectedRow) -> bool) -> usize {
+        match self {
+            Self::Ring(rows) => rows.partition_point(before),
+            Self::Shared(rows) => rows.partition_point(before),
+        }
+    }
+
+    fn snapshot(&self) -> Self {
+        match self {
+            Self::Ring(rows) if rows.len() >= SHARE_PROJECTED_ROWS => {
+                let mut shared = ProjectedPages::default();
+                let (first, second) = rows.as_slices();
+                shared.append(first);
+                shared.append(second);
+                Self::Shared(shared)
+            }
+            Self::Ring(rows) => Self::Ring(rows.clone()),
+            Self::Shared(rows) => Self::Shared(rows.clone()),
+        }
+    }
+
+    fn heap_bytes(&self) -> usize {
+        match self {
+            Self::Ring(rows) => rows.capacity() * size_of::<StoredProjectedRow>(),
+            Self::Shared(rows) => {
+                rows.pages.capacity() * size_of::<Arc<ProjectedPage>>()
+                    + rows.pages.len() * (size_of::<ProjectedPage>() + 2 * size_of::<usize>())
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+impl PartialEq for ProjectionIndex {
+    fn eq(&self, other: &Self) -> bool {
+        self.len() == other.len() && (0..self.len()).all(|row| self.get(row) == other.get(row))
+    }
+}
+
 #[test]
 fn relative_projection_preserves_maximum_ordinal_and_anchor_clamps() {
-    let first = 1u64 << 48;
+    let first = (1u64 << 48) + 65532;
     let empty = ScrollbackLine::compress(&[], false);
     let mut history: VecDeque<_> = std::iter::repeat_n(empty.clone(), MAX_PROJECTED_ROWS).collect();
     let layout = HistoryLayout::new(&history, first..first + history.len() as u64, 80);
-    let stored = layout.projected.as_ref().unwrap();
-    assert_eq!(stored.last().unwrap().source_row, u16::MAX);
+    let Some(ProjectionIndex::Ring(stored)) = &layout.projected else {
+        panic!("expected a densely built projection");
+    };
+    assert_eq!(stored.back().unwrap().relative_key(first) >> 16, 65535);
     let last = HistoryAnchor {
         row: first + u64::from(u16::MAX),
         column: 0,
@@ -138,7 +301,7 @@ fn relative_projection_preserves_maximum_ordinal_and_anchor_clamps() {
 pub struct HistoryLayout {
     pub(crate) extent: Range<u64>,
     pub(crate) columns: usize,
-    pub(crate) projected: Option<Vec<StoredProjectedRow>>,
+    pub(crate) projected: Option<ProjectionIndex>,
     pub(crate) viewport: Mutex<HistoryViewportCache>,
 }
 
@@ -161,27 +324,36 @@ impl HistoryLayoutCache {
         columns: usize,
         retention: Option<&Arc<RetainedBytesBudget>>,
     ) -> Arc<HistoryLayout> {
-        let layout = self
-            .current
-            .upgrade()
-            .filter(|layout| layout.extent == extent && layout.columns == columns)
-            .unwrap_or_else(|| {
+        let layout = match self.current.upgrade() {
+            Some(layout) if layout.extent == extent && layout.columns == columns => layout,
+            previous => {
                 let next = match self.retained.take() {
                     Some(RetainedLayout::Retired(layout, _lease)) => {
                         layout.refresh(history, extent, columns)
                     }
-                    _ => HistoryLayout::new(history, extent, columns),
+                    _ => match previous.filter(|layout| layout.can_refresh(&extent, columns)) {
+                        // GTK's rail can hold the old layout while the PTY
+                        // advances. The old view keeps its anchor coordinates;
+                        // a large index shares its unchanged interior pages.
+                        Some(layout) => layout.snapshot_index().refresh(history, extent, columns),
+                        None => HistoryLayout::new(history, extent, columns),
+                    },
                 };
                 let layout = Arc::new(next);
                 self.current = Arc::downgrade(&layout);
                 layout
-            });
+            }
+        };
         if self.retained.is_none() && !layout.is_empty() {
             self.retained = retention
                 .and_then(|budget| budget.reserve(layout.index_bytes()))
                 .map(|lease| RetainedLayout::Current(Arc::clone(&layout), lease));
         }
         layout
+    }
+
+    pub(crate) fn is_current(&self, layout: &HistoryLayout) -> bool {
+        std::ptr::eq(self.current.as_ptr(), layout)
     }
 
     pub(crate) fn release_retained(&mut self) {
@@ -211,7 +383,7 @@ impl HistoryLayout {
         columns: usize,
     ) -> Self {
         let projected = if extent.is_empty() {
-            Some(Vec::new())
+            Some(VecDeque::new())
         } else {
             debug_assert_eq!(extent.end - extent.start, history.len() as u64);
             Self::project(history, extent.start, columns)
@@ -219,7 +391,26 @@ impl HistoryLayout {
         Self {
             extent,
             columns,
-            projected,
+            projected: projected.map(ProjectionIndex::Ring),
+            viewport: Mutex::default(),
+        }
+    }
+
+    fn can_refresh(&self, extent: &Range<u64>, columns: usize) -> bool {
+        self.columns == columns
+            && columns != 1
+            && self.extent.start <= extent.start
+            && extent.start < self.extent.end
+            && self.extent.end < extent.end
+            && extent.end - extent.start <= MAX_PROJECTED_ROWS as u64
+            && self.projected.is_some()
+    }
+
+    fn snapshot_index(&self) -> Self {
+        Self {
+            extent: self.extent.clone(),
+            columns: self.columns,
+            projected: self.projected.as_ref().map(ProjectionIndex::snapshot),
             viewport: Mutex::default(),
         }
     }
@@ -230,22 +421,14 @@ impl HistoryLayout {
         extent: Range<u64>,
         columns: usize,
     ) -> Self {
-        if self.columns != columns
-            || columns == 1
-            || extent.start < self.extent.start
-            || extent.start >= self.extent.end
-            || extent.end <= self.extent.end
-            || history.len() > MAX_PROJECTED_ROWS
-        {
+        if !self.can_refresh(&extent, columns) {
             return Self::new(history, extent, columns);
         }
-        let Some(rows) = &mut self.projected else {
-            return Self::new(history, extent, columns);
-        };
+        let rows = self.projected.as_mut().expect("refreshable index");
 
         // New output can continue the last logical line, so reflow it from
-        // the preceding hard break. If eviction cuts another logical line
-        // at the front, its old projection cannot be used at the new origin.
+        // the preceding hard break. Eviction can also change the first
+        // logical line's wrapping by removing its beginning.
         let shared_rows = (self.extent.end - extent.start) as usize;
         let Some(last_break) = history
             .range(..shared_rows)
@@ -254,26 +437,75 @@ impl HistoryLayout {
             return Self::new(history, extent, columns);
         };
         let tail_start = last_break + 1;
-        let dropped = (extent.start - self.extent.start) as usize;
-        let first = rows.partition_point(|row| usize::from(row.source_row) < dropped);
+        let old_start = self.extent.start;
+        let dropped = (extent.start - old_start) as usize;
+        let before_source = |source| {
+            rows.partition_point(|row| ((row.relative_key(old_start) >> 16) as usize) < source)
+        };
+        let first_key = StoredProjectedRow::key(dropped as u16, 0);
+        let mut first = if dropped == 0 {
+            0
+        } else {
+            before_source(dropped)
+        };
+        let mut prefix = VecDeque::new();
         if dropped != 0
             && (first == 0
-                || rows[first - 1].wrapped
+                || rows.get(first - 1).expect("preceding index row").wrapped
                 || rows
                     .get(first)
-                    .is_none_or(|row| usize::from(row.source_row) != dropped || row.column != 0))
+                    .is_none_or(|row| row.relative_key(old_start) != first_key))
         {
-            return Self::new(history, extent, columns);
-        }
-        let end = rows.partition_point(|row| usize::from(row.source_row) < dropped + tail_start);
-        rows.truncate(end);
-        if first != 0 {
-            rows.drain(..first);
-            for row in rows.iter_mut() {
-                row.source_row -= dropped as u16;
+            let prefix_end = history
+                .range(..tail_start)
+                .position(|line| !line.is_wrapped)
+                .expect("tail starts after a hard break")
+                + 1;
+            first = before_source(dropped + prefix_end);
+            if Self::project_range(history, extent.start, columns, 0..prefix_end, &mut prefix)
+                .is_none()
+            {
+                self.projected = None;
+                self.extent = extent;
+                return self;
             }
         }
-        if Self::project_from(history, extent.start, columns, tail_start, rows).is_none() {
+        let end = if tail_start == shared_rows {
+            rows.len()
+        } else {
+            before_source(dropped + tail_start)
+        };
+        let range = tail_start..history.len();
+        let complete = match rows {
+            ProjectionIndex::Ring(rows) => {
+                rows.truncate(end);
+                rows.drain(..first);
+                let complete = Self::project_range(history, extent.start, columns, range, rows)
+                    .is_some()
+                    && rows.len() + prefix.len() <= MAX_PROJECTED_ROWS;
+                if complete {
+                    rows.reserve(prefix.len());
+                    for row in prefix.into_iter().rev() {
+                        rows.push_front(row);
+                    }
+                }
+                complete
+            }
+            ProjectionIndex::Shared(rows) => {
+                let mut suffix = VecDeque::new();
+                let complete =
+                    Self::project_range(history, extent.start, columns, range, &mut suffix)
+                        .is_some()
+                        && end - first + prefix.len() + suffix.len() <= MAX_PROJECTED_ROWS;
+                if complete {
+                    rows.retain(first..end);
+                    rows.prepend(prefix.make_contiguous());
+                    rows.append(suffix.make_contiguous());
+                }
+                complete
+            }
+        };
+        if !complete {
             self.projected = None;
         }
         self.extent = extent;
@@ -281,9 +513,10 @@ impl HistoryLayout {
     }
 
     pub fn len(&self) -> usize {
-        self.projected
-            .as_ref()
-            .map_or_else(|| (self.extent.end - self.extent.start) as usize, Vec::len)
+        self.projected.as_ref().map_or_else(
+            || (self.extent.end - self.extent.start) as usize,
+            ProjectionIndex::len,
+        )
     }
 
     pub fn columns(&self) -> usize {
@@ -300,20 +533,19 @@ impl HistoryLayout {
             + self
                 .projected
                 .as_ref()
-                .map_or(0, |rows| rows.capacity() * size_of::<StoredProjectedRow>())
+                .map_or(0, ProjectionIndex::heap_bytes)
     }
 
     pub fn anchor_at(&self, visual_row: usize) -> Option<HistoryAnchor> {
-        if visual_row >= self.len() {
-            return None;
-        }
-        Some(self.projected.as_ref().map_or(
-            HistoryAnchor {
+        match &self.projected {
+            Some(rows) => rows
+                .get(visual_row)
+                .map(|row| row.absolute(self.extent.start).anchor),
+            None => (visual_row < self.len()).then(|| HistoryAnchor {
                 row: self.extent.start + visual_row as u64,
                 column: 0,
-            },
-            |rows| rows[visual_row].absolute(self.extent.start).anchor,
-        ))
+            }),
+        }
     }
 
     /// Find the visual row containing the anchor, clamping an evicted source
@@ -329,10 +561,10 @@ impl HistoryLayout {
         self.projected.as_ref().map_or_else(
             || relative as usize,
             |rows| {
-                rows.partition_point(|row| {
-                    (u64::from(row.source_row), row.column) <= (relative, anchor.column)
-                })
-                .saturating_sub(1)
+                debug_assert!(relative <= u64::from(u16::MAX));
+                let key = StoredProjectedRow::key(relative as u16, anchor.column);
+                rows.partition_point(|row| row.relative_key(self.extent.start) <= key)
+                    .saturating_sub(1)
             },
         )
     }
@@ -356,49 +588,79 @@ impl HistoryLayout {
         history: &VecDeque<ScrollbackLine>,
         first: u64,
         columns: usize,
-    ) -> Option<Vec<StoredProjectedRow>> {
+    ) -> Option<VecDeque<StoredProjectedRow>> {
         if history.len() > MAX_PROJECTED_ROWS {
             return None;
         }
-        let capacity = if columns == 1 {
-            Self::single_column_rows(history)?
-        } else {
-            history.len()
-        };
-        let mut rows = Vec::with_capacity(capacity);
-        Self::project_from(history, first, columns, 0, &mut rows)?;
-        debug_assert!(columns != 1 || rows.len() == capacity);
+        if columns == 1 {
+            return Self::project_single_column(history, first);
+        }
+        if Self::narrow_projection_overflows(history, columns) {
+            return None;
+        }
+        let mut rows = VecDeque::with_capacity(history.len());
+        Self::project_range(history, first, columns, 0..history.len(), &mut rows)?;
         Some(rows)
     }
 
-    fn project_from(
+    fn narrow_projection_overflows(history: &VecDeque<ScrollbackLine>, columns: usize) -> bool {
+        if !(2..=4).contains(&columns) || history.len() < 8192 {
+            return false;
+        }
+        // At widths above one, projection preserves these source cells.
+        // A dense prefix alone can exceed the global row cap. Checking just
+        // that prefix avoids building an index that would be discarded.
+        let prefix = (history.len() / 4).min(4096);
+        let minimum = MAX_PROJECTED_ROWS * columns / prefix + 1;
+        history
+            .iter()
+            .take(prefix)
+            .all(|line| source_columns(line) >= minimum)
+    }
+
+    fn project_range(
         history: &VecDeque<ScrollbackLine>,
         first: u64,
         columns: usize,
-        start_index: usize,
-        rows: &mut Vec<StoredProjectedRow>,
+        range: Range<usize>,
+        rows: &mut VecDeque<StoredProjectedRow>,
     ) -> Option<()> {
-        let mut start = None;
-        let mut used = 0;
-        let mut wrapped_tail = false;
-        let mut group_start = rows.len();
-        let mut group_uncertain = false;
-        for (index, line) in history.range(start_index..).enumerate() {
-            let row = first + (start_index + index) as u64;
+        let source_rows = (range.start..).map(|index| (first as u16).wrapping_add(index as u16));
+        let mut lines = source_rows.zip(history.range(range));
+        while let Some((row, line)) = lines.next() {
             let length = source_columns(line);
-            group_uncertain |= line.has_uncertain_reference_boundary();
-            if columns > 1 && start.is_none() && !line.is_wrapped && length <= columns {
+            if !line.is_wrapped && length <= columns {
                 // A complete logical line needs no wrapping or continuation checks.
-                push_projected(rows, first, HistoryAnchor { row, column: 0 }, length, false)?;
-                rows[group_start].uncertain_reference = group_uncertain;
-                group_start = rows.len();
-                group_uncertain = false;
-                wrapped_tail = false;
-                continue;
+                if rows.len() == MAX_PROJECTED_ROWS {
+                    return None;
+                }
+                rows.push_back(StoredProjectedRow {
+                    uncertain_reference: line.has_uncertain_reference_boundary(),
+                    ..StoredProjectedRow::new((row, 0), length, false)
+                });
+            } else {
+                Self::project_group(row, line, length, &mut lines, columns, rows)?;
             }
-            let continuations = line.reflow_wide_continuations();
-            start.get_or_insert(HistoryAnchor { row, column: 0 });
-            if continuations.is_empty() {
+        }
+        Some(())
+    }
+
+    #[inline(never)]
+    fn project_group<'a>(
+        mut row: u16,
+        mut line: &'a ScrollbackLine,
+        mut length: usize,
+        lines: &mut impl Iterator<Item = (u16, &'a ScrollbackLine)>,
+        columns: usize,
+        rows: &mut VecDeque<StoredProjectedRow>,
+    ) -> Option<()> {
+        let group_start = rows.len();
+        let mut group_uncertain = false;
+        let mut start = (row, 0);
+        let mut used = 0;
+        loop {
+            group_uncertain |= line.has_uncertain_reference_boundary();
+            if !line.has_reflow_wide_continuations() {
                 let room = columns - used;
                 if length <= room {
                     used += length;
@@ -408,50 +670,27 @@ impl HistoryLayout {
                     if complete_rows + 1 > MAX_PROJECTED_ROWS - rows.len() {
                         return None;
                     }
-                    rows.push(StoredProjectedRow::new(start.take()?, first, columns, true));
+                    rows.push_back(StoredProjectedRow::new(start, columns, true));
                     rows.extend((0..complete_rows).map(|index| {
                         StoredProjectedRow::new(
-                            HistoryAnchor {
-                                row,
-                                column: (room + index * columns) as u16,
-                            },
-                            first,
+                            (row, (room + index * columns) as u16),
                             columns,
                             true,
                         )
                     }));
                     let tail = room + complete_rows * columns;
-                    start = Some(HistoryAnchor {
-                        row,
-                        column: tail as u16,
-                    });
+                    start = (row, tail as u16);
                     used = length - tail;
                 }
-            } else if columns == 1 {
-                // Continuation cells are omitted at this width. Their
-                // columns and the scan advance together in source order.
-                let mut continuations = continuations.iter().copied().peekable();
-                for column in 0..length {
-                    if continuations.next_if_eq(&(column as u16)).is_some() {
-                        continue;
-                    }
-                    if used != 0 {
-                        rows.push(StoredProjectedRow::new(start.take()?, first, 1, true));
-                        start = Some(HistoryAnchor {
-                            row,
-                            column: column as u16,
-                        });
-                    }
-                    used = 1;
-                }
             } else {
+                let continuations = line.reflow_wide_continuations();
                 let mut column = 0;
                 while column < length {
                     let mut take = (columns - used).min(length - column);
+                    let boundary = (column + take) as u16;
                     if take != 0
-                        && continuations
-                            .binary_search(&((column + take) as u16))
-                            .is_ok()
+                        && continuations.last().is_some_and(|&last| boundary <= last)
+                        && continuations.binary_search(&boundary).is_ok()
                     {
                         take -= 1;
                     }
@@ -460,37 +699,92 @@ impl HistoryLayout {
                     // Keep the last fragment pending for a soft wrap. With
                     // cells left in this source row, the boundary is known.
                     if column < length {
-                        push_projected(rows, first, start.take()?, used, true)?;
-                        start = Some(HistoryAnchor {
-                            row,
-                            column: column as u16,
-                        });
+                        push_projected(rows, start, used, true)?;
+                        start = (row, column as u16);
                         used = 0;
                     }
                 }
             }
             if !line.is_wrapped {
-                push_projected(rows, first, start.take()?, used, false)?;
-                used = 0;
-                if group_uncertain {
-                    for row in &mut rows[group_start..] {
-                        row.uncertain_reference = true;
-                    }
-                }
-                group_start = rows.len();
-                group_uncertain = false;
+                push_projected(rows, start, used, false)?;
+                break;
             }
-            wrapped_tail = line.is_wrapped;
+            let Some((next, next_line)) = lines.next() else {
+                push_projected(rows, start, used, true)?;
+                break;
+            };
+            row = next;
+            line = next_line;
+            length = source_columns(line);
         }
-        if let Some(anchor) = start {
-            push_projected(rows, first, anchor, used, wrapped_tail)?;
-            if group_uncertain {
-                for row in &mut rows[group_start..] {
-                    row.uncertain_reference = true;
-                }
+        if group_uncertain {
+            for row in rows.range_mut(group_start..) {
+                row.uncertain_reference = true;
             }
         }
         Some(())
+    }
+
+    #[inline(never)]
+    fn project_single_column(
+        history: &VecDeque<ScrollbackLine>,
+        first: u64,
+    ) -> Option<VecDeque<StoredProjectedRow>> {
+        let capacity = Self::single_column_rows(history)?;
+        let mut rows = VecDeque::with_capacity(capacity);
+        let first = first as u16;
+        let mut source_start = first;
+        let mut projected_start = 0;
+        let mut uncertain = false;
+        for (index, line) in history.iter().enumerate() {
+            let length = source_columns(line);
+            let row = first.wrapping_add(index as u16);
+            let anchor = |column| StoredProjectedRow::new((row, column as u16), 1, true);
+            uncertain |= line.has_uncertain_reference_boundary();
+            let continuations = line.reflow_wide_continuations();
+            if let &[skipped] = continuations {
+                // One hole can be mapped from visible ordinals in one batch.
+                let skipped = usize::from(skipped);
+                let count = length - usize::from(skipped < length);
+                rows.extend(
+                    (0..count).map(|column| anchor(column + usize::from(column >= skipped))),
+                );
+            } else {
+                let mut start = 0;
+                for &column in continuations {
+                    let column = usize::from(column);
+                    if column >= length {
+                        break;
+                    }
+                    rows.extend((start..column).map(anchor));
+                    start = column + 1;
+                }
+                rows.extend((start..length).map(anchor));
+            }
+            if !line.is_wrapped || index + 1 == history.len() {
+                if let Some(first) = rows.get_mut(projected_start) {
+                    // The logical line may begin before its first visible cell.
+                    first.key = StoredProjectedRow::key(source_start, 0);
+                    rows.back_mut().unwrap().wrapped = line.is_wrapped;
+                } else {
+                    rows.push_back(StoredProjectedRow::new(
+                        (source_start, 0),
+                        0,
+                        line.is_wrapped,
+                    ));
+                }
+                if uncertain {
+                    for row in rows.range_mut(projected_start..) {
+                        row.uncertain_reference = true;
+                    }
+                }
+                source_start = row.wrapping_add(1);
+                projected_start = rows.len();
+                uncertain = false;
+            }
+        }
+        debug_assert_eq!(rows.len(), capacity);
+        Some(rows)
     }
 
     fn single_column_rows(history: &VecDeque<ScrollbackLine>) -> Option<usize> {
@@ -500,9 +794,15 @@ impl HistoryLayout {
         let mut has_cells = false;
         for line in history {
             let length = source_columns(line);
-            let omitted = line
-                .reflow_wide_continuations()
-                .partition_point(|&column| usize::from(column) < length);
+            let continuations = line.reflow_wide_continuations();
+            let omitted = if continuations
+                .last()
+                .is_some_and(|&last| usize::from(last) >= length)
+            {
+                continuations.partition_point(|&column| usize::from(column) < length)
+            } else {
+                continuations.len()
+            };
             let visible = length - omitted;
             rows += visible;
             has_cells |= visible != 0;
@@ -583,6 +883,52 @@ fn projected_rows_keep_anchors_at_wide_and_empty_wrap_boundaries() {
 }
 
 #[test]
+fn single_column_projection_keeps_an_empty_group_prefix_and_uncertainty() {
+    let mut cells = [
+        TerminalCell {
+            character: '界',
+            ..TerminalCell::default()
+        },
+        TerminalCell::default(),
+        TerminalCell {
+            character: 'x',
+            ..TerminalCell::default()
+        },
+    ];
+    cells[0].flags.set_wide(true);
+    cells[1].flags.set_wide_continuation(true);
+    let mut uncertain_tail = ScrollbackLine::compress(&[], false);
+    uncertain_tail.mark_uncertain_reference_boundary();
+    let history = VecDeque::from([
+        ScrollbackLine::compress(&[], true),
+        ScrollbackLine::compress(&cells, true),
+        uncertain_tail,
+        ScrollbackLine::compress(&[], true),
+    ]);
+    let layout = HistoryLayout::new(&history, 57..61, 1);
+    let rows: Vec<_> = (0..layout.len())
+        .map(|i| {
+            let row = layout.projected_row(i).unwrap();
+            (
+                row.anchor.row,
+                row.anchor.column,
+                row.cells,
+                row.wrapped,
+                layout.has_uncertain_reference_boundary(i).unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (57, 0, 1, true, true),
+            (58, 2, 1, false, true),
+            (60, 0, 0, true, false)
+        ],
+    );
+}
+
+#[test]
 fn projected_reference_uncertainty_follows_the_full_source_line() {
     let row = |text: &str, wrapped| {
         let cells: Vec<_> = text
@@ -599,14 +945,42 @@ fn projected_reference_uncertainty_follows_the_full_source_line() {
     let raw = VecDeque::from([
         row("a", false),
         row("abcdef", true),
-        unknown,
+        unknown.clone(),
         row("b", false),
+        unknown,
+        row("c", false),
     ]);
-    let layout = HistoryLayout::new(&raw, 20..24, 4);
+    let layout = HistoryLayout::new(&raw, 20..26, 4);
     let uncertainty: Vec<_> = (0..layout.len())
         .map(|index| layout.has_uncertain_reference_boundary(index).unwrap())
         .collect();
-    assert_eq!(uncertainty, [false, true, true, true, false]);
+    assert_eq!(uncertainty, [false, true, true, true, false, true, false]);
+}
+
+#[test]
+fn narrow_projection_checks_source_content_before_falling_back() {
+    let glyph = TerminalCell {
+        character: 'x',
+        ..TerminalCell::default()
+    };
+    for (length, overflows) in [(65, true), (4, false)] {
+        let mut cells = [TerminalCell::default(); 120];
+        cells[..length].fill(glyph);
+        let line = ScrollbackLine::compress(&cells, false);
+        let history = std::iter::repeat_n(line, 8192).collect();
+        assert_eq!(
+            HistoryLayout::narrow_projection_overflows(&history, 2),
+            overflows
+        );
+        let mut expected = VecDeque::new();
+        let completed =
+            HistoryLayout::project_range(&history, 0, 2, 0..history.len(), &mut expected);
+        assert_eq!(completed.is_none(), overflows);
+        assert_eq!(
+            HistoryLayout::project(&history, 0, 2),
+            completed.map(|()| expected)
+        );
+    }
 }
 
 #[test]
@@ -624,7 +998,7 @@ fn single_column_projection_counts_cells_and_empty_tails_at_the_cap() {
     let projected = HistoryLayout::project(&history, 0, 1).unwrap();
     assert_eq!(projected.len(), MAX_PROJECTED_ROWS);
     assert_eq!(
-        projected.last().unwrap().absolute(0).anchor,
+        projected.back().unwrap().absolute(0).anchor,
         HistoryAnchor {
             row: count as u64 - 1,
             column: 254
@@ -828,7 +1202,7 @@ fn refreshing_retained_projection_matches_rebuilding_after_growth_and_eviction()
         line("normal", false),
         line("start", true),
     ]);
-    let origin = 1u64 << 48;
+    let origin = (1u64 << 48) + 65533;
     let budget = Arc::new(RetainedBytesBudget::new(64 * 1024));
     for columns in [1, 4, 24] {
         for dropped in 0..=original.len() {
@@ -861,6 +1235,105 @@ fn refreshing_retained_projection_matches_rebuilding_after_growth_and_eviction()
                 }
             }
         }
+    }
+}
+
+#[test]
+fn refreshing_projection_reuses_rows_across_ring_and_source_key_wraps() {
+    let cells = [TerminalCell {
+        character: 'x',
+        ..TerminalCell::default()
+    }; 7];
+    let line = |index: usize| {
+        let mut line = ScrollbackLine::compress(&cells[..index % 8], index % 3 != 2);
+        if index % 11 == 0 {
+            line.mark_uncertain_reference_boundary();
+        }
+        line
+    };
+    for columns in [3, 7, 24] {
+        let mut history: VecDeque<_> = (0..16).map(line).collect();
+        let origin = (1u64 << 48) + u64::from(u16::MAX) - 24;
+        let mut extent = origin..origin + history.len() as u64;
+        let mut layout = HistoryLayout::new(&history, extent.clone(), columns);
+        let mut wrapped_storage = false;
+        for index in 16..200 {
+            history.pop_front();
+            history.push_back(line(index));
+            extent = extent.start + 1..extent.end + 1;
+            layout = layout.refresh(&history, extent.clone(), columns);
+            let rebuilt = HistoryLayout::new(&history, extent.clone(), columns);
+            assert_eq!(layout.projected, rebuilt.projected, "step {index}");
+            if let Some(ProjectionIndex::Ring(rows)) = &layout.projected {
+                wrapped_storage |= !rows.as_slices().1.is_empty();
+            }
+            for index in 0..layout.len() {
+                let anchor = layout.anchor_at(index).unwrap();
+                assert_eq!(Some(anchor), rebuilt.anchor_at(index));
+                assert_eq!(layout.row_at(anchor), index);
+            }
+        }
+        assert!(wrapped_storage);
+    }
+}
+
+#[test]
+fn held_large_projections_share_pages_without_mutating_older_snapshots() {
+    let mut wide = TerminalCell {
+        character: '界',
+        ..TerminalCell::default()
+    };
+    wide.flags.set_wide(true);
+    let mut continuation = TerminalCell::default();
+    continuation.flags.set_wide_continuation(true);
+    let mut end = ScrollbackLine::compress(&[wide, continuation], false);
+    end.mark_uncertain_reference_boundary();
+    let stem = ScrollbackLine::compress(&[wide, continuation, wide, continuation], true);
+    let line = |index: usize| if index % 3 == 2 { &end } else { &stem };
+    let mut history: VecDeque<_> = (0..SHARE_PROJECTED_ROWS).map(|i| line(i).clone()).collect();
+    let origin = (1u64 << 36) + u64::from(u16::MAX) - 3;
+    let mut extent = origin..origin + history.len() as u64;
+    let mut cache = HistoryLayoutCache::default();
+    let mut current = cache.read(&history, extent.clone(), 4, None);
+    for step in [1, 1, 1, PROJECTED_PAGE_ROWS + 1, 2, 2] {
+        let old_history = history.clone();
+        let old_extent = extent.clone();
+        history.drain(..step);
+        for index in extent.end..extent.end + step as u64 {
+            history.push_back(line((index - origin) as usize).clone());
+        }
+        extent = extent.start + step as u64..extent.end + step as u64;
+        let next = cache.read(&history, extent.clone(), 4, None);
+        assert_eq!(
+            next.projected,
+            HistoryLayout::new(&history, extent.clone(), 4).projected
+        );
+        assert_eq!(
+            current.projected,
+            HistoryLayout::new(&old_history, old_extent, 4).projected
+        );
+        let Some(ProjectionIndex::Shared(next_index)) = &next.projected else {
+            panic!("held large layouts must switch to shared pages");
+        };
+        if let Some(ProjectionIndex::Shared(old_index)) = &current.projected {
+            assert!(old_index
+                .pages
+                .iter()
+                .skip(1)
+                .take(old_index.pages.len() - 2)
+                .any(|old| { next_index.pages.iter().any(|page| Arc::ptr_eq(old, page)) }));
+        }
+        for row in [
+            0,
+            1,
+            PROJECTED_PAGE_ROWS - 1,
+            PROJECTED_PAGE_ROWS,
+            next.len() - 1,
+        ] {
+            let anchor = next.anchor_at(row).unwrap();
+            assert_eq!(next.row_at(anchor), row);
+        }
+        current = next;
     }
 }
 
@@ -908,16 +1381,15 @@ fn viewport_cache_serves_larger_windows_when_the_retention_budget_is_full() {
 }
 
 fn push_projected(
-    rows: &mut Vec<StoredProjectedRow>,
-    first: u64,
-    anchor: HistoryAnchor,
+    rows: &mut VecDeque<StoredProjectedRow>,
+    anchor: (u16, u16),
     cells: usize,
     wrapped: bool,
 ) -> Option<()> {
     if rows.len() == MAX_PROJECTED_ROWS {
         return None;
     }
-    rows.push(StoredProjectedRow::new(anchor, first, cells, wrapped));
+    rows.push_back(StoredProjectedRow::new(anchor, cells, wrapped));
     Some(())
 }
 
@@ -928,13 +1400,9 @@ pub(crate) fn source_columns(line: &ScrollbackLine) -> usize {
                 .unwrap_or_else(|| line.columns())
         });
     }
-    let underline_end = line
-        .underline_color_runs()
-        .last()
-        .map_or(0, |run| usize::from(run.end));
     line.reflow_content_len()
         .max(line.drawn_space_end())
-        .max(underline_end)
+        .max(line.underline_color_end())
 }
 
 /// Emit reflowed physical rows from decompressed history. Soft wraps join

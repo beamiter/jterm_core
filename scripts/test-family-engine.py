@@ -94,6 +94,27 @@ class EngineRoutingTests(unittest.TestCase):
                      patch.object(runner.subprocess, 'run', side_effect=run):
                     self.assertEqual(runner.main(), 0)
 
+    def test_frontend_git_crates_share_the_candidate_core_types(self):
+        for app, shared_crate in (('ember', 'jterm_protocol'), ('forge', 'jterm_runtime')):
+            with self.subTest(app=app):
+                lock = self.family / app / 'Cargo.lock'
+                lock.write_text('[[package]]\n'
+                                f'name = "{shared_crate}"\nversion = "0.1.0"\n'
+                                'source = "git+https://github.com/beamiter/jterm_core?rev=123#123"\n')
+
+                def run(command, cwd, env):
+                    candidate = Path(cwd).parent / 'jterm_core/crates' / shared_crate
+                    patch_key = f'patch."{runner.CORE_GIT}".{shared_crate}.path='
+                    self.assertEqual(command.count(patch_key + json.dumps(str(candidate))), 1)
+                    self.assertEqual((candidate / 'src').resolve(), self.nested.parent / shared_crate / 'src')
+                    return type('Result', (), {'returncode': 0})()
+
+                with patch.object(runner, '__file__', str(self.script)), \
+                     patch.object(sys, 'argv', [str(RUNNER), app, 'test']), \
+                     patch.object(runner.subprocess, 'check_output', return_value='host: x86_64-unknown-linux-gnu\n'), \
+                     patch.object(runner.subprocess, 'run', side_effect=run):
+                    self.assertEqual(runner.main(), 0)
+
     def test_aether_local_core_crates_resolve_inside_private_siblings(self):
         source = self.family / 'aether'
         for crate in ('session', 'bridge'):

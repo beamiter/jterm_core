@@ -184,3 +184,58 @@ fn durable_mode_saves_do_not_retain_live_mouse_alternate_or_cursor_state() {
         b"\x1b[?1004;1$y\x1b[?1000;1$y\x1b[?1006;2$y"
     );
 }
+
+#[test]
+fn alternate_inhibit_saves_and_resets_match_xterm_at_every_split() {
+    let packet = b"\x1b[?1046l\x1b[?1046r\x1b[?1046$p\x1b[?1046s\x1b[?1046l\x1b[!p\
+                   \x1b[?1046$p\x1b[?1049h\x1b[?1049$p\x1bc\x1b[?1046$p\x1b[?1046r\x1b[?1046$p\
+                   \x1b[?1046l\x1b[?1046s\x1b[?1046h\x1b[?1049h\x1b[5;6H\x1b[?1046r\
+                   \x1b[?1046$p\x1b[?1049$p\x1b[6n\x1bc\x1b[?1046$p\x1b[?1046h\x1b[?1046r\x1b[?1046$p";
+    let expected = b"\x1b[?1046;2$y\x1b[?1046;1$y\x1b[?1049;2$y\x1b[?1046;1$y\x1b[?1046;2$y\
+                      \x1b[?1046;1$y\x1b[?1049;2$y\x1b[5;6R\x1b[?1046;1$y\x1b[?1046;1$y";
+    for split in 0..=packet.len() {
+        let mut terminal = Terminal::new(10, 40).unwrap();
+        let mut replies = terminal.feed(&packet[..split]).unwrap();
+        replies.extend(terminal.feed(&packet[split..]).unwrap());
+        assert_eq!(replies, expected, "split {split}");
+        assert!(!terminal.alternate_screen_active());
+        assert_eq!(terminal.unsupported_count(), 0);
+    }
+}
+
+#[test]
+fn hosted_private_cursor_save_and_restore_follow_the_buffer_and_inhibition() {
+    let packet = b"\x1b[?1048$p\x1b[2;3H\x1b[?1048s\x1b[5;7H\x1b[?1048r\x1b[6n\
+                   \x1b[?1046l\x1b[?1048$p\x1b[4;6H\x1b[?1048s\x1b[8;9H\x1b[?1048r\x1b[6n\
+                   \x1b[?1046h\x1b[?1048r\x1b[6n\x1b[?1047h\x1b[?1048$p\x1b[6;8H\x1b[?1048s\
+                   \x1b[9;7H\x1b[?1048r\x1b[6n\x1b[?1047l\x1b[?1048r\x1b[6n\x1bc\x1b[?1048$p";
+    let expected = b"\x1b[?1048;1$y\x1b[2;3R\x1b[?1048;1$y\x1b[8;9R\x1b[2;3R\
+                     \x1b[?1048;1$y\x1b[6;8R\x1b[2;3R\x1b[?1048;1$y";
+    for split in 0..=packet.len() {
+        let mut terminal = Terminal::new(10, 40).unwrap();
+        let mut replies = terminal.feed(&packet[..split]).unwrap();
+        replies.extend(terminal.feed(&packet[split..]).unwrap());
+        assert_eq!(replies, expected, "split {split}");
+        assert_eq!(terminal.unsupported_count(), 0);
+    }
+}
+
+#[test]
+fn hosted_alternate_mode_restore_preserves_live_margins_and_rendition() {
+    let packet = b"\x1b[?1049h\x1b[3;8r\x1b[5;2H\x1b[0;31;44mA\x1b[?1049r\
+                   \x1b[?1049$p\x1b[6n\x1bP$qr\x1b\\\x1bP$qm\x1b\\\
+                   \x1b[?1047h\x1b[?1047s\x1b[?1046l\x1b[?1049r\x1b[?1049$p\
+                   \x1b[?1046h\x1b[6;4H\x1b[0;33m\x1b[?47r\x1b[?47$p\
+                   \x1b[6n\x1bP$qr\x1b\\\x1bP$qm\x1b\\\x1b[5;2;5;2#|";
+    let expected = b"\x1b[?1049;2$y\x1b[5;3R\x1bP1$r3;8r\x1b\\\x1bP1$r0;31;44m\x1b\\\
+                     \x1b[?1049;2$y\x1b[?47;1$y\x1b[6;4R\x1bP1$r3;8r\x1b\\\
+                     \x1bP1$r0;33m\x1b\\\x1b[0;31;44m";
+    for split in 0..=packet.len() {
+        let mut terminal = Terminal::new(10, 40).unwrap();
+        let mut replies = terminal.feed(&packet[..split]).unwrap();
+        replies.extend(terminal.feed(&packet[split..]).unwrap());
+        assert_eq!(replies, expected, "split {split}");
+        assert!(terminal.alternate_screen_active());
+        assert_eq!(terminal.unsupported_count(), 0);
+    }
+}

@@ -1,8 +1,12 @@
-//! Inclusive scalar-cell selection copying for the existing native profiles.
+//! Inclusive physical-row selection copying for native profiles.
 //!
 //! Hosts supply their authoritative history/grid rows. This keeps their row
 //! decoding, projection admission and link replacement outside the byte rules.
-use crate::TerminalCell;
+use crate::{
+    grid::StyleFlags,
+    native_rich_text::{CopyError, NativeRichRow},
+    TerminalCell,
+};
 use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,16 +17,122 @@ pub enum SoftWrapSpaces {
     Trim,
 }
 
-/// Consume the selected physical rows in order. Endpoints remain inclusive,
-/// even when retained rows have a different width from the current grid.
-/// These legacy profiles copy scalar cells and skip wide continuations; rich
-/// cluster and synthetic-margin selection contracts stay on their own APIs.
-pub struct SelectionCopy {
+/// An inclusive native selection, limited to the rows currently available.
+pub struct SelectionRange {
     first: (usize, usize),
     last: (usize, usize),
     row_end: usize,
-    columns: usize,
     rectangular: bool,
+}
+
+impl SelectionRange {
+    pub fn new(
+        anchor: (usize, usize),
+        active: (usize, usize),
+        total_rows: usize,
+        rectangular: bool,
+    ) -> Self {
+        let (first, last) = if anchor <= active {
+            (anchor, active)
+        } else {
+            (active, anchor)
+        };
+        Self {
+            first,
+            last,
+            row_end: last.0.saturating_add(1).min(total_rows),
+            rectangular,
+        }
+    }
+
+    fn rows(&self) -> Range<usize> {
+        self.first.0..self.row_end
+    }
+
+    fn columns_at(&self, row: usize, right_edge: usize) -> (usize, usize) {
+        if self.rectangular {
+            (self.first.1.min(self.last.1), self.first.1.max(self.last.1))
+        } else {
+            (
+                if row == self.first.0 { self.first.1 } else { 0 },
+                if row == self.last.0 {
+                    self.last.1
+                } else {
+                    right_edge
+                },
+            )
+        }
+    }
+
+    /// Copy selected physical rows with their original grapheme bytes. The
+    /// current width bounds intermediate linear rows, while each supplied row
+    /// bounds the endpoints and rectangles to its own retained width.
+    pub fn copy_native_rich<'a>(
+        &self,
+        columns: usize,
+        spaces: SoftWrapSpaces,
+        max_bytes: usize,
+        mut row_at: impl FnMut(usize) -> Result<NativeRichRow<'a>, CopyError>,
+    ) -> Result<String, CopyError> {
+        let mut text = String::new();
+        for row in self.rows() {
+            let view = row_at(row)?;
+            let (left, right) = self.columns_at(row, columns.saturating_sub(1));
+            let text_start = text.len();
+            view.append_columns(left..right.saturating_add(1), &mut text, max_bytes)?;
+            // An endpoint past available storage still places these rows
+            // before the requested end. Keep their original seam behavior.
+            if row < self.last.0 {
+                if self.rectangular || !view.wrapped() {
+                    if text.len() == max_bytes {
+                        return Err(CopyError::ByteBudget);
+                    }
+                    text.push('\n');
+                } else if spaces == SoftWrapSpaces::Trim {
+                    trim_soft_wrap_spaces(&mut text, text_start);
+                }
+            }
+        }
+        Ok(text)
+    }
+}
+
+fn trim_soft_wrap_spaces(text: &mut String, row_start: usize) {
+    let retained = text[row_start..].trim_end_matches(' ').len();
+    text.truncate(row_start + retained);
+}
+
+/// Expand inclusive endpoints against the row or projection that supplied
+/// the selected cells. Reject a leading continuation without its wide head.
+pub fn wide_atomic_selection_columns(
+    mut left: usize,
+    mut right: usize,
+    mut flags_at: impl FnMut(usize) -> Option<StyleFlags>,
+) -> Option<(usize, usize)> {
+    if left > right {
+        return None;
+    }
+    if flags_at(left).is_some_and(|flags| flags.wide_continuation()) {
+        let head = left.checked_sub(1)?;
+        if !flags_at(head).is_some_and(|flags| flags.wide()) {
+            return None;
+        }
+        left = head;
+    }
+    if flags_at(right).is_some_and(|flags| flags.wide()) {
+        let tail = right.checked_add(1)?;
+        if flags_at(tail).is_some_and(|flags| flags.wide_continuation()) {
+            right = tail;
+        }
+    }
+    Some((left, right))
+}
+
+/// Consume scalar rows in order. Endpoints remain inclusive when the width
+/// of a retained row differs from the current grid.
+pub struct SelectionCopy {
+    range: SelectionRange,
+    columns: usize,
     spaces: SoftWrapSpaces,
     text: String,
 }
@@ -36,43 +146,16 @@ impl SelectionCopy {
         rectangular: bool,
         spaces: SoftWrapSpaces,
     ) -> Self {
-        let (first, last) = if anchor <= active {
-            (anchor, active)
-        } else {
-            (active, anchor)
-        };
         Self {
-            first,
-            last,
-            row_end: last.0.saturating_add(1).min(total_rows),
+            range: SelectionRange::new(anchor, active, total_rows, rectangular),
             columns,
-            rectangular,
             spaces,
             text: String::new(),
         }
     }
 
     pub fn rows(&self) -> Range<usize> {
-        self.first.0..self.row_end
-    }
-
-    fn columns_at(&self, row: usize) -> (usize, usize) {
-        let right_edge = self.columns.saturating_sub(1);
-        if self.rectangular {
-            (
-                self.first.1.min(self.last.1),
-                self.first.1.max(self.last.1).min(right_edge),
-            )
-        } else {
-            (
-                if row == self.first.0 { self.first.1 } else { 0 },
-                if row == self.last.0 {
-                    self.last.1.min(right_edge)
-                } else {
-                    right_edge
-                },
-            )
-        }
+        self.range.rows()
     }
 
     /// Append one selected row from the host, without acquiring or mutating
@@ -88,15 +171,59 @@ impl SelectionCopy {
         row: usize,
         cells: &[TerminalCell],
         wrapped: bool,
+        text_at: impl FnMut(usize) -> Option<&'a str>,
+    ) {
+        let right_edge = self.columns.saturating_sub(1);
+        let (start, end) = self.range.columns_at(row, right_edge);
+        let text_start = self.text.len();
+        self.append_cells_with_text(cells, start..end.min(right_edge).saturating_add(1), text_at);
+        if self.spaces == SoftWrapSpaces::Trim
+            && !self.range.rectangular
+            && wrapped
+            && row < self.range.row_end.saturating_sub(1)
+        {
+            trim_soft_wrap_spaces(&mut self.text, text_start);
+        }
+        if row < self.range.row_end.saturating_sub(1) && (self.range.rectangular || !wrapped) {
+            self.text.push('\n');
+        }
+    }
+
+    /// Append a rectangular row, including complete wide glyphs at its edges.
+    /// The supplied row bounds expansion and provides the optional text heads.
+    pub fn push_wide_rectangle_row_with_text<'a>(
+        &mut self,
+        row: usize,
+        cells: &[TerminalCell],
+        text_at: impl FnMut(usize) -> Option<&'a str>,
+    ) -> Option<()> {
+        debug_assert!(self.range.rectangular);
+        let right_edge = self.columns.saturating_sub(1);
+        let (left, right) = self.range.columns_at(row, right_edge);
+        let right = right.min(right_edge).min(cells.len().saturating_sub(1));
+        if left <= right && left < cells.len() {
+            let (left, right) = wide_atomic_selection_columns(left, right, |column| {
+                cells.get(column).map(|cell| cell.flags)
+            })?;
+            self.append_cells_with_text(cells, left..right.saturating_add(1), text_at);
+        }
+        if row < self.range.row_end.saturating_sub(1) {
+            self.text.push('\n');
+        }
+        Some(())
+    }
+
+    fn append_cells_with_text<'a>(
+        &mut self,
+        cells: &[TerminalCell],
+        columns: Range<usize>,
         mut text_at: impl FnMut(usize) -> Option<&'a str>,
     ) {
-        let (start, end) = self.columns_at(row);
-        let text_start = self.text.len();
         for (column, cell) in cells
             .iter()
             .enumerate()
-            .take(end.saturating_add(1))
-            .skip(start)
+            .take(columns.end)
+            .skip(columns.start)
         {
             if cell.flags.wide_continuation() {
                 continue;
@@ -106,17 +233,6 @@ impl SelectionCopy {
             } else {
                 self.text.push(cell.character);
             }
-        }
-        if self.spaces == SoftWrapSpaces::Trim
-            && !self.rectangular
-            && wrapped
-            && row < self.row_end.saturating_sub(1)
-        {
-            let retained = self.text[text_start..].trim_end_matches(' ').len();
-            self.text.truncate(text_start + retained);
-        }
-        if row < self.row_end.saturating_sub(1) && (self.rectangular || !wrapped) {
-            self.text.push('\n');
         }
     }
 
@@ -240,6 +356,8 @@ pub fn extended_token_span(line: &[TerminalCell], start_col: usize) -> Option<(u
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{ScrollbackLine, TerminalGrid};
+
     fn cells(text: &str) -> Vec<TerminalCell> {
         text.chars()
             .map(|character| TerminalCell {
@@ -270,6 +388,43 @@ mod tests {
         assert_eq!(copy.finish(), "b \nd \nFG");
     }
     #[test]
+    fn wide_rectangle_clips_old_rows_and_only_visits_selected_heads() {
+        let mut wide = cells("x界 y");
+        wide[1].flags.set_wide(true);
+        wide[2].flags.set_wide_continuation(true);
+        let rows = [wide, cells("x"), cells(" ab")];
+        let mut copied = SelectionCopy::new(
+            (8, 2),
+            (0, 2),
+            4,
+            rows.len(),
+            true,
+            SoftWrapSpaces::Preserve,
+        );
+        let mut visited = Vec::new();
+        for row in copied.rows() {
+            copied
+                .push_wide_rectangle_row_with_text(row, &rows[row], |column| {
+                    visited.push((row, column));
+                    (row == 0).then_some("界\u{fe00}")
+                })
+                .unwrap();
+        }
+        assert_eq!(copied.finish(), "界\u{fe00}\n\nb");
+        assert_eq!(visited, [(0, 1), (2, 2)]);
+
+        let mut orphan = cells(" x");
+        orphan[0].flags.set_wide_continuation(true);
+        let mut copied = SelectionCopy::new((0, 0), (0, 0), 4, 1, true, SoftWrapSpaces::Preserve);
+        assert_eq!(
+            copied.push_wide_rectangle_row_with_text(0, &orphan, |_| panic!(
+                "orphan has no selected head"
+            )),
+            None
+        );
+    }
+
+    #[test]
     fn inclusive_ranges_clip_old_widths_without_selecting_continuation_text() {
         let mut row = cells("a界 z");
         row[1].flags.set_wide(true);
@@ -292,6 +447,78 @@ mod tests {
             SelectionCopy::new((9, 0), (10, 0), 4, 2, false, SoftWrapSpaces::Trim)
                 .rows()
                 .is_empty()
+        );
+    }
+
+    #[test]
+    fn rich_copy_preserves_retained_endpoints_and_live_row_geometry() {
+        let retained = ScrollbackLine::compress(&cells("a   XY"), true);
+        let mut live = TerminalGrid::new(1, 4);
+        live[0].copy_from_slice(&cells("Z界 x"));
+        live[0][1].flags.set_wide(true);
+        live[0][2].flags.set_wide_continuation(true);
+        let row_at = |row| match row {
+            0 => NativeRichRow::retained(&retained, 6),
+            _ => NativeRichRow::live(&live, 0, 6),
+        };
+
+        let reversed = SelectionRange::new((1, 3), (0, 0), 2, false);
+        assert_eq!(
+            reversed.copy_native_rich(4, SoftWrapSpaces::Trim, 10, row_at),
+            Ok("aZ界x".to_owned())
+        );
+        assert_eq!(
+            reversed.copy_native_rich(4, SoftWrapSpaces::Preserve, 10, row_at),
+            Ok("a   Z界x".to_owned())
+        );
+        assert_eq!(
+            SelectionRange::new((0, 1), (0, 5), 2, false).copy_native_rich(
+                4,
+                SoftWrapSpaces::Trim,
+                5,
+                row_at
+            ),
+            Ok("   XY".to_owned())
+        );
+        assert_eq!(
+            SelectionRange::new((1, 2), (1, 2), 2, false).copy_native_rich(
+                4,
+                SoftWrapSpaces::Trim,
+                0,
+                row_at
+            ),
+            Ok(String::new())
+        );
+    }
+
+    #[test]
+    fn rich_copy_checks_bytes_before_trim_and_keeps_requested_seams() {
+        let retained = ScrollbackLine::compress(&cells("a   XY"), true);
+        let hard = ScrollbackLine::compress(&cells("b   XY"), false);
+        let row_at = |row| NativeRichRow::retained(if row == 0 { &retained } else { &hard }, 6);
+        let clipped = SelectionRange::new((0, 0), (8, 0), 2, false);
+        assert_eq!(
+            clipped.copy_native_rich(4, SoftWrapSpaces::Trim, 5, row_at),
+            Err(CopyError::ByteBudget)
+        );
+        assert_eq!(
+            clipped.copy_native_rich(4, SoftWrapSpaces::Trim, 6, row_at),
+            Ok("ab   \n".to_owned())
+        );
+        let wrapped_only = SelectionRange::new((0, 0), (8, 0), 1, false);
+        assert_eq!(
+            wrapped_only.copy_native_rich(4, SoftWrapSpaces::Trim, 3, row_at),
+            Err(CopyError::ByteBudget)
+        );
+        assert_eq!(
+            wrapped_only.copy_native_rich(4, SoftWrapSpaces::Trim, 4, row_at),
+            Ok("a".to_owned())
+        );
+
+        let rectangle = SelectionRange::new((1, 5), (0, 4), 2, true);
+        assert_eq!(
+            rectangle.copy_native_rich(4, SoftWrapSpaces::Trim, 5, row_at),
+            Ok("XY\nXY".to_owned())
         );
     }
 }

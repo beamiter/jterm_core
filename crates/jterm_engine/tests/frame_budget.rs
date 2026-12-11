@@ -1,8 +1,8 @@
-//! A receiver's tightened frame budget must reject before allocating a copy or
-//! scratch table. Expectations are allocation counts, not a reference encoder.
+//! Allocation checks for frame delta application and admission.
 use jterm_engine::{
     frame::*,
     grid::{CursorShape, TerminalCell},
+    terminal::Terminal,
 };
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -141,5 +141,35 @@ fn tightened_budgets_reject_without_allocating_or_advancing_receiver() {
             assert_eq!(next.cursor(), delta.cursor);
             assert_eq!(next.rows(), base.rows());
         }
+    }
+}
+
+#[test]
+fn decorated_deltas_allocate_only_the_published_row_tables() {
+    let mut terminal = Terminal::new(LIMITS.max_rows, LIMITS.max_cols).unwrap();
+    terminal.enable_grapheme_clusters();
+    terminal.enable_underline_colors();
+    let plain = terminal.frame().unwrap();
+    terminal
+        .feed("\x1b[4;58;5;1me\u{301}\x1b[2;1He\u{301}\x1b[3;1He\u{301}".as_bytes())
+        .unwrap();
+    let decorated = terminal.frame().unwrap();
+
+    terminal
+        .feed("\x1b[2;1H\x1b[58;5;2me\u{308}".as_bytes())
+        .unwrap();
+    let revised = terminal.frame().unwrap();
+
+    for (before, after, changed_rows) in [(&plain, &decorated, 3), (&decorated, &revised, 1)] {
+        let mut delta = before.delta_to(after).unwrap();
+        assert_eq!(delta.rows.len(), changed_rows);
+        delta.rows.reverse();
+
+        let (applied, allocations) = measured(|| before.apply(&delta, LIMITS));
+        assert_eq!(applied.as_ref(), Ok(after));
+        assert_eq!(
+            allocations, 3,
+            "cell rows, underline colors, and annotations"
+        );
     }
 }

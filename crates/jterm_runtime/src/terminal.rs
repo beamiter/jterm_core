@@ -105,6 +105,7 @@ impl<P: Pty> TerminalOutput<P> {
         engine.enable_grapheme_clusters();
         engine.enable_hyperlinks(links);
         engine.enable_window_updates();
+        engine.enable_in_band_resize();
         engine.enable_keyboard_disambiguation();
         match profile {
             TerminalProfile::Standalone => engine.enable_primary_reflow(),
@@ -213,6 +214,15 @@ impl<P: Pty> TerminalHandle<P> {
         self.inspect(|terminal| request.capture(terminal, self.state.closed.get()))
     }
 
+    /// Capture live and historical rows for painting without preassembling
+    /// the historical page's copy text.
+    pub fn viewport_for_paint(
+        &self,
+        request: ViewportRequest,
+    ) -> Result<Option<ViewportFrame>, String> {
+        self.inspect(|terminal| request.capture_for_paint(terminal, self.state.closed.get()))
+    }
+
     pub fn resize(&self, rows: usize, cols: usize) -> Result<(), String> {
         self.resize_with_pixels(rows, cols, None)
     }
@@ -226,11 +236,17 @@ impl<P: Pty> TerminalHandle<P> {
         if self.state.closed.get() {
             return Err("terminal session is closed".into());
         }
-        self.state
-            .emulator
-            .borrow_mut()
-            .engine
-            .resize_with_window_pixels(
+        let report = {
+            let mut emulator = self.state.emulator.borrow_mut();
+            let pixels = pixels.or_else(|| {
+                let geometry = emulator.engine.window_geometry()?;
+                if (geometry.rows, geometry.columns) != (rows, cols) {
+                    return None;
+                }
+                let (height, width) = geometry.text_pixels();
+                Some((u16::try_from(width).ok()?, u16::try_from(height).ok()?))
+            });
+            emulator.engine.resize_with_window_report(
                 rows,
                 cols,
                 pixels.map(|(width, height)| NativeWindowPixels::Viewport {
@@ -241,15 +257,28 @@ impl<P: Pty> TerminalHandle<P> {
                     self.pty()
                         .resize_with_pixels(cols as u16, rows as u16, pixels)
                 },
-            )
+            )?
+        };
+        if let Some(report) = report.filter(|_| !self.state.closed.get()) {
+            if let Err(error) = self.state.pty.write_reply(&report) {
+                log::warn!("Terminal resize report delivery failed: {error}");
+            }
+        }
+        Ok(())
     }
 
     pub fn set_color_defaults(&self, colors: TerminalDefaultColors) {
-        self.state
+        let report = self
+            .state
             .emulator
             .borrow_mut()
             .engine
-            .set_color_defaults(colors);
+            .set_color_defaults_with_report(colors);
+        if let Some(report) = report.filter(|_| !self.state.closed.get()) {
+            if let Err(error) = self.state.pty.write_reply(report) {
+                log::warn!("Terminal color-scheme report delivery failed: {error}");
+            }
+        }
     }
 
     pub fn enable_native_keyboard_reporting(&self) {
@@ -304,13 +333,14 @@ mod tests {
 
     struct ReplySink {
         events: Rc<RefCell<Vec<&'static str>>>,
-        expected: Vec<u8>,
+        expected: RefCell<Vec<u8>>,
+        pixels: Cell<Option<(u16, u16)>>,
         refuse: bool,
     }
 
     impl Pty for ReplySink {
         fn write(&self, bytes: &[u8]) -> Result<(), String> {
-            assert_eq!(bytes, self.expected);
+            assert_eq!(bytes, self.expected.borrow().as_slice());
             if self.refuse {
                 self.events.borrow_mut().push("reply refused");
                 Err("queue busy".into())
@@ -321,6 +351,17 @@ mod tests {
         }
 
         fn resize(&self, _cols: u16, _rows: u16) -> Result<(), String> {
+            Ok(())
+        }
+
+        fn resize_with_pixels(
+            &self,
+            _cols: u16,
+            _rows: u16,
+            pixels: Option<(u16, u16)>,
+        ) -> Result<(), String> {
+            self.pixels.set(pixels);
+            self.events.borrow_mut().push("PTY resized");
             Ok(())
         }
 
@@ -341,7 +382,8 @@ mod tests {
         let output = TerminalOutput::new(
             ReplySink {
                 events: Rc::clone(&events),
-                expected: b"\x1b[0n".to_vec(),
+                expected: b"\x1b[0n".to_vec().into(),
+                pixels: Cell::new(None),
                 refuse: true,
             },
             20,
@@ -378,6 +420,129 @@ mod tests {
     }
 
     #[test]
+    fn paint_viewport_respects_a_held_publication_until_exit() {
+        let output = TerminalOutput::new(
+            ReplySink {
+                events: Rc::new(RefCell::new(Vec::new())),
+                expected: RefCell::new(Vec::new()),
+                pixels: Cell::new(None),
+                refuse: false,
+            },
+            12,
+            2,
+            TerminalProfile::Embedded,
+            |_, _| false,
+        )
+        .unwrap();
+        let handle = output.handle();
+        let request = ViewportRequest {
+            top: Some(crate::viewport::ScrollTarget::FromTail(1)),
+            painted_history: None,
+        };
+        output.apply(b"archived\r\nlive\r\n").unwrap();
+        let before = handle.viewport_for_paint(request).unwrap().unwrap();
+        let history = before.history.as_ref().unwrap();
+        assert_eq!(history.page.as_ref().unwrap().text.capacity(), 0);
+        let repaint = ViewportRequest {
+            painted_history: Some(history.window),
+            ..request
+        };
+        let copy = handle
+            .viewport(repaint)
+            .unwrap()
+            .unwrap()
+            .history
+            .unwrap()
+            .page
+            .unwrap();
+        assert_eq!(copy.text, "archived");
+
+        output.apply(b"\x1b[?2026hheld").unwrap();
+        assert!(handle.inspect(Terminal::publication_held));
+        assert!(handle.viewport_for_paint(repaint).unwrap().is_none());
+        assert!(handle.viewport(repaint).unwrap().is_none());
+
+        output.finish(0.into());
+        let final_frame = handle.viewport_for_paint(repaint).unwrap().unwrap();
+        assert_eq!(
+            final_frame.frame.rows()[1].cells[..4]
+                .iter()
+                .map(|cell| cell.character)
+                .collect::<String>(),
+            "held",
+        );
+        let final_history = final_frame.history.unwrap();
+        let final_page = final_history.page.unwrap();
+        assert_eq!(final_page.text.capacity(), 0);
+        assert_eq!(final_page.selection_text(0, 0, 1, 0).unwrap(), "archived");
+        assert!(std::sync::Arc::ptr_eq(
+            &history.page.as_ref().unwrap().row(0).unwrap().cells,
+            &final_page.row(0).unwrap().cells,
+        ));
+    }
+
+    #[test]
+    fn host_theme_changes_use_the_reply_transport() {
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let output = TerminalOutput::new(
+            ReplySink {
+                events: Rc::clone(&events),
+                expected: b"\x1b[?997;2n".to_vec().into(),
+                pixels: Cell::new(None),
+                refuse: false,
+            },
+            20,
+            4,
+            TerminalProfile::Embedded,
+            |_, _| false,
+        )
+        .unwrap();
+        let view = output.handle();
+        let dark = TerminalDefaultColors::default();
+        let light = TerminalDefaultColors {
+            background: (255, 255, 255),
+            ..dark
+        };
+        view.set_color_defaults(dark);
+        output.apply(b"\x1b[?2031h").unwrap();
+        view.set_color_defaults(light);
+        view.set_color_defaults(light);
+        output.finish(0.into());
+        view.set_color_defaults(dark);
+        assert_eq!(*events.borrow(), ["reply queued"]);
+    }
+
+    #[test]
+    fn host_resize_reports_follow_the_pty_commit_and_keep_same_grid_pixels() {
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let output = TerminalOutput::new(
+            ReplySink {
+                events: Rc::clone(&events),
+                expected: b"\x1b[48;4;20;0;0t".to_vec().into(),
+                pixels: Cell::new(None),
+                refuse: false,
+            },
+            20,
+            4,
+            TerminalProfile::Embedded,
+            |_, _| false,
+        )
+        .unwrap();
+        let view = output.handle();
+        output.apply(b"\x1b[?2048h").unwrap();
+        view.pty()
+            .expected
+            .replace(b"\x1b[48;5;24;100;240t".to_vec());
+        view.resize_with_pixels(5, 24, Some((240, 100))).unwrap();
+        view.resize(5, 24).unwrap();
+        assert_eq!(view.pty().pixels.get(), Some((240, 100)));
+        assert_eq!(
+            *events.borrow(),
+            ["reply queued", "PTY resized", "reply queued", "PTY resized"]
+        );
+    }
+
+    #[test]
     fn overflowing_replies_do_not_hide_output_in_the_same_read() {
         const REPLY: &[u8] = b"\x1bP0+r\x1b\\";
         let admitted = MAX_FEED_BYTES / REPLY.len();
@@ -385,7 +550,8 @@ mod tests {
         let output = TerminalOutput::new(
             ReplySink {
                 events: Rc::clone(&events),
-                expected: REPLY.repeat(admitted),
+                expected: REPLY.repeat(admitted).into(),
+                pixels: Cell::new(None),
                 refuse: false,
             },
             20,
@@ -404,5 +570,54 @@ mod tests {
             .handle()
             .inspect(|terminal| terminal.visible_text().contains("exit-tail")));
         assert_eq!(*events.borrow(), ["reply queued"]);
+    }
+
+    #[test]
+    fn c1_host_handle_reports_use_the_width_at_each_committed_change() {
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let output = TerminalOutput::new(
+            ReplySink {
+                events: Rc::clone(&events),
+                expected: b"\x9b48;4;20;0;0t".to_vec().into(),
+                pixels: Cell::new(None),
+                refuse: false,
+            },
+            20,
+            4,
+            TerminalProfile::Embedded,
+            |_, _| false,
+        )
+        .unwrap();
+        let view = output.handle();
+        let dark = TerminalDefaultColors::default();
+        let light = TerminalDefaultColors {
+            background: (255, 255, 255),
+            ..dark
+        };
+        view.set_color_defaults(dark);
+        output.apply(b"\x1b G\x1b[?2048h\x1b[?2031h").unwrap();
+        view.pty()
+            .expected
+            .replace(b"\x9b48;5;24;100;240t".to_vec());
+        view.resize_with_pixels(5, 24, Some((240, 100))).unwrap();
+        view.resize(5, 24).unwrap();
+        view.pty().expected.replace(b"\x9b?997;2n".to_vec());
+        view.set_color_defaults(light);
+        view.set_color_defaults(light);
+        output.apply(b"\x1b F").unwrap();
+        view.pty().expected.replace(b"\x1b[?997;1n".to_vec());
+        view.set_color_defaults(dark);
+        assert_eq!(view.pty().pixels.get(), Some((240, 100)));
+        assert_eq!(
+            *events.borrow(),
+            [
+                "reply queued",
+                "PTY resized",
+                "reply queued",
+                "PTY resized",
+                "reply queued",
+                "reply queued"
+            ]
+        );
     }
 }

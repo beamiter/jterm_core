@@ -12,6 +12,98 @@ fn terminal(rows: usize, cols: usize) -> Terminal {
 }
 
 #[test]
+fn dec_mode_2027_queries_and_cursor_advance_follow_wire_order_at_every_split() {
+    // DECRQM and cursor responses also observed with native libghostty-vt 1.0.2.
+    let packet = concat!(
+        "\x1b[?2027$p👩\u{200d}💻\x1b[6n",
+        "\x1b[?2027h\x1b[?2027$p\x1b[H👩\u{200d}💻\x1b[6n",
+        "\x1b[?2027:25l\x1b[?25$p\x1b[?2027:6$p\x1b[?2027;6$p\x1b[?2027$p",
+        "\x1b[?2027l\x1b[?2027$p\x1b[H👩\u{200d}💻\x1b[6n"
+    )
+    .as_bytes();
+    let expected = b"\x1b[?2027;2$y\x1b[1;5R\x1b[?2027;1$y\x1b[1;3R\x1b[?25;1$y\x1b[?2027;1$y\x1b[?2027;2$y\x1b[1;5R";
+    for cut in 0..=packet.len() {
+        let mut terminal = Terminal::new(3, 12).unwrap();
+        assert_eq!(
+            terminal.feed(b"\x1b[?2027h\x1b[?2027$p").unwrap(),
+            b"\x1b[?2027;0$y"
+        );
+        terminal.enable_grapheme_cluster_negotiation();
+        let mut replies = terminal.feed(&packet[..cut]).unwrap();
+        replies.extend(terminal.feed(&packet[cut..]).unwrap());
+        assert_eq!(replies, expected, "cut {cut}");
+    }
+}
+
+#[test]
+fn dec_mode_2027_is_session_global_and_ris_restores_the_frontend_default() {
+    for initial in [false, true] {
+        let mut terminal = Terminal::new(3, 12).unwrap();
+        if initial {
+            terminal.enable_grapheme_clusters();
+        }
+        terminal.enable_grapheme_cluster_negotiation();
+        let (initial_reply, opposite_reply, toggle, reset): (&[u8], &[u8], &[u8], &[u8]) =
+            if initial {
+                (
+                    b"\x1b[?2027;1$y",
+                    b"\x1b[?2027;2$y",
+                    b"\x1b[?2027l",
+                    b"\x1b[?2027h",
+                )
+            } else {
+                (
+                    b"\x1b[?2027;2$y",
+                    b"\x1b[?2027;1$y",
+                    b"\x1b[?2027h",
+                    b"\x1b[?2027l",
+                )
+            };
+        let query = b"\x1b[?2027$p";
+        assert_eq!(terminal.feed(query).unwrap(), initial_reply);
+        terminal.feed(b"\x1b[?1049h").unwrap();
+        terminal.feed(toggle).unwrap();
+        terminal.feed(b"\x1b[!p\x1b[?1049l\x1b[?2027s").unwrap();
+        assert_eq!(terminal.feed(query).unwrap(), opposite_reply);
+        terminal.feed(reset).unwrap();
+        assert_eq!(
+            terminal.feed(b"\x1b[?2027r\x1b[?2027$p").unwrap(),
+            opposite_reply
+        );
+        assert_eq!(
+            terminal.feed(b"\x1bc\x1b[?2027r\x1b[?2027$p").unwrap(),
+            initial_reply
+        );
+    }
+}
+
+#[test]
+fn dec_mode_2027_preserves_existing_glyphs_in_frames_and_history() {
+    let mut terminal = Terminal::new(2, 12).unwrap();
+    terminal.enable_grapheme_cluster_negotiation();
+    terminal.enable_primary_reflow();
+    let cluster = "क्\u{200d}ष";
+    terminal
+        .feed(format!("\x1b[?2027h{cluster}\x1b[?2027l").as_bytes())
+        .unwrap();
+    let oldest = terminal.frame().unwrap();
+    assert_eq!(oldest.cluster_text(0, 0), Some(cluster));
+    assert_eq!(oldest.cursor().col, 2);
+
+    terminal.resize(2, 13).unwrap();
+    assert_eq!(terminal.frame().unwrap().cluster_text(0, 0), Some(cluster));
+    terminal.feed(b"\r\nZ\r\n").unwrap();
+    let history = terminal.history_page(0, 1).unwrap();
+    assert_eq!(history.cluster_text(0, 0), Some(cluster));
+    assert_eq!(history.selection_text(0, 0, 0, 2).unwrap(), cluster);
+
+    terminal.feed(b"\x1bc").unwrap();
+    assert_eq!(terminal.history_rows(), 0);
+    assert_eq!(history.cluster_text(0, 0), Some(cluster));
+    assert_eq!(oldest.cluster_text(0, 0), Some(cluster));
+}
+
+#[test]
 fn fragmented_combining_marks_and_emoji_join_their_physical_heads() {
     let mut enabled = terminal(2, 12);
     let mut legacy = Terminal::new(2, 12).unwrap();

@@ -1235,10 +1235,12 @@ fn late_wrap_preserves_prior_archive_and_appends_the_outgoing_row_once() {
 }
 
 #[test]
-fn late_wrap_keeps_regional_indicators_and_keycap_continuations() {
+fn late_wrap_keeps_growing_graphemes_and_continuations() {
     for (base, continuation, expected) in [
         ("🇨", "🇳", "🇨🇳"),
         ("#", "\u{fe0f}\u{20e3}", "#\u{fe0f}\u{20e3}"),
+        ("☝", "🏻", "☝🏻"),
+        ("क", "्\u{200d}ष", "क्\u{200d}ष"),
     ] {
         for partition in 0..3 {
             let mut host = Host::new(true);

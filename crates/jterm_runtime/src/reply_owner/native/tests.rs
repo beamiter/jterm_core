@@ -1,5 +1,4 @@
 use super::*;
-use std::os::fd::AsFd;
 fn address(n: i32) -> Address {
     Address {
         member: Member {
@@ -95,10 +94,10 @@ fn unknown_and_epoch_exhaustion_never_mint_a_permit() {
     owner.observe(Some(a), Some(a), Some(ReadOutcome::Data(1)));
     assert_eq!(owner.take_batch(), None);
 }
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "session-actor"))]
 #[test]
 fn actual_pty_mode_restore_changes_address_before_foreground_handoff() {
-    use std::os::fd::{FromRawFd, OwnedFd};
+    use std::os::fd::{AsFd, FromRawFd, OwnedFd};
     let (mut master, mut slave) = (-1, -1);
     let mut commands = [-1; 2];
     let mut ready = [-1; 2];

@@ -18,17 +18,18 @@ use crate::{
     },
     kitty_graphics::{self, inline::InlineGraphics},
     mouse::{MouseInput, MousePosition},
-    native_window_ops::{self, NativeWindowGeometry, NativeWindowPixels},
+    native_window_ops::{self, NativeWindowGeometry, NativeWindowPixels, TextAreaSize},
     parser::{Event, Parser, ParserLimits, ParserProfile, StringKind},
-    protocol_state::ProtocolState,
+    protocol_state::{GraphemeClusterMode, ProtocolState},
     retained_history::RetainedHistory,
+    c1::{C1Width, ReplyFrame},
     row_annotations::RowAnnotations,
     screen::{
         rows_to_archive_on_height_shrink, AsciiWriteStep, RegionDirection, RegionMutation,
         RowMutation, ScreenState, VerticalMotion,
     },
     semantics::{self, Dispatch, Effect, Effects, UnderlinePen},
-    titles::TitleState,
+    titles::{HostedTitleProtocol, TitleState},
     Color, HyperlinkId, RawRowId, RowClusters, ScrollbackLine, UnderlineColorRun, WrapMargin,
 };
 #[cfg(test)]
@@ -39,6 +40,7 @@ use std::{
     sync::{Arc, Mutex},
     time::Instant,
 };
+use unicode_segmentation::GraphemeCursor;
 use unicode_width::UnicodeWidthChar;
 
 mod history_view;
@@ -74,6 +76,24 @@ pub struct FeedReplies {
 }
 
 impl FeedReplies {
+    #[inline(never)]
+    fn push_control(&mut self, reply: &[u8], width: C1Width, error: &'static str) {
+        if width == C1Width::EightBit {
+            if let Some(frame) = ReplyFrame::from_escaped(reply) {
+                if self.admit(frame.len(reply.len()), error) {
+                    frame.append(&mut self.bytes, reply);
+                }
+                return;
+            }
+        }
+        self.push(reply, error);
+    }
+
+    #[inline(never)]
+    fn push_owned_control(&mut self, reply: Vec<u8>, width: C1Width, error: &'static str) {
+        self.push_owned(width.reply_bytes(reply), error);
+    }
+
     fn push_owned(&mut self, reply: Vec<u8>, error: &'static str) {
         // Keep the first reply's allocation when its capacity fits the budget.
         if self.bytes.is_empty()
@@ -88,11 +108,18 @@ impl FeedReplies {
     }
 
     fn push(&mut self, reply: &[u8], error: &'static str) {
-        if self.limit_error.is_some() || reply.len() > MAX_FEED_BYTES - self.bytes.len() {
-            self.limit_error.get_or_insert(error);
-            self.refused_bytes = self.refused_bytes.saturating_add(reply.len());
-        } else {
+        if self.admit(reply.len(), error) {
             self.bytes.extend_from_slice(reply);
+        }
+    }
+
+    fn admit(&mut self, bytes: usize, error: &'static str) -> bool {
+        if self.limit_error.is_some() || bytes > MAX_FEED_BYTES - self.bytes.len() {
+            self.limit_error.get_or_insert(error);
+            self.refused_bytes = self.refused_bytes.saturating_add(bytes);
+            false
+        } else {
+            true
         }
     }
 }
@@ -144,6 +171,12 @@ fn device_answer<'a>(
 const MAX_HISTORY_ROWS: usize = 1024;
 const MAX_COPY_BYTES: usize = MAX_ROWS * (MAX_COLS * MAX_CLUSTER_BYTES + 1);
 const MAX_HYPERLINK_URL_BYTES: usize = 1024 * 1024;
+
+enum HistoryPageText {
+    Include(Option<usize>),
+    Omit,
+}
+
 /// Owned immutable primary-history snapshot. Coordinates address original
 /// physical columns, not UTF-8 byte indices. It remains valid after live output.
 pub struct HistoryPage {
@@ -151,9 +184,11 @@ pub struct HistoryPage {
     pub offset: usize,
     pub total_rows: usize,
     pub row_count: usize,
+    /// Preassembled copy text. A paint-only page leaves this buffer empty.
     pub text: String,
     rows: Arc<[HistoryCopyRow]>,
     raw_rows: bool,
+    text_preassembled: bool,
     uncertain_reference_rows: u128,
     reference_start_complete: bool,
     paint_colors: Option<Arc<ColorState>>,
@@ -285,9 +320,8 @@ impl HistoryPage {
 
     fn copy_offsets_for_rows<const TRIM_PADDING: bool>(&self) -> Result<Vec<Vec<u32>>, String> {
         let mut offsets = Vec::with_capacity(self.row_count);
-        // Page construction already checks the text byte limit. Release
-        // delivery needs only UTF-16 lengths and trimming boundaries.
-        // Debug builds also materialize text for the consistency check.
+        // Copy offsets need only UTF-16 lengths and trimming boundaries.
+        // Debug builds also materialize text for comparison with text-bearing pages.
         let text = extract_selection_bounded::<{ cfg!(debug_assertions) }, false, TRIM_PADDING>(
             &self.rows,
             (0, 0),
@@ -297,7 +331,9 @@ impl HistoryPage {
             None,
         )?
         .expect("unbounded copy returns text");
-        debug_assert_eq!(text, self.text);
+        if self.text_preassembled {
+            debug_assert_eq!(text, self.text);
+        }
         Ok(offsets)
     }
 
@@ -446,7 +482,7 @@ fn scalar_copy_offsets(rows: &[HistoryCopyRow]) -> Option<Vec<Vec<u32>>> {
 }
 
 fn copy_preserves_space(cell: &crate::TerminalCell) -> bool {
-    cell.flags.printed_space() || cell.is_written_space()
+    !cell.flags.wide_continuation() && (cell.flags.printed_space() || cell.is_written_space())
 }
 
 fn copy_content_end(cells: &[crate::TerminalCell], first: usize) -> usize {
@@ -463,19 +499,6 @@ fn selection_text(
     require_literal: bool,
 ) -> Result<String, String> {
     extract_selection::<true, true>(rows, start, end, require_literal, None)
-}
-
-fn append_copy_cell(
-    text: &mut String,
-    cell: &crate::TerminalCell,
-    annotations: Option<&RowAnnotations>,
-    col: usize,
-) {
-    if let Some(cluster) = annotations.and_then(|row| row.text(col)) {
-        text.push_str(cluster);
-    } else {
-        text.push(cell.character);
-    }
 }
 
 fn extract_selection<const MATERIALIZE: bool, const CHECK_COPY_BYTES: bool>(
@@ -497,15 +520,17 @@ fn extract_selection<const MATERIALIZE: bool, const CHECK_COPY_BYTES: bool>(
 }
 
 /// Append an ASCII prefix and report its length and last printed column.
+/// Keep the staging buffer out of callers that copy without an ASCII prefix.
+#[inline(never)]
 fn append_ascii_copy_prefix(text: &mut String, cells: &[crate::TerminalCell]) -> (usize, usize) {
-    let mut bytes = [0u8; crate::MAX_TERMINAL_COLS];
+    let mut bytes = [std::mem::MaybeUninit::uninit(); crate::MAX_TERMINAL_COLS];
     let mut count = 0;
     let mut printed = 0;
     for (byte, cell) in bytes.iter_mut().zip(cells) {
         if !cell.character.is_ascii() || cell.flags.wide_continuation() {
             break;
         }
-        *byte = cell.character as u8;
+        byte.write(cell.character as u8);
         count += 1;
         if copy_preserves_space(cell) {
             printed = count;
@@ -516,23 +541,60 @@ fn append_ascii_copy_prefix(text: &mut String, cells: &[crate::TerminalCell]) ->
     if required > text.capacity() {
         text.reserve_exact(required.max(8).next_power_of_two() - text.len());
     }
-    text.push_str(std::str::from_utf8(&bytes[..count]).expect("ASCII copy text"));
+    // SAFETY: The scan initializes the first count bytes and writes only ASCII.
+    let prefix = unsafe {
+        let initialized = std::slice::from_raw_parts(bytes.as_ptr().cast::<u8>(), count);
+        std::str::from_utf8_unchecked(initialized)
+    };
+    text.push_str(prefix);
     (count, printed)
+}
+
+struct SelectionRow<'a> {
+    cells: &'a [crate::TerminalCell],
+    wrapped: bool,
+    annotations: Option<&'a RowAnnotations>,
+    synthetic_gap: Option<usize>,
+    synthetic_copy_suffix: Option<usize>,
+}
+
+trait SelectionRows {
+    fn len(&self) -> usize;
+    fn columns(&self, index: usize) -> Option<usize>;
+    fn row(&mut self, index: usize) -> SelectionRow<'_>;
+}
+
+impl SelectionRows for &[HistoryCopyRow] {
+    fn len(&self) -> usize {
+        <[HistoryCopyRow]>::len(self)
+    }
+
+    fn columns(&self, index: usize) -> Option<usize> {
+        self.get(index).map(|source| source.row.cells.len())
+    }
+
+    fn row(&mut self, index: usize) -> SelectionRow<'_> {
+        let source = &self[index];
+        SelectionRow {
+            cells: &source.row.cells,
+            wrapped: source.row.wrapped,
+            annotations: source.annotations.as_deref(),
+            synthetic_gap: source.synthetic_gap,
+            synthetic_copy_suffix: source.synthetic_copy_suffix,
+        }
+    }
 }
 
 fn append_materialized_copy_row(
     text: &mut String,
-    source: &HistoryCopyRow,
-    first_col: usize,
-    last_col: usize,
+    source: &SelectionRow<'_>,
+    columns: std::ops::Range<usize>,
 ) -> Option<usize> {
-    let last_col = source
-        .synthetic_copy_suffix
-        .map_or(last_col, |end| last_col.min(end).max(first_col));
-    let cells = &source.row.cells[first_col..last_col];
+    let first_col = columns.start;
+    let cells = &source.cells[columns];
     let gap = source.synthetic_gap;
     let mut printed_end = None;
-    if let Some(row) = source.annotations.as_deref() {
+    if let Some(row) = source.annotations {
         // Visit each annotation once in physical column order.
         let mut clusters = row.texts().skip_while(|&(column, _)| column < first_col);
         let mut next = clusters.next().unwrap_or((usize::MAX, ""));
@@ -591,7 +653,29 @@ fn extract_selection_bounded<
     const CHECK_COPY_BYTES: bool,
     const TRIM_PADDING: bool,
 >(
-    rows: &[HistoryCopyRow],
+    mut rows: &[HistoryCopyRow],
+    start: (usize, usize),
+    end: (usize, usize),
+    require_literal: bool,
+    offsets: Option<&mut Vec<Vec<u32>>>,
+    text_limit: Option<usize>,
+) -> Result<Option<String>, String> {
+    extract_selection_from::<MATERIALIZE, CHECK_COPY_BYTES, TRIM_PADDING>(
+        &mut rows,
+        start,
+        end,
+        require_literal,
+        offsets,
+        text_limit,
+    )
+}
+
+fn extract_selection_from<
+    const MATERIALIZE: bool,
+    const CHECK_COPY_BYTES: bool,
+    const TRIM_PADDING: bool,
+>(
+    rows: &mut impl SelectionRows,
     start: (usize, usize),
     end: (usize, usize),
     require_literal: bool,
@@ -599,8 +683,9 @@ fn extract_selection_bounded<
     text_limit: Option<usize>,
 ) -> Result<Option<String>, String> {
     debug_assert!(MATERIALIZE || text_limit.is_none());
+    let row_count = rows.len();
     let valid = |(row, col): (usize, usize)| {
-        rows.get(row).is_some_and(|row| col <= row.row.cells.len()) || row == rows.len() && col == 0
+        rows.columns(row).is_some_and(|width| col <= width) || row == row_count && col == 0
     };
     if !valid(start) || !valid(end) || start > end {
         return Err("selection out of bounds".into());
@@ -611,16 +696,12 @@ fn extract_selection_bounded<
     let mut printed_space_end = 0;
     let mut units = 0u32;
     let mut checked_padding = text_limit.unwrap_or(0);
-    for (index, source) in rows
-        .iter()
-        .enumerate()
-        .skip(start.0)
-        .take(end.0 - start.0 + 1)
-    {
-        let cells = &source.row.cells;
+    for index in start.0..row_count.min(end.0 + 1) {
+        let source = rows.row(index);
+        let cells = source.cells;
         let first_col = if index == start.0 { start.1 } else { 0 };
         let last_col = if index == end.0 { end.1 } else { cells.len() };
-        let copy_end = if TRIM_PADDING && index < end.0 && !source.row.wrapped && !require_literal {
+        let copy_end = if TRIM_PADDING && index < end.0 && !source.wrapped && !require_literal {
             // The hard break trims these spaces anyway. Keep annotations
             // and explicit spaces in the prefix, and fill the discarded
             // columns' copy boundaries together.
@@ -637,10 +718,24 @@ fn extract_selection_bounded<
         let mut boundaries = offsets
             .as_ref()
             .map(|_| Vec::with_capacity(last_col - first_col + 1));
-        if MATERIALIZE && !require_literal && boundaries.is_none() {
-            if let Some(printed) =
-                append_materialized_copy_row(&mut text, source, first_col, copy_end)
+        if MATERIALIZE && boundaries.is_none() {
+            let copy_end = source
+                .synthetic_copy_suffix
+                .map_or(copy_end, |end| copy_end.min(end).max(first_col));
+            let columns = first_col..copy_end;
+            if require_literal
+                && cells[columns.clone()]
+                    .iter()
+                    .enumerate()
+                    .any(|(offset, cell)| {
+                        cell.flags.tab_padding()
+                            && !cell.flags.wide_continuation()
+                            && source.synthetic_gap != Some(first_col + offset)
+                    })
             {
+                return Err("terminal range has tab expansion".into());
+            }
+            if let Some(printed) = append_materialized_copy_row(&mut text, &source, columns) {
                 printed_space_end = printed;
             }
         } else {
@@ -711,7 +806,7 @@ fn extract_selection_bounded<
             }
             offsets.push(boundaries);
         }
-        let hard_line_end = index < end.0 && !source.row.wrapped;
+        let hard_line_end = index < end.0 && !source.wrapped;
         if hard_line_end {
             // Physical trailing blank padding is not copied across a hard line.
             let length = if MATERIALIZE {
@@ -739,7 +834,7 @@ fn extract_selection_bounded<
                     text_bytes = end;
                 }
             }
-            if index + 1 < rows.len() {
+            if index + 1 < row_count {
                 if MATERIALIZE {
                     text.push('\n');
                 } else {
@@ -797,6 +892,43 @@ impl DisplayEraseWrapPolicy {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PrimaryResize {
+    Physical,
+    PhysicalWithHistoryBackfill,
+    PreserveHistory,
+    Reflow,
+}
+
+impl PrimaryResize {
+    fn preserves_history(self) -> bool {
+        matches!(self, Self::PreserveHistory | Self::Reflow)
+    }
+}
+
+/// Bracket markers chosen when a logical paste enters the input queue.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BracketedPasteFraming {
+    SevenBit,
+    EightBit,
+}
+
+impl BracketedPasteFraming {
+    pub const fn opening(self) -> &'static [u8] {
+        match self {
+            Self::SevenBit => b"\x1b[200~",
+            Self::EightBit => b"\x9b200~",
+        }
+    }
+
+    pub const fn closing(self) -> &'static [u8] {
+        match self {
+            Self::SevenBit => b"\x1b[201~",
+            Self::EightBit => b"\x9b201~",
+        }
+    }
+}
+
 /// Single owner of an incremental parser, screen, modes, history and frame revisions.
 ///
 /// This initial profile preserves the Aether standalone terminal contract. It
@@ -815,6 +947,8 @@ pub struct Terminal {
     window: Option<WindowState>,
     remote_clipboard: Option<RemoteClipboard>,
     window_pixels: Option<NativeWindowPixels>,
+    c1_width: C1Width,
+    hosted_conformance: HostedConformance,
     device_answers: bool,
     terminal_version_answer: Option<Box<[u8]>>,
     colors: Option<Arc<ColorState>>,
@@ -833,8 +967,7 @@ pub struct Terminal {
     next_inline_image_id: u64,
     inline_graphics: Option<InlineGraphics>,
     retained_layout: Mutex<HistoryLayoutCache>,
-    preserve_primary_on_resize: bool,
-    reflow_primary_on_resize: bool,
+    primary_resize: PrimaryResize,
     command_blocks: Option<CommandBlocks>,
     capture_sync_end: bool,
     completed_sync_frame: Option<CellFrame>,
@@ -843,6 +976,7 @@ pub struct Terminal {
 
 #[derive(Default)]
 struct FrameCache {
+    lineage: Option<NonZeroU64>,
     frame: Option<CellFrame>,
     observed_revision: u64,
     color_revision: u64,
@@ -850,6 +984,18 @@ struct FrameCache {
     row_identity_revision: u64,
     wrapped_rows: Vec<bool>,
     links: FrameLinks,
+}
+
+#[allow(deprecated)] // fetch_update supports the engine's Rust 1.86 MSRV.
+fn capture_lineage() -> Option<NonZeroU64> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NonZeroU64::new(
+        NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |next| {
+            next.checked_add(1)
+        })
+        .ok()?,
+    )
 }
 
 fn row_indices(mut rows: u128) -> impl Iterator<Item = usize> {
@@ -984,6 +1130,7 @@ struct RemoteClipboard {
 #[derive(Default)]
 struct WindowState {
     titles: TitleState,
+    title_protocol: HostedTitleProtocol,
     title_changed: bool,
     bell: bool,
     directory_uri: Option<String>,
@@ -1003,10 +1150,10 @@ impl WindowState {
                 use crate::osc::OscCode;
 
                 let packet = osc?;
-                packet.value_bytes()?; // Window OSCs require a delimiter.
-                let value = packet.text()?;
+                let value = packet.value_bytes()?; // Window OSCs require a delimiter.
                 match packet.code() {
                     OscCode::Directory => {
+                        let value = packet.text()?;
                         // Keep the URI authority for local and remote panes to check.
                         let accepts_host = |host: &str| {
                             host.len() <= 255
@@ -1022,9 +1169,9 @@ impl WindowState {
                         }
                     }
                     OscCode::Title(command) => {
-                        let title = TitleState::reportable_title(value);
-                        self.title_changed |= command != "1" && title != self.titles.window_title;
-                        self.titles.set_osc(command, &title);
+                        self.title_changed |=
+                            self.title_protocol
+                                .set_title(&mut self.titles, command, value)?;
                     }
                     _ => return None,
                 }
@@ -1032,14 +1179,56 @@ impl WindowState {
             }
             Event::Csi {
                 params,
+                colon_flags,
                 private_prefix: None,
                 intermediates,
                 final_byte: b't',
                 ..
             } if intermediates.is_empty() && matches!(params.first(), Some(20..=23)) => {
-                let previous = self.titles.window_title.clone();
-                let effects = self.titles.apply_hosted_window_op(params);
-                self.title_changed |= previous != self.titles.window_title;
+                let mut effects = Effects::new();
+                if colon_flags.iter().any(|colon| *colon) {
+                    return Some(effects);
+                }
+                let target = params.get(1).copied().unwrap_or(0);
+                let slot = params.get(2).copied().unwrap_or(0);
+                match params[0] {
+                    op @ 20..=21 => effects.push(Effect::Reply(
+                        self.title_protocol.report_title(&self.titles, op),
+                    )),
+                    22 => self.title_protocol.save(&mut self.titles, target, slot),
+                    23 => {
+                        self.title_changed |=
+                            self.title_protocol.restore(&mut self.titles, target, slot);
+                    }
+                    _ => unreachable!(),
+                }
+                Some(effects)
+            }
+            Event::Csi {
+                params,
+                raw_params,
+                colon_flags,
+                private_prefix: Some(b'>'),
+                intermediates,
+                final_byte: final_byte @ (b't' | b'T'),
+            } if intermediates.is_empty() => {
+                if colon_flags.iter().any(|colon| *colon) {
+                    self.title_protocol.reset_modes();
+                } else {
+                    self.title_protocol
+                        .change_modes(*final_byte == b't', raw_params, params);
+                }
+                Some(Effects::new())
+            }
+            Event::Csi {
+                private_prefix: None,
+                intermediates,
+                colon_flags,
+                final_byte: b'S',
+                ..
+            } if intermediates == b"#" && !colon_flags.iter().any(|colon| *colon) => {
+                let mut effects = Effects::new();
+                effects.push(Effect::Reply(self.title_protocol.report_position()));
                 Some(effects)
             }
             _ => None,
@@ -1059,7 +1248,135 @@ struct GraphemeInput {
     active: Option<GraphicPosition>,
     provisional: Option<ProvisionalPrint>,
     last_cluster: Option<RetainedGrapheme>,
-    scalars: Box<graphemes::ScalarCache>,
+    cache: Box<GraphemeCache>,
+}
+
+#[derive(Default)]
+struct GraphemeCache {
+    scalars: graphemes::ScalarCache,
+    texts: [Option<Arc<str>>; 32],
+    previous_texts: [Option<Arc<str>>; 32],
+    emoji: [[Option<CompleteEmoji>; 2]; 16],
+}
+
+struct CompleteEmoji {
+    text: Arc<str>,
+    // A repeated next scalar reuses its previously established boundary.
+    following: char,
+    simple_tail: bool,
+    paint: CompleteEmojiPaint,
+}
+
+impl CompleteEmoji {
+    #[inline(never)]
+    fn match_prefix(&self, text: &str) -> Option<char> {
+        let cached = self.text.as_bytes();
+        let (prefix, _) = text.as_bytes().split_at_checked(cached.len())?;
+        // The two fixed-width reads cover the whole prefix, including any overlap.
+        let matches = match cached.len() {
+            4..=7 => {
+                cached.first_chunk::<4>() == prefix.first_chunk::<4>()
+                    && cached.last_chunk::<4>() == prefix.last_chunk::<4>()
+            }
+            8..=16 => {
+                cached.first_chunk::<8>() == prefix.first_chunk::<8>()
+                    && cached.last_chunk::<8>() == prefix.last_chunk::<8>()
+            }
+            _ => cached == prefix,
+        };
+        if !matches {
+            return None;
+        }
+        let rest = &text[cached.len()..];
+        let following = rest.chars().next()?;
+        if following == self.following {
+            return Some(following);
+        }
+        // Check only the boundary after the exact cached cluster.
+        let len = self.text.len();
+        ((self.simple_tail && graphemes::emoji_cache_simple_following(following))
+            || GraphemeCursor::new(len, text.len(), true)
+                .is_boundary(text, 0)
+                .expect("complete UTF-8 span"))
+        .then_some(following)
+    }
+}
+
+#[derive(Clone, Copy)]
+enum CompleteEmojiPaint {
+    Wide,
+    ProvisionalWide,
+    Widened,
+}
+
+impl GraphemeCache {
+    fn share_text(&mut self, text: &str) -> Arc<str> {
+        let bytes = text.as_bytes();
+        let [first, second, .., last] = bytes else {
+            return Arc::from(text);
+        };
+        let key = (usize::from(*first) * 3)
+            ^ (usize::from(*second) * 5)
+            ^ (usize::from(bytes[2]) * 7)
+            ^ (usize::from(*last) * 11)
+            ^ (bytes.len() * 13);
+        let slot = key % self.texts.len();
+        let entry = &mut self.texts[slot];
+        // Grid annotations and REP share the same immutable text. The
+        // bounded cache only owns an extra reference, and collisions replace
+        // that reference after an exact comparison.
+        if let Some(cached) = entry.as_ref().filter(|cached| cached.as_ref() == text) {
+            return cached.clone();
+        }
+        let previous = &mut self.previous_texts[slot];
+        if let Some(cached) = previous.as_ref().filter(|cached| cached.as_ref() == text) {
+            let shared = cached.clone();
+            std::mem::swap(entry, previous);
+            return shared;
+        }
+        let shared = Arc::<str>::from(text);
+        *previous = entry.replace(shared.clone());
+        shared
+    }
+}
+
+impl GraphemeInput {
+    #[inline]
+    fn clear_provisional(&mut self) {
+        if self.provisional.is_some() {
+            self.provisional = None;
+        }
+    }
+
+    #[inline]
+    fn clear_last_cluster(&mut self) {
+        if self.last_cluster.is_some() {
+            self.last_cluster = None;
+        }
+    }
+
+    #[inline]
+    fn active_cluster(&self) -> Option<&RetainedGrapheme> {
+        self.last_cluster
+            .as_ref()
+            .filter(|cluster| cluster.attached)
+    }
+
+    fn extension<'a>(
+        &mut self,
+        grid: &TerminalGrid,
+        anchor: GraphicPosition,
+        base: char,
+        next: char,
+        buf: &'a mut [u8; MAX_CLUSTER_BYTES + 4],
+    ) -> Option<&'a str> {
+        let preceding = self.active_cluster().map(|cluster| cluster.text.as_ref());
+        debug_assert_eq!(preceding, grid.cluster_text(anchor.row, anchor.col));
+        match preceding {
+            Some(preceding) => graphemes::extension(preceding, next, buf),
+            None => self.cache.scalars.scalar_extension(base, next, buf),
+        }
+    }
 }
 
 struct ProvisionalPrint {
@@ -1076,10 +1393,23 @@ struct GraphicPosition {
     width: usize,
 }
 
+struct HostedConformance {
+    dec: u8,
+    ansi: u8,
+}
+
+impl Default for HostedConformance {
+    fn default() -> Self {
+        Self { dec: 65, ansi: 3 }
+    }
+}
+
 #[derive(Clone)]
 struct RetainedGrapheme {
     text: Arc<str>,
     width: usize,
+    // REP preserves its source even when the current cell cannot attach it.
+    attached: bool,
 }
 
 impl Terminal {
@@ -1131,6 +1461,8 @@ impl Terminal {
             window: None,
             remote_clipboard: None,
             window_pixels: None,
+            c1_width: C1Width::SevenBit,
+            hosted_conformance: HostedConformance::default(),
             device_answers: false,
             terminal_version_answer: None,
             colors: None,
@@ -1148,12 +1480,14 @@ impl Terminal {
             next_inline_image_id: 0,
             inline_graphics: None,
             retained_layout: Mutex::default(),
-            preserve_primary_on_resize: false,
-            reflow_primary_on_resize: false,
+            primary_resize: PrimaryResize::Physical,
             command_blocks: None,
             capture_sync_end: false,
             completed_sync_frame: None,
-            last_frame: Mutex::new(FrameCache::default()),
+            last_frame: Mutex::new(FrameCache {
+                lineage: capture_lineage(),
+                ..FrameCache::default()
+            }),
         })
     }
 
@@ -1187,16 +1521,44 @@ impl Terminal {
         }
     }
 
-    /// Preserve streaming grapheme continuations in paint and history.
-    /// Opt in before feeding output. Presentation selectors can resize a
-    /// provisional glyph while keeping committed scrolling effects.
+    /// Enable grapheme clustering now and by default after RIS. Applications
+    /// can still change it through DEC private mode 2027.
     pub fn enable_grapheme_clusters(&mut self) {
+        self.vt.protocol.grapheme_cluster_mode = Some(GraphemeClusterMode {
+            initial: true,
+            enabled: true,
+        });
         self.graphemes.get_or_insert_with(GraphemeInput::default);
+    }
+
+    /// Admit DEC private mode 2027 without changing the current or reset default.
+    pub fn enable_grapheme_cluster_negotiation(&mut self) {
+        self.vt
+            .protocol
+            .grapheme_cluster_mode
+            .get_or_insert_with(GraphemeClusterMode::default);
+    }
+
+    fn set_grapheme_clustering(&mut self, enabled: bool) {
+        if let Some(mode) = &mut self.vt.protocol.grapheme_cluster_mode {
+            mode.enabled = enabled;
+            if enabled {
+                self.graphemes.get_or_insert_with(GraphemeInput::default);
+            } else {
+                self.graphemes = None;
+            }
+        }
     }
 
     /// Enable bounded bell and title notifications and text-area size reports.
     pub fn enable_window_updates(&mut self) {
         self.window.get_or_insert_with(WindowState::default);
+    }
+
+    /// Admit DEC private mode 2048 when the host can deliver reports returned by
+    /// [`Self::resize_with_window_report`] and [`Self::set_window_pixels_with_report`].
+    pub fn enable_in_band_resize(&mut self) {
+        self.vt.protocol.in_band_resize.get_or_insert(false);
     }
 
     /// Record the frontend's pixel measurement of the current text area.
@@ -1225,6 +1587,49 @@ impl Terminal {
         update_pty()?;
         self.commit_window_pixels(pixels);
         Ok(())
+    }
+
+    /// Update the measured pixel size and return a subscribed resize report.
+    pub fn set_window_pixels_with_report(
+        &mut self,
+        rows: usize,
+        cols: usize,
+        pixels: NativeWindowPixels,
+        update_pty: impl FnOnce() -> Result<(), String>,
+    ) -> Result<Option<Vec<u8>>, String> {
+        self.with_resize_report(|terminal| {
+            terminal.set_window_pixels_with(rows, cols, pixels, update_pty)
+        })
+    }
+
+    fn subscribed_text_area_size(&self) -> Option<TextAreaSize> {
+        if self.vt.protocol.in_band_resize != Some(true) {
+            return None;
+        }
+        let grid = &self.vt.screen.grid;
+        let (height, width) = self
+            .window_geometry()
+            .map_or((0, 0), |size| size.text_pixels());
+        Some(TextAreaSize {
+            rows: grid.rows(),
+            columns: grid.cols(),
+            height,
+            width,
+        })
+    }
+
+    fn with_resize_report(
+        &mut self,
+        update: impl FnOnce(&mut Self) -> Result<(), String>,
+    ) -> Result<Option<Vec<u8>>, String> {
+        let previous = self.subscribed_text_area_size();
+        update(self)?;
+        Ok(self
+            .subscribed_text_area_size()
+            .filter(|size| Some(size) != previous.as_ref())
+            .map(|size| {
+                self.c1_width.reply_bytes(size.in_band_report())
+            }))
     }
 
     fn commit_window_pixels(&mut self, pixels: NativeWindowPixels) {
@@ -1331,7 +1736,19 @@ impl Terminal {
         write_allowed: bool,
         is_visual_spoofing: fn(char) -> bool,
     ) -> Vec<&'static [u8]> {
-        let denied = self.retire_remote_clipboard_reads();
+        self.set_remote_clipboard_access_framed(read_allowed, write_allowed, is_visual_spoofing)
+            .into_iter()
+            .map(|frame| frame.requested_terminator())
+            .collect()
+    }
+
+    pub fn set_remote_clipboard_access_framed(
+        &mut self,
+        read_allowed: bool,
+        write_allowed: bool,
+        is_visual_spoofing: fn(char) -> bool,
+    ) -> Vec<crate::clipboard::ReadReplyFrame> {
+        let denied = self.retire_remote_clipboard_read_frames();
         self.vt.parser.retire_pending_clipboard_osc();
         self.vt.parser.enable_clipboard_packets();
         let mut reads = crate::clipboard::ReadQueries::default();
@@ -1346,6 +1763,13 @@ impl Terminal {
         denied
     }
     pub fn retire_remote_clipboard_reads(&mut self) -> Vec<&'static [u8]> {
+        self.retire_remote_clipboard_read_frames()
+            .into_iter()
+            .map(|frame| frame.requested_terminator())
+            .collect()
+    }
+
+    pub fn retire_remote_clipboard_read_frames(&mut self) -> Vec<crate::clipboard::ReadReplyFrame> {
         self.remote_clipboard
             .as_mut()
             .map_or_else(Vec::new, |state| state.reads.retire())
@@ -1394,7 +1818,10 @@ impl Terminal {
         };
         if data == "?" {
             if state.read_allowed {
-                state.reads.admit(packet.terminator());
+                state.reads.admit(crate::clipboard::ReadReplyFrame::new(
+                    packet.terminator(),
+                    self.c1_width,
+                ));
             } else {
                 // Preserve the legacy denied response and selection alias.
                 effects.push(Effect::Reply(b"\x1b]52;c;\x1b\\".to_vec()));
@@ -1424,7 +1851,16 @@ impl Terminal {
     }
 
     /// Supply the native theme and admit OSC palette and default-color operations.
+    /// PTY owners use [`Self::set_color_defaults_with_report`] to deliver notices.
     pub fn set_color_defaults(&mut self, defaults: TerminalDefaultColors) {
+        self.set_color_defaults_with_report(defaults);
+    }
+
+    /// Apply a host theme change and return any subscribed PTY notification.
+    pub fn set_color_defaults_with_report(
+        &mut self,
+        defaults: TerminalDefaultColors,
+    ) -> Option<&'static [u8]> {
         let reversed = self.vt.protocol.modes().contains(&5);
         let defaults = if reversed {
             defaults.reversed_screen()
@@ -1436,11 +1872,9 @@ impl Terminal {
             .as_ref()
             .is_some_and(|colors| colors.default_colors == defaults)
         {
-            return;
+            return None;
         }
-        let Some(revision) = self.revision.checked_add(1) else {
-            return;
-        };
+        let revision = self.revision.checked_add(1)?;
         let mut next = self.colors.as_deref().cloned().unwrap_or_else(|| {
             let mut next = ColorState::new(defaults);
             if reversed
@@ -1451,9 +1885,14 @@ impl Terminal {
             }
             next
         });
-        next.default_colors = defaults;
+        let report = next.set_theme_and_report(defaults, self.vt.protocol.modes().contains(&2031));
         self.begin_revision(revision);
         self.publish_colors(next);
+        match report {
+            Some(b"\x1b[?997;1n") if self.c1_width == C1Width::EightBit => Some(b"\x9b?997;1n"),
+            Some(b"\x1b[?997;2n") if self.c1_width == C1Width::EightBit => Some(b"\x9b?997;2n"),
+            _ => report,
+        }
     }
 
     pub fn paint_colors(&self) -> Option<(u64, Arc<ColorState>)> {
@@ -1482,7 +1921,7 @@ impl Terminal {
             return Some(effects);
         }
         let mut next = colors.clone();
-        let effects = next.apply_ember_osc(command, value, packet.terminator());
+        let effects = next.apply_hosted_osc(command, value, packet.terminator());
         self.publish_colors(next);
         Some(effects)
     }
@@ -1502,7 +1941,7 @@ impl Terminal {
     fn finish_grapheme(&mut self) {
         if let Some(input) = &mut self.graphemes {
             input.active = None;
-            input.provisional = None;
+            input.clear_provisional();
         }
     }
 
@@ -1606,14 +2045,36 @@ impl Terminal {
         position: crate::input::KeypadKey,
         num_locked: bool,
     ) -> Option<Vec<u8>> {
-        use crate::input::{encode_kitty_keypad_press, keypad_begin_sequence, Key, KeypadKey};
+        use crate::input::{
+            encode_kitty_keypad_press, keypad_begin_sequence, kitty_modifier_value, Key, KeypadKey,
+        };
 
         if let Some(sequence) = self.encode_application_keypad(position, modifiers, num_locked) {
-            return Some(sequence.to_vec());
+            return Some(self.c1_width.key_bytes(&sequence));
         }
         let flags = self.vt.protocol.keyboard_enhancement_flags();
         if flags != 0 && self.vt.protocol.keyboard_enhancement_limit().is_none() {
             return None;
+        }
+        // Layout adapters distinguish these keypad operators from the same
+        // printable keys in the main array and from keypad navigation aliases.
+        if flags == 0
+            && !num_locked
+            && !modifiers.super_key
+            && self.vt.protocol.modes().contains(&66)
+            && matches!(
+                position,
+                KeypadKey::Divide
+                    | KeypadKey::Multiply
+                    | KeypadKey::Subtract
+                    | KeypadKey::Add
+                    | KeypadKey::Enter
+            )
+        {
+            let mut packet = self.c1_width.ss3().to_vec();
+            packet.push(b'0' + kitty_modifier_value(modifiers));
+            packet.push(position.application_sequence()?[2]);
+            return Some(packet);
         }
         let center = position == KeypadKey::Digit(5) && name == "Clear";
         if flags == 0 && !center {
@@ -1624,8 +2085,18 @@ impl Terminal {
         } else {
             Self::key_from_name(name).ok()?
         };
-        encode_kitty_keypad_press(position, logical, modifiers, num_locked, flags, None)
-            .or_else(|| center.then(|| keypad_begin_sequence(modifiers).as_bytes().to_vec()))
+        encode_kitty_keypad_press(position, logical, modifiers, num_locked, flags, None).or_else(
+            || {
+                center.then(|| {
+                    let sequence = keypad_begin_sequence(modifiers);
+                    if flags == 0 {
+                        self.c1_width.key_bytes(sequence.as_bytes())
+                    } else {
+                        sequence.as_bytes().to_vec()
+                    }
+                })
+            },
+        )
     }
 
     // XTerm applies the ASCII control aliases and leaves the remaining
@@ -1731,13 +2202,14 @@ impl Terminal {
         if let Some(sequence) =
             legacy_function_key_sequence(key, modifiers, self.vt.protocol.modes().contains(&1))
         {
-            return Ok(sequence.as_bytes().to_vec());
+            return Ok(self.c1_width.key_bytes(sequence.as_bytes()));
         }
         // Named controls have xterm-specific policies. Return includes Shift
         // at both levels; Tab keeps literal backtab except Ctrl+Shift at level 2.
         // Backspace keeps Ctrl-only byte toggling; Escape and shifted Backspace
         // report modifiers at level 2. Alt retains its existing policy below.
         let modify_other_keys = self.vt.protocol.hosted_modify_other_keys();
+        let format_other_keys = u16::from(self.vt.protocol.xterm_format_other_keys() != 0);
         let named_control = match key {
             Key::Enter => Some('\r'),
             Key::Character(' ')
@@ -1768,11 +2240,11 @@ impl Terminal {
                 key,
                 modifiers,
                 2,
-                self.vt.protocol.xterm_format_other_keys(),
+                format_other_keys,
                 false,
                 named_control,
             ) {
-                return Ok(sequence.into_bytes());
+                return Ok(self.c1_width.key_bytes(sequence.as_bytes()));
             }
         }
         // Frozen core helper includes Shift at level 2. This host receives
@@ -1804,11 +2276,11 @@ impl Terminal {
                 key,
                 modifiers,
                 level,
-                self.vt.protocol.xterm_format_other_keys(),
+                format_other_keys,
                 false,
                 text_character,
             ) {
-                return Ok(sequence.into_bytes());
+                return Ok(self.c1_width.key_bytes(sequence.as_bytes()));
             }
         }
         let mut bytes = match key {
@@ -1845,7 +2317,12 @@ impl Terminal {
             .protocol
             .modes()
             .contains(&1004)
-            .then_some(if focused { b"\x1b[I" } else { b"\x1b[O" })
+            .then_some(match (self.c1_width, focused) {
+                (C1Width::SevenBit, true) => b"\x1b[I",
+                (C1Width::SevenBit, false) => b"\x1b[O",
+                (C1Width::EightBit, true) => b"\x9bI",
+                (C1Width::EightBit, false) => b"\x9bO",
+            })
     }
 
     /// Effective pointer tracking and encoding from the current live modes.
@@ -1962,15 +2439,20 @@ impl Terminal {
         };
         let modifiers = modifiers & 0x1c;
         let mut report = match input {
-            MouseInput::Press(button) => modes.get_mouse_report(button | modifiers, column, row),
-            MouseInput::Release(button) => {
-                modes.get_mouse_release_report(button | modifiers, column, row)
+            MouseInput::Press(button) => {
+                modes.get_mouse_report_with_c1(self.c1_width, button | modifiers, column, row)
             }
+            MouseInput::Release(button) => modes.get_mouse_release_report_with_c1(
+                self.c1_width,
+                button | modifiers,
+                column,
+                row,
+            ),
             MouseInput::Motion(button) => {
                 let code = button.unwrap_or(3) | modifiers | 32;
                 modes
                     .should_report_mouse_motion(button.is_some())
-                    .then(|| modes.get_mouse_report(code, column, row))
+                    .then(|| modes.get_mouse_report_with_c1(self.c1_width, code, column, row))
                     .flatten()
             }
             MouseInput::WheelUp | MouseInput::WheelDown => {
@@ -1985,7 +2467,12 @@ impl Terminal {
                         )
                         .ok();
                 }
-                modes.get_mouse_report((if up { 64 } else { 65 }) | modifiers, column, row)
+                modes.get_mouse_report_with_c1(
+                    self.c1_width,
+                    (if up { 64 } else { 65 }) | modifiers,
+                    column,
+                    row,
+                )
             }
         }?;
         if (column >= 223 || row >= 223)
@@ -1995,11 +2482,12 @@ impl Terminal {
         {
             // Classic xterm uses a NUL per unrepresentable axis, rather than
             // aliasing an outlying click to its last representable cell.
+            let end = report.len();
             if column >= 223 {
-                report[4] = 0;
+                report[end - 2] = 0;
             }
             if row >= 223 {
-                report[5] = 0;
+                report[end - 1] = 0;
             }
         }
         Some(report)
@@ -2028,18 +2516,28 @@ impl Terminal {
     /// other controls except TAB are rejected, including ESC and C1 controls.
     /// In unbracketed mode CR may execute shell lines: host must obtain paste intent.
     pub fn encode_paste(&self, text: &str) -> Result<Vec<u8>, String> {
-        self.encode_paste_bounded(text, self.bracketed_paste_active(), MAX_INPUT_BYTES)
+        self.encode_paste_bounded(text, self.bracketed_paste_framing(), MAX_INPUT_BYTES)
     }
 
     pub fn bracketed_paste_active(&self) -> bool {
         self.vt.protocol.modes().contains(&2004)
     }
 
+    /// Wire framing at admission. Keep it with a queued paste so a later
+    /// control-width change cannot change repair of its partial markers.
+    pub fn bracketed_paste_framing(&self) -> Option<BracketedPasteFraming> {
+        self.bracketed_paste_active()
+            .then_some(match self.c1_width {
+                C1Width::SevenBit => BracketedPasteFraming::SevenBit,
+                C1Width::EightBit => BracketedPasteFraming::EightBit,
+            })
+    }
+
     /// The native clipboard shortcut preserves an explicit Enter in a shell
     /// that does not request bracketed paste.
     pub fn encode_native_paste(&self, text: &str) -> Result<Vec<u8>, String> {
-        if self.bracketed_paste_active() {
-            return self.encode_paste_bounded(text, true, MAX_STREAMED_PASTE_BYTES);
+        if let Some(framing) = self.bracketed_paste_framing() {
+            return self.encode_paste_bounded(text, Some(framing), MAX_STREAMED_PASTE_BYTES);
         }
         Self::encode_native_paste_first_line(text)
     }
@@ -2067,15 +2565,18 @@ impl Terminal {
     fn encode_paste_bounded(
         &self,
         text: &str,
-        bracketed: bool,
+        framing: Option<BracketedPasteFraming>,
         byte_limit: usize,
     ) -> Result<Vec<u8>, String> {
         if text.len() > byte_limit {
             return Err("paste byte limit".into());
         }
-        let mut bytes = Vec::with_capacity(text.len() + if bracketed { 12 } else { 0 });
-        if bracketed {
-            bytes.extend_from_slice(b"\x1b[200~");
+        let overhead = framing.map_or(0, |markers| {
+            markers.opening().len() + markers.closing().len()
+        });
+        let mut bytes = Vec::with_capacity(text.len() + overhead);
+        if let Some(markers) = framing {
+            bytes.extend_from_slice(markers.opening());
         }
         let input = text.as_bytes();
         let mut start = 0;
@@ -2091,8 +2592,8 @@ impl Terminal {
             }
         }
         bytes.extend_from_slice(&input[start..]);
-        if bracketed {
-            bytes.extend_from_slice(b"\x1b[201~");
+        if let Some(markers) = framing {
+            bytes.extend_from_slice(markers.closing());
         }
         if bytes.len() > byte_limit {
             return Err("encoded paste byte limit".into());
@@ -2211,11 +2712,13 @@ impl Terminal {
     }
     fn motion(&mut self, m: VerticalMotion) {
         let capture = self.history_admitted();
-        let effect = self
+        let captured = self
             .vt
             .screen
-            .vertical_motion(m, capture, || RowSources::allocate(&mut self.row_sources));
-        self.capture_history(effect.region);
+            .hosted_vertical_motion(m, capture, || RowSources::allocate(&mut self.row_sources));
+        if let Some(line) = captured {
+            self.append_history(line);
+        }
     }
 
     fn scroll_rows(&mut self, direction: RegionDirection, count: usize) {
@@ -2296,7 +2799,8 @@ impl Terminal {
     /// Absolute coordinates of retained physical history rows, oldest first.
     /// Appending advances the exclusive end. Eviction and explicit history
     /// erasure advance the start, so a saved primary-row anchor cannot name
-    /// a different row. Alternate screen exposes an empty range at the same end.
+    /// a different row. Opt-in history backfill also retires the old coordinates.
+    /// Alternate screen exposes an empty range at the same end.
     pub fn history_extent(&self) -> std::ops::Range<u64> {
         self.history_end - self.history_rows() as u64..self.history_end
     }
@@ -2361,7 +2865,13 @@ impl Terminal {
             .take(end - start)
             .map(|line| HistoryCopyRow::from_line(line, &mut decoded))
             .collect();
-        self.make_history_page::<true>(offset, total_rows, rows, false, text_limit)
+        self.make_history_page::<true>(
+            offset,
+            total_rows,
+            rows,
+            false,
+            HistoryPageText::Include(text_limit),
+        )
     }
 
     fn make_history_page<const RAW_ROWS: bool>(
@@ -2370,18 +2880,24 @@ impl Terminal {
         total_rows: usize,
         rows: Arc<[HistoryCopyRow]>,
         cached_links: bool,
-        text_limit: Option<usize>,
+        text: HistoryPageText,
     ) -> Result<Option<HistoryPage>, String> {
-        let Some(text) = extract_selection_bounded::<true, true, RAW_ROWS>(
-            &rows,
-            (0, 0),
-            (rows.len(), 0),
-            false,
-            None,
-            text_limit,
-        )?
-        else {
-            return Ok(None);
+        let (text, text_preassembled) = match text {
+            HistoryPageText::Include(limit) => {
+                let Some(text) = extract_selection_bounded::<true, true, RAW_ROWS>(
+                    &rows,
+                    (0, 0),
+                    (rows.len(), 0),
+                    false,
+                    None,
+                    limit,
+                )?
+                else {
+                    return Ok(None);
+                };
+                (text, true)
+            }
+            HistoryPageText::Omit => (String::new(), false),
         };
         let hyperlinks = self.hyperlinks.as_ref().and_then(|(_, table)| {
             if cached_links {
@@ -2405,6 +2921,7 @@ impl Terminal {
             row_count: rows.len(),
             text,
             raw_rows: RAW_ROWS,
+            text_preassembled,
             uncertain_reference_rows: u128::MAX,
             reference_start_complete: false,
             hyperlinks,
@@ -2477,10 +2994,7 @@ impl Terminal {
             return false;
         }
         let mut buf = [0; MAX_CLUSTER_BYTES + 4];
-        let extension = match self.vt.screen.grid.cluster_text(anchor.row, anchor.col) {
-            Some(preceding) => graphemes::extension(preceding, translated, &mut buf),
-            None => input.scalars.scalar_extension(base, translated, &mut buf),
-        };
+        let extension = input.extension(&self.vt.screen.grid, anchor, base, translated, &mut buf);
         let Some(cluster) = extension else {
             return false;
         };
@@ -2492,7 +3006,7 @@ impl Terminal {
             .last_cluster
             .as_ref()
             .map_or(anchor.width, |last| last.width);
-        if anchor.width == 1 && graphemes::has_wide_emoji_presentation(cluster) {
+        if anchor.width == 1 && graphemes::widens_cluster(cluster) {
             if input.provisional.is_some() {
                 let Some(wide) = self.replace_provisional_print(anchor, base, 2, cluster.len())
                 else {
@@ -2508,18 +3022,20 @@ impl Terminal {
                 logical_width = 1;
             }
         }
-        if let Some(stored) = self
-            .vt
-            .screen
-            .grid
-            .set_cluster_text(anchor.row, anchor.col, cluster)
+        let input = self.graphemes.as_mut().expect("active grapheme");
+        if let Some(stored) =
+            self.vt
+                .screen
+                .grid
+                .set_cluster_text_with(anchor.row, anchor.col, cluster.len(), || {
+                    input.cache.share_text(cluster)
+                })
         {
-            if let Some(input) = &mut self.graphemes {
-                input.last_cluster = Some(RetainedGrapheme {
-                    text: stored,
-                    width: logical_width,
-                });
-            }
+            input.last_cluster = Some(RetainedGrapheme {
+                text: stored,
+                width: logical_width,
+                attached: true,
+            });
         } else {
             self.unsupported();
         }
@@ -2553,17 +3069,20 @@ impl Terminal {
             (checkpoint.row, cols - width, false)
         };
         if !cleared {
-            let line = if row == anchor.row {
-                checkpoint.footprint.row_annotations()
-            } else {
-                self.vt.screen.grid.row_annotations(row).map(Arc::as_ref)
-            };
+            let line = self.vt.screen.grid.row_annotations(row).map(Arc::as_ref);
             let displaced = if self.vt.screen.insert_mode {
                 cols - width..cols
             } else {
                 col..col + width
             };
-            if line.is_some_and(|line| !line.can_store_after_displacing(displaced, bytes)) {
+            let can_store = if row == anchor.row {
+                checkpoint
+                    .footprint
+                    .can_store_after_restoring(line, displaced, bytes)
+            } else {
+                line.is_none_or(|line| line.can_store_after_displacing(displaced, bytes))
+            };
+            if !can_store {
                 return None;
             }
         }
@@ -2598,6 +3117,9 @@ impl Terminal {
 
     fn print_ascii(&mut self, bytes: &[u8]) {
         if bytes.len() < 4 || self.vt.screen.insert_mode {
+            if !bytes.is_empty() && !self.vt.screen.insert_mode && self.try_print_ascii_row(bytes) {
+                return;
+            }
             for &byte in bytes {
                 self.print(char::from(byte));
             }
@@ -2647,47 +3169,72 @@ impl Terminal {
     // Batch a single row when neither end of the run needs scalar handling.
     fn try_print_ascii_row(&mut self, bytes: &[u8]) -> bool {
         let screen = &self.vt.screen;
+        let limit = screen.write_column_limit();
+        let start = screen.cursor_col;
+        let end = start + bytes.len();
         if screen.pending_wrap
-            || bytes.len()
-                > screen
-                    .write_column_limit()
-                    .saturating_sub(screen.cursor_col)
+            || end > limit
             || !screen.ascii_graphics()
             || screen.single_shift_pending()
         {
             return false;
         }
-        let last = char::from(*bytes.last().expect("nonempty ASCII run"));
-        if self.graphemes.as_ref().is_some_and(|input| {
-            graphemes::may_grow(last)
+        let last = *bytes.last().expect("nonempty ASCII run");
+        if let Some(input) = &self.graphemes {
+            if graphemes::ascii_may_grow(last)
                 || (input.active.is_some()
-                    && !screen.last_printed_char.is_some_and(|ch| ch.is_ascii()))
-        }) {
-            return false;
+                    && !screen.last_printed_char.is_some_and(|ch| ch.is_ascii())
+                    && self.ascii_extends_active(bytes[0]))
+            {
+                return false;
+            }
         }
 
-        let autowrap = self.vt.protocol.modes().contains(&7);
         let screen = &mut self.vt.screen;
-        screen.hosted_cir_column = None;
-        let (_, written) = screen
-            .write_ascii_in_row(bytes, autowrap)
-            .expect("nonempty ASCII run fits the current row");
+        let row = screen.cursor_row;
+        screen.write_hosted_ascii_in_row(bytes, limit);
+        screen.last_printed_char = Some(char::from(last));
         if let Some(input) = &mut self.graphemes {
-            input.active = written.printed.as_ref().map(|columns| GraphicPosition {
-                row: written.row,
-                col: columns.end - 1,
+            input.active = Some(GraphicPosition {
+                row,
+                col: end - 1,
                 width: 1,
             });
-            input.provisional = None;
-            input.last_cluster = None;
+            input.clear_provisional();
+            input.clear_last_cluster();
         }
-        self.apply_written_underline(written);
+        self.apply_row_underline(row, start..end);
         self.vt.parser.set_repeat_source(true);
         true
     }
 
+    #[cold]
+    #[inline(never)]
+    fn ascii_extends_active(&mut self, byte: u8) -> bool {
+        let Some(base) = self.vt.screen.last_printed_char else {
+            return true;
+        };
+        let input = self.graphemes.as_mut().expect("enabled grapheme mode");
+        let anchor = input.active.expect("active grapheme");
+        // An ASCII graphic can join a previous Prepend scalar. Keep the
+        // complete left context when the preceding graphic has an annotation.
+        let mut buf = [0; MAX_CLUSTER_BYTES + 4];
+        input
+            .extension(
+                &self.vt.screen.grid,
+                anchor,
+                base,
+                char::from(byte),
+                &mut buf,
+            )
+            .is_some()
+    }
+
     fn print_cell(&mut self, ch: char, translated: char) -> bool {
-        let width = ch.width().unwrap_or(0);
+        self.print_cell_at_width(ch, translated, ch.width().unwrap_or(0))
+    }
+
+    fn print_cell_at_width(&mut self, ch: char, translated: char, width: usize) -> bool {
         if width == 0 || width > 2 {
             self.finish_grapheme();
             self.record_unsupported_event(&Event::Print(ch));
@@ -2700,6 +3247,39 @@ impl Terminal {
 
     fn write_graphic(&mut self, translated: char, width: usize) {
         self.write_graphic_with_nonfit_policy(translated, width, false);
+    }
+
+    #[inline(never)]
+    fn write_fixed_graphic(&mut self, ch: char, width: usize) {
+        let screen = &mut self.vt.screen;
+        let limit = screen.write_column_limit();
+        if screen.pending_wrap || screen.cursor_col.saturating_add(width) > limit {
+            self.write_graphic(ch, width);
+        } else if screen.insert_mode {
+            let wrap = self.vt.protocol.modes().contains(&7);
+            screen.hosted_cir_column = None;
+            self.commit_graphic(ch, width, wrap, None);
+        } else {
+            let (row, printed) = screen.write_hosted_fitting_graphic(ch, width, limit);
+            self.remember_graphic(ch, width, row, printed, None);
+        }
+    }
+
+    // Complete non-ASCII scalars from the Hosted UTF-8 span do not use GL
+    // translation. A stable natural width needs no provisional checkpoint.
+    fn print_new_utf8_graphic(&mut self, ch: char) -> bool {
+        let (width, can_change) = self.graphemes.as_mut().map_or_else(
+            || (ch.width().unwrap_or(0), false),
+            |input| input.cache.scalars.natural_layout(ch),
+        );
+        let printed = if matches!(width, 1 | 2) && !can_change {
+            self.write_fixed_graphic(ch, width);
+            true
+        } else {
+            self.print_cell_at_width(ch, ch, width)
+        };
+        self.vt.parser.set_repeat_source(printed);
+        printed
     }
 
     fn write_graphic_with_nonfit_policy(
@@ -2721,7 +3301,7 @@ impl Terminal {
                     .write_columns_for(self.vt.screen.cursor_col)
                     .len(),
             )
-        } else if self.reflow_primary_on_resize && !self.vt.screen.use_alt_buffer {
+        } else if self.primary_resize == PrimaryResize::Reflow && !self.vt.screen.use_alt_buffer {
             width.min(self.vt.screen.grid.cols())
         } else {
             width
@@ -2729,7 +3309,10 @@ impl Terminal {
         let origin_row = self.vt.screen.cursor_row;
         let origin_col = self.vt.screen.cursor_col;
         let presentation_can_change = self.graphemes.as_mut().is_some_and(|input| {
-            input.scalars.presentation_can_change(translated, width)
+            input
+                .cache
+                .scalars
+                .presentation_can_change(translated, width)
                 && self.vt.screen.write_columns_for(origin_col).len() >= 2
         });
         if !wrap && !provisional_rewrite && !presentation_can_change && width > 1 {
@@ -2763,7 +3346,7 @@ impl Terminal {
                 ProvisionalPrint {
                     row: origin_row,
                     col: origin_col,
-                    footprint: self.vt.screen.grid.checkpoint_print(
+                    footprint: self.vt.screen.grid.checkpoint_hosted_print(
                         self.vt.screen.cursor_row,
                         self.vt.screen.cursor_col,
                         width,
@@ -2772,30 +3355,62 @@ impl Terminal {
                     departure,
                 }
             });
-        let written = self
+        self.commit_graphic(translated, width, wrap, provisional);
+    }
+
+    #[inline(always)]
+    fn commit_graphic(
+        &mut self,
+        translated: char,
+        width: usize,
+        wrap: bool,
+        provisional: Option<ProvisionalPrint>,
+    ) {
+        let (row, printed) = self
             .vt
             .screen
             .write_hosted_char_in_row(translated, width, wrap);
+        self.remember_graphic(translated, width, row, printed, provisional);
+    }
+
+    #[inline(always)]
+    fn remember_graphic(
+        &mut self,
+        translated: char,
+        width: usize,
+        row: usize,
+        printed: std::ops::Range<usize>,
+        provisional: Option<ProvisionalPrint>,
+    ) {
         if let Some(input) = &mut self.graphemes {
-            input.active = written.printed.as_ref().map(|cols| GraphicPosition {
-                row: written.row,
-                col: cols.start,
+            input.active = Some(GraphicPosition {
+                row,
+                col: printed.start,
                 width,
             });
-            input.provisional = provisional;
-            input.last_cluster = None;
+            if provisional.is_some() || input.provisional.is_some() {
+                input.provisional = provisional;
+            }
+            input.clear_last_cluster();
         }
-        self.apply_written_underline(written);
+        self.apply_row_underline(row, printed);
         self.vt.screen.last_printed_char = Some(translated);
     }
 
     #[inline]
     fn apply_written_underline(&mut self, written: RowMutation) {
-        if let (Some(underline), Some(cols)) = (&self.underline_pen, written.printed) {
+        if let Some(cols) = written.printed {
+            self.apply_row_underline(written.row, cols);
+        }
+    }
+
+    #[inline]
+    fn apply_row_underline(&mut self, row: usize, cols: std::ops::Range<usize>) {
+        if let Some(underline) = &self.underline_pen {
             self.vt
                 .screen
                 .grid
-                .set_underline_color(written.row, cols, underline.current);
+                .apply_painted_underline(row, cols, underline.current);
         }
     }
 
@@ -2810,20 +3425,23 @@ impl Terminal {
             .graphemes
             .as_ref()
             .and_then(|input| input.last_cluster.clone());
-        if let Some(cluster) = cluster {
+        if let Some(mut cluster) = cluster {
             let width = cluster.width.min(self.vt.screen.grid.cols());
             for _ in 0..count {
                 // The retained text already includes the translated base.
                 self.write_graphic(ch, width);
                 let anchor = self.graphemes.as_ref().and_then(|input| input.active);
+                cluster.attached = false;
                 if let Some(anchor) = anchor {
-                    if self
+                    cluster.attached = self
                         .vt
                         .screen
                         .grid
-                        .set_cluster_text(anchor.row, anchor.col, &cluster.text)
-                        .is_none()
-                    {
+                        .set_cluster_text_with(anchor.row, anchor.col, cluster.text.len(), || {
+                            cluster.text.clone()
+                        })
+                        .is_some();
+                    if !cluster.attached {
                         self.unsupported();
                     }
                 }
@@ -2874,7 +3492,59 @@ impl Terminal {
         }
     }
 
-    fn apply_dec_private_mode(&mut self, mode: u16, set: bool, now: Instant) {
+    fn finish_hosted_alternate_exit(&mut self) {
+        self.switch_hosted_cursor_save_slot();
+        if self.vt.protocol.keyboard_enhancement_limit().is_some() {
+            self.vt.protocol.reset_keyboard_enhancement();
+        }
+        self.vt.protocol.switch_screen();
+    }
+
+    fn leave_hosted_alternate_preserving_cursor(&mut self) {
+        if !self.vt.screen.leave_hosted_alternate_preserving_cursor() {
+            return;
+        }
+        self.cancel_inline_upload();
+        self.finish_hosted_alternate_exit();
+        self.vt.protocol.discard_saved_primary_cursor_blink();
+        if let Some(underline) = &mut self.underline_pen {
+            underline.primary = None;
+        }
+        self.retire_mouse_reports();
+        self.vt.protocol.set_alternate_aliases(false);
+    }
+
+    fn alternate_control_preserves_primary_output(
+        &self,
+        params: &[u16],
+        intermediates: &[u8],
+        final_byte: u8,
+    ) -> bool {
+        match (intermediates, final_byte) {
+            (b"$", b'p') => params.first() == Some(&1046),
+            (b"", b's' | b'r') => params == [1046],
+            (b"", b'h' | b'l') if !params.is_empty() => {
+                let mut inhibited = self.vt.protocol.hosted_alternate_inhibited;
+                params.iter().all(|mode| match *mode {
+                    1046 => {
+                        inhibited = final_byte == b'l';
+                        true
+                    }
+                    47 | 1047..=1049 => inhibited,
+                    _ => false,
+                })
+            }
+            _ => false,
+        }
+    }
+
+    fn apply_dec_private_mode(
+        &mut self,
+        mode: u16,
+        set: bool,
+        now: Instant,
+        replies: &mut FeedReplies,
+    ) {
         match mode {
             5 => {
                 if self.vt.protocol.modes().contains(&5) == set {
@@ -2890,6 +3560,24 @@ impl Terminal {
             }
             69 => {
                 self.vt.screen.set_hosted_horizontal_margin_mode(set);
+                return;
+            }
+            1046 => {
+                self.vt.protocol.hosted_alternate_inhibited = !set;
+                if !set {
+                    self.leave_hosted_alternate_preserving_cursor();
+                }
+                return;
+            }
+            47 | 1047..=1049 if self.vt.protocol.hosted_alternate_inhibited => return,
+            47 | 1047 if !set => {
+                if mode == 1047 && self.vt.screen.use_alt_buffer {
+                    self.vt.screen.clear_hosted_alternate_screen();
+                    if let Some(graphics) = &mut self.inline_graphics {
+                        graphics.forget_uploads(true);
+                    }
+                }
+                self.leave_hosted_alternate_preserving_cursor();
                 return;
             }
             47 | 1047 | 1049 => {
@@ -2908,7 +3596,7 @@ impl Terminal {
                     let entry = self
                         .vt
                         .screen
-                        .enter_xterm_alternate_screen(mode, &self.vt.protocol);
+                        .enter_alternate_screen_preserving_margins(mode == 1049, &self.vt.protocol);
                     if entry.is_some() {
                         self.switch_hosted_cursor_save_slot();
                         if mode == 1049 {
@@ -2928,19 +3616,9 @@ impl Terminal {
                         }
                     }
                 } else {
-                    if mode == 1047 {
-                        self.vt.screen.clear_hosted_alternate_screen();
-                        if let Some(graphics) = &mut self.inline_graphics {
-                            graphics.forget_uploads(true);
-                        }
-                    }
-                    let exit = self.vt.screen.leave_xterm_alternate_screen(mode);
+                    let exit = self.vt.screen.leave_xterm_alternate_screen(1049);
                     if let Some(effect) = exit {
-                        self.switch_hosted_cursor_save_slot();
-                        if self.vt.protocol.keyboard_enhancement_limit().is_some() {
-                            self.vt.protocol.reset_keyboard_enhancement();
-                        }
-                        self.vt.protocol.switch_screen();
+                        self.finish_hosted_alternate_exit();
                         self.vt.protocol.restore_primary_cursor_blink();
                         if let Some(underline) = &mut self.underline_pen {
                             underline.current = underline.primary.take().unwrap_or(Color::Default);
@@ -2953,8 +3631,6 @@ impl Terminal {
                             }
                         }
                     }
-                }
-                if !set && mode == 1049 {
                     semantics::restore_hosted_cursor_state(
                         &mut self.vt.screen,
                         &mut self.vt.protocol,
@@ -2983,6 +3659,7 @@ impl Terminal {
                         self.underline_pen.as_mut(),
                     );
                 }
+                return;
             }
             6 => {
                 self.vt.screen.origin_mode = set;
@@ -2997,9 +3674,26 @@ impl Terminal {
                 }
                 return;
             }
+            2027 if self.vt.protocol.grapheme_cluster_mode.is_some() => {
+                self.set_grapheme_clustering(set);
+                return;
+            }
+            2048 if self.vt.protocol.in_band_resize.is_some() => {
+                self.vt.protocol.in_band_resize = Some(set);
+                if let Some(size) = self.subscribed_text_area_size() {
+                    // Repeat the current size on every enable, including a re-enable.
+                    replies.push_owned_control(
+                        size.in_band_report(),
+                        self.c1_width,
+                        "reply limit",
+                    );
+                }
+                return;
+            }
             42 => self.vt.screen.national_replacement_mode = set,
             1 | 9 | 12 | 25 | 45 | 66 | 67 | 1000 | 1002..=1007 | 1015 | 1045 | 2004 => (),
             1016 if self.vt.protocol.modes().supports_pixel_mouse() => (),
+            2031 if self.colors.is_some() => (),
             _ => {
                 self.unsupported();
                 return;
@@ -3037,7 +3731,9 @@ impl Terminal {
     }
 
     fn line_feed(&mut self) {
-        self.motion(VerticalMotion::LineFeed);
+        if !self.vt.screen.try_hosted_line_feed_without_scroll() {
+            self.motion(VerticalMotion::LineFeed);
+        }
         if self.vt.screen.line_feed_new_line {
             self.vt.screen.carriage_return();
         }
@@ -3060,6 +3756,11 @@ impl Terminal {
 
     // Apply profile-specific screen operations after shared local dispatch.
     fn reset_terminal(&mut self) {
+        self.c1_width = C1Width::SevenBit;
+        self.vt.parser.set_hosted_c1(false);
+        if let Some(window) = &mut self.window {
+            window.title_protocol.reset_modes();
+        }
         if let Some(state) = &mut self.remote_clipboard {
             state.pending = crate::clipboard::Osc52Clipboard::default();
             state.reads.retire();
@@ -3078,6 +3779,9 @@ impl Terminal {
             self.max_cols,
         );
         self.vt.screen.enable_compact_archives();
+        if self.primary_resize == PrimaryResize::PhysicalWithHistoryBackfill {
+            self.vt.screen.enable_revivable_archives(true);
+        }
         if track_printed_spaces {
             self.track_printed_spaces();
         }
@@ -3085,6 +3789,9 @@ impl Terminal {
         let keyboard_limit = self.vt.protocol.keyboard_enhancement_limit();
         let mut protocol = initial_protocol();
         protocol.retire_keyboard_reports_from(&self.vt.protocol);
+        protocol.in_band_resize = self.vt.protocol.in_band_resize.map(|_| false);
+        protocol.grapheme_cluster_mode = self.vt.protocol.grapheme_cluster_mode;
+        protocol.hosted_alternate_inhibited = self.vt.protocol.hosted_alternate_inhibited;
         if self.vt.protocol.modes().supports_pixel_mouse() {
             protocol.modes_mut().enable_pixel_mouse();
         }
@@ -3096,6 +3803,9 @@ impl Terminal {
         }
         if let Some(pen) = &mut self.underline_pen {
             *pen = UnderlinePen::default();
+        }
+        if let Some(mode) = self.vt.protocol.grapheme_cluster_mode {
+            self.set_grapheme_clustering(mode.initial);
         }
         if let Some(graphemes) = &mut self.graphemes {
             graphemes.active = None;
@@ -3118,7 +3828,63 @@ impl Terminal {
         }
     }
 
-    fn apply_profile_event(&mut self, event: &Event<'_>, now: Instant) -> bool {
+    fn select_c1_width(&mut self, width: C1Width) {
+        self.c1_width = width;
+        // Keep the default Hosted UTF-8 recovery contract until the
+        // application explicitly asks for eight-bit controls.
+        if width == C1Width::EightBit {
+            self.vt.parser.set_hosted_c1(true);
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn set_hosted_conformance(&mut self, params: &[u16]) {
+        let Some(dec) = params.first().copied() else {
+            return;
+        };
+        if !(61..=65).contains(&dec) {
+            return;
+        }
+        let alternate_keyboard = self.alternate_scroll_profile();
+        semantics::reset_hosted_conformance(
+            &mut self.vt.screen,
+            &mut self.vt.protocol,
+            self.underline_pen.as_mut(),
+        );
+        self.protected_display_wraps = false;
+        self.vt.parser.reset();
+        self.vt.screen.last_printed_char = None;
+        if let Some(graphemes) = &mut self.graphemes {
+            graphemes.last_cluster = None;
+        }
+        if let Some(colors) = &self.colors {
+            let mut next = colors.as_ref().clone();
+            next.reset_osc_palette("");
+            self.publish_colors(next);
+        }
+        if alternate_keyboard != self.alternate_scroll_profile() {
+            self.retire_mouse_reports();
+        }
+        self.hosted_conformance.dec = dec as u8;
+        self.hosted_conformance.ansi = if dec > 61 { 3 } else { 1 };
+        if dec > 61 {
+            match params.get(1).copied().unwrap_or(0) {
+                1 => self.select_c1_width(C1Width::SevenBit),
+                0 | 2 => self.select_c1_width(C1Width::EightBit),
+                _ => {}
+            }
+        } else {
+            self.vt.parser.set_hosted_c1(false);
+        }
+    }
+
+    fn apply_profile_event(
+        &mut self,
+        event: &Event<'_>,
+        now: Instant,
+        replies: &mut FeedReplies,
+    ) -> bool {
         match event {
             Event::Escape {
                 intermediates,
@@ -3147,6 +3913,38 @@ impl Terminal {
                 b'c' => self.reset_terminal(),
                 _ => return false,
             },
+            Event::Escape {
+                intermediates,
+                final_byte: final_byte @ (b'F' | b'G'),
+            } if intermediates == b" " => {
+                if self.hosted_conformance.dec > 61 {
+                    self.select_c1_width(if *final_byte == b'G' {
+                        C1Width::EightBit
+                    } else {
+                        C1Width::SevenBit
+                    });
+                }
+            }
+            Event::Escape {
+                intermediates,
+                final_byte: final_byte @ (b'L'..=b'N'),
+            } if intermediates == b" " => {
+                if self.hosted_conformance.dec >= 63 {
+                    self.hosted_conformance.ansi = *final_byte - b'K';
+                }
+            }
+            Event::Csi {
+                params,
+                colon_flags,
+                private_prefix: None,
+                intermediates,
+                final_byte: b'p',
+                ..
+            } if intermediates == b"\"" => {
+                if !colon_flags.iter().any(|&colon| colon) {
+                    self.set_hosted_conformance(params);
+                }
+            }
             Event::Escape {
                 intermediates,
                 final_byte: b'8',
@@ -3234,33 +4032,36 @@ impl Terminal {
                 let count = usize::from(first.max(1));
                 match (*private_prefix, *final_byte) {
                     (Some(b'?'), b'h' | b'l') => {
-                        for &mode in params.iter() {
-                            self.apply_dec_private_mode(mode, *final_byte == b'h', now);
+                        for &mode in params {
+                            self.apply_dec_private_mode(mode, *final_byte == b'h', now, replies);
                         }
                     }
-                    (Some(b'?'), b's') if !colon_flags.iter().any(|flag| *flag) => {
+                    (Some(b'?'), b's') => {
                         crate::mode_mutation::save_dec_private_modes(
                             &self.vt.screen,
                             &mut self.vt.protocol,
                             crate::mode_mutation::SavedDecModeProfile::Hosted,
                             params,
                         );
+                        if params.contains(&1048) {
+                            self.apply_dec_private_mode(1048, true, now, replies);
+                        }
                     }
-                    (Some(b'?'), b'r') if !colon_flags.iter().any(|flag| *flag) => {
+                    (Some(b'?'), b'r') => {
                         let modes = crate::mode_mutation::restore_dec_private_modes(
                             &self.vt.protocol,
                             crate::mode_mutation::SavedDecModeProfile::Hosted,
                             params,
                         );
                         for (mode, enabled) in modes {
-                            self.apply_dec_private_mode(mode, enabled, now);
+                            self.apply_dec_private_mode(mode, enabled, now, replies);
                         }
                     }
                     (None, b'h' | b'l') => {
                         for &mode in params.iter() {
                             if mode == 4 {
                                 self.vt.screen.insert_mode = *final_byte == b'h';
-                            } else if mode == 20 && !colon_flags.iter().any(|flag| *flag) {
+                            } else if mode == 20 {
                                 self.vt.screen.line_feed_new_line = *final_byte == b'h';
                             } else {
                                 self.unsupported();
@@ -3272,7 +4073,7 @@ impl Terminal {
                         self.renew_active_source_rows();
                         // Erased physical rows no longer continue the previous
                         // text in the standalone terminal's logical projection.
-                        self.vt.screen.grid.row_wrapped.fill(false);
+                        self.vt.screen.grid.reset_hosted_wraps();
                     }
                     (None | Some(b'?'), b'J') => {
                         let selective = *private_prefix == Some(b'?');
@@ -3284,6 +4085,10 @@ impl Terminal {
                                 let column =
                                     crate::cursor_report::hosted_cursor_column(&self.vt.screen);
                                 let wraps = self.display_erase_wrap_policy(first, selective);
+                                let keep_cursor_wraps = first == 2 && wraps.protected;
+                                if keep_cursor_wraps {
+                                    self.vt.screen.grid.preserve_hosted_cursor_wraps(0..rows);
+                                }
                                 let mut fully_erased_display = wraps.full_display;
                                 for row in 0..rows {
                                     let span = match first {
@@ -3308,7 +4113,11 @@ impl Terminal {
                                         let fully_erased = matches!(erased.as_slice(), [change] if change.changed == (0..cols));
                                         fully_erased_display &= fully_erased;
                                         if wraps.clear_row(row, fully_erased) {
-                                            self.vt.screen.grid.row_wrapped[row] = false;
+                                            if keep_cursor_wraps {
+                                                self.vt.screen.grid.row_wrapped[row] = false;
+                                            } else {
+                                                self.vt.screen.grid.break_hosted_wrap(row);
+                                            }
                                         }
                                         // Erasing in place retains the physical source row.
                                     }
@@ -3421,10 +4230,14 @@ impl Terminal {
             .as_mut()
             .and_then(|blocks| blocks.begin_feed(input.len()));
         let mut replies = FeedReplies::default();
-        crate::vt_state::VtState::drive(
+        crate::feed::drive_feed_with(
             self,
             input,
-            |terminal| &mut terminal.vt,
+            crate::feed::FeedTail::InputConsumed,
+            |terminal| &mut terminal.vt.parser,
+            |terminal, remaining, offset| {
+                terminal.dispatch_hosted_text(remaining, offset, source_base)
+            },
             |terminal, step| terminal.dispatch_feed_step(step, source_base, now, &mut replies),
         )
         .map_err(|error| match error {
@@ -3432,6 +4245,827 @@ impl Terminal {
             FeedError::Dispatch(error) => error,
         })?;
         Ok(replies)
+    }
+
+    #[inline]
+    fn dispatch_hosted_text(
+        &mut self,
+        input: &[u8],
+        offset: usize,
+        source_base: Option<u64>,
+    ) -> usize {
+        let (text, line_end) = self.vt.parser.take_hosted_text(input);
+        let consumed = text + line_end;
+        if consumed == 0 {
+            if let [0x1b, b'[', body @ ..] = input {
+                if self.command_blocks.as_ref().is_none_or(|blocks| {
+                    blocks.can_skip_sgr_observation(self.vt.screen.use_alt_buffer)
+                }) {
+                    let mut params = [0; 12];
+                    if let Some((raw, count)) = self.vt.parser.take_hosted_sgr(body, &mut params) {
+                        self.finish_grapheme();
+                        semantics::apply_hosted_short_sgr(
+                            &mut self.vt.screen,
+                            &params[..count],
+                            self.underline_pen.as_mut(),
+                        );
+                        self.vt.parser.set_repeat_source(false);
+                        let consumed = raw.len() + 3;
+                        if self.command_blocks.is_none()
+                            && self.vt.parser.take_hosted_sgr_cell(&input[consumed..])
+                        {
+                            return consumed
+                                + self.print_hosted_sgr_cells(&input[consumed..], &mut params);
+                        }
+                        return consumed;
+                    }
+                }
+            }
+            if matches!(input.first(), Some(0xc2..=0xf4)) {
+                return self.dispatch_hosted_utf8_text(input, offset, source_base);
+            }
+            if let Some(fields) = input.strip_prefix(b"\x1b]8;") {
+                return self.dispatch_hosted_hyperlink(fields);
+            }
+            return 0;
+        }
+        // A scroll batch needs another line starting with printable text.
+        if text != 0
+            && line_end == 2
+            && self.vt.screen.cursor_col == 0
+            && self.vt.screen.cursor_row == self.vt.screen.scroll_region_bottom
+            && matches!(input.get(consumed), Some(b' '..=b'~'))
+        {
+            let extra =
+                self.scroll_ascii_lines(&input[consumed..], &input[..text], offset, source_base);
+            if extra != 0 {
+                return consumed + extra;
+            }
+        }
+        if text != 0 {
+            let bytes = &input[..text];
+            self.observe_command_event(&Event::Ascii(bytes), offset + text, source_base);
+            self.print_ascii(bytes);
+        }
+        if line_end != 0 {
+            self.finish_grapheme();
+            self.vt.parser.clear_repeat_source_at_ground();
+            if line_end == 2 {
+                self.observe_command_event(&Event::Control(b'\r'), offset + text + 1, source_base);
+                self.vt.screen.carriage_return();
+            }
+            self.observe_command_event(
+                &Event::Control(b'\n'),
+                offset + text + line_end,
+                source_base,
+            );
+            self.line_feed();
+        }
+        consumed
+    }
+
+    #[inline(never)]
+    fn print_hosted_sgr_cells(&mut self, mut tail: &[u8], params: &mut [u16]) -> usize {
+        let mut consumed = 1;
+        while let Some(extra) = self.try_print_before_short_sgr(tail, params) {
+            consumed += extra;
+            tail = &tail[1 + extra..];
+            if !self.vt.parser.take_hosted_sgr_cell(tail) {
+                return consumed;
+            }
+            consumed += 1;
+        }
+        if self.vt.screen.insert_mode || !self.try_print_ascii_row(&tail[..1]) {
+            self.print(char::from(tail[0]));
+        }
+        consumed
+    }
+
+    #[inline(never)]
+    fn try_print_before_short_sgr(&mut self, tail: &[u8], params: &mut [u16]) -> Option<usize> {
+        let [byte @ (b'#' | b'*' | b'0'..=b'9'), 0x1b, b'[', body @ ..] = tail else {
+            return None;
+        };
+        let graphemes = self.graphemes.as_mut()?;
+        debug_assert!(graphemes.active.is_none() && graphemes.provisional.is_none());
+        let screen = &self.vt.screen;
+        let limit = screen.write_column_limit();
+        if screen.pending_wrap
+            || screen.insert_mode
+            || screen.cursor_col >= limit
+            || !screen.ascii_graphics()
+            || screen.single_shift_pending()
+            || screen.grid.has_print_checkpoint_metadata(screen.cursor_row)
+        {
+            return None;
+        }
+
+        // Only a fully admitted rendition change proves that this graphic
+        // cannot grow with later input. Paint using the preceding rendition.
+        let (raw, count) = self.vt.parser.take_hosted_sgr(body, params)?;
+        let ch = char::from(*byte);
+        let (row, printed) = self.vt.screen.write_hosted_fitting_graphic(ch, 1, limit);
+        graphemes.clear_last_cluster();
+        self.apply_row_underline(row, printed);
+        self.vt.screen.last_printed_char = Some(ch);
+        semantics::apply_hosted_short_sgr(
+            &mut self.vt.screen,
+            &params[..count],
+            self.underline_pen.as_mut(),
+        );
+        Some(raw.len() + 3)
+    }
+
+    #[inline(never)]
+    fn dispatch_hosted_hyperlink(&mut self, fields: &[u8]) -> usize {
+        if self.hyperlinks.is_none() || self.command_blocks.is_some() {
+            return 0;
+        }
+        let Some((fields, consumed)) = self.vt.parser.take_hosted_osc8(fields) else {
+            return 0;
+        };
+        self.finish_grapheme();
+        if let Some((policy, table)) = &mut self.hyperlinks {
+            self.vt.screen.current_hyperlink = std::str::from_utf8(fields)
+                .map_or(HyperlinkId::NONE, |fields| {
+                    table.apply_osc8(fields, *policy)
+                });
+        }
+        self.vt.parser.set_repeat_source(false);
+        consumed
+    }
+
+    #[inline(never)]
+    fn scroll_ascii_lines(
+        &mut self,
+        remaining: &[u8],
+        first: &[u8],
+        offset: usize,
+        source_base: Option<u64>,
+    ) -> usize {
+        let screen = &self.vt.screen;
+        let rows = screen.grid.rows();
+        let cols = screen.grid.cols();
+        if screen.cursor_row + 1 != rows
+            || screen.pending_wrap
+            || screen.scroll_region_top != 0
+            || screen.scroll_region_bottom + 1 != rows
+            || screen.has_partial_horizontal_margins()
+            || screen.insert_mode
+            || !screen.ascii_graphics()
+            || screen.single_shift_pending()
+            || first.len() > cols
+            || self
+                .graphemes
+                .as_ref()
+                .is_some_and(|input| input.active.is_some())
+        {
+            return 0;
+        }
+        let capture = self.history_admitted();
+        const MAX_LINES: usize = 64;
+        let max_lines = if !capture && self.command_blocks.is_none() {
+            MAX_LINES
+        } else {
+            (rows - 1).min(if capture { 8 } else { 16 })
+        };
+        let mut lines = smallvec::SmallVec::<[&[u8]; MAX_LINES]>::new();
+        let mut tail = remaining;
+        for _ in 1..max_lines {
+            let len = crate::parser::printable_ascii_prefix(&tail[..tail.len().min(cols + 2)]);
+            if len == 0 || len > cols || !tail[len..].starts_with(b"\r\n") {
+                break;
+            }
+            lines.push(&tail[..len]);
+            tail = &tail[len + 2..];
+        }
+        let Some(last) = lines.last().and_then(|line| line.last()).copied() else {
+            return 0;
+        };
+        let consumed = remaining.len() - tail.len();
+        let count = 1 + lines.len();
+
+        if self.command_blocks.is_some() {
+            // The observer consumes the original events in stream order.
+            // Printable ASCII and CRLF leave its geometry and rendition fixed.
+            let mut end = offset;
+            for bytes in std::iter::once(first).chain(lines.iter().copied()) {
+                end += bytes.len();
+                self.observe_command_event(&Event::Ascii(bytes), end, source_base);
+                self.observe_command_event(&Event::Control(b'\r'), end + 1, source_base);
+                end += 2;
+                self.observe_command_event(&Event::Control(b'\n'), end, source_base);
+            }
+        }
+
+        // The old bottom row needs its original suffix only if it survives
+        // or can be captured. A screenful of unobserved scrolls replaces it.
+        if count < rows {
+            self.print_ascii(first);
+        }
+        self.finish_grapheme();
+        self.vt.parser.consume_hosted_ground_text(consumed);
+        self.vt.parser.clear_repeat_source_at_ground();
+        self.vt.screen.carriage_return();
+        if capture {
+            // The batch retains at least the old bottom row. Every outgoing
+            // row is already present before any following line is painted.
+            for row in 0..count {
+                let line = self.vt.screen.capture_archive_row(row, true);
+                self.append_history(line);
+            }
+        }
+        let lines = &lines[count.saturating_sub(rows)..];
+        let screen = &mut self.vt.screen;
+        let blank = screen.create_blank_cell();
+        let rendition = crate::TerminalCell {
+            character: ' ',
+            foreground: screen.current_fg,
+            background: screen.current_bg,
+            flags: screen.current_flags,
+            hyperlink_id: screen.current_hyperlink,
+        };
+        screen
+            .grid
+            .scroll_ascii_lines(lines, count, blank, rendition, || {
+                RowSources::allocate(&mut self.row_sources)
+            });
+        if let Some(color) = self
+            .underline_pen
+            .as_ref()
+            .map(|pen| pen.current)
+            .filter(|&color| color != Color::Default)
+        {
+            for (row, bytes) in (rows - lines.len() - 1..).zip(lines) {
+                screen.grid.set_underline_color(row, 0..bytes.len(), color);
+            }
+        }
+        screen.last_printed_char = Some(char::from(last));
+        screen.hosted_cir_column = None;
+        if let Some(graphemes) = &mut self.graphemes {
+            graphemes.last_cluster = None;
+        }
+        consumed
+    }
+
+    #[inline(never)]
+    fn try_print_han_prefix(
+        &mut self,
+        input: &[u8],
+        offset: usize,
+        source_base: Option<u64>,
+    ) -> usize {
+        const MIN_GLYPHS: usize = 4;
+        let screen = &self.vt.screen;
+        if !graphemes::CORE_HAN_HAS_FIXED_LAYOUT
+            || screen.pending_wrap
+            || screen.insert_mode
+            || self
+                .graphemes
+                .as_ref()
+                .is_some_and(|input| input.active.is_some())
+            || !self.vt.parser.admits_hosted_utf8()
+        {
+            return 0;
+        }
+        let limit = screen.write_column_limit();
+        let room = (limit - screen.cursor_col) / 2;
+        if room < MIN_GLYPHS {
+            return 0;
+        }
+        // The core Han block spans E4 B8 80 through E9 BF BF. Validate
+        // each UTF-8 triple as it is decoded and leave the rest to the parser.
+        let mut glyphs = ['\0'; crate::parser::HOSTED_UTF8_LOOKAHEAD / 3];
+        let capacity = room.min(glyphs.len());
+        let mut count = 0;
+        for (slot, triple) in glyphs[..capacity].iter_mut().zip(input.chunks_exact(3)) {
+            let [lead, middle, tail] = [triple[0], triple[1], triple[2]];
+            if !(0xe4..=0xe9).contains(&lead)
+                || !(0x80..=0xbf).contains(&middle)
+                || !(0x80..=0xbf).contains(&tail)
+                || lead == 0xe4 && middle < 0xb8
+            {
+                break;
+            }
+            let scalar = (u32::from(lead & 0x0f) << 12)
+                | (u32::from(middle & 0x3f) << 6)
+                | u32::from(tail & 0x3f);
+            *slot = char::from_u32(scalar).expect("validated core Han scalar");
+            count += 1;
+        }
+        if count < MIN_GLYPHS {
+            return 0;
+        }
+        let consumed = count * 3;
+        self.observe_command_event(&Event::Print(glyphs[0]), offset + 3, source_base);
+        self.commit_fixed_run::<2, 3>(&glyphs[..count], limit, offset + 3, source_base);
+        self.vt.parser.consume_hosted_ground_text(consumed);
+        self.vt.parser.set_repeat_source(true);
+        consumed
+    }
+
+    #[inline(never)]
+    fn try_print_following_ideographs(
+        &mut self,
+        first: char,
+        rest: &str,
+        first_end: usize,
+        source_base: Option<u64>,
+    ) -> usize {
+        let screen = &self.vt.screen;
+        if screen.pending_wrap || screen.insert_mode {
+            return 0;
+        }
+        let limit = screen.write_column_limit();
+        let start = screen.cursor_col;
+        let room = (limit - start) / 2;
+        if room < 2 {
+            return 0;
+        }
+        // The parser bounds its UTF-8 span. Process at most one row per write.
+        let mut glyphs = [first; 43];
+        let mut count = 1;
+        for (slot, ch) in glyphs[1..room.min(43)].iter_mut().zip(rest.chars()) {
+            if !graphemes::is_fixed_wide_ideograph(ch) {
+                break;
+            }
+            *slot = ch;
+            count += 1;
+        }
+        if count < 2 {
+            return 0;
+        }
+        self.commit_fixed_run::<2, 3>(&glyphs[..count], limit, first_end, source_base);
+        (count - 1) * 3
+    }
+
+    // These two-byte scalars have width one and break between adjacent
+    // members of the set under the pinned Unicode tables.
+    #[inline]
+    fn fixed_narrow_glyph(ch: char) -> bool {
+        matches!(unicode_width::UNICODE_VERSION, (18, 0, 0))
+            && matches!(unicode_segmentation::UNICODE_VERSION, (17, 0, 0))
+            && matches!(ch,
+                '\u{c0}'..='\u{2af}' | '\u{370}'..='\u{482}' | '\u{48a}'..='\u{52f}'
+                    | '\u{531}'..='\u{556}' | '\u{560}'..='\u{588}'
+                    | '\u{5d0}'..='\u{5ea}' | '\u{620}'..='\u{64a}')
+    }
+
+    #[inline(never)]
+    fn try_print_following_narrow(
+        &mut self,
+        first: char,
+        rest: &str,
+        first_end: usize,
+        source_base: Option<u64>,
+        mixed_ascii: bool,
+    ) -> usize {
+        let screen = &self.vt.screen;
+        if screen.pending_wrap || screen.insert_mode {
+            return 0;
+        }
+        let limit = screen.write_column_limit();
+        let room = limit - screen.cursor_col;
+        if room < 2 {
+            return 0;
+        }
+        let mut glyphs = ['\0'; 64];
+        glyphs[0] = first;
+        let mut count = 1;
+        let mut remaining = rest.as_bytes();
+        for slot in &mut glyphs[1..room.min(64)] {
+            match remaining {
+                // ASCII keycap bases still need the streaming writer.
+                [byte @ b' '..=b'~', rest @ ..]
+                    if mixed_ascii && !graphemes::ascii_may_grow(*byte) =>
+                {
+                    *slot = char::from(*byte);
+                    remaining = rest;
+                }
+                [lead @ 0xc3..=0xd9, tail, rest @ ..] => {
+                    // The validated str supplies a full two-byte scalar.
+                    let scalar = (u32::from(lead & 0x1f) << 6) | u32::from(tail & 0x3f);
+                    let ch = char::from_u32(scalar).expect("two-byte scalar");
+                    if !Self::fixed_narrow_glyph(ch) {
+                        break;
+                    }
+                    *slot = ch;
+                    remaining = rest;
+                }
+                _ => break,
+            }
+            count += 1;
+        }
+        let consumed = rest.len() - remaining.len();
+        if count < 2 {
+            return 0;
+        }
+        let glyphs = &glyphs[..count];
+        if consumed == (count - 1) * 2 {
+            self.commit_fixed_run::<1, 2>(glyphs, limit, first_end, source_base);
+        } else {
+            self.place_fixed_run::<1, true>(glyphs, limit);
+        }
+        consumed
+    }
+
+    fn commit_fixed_run<const WIDTH: usize, const BYTES: usize>(
+        &mut self,
+        glyphs: &[char],
+        limit: usize,
+        first_end: usize,
+        source_base: Option<u64>,
+    ) {
+        if self.command_blocks.is_some() {
+            for (index, &ch) in glyphs.iter().enumerate().skip(1) {
+                self.observe_command_event(
+                    &Event::Print(ch),
+                    first_end + index * BYTES,
+                    source_base,
+                );
+            }
+        }
+        self.place_fixed_run::<WIDTH, false>(glyphs, limit);
+    }
+
+    fn place_fixed_run<const WIDTH: usize, const MIXED_ASCII: bool>(
+        &mut self,
+        glyphs: &[char],
+        limit: usize,
+    ) {
+        let row = self.vt.screen.cursor_row;
+        let start = self.vt.screen.cursor_col;
+        let end = start + glyphs.len() * WIDTH;
+        self.vt
+            .screen
+            .write_hosted_fixed_run::<WIDTH, MIXED_ASCII>(glyphs, limit);
+        if let Some(input) = &mut self.graphemes {
+            input.active = Some(GraphicPosition {
+                row,
+                col: end - WIDTH,
+                width: WIDTH,
+            });
+            input.clear_provisional();
+            input.clear_last_cluster();
+        }
+        self.apply_row_underline(row, start..end);
+        self.vt.screen.last_printed_char = glyphs.last().copied();
+    }
+
+    #[inline(never)]
+    fn try_attach_combining_marks(&mut self, bytes: &[u8], base: char) -> usize {
+        let Some(input) = &mut self.graphemes else {
+            return 0;
+        };
+        let Some(anchor) = input.active else {
+            return 0;
+        };
+        if anchor.width != 1 || input.last_cluster.is_some() || input.provisional.is_some() {
+            return 0;
+        }
+        // Each pair in this range is a Unicode 17 Extend scalar after a
+        // plain ASCII letter. Bound the committed result to one cluster.
+        let end = bytes
+            .chunks_exact(2)
+            .take((MAX_CLUSTER_BYTES - 1) / 2)
+            .take_while(|pair| matches!(pair, [0xcc, _] | [0xcd, 0x80..=0xaf]))
+            .count()
+            * 2;
+        if end == 0 {
+            return 0;
+        }
+        let mut buffer = [0; MAX_CLUSTER_BYTES];
+        buffer[0] = base as u8;
+        buffer[1..=end].copy_from_slice(&bytes[..end]);
+        // The caller has validated the bytes and both slice ends are boundaries.
+        let text = unsafe { std::str::from_utf8_unchecked(&buffer[..=end]) };
+        let Some(stored) =
+            self.vt
+                .screen
+                .grid
+                .set_cluster_text_with(anchor.row, anchor.col, text.len(), || {
+                    input.cache.share_text(text)
+                })
+        else {
+            // A shorter prefix could still fit the row budget.
+            return 0;
+        };
+        input.last_cluster = Some(RetainedGrapheme {
+            text: stored,
+            width: 1,
+            attached: true,
+        });
+        end
+    }
+
+    #[inline(never)]
+    fn try_print_complete_emoji<'a>(&mut self, text: &'a str, base: char) -> Option<&'a str> {
+        let screen = &self.vt.screen;
+        let limit = screen.grid.cols();
+        let (row, col) = (screen.cursor_row, screen.cursor_col);
+        if screen.pending_wrap
+            || screen.insert_mode
+            || screen.has_partial_horizontal_margins()
+            || col + 2 > limit
+        {
+            return None;
+        }
+        let annotations = screen.grid.row_annotations(row);
+        if screen.grid.get(row, col).flags.wide_continuation() {
+            return None;
+        }
+        let input = self.graphemes.as_mut()?;
+        let index =
+            ((base as usize).wrapping_mul(21) ^ (base as usize >> 5)) % input.cache.emoji.len();
+        let hit = input.cache.emoji[index]
+            .iter()
+            .enumerate()
+            .find_map(|(way, entry)| {
+                let cached = entry.as_ref()?;
+                let following = cached.match_prefix(text)?;
+                Some((way, cached.text.len(), following, cached.paint))
+            });
+        let (cluster, following, paint) = if let Some((_, len, following, paint)) = hit {
+            (&text[..len], following, paint)
+        } else {
+            let (cluster, following, second) = graphemes::complete_emoji_boundary(text, base)?;
+            let (width, can_change) = input.cache.scalars.natural_layout(base);
+            // A wide emoji changes width only on a text selector. A narrow
+            // emoji is eligible once its first extension proves widening.
+            let paint = match width {
+                2 if second != '\u{fe0e}' && can_change => CompleteEmojiPaint::ProvisionalWide,
+                2 if second != '\u{fe0e}' => CompleteEmojiPaint::Wide,
+                1 if can_change
+                    && graphemes::widens_cluster(
+                        &cluster[..base.len_utf8() + second.len_utf8()],
+                    ) =>
+                {
+                    CompleteEmojiPaint::Widened
+                }
+                _ => return None,
+            };
+            (cluster, following, paint)
+        };
+        if following.is_ascii() && (!screen.ascii_graphics() || screen.single_shift_pending()) {
+            return None;
+        }
+        // Use the same nominal span as the width-change preflight. Every
+        // prefix fits even when an adjacent wide partner frees more bytes.
+        if annotations
+            .is_some_and(|line| !line.can_store_after_displacing(col..col + 2, cluster.len()))
+        {
+            return None;
+        }
+        let may_replace = annotations.is_some_and(|line| line.end() >= col);
+        let saved_annotations = match paint {
+            CompleteEmojiPaint::Wide => None,
+            CompleteEmojiPaint::ProvisionalWide => annotations
+                .filter(|line| line.end() > screen.grid.expanded_wide_span(row, col..col + 2).start)
+                .cloned(),
+            CompleteEmojiPaint::Widened => {
+                // The narrow paint would have dropped the previous checkpoint
+                // before restoring the row and writing the final wide glyph.
+                input.clear_provisional();
+                None
+            }
+        };
+        let stored = if let Some((way, ..)) = hit {
+            input.cache.emoji[index][way].as_ref().unwrap().text.clone()
+        } else {
+            Arc::from(cluster)
+        };
+        let cache_text = hit.is_none().then(|| stored.clone());
+        let (row, printed, write) = if may_replace {
+            self.vt
+                .screen
+                .write_hosted_fitting_cluster(base, limit, &stored)
+        } else {
+            let (row, printed) = self.vt.screen.write_hosted_fitting_graphic(base, 2, limit);
+            (row, printed, None)
+        };
+        // A following scalar in this span already proves the next boundary.
+        // The row owns the cluster text. Keep no transient extension state.
+        input.active = None;
+        input.clear_provisional();
+        input.clear_last_cluster();
+        self.apply_row_underline(row, printed);
+        self.vt.screen.last_printed_char = Some(base);
+        if !may_replace {
+            self.vt.screen.grid.append_painted_cluster(row, col, stored);
+        } else if let Some(write) = write {
+            self.vt
+                .screen
+                .grid
+                .write_cluster_text(row, col, write, stored);
+        } else {
+            self.vt.screen.grid.retire_fresh_copy_origin(row);
+        }
+        let input = self.graphemes.as_mut().expect("admitted grapheme mode");
+        // Keep the same row sharing through the annotation write as a
+        // provisional wide glyph. This preserves the charged Vec capacity.
+        drop(saved_annotations);
+        let bucket = &mut input.cache.emoji[index];
+        if let Some(text) = cache_text {
+            bucket[1] = bucket[0].replace(CompleteEmoji {
+                text,
+                following,
+                simple_tail: graphemes::emoji_cache_simple_tail(cluster),
+                paint,
+            });
+        } else if let Some((1, ..)) = hit {
+            bucket.swap(0, 1);
+        }
+        self.vt.parser.set_repeat_source(true);
+        Some(cluster)
+    }
+
+    #[inline(never)]
+    fn dispatch_hosted_utf8_text(
+        &mut self,
+        input: &[u8],
+        offset: usize,
+        source_base: Option<u64>,
+    ) -> usize {
+        // A dense run must supply at least four Han triples. Test the lead
+        // bytes before calling its decoder on a mixed-text span.
+        if matches!(
+            input,
+            [
+                0xe4..=0xe9,
+                _,
+                _,
+                0xe4..=0xe9,
+                _,
+                _,
+                0xe4..=0xe9,
+                _,
+                _,
+                0xe4..=0xe9,
+                _,
+                _,
+                ..
+            ]
+        ) {
+            let run = self.try_print_han_prefix(input, offset, source_base);
+            if run != 0 {
+                return run;
+            }
+        }
+        let Some(text) = self.vt.parser.hosted_utf8_text(input) else {
+            return 0;
+        };
+        let observing = self.command_blocks.is_some();
+        // Merge text in the literal ASCII charset. Command observers keep
+        // the existing separate ASCII and scalar events.
+        let mixed_ascii =
+            !observing && self.vt.screen.ascii_graphics() && !self.vt.screen.single_shift_pending();
+        let mut at = 0;
+        let mut preceding_fixed_width = 0;
+        let mut known_break = false;
+        while at < text.len() {
+            let starts_grapheme = std::mem::take(&mut known_break);
+            if text.as_bytes()[at].is_ascii() {
+                let rest = &text.as_bytes()[at..];
+                let len = crate::parser::printable_ascii_prefix(rest);
+                let bytes = &rest[..len];
+                at += len;
+                if observing {
+                    self.observe_command_event(&Event::Ascii(bytes), offset + at, source_base);
+                }
+                self.print_ascii(bytes);
+                preceding_fixed_width = 0;
+            } else {
+                let ch = text[at..].chars().next().expect("remaining UTF-8 scalar");
+                let width = ch.len_utf8();
+                at += width;
+                if observing {
+                    self.observe_command_event(&Event::Print(ch), offset + at, source_base);
+                }
+                let next = text.as_bytes().get(at);
+                if matches!(unicode_segmentation::UNICODE_VERSION, (17, 0, 0))
+                    && matches!(ch, '\u{300}'..='\u{36f}')
+                {
+                    if let Some(base) = self
+                        .vt
+                        .screen
+                        .last_printed_char
+                        .filter(char::is_ascii_alphabetic)
+                    {
+                        let start = at - width;
+                        let added =
+                            self.try_attach_combining_marks(&text.as_bytes()[start..], base);
+                        if added != 0 {
+                            let end = start + added;
+                            if observing {
+                                for (index, scalar) in text[at..end].char_indices() {
+                                    self.observe_command_event(
+                                        &Event::Print(scalar),
+                                        offset + at + index + scalar.len_utf8(),
+                                        source_base,
+                                    );
+                                }
+                            }
+                            at = end;
+                            preceding_fixed_width = 0;
+                            continue;
+                        }
+                    }
+                }
+                let following_narrow = || {
+                    matches!(next, Some(0xc3..=0xd9))
+                        || (mixed_ascii && matches!(next, Some(b' '..=b'~')))
+                };
+                let fixed_width = if graphemes::is_fixed_wide_ideograph(ch) {
+                    2
+                } else if width == 2
+                    && (preceding_fixed_width == 1 || following_narrow())
+                    && Self::fixed_narrow_glyph(ch)
+                {
+                    1
+                } else {
+                    0
+                };
+                let same_run = fixed_width != 0 && preceding_fixed_width == fixed_width;
+                // A single ASCII grapheme also breaks before the admitted fixed-width scalars.
+                let fixed_boundary = fixed_width != 0
+                    && (same_run
+                        || starts_grapheme
+                        || self.graphemes.as_ref().is_none_or(|input| {
+                            input.active.is_none()
+                                || (input.active_cluster().is_none()
+                                    && self
+                                        .vt
+                                        .screen
+                                        .last_printed_char
+                                        .is_some_and(|ch| ch.is_ascii()))
+                        }));
+                let consumed = if fixed_boundary {
+                    match (fixed_width, next) {
+                        (1, _) if following_narrow() => self.try_print_following_narrow(
+                            ch,
+                            &text[at..],
+                            offset + at,
+                            source_base,
+                            mixed_ascii,
+                        ),
+                        (2, Some(0xe4..=0xe9)) => self.try_print_following_ideographs(
+                            ch,
+                            &text[at..],
+                            offset + at,
+                            source_base,
+                        ),
+                        _ => 0,
+                    }
+                } else {
+                    0
+                };
+                if consumed != 0 {
+                    at += consumed;
+                    preceding_fixed_width = fixed_width;
+                    self.vt.parser.set_repeat_source(true);
+                } else if fixed_boundary {
+                    self.write_fixed_graphic(ch, fixed_width);
+                    self.vt.parser.set_repeat_source(true);
+                } else if !starts_grapheme && self.extend_grapheme(ch, ch) {
+                    preceding_fixed_width = 0;
+                } else {
+                    if matches!(unicode_segmentation::UNICODE_VERSION, (17, 0, 0))
+                        && matches!(unicode_width::UNICODE_VERSION, (18, 0, 0))
+                        && matches!(ch, '\u{2300}'..='\u{27bf}' | '\u{1f000}'..='\u{1faff}')
+                        && matches!(
+                            &text.as_bytes()[at..],
+                            [0xe2, 0x80, 0x8d, ..]
+                                | [0xef, 0xb8, 0x8e..=0x8f, ..]
+                                | [0xf0, 0x9f, 0x8f, 0xbb..=0xbf, ..]
+                                | [0xf0, 0x9f, 0x87, 0xa6..=0xbf, ..]
+                        )
+                    {
+                        let start = at - width;
+                        if let Some(cluster) = self.try_print_complete_emoji(&text[start..], ch) {
+                            let end = start + cluster.len();
+                            if observing {
+                                for (index, scalar) in text[at..end].char_indices() {
+                                    self.observe_command_event(
+                                        &Event::Print(scalar),
+                                        offset + at + index + scalar.len_utf8(),
+                                        source_base,
+                                    );
+                                }
+                            }
+                            at = end;
+                            preceding_fixed_width = 0;
+                            // This proof covers the next scalar in this span only.
+                            known_break = true;
+                            continue;
+                        }
+                    }
+                    let printed = self.print_new_utf8_graphic(ch);
+                    preceding_fixed_width = if printed { fixed_width } else { 0 };
+                }
+            }
+        }
+        self.vt.parser.consume_hosted_ground_text(at);
+        at
     }
 
     fn dispatch_feed_step(
@@ -3490,37 +5124,14 @@ impl Terminal {
         result
     }
 
-    #[inline(always)]
-    fn dispatch_event(
+    #[inline]
+    fn observe_command_event(
         &mut self,
         event: &Event<'_>,
         end_offset: usize,
         source_base: Option<u64>,
-        now: Instant,
-        replies: &mut FeedReplies,
-    ) -> Result<(), String> {
-        if !matches!(event, Event::Print(_) | Event::Ascii(_)) {
-            self.finish_grapheme();
-        }
-        if let Event::String {
-            kind: StringKind::Apc,
-            payload,
-            ..
-        } = event
-        {
-            if kitty_graphics::is_graphics_payload(payload) {
-                if let Some(mut graphics) = self.inline_graphics.take() {
-                    let cursor = (self.vt.screen.cursor_col, self.vt.screen.cursor_row);
-                    let reply = graphics.apply(self, cursor, payload);
-                    self.inline_graphics = Some(graphics);
-                    if let Some(reply) = reply {
-                        replies.push(reply.as_bytes(), "reply byte limit");
-                    }
-                    return Ok(());
-                }
-            }
-        }
-        if self.command_blocks.as_mut().is_some_and(|blocks| {
+    ) -> bool {
+        self.command_blocks.as_mut().is_some_and(|blocks| {
             let event_end = source_base.map(|base| base + end_offset as u64);
             let geometry = (self.vt.screen.grid.cols(), self.vt.screen.grid.rows());
             let style = crate::archived_text::ArchiveStyle::from_rendition(
@@ -3543,7 +5154,59 @@ impl Terminal {
                 style,
                 target,
             )
-        }) {
+        })
+    }
+
+    #[inline(always)]
+    fn dispatch_event(
+        &mut self,
+        event: &Event<'_>,
+        end_offset: usize,
+        source_base: Option<u64>,
+        now: Instant,
+        replies: &mut FeedReplies,
+    ) -> Result<(), String> {
+        let observe = if matches!(event, Event::Print(_) | Event::Ascii(_)) {
+            true
+        } else {
+            // Hosted mode controls take scalar parameters. Reject subparameters
+            // before observing command output or capturing a synchronized frame.
+            if matches!(event, Event::Csi { private_prefix, intermediates, final_byte, colon_flags, .. }
+                if matches!((*private_prefix, intermediates.as_slice(), *final_byte),
+                    (None | Some(b'?'), b"", b'h' | b'l')
+                        | (Some(b'?'), b"", b's' | b'r')
+                        | (None | Some(b'?'), b"$", b'p'))
+                    && colon_flags.iter().any(|flag| *flag))
+            {
+                return Ok(());
+            }
+            self.finish_grapheme();
+            // Ignore inhibited alternate controls in the line archive. When
+            // a real alternate excursion is active, a forced return remains
+            // a screen operation because it keeps the live cursor and pen.
+            !matches!(event, Event::Csi { params, private_prefix: Some(b'?'), intermediates, final_byte, .. }
+                if self.command_blocks.is_some() && !self.vt.screen.use_alt_buffer
+                    && self.alternate_control_preserves_primary_output(params, intermediates, *final_byte))
+        };
+        if let Event::String {
+            kind: StringKind::Apc,
+            payload,
+            ..
+        } = event
+        {
+            if kitty_graphics::is_graphics_payload(payload) {
+                if let Some(mut graphics) = self.inline_graphics.take() {
+                    let cursor = (self.vt.screen.cursor_col, self.vt.screen.cursor_row);
+                    let reply = graphics.apply(self, cursor, payload);
+                    self.inline_graphics = Some(graphics);
+                    if let Some(reply) = reply {
+                        replies.push(reply.as_bytes(), "reply byte limit");
+                    }
+                    return Ok(());
+                }
+            }
+        }
+        if observe && self.observe_command_event(event, end_offset, source_base) {
             return Ok(());
         }
         // Printable events still reach command-output observers first. They
@@ -3586,12 +5249,39 @@ impl Terminal {
                     &mut self.vt.screen,
                     params,
                     colon_flags,
-                    raw_params,
+                    Some(raw_params),
                     self.underline_pen.as_mut(),
                 );
                 return Ok(());
             }
             _ => {}
+        }
+        self.dispatch_control_event(event, now, replies)
+    }
+
+    // Keep protocol replies and less frequent control effects out of the
+    // text, cursor-addressing and short rendition dispatch above.
+    #[inline(never)]
+    fn dispatch_control_event(
+        &mut self,
+        event: &Event<'_>,
+        now: Instant,
+        replies: &mut FeedReplies,
+    ) -> Result<(), String> {
+        if let Event::Escape {
+            intermediates,
+            final_byte,
+        } = event
+        {
+            if intermediates.is_empty()
+                && match final_byte {
+                    b'N' | b'O' => self.hosted_conformance.dec == 61,
+                    b'n' | b'o' | b'~' | b'}' | b'|' => self.hosted_conformance.ansi < 3,
+                    _ => false,
+                }
+            {
+                return Ok(());
+            }
         }
         let osc = match event {
             Event::String {
@@ -3627,7 +5317,11 @@ impl Terminal {
                 self.device_answers,
                 self.terminal_version_answer.as_deref(),
             ) {
-                replies.push(reply, "reply byte limit");
+                replies.push_control(
+                    reply,
+                    self.c1_width,
+                    "reply byte limit",
+                );
                 return Ok(());
             }
         }
@@ -3667,7 +5361,11 @@ impl Terminal {
                     _ => {}
                 }
                 if !reply.is_empty() {
-                    replies.push_owned(reply, "reply byte limit");
+                    replies.push_owned_control(
+                        reply,
+                        self.c1_width,
+                        "reply byte limit",
+                    );
                     return Ok(());
                 }
             }
@@ -3682,7 +5380,31 @@ impl Terminal {
                 if selector == b"s" {
                     let columns = self.vt.screen.horizontal_margins();
                     let reply = format!("\x1bP1$r{};{}s\x1b\\", columns.start + 1, columns.end);
-                    replies.push_owned(reply.into_bytes(), "reply limit");
+                    replies.push_owned_control(
+                        reply.into_bytes(),
+                        self.c1_width,
+                        "reply limit",
+                    );
+                    return Ok(());
+                }
+                if let Some(reply) = self
+                    .window
+                    .as_ref()
+                    .and_then(|window| window.title_protocol.report_modes(selector))
+                {
+                    replies.push_owned_control(
+                        reply,
+                        self.c1_width,
+                        "reply limit",
+                    );
+                    return Ok(());
+                }
+                if selector == b"\"p" {
+                    if self.hosted_conformance.dec > 61 {
+                        let mode = u8::from(self.c1_width == C1Width::SevenBit);
+                        let reply = format!("\x1bP1$r{};{mode}\"p\x1b\\", self.hosted_conformance.dec);
+                        replies.push_owned_control(reply.into_bytes(), self.c1_width, "reply limit");
+                    }
                     return Ok(());
                 }
                 let reply = semantics::restorable_decrqss_reply(
@@ -3690,14 +5412,23 @@ impl Terminal {
                     &self.vt.protocol,
                     selector,
                     self.underline_pen.as_ref().map(|pen| pen.current),
+                    true,
                 );
-                replies.push_owned(reply, "reply limit");
+                replies.push_owned_control(
+                    reply,
+                    self.c1_width,
+                    "reply limit",
+                );
                 return Ok(());
             }
             if let Some(reply) =
-                crate::termcap_query::hosted_termcap_query(payload, &self.vt.protocol)
+                crate::termcap_query::hosted_termcap_query(payload, &self.vt.protocol, self.c1_width)
             {
-                replies.push(&reply, "reply limit");
+                replies.push_control(
+                    &reply,
+                    self.c1_width,
+                    "reply limit",
+                );
                 if reply.as_ref() == crate::termcap_query::NEGATIVE_TERMCAP_REPLY {
                     if replies.limit_error.is_none() {
                         self.negative_query_replies = self.negative_query_replies.saturating_add(1);
@@ -3723,7 +5454,11 @@ impl Terminal {
                 raw_params,
                 intermediates,
             ) {
-                replies.push(reply, "reply limit");
+                replies.push_control(
+                    reply,
+                    self.c1_width,
+                    "reply limit",
+                );
             } else {
                 let before = self.unsupported;
                 self.unsupported();
@@ -3741,22 +5476,58 @@ impl Terminal {
             self.record_unsupported_event(event);
             return Ok(());
         }
-        if matches!(event, Event::Csi {
+        if let Event::Csi {
             params,
+            raw_params,
             private_prefix: Some(b'?'),
             intermediates,
-            final_byte: b'p',
+            final_byte,
             ..
-        } if intermediates == b"$" && params.first() == Some(&1048))
+        } = event
         {
-            // DECSC/DECRC share a retained slot across all save aliases.
-            let reply = if self.vt.screen.saved_state.is_some() {
-                b"\x1b[?1048;1$y"
-            } else {
-                b"\x1b[?1048;2$y"
-            };
-            replies.push(reply, "reply limit");
-            return Ok(());
+            let reply: Option<&[u8]> =
+                match (*final_byte, intermediates.as_slice(), params.as_slice()) {
+                    (b'p', b"$", [1046, ..]) => {
+                        // Report XTerm's inhibition flag, the inverse of DECSET.
+                        if self.vt.protocol.hosted_alternate_inhibited {
+                            Some(b"\x1b[?1046;1$y")
+                        } else {
+                            Some(b"\x1b[?1046;2$y")
+                        }
+                    }
+                    // XTerm initializes a cursor save in each buffer, even
+                    // when no application save has replaced the home position.
+                    (b'p', b"$", [1048, ..]) => Some(b"\x1b[?1048;1$y"),
+                    (b'p', b"$", [2031, ..]) if self.colors.is_none() => Some(b"\x1b[?2031;0$y"),
+                    (b'p', b"$", [2027, ..]) => {
+                        if params.len() != 1 {
+                            return Ok(());
+                        }
+                        Some(match self.vt.protocol.grapheme_cluster_mode {
+                            Some(mode) if mode.enabled => b"\x1b[?2027;1$y",
+                            Some(_) => b"\x1b[?2027;2$y",
+                            None => b"\x1b[?2027;0$y",
+                        })
+                    }
+                    (b'p', b"$", [2048, ..]) => Some(match self.vt.protocol.in_band_resize {
+                        Some(true) => b"\x1b[?2048;1$y",
+                        Some(false) => b"\x1b[?2048;2$y",
+                        None => b"\x1b[?2048;0$y",
+                    }),
+                    (b'n', b"", [996]) if raw_params.iter().all(u8::is_ascii_digit) => self
+                        .colors
+                        .as_deref()
+                        .map(ColorState::color_scheme_wire_report),
+                    _ => None,
+                };
+            if let Some(reply) = reply {
+                replies.push_control(
+                    reply,
+                    self.c1_width,
+                    "reply limit",
+                );
+                return Ok(());
+            }
         }
         if matches!(event, Event::Csi { params, colon_flags, private_prefix: None, intermediates, final_byte: b'q', .. }
             if intermediates == b"\"" && params.len() <= 1
@@ -3820,7 +5591,14 @@ impl Terminal {
                     // captures paint rows from the resulting grid.
                     match effect {
                         Effect::Reply(bytes) => {
-                            replies.push_owned(bytes, "reply limit");
+                            if matches!(
+                                event,
+                                Event::Csi { private_prefix: Some(b'?'), final_byte: b'u', .. }
+                            ) {
+                                replies.push_owned(bytes, "reply limit");
+                            } else {
+                                replies.push_owned_control(bytes, self.c1_width, "reply limit");
+                            }
                         }
                         Effect::CursorReposition { .. } => {
                             if let Event::String {
@@ -3851,7 +5629,7 @@ impl Terminal {
                 Event::Control(0) | Event::Boundary => (),
                 _ => {
                     let before = self.unsupported;
-                    if !self.apply_profile_event(event, now) {
+                    if !self.apply_profile_event(event, now, replies) {
                         self.unsupported();
                     }
                     if self.unsupported != before {
@@ -3878,16 +5656,29 @@ impl Terminal {
         self.resize_with(rows, cols, || Ok(()))
     }
 
-    /// Retain primary rows moved above the viewport by a height reduction.
+    /// Select physical primary resizing with saved-line backfill on height growth.
+    /// Call before output to preserve the full live rendition of archived rows.
+    /// A backfill retires the old numeric history coordinates. Transcript row
+    /// identities remain valid for rows whose contents survive the resize.
+    pub fn enable_physical_resize_history_backfill(&mut self) {
+        self.primary_resize = PrimaryResize::PhysicalWithHistoryBackfill;
+        self.vt.screen.enable_revivable_archives(true);
+    }
+
+    /// Retain primary rows moved above the viewport by a height reduction,
+    /// including while the alternate screen is visible.
     pub fn enable_history_preserving_resize(&mut self) {
-        self.preserve_primary_on_resize = true;
+        if self.primary_resize != PrimaryResize::Reflow {
+            self.primary_resize = PrimaryResize::PreserveHistory;
+            self.vt.screen.enable_revivable_archives(false);
+        }
     }
 
     /// Preserve logical primary lines when an ordinary terminal changes width.
     /// Enable this before feeding output to distinguish written spaces from padding.
     pub fn enable_primary_reflow(&mut self) {
-        self.reflow_primary_on_resize = true;
-        self.enable_history_preserving_resize();
+        self.primary_resize = PrimaryResize::Reflow;
+        self.vt.screen.enable_revivable_archives(false);
         self.track_printed_spaces();
     }
 
@@ -3900,6 +5691,19 @@ impl Terminal {
         resize_pty: impl FnOnce() -> Result<(), String>,
     ) -> Result<(), String> {
         self.resize_with_window_pixels(rows, cols, None, resize_pty)
+    }
+
+    /// Commit a resize after the PTY accepts it and return any subscribed report.
+    pub fn resize_with_window_report(
+        &mut self,
+        rows: usize,
+        cols: usize,
+        pixels: Option<NativeWindowPixels>,
+        resize_pty: impl FnOnce() -> Result<(), String>,
+    ) -> Result<Option<Vec<u8>>, String> {
+        self.with_resize_report(|terminal| {
+            terminal.resize_with_window_pixels(rows, cols, pixels, resize_pty)
+        })
     }
 
     /// Commit the new text area and its pixels after the PTY accepts the resize.
@@ -3925,9 +5729,27 @@ impl Terminal {
         }
         let layout = self.layout.checked_add(1).ok_or("layout exhausted")?;
         let revision = self.revision.checked_add(1).ok_or("revision exhausted")?;
+        let old_rows = self.vt.screen.grid.rows();
+        let backfill = if self.primary_resize == PrimaryResize::PhysicalWithHistoryBackfill
+            && !self.vt.screen.use_alt_buffer
+            && rows > old_rows
+            && !self.history.is_empty()
+        {
+            let count = (rows - old_rows).min(self.history.len());
+            // Retire every old numeric coordinate, including old live rows.
+            // The resulting contiguous range cannot reuse a published anchor.
+            let history_end = self
+                .history_end
+                .checked_add(old_rows as u64)
+                .and_then(|first| first.checked_add((self.history.len() - count) as u64))
+                .ok_or("history row index exhausted")?;
+            Some((count, history_end))
+        } else {
+            None
+        };
         resize_pty()?;
         self.window_pixels = pixels;
-        if cols != self.vt.screen.grid.cols() {
+        if cols != self.vt.screen.grid.cols() || backfill.is_some() {
             self.discard_history_viewport();
         }
         self.finish_grapheme();
@@ -3935,49 +5757,157 @@ impl Terminal {
             blocks.resized();
         }
         self.begin_revision(revision);
-        if self.reflow_primary_on_resize && self.reflow_primary(rows, cols) {
+        if self.primary_resize == PrimaryResize::Reflow && self.reflow_primary(rows, cols) {
             self.layout = layout;
             self.retire_mouse_reports();
             return Ok(());
         }
-        let transferred = if self.preserve_primary_on_resize && !self.vt.screen.use_alt_buffer {
-            let grid = &self.vt.screen.grid;
-            rows_to_archive_on_height_shrink(grid.rows(), rows, self.vt.screen.cursor_row, |row| {
-                grid[row]
-                    .iter()
-                    .all(crate::TerminalCell::is_reflow_trimmable_blank)
-                    && grid.row_annotations(row).is_none()
-                    && grid.underline_color_runs(row).next().is_none()
-            })
+        let primary_transfer =
+            if self.primary_resize.preserves_history() && rows < self.vt.screen.grid.rows() {
+                self.primary_rows_to_transfer_on_shrink(rows)
+            } else {
+                0
+            };
+        let physical_transfer = self
+            .vt
+            .screen
+            .hosted_physical_rows_displaced_by_shrink(rows);
+        let active_alternate = self.vt.screen.use_alt_buffer;
+        let physical_primary = !active_alternate && !self.primary_resize.preserves_history();
+        let active_transfer = if active_alternate {
+            self.compact_hidden_primary_on_resize(primary_transfer, physical_transfer);
+            physical_transfer
+        } else if physical_primary {
+            self.vt
+                .screen
+                .alt_grid
+                .scroll_up_by(physical_transfer, crate::TerminalCell::default());
+            physical_transfer
         } else {
-            0
+            primary_transfer
         };
-        let discard_alternate_top = self.vt.screen.alternate_discard_top_for_resize(rows, cols);
-        self.invalidate_clipped_sources(cols, transferred + discard_alternate_top);
-        let change = if discard_alternate_top != 0 {
-            self.vt.screen.resize_alternate_discarding_top(
+        self.invalidate_clipped_sources(cols, active_transfer);
+        let allocate = || {
+            if backfill.is_some() {
+                RawRowId::UNTRACKED
+            } else {
+                RowSources::allocate(&mut self.row_sources)
+            }
+        };
+        let change = if active_alternate && active_transfer != 0 {
+            self.vt
+                .screen
+                .resize_alternate_discarding_top(rows, cols, active_transfer, allocate)
+        } else if physical_primary {
+            self.vt.screen.resize_hosted_primary_physically(
                 rows,
                 cols,
-                discard_alternate_top,
-                || RowSources::allocate(&mut self.row_sources),
+                active_transfer,
+                self.history_row_limit != 0,
+                allocate,
             )
         } else {
-            self.vt.screen.resize_geometry(rows, cols, transferred, || {
-                RowSources::allocate(&mut self.row_sources)
-            })
+            self.vt
+                .screen
+                .resize_geometry(rows, cols, active_transfer, allocate)
         };
         if let Some(change) = change {
             for line in change.transferred {
                 self.append_history(line);
+            }
+            if let Some((count, history_end)) = backfill {
+                self.backfill_primary_history(count, history_end);
             }
         }
         self.layout = layout;
         self.retire_mouse_reports();
         Ok(())
     }
+
+    fn backfill_primary_history(&mut self, count: usize, history_end: u64) {
+        let restored = self.history.take_suffix(count);
+        if let Some(sources) = &mut self.row_sources {
+            let retired_end = self.history_end - count as u64;
+            sources.rebase_after_backfill(count, history_end - retired_end);
+        }
+        self.history_end = history_end;
+        let screen = &mut self.vt.screen;
+        screen.make_room_for_backfilled_history(count);
+        let mut scratch = Vec::new();
+        for (row, line) in restored.iter().enumerate() {
+            let intact = screen
+                .grid
+                .install_revived_archive_row(row, line, &mut scratch);
+            if intact {
+                screen.grid.row_ids_mut()[row] = line.raw_row_id();
+            }
+        }
+        for id in screen
+            .grid
+            .row_ids_mut()
+            .iter_mut()
+            .chain(screen.alt_grid.row_ids_mut())
+        {
+            if !id.is_tracked() {
+                *id = RowSources::allocate(&mut self.row_sources);
+            }
+        }
+    }
+
+    fn primary_rows_to_transfer_on_shrink(&self, rows: usize) -> usize {
+        let screen = &self.vt.screen;
+        let (grid, cursor_row) = if screen.use_alt_buffer {
+            let row = screen
+                .saved_primary_screen_state
+                .as_ref()
+                .map_or(screen.alt_cursor_row, |saved| saved.row);
+            (&screen.alt_grid, row.min(screen.alt_grid.rows() - 1))
+        } else {
+            (&screen.grid, screen.cursor_row)
+        };
+        rows_to_archive_on_height_shrink(grid.rows(), rows, cursor_row, |row| {
+            grid[row]
+                .iter()
+                .all(crate::TerminalCell::is_reflow_trimmable_blank)
+                && grid.row_annotations(row).is_none()
+                && grid.underline_color_runs(row).next().is_none()
+        })
+    }
+
+    fn compact_hidden_primary_on_resize(
+        &mut self,
+        primary_transfer: usize,
+        alternate_discard: usize,
+    ) {
+        // The physical buffers share gravity from the visible cursor. When
+        // retaining the primary document, use its own viewport and cursor.
+        let count = if self.primary_resize.preserves_history() {
+            primary_transfer
+        } else {
+            alternate_discard
+        };
+        if count == 0 {
+            return;
+        }
+        if self.primary_resize.preserves_history() {
+            if self.history_row_limit != 0 {
+                for row in 0..count {
+                    let line = self.vt.screen.capture_hidden_primary_row(row);
+                    self.append_history(line);
+                }
+            }
+            self.vt.screen.move_hidden_primary_cursor_with_rows(count);
+        }
+        self.vt
+            .screen
+            .alt_grid
+            .scroll_up_by(count, crate::TerminalCell::default());
+    }
+
     pub fn frame(&self) -> Result<CellFrame, String> {
         let mut cache = self.last_frame.lock().map_err(|_| "frame cache poisoned")?;
         let FrameCache {
+            lineage,
             frame: last,
             observed_revision,
             color_revision,
@@ -4058,7 +5988,8 @@ impl Terminal {
                 .recapture_cursor(self.revision, cursor, self.colors.clone())
                 .map_err(|e| format!("{e:?}"))?
                 .with_cursor_blink(cursor_blink)
-                .with_reverse_video(reverse_video);
+                .with_reverse_video(reverse_video)
+                .with_captured_rows(*lineage, Some(previous), 0);
             *last = Some(frame.clone());
             *observed_revision = self.revision;
             *color_revision = self.color_revision;
@@ -4090,6 +6021,7 @@ impl Terminal {
                 rows_moved && frame.cols() == grid.cols() && frame.rows().len() == grid.rows()
             })
             .and_then(|_| grid.scroll_origins(last_observation));
+        let mut touched = paint_rows;
         let (rows, underline_colors) = if let Some((previous, origins)) =
             previous.zip(scroll_origins)
         {
@@ -4112,6 +6044,7 @@ impl Terminal {
                         updated |= u128::from(row.wrapped != *wrapped) << index;
                     }
                 }
+                touched = updated;
                 let changes = row_indices(updated).filter_map(|index| {
                     let row = &previous.rows()[index];
                     let cells_changed = row.cells.as_ref() != &grid[index][..];
@@ -4153,7 +6086,10 @@ impl Terminal {
             };
             (rows, underline_colors)
         };
-        let annotations = if self.graphemes.is_some() || self.next_inline_image_id != 0 {
+        // Existing clusters remain in the grid after the application disables mode 2027.
+        let project_annotations =
+            self.vt.protocol.grapheme_cluster_mode.is_some() || self.next_inline_image_id != 0;
+        let annotations = if project_annotations {
             let mut changed = None;
             for row in row_indices(paint_rows) {
                 let current = grid.row_annotations(row);
@@ -4205,7 +6141,8 @@ impl Terminal {
             .with_hyperlinks(hyperlinks)
             .with_paint_colors(self.colors.clone())
             .with_cursor_blink(cursor_blink)
-            .with_reverse_video(reverse_video);
+            .with_reverse_video(reverse_video)
+            .with_captured_rows(*lineage, previous, touched);
         *last = Some(frame.clone());
         *observed_revision = self.revision;
         *color_revision = self.color_revision;
@@ -4244,6 +6181,39 @@ mod tests;
 mod offset_specialization_tests {
     use super::*;
     use crate::grid::{TerminalCell, TerminalGrid};
+
+    #[test]
+    fn ascii_copy_prefix_exposes_only_copied_ascii_cells() {
+        let cell = |character| TerminalCell {
+            character,
+            ..TerminalCell::default()
+        };
+        let mut literal_space = cell(' ');
+        crate::grid::set_copy_space_flags_for_test(&mut literal_space.flags, 1);
+        let mut continuation = cell('x');
+        continuation.flags.set_wide_continuation(true);
+
+        let mut text = String::from("pré");
+        assert_eq!(append_ascii_copy_prefix(&mut text, &[cell('界')]), (0, 0));
+        assert_eq!(text, "pré");
+        for stop in [cell('é'), continuation] {
+            assert_eq!(
+                append_ascii_copy_prefix(&mut text, &[cell('a'), literal_space, cell('\0'), stop]),
+                (3, 2),
+            );
+        }
+        assert_eq!(text, "préa \0a \0");
+
+        let long = vec![cell('Z'); crate::MAX_TERMINAL_COLS + 1];
+        assert_eq!(
+            append_ascii_copy_prefix(&mut text, &long),
+            (crate::MAX_TERMINAL_COLS, 0),
+        );
+        assert_eq!(
+            text,
+            format!("préa \0a \0{}", "Z".repeat(crate::MAX_TERMINAL_COLS))
+        );
+    }
 
     #[test]
     fn offset_only_matches_materialized_boundaries_across_copy_metadata() {

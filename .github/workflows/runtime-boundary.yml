@@ -50,7 +50,10 @@ jobs:
       - name: Fetch locked runtime dependencies
         run: cargo fetch --locked --manifest-path crates/jterm_runtime/Cargo.toml
       - name: Test independent helpers offline
-        run: cargo test --offline --locked --all-targets --all-features --manifest-path crates/jterm_runtime/Cargo.toml
+        # Real PTY tests share the production reaper's 32 process-wide slots.
+        run: >-
+          cargo test --offline --locked --all-targets --all-features
+          --manifest-path crates/jterm_runtime/Cargo.toml -- --test-threads=1
       - name: Verify the installed terminfo capability contract
         if: matrix.rust == 'stable'
         run: |

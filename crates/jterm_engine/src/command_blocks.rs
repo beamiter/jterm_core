@@ -289,6 +289,16 @@ impl CommandBlocks {
         self.active = None;
     }
 
+    /// Ordinary SGR leaves output alone. Alternate-screen transitions still
+    /// need the observer to update its prompt and active output state.
+    pub(crate) fn can_skip_sgr_observation(&self, alternate: bool) -> bool {
+        !alternate
+            && self
+                .active
+                .as_ref()
+                .is_none_or(|active| !active.suspended_alternate)
+    }
+
     /// Return true when the view consumed a lifecycle packet.
     pub(crate) fn observe(
         &mut self,

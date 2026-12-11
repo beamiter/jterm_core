@@ -188,6 +188,69 @@ fn char_boundary_before(text: &str, mut limit: usize) -> usize {
     limit
 }
 
+fn find_literal_back(text: &str, query: &str) -> Option<usize> {
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+    if query.len() > 1 && text.len() >= query.len() + 31 {
+        return find_literal_back_sse2(text, query);
+    }
+    text.rfind(query)
+}
+
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+fn find_literal_back_sse2(text: &str, query: &str) -> Option<usize> {
+    use std::arch::x86_64::{
+        _mm_and_si128, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_set1_epi8,
+    };
+
+    let bytes = text.as_bytes();
+    let needle = query.as_bytes();
+    let tail = needle.len() - 1;
+    let mut remaining = bytes.len() - tail;
+    // This function is compiled only for targets that enable SSE2.
+    let (first, last) = unsafe {
+        (
+            _mm_set1_epi8(needle[0] as i8),
+            _mm_set1_epi8(needle[tail] as i8),
+        )
+    };
+    let mut misses = 0;
+    'blocks: for (starts, ends) in bytes[..remaining]
+        .rchunks_exact(16)
+        .zip(bytes[tail..].rchunks_exact(16))
+    {
+        remaining -= 16;
+        // Each chunk covers a complete unaligned load. A candidate can
+        // start only where both its first and last bytes match.
+        let mut candidates = unsafe {
+            let heads = _mm_loadu_si128(starts.as_ptr().cast());
+            let tails = _mm_loadu_si128(ends.as_ptr().cast());
+            _mm_movemask_epi8(_mm_and_si128(
+                _mm_cmpeq_epi8(heads, first),
+                _mm_cmpeq_epi8(tails, last),
+            )) as u32
+        };
+        while candidates != 0 {
+            let bit = candidates.ilog2();
+            let start = remaining + bit as usize;
+            if &bytes[start..start + needle.len()] == needle {
+                return Some(start);
+            }
+            misses += 1;
+            if misses == 8 {
+                // Repeated anchor hits can make the byte filter unselective.
+                // Resume before this candidate with a linear-time matcher.
+                remaining = start;
+                break 'blocks;
+            }
+            candidates ^= 1 << bit;
+        }
+    }
+    if remaining == 0 {
+        return None;
+    }
+    text[..char_boundary_before(text, remaining + tail)].rfind(query)
+}
+
 /// A newest-to-oldest cursor belonging to one terminal session. Output may
 /// append and the grid may resize between steps. Losing a source row invalidates
 /// the search; matches always refer to the archive that the first step saw.
@@ -328,19 +391,17 @@ impl HistorySearch {
         }
 
         let window = self.window.as_mut().expect("loaded history window");
-        // Limit by start so overlapping occurrences can be visited in order.
+        // Limit eligible starts to owned bytes before the previous match.
+        // A match may still use newer bytes or overlap the previous match.
         let limit = char_boundary_before(
             &window.text,
-            (window.before + self.query.len() - 1).min(window.text.len()),
+            (window.before.min(window.owned_bytes) + self.query.len() - 1).min(window.text.len()),
         );
         if limit > byte_limit {
             return Ok(WorkStep::Limited(work));
         }
         work.scan_bytes = limit;
-        let found = window.text[..limit]
-            .rmatch_indices(&self.query)
-            .find(|(start, _)| *start < window.before.min(window.owned_bytes))
-            .map(|(start, _)| start);
+        let found = find_literal_back(&window.text[..limit], &self.query);
         if let Some(start) = found {
             window.before = start;
             return Ok(WorkStep::Progress(
@@ -386,6 +447,32 @@ impl HistorySearch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reverse_literal_prefilter_matches_utf8_and_dense_anchor_fallback() {
+        let text = format!("aZa 👩\u{200d}💻 e\u{301} {}", "界éX💻 aXa ".repeat(20));
+        for end in text
+            .char_indices()
+            .map(|(index, _)| index)
+            .chain([text.len()])
+        {
+            let prefix = &text[..end];
+            for query in [
+                "aZa",
+                "aXa",
+                "界éX",
+                "X💻",
+                "é",
+                "👩\u{200d}💻",
+                "e\u{301}",
+                "a",
+                "界X",
+                "XYZ",
+            ] {
+                assert_eq!(find_literal_back(prefix, query), prefix.rfind(query));
+            }
+        }
+    }
 
     #[test]
     fn overlapping_matches_share_immutable_text_after_the_first_match() {

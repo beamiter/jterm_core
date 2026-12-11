@@ -128,10 +128,14 @@ impl<D> ProfiledColorState<D> {
 enum OscColorProfile {
     Ember,
     Frost,
+    Hosted,
 }
 
 impl OscColorProfile {
     fn parse(self, spec: &str) -> Option<Rgb> {
+        if matches!(self, Self::Hosted) {
+            return parse_rgb_device_color(spec);
+        }
         if let Some(hex) = spec.strip_prefix('#') {
             if hex.len() != 6 || !hex.is_ascii() {
                 return None;
@@ -169,8 +173,52 @@ impl OscColorProfile {
                 let scale = if digits == 4 { 257 } else { 1 };
                 Some(((r / scale) as u8, (g / scale) as u8, (b / scale) as u8))
             }
+            Self::Hosted => unreachable!("Hosted uses the RGB Device grammar"),
         }
     }
+}
+
+fn parse_rgb_device_color(spec: &str) -> Option<Rgb> {
+    fn component(hex: &str, scale: bool) -> Option<u8> {
+        if !(1..=4).contains(&hex.len()) || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return None;
+        }
+        let bits = hex.len() * 4;
+        let value = u32::from_str_radix(hex, 16).ok()?;
+        let channel = if scale {
+            value * u32::from(u16::MAX) / ((1u32 << bits) - 1)
+        } else {
+            value << (16 - bits)
+        };
+        // Match XTerm on an RGB888 display and the engine's stored precision.
+        Some((channel >> 8) as u8)
+    }
+
+    if let Some(hex) = spec.strip_prefix('#') {
+        if !matches!(hex.len(), 3 | 6 | 9 | 12) || !hex.is_ascii() {
+            return None;
+        }
+        let width = hex.len() / 3;
+        return Some((
+            component(&hex[..width], false)?,
+            component(&hex[width..2 * width], false)?,
+            component(&hex[2 * width..], false)?,
+        ));
+    }
+    let (space, value) = spec.split_once(':')?;
+    if !space.eq_ignore_ascii_case("rgb") {
+        return None;
+    }
+    let mut components = value.split('/');
+    let (red, green, blue) = (components.next()?, components.next()?, components.next()?);
+    if components.next().is_some() {
+        return None;
+    }
+    Some((
+        component(red, true)?,
+        component(green, true)?,
+        component(blue, true)?,
+    ))
 }
 
 fn color_reply(
@@ -326,15 +374,23 @@ impl ColorState {
     }
     /// Only a host theme update emits a subscribed color-scheme change.
     pub fn set_theme(&mut self, colors: TerminalDefaultColors, subscribed_2031: bool) -> Effects {
-        let before = self.color_scheme_report();
-        self.default_colors = colors;
         let mut effects = Effects::new();
-        if subscribed_2031 && self.color_scheme_report() != before {
-            effects.push(Effect::Reply(
-                format!("\x1b[?997;{}n", self.color_scheme_report()).into_bytes(),
-            ));
+        if let Some(report) = self.set_theme_and_report(colors, subscribed_2031) {
+            effects.push(Effect::Reply(report.to_vec()));
         }
         effects
+    }
+
+    pub(crate) fn set_theme_and_report(
+        &mut self,
+        colors: TerminalDefaultColors,
+        subscribed: bool,
+    ) -> Option<&'static [u8]> {
+        let before = subscribed.then(|| self.color_scheme_report());
+        self.default_colors = colors;
+        before
+            .filter(|before| *before != self.color_scheme_report())
+            .map(|_| self.color_scheme_wire_report())
     }
     /// Answer query-only packets without making a mutable palette snapshot.
     /// Mixed queries and writes keep their ordered mutation path.
@@ -398,6 +454,21 @@ impl ColorState {
             OscColorProfile::Ember,
         )
     }
+
+    pub(crate) fn apply_hosted_osc(
+        &mut self,
+        command: &str,
+        value: &str,
+        terminator: &[u8],
+    ) -> Effects {
+        self.apply_color_osc(
+            command,
+            value,
+            terminator,
+            self.default_colors,
+            OscColorProfile::Hosted,
+        )
+    }
     pub fn effective_default_background(&self) -> (u8, u8, u8) {
         self.dynamic_bg.unwrap_or(self.default_colors.background)
     }
@@ -408,6 +479,14 @@ impl ColorState {
             1
         } else {
             2
+        }
+    }
+
+    pub(crate) fn color_scheme_wire_report(&self) -> &'static [u8] {
+        if self.color_scheme_report() == 1 {
+            b"\x1b[?997;1n"
+        } else {
+            b"\x1b[?997;2n"
         }
     }
     pub fn handle_osc_color(

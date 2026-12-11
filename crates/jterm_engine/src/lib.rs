@@ -70,6 +70,7 @@ pub mod block_contract;
 pub mod command_blocks;
 pub mod shell_markers;
 
+mod c1;
 pub mod clipboard;
 pub mod osc;
 pub mod osc5522;

@@ -4,7 +4,7 @@ use std::{
 };
 
 use jterm_engine::{
-    frame::{CellFrame, Screen, Stamp},
+    frame::{CellFrame, RowText, Screen, Stamp},
     history_reflow::HistoryLayout,
     terminal::{Terminal, TranscriptAnchor},
 };
@@ -104,86 +104,97 @@ struct FindRow {
     wrapped: bool,
 }
 
+impl FindRow {
+    fn point(&self, logical: i32, exclusive: bool) -> FindPoint {
+        let crossed_gap = self
+            .gap
+            .is_some_and(|gap| logical > gap || logical == gap && !exclusive);
+        FindPoint {
+            row: self.visual_row,
+            offset: self.offset + logical + i32::from(crossed_gap),
+        }
+    }
+}
+
 impl FindWindow {
     pub fn text(&self) -> &str {
         &self.text
     }
 
     pub fn match_at(&self, bytes: Range<usize>) -> Option<FindMatch> {
-        if self.text.get(bytes.clone())?.is_empty() {
-            return None;
-        }
-        let start = self.point(bytes.start, false)?;
-        let end = self.point(bytes.end, true)?;
-        (start < end).then(|| FindMatch {
-            frame: self.frame.clone(),
-            start,
-            end,
-        })
+        self.match_mapper().match_at(bytes)
     }
 
-    fn point(&self, byte: usize, exclusive: bool) -> Option<FindPoint> {
-        let index = self
-            .rows
-            .partition_point(|row| row.start <= byte)
-            .checked_sub(1)?;
-        let mut row = &self.rows[index];
-        if exclusive && row.start == byte && index > 0 && self.rows[index - 1].end == byte {
-            row = &self.rows[index - 1];
+    pub(crate) fn match_mapper(&self) -> FindMatchMapper<'_> {
+        FindMatchMapper {
+            window: self,
+            position: None,
         }
-        let logical = self.text.get(row.start..byte.min(row.end))?.chars().count() as i32;
-        let crossed_gap = row
-            .gap
-            .is_some_and(|gap| logical > gap || logical == gap && !exclusive);
-        Some(FindPoint {
-            row: row.visual_row,
-            offset: row.offset + logical + i32::from(crossed_gap),
-        })
     }
 
     fn push_row(
         &mut self,
         visual_row: usize,
-        source: RowSource<'_>,
+        mut row: RowText<'_>,
         first_column: usize,
         byte_limit: usize,
     ) -> bool {
-        let Some(row) = source.row() else {
-            return false;
-        };
         let before = self.text.len();
         if self.rows.last().is_some_and(|row| !row.wrapped) {
             self.text.push('\n');
         }
         let start = self.text.len();
-        let mut offset = 0;
-        let mut logical_chars = 0;
-        let mut gap = None;
-        let mut content_end = start;
-        let margin_gap = source.margin_gap();
-        let suffix_start = source.synthetic_copy_suffix_start();
-        for (column, cell) in row.cells.iter().enumerate() {
-            if suffix_start.is_some_and(|start| column >= start) {
-                break;
-            }
-            if cell.flags.wide_continuation() {
-                continue;
-            }
-            if column < first_column {
-                offset += source.character_count(column);
-            } else if margin_gap == Some(column) {
-                gap = Some(logical_chars);
+        let mut cluster = row.clusters.next();
+        let (offset, gap) = if first_column == 0
+            && row.synthetic_gap.is_none()
+            && row.synthetic_copy_suffix.is_none()
+        {
+            if cluster.is_some() {
+                append_annotated_row(&mut self.text, &mut row, cluster);
             } else {
-                logical_chars += source.push_text(&mut self.text, column, cell.character);
-                if !cell.is_reflow_trimmable_blank() {
-                    content_end = self.text.len();
+                append_ordinary_row(&mut self.text, row.cells, row.wrapped);
+            }
+            (0, None)
+        } else {
+            let mut offset = 0;
+            let mut gap = None;
+            let mut content_end = start;
+            let end = row.synthetic_copy_suffix.unwrap_or(row.cells.len());
+            let cells = &row.cells[..end.min(row.cells.len())];
+            for (column, cell) in cells.iter().enumerate() {
+                if cell.flags.wide_continuation() {
+                    continue;
+                }
+                while cluster.is_some_and(|(position, _)| position < column) {
+                    cluster = row.clusters.next();
+                }
+                let text = cluster
+                    .filter(|(position, _)| *position == column)
+                    .map(|(_, text)| text);
+                if text.is_some() {
+                    cluster = row.clusters.next();
+                }
+                if column < first_column {
+                    offset += text.map_or(1, |text| text.chars().count() as i32);
+                } else if row.synthetic_gap == Some(column) {
+                    gap = Some(self.text[start..].chars().count() as i32);
+                } else {
+                    if let Some(text) = text {
+                        self.text.push_str(text);
+                    } else {
+                        self.text.push(cell.character);
+                    }
+                    if !cell.is_reflow_trimmable_blank() {
+                        content_end = self.text.len();
+                    }
                 }
             }
-        }
-        if !row.wrapped {
-            let end = start + self.text[start..].trim_end_matches(' ').len();
-            self.text.truncate(end.max(content_end));
-        }
+            if !row.wrapped {
+                let end = start + self.text[start..].trim_end_matches(' ').len();
+                self.text.truncate(end.max(content_end));
+            }
+            (offset, gap)
+        };
         if self.text.len() > byte_limit {
             self.text.truncate(before);
             return false;
@@ -197,6 +208,149 @@ impl FindWindow {
             wrapped: row.wrapped,
         });
         true
+    }
+}
+
+fn append_ordinary_row(text: &mut String, cells: &[jterm_engine::TerminalCell], wrapped: bool) {
+    // Ordinary hard rows can omit trailing cell padding before encoding.
+    let cells = if wrapped {
+        cells
+    } else {
+        &cells[..hard_row_end(cells)]
+    };
+    append_cells(text, cells);
+}
+
+fn hard_row_end(cells: &[jterm_engine::TerminalCell]) -> usize {
+    cells
+        .iter()
+        .rposition(|cell| !cell.flags.wide_continuation() && !cell.is_reflow_trimmable_blank())
+        .map_or(0, |column| column + 1)
+}
+
+fn append_cells(text: &mut String, cells: &[jterm_engine::TerminalCell]) {
+    text.extend(
+        cells
+            .iter()
+            .filter(|cell| !cell.flags.wide_continuation())
+            .map(|cell| cell.character),
+    );
+}
+
+fn append_annotated_row<'a>(
+    text: &mut String,
+    row: &mut RowText<'a>,
+    mut cluster: Option<(usize, &'a str)>,
+) {
+    let cells = row.cells;
+    let prefix = if row.wrapped {
+        cells.len()
+    } else {
+        hard_row_end(cells)
+    };
+    let mut column = 0;
+    let mut append = |text: &mut String, end, trailing_cells| {
+        while let Some((position, replacement)) = cluster.filter(|(position, _)| *position < end) {
+            if position >= column {
+                append_cells(text, &cells[column..position]);
+                if !cells[position].flags.wide_continuation() {
+                    text.push_str(replacement);
+                }
+                column = position + 1;
+            }
+            cluster = row.clusters.next();
+        }
+        if trailing_cells {
+            append_cells(text, &cells[column..end]);
+        }
+        column = end;
+    };
+    append(text, prefix, true);
+    if prefix < cells.len() {
+        let start = text.len();
+        // Cells after the last significant cell are blank padding or wide
+        // continuations. Only trailing annotations can extend the text.
+        append(text, cells.len(), false);
+        text.truncate(start + text[start..].trim_end_matches(' ').len());
+    }
+}
+
+#[derive(Clone, Copy)]
+struct FindPosition {
+    row: usize,
+    byte: usize,
+    logical: i32,
+}
+
+/// Resolve consecutive byte ranges without rescanning each row prefix.
+pub(crate) struct FindMatchMapper<'a> {
+    window: &'a FindWindow,
+    position: Option<FindPosition>,
+}
+
+impl FindMatchMapper<'_> {
+    pub(crate) fn match_at(&mut self, bytes: Range<usize>) -> Option<FindMatch> {
+        let matched = self.window.text.get(bytes.clone())?;
+        if matched.is_empty() {
+            return None;
+        }
+        let same_row = self.position.filter(|position| {
+            position.byte <= bytes.start && bytes.end < self.window.rows[position.row].end
+        });
+        let (start, end) = if let Some(position) = same_row {
+            let row = &self.window.rows[position.row];
+            let prefix = self.window.text.get(position.byte..bytes.start)?;
+            let start = position.logical + prefix.chars().count() as i32;
+            let end = start + matched.chars().count() as i32;
+            self.position = Some(FindPosition {
+                byte: bytes.end,
+                logical: end,
+                ..position
+            });
+            (row.point(start, false), row.point(end, true))
+        } else {
+            (
+                self.point(bytes.start, false)?,
+                self.point(bytes.end, true)?,
+            )
+        };
+        (start < end).then(|| FindMatch {
+            frame: self.window.frame.clone(),
+            start,
+            end,
+        })
+    }
+
+    fn point(&mut self, byte: usize, exclusive: bool) -> Option<FindPoint> {
+        let rows = &self.window.rows;
+        let index = self
+            .position
+            .and_then(|position| {
+                [position.row, position.row + 1].into_iter().find(|&row| {
+                    rows.get(row).is_some_and(|r| r.start <= byte)
+                        && rows.get(row + 1).is_none_or(|r| r.start > byte)
+                })
+            })
+            .or_else(|| rows.partition_point(|row| row.start <= byte).checked_sub(1))?;
+        let index =
+            if exclusive && rows[index].start == byte && index > 0 && rows[index - 1].end == byte {
+                index - 1
+            } else {
+                index
+            };
+        let row = &rows[index];
+        let byte = byte.min(row.end);
+        let (previous, logical) = self
+            .position
+            .filter(|position| position.row == index && position.byte <= byte)
+            .map_or((row.start, 0), |position| (position.byte, position.logical));
+        let logical = logical + self.window.text.get(previous..byte)?.chars().count() as i32;
+        self.position = Some(FindPosition {
+            row: index,
+            byte,
+            logical,
+        });
+        Some(row.point(logical, exclusive))
     }
 }
 
@@ -365,26 +519,47 @@ impl FindRows<'_> {
             if expired() || window.text.len() == byte_limit {
                 return Some((window, false));
             }
-            let count = (historical_end - row).min(16);
-            let page = self
+            let end = (row + 128).min(historical_end);
+            let mut next_check = row + 16;
+            let complete = self
                 .terminal
-                .projected_history_page(self.layout?, row, count)
+                .visit_projected_history_text_rows(self.layout?, row, end - row, |source| {
+                    let column = if row == rows.start { first_column } else { 0 };
+                    if expired() || !window.push_row(row, source, column, byte_limit) {
+                        return false;
+                    }
+                    row += 1;
+                    // Keep expiry and exact-byte-limit checks at the previous
+                    // page boundaries while borrowing the reader longer.
+                    if row == next_check && row < end {
+                        next_check += 16;
+                        if expired() || window.text.len() == byte_limit {
+                            return false;
+                        }
+                    }
+                    true
+                })
                 .ok()?;
-            for index in 0..count {
-                let column = if row == rows.start { first_column } else { 0 };
-                if expired()
-                    || !window.push_row(row, RowSource::History(&page, index), column, byte_limit)
-                {
-                    return Some((window, false));
-                }
-                row += 1;
+            if !complete {
+                return Some((window, false));
             }
         }
         let gaps = self.cells.synthetic_wrap_gaps();
         for row in row..rows.end {
             let column = if row == rows.start { first_column } else { 0 };
+            if expired() {
+                return Some((window, false));
+            }
             let source = RowSource::Live(self.cells, row - self.history_rows, gaps);
-            if expired() || !window.push_row(row, source, column, byte_limit) {
+            let physical = source.row()?;
+            let source = RowText {
+                cells: &physical.cells,
+                wrapped: physical.wrapped,
+                clusters: source.clusters(),
+                synthetic_gap: source.margin_gap(),
+                synthetic_copy_suffix: source.synthetic_copy_suffix_start(),
+            };
+            if !window.push_row(row, source, column, byte_limit) {
                 return Some((window, false));
             }
         }
@@ -517,4 +692,144 @@ fn screen_find_omits_known_resize_padding_and_keeps_visual_offsets() {
     assert_eq!(prefix.end, FindPoint { row: 0, offset: 4 });
     let joined = window.match_at(0.."中abcde".len()).unwrap();
     assert_eq!(joined.end, FindPoint { row: 1, offset: 2 });
+
+    let mut mapper = window.match_mapper();
+    let first = mapper.match_at(0.."中".len()).unwrap();
+    assert_eq!(first.end, FindPoint { row: 0, offset: 1 });
+    let seam = mapper.match_at("中".len().."中abc".len()).unwrap();
+    assert_eq!(seam.end, FindPoint { row: 0, offset: 4 });
+    let next = mapper.match_at("中abc".len().."中abcd".len()).unwrap();
+    assert_eq!(next.start, FindPoint { row: 1, offset: 0 });
+    assert_eq!(next.end, FindPoint { row: 1, offset: 1 });
+    assert!(mapper.match_at(0..1).is_none());
+    let earlier = mapper.match_at(0.."中abc".len()).unwrap();
+    assert_eq!((earlier.start, earlier.end), (prefix.start, prefix.end));
+}
+
+#[cfg(test)]
+#[test]
+fn ordinary_find_rows_keep_written_and_painted_suffix_spaces() {
+    let mut terminal = Terminal::new(2, 10).unwrap();
+    terminal.track_printed_spaces();
+    terminal
+        .feed("界a \x1b[41m\x1b[X\x1b[0m\r\nx".as_bytes())
+        .unwrap();
+    let capture_with_limit = |limit| {
+        capture(
+            &terminal,
+            Weak::new(),
+            FindRegion::Screen,
+            None,
+            limit,
+            &mut || false,
+        )
+        .unwrap()
+    };
+
+    let snapshot = capture_with_limit(8);
+    assert!(!snapshot.incomplete);
+    let window = &snapshot.windows[0];
+    assert_eq!(window.text(), "界a  \nx");
+    let spaces = window.match_at("界a".len().."界a  ".len()).unwrap();
+    assert_eq!(spaces.start, FindPoint { row: 0, offset: 2 });
+    assert_eq!(spaces.end, FindPoint { row: 0, offset: 4 });
+
+    let limited = capture_with_limit(7);
+    assert!(limited.incomplete);
+    assert_eq!(limited.windows[0].text(), "界a  ");
+}
+
+#[cfg(test)]
+#[test]
+fn find_keeps_annotations_on_trailing_padding_cells() {
+    let mut terminal = Terminal::new(2, 10).unwrap();
+    terminal.enable_grapheme_clusters();
+    terminal
+        .feed("a  \u{301}\x1b[8G \u{308}\r\nz".as_bytes())
+        .unwrap();
+    let frame = terminal.frame().unwrap();
+    assert!(frame.rows()[0].cells[2..]
+        .iter()
+        .all(jterm_engine::TerminalCell::is_reflow_trimmable_blank));
+    assert_eq!(
+        frame.row_clusters(0).collect::<Vec<_>>(),
+        [(2, " \u{301}"), (7, " \u{308}")]
+    );
+
+    let snapshot = capture(
+        &terminal,
+        Weak::new(),
+        FindRegion::Screen,
+        None,
+        4096,
+        &mut || false,
+    )
+    .unwrap();
+    let window = &snapshot.windows[0];
+    let first = "a  \u{301}     ";
+    assert_eq!(window.text(), format!("{first}\u{308}\nz"));
+    let hit = window
+        .match_at(first.len()..first.len() + '\u{308}'.len_utf8())
+        .unwrap();
+    assert_eq!(hit.start, FindPoint { row: 0, offset: 9 });
+    assert_eq!(hit.end, FindPoint { row: 0, offset: 10 });
+}
+
+#[cfg(test)]
+#[test]
+fn transcript_find_keeps_the_history_expiry_checkpoints() {
+    let mut terminal = Terminal::new(2, 10).unwrap();
+    terminal.feed("x\r\n".repeat(160).as_bytes()).unwrap();
+    let layout = terminal.history_layout().unwrap();
+    assert!(layout.len() > 128);
+    let oldest = ScrollTarget::Source(layout.anchor_at(0).unwrap());
+    let mut polls = 0;
+    let snapshot = capture(
+        &terminal,
+        Weak::new(),
+        FindRegion::Transcript,
+        Some(oldest),
+        4096,
+        &mut || {
+            polls += 1;
+            polls == 18
+        },
+    )
+    .unwrap();
+    assert!(snapshot.incomplete);
+    assert_eq!(snapshot.windows[0].rows.len(), 16);
+    assert_eq!(snapshot.windows[0].text(), ["x"; 16].join("\n"));
+}
+
+#[cfg(test)]
+#[test]
+fn find_match_mapper_keeps_utf8_offsets_across_cached_rows() {
+    let mut terminal = Terminal::new(2, 12).unwrap();
+    terminal.feed("abé中cd\r\nx".as_bytes()).unwrap();
+    let snapshot = capture(
+        &terminal,
+        Weak::new(),
+        FindRegion::Screen,
+        None,
+        4096,
+        &mut || false,
+    )
+    .unwrap();
+    let window = &snapshot.windows[0];
+    assert_eq!(window.text(), "abé中cd\nx");
+
+    let mut mapper = window.match_mapper();
+    let first = mapper.match_at(1..4).unwrap();
+    assert_eq!(first.start, FindPoint { row: 0, offset: 1 });
+    assert_eq!(first.end, FindPoint { row: 0, offset: 3 });
+    assert!(mapper.match_at(3..7).is_none());
+    let next = mapper.match_at(4..8).unwrap();
+    assert_eq!(next.start, FindPoint { row: 0, offset: 3 });
+    assert_eq!(next.end, FindPoint { row: 0, offset: 5 });
+    let continued = mapper.match_at(8..11).unwrap();
+    assert_eq!(continued.start, FindPoint { row: 0, offset: 5 });
+    assert_eq!(continued.end, FindPoint { row: 1, offset: 1 });
+    let earlier = mapper.match_at(2..4).unwrap();
+    assert_eq!(earlier.start, FindPoint { row: 0, offset: 2 });
+    assert_eq!(earlier.end, FindPoint { row: 0, offset: 3 });
 }

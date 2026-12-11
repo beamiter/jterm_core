@@ -18,7 +18,7 @@ impl Gate {
     fn balanced(&self) -> bool {
         (0..6).all(|i| self.counts[i].get() == self.counts[i + 6].get())
     }
-    fn current(&self) -> bool {
+    pub(super) fn current(&self) -> bool {
         !self.active.get()
             && !self.invalid.get()
             && self.balanced()
@@ -92,8 +92,11 @@ pub(super) struct Trust {
     pristine: bool,
     buffer: gtk4::TextBuffer,
     buffer_handlers: Vec<glib::SignalHandlerId>,
+    tag_range_handlers: Vec<glib::SignalHandlerId>,
     table: gtk4::TextTagTable,
     table_handlers: Vec<glib::SignalHandlerId>,
+    tag_add_handlers: Vec<glib::SignalHandlerId>,
+    native_tag_watcher: OnceCell<glib::SignalHandlerId>,
 }
 impl Trust {
     pub(super) fn new(buffer: &gtk4::TextBuffer) -> Self {
@@ -118,24 +121,38 @@ impl Trust {
         let property = advance(3);
         let added = advance(4);
         let retired = advance(5);
-        let mut buffer_handlers = vec![
+        let after_changed = advance(6);
+        let buffer_handlers = vec![
             buffer.connect_changed(move |_| changed()),
+            buffer.connect_local("changed", true, move |_| {
+                after_changed();
+                None
+            }),
+        ];
+        let mut tag_range_handlers = vec![
             buffer.connect_apply_tag(move |_, _, _, _| applied()),
             buffer.connect_remove_tag(move |_, _, _, _| removed()),
         ];
         let mut table_handlers = vec![
             table.connect_tag_changed(move |_, _, _| property()),
-            table.connect_tag_added(move |_, _| added()),
             table.connect_tag_removed(move |_, _| retired()),
         ];
-        for (index, name) in [(6, "changed"), (7, "apply-tag"), (8, "remove-tag")] {
+        for (index, name) in [(7, "apply-tag"), (8, "remove-tag")] {
             let after = advance(index);
-            buffer_handlers.push(buffer.connect_local(name, true, move |_| {
+            tag_range_handlers.push(buffer.connect_local(name, true, move |_| {
                 after();
                 None
             }));
         }
-        for (index, name) in [(9, "tag-changed"), (10, "tag-added"), (11, "tag-removed")] {
+        let after_added = advance(10);
+        let tag_add_handlers = vec![
+            table.connect_tag_added(move |_, _| added()),
+            table.connect_local("tag-added", true, move |_| {
+                after_added();
+                None
+            }),
+        ];
+        for (index, name) in [(9, "tag-changed"), (11, "tag-removed")] {
             let after = advance(index);
             table_handlers.push(table.connect_local(name, true, move |_| {
                 after();
@@ -152,7 +169,10 @@ impl Trust {
             pristine,
             buffer: buffer.clone(),
             buffer_handlers,
+            tag_range_handlers,
             table_handlers,
+            tag_add_handlers,
+            native_tag_watcher: OnceCell::new(),
             table,
         }
     }
@@ -167,11 +187,31 @@ impl Trust {
         trust.pristine = false;
         Rc::new(trust)
     }
-    pub(super) fn seal(&self, rows: &[PresentedRow], tags: usize) {
+    pub(super) fn begin_empty_publication(&self) -> Option<[u64; 6]> {
+        // The mounted private buffer can be rebuilt after allocation or a
+        // layout change. A fully cleared buffer has no previous native ranges.
+        (self.pristine
+            && !self.gate.active.get()
+            && !self.gate.invalid.get()
+            && self.gate.balanced()
+            && self.buffer.char_count() == 0
+            && self.table.size() == 0)
+            .then(|| self.observed())
+    }
+
+    pub(super) fn seal(
+        &self,
+        start: Option<[u64; 6]>,
+        rows: &[PresentedRow],
+        tags: usize,
+    ) {
+        let Some(mut expected) = start else {
+            return;
+        };
         // insert_formatted_rows performs one text insertion, one font range,
         // and one range per style run. Every tag was created privately before
         // table insertion; construction never mutates a published property.
-        let expected = [
+        let additions = [
             1,
             1 + rows.iter().map(|r| r.tags.len() as u64).sum::<u64>(),
             0,
@@ -179,7 +219,13 @@ impl Trust {
             tags as u64,
             0,
         ];
-        if self.pristine
+        for (counter, addition) in expected.iter_mut().zip(additions) {
+            let Some(count) = counter.checked_add(addition) else {
+                return;
+            };
+            *counter = count;
+        }
+        if !self.gate.active.get()
             && !self.gate.invalid.get()
             && self.gate.balanced()
             && rows.iter().all(|r| r.dense.is_none())
@@ -191,16 +237,86 @@ impl Trust {
     fn observed(&self) -> [u64; 6] {
         self.gate.observed()
     }
+    pub(super) fn watch_native_tag_additions(
+        &self,
+        callback: impl Fn(&gtk4::TextTagTable, &gtk4::TextTag) + 'static,
+    ) {
+        assert!(self
+            .native_tag_watcher
+            .set(self.table.connect_tag_added(callback))
+            .is_ok());
+    }
+
+    pub(super) fn private_tag_additions(&self) -> bool {
+        if !self.current() {
+            return false;
+        }
+        static SIGNAL: std::sync::LazyLock<glib::subclass::SignalId> =
+            std::sync::LazyLock::new(|| {
+                glib::subclass::SignalId::lookup("tag-added", gtk4::TextTagTable::static_type())
+                    .expect("GtkTextTagTable tag-added signal")
+            });
+        let ours = self
+            .tag_add_handlers
+            .iter()
+            .chain(self.native_tag_watcher.get());
+        for handler in ours.clone() {
+            self.table.block_signal(handler);
+        }
+        let foreign = glib::signal::signal_has_handler_pending(&self.table, *SIGNAL, None, false);
+        for handler in ours {
+            self.table.unblock_signal(handler);
+        }
+        !foreign
+    }
+
+    pub(super) fn private_tag_ranges(&self) -> bool {
+        if !self.current() {
+            return false;
+        }
+        static SIGNALS: std::sync::LazyLock<[glib::subclass::SignalId; 2]> =
+            std::sync::LazyLock::new(|| {
+                ["apply-tag", "remove-tag"].map(|name| {
+                    glib::subclass::SignalId::lookup(name, gtk4::TextBuffer::static_type())
+                        .expect("GtkTextBuffer range signal")
+                })
+            });
+        // These signals run host callbacks before GTK's default handler.
+        // A callback that edits text would invalidate the default handler's
+        // iterators. Inspect pending handlers without dispatching a signal.
+        for handler in &self.tag_range_handlers {
+            self.buffer.block_signal(handler);
+        }
+        let foreign = SIGNALS.iter().any(|&signal| {
+            glib::signal::signal_has_handler_pending(&self.buffer, signal, None, false)
+        });
+        for handler in &self.tag_range_handlers {
+            self.buffer.unblock_signal(handler);
+        }
+        !foreign
+    }
+
     fn current(&self) -> bool {
         self.gate.current()
     }
 }
 impl Drop for Trust {
     fn drop(&mut self) {
-        for id in self.buffer_handlers.drain(..) {
+        for id in self
+            .buffer_handlers
+            .drain(..)
+            .chain(self.tag_range_handlers.drain(..))
+        {
             self.buffer.disconnect(id);
         }
-        for id in self.table_handlers.drain(..) {
+        for id in self
+            .table_handlers
+            .drain(..)
+            .chain(self.tag_add_handlers.drain(..))
+        {
+            self.table.disconnect(id);
+        }
+        if let Some(id) = self.native_tag_watcher.take() {
             self.table.disconnect(id);
         }
     }
@@ -215,6 +331,19 @@ fn color_only(style: Style) -> bool {
         && !style.overline
         && style.foreground.alpha() == 1.0
         && style.background.alpha() == 1.0
+}
+
+fn pango_pixels(units: i32) -> i32 {
+    let scale = i64::from(pango::SCALE);
+    (i64::from(units) + scale / 2).div_euclid(scale) as i32
+}
+
+fn character_edges(rect: &pango::Rectangle) -> (i32, i32) {
+    // TextView rounds the character position and advance separately.
+    // Rounding their sum can move a mask edge by one pixel.
+    let start = pango_pixels(rect.x());
+    let end = start + pango_pixels(rect.width());
+    (start.min(end), start.max(end))
 }
 
 fn row(view: &gtk4::TextView, shown: &Presentation, index: usize) -> Option<Vec<graphene::Rect>> {
@@ -296,8 +425,7 @@ fn row(view: &gtk4::TextView, shown: &Presentation, index: usize) -> Option<Vec<
     layout.set_single_paragraph_mode(true);
     layout.set_attributes(Some(&attrs));
     let native = view.iter_location(&start);
-    let first = layout.index_to_pos(0);
-    let origin = native.x() - (f64::from(first.x()) / f64::from(pango::SCALE)).round() as i32;
+    let origin = native.x() - pango_pixels(layout.index_to_pos(0).x());
     let (y, height) = view.line_yrange(&start);
     let (widget_x, widget_y) = view.buffer_to_window_coords(gtk4::TextWindowType::Widget, 0, y);
     let mut iter = layout.iter();
@@ -310,18 +438,11 @@ fn row(view: &gtk4::TextView, shown: &Presentation, index: usize) -> Option<Vec<
             initial = Some(iter.char_extents());
         }
         if offset + 1 == range.end {
-            let first = initial.take()?;
-            let last = iter.char_extents();
-            let left = (f64::from(first.x().min(first.x() + first.width()))
-                / f64::from(pango::SCALE))
-            .round() as i32
-                + origin;
-            let right = (f64::from(last.x().max(last.x() + last.width())) / f64::from(pango::SCALE))
-                .round() as i32
-                + origin;
+            let (left, _) = character_edges(&initial.take()?);
+            let (_, right) = character_edges(&iter.char_extents());
             if right > left {
                 masks.push(graphene::Rect::new(
-                    (widget_x + left) as f32,
+                    (widget_x + origin + left) as f32,
                     widget_y as f32,
                     (right - left) as f32,
                     height as f32,
@@ -355,6 +476,22 @@ pub(super) fn rectangles(view: &gtk4::TextView, shown: &Presentation) -> Vec<gra
     }
     masks.extend(conceal::rectangles_excluding(view, &skipped));
     conceal::merge_adjacent(masks)
+}
+
+#[cfg(test)]
+#[test]
+fn fractional_character_edges_match_text_view_rounding() {
+    let scale = pango::SCALE;
+    let x = 38 * scale + scale / 2;
+    let advance = 9 * scale + 5 * scale / 8;
+    assert_eq!(
+        character_edges(&pango::Rectangle::new(x, 0, advance, 0)),
+        (39, 49)
+    );
+    assert_eq!(
+        character_edges(&pango::Rectangle::new(-x, 0, -advance, 0)),
+        (-48, -38)
+    );
 }
 
 #[cfg(test)]
@@ -801,4 +938,48 @@ fn synchronous_publication_reentry_and_later_mutations_fail_closed() {
         !trust.current(),
         "nested core mutation is never a recertification"
     );
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a GTK display"]
+fn full_rebuild_reestablishes_trust_in_the_cleared_private_buffer() {
+    gtk4::init().expect("GTK display");
+    let view = TerminalView::new(Theme {
+        font: pango::FontDescription::from_string("Monospace 12px"),
+        foreground: gdk::RGBA::WHITE,
+        background: gdk::RGBA::BLACK,
+        palette: default_ansi_palette(),
+        cursor: None,
+    });
+    let buffer = view.widget.buffer();
+    let mut terminal = jterm_engine::terminal::Terminal::new(2, 28).unwrap();
+    let present = |terminal: &jterm_engine::terminal::Terminal| {
+        view.present(
+            &terminal.frame().unwrap(),
+            terminal.live_margin_gaps(),
+            None,
+            None,
+        );
+        assert_eq!(view.widget.buffer(), buffer);
+        view.presentation
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .conceal_trust
+            .current()
+    };
+
+    terminal.feed(b"private terminal text").unwrap();
+    assert!(present(&terminal));
+    terminal.resize(3, 32).unwrap();
+    assert!(present(&terminal), "clean rebuild can certify fresh native ranges");
+    assert_eq!(buffer.line_count(), 3);
+
+    let host = gtk4::TextTag::new(Some("cursor-test-host"));
+    assert!(buffer.tag_table().add(&host));
+    terminal.resize(4, 32).unwrap();
+    assert!(!present(&terminal), "foreign native tags prevent certification");
+    assert_eq!(buffer.line_count(), 4);
+    assert_eq!(buffer.tag_table().lookup("cursor-test-host"), Some(host));
 }

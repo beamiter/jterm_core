@@ -323,3 +323,51 @@ fn blank_row_replacement_clears_wide_cells_exactly() {
     let d = wide.delta_to(&blank).unwrap();
     assert_eq!(wide.apply(&d, LIMITS).unwrap(), blank);
 }
+
+#[test]
+fn captured_row_differences_require_adjacent_paint_from_the_same_terminal() {
+    use jterm_engine::terminal::Terminal;
+
+    let mut terminal = Terminal::new(10, 16).unwrap();
+    let mut other = Terminal::new(10, 16).unwrap();
+    terminal.feed(b"\x1b[8;1HY").unwrap();
+    other.feed(b"\x1b[8;1HZ").unwrap();
+    let before = terminal.frame().unwrap();
+    let unrelated = other.frame().unwrap();
+    assert_eq!(before.stamp(), unrelated.stamp());
+
+    terminal.feed(b"\x1b[1;1HX").unwrap();
+    let first = terminal.frame().unwrap();
+    assert_eq!(before.changed_row_indices(&first).unwrap(), [0]);
+    assert_eq!(unrelated.changed_row_indices(&first).unwrap(), [0, 7]);
+    let raw = CellFrame::new(
+        before.stamp(),
+        16,
+        unrelated.shared_rows(),
+        before.cursor(),
+        Limits {
+            max_rows: 10,
+            max_cols: 16,
+            max_cells: 160,
+        },
+    )
+    .unwrap();
+    assert_eq!(raw.changed_row_indices(&first).unwrap(), [0, 7]);
+
+    terminal.feed(b"\x1b[3;1HD").unwrap();
+    let second = terminal.frame().unwrap();
+    assert_eq!(first.changed_row_indices(&second).unwrap(), [2]);
+    assert_eq!(before.changed_row_indices(&second).unwrap(), [0, 2]);
+    let applied = before
+        .apply(
+            &before.delta_to(&first).unwrap(),
+            Limits {
+                max_rows: 10,
+                max_cols: 16,
+                max_cells: 160,
+            },
+        )
+        .unwrap();
+    assert_eq!(applied, first);
+    assert_eq!(applied.changed_row_indices(&second).unwrap(), [2]);
+}

@@ -1039,7 +1039,7 @@ impl NativeGraphemeInput {
             return Admission::Rejected(AdmissionError::ClusterBudget);
         }
         let physical = anchor.cells.len();
-        let width = if physical == 1 && graphemes::has_wide_emoji_presentation(text) {
+        let width = if physical == 1 && graphemes::widens_cluster(text) {
             2
         } else if physical == 2 && graphemes::has_narrow_text_presentation(text) {
             1
@@ -1092,10 +1092,34 @@ impl NativeGraphemeInput {
             .generation
             .checked_add(1)
             .ok_or(AdmissionError::Exhausted)?;
+        let before = (self.provisional.is_some() || self.nowrap.is_some())
+            .then(|| screen.grid.row_annotations(anchor.row).cloned());
         let stored = screen
             .grid
             .set_cluster_text(anchor.row, anchor.column, &extension.text)
             .ok_or(AdmissionError::AnnotationBudget)?;
+        if let Some(before) = before {
+            // A virama or joiner may extend a still-narrow glyph before later
+            // input widens it. Carry forward only the annotation change we
+            // just made, retaining the original geometry and owner checks.
+            let after = screen.grid.row_annotations(anchor.row);
+            if let Some(checkpoint) = &mut self.provisional {
+                if checkpoint.annotations_after.as_deref() == before.as_deref() {
+                    checkpoint.annotations_after = after.cloned();
+                }
+                if let Some(source) = &mut checkpoint.frost_edge_after {
+                    source.advance_annotations(before.as_ref(), after);
+                }
+            }
+            if let Some(checkpoint) = &mut self.nowrap {
+                if checkpoint.annotations_after.as_deref() == before.as_deref() {
+                    checkpoint.annotations_after = after.cloned();
+                }
+                if let Some(source) = &mut checkpoint.frost_after {
+                    source.advance_annotations(before.as_ref(), after);
+                }
+            }
+        }
         anchor.text = stored;
         self.generation = next;
         Ok(RowMutation {
@@ -1278,6 +1302,33 @@ mod tests {
             ));
         }
     }
+
+    #[test]
+    fn adding_a_virama_does_not_adopt_an_independent_row_annotation() {
+        let mut screen = screen();
+        write(&mut screen, 'A', GraphicProfile::Ember);
+        let mut input = NativeGraphemeInput::default();
+        let checkpoint = input.checkpoint_growth(scope(), &screen, 'क', 1);
+        assert!(checkpoint.is_some());
+        let written = write(&mut screen, 'क', GraphicProfile::Ember);
+        input.observe_written(scope(), &screen, &written).unwrap();
+        input.retain_growth(checkpoint, &screen);
+
+        screen.grid.set_cluster_text(0, 0, "A\u{301}").unwrap();
+        let virama = extension(&mut input, &screen, '\u{94d}');
+        input
+            .commit_unchanged(scope(), &mut screen, &virama)
+            .unwrap();
+        let conjunct = extension(&mut input, &screen, 'ष');
+        assert_eq!(conjunct.width_change(), WidthChange::Grow);
+        assert_eq!(
+            input.grow_in_row(scope(), &mut screen, &conjunct, true),
+            Err(AdmissionError::StaleAnchor)
+        );
+        assert_eq!(screen.grid.cluster_text(0, 0), Some("A\u{301}"));
+        assert_eq!(screen.grid.cluster_text(0, 1), Some("क्"));
+    }
+
     #[test]
     fn budget_rejection_is_bounded_and_does_not_write_a_new_scalar() {
         let mut s = screen();

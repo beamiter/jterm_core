@@ -14,6 +14,7 @@ pub struct TranscriptAnchor {
 pub(super) struct RowSources {
     next: u64,
     archived: HashMap<RawRowId, u64>,
+    archive_offset: u64,
     order: VecDeque<RawRowId>,
 }
 
@@ -31,9 +32,16 @@ impl RowSources {
 
     pub(super) fn appended(&mut self, row: RawRowId, position: u64) {
         if row.is_tracked() {
-            self.archived.insert(row, position);
+            self.archived.insert(row, position - self.archive_offset);
         }
         self.order.push_back(row);
+    }
+
+    pub(super) fn rebase_after_backfill(&mut self, moved: usize, offset: u64) {
+        for row in self.order.drain(self.order.len() - moved..) {
+            self.archived.remove(&row);
+        }
+        self.archive_offset += offset;
     }
 
     pub(super) fn trim_to(&mut self, retained: usize) {
@@ -95,7 +103,7 @@ impl Terminal {
             return None;
         }
         let row = if let Some(&position) = sources.archived.get(&anchor.row) {
-            position
+            position + sources.archive_offset
         } else {
             let index = self
                 .vt
@@ -142,17 +150,21 @@ impl Terminal {
         if sources.is_none() || columns >= self.vt.screen.grid.cols() {
             return;
         }
-        for (grid, start) in [
-            (&mut self.vt.screen.grid, transfer),
-            (&mut self.vt.screen.alt_grid, 0),
+        let retain_occupancy =
+            self.primary_resize == super::PrimaryResize::PhysicalWithHistoryBackfill;
+        let primary_active = !self.vt.screen.use_alt_buffer;
+        for (grid, start, primary) in [
+            (&mut self.vt.screen.grid, transfer, primary_active),
+            (&mut self.vt.screen.alt_grid, 0, !primary_active),
         ]
         .into_iter()
         .take(if include_hidden { 2 } else { 1 })
         {
+            let preserve_occupancy = primary && retain_occupancy;
             for row in start..grid.rows() {
                 let clipped = grid[row][columns..]
                     .iter()
-                    .any(|cell| !cell.is_reflow_trimmable_blank())
+                    .any(|cell| cell.is_resize_source_content(preserve_occupancy))
                     || grid
                         .row_annotations(row)
                         .is_some_and(|clusters| clusters.end() > columns)

@@ -928,8 +928,10 @@ impl Session {
         transport: Transport,
         lifecycle: Arc<ChildLifecycle>,
         reap_ticket: Arc<reaper::Ticket>,
-        terminal: Terminal,
+        mut terminal: Terminal,
     ) -> Result<Self, String> {
+        terminal.enable_in_band_resize();
+        terminal.enable_grapheme_cluster_negotiation();
         let output_wake = Arc::new(std::sync::OnceLock::<WakeSink>::new());
         let ready = output_wake.clone();
         let (return_output, returned_output) = bounded(1);
@@ -1123,11 +1125,16 @@ impl Session {
             return Err("session is closed".into());
         }
         let actor = &self.io.as_ref().ok_or("master closed")?.actor;
-        self.terminal
-            .engine
-            .set_window_pixels_with(rows, cols, pixels, || {
-                actor.resize_with_pixels(cols, rows, kernel_window_pixels(rows, cols, pixels))
-            })
+        let report =
+            self.terminal
+                .engine
+                .set_window_pixels_with_report(rows, cols, pixels, || {
+                    actor.resize_with_pixels(cols, rows, kernel_window_pixels(rows, cols, pixels))
+                })?;
+        if let Some(report) = report {
+            self.queue_unsolicited_reply(&report);
+        }
+        Ok(())
     }
 
     pub fn enable_window_updates(&mut self) {
@@ -1135,7 +1142,28 @@ impl Session {
     }
 
     pub fn set_color_defaults(&mut self, defaults: jterm_engine::colors::TerminalDefaultColors) {
-        self.terminal.engine.set_color_defaults(defaults);
+        if let Some(report) = self
+            .terminal
+            .engine
+            .set_color_defaults_with_report(defaults)
+        {
+            self.queue_unsolicited_reply(report);
+        }
+    }
+
+    fn queue_unsolicited_reply(&mut self, report: &[u8]) {
+        if self.closed || self.is_exited() {
+            return;
+        }
+        if self.write_error.is_some()
+            || self.replies.len() + report.len() > READ_BUDGET
+            || self.reply_charge.try_add(report.len(), true).is_err()
+        {
+            // Keep the committed host state when reply capacity is unavailable.
+            self.dropped_reply_bytes = self.dropped_reply_bytes.saturating_add(report.len());
+            return;
+        }
+        self.replies.extend(report);
     }
 
     pub fn set_terminal_version(&mut self, label: &str) -> Result<(), String> {
@@ -1152,6 +1180,13 @@ impl Session {
 
     pub fn set_history_row_limit(&mut self, rows: usize) {
         self.terminal.engine.set_history_row_limit(rows);
+    }
+
+    /// Select physical primary resizing with saved-line backfill on height growth.
+    pub fn enable_physical_resize_history_backfill(&mut self) {
+        self.terminal
+            .engine
+            .enable_physical_resize_history_backfill();
     }
 
     pub fn enable_history_preserving_resize(&mut self) {
@@ -1197,8 +1232,10 @@ impl Session {
         if !self.ordered_input {
             return Err("paste requires ordered input".into());
         }
+        let framing = self.terminal.engine.bracketed_paste_framing();
         let bytes = self.terminal.engine.encode_paste(text)?;
-        self.input.enqueue_paste(bytes, input_queue::INPUT_LIMIT)
+        self.input
+            .enqueue_paste(bytes, input_queue::INPUT_LIMIT, framing)
     }
 
     /// Keep a native bracketed paste as a single ordered record even though
@@ -1208,6 +1245,7 @@ impl Session {
         if !self.ordered_input {
             return Err("native paste requires ordered input".into());
         }
+        let framing = self.terminal.engine.bracketed_paste_framing();
         let bytes = self.terminal.engine.encode_native_paste(text)?;
         if bytes.is_empty() {
             return Ok(false);
@@ -1217,7 +1255,7 @@ impl Session {
         } else {
             input_queue::INPUT_LIMIT
         };
-        self.input.enqueue_paste(bytes, limit)?;
+        self.input.enqueue_paste(bytes, limit, framing)?;
         Ok(true)
     }
 
@@ -1745,11 +1783,16 @@ impl Session {
                 (current.rows == rows && current.columns == cols).then_some(current.pixels)
             })
             .map_or((0, 0), |pixels| kernel_window_pixels(rows, cols, pixels));
-        self.terminal
+        let report = self
+            .terminal
             .engine
-            .resize_with_window_pixels(rows, cols, pixels, || {
+            .resize_with_window_report(rows, cols, pixels, || {
                 actor.resize_with_pixels(cols, rows, kernel_pixels)
-            })
+            })?;
+        if let Some(report) = report {
+            self.queue_unsolicited_reply(&report);
+        }
+        Ok(())
     }
     /// Drop PTY handles and transfer owned child to the fixed-capacity reaper.
     /// Success means accepted for asynchronous cleanup, not confirmed exit.
@@ -2273,41 +2316,53 @@ mod tests {
     fn real_pty_native_paste_retirement_closes_frame_and_drains_exit_tail() {
         let script = r#"
 stty raw -echo || exit 30
+if [ "$1" = s8 ]; then
+    printf '\033 G'
+    count=10
+    expected=$(printf '\233200~\233201~')
+else
+    count=12
+    expected=$(printf '\033[200~\033[201~')
+fi
 printf '\033[?2004hREADY'
-actual=$(dd bs=1 count=12 2>/dev/null)
-expected=$(printf '\033[200~\033[201~')
+actual=$(dd bs=1 count="$count" 2>/dev/null)
 [ "$actual" = "$expected" ] || exit 31
 printf REPAIRED
 exit 23
 "#;
-        let argv = ["/bin/sh", "-c", script].map(OsString::from);
-        let mut session = Session::spawn_command(4, 80, &argv, None, &[]).unwrap();
-        session.enable_ordered_input();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while !session.terminal().visible_text().contains("READY") {
-            assert!(Instant::now() < deadline && !session.is_drained());
+        for width in ["s7", "s8"] {
+            let argv = ["/bin/sh", "-c", script, "paste", width].map(OsString::from);
+            let mut session = Session::spawn_command(4, 80, &argv, None, &[]).unwrap();
+            session.enable_ordered_input();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !session.terminal().visible_text().contains("READY") {
+                assert!(Instant::now() < deadline && !session.is_drained());
+                session.drive().unwrap();
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            session.test_io().write_limit = Some(3);
+            session.submit_native_paste("MUST NOT BE SENT").unwrap();
+            session.submit_input(b"LATER".to_vec()).unwrap();
             session.drive().unwrap();
-            std::thread::sleep(Duration::from_millis(1));
+            assert!(!session.input_idle());
+            // Mode negotiation can change after the first three bytes of a queued
+            // event were written to the real PTY. Repair keeps the admitted width.
+            session.terminal.apply(b"\x1b F").unwrap();
+            session.retire_pending_input();
+            assert!(session
+                .write_error()
+                .unwrap()
+                .contains("closing marker was sent"));
+            while !session.is_drained() {
+                assert!(Instant::now() < deadline);
+                session.poll().unwrap();
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert_eq!(session.exit_code(), Some(23));
+            assert!(session.terminal().visible_text().contains("REPAIRED"));
+            session.close().unwrap();
+            await_cleanup(&session);
         }
-        session.test_io().write_limit = Some(3);
-        session.submit_native_paste("MUST NOT BE SENT").unwrap();
-        session.submit_input(b"LATER".to_vec()).unwrap();
-        session.drive().unwrap();
-        assert!(!session.input_idle());
-        session.retire_pending_input();
-        assert!(session
-            .write_error()
-            .unwrap()
-            .contains("closing marker was sent"));
-        while !session.is_drained() {
-            assert!(Instant::now() < deadline);
-            session.poll().unwrap();
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        assert_eq!(session.exit_code(), Some(23));
-        assert!(session.terminal().visible_text().contains("REPAIRED"));
-        session.close().unwrap();
-        await_cleanup(&session);
     }
 
     #[test]

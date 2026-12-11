@@ -71,6 +71,26 @@ pub(crate) fn write_cell_pixels(geometry: &NativeWindowGeometry, replies: &mut V
     write!(replies, "\x1b[6;{height};{width}t").unwrap();
 }
 
+#[derive(PartialEq, Eq)]
+pub(crate) struct TextAreaSize {
+    pub rows: usize,
+    pub columns: usize,
+    pub height: u32,
+    pub width: u32,
+}
+
+impl TextAreaSize {
+    pub fn in_band_report(self) -> Vec<u8> {
+        let Self {
+            rows,
+            columns,
+            height,
+            width,
+        } = self;
+        format!("\x1b[48;{rows};{columns};{height};{width}t").into_bytes()
+    }
+}
+
 /// Apply one already-admitted CSI `t` in place so queries stay in parser order.
 /// Without compositor coordinates, state is normal and position is origin.
 /// Monitor geometry mirrors the grid. Move, resize and iconify are ignored.

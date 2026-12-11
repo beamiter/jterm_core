@@ -115,7 +115,7 @@ fn fragmented_nonempty_dsr_intermediates_emit_no_reply_or_grid_change() {
 
     let setup = b"\x1b[?2004h\x1b[2;4r\x1b[?6h\x1b[2;10HX";
     let valid = b"\x1b[5n\x1b[6n\x1b[?6n\x1b[?2004$p";
-    let valid_replies = b"\x1b[0n\x1b[2;10R\x1b[?2;10R\x1b[?2004;1$y";
+    let valid_replies = b"\x1b[0n\x1b[2;10R\x1b[?2;10;1R\x1b[?2004;1$y";
     for introduction in [b"5".as_slice(), b"6", b"?6"] {
         for intermediate in 0x20..=0x2f {
             let mut query = b"\x1b[".to_vec();
@@ -142,7 +142,7 @@ fn fragmented_nonempty_dsr_intermediates_emit_no_reply_or_grid_change() {
                 // original no-intermediate request family.
                 assert_eq!(
                     terminal.feed(b"\x1b[6;0n\x1b[?6;0n").unwrap(),
-                    b"\x1b[2;10R\x1b[?2;10R"
+                    b"\x1b[2;10R\x1b[?2;10;1R"
                 );
             }
         }
@@ -238,7 +238,7 @@ fn hosted_cpr_reports_occupied_last_cell_without_consuming_wrap_at_every_query_s
         ),
     ];
     let query = b"\x1b[6n\x1b[?6n\x1b[6n\x1b[?6n";
-    let replies = |position: &str| format!("\x1b[{position}R\x1b[?{position}R").into_bytes();
+    let replies = |position: &str| format!("\x1b[{position}R\x1b[?{position};1R").into_bytes();
     for &(setup, graphic, initial, pending, after, (row, col)) in cases {
         for split in 0..=query.len() {
             let mut terminal = Terminal::new(4, 8).unwrap();
@@ -272,10 +272,28 @@ fn hosted_cpr_after_decsc_restore_preserves_ascii_and_wide_pending_wrap() {
         assert_eq!(terminal.frame().unwrap().cursor(), before);
         assert_eq!(
             terminal.feed(b"\x1b[6n\x1b[?6n").unwrap(),
-            b"\x1b[2;8R\x1b[?2;8R"
+            b"\x1b[2;8R\x1b[?2;8;1R"
         );
         terminal.feed(b"B").unwrap();
         assert_eq!(terminal.feed(b"\x1b[6n").unwrap(), b"\x1b[3;2R");
+    }
+}
+
+#[test]
+fn hosted_extended_cursor_report_uses_page_one_across_screens_and_splits() {
+    use jterm_engine::terminal::Terminal;
+
+    // XTerm(398) in VT420 mode and libghostty-vt 1.0.2 return these bytes.
+    let packet = b"\x1b[2;40HX\x1b[6n\x1b[?6n\x1b[3;7r\x1b[?69h\x1b[4;12s\x1b[?6h\
+                   \x1b[2;9HY\x1b[?6n\x1b[6nZ\x1b[?6n\x1b[?6l\
+                   \x1b[?1049h\x1b[4;5H\x1b[?6n\x1b[?1049l\x1b[?6n";
+    let expected = b"\x1b[2;40R\x1b[?2;40;1R\x1b[?2;9;1R\x1b[2;9R\x1b[?3;2;1R\
+                      \x1b[?4;5;1R\x1b[?1;1;1R";
+    for split in 0..=packet.len() {
+        let mut terminal = Terminal::new(10, 40).unwrap();
+        let mut replies = terminal.feed(&packet[..split]).unwrap();
+        replies.extend(terminal.feed(&packet[split..]).unwrap());
+        assert_eq!(replies, expected, "split {split}");
     }
 }
 
@@ -386,5 +404,72 @@ fn hosted_cursor_information_reports_single_and_double_underline_separately() {
                 .unwrap(),
             format!("\x1bP1$u1;1;1;{rendition};@;@;0;2;@;BBBB\x1b\\").as_bytes()
         );
+    }
+}
+
+#[test]
+fn hosted_relative_position_uses_the_wide_cursor_without_mutating_rows() {
+    use jterm_engine::terminal::Terminal;
+
+    for (row, packet, reply, target) in [
+        (
+            7,
+            b"\x1b[6n\x1b[a\x1b[6n".as_slice(),
+            b"\x1b[7;19R\x1b[7;20R".as_slice(),
+            (6, 19),
+        ),
+        (8, b"\x1b[6n\x1b[e\x1b[6n", b"\x1b[8;19R\x1b[9;19R", (8, 18)),
+    ] {
+        for split in 0..=packet.len() {
+            let mut terminal = Terminal::new(10, 40).unwrap();
+            let setup = format!("\x1b[?69h\x1b[5;19s\x1b[3;8r\x1b[{row};18H界");
+            terminal.feed(setup.as_bytes()).unwrap();
+            let before = terminal.frame().unwrap();
+            assert!(before.cursor().pending_wrap);
+            let cells = &before.rows()[row - 1].cells;
+            assert_eq!(cells[17].character, '界');
+            assert!(cells[17].flags.wide() && cells[18].flags.wide_continuation());
+
+            let mut actual = terminal.feed(&packet[..split]).unwrap();
+            actual.extend(terminal.feed(&packet[split..]).unwrap());
+            assert_eq!(actual, reply, "row {row}, split {split}");
+            let after = terminal.frame().unwrap();
+            assert_eq!(after.cursor().paint_position(), target);
+            assert!(!after.cursor().pending_wrap);
+            assert_eq!(after.rows(), before.rows());
+            assert_eq!(terminal.history_rows(), 0);
+        }
+    }
+}
+
+#[test]
+fn native_relative_vertical_position_keeps_legacy_scroll_margin_behavior() {
+    use jterm_engine::semantics::dispatch_frost_legacy_csi;
+
+    for frost in [false, true] {
+        let mut screen = ScreenState::new(10, 40);
+        screen.scroll_region_top = 2;
+        screen.scroll_region_bottom = 7;
+        screen.cursor_row = 6;
+        screen.cursor_col = 3;
+        let mut protocol = ProtocolState::default();
+        let dispatch = if frost {
+            dispatch_frost_legacy_csi(&mut screen, &mut protocol, b"3", &[3], b'e', None, b"")
+        } else {
+            dispatch_local(
+                &mut screen,
+                &mut protocol,
+                &Event::Csi {
+                    raw_params: b"3".to_vec(),
+                    params: vec![3],
+                    colon_flags: vec![false],
+                    private_prefix: None,
+                    intermediates: Vec::new(),
+                    final_byte: b'e',
+                },
+            )
+        };
+        assert!(matches!(dispatch, Dispatch::Handled(_)));
+        assert_eq!((screen.cursor_row, screen.cursor_col), (7, 3));
     }
 }

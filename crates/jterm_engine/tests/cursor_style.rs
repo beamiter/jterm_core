@@ -117,7 +117,7 @@ fn resets_restore_the_initial_steady_block_cursor() {
 }
 
 #[test]
-fn cursor_position_restore_keeps_the_current_style_but_alternate_restores_primary_style() {
+fn cursor_position_restore_and_plain_buffer_swaps_keep_live_style() {
     for save in ["\x1b7", "\x1b[s", "\x1b[?1048h"] {
         let restore = match save {
             "\x1b7" => "\x1b8",
@@ -138,8 +138,9 @@ fn cursor_position_restore_keeps_the_current_style_but_alternate_restores_primar
             let packet = format!(
                 "\x1b[{style} q\x1b[?{mode}h\x1b[5 q\x1b[?{mode}l\x1bP$q q\x1b\\\x1b[?12$p"
             );
-            let mode_state = if style == 3 { 1 } else { 2 };
-            let expected = format!("\x1bP1$r{style} q\x1b\\\x1b[?12;{mode_state}$y");
+            let shape = if mode == 1049 { style } else { 5 };
+            let mode_state = if shape == 4 { 2 } else { 1 };
+            let expected = format!("\x1bP1$r{shape} q\x1b\\\x1b[?12;{mode_state}$y");
             for split in 0..=packet.len() {
                 let mut terminal = Terminal::new(3, 12).unwrap();
                 let mut reply = terminal.feed(&packet.as_bytes()[..split]).unwrap();

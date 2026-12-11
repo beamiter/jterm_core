@@ -227,6 +227,15 @@ impl<Row: RetainedRow> RetainedHistory<Row> {
         self.drain_prefix(count).collect()
     }
 
+    pub(crate) fn take_suffix(&mut self, count: usize) -> Vec<Row> {
+        let start = self.rows.len() - count;
+        let rows: Vec<_> = self.rows.drain(start..).collect();
+        let size = rows.iter().map(RetainedRow::retained_bytes).sum::<usize>();
+        self.bytes -= size;
+        self.process.release(size);
+        rows
+    }
+
     /// Move a prefix to another owner without releasing its charge. Useful
     /// when a clear operation retains rows for a later undo.
     pub fn take_charged_prefix(&mut self, count: usize) -> Self {

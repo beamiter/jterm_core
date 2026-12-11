@@ -7,12 +7,16 @@
 pub use crate::grid::RegionDirection;
 use crate::grid::{
     AsciiOverwritePolicy, Color, CursorShape, RawRowId, RegionWrapPolicy, ScrollbackLine,
-    StyleFlags, TerminalCell, TerminalGrid, WideCellEditPolicy, WideContinuationProtection,
+    StyleFlags, TerminalCell, TerminalGrid, WideArchiveCache, WideCellEditPolicy,
+    WideContinuationProtection,
 };
 use crate::hyperlink::HyperlinkId;
 use crate::protocol_state::ProtocolState;
 use smallvec::SmallVec;
-use std::ops::{Range, RangeInclusive};
+use std::{
+    ops::{Range, RangeInclusive},
+    sync::Arc,
+};
 use unicode_normalization::UnicodeNormalization;
 
 /// Choose how many primary rows to move into history on a height reduction.
@@ -386,16 +390,24 @@ impl<Grid> AlternateScreenControls<'_, Grid> {
         true
     }
 
-    /// A successful swap yields the optional DECAWM setting to apply after the
-    /// host switches its protocol screen. No saved cursor is consumed on no-op.
-    pub fn leave(&mut self, policy: AlternateRestorePolicy) -> Option<AlternateExit> {
+    fn swap_to_primary(&mut self) -> bool {
         if !*self.use_alt_buffer {
-            return None;
+            return false;
         }
-        let frost = policy == AlternateRestorePolicy::Frost;
         *self.alternate_position.0 = *self.cursor.position.0;
         *self.alternate_position.1 = *self.cursor.position.1;
         std::mem::swap(self.grid, self.alt_grid);
+        *self.use_alt_buffer = false;
+        true
+    }
+
+    /// A successful swap yields the optional DECAWM setting to apply after the
+    /// host switches its protocol screen. No saved cursor is consumed on no-op.
+    pub fn leave(&mut self, policy: AlternateRestorePolicy) -> Option<AlternateExit> {
+        if !self.swap_to_primary() {
+            return None;
+        }
+        let frost = policy == AlternateRestorePolicy::Frost;
         if frost
             || matches!(
                 policy,
@@ -407,7 +419,6 @@ impl<Grid> AlternateScreenControls<'_, Grid> {
             *self.cursor.position.0 = *self.primary_position.0;
             *self.cursor.position.1 = *self.primary_position.1;
         }
-        *self.use_alt_buffer = false;
         self.reset_margins();
         *self.cursor.pending_wrap = false;
         let restore_autowrap = if let Some(saved) = self.saved_primary.take() {
@@ -642,7 +653,9 @@ pub struct ScreenState<Grid = TerminalGrid> {
     pub grid: Grid,
     pub alt_grid: Grid,
     archive_scratch: Vec<u8>,
+    wide_archive_cache: WideArchiveCache,
     compact_archives: bool,
+    revivable_archives: bool,
     pub use_alt_buffer: bool,
     pub cursor_row: usize,
     pub cursor_col: usize,
@@ -706,7 +719,9 @@ impl<Grid: AsRef<TerminalGrid>> ScreenState<Grid> {
             grid,
             alt_grid,
             archive_scratch: Vec::new(),
+            wide_archive_cache: WideArchiveCache::default(),
             compact_archives: false,
+            revivable_archives: false,
             use_alt_buffer: false,
             cursor_row: 0,
             cursor_col: 0,
@@ -1142,13 +1157,42 @@ impl ScreenState {
         self.compact_archives = true;
     }
 
-    fn capture_archive_row(&mut self, row: usize, allow_margin: bool) -> ScrollbackLine {
-        if self.compact_archives {
+    pub(crate) fn enable_revivable_archives(&mut self, enabled: bool) {
+        self.revivable_archives = self.is_hosted && enabled;
+    }
+
+    pub(crate) fn capture_archive_row(&mut self, row: usize, allow_margin: bool) -> ScrollbackLine {
+        if self.revivable_archives && !self.use_alt_buffer {
             self.grid
-                .archive_row_compact(row, allow_margin, &mut self.archive_scratch)
+                .archive_revivable_row(row, allow_margin, &mut self.archive_scratch)
+        } else if self.compact_archives {
+            self.grid.archive_row_compact_cached(
+                row,
+                allow_margin,
+                &mut self.archive_scratch,
+                &mut self.wide_archive_cache,
+            )
         } else {
             self.grid
                 .archive_row(row, allow_margin, &mut self.archive_scratch)
+        }
+    }
+
+    pub(crate) fn capture_hidden_primary_row(&mut self, row: usize) -> ScrollbackLine {
+        debug_assert!(self.is_hosted && self.use_alt_buffer);
+        if self.revivable_archives {
+            self.alt_grid
+                .archive_revivable_row(row, true, &mut self.archive_scratch)
+        } else if self.compact_archives {
+            self.alt_grid.archive_row_compact_cached(
+                row,
+                true,
+                &mut self.archive_scratch,
+                &mut self.wide_archive_cache,
+            )
+        } else {
+            self.alt_grid
+                .archive_row(row, true, &mut self.archive_scratch)
         }
     }
 
@@ -1201,6 +1245,48 @@ impl ScreenState {
         allocate_id: impl FnMut() -> RawRowId,
     ) -> VerticalMutation {
         self.vertical_motion_impl(motion, capture_outgoing, allocate_id, false)
+    }
+
+    /// Move the cursor for an LF that cannot shift the scroll region.
+    #[inline]
+    pub(crate) fn try_hosted_line_feed_without_scroll(&mut self) -> bool {
+        debug_assert!(self.is_hosted);
+        if self.pending_wrap || self.cursor_row == self.scroll_region_bottom {
+            return false;
+        }
+        self.cursor_row = (self.cursor_row + 1).min(self.grid.rows() - 1);
+        true
+    }
+
+    /// Apply Hosted motion and return the one archived row, if captured.
+    pub(crate) fn hosted_vertical_motion(
+        &mut self,
+        motion: VerticalMotion,
+        capture_outgoing: bool,
+        allocate_id: impl FnMut() -> RawRowId,
+    ) -> Option<ScrollbackLine> {
+        let direction = self.prepare_vertical_region(motion, false)?;
+        let top = self.scroll_region_top;
+        let bottom = self.scroll_region_bottom;
+        if top > bottom || bottom >= self.grid.rows() {
+            return None;
+        }
+        if self.has_partial_horizontal_margins() {
+            self.shift_partial_region(direction, top..bottom + 1, 1);
+            return None;
+        }
+        let region = top..=bottom;
+        let wrap_policy = RegionWrapPolicy::MoveWithRows;
+        let captured = (capture_outgoing && direction == RegionDirection::Up).then(|| {
+            let preserve_margin = self
+                .grid
+                .preserves_shift_margin(direction, &region, wrap_policy);
+            self.capture_archive_row(top, preserve_margin)
+        });
+        let blank = self.create_blank_cell();
+        self.grid
+            .shift_rows(direction, region, 1, blank, wrap_policy, allocate_id)?;
+        captured
     }
 
     /// Perform an early wrap and attach archive-only proof when it leaves a
@@ -1339,33 +1425,56 @@ impl ScreenState {
         allocate_id: impl FnMut() -> RawRowId,
         margin_candidate: bool,
     ) -> VerticalMutation {
-        if motion != VerticalMotion::Wrap {
-            self.materialize_hosted_cursor_column();
-            self.pending_wrap = false;
-        }
         let departure = (motion != VerticalMotion::ReverseIndex).then(|| VerticalDeparture {
             row_id: self.grid.row_id(self.cursor_row),
             row: self.cursor_row,
             width: self.grid.row_len(),
         });
+        let region = self.vertical_region(motion, capture_outgoing, allocate_id, margin_candidate);
+        VerticalMutation { departure, region }
+    }
+
+    fn vertical_region(
+        &mut self,
+        motion: VerticalMotion,
+        capture_outgoing: bool,
+        allocate_id: impl FnMut() -> RawRowId,
+        margin_candidate: bool,
+    ) -> Option<RegionMutation> {
+        let direction = self.prepare_vertical_region(motion, margin_candidate)?;
+        self.scroll_region_one(
+            direction,
+            self.scroll_region_top,
+            self.scroll_region_bottom,
+            capture_outgoing && direction == RegionDirection::Up,
+            allocate_id,
+        )
+    }
+
+    fn prepare_vertical_region(
+        &mut self,
+        motion: VerticalMotion,
+        margin_candidate: bool,
+    ) -> Option<RegionDirection> {
+        if motion != VerticalMotion::Wrap {
+            self.materialize_hosted_cursor_column();
+            self.pending_wrap = false;
+        }
         if motion == VerticalMotion::Wrap {
             self.record_wrap_margin(margin_candidate);
-            self.grid.row_wrapped[self.cursor_row] = !self.has_partial_horizontal_margins();
+            let joins_logical_line = !self.has_partial_horizontal_margins();
+            if self.is_hosted {
+                self.grid
+                    .record_hosted_wrap(self.cursor_row, joins_logical_line);
+            } else {
+                self.grid.row_wrapped[self.cursor_row] = joins_logical_line;
+            }
         }
         let direction = self.advance_vertical_cursor(motion);
         if motion == VerticalMotion::Wrap {
             self.cursor_col = self.horizontal_margins().start;
         }
-        let region = direction.and_then(|direction| {
-            self.scroll_region_one(
-                direction,
-                self.scroll_region_top,
-                self.scroll_region_bottom,
-                capture_outgoing && direction == RegionDirection::Up,
-                allocate_id,
-            )
-        });
-        VerticalMutation { departure, region }
+        direction
     }
 
     /// ED2: fill every physical active cell with a BCE blank, including protected
@@ -1487,8 +1596,8 @@ impl ScreenState {
         Some(AlternateEntry { cleared_rows })
     }
 
-    /// Enter the shared xterm buffer without clearing its contents. Mode 47
-    /// retains its existing margin policy; 1047/1049 keep the global region.
+    /// Enter the native xterm buffer without clearing its contents. Native
+    /// mode 47 keeps the legacy margin reset; 1047/1049 keep the global region.
     pub(crate) fn enter_xterm_alternate_screen(
         &mut self,
         mode: u16,
@@ -1497,8 +1606,16 @@ impl ScreenState {
         if mode == 47 {
             return self.enter_alternate_screen(false, false, protocol);
         }
+        self.enter_alternate_screen_preserving_margins(mode == 1049, protocol)
+    }
+
+    pub(crate) fn enter_alternate_screen_preserving_margins(
+        &mut self,
+        save_cursor: bool,
+        protocol: &ProtocolState,
+    ) -> Option<AlternateEntry> {
         let margins = (self.scroll_region_top, self.scroll_region_bottom);
-        let entry = self.enter_alternate_screen(mode == 1049, false, protocol)?;
+        let entry = self.enter_alternate_screen(save_cursor, false, protocol)?;
         (self.scroll_region_top, self.scroll_region_bottom) = margins;
         Some(entry)
     }
@@ -1506,7 +1623,7 @@ impl ScreenState {
     pub(crate) fn clear_hosted_alternate_screen(&mut self) {
         if self.use_alt_buffer {
             self.erase_screen();
-            self.grid.row_wrapped.fill(false);
+            self.grid.reset_hosted_wraps();
             self.grid.seed_fresh_alternate_copy_rows();
         }
     }
@@ -1523,6 +1640,18 @@ impl ScreenState {
             self.cursor_row = self.cursor_row.min(self.scroll_region_bottom);
         }
         Some(exit)
+    }
+
+    /// A Hosted buffer swap keeps the live cursor and pen. The owner switches
+    /// the active saved cursor slot independently.
+    pub(crate) fn leave_hosted_alternate_preserving_cursor(&mut self) -> bool {
+        if !self.alternate_screen_controls().swap_to_primary() {
+            return false;
+        }
+        self.saved_primary_screen_state = None;
+        self.saved_primary_cursor_shape = None;
+        self.current_hyperlink = HyperlinkId::NONE;
+        true
     }
 
     /// Swap the actual grids back to primary. DECRST 1049 restores separately
@@ -1573,21 +1702,64 @@ impl ScreenState {
         transfer_top: usize,
         allocate_id: impl FnMut() -> RawRowId,
     ) -> Option<ResizeMutation> {
-        self.resize_geometry_with_transfer(rows, cols, transfer_top, true, allocate_id)
+        self.resize_geometry_with_transfer(
+            rows,
+            cols,
+            transfer_top,
+            true,
+            Some(transfer_top),
+            allocate_id,
+        )
     }
 
-    /// Height shrink, with any new width, keeps the alternate cursor
-    /// visible by discarding only the rows above its new bottom boundary.
-    pub(crate) fn alternate_discard_top_for_resize(&self, rows: usize, cols: usize) -> usize {
-        if self.is_hosted
-            && self.use_alt_buffer
-            && rows != 0
-            && cols != 0
-            && rows < self.grid.rows()
-        {
+    /// Physical Hosted height shrink uses the live cursor to decide how
+    /// many rows to remove from the top of the edit buffers.
+    pub(crate) fn hosted_physical_rows_displaced_by_shrink(&self, rows: usize) -> usize {
+        if self.is_hosted && rows != 0 && rows < self.grid.rows() {
             self.cursor_row.saturating_sub(rows - 1)
         } else {
             0
+        }
+    }
+
+    /// Transfer the active primary's displaced rows while its saved cursor
+    /// keeps its original numeric coordinates until DECRC restores it.
+    pub(crate) fn resize_hosted_primary_physically(
+        &mut self,
+        rows: usize,
+        cols: usize,
+        transfer_top: usize,
+        archive_top: bool,
+        allocate_id: impl FnMut() -> RawRowId,
+    ) -> Option<ResizeMutation> {
+        debug_assert!(self.is_hosted && !self.use_alt_buffer);
+        self.resize_geometry_with_transfer(rows, cols, transfer_top, archive_top, None, allocate_id)
+    }
+
+    /// Move live rows down after physical growth and keep the cursor on its row.
+    pub(crate) fn make_room_for_backfilled_history(&mut self, count: usize) {
+        debug_assert!(self.is_hosted && !self.use_alt_buffer);
+        self.grid.make_room_for_backfilled_history(count);
+        self.cursor_row += count;
+        if let Some((row, _, _, _)) = &mut self.hosted_cir_column {
+            *row += count;
+        }
+    }
+
+    /// Follow document rows transferred from the hidden primary into history.
+    /// Physical Hosted cursor slots use their numeric coordinates on resize.
+    pub(crate) fn move_hidden_primary_cursor_with_rows(&mut self, count: usize) {
+        debug_assert!(self.is_hosted && self.use_alt_buffer);
+        self.alt_cursor_row = self.alt_cursor_row.saturating_sub(count);
+        self.saved_cursor_row = self.saved_cursor_row.saturating_sub(count);
+        for saved in [
+            &mut self.saved_primary_screen_state,
+            &mut self.inactive_hosted_cursor_save.state,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            saved.row = saved.row.saturating_sub(count);
         }
     }
 
@@ -1601,7 +1773,7 @@ impl ScreenState {
         allocate_id: impl FnMut() -> RawRowId,
     ) -> Option<ResizeMutation> {
         debug_assert!(self.is_hosted && self.use_alt_buffer);
-        self.resize_geometry_with_transfer(rows, cols, discard_top, false, allocate_id)
+        self.resize_geometry_with_transfer(rows, cols, discard_top, false, Some(0), allocate_id)
     }
 
     fn resize_geometry_with_transfer(
@@ -1610,6 +1782,8 @@ impl ScreenState {
         cols: usize,
         transfer_top: usize,
         archive_top: bool,
+        // Physical primary resizes retain saved coordinates until restore.
+        saved_offset: Option<usize>,
         mut allocate_id: impl FnMut() -> RawRowId,
     ) -> Option<ResizeMutation> {
         let old_rows = self.grid.rows();
@@ -1621,15 +1795,16 @@ impl ScreenState {
         {
             return None;
         }
-        // Retained physical rows keep their Hosted latch on height changes
-        // and alternate geometry changes. Primary width reflow is separate.
+        // Physical Hosted geometry keeps a pending wrap on its surviving row.
+        // Document-oriented primary width changes use their own policy.
+        let physical_width = self.use_alt_buffer || saved_offset.is_none();
         let retained_latch_column = (self.is_hosted
-            && (cols == old_cols || self.use_alt_buffer)
+            && (cols == old_cols || physical_width)
             && self.pending_wrap
             && self.cursor_row - transfer_top < rows)
             .then(|| self.physical_cursor_column().min(cols - 1));
         let retained_lr_copy_row = (self.is_hosted
-            && self.use_alt_buffer
+            && physical_width
             && cols > old_cols
             && self.horizontal_margins().end < old_cols
             && retained_latch_column == Some(self.horizontal_margins().end - 1))
@@ -1650,9 +1825,15 @@ impl ScreenState {
         self.grid.scroll_up_by(transfer_top, blank);
         self.cursor_row -= transfer_top;
         self.grid.resize(rows, cols, blank);
-        if self.is_hosted && self.use_alt_buffer && cols > old_cols {
-            self.grid
-                .certify_width_growth_padding(old_cols, old_rows - transfer_top);
+        if self.is_hosted && cols > old_cols {
+            if self.use_alt_buffer {
+                self.grid
+                    .certify_width_growth_padding(old_cols, 0..old_rows - transfer_top);
+            } else if retained_latch_column.is_some() {
+                // The pending row still wraps from the old physical edge.
+                self.grid
+                    .certify_width_growth_padding(old_cols, self.cursor_row..self.cursor_row + 1);
+            }
         }
         if let Some(row) = retained_lr_copy_row {
             self.grid.publish_retained_lr_copy_row(row);
@@ -1675,14 +1856,15 @@ impl ScreenState {
             self.alt_grid
                 .clear_dangling_wide_at_row_end(row, hidden_blank);
         }
-        if let Some(saved) = self.saved_state.as_mut() {
-            let saved_offset = if archive_top { transfer_top } else { 0 };
-            saved.row = saved.row.saturating_sub(saved_offset).min(rows - 1);
-            saved.col = saved.col.min(cols - 1);
-        }
-        if let Some(saved) = self.inactive_hosted_cursor_save.state.as_mut() {
-            saved.row = saved.row.min(rows - 1);
-            saved.col = saved.col.min(cols - 1);
+        if let Some(saved_offset) = saved_offset {
+            if let Some(saved) = self.saved_state.as_mut() {
+                saved.row = saved.row.saturating_sub(saved_offset).min(rows - 1);
+                saved.col = saved.col.min(cols - 1);
+            }
+            if let Some(saved) = self.inactive_hosted_cursor_save.state.as_mut() {
+                saved.row = saved.row.min(rows - 1);
+                saved.col = saved.col.min(cols - 1);
+            }
         }
         self.finish_physical_resize(rows, cols, had_full_screen_region, TabStopOrigin::Set);
         if let Some(column) = retained_latch_column {
@@ -2038,6 +2220,9 @@ impl ScreenState {
                 direction, rows, columns, count, blank, true,
             )
         } else {
+            if self.is_hosted {
+                self.grid.preserve_hosted_cursor_wraps(rows.clone());
+            }
             self.grid
                 .shift_rectangular_rows(direction, rows, columns, count, blank)
         }?;
@@ -2290,7 +2475,14 @@ impl ScreenState {
     /// # Panics
     /// A zero/invalid width or an out-of-bounds host cursor violates this contract.
     pub fn write_char_in_row(&mut self, ch: char, width: usize, autowrap: bool) -> RowMutation {
-        self.write_char_profile(ch, width, autowrap, WriteProfile::Ember, false)
+        self.write_char_profile(
+            ch,
+            width,
+            autowrap,
+            WriteProfile::Ember,
+            false,
+            Self::graphic_row_mutation,
+        )
     }
 
     /// Frost's translated REP source, IRM edge repair and continuation style.
@@ -2301,7 +2493,14 @@ impl ScreenState {
         width: usize,
         autowrap: bool,
     ) -> RowMutation {
-        self.write_char_profile(ch, width, autowrap, WriteProfile::FrostLegacy, false)
+        self.write_char_profile(
+            ch,
+            width,
+            autowrap,
+            WriteProfile::FrostLegacy,
+            false,
+            Self::graphic_row_mutation,
+        )
     }
 
     /// Hosted IRM retains a logical continuation through rectangular insertion.
@@ -2310,18 +2509,108 @@ impl ScreenState {
         ch: char,
         width: usize,
         autowrap: bool,
-    ) -> RowMutation {
-        self.write_char_profile(ch, width, autowrap, WriteProfile::Ember, true)
+    ) -> (usize, Range<usize>) {
+        self.write_char_profile(
+            ch,
+            width,
+            autowrap,
+            WriteProfile::Ember,
+            true,
+            |_, row, printed, _| (row, printed),
+        )
     }
 
-    fn write_char_profile(
+    /// Paint a fixed-width Hosted glyph that fits on the current row.
+    pub(crate) fn write_hosted_fitting_graphic(
+        &mut self,
+        ch: char,
+        width: usize,
+        limit: usize,
+    ) -> (usize, Range<usize>) {
+        let (row, printed, ()) = self.write_hosted_fitting_graphic_with(
+            ch,
+            width,
+            limit,
+            |grid, row, col, rendition, blank| {
+                grid.overwrite_graphic(
+                    row,
+                    col,
+                    width,
+                    rendition,
+                    blank,
+                    WideContinuationProtection::FromLead,
+                )
+            },
+        );
+        (row, printed)
+    }
+
+    pub(crate) fn write_hosted_fitting_cluster(
+        &mut self,
+        base: char,
+        limit: usize,
+        text: &Arc<str>,
+    ) -> (
+        usize,
+        Range<usize>,
+        Option<crate::row_annotations::TextWrite>,
+    ) {
+        self.write_hosted_fitting_graphic_with(
+            base,
+            2,
+            limit,
+            |grid, row, col, rendition, blank| {
+                grid.overwrite_complete_cluster(row, col, rendition, blank, text)
+            },
+        )
+    }
+
+    #[inline]
+    fn write_hosted_fitting_graphic_with<T>(
+        &mut self,
+        ch: char,
+        width: usize,
+        limit: usize,
+        paint: impl FnOnce(&mut TerminalGrid, usize, usize, TerminalCell, TerminalCell) -> T,
+    ) -> (usize, Range<usize>, T) {
+        debug_assert!(self.is_hosted && !self.insert_mode && !self.pending_wrap);
+        let row = self.cursor_row;
+        let start = self.cursor_col;
+        let end = start + width;
+        debug_assert!(matches!(width, 1 | 2) && end <= limit);
+        self.hosted_cir_column = None;
+        let blank = self.create_blank_cell();
+        let rendition = TerminalCell {
+            character: ch,
+            foreground: self.current_fg,
+            background: self.current_bg,
+            flags: self.current_flags,
+            hyperlink_id: self.current_hyperlink,
+        };
+        let annotations = paint(&mut self.grid, row, start, rendition, blank);
+        self.pending_wrap = end == limit;
+        self.cursor_col = end - width * usize::from(self.pending_wrap);
+        (row, start..end, annotations)
+    }
+
+    fn graphic_row_mutation(
+        &self,
+        row: usize,
+        printed: Range<usize>,
+        changed_end: usize,
+    ) -> RowMutation {
+        self.row_mutation(row, printed.start, changed_end, Some(printed))
+    }
+
+    fn write_char_profile<T>(
         &mut self,
         ch: char,
         width: usize,
         autowrap: bool,
         profile: WriteProfile,
         hosted: bool,
-    ) -> RowMutation {
+        report: impl FnOnce(&Self, usize, Range<usize>, usize) -> T,
+    ) -> T {
         assert!(width > 0 && (profile == WriteProfile::FrostLegacy || width <= 2));
         let row = self.cursor_row;
         let col = self.cursor_col;
@@ -2329,12 +2618,7 @@ impl ScreenState {
         let insert_mode = self.insert_mode && self.in_horizontal_margins();
         let blank = self.create_blank_cell();
         let end = col.saturating_add(width).min(cols);
-        let effect = self.row_mutation(
-            row,
-            col,
-            if insert_mode { cols } else { end },
-            Some(col..end),
-        );
+        let effect = report(self, row, col..end, if insert_mode { cols } else { end });
         if insert_mode {
             match profile {
                 WriteProfile::Ember => {
@@ -2450,6 +2734,62 @@ impl ScreenState {
         autowrap: bool,
     ) -> Option<(usize, RowMutation)> {
         self.write_ascii_profile(bytes, autowrap, WriteProfile::FrostLegacy)
+    }
+
+    /// Write an admitted Hosted ASCII span without building a dirty-row report.
+    #[inline]
+    pub(crate) fn write_hosted_ascii_in_row(&mut self, bytes: &[u8], limit: usize) {
+        debug_assert!(self.is_hosted && !self.insert_mode && !self.pending_wrap);
+        debug_assert!(!bytes.is_empty() && self.cursor_col + bytes.len() <= limit);
+        self.hosted_cir_column = None;
+        let col = self.cursor_col;
+        let row = self.cursor_row;
+        let blank = self.create_blank_cell();
+        self.grid.overwrite_ascii(
+            row,
+            col,
+            bytes,
+            TerminalCell {
+                character: ' ',
+                foreground: self.current_fg,
+                background: self.current_bg,
+                flags: self.current_flags,
+                hyperlink_id: self.current_hyperlink,
+            },
+            blank,
+            AsciiOverwritePolicy::SharedScreen,
+        );
+        let end = col + bytes.len();
+        self.pending_wrap = end == limit;
+        self.cursor_col = end - usize::from(self.pending_wrap);
+    }
+
+    pub(crate) fn write_hosted_fixed_run<const WIDTH: usize, const MIXED_ASCII: bool>(
+        &mut self,
+        glyphs: &[char],
+        limit: usize,
+    ) {
+        let col = self.cursor_col;
+        let end = col + WIDTH * glyphs.len();
+        debug_assert!(self.is_hosted && !self.insert_mode && !self.pending_wrap);
+        debug_assert!(glyphs.len() >= 2 && end <= limit);
+        self.hosted_cir_column = None;
+        let blank = self.create_blank_cell();
+        self.grid.overwrite_fixed_run::<WIDTH, MIXED_ASCII>(
+            self.cursor_row,
+            col,
+            glyphs,
+            TerminalCell {
+                character: glyphs[0],
+                foreground: self.current_fg,
+                background: self.current_bg,
+                flags: self.current_flags,
+                hyperlink_id: self.current_hyperlink,
+            },
+            blank,
+        );
+        self.pending_wrap = end == limit;
+        self.cursor_col = end - WIDTH * usize::from(self.pending_wrap);
     }
 
     fn write_ascii_profile(
@@ -2718,7 +3058,7 @@ impl ScreenState {
                 .delete_cells(row, col, count, blank, WideCellEditPolicy::RepairSplitPairs);
         }
         if hosted && !insert {
-            self.grid.row_wrapped[row] = false;
+            self.grid.break_hosted_wrap(row);
         }
         Some(effect)
     }
@@ -2802,17 +3142,19 @@ impl ScreenState {
         self.materialize_hosted_cursor_column();
         self.cursor_controls().move_forward(count);
     }
-    /// XTerm mode45 reverses only across physical rows joined by autowrap.
-    /// The pending last-column position consumes one backward step before
-    /// physical motion. Never enter retained history or alter row metadata.
+    /// Reverse cursor motion uses live viewport rows and leaves row metadata
+    /// intact. Mode 45 can cross an earlier recorded autowrap.
     pub(crate) fn move_cursor_backward_with_wrap(
         &mut self,
         count: usize,
         protocol: &ProtocolState,
     ) {
         self.materialize_hosted_cursor_column();
+        // XTerm also decrements the count before its reverse-wrap loop when
+        // the last-column flag is set.
+        let pending_steps = usize::from(self.pending_wrap) * (1 + usize::from(self.is_hosted));
         if protocol.modes().contains(&1045) && protocol.modes().contains(&7) {
-            let mut remaining = count.saturating_sub(usize::from(self.pending_wrap));
+            let mut remaining = count.saturating_sub(pending_steps);
             self.pending_wrap = false;
             let margins = self.horizontal_margins();
             let left = if self.cursor_col < margins.start {
@@ -2827,6 +3169,12 @@ impl ScreenState {
                 return;
             }
             remaining -= before_wrap + 1;
+            let width = right - left + 1;
+            if self.is_hosted {
+                self.cursor_row = self.hosted_extended_reverse_wrap_row(remaining / width + 1);
+                self.cursor_col = right - remaining % width;
+                return;
+            }
             let top = self.scroll_region_top;
             let bottom = self.scroll_region_bottom;
             let started_above = self.cursor_row < top;
@@ -2839,7 +3187,6 @@ impl ScreenState {
                 self.cursor_col = left;
                 return;
             }
-            let width = right - left + 1;
             if started_above {
                 let position = self.cursor_row * width + width - 1;
                 let position = position.saturating_sub(remaining);
@@ -2864,28 +3211,74 @@ impl ScreenState {
             self.move_cursor_backward(count);
             return;
         }
-        let mut remaining = count.saturating_sub(usize::from(self.pending_wrap));
+        let mut remaining = count.saturating_sub(pending_steps);
         self.pending_wrap = false;
-        if self.has_partial_horizontal_margins() {
-            // XTerm consumes the pending last-column step even with LR margins.
-            // Retain ordinary bounded motion for the remaining partial-row steps.
-            self.move_cursor_backward(remaining);
-            return;
-        }
+        let (left, right, top) = if self.is_hosted {
+            let margins = self.horizontal_margins();
+            let left = if self.cursor_col < margins.start {
+                0
+            } else {
+                margins.start
+            };
+            (left, margins.end - 1, self.scroll_region_top)
+        } else {
+            if self.has_partial_horizontal_margins() {
+                self.move_cursor_backward(remaining);
+                return;
+            }
+            (0, self.grid.cols() - 1, 0)
+        };
         let (mut row, mut col) = (self.cursor_row, self.cursor_col);
         while remaining != 0 {
-            let within_row = remaining.min(col);
+            let within_row = remaining.min(col - left);
             col -= within_row;
             remaining -= within_row;
-            if remaining == 0 || row == 0 || !self.grid.row_wrapped[row - 1] {
+            if remaining == 0 {
+                break;
+            }
+            if row <= top {
+                row = top;
+                break;
+            }
+            if !self.grid.hosted_cursor_wrapped(row - 1) {
                 break;
             }
             row -= 1;
-            col = self.grid.cols() - 1;
+            col = right;
             remaining -= 1;
         }
         self.cursor_row = row;
         self.cursor_col = col;
+    }
+
+    fn hosted_extended_reverse_wrap_row(&self, mut steps: usize) -> usize {
+        let top = self.scroll_region_top;
+        let bottom = self.scroll_region_bottom;
+        let mut row = self.cursor_row;
+        if row < top {
+            let rows_before_page_wrap = row.saturating_sub(1);
+            if steps <= rows_before_page_wrap {
+                return row - steps;
+            }
+            // XTerm enters the physical last row when a step above the
+            // scroll region reaches the page's first row or goes past it.
+            steps -= rows_before_page_wrap + 1;
+            row = self.grid.rows() - 1;
+        } else if row == 0 {
+            steps -= 1;
+            row = bottom;
+        }
+
+        // With a region starting at the page top, XTerm cycles back to
+        // the region's last row before landing on its first row.
+        let cycle_top = top.max(1).min(bottom);
+        let rows_before_cycle = row - cycle_top;
+        if steps <= rows_before_cycle {
+            row - steps
+        } else {
+            let cycle = bottom - cycle_top + 1;
+            bottom - (steps - rows_before_cycle - 1) % cycle
+        }
     }
 
     pub fn move_cursor_backward(&mut self, count: usize) {
@@ -3435,6 +3828,47 @@ mod hosted_pending_tab_tests {
 }
 
 #[cfg(test)]
+#[test]
+fn native_classic_reverse_wrap_keeps_legacy_margin_and_pending_steps() {
+    let mut protocol = ProtocolState::default();
+    protocol.modes_mut().insert(7);
+    protocol.modes_mut().insert(45);
+    let mut screen = ScreenState::new(5, 8);
+    screen.set_horizontal_margin_mode(true);
+    assert!(screen.set_horizontal_margins(3, 6));
+    screen.set_scroll_region(2, 4);
+    screen.grid.row_wrapped[1] = true;
+    screen.cursor_row = 2;
+    screen.cursor_col = 2;
+    screen.move_cursor_backward_with_wrap(1, &protocol);
+    assert_eq!((screen.cursor_row, screen.cursor_col), (2, 2));
+
+    screen.cursor_col = 5;
+    screen.pending_wrap = true;
+    screen.move_cursor_backward_with_wrap(2, &protocol);
+    assert_eq!((screen.cursor_row, screen.cursor_col), (2, 4));
+    assert!(!screen.pending_wrap);
+}
+
+#[cfg(test)]
+#[test]
+fn native_extended_reverse_wrap_keeps_legacy_row_and_pending_counts() {
+    let mut protocol = ProtocolState::default();
+    protocol.modes_mut().insert(7);
+    protocol.modes_mut().insert(1045);
+    let mut screen = ScreenState::new(4, 8);
+    screen.cursor_row = 1;
+    screen.move_cursor_backward_with_wrap(1, &protocol);
+    assert_eq!((screen.cursor_row, screen.cursor_col), (0, 7));
+
+    screen.cursor_row = 1;
+    screen.pending_wrap = true;
+    screen.move_cursor_backward_with_wrap(2, &protocol);
+    assert_eq!((screen.cursor_row, screen.cursor_col), (1, 6));
+    assert!(!screen.pending_wrap);
+}
+
+#[cfg(test)]
 mod native_wide_cursor_handoff_tests {
     use super::*;
 
@@ -3547,4 +3981,99 @@ fn alternate_resize_discards_rows_without_compression_or_identity_replacement() 
     assert_eq!(screen.saved_state.as_ref().unwrap().row, 1);
     assert_eq!(screen.cursor_row, 1);
     assert!(screen.pending_wrap);
+}
+
+#[cfg(test)]
+#[test]
+fn hosted_vertical_motion_matches_shared_motion_with_and_without_capture() {
+    for (motion, capture, top, bottom, row, col, partial, pending) in [
+        (VerticalMotion::LineFeed, false, 0, 3, 3, 3, false, false),
+        (VerticalMotion::LineFeed, true, 0, 3, 3, 6, false, true),
+        (VerticalMotion::LineFeed, false, 1, 2, 2, 3, false, false),
+        (VerticalMotion::LineFeed, false, 1, 2, 3, 3, false, false),
+        (VerticalMotion::LineFeed, false, 1, 2, 0, 3, false, false),
+        (VerticalMotion::LineFeed, false, 1, 3, 2, 0, true, false),
+        (VerticalMotion::LineFeed, false, 0, 3, 2, 6, false, true),
+        (VerticalMotion::ReverseIndex, true, 0, 3, 0, 6, false, true),
+        (VerticalMotion::ReverseIndex, false, 1, 2, 1, 2, true, false),
+        (VerticalMotion::LineFeed, false, 0, 3, 3, 4, true, false),
+        (VerticalMotion::LineFeed, false, 0, 3, 3, 0, true, false),
+        (VerticalMotion::Wrap, false, 0, 3, 3, 6, false, true),
+        (VerticalMotion::Wrap, true, 0, 3, 3, 6, false, true),
+        (VerticalMotion::Wrap, false, 1, 2, 2, 6, true, true),
+    ] {
+        let make = || {
+            let mut screen = ScreenState::new_hosted(4, 8, 8);
+            screen.enable_compact_archives();
+            for index in 0..4 {
+                screen.grid.row_ids_mut()[index] = RawRowId::new(index as u64 + 1);
+                for cell in &mut screen.grid[index] {
+                    cell.character = char::from(b'A' + index as u8);
+                }
+            }
+            screen.grid.row_wrapped[1] = true;
+            screen.cursor_row = row;
+            screen.cursor_col = 6;
+            screen.write_hosted_char_in_row('界', 2, true);
+            if partial {
+                screen.set_horizontal_margin_mode(true);
+                assert!(screen.set_horizontal_margins(2, 7));
+            }
+            screen.grid.begin_capture_revision(8);
+            screen.grid.set_frame_base_revision(4);
+            screen.scroll_region_top = top;
+            screen.scroll_region_bottom = bottom;
+            screen.current_fg = Color::Indexed(37);
+            screen.current_bg = Color::Rgb(1, 2, 3);
+            screen.cursor_row = row;
+            screen.cursor_col = col;
+            screen.pending_wrap = pending;
+            screen
+        };
+        let (mut ordinary, mut hosted) = (make(), make());
+        let (mut ordinary_ids, mut hosted_ids) = (0, 0);
+        let old = ordinary.vertical_motion(motion, capture, || {
+            ordinary_ids += 1;
+            RawRowId::new(100 + ordinary_ids)
+        });
+        let new =
+            if motion == VerticalMotion::LineFeed && hosted.try_hosted_line_feed_without_scroll() {
+                None
+            } else {
+                hosted.hosted_vertical_motion(motion, capture, || {
+                    hosted_ids += 1;
+                    RawRowId::new(100 + hosted_ids)
+                })
+            };
+        let archive = |effect: Option<RegionMutation>| {
+            effect
+                .into_iter()
+                .flat_map(|effect| effect.removed)
+                .filter_map(|row| row.captured)
+                .collect::<Vec<_>>()
+        };
+        let old = archive(old.region);
+        assert_eq!(usize::from(new.is_some()), old.len());
+        if let (Some(new), [old]) = (new, old.as_slice()) {
+            assert_eq!(new.raw_row_id(), old.raw_row_id());
+            assert_eq!(new.is_wrapped, old.is_wrapped);
+            assert_eq!(new.synthetic_margin_gap(), old.synthetic_margin_gap());
+            assert_eq!(new.reflow_content_len(), old.reflow_content_len());
+            assert_eq!(new.retained_bytes(), old.retained_bytes());
+            assert_eq!(new.decompress(), old.decompress());
+        }
+        assert_eq!(hosted_ids, ordinary_ids);
+        assert_eq!(
+            (hosted.cursor_row, hosted.cursor_col),
+            (ordinary.cursor_row, ordinary.cursor_col)
+        );
+        assert_eq!(hosted.pending_wrap, ordinary.pending_wrap);
+        assert_eq!(hosted.grid.row_ids(), ordinary.grid.row_ids());
+        assert_eq!(hosted.grid.row_wrapped, ordinary.grid.row_wrapped);
+        assert_eq!(
+            hosted.grid.scroll_origins(4),
+            ordinary.grid.scroll_origins(4)
+        );
+        assert!(hosted.grid.iter().eq(ordinary.grid.iter()));
+    }
 }
