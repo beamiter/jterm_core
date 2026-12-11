@@ -115,6 +115,55 @@ class EngineRoutingTests(unittest.TestCase):
                      patch.object(runner.subprocess, 'run', side_effect=run):
                     self.assertEqual(runner.main(), 0)
 
+    def test_candidate_receipt_patches_only_the_gtk_parent_of_the_pcre_subject(self):
+        manifest = self.family / 'forge/Cargo.toml'
+        manifest.write_text(manifest.read_text() + '\n[dependencies]\n'
+                            'jterm_gtk_view = { git = "https://github.com/beamiter/jterm_core.git" }\n')
+        lock = manifest.with_name('Cargo.lock')
+        package = ('[[package]]\nname = "{}"\nversion = "0.1.0"\n'
+                   'source = "git+https://github.com/beamiter/jterm_core?rev=123#123"\n')
+        parent = package.format('jterm_gtk_view')
+        helper = package.format('jterm_pcre_subject')
+        receipt = self.family / 'forge.json'
+
+        def build(cargo_root, paths, patches, args, environment, output):
+            expected = f'patch."{runner.CORE_GIT}".jterm_gtk_view.path='
+            self.assertEqual(patches, ['--config', expected + json.dumps(str(paths['jterm_gtk_view']))])
+            self.assertEqual(output, receipt)
+            return 0
+
+        with patch.object(runner, '__file__', str(self.script)), \
+             patch.object(sys, 'argv', [str(RUNNER), '--candidate-receipt', str(receipt), 'forge', 'check']), \
+             patch.object(runner, 'candidate_build', side_effect=build) as candidate_build:
+            lock.write_text(parent + helper)
+            self.assertEqual(runner.main(), 0)
+            lock.write_text(helper)
+            with self.assertRaisesRegex(ValueError, 'unrecognized terminal core packages.*jterm_pcre_subject'):
+                runner.main()
+            candidate_build.assert_called_once()
+
+    def test_effective_graph_requires_the_nested_pcre_subject_and_gtk_parent(self):
+        core = self.family / 'jterm_core'
+        gtk = core / 'crates/jterm_gtk_view'
+        paths = {'jterm_core': core, 'jterm_gtk_view': gtk}
+        helper_manifest = gtk / 'pcre_subject/Cargo.toml'
+        parent = {'name': 'jterm_gtk_view', 'id': 'view', 'source': None, 'version': '0.1.0',
+                  'manifest_path': str(gtk / 'Cargo.toml')}
+        helper = {'name': 'jterm_pcre_subject', 'id': 'subject', 'source': None, 'version': '0.1.0',
+                  'manifest_path': str(helper_manifest)}
+
+        def graph(*packages):
+            return {'packages': packages,
+                    'resolve': {'nodes': [{'id': package['id'], 'features': []} for package in packages]}}
+
+        entry = runner.effective_core_graph(graph(parent, helper), paths)['jterm_pcre_subject']
+        self.assertEqual(entry['manifest'], str(helper_manifest.relative_to(core)))
+        with self.assertRaisesRegex(ValueError, 'no candidate GTK parent'):
+            runner.effective_core_graph(graph(helper), paths)
+        with self.assertRaisesRegex(ValueError, 'escapes the candidate core'):
+            runner.effective_core_graph(
+                graph(parent, dict(helper, manifest_path=str(gtk / 'diverted/Cargo.toml'))), paths)
+
     def test_aether_local_core_crates_resolve_inside_private_siblings(self):
         source = self.family / 'aether'
         for crate in ('session', 'bridge'):

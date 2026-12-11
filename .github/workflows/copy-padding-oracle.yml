@@ -11,11 +11,11 @@ jobs:
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     container: debian:trixie
-    timeout-minutes: 18
+    timeout-minutes: 35
     steps:
       - run: |
           apt-get update
-          apt-get install -y --no-install-recommends xterm=398-1 xvfb xauth libxtst6 fonts-dejavu-core python3 git ca-certificates curl build-essential
+          apt-get install -y --no-install-recommends xterm=398-1 xvfb xauth libxtst6 fonts-dejavu-core python3 git ca-certificates curl build-essential pkg-config libgtk-4-dev libwayland-dev libpcre2-dev dbus-x11 xdotool
           test "$(xterm -version)" = 'XTerm(398)'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -27,7 +27,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD^1)" = a398878ec1734365d82f2ee22644f9d2fc8366ad
+          test "$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD^1)" = 84df4021acf75ead8638d7abf7ddc752993f1faf
           out="$RUNNER_TEMP/copy-padding"
           mkdir -p "$out"
           corpus="$PWD/tools/copy-padding-oracle/corpus.json"
@@ -42,7 +42,25 @@ jobs:
         run: |
           set -euo pipefail
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE"
-          python3 -B tools/copy-padding-oracle/compare-jterm.py a398878ec1734365d82f2ee22644f9d2fc8366ad "$RUNNER_TEMP/copy-padding"
+          python3 -B tools/copy-padding-oracle/compare-jterm.py 84df4021acf75ead8638d7abf7ddc752993f1faf "$RUNNER_TEMP/copy-padding"
+      - name: Compare real GTK pane copy and clipboard transport
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE"
+          out="$RUNNER_TEMP/copy-padding"
+          corpus="$PWD/tools/copy-padding-oracle/corpus.json"
+          native="$RUNNER_TEMP/copy-padding-native"
+          mkdir -p "$native"
+          git archive HEAD^1 | tar -x -C "$native"
+          python3 -B tools/copy-padding-oracle/native-padding.py prepare "$corpus" \
+            "$native/crates/jterm_gtk_view/src/pane.rs" "$native/cases.rs"
+          export JTERM_PADDING_CASES="$native/cases.rs" GDK_BACKEND=x11 GSK_RENDERER=cairo CARGO_PROFILE_DEV_DEBUG=0
+          timeout 900 xvfb-run -a -s '-screen 0 1280x800x24 -nolisten tcp' dbus-run-session -- \
+            cargo test --locked --manifest-path "$native/crates/jterm_gtk_view/Cargo.toml" \
+            --lib exact_native_padding_probe::record_native_clipboard -- --nocapture | tee "$out/native-copy.log"
+          python3 -B tools/copy-padding-oracle/native-padding.py compare "$corpus" \
+            "$out/native-copy.log" "$out/summary.json" "$out/native-copy.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

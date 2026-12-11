@@ -53,9 +53,12 @@ def effective_core_graph(metadata: dict, core_paths: dict[str, Path]) -> dict:
             continue
         if is_core_git(package["source"]):
             raise ValueError(f"{name}: effective graph retained an upstream core package")
-        if name not in CORE_NAMES:
+        if name in CORE_NAMES:
+            expected = core_paths[name] / "Cargo.toml"
+        elif name == "jterm_pcre_subject":
+            expected = core_paths["jterm_gtk_view"] / "pcre_subject" / "Cargo.toml"
+        else:
             continue
-        expected = core_paths[name] / "Cargo.toml"
         if package["source"] is not None or Path(package["manifest_path"]) != expected or name in result:
             raise ValueError(f"{name}: effective graph escapes the candidate core: {package['manifest_path']}")
         result[name] = {
@@ -63,6 +66,8 @@ def effective_core_graph(metadata: dict, core_paths: dict[str, Path]) -> dict:
             "version": package["version"],
             "features": sorted(resolved[package["id"]]["features"]),
         }
+    if "jterm_pcre_subject" in result and "jterm_gtk_view" not in result:
+        raise ValueError("jterm_pcre_subject: effective graph has no candidate GTK parent")
     if not result:
         raise ValueError("the effective graph has no shared terminal core")
     return result
@@ -424,9 +429,12 @@ def main() -> int:
             lock = cargo_root / "Cargo.lock"
             if candidate_receipt:
                 packages = locked_core_packages(lock)
-                if unknown := packages - CORE_NAMES:
+                # Cargo records the nested path crate with the parent's Git source.
+                # Patch the GTK parent and let Cargo resolve its local dependency.
+                private_dependencies = {"jterm_pcre_subject"} if "jterm_gtk_view" in packages else set()
+                if unknown := packages - CORE_NAMES - private_dependencies:
                     raise ValueError(f"unrecognized terminal core packages in lock: {', '.join(sorted(unknown))}")
-                project_patches = core_patches(mirror_paths, packages)
+                project_patches = core_patches(mirror_paths, packages & CORE_NAMES)
                 candidate_args = cargo_args + (["--features", "shared-terminal"] if project in gtk_apps and project in published_gtk else [])
                 return candidate_build(cargo_root, mirror_paths, project_patches, candidate_args,
                                        environment, candidate_receipt)
