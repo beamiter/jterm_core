@@ -5,9 +5,10 @@ probe=$1 base=$2 current=$3 receipt=$4
 export GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_IM_MODULE=simple GTK_A11Y=none
 mkdir -p "$receipt"
 app=
+control="$base"
 trap 'if [[ -n $app ]]; then kill "$app" 2>/dev/null || :; wait "$app" 2>/dev/null || :; fi' EXIT
 n=0
-for arm in base current current base current base base current; do
+for arm in base current control control current base current control base base control current; do
     binary=${!arm}
     d="$receipt/$n-$arm"
     mkdir "$d"
