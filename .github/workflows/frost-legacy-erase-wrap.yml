@@ -24,7 +24,8 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXACT_HEAD"
-          test "$(git rev-parse HEAD^)" = "$CORE_BASE"
+          git merge-base --is-ancestor "$CORE_BASE" HEAD
+          test "$(git diff --name-only "$CORE_BASE" HEAD | sort)" = "$(printf '%s\n' '.github/workflows/frost-legacy-erase-wrap.yml' 'crates/jterm_engine/src/frost_csi.rs')"
           log="$RUNNER_TEMP/frost-legacy-wrap"
           mkdir -p "$log"
           cargo test --locked -p jterm_engine --lib frost_legacy_erase_wrap_probe -- --nocapture |& tee "$log/unchanged.log"
@@ -39,7 +40,7 @@ jobs:
           PY
           git diff -- crates/jterm_engine/src/semantics.rs > "$log/temporary-logical-wrap.patch"
           JTERM_DIAG_BREAK_WRAP=1 cargo test --locked -p jterm_engine --lib frost_legacy_erase_wrap_probe -- --nocapture |& tee "$log/candidate.log"
-          cargo test --locked -p jterm_engine --lib frost_csi::precise_content_tests |& tee "$log/legacy-controls.log"
+          JTERM_DIAG_BREAK_WRAP=1 cargo test --locked -p jterm_engine --lib frost_csi::precise_content_tests |& tee "$log/legacy-controls.log"
           cargo test --locked -p jterm_engine --test line_erase_wrapping |& tee "$log/hosted-controls.log"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
