@@ -1,25 +1,10 @@
-name: Terminal family copy differential
+name: Copy oracle with committed standalone candidate lock
 
 on:
-  push:
-    branches: [master]
-    paths:
-      - .github/workflows/copy-differential.yml
-      - tests/terminal-family/differential/**
-      - '!tests/terminal-family/differential/evidence/**'
-      - tests/terminal-family/alternate/reference_probe.py
-      - crates/jterm_engine/**
-      - crates/jterm_gtk_view/**
   pull_request:
-    branches: [master]
+    branches: [fix/non-yanked-serde-locked-graphs]
     paths:
-      - .github/workflows/copy-differential.yml
-      - tests/terminal-family/differential/**
-      - '!tests/terminal-family/differential/evidence/**'
-      - tests/terminal-family/alternate/reference_probe.py
-      - crates/jterm_engine/**
-      - crates/jterm_gtk_view/**
-  workflow_dispatch:
+      - '.github/workflows/copy-standalone-lock-diagnostic.yml'
 
 permissions:
   contents: read
