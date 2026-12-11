@@ -39,33 +39,36 @@ mod exact_native_padding_probe {
     #[test]
     fn record_native_clipboard() {
         gtk4::init().expect("isolated GTK X11 display");
-        let theme = Theme {
-            font: pango::FontDescription::from_string("Monospace 12"),
-            foreground: gdk::RGBA::WHITE, background: gdk::RGBA::BLACK,
-            palette: crate::default_ansi_palette(), cursor: None,
-        };
-        let (widget, pane) = TerminalPane::new(
-            IdlePty, theme, |s, _| s.into(),
-            LinkActions { admit: |_, _| false, find_plain: None, attach_opener: |_| Box::new(|_| {}) },
-            |_| {},
-        ).unwrap();
-        let window = gtk4::Window::builder().title("JTERM Native Padding Clipboard")
-            .default_width(650).default_height(350).child(&widget).build();
-        window.present();
-        drain();
-        let focus = std::process::Command::new("xdotool")
-            .args(["search", "--onlyvisible", "--name", "^JTERM Native Padding Clipboard$",
-                   "windowfocus", "--sync"]).status().expect("isolated X11 focus helper");
-        assert!(focus.success());
-        pane.focus();
-        drain();
-        let view = pane.screen();
-        assert!(view.has_focus() && view.is_mapped(), "native copy admission");
-        let clipboard = view.clipboard();
-        let ctx = glib::MainContext::default();
-
         for mode in ["whole", "byte"] {
             for case in CASES {
+                // Separate terminal instances can reuse frame stamps. The
+                // pane cache assumes all published frames share one producer.
+                // Use a new mounted pane so the comparison cannot borrow a
+                // previous case's render or copy metadata.
+                let theme = Theme {
+                    font: pango::FontDescription::from_string("Monospace 12"),
+                    foreground: gdk::RGBA::WHITE, background: gdk::RGBA::BLACK,
+                    palette: crate::default_ansi_palette(), cursor: None,
+                };
+                let (widget, pane) = TerminalPane::new(
+                    IdlePty, theme, |s, _| s.into(),
+                    LinkActions { admit: |_, _| false, find_plain: None, attach_opener: |_| Box::new(|_| {}) },
+                    |_| {},
+                ).unwrap();
+                let window = gtk4::Window::builder().title("JTERM Native Padding Clipboard")
+                    .default_width(650).default_height(350).child(&widget).build();
+                window.present();
+                drain();
+                let focus = std::process::Command::new("xdotool")
+                    .args(["search", "--onlyvisible", "--name", "^JTERM Native Padding Clipboard$",
+                           "windowfocus", "--sync"]).status().expect("isolated X11 focus helper");
+                assert!(focus.success());
+                pane.focus();
+                drain();
+                let view = pane.screen();
+                assert!(view.has_focus() && view.is_mapped(), "native copy admission");
+                let clipboard = view.clipboard();
+                let ctx = glib::MainContext::default();
                 let mut t = Terminal::new(case.rows, case.cols).unwrap();
                 t.enable_grapheme_clusters();
                 t.enable_primary_reflow();
@@ -84,6 +87,10 @@ mod exact_native_padding_probe {
                 buffer.place_cursor(&buffer.end_iter());
                 pane.view.present(&frame, t.live_margin_gaps(), None, None);
                 let buffer = view.buffer();
+                let first_row: String = frame.rows()[0].cells.iter().map(|cell| cell.character).collect();
+                let rendered = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true);
+                assert_eq!(rendered.split('\n').next(), Some(first_row.as_str()),
+                           "selection must use the same case's painted row: {} {mode}", case.id);
                 let iter = |(row, col): (i32, i32)| {
                     buffer.iter_at_line_offset(row, col)
                           .unwrap_or_else(|| panic!("selection outside GTK frame: {} {row}:{col}", case.id))
@@ -102,8 +109,9 @@ mod exact_native_padding_probe {
                 assert_eq!(copied.as_str(), selection);
                 println!("JTERM_PADDING_NATIVE\t{}\t{mode}\t{}\t{}\t{}\t{}", case.id,
                          frame.rows().len(), frame.cols(), hex(&cpr), hex(copied.as_bytes()));
+                window.close();
+                drain();
             }
         }
-        window.close();
     }
 }
