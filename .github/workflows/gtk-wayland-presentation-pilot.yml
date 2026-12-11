@@ -70,7 +70,12 @@ jobs:
             binary="$base"; revision="$previous"
             if [[ "$variant" == current ]]; then binary="$current"; revision="$latest"; fi
             dbus-run-session -- python3 -B "$pilot/run.py" "$binary" "$revision" "$work/receipts/$variant" "$work/probes" "$work/probes/native-keyboard" "$work/probes/native-pointer"
-            python3 -B "$pilot/verify.py" "$work/receipts/$variant" > "$work/receipts/$variant/verified.json"
+            python3 -B "$pilot/verify_external.py" "$work/receipts/$variant" > "$work/receipts/$variant/external-verified.json"
+            if grep -q '^JTERM_GTK_PRESENTATION_TRACE ' "$work/receipts/$variant/application.log"; then
+              python3 -B "$pilot/verify.py" "$work/receipts/$variant" > "$work/receipts/$variant/admission-verified.json"
+            else
+              printf '%s\n' '{"status":"unavailable","scope":"GTK in-process admission; external proof has its own result"}' > "$work/receipts/$variant/admission-verified.json"
+            fi
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
