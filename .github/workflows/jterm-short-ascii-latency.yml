@@ -48,11 +48,7 @@ jobs:
           python3 scripts/bench-short-ascii-latency.py \
             "$work/build-base/release/examples/crossed_feed_latency" \
             "$work/build-candidate/release/examples/crossed_feed_latency" \
-            "$work/corpus.bin" "$work/receipt/broad"
-          python3 scripts/bench-short-ascii-latency.py \
-            "$work/build-base/release/examples/crossed_feed_latency" \
-            "$work/build-candidate/release/examples/crossed_feed_latency" \
-            "$work/corpus.bin" "$work/receipt/focused-tail" --tail-focus
+            "$work/corpus.bin" "$work/receipt/plain-focused" --plain-focus
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
