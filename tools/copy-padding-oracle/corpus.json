@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "alternate-height-grow",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hA\r\nB\r\nC"
+        },
+        {
+          "resize": [
+            6,
+            8
+          ]
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          0
+        ],
+        "end": [
+          2,
+          1
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "erase-el0-hard-break",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "ABCDEFGHI\u001b[1;2H\u001b[K"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          0
+        ],
+        "end": [
+          1,
+          1
+        ]
+      },
+      "categories": [
+        "erase",
+        "selection"
+      ],
+      "comparison": "xterm398",
+      "reference": "crates/jterm_engine/tests/line_erase_wrapping.rs"
+    },
+    {
+      "id": "selection-hard-newline",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "abc\r\ndef"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          1
+        ],
+        "end": [
+          1,
+          2
+        ]
+      },
+      "categories": [
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "hard-explicit-two",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "abc  \r\ndef"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          1
+        ],
+        "end": [
+          1,
+          2
+        ]
+      },
+      "categories": [
+        "selection"
+      ],
+      "comparison": "xterm398"
+    }
+  ]
+}
