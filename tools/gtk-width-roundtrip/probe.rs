@@ -131,9 +131,26 @@ fn main() {
                 3 => ("width-again-request", "reflow-narrow-again.txt", "reflow-pointer-again.txt", true),
                 _ => return glib::ControlFlow::Break,
             };
-            if private.join(marker).is_file()
-                && width_receipt(&probe, &private, &window, width, narrow, filename, pointer)
-            {
+            let marker_ready = private.join(marker).is_file();
+            if marker_ready {
+                let screen = probe.screen();
+                let buf = screen.buffer();
+                let text = buf.text(&buf.start_iter(), &buf.end_iter(), true);
+                let (cols, rows) = probe.grid_size();
+                let head = text.find("JTERM-REFLOW-HEAD:");
+                let tail = text.find(":JTERM-REFLOW-END");
+                let physical = head.zip(tail).and_then(|(h,t)| text.get(h..t+":JTERM-REFLOW-END".len()))
+                    .map(|candidate| candidate.lines().count());
+                let diagnostic = format!(
+                    "window={width}x{} cols={cols} rows={rows} allocation_match={} marker={marker} narrow={narrow} head={head:?} tail={tail:?} physical={physical:?}\n{}",
+                    window.height(), probe.grid_matches_allocation(), text,
+                );
+                let trace = private.join(format!("stage-{stage}.snapshot"));
+                if std::fs::read_to_string(&trace).ok().as_deref() != Some(diagnostic.as_str()) {
+                    std::fs::write(&trace, diagnostic).unwrap();
+                }
+            }
+            if marker_ready && width_receipt(&probe, &private, &window, width, narrow, filename, pointer) {
                 stage += 1;
             }
             glib::ControlFlow::Continue

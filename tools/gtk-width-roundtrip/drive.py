@@ -117,6 +117,9 @@ def exercise(binary, evidence):
                 ]:
                     (root / marker).touch()
                     subprocess.run(["xdotool","windowsize","--sync",window,str(width),"550"],check=True,timeout=4)
+                    geometry=subprocess.run(["xdotool","getwindowgeometry","--shell",window],
+                                            check=True,text=True,capture_output=True,timeout=3).stdout
+                    (evidence/f"{name}-x-configure.txt").write_text(geometry)
                     actual=frame(f"reflow-{name}.txt")
                     ttyfile=root/f"{name}-tty.json"
                     wait("missing PTY receipt: "+name, ttyfile.is_file)
@@ -154,6 +157,8 @@ def exercise(binary, evidence):
                 print(json.dumps(result))
                 (evidence/"result.json").write_text(json.dumps(result,indent=2)+"\n")
             finally:
+                for diagnostic in sorted(root.glob("stage-*.snapshot")):
+                    (evidence/diagnostic.name).write_bytes(diagnostic.read_bytes())
                 for name in ("wide-tty.json", "narrow-tty.json", "rewide-tty.json", "narrow-again-tty.json", "reflow-pointer.txt","reflow-pointer-again.txt"):
                     path = root / name
                     if path.is_file():
