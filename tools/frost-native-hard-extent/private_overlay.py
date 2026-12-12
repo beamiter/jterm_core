@@ -82,3 +82,15 @@ for line, trace in (
     assert section.count(line) == 1, line
     section = section.replace(line, line + "\n            " + trace)
 terminal.write_text(full[:start] + section + full[stop:])
+
+# Diagnostic only: these exact fixtures contain an explicit EL0. A drawn-end
+# lookup alone cannot certify that in production or move through reflow.
+# Test causality only for a full-width one-to-one raw row in the live viewport.
+full = terminal.read_text()
+start = full.index("fn copy_projected_cells_with_clusters(")
+stop = full.index("pub enum SelectionMode", start)
+section = full[start:stop]
+for before, after in [["            for slice in &planned.raw_slices {\n                let slice_start = slice.view_col_start;","            let viewport_tail = if selection.mode == SelectionMode::Normal && !planned.wrapped {\n                match planned.raw_slices.as_slice() {\n                    [slice] if slice.view_col_start == 0\n                        && slice.source.col_start == 0\n                        && slice.len == plan.cols\n                        && slice.len == grid.row_len()\n                        && slice.source.absolute_row >= scrollback.len() =>\n                    {\n                        grid.diagnostic_hard_row_drawn_extent(slice.source.absolute_row - scrollback.len())\n                            .filter(|edge| selected_left < *edge && *edge <= selected_right)\n                    }\n                    _ => None,\n                }\n            } else {\n                None\n            };\n            if let Some(edge) = viewport_tail {\n                eprintln!(\"jterm-extent-route=projected-one-to-one-tail row={document_row} end={edge}\");\n            }\n            for slice in &planned.raw_slices {\n                let slice_start = slice.view_col_start;"],["                let overlap_end = slice_end.min(selected_right.saturating_add(1));","                let overlap_end = slice_end.min(selected_right.saturating_add(1))\n                    .min(viewport_tail.unwrap_or(usize::MAX));"],["            if document_row < end.0 && (selection.mode == SelectionMode::Block || !planned.wrapped)","            if viewport_tail.is_some()\n                || (document_row < end.0 && (selection.mode == SelectionMode::Block || !planned.wrapped))"]]:
+    assert section.count(before) == 1, before
+    section = section.replace(before, after)
+terminal.write_text(full[:start] + section + full[stop:])
