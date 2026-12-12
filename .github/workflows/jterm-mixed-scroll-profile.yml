@@ -1,4 +1,4 @@
-name: JTerm mixed scroll link layout sensitivity
+name: JTerm standalone bold fast-path comparison
 on:
   pull_request:
     paths:
@@ -17,24 +17,24 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha }}
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
-      - name: Compare pinned timing across fixed linker layouts
+      - name: Compare correctness and pinned mixed-scroll timings
         shell: bash
         env:
           EXACT: ${{ github.event.pull_request.head.sha }}
-          BASELINE: ebc55324bd042ec29b31894d1528f6ca2a3477a1
-          CURRENT: 5f51b6d780cd119d541a088905ae5d4e2ba12053
+          BASELINE: 5f51b6d780cd119d541a088905ae5d4e2ba12053
+          CANDIDATE: 1e68e8db8d0e28176df6a164bb5c0816b2a2556a
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = "4604e0fb39e570d2bc7a27a5bca80089aaa8fe31"
+          test "$(git show -s --format=%P HEAD)" = "ed24edae12beb9233fb0a7881c941f0b5efbbfb0 $CANDIDATE"
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/jterm-mixed-scroll-profile.yml'
-          git merge-base --is-ancestor "$CURRENT" HEAD
-          test "$(git diff --name-only "$CURRENT" "$EXACT")" = "$(printf '%s\n' .github/workflows/jterm-mixed-scroll-profile.yml tools/scroll-profile/crossed_instruction_profile.rs)"
-          git merge-base --is-ancestor "$BASELINE" "$CURRENT"
+          test "$(git rev-parse "$CANDIDATE^")" = "$BASELINE"
+          diff -u <(printf '%s\n' crates/jterm_engine/src/semantics.rs crates/jterm_engine/src/terminal/tests.rs) <(git diff --name-only "$BASELINE" "$CANDIDATE" | sort)
+          git diff --check "$BASELINE" "$CANDIDATE"
           work="$RUNNER_TEMP/mixed-scroll-cost"
           receipt="$work/receipt"
           mkdir -p "$receipt"
-          { printf '%s\n' "$EXACT" "$BASELINE" "$CURRENT"; rustc -Vv; uname -a; lscpu; } > "$receipt/provenance.txt"
+          { printf '%s\n' "$EXACT" "$BASELINE" "$CANDIDATE"; rustc -Vv; uname -a; lscpu; } > "$receipt/provenance.txt"
           python3 - "$work/corpus.bin" <<'PY'
           import pathlib, sys
           pathlib.Path(sys.argv[1]).write_bytes(b"".join(
@@ -43,133 +43,70 @@ jobs:
           ))
           PY
           printf '%s  %s\n' 341514f286f9eaf326339d58fe3f7b24c735d5424b171084c0c28873bdb55fe2 "$work/corpus.bin" | tee "$receipt/corpus.sha256" | sha256sum -c -
-          test "$RUNNER_ENVIRONMENT" = github-hosted
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang-18 lld-18
-          linker=/usr/bin/ld.lld-18
-          driver=/usr/bin/clang-18
-          if [[ ! -x "$linker" || ! -x "$driver" ]]; then
-            printf 'Pinned driver/linker missing: %s %s\n' "$driver" "$linker" >&2
-            exit 2
-          fi
-          { dpkg-query -W clang-18 lld-18; "$linker" --version; "$driver" --version; command -v nm; } > "$receipt/linker-version.txt"
-          "$linker" --help > "$receipt/linker-help.txt"
-          probe="$work/preflight"
-          mkdir -p "$probe"
-          for i in {0..15}; do
-            printf '.section .text.jterm_probe_%s,"ax",@progbits\n.globl jterm_probe_%s\n.type jterm_probe_%s,@function\njterm_probe_%s:\n nop\n ret\n.size jterm_probe_%s, .-jterm_probe_%s\n' "$i" "$i" "$i" "$i" "$i" "$i"
-          done > "$probe/probe.s"
-          "$driver" -c "$probe/probe.s" -o "$probe/probe.o"
-          for seed in regular 17 53; do
-            extra=()
-            if [[ "$seed" != regular ]]; then extra+=("-Wl,--shuffle-sections=.text.*=$seed"); fi
-            "$driver" --ld-path="$linker" -nostdlib -Wl,-e,jterm_probe_0 "${extra[@]}" "$probe/probe.o" -o "$probe/$seed"
-            nm -n --defined-only "$probe/$seed" | awk '$NF ~ /^jterm_probe_/ {print $NF}' > "$receipt/probe-$seed.order"
-            test "$(wc -l < "$receipt/probe-$seed.order")" -eq 16
-          done
-          for pair in 'regular 17' 'regular 53' '17 53'; do
-            read -r a b <<< "$pair"
-            if cmp -s "$receipt/probe-$a.order" "$receipt/probe-$b.order"; then
-              printf 'Native ELF preflight had identical order %s vs %s\n' "$a" "$b" >&2
-              exit 3
-            fi
-          done
-          for arm in baseline current; do
-            if [[ "$arm" == baseline ]]; then sha="$BASELINE"; else sha="$CURRENT"; fi
+          for arm in baseline candidate; do
+            if [[ "$arm" == baseline ]]; then sha="$BASELINE"; else sha="$CANDIDATE"; fi
             src="$work/$arm-source"
             mkdir "$src"
             git archive "$sha" | tar -x -C "$src"
+            manifest="$src/crates/jterm_engine/Cargo.toml"
+            if [[ "$arm" == candidate ]]; then
+              cargo test --locked --manifest-path "$manifest" --target-dir "$work/test-target"                 hosted_short_sgr_matches_ordinary_dispatch_at_every_split | tee "$receipt/semantic-witness.txt"
+              grep -E 'hosted_short_sgr_matches_ordinary_dispatch_at_every_split.+ok' "$receipt/semantic-witness.txt"
+              cargo test --locked --manifest-path "$manifest" --target-dir "$work/test-target" | tee "$receipt/engine-tests.txt"
+            fi
             example=crates/jterm_engine/examples/crossed_instruction_profile.rs
             mkdir -p "$(dirname "$src/$example")"
             test ! -e "$src/$example"
             cp "tools/scroll-profile/crossed_instruction_profile.rs" "$src/$example"
-            for seed in regular 17 53; do
-              args=(-C "linker=$driver" -C "link-arg=--ld-path=$linker")
-              if [[ "$seed" != regular ]]; then args+=(-C "link-arg=-Wl,--shuffle-sections=.text.*=$seed"); fi
-              CARGO_PROFILE_RELEASE_DEBUG=1 cargo rustc --locked --release \
-                --manifest-path "$src/crates/jterm_engine/Cargo.toml" --target-dir "$work/$arm-target" \
-                --example crossed_instruction_profile -- "${args[@]}"
-              exe="$work/$arm-$seed"
-              cp "$work/$arm-target/release/examples/crossed_instruction_profile" "$exe"
-              chmod 0500 "$exe"
-              sha256sum "$exe" >> "$receipt/binary.sha256"
-              nm -S --defined-only "$exe" > "$receipt/$arm-$seed.symbols.txt"
-              readelf -SW "$exe" > "$receipt/$arm-$seed.sections.txt"
-            done
+            CARGO_PROFILE_RELEASE_DEBUG=1 cargo build --locked --release --manifest-path "$manifest"               --target-dir "$work/$arm-target" --example crossed_instruction_profile
+            exe="$work/$arm-target/release/examples/crossed_instruction_profile"
+            sha256sum "$exe" >> "$receipt/binary.sha256"
           done
           python3 - "$work" "$receipt" <<'PY'
           import json, math, os, pathlib, statistics, subprocess, sys, time
           work, receipt = map(pathlib.Path, sys.argv[1:])
-          cpu=min(os.sched_getaffinity(0))
+          cpu = min(os.sched_getaffinity(0))
           os.sched_setaffinity(0,{cpu})
           assert os.sched_getaffinity(0)=={cpu}
-          seeds=("regular","17","53")
-          arms=("baseline","current")
-
-          def symbols(arm,seed):
-              result={}
-              for l in (receipt/f"{arm}-{seed}.symbols.txt").read_text().splitlines():
-                  fields=l.split(maxsplit=3)
-                  if len(fields)==4 and fields[2] in ("t","T"):
-                      pos,size=int(fields[0],16),int(fields[1],16)
-                      if size>0:
-                          result[fields[3]]=(pos,size)
-              return result
-
-          address_changes={}
-          for arm in arms:
-              regular=symbols(arm,"regular")
-              for seed in ("17","53"):
-                  shifted=symbols(arm,seed)
-                  names=sorted(k for k in regular.keys() & shifted.keys() if regular[k][1]==shifted[k][1])
-                  offsets={shifted[k][0]-regular[k][0] for k in names}
-                  r1=sorted(names,key=lambda k:(regular[k][0],k))
-                  r2=sorted(names,key=lambda k:(shifted[k][0],k))
-                  different=sum(a!=b for a,b in zip(r1,r2,strict=True))
-                  assert len(names)>=100 and len(offsets)>20 and different>=100,(arm,seed,len(names),len(offsets),different)
-                  address_changes[f"{arm}-{seed}"]={"equal_size_symbols":len(names),"distinct_address_deltas":len(offsets),"reordered_positions":different}
-          (receipt/"layout-proof.json").write_text(json.dumps(address_changes,indent=2)+"\n")
-
-          variants=[(arm,seed) for seed in seeds for arm in arms]
-          sizes={"ascii-bold":155648,"unicode-plain":145408,"unicode-bold":161792}
+          sizes={"ascii-plain":139264, "ascii-bold":155648, "unicode-plain":145408, "unicode-bold":161792}
           samples=64
-          def one(arm,seed,layout):
-              exe=work/f"{arm}-{seed}"
+          per_mode=48
+          variants=("baseline","candidate")
+          def measure(arm,layout,mode):
+              exe=work/f"{arm}-target/release/examples/crossed_instruction_profile"
               start=time.perf_counter_ns()
-              proc=subprocess.run([exe,work/"corpus.bin","scroll",str(samples),layout],
+              proc=subprocess.run([exe,work/"corpus.bin",mode,str(samples),layout],
                     capture_output=True,text=True,timeout=15,check=True)
               ns=time.perf_counter_ns()-start
-              expected=f"verified layout={layout} mode=scroll samples={samples} bytes={sizes[layout]} history=0"
-              assert proc.stdout.strip()==expected and not proc.stderr,(proc.stdout,proc.stderr,expected)
+              expected=f"verified layout={layout} mode={mode} samples={samples} bytes={sizes[layout]} history=0"
+              assert proc.stdout.strip()==expected and not proc.stderr, (proc.stdout,proc.stderr,expected)
               return {"wall_ns":ns,"oracle":expected}
           rows=[]; summary={}
-          for layout in sizes:
-              for arm,seed in variants:
-                  one(arm,seed,layout)
-              observations={f"{arm}-{seed}":[] for arm,seed in variants}
-              for i in range(36):
-                  phase=i%len(variants)
-                  order=variants[phase:]+variants[:phase]
-                  if (i//len(variants))%2:
-                      order.reverse()
-                  row={}
-                  for arm,seed in order:
-                      key=f"{arm}-{seed}"
-                      row[key]=one(arm,seed,layout)
-                      observations[key].append(row[key]["wall_ns"])
-                  rows.append({"layout":layout,"round":i,"order":[f"{a}-{s}" for a,s in order],"variant":row})
-              summary[layout]={k:{"p50_ns":statistics.median(v),"p95_ns":sorted(v)[math.ceil(.95*len(v))-1],
-                                 "min_ns":min(v)} for k,v in observations.items()}
+          groups=[(l,"scroll") for l in sizes]+[("unicode-bold","hot"),("ascii-bold","hot")]
+          for layout,mode in groups:
+              for arm in variants: measure(arm,layout,mode)
+              observations={k:[] for k in variants}
+              paired=[]
+              for i in range(per_mode):
+                  order=variants if i%2==0 else tuple(reversed(variants))
+                  row={k:measure(k,layout,mode) for k in order}
+                  rows.append({"layout":layout,"mode":mode,"trial":i,"order":order,"run":row})
+                  for k in variants: observations[k].append(row[k]["wall_ns"])
+                  paired.append(row["candidate"]["wall_ns"]/row["baseline"]["wall_ns"]-1)
+              stat={k:{"p50_ns":statistics.median(v),"p95_ns":sorted(v)[math.ceil(.95*len(v))-1]}
+                    for k,v in observations.items()}
+              stat["paired_median_change"]=statistics.median(paired)
+              stat["candidate_wins"]=sum(p<0 for p in paired)
+              summary[f"{layout}/{mode}"]=stat
           (receipt/"raw.jsonl").write_text("".join(json.dumps(r)+"\n" for r in rows))
-          data={"scope":"same runner/libraries/corpus, whole process; link-only section order intervention, no PMU",
-                "pinned_cpu":cpu,"samples_per_launch":samples,"rounds":36,"layout_proof":address_changes,
-                "timing":summary}
+          data={"scope":"same CPU and corpus; process plus parser/grid/oracle, not GUI or PMU",
+                "pinned_cpu":cpu,"samples_per_launch":samples,"pairs_per_group":per_mode,"timing":summary}
           (receipt/"summary.json").write_text(json.dumps(data,indent=2)+"\n")
           print(json.dumps(data,indent=2))
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: jterm-mixed-scroll-link-layout
+          name: jterm-single-bold-comparison
           path: ${{ runner.temp }}/mixed-scroll-cost/receipt
           if-no-files-found: warn
