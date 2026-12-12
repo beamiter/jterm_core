@@ -61,7 +61,8 @@ static void tap(struct wl_display *display, struct zwp_virtual_keyboard_v1 *keyb
 int main(int argc, char **argv) {
     if (argc != 3)
         return 2;
-    int lock_probe = !strcmp(argv[1], "caps-text") || !strcmp(argv[1], "caps-punct");
+    int alternate_probe = !strcmp(argv[1], "caps-alternate");
+    int lock_probe = alternate_probe || !strcmp(argv[1], "caps-text") || !strcmp(argv[1], "caps-punct");
     char *end = argv[1];
     unsigned long code = lock_probe ? KEY_Z : strtoul(argv[1], &end, 10);
     if ((!lock_probe && (end == argv[1] || *end)) || code > KEY_MAX ||
@@ -158,10 +159,14 @@ int main(int argc, char **argv) {
     close(descriptor);
     free(mapping);
     if (lock_probe) {
-        /* Use one device for the roundtrip-acknowledged lock mask and keys.
-           Cache no host state, and restore the zero mask before destruction. */
+        /* Compare unlocked and locked keys on one device and leave its
+           modifier state exactly as it was before this private fixture. */
         zwp_virtual_keyboard_v1_modifiers(keyboard, 0, 0, 0, 0);
         sync_display(display);
+        if (alternate_probe) {
+            tap(display, keyboard, KEY_UP);
+            tap(display, keyboard, KEY_F1);
+        }
         zwp_virtual_keyboard_v1_modifiers(keyboard, 0, 0, caps_locked, 0);
         sync_display(display);
         if (!strcmp(argv[1], "caps-punct")) {
@@ -170,8 +175,14 @@ int main(int argc, char **argv) {
             tap(display, keyboard, KEY_COMMA);
             zwp_virtual_keyboard_v1_modifiers(keyboard, 0, 0, caps_locked, 0);
             sync_display(display);
+        } else if (alternate_probe) {
+            const uint32_t codes[] = {KEY_UP, KEY_F1, KEY_F8, KEY_KP7, KEY_TAB,
+                                      KEY_ESC, KEY_ENTER, KEY_BACKSPACE};
+            for (size_t n = 0; n < sizeof(codes)/sizeof(codes[0]); n++)
+                tap(display, keyboard, codes[n]);
         }
-        tap(display, keyboard, KEY_F8);
+        if (!alternate_probe)
+            tap(display, keyboard, KEY_F8);
         if (!strcmp(argv[1], "caps-text"))
             tap(display, keyboard, KEY_Z);
     } else {
@@ -181,6 +192,10 @@ int main(int argc, char **argv) {
     }
     zwp_virtual_keyboard_v1_modifiers(keyboard, 0, 0, 0, 0);
     sync_display(display);
+    if (alternate_probe) {
+        tap(display, keyboard, KEY_UP);
+        tap(display, keyboard, KEY_F1);
+    }
     if (lock_probe)
         puts("Wayland roundtrip completed after locked keys and zero-mask restoration");
     printf("US keycode=%lu unshifted=%u shifted=%u modifiers=%u\n", code, unshifted, shifted, modifiers);

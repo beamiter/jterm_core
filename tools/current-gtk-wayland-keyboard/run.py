@@ -8,14 +8,15 @@ import time
 
 from keyboard_protocol import CASES, save, witness
 
-CHOSEN = CASES[9:12]
+CHOSEN = CASES[9:13]
 
 
 def run(binary, client, evidence):
     assert os.environ.get("GITHUB_ACTIONS") == "true"
     assert not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY")
     assert [c["id"] for c in CHOSEN] == [
-        "event-only-punctuation", "disambiguation-caps-lock", "event-only-caps-lock"]
+        "event-only-punctuation", "disambiguation-caps-lock", "event-only-caps-lock",
+        "alternate-only-functional-locks"]
     env = dict(os.environ, WLR_BACKENDS="headless", WLR_RENDERER="pixman",
                WLR_LIBINPUT_NO_DEVICES="1", GDK_BACKEND="wayland", GDK_DEBUG="no-portals")
     runtime = evidence / "xdg"
