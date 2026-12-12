@@ -1,0 +1,181 @@
+name: Current jterm_core mixed renderless comparison with signed Ghostty
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/ghostty-current-master.yml'
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - name: Build and verify the signed libghostty-vt release
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends minisign pkg-config
+          work="$RUNNER_TEMP/ghostty-grid"
+          mkdir -p "$work/receipt" "$work/pkg"
+          cd "$work"
+          printf '%s\n' "$GITHUB_SHA" > receipt/source.txt
+          url=https://release.files.ghostty.org/libghostty-vt/1.0.2
+          for name in SHA256SUMS SHA256SUMS.minisig libghostty-vt-1.0.2.tar.gz libghostty-vt-1.0.2-deps.tar.gz; do
+            curl --fail --silent --show-error --location --retry 2 --max-time 120 "$url/$name" -o "$name"
+          done
+          minisign -V -P RWQlAjJC23149WL2sEpT/l0QKy7hMIFhYdQOFy0Z7z7PbneUgvlsnYcV -m SHA256SUMS
+          for name in libghostty-vt-1.0.2.tar.gz libghostty-vt-1.0.2-deps.tar.gz; do
+            grep -E "^[[:xdigit:]]{64}  ${name//./\\.}$" SHA256SUMS > "$name.sha"
+            sha256sum -c "$name.sha"
+            tar -xzf "$name"
+          done
+          cp SHA256SUMS SHA256SUMS.minisig receipt/
+          curl --fail --silent --show-error --location --retry 2 --max-time 120 https://ziglang.org/download/0.17.0/zig-x86_64-linux-0.17.0.tar.xz -o zig.tar.xz
+          printf '%s  %s\n' 1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026 zig.tar.xz | sha256sum -c -
+          tar -xJf zig.tar.xz
+          cd libghostty-vt-1.0.2
+          zig="$work/zig-x86_64-linux-0.17.0/zig"
+          "$zig" version | tee "$work/receipt/zig.txt"
+          ZIG_GLOBAL_CACHE_DIR="$work/zig-cache" "$zig" build --prefix "$work/pkg" \
+            --system "$work/libghostty-vt-1.0.2-deps" -Doptimize=ReleaseFast -Dcpu=baseline
+      - name: Validate exact corpus, scrollback limits, and raw cells
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/ghostty-grid"
+          cargo build --locked --release --manifest-path crates/jterm_engine/Cargo.toml --example grid_feed_pilot --target-dir "$work/jterm-target"
+          "$work/jterm-target/release/examples/grid_feed_pilot" --corpus > "$work/corpus.bin"
+          printf '%s  %s\n' 341514f286f9eaf326339d58fe3f7b24c735d5424b171084c0c28873bdb55fe2 "$work/corpus.bin" | sha256sum -c -
+          export PKG_CONFIG_PATH="$work/pkg/lib/pkgconfig"
+          test "$(pkg-config --modversion libghostty-vt)" = 1.0.2
+          cc -std=c11 -O2 -Wall -Wextra -Werror tools/ghostty-grid-preflight/probe.c \
+            $(pkg-config --cflags --libs libghostty-vt) -o "$work/probe"
+          LD_LIBRARY_PATH="$work/pkg/lib" ldd "$work/probe" | tee "$work/receipt/ldd.txt"
+          grep -F "$work/pkg/lib/libghostty-vt" "$work/receipt/ldd.txt"
+          LD_LIBRARY_PATH="$work/pkg/lib" "$work/probe" "$work/corpus.bin" 2>&1 | tee "$work/receipt/native.txt"
+      - name: Compare both exact JTerm builds with one signed Ghostty on one host
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/ghostty-grid"
+          repository="$PWD"
+          baseline=1d427dad76d4d0bb4255cee8b87820c707b288ec
+          candidate=ebc55324bd042ec29b31894d1528f6ca2a3477a1
+          test "$(git rev-parse HEAD^1)" = "$candidate"
+          git diff --exit-code "$candidate" HEAD -- crates/jterm_engine/src crates/jterm_engine/Cargo.toml crates/jterm_engine/Cargo.lock
+          export PKG_CONFIG_PATH="$work/pkg/lib/pkgconfig"
+          export JTERM_GHOSTTY_FIXTURE="$work"
+          export JTERM_GHOSTTY_LIB="$work/pkg/lib"
+          export LD_LIBRARY_PATH="$work/pkg/lib"
+          cc -std=c11 -O2 -Wall -Wextra -Werror -DGHOSTTY_PAIR_LIBRARY \
+            $(pkg-config --cflags libghostty-vt) -c tools/ghostty-grid-preflight/probe.c -o "$work/probe.o"
+          ar rcs "$work/libjterm_ghostty_probe.a" "$work/probe.o"
+          { printf 'baseline=%s\ncandidate=%s\n' "$baseline" "$candidate"; rustc -Vv; uname -a; lscpu; } > "$work/receipt/host.txt"
+          for arm in baseline candidate; do
+            src="$work/$arm-src"
+            git worktree add --detach "$src" "${!arm}"
+            dest="$src/tools/ghostty-grid-preflight"
+            mkdir -p "$dest"
+            for f in Cargo.toml build.rs probe.c; do
+              cp "$repository/tools/ghostty-grid-preflight/$f" "$dest/$f"
+            done
+            mkdir -p "$dest/src"
+            cp "$repository/tools/ghostty-grid-preflight/src/main.rs" "$dest/src/main.rs"
+            # The comparator includes this diagnostic corpus generator by
+            # path; it is not part of master or either runtime library build.
+            example=crates/jterm_engine/examples/grid_feed_pilot.rs
+            mkdir -p "$src/crates/jterm_engine/examples"
+            if [ -f "$src/$example" ]; then
+              cmp "$repository/$example" "$src/$example"
+            else
+              cp "$repository/$example" "$src/$example"
+            fi
+            engine_lock="$src/crates/jterm_engine/Cargo.lock"
+            cp "$engine_lock" "$dest/Cargo.lock"
+            cargo metadata --format-version 1 --manifest-path "$dest/Cargo.toml" > "$work/$arm-metadata.json"
+            python3 - "$engine_lock" "$dest/Cargo.lock" <<'PY'
+          import sys, tomllib
+          def read(path):
+              with open(path, "rb") as stream:
+                  return tomllib.load(stream)["package"]
+          expected, actual = map(read, sys.argv[1:])
+          assert all(package in actual for package in expected), (expected, actual)
+          assert len(actual) == len(expected) + 1, actual
+          PY
+            cp "$dest/Cargo.lock" "$work/receipt/$arm-pair.Cargo.lock"
+            cargo build --locked --release --manifest-path "$dest/Cargo.toml" --target-dir "$work/$arm-target"
+            exe="$work/$arm-target/release/jterm-ghostty-grid-pair"
+            ldd "$exe" > "$work/receipt/$arm-ldd.txt"
+            grep -F "$work/pkg/lib/libghostty-vt" "$work/receipt/$arm-ldd.txt"
+            sha256sum "$exe" >> "$work/receipt/binary-sha256.txt"
+            for mode in hot scroll; do
+              "$exe" "$work/corpus.bin" "--mixed-corpus-$mode" > "$work/$arm-$mode.bin"
+              test "$(wc -c < "$work/$arm-$mode.bin")" -eq 161792
+            done
+          done
+          sha256sum "$work/pkg/lib/libghostty-vt.so.1" >> "$work/receipt/binary-sha256.txt"
+          ! cmp -s "$work/baseline-target/release/jterm-ghostty-grid-pair" "$work/candidate-target/release/jterm-ghostty-grid-pair"
+          for mode in hot scroll; do
+            cmp "$work/baseline-$mode.bin" "$work/candidate-$mode.bin"
+            sha256sum "$work/baseline-$mode.bin" >> "$work/receipt/mixed-corpus.sha256"
+          done
+          index=0
+          for arm in baseline candidate candidate baseline candidate baseline baseline candidate; do
+            exe="$work/$arm-target/release/jterm-ghostty-grid-pair"
+            receipt="$work/receipt/$index-$arm-mixed.csv"
+            "$exe" "$work/corpus.bin" --mixed-cost > "$receipt"
+            test "$(wc -l < "$receipt")" -eq 65
+            index=$((index + 1))
+          done
+          python3 - "$work/receipt" <<'PY'
+          import collections, csv, json, math, pathlib, statistics, sys
+          root = pathlib.Path(sys.argv[1])
+          data = collections.defaultdict(list)
+          blocks = []
+          def p95(values):
+              return sorted(values)[math.ceil(len(values) * .95) - 1]
+          for path in sorted(root.glob("*-mixed.csv")):
+              arm = path.name.split("-")[1]
+              grouped = collections.defaultdict(list)
+              with path.open(newline="") as stream:
+                  for row in csv.DictReader(stream):
+                      mode = {"true": "hot", "false": "scroll"}[row["hot_row"]]
+                      assert int(row["input_bytes"]) == 161792 and int(row["retained_rows"]) == 0, row
+                      jterm, ghostty = (int(row[key]) for key in ("jterm_ns", "ghostty_ns"))
+                      assert jterm > 0 and ghostty > 0
+                      grouped[mode].append((jterm, ghostty, row["first"]))
+              for mode, rows in grouped.items():
+                  assert len(rows) == 32 and collections.Counter(row[2] for row in rows) == {"JTerm": 16, "Ghostty": 16}
+                  data[arm, mode].extend(rows)
+                  blocks.append({"file": path.name, "mode": mode,
+                                 "jterm_p50_ns": statistics.median(row[0] for row in rows),
+                                 "ghostty_p50_ns": statistics.median(row[1] for row in rows)})
+          assert len(blocks) == 16 and len(data) == 4
+          report = {"scope": "same-host terminal grid/feed only; no browser, render, physical input, RSS, or overall SOTA",
+                    "groups": {}, "blocks": blocks}
+          for (arm, mode), rows in sorted(data.items()):
+              assert len(rows) == 128
+              j, g = zip(*[(row[0], row[1]) for row in rows])
+              report["groups"][f"{arm}-{mode}"] = {
+                  "pairs": len(rows), "jterm_p50_ns": statistics.median(j), "jterm_p95_ns": p95(j),
+                  "ghostty_p50_ns": statistics.median(g), "ghostty_p95_ns": p95(g),
+                  "p50_paired_jterm_over_ghostty": statistics.median(a / b for a, b in zip(j, g)),
+                  "jterm_faster_pairs": sum(a < b for a, b in zip(j, g)),
+              }
+          encoded = json.dumps(report, indent=2) + "\n"
+          (root / "mixed-summary.json").write_text(encoded)
+          print(encoded)
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: ghostty-current-master-proof
+          path: ${{ runner.temp }}/ghostty-grid/receipt
+          if-no-files-found: error

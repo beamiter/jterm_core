@@ -1,0 +1,10 @@
+[package]
+name = "jterm-ghostty-grid-pair"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+jterm_engine = { path = "../../crates/jterm_engine" }
+
+[workspace]
