@@ -3130,3 +3130,64 @@ Ubuntu disassembly and a frozen probe source archive. The Hosted analysis
 corroborates its missing client clock registration with the isolated server trace.
 Twenty Wayland tests cover the extraction, phase association, clock checks,
 SHM attachment and public-signature forwarding.
+
+## Hosted ingestion controls and transcript anchors
+
+`hosted-control-panel.py` replays 31 existing native controls and 17
+deterministic scroll streams. The scroll inputs vary field position, line
+length, trailing spaces, soft wraps, hard line endings and the mix of
+styles and scripts. A separate `--suite commands` sends OSC 133 boundaries
+around five of the streams. Use the same `styled-app-native.rs` adapter
+with both engine libraries. For example, with each revision checked out
+in its own directory and no shared target directory, run the following
+from the repository root.
+
+```bash
+set -eu
+scripts=scripts/terminal-performance
+for version in baseline candidate; do
+    tree="$work/$version"
+    cargo build --manifest-path "$tree/crates/jterm_engine/Cargo.toml" \
+        --locked --release --lib --target-dir "$tree/target"
+    rustc --edition=2021 -C opt-level=3 --crate-name styled_app_native \
+        --extern jterm_engine="$tree/target/release/libjterm_engine.rlib" \
+        -L dependency="$tree/target/release/deps" "$scripts/styled-app-native.rs" \
+        -o "$tree/peer"
+done
+run=(python3 "$scripts/hosted-control-panel.py" --baseline "$work/baseline/peer"
+     --candidate "$work/candidate/peer" --cpu "$cpu" --trials 8 --mib 8)
+xvfb-run -a "${run[@]}" --ghostty "$ghostty" --libvte "$libvte" \
+    --output "$work/peers.json"
+"${run[@]}" --suite scroll --transcript --output "$work/anchors.json"
+"${run[@]}" --suite commands --tracked --output "$work/commands.json"
+"${run[@]}" --suite scroll --case wrap-plain --transcript --columns 400 \
+    --output "$work/wide.json"
+```
+
+Set `work` to the parent of the two worktrees and `cpu` to an available
+logical CPU. The optional `ghostty` and `libvte` executables use the styled
+Ghostty and GTK3 Unicode protocols in this directory. Both peers use a
+120 by 40 grid. Custom widths from 1 to 400 columns are available for
+jterm-only comparisons. `--tracked` enables primary reflow, underline
+colors, hyperlinks, command observation and hosted device answers.
+`--transcript` also tracks physical row identities, checks both lookup
+directions after timing, and includes the identities in the equality gate.
+
+Each adapter runs in a fresh process on a pinned CPU. A discarded run
+selects the history depth and captures the reference projection. The
+script rotates order and reverses alternate rounds. Rates use median
+process CPU time and wall time recorded by each adapter. Jterm measures
+feed, Ghostty measures its VT entry point, and GTK3 VTE includes ordered
+title completion. Inspect actual and selected history depths separately.
+Ghostty's byte limit can retain more than the requested suffix.
+
+Jterm must match the baseline including cursor wrap state in every case.
+For peer comparisons the common fields are cursor, physical row text
+without trailing ASCII spaces and nonblank column heads. Ghostty also
+exposes style and background records. A mismatch excludes that pair
+from the ratios. A disagreement between the GTK3 cursor API and its
+independent cursor report stays in the output as a rejected case without
+timings. All other adapter failures abort the run. The two continuous
+wrap inputs expose the right margin both before and after another graphic.
+Use reports only when `complete` is true. These gates do not test rendering,
+input latency, internal storage layouts, or complete VT compatibility.

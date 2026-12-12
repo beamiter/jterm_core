@@ -42,7 +42,7 @@ def workloads():
     return result
 
 
-def parse(data):
+def parse(data, *, columns=120):
     meta = None
     rows = {}
     heads = []
@@ -63,6 +63,9 @@ def parse(data):
         elif line.startswith('H '):
             _, row, column, encoded = line.split(' ', 3)
             heads.append([int(row), int(column), bytes.fromhex(encoded).decode('utf-8')])
+        elif line.startswith('A '):
+            _, position, identity = line.split()
+            extra.setdefault('transcript', []).append([int(position), int(identity)])
         elif line.startswith('B '):
             extra['absolute_history_bounds'] = [int(value) for value in line.split()[1:]]
         elif line.startswith('Q '):
@@ -83,13 +86,18 @@ def parse(data):
             extra['pending_wrap'] = int(line.split()[1])
         else:
             raise ValueError(f'unknown peer record {line[:80]}')
-    if not meta or meta['elapsed_ns'] <= 0 or (meta['columns'], meta['rows']) != (120, 40):
+    if not meta or meta['elapsed_ns'] <= 0 or (meta['columns'], meta['rows']) != (columns, 40):
         raise ValueError('missing timing or requested grid')
     count = meta['history_rows'] + meta['rows']
     if sorted(rows) != list(range(count)):
         raise ValueError('incomplete physical row projection')
-    if any(not 0 <= row < count or not 0 <= col < 120 for row, col, _ in heads):
+    if any(not 0 <= row < count or not 0 <= col < columns for row, col, _ in heads):
         raise ValueError('column observation outside retained/live window')
+    if 'transcript' in extra:
+        positions, identities = zip(*extra['transcript'])
+        if (positions != tuple(range(positions[0], positions[0] + count)) or
+                len(set(identities)) != count or min(identities) <= 0):
+            raise ValueError('missing, repeated or invalid transcript row')
     state = {key: meta[key] for key in ['cursor', 'history_rows', 'columns', 'rows']}
     state.update(row_text=[rows[index] for index in range(count)], nonblank_column_heads=heads)
     return meta, state, extra
