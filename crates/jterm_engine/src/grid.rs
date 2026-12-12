@@ -31,6 +31,18 @@ mod compact_wide;
 mod foreground_runs;
 pub(crate) use compact_wide::WideArchiveCache;
 
+// Keep certificate IDs unique without wrapping, including at the Rust 1.86 MSRV.
+fn next_archive_shape(counter: &AtomicU64) -> Option<u64> {
+    let mut previous = counter.load(Ordering::Relaxed);
+    loop {
+        let next = previous.checked_add(1)?;
+        match counter.compare_exchange_weak(previous, next, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(_) => return Some(previous),
+            Err(observed) => previous = observed,
+        }
+    }
+}
+
 /// Reusable snapshot of one source row for overlap-safe rectangular copies.
 #[derive(Default)]
 pub(crate) struct RectangularCopyScratch {
@@ -1973,9 +1985,7 @@ impl TerminalGrid {
         if CERTIFY && self.archive_certificates[self.rows - 1].is_none() {
             static NEXT_SHAPE: AtomicU64 = AtomicU64::new(1);
             // Exhaustion falls back to fully checked archive reuse.
-            if let Ok(shape) =
-                NEXT_SHAPE.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
-            {
+            if let Some(shape) = next_archive_shape(&NEXT_SHAPE) {
                 self.archive_certificates[self.rows - 1] =
                     Some(ArchiveCertificate::Similar(shape.to_le_bytes()));
             }
