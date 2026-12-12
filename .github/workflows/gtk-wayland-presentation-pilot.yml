@@ -1,0 +1,98 @@
+name: Exact GTK native Wayland presentation pilot
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/gtk-wayland-presentation-pilot.yml'
+      - 'tools/wayland-key-presentation-probe/**'
+permissions:
+  contents: read
+jobs:
+  pilot:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - name: Build two exact GTK panes and verify real Wayland presentation receipts
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = b1b20f3658caa427a078017a4e4f7c3c8f7dfb6c
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libpcre2-dev libwayland-dev libwayland-bin libxkbcommon-dev sway dbus-x11 fonts-dejavu-core
+          work="$RUNNER_TEMP/wayland-gtk-presentation"
+          mkdir -p "$work/receipts" "$work/probes"
+          previous=8221ee558a79404f86fcd5dec5d8a736b56dbd1c
+          latest=1d427dad76d4d0bb4255cee8b87820c707b288ec
+          git worktree add --detach "$work/base" "$previous"
+          git worktree add --detach "$work/current" "$latest"
+          pilot="$PWD/tools/wayland-key-presentation-probe"
+          cc -shared -fPIC -O2 "$pilot/server-probe.c" -o "$work/probes/server-probe.so" $(pkg-config --cflags --libs wayland-server) -ldl
+          cc -shared -fPIC -O2 "$pilot/gdk-probe.c" -o "$work/probes/gdk-probe.so" $(pkg-config --cflags --libs gtk4) -ldl
+          # Authenticate the exact source through Ubuntu's signed Sources index,
+          # not a hand-transcribed source-archive hash.
+          cat > "$work/wlroots.sources" <<'APT'
+          Types: deb-src
+          URIs: https://archive.ubuntu.com/ubuntu
+          Suites: noble
+          Components: universe
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          APT
+          apt_source=(-o "Dir::Etc::sourcelist=$work/wlroots.sources" -o 'Dir::Etc::sourceparts=-')
+          sudo apt-get "${apt_source[@]}" update
+          (cd "$work"; apt-get "${apt_source[@]}" source --download-only wlroots=0.17.1-2.1build1)
+          tar -xzf "$work/wlroots_0.17.1.orig.tar.gz" -C "$work" wlroots-0.17.1/protocol/virtual-keyboard-unstable-v1.xml wlroots-0.17.1/protocol/wlr-virtual-pointer-unstable-v1.xml
+          sha256sum "$work/wlroots_0.17.1.orig.tar.gz" > "$work/receipts/protocol-source.txt"
+          protocol="$work/wlroots-0.17.1/protocol/virtual-keyboard-unstable-v1.xml"
+          wayland-scanner client-header "$protocol" "$work/probes/virtual-keyboard-unstable-v1-client-protocol.h"
+          wayland-scanner private-code "$protocol" "$work/probes/virtual-keyboard-unstable-v1-protocol.c"
+          cc -Wall -Wextra -O2 -I"$work/probes" "$pilot/held-keyboard.c" \
+            "$work/probes/virtual-keyboard-unstable-v1-protocol.c" -o "$work/probes/native-keyboard" $(pkg-config --cflags --libs wayland-client xkbcommon)
+          pointer_protocol="$work/wlroots-0.17.1/protocol/wlr-virtual-pointer-unstable-v1.xml"
+          wayland-scanner client-header "$pointer_protocol" "$work/probes/wlr-virtual-pointer-unstable-v1-client-protocol.h"
+          wayland-scanner private-code "$pointer_protocol" "$work/probes/wlr-virtual-pointer-unstable-v1-protocol.c"
+          cc -Wall -Wextra -O2 -I"$work/probes" "$work/current/crates/jterm_gtk_view/tests/wayland_pointer.c" \
+            "$work/probes/wlr-virtual-pointer-unstable-v1-protocol.c" -o "$work/probes/native-pointer" $(pkg-config --cflags --libs wayland-client)
+          for arm in base current; do
+            cargo build --locked --release --manifest-path "$work/$arm/crates/jterm_gtk_view/Cargo.toml" \
+              --target-dir "$work/$arm-build" --example native_rectangle_probe
+          done
+          base="$work/base-build/release/examples/native_rectangle_probe"
+          current="$work/current-build/release/examples/native_rectangle_probe"
+          { printf 'previous=%s\nlatest=%s\n' "$previous" "$latest"; rustc -Vv; sway --version; sha256sum "$base" "$current"; } > "$work/receipts/sources.txt"
+          block=0
+          for order in "base current control" "current control base" "control base current" \
+                       "control current base" "current base control" "base control current"; do
+            position=0
+            for variant in $order; do
+              binary="$base"; revision="$previous"
+              if [[ "$variant" == current ]]; then binary="$current"; revision="$latest"; fi
+              arm_out="$work/receipts/$block-$position-$variant"
+              dbus-run-session -- python3 -B "$pilot/run.py" "$binary" "$revision" "$arm_out" "$work/probes" "$work/probes/native-keyboard" "$work/probes/native-pointer"
+              python3 -B "$pilot/verify_external.py" "$arm_out" > "$arm_out/external-verified.json"
+              if grep -q '^JTERM_GTK_PRESENTATION_TRACE ' "$arm_out/application.log"; then
+                python3 -B "$pilot/verify.py" "$arm_out" > "$arm_out/admission-verified.json"
+              else
+                printf '%s\n' '{"status":"unavailable","scope":"GTK in-process admission; external proof has its own result"}' > "$arm_out/admission-verified.json"
+              fi
+              position=$((position+1))
+            done
+            block=$((block+1))
+          done
+          python3 -B "$pilot/summarize_interleaved.py" "$work/receipts"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: exact-native-wayland-key-presentation-pilot
+          path: |
+            ${{ runner.temp }}/wayland-gtk-presentation/receipts/**/*.json
+            ${{ runner.temp }}/wayland-gtk-presentation/receipts/**/*.jsonl
+            ${{ runner.temp }}/wayland-gtk-presentation/receipts/**/*.log
+            ${{ runner.temp }}/wayland-gtk-presentation/receipts/**/*.txt
+          if-no-files-found: warn
