@@ -8,15 +8,14 @@ import time
 
 from keyboard_protocol import CASES, save, witness
 
-CHOSEN = CASES[9:13]
+CHOSEN = CASES
 
 
 def run(binary, client, evidence):
     assert os.environ.get("GITHUB_ACTIONS") == "true"
     assert not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY")
-    assert [c["id"] for c in CHOSEN] == [
-        "event-only-punctuation", "disambiguation-caps-lock", "event-only-caps-lock",
-        "alternate-only-functional-locks"]
+    assert len(CHOSEN) == 21 and len({c["id"] for c in CHOSEN}) == 21
+    assert CHOSEN[0]["id"] == "legacy" and CHOSEN[-1]["id"] == "ris-restores-legacy"
     env = dict(os.environ, WLR_BACKENDS="headless", WLR_RENDERER="pixman",
                WLR_LIBINPUT_NO_DEVICES="1", GDK_BACKEND="wayland", GDK_DEBUG="no-portals")
     runtime = evidence / "xdg"
@@ -74,16 +73,28 @@ def run(binary, client, evidence):
                             raise RuntimeError(s)
                         return s == {"case": n, "status": "ready"}
                     wait(f"{case['id']} complete mode reply", ready)
-                    keys = case.get("physical_punctuation", [])
+                    log_path = evidence / f"{case['id']}-keymap.log"
+
+                    def inject(argv):
+                        result = sp.run(argv, env=env, capture_output=True, text=True, timeout=5)
+                        with log_path.open("a") as log:
+                            log.write(json.dumps(argv) + "\n" + result.stdout + result.stderr)
+                        result.check_returncode()
+
+                    for combo in case["keys"]:
+                        *mods, symbol = combo.split("+")
+                        keys = [x for mod in mods for x in ("-M",mod)]
+                        keys += ["-k",symbol]
+                        keys += [x for mod in reversed(mods) for x in ("-m",mod)]
+                        inject(["wtype", *keys])
+                    if held := case.get("hold"):
+                        inject(["wtype","-P",held,"-s","900","-p",held])
+                    for code, mask in case.get("physical_punctuation", []):
+                        inject([client,str(code),mask])
                     if caps := case.get("persistent_caps"):
-                        keys = [(caps, "none")]
-                    assert keys
-                    for code, mask in keys:
-                        proc = sp.run([client, str(code), mask], env=env, capture_output=True,
-                                      text=True, timeout=5)
-                        with (evidence / f"{case['id']}-keymap.log").open("a") as log:
-                            log.write(proc.stdout + proc.stderr)
-                        proc.check_returncode()
+                        inject([client,caps,"none"])
+                    if case.get("physical_shift_a"):
+                        inject([client,"30","shift"])
                     save(evidence / "sent.json", {"case": n})
                     path = evidence / f"case-{n:02d}.json"
                     wait(f"actual input for {case['id']}", path.exists)
