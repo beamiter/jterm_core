@@ -100,6 +100,10 @@ struct Harness {
 }
 impl Harness {
     fn new() -> Self {
+        Self::with_host(host_executable())
+    }
+
+    fn with_host(executable: PathBuf) -> Self {
         let root = std::env::temp_dir().join(format!("jw-{}", uuid::Uuid::new_v4().simple()));
         std::fs::DirBuilder::new()
             .mode(0o700)
@@ -126,7 +130,7 @@ impl Harness {
             bin.display(),
             std::env::var("PATH").unwrap_or_default()
         );
-        let host = Command::new(host_executable())
+        let host = Command::new(executable)
             .arg("--jterm-session-host")
             .env("JTERM_WORKSPACE_STATE_DIR", &state)
             .env("JTERM_TEST_TRACE", &trace)
@@ -475,6 +479,88 @@ fn cli_deletion_checks_identity_and_refuses_a_running_runtime() {
     stale.wait_for("deleted from Agent Workspace");
     assert_ne!(stale.wait_exit(), 0);
     assert_eq!(std::fs::read(&h.session.source).unwrap(), b"{}\n");
+}
+
+#[test]
+#[ignore = "requires four built Linux frontends in JTERM_TEST_FRONTENDS"]
+fn four_frontends_transfer_one_live_terminal_without_restarting_it() {
+    let bin = PathBuf::from(std::env::var_os("JTERM_TEST_FRONTENDS").unwrap())
+        .canonicalize()
+        .unwrap();
+    let frontends = ["anvil", "forge", "ember", "frost"];
+    let executables = frontends.map(|name| bin.join(name).canonicalize().unwrap());
+    assert_eq!(
+        executables
+            .iter()
+            .collect::<std::collections::HashSet<_>>()
+            .len(),
+        4
+    );
+
+    // Each host starts its own provider. Traversing two different cycles
+    // in both directions covers every ordered pair of distinct frontends.
+    let mut handoffs = std::collections::HashSet::new();
+    for order in [[0, 1, 2, 3], [1, 0, 3, 2], [2, 0, 1, 3], [3, 1, 0, 2]] {
+        let apps = order.map(|index| frontends[index]);
+        let h = Harness::with_host(bin.join(apps[0]));
+        let command = |name: &str| {
+            let mut cmd = Command::new(bin.join(name));
+            cmd.env("JTERM_WORKSPACE_STATE_DIR", &h.state);
+            cmd
+        };
+        let launch = managed_launch(&h.session).unwrap();
+        let mut start = command(apps[0]);
+        start.args(launch.args).current_dir(launch.cwd);
+        let mut writer = Terminal::spawn(start);
+        writer.wait_for("READY");
+        let original = h.runtime();
+        let resume = |name: &str| {
+            let mut cmd = command(name);
+            cmd.args(["--jterm-reattach", &original.epoch]);
+            Terminal::spawn(cmd)
+        };
+        for (index, app) in apps.iter().enumerate() {
+            let marker = format!("REPLY:written-by-{app}");
+            writer.input(format!("written-by-{app}\n").as_bytes());
+            writer.wait_for(&marker);
+            let next = apps[(index + 1) % apps.len()];
+            let mut duplicate = resume(next);
+            duplicate.wait_for("attached to another terminal");
+            assert_ne!(duplicate.wait_exit(), 0);
+            writer.input(&[0x1d]);
+            assert_eq!(writer.wait_exit(), 0);
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while h.runtime().state == RuntimeState::Attached {
+                assert!(Instant::now() < deadline, "{app} did not detach");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let listed = command(next).arg("--jterm-live-sessions").output().unwrap();
+            assert!(listed.status.success(), "{next}: {:?}", listed.stderr);
+            let live: Vec<LiveTerminalSession> = serde_json::from_slice(&listed.stdout).unwrap();
+            assert_eq!(live.len(), 1);
+            assert_eq!(live[0].epoch, original.epoch);
+            assert_eq!(live[0].id, original.id);
+            assert_eq!(live[0].state, RuntimeState::Running);
+            writer = resume(next);
+            writer.wait_for(&marker);
+            assert_eq!(h.runtime().pid, original.pid);
+            handoffs.insert((*app, next));
+        }
+        assert_eq!(
+            std::fs::read_to_string(&h.trace).unwrap().lines().count(),
+            1
+        );
+        request(&h.client(), WorkspaceCommand::Stop { id: original.id }).unwrap();
+        writer.wait_exit();
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while h.runtime().state.is_live() {
+            assert!(Instant::now() < deadline, "runtime did not stop");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(h.runtime().state, RuntimeState::Exited);
+        assert!(!process_live(original.pid));
+    }
+    assert_eq!(handoffs.len(), frontends.len() * (frontends.len() - 1));
 }
 
 #[test]

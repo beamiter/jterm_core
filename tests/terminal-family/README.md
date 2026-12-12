@@ -25,6 +25,150 @@ does not execute frontend PTYs, product services, GUI/IME, host transport or
 performance. Add separate cases and platform-specific evidence before assigning
 those lanes acceptance; a passing engine row must not promote them.
 
+## Desktop keyboard and live session checks
+
+Build Anvil, Forge, Ember and Frost from their respective checkouts. Run the
+following commands from the core checkout on Linux. For debug or shared Cargo
+targets, adjust the four executable paths in the first loop.
+
+```sh
+output=$(mktemp -d)
+mkdir "$output/bin"
+for app in anvil forge ember frost; do
+    ln -s "$PWD/../$app/target/release/$app" "$output/bin/$app" || exit 1
+done
+```
+
+### Kitty keyboard reporting
+
+The driver needs Python 3.11+. Each invocation creates a private display,
+home, XDG directories, session host and foreground PTY witness. Use a fresh
+output directory for each run. The X11 driver needs Xvfb, xmodmap, xdotool
+and xclip.
+
+```sh
+for mode in block chat; do
+    for app in anvil forge ember frost; do
+        python3 tests/terminal-family/native_keyboard.py \
+            "$app" "$output/bin/$app" "$output/$app-$mode-x11" --mode "$mode" || exit 1
+    done
+done
+```
+
+For native Wayland, install Sway, swaymsg, wl-copy and wl-paste. Building
+the fixture clients needs a C compiler, pkg-config, wayland-scanner and the
+Wayland client and xkbcommon development libraries. Use the wlroots protocol
+files pinned in [the Wayland workflow](../../.github/workflows/alternate-wayland.yml).
+
+```sh
+bash crates/jterm_gtk_view/tests/build-wayland-fixtures.sh \
+    wlroots-0.17.1/protocol "$output/clients"
+for mode in block chat; do
+    for app in anvil forge ember frost; do
+        python3 tests/terminal-family/native_keyboard.py \
+            "$app" "$output/bin/$app" "$output/$app-$mode-wayland" --mode "$mode" \
+            --wayland-keyboard "$output/clients/native-keyboard" || exit 1
+    done
+done
+```
+
+The full Linux matrix runs both modes for all four frontends, including
+keyboard reports, layouts, Wayland IME, paste order and rejected pastes.
+Pass `--app ember` to both commands to limit the run to one frontend.
+The runner needs a new output directory. Set up both displays' dependencies
+and build the Wayland clients above first.
+
+```sh
+python3 -B tests/terminal-family/native_matrix.py run "$output/native" \
+    --bin "$output/bin" --clients "$output/clients"
+python3 -B tests/terminal-family/native_matrix.py verify "$output/native" \
+    --bin "$output/bin" --clients "$output/clients"
+python3 -B -m unittest discover -s tests/terminal-family -p test_native_matrix.py
+```
+
+`verify` reads existing records without launching a display. It regenerates
+the expected PTY bytes from the same driver and checks the raw case records,
+key repeats, IME stages, keyboard maps and rejection observation intervals.
+Omit `--bin` and `--clients` to check consistency of recorded hashes when
+executables are unavailable. Keep a copy of the exact driver and vector
+files with archived results, since the verifier checks their hashes too.
+
+Each run verifies window focus and starts with an ordinary `z`. X11 uses
+XTEST. Wayland uses a persistent virtual keyboard on headless Sway with
+Xwayland disabled and checks the focused xdg-shell client PID. Anvil and
+Forge launch the witness via `--execute`. Ember and Frost use the witness as
+their configured shell. Their private compose tables exercise winit's XKB
+path without Xlib taking the same sequence first.
+
+The 30 default cases cover [F13–F35](../../crates/jterm_gtk_view/tests/keyboard_functions.py),
+[PrintScreen, Pause and Menu](../../crates/jterm_gtk_view/tests/keyboard_system.py),
+[printable keys](../../crates/jterm_gtk_view/tests/keyboard_plain_release.py)
+and accented text with Shift and Caps Lock. Each case checks the keyboard
+mode query reply before sending input, then compares exact PTY bytes.
+The driver waits for a real PTY repeat before releasing a held key. The
+witness requires one press, one or more repeats and exactly one release.
+A private clipboard marker checks that Ctrl+Alt+V sends the chord without
+pasting text. Ctrl+Alt+C must reach the PTY and Ctrl+Shift+C stays with
+the host.
+A trailing `z` delimits otherwise silent cases so delayed input cannot be
+mistaken for a successful check. Use `--suite functions`, `--suite system` or
+`--suite plain_release` to isolate a failure. The default mode is `block`.
+
+Run both loops with `--suite paste` and fresh output directories to exercise
+clipboard ordering. Each private clipboard contains `中文`. The driver sends
+Ctrl+Shift+V once, twice, and twice with an intervening `a`, followed by
+`z` without any deliberate delay. The foreground PTY checks all three
+sequences with bracketed paste enabled and disabled. Four further cases
+check the single and interleaved sequences with Kitty flags 3 and 31,
+including letter releases and, for flag set 31, the physical Ctrl and
+Shift events around each paste. X11 batches the key
+events with libXtst. Wayland waits for compositor acknowledgments but does
+not wait for the clipboard read between keys.
+
+Use `--suite paste-refusal` on Linux to test Return immediately after
+Ctrl+Shift+V. The fixture checks that the original foreground process still
+owns a raw PTY before sending each sequence. It waits at least 4.1 seconds
+for late input when the clipboard is empty or contains only a control
+character. A preceding `a` must survive. Valid Chinese paste followed by
+Return and standalone Return are tested on both sides of these cases.
+Six more cases enable Kitty flags 31 or 3. Only previously admitted
+keys may generate release reports after a rejection, including physical
+Ctrl and Shift when reporting all keys. Each display and mode therefore
+runs 14 refusal-suite cases including the initial ordinary key.
+Use a new private output directory for each run.
+
+With setxkbmap installed, run the X11 loop again with `--suite layout` and
+fresh output directories to exercise Russian and US layouts. The private
+Ember and Frost configs unbind Ctrl+Shift+C for these protocol vectors.
+Two additional cases for these apps bind Ctrl+Shift+ф to Clear and Ctrl+Shift+A
+to Send EOF, verifying distinct PTY bytes at the same physical position.
+
+For an input method check, run the Wayland loop with a fresh output directory
+and add `--wayland-ime "$output/clients/native-ime-client"`. With all five
+Kitty flags enabled, the fixture offers the preedit `ni`. The foreground
+PTY must stay quiet for 400 ms before it authorizes the commit. It then
+expects exactly one UTF-8 `你` and checks ordinary input again. This tests
+the Wayland input method protocol with a controlled client.
+
+`report.json` records the mode, display, executable and vector digests, and
+passed IDs. Wayland adds the keyboard client and keymap digests.
+`pty/case-*.json` records expected and observed input. The tests use synthetic
+keymaps. Desktop IME products and physical keyboards need separate checks.
+
+### Transfer a live session between frontends
+
+```sh
+JTERM_TEST_FRONTENDS="$output/bin" cargo test --locked --test agent_workspace_host \
+    four_frontends_transfer_one_live_terminal_without_restarting_it -- --ignored --exact
+```
+
+Each executable takes a turn as the session host. All four clients take
+turns writing to the same live PTY in each run, for 16 handoffs in total.
+The test checks exclusive input, output replay, session identity, runtime
+epoch, process continuity and shutdown. It launches a local provider fixture
+once per host and uses a private workspace state directory. No provider
+account or network connection is needed for the fixture.
+
 ## Product journey inventory
 
 `product-cases.json` records 15 user journeys and six exact

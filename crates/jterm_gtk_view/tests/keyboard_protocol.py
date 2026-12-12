@@ -68,11 +68,16 @@ def save(path, value):
     pending.replace(path)
 
 
-def read_until_quiet(timeout=8, quiet=.2):
+def read_until_quiet(timeout=8, quiet=.2, *, minimum=0, release=b''):
     result = bytearray()
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        if not select.select([0], [], [], quiet)[0]:
+        # A software-rendered frontend may need multiple frames to drain a
+        # burst of XTEST events. Still collect trailing bytes after the last
+        # expected record so a duplicate press or release fails the comparison.
+        waiting = len(result) < minimum or release not in result
+        delay = max(0, deadline - time.monotonic()) if waiting else quiet
+        if not select.select([0], [], [], delay)[0]:
             return bytes(result)
         data = os.read(0, 4096)
         if not data:
@@ -81,7 +86,8 @@ def read_until_quiet(timeout=8, quiet=.2):
     raise TimeoutError('keyboard input did not reach a quiet record boundary')
 
 
-def witness(root, physical_modifiers=False, *, cases=None, oracle_source=None):
+def witness(root, physical_modifiers=False, *, cases=None, oracle_source=None,
+            wait_for_expected=False, profile='Hosted native GTK reporting'):
     original = termios.tcgetattr(0)
     state = root / 'state.json'
     records = []
@@ -109,6 +115,28 @@ def witness(root, physical_modifiers=False, *, cases=None, oracle_source=None):
                 record['actual_query_hex'] = bytes(answer).hex()
                 assert bytes(answer) == case['reply'], (case['id'], case['reply'], bytes(answer))
                 save(state, {'case': number, 'status': 'ready'})
+                if 'on_ready' in case:
+                    case['on_ready'](root, record)
+                prefix = b''
+                if case.get('hold'):
+                    press, repeat, release = case.get('repeat_records',
+                        (b'\x1b[97u', b'\x1b[97;1:2u', b'\x1b[97;1:3u'))
+                    if wait_for_expected:
+                        # The compositor and the GUI may start repeat at different
+                        # times. Authorize key-up only after a real PTY repeat.
+                        deadline = time.monotonic() + 8
+                        expected = press + repeat
+                        while len(prefix) < len(expected):
+                            left = deadline - time.monotonic()
+                            if left <= 0 or not select.select([0], [], [], left)[0]:
+                                raise TimeoutError(f'no key repeat after {prefix!r}')
+                            data = os.read(0, len(expected) - len(prefix))
+                            if not data:
+                                raise RuntimeError('PTY closed while waiting for key repeat')
+                            prefix += data
+                        if prefix != expected:
+                            raise AssertionError((expected, prefix))
+                        save(root / f'repeat-{number:02d}.json', {'prefix': prefix.hex()})
                 deadline = time.monotonic() + 10
                 while True:
                     sent = root / 'sent.json'
@@ -117,11 +145,9 @@ def witness(root, physical_modifiers=False, *, cases=None, oracle_source=None):
                     if time.monotonic() >= deadline:
                         raise TimeoutError('the native keyboard controller did not submit the case')
                     time.sleep(.02)
-                actual = read_until_quiet()
-                record['actual_input_hex'] = actual.hex()
                 if case.get('hold'):
-                    press, repeat, release = case.get('repeat_records',
-                        (b'\x1b[97u', b'\x1b[97;1:2u', b'\x1b[97;1:3u'))
+                    actual = prefix + read_until_quiet(release=release if wait_for_expected else b'')
+                    record['actual_input_hex'] = actual.hex()
                     record['expected_grammar'] = 'one press, one or more repeat records, one release; no extra text'
                     assert re.fullmatch(re.escape(press) + b'(?:' + re.escape(repeat) + b')+' + re.escape(release), actual), actual
                     record['repeat_count'] = actual.count(repeat) - int(press == repeat)
@@ -129,6 +155,8 @@ def witness(root, physical_modifiers=False, *, cases=None, oracle_source=None):
                     expected = case['expected']
                     if physical_modifiers and case.get('physical_shift_a'):
                         expected = b'\x1b[57441;2u' + expected + b'\x1b[57441;1:3u'
+                    actual = read_until_quiet(minimum=len(expected) if wait_for_expected else 0)
+                    record['actual_input_hex'] = actual.hex()
                     record['expected_input_hex'] = expected.hex()
                     assert actual == expected, (case['id'], expected, actual)
                 record['status'] = 'passed'
@@ -139,7 +167,7 @@ def witness(root, physical_modifiers=False, *, cases=None, oracle_source=None):
                 raise
             records.append(record)
             save(root / f'case-{number:02d}.json', record)
-        save(root / 'result.json', {'case_id': 'JTC-IN-001', 'profile': 'Hosted native GTK reporting',
+        save(root / 'result.json', {'case_id': 'JTC-IN-001', 'profile': profile,
                                     'keyboard_mask': 31, 'stack_limit': 32, 'overflow': 'drop oldest',
                                     'oracle_sha256': oracle_sha256,
                                     'witness_sha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
