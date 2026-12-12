@@ -8899,3 +8899,54 @@ fn sparse_cursor_preparation_reuses_native_metadata_until_host_mutation() {
 
 #[cfg(test)]
 mod rendition_peer;
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a GTK display"]
+fn current_gtk_hard_tail_matrix_uses_real_selection() {
+    gtk4::init().expect("GTK display");
+    // Four exact ASCII cases from the post-master xterm398 receipt corpus.
+    let cases: &[(&str, &[u8], Option<(usize, usize)>, &[u8], (i32, i32), (i32, i32), &str)] = &[
+        ("erase-el0-hard-break", b"ABCDEFGHI\x1b[1;2H\x1b[K", None, b"", (0, 0), (1, 1), "A\nI"),
+        ("selection-hard-newline", b"abc\r\ndef", None, b"", (0, 1), (1, 2), "bc\nde"),
+        ("alternate-height-grow", b"\x1b[?1049hA\r\nB\r\nC", Some((6, 8)), b"", (0, 0), (2, 1), "A\nB\nC"),
+        ("selection-suffix-only", b"\x1b[?1049hABCDEFGH", Some((4, 10)), b"X", (0, 8), (1, 1), " X"),
+    ];
+    let mut mismatch = Vec::new();
+    for &(id, before, resize, after, start, end, expected) in cases {
+        for fragmentation in ["whole", "byte"] {
+            let mut terminal = jterm_engine::terminal::Terminal::new(4, 8).unwrap();
+            let feed = |terminal: &mut jterm_engine::terminal::Terminal, bytes: &[u8]| {
+                for part in bytes.chunks(if fragmentation == "byte" { 1 } else { bytes.len().max(1) }) {
+                    terminal.feed(part).unwrap();
+                }
+            };
+            feed(&mut terminal, before);
+            if let Some((rows, cols)) = resize {
+                terminal.resize(rows, cols).unwrap();
+            }
+            feed(&mut terminal, after);
+            let view = TerminalView::new(Theme {
+                font: pango::FontDescription::from_string("Monospace 12"),
+                foreground: gdk::RGBA::WHITE,
+                background: gdk::RGBA::BLACK,
+                palette: default_ansi_palette(),
+                cursor: None,
+            });
+            view.present(&terminal.frame().unwrap(), terminal.live_margin_gaps(), None, None);
+            let buffer = view.widget.buffer();
+            let selection = buffer.iter_at_line_offset(start.0, start.1)
+                .zip(buffer.iter_at_line_offset(end.0, end.1));
+            let actual = selection.and_then(|(first, last)| {
+                buffer.select_range(&first, &last);
+                view.selected_text()
+            });
+            let valid = actual.as_deref() == Some(expected);
+            println!("GTK_HARD_TAIL case={id} mode={fragmentation} expected={:?} actual={actual:?} match={valid}", expected.as_bytes());
+            if !valid {
+                mismatch.push((id, fragmentation, actual));
+            }
+        }
+    }
+    assert!(mismatch.is_empty(), "{mismatch:?}");
+}
