@@ -1,4 +1,4 @@
-name: JTerm mixed scroll hardware-counter availability
+name: JTerm mixed scroll link layout sensitivity
 on:
   pull_request:
     paths:
@@ -17,7 +17,7 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha }}
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
-      - name: Compare pinned timing and available user-mode counters
+      - name: Compare pinned timing across fixed linker layouts
         shell: bash
         env:
           EXACT: ${{ github.event.pull_request.head.sha }}
@@ -26,7 +26,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = "c8bcc36567bd71e7f85099e59b0f3f8a300a94e5"
+          test "$(git rev-parse HEAD^)" = "f29e824c890328b923ca3f6108328329720b9987"
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/jterm-mixed-scroll-profile.yml'
           git merge-base --is-ancestor "$CURRENT" HEAD
           test "$(git diff --name-only "$CURRENT" "$EXACT")" = "$(printf '%s\n' .github/workflows/jterm-mixed-scroll-profile.yml tools/scroll-profile/crossed_instruction_profile.rs)"
@@ -43,6 +43,12 @@ jobs:
           ))
           PY
           printf '%s  %s\n' 341514f286f9eaf326339d58fe3f7b24c735d5424b171084c0c28873bdb55fe2 "$work/corpus.bin" | tee "$receipt/corpus.sha256" | sha256sum -c -
+          linker="$(command -v ld.lld)"
+          driver="$(command -v clang)"
+          test -x "$linker" && test -x "$driver"
+          "$linker" --help > "$receipt/linker-help.txt"
+          grep -F -- '--shuffle-sections=' "$receipt/linker-help.txt"
+          { "$linker" --version; "$driver" --version; command -v nm; } > "$receipt/linker-version.txt"
           for arm in baseline current; do
             if [[ "$arm" == baseline ]]; then sha="$BASELINE"; else sha="$CURRENT"; fi
             src="$work/$arm-source"
@@ -52,122 +58,93 @@ jobs:
             mkdir -p "$(dirname "$src/$example")"
             test ! -e "$src/$example"
             cp "tools/scroll-profile/crossed_instruction_profile.rs" "$src/$example"
-            CARGO_PROFILE_RELEASE_DEBUG=1 cargo build --locked --release \
-              --manifest-path "$src/crates/jterm_engine/Cargo.toml" --target-dir "$work/$arm-target" \
-              --example crossed_instruction_profile
-            exe="$work/$arm-target/release/examples/crossed_instruction_profile"
-            sha256sum "$exe" >> "$receipt/binary.sha256"
+            for seed in regular 17 53; do
+              args=(-C "linker=$driver" -C "link-arg=--ld-path=$linker")
+              if [[ "$seed" != regular ]]; then args+=(-C "link-arg=-Wl,--shuffle-sections=.text.*=$seed"); fi
+              CARGO_PROFILE_RELEASE_DEBUG=1 cargo rustc --locked --release \
+                --manifest-path "$src/crates/jterm_engine/Cargo.toml" --target-dir "$work/$arm-target" \
+                --example crossed_instruction_profile -- "${args[@]}"
+              exe="$work/$arm-$seed"
+              cp "$work/$arm-target/release/examples/crossed_instruction_profile" "$exe"
+              chmod 0500 "$exe"
+              sha256sum "$exe" >> "$receipt/binary.sha256"
+              nm -S --defined-only "$exe" > "$receipt/$arm-$seed.symbols.txt"
+              readelf -SW "$exe" > "$receipt/$arm-$seed.sections.txt"
+            done
           done
           python3 - "$work" "$receipt" <<'PY'
-          import ctypes, errno, fcntl, json, os, pathlib, platform, statistics, struct, subprocess, sys, time
+          import json, math, os, pathlib, statistics, subprocess, sys, time
           work, receipt = map(pathlib.Path, sys.argv[1:])
-          assert platform.system()=="Linux" and platform.machine()=="x86_64"
-          avail=sorted(os.sched_getaffinity(0))
-          assert avail
-          os.sched_setaffinity(0,{avail[0]})
-          assert os.sched_getaffinity(0)=={avail[0]}
-          requested={"cycles":0,"instructions":1,"branches":4,"branch_misses":5}
-          fd_flag_cloexec=8
-          perf_event_open=298  # Linux x86_64 syscall; machine is checked above.
-          libc=ctypes.CDLL(None,use_errno=True)
-          libc.syscall.restype=ctypes.c_long
-
-          def open_counter(event):
-              blob=bytearray(64)
-              # Hardware, counts only userspace, inherited by the benchmark child.
-              struct.pack_into("=IIQQQQQ",blob,0,0,len(blob),event,0,0,3,1|2|32|64)
-              attrs=(ctypes.c_char*len(blob)).from_buffer(blob)
-              fd=libc.syscall(ctypes.c_long(perf_event_open),ctypes.byref(attrs),ctypes.c_int(0),
-                    ctypes.c_int(-1),ctypes.c_int(-1),ctypes.c_ulong(fd_flag_cloexec))
-              if fd<0:
-                  e=ctypes.get_errno()
-                  raise OSError(e,os.strerror(e))
-              return fd
-
-          def control(fd,code):
-              fcntl.ioctl(fd,code,0)
-
-          enabled=[]; cap={}
-          for label,event in requested.items():
-              fd=None
-              try:
-                  fd=open_counter(event)
-                  control(fd,0x2400)
-                  # Self-only probe: no privileged host operations.
-                  sum(range(400000))
-                  control(fd,0x2401)
-                  val,total,running=struct.unpack("=QQQ",os.read(fd,24))
-                  cap[label]={"value":val,"enabled_ns":total,"running_ns":running}
-                  if val>0 and 0<running<=total:
-                      enabled.append(label)
-              except OSError as err:
-                  cap[label]={"errno":err.errno,"error":errno.errorcode.get(err.errno,str(err))}
-              finally:
-                  if fd is not None:
-                      os.close(fd)
-
-          policy=pathlib.Path("/proc/sys/kernel/perf_event_paranoid")
-          env={"pinned_cpu":avail[0],"initial_cpu_affinity":avail,
-               "perf_event_paranoid":policy.read_text().strip() if policy.is_file() else None,
-               "requested":cap,"usable_after_self_probe":enabled,
-               "scope":"isolated release executables, whole-process wall time; PMU only where available"}
-          cache=pathlib.Path(f"/sys/devices/system/cpu/cpu{avail[0]}/cache")
-          env["kernel_exposed_caches"]=[{key:(index/key).read_text().strip() for key in
-               ("level","type","size","ways_of_associativity","number_of_sets","coherency_line_size")}
-               for index in sorted(cache.glob("index*")) if (index/"ways_of_associativity").is_file()]
-          (receipt/"hardware-probe.json").write_text(json.dumps(env,indent=2)+"\n")
-          print(json.dumps(env,indent=2),flush=True)
-          sizes={"ascii-bold":155648,"unicode-plain":145408,"unicode-bold":161792}
-          def one(arm,layout,samples,with_pmu):
-              exe=work/f"{arm}-target/release/examples/crossed_instruction_profile"
-              fds={}
-              try:
-                  for label in enabled if with_pmu else []:
-                      fds[label]=open_counter(requested[label])
-                  for fd in fds.values(): control(fd,0x2400)
-                  start=time.perf_counter_ns()
-                  proc=subprocess.run([exe,work/"corpus.bin","scroll",str(samples),layout],
-                        capture_output=True,text=True,timeout=15,check=True)
-                  elapsed=time.perf_counter_ns()-start
-                  for fd in fds.values(): control(fd,0x2401)
-                  pmu={}
-                  for label,fd in fds.items():
-                      val,total,running=struct.unpack("=QQQ",os.read(fd,24))
-                      pmu[label]={"value":val,"enabled_ns":total,"running_ns":running,
-                                  "coverage":running/total if total else None}
-              finally:
-                  for fd in fds.values(): os.close(fd)
-              expected=f"verified layout={layout} mode=scroll samples={samples} bytes={sizes[layout]} history=0\n"
-              assert proc.stdout==expected and not proc.stderr,(proc.stdout,proc.stderr,expected)
-              return {"wall_ns":elapsed,"counters":pmu,"oracle":proc.stdout.strip()}
-
+          cpu=min(os.sched_getaffinity(0))
+          os.sched_setaffinity(0,{cpu})
+          assert os.sched_getaffinity(0)=={cpu}
+          seeds=("regular","17","53")
           arms=("baseline","current")
+
+          def symbols(arm,seed):
+              result={}
+              for l in (receipt/f"{arm}-{seed}.symbols.txt").read_text().splitlines():
+                  fields=l.split(maxsplit=3)
+                  if len(fields)==4 and fields[2] in ("t","T"):
+                      pos,size=int(fields[0],16),int(fields[1],16)
+                      if size>0:
+                          result[fields[3]]=(pos,size)
+              return result
+
+          address_changes={}
+          for arm in arms:
+              regular=symbols(arm,"regular")
+              for seed in ("17","53"):
+                  shifted=symbols(arm,seed)
+                  names=sorted(k for k in regular.keys() & shifted.keys() if regular[k][1]==shifted[k][1])
+                  offsets={shifted[k][0]-regular[k][0] for k in names}
+                  r1=sorted(names,key=lambda k:(regular[k][0],k))
+                  r2=sorted(names,key=lambda k:(shifted[k][0],k))
+                  different=sum(a!=b for a,b in zip(r1,r2,strict=True))
+                  assert len(names)>=100 and len(offsets)>20 and different>=100,(arm,seed,len(names),len(offsets),different)
+                  address_changes[f"{arm}-{seed}"]={"equal_size_symbols":len(names),"distinct_address_deltas":len(offsets),"reordered_positions":different}
+          (receipt/"layout-proof.json").write_text(json.dumps(address_changes,indent=2)+"\n")
+
+          variants=[(arm,seed) for seed in seeds for arm in arms]
+          sizes={"ascii-bold":155648,"unicode-plain":145408,"unicode-bold":161792}
+          samples=64
+          def one(arm,seed,layout):
+              exe=work/f"{arm}-{seed}"
+              start=time.perf_counter_ns()
+              proc=subprocess.run([exe,work/"corpus.bin","scroll",str(samples),layout],
+                    capture_output=True,text=True,timeout=15,check=True)
+              ns=time.perf_counter_ns()-start
+              expected=f"verified layout={layout} mode=scroll samples={samples} bytes={sizes[layout]} history=0"
+              assert proc.stdout.strip()==expected and not proc.stderr,(proc.stdout,proc.stderr,expected)
+              return {"wall_ns":ns,"oracle":expected}
           rows=[]; summary={}
           for layout in sizes:
-              for arm in arms:
-                  one(arm,layout,64,False)
-              for count in (1,64):
-                  arm_values={arm:[] for arm in arms}
-                  for i in range(24):
-                      order=arms if i%2==0 else tuple(reversed(arms))
-                      pair={arm:one(arm,layout,count,False) for arm in order}
-                      rows.append({"layout":layout,"samples":count,"index":i,"order":order,"run":pair})
-                      for arm,v in pair.items(): arm_values[arm].append(v["wall_ns"])
-                  def report(values):
-                      return {"p50_ns":statistics.median(values),"p95_ns":sorted(values)[22]}
-                  summary[f"{layout}/{count}"]={arm:report(v) for arm,v in arm_values.items()}
-              if enabled:
-                  for i in range(4):
-                      order=arms if i%2==0 else tuple(reversed(arms))
-                      pair={arm:one(arm,layout,64,True) for arm in order}
-                      rows.append({"layout":layout,"samples":64,"index":i,"with_pmu":True,"order":order,"run":pair})
+              for arm,seed in variants:
+                  one(arm,seed,layout)
+              observations={f"{arm}-{seed}":[] for arm,seed in variants}
+              for i in range(36):
+                  phase=i%len(variants)
+                  order=variants[phase:]+variants[:phase]
+                  if (i//len(variants))%2:
+                      order.reverse()
+                  row={}
+                  for arm,seed in order:
+                      key=f"{arm}-{seed}"
+                      row[key]=one(arm,seed,layout)
+                      observations[key].append(row[key]["wall_ns"])
+                  rows.append({"layout":layout,"round":i,"order":[f"{a}-{s}" for a,s in order],"variant":row})
+              summary[layout]={k:{"p50_ns":statistics.median(v),"p95_ns":sorted(v)[math.ceil(.95*len(v))-1],
+                                 "min_ns":min(v)} for k,v in observations.items()}
           (receipt/"raw.jsonl").write_text("".join(json.dumps(r)+"\n" for r in rows))
-          (receipt/"summary.json").write_text(json.dumps(summary,indent=2)+"\n")
-          print(json.dumps(summary,indent=2))
+          data={"scope":"same runner/libraries/corpus, whole process; link-only section order intervention, no PMU",
+                "pinned_cpu":cpu,"samples_per_launch":samples,"rounds":36,"layout_proof":address_changes,
+                "timing":summary}
+          (receipt/"summary.json").write_text(json.dumps(data,indent=2)+"\n")
+          print(json.dumps(data,indent=2))
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: jterm-mixed-scroll-hardware-availability
+          name: jterm-mixed-scroll-link-layout
           path: ${{ runner.temp }}/mixed-scroll-cost/receipt
           if-no-files-found: warn
