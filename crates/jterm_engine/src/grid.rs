@@ -1973,9 +1973,10 @@ impl TerminalGrid {
         if CERTIFY && self.archive_certificates[self.rows - 1].is_none() {
             static NEXT_SHAPE: AtomicU64 = AtomicU64::new(1);
             // Exhaustion falls back to fully checked archive reuse.
-            if let Ok(shape) =
-                NEXT_SHAPE.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
-            {
+            #[allow(deprecated, reason = "try_update is unavailable on the Rust 1.86 MSRV")]
+            let shape =
+                NEXT_SHAPE.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1));
+            if let Ok(shape) = shape {
                 self.archive_certificates[self.rows - 1] =
                     Some(ArchiveCertificate::Similar(shape.to_le_bytes()));
             }

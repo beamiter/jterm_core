@@ -55,8 +55,8 @@ fn similar_archive_proof_uses_the_existing_certificate_footprint() {
     let mut grid = seeded(Color::Rgb(13, 79, 211));
     let identity = grid.archive_certificates[7].unwrap().shape();
     assert_ne!(identity, 0);
-    for row in 8..11 {
-        assert_eq!(grid.archive_certificates[row].unwrap().shape(), identity);
+    for certificate in &grid.archive_certificates[8..11] {
+        assert_eq!(certificate.unwrap().shape(), identity);
     }
     let mut cache = WideArchiveCache::default();
     compact_wide::CERTIFIED_PATCH_SCANS.with(|hits| hits.set(0));
