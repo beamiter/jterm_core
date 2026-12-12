@@ -1586,7 +1586,7 @@ fn ascii_scroll_batches_preserve_decorated_rows_and_history() {
             .sum();
         assert_eq!(
             witness.scroll_ascii_lines(&output[start..], &output[..text], 0, None),
-            batch_bytes - start
+            Some(batch_bytes - start)
         );
 
         for split in [0, LINE.len() - 1, LINE.len(), 18 * LINE.len(), output.len()] {
@@ -7231,3 +7231,5 @@ fn han_batch_preserves_row_bytes_under_budget_and_fragmented_feeds() {
         }
     }
 }
+
+mod plain_scroll;

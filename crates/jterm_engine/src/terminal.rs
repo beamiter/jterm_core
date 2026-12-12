@@ -48,6 +48,7 @@ use std::{
 use unicode_segmentation::GraphemeCursor;
 use unicode_width::UnicodeWidthChar;
 
+mod ascii_scroll;
 mod history_view;
 mod inline_image;
 pub(crate) use inline_image::ImageAnnotation;
@@ -2969,6 +2970,12 @@ impl Terminal {
             .checked_add(count as u64)
             .expect("terminal history row identity exhausted");
         for row in 0..count {
+            if self.primary_resize != PrimaryResize::PhysicalWithHistoryBackfill {
+                if let Some(plain) = self.vt.screen.grid.plain_archive(row) {
+                    self.history.retain_plain(self.history_row_limit, plain);
+                    continue;
+                }
+            }
             let line = self.vt.screen.capture_archive_row(row, true);
             self.history
                 .retain_latest_line(line, self.history_row_limit);
@@ -3439,7 +3446,13 @@ impl Terminal {
                 self.vt.screen.step_ascii_write(middle, autowrap)
             };
             match step {
-                AsciiWriteStep::NeedsWrap => self.motion(VerticalMotion::Wrap),
+                AsciiWriteStep::NeedsWrap => {
+                    self.motion(VerticalMotion::Wrap);
+                    if !mapped && middle.len() >= 2 * self.vt.screen.grid.cols() {
+                        let n = self.scroll_continuous_ascii(middle);
+                        middle = &middle[n..];
+                    }
+                }
                 AsciiWriteStep::Written { consumed, mutation } => {
                     self.apply_written_underline(mutation);
                     middle = &middle[consumed..];
@@ -4735,9 +4748,9 @@ impl Terminal {
             && self.vt.screen.cursor_row == self.vt.screen.scroll_region_bottom
             && matches!(input.get(consumed), Some(b' '..=b'~'))
         {
-            let extra =
-                self.scroll_ascii_lines(&input[consumed..], &input[..text], offset, source_base);
-            if extra != 0 {
+            if let Some(extra) =
+                self.scroll_ascii_lines(&input[consumed..], &input[..text], offset, source_base)
+            {
                 return consumed + extra;
             }
         }
@@ -5165,117 +5178,6 @@ impl Terminal {
                 });
         }
         self.vt.parser.set_repeat_source(false);
-        consumed
-    }
-
-    #[inline(never)]
-    fn scroll_ascii_lines(
-        &mut self,
-        remaining: &[u8],
-        first: &[u8],
-        offset: usize,
-        source_base: Option<u64>,
-    ) -> usize {
-        let screen = &self.vt.screen;
-        let rows = screen.grid.rows();
-        let cols = screen.grid.cols();
-        if screen.cursor_row + 1 != rows
-            || screen.pending_wrap
-            || screen.scroll_region_top != 0
-            || screen.scroll_region_bottom + 1 != rows
-            || screen.has_partial_horizontal_margins()
-            || screen.insert_mode
-            || !screen.ascii_graphics()
-            || screen.single_shift_pending()
-            || first.len() > cols
-            || self
-                .graphemes
-                .as_ref()
-                .is_some_and(|input| input.active.is_some())
-        {
-            return 0;
-        }
-        let capture = self.history_admitted();
-        const MAX_LINES: usize = 64;
-        let max_lines = match (capture, self.command_blocks.is_some()) {
-            (false, false) => MAX_LINES,
-            (false, true) => (rows - 1).min(16),
-            (true, false) => (rows - 1).min(32),
-            (true, true) => (rows - 1).min(8),
-        };
-        let mut lines = smallvec::SmallVec::<[&[u8]; MAX_LINES]>::new();
-        let mut tail = remaining;
-        for _ in 1..max_lines {
-            let len = crate::parser::printable_ascii_prefix(&tail[..tail.len().min(cols + 2)]);
-            if len == 0 || len > cols || !tail[len..].starts_with(b"\r\n") {
-                break;
-            }
-            lines.push(&tail[..len]);
-            tail = &tail[len + 2..];
-        }
-        let Some(last) = lines.last().and_then(|line| line.last()).copied() else {
-            return 0;
-        };
-        let consumed = remaining.len() - tail.len();
-        let count = 1 + lines.len();
-
-        if self.command_blocks.is_some() {
-            // The observer consumes the original events in stream order.
-            // Printable ASCII and CRLF leave its geometry and rendition fixed.
-            let mut end = offset;
-            for bytes in std::iter::once(first).chain(lines.iter().copied()) {
-                end += bytes.len();
-                self.observe_command_event(&Event::Ascii(bytes), end, source_base);
-                self.observe_command_event(&Event::Control(b'\r'), end + 1, source_base);
-                end += 2;
-                self.observe_command_event(&Event::Control(b'\n'), end, source_base);
-            }
-        }
-
-        // The old bottom row needs its original suffix only if it survives
-        // or can be captured. A screenful of unobserved scrolls replaces it.
-        if count < rows {
-            self.print_ascii(first);
-        }
-        self.finish_grapheme();
-        self.vt.parser.consume_hosted_ground_text(consumed);
-        self.vt.parser.clear_repeat_source_at_ground();
-        self.vt.screen.carriage_return();
-        if capture {
-            // The batch retains at least the old bottom row. Every outgoing
-            // row is already present before any following line is painted.
-            self.archive_top_rows(count);
-        }
-        let lines = &lines[count.saturating_sub(rows)..];
-        let screen = &mut self.vt.screen;
-        let blank = screen.create_blank_cell();
-        let rendition = crate::TerminalCell {
-            character: ' ',
-            foreground: screen.current_fg,
-            background: screen.current_bg,
-            flags: screen.current_flags,
-            hyperlink_id: screen.current_hyperlink,
-        };
-        screen
-            .grid
-            .scroll_ascii_lines(lines, count, blank, rendition, capture, || {
-                RowSources::allocate(&mut self.row_sources)
-            });
-        if let Some(color) = self
-            .underline_pen
-            .as_ref()
-            .map(|pen| pen.current)
-            .filter(|&color| color != Color::Default)
-        {
-            for (row, bytes) in (rows - lines.len() - 1..).zip(lines) {
-                screen.grid.set_underline_color(row, 0..bytes.len(), color);
-            }
-        }
-        screen.last_printed_char = Some(char::from(last));
-        screen.hosted_cir_column = None;
-        if let Some(graphemes) = &mut self.graphemes {
-            graphemes.last_cluster = None;
-        }
         consumed
     }
 

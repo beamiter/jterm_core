@@ -21,6 +21,9 @@ fn assert_archives_match(grid: &TerminalGrid) {
     for row in 0..grid.rows() {
         let fast = grid.archive_row_compact(row, true, &mut Vec::new());
         let slow = scanned.archive_row_compact(row, true, &mut Vec::new());
+        if let Some(plain) = grid.plain_archive(row) {
+            check_plain(&plain.into_line(), &slow);
+        }
         assert_eq!(fast.decompress(), slow.decompress(), "row {row}");
         assert_eq!(fast.archive_flags, slow.archive_flags, "row {row}");
         assert_eq!(
@@ -740,6 +743,99 @@ fn short_certified_spans_match_the_general_cell_writer() {
                 char::from,
             );
             assert_eq!(&grid[0], &expected, "span length {length}");
+        }
+    }
+}
+
+fn check_plain(actual: &ScrollbackLine, expected: &ScrollbackLine) {
+    assert_eq!(actual.decompress(), expected.decompress());
+    assert_eq!(actual.search_text(), expected.search_text());
+    assert_eq!(actual.reflow_content_len(), expected.reflow_content_len());
+    assert_eq!(actual.archive_flags, expected.archive_flags);
+    assert_eq!(actual.is_wrapped, expected.is_wrapped);
+    assert_eq!(
+        actual.reflow_wide_continuations,
+        expected.reflow_wide_continuations
+    );
+    assert_eq!(actual.reflow_wide_count, expected.reflow_wide_count);
+    assert_eq!(actual.raw_row_id(), expected.raw_row_id());
+    assert_eq!(actual.retained_bytes(), expected.retained_bytes());
+    let (ScrollbackContent::Plain(a, t), ScrollbackContent::Plain(b, u)) =
+        (actual.content(), expected.content())
+    else {
+        panic!("expected plain lines")
+    };
+    assert_eq!((a, t), (b, u));
+}
+
+#[test]
+fn plain_archive_matches_cold_capture_across_space_and_inline_boundaries() {
+    for tracked in [false, true] {
+        for len in 1..=128 {
+            for trailing in [0, 1, 15.min(len), len / 2, len] {
+                let mut text = (0..len)
+                    .map(|i| {
+                        if i % 9 == 4 {
+                            b' '
+                        } else {
+                            b'a' + (i % 26) as u8
+                        }
+                    })
+                    .collect::<Vec<_>>();
+                text[len - trailing..].fill(b' ');
+                let mut grid = seeded(&text, tracked);
+                let expected =
+                    ScrollbackLine::compress_with_policy(&grid[2], false, false, None, true);
+                let direct = PlainArchive::direct(&text, 160, tracked, false);
+                let actual = direct.into_line();
+                check_plain(&actual, &expected);
+                let mut old = actual.clone();
+                if direct.recycle(&mut old) {
+                    check_plain(&old, &expected);
+                }
+                let mut wanted = expected;
+                wanted.set_raw_row_id(grid.row_id(2));
+                grid.track_printed_spaces = !tracked;
+                check_plain(&grid.plain_archive(2).unwrap().into_line(), &wanted);
+            }
+        }
+    }
+}
+
+#[test]
+fn plain_wrap_matches_full_width_capture_and_recycling() {
+    for tracked in [true, false] {
+        for cols in 1..=128 {
+            let mut grid = TerminalGrid::new(2, cols);
+            grid.track_printed_spaces = tracked;
+            let mut retired =
+                PlainArchive::direct(&vec![b'X'; cols], cols, tracked, false).into_line();
+            for trailing in [0, 1, cols, cols.min(19), 0] {
+                let mut bytes = vec![b'x'; cols];
+                if cols > 1 {
+                    bytes[1] = b' ';
+                }
+                bytes[cols - trailing..].fill(b' ');
+                grid.scroll_ascii_lines(
+                    &[&bytes],
+                    2,
+                    TerminalCell::default(),
+                    TerminalCell::default(),
+                    true,
+                    || RawRowId::UNTRACKED,
+                );
+                grid.record_hosted_wrap(0, true);
+                let expected =
+                    ScrollbackLine::compress_with_policy(&grid[0], true, false, None, true);
+                let plain = grid.plain_archive(0).unwrap();
+                check_plain(&plain.into_line(), &expected);
+                let direct = PlainArchive::direct(&bytes, cols, tracked, true);
+                check_plain(&direct.into_line(), &expected);
+                if !direct.recycle(&mut retired) {
+                    retired = direct.into_line();
+                }
+                check_plain(&retired, &expected);
+            }
         }
     }
 }

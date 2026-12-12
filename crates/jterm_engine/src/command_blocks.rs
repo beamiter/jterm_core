@@ -307,6 +307,28 @@ impl CommandBlocks {
             .is_none_or(|active| active.output.is_err() && !active.suspended_alternate)
     }
 
+    /// Append complete primary-screen lines in the default rendition. The
+    /// caller has checked every byte and the CRLF pair at each logical end.
+    /// A pending CR or alternate-screen transition still needs ordinary events.
+    pub(crate) fn observe_plain_lines(&mut self, first: &[u8], following: &[u8]) -> bool {
+        let Some(active) = &mut self.active else {
+            return true;
+        };
+        if active.suspended_alternate || active.carriage_return {
+            return false;
+        }
+        let first = std::str::from_utf8(first).expect("ASCII parser run");
+        let following = simdutf8::basic::from_utf8(following).expect("ASCII parser runs");
+        for line in std::iter::once(first).chain(following.lines()) {
+            if active.output.is_err() {
+                break;
+            }
+            active.append(line, ArchiveStyle::default(), None);
+            active.append("\n", ArchiveStyle::default(), None);
+        }
+        true
+    }
+
     /// Return true when the view consumed a lifecycle packet.
     pub(crate) fn observe(
         &mut self,

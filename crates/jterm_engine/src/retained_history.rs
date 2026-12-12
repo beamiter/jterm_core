@@ -281,6 +281,23 @@ impl<Row: RetainedRow> RetainedHistory<Row> {
 }
 
 impl RetainedHistory<ScrollbackLine> {
+    #[inline]
+    pub(crate) fn retain_plain(&mut self, row_limit: usize, plain: crate::grid::PlainArchive<'_>) {
+        if self.rows.len() == row_limit
+            && self.bytes <= self.byte_limit
+            && self.rows.front_mut().is_some_and(|old| plain.recycle(old))
+        {
+            // Only shrink a full queue after finding an eligible replacement.
+            // Once full, rotating the ring can advance its origin in place.
+            if self.rows.capacity() != row_limit {
+                self.rows.shrink_to_fit();
+            }
+            self.rows.rotate_left(1);
+        } else {
+            self.retain_latest_line(plain.into_line(), row_limit);
+        }
+    }
+
     pub(crate) fn retain_latest_line(&mut self, row: ScrollbackLine, row_limit: usize) -> bool {
         if self.rows.len() == row_limit {
             if let Some(oldest) = self.rows.front() {

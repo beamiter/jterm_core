@@ -26,6 +26,8 @@ const fn pair_mask(pair: u8) -> [u8; 2 * CELL] {
 
 const MASK_01: [u8; 2 * CELL] = pair_mask(0);
 const MASK_23: [u8; 2 * CELL] = pair_mask(1);
+const MASK_45: [u8; 2 * CELL] = pair_mask(2);
+const MASK_67: [u8; 2 * CELL] = pair_mask(3);
 
 /// The space flags and the scalar remainder table use the same tracking mode.
 ///
@@ -53,17 +55,19 @@ pub(super) unsafe fn write_default_cells(
     let bytes = &bytes[..len];
     // SAFETY: These loads cover initialized byte arrays. Each output lane
     // has a valid scalar, two default colors, valid space flags and no link.
-    // All four stores stay inside a four-cell chunk of the mutable slice.
+    // Each four-store group covers exactly eight cells of the mutable slice.
     unsafe {
         let template = _mm256_broadcastsi128_si256(_mm_loadu_si128(DEFAULT.as_ptr().cast()));
         let mask_01 = _mm256_loadu_si256(MASK_01.as_ptr().cast());
         let mask_23 = _mm256_loadu_si256(MASK_23.as_ptr().cast());
+        let mask_45 = _mm256_loadu_si256(MASK_45.as_ptr().cast());
+        let mask_67 = _mm256_loadu_si256(MASK_67.as_ptr().cast());
         let spaces = _mm_set1_epi8(b' ' as i8);
         let flag_bytes = _mm_set1_epi8((flags >> 8) as i8);
-        let mut groups = target.chunks_exact_mut(4);
-        let mut bytes = bytes.chunks_exact(4);
+        let mut groups = target.chunks_exact_mut(8);
+        let mut bytes = bytes.chunks_exact(8);
         for (cells, chars) in groups.by_ref().zip(bytes.by_ref()) {
-            let chars = _mm_cvtsi32_si128(i32::from_le_bytes(chars.try_into().unwrap()));
+            let chars = _mm_cvtsi64_si128(i64::from_le_bytes(chars.try_into().unwrap()));
             let space_flags = _mm_and_si128(_mm_cmpeq_epi8(chars, spaces), flag_bytes);
             let pairs = _mm256_broadcastsi128_si256(_mm_unpacklo_epi8(chars, space_flags));
             let cells = cells.as_mut_ptr().cast::<__m256i>();
@@ -74,6 +78,14 @@ pub(super) unsafe fn write_default_cells(
             _mm256_storeu_si256(
                 cells.add(1),
                 _mm256_or_si256(template, _mm256_shuffle_epi8(pairs, mask_23)),
+            );
+            _mm256_storeu_si256(
+                cells.add(2),
+                _mm256_or_si256(template, _mm256_shuffle_epi8(pairs, mask_45)),
+            );
+            _mm256_storeu_si256(
+                cells.add(3),
+                _mm256_or_si256(template, _mm256_shuffle_epi8(pairs, mask_67)),
             );
         }
         for (target, &byte) in groups.into_remainder().iter_mut().zip(bytes.remainder()) {

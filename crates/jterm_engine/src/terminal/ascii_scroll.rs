@@ -1,0 +1,261 @@
+//! Full-screen ASCII scrolling. Keep physical rows and logical breaks distinct
+//! until the old screen, any transient rows and the new screen are accounted for.
+
+use super::{Color, Event, PrimaryResize, RawRowId, RowSources, Terminal};
+use crate::grid::PlainArchive;
+use smallvec::SmallVec;
+
+const MAX_LINES: usize = u64::BITS as usize;
+
+#[derive(Default)]
+struct Batch<'a> {
+    lines: SmallVec<[&'a [u8]; MAX_LINES]>,
+    // One bit for each physical row that ends with a proven soft wrap.
+    wrapped: u64,
+}
+
+impl<'a> Batch<'a> {
+    #[inline]
+    fn wraps(&self, index: usize) -> bool {
+        self.wrapped & (1 << index) != 0
+    }
+
+    #[inline]
+    fn add_line(&mut self, bytes: &'a [u8], cols: usize) {
+        if bytes.len() <= cols {
+            self.lines.push(bytes);
+        } else {
+            let wraps = (bytes.len() - 1) / cols;
+            self.wrapped |= ((1u64 << wraps) - 1) << self.lines.len();
+            self.lines.extend(bytes.chunks(cols));
+        }
+    }
+}
+
+impl Terminal {
+    fn full_ascii_scroll(&self) -> bool {
+        let screen = &self.vt.screen;
+        let rows = screen.grid.rows();
+        screen.cursor_row + 1 == rows
+            && screen.cursor_col == 0
+            && !screen.pending_wrap
+            && screen.scroll_region_top == 0
+            && screen.scroll_region_bottom + 1 == rows
+            && !screen.has_partial_horizontal_margins()
+            && !screen.insert_mode
+            && screen.ascii_graphics()
+            && !screen.single_shift_pending()
+    }
+
+    fn needs_ascii_observation(&self) -> bool {
+        self.command_blocks
+            .as_ref()
+            .is_some_and(|blocks| self.vt.screen.use_alt_buffer || !blocks.can_skip_text_line())
+    }
+
+    fn plain_ascii_scroll(&self) -> bool {
+        let screen = &self.vt.screen;
+        screen.grid.cols() <= PlainArchive::MAX_COLUMNS
+            && self.row_sources.is_none()
+            && self.primary_resize != PrimaryResize::PhysicalWithHistoryBackfill
+            && screen.current_fg == Color::Default
+            && screen.current_bg == Color::Default
+            && screen.current_flags == Default::default()
+            && screen.current_hyperlink.is_none()
+            && self
+                .underline_pen
+                .as_ref()
+                .is_none_or(|pen| pen.current == Color::Default)
+    }
+
+    /// Called only after an ordinary auto-wrap, with the last printable
+    /// byte held back. Each included full row therefore really wraps.
+    #[inline(never)]
+    pub(super) fn scroll_continuous_ascii(&mut self, mut middle: &[u8]) -> usize {
+        let cols = self.vt.screen.grid.cols();
+        if !self.full_ascii_scroll() || !self.plain_ascii_scroll() || self.vt.screen.use_alt_buffer
+        {
+            return 0;
+        }
+        let capture = self.history_admitted();
+        let length = middle.len();
+        while middle.len() >= 2 * cols {
+            let count = (middle.len() / cols).min(MAX_LINES);
+            let (bytes, tail) = middle.split_at(count * cols);
+            let batch = Batch {
+                lines: bytes.chunks_exact(cols).collect(),
+                wrapped: u64::MAX >> (MAX_LINES - count),
+            };
+            self.commit_ascii_scroll(&batch, capture, true);
+            middle = tail;
+        }
+        length - middle.len()
+    }
+
+    #[inline(never)]
+    pub(super) fn scroll_ascii_lines(
+        &mut self,
+        remaining: &[u8],
+        first: &[u8],
+        offset: usize,
+        source_base: Option<u64>,
+    ) -> Option<usize> {
+        if !self.full_ascii_scroll()
+            || self
+                .graphemes
+                .as_ref()
+                .is_some_and(|input| input.active.is_some())
+        {
+            return None;
+        }
+        let screen = &self.vt.screen;
+        let rows = screen.grid.rows();
+        let cols = screen.grid.cols();
+        let capture = self.history_admitted();
+        let observe = self.needs_ascii_observation();
+        let direct = !screen.use_alt_buffer && self.plain_ascii_scroll();
+        let max_lines = match (capture, observe) {
+            _ if direct => MAX_LINES,
+            (false, false) => MAX_LINES,
+            (false, true) => (rows - 1).min(16),
+            (true, false) => (rows - 1).min(32),
+            (true, true) => (rows - 1).min(8),
+        };
+        let mut batch = Batch::default();
+        if first.len() > cols
+            && (!direct || !self.vt.protocol.modes().contains(&7) || first.len() > max_lines * cols)
+        {
+            return None;
+        }
+        batch.add_line(first, cols);
+        let mut tail = remaining;
+        while batch.lines.len() < max_lines {
+            let room = (max_lines - batch.lines.len()) * cols;
+            let len = crate::parser::printable_ascii_prefix(&tail[..tail.len().min(room + 2)]);
+            if len == 0
+                || len > room
+                || !tail[len..].starts_with(b"\r\n")
+                || (len > cols && (!direct || !self.vt.protocol.modes().contains(&7)))
+            {
+                break;
+            }
+            batch.add_line(&tail[..len], cols);
+            tail = &tail[len + 2..];
+        }
+        if batch.lines.len() < 2 {
+            return None;
+        }
+        let consumed = remaining.len() - tail.len();
+        let appended = observe
+            && direct
+            && self
+                .command_blocks
+                .as_mut()
+                .is_some_and(|blocks| blocks.observe_plain_lines(first, &remaining[..consumed]));
+        if observe && !appended {
+            // Replay logical lines from the original stream. Soft wraps
+            // have no CR or LF and do not delimit command output.
+            let mut end = offset;
+            let following = remaining[..consumed]
+                .split_inclusive(|&byte| byte == b'\n')
+                .map(|packet| &packet[..packet.len() - 2]);
+            for bytes in std::iter::once(first).chain(following) {
+                end += bytes.len();
+                self.observe_command_event(&Event::Ascii(bytes), end, source_base);
+                self.observe_command_event(&Event::Control(b'\r'), end + 1, source_base);
+                end += 2;
+                self.observe_command_event(&Event::Control(b'\n'), end, source_base);
+            }
+        }
+
+        self.commit_ascii_scroll(&batch, capture, direct);
+        self.vt.parser.consume_hosted_ground_text(consumed);
+        self.vt.parser.clear_repeat_source_at_ground();
+        Some(consumed)
+    }
+
+    fn commit_ascii_scroll(&mut self, batch: &Batch<'_>, capture: bool, direct: bool) {
+        let rows = self.vt.screen.grid.rows();
+        let cols = self.vt.screen.grid.cols();
+        let count = batch.lines.len();
+        let first = batch.lines[0];
+        let last = *batch.lines[count - 1].last().unwrap();
+        // Complete, undecorated rows do not need scalar endpoint work.
+        let clean = direct
+            && self.vt.screen.grid.can_replay_utf8(rows - 1, 0)
+            && self.vt.screen.grid.row_id(rows - 1) == RawRowId::UNTRACKED;
+        if !clean && (count < rows || capture) {
+            self.print_ascii(first);
+            if batch.wraps(0) {
+                self.vt
+                    .screen
+                    .grid
+                    .record_wrap_margin(rows - 1, cols - 1, false);
+                self.vt.screen.grid.record_hosted_wrap(rows - 1, true);
+            }
+        }
+        self.finish_grapheme();
+        self.vt.screen.carriage_return();
+        // First visible new line. The bottom row is blank after each shift.
+        let visible = if clean && count < rows {
+            0
+        } else {
+            1 + count.saturating_sub(rows)
+        };
+        if capture {
+            let start = usize::from(!clean);
+            self.archive_top_rows(count - (visible - start));
+            if start < visible {
+                debug_assert!(direct);
+                let tracked = self.vt.screen.grid.track_printed_spaces;
+                self.history_end = self
+                    .history_end
+                    .checked_add((visible - start) as u64)
+                    .expect("terminal history row identity exhausted");
+                for index in start..visible {
+                    self.history.retain_plain(
+                        self.history_row_limit,
+                        PlainArchive::direct(batch.lines[index], cols, tracked, batch.wraps(index)),
+                    );
+                }
+            }
+        }
+        let lines = &batch.lines[visible..];
+        let screen = &mut self.vt.screen;
+        let blank = screen.create_blank_cell();
+        let rendition = crate::TerminalCell {
+            character: ' ',
+            foreground: screen.current_fg,
+            background: screen.current_bg,
+            flags: screen.current_flags,
+            hyperlink_id: screen.current_hyperlink,
+        };
+        screen
+            .grid
+            .scroll_ascii_lines(lines, count, blank, rendition, capture, || {
+                RowSources::allocate(&mut self.row_sources)
+            });
+        if batch.wrapped != 0 {
+            for (row, index) in (rows - lines.len() - 1..rows - 1).zip(visible..count) {
+                if batch.wraps(index) {
+                    screen.grid.record_hosted_wrap(row, true);
+                }
+            }
+        }
+        if let Some(color) = self
+            .underline_pen
+            .as_ref()
+            .map(|pen| pen.current)
+            .filter(|&color| color != Color::Default)
+        {
+            for (row, bytes) in (rows - lines.len() - 1..).zip(lines) {
+                screen.grid.set_underline_color(row, 0..bytes.len(), color);
+            }
+        }
+        screen.last_printed_char = Some(char::from(last));
+        screen.hosted_cir_column = None;
+        if let Some(graphemes) = &mut self.graphemes {
+            graphemes.last_cluster = None;
+        }
+    }
+}
