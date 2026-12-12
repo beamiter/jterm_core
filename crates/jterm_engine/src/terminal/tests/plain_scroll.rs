@@ -485,6 +485,52 @@ fn observer_pending_carriage_return_and_output_overflow_keep_their_errors() {
 }
 
 #[test]
+fn plain_scroll_toggles_history_without_reusing_a_stale_edge() {
+    let now = Instant::now();
+    for rows in [4, 40, 80] {
+        for tracked in [false, true] {
+            let (mut fast, mut scalar) = (
+                batch_terminal(rows, 96, tracked, 0),
+                batch_terminal(rows, 96, tracked, 0),
+            );
+            scalar.vt.parser.set_ascii_batching(false);
+            let mut previous = None;
+            for (step, limit) in [0, 61, 0, 0, 3, 97, 0, 1, 20].into_iter().enumerate() {
+                for t in [&mut fast, &mut scalar] {
+                    t.set_history_row_limit(limit);
+                }
+                let mut packet = String::new();
+                let body = "worker returned from a scheduled job and wrote the report";
+                for i in 0..rows * 2 + 5 {
+                    let n = i + step * 1000;
+                    if i == rows + 2 {
+                        packet += &format!("{n:08} worker TAIL HAS CHANGED  \r\n");
+                    } else if step % 2 == 0 {
+                        packet += &format!("{n:08} {body}\r\n");
+                    } else {
+                        packet += &format!("{body} {n:08}\r\n");
+                    }
+                }
+                packet += "\x1b[3A\x1b[7G\x1b[31mM\x1b[m\x1b[3B\r\x1b[6n";
+                let current = fast.frame().unwrap();
+                let reference = scalar.frame().unwrap();
+                let expected = ordinary_feed(&mut scalar, packet.as_bytes(), now);
+                assert_eq!(
+                    fast.feed_at(packet.as_bytes(), now).unwrap(),
+                    expected.bytes
+                );
+                assert_plain_scroll_state(&fast, &scalar);
+                assert_eq!(fast.transcript_cursor(), scalar.transcript_cursor());
+                if let Some((old, expected)) = previous {
+                    assert_eq!(old, expected);
+                }
+                previous = Some((current, reference));
+            }
+        }
+    }
+}
+
+#[test]
 fn transcript_anchors_follow_wrapped_lines_through_eviction_and_resize() {
     let now = Instant::now();
     for rows in [1, 2, 5, 40] {

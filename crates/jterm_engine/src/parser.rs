@@ -38,18 +38,17 @@ pub(crate) fn printable_ascii_prefix(input: &[u8]) -> usize {
     #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
     {
         use std::arch::x86_64::{
-            _mm_cmpeq_epi8, _mm_cmplt_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_or_si128,
-            _mm_set1_epi8,
+            _mm_add_epi8, _mm_cmpgt_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_set1_epi8,
         };
-
         #[inline]
         fn rejected_ascii_bytes(bytes: &[u8; 16]) -> u32 {
-            // The fixed-size slice covers the complete unaligned SSE2 load.
+            // Adding 96 modulo 256 maps 0x20..=0x7e to the contiguous
+            // signed range -128..=-34. Every other byte is greater.
+            // SAFETY: The array covers the entire unaligned SSE2 load.
             unsafe {
                 let input = _mm_loadu_si128(bytes.as_ptr().cast());
-                let below = _mm_cmplt_epi8(input, _mm_set1_epi8(0x20));
-                let del = _mm_cmpeq_epi8(input, _mm_set1_epi8(0x7f));
-                _mm_movemask_epi8(_mm_or_si128(below, del)) as u32
+                let shifted = _mm_add_epi8(input, _mm_set1_epi8(96));
+                _mm_movemask_epi8(_mm_cmpgt_epi8(shifted, _mm_set1_epi8(-34))) as u32
             }
         }
 

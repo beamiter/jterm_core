@@ -303,6 +303,41 @@ fn ascii_archive_certification_requires_complete_default_paint_admission() {
 }
 
 #[test]
+fn transient_ascii_repaints_never_claim_a_complete_archive() {
+    let mut grid = TerminalGrid::new(4, 100);
+    let blank = TerminalCell::default();
+    let lines: [&[u8]; 3] = [
+        b"11234 worker returned from a scheduled job",
+        b"21234 worker returned from a scheduled job",
+        b"only this row is different    ",
+    ];
+    grid.scroll_ascii_lines(&[b"abc", b"def", b"ghi"], 4, blank, blank, false, || {
+        RawRowId::UNTRACKED
+    });
+    assert!(grid.ascii_repaints.is_empty());
+    for tracked in [false, true, false] {
+        grid.track_printed_spaces = tracked;
+        for archive in [false, true, false, false, true] {
+            grid.track_archive_content_ends(archive, false);
+            grid.scroll_ascii_lines(&lines, 4, blank, blank, archive, || RawRowId::UNTRACKED);
+            assert_eq!(grid.ascii_repaints.len(), 4);
+            for (row, bytes) in lines.iter().enumerate() {
+                assert_eq!(grid.plain_archive(row).is_some(), archive);
+                assert_eq!(
+                    grid[row][..bytes.len()]
+                        .iter()
+                        .map(|c| c.character as u8)
+                        .collect::<Vec<_>>(),
+                    *bytes
+                );
+                assert!(grid[row][bytes.len()..].iter().all(|cell| *cell == blank));
+            }
+            assert_archives_match(&grid);
+        }
+    }
+}
+
+#[test]
 fn known_default_suffix_survives_edits_and_region_row_moves() {
     let mut grid = TerminalGrid::with_row_ids(4, 160, RawRowId::allocate_process_unique);
     let blank = TerminalCell::DEFAULT;

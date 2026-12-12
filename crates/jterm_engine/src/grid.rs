@@ -1690,6 +1690,10 @@ impl TerminalGrid {
             && self.row_annotations(row).is_none()
     }
 
+    pub(crate) fn known_default_row(&self, row: usize) -> bool {
+        self.archive_content_ends.get(row) == Some(&0) && self.has_utf8_replay_geometry(row)
+    }
+
     pub(crate) fn can_replay_utf8(&self, row: usize, col: usize) -> bool {
         col < self.cols && self.can_replay_utf8_span(row, col..self.cols)
     }

@@ -36,8 +36,8 @@ impl Batch {
         self.offset(index)..self.offset(index + 1) - 2 * usize::from(!self.wraps(index))
     }
     #[inline]
-    fn add_line(&mut self, mut bytes: usize, cols: usize) {
-        let mut offset = self.offset(self.ends.len());
+    fn add_line(&mut self, mut offset: usize, mut bytes: usize, cols: usize) {
+        debug_assert_eq!(offset, self.offset(self.ends.len()));
         while bytes > cols {
             self.any_wrap = true;
             offset += cols;
@@ -137,7 +137,7 @@ impl Terminal {
         {
             return None;
         }
-        batch.add_line(text, cols);
+        batch.add_line(0, text, cols);
         let mut tail = remaining;
         while batch.ends.len() < max_lines {
             let room = (max_lines - batch.ends.len()) * cols;
@@ -149,7 +149,7 @@ impl Terminal {
             {
                 break;
             }
-            batch.add_line(len, cols);
+            batch.add_line(input.len() - tail.len(), len, cols);
             tail = &tail[len + 2..];
         }
         if batch.ends.len() < 2 {
@@ -192,7 +192,8 @@ impl Terminal {
         let first = &bytes[batch.range(0)];
         let last = bytes[batch.range(count - 1).end - 1];
         // Complete, undecorated rows do not need scalar endpoint work.
-        let clean = direct && self.vt.screen.grid.can_replay_utf8(rows - 1, 0);
+        let clean =
+            direct && (capture || count < rows) && self.vt.screen.grid.known_default_row(rows - 1);
         if !clean && (count < rows || capture) {
             self.print_ascii(first);
             if batch.wraps(0) {
@@ -251,7 +252,12 @@ impl Terminal {
                 }
             }
         }
-        let lines = (visible..count).map(|i| &bytes[batch.range(i)]);
+        let mut start = batch.offset(visible);
+        let lines = batch.ends[visible..].iter().map(move |&code| {
+            let end = (code >> 1) as usize;
+            let previous = std::mem::replace(&mut start, end);
+            &bytes[previous..end - 2 * usize::from(code & 1 == 0)]
+        });
         let screen = &mut self.vt.screen;
         let blank = screen.create_blank_cell();
         let rendition = crate::TerminalCell {

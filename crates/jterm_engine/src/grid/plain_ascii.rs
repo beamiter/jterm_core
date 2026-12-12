@@ -6,7 +6,7 @@ use super::{
     ARCHIVE_PRINTED_SPACES, INLINE_ARCHIVE_GEOMETRY_WORDS, INLINE_PLAIN_BYTES,
 };
 use smallvec::SmallVec;
-use std::ops::Range;
+use std::{collections::VecDeque, ops::Range};
 
 #[inline]
 fn space_flags(bytes: &[u8], tracked: bool) -> u8 {
@@ -228,6 +228,22 @@ impl AsciiRepaint {
         }
     }
 
+    // A history-free batch need not allocate a repaint table for unrelated
+    // rows. Probe two lines for a common body. Every actual reuse still
+    // compares against the exact bytes of the recycled physical row.
+    #[inline]
+    fn recurring_body<'a>(mut lines: impl ExactSizeIterator<Item = &'a [u8]>) -> bool {
+        if lines.len() < 3 {
+            return false;
+        }
+        let (Some(a), Some(b)) = (lines.next(), lines.next()) else {
+            return false;
+        };
+        (32..=MAX_ASCII_REPAINT_BYTES).contains(&a.len())
+            && a.len() == b.len()
+            && (a[8..] == b[8..] || a[..a.len() - 8] == b[..b.len() - 8])
+    }
+
     /// Shorten a paint only when the entire skipped span matches. A changed
     /// field at either end of a record is common in line-oriented output.
     #[inline]
@@ -305,7 +321,7 @@ impl TerminalGrid {
     /// Otherwise the caller has applied the regular overwrite to that row.
     pub(crate) fn scroll_ascii_run<'a>(
         &mut self,
-        lines: impl ExactSizeIterator<Item = &'a [u8]>,
+        lines: impl ExactSizeIterator<Item = &'a [u8]> + Clone,
         scrolled_rows: usize,
         blank: TerminalCell,
         rendition: TerminalCell,
@@ -332,10 +348,7 @@ impl TerminalGrid {
             old_ends[0] = 0;
         }
         let old_ends_end = count + includes_bottom;
-        if old_ends_end <= old_ends.len()
-            && blank == TerminalCell::DEFAULT
-            && (!self.archive_content_ends.is_empty() || count == self.rows)
-        {
+        if old_ends_end <= old_ends.len() && blank == TerminalCell::DEFAULT {
             self.track_archive_content_ends(true, false);
             old_ends[includes_bottom..old_ends_end]
                 .copy_from_slice(&self.archive_content_ends[..count]);
@@ -349,13 +362,15 @@ impl TerminalGrid {
                             .all(|cell| *cell == TerminalCell::DEFAULT)
                 }));
         }
-        let certify = capture_ascii
-            && self.cols <= usize::from(u16::MAX)
-            && blank == TerminalCell::default()
-            && rendition == TerminalCell::default();
+        let default = blank == TerminalCell::DEFAULT && rendition == TerminalCell::DEFAULT;
+        let certify = capture_ascii && self.cols <= usize::from(u16::MAX) && default;
+        let repeat = default
+            && !capture_ascii
+            && self.rows <= MAX_ASCII_REPAINT_ROWS
+            && AsciiRepaint::recurring_body(lines.clone());
         // A repaint shift preserves the outgoing physical cells. Carry the
         // matching cache entries through the shift, including recycled rows.
-        let mut repaints = if certify && self.rows <= MAX_ASCII_REPAINT_ROWS {
+        let mut repaints = if (certify || repeat) && self.rows <= MAX_ASCII_REPAINT_ROWS {
             let mut old = std::mem::take(&mut self.ascii_repaints);
             if old.is_empty() {
                 old = vec![AsciiRepaint::default(); self.rows].into();
@@ -375,6 +390,43 @@ impl TerminalGrid {
             allocate_id,
         );
         self.record_batched_line_shifts(scrolled_rows);
+        if !certify && default {
+            self.paint_scrolled::<true>(
+                lines,
+                first,
+                &old_ends,
+                TerminalCell::DEFAULT,
+                TerminalCell::DEFAULT,
+                repaints.as_mut(),
+            );
+        } else {
+            self.paint_scrolled::<false>(
+                lines,
+                first,
+                &old_ends,
+                blank,
+                rendition,
+                repaints.as_mut(),
+            );
+        }
+        if let Some(repaints) = repaints {
+            self.ascii_repaints = repaints;
+        }
+    }
+
+    // Transient default rows need neither archive proof nor pen selection.
+    // Both paths use the same recycled suffix bounds and physical row order.
+    fn paint_scrolled<'a, const TRANSIENT: bool>(
+        &mut self,
+        lines: impl ExactSizeIterator<Item = &'a [u8]>,
+        first: usize,
+        old_ends: &[usize],
+        blank: TerminalCell,
+        rendition: TerminalCell,
+        mut repaints: Option<&mut VecDeque<AsciiRepaint>>,
+    ) {
+        let certify =
+            !TRANSIENT && blank == TerminalCell::DEFAULT && rendition == TerminalCell::DEFAULT;
         if certify {
             self.archive_certificates.resize(self.rows, None);
         }
@@ -394,7 +446,7 @@ impl TerminalGrid {
                 let spaces =
                     Self::write_default_ascii::<true>(target, bytes, self.track_printed_spaces);
                 flags = Some(archive_spaces(spaces, self.track_printed_spaces));
-            } else if certify {
+            } else if TRANSIENT || certify {
                 if !paint.is_empty() {
                     Self::write_default_ascii::<false>(
                         &mut target[paint.clone()],
@@ -402,9 +454,13 @@ impl TerminalGrid {
                         self.track_printed_spaces,
                     );
                 }
-                if let Some(cache) = repaints.as_ref() {
-                    let saved = cache[row].archive_flags;
-                    flags = (saved != 0).then_some(saved & !ARCHIVE_PLAIN_ASCII);
+                if let Some(cache) = repaints.as_mut() {
+                    if TRANSIENT {
+                        cache[row].archive_flags = 0;
+                    } else {
+                        let saved = cache[row].archive_flags;
+                        flags = (saved != 0).then_some(saved & !ARCHIVE_PLAIN_ASCII);
+                    }
                 }
             } else if !paint.is_empty() {
                 Self::write_ascii_cells::<false>(
@@ -416,10 +472,11 @@ impl TerminalGrid {
                 );
             }
             let old_end = old_ends.get(row - first).copied().unwrap_or(self.cols);
-            let clear = old_end.saturating_sub(bytes.len()).min(padding.len());
-            GridCells::clear_cells(&mut padding[..clear], blank);
+            if old_end > bytes.len() {
+                GridCells::clear_cells(&mut padding[..old_end - bytes.len()], blank);
+            }
             if !self.archive_content_ends.is_empty() {
-                self.archive_content_ends[row] = if blank == TerminalCell::DEFAULT {
+                self.archive_content_ends[row] = if TRANSIENT || blank == TerminalCell::DEFAULT {
                     bytes.len()
                 } else {
                     self.cols
@@ -444,9 +501,6 @@ impl TerminalGrid {
                     records: [[0; 2]; 8],
                 }));
             }
-        }
-        if let Some(repaints) = repaints {
-            self.ascii_repaints = repaints;
         }
     }
 
