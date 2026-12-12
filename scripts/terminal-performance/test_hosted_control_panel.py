@@ -37,6 +37,16 @@ class HostedControlPanel(unittest.TestCase):
             self.assertIn(b"133;C;", data)
             self.assertIn(b"133;D;", data)
 
+    def test_log_controls_vary_bytes_and_rendition_independently(self):
+        streams = {name: data.splitlines() for name, data, _ in PANEL["cases"]("logs")}
+        self.assertTrue(all(len(lines) == 512 for lines in streams.values()))
+        for size in (1, 2, 4, 8):
+            self.assertEqual(len(set(streams[f"mixed-1-{size}"])), size)
+        self.assertEqual(len(set(streams["rotating-sixteen"])), 16)
+        self.assertEqual(len(set(streams["variable-lines"])), 512)
+        self.assertEqual(len(set(streams["variable-pen"])), 251)
+        self.assertEqual(len({line.split(b"m", 1)[1] for line in streams["variable-pen"]}), 1)
+
     def test_suffix_rebases_heads_and_style_before_comparing(self):
         state = dict(cursor=[0, 1], history_rows=2, rows=1, columns=5,
                      row_text=["old", "new", "live"], nonblank_column_heads=[[0, 1, "o"], [2, 2, "l"]])

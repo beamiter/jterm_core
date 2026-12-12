@@ -88,6 +88,40 @@ def accent_inputs():
             yield f"accents-{marks}-{mode}", data.encode(), mode == "history"
 
 
+def log_inputs():
+    """Vary recurrence distance, styled prefixes and misses in a 512-line feed."""
+    rng = random.Random(571119)
+    values = [
+        "状态 解析中 👨\u200d🔬: café e\u0301 ready now", "compiled: 34 units, elapsed 5.49 s",
+        "café MIXED", "αβγ Καλημέρα κόσμε!", "error 👨🏿\u200d💻 source locations 终端",
+        "warning: unmatched state.", "file not found", "🎯 OK",
+    ]
+
+    def noise():
+        return "".join(rng.choices("ABCDEFGHIJKabcdefghijk- ._=  012345679", k=rng.randrange(12, 100)))
+
+    for size in (1, 2, 4, 8):
+        for stride in (1, 5):
+            data = "".join((noise() if i % stride else
+                            f"\x1b[38;2;22;42;88m{values[i // stride % size]}\x1b[m") + "\r\n"
+                           for i in range(512))
+            yield f"mixed-{stride}-{size}", data.encode()
+    for name, reset in (("no-reset", ""), ("compact", "\x1b[m"), ("explicit", "\x1b[0m")):
+        yield "prefix-" + name, "".join(
+            f"{i:04} \x1b[1;36m{values[i % 2]}{reset}\r\n" for i in range(512)).encode()
+    # Distinct text, changing rendition with equal initial bytes, and a
+    # working set deliberately larger than the replay cache.
+    yield "variable-lines", "".join(
+        f"\x1b[38;2;22;42;88m{noise()} 模块{i:04}\x1b[m\r\n" for i in range(512)).encode()
+    yield "variable-pen", "".join(
+        f"\x1b[38;2;22;42;{i % 251}mcompiled, 无错误, ready for distribution\x1b[0m\r\n"
+        for i in range(512)).encode()
+    yield "rotating-sixteen", "".join(
+        f"\x1b[1;36mBuild {i % 16:02}, {values[i % 8]}\x1b[m\r\n" for i in range(512)).encode()
+    yield "variable-number", "".join(
+        f"\x1b[38;2;22;42;88m{values[i % 8]} stage {i:05}\x1b[m\r\n" for i in range(512)).encode()
+
+
 def cases(suite):
     standard = runpy.run_path(str(HERE / "native-peer-ingest.py"))["workloads"](
         extended_history=True, dense_cjk=True, archive_variability=True,
@@ -100,6 +134,9 @@ def cases(suite):
             yield name, payload, True
     if suite in ("accents", "all"):
         yield from accent_inputs()
+    if suite in ("logs", "all"):
+        for name, payload in log_inputs():
+            yield name, payload, True
     if suite == "commands":
         inputs = dict(scroll_inputs())
         inputs["sustained-history-ascii"] = standard["sustained-history-ascii"][0]
@@ -292,7 +329,8 @@ def main():
     parser.add_argument("--saved-rows", type=int, default=DEFAULT_SAVED)
     parser.add_argument("--match-history", action="store_true",
                         help="calibrate the final saved depth with Ghostty and require equal observed counts")
-    parser.add_argument("--suite", choices=["standard", "scroll", "accents", "all", "commands"], default="all")
+    parser.add_argument("--suite", choices=["standard", "scroll", "accents", "logs", "all", "commands"],
+                        default="all")
     parser.add_argument("--case", action="append", help="run only named cases, repeatable")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--tracked", action="store_true", help="enable hosted features in both jterm binaries")

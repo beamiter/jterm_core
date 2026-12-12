@@ -3134,11 +3134,15 @@ SHM attachment and public-signature forwarding.
 ## Hosted ingestion controls and transcript anchors
 
 `hosted-control-panel.py` replays 31 existing native controls, 17
-deterministic scroll streams and 10 combining-mark streams. The scroll inputs vary field position, line
+deterministic scroll streams, 10 combining-mark streams and 15 log streams.
+The scroll inputs vary field position, line
 length, trailing spaces, soft wraps, hard line endings and the mix of
 styles and scripts. The `--suite accents` cases pair ASCII letters with one
 to four marks from U+0300 through U+036F. Zero in the case name means a mix
-of one, two and three marks. A separate `--suite commands` sends OSC 133 boundaries
+of one, two and three marks. The `--suite logs` cases include alternating
+styles and languages, a variable numeric prefix, equivalent SGR resets,
+constantly changing text, changing color and a 16-line working set.
+A separate `--suite commands` sends OSC 133 boundaries
 around five of the streams. Use the same `styled-app-native.rs` adapter
 with both engine libraries. For example, with each revision checked out
 in its own directory and no shared target directory, run the following
