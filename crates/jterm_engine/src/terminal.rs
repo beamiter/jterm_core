@@ -4707,6 +4707,18 @@ impl Terminal {
             self.print_ascii(&input[..text]);
             return consumed;
         }
+        if line_end == 0
+            && text != 0
+            && input[0].is_ascii_digit()
+            && self.vt.screen.cursor_col == 0
+            && self.vt.screen.cursor_row == self.vt.screen.scroll_region_bottom
+            && self.history_row_limit != 0
+            && input[text..].starts_with(b"\x1b[")
+        {
+            if let Some(total) = self.replay_prefixed_line(input, text, offset) {
+                return total;
+            }
+        }
         // A scroll batch needs another line starting with printable text.
         if text != 0
             && line_end == 2

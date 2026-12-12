@@ -121,6 +121,17 @@ pub enum WrapMargin {
 #[repr(align(16))]
 struct CellTemplate<const LEN: usize>([TerminalCell; LEN]);
 
+static BLANK_CELLS: CellTemplate<128> = CellTemplate([TerminalCell::DEFAULT; 128]);
+
+impl<const LEN: usize> CellTemplate<LEN> {
+    #[inline]
+    fn paint(&self, cells: &mut [TerminalCell]) {
+        for chunk in cells.chunks_mut(LEN) {
+            chunk.copy_from_slice(&self.0[..chunk.len()]);
+        }
+    }
+}
+
 // Certified blanks allocated by physical alternate width growth. Kept apart
 // from cell flags: identical real spaces must retain their copy meaning.
 #[derive(Clone, Debug)]
@@ -288,11 +299,8 @@ impl GridCells {
     }
 
     fn clear_cells(cells: &mut [TerminalCell], blank: TerminalCell) {
-        static BLANK_CELLS: CellTemplate<128> = CellTemplate([TerminalCell::DEFAULT; 128]);
         if blank == TerminalCell::DEFAULT {
-            for chunk in cells.chunks_mut(BLANK_CELLS.0.len()) {
-                chunk.copy_from_slice(&BLANK_CELLS.0[..chunk.len()]);
-            }
+            BLANK_CELLS.paint(cells);
         } else {
             cells.fill(blank);
         }
@@ -635,7 +643,7 @@ impl ArchivePrefix {
 /// Row storage is borrowed only for the duration of the paint.
 pub(crate) struct ReplayedRow<'a> {
     cells: &'a [TerminalCell],
-    annotations: Option<&'a RowAnnotations>,
+    annotations: Option<&'a Arc<RowAnnotations>>,
     id: Option<[u8; 8]>,
     patch: Option<(usize, &'a [u8])>,
 }
@@ -643,7 +651,7 @@ pub(crate) struct ReplayedRow<'a> {
 impl<'a> ReplayedRow<'a> {
     pub(crate) fn new(
         cells: &'a [TerminalCell],
-        annotations: Option<&'a RowAnnotations>,
+        annotations: Option<&'a Arc<RowAnnotations>>,
         id: Option<[u8; 8]>,
         patch: Option<(usize, &'a [u8])>,
     ) -> Self {
@@ -654,6 +662,12 @@ impl<'a> ReplayedRow<'a> {
             patch,
         }
     }
+}
+
+/// A complete row copied into a freshly exposed line.
+pub(crate) enum ReplayedLine<'a> {
+    Ascii(&'a [u8]),
+    Cached(ReplayedRow<'a>),
 }
 
 /// A logical row-major grid. Each row occupies one contiguous slice.
@@ -1714,6 +1728,10 @@ impl TerminalGrid {
     }
 
     pub(crate) fn replay_utf8(&mut self, row: usize, col: usize, paint: ReplayedRow<'_>) {
+        self.paint_replay::<false>(row, col, paint);
+    }
+
+    fn paint_replay<const FRESH: bool>(&mut self, row: usize, col: usize, paint: ReplayedRow<'_>) {
         let ReplayedRow {
             cells,
             annotations,
@@ -1728,9 +1746,9 @@ impl TerminalGrid {
                 cell.character = char::from(digit);
             }
         }
-        if let Some(id) = identity
-            .filter(|_| col == 0 && self.archive_content_ends.get(row) == Some(&cells.len()))
-        {
+        if let Some(id) = identity.filter(|_| {
+            col == 0 && (FRESH || self.archive_content_ends.get(row) == Some(&cells.len()))
+        }) {
             self.archive_certificates.resize(self.rows, None);
             self.archive_certificates[row] = Some(match patch {
                 None => ArchiveCertificate::Replay(id),
@@ -1741,7 +1759,7 @@ impl TerminalGrid {
             if self.annotations.len() != self.rows {
                 self.annotations.resize_with(self.rows, || None);
             }
-            self.annotations[row] = Some(annotations.clone_for_replay());
+            self.annotations[row] = Some(annotations.for_repeated_row());
         }
     }
 
@@ -1983,6 +2001,7 @@ impl TerminalGrid {
     ) {
         self.scroll_printed_rows::<_, { Self::MAX_PALETTE_SCROLL }>(
             lines,
+            TerminalCell::DEFAULT,
             allocate_id,
             |grid, row, (input, spans, width, erased)| {
                 // The shift has already reset the wraps, sidecars and
@@ -2034,6 +2053,7 @@ impl TerminalGrid {
         }
         self.scroll_printed_rows::<_, { Self::MAX_SIMILAR_SCROLL }>(
             lines,
+            TerminalCell::DEFAULT,
             allocate_id,
             |grid, row, changes| {
                 let src = grid.cells.physical_offset(source * grid.cols);
@@ -2059,23 +2079,37 @@ impl TerminalGrid {
 
     pub(crate) fn scroll_replayed_rows<'a>(
         &mut self,
-        lines: impl ExactSizeIterator<Item = ReplayedRow<'a>>,
+        lines: impl ExactSizeIterator<Item = ReplayedLine<'a>>,
+        blank: TerminalCell,
         allocate_id: impl FnMut() -> RawRowId,
     ) {
         self.scroll_printed_rows::<_, { Self::MAX_PALETTE_SCROLL }>(
             lines,
+            blank,
             allocate_id,
-            |grid, row, line| {
-                let count = line.cells.len();
-                grid.replay_utf8(row, 0, line);
-                count
-            },
+            Self::paint_replayed_line,
         );
+    }
+
+    #[inline]
+    fn paint_replayed_line(&mut self, row: usize, line: ReplayedLine<'_>) -> usize {
+        match line {
+            ReplayedLine::Ascii(bytes) => {
+                self.paint_plain_line(row, bytes);
+                bytes.len()
+            }
+            ReplayedLine::Cached(paint) => {
+                let len = paint.cells.len();
+                self.paint_replay::<true>(row, 0, paint);
+                len
+            }
+        }
     }
 
     fn scroll_printed_rows<T, const MAX: usize>(
         &mut self,
         lines: impl ExactSizeIterator<Item = T>,
+        blank: TerminalCell,
         allocate_id: impl FnMut() -> RawRowId,
         mut paint: impl FnMut(&mut Self, usize, T) -> usize,
     ) {
@@ -2085,12 +2119,21 @@ impl TerminalGrid {
         // A history-free grid can start tracking its recycled suffixes here.
         // Its existing rows are still conservatively treated as full width.
         self.track_archive_content_ends(true, false);
-        old_ends[..count].copy_from_slice(&self.archive_content_ends[..count]);
+        let default = blank == TerminalCell::DEFAULT;
+        // Prepare a nondefault erase rendition once for the whole shift.
+        let colored;
+        let fill = if default {
+            old_ends[..count].copy_from_slice(&self.archive_content_ends[..count]);
+            &BLANK_CELLS
+        } else {
+            colored = CellTemplate([blank; 128]);
+            &colored
+        };
         self.shift_rows_impl::<true>(
             RegionDirection::Up,
             0..=self.rows - 1,
             count,
-            TerminalCell::DEFAULT,
+            blank,
             RegionWrapPolicy::MoveWithRows,
             allocate_id,
         );
@@ -2098,15 +2141,12 @@ impl TerminalGrid {
         let mut lines = lines;
         for (row, old_end) in (self.rows - count..self.rows).zip(old_ends) {
             let width = lines.next().map_or(0, |line| paint(self, row, line));
-            self.archive_content_ends[row] = width;
-            // The new line overwrote its own prefix and the old suffix past
-            // its tracked content end was already default.
+            // With a nondefault erase color every cell after the paint
+            // must be filled and the full line remains significant.
+            self.archive_content_ends[row] = if default { width } else { self.cols };
             if width < old_end {
                 let offset = self.cells.physical_offset(row * self.cols);
-                GridCells::clear_cells(
-                    &mut self.cells.storage[offset + width..offset + old_end],
-                    TerminalCell::DEFAULT,
-                );
+                fill.paint(&mut self.cells.storage[offset + width..offset + old_end]);
             }
         }
     }

@@ -140,6 +140,7 @@ impl TerminalGrid {
     ) {
         self.scroll_printed_rows::<_, { Self::MAX_PALETTE_SCROLL }>(
             lines.iter(),
+            TerminalCell::DEFAULT,
             allocate_id,
             |grid, row, line| grid.paint_rgb_line(row, line),
         );

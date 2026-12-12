@@ -225,6 +225,22 @@ impl AsciiRepaint {
 }
 
 impl TerminalGrid {
+    /// A complete ASCII line interleaved with other replayed input. The
+    /// caller clears the recycled suffix when necessary.
+    pub(super) fn paint_plain_line(&mut self, row: usize, bytes: &[u8]) {
+        let tracked = self.track_printed_spaces;
+        let target = self.row_cells_mut(row, 0..bytes.len());
+        Self::write_ascii_cells::<false>(target, bytes, TerminalCell::DEFAULT, tracked, char::from);
+        if bytes.len() <= MAX_ASCII_REPAINT_BYTES && self.rows <= MAX_ASCII_REPAINT_ROWS {
+            if self.ascii_repaints.is_empty() {
+                self.ascii_repaints = vec![AsciiRepaint::default(); self.rows].into();
+            }
+            let saved = &mut self.ascii_repaints[row];
+            saved.remember_prefix(bytes, tracked, false);
+            saved.archive_flags = ARCHIVE_PLAIN_ASCII | space_flags(bytes, tracked);
+        }
+    }
+
     /// Recycle the newly exposed rows and paint the surviving line prefixes.
     /// A surviving clean bottom row can be supplied as the first prefix.
     /// Otherwise the caller has applied the regular overwrite to that row.

@@ -1,11 +1,12 @@
-//! Replay of exact, complete hard-line tails containing UTF-8 and short SGR.
+//! Replay of complete hard-line tails containing UTF-8 and short SGR.
 //! Learning requires a second match, independent validation of any controls,
-//! and an ordinary paint confined to the same physical row.
+//! and an ordinary paint confined to the same physical row. One fixed-width
+//! decimal field can vary after its byte and cell ranges have been verified.
 use super::{
     semantics, Color, RetainedGrapheme, RowAnnotations, ScreenState, Terminal, TerminalCell,
     TerminalGrid,
 };
-use crate::grid::ReplayedRow;
+use crate::grid::{ReplayedLine, ReplayedRow};
 use std::sync::Arc;
 
 #[derive(Default)]
@@ -37,8 +38,8 @@ impl Utf8ReplayEnding {
     }
 }
 
-/// One fixed-width digit field, either in the initial ASCII segment
-/// after SGR or immediately before the end of the logical line.
+/// A decimal field at the start of a row, in the first ASCII segment
+/// following SGR, or immediately before the end of the logical line.
 #[derive(Clone, Copy)]
 struct NumberField {
     start: u8,
@@ -65,16 +66,19 @@ impl NumberField {
             .take_while(|b| b.is_ascii_digit())
             .count();
         let end = start + count;
-        if start < 6
+        if (start != 0 && start < 6)
             || count > 16
             || !new[start..end].iter().all(u8::is_ascii_digit)
             || old[end..] != new[end..]
         {
             return None;
         }
-        let separator = matches!(old[start - 1], b' ' | b'=' | b':' | b'/' | b'-' | b'#');
+        let separator =
+            start > 0 && matches!(old[start - 1], b' ' | b'=' | b':' | b'/' | b'-' | b'#');
         let suffix = &old[end..];
-        let column = if separator && matches!(suffix, b"" | b"\x1b[m" | b"\x1b[0m") {
+        let column = if start == 0 && matches!(suffix.first(), Some(b' '..=b'~')) {
+            Some(0)
+        } else if separator && matches!(suffix, b"" | b"\x1b[m" | b"\x1b[0m") {
             None
         } else {
             if !old.starts_with(b"\x1b[") || !matches!(suffix.first(), Some(b' '..=b'~')) {
@@ -123,7 +127,13 @@ struct Utf8Replay {
 }
 
 struct Utf8ReplayPaint {
+    // A printable prefix occupies one cell per byte. It may already have
+    // arrived in an earlier feed when the following SGR becomes available.
+    ascii_prefix: u8,
     archive_id: Option<[u8; 8]>,
+    // A fresh row erased with the entry's starting pen can have a different
+    // archive from an equal prefix over the default blank.
+    erased_archive_id: Option<[u8; 8]>,
     final_pen: Option<TerminalCell>,
     cells: Box<[TerminalCell]>,
     annotations: Option<Arc<RowAnnotations>>,
@@ -144,6 +154,48 @@ impl Utf8ReplayPaint {
                 .and_then(|last| last.text.as_shared())
                 .map_or(0, |text| text.len() + 2 * size_of::<usize>())
     }
+}
+
+/// The captured glyphs covered by a hit. The SGR tail can also match
+/// after a prefix was printed by an earlier feed.
+struct MatchedRow<'a> {
+    paint: &'a Utf8ReplayPaint,
+    cells: &'a [TerminalCell],
+    number: Option<NumberField>,
+    digits: &'a [u8],
+}
+
+impl<'a> MatchedRow<'a> {
+    fn row(&self, colored_erase: bool) -> ReplayedRow<'a> {
+        let patch = self.number.map(|field| {
+            let at = field
+                .position(self.cells.len())
+                .expect("verified number columns");
+            (at, self.digits)
+        });
+        let id = if colored_erase {
+            self.paint.erased_archive_id
+        } else {
+            self.paint.archive_id
+        };
+        ReplayedRow::new(self.cells, self.paint.annotations.as_ref(), id, patch)
+    }
+
+    fn last_char(&self) -> Option<char> {
+        if self.number.is_some_and(|field| field.column.is_none()) {
+            self.digits.last().copied().map(char::from)
+        } else {
+            self.paint.last_char
+        }
+    }
+}
+
+/// Record input slices and stable slot indices so archiving the top rows
+/// does not need to borrow the paint cache or copy a row of cells.
+#[derive(Clone, Copy)]
+enum QueuedLine<'a> {
+    Plain(&'a [u8]),
+    Cached(usize, &'a [u8]),
 }
 
 pub(super) struct Utf8ReplayStart {
@@ -169,11 +221,52 @@ impl Utf8Replay {
         digits.iter().all(u8::is_ascii_digit).then_some(digits)
     }
 
+    fn match_at<'a>(
+        &'a self,
+        input: &'a [u8],
+        col: usize,
+        parsed: usize,
+    ) -> Option<(usize, Utf8ReplayEnding, MatchedRow<'a>)> {
+        let paint = self.paint.as_ref()?;
+        let (len, cells, number, digits) = if self.col == col {
+            (
+                self.len,
+                paint.cells.as_ref(),
+                self.number,
+                self.changed_digits(input)?,
+            )
+        } else if col != 0 && col == usize::from(paint.ascii_prefix) && parsed != 0 {
+            // The first SGR closes the preceding grapheme. A split
+            // tail must match byte-for-byte, including all numbers.
+            let suffix = &self.bytes[col..self.len];
+            input.strip_prefix(suffix)?;
+            (suffix.len(), &paint.cells[col..], None, &[][..])
+        } else {
+            return None;
+        };
+        let ending = Utf8ReplayEnding::read(&input[len..])?;
+        Some((
+            len,
+            ending,
+            MatchedRow {
+                paint,
+                cells,
+                number,
+                digits,
+            },
+        ))
+    }
+
     // The minimum six-byte key plus CRLF covers one eight-byte read.
     // False positives only visit the full comparison below.
     #[inline]
     fn filter_bit(first: &[u8; 8], column: usize) -> u64 {
-        let key = (u64::from_le_bytes(*first) << 16) | column as u64;
+        let head = if first[0].is_ascii_digit() {
+            u64::from(b'0')
+        } else {
+            u64::from_le_bytes(*first)
+        };
+        let key = (head << 16) | column as u64;
         1u64 << (key.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 58)
     }
 
@@ -183,8 +276,11 @@ impl Utf8Replay {
         pen: TerminalCell,
         underline_enabled: bool,
     ) -> bool {
-        self.col == screen.cursor_col
-            && self.cols == screen.grid.cols()
+        self.col == screen.cursor_col && self.same_style(screen, pen, underline_enabled)
+    }
+
+    fn same_style(&self, screen: &ScreenState, pen: TerminalCell, underline_enabled: bool) -> bool {
+        self.cols == screen.grid.cols()
             && self.pen == pen
             && self.underline_enabled == underline_enabled
             && self.track_spaces == screen.grid.track_printed_spaces
@@ -192,6 +288,78 @@ impl Utf8Replay {
 }
 
 impl Cache {
+    fn queued<'a>(&'a self, index: usize, digits: &'a [u8]) -> MatchedRow<'a> {
+        let entry = self.entries[index].as_ref().expect("queued entry");
+        let paint = entry.paint.as_ref().expect("queued paint");
+        MatchedRow {
+            paint,
+            cells: &paint.cells,
+            number: entry.number,
+            digits,
+        }
+    }
+
+    /// A batch can only continue if the line restores its initial pen.
+    /// An unrecognized control or incomplete line stays with the parser.
+    #[inline]
+    fn next_line<'a>(
+        &self,
+        tail: &'a [u8],
+        screen: &ScreenState,
+        initial: TerminalCell,
+        underline: bool,
+    ) -> Option<(QueuedLine<'a>, usize)> {
+        let reset = initial == TerminalCell::default();
+        if !tail.starts_with(b"\x1b[") {
+            let cols = screen.grid.cols();
+            let len = crate::parser::printable_ascii_prefix(&tail[..tail.len().min(cols + 1)]);
+            if len == 0 || len > cols {
+                return None;
+            }
+            if tail[len..].starts_with(b"\r\n") {
+                return reset.then_some((QueuedLine::Plain(&tail[..len]), len + 2));
+            }
+            if !tail[0].is_ascii_digit() || !tail[len..].starts_with(b"\x1b[") {
+                return None;
+            }
+        }
+        let mut body = tail;
+        let mut pen = initial;
+        // A leading RGB foreground and its UTF-8 body may have been learned
+        // separately. Only split them on a fresh default row. Colored rows
+        // require the saved pen to certify the entire erased suffix too.
+        if let Some(rgb) = tail.strip_prefix(b"\x1b[38;2;").filter(|_| reset) {
+            let mut params = [0; 5];
+            if let Some(end) = crate::parser::parse_hosted_rgb_channels(rgb, &mut params) {
+                if matches!(rgb.get(end + 1), Some(0xc2..=0xf4)) {
+                    let [_, _, r @ 0..=255, g @ 0..=255, b @ 0..=255] = params else {
+                        return None;
+                    };
+                    pen.foreground = Color::Rgb(r as u8, g as u8, b as u8);
+                    body = &rgb[end + 1..];
+                }
+            }
+        }
+        self.entries.iter().enumerate().find_map(|(index, slot)| {
+            let entry = slot.as_ref()?;
+            let paint = entry.paint.as_ref()?;
+            let ending = Utf8ReplayEnding::read(body.get(entry.len..)?)?;
+            let end = match ending {
+                Utf8ReplayEnding::CrLf if paint.final_pen.unwrap_or(pen) == initial => 2,
+                Utf8ReplayEnding::ResetCrLf(n) if reset => n,
+                _ => return None,
+            };
+            if !entry.same_context(screen, pen, underline) {
+                return None;
+            }
+            let digits = entry.changed_digits(body)?;
+            Some((
+                QueuedLine::Cached(index, digits),
+                tail.len() - body.len() + entry.len + end,
+            ))
+        })
+    }
+
     fn limit_replay_bytes(&mut self) {
         // Reserve the fixed records up front so later samples can fill a
         // vacant slot without pushing the cache over its heap allowance.
@@ -202,6 +370,11 @@ impl Cache {
                 if let Some(next) = remaining.checked_sub(paint.heap_bytes()) {
                     self.replay_filter |=
                         Utf8Replay::filter_bit(entry.bytes.first_chunk::<8>().unwrap(), entry.col);
+                    if paint.ascii_prefix != 0 {
+                        let col = usize::from(paint.ascii_prefix);
+                        self.replay_filter |=
+                            Utf8Replay::filter_bit(entry.bytes[col..].first_chunk().unwrap(), col);
+                    }
                     remaining = next;
                 } else {
                     entry.paint = None;
@@ -304,19 +477,12 @@ impl Terminal {
         let screen = &self.vt.screen;
         let (row, col) = (screen.cursor_row, screen.cursor_col);
         let pen = self.utf8_replay_pen(parsed != 0)?;
-        let (len, ending, paint, number, digits) =
-            cache.entries.iter().flatten().find_map(|entry| {
-                let paint = entry.paint.as_ref()?;
-                if entry.col != col {
-                    return None;
-                }
-                let digits = entry.changed_digits(input)?;
-                if !entry.same_context(screen, pen, self.underline_pen.is_some()) {
-                    return None;
-                }
-                let ending = Utf8ReplayEnding::read(&input[entry.len..])?;
-                Some((entry.len, ending, paint, entry.number, digits))
-            })?;
+        let (len, ending, hit) = cache.entries.iter().flatten().find_map(|entry| {
+            let hit = entry.match_at(input, col, parsed)?;
+            entry
+                .same_style(screen, pen, self.underline_pen.is_some())
+                .then_some(hit)
+        })?;
         let (ending_len, reset) = match ending {
             Utf8ReplayEnding::CrLf => (2, false),
             Utf8ReplayEnding::ResetCrLf(n) => (n, true),
@@ -325,32 +491,17 @@ impl Terminal {
         let unparsed = consumed.checked_sub(parsed)?;
         if !screen
             .grid
-            .can_replay_over_blanks(row, col..col + paint.cells.len())
+            .can_replay_over_blanks(row, col..col + hit.cells.len())
         {
             return None;
         }
-        let last_cluster = paint.last_cluster.clone();
-        let (cells, annotations, last_char) =
-            (&paint.cells, paint.annotations.as_deref(), paint.last_char);
+        let last_cluster = hit.paint.last_cluster.clone();
         let screen = &mut self.vt.screen;
-        let patch = if let Some(field) = number {
-            Some((field.position(cells.len())?, digits))
-        } else {
-            None
-        };
-        screen.grid.replay_utf8(
-            row,
-            col,
-            ReplayedRow::new(cells, annotations, paint.archive_id, patch),
-        );
-        screen.cursor_col += cells.len();
+        screen.grid.replay_utf8(row, col, hit.row(false));
+        screen.cursor_col += hit.cells.len();
         screen.hosted_cir_column = None;
-        screen.last_printed_char = if number.is_some_and(|field| field.column.is_none()) {
-            digits.last().copied().map(char::from)
-        } else {
-            last_char
-        };
-        if let Some(pen) = paint.final_pen {
+        screen.last_printed_char = hit.last_char();
+        if let Some(pen) = hit.paint.final_pen {
             screen.current_fg = pen.foreground;
             screen.current_bg = pen.background;
             screen.current_flags = pen.flags;
@@ -371,126 +522,103 @@ impl Terminal {
         self.vt.parser.consume_hosted_ground_text(unparsed);
         self.vt.parser.set_repeat_source(false);
         screen.carriage_return();
-        self.line_feed();
         let tail = &input[consumed..];
-        let extra = if tail.starts_with(b"\x1b[") {
+        let extra = if matches!(tail.first(), Some(0x1b | b' '..=b'~')) {
             self.scroll_matching_lines(tail)
         } else {
             0
         };
+        if extra == 0 {
+            self.line_feed();
+        }
         Some(consumed + extra)
     }
 
-    /// The first hit left a fresh bottom row. Group further complete SGR
-    /// lines whose ending rendition restores that exact initial state.
+    /// The first hit is waiting for LF. Group complete ASCII and
+    /// SGR lines that restore that exact initial state.
     #[inline(never)]
     fn scroll_matching_lines(&mut self, input: &[u8]) -> usize {
         const LIMIT: usize = TerminalGrid::MAX_PALETTE_SCROLL;
         let screen = &self.vt.screen;
         let rows = screen.grid.rows();
-        let blank = TerminalCell::default();
         if rows < 3
             || screen.cursor_row + 1 != rows
             || screen.scroll_region_bottom + 1 != rows
             || screen.cursor_col != 0
-            || self.utf8_replay_pen(true) != Some(blank)
-            || !screen.grid.can_replay_utf8(rows - 1, 0)
         {
             return 0;
         }
-        let entries = &self.graphemes.as_ref().unwrap().cache.replay.entries;
-        let mut lines = smallvec::SmallVec::<[(usize, &[u8]); LIMIT]>::new();
+        let Some(initial) = self.utf8_replay_pen(true) else {
+            return 0;
+        };
+        let blank = screen.create_blank_cell();
+        let cache = &self.graphemes.as_ref().unwrap().cache.replay;
+        let mut lines = smallvec::SmallVec::<[QueuedLine; LIMIT]>::new();
         let mut tail = input;
-        for _ in 0..(rows - 1).min(LIMIT) {
-            if !tail.starts_with(b"\x1b[") {
-                break;
-            }
-            let mut body = tail;
-            let mut pen = blank;
-            // A leading RGB command and a Unicode body may have been learned
-            // separately. Keep the ordinary split when processing that line.
-            if let Some(rgb) = tail.strip_prefix(b"\x1b[38;2;") {
-                let mut params = [0; 5];
-                if let Some(end) = crate::parser::parse_hosted_rgb_channels(rgb, &mut params) {
-                    if matches!(rgb.get(end + 1), Some(0xc2..=0xf4)) {
-                        let [_, _, r @ 0..=255, g @ 0..=255, b @ 0..=255] = params else {
-                            break;
-                        };
-                        pen.foreground = Color::Rgb(r as u8, g as u8, b as u8);
-                        body = &rgb[end + 1..];
-                    }
-                }
-            }
-            let Some((index, digits, length)) =
-                entries.iter().enumerate().find_map(|(index, slot)| {
-                    let entry = slot.as_ref()?;
-                    let paint = entry.paint.as_ref()?;
-                    let ending = Utf8ReplayEnding::read(body.get(entry.len..)?)?;
-                    let end = match ending {
-                        Utf8ReplayEnding::CrLf if paint.final_pen.unwrap_or(pen) == blank => 2,
-                        Utf8ReplayEnding::ResetCrLf(n) => n,
-                        _ => return None,
-                    };
-                    if !entry.same_context(screen, pen, self.underline_pen.is_some()) {
-                        return None;
-                    }
-                    Some((
-                        index,
-                        entry.changed_digits(body)?,
-                        tail.len() - body.len() + entry.len + end,
-                    ))
-                })
+        let mut has_styled = false;
+        for _ in 1..(rows - 1).min(LIMIT) {
+            let Some((line, n)) =
+                cache.next_line(tail, screen, initial, self.underline_pen.is_some())
             else {
                 break;
             };
-            lines.push((index, digits));
-            tail = &tail[length..];
+            has_styled |= matches!(line, QueuedLine::Cached(..));
+            lines.push(line);
+            tail = &tail[n..];
         }
-        if lines.len() < 2 {
+        // For a pure ASCII run leave the input with the wrapping and
+        // hidden-row handling in scroll_ascii_lines.
+        if !has_styled {
             return 0;
         }
-        self.archive_top_rows(lines.len());
+        self.archive_top_rows(lines.len() + 1);
         let graphemes = self.graphemes.as_mut().unwrap();
-        let entries = &graphemes.cache.replay.entries;
-        let mut prepared = lines.iter().map(|&(index, digits)| {
-            let entry = entries[index].as_ref().unwrap();
-            let paint = entry.paint.as_ref().unwrap();
-            let patch = entry.number.map(|field| {
-                (
-                    field
-                        .position(paint.cells.len())
-                        .expect("checked number columns"),
-                    digits,
-                )
+        let cache = &graphemes.cache.replay;
+        let erased = blank != TerminalCell::default();
+        let prepared = lines.iter().map(|&line| match line {
+            QueuedLine::Plain(bytes) => ReplayedLine::Ascii(bytes),
+            QueuedLine::Cached(index, digits) => {
+                ReplayedLine::Cached(cache.queued(index, digits).row(erased))
+            }
+        });
+        self.vt
+            .screen
+            .grid
+            .scroll_replayed_rows(prepared, blank, || {
+                super::RowSources::allocate(&mut self.row_sources)
             });
-            ReplayedRow::new(
-                &paint.cells,
-                paint.annotations.as_deref(),
-                paint.archive_id,
-                patch,
-            )
-        });
-        let grid = &mut self.vt.screen.grid;
-        grid.replay_utf8(
-            rows - 1,
-            0,
-            prepared.next().expect("two or more matching lines"),
-        );
-        grid.scroll_replayed_rows(prepared, || {
-            super::RowSources::allocate(&mut self.row_sources)
-        });
-        let &(index, digits) = lines.last().unwrap();
-        let entry = entries[index].as_ref().unwrap();
-        let paint = entry.paint.as_ref().unwrap();
-        self.vt.screen.last_printed_char = if entry.number.is_some_and(|f| f.column.is_none()) {
-            digits.last().copied().map(char::from)
-        } else {
-            paint.last_char
+        let (last, cluster) = match *lines.last().unwrap() {
+            QueuedLine::Plain(bytes) => (bytes.last().copied().map(char::from), None),
+            QueuedLine::Cached(index, digits) => {
+                let hit = cache.queued(index, digits);
+                (hit.last_char(), hit.paint.last_cluster.clone())
+            }
         };
-        graphemes.last_cluster = paint.last_cluster.clone();
+        self.vt.screen.last_printed_char = last;
+        graphemes.last_cluster = cluster;
         let consumed = input.len() - tail.len();
         self.vt.parser.consume_hosted_ground_text(consumed);
         consumed
+    }
+
+    /// A leading printable number is part of the same row as its styled
+    /// tail. Sample it before committing to a separate prefix paint.
+    #[inline(never)]
+    pub(super) fn replay_prefixed_line(
+        &mut self,
+        input: &[u8],
+        prefix: usize,
+        offset: usize,
+    ) -> Option<usize> {
+        if self.graphemes.as_ref()?.active.is_some() || self.needs_text_observation() {
+            return None;
+        }
+        if let Some(total) = self.try_replay_utf8(input, prefix) {
+            return Some(total);
+        }
+        let (start, end) = self.prepare_utf8_replay(input, prefix)?;
+        self.print_ascii(&input[..prefix]);
+        Some(self.capture_styled_utf8_replay(start, input, prefix, end, offset))
     }
 
     #[inline(never)]
@@ -527,7 +655,8 @@ impl Terminal {
         len: usize,
     ) -> Option<(Utf8ReplayStart, usize)> {
         let starts_with_sgr = len == 0;
-        if len > UTF8_REPLAY_MAX || (!starts_with_sgr && len < 6) {
+        let prefixed = input[0].is_ascii_digit();
+        if len > UTF8_REPLAY_MAX || (!starts_with_sgr && !prefixed && len < 6) {
             return None;
         }
         let screen = &self.vt.screen;
@@ -543,11 +672,11 @@ impl Terminal {
         }
         let first_text_end = len;
         let (len, styled_line) =
-            if !starts_with_sgr && Utf8ReplayEnding::read(&input[len..]).is_some() {
+            if !starts_with_sgr && !prefixed && Utf8ReplayEnding::read(&input[len..]).is_some() {
                 (len, None)
             } else {
                 // Only cache a short UTF-8 fragment when it ends a line.
-                if !starts_with_sgr && len < 16 {
+                if !starts_with_sgr && !prefixed && len < 16 {
                     return None;
                 }
                 let tail = &input[len..input.len().min(UTF8_REPLAY_MAX + 2)];
@@ -715,8 +844,30 @@ impl Terminal {
                 replay.number = None;
             }
         }
+        let ascii_prefix = if start.col == 0 && replay.bytes[0].is_ascii_digit() {
+            let at = crate::parser::printable_ascii_prefix(&replay.bytes[..replay.len]);
+            if at < screen.cursor_col
+                && at + 8 <= replay.len
+                && replay.bytes[at..].starts_with(b"\x1b[")
+            {
+                at as u8
+            } else {
+                0
+            }
+        } else {
+            0
+        };
         replay.paint = Some(Utf8ReplayPaint {
+            ascii_prefix,
             archive_id: if start.col == 0 {
+                TerminalGrid::archive_token()
+            } else {
+                None
+            },
+            erased_archive_id: if start.col == 0
+                && (replay.pen.foreground != Color::Default
+                    || replay.pen.background != Color::Default)
+            {
                 TerminalGrid::archive_token()
             } else {
                 None

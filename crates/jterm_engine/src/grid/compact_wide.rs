@@ -578,13 +578,13 @@ impl NumberPatch {
         col: usize,
         count: usize,
     ) -> Option<Self> {
-        let CompressedLineData::Encoded(data) = &line.data else {
+        let super::ScrollbackContent::Encoded(data) = line.content() else {
             return None;
         };
         let ascii = super::compact_ascii_spans::has_tag(data);
         if !ascii
             && !has_tag(data)
-            && !data.starts_with(&[0, b'S', 1])
+            && !matches!(data.get(..3), Some([0, b'S', 1 | 2]))
             && !data.starts_with(&NARROW_RUNS)
         {
             return None;
@@ -1313,8 +1313,10 @@ impl WideArchiveCache {
             .find(|entry| entry.token == token)?;
         let mut line = WideTemplate::copy_archive(&entry.line);
         if let Some(number) = &entry.number {
-            let CompressedLineData::Encoded(data) = &mut line.data else {
-                return None;
+            let data = match &mut line.data {
+                CompressedLineData::Encoded(data) => data.as_mut(),
+                CompressedLineData::InlineEncoded { len, bytes } => &mut bytes[..usize::from(*len)],
+                _ => return None,
             };
             let start = usize::from(number.offset);
             let col = usize::from(number.column);
@@ -3166,6 +3168,63 @@ mod template_tests {
                     cache.observe(&cells, &row, ARCHIVE_SCRATCH_LIMIT, cells.len());
                 }
                 assert!(owned_cache_bytes(cache) <= ARCHIVE_SCRATCH_LIMIT);
+            }
+        }
+    }
+
+    #[test]
+    fn replay_patches_short_and_erased_ascii_without_reencoding_the_suffix() {
+        let mut cache = WideArchiveCache::default();
+        let mut id = 0;
+        for &(erased, suffix) in &[
+            (false, "/a"),
+            (false, "/ready"),
+            (true, "/ready-to-archive-0123456789"),
+        ] {
+            for count in 1..=16 {
+                let blank = TerminalCell {
+                    foreground: if erased { Color::Cyan } else { Color::Default },
+                    ..TerminalCell::default()
+                };
+                let mut cells = vec![blank; 120];
+                let first = format!("key={:0count$}{suffix}", 1);
+                for (target, character) in cells.iter_mut().zip(first.chars()) {
+                    target.character = character;
+                    target.foreground = Color::Cyan;
+                }
+                let row = fresh(&cells, false);
+                let ScrollbackContent::Encoded(bytes) = row.content() else {
+                    panic!("expected styled text")
+                };
+                if erased {
+                    assert!(bytes.starts_with(&[0, b'S', 2]));
+                }
+                if bytes.len() <= super::super::INLINE_ENCODED_BYTES {
+                    assert!(matches!(row.data, CompressedLineData::InlineEncoded { .. }));
+                }
+                id += 1;
+                cache.bind_replay(id, &row, Some((&cells, 4, count)), ARCHIVE_SCRATCH_LIMIT);
+                for digits in [
+                    b"0000000000000000",
+                    b"9999999999999999",
+                    b"0123456789012345",
+                ] {
+                    for (cell, &byte) in cells[4..4 + count].iter_mut().zip(digits) {
+                        cell.character = char::from(byte);
+                    }
+                    let patched = cache.replay_row(id, &cells).unwrap();
+                    let cold = fresh(&cells, false);
+                    let (ScrollbackContent::Encoded(actual), ScrollbackContent::Encoded(expected)) =
+                        (patched.content(), cold.content())
+                    else {
+                        panic!("expected styled text")
+                    };
+                    assert_eq!(actual, expected);
+                    assert_eq!(patched.decompress(), cold.decompress());
+                    assert_eq!(patched.retained_bytes(), cold.retained_bytes());
+                    assert_eq!(patched.reflow_content_len(), cold.reflow_content_len());
+                    assert!(owned_cache_bytes(&cache) <= ARCHIVE_SCRATCH_LIMIT);
+                }
             }
         }
     }

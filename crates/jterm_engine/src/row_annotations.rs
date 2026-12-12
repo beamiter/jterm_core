@@ -189,9 +189,9 @@ impl RowAnnotations {
 
     // A later copy-on-write edit clones an annotation list at its exact
     // length. Preserve spare capacity (and its archive charge) independently
-    // for those rows. The common inline entry can be shared directly.
+    // for those rows. Inline and exactly full lists can be shared directly.
     pub(crate) fn for_repeated_row(self: &Arc<Self>) -> Arc<Self> {
-        if self.cells.spilled() {
+        if self.cells.spilled() && self.cells.len() != self.cells.capacity() {
             self.clone_for_replay()
         } else {
             Arc::clone(self)
@@ -808,6 +808,34 @@ impl RowAnnotations {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeated_rows_share_only_when_editing_preserves_the_archive_charge() {
+        for count in 1..=12 {
+            let mut seed = RowAnnotations::default();
+            for column in 0..count {
+                seed.set(2 * column, Arc::from("e\u{301}"));
+            }
+            for capacity in [count, count + 3] {
+                let original = Arc::new(seed.clone_with_capacity(capacity));
+                let mut actual = original.for_repeated_row();
+                let mut independent = original.clone_for_replay();
+                assert_eq!(Arc::ptr_eq(&original, &actual), capacity == count);
+                let before = original.retained_bytes();
+                assert_eq!(actual.retained_bytes(), before);
+                for row in [&mut actual, &mut independent] {
+                    let row = Arc::make_mut(row);
+                    row.erase(0..1);
+                    row.set(1, Arc::from("👩\u{200d}🔬"));
+                    row.set(2 * count, Arc::from("a\u{301}"));
+                }
+                assert_eq!(actual, independent);
+                assert_eq!(actual.retained_bytes(), independent.retained_bytes());
+                assert_eq!(original.retained_bytes(), before);
+                assert_eq!(*original, seed);
+            }
+        }
+    }
 
     #[test]
     fn sparse_erases_match_sorted_ranges_and_leave_unaffected_frames_shared() {

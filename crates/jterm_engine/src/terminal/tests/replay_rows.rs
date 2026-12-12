@@ -38,6 +38,16 @@ fn assert_feed_matches(fast: &mut Terminal, control: &mut Terminal, bytes: &[u8]
     let reply = ordinary_feed(control, bytes, now);
     assert_eq!(fast.feed_at(bytes, now).unwrap(), reply.bytes);
     assert_batch_state(fast, control);
+    let (a, b) = (&fast.vt.screen.grid, &control.vt.screen.grid);
+    assert_eq!(a.identity_revision(), b.identity_revision());
+    assert_eq!(a.row_ids(), b.row_ids());
+    for row in 0..a.rows() {
+        assert_eq!(a.wrap_margin(row), b.wrap_margin(row));
+        assert_eq!(
+            a.synthetic_copy_suffix_start(row),
+            b.synthetic_copy_suffix_start(row)
+        );
+    }
     assert_eq!(
         fast.frame().unwrap().retained_delivery_bytes(),
         control.frame().unwrap().retained_delivery_bytes()
@@ -316,4 +326,267 @@ fn replay_hits_recheck_command_lifecycle_links_and_sgr_parameters() {
     assert_eq!(first.output, second.output);
     assert_eq!(first.output_source, second.output_source);
     assert_eq!(first.output_annotations, second.output_annotations);
+}
+
+fn numbered_line(i: usize, style: &str, reset: &str) -> String {
+    format!("{i:04} \x1b[{style}m进度 Café e\u{301} 👩\u{200d}🔬 ready{reset}\r\n")
+}
+
+#[test]
+fn replay_accepts_both_complete_and_split_numbered_sgr_lines() {
+    let now = Instant::now();
+    let line = |i| numbered_line(i, "1;36", "\x1b[m");
+    // Keep the samples in separate feeds. A single packet containing a
+    // sequence of similar lines can be handled before replay learns them.
+    let warm = [line(0), line(1), line(2)];
+    let mut witness = replay_terminal(76);
+    for sample in &warm {
+        witness.feed(sample.as_bytes()).unwrap();
+    }
+    let input = line(3) + "test  \r\n" + &line(4) + "123\r\n";
+    witness.vt.parser.begin_feed();
+    assert_eq!(
+        witness.dispatch_hosted_text(input.as_bytes(), 0, None),
+        input.len()
+    );
+    assert_eq!(witness.vt.screen.last_printed_char, Some('3'));
+    let stream = input
+        + &line(5)
+        + "\x1b[3b\x1b[6n\r\nabc! \x1b[1;36m进度 Café e\u{301} 👩\u{200d}🔬 ready\x1b[m\r\n";
+    for split in 0..=stream.len() {
+        let (mut fast, mut scalar) = (replay_terminal(76), replay_terminal(76));
+        scalar.vt.parser.set_ascii_batching(false);
+        let (head, tail) = stream.as_bytes().split_at(split);
+        for bytes in warm.iter().map(String::as_bytes).chain([head, tail]) {
+            assert_feed_matches(&mut fast, &mut scalar, bytes, now);
+            check_number_archive(&fast, &scalar);
+        }
+    }
+}
+
+#[test]
+fn replay_distinguishes_preexisting_blanks_from_colored_scroll_padding() {
+    let now = Instant::now();
+    for style in ["1;36", "35;42", "7;38;2;17;33;22;48;5;8", "4;41", "1;3"] {
+        let line = |i| numbered_line(i, style, "");
+        let (mut fast, mut scalar) = (replay_terminal(81), replay_terminal(81));
+        scalar.vt.parser.set_ascii_batching(false);
+        // Seed the cache on rows with the inherited rendition and erase color.
+        let warm = (1..=54).map(line).collect::<String>();
+        let more = (66..=111).map(line).collect::<String>();
+        let mut witness = replay_terminal(81);
+        witness.feed(warm.as_bytes()).unwrap();
+        let pair = line(55) + &line(56);
+        witness.vt.parser.begin_feed();
+        assert_eq!(
+            witness.dispatch_hosted_text(pair.as_bytes(), 0, None),
+            pair.len(),
+            "{style}"
+        );
+        // Move the same pen onto a default row, then onto a row with a
+        // different erased suffix. Each exact prefix has a distinct archive.
+        let changed = format!(
+            "\x1b[m\x1b[2K\x1b[{style}m{}\x1b[34;47m\x1b[2K\x1b[m\x1b[{style}m{}",
+            line(60),
+            line(61)
+        );
+        for input in [&warm, &changed, &more] {
+            assert_feed_matches(&mut fast, &mut scalar, input.as_bytes(), now);
+            check_number_archive(&fast, &scalar);
+        }
+        for cols in [28, 92, 53] {
+            fast.resize(8, cols).unwrap();
+            scalar.resize(8, cols).unwrap();
+            assert_feed_matches(&mut fast, &mut scalar, b"\x1b[6n", now);
+        }
+    }
+}
+
+#[test]
+fn replay_interleaves_full_width_and_trailing_spaces_with_styled_rows() {
+    let now = Instant::now();
+    for &(rows, cols) in &[(3, 43), (5, 64), (24, 128), (40, 129), (43, 260)] {
+        for mode in 0..3 {
+            let make = || {
+                let mut t = Terminal::new_host_viewport(rows, cols).unwrap();
+                t.enable_grapheme_clusters();
+                t.enable_underline_colors();
+                t.track_transcript_rows();
+                t.set_history_row_limit(53);
+                if mode == 1 {
+                    t.enable_primary_reflow();
+                }
+                if mode == 2 {
+                    t.enable_physical_resize_history_backfill();
+                }
+                t.feed(format!("\x1b[{rows};1H").as_bytes()).unwrap();
+                t
+            };
+            let (mut fast, mut scalar) = (make(), make());
+            scalar.vt.parser.set_ascii_batching(false);
+            let line = |i| numbered_line(i, "32", "\x1b[0m");
+            let held = (fast.frame().unwrap(), scalar.frame().unwrap());
+            let mut batch = String::new();
+            for i in 0..92 {
+                batch += &line(i);
+                batch += &format!("{} \r\n", "x".repeat(cols - 1));
+                batch += &format!("var {i:02}{}\r\n", " ".repeat(i % 25));
+                if i == 3 || i == 72 || i == 91 {
+                    assert_feed_matches(&mut fast, &mut scalar, batch.as_bytes(), now);
+                    check_number_archive(&fast, &scalar);
+                    batch.clear();
+                }
+            }
+            assert_eq!(held.0, held.1);
+            let end = line(100) + &"q".repeat(cols + 1) + "\r\n" + &line(101) + "\x1b[6n";
+            assert_feed_matches(&mut fast, &mut scalar, end.as_bytes(), now);
+        }
+    }
+}
+
+// Generate mixed packets deterministically so an extended run can be repeated
+// without an external corpus. Include sparse edits of recently replayed lines
+// while a reader may still own a previous frame.
+#[test]
+fn replay_mixed_sequences_match_scalar() {
+    let now = Instant::now();
+    let samples = std::env::var("JTERM_REPLAY_CASES")
+        .map(|value| value.parse::<u64>().expect("positive replay case count"))
+        .unwrap_or(32);
+    assert!(samples > 0);
+    let mut checked = 0;
+    for seed in 1..=samples {
+        eprintln!("replay seed {seed}");
+        let mut bits = seed;
+        // Xorshift64 with a nonzero per-case seed.
+        let mut next = |cap: usize| -> usize {
+            bits ^= bits << 13;
+            bits ^= bits >> 7;
+            bits ^= bits << 17;
+            (bits % (cap as u64)) as usize
+        };
+        let rows = 2 + next(38);
+        let cols = [
+            17, 32, 46, 61, 64, 68, 78, 93, 96, 106, 120, 128, 129, 197, 253, 400,
+        ][next(16)];
+        let limit = [1, 3, 19, 33, 51][next(5)];
+        let mode = next(4);
+        let make = || {
+            let mut t = Terminal::new_host_viewport(rows, cols).unwrap();
+            t.enable_grapheme_clusters();
+            t.enable_underline_colors();
+            t.enable_hyperlinks(|_, _| true);
+            t.track_transcript_rows();
+            if mode == 1 {
+                t.enable_primary_reflow();
+            } else if mode == 2 {
+                t.enable_physical_resize_history_backfill();
+            } else if mode == 3 {
+                t.enable_history_preserving_resize();
+            }
+            if seed % 3 == 0 {
+                t.observe_command_blocks();
+            }
+            t.set_history_row_limit(limit);
+            t.feed(format!("\x1b[{rows};1H").as_bytes()).unwrap();
+            t
+        };
+        let (mut a, mut b) = (make(), make());
+        b.vt.parser.set_ascii_batching(false);
+        let styles = [
+            "1;36",
+            "32",
+            "7;41",
+            "1;33;44",
+            "38;2;32;55;76",
+            "38;5;184",
+            "4;58;5;3",
+            "4;7;2;31",
+            "1;3;37",
+            "22;31",
+            "0",
+            "35;5;7",
+        ];
+        let data = [
+            "test done",
+            "编译测试 李👨\u{200d}🔬 张 e\u{301}",
+            "café touché",
+            "directory\\target/  ",
+            " 000 000 00",
+            "e\u{301}x α\u{300} ⏱\u{FE0F}",
+            "👩\u{200d}💻 👩\u{200d}💻 👩\u{200d}💻",
+            "OK➡️⚡️",
+            "00 00\x1b[33m------\x1b[0m z",
+            "test\x1b[2Ccursor!",
+            "👨\u{200d}🔬",
+        ];
+        let extras = [
+            "\x1b[m",
+            "\x1b[0m",
+            "",
+            "\x1b[39m",
+            "\x1b[3;31m",
+            "\x1b[0m\x1b[0m",
+        ];
+
+        let mut held = None;
+        for _ in 0..10 {
+            let style = styles[next(styles.len())];
+            let text = data[next(data.len())];
+            let end = extras[next(extras.len())];
+            let digits = 1 + next(16);
+            let kind = next(4);
+            let mut batch = Vec::new();
+            for i in 0..(6 + next(32)) {
+                let n = next(1usize << 29);
+                let number = format!("{n:016}");
+                let id = &number[16 - digits..];
+                let row = match kind {
+                    0 => format!("{id} \x1b[{style}m{text}{end}\r\n"),
+                    1 => format!("\x1b[{style}mBuild {id}, artifact={text}{end}\r\n"),
+                    2 => format!("\x1b[{style}m{text} value: {id}{end}\r\n"),
+                    _ => format!("\x1b[{style}m{text}{end}\r\n"),
+                };
+                batch.extend_from_slice(row.as_bytes());
+                if i > 3 && next(4) == 0 {
+                    let plain =
+                        format!("{}{}\r\n", "y".repeat(1 + next(cols)), " ".repeat(next(4)));
+                    batch.extend_from_slice(plain.as_bytes());
+                }
+            }
+            let post = [
+                "\x1b[m\x1b[6n",
+                "\x1b[3b\x1b[6n",
+                "\x1b[2A\x1b[3G\x1b[4X\x1b[2B\r",
+                "\x1b[2K\x1b[38;2;1;2;3m",
+                "\x1b[2A\x1b[5Gx\u{301}\x1b[2B\r",
+                "\x1b[2A\x1b[6G\x1b[2P\x1b[2B\r",
+                "\x1b[2A\x1b[2G\x1b[2@\x1b[2B\r",
+                "\x1b[0m\x1b[34;47m\x1b[2K\x1b[m",
+                "\x1b[3D\x1b[0K",
+                "\x1b[2A\x1b[3G\x1b[m\x1b[2B\r\n",
+            ];
+            batch.extend_from_slice(post[next(post.len())].as_bytes());
+            let mut rest = &batch[..];
+            if next(2) == 0 {
+                held = Some((a.frame().unwrap(), b.frame().unwrap()));
+            }
+            while !rest.is_empty() {
+                let chunk = if next(2) == 1 {
+                    rest.len()
+                } else {
+                    1 + next(130).min(rest.len() - 1)
+                };
+                let bytes = &rest[..chunk];
+                rest = &rest[chunk..];
+                assert_feed_matches(&mut a, &mut b, bytes, now);
+                check_number_archive(&a, &b);
+                if let Some((old, expected)) = &held {
+                    assert_eq!(old, expected);
+                }
+                checked += 1;
+            }
+        }
+    }
+    eprintln!("checked {checked} input packets in {samples} sequences");
 }
