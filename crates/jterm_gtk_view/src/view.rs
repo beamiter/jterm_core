@@ -8950,3 +8950,46 @@ fn current_gtk_hard_tail_matrix_uses_real_selection() {
     }
     assert!(mismatch.is_empty(), "{mismatch:?}");
 }
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a GTK display"]
+fn current_gtk_combining_copy_reports_raw_bytes() {
+    gtk4::init().expect("GTK display");
+    let cases = [
+        ("combining-basic", "Ae\u{301}B", (0, 0), (0, 3), "Ae\u{301}B", "AéB"),
+        ("combining-after-wrap", "ABCDEFGHe\u{301}", (0, 6), (1, 1), "GHe\u{301}", "GHé"),
+    ];
+    for (id, wire, start, end, input_equivalent, xterm_raw) in cases {
+        for mode in ["whole", "byte"] {
+            let mut terminal = jterm_engine::terminal::Terminal::new(4, 8).unwrap();
+            let chunk = if mode == "whole" { wire.len() } else { 1 };
+            for bytes in wire.as_bytes().chunks(chunk) {
+                terminal.feed(bytes).unwrap();
+            }
+            let view = TerminalView::new(Theme {
+                font: pango::FontDescription::from_string("Monospace 12"),
+                foreground: gdk::RGBA::WHITE,
+                background: gdk::RGBA::BLACK,
+                palette: default_ansi_palette(),
+                cursor: None,
+            });
+            view.present(&terminal.frame().unwrap(), terminal.live_margin_gaps(), None, None);
+            let (first, last) = {
+                let presentation = view.presentation.borrow();
+                let presentation = presentation.as_ref().expect("current presentation");
+                let col = |cell: (usize, usize)| presentation.rows[cell.0].character_offset(cell.1);
+                (col(start), col(end))
+            };
+            let buffer = view.widget.buffer();
+            buffer.select_range(
+                &buffer.iter_at_line_offset(start.0 as i32, first).expect("start offset"),
+                &buffer.iter_at_line_offset(end.0 as i32, last).expect("end offset"),
+            );
+            let actual = view.selected_text().expect("observable GTK selection");
+            println!("GTK_COMBINING case={id} mode={mode} actual={:?} xterm={:?} preserves_input={} exact_xterm={}",
+                     actual.as_bytes(), xterm_raw.as_bytes(), actual == input_equivalent, actual == xterm_raw);
+            assert_eq!(actual, input_equivalent, "{id} {mode}");
+        }
+    }
+}
