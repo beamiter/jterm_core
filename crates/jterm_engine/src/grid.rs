@@ -1,7 +1,7 @@
 use super::hyperlink::HyperlinkId;
 use crate::{
     graphemes::MAX_CLUSTER_BYTES,
-    row_annotations::{ClusterText, RowAnnotations, TextWrite},
+    row_annotations::{ClusterText, EmojiReplacement, RowAnnotations, TextWrite},
 };
 use smallvec::SmallVec;
 use std::collections::VecDeque;
@@ -2499,14 +2499,13 @@ impl TerminalGrid {
         });
     }
 
-    // Keep the prefix that needs no existing wide pair repair. The caller
-    // may require a batch before committing any cells.
+    // Commit a checked replacement or the appendable prefix of a new run.
     pub(crate) fn try_overwrite_emoji_spaces(
         &mut self,
         row: usize,
         col: usize,
         characters: impl ExactSizeIterator<Item = char>,
-        minimum: usize,
+        replacement: Option<EmojiReplacement>,
         rendition: TerminalCell,
         blank: TerminalCell,
     ) -> usize {
@@ -2525,7 +2524,32 @@ impl TerminalGrid {
             return 0;
         }
         let offset = self.cells.physical_offset(row * self.cols);
-        let written = if self
+        let minimum = 2.min(characters.len());
+        let repair = replacement.is_some_and(|plan| plan.shift == 2);
+        let written = if let Some(plan) = replacement {
+            // A shifted run can cover old wide pairs. When a new separator
+            // displaces an old lead, its final partner lies beyond the run.
+            let old_end = end + usize::from(repair);
+            if old_end >= self.cols {
+                return 0;
+            }
+            let old = &self.cells.storage[offset + col..offset + old_end];
+            let wide_or_tail =
+                |cell: &TerminalCell| cell.flags.wide() || cell.flags.wide_continuation();
+            if old[..plan.shift].iter().any(wide_or_tail)
+                || old[plan.shift..].chunks(3).any(|cells| {
+                    !cells[0].flags.wide()
+                        || !cells[1].flags.wide_continuation()
+                        || cells.get(2).is_some_and(wide_or_tail)
+                })
+            {
+                return 0;
+            }
+            if repair {
+                self.cells.storage[offset + end] = blank;
+            }
+            characters.len()
+        } else if self
             .archive_content_ends
             .get(row)
             .is_some_and(|&bound| col >= bound)
@@ -2545,8 +2569,10 @@ impl TerminalGrid {
             return 0;
         }
         let end = col + 3 * written;
-        debug_assert!(self.row_annotations(row).is_none_or(|row| row.end() <= col));
-        self.extend_archive_content(row, end);
+        debug_assert!(self
+            .row_annotations(row)
+            .is_none_or(|row| row.end() <= col || row.emoji_run(col, written) == replacement));
+        self.extend_archive_content(row, end + usize::from(repair));
         self.mark_row_changed(row);
         let mut lead = rendition;
         lead.flags.set_wide(true);
@@ -2624,6 +2650,19 @@ impl TerminalGrid {
             char::from,
         );
         true
+    }
+
+    pub(crate) fn replace_painted_clusters<'a>(
+        &mut self,
+        row: usize,
+        col: usize,
+        plan: EmojiReplacement,
+        texts: impl ExactSizeIterator<Item = &'a Arc<str>> + Clone,
+    ) {
+        let slot = self.annotations[row]
+            .as_mut()
+            .expect("admitted annotation row");
+        RowAnnotations::replace_emoji_run(slot, plan, col, texts);
     }
 
     pub(crate) fn append_painted_clusters(

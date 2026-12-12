@@ -47,12 +47,6 @@ impl Terminal {
             && !screen.single_shift_pending()
     }
 
-    fn needs_ascii_observation(&self) -> bool {
-        self.command_blocks
-            .as_ref()
-            .is_some_and(|blocks| self.vt.screen.use_alt_buffer || !blocks.can_skip_text_line())
-    }
-
     fn plain_ascii_scroll(&self) -> bool {
         let screen = &self.vt.screen;
         self.primary_resize != PrimaryResize::PhysicalWithHistoryBackfill
@@ -110,7 +104,7 @@ impl Terminal {
         let rows = screen.grid.rows();
         let cols = screen.grid.cols();
         let capture = self.history_admitted();
-        let observe = self.needs_ascii_observation();
+        let observe = self.needs_text_observation();
         let direct = !screen.use_alt_buffer && self.plain_ascii_scroll();
         let max_lines = match (capture, observe) {
             _ if direct => MAX_LINES,

@@ -143,6 +143,13 @@ pub(crate) struct RowAnnotations {
     text_bytes: usize,
 }
 
+/// A run with one old text head for every new wide glyph and separator.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct EmojiReplacement {
+    start: usize,
+    pub(crate) shift: usize,
+}
+
 /// An admitted text mutation tied to its row's unchanged sorted entries.
 pub(crate) struct TextWrite {
     index: usize,
@@ -425,6 +432,67 @@ impl RowAnnotations {
     pub(crate) fn erase(&mut self, cols: Range<usize>) {
         let range = self.position(cols.start)..self.position(cols.end);
         self.erase_entries(range);
+    }
+
+    /// A run replaces one existing text owner per three-cell group.
+    /// A shift by two inserts a new cluster before the literal separator
+    /// erases the previous one. Preserve that temporary capacity increase.
+    pub(crate) fn emoji_run(&self, col: usize, count: usize) -> Option<EmojiReplacement> {
+        let start = self.position(col);
+        let end = start + count;
+        let run = self.cells.get(start..end)?;
+        let shift = usize::from(run.first()?.column) - col;
+        if shift > 2 {
+            return None;
+        }
+        let len = self.cells.len();
+        if len != self.cells.capacity()
+            && !(shift == 2 && self.cells.capacity() == (len + 1).next_power_of_two())
+        {
+            return None;
+        }
+        let first = col + shift;
+        if !run.iter().enumerate().all(|(i, cell)| {
+            usize::from(cell.column) == first + 3 * i && matches!(cell.value, Value::Text(_))
+        }) || self.cells.get(end).is_some_and(|cell| {
+            usize::from(cell.column) < col + count * 3 + usize::from(shift == 2)
+        }) {
+            return None;
+        }
+        Some(EmojiReplacement { start, shift })
+    }
+
+    pub(crate) fn replace_emoji_run<'a>(
+        slot: &mut Arc<Self>,
+        plan: EmojiReplacement,
+        col: usize,
+        texts: impl ExactSizeIterator<Item = &'a Arc<str>> + Clone,
+    ) {
+        debug_assert_eq!(slot.emoji_run(col, texts.len()), Some(plan));
+        let EmojiReplacement { start, shift } = plan;
+        if shift == 0
+            && texts
+                .clone()
+                .enumerate()
+                .all(|(i, text)| slot.cells[start + i].has_shared_text(col + i * 3, text))
+        {
+            return;
+        }
+        let row = Arc::make_mut(slot);
+        if shift == 2 {
+            row.cells.reserve(1);
+        }
+        let mut bytes = row.text_bytes;
+        for (i, text) in texts.enumerate() {
+            let entry = &mut row.cells[start + i];
+            entry.column = (col + i * 3) as u16;
+            if !entry.has_shared_text(col + i * 3, text) {
+                bytes = bytes - entry.value.text_bytes() + text.len();
+                entry.value = Value::Text(text.clone().into());
+            }
+        }
+        debug_assert!(bytes <= MAX_ROW_CLUSTER_BYTES);
+        row.text_bytes = bytes;
     }
 
     /// Match a row clone's capacity before a unique partial overwrite.

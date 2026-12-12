@@ -4672,7 +4672,7 @@ impl Terminal {
                             self.underline_pen.as_mut(),
                         );
                         self.vt.parser.set_repeat_source(false);
-                        if self.command_blocks.is_none()
+                        if !self.needs_text_observation()
                             && self.vt.parser.take_hosted_sgr_cell(&input[consumed..])
                         {
                             return consumed
@@ -4682,12 +4682,13 @@ impl Terminal {
                     }
                     let mut params = [0; 12];
                     if let Some((raw, count)) = self.vt.parser.take_hosted_sgr(body, &mut params) {
+                        let unobserved = !self.needs_text_observation();
                         let mut consumed = raw.len() + 3;
                         let can_replay = count != 0
                             && (count != 1 || params[0] != 0)
                             && self.history_row_limit != 0
                             && self.vt.screen.cursor_row == self.vt.screen.scroll_region_bottom
-                            && self.command_blocks.is_none()
+                            && unobserved
                             && input[consumed..].first_chunk::<4>().is_some_and(|first| {
                                 crate::parser::printable_ascii_prefix(first) == first.len()
                             });
@@ -4706,17 +4707,15 @@ impl Terminal {
                             self.underline_pen.as_mut(),
                         );
                         self.vt.parser.set_repeat_source(false);
-                        let palette_span = if self.command_blocks.is_none()
-                            && count == 1
-                            && matches!(params[0], 30..=37 | 90..=97)
-                        {
-                            self.try_print_palette_ascii_reset(&input[consumed..])
-                        } else {
-                            0
-                        };
+                        let palette_span =
+                            if unobserved && count == 1 && matches!(params[0], 30..=37 | 90..=97) {
+                                self.try_print_palette_ascii_reset(&input[consumed..])
+                            } else {
+                                0
+                            };
                         if palette_span != 0 {
                             consumed += palette_span;
-                        } else if self.command_blocks.is_none()
+                        } else if unobserved
                             && self.vt.parser.take_hosted_sgr_cell(&input[consumed..])
                         {
                             consumed +=
@@ -5164,7 +5163,7 @@ impl Terminal {
 
     #[inline(never)]
     fn dispatch_hosted_hyperlink(&mut self, fields: &[u8]) -> usize {
-        if self.hyperlinks.is_none() || self.command_blocks.is_some() {
+        if self.hyperlinks.is_none() || self.needs_text_observation() {
             return 0;
         }
         let Some((fields, consumed)) = self.vt.parser.take_hosted_osc8(fields) else {
@@ -5345,7 +5344,7 @@ impl Terminal {
         first_end: usize,
         source_base: Option<u64>,
     ) {
-        if self.command_blocks.is_some() {
+        if self.needs_text_observation() {
             for (index, &ch) in glyphs.iter().enumerate().skip(1) {
                 self.observe_command_event(
                     &Event::Print(ch),
@@ -5495,12 +5494,12 @@ impl Terminal {
         }
         let may_replace = annotations.is_some_and(|line| line.end() >= col);
         let fuse_space = fuse_space
-            && !may_replace
+            && matches!(&text.as_bytes()[cluster.len()..], [b' ', 0x80..=0xff, ..])
             && self
                 .underline_pen
                 .as_ref()
                 .is_none_or(|pen| pen.current == Color::Default);
-        if fuse_space && following == Some(' ') {
+        if fuse_space && col + 6 < limit {
             if let Some((way, ..)) = hit {
                 if let Some(bytes) =
                     self.try_write_cached_emoji_batch(text, base, index, way, cluster.len())
@@ -5545,11 +5544,11 @@ impl Terminal {
         // A literal separator can share the row write when no command
         // observer needs its own event, and the annotation only appends.
         let consumed_space = fuse_space
-            && matches!(&text.as_bytes()[cluster.len()..], [b' ', 0x80..=0xff, ..])
+            && !may_replace
             && self
                 .vt
                 .screen
-                .try_write_hosted_emoji_spaces(std::iter::once(base), 1, limit)
+                .try_write_hosted_emoji_spaces(std::iter::once(base), None, limit)
                 != 0;
         let (row, printed, write) = if consumed_space {
             (row, col..col + 3, None)
@@ -5685,10 +5684,22 @@ impl Terminal {
     #[inline]
     fn paint_cached_emoji_run(&mut self, hits: &[CachedEmojiHit], limit: usize) -> Option<usize> {
         let (row, col) = (self.vt.screen.cursor_row, self.vt.screen.cursor_col);
-        let written =
-            self.vt
-                .screen
-                .try_write_hosted_emoji_spaces(hits.iter().map(|hit| hit.base), 2, limit);
+        let replace = if let Some(old) = self
+            .vt
+            .screen
+            .grid
+            .row_annotations(row)
+            .filter(|line| line.end() > col)
+        {
+            Some(old.emoji_run(col, hits.len())?)
+        } else {
+            None
+        };
+        let written = self.vt.screen.try_write_hosted_emoji_spaces(
+            hits.iter().map(|hit| hit.base),
+            replace,
+            limit,
+        );
         if written == 0 {
             return None;
         }
@@ -5699,13 +5710,22 @@ impl Terminal {
         input.clear_provisional();
         input.clear_last_cluster();
         let texts = hits.iter().map(|hit| {
-            input.cache.emoji[usize::from(hit.bucket)][usize::from(hit.way)]
+            &input.cache.emoji[usize::from(hit.bucket)][usize::from(hit.way)]
                 .as_ref()
                 .expect("cache hit")
                 .text
-                .clone()
         });
-        self.vt.screen.grid.append_painted_clusters(row, col, texts);
+        if let Some(plan) = replace {
+            self.vt
+                .screen
+                .grid
+                .replace_painted_clusters(row, col, plan, texts);
+        } else {
+            self.vt
+                .screen
+                .grid
+                .append_painted_clusters(row, col, texts.cloned());
+        }
         // The last hit in each bucket determines its final cache order.
         let mut seen = 0u32;
         for hit in hits.iter().rev() {
@@ -5833,7 +5853,7 @@ impl Terminal {
         let replay_start = scrolling_line
             .then(|| self.prepare_utf8_replay(input, text.len()))
             .flatten();
-        let observing = self.command_blocks.is_some();
+        let observing = self.needs_text_observation();
         // Merge text in the literal ASCII charset. Command observers keep
         // the existing separate ASCII and scalar events.
         let mixed_ascii =
@@ -6051,7 +6071,7 @@ impl Terminal {
 
     fn utf8_replay_pen(&self, starts_with_sgr: bool) -> Option<TerminalCell> {
         let screen = &self.vt.screen;
-        if self.command_blocks.is_some()
+        if self.needs_text_observation()
             || !self.vt.parser.admits_hosted_utf8_replay()
             || !self.history_admitted()
             || !self.vt.protocol.modes().contains(&7)
@@ -6372,6 +6392,15 @@ impl Terminal {
         }
         self.vt.parser.recycle_csi(event);
         result
+    }
+
+    /// Ground text cannot contain lifecycle markers. An idle primary
+    /// observer has already counted its bytes in begin_feed.
+    #[inline]
+    fn needs_text_observation(&self) -> bool {
+        self.command_blocks
+            .as_ref()
+            .is_some_and(|blocks| self.vt.screen.use_alt_buffer || !blocks.can_skip_text_line())
     }
 
     #[inline]
