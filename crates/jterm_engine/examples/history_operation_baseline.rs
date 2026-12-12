@@ -318,10 +318,63 @@ fn viewport_eviction(smoke: bool, hold_reader: bool) {
     }
 }
 
+fn query_header() {
+    println!("corpus,rows,bytes,query_index,query_hex,wall_ns,thread_cpu_ns,steps,found,revision,offset,total_rows,row_count,start,end,text_hex,extent_start,extent_end");
+}
+
+// Measure creation and steps through the first match or end. Emit the full
+// result window as hex after stopping the clock, including empty miss fields.
+fn time_query(t: &Terminal, corpus: &str, index: usize, query: &str) {
+    use std::fmt::Write;
+    let clock = OperationClock::start();
+    let mut cursor = HistorySearch::new(query.to_owned(), SEARCH_BYTES).unwrap();
+    let mut steps = 0usize;
+    let result = loop {
+        steps += 1;
+        assert!(steps <= t.history_rows() + 1);
+        match black_box(cursor.step(t).unwrap()) {
+            HistorySearchProgress::Match(found) => break Some(found),
+            HistorySearchProgress::End => break None,
+            HistorySearchProgress::More => {}
+        }
+    };
+    let (wall, cpu) = clock.finish();
+    let hex = |text: &str| {
+        let mut out = String::with_capacity(2 * text.len());
+        for byte in text.bytes() {
+            write!(out, "{byte:02x}").unwrap();
+        }
+        out
+    };
+    print!(
+        "{corpus},{},{},{index},{},{wall},{cpu},{steps},",
+        t.history_rows(),
+        t.history_retained_bytes(),
+        hex(query)
+    );
+    if let Some(hit) = result {
+        assert_eq!(&hit.text[hit.range.clone()], query);
+        print!(
+            "1,{},{},{},{},{},{},{}",
+            hit.revision,
+            hit.offset,
+            hit.total_rows,
+            hit.row_count,
+            hit.range.start,
+            hit.range.end,
+            hex(&hit.text)
+        );
+    } else {
+        print!("0,0,0,0,0,0,0,");
+    }
+
+    let extent = t.history_extent();
+    println!(",{},{}", extent.start, extent.end);
+}
+
 // The first miss includes the cost of reading a fresh archive. Subsequent
 // searches use distinct literals. Keep result serialization out of the timer.
 fn query_series(smoke: bool) {
-    use std::fmt::Write;
     let inputs = &[
         "absent-needle-7ed7606e",
         "timeout waiting for response",
@@ -358,53 +411,108 @@ fn query_series(smoke: bool) {
         "QQQQQQQ",
         "🔴error",
     ];
-    println!("corpus,rows,bytes,query_index,query_hex,wall_ns,thread_cpu_ns,steps,found,revision,offset,total_rows,row_count,start,end,text_hex");
+    query_header();
     for style in [false, true] {
         let fixture = fixture(if smoke { 500 } else { 30_000 }, style);
         let t = &fixture.terminal;
+        let corpus = if style { "mixed_style" } else { "mixed" };
         for (index, &query) in inputs.iter().enumerate() {
-            let clock = OperationClock::start();
-            let mut cursor = HistorySearch::new(query.to_owned(), SEARCH_BYTES).unwrap();
-            let mut steps = 0usize;
-            let result = loop {
-                steps += 1;
-                assert!(steps <= t.history_rows() + 1);
-                match black_box(cursor.step(t).unwrap()) {
-                    HistorySearchProgress::Match(found) => break Some(found),
-                    HistorySearchProgress::End => break None,
-                    HistorySearchProgress::More => {}
-                }
-            };
-            let (wall, cpu) = clock.finish();
-            let hex = |text: &str| {
-                let mut out = String::with_capacity(2 * text.len());
-                for byte in text.bytes() {
-                    write!(out, "{byte:02x}").unwrap();
-                }
-                out
-            };
-            let corpus = if style { "mixed_style" } else { "mixed" };
-            print!(
-                "{corpus},{},{},{index},{},{wall},{cpu},{steps},",
-                t.history_rows(),
-                t.history_retained_bytes(),
-                hex(query)
-            );
-            if let Some(hit) = result {
-                assert_eq!(&hit.text[hit.range.clone()], query);
-                println!(
-                    "1,{},{},{},{},{},{},{}",
-                    hit.revision,
-                    hit.offset,
-                    hit.total_rows,
-                    hit.row_count,
-                    hit.range.start,
-                    hit.range.end,
-                    hex(&hit.text)
-                );
-            } else {
-                println!("0,0,0,0,0,0,0,");
+            time_query(t, corpus, index, query);
+        }
+    }
+    assert_eq!(process_history_usage().retained_bytes, 0);
+}
+
+fn stream_line(corpus: &str, i: usize, rng: &mut u64) -> String {
+    let label = format!("row={i:07} ");
+    let row = match corpus {
+        "short" => format!("{label}ok"),
+        "log" => format!(
+            "{label}INFO worker={} queue=slow event=http_request ok 200 elapsed=0.042",
+            i % 19
+        ),
+        "repeat" => concat!(
+            "message received. user connected. successful response, ",
+            "ready for next change. keep waiting."
+        )
+        .to_owned(),
+        "cjk" => format!("{label}{}", "文字输入输出".repeat(8)),
+        "clusters" => format!(
+            "{label}INFO worker={} 目标消息 e\u{301} a\u{308} 😀 ✍\u{fe0f} 👩\u{200d}💻 成功",
+            i % 37
+        ),
+        "wrap" => format!("{label}{} end", "abcd efghij klmnop ".repeat(15)),
+        "entropy" => {
+            let mut text = label;
+            for _ in 0..88 {
+                *rng ^= *rng << 13;
+                *rng ^= *rng >> 7;
+                *rng ^= *rng << 17;
+                text.push((32 + (*rng % 95) as u8) as char);
             }
+            text
+        }
+        _ => unreachable!(),
+    };
+    row + "\r\n"
+}
+
+// Compare identical queries on an unchanged archive and during continuous
+// eviction. Each burst is fed before timing the next fresh cursor.
+fn stream_series(smoke: bool, append: bool) {
+    let retained = if smoke { 512 } else { 32_000 };
+    let lines = retained + 20;
+    query_header();
+    for corpus in [
+        "short", "log", "repeat", "entropy", "cjk", "clusters", "wrap",
+    ] {
+        let mut t = Terminal::new(20, 120).unwrap();
+        t.enable_grapheme_clusters();
+        t.enable_primary_reflow();
+        t.set_history_row_limit(retained);
+        let mut rng = 0x0613_51c0_4521_f4c7;
+        let mut input = String::with_capacity(9 * 1024);
+        for i in 0..lines {
+            input.push_str(&stream_line(corpus, i, &mut rng));
+            if input.len() >= 8192 {
+                t.feed(input.as_bytes()).unwrap();
+                input.clear();
+            }
+        }
+        t.feed(input.as_bytes()).unwrap();
+        let mut next = lines;
+        let older = format!("row={:07}", lines - retained / 4);
+        let recent = format!("row={:07}", lines - 40);
+        let probes = [
+            (0, "absent-needle-7ed7606e"),
+            (1, "timeout waiting for response"),
+            (1, "missing artifact"),
+            (1, "unavailable request"),
+            (1, "中文未找到"),
+            (1, "search: no such pattern"),
+            (1, "status=permission_denied"),
+            (1, "error reading file"),
+            (1, "✍\u{fe0f} 👩\u{200d}💻"),
+            (5, "文字输入输出"),
+            (13, older.as_str()),
+            (37, "request timeout"),
+            (64, "grep:"),
+            (65, "INFO worker="),
+            (2, recent.as_str()),
+            (31, "successful response"),
+            (7, "efghij klmnop abcd"),
+            (4, "connection closed"),
+        ];
+        for (index, (burst, query)) in probes.into_iter().enumerate() {
+            if append {
+                for _ in 0..burst {
+                    t.feed(stream_line(corpus, next, &mut rng).as_bytes())
+                        .unwrap();
+                    next += 1;
+                }
+            }
+            assert!(t.history_retained_bytes() <= RETAINED_HISTORY_BYTES);
+            time_query(&t, corpus, index, query);
         }
     }
     assert_eq!(process_history_usage().retained_bytes, 0);
@@ -414,6 +522,11 @@ fn main() {
     let smoke = std::env::args().any(|argument| argument == "--smoke");
     if std::env::args().any(|argument| argument == "--query-series") {
         query_series(smoke);
+        return;
+    }
+    let append = std::env::args().any(|arg| arg == "--append-series");
+    if append || std::env::args().any(|arg| arg == "--stable-series") {
+        stream_series(smoke, append);
         return;
     }
     if std::env::args().any(|argument| argument == "--viewport-eviction") {

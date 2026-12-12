@@ -340,6 +340,21 @@ impl RowAnnotations {
         }
     }
 
+    #[cfg(target_arch = "x86_64")]
+    #[inline]
+    pub(crate) fn prefetch_clusters(&self) {
+        use std::arch::x86_64::{_mm_prefetch, _MM_HINT_T0};
+        if self.cells.spilled() && !self.cells.is_empty() {
+            // SAFETY: x86-64 provides SSE, both pointers identify live entries.
+            unsafe {
+                _mm_prefetch(self.cells.as_ptr().cast(), _MM_HINT_T0);
+                if let Some(end) = self.cells.last() {
+                    _mm_prefetch(std::ptr::from_ref(end).cast(), _MM_HINT_T0);
+                }
+            }
+        }
+    }
+
     pub(crate) fn texts(&self) -> RowClusters<'_> {
         RowClusters {
             cells: self.cells.iter(),

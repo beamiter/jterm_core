@@ -6607,6 +6607,64 @@ impl ScrollbackLine {
         true
     }
 
+    // The undecorated variants cannot carry annotations or a copy suffix.
+    // A drawn space after the stored text still needs the full formatter.
+    #[inline]
+    pub(crate) fn plain_search_row(&self) -> Option<(&str, usize)> {
+        let (text, trailing) = match &self.data {
+            CompressedLineData::Plain(text, trailing) => (text.as_str(), *trailing),
+            CompressedLineData::InlinePlain(text, trailing) => (text.as_str(), *trailing),
+            _ => return None,
+        };
+        let trailing = usize::from(trailing);
+        (self.synthetic_margin_gap().is_none()
+            && (self.reflow_wide_continuations.is_empty()
+                || self.drawn_space_end() <= self.columns().saturating_sub(trailing)))
+        .then_some((text, trailing))
+    }
+
+    // Search visits a bounded sequence of independently allocated rows.
+    // Start fetching external payloads together before decoding any of them.
+    #[cfg(target_arch = "x86_64")]
+    #[inline]
+    pub(crate) fn prefetch_search_text(&self) -> bool {
+        use std::arch::x86_64::{_mm_prefetch, _MM_HINT_T0};
+        let mut clusters = false;
+        let bytes = match &self.data {
+            CompressedLineData::Plain(text, _) => text.as_bytes(),
+            CompressedLineData::Encoded(bytes) => bytes,
+            CompressedLineData::AnnotatedEncoded { bytes, annotations } => {
+                clusters = true;
+                // SAFETY: x86-64 includes SSE. The Arc holds live row annotations.
+                unsafe {
+                    _mm_prefetch(Arc::as_ptr(annotations).cast(), _MM_HINT_T0);
+                }
+                bytes
+            }
+            _ => return false,
+        };
+        // SAFETY: SSE is a baseline x86-64 feature. Each pointer is inside the
+        // borrowed allocation. The hint changes neither memory nor lifetimes.
+        unsafe {
+            if let Some(first) = bytes.first() {
+                _mm_prefetch(std::ptr::from_ref(first).cast(), _MM_HINT_T0);
+            }
+            if let Some(next) = bytes.get(64) {
+                _mm_prefetch(std::ptr::from_ref(next).cast(), _MM_HINT_T0);
+            }
+        }
+        clusters
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[inline]
+    pub(crate) fn inline_archive(&self) -> bool {
+        matches!(
+            &self.data,
+            CompressedLineData::InlinePlain(..) | CompressedLineData::InlineEncoded { .. }
+        )
+    }
+
     pub fn content(&self) -> ScrollbackContent<'_> {
         self.data.content()
     }

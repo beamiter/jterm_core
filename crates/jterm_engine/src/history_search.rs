@@ -6,9 +6,9 @@ use std::{
 
 use crate::terminal::Terminal;
 mod window_hints;
-pub(crate) use window_hints::WindowHints;
+pub(crate) use window_hints::{RowWidths, WindowHints};
 
-const SEARCH_ROWS: usize = 64;
+pub(crate) const SEARCH_ROWS: usize = 64;
 const MAX_QUERY_BYTES: usize = 128;
 
 pub fn validate_query(query: &str) -> Result<(), String> {
@@ -267,6 +267,7 @@ pub struct HistorySearch {
     // Reused across archive windows and retries at a smaller byte limit.
     spare_text: String,
     row_text: String,
+    widths: RowWidths,
 }
 
 impl HistorySearch {
@@ -286,6 +287,7 @@ impl HistorySearch {
             window: None,
             spare_text: String::new(),
             row_text: String::new(),
+            widths: RowWidths::default(),
         })
     }
 
@@ -299,6 +301,7 @@ impl HistorySearch {
             WorkStep::Limited(_) => unreachable!("legacy unlimited work step"),
         }
     }
+
     // Only an entire 64-row window with the same boundary and byte
     // budget can use the index. Preserve the newer prefix and charge
     // exactly the same work as a full scan, including on a soft wrap.
@@ -327,6 +330,7 @@ impl HistorySearch {
             take,
             &mut self.spare_text,
             &mut self.row_text,
+            &mut self.widths,
         )?;
         let prefix = char_boundary_before(&self.spare_text, take);
         let work = HistorySearchWork {
@@ -409,12 +413,13 @@ impl HistorySearch {
                 limit = limit.min(remaining_rows);
                 let start = end.saturating_sub(limit);
                 work.rows = work.rows.saturating_add(end - start);
-                if let Some(revision) = terminal.history_search_text_into(
+                if let Some(revision) = terminal.format_search_window::<false>(
                     start..end,
                     self.offset > 0,
                     max_bytes,
                     &mut self.spare_text,
                     &mut self.row_text,
+                    &mut self.widths,
                 ) {
                     break (revision, end - start);
                 }
@@ -487,6 +492,7 @@ impl HistorySearch {
                 end,
                 window.offset != 0,
                 &window.text[..window.owned_bytes],
+                self.widths,
             );
         }
         let remaining = self.offset < window.total_rows;
