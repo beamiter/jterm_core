@@ -27,13 +27,22 @@ class BoundaryTests(unittest.TestCase):
     def test_dependency_direction(self):
         manifest = tomllib.loads((ENGINE / 'Cargo.toml').read_text())
         self.assertFalse(manifest['package']['publish'])
-        self.assertEqual(set(manifest['dependencies']), {
-            'simdutf8', 'smallvec', 'unicode-normalization', 'unicode-segmentation', 'unicode-width',
+        deps = manifest['dependencies']
+        self.assertEqual(set(deps), {
+            'miniz_oxide', 'simdutf8', 'smallvec', 'unicode-normalization',
+            'unicode-segmentation', 'unicode-width',
         })
+        # The only decoder dependency is the pinned in-memory zlib path used
+        # after the Kitty pixel limits. Keep this exception local and exact.
+        self.assertEqual(deps['miniz_oxide'], '=0.8.9')
+        codec_users = []
         for path in (ENGINE / 'src').rglob('*.rs'):
             text = path.read_text()
+            if re.search(r'\bminiz_oxide\s*::', text):
+                codec_users.append(path.relative_to(ENGINE).as_posix())
             self.assertIsNone(re.search(r'\b(?:jterm_core|jagent|egui|iced|gtk|tokio|libc|companion_core)::', text), str(path))
             self.assertIsNone(re.search(r'\bstd::(?:fs|net|process)::', text), str(path))
+        self.assertEqual(codec_users, ['src/kitty_graphics.rs'])
 
     def test_real_frontend_consumers(self):
         self.assertIn('pub use jterm_engine::grid::*;', (self.ember_checkout / 'src/terminal/grid.rs').read_text())

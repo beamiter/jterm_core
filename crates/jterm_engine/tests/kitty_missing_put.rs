@@ -48,8 +48,5 @@ fn clear_lifecycle_missing_put_and_other_error_contexts_stay_separate() {
         t.feed(b"\x1b_Ga=p,i=8,q=1\x1b\\").unwrap(),
         b"\x1b_Gi=8;ENOENT:Put command refers to non-existent image with id: 8 and number: 0\x1b\\"
     );
-    assert_eq!(
-        t.feed(b"\x1b_Ga=d,d=I,i=8\x1b\\").unwrap(),
-        b""
-    );
+    assert_eq!(t.feed(b"\x1b_Ga=d,d=I,i=8\x1b\\").unwrap(), b"");
 }

@@ -1798,7 +1798,8 @@ impl TerminalGrid {
         }
         let mut certificate = if col == 0 {
             if self.archive_content_ends.get(row).copied() != Some(0)
-                || (rendition.foreground == Color::Default && rendition.background == Color::Default)
+                || (rendition.foreground == Color::Default
+                    && rendition.background == Color::Default)
             {
                 return None;
             }
@@ -1874,7 +1875,8 @@ impl TerminalGrid {
         }
         if observe {
             if self.ascii_repaints.len() != self.rows {
-                self.ascii_repaints.resize(self.rows, AsciiRepaint::default());
+                self.ascii_repaints
+                    .resize(self.rows, AsciiRepaint::default());
             }
             let repaint = &mut self.ascii_repaints[row];
             if !hit {
@@ -1918,15 +1920,12 @@ impl TerminalGrid {
         {
             self.track_archive_content_ends(true, false);
             old_ends[..count].copy_from_slice(&self.archive_content_ends[..count]);
-            debug_assert!(old_ends[..count]
-                .iter()
-                .enumerate()
-                .all(|(row, &end)| {
-                    end <= self.cols
-                        && self[row][end..]
-                            .iter()
-                            .all(|cell| *cell == TerminalCell::DEFAULT)
-                }));
+            debug_assert!(old_ends[..count].iter().enumerate().all(|(row, &end)| {
+                end <= self.cols
+                    && self[row][end..]
+                        .iter()
+                        .all(|cell| *cell == TerminalCell::DEFAULT)
+            }));
         }
         self.shift_rows_impl::<true>(
             RegionDirection::Up,
@@ -3520,11 +3519,22 @@ impl TerminalGrid {
     }
 
     fn shift_rows_impl<const REPAINT: bool>(
-        &mut self, direction: RegionDirection, region: RangeInclusive<usize>, count: usize,
-        blank: TerminalCell, wrap_policy: RegionWrapPolicy,
+        &mut self,
+        direction: RegionDirection,
+        region: RangeInclusive<usize>,
+        count: usize,
+        blank: TerminalCell,
+        wrap_policy: RegionWrapPolicy,
         allocate_id: impl FnMut() -> RawRowId,
     ) -> Option<Range<usize>> {
-        self.shift_rows_general::<REPAINT, false>(direction, region, count, blank, wrap_policy, allocate_id)
+        self.shift_rows_general::<REPAINT, false>(
+            direction,
+            region,
+            count,
+            blank,
+            wrap_policy,
+            allocate_id,
+        )
     }
 
     fn shift_rows_general<const REPAINT: bool, const FULL_UP_ONE: bool>(
@@ -3544,7 +3554,11 @@ impl TerminalGrid {
         if !FULL_UP_ONE && (region.is_empty() || bottom >= self.rows() || count == 0) {
             return None;
         }
-        let direction = if FULL_UP_ONE { RegionDirection::Up } else { direction };
+        let direction = if FULL_UP_ONE {
+            RegionDirection::Up
+        } else {
+            direction
+        };
         let end = bottom + 1;
         let height = end - top;
         let count = if FULL_UP_ONE { 1 } else { count.min(height) };
@@ -5672,7 +5686,10 @@ impl ScrollbackLine {
                     if row_flags.wide() || row_flags.wide_continuation() {
                         return compact_wide::encode(active, preserve_blink);
                     }
-                    if active.first().is_some_and(|cell| !cell.character.is_ascii()) {
+                    if active
+                        .first()
+                        .is_some_and(|cell| !cell.character.is_ascii())
+                    {
                         return compact_wide::encode_narrow_named(active, preserve_blink)
                             .or_else(|| compact_wide::encode(active, preserve_blink));
                     }
@@ -7908,9 +7925,17 @@ fn annotated_encoded_archive_keeps_text_through_copy_suffix_changes() {
         assert_eq!(archived.synthetic_copy_suffix_start(), Some(suffix));
         assert_eq!(archived.reflow_content_len(), original.reflow_content_len());
         assert_eq!(archived.decompress(), original.decompress());
-        assert!(matches!(archived.content(), ScrollbackContent::Encoded(bytes) if bytes == expected));
-        assert!(Arc::ptr_eq(archived.row_annotations().unwrap(), &annotations));
-        assert_eq!(archived.row_annotations().unwrap().text(1), Some("e\u{301}"));
+        assert!(
+            matches!(archived.content(), ScrollbackContent::Encoded(bytes) if bytes == expected)
+        );
+        assert!(Arc::ptr_eq(
+            archived.row_annotations().unwrap(),
+            &annotations
+        ));
+        assert_eq!(
+            archived.row_annotations().unwrap().text(1),
+            Some("e\u{301}")
+        );
         assert_eq!(
             archived.retained_bytes(),
             annotated_bytes + size_of::<CopySuffixLineData>()

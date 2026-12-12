@@ -1034,8 +1034,16 @@ finally:
         .collect();
     let mut session = Session::spawn_command(5, 80, &argv, None, &environment).unwrap();
     drive_until(&mut session, Session::is_drained);
-    assert_eq!(session.exit_code(), Some(0), "{}", session.terminal().visible_text());
-    assert!(session.terminal().visible_text().contains("TERMCAP_NAME_MATCHES_TERM"));
+    assert_eq!(
+        session.exit_code(),
+        Some(0),
+        "{}",
+        session.terminal().visible_text()
+    );
+    assert!(session
+        .terminal()
+        .visible_text()
+        .contains("TERMCAP_NAME_MATCHES_TERM"));
     assert_eq!(session.dropped_reply_bytes(), 0);
     session.close().unwrap();
 }
@@ -1048,10 +1056,10 @@ fn palette_stack_restores_theme_colors_and_preserves_pty_paint() {
     assert_eq!(frame.rows()[1].cells[2].character, 'X');
     assert_eq!(frame.rows()[1].cells[2].foreground, Color::Red);
     let colors = frame.paint_colors().unwrap();
-    assert_eq!(colors.effective_foreground(), (17,34,51));
-    assert_eq!(colors.effective_background(), (34,51,68));
-    assert_eq!(colors.effective_cursor(), (51,68,85));
-    assert_eq!(colors.palette_color(1), (68,85,102));
+    assert_eq!(colors.effective_foreground(), (17, 34, 51));
+    assert_eq!(colors.effective_background(), (34, 51, 68));
+    assert_eq!(colors.effective_cursor(), (51, 68, 85));
+    assert_eq!(colors.palette_color(1), (68, 85, 102));
     assert_eq!(session.dropped_reply_bytes(), 0);
 }
 
@@ -1059,7 +1067,10 @@ fn palette_stack_restores_theme_colors_and_preserves_pty_paint() {
 fn decrqss_logical_page_geometry_matches_xterm_on_the_real_pty() {
     let reply = b"\x1bP1$r24t\x1b\\\x1bP1$r80$|\x1b\\\x1bP1$r5*|\x1b\\\x1b[2;4R";
     let session = exchange("page-geometry", &[reply.as_slice(); 2]);
-    assert_eq!(session.terminal().frame().unwrap().rows()[2].cells[2].character, 'X');
+    assert_eq!(
+        session.terminal().frame().unwrap().rows()[2].cells[2].character,
+        'X'
+    );
     assert_eq!(session.dropped_reply_bytes(), 0);
 }
 
@@ -1085,20 +1096,27 @@ try:
 finally:
     termios.tcsetattr(0, termios.TCSANOW, saved)
 "#;
-    for allowed in [false,true] {
-        let argv=["/usr/bin/python3", "-c", child].map(OsString::from);
-        let mut session=Session::spawn_command(5,40,&argv,None,&[]).unwrap();
-        drive_until(&mut session, |s|s.terminal().visible_text().contains("CLIP_READY"));
-        session.set_remote_clipboard_write(allowed,|_|false);
+    for allowed in [false, true] {
+        let argv = ["/usr/bin/python3", "-c", child].map(OsString::from);
+        let mut session = Session::spawn_command(5, 40, &argv, None, &[]).unwrap();
+        drive_until(&mut session, |s| {
+            s.terminal().visible_text().contains("CLIP_READY")
+        });
+        session.set_remote_clipboard_write(allowed, |_| false);
         session.submit_input(b"B".to_vec()).unwrap();
-        for stage in ["EMPTY_0","EMPTY_1"] {
-            drive_until(&mut session,|s|s.terminal().visible_text().contains(stage));
-            assert_eq!(session.take_remote_clipboard_write().as_deref(),allowed.then_some(""));
+        for stage in ["EMPTY_0", "EMPTY_1"] {
+            drive_until(&mut session, |s| {
+                s.terminal().visible_text().contains(stage)
+            });
+            assert_eq!(
+                session.take_remote_clipboard_write().as_deref(),
+                allowed.then_some("")
+            );
             session.submit_input(b"B".to_vec()).unwrap();
         }
-        drive_until(&mut session,Session::is_drained);
-        assert_eq!(session.exit_code(),Some(0));
-        assert_eq!(session.dropped_reply_bytes(),0);
+        drive_until(&mut session, Session::is_drained);
+        assert_eq!(session.exit_code(), Some(0));
+        assert_eq!(session.dropped_reply_bytes(), 0);
         assert!(session.terminal().visible_text().contains("EMPTY_DONE"));
         session.close().unwrap();
     }
@@ -1109,7 +1127,11 @@ fn off_page_rectangular_edits_preserve_paint_on_the_real_pty() {
     let session = exchange("rectangular-bounds", &[b"\x1b[3;4R".as_slice(); 2]);
     let frame = session.terminal().frame().unwrap();
     for (row, expected) in [(0, "ABCDEFGH"), (4, "abcdefgh")] {
-        let text = frame.rows()[row].cells.iter().map(|cell| cell.character).collect::<String>();
+        let text = frame.rows()[row]
+            .cells
+            .iter()
+            .map(|cell| cell.character)
+            .collect::<String>();
         assert_eq!(text, expected);
     }
     assert_eq!(session.terminal().history_rows(), 0);

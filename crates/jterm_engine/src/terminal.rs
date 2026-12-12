@@ -2925,7 +2925,8 @@ impl Terminal {
             .expect("terminal history row identity exhausted");
         for row in 0..count {
             let line = self.vt.screen.capture_archive_row(row, true);
-            self.history.retain_latest_line(line, self.history_row_limit);
+            self.history
+                .retain_latest_line(line, self.history_row_limit);
         }
     }
 
