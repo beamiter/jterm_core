@@ -1713,6 +1713,11 @@ pub(crate) fn apply_hosted_short_sgr(
     params: &[u16],
     underline: Option<&mut UnderlinePen>,
 ) {
+    // A standalone SGR 1 is idempotent and changes no other pen state.
+    if params == [1] {
+        screen.current_flags.set_bold(true);
+        return;
+    }
     let rgb = match params {
         [plane @ (38 | 48 | 58), 2, red, green, blue] => Some((plane, red, green, blue, false)),
         [1, plane @ (38 | 48 | 58), 2, red, green, blue] => Some((plane, red, green, blue, true)),

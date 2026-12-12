@@ -1707,7 +1707,9 @@ fn hosted_short_sgr_matches_ordinary_dispatch_at_every_split() {
         \x1b[?1049h\x1b[7malt\x1b[?1049l\x1b[1;31mK\x1b[0m\x1b]133;D;0;id=one\x07\
         \x1b]133;A\x07\x1b]133;B\x07\x1b]133;C;id=two;command=break\x07\
         \x1b[?1049h\x1b[?1047l\x1b[1mZ\x1b]133;D;0;id=two\x07\
-        q\x1b[3bz\x1b[1m\x1b[2be\x1b[0m\xcc\x81\x1b[6n";
+        q\x1b[3bz\x1b[1m\x1b[2be\x1b[0m\xcc\x81\
+        \x1b[1\"q\x1b[2;3;38;2;7;8;9;48;2;10;11;12m\x1b[58;2;13;14;15;4m\
+        \x1b[1mAB\x1b[001mC\x1b[22mD\x1b[1mE\x1b[6n";
     let now = Instant::now();
     for observe in [false, true] {
         for split in 0..=stream.len() {
