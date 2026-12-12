@@ -1,5 +1,5 @@
 //! X.Org rgb 1.1.0 names, retaining explicit space-separated aliases.
-//! Source: https://www.x.org/releases/individual/app/rgb-1.1.0.tar.xz
+//! Source: <https://www.x.org/releases/individual/app/rgb-1.1.0.tar.xz>
 //! rgb.txt SHA256: 3ab43100fec61f86ae6b7abebbf62fda355dff88c7ec9f0eed332520ddbb7965
 //! Redistribution terms: X11-COPYING in this directory.
 use super::Rgb;
