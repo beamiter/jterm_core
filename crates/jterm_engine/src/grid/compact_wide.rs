@@ -561,7 +561,75 @@ struct ReplayArchives {
 
 struct ReplayArchive {
     token: u64,
+    number: Option<NumberPatch>,
     line: ScrollbackLine,
+}
+
+struct NumberPatch {
+    column: u16,
+    offset: u16,
+    count: u8,
+}
+
+impl NumberPatch {
+    fn new(
+        line: &ScrollbackLine,
+        cells: &[TerminalCell],
+        col: usize,
+        count: usize,
+    ) -> Option<Self> {
+        let CompressedLineData::Encoded(data) = &line.data else {
+            return None;
+        };
+        let ascii = super::compact_ascii_spans::has_tag(data);
+        if !ascii
+            && !has_tag(data)
+            && !data.starts_with(&[0, b'S', 1])
+            && !data.starts_with(&NARROW_RUNS)
+        {
+            return None;
+        }
+        let columns = usize::from(u16::from_le_bytes(*data.get(3..)?.first_chunk()?));
+        let active = cells.get(..columns)?;
+        let end = col + count;
+        let digits = active.get(col..end)?;
+        // Ignore transitions adjacent to a mutable digit. The fixed spans
+        // must prove the legacy RLE bound for every value of the number.
+        let mut fixed = 1;
+        for span in [&active[..col], &active[end..]] {
+            fixed += span
+                .windows(2)
+                .filter(|p| p[0].character != p[1].character)
+                .count();
+        }
+        if data.len() >= fixed * 9 {
+            return None;
+        }
+        let at = if ascii {
+            // The text precedes the variable-length pen records.
+            super::compact_ascii_spans::HEADER_LEN + col
+        } else {
+            // The remaining formats end in one UTF-8 scalar per column.
+            let after = active[end..]
+                .iter()
+                .map(|cell| cell.character.len_utf8())
+                .sum::<usize>();
+            data.len().checked_sub(after + count)?
+        };
+        if !data
+            .get(at..at + count)?
+            .iter()
+            .zip(digits)
+            .all(|(&b, cell)| b.is_ascii_digit() && cell.character == char::from(b))
+        {
+            return None;
+        }
+        Some(Self {
+            column: col.try_into().ok()?,
+            offset: at.try_into().ok()?,
+            count: count.try_into().ok()?,
+        })
+    }
 }
 
 impl ReplayArchive {
@@ -1235,18 +1303,49 @@ impl WideTemplate {
 }
 
 impl WideArchiveCache {
-    pub(super) fn exact_replay(&self, token: u64) -> Option<ScrollbackLine> {
-        self.replays
+    pub(super) fn replay_row(&self, token: u64, cells: &[TerminalCell]) -> Option<ScrollbackLine> {
+        let entry = self
+            .replays
             .as_ref()?
             .entries
             .iter()
             .flatten()
-            .find(|entry| entry.token == token)
-            .map(|entry| WideTemplate::copy_archive(&entry.line))
+            .find(|entry| entry.token == token)?;
+        let mut line = WideTemplate::copy_archive(&entry.line);
+        if let Some(number) = &entry.number {
+            let CompressedLineData::Encoded(data) = &mut line.data else {
+                return None;
+            };
+            let start = usize::from(number.offset);
+            let col = usize::from(number.column);
+            let count = usize::from(number.count);
+            for (out, cell) in data[start..start + count]
+                .iter_mut()
+                .zip(&cells[col..col + count])
+            {
+                debug_assert!(cell.character.is_ascii_digit());
+                *out = cell.character as u8;
+            }
+        }
+        Some(line)
     }
 
     #[inline(never)]
-    pub(super) fn bind_replay(&mut self, token: u64, line: &ScrollbackLine, budget: usize) {
+    pub(super) fn bind_replay(
+        &mut self,
+        token: u64,
+        line: &ScrollbackLine,
+        change: Option<(&[TerminalCell], usize, usize)>,
+        budget: usize,
+    ) {
+        let number = if let Some((cells, col, count)) = change {
+            let Some(patch) = NumberPatch::new(line, cells, col, count) else {
+                return;
+            };
+            Some(patch)
+        } else {
+            None
+        };
         let cost = ReplayArchive::cost(line);
         if size_of::<ReplayArchives>() + cost > budget
             || !matches!(
@@ -1265,6 +1364,7 @@ impl WideArchiveCache {
         }
         cache.entries[0] = Some(Box::new(ReplayArchive {
             token,
+            number,
             line: WideTemplate::copy_archive(line),
         }));
         cache.bytes += cost;
@@ -3078,15 +3178,15 @@ mod template_tests {
         for (n, cells) in rows.iter().cycle().take(41).enumerate() {
             let row = fresh(cells, false);
             let id = n as u64 + 1;
-            cache.bind_replay(id, &row, ARCHIVE_SCRATCH_LIMIT);
-            assert_same(&cache.exact_replay(id).unwrap(), &row);
+            cache.bind_replay(id, &row, None, ARCHIVE_SCRATCH_LIMIT);
+            assert_same(&cache.replay_row(id, cells).unwrap(), &row);
             assert!(owned_cache_bytes(&cache) <= ARCHIVE_SCRATCH_LIMIT);
             if n % 3 == 0 {
                 cache.observe(cells, &row, ARCHIVE_SCRATCH_LIMIT, cells.len());
                 assert!(owned_cache_bytes(&cache) <= ARCHIVE_SCRATCH_LIMIT);
             }
         }
-        assert!(cache.exact_replay(1).is_none());
+        assert!(cache.replay_row(1, &[]).is_none());
         for budget in (0..=ARCHIVE_SCRATCH_LIMIT).rev().step_by(113) {
             cache.retain_within(budget);
             assert!(owned_cache_bytes(&cache) <= budget);

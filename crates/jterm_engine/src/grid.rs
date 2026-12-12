@@ -560,6 +560,7 @@ enum ArchiveCertificate {
     // A globally unique group whose bytes were certified by similar_rows.
     Similar([u8; 8]),
     Replay([u8; 8]),
+    Number([u8; 8], u16, u8),
     Rgb(RgbLine),
 }
 
@@ -568,14 +569,14 @@ impl ArchiveCertificate {
     fn prefix(self) -> Option<ArchivePrefix> {
         match self {
             Self::Prefix(prefix) => Some(prefix),
-            Self::Similar(_) | Self::Replay(_) | Self::Rgb(_) => None,
+            Self::Similar(_) | Self::Replay(_) | Self::Number(..) | Self::Rgb(_) => None,
         }
     }
     #[inline]
     fn shape(&self) -> u64 {
         match self {
             Self::Similar(bytes) => u64::from_le_bytes(*bytes),
-            Self::Prefix(_) | Self::Replay(_) | Self::Rgb(_) => 0,
+            Self::Prefix(_) | Self::Replay(_) | Self::Number(..) | Self::Rgb(_) => 0,
         }
     }
 }
@@ -627,6 +628,31 @@ impl ArchivePrefix {
         Some(ScrollbackLine::finish_styled_narrow(
             text_len, cols, wrapped, encoded,
         ))
+    }
+}
+
+/// A verified physical row and any decimal replacement within its text.
+/// Row storage is borrowed only for the duration of the paint.
+pub(crate) struct ReplayedRow<'a> {
+    cells: &'a [TerminalCell],
+    annotations: Option<&'a RowAnnotations>,
+    id: Option<[u8; 8]>,
+    patch: Option<(usize, &'a [u8])>,
+}
+
+impl<'a> ReplayedRow<'a> {
+    pub(crate) fn new(
+        cells: &'a [TerminalCell],
+        annotations: Option<&'a RowAnnotations>,
+        id: Option<[u8; 8]>,
+        patch: Option<(usize, &'a [u8])>,
+    ) -> Self {
+        Self {
+            cells,
+            annotations,
+            id,
+            patch,
+        }
     }
 }
 
@@ -1687,21 +1713,29 @@ impl TerminalGrid {
         id.ok().map(u64::to_le_bytes)
     }
 
-    pub(crate) fn replay_utf8(
-        &mut self,
-        row: usize,
-        col: usize,
-        cells: &[TerminalCell],
-        annotations: Option<&RowAnnotations>,
-        identity: Option<[u8; 8]>,
-    ) {
-        self.row_cells_mut(row, col..col + cells.len())
-            .copy_from_slice(cells);
+    pub(crate) fn replay_utf8(&mut self, row: usize, col: usize, paint: ReplayedRow<'_>) {
+        let ReplayedRow {
+            cells,
+            annotations,
+            id: identity,
+            patch,
+        } = paint;
+        let target = self.row_cells_mut(row, col..col + cells.len());
+        target.copy_from_slice(cells);
+        if let Some((at, digits)) = patch {
+            for (cell, &digit) in target[at..at + digits.len()].iter_mut().zip(digits) {
+                debug_assert!(cell.character.is_ascii_digit() && digit.is_ascii_digit());
+                cell.character = char::from(digit);
+            }
+        }
         if let Some(id) = identity
             .filter(|_| col == 0 && self.archive_content_ends.get(row) == Some(&cells.len()))
         {
             self.archive_certificates.resize(self.rows, None);
-            self.archive_certificates[row] = Some(ArchiveCertificate::Replay(id));
+            self.archive_certificates[row] = Some(match patch {
+                None => ArchiveCertificate::Replay(id),
+                Some((at, digits)) => ArchiveCertificate::Number(id, at as u16, digits.len() as u8),
+            });
         }
         if let Some(annotations) = annotations {
             if self.annotations.len() != self.rows {
@@ -2019,6 +2053,22 @@ impl TerminalGrid {
                         .map(RowAnnotations::for_repeated_row);
                 }
                 width
+            },
+        );
+    }
+
+    pub(crate) fn scroll_replayed_rows<'a>(
+        &mut self,
+        lines: impl ExactSizeIterator<Item = ReplayedRow<'a>>,
+        allocate_id: impl FnMut() -> RawRowId,
+    ) {
+        self.scroll_printed_rows::<_, { Self::MAX_PALETTE_SCROLL }>(
+            lines,
+            allocate_id,
+            |grid, row, line| {
+                let count = line.cells.len();
+                grid.replay_utf8(row, 0, line);
+                count
             },
         );
     }
@@ -2984,16 +3034,24 @@ impl TerminalGrid {
                 }
             }
         }
-        let replay = match self.archive_certificates.get(row) {
-            Some(Some(ArchiveCertificate::Replay(token)))
+        let (replay, number) = match self.archive_certificates.get(row) {
+            Some(Some(ArchiveCertificate::Replay(id)))
                 if compact && !preserve_blink && !wrapped =>
             {
-                u64::from_le_bytes(*token)
+                (u64::from_le_bytes(*id), None)
             }
-            _ => 0,
+            Some(Some(ArchiveCertificate::Number(id, at, count)))
+                if compact && !preserve_blink && !wrapped =>
+            {
+                (
+                    u64::from_le_bytes(*id),
+                    Some((usize::from(*at), usize::from(*count))),
+                )
+            }
+            _ => (0, None),
         };
         if replay != 0 {
-            if let Some(line) = cache.as_deref().and_then(|c| c.exact_replay(replay)) {
+            if let Some(line) = cache.as_deref().and_then(|c| c.replay_row(replay, cells)) {
                 return self.finish_archive_row(row, allow_margin, line);
             }
         }
@@ -3028,6 +3086,7 @@ impl TerminalGrid {
                 cache.bind_replay(
                     replay,
                     &line,
+                    number.map(|(at, count)| (cells, at, count)),
                     ARCHIVE_SCRATCH_LIMIT.saturating_sub(scratch.capacity()),
                 );
             }

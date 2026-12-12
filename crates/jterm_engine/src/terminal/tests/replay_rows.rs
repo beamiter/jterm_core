@@ -18,7 +18,10 @@ fn replay_terminal(cols: usize) -> Terminal {
 fn replay_records_and_large_paints_stay_within_the_per_terminal_budget() {
     let mut t = replay_terminal(260);
     for index in 0..16 {
-        let line = format!("\x1b[1;32m{index:02} {}\x1b[m\r\n", "x".repeat(222));
+        // A changing literal, so these are independent entries even when
+        // fixed-width decimal fields can be replayed.
+        let tag = char::from(b'A' + index as u8);
+        let line = format!("\x1b[1;32m{tag}: {}\x1b[m\r\n", "x".repeat(222));
         t.feed(line.repeat(2).as_bytes()).unwrap();
         let cache = &t.graphemes.as_ref().unwrap().cache;
         let (count, paints, bytes) = cache.replay.usage();
@@ -119,4 +122,198 @@ fn replay_does_not_replace_colored_suffixes_or_cross_state_boundaries() {
             control.resize(6, 71).unwrap();
         }
     }
+}
+
+fn check_number_archive(a: &Terminal, b: &Terminal) {
+    use crate::grid::ScrollbackContent;
+    assert_eq!(a.history.len(), b.history.len());
+    for (a, b) in a.history.iter().zip(b.history.iter()) {
+        match (a.content(), b.content()) {
+            (ScrollbackContent::Encoded(fast), ScrollbackContent::Encoded(reference)) => {
+                assert_eq!(fast, reference)
+            }
+            (ScrollbackContent::Plain(fast, p), ScrollbackContent::Plain(reference, q)) => {
+                assert_eq!((fast, p), (reference, q))
+            }
+            _ => panic!("different archive formats"),
+        }
+    }
+}
+
+#[test]
+fn replay_trailing_numbers_patch_visible_and_archived_cells() {
+    let now = Instant::now();
+    for body in [
+        "completed out of range counter",
+        "processed 👩\u{200d}🔬 café rows",
+        "αβγ Ελληνικά 中文 队列",
+        "AAAAA                    ",
+    ] {
+        let line = |field: &str| format!("\x1b[38;2;22;42;88m{body} stage {field}\x1b[m\r\n");
+        let mut t = replay_terminal(90);
+        // Separate feeds rule out the same-feed similar-row optimization.
+        t.feed(line("00001").as_bytes()).unwrap();
+        t.feed(line("00002").as_bytes()).unwrap();
+        assert!(
+            t.graphemes
+                .as_ref()
+                .unwrap()
+                .cache
+                .replay
+                .has_current_paint(),
+            "{body:?}"
+        );
+        let next = line("11119");
+        t.vt.parser.begin_feed();
+        let mut start = 0;
+        if !body.as_bytes()[0].is_ascii() {
+            start = t.dispatch_hosted_text(next.as_bytes(), 0, None);
+            assert_eq!(start, b"\x1b[38;2;22;42;88m".len());
+        }
+        assert_eq!(
+            t.dispatch_hosted_text(&next.as_bytes()[start..], start, None),
+            next.len() - start
+        );
+        assert_eq!(t.vt.screen.last_printed_char, Some('9'));
+        let (mut a, mut b) = (replay_terminal(90), replay_terminal(90));
+        b.vt.parser.set_ascii_batching(false);
+        for i in 0..31 {
+            let data = line(&format!("{i:05}"));
+            assert_feed_matches(&mut a, &mut b, data.as_bytes(), now);
+            check_number_archive(&a, &b);
+        }
+        for digits in [
+            "00000", "11111", "10101", "12345", "99999", "10000", "00000", "00000",
+        ] {
+            let data = line(digits).repeat(7);
+            assert_feed_matches(&mut a, &mut b, data.as_bytes(), now);
+            check_number_archive(&a, &b);
+        }
+    }
+}
+
+#[test]
+fn replay_number_edits_recheck_lengths_boundaries_styles_and_input_splits() {
+    let now = Instant::now();
+    let line = |n: &str| format!("\x1b[1;36mprogress café 窗口={n}\x1b[0m\r\n");
+    let warm = line("01234") + &line("56789");
+    let stream = line("33210")
+        + &line("55")
+        + &line("012345")
+        + &line("9273a")
+        + &line("11111\u{fe0f}\u{20e3}")
+        + "\x1b[3;4H\x1b[31mprogress café 窗口=12345\x1b[m\r\n\x1b[6n";
+    for split in 0..=stream.len() {
+        let (mut a, mut b) = (replay_terminal(72), replay_terminal(72));
+        b.vt.parser.set_ascii_batching(false);
+        let (head, tail) = stream.as_bytes().split_at(split);
+        for part in [warm.as_bytes(), head, tail] {
+            assert_feed_matches(&mut a, &mut b, part, now);
+            check_number_archive(&a, &b);
+        }
+    }
+}
+
+#[test]
+fn replay_fixed_width_numbers_share_one_slot_and_preserve_the_text_after_it() {
+    let now = Instant::now();
+    for (head, tail) in [
+        ("Build ", ", artifact 包含文件 👨\u{200d}🔬 ready"),
+        ("", " tags and units, Ελληνικά"),
+        ("id=", ": a file, 👩\u{200d}💻"),
+        ("     ", " 00000 00000 00000"),
+        ("ver/", "--done"),
+    ] {
+        let (mut fast, mut slow) = (replay_terminal(72), replay_terminal(72));
+        slow.vt.parser.set_ascii_batching(false);
+        for n in 0..65 {
+            let line = format!("\x1b[1;36m{head}{n:04}{tail}\x1b[m\r\n");
+            assert_feed_matches(&mut fast, &mut slow, line.as_bytes(), now);
+            check_number_archive(&fast, &slow);
+        }
+        let cache = &fast.graphemes.as_ref().unwrap().cache.replay;
+        assert_eq!(cache.usage().0, 1, "{head} {tail}");
+        assert!(cache.has_current_paint());
+    }
+}
+
+fn mixed_replay_packet(number: usize) -> String {
+    format!("\x1b[1;36mBuild {number:03}, file index 001\x1b[m\r\n\x1b[38;2;48;72;93mαβγ 状态 👩\u{200d}💻 item {number:03}\x1b[0m\r\n")
+}
+
+#[test]
+fn replay_groups_consecutive_hits_and_leaves_partial_color_controls_unread() {
+    let mut witness = replay_terminal(90);
+    for i in 0..3 {
+        witness.feed(mixed_replay_packet(i).as_bytes()).unwrap();
+    }
+    let packet = mixed_replay_packet(3) + &mixed_replay_packet(4);
+    let partial = packet.clone() + "\x1b[38;2;48;72;";
+    witness.vt.parser.begin_feed();
+    assert_eq!(
+        witness.dispatch_hosted_text(partial.as_bytes(), 0, None),
+        packet.len()
+    );
+    assert_eq!(witness.vt.screen.last_printed_char, Some('4'));
+    assert_eq!(witness.vt.screen.current_fg, Color::Default);
+    assert_eq!(witness.frame().unwrap().cursor().col, 0);
+
+    let now = Instant::now();
+    let (mut fast, mut scalar) = (replay_terminal(90), replay_terminal(90));
+    scalar.vt.parser.set_ascii_batching(false);
+    for n in 0..4 {
+        assert_feed_matches(
+            &mut fast,
+            &mut scalar,
+            mixed_replay_packet(n).as_bytes(),
+            now,
+        );
+    }
+    let mut old_frames = Vec::new();
+    for step in [4usize, 55, 106, 157] {
+        old_frames.push((fast.frame().unwrap(), scalar.frame().unwrap()));
+        let input = (step..step + 51)
+            .map(mixed_replay_packet)
+            .collect::<String>();
+        assert_feed_matches(&mut fast, &mut scalar, input.as_bytes(), now);
+        check_number_archive(&fast, &scalar);
+    }
+    for (a, b) in old_frames {
+        assert_eq!(a, b);
+    }
+}
+
+#[test]
+fn replay_hits_recheck_command_lifecycle_links_and_sgr_parameters() {
+    let now = Instant::now();
+    let (mut fast, mut scalar) = (replay_terminal(90), replay_terminal(90));
+    scalar.vt.parser.set_ascii_batching(false);
+    for n in 0..3 {
+        assert_feed_matches(
+            &mut fast,
+            &mut scalar,
+            mixed_replay_packet(n).as_bytes(),
+            now,
+        );
+    }
+    let packet = mixed_replay_packet(100) + &mixed_replay_packet(101);
+    for insert in [
+        "\x1b[38;2;48;256;93mαβγ 状态 👩\u{200d}💻 item 003\x1b[0m\r\n",
+        "\x1b]8;;https://example.org/log\x07",
+        "\x1b]8;;\x07\x1b[58;5;50m\x1b[4m",
+        "\x1b[1;31mBuild 006, file index 001\x1b[m\r\n",
+        "\x1b[1;36mBuild 007, file index 999\x1b[m\r\n",
+        "\x1b[2;5r\x1b[5;1H",
+        "\x1b[r\x1b[6;1H\x1b]133;A\x07\x1b]133;B\x07\x1b]133;C;id=live;cmdline_url=log\x07",
+    ] {
+        let input = format!("{packet}{insert}{packet}\x1b[6n");
+        assert_feed_matches(&mut fast, &mut scalar, input.as_bytes(), now);
+        check_number_archive(&fast, &scalar);
+    }
+    assert_feed_matches(&mut fast, &mut scalar, b"\x1b]133;D;0;id=live\x07", now);
+    let first = &fast.completed_command_blocks().unwrap()[0];
+    let second = &scalar.completed_command_blocks().unwrap()[0];
+    assert_eq!(first.output, second.output);
+    assert_eq!(first.output_source, second.output_source);
+    assert_eq!(first.output_annotations, second.output_annotations);
 }

@@ -149,14 +149,16 @@ fn replay_archive_requires_the_complete_row_and_expires_on_repaint() {
     let mut cache = WideArchiveCache::default();
     let mut scratch = Vec::new();
     for row in [0, 2, 5] {
-        grid.replay_utf8(row, 0, &cells, None, Some(token));
+        grid.replay_utf8(row, 0, ReplayedRow::new(&cells, None, Some(token), None));
         assert!(
             matches!(grid.archive_certificates[row],Some(ArchiveCertificate::Replay(id)) if id==token)
         );
         let fast = grid.archive_row_compact_cached(row, true, &mut scratch, &mut cache);
         assert_eq!(fast.raw_row_id(), grid.row_id(row));
         assert_eq!(fast.decompress(), grid[row]);
-        assert!(cache.exact_replay(u64::from_le_bytes(token)).is_some());
+        assert!(cache
+            .replay_row(u64::from_le_bytes(token), &cells)
+            .is_some());
     }
     let mut copy = grid.clone();
     copy.get_mut(2, 37).character = 'X';
@@ -187,12 +189,14 @@ fn replay_archive_requires_the_complete_row_and_expires_on_repaint() {
     let mut suffix = TerminalGrid::new(2, 96);
     suffix.track_archive_content_ends(true, true);
     suffix.get_mut(0, 92).background = Color::Blue;
-    suffix.replay_utf8(0, 0, &cells, None, Some(token));
+    suffix.replay_utf8(0, 0, ReplayedRow::new(&cells, None, Some(token), None));
     assert!(!suffix
         .archive_certificates
         .first()
         .is_some_and(|c| matches!(c, Some(ArchiveCertificate::Replay(_)))));
     same(&suffix, &mut cache);
     cache.set_preserve_blink(true);
-    assert!(cache.exact_replay(u64::from_le_bytes(token)).is_none());
+    assert!(cache
+        .replay_row(u64::from_le_bytes(token), &cells)
+        .is_none());
 }

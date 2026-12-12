@@ -5,6 +5,7 @@ use super::{
     semantics, Color, RetainedGrapheme, RowAnnotations, ScreenState, Terminal, TerminalCell,
     TerminalGrid,
 };
+use crate::grid::ReplayedRow;
 use std::sync::Arc;
 
 #[derive(Default)]
@@ -36,8 +37,80 @@ impl Utf8ReplayEnding {
     }
 }
 
+/// One fixed-width digit field, either in the initial ASCII segment
+/// after SGR or immediately before the end of the logical line.
+#[derive(Clone, Copy)]
+struct NumberField {
+    start: u8,
+    count: u8,
+    column: Option<u8>,
+}
+
+impl NumberField {
+    fn between(old: &[u8], new: &[u8]) -> Option<Self> {
+        if old.len() != new.len() {
+            return None;
+        }
+        let at = old.iter().zip(new).position(|(x, y)| x != y)?;
+        if !old[at].is_ascii_digit() || !new[at].is_ascii_digit() {
+            return None;
+        }
+        let mut start = at;
+        while start > 0 && old[start - 1].is_ascii_digit() {
+            start -= 1;
+        }
+        let count = old[start..]
+            .iter()
+            .take(17)
+            .take_while(|b| b.is_ascii_digit())
+            .count();
+        let end = start + count;
+        if start < 6
+            || count > 16
+            || !new[start..end].iter().all(u8::is_ascii_digit)
+            || old[end..] != new[end..]
+        {
+            return None;
+        }
+        let separator = matches!(old[start - 1], b' ' | b'=' | b':' | b'/' | b'-' | b'#');
+        let suffix = &old[end..];
+        let column = if separator && matches!(suffix, b"" | b"\x1b[m" | b"\x1b[0m") {
+            None
+        } else {
+            if !old.starts_with(b"\x1b[") || !matches!(suffix.first(), Some(b' '..=b'~')) {
+                return None;
+            }
+            let begin = old[..start].iter().position(|&byte| byte == b'm')? + 1;
+            if (begin < start && !separator)
+                || !old[begin..start].iter().all(|b| matches!(b, b' '..=b'~'))
+            {
+                return None;
+            }
+            Some((start - begin) as u8)
+        };
+        Some(Self {
+            start: start as u8,
+            count: count as u8,
+            column,
+        })
+    }
+
+    fn position(self, width: usize) -> Option<usize> {
+        let count = usize::from(self.count);
+        let limit = width.checked_sub(count)?;
+        let start = self.column.map_or(limit, usize::from);
+        (start <= limit).then_some(start)
+    }
+
+    fn range(self) -> std::ops::Range<usize> {
+        let start = usize::from(self.start);
+        start..start + usize::from(self.count)
+    }
+}
+
 struct Utf8Replay {
     bytes: [u8; UTF8_REPLAY_MAX],
+    number: Option<NumberField>,
     len: usize,
     col: usize,
     cols: usize,
@@ -81,6 +154,21 @@ pub(super) struct Utf8ReplayStart {
 }
 
 impl Utf8Replay {
+    #[inline]
+    fn changed_digits<'a>(&self, input: &'a [u8]) -> Option<&'a [u8]> {
+        let value = input.get(..self.len)?;
+        let old = &self.bytes[..self.len];
+        let Some(number) = self.number else {
+            return (value == old).then_some(&[]);
+        };
+        let range = number.range();
+        if old[..range.start] != value[..range.start] || old[range.end..] != value[range.end..] {
+            return None;
+        }
+        let digits = &value[range];
+        digits.iter().all(u8::is_ascii_digit).then_some(digits)
+    }
+
     // The minimum six-byte key plus CRLF covers one eight-byte read.
     // False positives only visit the full comparison below.
     #[inline]
@@ -216,17 +304,19 @@ impl Terminal {
         let screen = &self.vt.screen;
         let (row, col) = (screen.cursor_row, screen.cursor_col);
         let pen = self.utf8_replay_pen(parsed != 0)?;
-        let (len, ending, paint) = cache.entries.iter().flatten().find_map(|entry| {
-            let paint = entry.paint.as_ref()?;
-            if entry.col != col
-                || !input.starts_with(&entry.bytes[..entry.len])
-                || !entry.same_context(screen, pen, self.underline_pen.is_some())
-            {
-                return None;
-            }
-            let ending = Utf8ReplayEnding::read(&input[entry.len..])?;
-            Some((entry.len, ending, paint))
-        })?;
+        let (len, ending, paint, number, digits) =
+            cache.entries.iter().flatten().find_map(|entry| {
+                let paint = entry.paint.as_ref()?;
+                if entry.col != col {
+                    return None;
+                }
+                let digits = entry.changed_digits(input)?;
+                if !entry.same_context(screen, pen, self.underline_pen.is_some()) {
+                    return None;
+                }
+                let ending = Utf8ReplayEnding::read(&input[entry.len..])?;
+                Some((entry.len, ending, paint, entry.number, digits))
+            })?;
         let (ending_len, reset) = match ending {
             Utf8ReplayEnding::CrLf => (2, false),
             Utf8ReplayEnding::ResetCrLf(n) => (n, true),
@@ -243,12 +333,23 @@ impl Terminal {
         let (cells, annotations, last_char) =
             (&paint.cells, paint.annotations.as_deref(), paint.last_char);
         let screen = &mut self.vt.screen;
-        screen
-            .grid
-            .replay_utf8(row, col, cells, annotations, paint.archive_id);
+        let patch = if let Some(field) = number {
+            Some((field.position(cells.len())?, digits))
+        } else {
+            None
+        };
+        screen.grid.replay_utf8(
+            row,
+            col,
+            ReplayedRow::new(cells, annotations, paint.archive_id, patch),
+        );
         screen.cursor_col += cells.len();
         screen.hosted_cir_column = None;
-        screen.last_printed_char = last_char;
+        screen.last_printed_char = if number.is_some_and(|field| field.column.is_none()) {
+            digits.last().copied().map(char::from)
+        } else {
+            last_char
+        };
         if let Some(pen) = paint.final_pen {
             screen.current_fg = pen.foreground;
             screen.current_bg = pen.background;
@@ -271,7 +372,125 @@ impl Terminal {
         self.vt.parser.set_repeat_source(false);
         screen.carriage_return();
         self.line_feed();
-        Some(consumed)
+        let tail = &input[consumed..];
+        let extra = if tail.starts_with(b"\x1b[") {
+            self.scroll_matching_lines(tail)
+        } else {
+            0
+        };
+        Some(consumed + extra)
+    }
+
+    /// The first hit left a fresh bottom row. Group further complete SGR
+    /// lines whose ending rendition restores that exact initial state.
+    #[inline(never)]
+    fn scroll_matching_lines(&mut self, input: &[u8]) -> usize {
+        const LIMIT: usize = TerminalGrid::MAX_PALETTE_SCROLL;
+        let screen = &self.vt.screen;
+        let rows = screen.grid.rows();
+        let blank = TerminalCell::default();
+        if rows < 3
+            || screen.cursor_row + 1 != rows
+            || screen.scroll_region_bottom + 1 != rows
+            || screen.cursor_col != 0
+            || self.utf8_replay_pen(true) != Some(blank)
+            || !screen.grid.can_replay_utf8(rows - 1, 0)
+        {
+            return 0;
+        }
+        let entries = &self.graphemes.as_ref().unwrap().cache.replay.entries;
+        let mut lines = smallvec::SmallVec::<[(usize, &[u8]); LIMIT]>::new();
+        let mut tail = input;
+        for _ in 0..(rows - 1).min(LIMIT) {
+            if !tail.starts_with(b"\x1b[") {
+                break;
+            }
+            let mut body = tail;
+            let mut pen = blank;
+            // A leading RGB command and a Unicode body may have been learned
+            // separately. Keep the ordinary split when processing that line.
+            if let Some(rgb) = tail.strip_prefix(b"\x1b[38;2;") {
+                let mut params = [0; 5];
+                if let Some(end) = crate::parser::parse_hosted_rgb_channels(rgb, &mut params) {
+                    if matches!(rgb.get(end + 1), Some(0xc2..=0xf4)) {
+                        let [_, _, r @ 0..=255, g @ 0..=255, b @ 0..=255] = params else {
+                            break;
+                        };
+                        pen.foreground = Color::Rgb(r as u8, g as u8, b as u8);
+                        body = &rgb[end + 1..];
+                    }
+                }
+            }
+            let Some((index, digits, length)) =
+                entries.iter().enumerate().find_map(|(index, slot)| {
+                    let entry = slot.as_ref()?;
+                    let paint = entry.paint.as_ref()?;
+                    let ending = Utf8ReplayEnding::read(body.get(entry.len..)?)?;
+                    let end = match ending {
+                        Utf8ReplayEnding::CrLf if paint.final_pen.unwrap_or(pen) == blank => 2,
+                        Utf8ReplayEnding::ResetCrLf(n) => n,
+                        _ => return None,
+                    };
+                    if !entry.same_context(screen, pen, self.underline_pen.is_some()) {
+                        return None;
+                    }
+                    Some((
+                        index,
+                        entry.changed_digits(body)?,
+                        tail.len() - body.len() + entry.len + end,
+                    ))
+                })
+            else {
+                break;
+            };
+            lines.push((index, digits));
+            tail = &tail[length..];
+        }
+        if lines.len() < 2 {
+            return 0;
+        }
+        self.archive_top_rows(lines.len());
+        let graphemes = self.graphemes.as_mut().unwrap();
+        let entries = &graphemes.cache.replay.entries;
+        let mut prepared = lines.iter().map(|&(index, digits)| {
+            let entry = entries[index].as_ref().unwrap();
+            let paint = entry.paint.as_ref().unwrap();
+            let patch = entry.number.map(|field| {
+                (
+                    field
+                        .position(paint.cells.len())
+                        .expect("checked number columns"),
+                    digits,
+                )
+            });
+            ReplayedRow::new(
+                &paint.cells,
+                paint.annotations.as_deref(),
+                paint.archive_id,
+                patch,
+            )
+        });
+        let grid = &mut self.vt.screen.grid;
+        grid.replay_utf8(
+            rows - 1,
+            0,
+            prepared.next().expect("two or more matching lines"),
+        );
+        grid.scroll_replayed_rows(prepared, || {
+            super::RowSources::allocate(&mut self.row_sources)
+        });
+        let &(index, digits) = lines.last().unwrap();
+        let entry = entries[index].as_ref().unwrap();
+        let paint = entry.paint.as_ref().unwrap();
+        self.vt.screen.last_printed_char = if entry.number.is_some_and(|f| f.column.is_none()) {
+            digits.last().copied().map(char::from)
+        } else {
+            paint.last_char
+        };
+        graphemes.last_cluster = paint.last_cluster.clone();
+        let consumed = input.len() - tail.len();
+        self.vt.parser.consume_hosted_ground_text(consumed);
+        consumed
     }
 
     #[inline(never)]
@@ -355,15 +574,25 @@ impl Terminal {
         let cache = &mut self.graphemes.as_mut()?.cache.replay;
         // Promote a matching sample or use the oldest slot. A cached
         // paint never moves while a caller is borrowing it.
+        let mut number = None;
         let selected = cache
             .entries
             .iter()
             .position(|slot| {
-                slot.as_deref().is_none_or(|entry| {
-                    entry.len == len
-                        && entry.bytes[..len] == input[..len]
-                        && entry.same_context(screen, pen, underline_enabled)
-                })
+                let Some(entry) = slot else {
+                    return true;
+                };
+                if entry.len != len || !entry.same_context(screen, pen, underline_enabled) {
+                    return false;
+                }
+                if entry.bytes[..len] == input[..len] {
+                    return true;
+                }
+                if entry.paint.is_some() {
+                    return false;
+                }
+                number = NumberField::between(&entry.bytes[..len], &input[..len]);
+                number.is_some()
             })
             .unwrap_or(UTF8_REPLAY_SLOTS - 1);
         if selected != 0 {
@@ -372,6 +601,7 @@ impl Terminal {
         let replay = cache.entries[0].get_or_insert_with(|| {
             Box::new(Utf8Replay {
                 bytes: [0; UTF8_REPLAY_MAX],
+                number: None,
                 len: 0,
                 col,
                 cols: screen.grid.cols(),
@@ -386,9 +616,12 @@ impl Terminal {
         let was_styled = replay.styled_line.is_some();
         replay.styled_line = styled_line;
         let same_context = replay.same_context(screen, pen, underline_enabled);
-        // A second equal input confirms a new candidate before we
-        // copy any cells or annotations into the cache.
-        if replay.len != len || !same_context || replay.bytes[..len] != input[..len] {
+        // A second observation confirms either the complete byte string or
+        // the single numeric field that changed between both samples.
+        if replay.len != len
+            || !same_context
+            || (number.is_none() && replay.bytes[..len] != input[..len])
+        {
             // Check adjacent rows on startup, then sample changing styled
             // output sparsely. Any subsequent match resumes normal replay.
             if styled_line.is_some() && was_styled && same_context && replay.len != 0 {
@@ -396,6 +629,7 @@ impl Terminal {
             }
             replay.bytes[..len].copy_from_slice(&input[..len]);
             replay.len = len;
+            replay.number = None;
             replay.col = col;
             replay.cols = screen.grid.cols();
             replay.pen = pen;
@@ -405,6 +639,11 @@ impl Terminal {
                 cache.limit_replay_bytes();
             }
             return None;
+        }
+        if number.is_some() {
+            debug_assert!(replay.paint.is_none());
+            replay.number = number;
+            replay.bytes[..len].copy_from_slice(&input[..len]);
         }
         // Variable lines only need the bounded byte comparison. Certify
         // the internal controls and UTF-8 once a candidate repeats.
@@ -453,6 +692,29 @@ impl Terminal {
         let replay = input.cache.replay.entries[0]
             .as_mut()
             .expect("admitted replay candidate");
+        if let Some(number) = replay.number {
+            let cells = &screen.grid[start.row][start.col..screen.cursor_col];
+            let digits = &replay.bytes[number.range()];
+            let valid = number.position(cells.len()).is_some_and(|at| {
+                let first = start.col + at;
+                (number.column.is_some() || input.last_cluster.is_none())
+                    && screen
+                        .grid
+                        .row_annotations(start.row)
+                        .is_none_or(|line| line.text_bytes_in(first..first + digits.len()) == 0)
+                    && cells[at..at + digits.len()]
+                        .iter()
+                        .zip(digits)
+                        .all(|(cell, &digit)| {
+                            cell.character == char::from(digit)
+                                && !cell.flags.wide()
+                                && !cell.flags.wide_continuation()
+                        })
+            });
+            if !valid {
+                replay.number = None;
+            }
+        }
         replay.paint = Some(Utf8ReplayPaint {
             archive_id: if start.col == 0 {
                 TerminalGrid::archive_token()
@@ -475,5 +737,53 @@ impl Terminal {
             last_cluster: input.last_cluster.clone(),
         });
         input.cache.replay.limit_replay_bytes();
+    }
+}
+
+#[cfg(test)]
+mod number_tests {
+    use super::*;
+
+    #[test]
+    fn only_an_isolated_printable_decimal_field_can_vary() {
+        for (left, right) in [
+            ("\x1b[38;2;111;23;5mline 03", "\x1b[38;2;222;23;5mline 03"),
+            ("\x1b[38;5;31mline 03", "\x1b[38;5;32mline 03"),
+            ("\x1b[1;35mA 001 B 003", "\x1b[1;35mA 002 B 004"),
+            ("prefix 1234", "prefix 12Z4"),
+            ("prefix 0000", "prefix 00000"),
+            ("prefix 0123\u{fe0f}\u{20e3}", "prefix 0124\u{fe0f}\u{20e3}"),
+            ("\x1b[32mid=000\u{301}x", "\x1b[32mid=123\u{301}x"),
+            ("prefix 12345678901234567", "prefix 12345678901234568"),
+            ("\x1b[31mname 003\x1b[0m", "\x1b[31mname 004\x1b[1m"),
+        ] {
+            assert!(
+                NumberField::between(left.as_bytes(), right.as_bytes()).is_none(),
+                "{left:?} to {right:?}"
+            );
+        }
+        for (left, right, expected) in [
+            (
+                "\x1b[1;36mBuild 03, file 001",
+                "\x1b[1;36mBuild 42, file 001",
+                Some(6),
+            ),
+            (
+                "\x1b[1;36mBuild 03, file 001",
+                "\x1b[1;36mBuild 03, file 002",
+                None,
+            ),
+            (
+                "日志: 1234567890123456\x1b[m",
+                "日志: 0234567890123456\x1b[m",
+                None,
+            ),
+        ] {
+            let field = NumberField::between(left.as_bytes(), right.as_bytes()).unwrap();
+            assert_eq!(field.column, expected);
+            assert!(right.as_bytes()[field.range()]
+                .iter()
+                .all(u8::is_ascii_digit));
+        }
     }
 }
