@@ -7236,3 +7236,53 @@ mod emoji_repaint;
 mod plain_scroll;
 
 mod marked_letters;
+
+#[test]
+fn sgr_tail_replay_closes_prefix_before_a_leading_combining_mark() {
+    const LINE: &str = "pref \x1b[1;36mready for new work\x1b[0m\r\n";
+    let now = Instant::now();
+    let setup = |observe| {
+        let mut t = Terminal::new(3, 64).unwrap();
+        t.enable_grapheme_clusters();
+        t.set_history_row_limit(32);
+        if observe {
+            t.observe_command_blocks();
+        }
+        t.feed(b"\x1b[3;1H").unwrap();
+        t
+    };
+    for observe in [false, true] {
+        let mut witness = setup(observe);
+        witness.feed(LINE.repeat(2).as_bytes()).unwrap();
+        assert!(witness
+            .graphemes
+            .as_ref()
+            .unwrap()
+            .cache
+            .utf8_replay
+            .as_ref()
+            .is_some_and(|r| r.paint.is_some()));
+        witness.feed(LINE.as_bytes()).unwrap();
+        assert!(witness.graphemes.as_ref().unwrap().active.is_none());
+        for suffix in [
+            "\u{301}Z",
+            "\u{fe0f}\x1b[2b\x1b[6n",
+            "\u{200d}👩\u{200d}💻\r\n",
+        ] {
+            let tail = format!("{LINE}{suffix}");
+            for split in 0..=tail.len() {
+                let (mut fast, mut scalar) = (setup(observe), setup(observe));
+                scalar.vt.parser.set_ascii_batching(false);
+                let (first, rest) = tail.as_bytes().split_at(split);
+                for bytes in [LINE.repeat(2).as_bytes(), first, rest] {
+                    let expected = ordinary_feed(&mut scalar, bytes, now);
+                    assert_eq!(fast.feed_at(bytes, now).unwrap(), expected.bytes);
+                    assert_batch_state(&fast, &scalar);
+                }
+                if suffix.starts_with('\u{301}') {
+                    assert_eq!(fast.frame().unwrap().cluster_text(2, 4), None);
+                }
+            }
+        }
+    }
+}

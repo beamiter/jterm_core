@@ -6213,6 +6213,10 @@ impl Terminal {
             .graphemes
             .as_mut()
             .expect("replay checked grapheme mode");
+        // Replaying a tail that starts with SGR bypasses normal dispatch
+        // of both the initial SGR and final CRLF. Neither can leave the
+        // preceding prefix's grapheme open on the newly exposed row.
+        graphemes.active = None;
         graphemes.clear_provisional();
         graphemes.last_cluster = last_cluster;
         if reset {
