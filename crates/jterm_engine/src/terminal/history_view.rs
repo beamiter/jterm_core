@@ -147,13 +147,14 @@ fn format_archive_row<'a>(line: &'a ScrollbackLine, text: &'a mut String) -> (&'
     }
     // Copy and search can both splice sparse wide cells and grapheme
     // replacements into the checked UTF-8 payload without visiting each pen.
-    let (end, trailing) = if let Some(bounds) = format_wide_archive_row(line, text) {
-        bounds
-    } else if let Some(row) = annotations {
-        format_streamed_archive_row(line, text, row.texts())
-    } else {
-        format_streamed_archive_row(line, text, std::iter::empty())
-    };
+    let (end, trailing) =
+        if let Some(bounds) = format_wide_text(line, text, annotations.map(Arc::as_ref)) {
+            bounds
+        } else if let Some(row) = annotations {
+            format_streamed_archive_row(line, text, row.texts())
+        } else {
+            format_streamed_archive_row(line, text, std::iter::empty())
+        };
     (&text[..end], trailing)
 }
 
@@ -166,19 +167,38 @@ fn append_three_byte_wide_pairs(
     continuations: &[u16],
     text: &mut String,
 ) -> bool {
-    if columns < 16 || columns != continuations.len() * 2 || payload.len() != columns * 2 {
+    let pairs = continuations.len();
+    if pairs < 8 || payload.len() != columns + pairs * 2 {
         return false;
     }
-    if !continuations
-        .iter()
-        .enumerate()
-        .all(|(index, &column)| usize::from(column) == 2 * index + 1)
+    // A log label or trailing ASCII punctuation may flank a dense CJK run.
+    // The endpoints and every stored continuation must describe that run.
+    let Some(start) = usize::from(continuations[0]).checked_sub(1) else {
+        return false;
+    };
+    let end = start + pairs * 2;
+    if end > columns
+        || usize::from(continuations[pairs - 1]) + 1 != end
+        || !payload.as_bytes()[..start].is_ascii()
+        || !continuations
+            .iter()
+            .enumerate()
+            .all(|(index, &column)| usize::from(column) == start + 2 * index + 1)
     {
         return false;
     }
+    let after = start + pairs * 4;
+    let Some(suffix) = payload.get(after..) else {
+        return false;
+    };
+    if !suffix.is_ascii() || suffix.ends_with(' ') {
+        // Preserve explicit vs implicit spaces in the general copy path.
+        return false;
+    }
     text.clear();
-    text.reserve(continuations.len() * 3);
-    let mut blocks = payload.as_bytes().chunks_exact(16);
+    text.reserve(payload.len() - pairs);
+    text.push_str(&payload[..start]);
+    let mut blocks = payload.as_bytes()[start..after].chunks_exact(16);
     for block in &mut blocks {
         let word = u128::from_le_bytes(block.try_into().unwrap());
         // Each little-endian four-byte lane starts with a three-byte
@@ -205,27 +225,48 @@ fn append_three_byte_wide_pairs(
         // SAFETY: This is the complete first scalar of a checked lane.
         text.push_str(unsafe { std::str::from_utf8_unchecked(&pair[..3]) });
     }
+    text.push_str(suffix);
     true
 }
 
 // The validated payload contains one scalar per stored physical column.
 // Given a scalar boundary, advance to the boundary after those columns.
+#[inline]
 fn advance_wide_text_offset(payload: &[u8], mut offset: usize, columns: usize) -> Option<usize> {
+    if columns >= 8 && payload.get(offset..offset + columns)?.is_ascii() {
+        return Some(offset + columns);
+    }
+    const LENGTH: [u8; 16] = [1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 2, 2, 3, 4];
     for _ in 0..columns {
-        let lead = *payload.get(offset)?;
-        offset += (lead.leading_ones() as usize).max(1);
+        let width = LENGTH[usize::from(*payload.get(offset)? >> 4)];
+        debug_assert_ne!(width, 0);
+        offset += usize::from(width);
     }
     Some(offset)
 }
 
 // Use wide palette text spans for rows with ordinary copy boundaries.
-#[inline(never)]
+#[cfg(test)]
 fn format_wide_archive_row(line: &ScrollbackLine, text: &mut String) -> Option<(usize, usize)> {
+    format_wide_text(
+        line,
+        text,
+        line.row_annotations()
+            .filter(|row| row.has_text())
+            .map(Arc::as_ref),
+    )
+}
+
+#[inline(never)]
+fn format_wide_text(
+    line: &ScrollbackLine,
+    text: &mut String,
+    annotations: Option<&RowAnnotations>,
+) -> Option<(usize, usize)> {
     let wide = line.wide_search_text()?;
     if line.synthetic_margin_gap().is_some() || line.synthetic_copy_suffix_start().is_some() {
         return None;
     }
-    let annotations = line.row_annotations().filter(|row| row.has_text());
     let drawn_end = line.drawn_space_end();
     let columns = wide.columns();
     if drawn_end > columns || annotations.is_some_and(|row| row.end() > columns) {
@@ -236,7 +277,7 @@ fn format_wide_archive_row(line: &ScrollbackLine, text: &mut String) -> Option<(
     let mut span_start = 0;
     let payload = wide.text();
     if annotations.is_none()
-        && !payload.as_bytes()[0].is_ascii()
+        && line.reflow_wide_continuations().len() >= 8
         && append_three_byte_wide_pairs(payload, columns, line.reflow_wide_continuations(), text)
     {
         return Some((text.len(), line.columns() - columns));
@@ -447,6 +488,15 @@ impl Terminal {
             })
             .unwrap_or(self.vt.screen.cursor_row);
         for row in 0..=last_drawn {
+            if let Some(plain) = grid.plain_archive(row) {
+                if grid.synthetic_margin_gap(row).is_none()
+                    && grid.synthetic_copy_suffix_start(row).is_none()
+                {
+                    let text = plain.written_text();
+                    finish_row(text, grid.cols() - text.len(), grid.row_wrapped[row])?;
+                    continue;
+                }
+            }
             let source = SelectionRow {
                 cells: &grid[row],
                 wrapped: grid.row_wrapped[row],
@@ -474,12 +524,51 @@ impl Terminal {
         text: &mut String,
         row_text: &mut String,
     ) -> Option<u64> {
+        self.format_search_window::<false>(
+            rows,
+            following_row,
+            max_bytes,
+            text,
+            row_text,
+            &mut Default::default(),
+        )
+    }
+
+    pub(crate) fn format_search_window<const PREFIX: bool>(
+        &self,
+        rows: Range<usize>,
+        following_row: bool,
+        limit: usize,
+        text: &mut String,
+        row_text: &mut String,
+        widths: &mut crate::history_search::RowWidths,
+    ) -> Option<u64> {
+        let max_bytes = if PREFIX { usize::MAX } else { limit };
         debug_assert!(rows.end <= self.history_rows());
         let row_count = rows.len();
         text.clear();
         let mut padding = 0;
+        // First touch the independent payloads, then the separately allocated
+        // grapheme tables. Prefix reads normally stop within one or two rows.
+        #[cfg(target_arch = "x86_64")]
+        if !PREFIX && row_count >= 16 && !self.history[rows.start].inline_archive() {
+            let mut clusters = false;
+            for line in self.history.range(rows.clone()) {
+                clusters |= line.prefetch_search_text();
+            }
+            if clusters {
+                for line in self.history.range(rows.clone()) {
+                    if let Some(row) = line.row_annotations() {
+                        row.prefetch_clusters();
+                    }
+                }
+            }
+        }
         for (index, line) in self.history.range(rows).enumerate() {
-            let (row, trailing) = format_archive_row(line, row_text);
+            let before = text.len();
+            let (row, trailing) = line
+                .plain_search_row()
+                .unwrap_or_else(|| format_archive_row(line, row_text));
             if !row.is_empty() {
                 if text.len() + padding + row.len() > max_bytes {
                     return None;
@@ -500,6 +589,12 @@ impl Terminal {
                     }
                     text.push('\n');
                 }
+            }
+            if !PREFIX && row_count == crate::history_search::SEARCH_ROWS {
+                widths.record(index, text.len() - before, padding);
+            }
+            if PREFIX && text.len() >= limit {
+                return Some(self.revision);
             }
         }
         if text.len() + padding > max_bytes {
@@ -1439,6 +1534,61 @@ mod underline_projection_tests {
                 let outside_payload = grid.archive_row_compact(0, false, &mut Vec::new());
                 assert!(outside_payload.wide_search_text().is_some());
                 assert!(format_wide_archive_row(&outside_payload, &mut search).is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn dense_wide_copy_preserves_ascii_labels_and_validates_both_edges() {
+        let mut search = String::new();
+        let mut streamed = String::new();
+        for prefix in ["", "Q", "ts=1234 ", "request=0023012|"] {
+            for suffix in ["", "!", " done", "    "] {
+                for count in [8, 9, 10, 11, 12, 30] {
+                    let start = prefix.len();
+                    let end = start + 2 * count;
+                    let payload = format!("{prefix}{}{suffix}", "界 ".repeat(count));
+                    let columns = payload.chars().count();
+                    let mut grid = crate::grid::TerminalGrid::new(1, columns + 4);
+                    for (column, ch) in payload.chars().enumerate() {
+                        let cell = grid.get_mut(0, column);
+                        cell.character = ch;
+                        if (start..end).contains(&column) {
+                            cell.flags.set_wide((column - start) % 2 == 0);
+                            cell.flags.set_wide_continuation((column - start) % 2 == 1);
+                        } else if ch == ' ' {
+                            crate::grid::set_copy_space_flags_for_test(&mut cell.flags, 1);
+                        }
+                    }
+                    let line = grid.archive_row_compact(0, false, &mut Vec::new());
+                    let tails = line.reflow_wide_continuations();
+                    assert_eq!(
+                        append_three_byte_wide_pairs(&payload, columns, tails, &mut search),
+                        !suffix.ends_with(' ')
+                    );
+                    if !suffix.ends_with(' ') {
+                        assert_eq!(search, format!("{prefix}{}{suffix}", "界".repeat(count)));
+                    }
+                    let mut broken = tails.to_vec();
+                    broken[count / 2] -= 1;
+                    assert!(!append_three_byte_wide_pairs(
+                        &payload,
+                        columns,
+                        &broken,
+                        &mut search
+                    ));
+                    broken[0] = 0;
+                    assert!(!append_three_byte_wide_pairs(
+                        &payload,
+                        columns,
+                        &broken,
+                        &mut search
+                    ));
+                    assert_eq!(
+                        format_archive_row(&line, &mut search),
+                        streamed_copy(&line, &mut streamed)
+                    );
+                }
             }
         }
     }

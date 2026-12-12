@@ -1,9 +1,10 @@
 use super::hyperlink::HyperlinkId;
 use crate::{
     graphemes::MAX_CLUSTER_BYTES,
-    row_annotations::{ClusterText, RowAnnotations, TextWrite},
+    row_annotations::{ClusterText, EmojiReplacement, RowAnnotations, TextWrite},
 };
 use smallvec::SmallVec;
+use std::collections::VecDeque;
 use std::ops::{Index, IndexMut, Range, RangeInclusive};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
@@ -29,7 +30,15 @@ mod compact_run_tests;
 #[path = "grid/compact_wide.rs"]
 mod compact_wide;
 mod foreground_runs;
+mod frame_capture;
+pub(crate) use frame_capture::{FrameCellBounds, RowComparison};
+mod plain_ascii;
+mod rgb_line;
 pub(crate) use compact_wide::WideArchiveCache;
+pub(crate) use plain_ascii::PlainArchive;
+use plain_ascii::{AsciiRepaint, MAX_ASCII_REPAINT_BYTES, MAX_ASCII_REPAINT_ROWS};
+use rgb_line::RgbLine;
+pub(crate) use rgb_line::RgbPaint;
 
 // Keep certificate IDs unique without wrapping, including at the Rust 1.86 MSRV.
 fn next_archive_shape(counter: &AtomicU64) -> Option<u64> {
@@ -125,6 +134,17 @@ pub enum WrapMargin {
 // Keep whole-cell loads from these immutable paint templates aligned.
 #[repr(align(16))]
 struct CellTemplate<const LEN: usize>([TerminalCell; LEN]);
+
+static BLANK_CELLS: CellTemplate<128> = CellTemplate([TerminalCell::DEFAULT; 128]);
+
+impl<const LEN: usize> CellTemplate<LEN> {
+    #[inline]
+    fn paint(&self, cells: &mut [TerminalCell]) {
+        for chunk in cells.chunks_mut(LEN) {
+            chunk.copy_from_slice(&self.0[..chunk.len()]);
+        }
+    }
+}
 
 // Certified blanks allocated by physical alternate width growth. Kept apart
 // from cell flags: identical real spaces must retain their copy meaning.
@@ -293,11 +313,8 @@ impl GridCells {
     }
 
     fn clear_cells(cells: &mut [TerminalCell], blank: TerminalCell) {
-        static BLANK_CELLS: CellTemplate<128> = CellTemplate([TerminalCell::DEFAULT; 128]);
         if blank == TerminalCell::DEFAULT {
-            for chunk in cells.chunks_mut(BLANK_CELLS.0.len()) {
-                chunk.copy_from_slice(&BLANK_CELLS.0[..chunk.len()]);
-            }
+            BLANK_CELLS.paint(cells);
         } else {
             cells.fill(blank);
         }
@@ -562,8 +579,12 @@ impl PaletteSpan {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum ArchiveCertificate {
     Prefix(ArchivePrefix),
-    // A globally unique group whose bytes were certified by similar_rows.
-    Similar([u8; 8]),
+    // Globally unique group and touched column pairs. Byte arrays keep
+    // the same alignment and storage as the existing prefix certificate.
+    Similar([u8; 8], [u8; 8]),
+    Replay([u8; 8]),
+    Number([u8; 8], u16, u8),
+    Rgb(RgbLine),
 }
 
 impl ArchiveCertificate {
@@ -571,14 +592,23 @@ impl ArchiveCertificate {
     fn prefix(self) -> Option<ArchivePrefix> {
         match self {
             Self::Prefix(prefix) => Some(prefix),
-            Self::Similar(_) => None,
+            Self::Similar(..) | Self::Replay(_) | Self::Number(..) | Self::Rgb(_) => None,
         }
     }
-    #[inline]
+    #[cfg(test)]
     fn shape(&self) -> u64 {
-        match self {
-            Self::Similar(bytes) => u64::from_le_bytes(*bytes),
-            Self::Prefix(_) => 0,
+        self.binding().token
+    }
+
+    #[inline]
+    fn binding(&self) -> compact_wide::SimilarBinding {
+        if let Self::Similar(id, pairs) = self {
+            compact_wide::SimilarBinding {
+                token: u64::from_le_bytes(*id),
+                pairs: u64::from_le_bytes(*pairs),
+            }
+        } else {
+            compact_wide::SimilarBinding::default()
         }
     }
 }
@@ -633,24 +663,35 @@ impl ArchivePrefix {
     }
 }
 
-const MAX_ASCII_REPAINT_BYTES: usize = 128;
-const MAX_ASCII_REPAINT_ROWS: usize = 128;
-
-#[derive(Clone, Copy)]
-struct AsciiRepaint {
-    bytes: [u8; MAX_ASCII_REPAINT_BYTES],
-    len: u8,
-    track_spaces: bool,
+/// A verified physical row and any decimal replacement within its text.
+/// Row storage is borrowed only for the duration of the paint.
+pub(crate) struct ReplayedRow<'a> {
+    cells: &'a [TerminalCell],
+    annotations: Option<&'a Arc<RowAnnotations>>,
+    id: Option<[u8; 8]>,
+    patch: Option<(usize, &'a [u8])>,
 }
 
-impl Default for AsciiRepaint {
-    fn default() -> Self {
+impl<'a> ReplayedRow<'a> {
+    pub(crate) fn new(
+        cells: &'a [TerminalCell],
+        annotations: Option<&'a Arc<RowAnnotations>>,
+        id: Option<[u8; 8]>,
+        patch: Option<(usize, &'a [u8])>,
+    ) -> Self {
         Self {
-            bytes: [0; MAX_ASCII_REPAINT_BYTES],
-            len: 0,
-            track_spaces: false,
+            cells,
+            annotations,
+            id,
+            patch,
         }
     }
+}
+
+/// A complete row copied into a freshly exposed line.
+pub(crate) enum ReplayedLine<'a> {
+    Ascii(&'a [u8]),
+    Cached(ReplayedRow<'a>),
 }
 
 /// A logical row-major grid. Each row occupies one contiguous slice.
@@ -683,8 +724,9 @@ pub struct TerminalGrid {
     // Allocate only for retained default-ASCII batches. Physical row moves
     // carry the proof, while ordinary mutation retires it before exposing cells.
     archive_certificates: Vec<Option<ArchiveCertificate>>,
-    // Lazily record default-ASCII prefixes that repeated line paints can reuse.
-    ascii_repaints: Vec<AsciiRepaint>,
+    // Same order as the physical rows. A short default prefix proves a
+    // repaint match. A complete line plus a default suffix can be archived.
+    ascii_repaints: VecDeque<AsciiRepaint>,
     // Cells at and after this exclusive bound are raw default blanks.
     // An empty vector disables tracking for this grid.
     archive_content_ends: Vec<usize>,
@@ -715,7 +757,7 @@ impl TerminalGrid {
             annotations: Vec::new(),
             recent_inline_annotation: Weak::new(),
             archive_certificates: Vec::new(),
-            ascii_repaints: Vec::new(),
+            ascii_repaints: VecDeque::new(),
             archive_content_ends: Vec::new(),
             capture_revision: 0,
             last_row_change: 0,
@@ -1670,6 +1712,10 @@ impl TerminalGrid {
             && self.row_annotations(row).is_none()
     }
 
+    pub(crate) fn known_default_row(&self, row: usize) -> bool {
+        self.archive_content_ends.get(row) == Some(&0) && self.has_utf8_replay_geometry(row)
+    }
+
     pub(crate) fn can_replay_utf8(&self, row: usize, col: usize) -> bool {
         col < self.cols && self.can_replay_utf8_span(row, col..self.cols)
     }
@@ -1687,20 +1733,59 @@ impl TerminalGrid {
                     .all(|cell| *cell == TerminalCell::default()))
     }
 
-    pub(crate) fn replay_utf8(
-        &mut self,
-        row: usize,
-        col: usize,
-        cells: &[TerminalCell],
-        annotations: Option<&RowAnnotations>,
-    ) {
-        self.row_cells_mut(row, col..col + cells.len())
-            .copy_from_slice(cells);
+    /// An exact text replay replaces every cell of the span. Erase colors
+    /// on otherwise untouched blanks cannot survive inside that span.
+    pub(crate) fn can_replay_over_blanks(&self, row: usize, columns: Range<usize>) -> bool {
+        columns.end <= self.cols
+            && self.has_utf8_replay_geometry(row)
+            && (self
+                .archive_content_ends
+                .get(row)
+                .is_some_and(|&end| end <= columns.start)
+                || self[row][columns].iter().all(|cell| {
+                    cell.character == ' ' && cell.flags.0 == 0 && cell.hyperlink_id.is_none()
+                }))
+    }
+
+    pub(crate) fn archive_token() -> Option<[u8; 8]> {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        // Exhaustion falls back to full validation.
+        next_archive_shape(&NEXT).map(u64::to_le_bytes)
+    }
+
+    pub(crate) fn replay_utf8(&mut self, row: usize, col: usize, paint: ReplayedRow<'_>) {
+        self.paint_replay::<false>(row, col, paint);
+    }
+
+    fn paint_replay<const FRESH: bool>(&mut self, row: usize, col: usize, paint: ReplayedRow<'_>) {
+        let ReplayedRow {
+            cells,
+            annotations,
+            id: identity,
+            patch,
+        } = paint;
+        let target = self.row_cells_mut(row, col..col + cells.len());
+        target.copy_from_slice(cells);
+        if let Some((at, digits)) = patch {
+            for (cell, &digit) in target[at..at + digits.len()].iter_mut().zip(digits) {
+                debug_assert!(cell.character.is_ascii_digit() && digit.is_ascii_digit());
+                cell.character = char::from(digit);
+            }
+        }
+        if let Some(id) = identity.filter(|_| {
+            col == 0 && (FRESH || self.archive_content_ends.get(row) == Some(&cells.len()))
+        }) {
+            self.archive_certificates.resize(self.rows, None);
+            self.archive_certificates[row] = Some(match patch {
+                None => ArchiveCertificate::Replay(id),
+                Some((at, digits)) => ArchiveCertificate::Number(id, at as u16, digits.len() as u8),
+            });
+        }
         if let Some(annotations) = annotations {
             if self.annotations.len() != self.rows {
                 self.annotations.resize_with(self.rows, || None);
             }
-            self.annotations[row] = Some(annotations.clone_for_replay());
+            self.annotations[row] = Some(annotations.for_repeated_row());
         }
     }
 
@@ -1942,6 +2027,7 @@ impl TerminalGrid {
     ) {
         self.scroll_printed_rows::<_, { Self::MAX_PALETTE_SCROLL }>(
             lines,
+            TerminalCell::DEFAULT,
             allocate_id,
             |grid, row, (input, spans, width, erased)| {
                 // The shift has already reset the wraps, sidecars and
@@ -1965,7 +2051,9 @@ impl TerminalGrid {
         lines: impl ExactSizeIterator<Item = &'a [(u8, C)]>,
         allocate_id: impl FnMut() -> RawRowId,
     ) {
-        if certify {
+        // One bit per pair covers the whole 128-column template. Wider
+        // inputs, if supplied, can still scroll without a certificate.
+        if certify && width <= u64::BITS as usize * 2 {
             self.scroll_similar_rows_impl::<true, _>(width, lines, allocate_id);
         } else {
             self.scroll_similar_rows_impl::<false, _>(width, lines, allocate_id);
@@ -1982,28 +2070,41 @@ impl TerminalGrid {
         if CERTIFY {
             self.archive_certificates.resize(self.rows, None);
         }
-        if CERTIFY && self.archive_certificates[self.rows - 1].is_none() {
-            static NEXT_SHAPE: AtomicU64 = AtomicU64::new(1);
-            // Exhaustion falls back to fully checked archive reuse.
-            if let Some(shape) = next_archive_shape(&NEXT_SHAPE) {
-                self.archive_certificates[self.rows - 1] =
-                    Some(ArchiveCertificate::Similar(shape.to_le_bytes()));
-            }
+        if CERTIFY
+            && !matches!(
+                self.archive_certificates[self.rows - 1],
+                Some(ArchiveCertificate::Similar(..))
+            )
+        {
+            self.archive_certificates[self.rows - 1] =
+                Self::archive_token().map(|id| ArchiveCertificate::Similar(id, [0; 8]));
         }
         self.scroll_printed_rows::<_, { Self::MAX_SIMILAR_SCROLL }>(
             lines,
+            TerminalCell::DEFAULT,
             allocate_id,
             |grid, row, changes| {
                 let src = grid.cells.physical_offset(source * grid.cols);
                 let dst = grid.cells.physical_offset(row * grid.cols);
                 grid.cells.storage.copy_within(src..src + width, dst);
-                if CERTIFY {
-                    grid.archive_certificates[row] = grid.archive_certificates[source];
-                }
                 let target = &mut grid.cells.storage[dst..dst + width];
+                let mut touched = 0u64;
                 for &(column, glyph) in changes {
                     target[usize::from(column)].character =
                         char::from_u32(glyph.into()).expect("validated scalar");
+                    if CERTIFY {
+                        touched |= 1u64 << (column / 2);
+                    }
+                }
+                if CERTIFY {
+                    if let Some(ArchiveCertificate::Similar(id, earlier)) =
+                        grid.archive_certificates[source]
+                    {
+                        grid.archive_certificates[row] = Some(ArchiveCertificate::Similar(
+                            id,
+                            (u64::from_le_bytes(earlier) | touched).to_le_bytes(),
+                        ));
+                    }
                 }
                 if !grid.annotations.is_empty() {
                     grid.annotations[row] = grid.annotations[source]
@@ -2015,9 +2116,39 @@ impl TerminalGrid {
         );
     }
 
+    pub(crate) fn scroll_replayed_rows<'a>(
+        &mut self,
+        lines: impl ExactSizeIterator<Item = ReplayedLine<'a>>,
+        blank: TerminalCell,
+        allocate_id: impl FnMut() -> RawRowId,
+    ) {
+        self.scroll_printed_rows::<_, { Self::MAX_PALETTE_SCROLL }>(
+            lines,
+            blank,
+            allocate_id,
+            Self::paint_replayed_line,
+        );
+    }
+
+    #[inline]
+    fn paint_replayed_line(&mut self, row: usize, line: ReplayedLine<'_>) -> usize {
+        match line {
+            ReplayedLine::Ascii(bytes) => {
+                self.paint_plain_line(row, bytes);
+                bytes.len()
+            }
+            ReplayedLine::Cached(paint) => {
+                let len = paint.cells.len();
+                self.paint_replay::<true>(row, 0, paint);
+                len
+            }
+        }
+    }
+
     fn scroll_printed_rows<T, const MAX: usize>(
         &mut self,
         lines: impl ExactSizeIterator<Item = T>,
+        blank: TerminalCell,
         allocate_id: impl FnMut() -> RawRowId,
         mut paint: impl FnMut(&mut Self, usize, T) -> usize,
     ) {
@@ -2027,12 +2158,21 @@ impl TerminalGrid {
         // A history-free grid can start tracking its recycled suffixes here.
         // Its existing rows are still conservatively treated as full width.
         self.track_archive_content_ends(true, false);
-        old_ends[..count].copy_from_slice(&self.archive_content_ends[..count]);
+        let default = blank == TerminalCell::DEFAULT;
+        // Prepare a nondefault erase rendition once for the whole shift.
+        let colored;
+        let fill = if default {
+            old_ends[..count].copy_from_slice(&self.archive_content_ends[..count]);
+            &BLANK_CELLS
+        } else {
+            colored = CellTemplate([blank; 128]);
+            &colored
+        };
         self.shift_rows_impl::<true>(
             RegionDirection::Up,
             0..=self.rows - 1,
             count,
-            TerminalCell::DEFAULT,
+            blank,
             RegionWrapPolicy::MoveWithRows,
             allocate_id,
         );
@@ -2040,15 +2180,12 @@ impl TerminalGrid {
         let mut lines = lines;
         for (row, old_end) in (self.rows - count..self.rows).zip(old_ends) {
             let width = lines.next().map_or(0, |line| paint(self, row, line));
-            self.archive_content_ends[row] = width;
-            // The new line overwrote its own prefix and the old suffix past
-            // its tracked content end was already default.
+            // With a nondefault erase color every cell after the paint
+            // must be filled and the full line remains significant.
+            self.archive_content_ends[row] = if default { width } else { self.cols };
             if width < old_end {
                 let offset = self.cells.physical_offset(row * self.cols);
-                GridCells::clear_cells(
-                    &mut self.cells.storage[offset + width..offset + old_end],
-                    TerminalCell::DEFAULT,
-                );
+                fill.paint(&mut self.cells.storage[offset + width..offset + old_end]);
             }
         }
     }
@@ -2221,11 +2358,10 @@ impl TerminalGrid {
             && (32..=MAX_ASCII_REPAINT_BYTES).contains(&bytes.len())
             && self.rows <= MAX_ASCII_REPAINT_ROWS;
         let hit = cacheable
-            && self.ascii_repaints.get(row).is_some_and(|repaint| {
-                usize::from(repaint.len) == bytes.len()
-                    && repaint.track_spaces == track_spaces
-                    && repaint.bytes[..bytes.len()] == *bytes
-            });
+            && self
+                .ascii_repaints
+                .get(row)
+                .is_some_and(|repaint| repaint.matches(bytes, track_spaces));
         // The edge check limits recording to plausible repaints. A hit always
         // requires previously painted bytes and an exact comparison.
         let observe = cacheable
@@ -2241,119 +2377,14 @@ impl TerminalGrid {
         }
         if observe {
             if self.ascii_repaints.len() != self.rows {
-                self.ascii_repaints
-                    .resize(self.rows, AsciiRepaint::default());
+                self.ascii_repaints = vec![AsciiRepaint::default(); self.rows].into();
             }
-            let repaint = &mut self.ascii_repaints[row];
-            if !hit {
-                repaint.bytes[..bytes.len()].copy_from_slice(bytes);
-                repaint.track_spaces = track_spaces;
-            }
-            repaint.len = bytes.len() as u8;
+            self.ascii_repaints[row].remember_prefix(bytes, track_spaces, hit);
         }
         if fresh {
             self.restore_fresh_copy_row(row, true);
         }
         changed
-    }
-
-    /// Recycle the newly exposed rows and paint the surviving line prefixes.
-    /// The caller paints the old bottom row if it survives.
-    pub(crate) fn scroll_ascii_lines(
-        &mut self,
-        lines: &[&[u8]],
-        scrolled_rows: usize,
-        blank: TerminalCell,
-        rendition: TerminalCell,
-        capture_ascii: bool,
-        mut allocate_id: impl FnMut() -> RawRowId,
-    ) {
-        let count = lines.len() + 1;
-        let first = self.rows - count;
-        debug_assert!(count <= scrolled_rows);
-        debug_assert!(count == scrolled_rows || count == self.rows);
-        // Allocate identities in original scroll order, including rows
-        // which already left the screen within this batch.
-        for _ in count..scrolled_rows {
-            allocate_id();
-        }
-        // The new logical rows recycle the old top physical rows, in order.
-        // A full-grid repaint leaves the physical origin unchanged.
-        let mut old_ends = [self.cols; 64];
-        if count <= old_ends.len()
-            && blank == TerminalCell::DEFAULT
-            && (!self.archive_content_ends.is_empty() || count == self.rows)
-        {
-            self.track_archive_content_ends(true, false);
-            old_ends[..count].copy_from_slice(&self.archive_content_ends[..count]);
-            debug_assert!(old_ends[..count].iter().enumerate().all(|(row, &end)| {
-                end <= self.cols
-                    && self[row][end..]
-                        .iter()
-                        .all(|cell| *cell == TerminalCell::DEFAULT)
-            }));
-        }
-        self.shift_rows_impl::<true>(
-            RegionDirection::Up,
-            0..=self.rows - 1,
-            count,
-            blank,
-            RegionWrapPolicy::MoveWithRows,
-            allocate_id,
-        );
-        self.record_batched_line_shifts(scrolled_rows);
-        let certify = capture_ascii
-            && self.cols <= usize::from(u16::MAX)
-            && blank == TerminalCell::default()
-            && rendition == TerminalCell::default();
-        if certify {
-            self.archive_certificates.resize(self.rows, None);
-        }
-        let all_rows = lines.iter().copied().chain(std::iter::once(&[][..]));
-        for (row, bytes) in (first..self.rows).zip(all_rows) {
-            if bytes.len() == self.cols {
-                self.margin_origin[row] = MarginOrigin::Unknown;
-            }
-            let offset = self.cells.physical_offset(row * self.cols);
-            let (target, padding) =
-                self.cells.storage[offset..offset + self.cols].split_at_mut(bytes.len());
-            Self::write_ascii_cells::<false>(
-                target,
-                bytes,
-                rendition,
-                self.track_printed_spaces,
-                char::from,
-            );
-            let old_end = old_ends.get(row - first).copied().unwrap_or(self.cols);
-            let clear = old_end.saturating_sub(bytes.len()).min(padding.len());
-            GridCells::clear_cells(&mut padding[..clear], blank);
-            if !self.archive_content_ends.is_empty() {
-                self.archive_content_ends[row] = if blank == TerminalCell::DEFAULT {
-                    bytes.len()
-                } else {
-                    self.cols
-                };
-            }
-            // The input scanner already proved these bytes printable ASCII.
-            // A graphic end makes the physical and reflow prefixes identical.
-            // Keep explicit trailing-space cases on the general archive path.
-            if certify && bytes.len() <= 128 && bytes.last().is_some_and(|&byte| byte != b' ') {
-                let space_flags = if !bytes.contains(&b' ') {
-                    0
-                } else if self.track_printed_spaces {
-                    ARCHIVE_PRINTED_SPACES
-                } else {
-                    ARCHIVE_PLAIN_DRAWN_SPACES
-                };
-                self.archive_certificates[row] = Some(ArchiveCertificate::Prefix(ArchivePrefix {
-                    narrow_utf8: false,
-                    text_len: bytes.len() as u16,
-                    space_flags,
-                    span_count: 0,
-                    records: [[0; 2]; 8],
-                }));
-            }
-        }
     }
 
     /// Write printable bytes mapped to single-column graphics. The supported
@@ -2450,6 +2481,55 @@ impl TerminalGrid {
     }
 
     #[inline]
+    fn write_default_ascii<const CHECK_SPACES: bool>(
+        target: &mut [TerminalCell],
+        bytes: &[u8],
+        track_spaces: bool,
+    ) -> bool {
+        const fn default_ascii_cells(space_flag: u16) -> [TerminalCell; 256] {
+            let mut cells = [TerminalCell {
+                character: ' ',
+                foreground: Color::Default,
+                background: Color::Default,
+                flags: StyleFlags(0),
+                hyperlink_id: HyperlinkId::NONE,
+            }; 256];
+            let mut index = 0;
+            while index < cells.len() {
+                cells[index].character = index as u8 as char;
+                index += 1;
+            }
+            cells[b' ' as usize].flags = StyleFlags(space_flag);
+            cells
+        }
+
+        static TRACKED: CellTemplate<256> = CellTemplate(default_ascii_cells(PRINTED_SPACE_BIT));
+        static UNTRACKED: CellTemplate<256> = CellTemplate(default_ascii_cells(TAB_PADDING_BIT));
+        let cells = if track_spaces {
+            &TRACKED.0
+        } else {
+            &UNTRACKED.0
+        };
+        #[cfg(target_arch = "x86_64")]
+        if bytes.len() >= 16 && std::is_x86_feature_detected!("avx2") {
+            let flags = if track_spaces {
+                PRINTED_SPACE_BIT
+            } else {
+                TAB_PADDING_BIT
+            };
+            // SAFETY: The dispatch checked AVX2.
+            return unsafe {
+                ascii_avx2::write_default_cells::<CHECK_SPACES>(target, bytes, flags, cells)
+            };
+        }
+        // Copy each complete default cell, including its space provenance.
+        for (target, &byte) in target.iter_mut().zip(bytes) {
+            *target = cells[usize::from(byte)];
+        }
+        CHECK_SPACES && bytes.contains(&b' ')
+    }
+
+    #[inline]
     fn write_ascii_cells<const MAPPED: bool>(
         target: &mut [TerminalCell],
         bytes: &[u8],
@@ -2484,62 +2564,17 @@ impl TerminalGrid {
             && rendition.background == Color::Default
             && rendition.hyperlink_id == HyperlinkId::NONE
         {
-            const fn default_ascii_cells(space_flag: u16) -> [TerminalCell; 256] {
-                let mut cells = [TerminalCell {
-                    character: ' ',
-                    foreground: Color::Default,
-                    background: Color::Default,
-                    flags: StyleFlags(0),
-                    hyperlink_id: HyperlinkId::NONE,
-                }; 256];
-                let mut index = 0;
-                while index < cells.len() {
-                    cells[index].character = index as u8 as char;
-                    index += 1;
-                }
-                cells[b' ' as usize].flags = StyleFlags(space_flag);
-                cells
-            }
-
-            static TRACKED: CellTemplate<256> =
-                CellTemplate(default_ascii_cells(PRINTED_SPACE_BIT));
-            static UNTRACKED: CellTemplate<256> =
-                CellTemplate(default_ascii_cells(TAB_PADDING_BIT));
-            let cells = if track_spaces {
-                &TRACKED.0
-            } else {
-                &UNTRACKED.0
-            };
-            #[cfg(target_arch = "x86_64")]
-            if bytes.len() >= 16 && std::is_x86_feature_detected!("avx2") {
-                let flags = if track_spaces {
-                    PRINTED_SPACE_BIT
-                } else {
-                    TAB_PADDING_BIT
-                };
-                // SAFETY: The dispatch checked AVX2.
-                unsafe { ascii_avx2::write_default_cells(target, bytes, flags, cells) };
-                return;
-            }
-            // Copy each complete default cell, including its space provenance.
-            for (target, &byte) in target.iter_mut().zip(bytes) {
-                *target = cells[usize::from(byte)];
-            }
+            Self::write_default_ascii::<false>(target, bytes, track_spaces);
             return;
         }
         #[cfg(target_arch = "x86_64")]
-        if !MAPPED
-            && bytes.len() >= 16
-            && matches!(rendition.foreground, Color::Rgb(..))
-            && matches!(rendition.background, Color::Rgb(..))
-            && std::is_x86_feature_detected!("avx2")
-        {
+        if !MAPPED && bytes.len() >= 16 && std::is_x86_feature_detected!("avx2") {
             let space_flags = space_cell().flags;
             if track_spaces {
                 rendition.flags.set_printed_space(false);
             }
-            // The two RGB colors have fully initialized storage.
-            unsafe { ascii_avx2::write_rgb_cells(target, bytes, rendition, space_flags) };
+            // SAFETY: AVX2 was checked and the only changed bits mark spaces.
+            unsafe { ascii_avx2::write_styled_cells(target, bytes, rendition, space_flags) };
             return;
         }
         if track_spaces || bytes.contains(&b' ') {
@@ -2629,14 +2664,13 @@ impl TerminalGrid {
         });
     }
 
-    // Keep the prefix that needs no existing wide pair repair. The caller
-    // may require a batch before committing any cells.
+    // Commit a checked replacement or the appendable prefix of a new run.
     pub(crate) fn try_overwrite_emoji_spaces(
         &mut self,
         row: usize,
         col: usize,
         characters: impl ExactSizeIterator<Item = char>,
-        minimum: usize,
+        replacement: Option<EmojiReplacement>,
         rendition: TerminalCell,
         blank: TerminalCell,
     ) -> usize {
@@ -2655,7 +2689,33 @@ impl TerminalGrid {
             return 0;
         }
         let offset = self.cells.physical_offset(row * self.cols);
-        let written = if self
+        let minimum = 2.min(characters.len());
+        let repair = replacement.is_some_and(|plan| plan.shift == 2);
+        let written = if let Some(plan) = replacement {
+            // A shifted run can cover old wide pairs. When a new separator
+            // displaces an old lead, its final partner lies beyond the run.
+            let old_end = end + usize::from(repair);
+            if old_end >= self.cols {
+                return 0;
+            }
+            let old = &self.cells.storage[offset + col..offset + old_end];
+            let shift = usize::from(plan.shift);
+            let wide_or_tail =
+                |cell: &TerminalCell| cell.flags.wide() || cell.flags.wide_continuation();
+            if old[..shift].iter().any(wide_or_tail)
+                || old[shift..].chunks(3).any(|cells| {
+                    !cells[0].flags.wide()
+                        || !cells[1].flags.wide_continuation()
+                        || cells.get(2).is_some_and(wide_or_tail)
+                })
+            {
+                return 0;
+            }
+            if repair {
+                self.cells.storage[offset + end] = blank;
+            }
+            characters.len()
+        } else if self
             .archive_content_ends
             .get(row)
             .is_some_and(|&bound| col >= bound)
@@ -2675,8 +2735,10 @@ impl TerminalGrid {
             return 0;
         }
         let end = col + 3 * written;
-        debug_assert!(self.row_annotations(row).is_none_or(|row| row.end() <= col));
-        self.extend_archive_content(row, end);
+        debug_assert!(self
+            .row_annotations(row)
+            .is_none_or(|row| row.end() <= col || row.emoji_run(col, written) == replacement));
+        self.extend_archive_content(row, end + usize::from(repair));
         self.mark_row_changed(row);
         let mut lead = rendition;
         lead.flags.set_wide(true);
@@ -2754,6 +2816,54 @@ impl TerminalGrid {
             char::from,
         );
         true
+    }
+
+    pub(crate) fn replace_painted_clusters<'a>(
+        &mut self,
+        row: usize,
+        col: usize,
+        plan: EmojiReplacement,
+        texts: impl ExactSizeIterator<Item = &'a Arc<str>> + Clone,
+    ) {
+        let slot = self.annotations[row]
+            .as_mut()
+            .expect("admitted annotation row");
+        RowAnnotations::replace_emoji_run(slot, plan, col, texts);
+    }
+
+    pub(crate) fn can_write_marked_letters(
+        &self,
+        row: usize,
+        cols: Range<usize>,
+        bytes: usize,
+    ) -> bool {
+        self.row_annotations(row)
+            .is_some_and(|line| line.can_insert_marked_run(cols.start, bytes))
+            && self.fresh_copy_rows.get(row) != Some(&true)
+            && self.copy_padding.get(row).is_none_or(Option::is_none)
+            && self
+                .resized_wrap_boundaries
+                .get(row)
+                .is_none_or(Option::is_none)
+            && (self
+                .archive_content_ends
+                .get(row)
+                .is_some_and(|&end| end <= cols.start)
+                || self[row][cols]
+                    .iter()
+                    .all(|cell| !cell.flags.wide() && !cell.flags.wide_continuation()))
+    }
+
+    pub(crate) fn attach_marked_letters(
+        &mut self,
+        row: usize,
+        col: usize,
+        clusters: impl ExactSizeIterator<Item = ClusterText>,
+    ) -> ClusterText {
+        let slot = self.annotations[row]
+            .as_mut()
+            .expect("admitted annotation row");
+        Arc::make_mut(slot).insert_marked_run(col, clusters)
     }
 
     pub(crate) fn append_painted_clusters(
@@ -2987,6 +3097,18 @@ impl TerminalGrid {
             cache.set_preserve_blink(preserve_blink);
         }
         if compact && !preserve_blink {
+            if let Some(Some(ArchiveCertificate::Rgb(proof))) = self.archive_certificates.get(row) {
+                if !wrapped {
+                    if let Some(line) = compact_wide::encode_rgb_row(cells, *proof) {
+                        if let Some(cache) = cache {
+                            cache.retain_within(
+                                ARCHIVE_SCRATCH_LIMIT.saturating_sub(scratch.capacity()),
+                            );
+                        }
+                        return self.finish_archive_row(row, allow_margin, line);
+                    }
+                }
+            }
             if let Some(Some(ArchiveCertificate::Prefix(certificate))) =
                 self.archive_certificates.get(row)
             {
@@ -3000,12 +3122,36 @@ impl TerminalGrid {
                 }
             }
         }
+        let (replay, number) = match self.archive_certificates.get(row) {
+            Some(Some(ArchiveCertificate::Replay(id)))
+                if compact && !preserve_blink && !wrapped =>
+            {
+                (u64::from_le_bytes(*id), None)
+            }
+            Some(Some(ArchiveCertificate::Number(id, at, count)))
+                if compact && !preserve_blink && !wrapped =>
+            {
+                (
+                    u64::from_le_bytes(*id),
+                    Some((usize::from(*at), usize::from(*count))),
+                )
+            }
+            _ => (0, None),
+        };
+        if replay != 0 {
+            if let Some(line) = cache.as_deref().and_then(|c| c.replay_row(replay, cells)) {
+                return self.finish_archive_row(row, allow_margin, line);
+            }
+        }
         let archive_end = self.archive_content_end(row, cells);
         let shape = self
             .archive_certificates
             .get(row)
             .and_then(Option::as_ref)
-            .map_or(0, ArchiveCertificate::shape);
+            .map_or_else(
+                compact_wide::SimilarBinding::default,
+                ArchiveCertificate::binding,
+            );
         let cached = cache
             .as_deref_mut()
             .and_then(|cache| cache.reuse_in_shape(cells, wrapped, archive_end, shape));
@@ -3020,12 +3166,22 @@ impl TerminalGrid {
                 Some(scratch),
                 compact,
             );
-            if let Some(cache) = cache {
+            if let Some(cache) = cache.as_deref_mut() {
                 let budget = ARCHIVE_SCRATCH_LIMIT.saturating_sub(scratch.capacity());
                 cache.observe_in_shape(cells, &line, budget, archive_end, shape);
             }
             line
         };
+        if replay != 0 {
+            if let Some(cache) = cache {
+                cache.bind_replay(
+                    replay,
+                    &line,
+                    number.map(|(at, count)| (cells, at, count)),
+                    ARCHIVE_SCRATCH_LIMIT.saturating_sub(scratch.capacity()),
+                );
+            }
+        }
         self.finish_archive_row(row, allow_margin, line)
     }
 
@@ -3836,7 +3992,7 @@ impl TerminalGrid {
             self.archive_certificates[rows.clone()].fill(None);
         }
         if !self.ascii_repaints.is_empty() {
-            for repaint in &mut self.ascii_repaints[rows.clone()] {
+            for repaint in self.ascii_repaints.range_mut(rows.clone()) {
                 repaint.len = 0;
             }
         }
@@ -3967,7 +4123,16 @@ impl TerminalGrid {
                 .copy_within(source.clone(), target);
         }
         if !self.ascii_repaints.is_empty() {
-            self.ascii_repaints.copy_within(source.clone(), target);
+            if height == self.rows {
+                match direction {
+                    RegionDirection::Up => self.ascii_repaints.rotate_left(count),
+                    RegionDirection::Down => self.ascii_repaints.rotate_right(count),
+                }
+            } else {
+                self.ascii_repaints
+                    .make_contiguous()
+                    .copy_within(source.clone(), target);
+            }
         }
         if self.capture_revision != 0 {
             self.row_changes.copy_within(source.clone(), target);
@@ -5607,6 +5772,17 @@ mod inline_plain {
     }
 
     impl Text {
+        #[inline]
+        pub(super) fn from_text(text: &str) -> Option<Self> {
+            let mut bytes = [0u8; INLINE_PLAIN_BYTES];
+            bytes
+                .get_mut(..text.len())?
+                .copy_from_slice(text.as_bytes());
+            Some(Self {
+                bytes,
+                length: text.len() as u8,
+            })
+        }
         pub(super) fn from_cells(cells: &[TerminalCell], ascii: bool) -> Option<Self> {
             if cells.is_empty() || cells.len() > INLINE_PLAIN_BYTES {
                 return None;
@@ -5660,8 +5836,8 @@ mod inline_plain {
         }
 
         pub(super) fn as_str(&self) -> &str {
-            // SAFETY: The constructor writes only ASCII bytes or complete
-            // UTF-8 scalars. This module exposes no writes to the stored prefix.
+            // SAFETY: Every constructor either copies a complete str,
+            // writes ASCII bytes or encodes complete UTF-8 scalars.
             unsafe { std::str::from_utf8_unchecked(&self.bytes[..usize::from(self.length)]) }
         }
     }
@@ -5909,14 +6085,10 @@ impl ScrollbackLine {
         ))
     }
 
-    fn finish_styled_narrow(
-        active_len: usize,
-        columns: u16,
-        is_wrapped: bool,
-        (data, flags, space_mask): (CompressedLineData, u16, u128),
-    ) -> Self {
+    #[inline]
+    fn space_words(space_mask: u128) -> ArchiveGeometry {
         let words = (u128::BITS - space_mask.leading_zeros()).div_ceil(16) as usize;
-        let spaces = if INLINE_ARCHIVE_GEOMETRY_WORDS == 8 {
+        if INLINE_ARCHIVE_GEOMETRY_WORDS == 8 {
             SmallVec::from_buf_and_len(
                 std::array::from_fn(|index| (space_mask >> (index * 16)) as u16),
                 words,
@@ -5925,7 +6097,16 @@ impl ScrollbackLine {
             let mut spaces = SmallVec::with_capacity(words);
             spaces.extend((0..words).map(|index| (space_mask >> (index * 16)) as u16));
             spaces
-        };
+        }
+    }
+
+    fn finish_styled_narrow(
+        active_len: usize,
+        columns: u16,
+        is_wrapped: bool,
+        (data, flags, space_mask): (CompressedLineData, u16, u128),
+    ) -> Self {
+        let spaces = Self::space_words(space_mask);
         Self {
             data,
             is_wrapped,
@@ -6434,6 +6615,64 @@ impl ScrollbackLine {
         remove(&mut self.data, ids);
         debug_assert!(self.retained_bytes() <= before);
         true
+    }
+
+    // The undecorated variants cannot carry annotations or a copy suffix.
+    // A drawn space after the stored text still needs the full formatter.
+    #[inline]
+    pub(crate) fn plain_search_row(&self) -> Option<(&str, usize)> {
+        let (text, trailing) = match &self.data {
+            CompressedLineData::Plain(text, trailing) => (text.as_str(), *trailing),
+            CompressedLineData::InlinePlain(text, trailing) => (text.as_str(), *trailing),
+            _ => return None,
+        };
+        let trailing = usize::from(trailing);
+        (self.synthetic_margin_gap().is_none()
+            && (self.reflow_wide_continuations.is_empty()
+                || self.drawn_space_end() <= self.columns().saturating_sub(trailing)))
+        .then_some((text, trailing))
+    }
+
+    // Search visits a bounded sequence of independently allocated rows.
+    // Start fetching external payloads together before decoding any of them.
+    #[cfg(target_arch = "x86_64")]
+    #[inline]
+    pub(crate) fn prefetch_search_text(&self) -> bool {
+        use std::arch::x86_64::{_mm_prefetch, _MM_HINT_T0};
+        let mut clusters = false;
+        let bytes = match &self.data {
+            CompressedLineData::Plain(text, _) => text.as_bytes(),
+            CompressedLineData::Encoded(bytes) => bytes,
+            CompressedLineData::AnnotatedEncoded { bytes, annotations } => {
+                clusters = true;
+                // SAFETY: x86-64 includes SSE. The Arc holds live row annotations.
+                unsafe {
+                    _mm_prefetch(Arc::as_ptr(annotations).cast(), _MM_HINT_T0);
+                }
+                bytes
+            }
+            _ => return false,
+        };
+        // SAFETY: SSE is a baseline x86-64 feature. Each pointer is inside the
+        // borrowed allocation. The hint changes neither memory nor lifetimes.
+        unsafe {
+            if let Some(first) = bytes.first() {
+                _mm_prefetch(std::ptr::from_ref(first).cast(), _MM_HINT_T0);
+            }
+            if let Some(next) = bytes.get(64) {
+                _mm_prefetch(std::ptr::from_ref(next).cast(), _MM_HINT_T0);
+            }
+        }
+        clusters
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[inline]
+    pub(crate) fn inline_archive(&self) -> bool {
+        matches!(
+            &self.data,
+            CompressedLineData::InlinePlain(..) | CompressedLineData::InlineEncoded { .. }
+        )
     }
 
     pub fn content(&self) -> ScrollbackContent<'_> {

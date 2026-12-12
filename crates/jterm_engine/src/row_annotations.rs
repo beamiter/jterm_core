@@ -143,6 +143,13 @@ pub(crate) struct RowAnnotations {
     text_bytes: usize,
 }
 
+/// A run with one old text head for every new wide glyph and separator.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct EmojiReplacement {
+    start: u16,
+    pub(crate) shift: u8,
+}
+
 /// An admitted text mutation tied to its row's unchanged sorted entries.
 pub(crate) struct TextWrite {
     index: usize,
@@ -182,9 +189,9 @@ impl RowAnnotations {
 
     // A later copy-on-write edit clones an annotation list at its exact
     // length. Preserve spare capacity (and its archive charge) independently
-    // for those rows. The common inline entry can be shared directly.
+    // for those rows. Inline and exactly full lists can be shared directly.
     pub(crate) fn for_repeated_row(self: &Arc<Self>) -> Arc<Self> {
-        if self.cells.spilled() {
+        if self.cells.spilled() && self.cells.len() != self.cells.capacity() {
             self.clone_for_replay()
         } else {
             Arc::clone(self)
@@ -265,6 +272,48 @@ impl RowAnnotations {
         });
     }
 
+    // A previous, untouched annotation anchors the allocation. Each
+    // single-column paint replaces at most one entry, so the final count
+    // also bounds the capacity that individual inserts would require.
+    pub(crate) fn can_insert_marked_run(&self, col: usize, bytes: usize) -> bool {
+        self.fits_without_displacement(bytes)
+            && self
+                .cells
+                .first()
+                .is_some_and(|entry| usize::from(entry.column) < col)
+    }
+
+    pub(crate) fn insert_marked_run(
+        &mut self,
+        col: usize,
+        clusters: impl ExactSizeIterator<Item = ClusterText>,
+    ) -> ClusterText {
+        let count = clusters.len();
+        let index = if col >= self.end() {
+            self.cells.len()
+        } else {
+            self.position(col)
+        };
+        debug_assert_eq!(self.position(col + clusters.len()), index);
+        let mut additional = 0;
+        self.cells.insert_many(
+            index,
+            clusters.enumerate().map(|(i, text)| {
+                additional += text.len();
+                Annotation {
+                    column: (col + i) as u16,
+                    value: Value::Text(text),
+                }
+            }),
+        );
+        self.text_bytes += additional;
+        debug_assert!(self.text_bytes <= MAX_ROW_CLUSTER_BYTES);
+        let Value::Text(last) = &self.cells[index + count - 1].value else {
+            unreachable!("inserted text")
+        };
+        last.clone()
+    }
+
     fn position(&self, column: usize) -> usize {
         self.cells
             .partition_point(|cell| usize::from(cell.column) < column)
@@ -288,6 +337,21 @@ impl RowAnnotations {
         match self.get(column)? {
             Value::Text(text) => Some(text),
             Value::Image(_) => None,
+        }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[inline]
+    pub(crate) fn prefetch_clusters(&self) {
+        use std::arch::x86_64::{_mm_prefetch, _MM_HINT_T0};
+        if self.cells.spilled() && !self.cells.is_empty() {
+            // SAFETY: x86-64 provides SSE, both pointers identify live entries.
+            unsafe {
+                _mm_prefetch(self.cells.as_ptr().cast(), _MM_HINT_T0);
+                if let Some(end) = self.cells.last() {
+                    _mm_prefetch(std::ptr::from_ref(end).cast(), _MM_HINT_T0);
+                }
+            }
         }
     }
 
@@ -425,6 +489,71 @@ impl RowAnnotations {
     pub(crate) fn erase(&mut self, cols: Range<usize>) {
         let range = self.position(cols.start)..self.position(cols.end);
         self.erase_entries(range);
+    }
+
+    /// A run replaces one existing text owner per three-cell group.
+    /// A shift by two inserts a new cluster before the literal separator
+    /// erases the previous one. Preserve that temporary capacity increase.
+    pub(crate) fn emoji_run(&self, col: usize, count: usize) -> Option<EmojiReplacement> {
+        let start = self.position(col);
+        let end = start + count;
+        let run = self.cells.get(start..end)?;
+        let shift = usize::from(run.first()?.column) - col;
+        if shift > 2 {
+            return None;
+        }
+        let len = self.cells.len();
+        if len != self.cells.capacity()
+            && !(shift == 2 && self.cells.capacity() == (len + 1).next_power_of_two())
+        {
+            return None;
+        }
+        let first = col + shift;
+        if !run.iter().enumerate().all(|(i, cell)| {
+            usize::from(cell.column) == first + 3 * i && matches!(cell.value, Value::Text(_))
+        }) || self.cells.get(end).is_some_and(|cell| {
+            usize::from(cell.column) < col + count * 3 + usize::from(shift == 2)
+        }) {
+            return None;
+        }
+        Some(EmojiReplacement {
+            start: u16::try_from(start).ok()?,
+            shift: shift as u8,
+        })
+    }
+
+    pub(crate) fn replace_emoji_run<'a>(
+        slot: &mut Arc<Self>,
+        plan: EmojiReplacement,
+        col: usize,
+        texts: impl ExactSizeIterator<Item = &'a Arc<str>> + Clone,
+    ) {
+        debug_assert_eq!(slot.emoji_run(col, texts.len()), Some(plan));
+        let start = usize::from(plan.start);
+        let shift = plan.shift;
+        if shift == 0
+            && texts
+                .clone()
+                .enumerate()
+                .all(|(i, text)| slot.cells[start + i].has_shared_text(col + i * 3, text))
+        {
+            return;
+        }
+        let row = Arc::make_mut(slot);
+        if shift == 2 {
+            row.cells.reserve(1);
+        }
+        let mut bytes = row.text_bytes;
+        for (i, text) in texts.enumerate() {
+            let entry = &mut row.cells[start + i];
+            entry.column = (col + i * 3) as u16;
+            if !entry.has_shared_text(col + i * 3, text) {
+                bytes = bytes - entry.value.text_bytes() + text.len();
+                entry.value = Value::Text(text.clone().into());
+            }
+        }
+        debug_assert!(bytes <= MAX_ROW_CLUSTER_BYTES);
+        row.text_bytes = bytes;
     }
 
     /// Match a row clone's capacity before a unique partial overwrite.
@@ -694,6 +823,34 @@ impl RowAnnotations {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeated_rows_share_only_when_editing_preserves_the_archive_charge() {
+        for count in 1..=12 {
+            let mut seed = RowAnnotations::default();
+            for column in 0..count {
+                seed.set(2 * column, Arc::from("e\u{301}"));
+            }
+            for capacity in [count, count + 3] {
+                let original = Arc::new(seed.clone_with_capacity(capacity));
+                let mut actual = original.for_repeated_row();
+                let mut independent = original.clone_for_replay();
+                assert_eq!(Arc::ptr_eq(&original, &actual), capacity == count);
+                let before = original.retained_bytes();
+                assert_eq!(actual.retained_bytes(), before);
+                for row in [&mut actual, &mut independent] {
+                    let row = Arc::make_mut(row);
+                    row.erase(0..1);
+                    row.set(1, Arc::from("👩\u{200d}🔬"));
+                    row.set(2 * count, Arc::from("a\u{301}"));
+                }
+                assert_eq!(actual, independent);
+                assert_eq!(actual.retained_bytes(), independent.retained_bytes());
+                assert_eq!(original.retained_bytes(), before);
+                assert_eq!(*original, seed);
+            }
+        }
+    }
 
     #[test]
     fn sparse_erases_match_sorted_ranges_and_leave_unaffected_frames_shared() {
