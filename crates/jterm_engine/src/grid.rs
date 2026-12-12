@@ -3079,6 +3079,41 @@ impl TerminalGrid {
             || (cell.flags.printed_space() && !cell.flags.tab_padding())
     }
 
+    /// Exclusive authored end for a directly mapped live FrostLegacy hard row.
+    ///
+    /// This is a copy-time observation, not proof that an erase command ran.
+    /// The caller must restrict it to a linear selection of a full-width,
+    /// one-to-one viewport row, with the source identity from its current
+    /// plan. Never use it for history, reflowed slices or rectangular copy.
+    /// Empty, untracked, soft-wrapped and fully occupied rows fall back to the
+    /// caller's existing policy. No per-cell write or cached state is added.
+    #[must_use]
+    pub fn frost_live_hard_row_text_end(
+        &self,
+        row: usize,
+        source_id: RawRowId,
+        source_width: usize,
+    ) -> Option<usize> {
+        if source_width != self.cols
+            || !source_id.is_tracked()
+            || self.raw_row_id(row) != Some(source_id)
+            || self.row_wrapped.get(row) != Some(&false)
+        {
+            return None;
+        }
+
+        (0..self.cols)
+            .rfind(|&column| {
+                let cell = self.get(row, column);
+                self.cell_drawn(row, column)
+                    || cell.flags.wide()
+                    || cell.flags.tab_padding()
+                    || self.cluster_text(row, column).is_some()
+            })
+            .map(|last| last + 1)
+            .filter(|&end| end < self.cols)
+    }
+
     fn rectangular_text_columns(&self, row: usize, columns: Range<usize>) -> Range<usize> {
         let mut retained = columns;
         if self.get(row, retained.start).flags.wide_continuation() {
@@ -9771,3 +9806,53 @@ mod ascii_scroll_padding_tests;
 #[cfg(test)]
 #[path = "grid/shift_specialization_tests.rs"]
 mod shift_specialization_tests;
+
+#[cfg(test)]
+mod frost_live_hard_row_text_end_tests {
+    use super::*;
+
+    #[test]
+    fn frost_live_end_tracks_authored_cells_and_ignores_paint_only_tail() {
+        let mut grid = TerminalGrid::new(1, 8);
+        let row = RawRowId::new(19);
+        grid.row_ids_mut()[0] = row;
+        assert_eq!(grid.frost_live_hard_row_text_end(0, row, 8), None);
+        grid.get_mut(0, 0).character = 'A';
+        grid.get_mut(0, 3).flags.mark_untracked_drawn_space();
+        for column in 4..8 {
+            grid.get_mut(0, column).background = Color::Red;
+        }
+        assert_eq!(grid.frost_live_hard_row_text_end(0, row, 8), Some(4));
+
+        grid.get_mut(0, 6).character = 'X';
+        assert_eq!(grid.frost_live_hard_row_text_end(0, row, 8), Some(7));
+        grid.erase_cells(0, 6..8, TerminalCell::default());
+        assert_eq!(grid.frost_live_hard_row_text_end(0, row, 8), Some(4));
+
+        grid.get_mut(0, 7).flags.mark_untracked_drawn_space();
+        assert_eq!(grid.frost_live_hard_row_text_end(0, row, 8), None);
+    }
+
+    #[test]
+    fn frost_live_end_rejects_stale_wrapped_and_non_identity_projections() {
+        let mut grid = TerminalGrid::new(2, 8);
+        let row = RawRowId::new(19);
+        let other = RawRowId::new(20);
+        grid.row_ids_mut().copy_from_slice(&[row, other]);
+        grid.get_mut(0, 0).character = 'A';
+        assert_eq!(grid.frost_live_hard_row_text_end(0, row, 8), Some(1));
+        assert_eq!(grid.frost_live_hard_row_text_end(0, row, 7), None);
+        assert_eq!(grid.frost_live_hard_row_text_end(0, other, 8), None);
+        assert_eq!(grid.frost_live_hard_row_text_end(1, row, 8), None);
+        assert_eq!(grid.frost_live_hard_row_text_end(2, row, 8), None);
+        assert_eq!(
+            grid.frost_live_hard_row_text_end(0, RawRowId::UNTRACKED, 8),
+            None
+        );
+        grid.row_wrapped[0] = true;
+        assert_eq!(grid.frost_live_hard_row_text_end(0, row, 8), None);
+        grid.row_wrapped[0] = false;
+        grid.row_ids_mut()[0] = other;
+        assert_eq!(grid.frost_live_hard_row_text_end(0, row, 8), None);
+    }
+}
