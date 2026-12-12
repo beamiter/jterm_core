@@ -26,7 +26,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = "f29e824c890328b923ca3f6108328329720b9987"
+          test "$(git rev-parse HEAD^)" = "4604e0fb39e570d2bc7a27a5bca80089aaa8fe31"
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/jterm-mixed-scroll-profile.yml'
           git merge-base --is-ancestor "$CURRENT" HEAD
           test "$(git diff --name-only "$CURRENT" "$EXACT")" = "$(printf '%s\n' .github/workflows/jterm-mixed-scroll-profile.yml tools/scroll-profile/crossed_instruction_profile.rs)"
@@ -43,12 +43,37 @@ jobs:
           ))
           PY
           printf '%s  %s\n' 341514f286f9eaf326339d58fe3f7b24c735d5424b171084c0c28873bdb55fe2 "$work/corpus.bin" | tee "$receipt/corpus.sha256" | sha256sum -c -
-          linker="$(command -v ld.lld)"
-          driver="$(command -v clang)"
-          test -x "$linker" && test -x "$driver"
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-18 lld-18
+          linker=/usr/bin/ld.lld-18
+          driver=/usr/bin/clang-18
+          if [[ ! -x "$linker" || ! -x "$driver" ]]; then
+            printf 'Pinned driver/linker missing: %s %s\n' "$driver" "$linker" >&2
+            exit 2
+          fi
+          { dpkg-query -W clang-18 lld-18; "$linker" --version; "$driver" --version; command -v nm; } > "$receipt/linker-version.txt"
           "$linker" --help > "$receipt/linker-help.txt"
-          grep -F -- '--shuffle-sections=' "$receipt/linker-help.txt"
-          { "$linker" --version; "$driver" --version; command -v nm; } > "$receipt/linker-version.txt"
+          probe="$work/preflight"
+          mkdir -p "$probe"
+          for i in {0..15}; do
+            printf '.section .text.jterm_probe_%s,"ax",@progbits\n.globl jterm_probe_%s\n.type jterm_probe_%s,@function\njterm_probe_%s:\n nop\n ret\n.size jterm_probe_%s, .-jterm_probe_%s\n' "$i" "$i" "$i" "$i" "$i" "$i"
+          done > "$probe/probe.s"
+          "$driver" -c "$probe/probe.s" -o "$probe/probe.o"
+          for seed in regular 17 53; do
+            extra=()
+            if [[ "$seed" != regular ]]; then extra+=("-Wl,--shuffle-sections=.text.*=$seed"); fi
+            "$driver" --ld-path="$linker" -nostdlib -Wl,-e,jterm_probe_0 "${extra[@]}" "$probe/probe.o" -o "$probe/$seed"
+            nm -n --defined-only "$probe/$seed" | awk '$NF ~ /^jterm_probe_/ {print $NF}' > "$receipt/probe-$seed.order"
+            test "$(wc -l < "$receipt/probe-$seed.order")" -eq 16
+          done
+          for pair in 'regular 17' 'regular 53' '17 53'; do
+            read -r a b <<< "$pair"
+            if cmp -s "$receipt/probe-$a.order" "$receipt/probe-$b.order"; then
+              printf 'Native ELF preflight had identical order %s vs %s\n' "$a" "$b" >&2
+              exit 3
+            fi
+          done
           for arm in baseline current; do
             if [[ "$arm" == baseline ]]; then sha="$BASELINE"; else sha="$CURRENT"; fi
             src="$work/$arm-source"
