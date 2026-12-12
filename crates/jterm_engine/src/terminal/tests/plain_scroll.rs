@@ -212,9 +212,19 @@ fn plain_scroll_hard_and_soft_edges_match_scalar_across_fragments() {
 #[test]
 fn plain_scroll_continuous_runs_leave_the_last_grapheme_and_wrap_pending() {
     let now = Instant::now();
-    for &(rows, cols) in &[(1, 1), (5, 7), (8, 32), (40, 120), (6, 128), (4, 129)] {
+    for &(rows, cols) in &[
+        (1, 1),
+        (5, 7),
+        (8, 32),
+        (40, 120),
+        (6, 128),
+        (4, 129),
+        (5, 192),
+        (10, 256),
+        (5, 400),
+    ] {
         let setup = |history, mode| {
-            let mut term = Terminal::new(rows, cols).unwrap();
+            let mut term = Terminal::new_host_viewport(rows, cols).unwrap();
             term.enable_grapheme_clusters();
             term.enable_underline_colors();
             term.set_history_row_limit(history);
@@ -398,5 +408,57 @@ fn observer_pending_carriage_return_and_output_overflow_keep_their_errors() {
         assert_eq!(a.output, b.output);
         assert_eq!(a.output_source, b.output_source);
         assert_eq!(a.output_annotations, b.output_annotations);
+    }
+}
+
+#[test]
+fn transcript_anchors_follow_wrapped_lines_through_eviction_and_resize() {
+    let now = Instant::now();
+    for rows in [1, 2, 5, 40] {
+        let setup = || {
+            let mut t = Terminal::new(rows, 32).unwrap();
+            t.enable_grapheme_clusters();
+            t.enable_primary_reflow();
+            t.observe_command_blocks();
+            t.set_history_row_limit(17);
+            t.feed(b"before tracking\r\n").unwrap();
+            t.track_transcript_rows();
+            t
+        };
+        let (mut fast, mut scalar) = (setup(), setup());
+        scalar.vt.parser.set_ascii_batching(false);
+        let mut saved = Vec::new();
+        for round in 0..12 {
+            let input = format!(
+                "{round:02} outbound data with spaces   and spill over to the next row  \r\n"
+            )
+            .repeat(1 + round * 3);
+            saved.push(fast.transcript_cursor().unwrap());
+            let expected = ordinary_feed(&mut scalar, input.as_bytes(), now);
+            assert_eq!(fast.feed_at(input.as_bytes(), now).unwrap(), expected.bytes);
+            if round == 4 {
+                for t in [&mut fast, &mut scalar] {
+                    t.resize(rows, 39).unwrap();
+                    t.set_history_row_limit(5);
+                }
+            }
+            assert_plain_scroll_state(&fast, &scalar);
+            let extent = fast.history_extent();
+            for row in extent.start..extent.end + rows as u64 {
+                let point = HistoryAnchor { row, column: 3 };
+                let anchor = fast.transcript_source_at(point);
+                assert_eq!(anchor, scalar.transcript_source_at(point));
+                if let Some(anchor) = anchor {
+                    assert_eq!(fast.locate_transcript_source(anchor), Some(point));
+                }
+            }
+            for &anchor in &saved {
+                assert_eq!(
+                    fast.locate_transcript_source(anchor),
+                    scalar.locate_transcript_source(anchor)
+                );
+            }
+        }
+        assert_eq!(fast.locate_transcript_source(saved[0]), None);
     }
 }

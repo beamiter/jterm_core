@@ -839,3 +839,39 @@ fn plain_wrap_matches_full_width_capture_and_recycling() {
         }
     }
 }
+
+#[test]
+fn transient_wide_ascii_preserves_exact_geometry_and_heap_charge() {
+    for cols in [129, 143, 144, 145, 160, 192, 255, 256, 300, 399, 400] {
+        for tracked in [false, true] {
+            let mut grid = TerminalGrid::new(2, cols);
+            grid.track_printed_spaces = tracked;
+            for tail in [0, 1, 17, cols - 2, cols] {
+                let mut row = vec![b'x'; cols];
+                for byte in row.iter_mut().step_by(13) {
+                    *byte = b' ';
+                }
+                row[cols - tail..].fill(b' ');
+                grid.scroll_ascii_lines(
+                    &[&row],
+                    2,
+                    TerminalCell::default(),
+                    TerminalCell::default(),
+                    true,
+                    || RawRowId::UNTRACKED,
+                );
+                for wrapped in [false, true] {
+                    let expected =
+                        ScrollbackLine::compress_with_policy(&grid[0], wrapped, false, None, true);
+                    let plain = PlainArchive::direct(&row, cols, tracked, wrapped);
+                    let actual = plain.into_line();
+                    check_plain(&actual, &expected);
+                    let mut recycled = expected.clone();
+                    if plain.recycle(&mut recycled) {
+                        check_plain(&recycled, &expected);
+                    }
+                }
+            }
+        }
+    }
+}

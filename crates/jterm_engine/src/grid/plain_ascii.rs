@@ -31,8 +31,6 @@ pub(crate) struct PlainArchive<'a> {
 }
 
 impl<'a> PlainArchive<'a> {
-    pub(crate) const MAX_COLUMNS: usize = MAX_ASCII_REPAINT_BYTES;
-
     #[inline]
     fn text(bytes: &[u8]) -> &str {
         simdutf8::basic::from_utf8(bytes).expect("printable ASCII")
@@ -41,7 +39,7 @@ impl<'a> PlainArchive<'a> {
     #[inline]
     pub(crate) fn direct(bytes: &'a [u8], cols: usize, tracked: bool, wrapped: bool) -> Self {
         debug_assert!(bytes.len() <= cols && cols <= usize::from(u16::MAX));
-        debug_assert!(bytes.len() <= MAX_ASCII_REPAINT_BYTES && (!wrapped || bytes.len() == cols));
+        debug_assert!(!wrapped || bytes.len() == cols);
         debug_assert!(bytes.iter().all(|byte| matches!(byte, b' '..=b'~')));
         let space_flags = space_flags(bytes, tracked);
         Self {
@@ -51,6 +49,11 @@ impl<'a> PlainArchive<'a> {
             id: RawRowId::UNTRACKED,
             wrapped,
         }
+    }
+
+    pub(crate) fn with_id(mut self, id: RawRowId) -> Self {
+        self.id = id;
+        self
     }
 
     // With space tracking disabled the ordinary encoder trims trailing
@@ -68,9 +71,19 @@ impl<'a> PlainArchive<'a> {
     fn spaces(self, len: usize) -> (u8, ArchiveGeometry) {
         if self.text.len() == len {
             (self.space_flags, SmallVec::new())
-        } else {
+        } else if self.text.len() <= u128::BITS as usize {
             let bits = compact_ascii_spans::ascii_space_mask(self.text);
             (0, ScrollbackLine::space_words(bits))
+        } else {
+            // Transient lines can be wider than the repaint cache. A trailing
+            // space proves that the final bitmap word is occupied.
+            let mut words = ArchiveGeometry::with_capacity(self.text.len().div_ceil(16));
+            words.extend(
+                self.text
+                    .chunks(16)
+                    .map(|bytes| compact_ascii_spans::ascii_space_mask(bytes) as u16),
+            );
+            (0, words)
         }
     }
 

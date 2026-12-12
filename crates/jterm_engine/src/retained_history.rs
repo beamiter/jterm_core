@@ -282,7 +282,11 @@ impl<Row: RetainedRow> RetainedHistory<Row> {
 
 impl RetainedHistory<ScrollbackLine> {
     #[inline]
-    pub(crate) fn retain_plain(&mut self, row_limit: usize, plain: crate::grid::PlainArchive<'_>) {
+    pub(crate) fn retain_plain(
+        &mut self,
+        row_limit: usize,
+        plain: crate::grid::PlainArchive<'_>,
+    ) -> bool {
         if self.rows.len() == row_limit
             && self.bytes <= self.byte_limit
             && self.rows.front_mut().is_some_and(|old| plain.recycle(old))
@@ -293,8 +297,9 @@ impl RetainedHistory<ScrollbackLine> {
                 self.rows.shrink_to_fit();
             }
             self.rows.rotate_left(1);
+            true
         } else {
-            self.retain_latest_line(plain.into_line(), row_limit);
+            self.retain_latest_line(plain.into_line(), row_limit)
         }
     }
 

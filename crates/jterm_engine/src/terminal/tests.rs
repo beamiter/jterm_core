@@ -1555,7 +1555,7 @@ fn ascii_scroll_batches_preserve_decorated_rows_and_history() {
         (0, 64, false, false),
         (0, 64, true, true),
         (9, 32, false, true),
-        (9, 32, true, false),
+        (9, 64, true, false),
     ] {
         let setup = || {
             let mut terminal = Terminal::new(40, 24).unwrap();

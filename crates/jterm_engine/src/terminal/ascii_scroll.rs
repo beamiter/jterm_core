@@ -1,7 +1,7 @@
 //! Full-screen ASCII scrolling. Keep physical rows and logical breaks distinct
 //! until the old screen, any transient rows and the new screen are accounted for.
 
-use super::{Color, Event, PrimaryResize, RawRowId, RowSources, Terminal};
+use super::{Color, Event, PrimaryResize, RowSources, Terminal};
 use crate::grid::PlainArchive;
 use smallvec::SmallVec;
 
@@ -55,9 +55,7 @@ impl Terminal {
 
     fn plain_ascii_scroll(&self) -> bool {
         let screen = &self.vt.screen;
-        screen.grid.cols() <= PlainArchive::MAX_COLUMNS
-            && self.row_sources.is_none()
-            && self.primary_resize != PrimaryResize::PhysicalWithHistoryBackfill
+        self.primary_resize != PrimaryResize::PhysicalWithHistoryBackfill
             && screen.current_fg == Color::Default
             && screen.current_bg == Color::Default
             && screen.current_flags == Default::default()
@@ -181,9 +179,7 @@ impl Terminal {
         let first = batch.lines[0];
         let last = *batch.lines[count - 1].last().unwrap();
         // Complete, undecorated rows do not need scalar endpoint work.
-        let clean = direct
-            && self.vt.screen.grid.can_replay_utf8(rows - 1, 0)
-            && self.vt.screen.grid.row_id(rows - 1) == RawRowId::UNTRACKED;
+        let clean = direct && self.vt.screen.grid.can_replay_utf8(rows - 1, 0);
         if !clean && (count < rows || capture) {
             self.print_ascii(first);
             if batch.wraps(0) {
@@ -202,21 +198,36 @@ impl Terminal {
         } else {
             1 + count.saturating_sub(rows)
         };
+        let mut identities = RowSources::reserve_scroll(&mut self.row_sources, count);
         if capture {
             let start = usize::from(!clean);
             self.archive_top_rows(count - (visible - start));
             if start < visible {
                 debug_assert!(direct);
-                let tracked = self.vt.screen.grid.track_printed_spaces;
-                self.history_end = self
-                    .history_end
+                let grid = &self.vt.screen.grid;
+                let tracked = grid.track_printed_spaces;
+                let begin = self.history_end;
+                self.history_end = begin
                     .checked_add((visible - start) as u64)
                     .expect("terminal history row identity exhausted");
+                let mut archived_ids = identities.clone();
                 for index in start..visible {
-                    self.history.retain_plain(
+                    let id = if index == 0 {
+                        grid.row_id(rows - 1)
+                    } else {
+                        archived_ids.next().unwrap()
+                    };
+                    let retained = self.history.retain_plain(
                         self.history_row_limit,
-                        PlainArchive::direct(batch.lines[index], cols, tracked, batch.wraps(index)),
+                        PlainArchive::direct(batch.lines[index], cols, tracked, batch.wraps(index))
+                            .with_id(id),
                     );
+                    if let Some(sources) = &mut self.row_sources {
+                        if retained {
+                            sources.appended(id, begin + (index - start) as u64);
+                        }
+                        sources.trim_to(self.history.len());
+                    }
                 }
             }
         }
@@ -233,7 +244,7 @@ impl Terminal {
         screen
             .grid
             .scroll_ascii_lines(lines, count, blank, rendition, capture, || {
-                RowSources::allocate(&mut self.row_sources)
+                identities.next().unwrap()
             });
         if batch.wrapped != 0 {
             for (row, index) in (rows - lines.len() - 1..rows - 1).zip(visible..count) {

@@ -2953,32 +2953,32 @@ impl Terminal {
             .expect("terminal history row identity exhausted");
     }
     fn archive_top_rows(&mut self, count: usize) {
-        if self.row_sources.is_some() {
-            for row in 0..count {
-                let line = self.vt.screen.capture_archive_row(row, true);
-                self.append_history(line);
-            }
-            return;
-        }
-        // Without transcript tracking, the layout and end coordinate can
-        // be updated once for the entire range.
         if let Ok(cache) = self.retained_layout.get_mut() {
             cache.retire_for_output();
         }
-        self.history_end = self
-            .history_end
+        let start = self.history_end;
+        self.history_end = start
             .checked_add(count as u64)
             .expect("terminal history row identity exhausted");
         for row in 0..count {
-            if self.primary_resize != PrimaryResize::PhysicalWithHistoryBackfill {
-                if let Some(plain) = self.vt.screen.grid.plain_archive(row) {
-                    self.history.retain_plain(self.history_row_limit, plain);
-                    continue;
+            let plain = if self.primary_resize == PrimaryResize::PhysicalWithHistoryBackfill {
+                None
+            } else {
+                self.vt.screen.grid.plain_archive(row)
+            };
+            let retained = if let Some(plain) = plain {
+                self.history.retain_plain(self.history_row_limit, plain)
+            } else {
+                let line = self.vt.screen.capture_archive_row(row, true);
+                self.history
+                    .retain_latest_line(line, self.history_row_limit)
+            };
+            if let Some(sources) = &mut self.row_sources {
+                if retained {
+                    sources.appended(self.vt.screen.grid.row_id(row), start + row as u64);
                 }
+                sources.trim_to(self.history.len());
             }
-            let line = self.vt.screen.capture_archive_row(row, true);
-            self.history
-                .retain_latest_line(line, self.history_row_limit);
         }
     }
 
