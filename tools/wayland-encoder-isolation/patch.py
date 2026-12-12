@@ -1,4 +1,4 @@
-"""Apply one current ASCII punctuation arm only to the pinned temporary engine."""
+"""Apply the punctuation arm and minimal lock path to the pinned temporary engine."""
 import hashlib
 import json
 import os
@@ -44,11 +44,43 @@ def patch(evidence):
     func = s[lo:hi]
     before = "            b'0' | b'1' | b'9' => ascii,\n"
     assert func.count(before) == 1 and ARM not in func
-    path.write_text(s[:lo] + func.replace(before, before + ARM) + s[hi:])
-    assert git(root, "diff", "--name-only") == PATH
-    (evidence / "encoder-only.diff").write_text(git(root, "diff", "--", PATH) + "\n")
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    (evidence / "patched-encoder.sha256").write_text(f"{digest}  {path}\n")
+    s = s[:lo] + func.replace(before, before + ARM) + s[hi:]
+    # Mirror the current encoder's lock guard: a legacy printable press
+    # must not discard delivered lock metadata.
+    old_guard = "        if event == KittyEventType::Press {\n"
+    assert s.count(old_guard) == 1
+    s = s.replace(old_guard, """        if event == KittyEventType::Press
+            && !locks.caps_lock
+            && !locks.num_lock
+        {
+""")
+    path.write_text(s)
+    keyboard = root / "crates/jterm_gtk_view/src/keyboard.rs"
+    assert git(root, "hash-object", keyboard) == "d27ae4ab1a9833b7ff4d11ebfc4777af096e6725"
+    k = keyboard.read_text()
+    old_locks = """    if flags & KITTY_REPORT_ALL_KEYS == 0 {
+        return KeyboardLocks::default();
+    }
+"""
+    assert k.count(old_locks) == 1
+    keyboard.write_text(k.replace(old_locks, old_locks.replace("flags & KITTY_REPORT_ALL_KEYS", "flags")))
+    pane = root / "crates/jterm_gtk_view/src/pane.rs"
+    assert git(root, "hash-object", pane) == "ebb0ddd2e516178ccbbfa0e802b9e8cafb9fb85c"
+    p = pane.read_text()
+    old_route = "            && flags & !u16::from(KITTY_DISAMBIGUATE) != 0\n"
+    assert p.count(old_route) == 1
+    # In this probe admit only the omitted disambiguation-only Caps Lock
+    # case; don't port unrelated event, composition or focus changes.
+    pane.write_text(p.replace(old_route, """            && (flags & !u16::from(KITTY_DISAMBIGUATE) != 0
+                || (flags == u16::from(KITTY_DISAMBIGUATE)
+                    && state.contains(gdk::ModifierType::LOCK_MASK)))
+"""))
+    paths = [path, keyboard, pane]
+    assert git(root, "diff", "--name-only").splitlines() == [str(p.relative_to(root)) for p in paths]
+    (evidence / "encoder-only.diff").write_text(git(root, "diff") + "\n")
+    (evidence / "patched-encoder.sha256").write_text("".join(
+        f"{hashlib.sha256(item.read_bytes()).hexdigest()}  {item}\n" for item in paths
+    ))
     print(root)
 
 

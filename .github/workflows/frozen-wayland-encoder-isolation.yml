@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 4
+          fetch-depth: 5
           persist-credentials: false
       - name: Select the recorded product source
         id: product
@@ -58,7 +58,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
-          test "$(git rev-parse HEAD~3)" = "$CURRENT_CORE"
+          test "$(git rev-parse HEAD~4)" = "$CURRENT_CORE"
           cd product
           test "$(git rev-parse HEAD)" = "${{ steps.product.outputs.revision }}"
           evidence="$RUNNER_TEMP/candidate"
@@ -108,7 +108,7 @@ jobs:
           sha256sum -c "$evidence/frozen.sha256"
           test -z "$(git status --porcelain --untracked-files=no)"
           sha256sum -c "$evidence/patched-encoder.sha256"
-          test "$(git -C "$engine" diff --name-only)" = 'crates/jterm_engine/src/input.rs'
+          test "$(git -C "$engine" diff --name-only)" = "$(printf '%s\n' crates/jterm_engine/src/input.rs crates/jterm_gtk_view/src/keyboard.rs crates/jterm_gtk_view/src/pane.rs)"
           ! cmp -s "target/release/$APP" "$evidence/frozen-binary"
           sha256sum "target/release/$APP" >"$evidence/candidate-binary.sha256"
           in_native_wayland encoder-only "$PWD/target/release/$APP" --ordinary-pane --keyboard-protocol
