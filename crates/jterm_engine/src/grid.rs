@@ -30,6 +30,8 @@ mod compact_run_tests;
 #[path = "grid/compact_wide.rs"]
 mod compact_wide;
 mod foreground_runs;
+mod frame_capture;
+pub(crate) use frame_capture::{FrameCellBounds, RowComparison};
 mod plain_ascii;
 mod rgb_line;
 pub(crate) use compact_wide::WideArchiveCache;

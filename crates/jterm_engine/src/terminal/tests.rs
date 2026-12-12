@@ -7230,6 +7230,7 @@ fn han_batch_preserves_row_bytes_under_budget_and_fragmented_feeds() {
 }
 
 mod emoji_repaint;
+mod frame_rows;
 mod marked_letters;
 mod plain_scroll;
 

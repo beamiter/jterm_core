@@ -1,7 +1,7 @@
 //! Immutable raw-cell paint values and their referenced style metadata.
 use crate::{
     colors::ColorState,
-    grid::{Color, CursorShape, TerminalCell, UnderlineColorRun, WrapMargin},
+    grid::{Color, CursorShape, RowComparison, TerminalCell, UnderlineColorRun, WrapMargin},
     hyperlink::{resolve_resource, retain_resources, HyperlinkResources},
     row_annotations::RowAnnotations,
     HyperlinkId, RowClusters,
@@ -92,6 +92,15 @@ impl Cursor {
 pub struct Row {
     pub cells: Arc<[TerminalCell]>,
     pub wrapped: bool,
+}
+
+impl Row {
+    #[inline]
+    fn same_content(&self, other: &Self, comparison: &mut RowComparison) -> bool {
+        self.wrapped == other.wrapped
+            && (Arc::ptr_eq(&self.cells, &other.cells)
+                || comparison.equal(&self.cells, &other.cells))
+    }
 }
 
 /// Borrowed physical cells and logical-text provenance of one visual row.
@@ -1023,12 +1032,13 @@ impl CellFrame {
         let changed_margins = (self.wrap_provenance.synthetic_gaps
             ^ next.wrap_provenance.synthetic_gaps)
             | (self.wrap_provenance.resized_boundaries ^ next.wrap_provenance.resized_boundaries);
+        let mut comparison = RowComparison::default();
         self.rows
             .iter()
             .zip(next.rows.iter())
             .enumerate()
             .filter(move |(index, (before, after))| {
-                before != after
+                !before.same_content(after, &mut comparison)
                     || self.synthetic_copy_suffix_start(*index)
                         != next.synthetic_copy_suffix_start(*index)
                     || (*index < u128::BITS as usize && changed_margins & (1 << index) != 0)

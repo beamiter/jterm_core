@@ -14,7 +14,10 @@ use crate::{
         WrapProvenance,
     },
     graphemes::{self, MAX_CLUSTER_BYTES},
-    grid::{PalettePen, PaletteSpan, PrintCheckpoint, TerminalGrid, WrapCheckpoint},
+    grid::{
+        FrameCellBounds, PalettePen, PaletteSpan, PrintCheckpoint, RowComparison, TerminalGrid,
+        WrapCheckpoint,
+    },
     history_reflow::{
         history_rows_retained_bytes, HistoryCopyRow, HistoryLayout, HistoryLayoutCache,
     },
@@ -994,6 +997,7 @@ struct FrameCache {
     history_extent: std::ops::Range<u64>,
     row_identity_revision: u64,
     wrapped_rows: Vec<bool>,
+    bounds: FrameCellBounds,
     links: FrameLinks,
 }
 
@@ -1078,15 +1082,47 @@ impl FrameLinks {
     }
 }
 
+/// The row table owns independent wrap state and sidecars. Adjacent
+/// captures can still share an equal immutable cell allocation.
+fn capture_cells(
+    grid: &TerminalGrid,
+    candidates: u128,
+) -> impl FnMut(usize) -> Arc<[TerminalCell]> + '_ {
+    let adjacent = candidates & (candidates >> 1);
+    let mut comparison = RowComparison::default();
+    let mut misses = 0;
+    let mut pending = None;
+    move |i| {
+        let (cells, repeated) = match pending.take() {
+            Some((next, cells)) if next == i => (cells, true),
+            _ => (Arc::<[TerminalCell]>::from(&grid[i][..]), false),
+        };
+        // After consecutive misses, sample less often. A skipped
+        // comparison simply gives the next row its own allocation.
+        if adjacent & (1u128 << i) != 0 && (misses < 4 || i % 8 == 0) {
+            if grid.can_share_cells(i, i + 1, &mut comparison, repeated) {
+                pending = Some((i + 1, Arc::clone(&cells)));
+                misses = 0;
+            } else {
+                misses += 1;
+            }
+        }
+        cells
+    }
+}
+
 #[inline(never)]
 fn capture_scrolled_rows(
     grid: &TerminalGrid,
     previous: &CellFrame,
     origins: &[Option<usize>],
+    bounds: &FrameCellBounds,
     observed_revision: u64,
     capture_underlines: bool,
 ) -> (Arc<[Row]>, Option<UnderlineRows>) {
     let mut underline_colors = None;
+    let mut comparison = RowComparison::default();
+    let mut capture = capture_cells(grid, u128::MAX >> (128 - grid.rows()));
     let rows = (0..grid.rows())
         .map(|row| {
             let retained = origins[row].filter(|_| !grid.row_changed_after(row, observed_revision));
@@ -1095,10 +1131,10 @@ fn capture_scrolled_rows(
                 let cells = &previous.rows()[source].cells;
                 debug_assert_eq!(cells.as_ref(), &grid[row][..]);
                 cells.clone()
-            } else if original.cells.as_ref() == &grid[row][..] {
+            } else if bounds.matches(&original.cells, grid, row, &mut comparison) {
                 original.cells.clone()
             } else {
-                Arc::from(&grid[row][..])
+                capture(row)
             };
             if capture_underlines {
                 let value = if let Some(source) = retained {
@@ -7040,6 +7076,7 @@ impl Terminal {
             history_extent,
             row_identity_revision,
             wrapped_rows,
+            bounds,
             links,
         } = &mut *cache;
         if let Some(frame) = last
@@ -7055,10 +7092,6 @@ impl Terminal {
         };
         let grid = &self.vt.screen.grid;
         let wrap_provenance = self.live_wrap_provenance();
-        let capture_row = |index| Row {
-            cells: Arc::from(&grid[index][..]),
-            wrapped: grid.row_wrapped[index],
-        };
         // Raw cells and decorations carry the last mutation revision. Wrap
         // bits may be edited by legacy callers, so compare those independently.
         let previous = last.as_ref().filter(|frame| {
@@ -7155,10 +7188,12 @@ impl Terminal {
                 grid,
                 previous,
                 origins,
+                bounds,
                 last_observation,
                 self.underline_pen.is_some(),
             )
         } else {
+            let mut capture = capture_cells(grid, paint_rows);
             let rows = if let Some(previous) = previous {
                 // This legacy vector can change independently of the grid's
                 // mutation revisions.
@@ -7171,13 +7206,14 @@ impl Terminal {
                     }
                 }
                 touched = updated;
+                let mut comparison = RowComparison::default();
                 let changes = row_indices(updated).filter_map(|index| {
                     let row = &previous.rows()[index];
-                    let cells_changed = row.cells.as_ref() != &grid[index][..];
+                    let cells_changed = !bounds.matches(&row.cells, grid, index, &mut comparison);
                     let wrapped = grid.row_wrapped[index];
                     (row.wrapped != wrapped || cells_changed).then(|| {
                         let cells = if cells_changed {
-                            Arc::from(&grid[index][..])
+                            capture(index)
                         } else {
                             row.cells.clone()
                         };
@@ -7186,7 +7222,12 @@ impl Terminal {
                 });
                 previous.update_rows(changes, updated.count_ones() as usize)
             } else {
-                (0..grid.rows()).map(capture_row).collect()
+                (0..grid.rows())
+                    .map(|index| Row {
+                        cells: capture(index),
+                        wrapped: grid.row_wrapped[index],
+                    })
+                    .collect()
             };
             let underline_colors = if self.underline_pen.is_some() {
                 let mut changed = None;
@@ -7269,6 +7310,7 @@ impl Terminal {
             .with_cursor_blink(cursor_blink)
             .with_reverse_video(reverse_video)
             .with_captured_rows(*lineage, previous, touched);
+        bounds.record(grid);
         *last = Some(frame.clone());
         *observed_revision = self.revision;
         *color_revision = self.color_revision;
