@@ -66,15 +66,18 @@ jobs:
           LD_LIBRARY_PATH="$work/pkg/lib" ldd "$work/probe" | tee "$work/receipt/ldd.txt"
           grep -F "$work/pkg/lib/libghostty-vt" "$work/receipt/ldd.txt"
           LD_LIBRARY_PATH="$work/pkg/lib" "$work/probe" "$work/corpus.bin" 2>&1 | tee "$work/receipt/native.txt"
-      - name: Compare both exact JTerm builds with one signed Ghostty on one host
+      - name: Locate the mixed-scroll change with an identical baseline control
         shell: bash
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/ghostty-grid"
           repository="$PWD"
           baseline=ebc55324bd042ec29b31894d1528f6ca2a3477a1
+          pivot=7012bef0a4ec66827f62b1167c6b5c3a9b8c0a60
           candidate=5f51b6d780cd119d541a088905ae5d4e2ba12053
           test "$(git rev-parse HEAD^1)" = "$candidate"
+          git merge-base --is-ancestor "$baseline" "$pivot"
+          git merge-base --is-ancestor "$pivot" "$candidate"
           git diff --exit-code "$candidate" HEAD -- crates/jterm_engine/src crates/jterm_engine/Cargo.toml crates/jterm_engine/Cargo.lock
           export PKG_CONFIG_PATH="$work/pkg/lib/pkgconfig"
           export JTERM_GHOSTTY_FIXTURE="$work"
@@ -83,8 +86,8 @@ jobs:
           cc -std=c11 -O2 -Wall -Wextra -Werror -DGHOSTTY_PAIR_LIBRARY \
             $(pkg-config --cflags libghostty-vt) -c tools/ghostty-grid-preflight/probe.c -o "$work/probe.o"
           ar rcs "$work/libjterm_ghostty_probe.a" "$work/probe.o"
-          { printf 'baseline=%s\ncandidate=%s\n' "$baseline" "$candidate"; rustc -Vv; uname -a; lscpu; } > "$work/receipt/host.txt"
-          for arm in baseline candidate; do
+          { printf 'baseline=%s\npivot=%s\ncandidate=%s\ncontrol=baseline-binary-alias\n' "$baseline" "$pivot" "$candidate"; rustc -Vv; uname -a; lscpu; } > "$work/receipt/host.txt"
+          for arm in baseline pivot candidate; do
             src="$work/$arm-src"
             git worktree add --detach "$src" "${!arm}"
             dest="$src/tools/ghostty-grid-preflight"
@@ -130,15 +133,22 @@ jobs:
           ! cmp -s "$work/baseline-target/release/jterm-ghostty-grid-pair" "$work/candidate-target/release/jterm-ghostty-grid-pair"
           for mode in hot scroll; do
             cmp "$work/baseline-$mode.bin" "$work/candidate-$mode.bin"
+            cmp "$work/baseline-$mode.bin" "$work/pivot-$mode.bin"
             if [[ "$mode" == hot ]]; then expected=87aff949685fb11edf7809020753cbddc1ad8c9e505991072cc5171e6d7b1607
             else expected=5e1dee2561a2538a7e5153203ead67004014440142340db0ff8f762e2d600586; fi
             printf '%s  %s\n' "$expected" "$work/baseline-$mode.bin" | tee -a "$work/receipt/mixed-corpus.sha256" | sha256sum -c -
           done
           index=0
-          for arm in baseline candidate candidate baseline candidate baseline baseline candidate; do
+          mkdir -p "$work/control-target/release"
+          cp "$work/baseline-target/release/jterm-ghostty-grid-pair" "$work/control-target/release/jterm-ghostty-grid-pair"
+          cmp "$work/baseline-target/release/jterm-ghostty-grid-pair" "$work/control-target/release/jterm-ghostty-grid-pair"
+          sha256sum "$work/control-target/release/jterm-ghostty-grid-pair" >> "$work/receipt/binary-sha256.txt"
+          cpu=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
+          printf 'benchmark_cpu=%s\n' "$cpu" >> "$work/receipt/host.txt"
+          for arm in baseline control pivot candidate control candidate baseline pivot pivot baseline candidate control candidate pivot control baseline candidate pivot control baseline pivot baseline candidate control control candidate baseline pivot baseline control pivot candidate; do
             exe="$work/$arm-target/release/jterm-ghostty-grid-pair"
             receipt="$work/receipt/$index-$arm-mixed.csv"
-            "$exe" "$work/corpus.bin" --mixed-cost > "$receipt"
+            taskset -c "$cpu" "$exe" "$work/corpus.bin" --mixed-cost > "$receipt"
             test "$(wc -l < "$receipt")" -eq 65
             index=$((index + 1))
           done
@@ -165,11 +175,11 @@ jobs:
                   blocks.append({"file": path.name, "mode": mode,
                                  "jterm_p50_ns": statistics.median(row[0] for row in rows),
                                  "ghostty_p50_ns": statistics.median(row[1] for row in rows)})
-          assert len(blocks) == 16 and len(data) == 4
+          assert len(blocks) == 64 and len(data) == 8
           report = {"scope": "same-host terminal grid/feed only; no browser, render, physical input, RSS, or overall SOTA",
                     "groups": {}, "blocks": blocks}
           for (arm, mode), rows in sorted(data.items()):
-              assert len(rows) == 128
+              assert len(rows) == 256
               j, g = zip(*[(row[0], row[1]) for row in rows])
               report["groups"][f"{arm}-{mode}"] = {
                   "pairs": len(rows), "jterm_p50_ns": statistics.median(j), "jterm_p95_ns": p95(j),
