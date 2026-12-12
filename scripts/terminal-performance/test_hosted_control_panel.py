@@ -1,5 +1,6 @@
 """Keep timing samples behind the hosted projection checks."""
 from pathlib import Path
+from copy import deepcopy
 import runpy
 import subprocess
 import tempfile
@@ -8,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 PANEL = runpy.run_path(str(Path(__file__).with_name("hosted-control-panel.py")))
+CHECK = runpy.run_path(str(Path(__file__).with_name("check-hosted-panel.py")))
 
 
 def output(first="x", elapsed=10, pending=0):
@@ -53,7 +55,8 @@ class HostedControlPanel(unittest.TestCase):
 
     def exercise(self, responses, peer=False):
         names = ["baseline", "candidate"] + (["libvte"] if peer else [])
-        options = SimpleNamespace(mib=1, tracked=False, transcript=False, columns=120, trials=1)
+        options = SimpleNamespace(mib=1, tracked=False, transcript=False, columns=120, trials=1,
+                                  match_history=False)
         with tempfile.TemporaryDirectory() as tmp, patch.object(subprocess, "check_output", side_effect=responses):
             return PANEL["measure"]("test", b"X", 0, {n: n for n in names},
                                     options, Path(tmp) / "data")
@@ -82,6 +85,27 @@ class HostedControlPanel(unittest.TestCase):
         fields = result["engines"]["libvte"]["differences"]
         self.assertEqual(fields["row_text"], {"index": 0, "candidate": "x", "peer": "z"})
 
+    def test_receipt_checker_recomputes_rates_match_gates_and_schedule(self):
+        case = self.exercise([output(), output(), output("z")] * 2, peer=True)
+        report = dict(binaries=list(case["engines"]), rows=40, saved_rows=0, mib=1,
+                      transcript=False, trials=1)
+        check = CHECK["check_case"]
+        self.assertEqual(check(case, report, b"X", False), {"baseline": 1})
+        for field in ("order", "digest", "rate", "gate", "ratio"):
+            edited = deepcopy(case)
+            if field == "order":
+                edited["schedule"][0].reverse()
+            elif field == "digest":
+                edited["engines"]["candidate"]["state_sha256"] = "wrong"
+            elif field == "rate":
+                edited["engines"]["candidate"]["samples"][0]["cpu_ns"] *= 2
+            elif field == "gate":
+                edited["engines"]["libvte"]["comparable"] = True
+            else:
+                edited["candidate_cpu_ratios"]["libvte"] = 1
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                check(edited, report, b"X", False)
+
     def test_cursor_rejection_cannot_turn_into_a_speedup(self):
         rejected = subprocess.CalledProcessError(1, "gtk", stderr=b"cursor API and independent report disagree")
         result = self.exercise([output(), output(), rejected, output(), output()], peer=True)
@@ -90,6 +114,31 @@ class HostedControlPanel(unittest.TestCase):
         failed = subprocess.CalledProcessError(1, "gtk", stderr=b"other adapter failure")
         with self.assertRaisesRegex(RuntimeError, "other adapter failure"):
             self.exercise([output(), output(), failed], peer=True)
+
+    def test_match_history_uses_observed_depth_and_keeps_ghostty_budget(self):
+        def fake(engine, depth):
+            rows = "".join(f"R {i} \n" for i in range(40, 40 + depth))
+            extra = "G 1\nS 0\n" if engine == "ghostty" else ""
+            return output().replace(b" 0 120 40", f" {depth} 120 40".encode()) + (rows + extra).encode()
+
+        def invoke(command, **kwargs):
+            engine, _, _, budget, *_ = command
+            if engine == "ghostty":
+                self.assertIn(budget, ("550", "720"))
+                return fake(engine, 2 if budget == "550" else 7)
+            self.assertEqual(budget, "47" if engine == "libvte" else "7")
+            return fake(engine, 8 if engine == "libvte" else 7)
+
+        names = ("baseline", "candidate", "ghostty", "libvte")
+        options = SimpleNamespace(mib=1, tracked=False, transcript=False, columns=120, trials=2,
+                                  match_history=True)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(subprocess, "check_output", side_effect=invoke):
+            case = PANEL["measure"]("probe", b"X", 5, {n: n for n in names},
+                                    options, Path(tmp) / "data")
+        self.assertEqual(case["saved"], 7)
+        self.assertEqual(case["calibration"]["argument"], 720)
+        self.assertEqual(case["candidate_cpu_ratios"], {"baseline": 1, "ghostty": 1})
+        self.assertIn("actual_depth", case["engines"]["libvte"]["differences"])
 
 
 if __name__ == "__main__":

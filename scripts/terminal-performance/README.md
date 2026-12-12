@@ -3160,6 +3160,8 @@ run=(python3 "$scripts/hosted-control-panel.py" --baseline "$work/baseline/peer"
      --candidate "$work/candidate/peer" --cpu "$cpu" --trials 8 --mib 8)
 xvfb-run -a "${run[@]}" --ghostty "$ghostty" --libvte "$libvte" \
     --output "$work/peers.json"
+xvfb-run -a "${run[@]}" --ghostty "$ghostty" --libvte "$libvte" \
+    --match-history --output "$work/matched.json"
 "${run[@]}" --suite scroll --transcript --output "$work/anchors.json"
 "${run[@]}" --suite commands --tracked --output "$work/commands.json"
 "${run[@]}" --suite scroll --case wrap-plain --transcript --columns 400 \
@@ -3182,6 +3184,12 @@ process CPU time and wall time recorded by each adapter. Jterm measures
 feed, Ghostty measures its VT entry point, and GTK3 VTE includes ordered
 title completion. Inspect actual and selected history depths separately.
 Ghostty's byte limit can retain more than the requested suffix.
+With `--match-history` an additional discarded Ghostty run selects the
+first budget meeting the requested minimum. Both Jterm binaries then use
+Ghostty's observed row count. The GTK adapter uses the same count plus the
+40 live rows. The script rejects unstable calibration and excludes a peer
+if its actual depth differs. Matching final row counts does not establish
+identical byte budgets, intermediate eviction behavior or memory use.
 
 Jterm must match the baseline including cursor wrap state in every case.
 For peer comparisons the common fields are cursor, physical row text
@@ -3193,3 +3201,9 @@ timings. All other adapter failures abort the run. The two continuous
 wrap inputs expose the right margin both before and after another graphic.
 Use reports only when `complete` is true. These gates do not test rendering,
 input latency, internal storage layouts, or complete VT compatibility.
+
+Run `python3 scripts/terminal-performance/check-hosted-panel.py REPORT`
+on a JSON report or a ZIP of JSON reports. It regenerates the current
+input bytes, checks the schedule, compares the recorded projection digests
+and recomputes timing ratios. Replaying the adapters is necessary to
+validate the original state observations independently.

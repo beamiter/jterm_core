@@ -165,6 +165,8 @@ def measure(name, data, saved, binaries, args, path):
     metadata = {}
     projections = {}
     order = list(binaries)
+    requested = saved
+    calibration = None
 
     def run(engine, budget):
         options = []
@@ -178,12 +180,27 @@ def measure(name, data, saved, binaries, args, path):
         return subprocess.check_output([binaries[engine], path, str(repeats), str(budget), *options],
                                        stderr=subprocess.PIPE, timeout=180)
 
+    presets = [550, 720, 1024]
+    if args.match_history and requested:
+        # Ghostty's argument selects a byte budget. Measure the resulting
+        # depth outside the timed sample set before starting any adapter.
+        for budget in presets:
+            output = run("ghostty", budget)
+            meta, _, _ = PROJECTION["parse"](output.decode())
+            if meta["history_rows"] >= requested:
+                break
+        saved = meta["history_rows"]
+        maximum = 1024 - (WINDOW if "libvte" in binaries else 0)
+        if not requested <= saved <= maximum:
+            raise ValueError(f"{name}: cannot match observed depth {saved} with requested minimum {requested}")
+        calibration = dict(argument=budget, observed=saved, state_sha256=read_result(output)["state_sha256"])
+
     for engine in order:
         # Ghostty uses a byte budget. Select the first preset that actually
         # retains the requested suffix, without consulting its timing.
         budgets = [saved]
-        if engine == "ghostty" and saved:
-            budgets = sorted({max(saved, preset) for preset in (550, 720, 1024)})
+        if engine == "ghostty" and requested:
+            budgets = [calibration["argument"]] if calibration else presets
         if engine == "libvte" and saved:
             budgets = [saved + WINDOW]
         for budget in budgets:
@@ -205,6 +222,8 @@ def measure(name, data, saved, binaries, args, path):
             continue
         if engine == "ghostty" and (extra.get("grapheme_mode") != 1 or extra.get("screen") != 0):
             raise ValueError("Ghostty did not use the primary screen with grapheme clustering")
+        if engine == "ghostty" and calibration and read_result(output)["state_sha256"] != calibration["state_sha256"]:
+            raise ValueError(f"{name}: Ghostty changed after calibration")
         if engine in ("baseline", "candidate") and state["history_rows"] != saved:
             raise ValueError(f"{name}: unexpected jterm history depth")
         if engine in ("baseline", "candidate") and args.transcript and not extra.get("transcript"):
@@ -229,6 +248,8 @@ def measure(name, data, saved, binaries, args, path):
     for engine in order:
         info = metadata[engine]
         info["differences"] = compare(projections["candidate"], projections[engine])
+        if args.match_history and info["observed"] != saved:
+            info["differences"]["actual_depth"] = dict(candidate=saved, peer=info["observed"])
         info["comparable"] = not info["differences"] and info["selected"] == saved
 
     schedule = []
@@ -257,7 +278,8 @@ def measure(name, data, saved, binaries, args, path):
     ratios = {key: candidate / info["cpu_mib_per_second"] for key, info in metadata.items()
               if key != "candidate" and info["comparable"]}
     return dict(name=name, bytes=len(data), sha256=digest(data), repeats=repeats, fed=total,
-                saved=saved, schedule=schedule, engines=metadata, candidate_cpu_ratios=ratios)
+                requested_saved=requested, saved=saved, calibration=calibration,
+                schedule=schedule, engines=metadata, candidate_cpu_ratios=ratios)
 
 
 def main():
@@ -268,6 +290,8 @@ def main():
     parser.add_argument("--trials", type=int, default=8)
     parser.add_argument("--mib", type=int, default=8)
     parser.add_argument("--saved-rows", type=int, default=DEFAULT_SAVED)
+    parser.add_argument("--match-history", action="store_true",
+                        help="calibrate the final saved depth with Ghostty and require equal observed counts")
     parser.add_argument("--suite", choices=["standard", "scroll", "accents", "all", "commands"], default="all")
     parser.add_argument("--case", action="append", help="run only named cases, repeatable")
     mode = parser.add_mutually_exclusive_group()
@@ -283,6 +307,8 @@ def main():
         parser.error("available CPU and positive trials/MiB required")
     if not 0 <= args.saved_rows <= DEFAULT_SAVED:
         parser.error("saved rows must be between 0 and 360")
+    if args.match_history and not args.ghostty:
+        parser.error("--match-history requires --ghostty")
     if args.suite == "commands" and not args.tracked:
         parser.error("command observation requires --tracked")
     inputs = list(cases(args.suite))
@@ -296,7 +322,7 @@ def main():
     os.sched_setaffinity(0, {args.cpu})
     report = dict(
         schema="hosted-control-panel/v1", complete=False, suite=args.suite, tracked=args.tracked,
-        transcript=args.transcript, columns=args.columns, rows=WINDOW,
+        transcript=args.transcript, columns=args.columns, rows=WINDOW, match_history=args.match_history,
         cpu=args.cpu, platform=platform.platform(), python=platform.python_version(),
         trials=args.trials, mib=args.mib, saved_rows=args.saved_rows,
         scope=f"{args.columns}x40, 4096-byte feeds. Median process CPU and wall time per adapter. "
