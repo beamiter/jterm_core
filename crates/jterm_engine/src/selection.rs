@@ -189,6 +189,38 @@ impl SelectionCopy {
         }
     }
 
+    /// Copy a hard viewport row whose trailing erase boundary is known to
+    /// the host. Positions are inclusive; the certified extent is exclusive.
+    /// This opt-in is for linear copy only, not projected, history or block
+    /// selection. The host must establish provenance; do not infer it from
+    /// text characters or colors.
+    ///
+    /// If the selection enters the erased suffix from authored content, the
+    /// suffix is clipped and a single hard break is retained, including on
+    /// the terminal row of the selection. Other selections use legacy copy.
+    pub fn push_certified_erased_hard_row_with_text<'a>(
+        &mut self,
+        row: usize,
+        cells: &[TerminalCell],
+        extent: usize,
+        text_at: impl FnMut(usize) -> Option<&'a str>,
+    ) {
+        let right_edge = self.columns.saturating_sub(1);
+        let (start, end) = self.range.columns_at(row, right_edge);
+        let selected_right = end.min(right_edge);
+        if self.range.rectangular
+            || start >= extent
+            || selected_right < extent
+            || extent >= cells.len()
+            || cells[extent].flags.wide_continuation()
+        {
+            self.push_row_with_text(row, cells, false, text_at);
+            return;
+        }
+        self.append_cells_with_text(cells, start..extent, text_at);
+        self.text.push('\n');
+    }
+
     /// Append a rectangular row, including complete wide glyphs at its edges.
     /// The supplied row bounds expansion and provides the optional text heads.
     pub fn push_wide_rectangle_row_with_text<'a>(
@@ -379,6 +411,48 @@ mod tests {
             assert_eq!(copy.finish(), expected);
         }
     }
+    #[test]
+    fn certified_hard_row_clips_only_selected_erased_suffix() {
+        let row = cells("A  B        ");
+        for (end, expected) in [(3, "A  B"), (4, "A  B\n"), (8, "A  B\n"), (11, "A  B\n")] {
+            let mut copy = SelectionCopy::new((0, 0), (0, end), 12, 1, false, SoftWrapSpaces::Preserve);
+            copy.push_certified_erased_hard_row_with_text(0, &row, 4, |_| None);
+            assert_eq!(copy.finish(), expected);
+        }
+        let mut copy = SelectionCopy::new((1, 0), (0, 0), 12, 2, false, SoftWrapSpaces::Preserve);
+        copy.push_certified_erased_hard_row_with_text(0, &row, 4, |_| None);
+        copy.push_row(1, &cells("I"), false);
+        assert_eq!(copy.finish(), "A  B\nI");
+    }
+
+    #[test]
+    fn certified_hard_row_preserves_rewritten_spaces_and_atomic_wide_heads() {
+        let reused = cells("A  B        ");
+        let mut copy = SelectionCopy::new((0, 0), (0, 8), 12, 1, false, SoftWrapSpaces::Preserve);
+        copy.push_certified_erased_hard_row_with_text(0, &reused, 7, |_| None);
+        assert_eq!(copy.finish(), "A  B   \n");
+
+        let mut row = cells("A界          ");
+        row[1].flags.set_wide(true);
+        row[2].flags.set_wide_continuation(true);
+        let mut copy = SelectionCopy::new((0, 0), (0, 8), 12, 1, false, SoftWrapSpaces::Preserve);
+        copy.push_certified_erased_hard_row_with_text(0, &row, 3, |column| {
+            (column == 1).then_some("界\u{fe00}")
+        });
+        assert_eq!(copy.finish(), "A界\u{fe00}\n");
+    }
+
+    #[test]
+    fn certified_hard_row_does_not_change_nonintersecting_or_rectangular_selections() {
+        let row = cells("A  B        ");
+        let mut copy = SelectionCopy::new((0, 5), (0, 8), 12, 1, false, SoftWrapSpaces::Preserve);
+        copy.push_certified_erased_hard_row_with_text(0, &row, 4, |_| None);
+        assert_eq!(copy.finish(), "    ");
+        let mut copy = SelectionCopy::new((0, 0), (0, 8), 12, 1, true, SoftWrapSpaces::Preserve);
+        copy.push_certified_erased_hard_row_with_text(0, &row, 4, |_| None);
+        assert_eq!(copy.finish(), "A  B     ");
+    }
+
     #[test]
     fn reversed_rectangles_keep_spaces_and_separate_wrapped_rows() {
         let mut copy = SelectionCopy::new((2, 2), (0, 1), 4, 3, true, SoftWrapSpaces::Trim);
