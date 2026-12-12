@@ -4658,6 +4658,17 @@ impl Terminal {
                             self.underline_pen.as_mut(),
                         );
                         self.vt.parser.set_repeat_source(false);
+                        if LINE_END
+                            && unobserved
+                            && replay_start.is_none()
+                            && self.history_row_limit != 0
+                            && self.vt.screen.cursor_col == 0
+                            && matches!(self.vt.screen.current_fg, Color::Rgb(..))
+                        {
+                            if let Some(extra) = self.try_rgb_text_line(&input[consumed..]) {
+                                return consumed + extra;
+                            }
+                        }
                         let palette_span =
                             if unobserved && count == 1 && matches!(params[0], 30..=37 | 90..=97) {
                                 self.try_print_palette_ascii_reset(&input[consumed..])
@@ -4738,6 +4749,86 @@ impl Terminal {
             self.line_feed();
         }
         consumed
+    }
+
+    #[inline(never)]
+    fn try_rgb_text_line(&mut self, input: &[u8]) -> Option<usize> {
+        let screen = &mut self.vt.screen;
+        if screen.pending_wrap
+            || screen.insert_mode
+            || !screen.ascii_graphics()
+            || screen.single_shift_pending()
+            || screen.use_alt_buffer
+            || screen.has_partial_horizontal_margins()
+            || screen.hosted_cir_column.is_some()
+            || screen.current_bg != Color::Default
+            || screen.current_flags != Default::default()
+            || !screen.current_hyperlink.is_none()
+            || self
+                .underline_pen
+                .as_ref()
+                .is_some_and(|pen| pen.current != Color::Default)
+            || !self.vt.parser.admits_hosted_utf8_replay()
+        {
+            return None;
+        }
+        let (row, rows, cols) = (screen.cursor_row, screen.grid.rows(), screen.grid.cols());
+        let tracked = screen.grid.track_printed_spaces;
+        let first = crate::grid::RgbPaint::parse(input, screen.current_fg, cols, tracked)?;
+        if !screen.grid.can_replay_utf8(row, 0) {
+            return None;
+        }
+        let mut tail = &input[first.consumed..];
+        const MAX: usize = TerminalGrid::MAX_PALETTE_SCROLL;
+        let mut lines = smallvec::SmallVec::<[crate::grid::RgbPaint; MAX - 1]>::new();
+        if row + 1 == rows
+            && screen.scroll_region_top == 0
+            && screen.scroll_region_bottom + 1 == rows
+        {
+            for _ in 1..(rows - 1).min(MAX) {
+                let Some(rgb) = tail.strip_prefix(b"\x1b[38;2;") else {
+                    break;
+                };
+                let mut params = [0; 5];
+                let Some(end) = crate::parser::parse_hosted_rgb_channels(rgb, &mut params) else {
+                    break;
+                };
+                let [_, _, r @ 0..=255, g @ 0..=255, b @ 0..=255] = params else {
+                    break;
+                };
+                let next = &rgb[end + 1..];
+                let Some(line) = crate::grid::RgbPaint::parse(
+                    next,
+                    Color::Rgb(r as u8, g as u8, b as u8),
+                    cols,
+                    tracked,
+                ) else {
+                    break;
+                };
+                tail = &next[line.consumed..];
+                lines.push(line);
+            }
+        }
+        let consumed = input.len() - tail.len();
+        screen.grid.paint_rgb_line(row, &first);
+        self.vt.parser.consume_hosted_ground_text(consumed);
+        self.vt.parser.clear_repeat_source_at_ground();
+        screen.last_printed_char = Some(lines.last().unwrap_or(&first).last);
+        if let Some(input) = &mut self.graphemes {
+            input.clear_last_cluster();
+        }
+        semantics::reset_hosted_sgr(screen, self.underline_pen.as_mut());
+        screen.carriage_return();
+        if lines.is_empty() {
+            self.line_feed();
+        } else {
+            self.archive_top_rows(lines.len() + 1);
+            self.vt
+                .screen
+                .grid
+                .scroll_rgb_lines(&lines, || RowSources::allocate(&mut self.row_sources));
+        }
+        Some(consumed)
     }
 
     #[inline(never)]

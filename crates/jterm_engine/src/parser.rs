@@ -2015,7 +2015,7 @@ fn parse_hosted_rgb_number<const DELIMITER: u8, const ALTERNATE: u8>(
 }
 
 #[inline(always)]
-fn parse_hosted_rgb_channels(body: &[u8], params: &mut [u16; 5]) -> Option<usize> {
+pub(crate) fn parse_hosted_rgb_channels(body: &[u8], params: &mut [u16; 5]) -> Option<usize> {
     let (red, _, rest) = parse_hosted_rgb_number::<b';', b';'>(body)?;
     let (green, _, rest) = parse_hosted_rgb_number::<b';', b';'>(rest)?;
     let (blue, _, rest) = parse_hosted_rgb_number::<b'm', b'm'>(rest)?;

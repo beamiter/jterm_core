@@ -31,9 +31,12 @@ mod compact_run_tests;
 mod compact_wide;
 mod foreground_runs;
 mod plain_ascii;
+mod rgb_line;
 pub(crate) use compact_wide::WideArchiveCache;
 pub(crate) use plain_ascii::PlainArchive;
 use plain_ascii::{AsciiRepaint, MAX_ASCII_REPAINT_BYTES, MAX_ASCII_REPAINT_ROWS};
+use rgb_line::RgbLine;
+pub(crate) use rgb_line::RgbPaint;
 
 /// Reusable snapshot of one source row for overlap-safe rectangular copies.
 #[derive(Default)]
@@ -557,6 +560,7 @@ enum ArchiveCertificate {
     // A globally unique group whose bytes were certified by similar_rows.
     Similar([u8; 8]),
     Replay([u8; 8]),
+    Rgb(RgbLine),
 }
 
 impl ArchiveCertificate {
@@ -564,14 +568,14 @@ impl ArchiveCertificate {
     fn prefix(self) -> Option<ArchivePrefix> {
         match self {
             Self::Prefix(prefix) => Some(prefix),
-            Self::Similar(_) | Self::Replay(_) => None,
+            Self::Similar(_) | Self::Replay(_) | Self::Rgb(_) => None,
         }
     }
     #[inline]
     fn shape(&self) -> u64 {
         match self {
             Self::Similar(bytes) => u64::from_le_bytes(*bytes),
-            Self::Prefix(_) | Self::Replay(_) => 0,
+            Self::Prefix(_) | Self::Replay(_) | Self::Rgb(_) => 0,
         }
     }
 }
@@ -2426,18 +2430,13 @@ impl TerminalGrid {
             return;
         }
         #[cfg(target_arch = "x86_64")]
-        if !MAPPED
-            && bytes.len() >= 16
-            && matches!(rendition.foreground, Color::Rgb(..))
-            && matches!(rendition.background, Color::Rgb(..))
-            && std::is_x86_feature_detected!("avx2")
-        {
+        if !MAPPED && bytes.len() >= 16 && std::is_x86_feature_detected!("avx2") {
             let space_flags = space_cell().flags;
             if track_spaces {
                 rendition.flags.set_printed_space(false);
             }
-            // The two RGB colors have fully initialized storage.
-            unsafe { ascii_avx2::write_rgb_cells(target, bytes, rendition, space_flags) };
+            // SAFETY: AVX2 was checked and the only changed bits mark spaces.
+            unsafe { ascii_avx2::write_styled_cells(target, bytes, rendition, space_flags) };
             return;
         }
         if track_spaces || bytes.contains(&b' ') {
@@ -2960,6 +2959,18 @@ impl TerminalGrid {
             cache.set_preserve_blink(preserve_blink);
         }
         if compact && !preserve_blink {
+            if let Some(Some(ArchiveCertificate::Rgb(proof))) = self.archive_certificates.get(row) {
+                if !wrapped {
+                    if let Some(line) = compact_wide::encode_rgb_row(cells, *proof) {
+                        if let Some(cache) = cache {
+                            cache.retain_within(
+                                ARCHIVE_SCRATCH_LIMIT.saturating_sub(scratch.capacity()),
+                            );
+                        }
+                        return self.finish_archive_row(row, allow_margin, line);
+                    }
+                }
+            }
             if let Some(Some(ArchiveCertificate::Prefix(certificate))) =
                 self.archive_certificates.get(row)
             {

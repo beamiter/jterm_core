@@ -147,6 +147,122 @@ pub(super) fn encode(cells: &[TerminalCell], preserve_blink: bool) -> Option<Box
     Some(data.into_boxed_slice())
 }
 
+/// A verified single RGB foreground has four possible pens. Preserve
+/// the ordinary encoder's first-occurrence order and RLE admission bound.
+#[inline(never)]
+pub(super) fn encode_rgb_row(
+    cells: &[TerminalCell],
+    proof: super::RgbLine,
+) -> Option<ScrollbackLine> {
+    let width = usize::from(proof.width);
+    let heads = &proof.heads[..usize::from(proof.count)];
+    let mut text = [0u8; INLINE_COLUMNS];
+    let text = &mut text[..width];
+    for (out, cell) in text.iter_mut().zip(cells) {
+        *out = cell.character as u8;
+    }
+    let mut wide = 0u128;
+    for &head in heads {
+        let i = usize::from(head);
+        wide |= 3u128 << i;
+        // Both markers differ from each other and from every printable ASCII
+        // byte. The run count is therefore exact even for adjacent pairs.
+        text[i] = 0;
+        text[i + 1] = 1;
+    }
+    let spaces = super::compact_ascii_spans::ascii_space_mask(text);
+    let ordinary = (!0u128 >> (128 - width)) & !(wide | spaces);
+    let first = [
+        ordinary.trailing_zeros() as usize,
+        spaces.trailing_zeros() as usize,
+        usize::from(heads[0]),
+        usize::from(heads[0]) + 1,
+    ];
+    let Color::Rgb(r, g, b) = cells[0].foreground else {
+        return None;
+    };
+    // The foreground and its RGB payload take four bytes. A default
+    // background, flags and the empty link occupy the remaining five.
+    const PEN: usize = 9;
+    let count = 2 + usize::from(spaces != 0) + usize::from(ordinary != 0);
+    let base = HEADER_LEN + PEN * count;
+    let size = 2 * (width + heads.len());
+    let runs = 1 + usize::from(
+        text.iter()
+            .zip(&text[1..])
+            .map(|(a, b)| u8::from(a != b))
+            .sum::<u8>(),
+    );
+    if base + size >= runs * 9 {
+        return None;
+    }
+    let mut out = [0u8; HEADER_LEN + 4 * PEN + INLINE_COLUMNS * 3];
+    out[..3].copy_from_slice(&TAG);
+    out[3..5].copy_from_slice(&(width as u16).to_le_bytes());
+    out[5] = count as u8;
+    let mut selectors = [0u8; 4];
+    for (kind, &column) in first.iter().enumerate() {
+        if column < width {
+            let index = first.iter().filter(|&&i| i < column).count();
+            selectors[kind] = index as u8;
+            let pos = HEADER_LEN + index * PEN;
+            let flags = cells[column].flags;
+            out[pos..pos + PEN].copy_from_slice(&[
+                super::ARCHIVE_COLOR_RGB,
+                r,
+                g,
+                b,
+                super::ARCHIVE_COLOR_DEFAULT,
+                ScrollbackLine::encode_flags(&flags),
+                ScrollbackLine::archive_extra(flags, false),
+                0,
+                0,
+            ]);
+        }
+    }
+    let data = &mut out[..base + size];
+    for (index, &ch) in data[base..].iter_mut().zip(text.iter()) {
+        *index = if ch == b' ' {
+            selectors[1]
+        } else {
+            selectors[0]
+        };
+    }
+    let mut at = 0;
+    let mut cursor = base + width;
+    for &head in heads {
+        let i = usize::from(head);
+        data[base + i] = selectors[2];
+        data[base + i + 1] = selectors[3];
+        data[cursor..cursor + i - at].copy_from_slice(&text[at..i]);
+        cursor += i - at;
+        let scalar = cells[i]
+            .character
+            .encode_utf8(&mut data[cursor..cursor + 3]);
+        debug_assert_eq!(scalar.len(), 3);
+        data[cursor + 3] = b' ';
+        cursor += 4;
+        at = i + 2;
+    }
+    data[cursor..].copy_from_slice(&text[at..]);
+    let drawn = if proof.tracked { 0 } else { spaces };
+    let words = (u128::BITS - drawn.leading_zeros()).div_ceil(16) as usize;
+    let count = usize::from(proof.count);
+    let mut geometry = super::ArchiveGeometry::with_capacity(count + words);
+    geometry.extend(proof.heads[..count].iter().map(|&i| u16::from(i) + 1));
+    geometry.extend((0..words).map(|i| (drawn >> (i * 16)) as u16));
+    Some(ScrollbackLine {
+        data: CompressedLineData::encoded(Box::from(&*data)),
+        is_wrapped: false,
+        archive_flags: u8::from(proof.tracked && spaces != 0) * super::ARCHIVE_PRINTED_SPACES,
+        cols: cells.len() as u16,
+        reflow_content_len: width as u16,
+        reflow_wide_count: count as u16,
+        reflow_wide_continuations: geometry,
+        raw_row_id: super::RawRowId::UNTRACKED,
+    })
+}
+
 // Short foreground runs keep the text in UTF-8 for search and copying.
 // This scan is needed only on rows without a still-valid write certificate.
 pub(super) fn encode_narrow_drawn(

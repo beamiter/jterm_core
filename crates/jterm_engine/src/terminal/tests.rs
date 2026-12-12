@@ -7283,3 +7283,5 @@ fn sgr_tail_replay_closes_prefix_before_a_leading_combining_mark() {
 }
 
 mod replay_rows;
+
+mod rgb_lines;
