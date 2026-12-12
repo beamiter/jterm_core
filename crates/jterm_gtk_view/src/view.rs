@@ -8960,9 +8960,13 @@ fn current_gtk_combining_copy_reports_raw_bytes() {
         ("combining-basic", "Ae\u{301}B", (0, 0), (0, 3), "Ae\u{301}B", "AéB"),
         ("combining-after-wrap", "ABCDEFGHe\u{301}", (0, 6), (1, 1), "GHe\u{301}", "GHé"),
     ];
+    let mut mismatches = Vec::new();
     for (id, wire, start, end, input_equivalent, xterm_raw) in cases {
         for mode in ["whole", "byte"] {
             let mut terminal = jterm_engine::terminal::Terminal::new(4, 8).unwrap();
+            // Match RuntimeShell's production setting; the raw Terminal
+            // constructor alone does not retain extended clusters.
+            terminal.enable_grapheme_clusters();
             let chunk = if mode == "whole" { wire.len() } else { 1 };
             for bytes in wire.as_bytes().chunks(chunk) {
                 terminal.feed(bytes).unwrap();
@@ -8989,7 +8993,10 @@ fn current_gtk_combining_copy_reports_raw_bytes() {
             let actual = view.selected_text().expect("observable GTK selection");
             println!("GTK_COMBINING case={id} mode={mode} actual={:?} xterm={:?} preserves_input={} exact_xterm={}",
                      actual.as_bytes(), xterm_raw.as_bytes(), actual == input_equivalent, actual == xterm_raw);
-            assert_eq!(actual, input_equivalent, "{id} {mode}");
+            if actual != input_equivalent {
+                mismatches.push((id, mode, actual));
+            }
         }
     }
+    assert!(mismatches.is_empty(), "{mismatches:?}");
 }
