@@ -147,13 +147,14 @@ fn format_archive_row<'a>(line: &'a ScrollbackLine, text: &'a mut String) -> (&'
     }
     // Copy and search can both splice sparse wide cells and grapheme
     // replacements into the checked UTF-8 payload without visiting each pen.
-    let (end, trailing) = if let Some(bounds) = format_wide_archive_row(line, text) {
-        bounds
-    } else if let Some(row) = annotations {
-        format_streamed_archive_row(line, text, row.texts())
-    } else {
-        format_streamed_archive_row(line, text, std::iter::empty())
-    };
+    let (end, trailing) =
+        if let Some(bounds) = format_wide_text(line, text, annotations.map(Arc::as_ref)) {
+            bounds
+        } else if let Some(row) = annotations {
+            format_streamed_archive_row(line, text, row.texts())
+        } else {
+            format_streamed_archive_row(line, text, std::iter::empty())
+        };
     (&text[..end], trailing)
 }
 
@@ -210,22 +211,42 @@ fn append_three_byte_wide_pairs(
 
 // The validated payload contains one scalar per stored physical column.
 // Given a scalar boundary, advance to the boundary after those columns.
+#[inline]
 fn advance_wide_text_offset(payload: &[u8], mut offset: usize, columns: usize) -> Option<usize> {
+    if columns >= 8 && payload.get(offset..offset + columns)?.is_ascii() {
+        return Some(offset + columns);
+    }
+    const LENGTH: [u8; 16] = [1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 2, 2, 3, 4];
     for _ in 0..columns {
-        let lead = *payload.get(offset)?;
-        offset += (lead.leading_ones() as usize).max(1);
+        let width = LENGTH[usize::from(*payload.get(offset)? >> 4)];
+        debug_assert_ne!(width, 0);
+        offset += usize::from(width);
     }
     Some(offset)
 }
 
 // Use wide palette text spans for rows with ordinary copy boundaries.
-#[inline(never)]
+#[cfg(test)]
 fn format_wide_archive_row(line: &ScrollbackLine, text: &mut String) -> Option<(usize, usize)> {
+    format_wide_text(
+        line,
+        text,
+        line.row_annotations()
+            .filter(|row| row.has_text())
+            .map(Arc::as_ref),
+    )
+}
+
+#[inline(never)]
+fn format_wide_text(
+    line: &ScrollbackLine,
+    text: &mut String,
+    annotations: Option<&RowAnnotations>,
+) -> Option<(usize, usize)> {
     let wide = line.wide_search_text()?;
     if line.synthetic_margin_gap().is_some() || line.synthetic_copy_suffix_start().is_some() {
         return None;
     }
-    let annotations = line.row_annotations().filter(|row| row.has_text());
     let drawn_end = line.drawn_space_end();
     let columns = wide.columns();
     if drawn_end > columns || annotations.is_some_and(|row| row.end() > columns) {
@@ -483,6 +504,18 @@ impl Terminal {
         text: &mut String,
         row_text: &mut String,
     ) -> Option<u64> {
+        self.format_search_window::<false>(rows, following_row, max_bytes, text, row_text)
+    }
+
+    pub(crate) fn format_search_window<const PREFIX: bool>(
+        &self,
+        rows: Range<usize>,
+        following_row: bool,
+        limit: usize,
+        text: &mut String,
+        row_text: &mut String,
+    ) -> Option<u64> {
+        let max_bytes = if PREFIX { usize::MAX } else { limit };
         debug_assert!(rows.end <= self.history_rows());
         let row_count = rows.len();
         text.clear();
@@ -509,6 +542,9 @@ impl Terminal {
                     }
                     text.push('\n');
                 }
+            }
+            if PREFIX && text.len() >= limit {
+                return Some(self.revision);
             }
         }
         if text.len() + padding > max_bytes {

@@ -318,8 +318,104 @@ fn viewport_eviction(smoke: bool, hold_reader: bool) {
     }
 }
 
+// The first miss includes the cost of reading a fresh archive. Subsequent
+// searches use distinct literals. Keep result serialization out of the timer.
+fn query_series(smoke: bool) {
+    use std::fmt::Write;
+    let inputs = &[
+        "absent-needle-7ed7606e",
+        "timeout waiting for response",
+        "build agent missing",
+        "not-found",
+        "diagnostics",
+        "2579284570284524",
+        "runtime error",
+        "compilation failed",
+        "中文测试查询",
+        "👩\u{200d}🔬 未找到",
+        "abc12345",
+        "界面：未连接",
+        "unavailable",
+        "WARNING",
+        "grep:",
+        "故障",
+        "short",
+        "search",
+        "404",
+        "deadbeef",
+        "row=0006100",
+        "row=0011100",
+        "row=0021005",
+        "row=0029783",
+        "present-token",
+        "explicit spaces",
+        "e\u{301} a\u{308}",
+        "👩\u{200d}💻 END",
+        "aaaaaaaaaaaaaaaaaaaaaa",
+        "public ascii 0123456789",
+        "present-tokem",
+        "界\u{301}",
+        "QQQQQQQ",
+        "🔴error",
+    ];
+    println!("corpus,rows,bytes,query_index,query_hex,wall_ns,thread_cpu_ns,steps,found,revision,offset,total_rows,row_count,start,end,text_hex");
+    for style in [false, true] {
+        let fixture = fixture(if smoke { 500 } else { 30_000 }, style);
+        let t = &fixture.terminal;
+        for (index, &query) in inputs.iter().enumerate() {
+            let clock = OperationClock::start();
+            let mut cursor = HistorySearch::new(query.to_owned(), SEARCH_BYTES).unwrap();
+            let mut steps = 0usize;
+            let result = loop {
+                steps += 1;
+                assert!(steps <= t.history_rows() + 1);
+                match black_box(cursor.step(t).unwrap()) {
+                    HistorySearchProgress::Match(found) => break Some(found),
+                    HistorySearchProgress::End => break None,
+                    HistorySearchProgress::More => {}
+                }
+            };
+            let (wall, cpu) = clock.finish();
+            let hex = |text: &str| {
+                let mut out = String::with_capacity(2 * text.len());
+                for byte in text.bytes() {
+                    write!(out, "{byte:02x}").unwrap();
+                }
+                out
+            };
+            let corpus = if style { "mixed_style" } else { "mixed" };
+            print!(
+                "{corpus},{},{},{index},{},{wall},{cpu},{steps},",
+                t.history_rows(),
+                t.history_retained_bytes(),
+                hex(query)
+            );
+            if let Some(hit) = result {
+                assert_eq!(&hit.text[hit.range.clone()], query);
+                println!(
+                    "1,{},{},{},{},{},{},{}",
+                    hit.revision,
+                    hit.offset,
+                    hit.total_rows,
+                    hit.row_count,
+                    hit.range.start,
+                    hit.range.end,
+                    hex(&hit.text)
+                );
+            } else {
+                println!("0,0,0,0,0,0,0,");
+            }
+        }
+    }
+    assert_eq!(process_history_usage().retained_bytes, 0);
+}
+
 fn main() {
     let smoke = std::env::args().any(|argument| argument == "--smoke");
+    if std::env::args().any(|argument| argument == "--query-series") {
+        query_series(smoke);
+        return;
+    }
     if std::env::args().any(|argument| argument == "--viewport-eviction") {
         let hold_reader = std::env::args().any(|argument| argument == "--viewport-held");
         viewport_eviction(smoke, hold_reader);

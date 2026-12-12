@@ -981,6 +981,7 @@ pub struct Terminal {
     next_inline_image_id: u64,
     inline_graphics: Option<InlineGraphics>,
     retained_layout: Mutex<HistoryLayoutCache>,
+    history_hints: crate::history_search::WindowHints,
     primary_resize: PrimaryResize,
     command_blocks: Option<CommandBlocks>,
     capture_sync_end: bool,
@@ -1618,6 +1619,7 @@ impl Terminal {
             next_inline_image_id: 0,
             inline_graphics: None,
             retained_layout: Mutex::default(),
+            history_hints: Default::default(),
             primary_resize: PrimaryResize::Physical,
             command_blocks: None,
             capture_sync_end: false,
@@ -3032,6 +3034,7 @@ impl Terminal {
 
     fn trim_history(&mut self) {
         if self.history.len() > self.history_row_limit {
+            self.history_hints.clear();
             self.discard_history_viewport();
         }
         self.history.trim_oldest(self.history_row_limit);
@@ -3046,7 +3049,11 @@ impl Terminal {
         }
     }
 
+    pub(crate) fn history_hints(&self) -> &crate::history_search::WindowHints {
+        &self.history_hints
+    }
     fn clear_history(&mut self) {
+        self.history_hints.clear();
         self.discard_history_viewport();
         self.history.clear();
         self.clear_transcript_archive();
