@@ -3,6 +3,7 @@
 import argparse
 import importlib.util
 import json
+import re
 from pathlib import Path
 import shlex
 import subprocess
@@ -153,6 +154,29 @@ def summarize(path):
             assert [oracle['selection']['start'], oracle['selection']['end']] == entry['cells'], entry
             assert entry['frost_primary'] == entry['frost_clipboard'], entry
             entry['same_bytes'] = len(set(entry[k] for k in ('frost_primary','frost_clipboard','xterm_primary'))) == 1
+            frost_log = (path / (scenario+'-'+mode) / 'frost.log').read_text(errors='replace')
+            entry['routes'] = re.findall(r'^jterm-extent-route=(.+)
+                assert bytes.fromhex(entry['frost_primary']) == b'A  B', entry
+                assert entry['same_bytes'], entry
+    (path / 'comparison.json').write_text(json.dumps(result, indent=2) + '\n')
+    print(json.dumps(result), flush=True)
+    assert len(result) == 2 * len(SCENARIOS) and all(row["same_bytes"] for row in result), result
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--out', type=Path, required=True)
+    parser.add_argument('--binary', type=Path)
+    parser.add_argument('--fixture', type=Path)
+    parser.add_argument('--smoke', type=Path)
+    parser.add_argument('--summarize', action='store_true')
+    args = parser.parse_args()
+    if args.summarize:
+        summarize(args.out.resolve())
+    else:
+        observation(args)
+, frost_log, re.M)
+            assert any(r.split()[0] in ('inline', 'projected', 'raw') for r in entry['routes']), entry
             result.append(entry)
             if scenario == 'prefix':
                 assert bytes.fromhex(entry['frost_primary']) == b'A  B', entry

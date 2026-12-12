@@ -65,3 +65,20 @@ after = """                    let text_at = |column| {
                         copied.push_row_with_text(row, cells, wrapped, text_at);
                     }"""
 once(frost / "src/terminal.rs", before, after)
+
+# Trace dispatch (not semantics) on the frozen native frontend. Scope the
+# anchors to this one method so test copies cannot enter the receipt.
+terminal = frost / "src/terminal.rs"
+full = terminal.read_text()
+start = full.index("    fn copy_displayed_selection_counted(")
+stop = full.index("    fn copy_wide_rectangle(", start)
+section = full[start:stop]
+for line, trace in (
+    ("if let Some(selection) = &self.inline_text_selection {", 'eprintln!("jterm-extent-route=inline mode={:?} anchor={:?} active={:?}", selection.range.mode, selection.range.anchor, selection.range.active);'),
+    ("if self.projected_selection.is_some() {", 'eprintln!("jterm-extent-route=projected");'),
+    ("self.selection.map(|sel| {", 'eprintln!("jterm-extent-route=raw mode={:?} anchor={:?} active={:?}", sel.mode, sel.anchor, sel.active);'),
+    ("if let Some(extent) = extent {", 'eprintln!("jterm-extent-route=raw-certified row={grid_row} extent={extent}");'),
+):
+    assert section.count(line) == 1, line
+    section = section.replace(line, line + "\n            " + trace)
+terminal.write_text(full[:start] + section + full[stop:])

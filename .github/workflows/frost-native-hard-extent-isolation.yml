@@ -1,4 +1,4 @@
-name: Frost private native certified hard-row copy candidate
+name: Frost private native hard-row copy route tracing
 on:
   pull_request:
     paths:
@@ -38,7 +38,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD)" = "$EXACT_HEAD"
-          test "$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD^)" = "$CORE_HEAD"
+          test "$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD~2)" = "$CORE_HEAD"
           src="$RUNNER_TEMP/frost"
           git init -q "$src"
           git -C "$src" fetch --depth=1 https://github.com/beamiter/frost.git "$FROST_HEAD"
