@@ -73,6 +73,27 @@ class ExactBytes(unittest.TestCase):
         self.assertEqual(result["status"], "mismatch")
         self.assertEqual(result["oracle_copy_hex"], "65cc81")
         self.assertEqual(result["actual_copy_hex"], "c3a9")
+        self.assertEqual(result["byte_difference_kind"], "canonical_unicode")
+        self.assertFalse(result["raw_equal"])
+
+    def test_canonical_annotation_requires_matching_geometry_and_cursor(self):
+        expected = receipt("e\u0301")
+        actual = receipt("\u00e9")
+        actual["cpr"] = [4, 4]
+        result = runner.compare(self.case, expected, actual)
+        self.assertEqual(result["status"], "mismatch")
+        self.assertNotIn("byte_difference_kind", result)
+        actual = receipt("\u00e9")
+        del actual["geometry"]
+        result = runner.compare(self.case, expected, actual)
+        self.assertNotIn("byte_difference_kind", result)
+
+    def test_canonical_annotation_does_not_cover_space_loss_or_compatibility_folds(self):
+        for expected, actual in (("e\u0301 ", "\u00e9"), ("①", "1"), ("a\nb", "ab")):
+            with self.subTest(expected=expected, actual=actual):
+                result = self.compare(expected, actual)
+                self.assertEqual(result["status"], "mismatch")
+                self.assertNotIn("byte_difference_kind", result)
 
     def test_hard_newlines_are_not_joined(self):
         self.assertEqual(self.compare("ab\ncd", "abcd")["status"], "mismatch")
