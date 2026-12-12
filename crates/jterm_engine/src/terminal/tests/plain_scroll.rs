@@ -485,6 +485,82 @@ fn observer_pending_carriage_return_and_output_overflow_keep_their_errors() {
 }
 
 #[test]
+fn plain_scroll_exports_match_physical_cells_and_scalar_copy_after_edits() {
+    fn check(a: &Terminal, b: &Terminal) {
+        let grid = &b.vt.screen.grid;
+        let mut expected = String::new();
+        for row in 0..grid.rows() {
+            if row != 0 {
+                expected.push('\n');
+            }
+            for (col, cell) in grid[row].iter().enumerate() {
+                if let Some(cluster) = grid.cluster_text(row, col) {
+                    expected.push_str(cluster);
+                } else {
+                    expected.push(cell.character);
+                }
+            }
+        }
+        assert_eq!(a.visible_text(), expected);
+        let (mut actual, mut wanted) = (Vec::new(), Vec::new());
+        a.write_retained_text(&mut actual).unwrap();
+        b.write_retained_text(&mut wanted).unwrap();
+        assert_eq!(actual, wanted);
+        for limit in [0, 1, 7, wanted.len().saturating_sub(1)] {
+            let mut buffer = vec![0; limit];
+            assert_eq!(
+                a.write_retained_text(&mut &mut buffer[..]).is_ok(),
+                limit >= wanted.len()
+            );
+            let n = limit.min(wanted.len());
+            assert_eq!(buffer[..n], wanted[..n]);
+        }
+    }
+    let now = Instant::now();
+    for cols in [7, 32, 64, 128, 129, 256] {
+        for tracked in [false, true] {
+            let (mut fast, mut scalar) = (
+                batch_terminal(11, cols, tracked, 19),
+                batch_terminal(11, cols, tracked, 19),
+            );
+            scalar.vt.parser.set_ascii_batching(false);
+            let full = "x".repeat(cols - 2) + "  \r\n";
+            let body = (full
+                + "  short  \r\n"
+                + &" ".repeat(cols)
+                + "\r\n"
+                + &"a".repeat(cols + 1)
+                + " \r\n")
+                .repeat(12);
+            let edit = "\x1b[3;1HAe\u{301}界👨\u{200d}🔬a\u{308}b\x1b[6;2H\x1b[3P\x1b[7;2H\x1b[4X";
+            let mut held = Vec::new();
+            for input in [
+                body.as_str(),
+                "\x1b[H",
+                edit,
+                "\x1b[?1049hA\u{301}界 ⚡️\x1b[2;1H \t ",
+                "\x1b[?1049l",
+            ] {
+                let before = fast.frame().unwrap();
+                let reference = scalar.frame().unwrap();
+                let result = ordinary_feed(&mut scalar, input.as_bytes(), now);
+                assert_eq!(fast.feed_at(input.as_bytes(), now).unwrap(), result.bytes);
+                check(&fast, &scalar);
+                held.push((before, reference));
+            }
+            for width in [cols / 2, cols] {
+                fast.resize(13, width).unwrap();
+                scalar.resize(13, width).unwrap();
+                check(&fast, &scalar);
+            }
+            for (a, b) in held {
+                assert_eq!(a, b);
+            }
+        }
+    }
+}
+
+#[test]
 fn plain_scroll_toggles_history_without_reusing_a_stale_edge() {
     let now = Instant::now();
     for rows in [4, 40, 80] {

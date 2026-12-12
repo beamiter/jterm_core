@@ -447,6 +447,15 @@ impl Terminal {
             })
             .unwrap_or(self.vt.screen.cursor_row);
         for row in 0..=last_drawn {
+            if let Some(plain) = grid.plain_archive(row) {
+                if grid.synthetic_margin_gap(row).is_none()
+                    && grid.synthetic_copy_suffix_start(row).is_none()
+                {
+                    let text = plain.written_text();
+                    finish_row(text, grid.cols() - text.len(), grid.row_wrapped[row])?;
+                    continue;
+                }
+            }
             let source = SelectionRow {
                 cells: &grid[row],
                 wrapped: grid.row_wrapped[row],

@@ -55,6 +55,12 @@ impl<'a> PlainArchive<'a> {
         }
     }
 
+    // Every stored byte occupies a printed column. Keep explicitly drawn
+    // trailing spaces when exporting a complete live row.
+    pub(crate) fn written_text(self) -> &'a str {
+        self.text
+    }
+
     pub(crate) fn with_id(mut self, id: RawRowId) -> Self {
         self.id = id;
         self

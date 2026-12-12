@@ -7322,23 +7322,33 @@ impl Terminal {
         }
         Ok(frame)
     }
+    /// Physical rows with their complete padding and cluster text. Selection
+    /// and retained export apply separate logical-line and margin rules.
     pub fn visible_text(&self) -> String {
-        (0..self.vt.screen.grid.rows())
-            .map(|r| {
-                self.vt.screen.grid[r].iter().enumerate().fold(
-                    String::new(),
-                    |mut line, (col, cell)| {
-                        if let Some(cluster) = self.vt.screen.grid.cluster_text(r, col) {
-                            line.push_str(cluster);
-                        } else {
-                            line.push(cell.character);
-                        }
-                        line
-                    },
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
+        let grid = &self.vt.screen.grid;
+        let mut text = String::with_capacity(grid.rows() * (grid.cols() + 1));
+        for row in 0..grid.rows() {
+            if row != 0 {
+                text.push('\n');
+            }
+            if let Some(plain) = grid.plain_archive(row) {
+                let written = plain.written_text();
+                text.push_str(written);
+                text.extend(std::iter::repeat_n(' ', grid.cols() - written.len()));
+            } else {
+                let cells = &grid[row];
+                let mut start = 0;
+                if let Some(annotations) = grid.row_annotations(row) {
+                    for (col, cluster) in annotations.texts() {
+                        text.extend(cells[start..col].iter().map(|cell| cell.character));
+                        text.push_str(cluster);
+                        start = col + 1;
+                    }
+                }
+                text.extend(cells[start..].iter().map(|cell| cell.character));
+            }
+        }
+        text
     }
 }
 
