@@ -61,9 +61,12 @@ fn main() {
             eprintln!("GDK actual key release {key:?} hardware={code} state={state:?}");
         });
         window.add_controller(events);
-        let screen = pane.screen();
+        let screen = pane.screen().downgrade();
         let ready = root.join("gtk-focus.txt");
         gtk4::glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
+            let Some(screen) = screen.upgrade() else {
+                return gtk4::glib::ControlFlow::Break;
+            };
             if !screen.has_focus() {
                 screen.grab_focus();
             }
