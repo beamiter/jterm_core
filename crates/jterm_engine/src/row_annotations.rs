@@ -463,7 +463,14 @@ impl RowAnnotations {
             u8::from(usize::from(cell.column).wrapping_sub(cols.start) < cols.len())
         };
         let mask = match cells {
-            [a] => hit(a),
+            [only] => {
+                // Empty ranges and columns after this entry were rejected above.
+                if usize::from(only.column) >= cols.end {
+                    return false;
+                }
+                *slot = None;
+                return true;
+            }
             [a, b] => hit(a) | hit(b) << 1,
             [a, b, c] => hit(a) | hit(b) << 1 | hit(c) << 2,
             [a, b, c, d] => hit(a) | hit(b) << 1 | hit(c) << 2 | hit(d) << 3,
@@ -694,6 +701,19 @@ impl RowAnnotations {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn singleton_erase_preserves_shared_snapshots_and_half_open_edges() {
+        let held = RowAnnotations::with_text(7, Arc::<str>::from("e\u{301}"));
+        let mut live = Some(held.clone());
+        for columns in [0..7, 7..7, 8..usize::MAX] {
+            assert!(!RowAnnotations::erase_shared(&mut live, columns));
+            assert!(Arc::ptr_eq(live.as_ref().unwrap(), &held));
+        }
+        assert!(RowAnnotations::erase_shared(&mut live, 7..8));
+        assert!(live.is_none());
+        assert_eq!(held.text(7), Some("e\u{301}"));
+    }
 
     #[test]
     fn sparse_erases_match_sorted_ranges_and_leave_unaffected_frames_shared() {
