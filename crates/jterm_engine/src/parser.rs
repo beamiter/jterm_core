@@ -3,7 +3,7 @@
 use std::{borrow::Cow, ops::Range};
 
 pub(crate) const HOSTED_UTF8_LOOKAHEAD: usize = 128;
-const HOSTED_UTF8_SIMD_THRESHOLD: usize = 96;
+const HOSTED_UTF8_SIMD_THRESHOLD: usize = 64;
 
 #[cold]
 fn nul_prefix(input: &[u8]) -> usize {
@@ -2539,6 +2539,36 @@ mod hot_path_parity {
         }
         assert_eq!(parser.hosted_utf8_text(b"\xf0\x9f\x91"), None);
         assert_eq!(parser.hosted_utf8_text(b"\xed\xa0\x80"), None);
+    }
+
+    #[test]
+    fn hosted_utf8_validation_matches_scalar_at_both_cutovers() {
+        let parser = Parser::with_bounded_profile(
+            ParserLimits {
+                pending_bytes: 4096,
+                kitty_recovery_bytes: 4096,
+            },
+            ParserProfile::EmberV1,
+        )
+        .unwrap();
+        for width in [61, 62, 63, 64, 65, 66, 94, 95, 96, 97, 98] {
+            let mut prefix = "界e\u{301}".as_bytes().to_vec();
+            prefix.resize(width, b'x');
+            let prefix_text = std::str::from_utf8(&prefix).unwrap();
+            assert_eq!(parser.hosted_utf8_text(&prefix), Some(prefix_text));
+            for suffix in [
+                &b"\xc2"[..],
+                &b"\xe7\x95"[..],
+                &b"\xed\xa0\x80x"[..],
+                &b"\xf4\x90\x80\x80abc"[..],
+                &b"\xff\x1b[0m"[..],
+                &b"\r\nASCII"[..],
+            ] {
+                let mut input = prefix.clone();
+                input.extend_from_slice(suffix);
+                assert_eq!(parser.hosted_utf8_text(&input), Some(prefix_text));
+            }
+        }
     }
 
     #[test]
