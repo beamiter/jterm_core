@@ -43,12 +43,28 @@ static uint32_t milliseconds(void) {
     return (uint32_t)((uint64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000);
 }
 
+static void sync_display(struct wl_display *display) {
+    if (wl_display_roundtrip(display) < 0)
+        exit(1);
+}
+
+static void tap(struct wl_display *display, struct zwp_virtual_keyboard_v1 *keyboard,
+                uint32_t code) {
+    zwp_virtual_keyboard_v1_key(keyboard, milliseconds(), code, WL_KEYBOARD_KEY_STATE_PRESSED);
+    sync_display(display);
+    struct timespec delay = {.tv_nsec = 40000000};
+    while (nanosleep(&delay, &delay) < 0 && errno == EINTR) {}
+    zwp_virtual_keyboard_v1_key(keyboard, milliseconds(), code, WL_KEYBOARD_KEY_STATE_RELEASED);
+    sync_display(display);
+}
+
 int main(int argc, char **argv) {
     if (argc != 3)
         return 2;
-    char *end;
-    unsigned long code = strtoul(argv[1], &end, 10);
-    if (end == argv[1] || *end || code > KEY_MAX ||
+    int lock_probe = !strcmp(argv[1], "caps-text") || !strcmp(argv[1], "caps-punct");
+    char *end = argv[1];
+    unsigned long code = lock_probe ? KEY_Z : strtoul(argv[1], &end, 10);
+    if ((!lock_probe && (end == argv[1] || *end)) || code > KEY_MAX ||
         (strcmp(argv[2], "shift") && strcmp(argv[2], "none") &&
          strcmp(argv[2], "ctrl") && strcmp(argv[2], "ctrl-shift")))
         return 2;
@@ -86,6 +102,28 @@ int main(int argc, char **argv) {
     if (code == KEY_DOT && (unshifted != XKB_KEY_period || shifted != XKB_KEY_period))
         return 1;
 
+    xkb_mod_mask_t caps_locked = 0, caps_ctrl = 0;
+    if (lock_probe) {
+        xkb_mod_index_t caps = xkb_keymap_mod_get_index(keymap, XKB_MOD_NAME_CAPS);
+        xkb_mod_index_t ctrl = xkb_keymap_mod_get_index(keymap, XKB_MOD_NAME_CTRL);
+        if (caps == XKB_MOD_INVALID || caps >= 32 || ctrl == XKB_MOD_INVALID || ctrl >= 32)
+            return 1;
+        caps_locked = (xkb_mod_mask_t)1 << caps;
+        caps_ctrl = (xkb_mod_mask_t)1 << ctrl;
+        xkb_state_update_mask(state, 0, 0, 0, 0, 0, 0);
+        xkb_keysym_t before = xkb_state_key_get_one_sym(state, KEY_Z + 8);
+        xkb_state_update_mask(state, 0, 0, caps_locked, 0, 0, 0);
+        xkb_keysym_t active = xkb_state_key_get_one_sym(state, KEY_Z + 8);
+        if (xkb_state_mod_name_is_active(state, XKB_MOD_NAME_CAPS, XKB_STATE_MODS_LOCKED) != 1)
+            return 1;
+        xkb_state_update_mask(state, 0, 0, 0, 0, 0, 0);
+        xkb_keysym_t after = xkb_state_key_get_one_sym(state, KEY_Z + 8);
+        if (before != XKB_KEY_z || active != XKB_KEY_Z || after != XKB_KEY_z)
+            return 1;
+        printf("US XKB lock proof: local z=%u/%u/%u caps_locked=%u\n",
+               before, active, after, caps_locked);
+    }
+
     char *mapping = xkb_keymap_get_as_string(keymap, XKB_KEYMAP_FORMAT_TEXT_V1);
     if (!mapping || strlen(mapping) >= UINT32_MAX)
         return 1;
@@ -119,18 +157,32 @@ int main(int argc, char **argv) {
         return 1;
     close(descriptor);
     free(mapping);
-    zwp_virtual_keyboard_v1_modifiers(keyboard, modifiers, 0, 0, 0);
-    if (wl_display_roundtrip(display) < 0)
-        return 1;
-    zwp_virtual_keyboard_v1_key(keyboard, milliseconds(), (uint32_t)code, WL_KEYBOARD_KEY_STATE_PRESSED);
-    if (wl_display_roundtrip(display) < 0)
-        return 1;
-    struct timespec delay = {.tv_nsec = 40000000};
-    while (nanosleep(&delay, &delay) < 0 && errno == EINTR) {}
-    zwp_virtual_keyboard_v1_key(keyboard, milliseconds(), (uint32_t)code, WL_KEYBOARD_KEY_STATE_RELEASED);
+    if (lock_probe) {
+        /* Use one device for the roundtrip-acknowledged lock mask and keys.
+           Cache no host state, and restore the zero mask before destruction. */
+        zwp_virtual_keyboard_v1_modifiers(keyboard, 0, 0, 0, 0);
+        sync_display(display);
+        zwp_virtual_keyboard_v1_modifiers(keyboard, 0, 0, caps_locked, 0);
+        sync_display(display);
+        if (!strcmp(argv[1], "caps-punct")) {
+            zwp_virtual_keyboard_v1_modifiers(keyboard, caps_ctrl, 0, caps_locked, 0);
+            sync_display(display);
+            tap(display, keyboard, KEY_COMMA);
+            zwp_virtual_keyboard_v1_modifiers(keyboard, 0, 0, caps_locked, 0);
+            sync_display(display);
+        }
+        tap(display, keyboard, KEY_F8);
+        if (!strcmp(argv[1], "caps-text"))
+            tap(display, keyboard, KEY_Z);
+    } else {
+        zwp_virtual_keyboard_v1_modifiers(keyboard, modifiers, 0, 0, 0);
+        sync_display(display);
+        tap(display, keyboard, (uint32_t)code);
+    }
     zwp_virtual_keyboard_v1_modifiers(keyboard, 0, 0, 0, 0);
-    if (wl_display_roundtrip(display) < 0)
-        return 1;
+    sync_display(display);
+    if (lock_probe)
+        puts("Wayland roundtrip completed after locked keys and zero-mask restoration");
     printf("US keycode=%lu unshifted=%u shifted=%u modifiers=%u\n", code, unshifted, shifted, modifiers);
     zwp_virtual_keyboard_v1_destroy(keyboard);
     wl_proxy_destroy((struct wl_proxy *)objects.manager);

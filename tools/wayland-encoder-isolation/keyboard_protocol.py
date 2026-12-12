@@ -36,9 +36,9 @@ CASES = [
          keys=[], physical_punctuation=[(51, 'ctrl'), (52, 'ctrl'), (51, 'ctrl-shift')],
          expected=b',\x1b[44;5:3u.\x1b[46;5:3u<\x1b[44;6:3u'),
     dict(id='disambiguation-caps-lock', setup=b'\x1b[=1;1u', reply=b'\x1b[?1u',
-         keys=['Caps_Lock', 'F8', 'z', 'Caps_Lock'], expected=b'\x1b[19;65~Z'),
+         keys=[], persistent_caps='caps-text', expected=b'\x1b[19;65~Z'),
     dict(id='event-only-caps-lock', setup=b'\x1b[=2;1u', reply=b'\x1b[?2u',
-         keys=['Caps_Lock', 'ctrl+comma', 'F8', 'Caps_Lock'],
+         keys=[], persistent_caps='caps-punct',
          expected=b'\x1b[44;69u\x1b[44;69:3u\x1b[19;65~\x1b[19;65:3~'),
     dict(id='alternate-only-functional-locks', setup=b'\x1b[?1h\x1b[=4;1u', reply=b'\x1b[?4u',
          keys=['Up', 'F1', 'Caps_Lock', 'Up', 'F1', 'F8', 'KP_Home', 'Tab', 'Escape',
@@ -180,6 +180,11 @@ def exercise(root, command, key, wait_for, keyboard_client, environment):
                                     capture_output=True, text=True)
             with (destination / 'punctuation-keymap.log').open('a') as proof:
                 proof.write(result.stdout + result.stderr)
+            result.check_returncode()
+        if caps := case.get('persistent_caps'):
+            result = subprocess.run([str(keyboard_client), caps, 'none'], env=environment,
+                                    capture_output=True, text=True)
+            (destination / (caps + '-keymap.log')).write_text(result.stdout + result.stderr)
             result.check_returncode()
         if case.get('physical_shift_a'):
             result = subprocess.run([str(keyboard_client), '30', 'shift'], env=environment, capture_output=True, text=True)

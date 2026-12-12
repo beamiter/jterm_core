@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 3
+          fetch-depth: 4
           persist-credentials: false
       - name: Select the recorded product source
         id: product
@@ -58,7 +58,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
-          test "$(git rev-parse HEAD~2)" = "$CURRENT_CORE"
+          test "$(git rev-parse HEAD~3)" = "$CURRENT_CORE"
           cd product
           test "$(git rev-parse HEAD)" = "${{ steps.product.outputs.revision }}"
           evidence="$RUNNER_TEMP/candidate"
