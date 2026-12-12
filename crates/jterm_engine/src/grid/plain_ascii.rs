@@ -10,7 +10,12 @@ use std::ops::Range;
 
 #[inline]
 fn space_flags(bytes: &[u8], tracked: bool) -> u8 {
-    if !bytes.contains(&b' ') {
+    archive_spaces(bytes.contains(&b' '), tracked)
+}
+
+#[inline]
+fn archive_spaces(contains: bool, tracked: bool) -> u8 {
+    if !contains {
         0
     } else if tracked {
         ARCHIVE_PRINTED_SPACES
@@ -23,7 +28,7 @@ fn space_flags(bytes: &[u8], tracked: bool) -> u8 {
 /// owns the last column, including when it holds a drawn space.
 #[derive(Clone, Copy)]
 pub(crate) struct PlainArchive<'a> {
-    text: &'a [u8],
+    text: &'a str,
     cols: u16,
     space_flags: u8,
     id: RawRowId,
@@ -31,21 +36,20 @@ pub(crate) struct PlainArchive<'a> {
 }
 
 impl<'a> PlainArchive<'a> {
-    #[inline]
-    fn text(bytes: &[u8]) -> &str {
-        simdutf8::basic::from_utf8(bytes).expect("printable ASCII")
+    #[cfg(test)]
+    pub(crate) fn direct(bytes: &'a [u8], cols: usize, tracked: bool, wrapped: bool) -> Self {
+        Self::from_text(std::str::from_utf8(bytes).unwrap(), cols, tracked, wrapped)
     }
 
     #[inline]
-    pub(crate) fn direct(bytes: &'a [u8], cols: usize, tracked: bool, wrapped: bool) -> Self {
-        debug_assert!(bytes.len() <= cols && cols <= usize::from(u16::MAX));
-        debug_assert!(!wrapped || bytes.len() == cols);
-        debug_assert!(bytes.iter().all(|byte| matches!(byte, b' '..=b'~')));
-        let space_flags = space_flags(bytes, tracked);
+    pub(crate) fn from_text(text: &'a str, cols: usize, tracked: bool, wrapped: bool) -> Self {
+        debug_assert!(text.len() <= cols && cols <= usize::from(u16::MAX));
+        debug_assert!(!wrapped || text.len() == cols);
+        debug_assert!(text.bytes().all(|byte| matches!(byte, b' '..=b'~')));
         Self {
-            text: bytes,
+            text,
             cols: cols as u16,
-            space_flags,
+            space_flags: space_flags(text.as_bytes(), tracked),
             id: RawRowId::UNTRACKED,
             wrapped,
         }
@@ -59,7 +63,7 @@ impl<'a> PlainArchive<'a> {
     // With space tracking disabled the ordinary encoder trims trailing
     // spaces from its text but retains their exact occupancy for copy/reflow.
     #[inline]
-    fn payload(self) -> &'a [u8] {
+    fn payload(self) -> &'a str {
         if self.space_flags == ARCHIVE_PLAIN_DRAWN_SPACES {
             self.text.trim_ascii_end()
         } else {
@@ -72,7 +76,7 @@ impl<'a> PlainArchive<'a> {
         if self.text.len() == len {
             (self.space_flags, SmallVec::new())
         } else if self.text.len() <= u128::BITS as usize {
-            let bits = compact_ascii_spans::ascii_space_mask(self.text);
+            let bits = compact_ascii_spans::ascii_space_mask(self.text.as_bytes());
             (0, ScrollbackLine::space_words(bits))
         } else {
             // Transient lines can be wider than the repaint cache. A trailing
@@ -80,6 +84,7 @@ impl<'a> PlainArchive<'a> {
             let mut words = ArchiveGeometry::with_capacity(self.text.len().div_ceil(16));
             words.extend(
                 self.text
+                    .as_bytes()
                     .chunks(16)
                     .map(|bytes| compact_ascii_spans::ascii_space_mask(bytes) as u16),
             );
@@ -103,11 +108,11 @@ impl<'a> PlainArchive<'a> {
                 if len > INLINE_PLAIN_BYTES && len == stored.capacity() =>
             {
                 stored.clear();
-                stored.push_str(Self::text(text));
+                stored.push_str(text);
                 *padding = trailing;
             }
             CompressedLineData::InlinePlain(stored, padding) if len <= INLINE_PLAIN_BYTES => {
-                *stored = inline_plain::Text::from_ascii(text).unwrap();
+                *stored = inline_plain::Text::from_text(text).unwrap();
                 *padding = trailing;
             }
             _ => return false,
@@ -133,10 +138,10 @@ impl<'a> PlainArchive<'a> {
         let (flags, spaces) = self.spaces(text.len());
         let len = text.len() as u16;
         let trailing = self.cols - len;
-        let data = if let Some(text) = inline_plain::Text::from_ascii(text) {
+        let data = if let Some(text) = inline_plain::Text::from_text(text) {
             CompressedLineData::InlinePlain(text, trailing)
         } else {
-            CompressedLineData::Plain(Self::text(text).to_owned(), trailing)
+            CompressedLineData::Plain(text.to_owned(), trailing)
         };
         ScrollbackLine {
             data,
@@ -177,6 +182,27 @@ impl Default for AsciiRepaint {
 
 impl AsciiRepaint {
     #[inline]
+    fn save_bytes(&mut self, span: Range<usize>, input: &[u8]) {
+        debug_assert!(input.is_ascii());
+        let out = &mut self.bytes[span];
+        if input.len() < 16 {
+            assert!(input.is_ascii());
+            out.copy_from_slice(input);
+            return;
+        }
+        for (out, &byte) in out.iter_mut().zip(input) {
+            *out = byte & 0x7f;
+        }
+    }
+
+    #[inline]
+    fn text(&self) -> &str {
+        // SAFETY: The private buffer starts zero-filled and save_bytes
+        // restricts every assignment to the ASCII subset of UTF-8.
+        unsafe { std::str::from_utf8_unchecked(&self.bytes[..usize::from(self.len)]) }
+    }
+
+    #[inline]
     pub(super) fn matches(&self, bytes: &[u8], tracked: bool) -> bool {
         usize::from(self.len) == bytes.len()
             && self.track_spaces == tracked
@@ -185,11 +211,21 @@ impl AsciiRepaint {
 
     pub(super) fn remember_prefix(&mut self, bytes: &[u8], tracked: bool, hit: bool) {
         if !hit {
-            self.bytes[..bytes.len()].copy_from_slice(bytes);
+            self.save_bytes(0..bytes.len(), bytes);
             self.track_spaces = tracked;
         }
         self.len = bytes.len() as u8;
         self.archive_flags = 0;
+    }
+
+    #[inline]
+    fn update_space_flags(&mut self, old: std::ops::Range<usize>, new: &[u8]) {
+        if new.contains(&b' ') {
+            self.archive_flags = ARCHIVE_PLAIN_ASCII | archive_spaces(true, self.track_spaces);
+        } else if self.bytes[old].contains(&b' ') {
+            // The affected edge might have held the last space.
+            self.archive_flags = 0;
+        }
     }
 
     /// Shorten a paint only when the entire skipped span matches. A changed
@@ -211,10 +247,13 @@ impl AsciiRepaint {
                 } else {
                     paint.end = 8;
                 }
+                if !paint.is_empty() {
+                    self.update_space_flags(paint.clone(), &bytes[paint.clone()]);
+                }
             }
         }
         if len <= MAX_ASCII_REPAINT_BYTES {
-            self.bytes[paint.clone()].copy_from_slice(&bytes[paint.clone()]);
+            self.save_bytes(paint.clone(), &bytes[paint.clone()]);
             self.len = len as u8;
             self.track_spaces = track_spaces;
         } else {
@@ -230,23 +269,43 @@ impl TerminalGrid {
     pub(super) fn paint_plain_line(&mut self, row: usize, bytes: &[u8]) {
         let tracked = self.track_printed_spaces;
         let target = self.row_cells_mut(row, 0..bytes.len());
-        Self::write_ascii_cells::<false>(target, bytes, TerminalCell::DEFAULT, tracked, char::from);
+        let spaces = Self::write_default_ascii::<true>(target, bytes, tracked);
         if bytes.len() <= MAX_ASCII_REPAINT_BYTES && self.rows <= MAX_ASCII_REPAINT_ROWS {
             if self.ascii_repaints.is_empty() {
                 self.ascii_repaints = vec![AsciiRepaint::default(); self.rows].into();
             }
             let saved = &mut self.ascii_repaints[row];
             saved.remember_prefix(bytes, tracked, false);
-            saved.archive_flags = ARCHIVE_PLAIN_ASCII | space_flags(bytes, tracked);
+            saved.archive_flags = ARCHIVE_PLAIN_ASCII | archive_spaces(spaces, tracked);
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn scroll_ascii_lines(
+        &mut self,
+        lines: &[&[u8]],
+        scrolled_rows: usize,
+        blank: TerminalCell,
+        rendition: TerminalCell,
+        capture_ascii: bool,
+        allocate_id: impl FnMut() -> RawRowId,
+    ) {
+        self.scroll_ascii_run(
+            lines.iter().copied(),
+            scrolled_rows,
+            blank,
+            rendition,
+            capture_ascii,
+            allocate_id,
+        );
     }
 
     /// Recycle the newly exposed rows and paint the surviving line prefixes.
     /// A surviving clean bottom row can be supplied as the first prefix.
     /// Otherwise the caller has applied the regular overwrite to that row.
-    pub(crate) fn scroll_ascii_lines(
+    pub(crate) fn scroll_ascii_run<'a>(
         &mut self,
-        lines: &[&[u8]],
+        lines: impl ExactSizeIterator<Item = &'a [u8]>,
         scrolled_rows: usize,
         blank: TerminalCell,
         rendition: TerminalCell,
@@ -319,7 +378,7 @@ impl TerminalGrid {
         if certify {
             self.archive_certificates.resize(self.rows, None);
         }
-        let all_rows = lines.iter().copied().chain(std::iter::once(&[][..]));
+        let all_rows = lines.chain(std::iter::once(&[][..]));
         for (row, bytes) in (first..self.rows).zip(all_rows) {
             if bytes.len() == self.cols {
                 self.margin_origin[row] = MarginOrigin::Unknown;
@@ -330,7 +389,24 @@ impl TerminalGrid {
             let paint = repaints.as_mut().map_or(0..bytes.len(), |cache| {
                 cache[row].replace(bytes, self.track_printed_spaces)
             });
-            if !paint.is_empty() {
+            let mut flags = None;
+            if certify && paint.len() == bytes.len() {
+                let spaces =
+                    Self::write_default_ascii::<true>(target, bytes, self.track_printed_spaces);
+                flags = Some(archive_spaces(spaces, self.track_printed_spaces));
+            } else if certify {
+                if !paint.is_empty() {
+                    Self::write_default_ascii::<false>(
+                        &mut target[paint.clone()],
+                        &bytes[paint],
+                        self.track_printed_spaces,
+                    );
+                }
+                if let Some(cache) = repaints.as_ref() {
+                    let saved = cache[row].archive_flags;
+                    flags = (saved != 0).then_some(saved & !ARCHIVE_PLAIN_ASCII);
+                }
+            } else if !paint.is_empty() {
                 Self::write_ascii_cells::<false>(
                     &mut target[paint.clone()],
                     &bytes[paint],
@@ -352,7 +428,8 @@ impl TerminalGrid {
             // The byte cache also covers trailing spaces. A prefix-only
             // certificate requires the paint and reflow lengths to agree.
             if certify && (1..=MAX_ASCII_REPAINT_BYTES).contains(&bytes.len()) {
-                let space_flags = space_flags(bytes, self.track_printed_spaces);
+                let space_flags =
+                    flags.unwrap_or_else(|| space_flags(bytes, self.track_printed_spaces));
                 if let Some(saved) = repaints.as_mut().map(|v| &mut v[row]) {
                     saved.archive_flags = ARCHIVE_PLAIN_ASCII | space_flags;
                 }
@@ -412,7 +489,7 @@ impl TerminalGrid {
             .iter()
             .all(|cell| *cell == TerminalCell::DEFAULT));
         Some(PlainArchive {
-            text: bytes,
+            text: saved.text(),
             cols: self.cols as u16,
             space_flags: saved.archive_flags & !ARCHIVE_PLAIN_ASCII,
             id: self.row_id(row),

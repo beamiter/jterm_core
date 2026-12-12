@@ -210,6 +210,79 @@ fn plain_scroll_hard_and_soft_edges_match_scalar_across_fragments() {
 }
 
 #[test]
+fn plain_scroll_large_batches_preserve_wraps_offsets_and_transcript_anchors() {
+    let now = Instant::now();
+    let begin = b"\x1b]133;A\x07$ \x1b]133;B\x07run\r\n\x1b]133;C;id=plain;cmdline_url=run\x07";
+    let finish = b"\x1b]133;D;0;id=plain\x07\x1b[6n";
+    for &(rows, cols) in &[
+        (1, 3),
+        (5, 7),
+        (64, 17),
+        (65, 24),
+        (128, 38),
+        (6, 254),
+        (6, 400),
+    ] {
+        let setup = || {
+            let mut t = Terminal::new_host_viewport(rows, cols).unwrap();
+            t.enable_grapheme_clusters();
+            t.enable_primary_reflow();
+            t.observe_command_blocks();
+            t.track_transcript_rows();
+            t.set_history_row_limit(273);
+            t.feed(format!("\x1b[{rows};1H").as_bytes()).unwrap();
+            t
+        };
+        let (mut fast, mut scalar) = (setup(), setup());
+        scalar.vt.parser.set_ascii_batching(false);
+        let mut body = Vec::new();
+        for i in 0..317 {
+            let n = if cols >= 254 {
+                cols
+            } else {
+                match i {
+                    62 | 124 | 249 => cols * 3 + 1,
+                    _ if i % 7 == 0 => cols,
+                    _ => 1 + i % cols,
+                }
+            };
+            body.extend((0..n).map(|j| {
+                if j % cols + 1 == cols || j % 13 == 3 {
+                    b' '
+                } else {
+                    b'a' + (i % 26) as u8
+                }
+            }));
+            body.extend_from_slice(b"\r\n");
+        }
+        // With 254 columns the first 256 CRLF rows fill one 64 KiB feed
+        // exactly. The 400-column case splits a physical row at that limit.
+        let continuous = "Y".repeat(cols * 257 + 1) + "\x1b[6n\r\n";
+        let held = (fast.frame().unwrap(), scalar.frame().unwrap());
+        for packet in [
+            begin.as_slice(),
+            body.as_slice(),
+            finish.as_slice(),
+            continuous.as_bytes(),
+        ]
+        .into_iter()
+        .flat_map(|part| part.chunks(MAX_FEED_BYTES))
+        {
+            let expected = ordinary_feed(&mut scalar, packet, now);
+            assert_eq!(fast.feed_at(packet, now).unwrap(), expected.bytes);
+            assert_plain_scroll_state(&fast, &scalar);
+            assert_eq!(fast.transcript_cursor(), scalar.transcript_cursor());
+        }
+        assert_eq!(held.0, held.1);
+        let a = &fast.completed_command_blocks().unwrap()[0];
+        let b = &scalar.completed_command_blocks().unwrap()[0];
+        assert_eq!(a.output, b.output);
+        assert_eq!(a.output_source, b.output_source);
+        assert_eq!(a.output_annotations, b.output_annotations);
+    }
+}
+
+#[test]
 fn plain_scroll_continuous_runs_leave_the_last_grapheme_and_wrap_pending() {
     let now = Instant::now();
     for &(rows, cols) in &[

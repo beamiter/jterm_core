@@ -4726,9 +4726,7 @@ impl Terminal {
             && self.vt.screen.cursor_row == self.vt.screen.scroll_region_bottom
             && matches!(input.get(consumed), Some(b' '..=b'~'))
         {
-            if let Some(extra) =
-                self.scroll_ascii_lines(&input[consumed..], &input[..text], offset, source_base)
-            {
+            if let Some(extra) = self.scroll_ascii_lines(input, text, offset, source_base) {
                 return consumed + extra;
             }
         }

@@ -95,6 +95,43 @@ fn styled_leading_span_archives_with_default_suffix_and_exact_geometry() {
 }
 
 #[test]
+fn partial_repaints_follow_added_removed_and_unchanged_spaces_at_both_edges() {
+    for tracked in [false, true] {
+        for len in [32, 33, 63, 64, 95, 120, 127, 128] {
+            for edge in [0, len - 8] {
+                for middle in [false, true] {
+                    let mut old = vec![b'q'; len];
+                    if middle {
+                        old[len / 2] = b' ';
+                    }
+                    let mut grid = seeded(&old, tracked);
+                    for at in (0..8).chain((0..8).rev()) {
+                        let mut next = old.clone();
+                        next[edge + at] = b' ';
+                        for bytes in [&next, &next, &old] {
+                            // Two shifts of two rows return to the same physical
+                            // entry and allow a partial repaint of that entry.
+                            for text in [&b"unrelated"[..], bytes.as_slice()] {
+                                grid.scroll_ascii_lines(
+                                    &[text],
+                                    2,
+                                    TerminalCell::default(),
+                                    TerminalCell::default(),
+                                    true,
+                                    RawRowId::allocate_process_unique,
+                                );
+                            }
+                            assert_eq!(grid[2][edge + at].character, char::from(bytes[edge + at]));
+                            assert_archives_match(&grid);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn certified_ascii_archive_matches_scanned_space_and_wrap_metadata() {
     for length in [1, 8, 23, 24, 25, 67, 128] {
         let mut text = vec![b'x'; length];

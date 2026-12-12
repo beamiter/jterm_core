@@ -156,8 +156,8 @@ pub(super) fn encode_rgb_row(
 ) -> Option<ScrollbackLine> {
     let width = usize::from(proof.width);
     let heads = &proof.heads[..usize::from(proof.count)];
-    let mut text = [0u8; INLINE_COLUMNS];
-    let text = &mut text[..width];
+    let mut staged = [0u8; INLINE_COLUMNS];
+    let text = &mut staged[..width];
     for (out, cell) in text.iter_mut().zip(cells) {
         *out = cell.character as u8;
     }
@@ -170,7 +170,8 @@ pub(super) fn encode_rgb_row(
         text[i] = 0;
         text[i + 1] = 1;
     }
-    let spaces = super::compact_ascii_spans::ascii_space_mask(text);
+    let spaces = super::compact_ascii_spans::padded_space_mask(&staged, width);
+    let text = &staged[..width];
     let ordinary = (!0u128 >> (128 - width)) & !(wide | spaces);
     let first = [
         ordinary.trailing_zeros() as usize,

@@ -5,30 +5,46 @@ use super::{Color, Event, PrimaryResize, RowSources, Terminal};
 use crate::grid::PlainArchive;
 use smallvec::SmallVec;
 
-const MAX_LINES: usize = u64::BITS as usize;
+// A typical 4 KiB feed can contain several screens of short records.
+// One 32-bit end offset per physical row keeps this table at 1 KiB.
+const MAX_LINES: usize = 256;
+const _: () = assert!(MAX_LINES * (super::HOST_MAX_COLS + 2) <= u32::MAX as usize / 2);
 
 #[derive(Default)]
-struct Batch<'a> {
-    lines: SmallVec<[&'a [u8]; MAX_LINES]>,
-    // One bit for each physical row that ends with a proven soft wrap.
-    wrapped: u64,
+struct Batch {
+    // End offsets include the CRLF when present. The low bit identifies a
+    // soft wrap so only that kind of row keeps its last two bytes.
+    ends: SmallVec<[u32; MAX_LINES]>,
+    any_wrap: bool,
 }
 
-impl<'a> Batch<'a> {
+impl Batch {
     #[inline]
     fn wraps(&self, index: usize) -> bool {
-        self.wrapped & (1 << index) != 0
+        self.ends[index] & 1 != 0
     }
-
     #[inline]
-    fn add_line(&mut self, bytes: &'a [u8], cols: usize) {
-        if bytes.len() <= cols {
-            self.lines.push(bytes);
+    fn offset(&self, index: usize) -> usize {
+        if index == 0 {
+            0
         } else {
-            let wraps = (bytes.len() - 1) / cols;
-            self.wrapped |= ((1u64 << wraps) - 1) << self.lines.len();
-            self.lines.extend(bytes.chunks(cols));
+            (self.ends[index - 1] >> 1) as usize
         }
+    }
+    #[inline]
+    fn range(&self, index: usize) -> std::ops::Range<usize> {
+        self.offset(index)..self.offset(index + 1) - 2 * usize::from(!self.wraps(index))
+    }
+    #[inline]
+    fn add_line(&mut self, mut bytes: usize, cols: usize) {
+        let mut offset = self.offset(self.ends.len());
+        while bytes > cols {
+            self.any_wrap = true;
+            offset += cols;
+            bytes -= cols;
+            self.ends.push(((offset as u32) << 1) | 1);
+        }
+        self.ends.push(((offset + bytes + 2) as u32) << 1);
     }
 }
 
@@ -75,10 +91,10 @@ impl Terminal {
             let count = (middle.len() / cols).min(MAX_LINES);
             let (bytes, tail) = middle.split_at(count * cols);
             let batch = Batch {
-                lines: bytes.chunks_exact(cols).collect(),
-                wrapped: u64::MAX >> (MAX_LINES - count),
+                ends: (1..=count).map(|n| ((n * cols) as u32) << 1 | 1).collect(),
+                any_wrap: true,
             };
-            self.commit_ascii_scroll(&batch, capture, true);
+            self.commit_ascii_scroll(&batch, bytes, capture, true);
             middle = tail;
         }
         length - middle.len()
@@ -87,8 +103,8 @@ impl Terminal {
     #[inline(never)]
     pub(super) fn scroll_ascii_lines(
         &mut self,
-        remaining: &[u8],
-        first: &[u8],
+        input: &[u8],
+        text: usize,
         offset: usize,
         source_base: Option<u64>,
     ) -> Option<usize> {
@@ -100,6 +116,8 @@ impl Terminal {
         {
             return None;
         }
+        let first = &input[..text];
+        let remaining = &input[text + 2..];
         let screen = &self.vt.screen;
         let rows = screen.grid.rows();
         let cols = screen.grid.cols();
@@ -108,7 +126,7 @@ impl Terminal {
         let direct = !screen.use_alt_buffer && self.plain_ascii_scroll();
         let max_lines = match (capture, observe) {
             _ if direct => MAX_LINES,
-            (false, false) => MAX_LINES,
+            (false, false) => 64,
             (false, true) => (rows - 1).min(16),
             (true, false) => (rows - 1).min(32),
             (true, true) => (rows - 1).min(8),
@@ -119,10 +137,10 @@ impl Terminal {
         {
             return None;
         }
-        batch.add_line(first, cols);
+        batch.add_line(text, cols);
         let mut tail = remaining;
-        while batch.lines.len() < max_lines {
-            let room = (max_lines - batch.lines.len()) * cols;
+        while batch.ends.len() < max_lines {
+            let room = (max_lines - batch.ends.len()) * cols;
             let len = crate::parser::printable_ascii_prefix(&tail[..tail.len().min(room + 2)]);
             if len == 0
                 || len > room
@@ -131,10 +149,10 @@ impl Terminal {
             {
                 break;
             }
-            batch.add_line(&tail[..len], cols);
+            batch.add_line(len, cols);
             tail = &tail[len + 2..];
         }
-        if batch.lines.len() < 2 {
+        if batch.ends.len() < 2 {
             return None;
         }
         let consumed = remaining.len() - tail.len();
@@ -160,18 +178,19 @@ impl Terminal {
             }
         }
 
-        self.commit_ascii_scroll(&batch, capture, direct);
+        self.commit_ascii_scroll(&batch, &input[..input.len() - tail.len()], capture, direct);
         self.vt.parser.consume_hosted_ground_text(consumed);
         self.vt.parser.clear_repeat_source_at_ground();
         Some(consumed)
     }
 
-    fn commit_ascii_scroll(&mut self, batch: &Batch<'_>, capture: bool, direct: bool) {
+    fn commit_ascii_scroll(&mut self, batch: &Batch, bytes: &[u8], capture: bool, direct: bool) {
         let rows = self.vt.screen.grid.rows();
         let cols = self.vt.screen.grid.cols();
-        let count = batch.lines.len();
-        let first = batch.lines[0];
-        let last = *batch.lines[count - 1].last().unwrap();
+        let count = batch.ends.len();
+        debug_assert_eq!(bytes.len(), batch.offset(count));
+        let first = &bytes[batch.range(0)];
+        let last = bytes[batch.range(count - 1).end - 1];
         // Complete, undecorated rows do not need scalar endpoint work.
         let clean = direct && self.vt.screen.grid.can_replay_utf8(rows - 1, 0);
         if !clean && (count < rows || capture) {
@@ -204,6 +223,8 @@ impl Terminal {
                 self.history_end = begin
                     .checked_add((visible - start) as u64)
                     .expect("terminal history row identity exhausted");
+                let raw = simdutf8::basic::from_utf8(&bytes[..batch.offset(visible)])
+                    .expect("printable ASCII and CRLF");
                 let mut archived_ids = identities.clone();
                 for index in start..visible {
                     let id = if index == 0 {
@@ -213,8 +234,13 @@ impl Terminal {
                     };
                     let retained = self.history.retain_plain(
                         self.history_row_limit,
-                        PlainArchive::direct(batch.lines[index], cols, tracked, batch.wraps(index))
-                            .with_id(id),
+                        PlainArchive::from_text(
+                            &raw[batch.range(index)],
+                            cols,
+                            tracked,
+                            batch.wraps(index),
+                        )
+                        .with_id(id),
                     );
                     if let Some(sources) = &mut self.row_sources {
                         if retained {
@@ -225,7 +251,7 @@ impl Terminal {
                 }
             }
         }
-        let lines = &batch.lines[visible..];
+        let lines = (visible..count).map(|i| &bytes[batch.range(i)]);
         let screen = &mut self.vt.screen;
         let blank = screen.create_blank_cell();
         let rendition = crate::TerminalCell {
@@ -237,10 +263,10 @@ impl Terminal {
         };
         screen
             .grid
-            .scroll_ascii_lines(lines, count, blank, rendition, capture, || {
+            .scroll_ascii_run(lines.clone(), count, blank, rendition, capture, || {
                 identities.next().unwrap()
             });
-        if batch.wrapped != 0 {
+        if batch.any_wrap {
             for (row, index) in (rows - lines.len() - 1..rows - 1).zip(visible..count) {
                 if batch.wraps(index) {
                     screen.grid.record_hosted_wrap(row, true);

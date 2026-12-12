@@ -527,7 +527,7 @@ fn archived_spaces(text: &[u8], spans: &[(u16, StyleFlags)]) -> u128 {
 }
 
 #[inline]
-fn padded_space_mask(payload: &[u8], len: usize) -> u128 {
+pub(super) fn padded_space_mask(payload: &[u8], len: usize) -> u128 {
     debug_assert!(len <= STAGED_CELLS && payload.len() == STAGED_CELLS);
     #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
     {

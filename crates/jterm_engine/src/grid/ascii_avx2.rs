@@ -34,12 +34,12 @@ const MASK_67: [u8; 2 * CELL] = pair_mask(3);
 /// # Safety
 /// The current CPU must support AVX2.
 #[target_feature(enable = "avx2")]
-pub(super) unsafe fn write_default_cells(
+pub(super) unsafe fn write_default_cells<const CHECK_SPACES: bool>(
     target: &mut [TerminalCell],
     bytes: &[u8],
     flags: u16,
     table: &[TerminalCell; 256],
-) {
+) -> bool {
     // Color has an explicit byte discriminant. Build the template without
     // reading padding or inactive enum payload bytes.
     const DEFAULT: [u8; CELL] = {
@@ -54,10 +54,13 @@ pub(super) unsafe fn write_default_cells(
     let bytes = &bytes[..len];
     // SAFETY: the caller checked AVX2. The constant is a complete cell
     // with default colors, a zero scalar and no rendition or link.
-    let painted = unsafe { write_groups(target, bytes, DEFAULT, flags) };
+    let (painted, mut spaces) =
+        unsafe { write_groups::<CHECK_SPACES>(target, bytes, DEFAULT, flags) };
     for (dst, &byte) in target[painted..].iter_mut().zip(&bytes[painted..]) {
         *dst = table[usize::from(byte)];
+        spaces |= CHECK_SPACES && byte == b' ';
     }
+    spaces
 }
 
 // Build the full in-memory color explicitly. Only the discriminant is
@@ -95,7 +98,7 @@ pub(super) unsafe fn write_styled_cells(
     let bytes = &bytes[..len];
     // SAFETY: the caller checked AVX2. The byte template above has a
     // zero character and only initialized color fields and storage.
-    let painted = unsafe { write_groups(target, bytes, raw, delta) };
+    let (painted, _) = unsafe { write_groups::<false>(target, bytes, raw, delta) };
     for (target, &byte) in target[painted..].iter_mut().zip(&bytes[painted..]) {
         *target = TerminalCell {
             character: char::from(byte),
@@ -110,12 +113,12 @@ pub(super) unsafe fn write_styled_cells(
 /// a zero scalar. The only overlay outside that scalar is a space flag delta.
 #[inline]
 #[target_feature(enable = "avx2")]
-unsafe fn write_groups(
+unsafe fn write_groups<const CHECK_SPACES: bool>(
     target: &mut [TerminalCell],
     bytes: &[u8],
     raw: [u8; CELL],
     delta: u16,
-) -> usize {
+) -> (usize, bool) {
     use core::arch::x86_64::*;
     // SAFETY: each input covers eight bytes and four stores cover exactly
     // eight cells. Shuffle masks touch only character and space flag bytes.
@@ -127,11 +130,17 @@ unsafe fn write_groups(
         let mask_67 = _mm256_loadu_si256(MASK_67.as_ptr().cast());
         let spaces = _mm_set1_epi8(b' ' as i8);
         let flag_bytes = _mm_set1_epi8((delta >> 8) as i8);
+        let len = target.len().min(bytes.len()) / 8 * 8;
+        let mut found = _mm_setzero_si128();
         let groups = target.chunks_exact_mut(8);
         let bytes = bytes.chunks_exact(8);
         for (cells, chars) in groups.zip(bytes) {
             let chars = _mm_cvtsi64_si128(i64::from_le_bytes(chars.try_into().unwrap()));
-            let space_flags = _mm_and_si128(_mm_cmpeq_epi8(chars, spaces), flag_bytes);
+            let space = _mm_cmpeq_epi8(chars, spaces);
+            if CHECK_SPACES {
+                found = _mm_or_si128(found, space);
+            }
+            let space_flags = _mm_and_si128(space, flag_bytes);
             let pairs = _mm256_broadcastsi128_si256(_mm_unpacklo_epi8(chars, space_flags));
             let cells = cells.as_mut_ptr().cast::<__m256i>();
             _mm256_storeu_si256(
@@ -151,8 +160,8 @@ unsafe fn write_groups(
                 _mm256_xor_si256(template, _mm256_shuffle_epi8(pairs, mask_67)),
             );
         }
+        (len, CHECK_SPACES && _mm_movemask_epi8(found) != 0)
     }
-    target.len().min(bytes.len()) / 8 * 8
 }
 
 #[cfg(test)]
@@ -222,6 +231,41 @@ mod tests {
     }
 
     #[test]
+    fn detected_spaces_cover_every_lane_and_the_scalar_tail() {
+        if !std::is_x86_feature_detected!("avx2") {
+            return;
+        }
+        for flags in [PRINTED_SPACE_BIT, TAB_PADDING_BIT] {
+            let table = std::array::from_fn(|i| TerminalCell {
+                character: char::from(i as u8),
+                flags: StyleFlags(if i == usize::from(b' ') { flags } else { 0 }),
+                ..TerminalCell::default()
+            });
+            let mut cells = [TerminalCell::default(); 135];
+            for len in 0..=129 {
+                for space in 0..=len {
+                    let mut bytes = [b'x'; 136];
+                    let offset = space % 7;
+                    bytes[offset + space] = b' ';
+                    // SAFETY: The test checked AVX2 above.
+                    let found = unsafe {
+                        write_default_cells::<true>(
+                            &mut cells[..len],
+                            &bytes[offset..offset + len],
+                            flags,
+                            &table,
+                        )
+                    };
+                    assert_eq!(found, space < len, "len={len} space={space}");
+                    if found {
+                        assert_eq!(cells[space], table[usize::from(b' ')]);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn writes_match_typed_ascii_cells_across_group_boundaries() {
         if !std::is_x86_feature_detected!("avx2") {
             return;
@@ -249,7 +293,7 @@ mod tests {
                     }
                     // SAFETY: The test checked AVX2.
                     unsafe {
-                        write_default_cells(
+                        write_default_cells::<false>(
                             &mut actual[offset..offset + len],
                             &bytes[..len],
                             flags,

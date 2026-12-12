@@ -1549,10 +1549,10 @@ fn ascii_scroll_batches_preserve_decorated_rows_and_history() {
     let now = Instant::now();
 
     for (history_limit, batch_size, track_spaces, decorated) in [
-        (0, 64, false, false),
+        (0, 70, false, false),
         (0, 64, true, true),
         (9, 32, false, true),
-        (9, 64, true, false),
+        (9, 70, true, false),
     ] {
         let setup = || {
             let mut terminal = Terminal::new(40, 24).unwrap();
@@ -1582,7 +1582,7 @@ fn ascii_scroll_batches_preserve_decorated_rows_and_history() {
             .map(<[u8]>::len)
             .sum();
         assert_eq!(
-            witness.scroll_ascii_lines(&output[start..], &output[..text], 0, None),
+            witness.scroll_ascii_lines(&output, text, 0, None),
             Some(batch_bytes - start)
         );
 

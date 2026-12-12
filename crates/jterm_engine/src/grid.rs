@@ -2442,6 +2442,55 @@ impl TerminalGrid {
     }
 
     #[inline]
+    fn write_default_ascii<const CHECK_SPACES: bool>(
+        target: &mut [TerminalCell],
+        bytes: &[u8],
+        track_spaces: bool,
+    ) -> bool {
+        const fn default_ascii_cells(space_flag: u16) -> [TerminalCell; 256] {
+            let mut cells = [TerminalCell {
+                character: ' ',
+                foreground: Color::Default,
+                background: Color::Default,
+                flags: StyleFlags(0),
+                hyperlink_id: HyperlinkId::NONE,
+            }; 256];
+            let mut index = 0;
+            while index < cells.len() {
+                cells[index].character = index as u8 as char;
+                index += 1;
+            }
+            cells[b' ' as usize].flags = StyleFlags(space_flag);
+            cells
+        }
+
+        static TRACKED: CellTemplate<256> = CellTemplate(default_ascii_cells(PRINTED_SPACE_BIT));
+        static UNTRACKED: CellTemplate<256> = CellTemplate(default_ascii_cells(TAB_PADDING_BIT));
+        let cells = if track_spaces {
+            &TRACKED.0
+        } else {
+            &UNTRACKED.0
+        };
+        #[cfg(target_arch = "x86_64")]
+        if bytes.len() >= 16 && std::is_x86_feature_detected!("avx2") {
+            let flags = if track_spaces {
+                PRINTED_SPACE_BIT
+            } else {
+                TAB_PADDING_BIT
+            };
+            // SAFETY: The dispatch checked AVX2.
+            return unsafe {
+                ascii_avx2::write_default_cells::<CHECK_SPACES>(target, bytes, flags, cells)
+            };
+        }
+        // Copy each complete default cell, including its space provenance.
+        for (target, &byte) in target.iter_mut().zip(bytes) {
+            *target = cells[usize::from(byte)];
+        }
+        CHECK_SPACES && bytes.contains(&b' ')
+    }
+
+    #[inline]
     fn write_ascii_cells<const MAPPED: bool>(
         target: &mut [TerminalCell],
         bytes: &[u8],
@@ -2476,47 +2525,7 @@ impl TerminalGrid {
             && rendition.background == Color::Default
             && rendition.hyperlink_id == HyperlinkId::NONE
         {
-            const fn default_ascii_cells(space_flag: u16) -> [TerminalCell; 256] {
-                let mut cells = [TerminalCell {
-                    character: ' ',
-                    foreground: Color::Default,
-                    background: Color::Default,
-                    flags: StyleFlags(0),
-                    hyperlink_id: HyperlinkId::NONE,
-                }; 256];
-                let mut index = 0;
-                while index < cells.len() {
-                    cells[index].character = index as u8 as char;
-                    index += 1;
-                }
-                cells[b' ' as usize].flags = StyleFlags(space_flag);
-                cells
-            }
-
-            static TRACKED: CellTemplate<256> =
-                CellTemplate(default_ascii_cells(PRINTED_SPACE_BIT));
-            static UNTRACKED: CellTemplate<256> =
-                CellTemplate(default_ascii_cells(TAB_PADDING_BIT));
-            let cells = if track_spaces {
-                &TRACKED.0
-            } else {
-                &UNTRACKED.0
-            };
-            #[cfg(target_arch = "x86_64")]
-            if bytes.len() >= 16 && std::is_x86_feature_detected!("avx2") {
-                let flags = if track_spaces {
-                    PRINTED_SPACE_BIT
-                } else {
-                    TAB_PADDING_BIT
-                };
-                // SAFETY: The dispatch checked AVX2.
-                unsafe { ascii_avx2::write_default_cells(target, bytes, flags, cells) };
-                return;
-            }
-            // Copy each complete default cell, including its space provenance.
-            for (target, &byte) in target.iter_mut().zip(bytes) {
-                *target = cells[usize::from(byte)];
-            }
+            Self::write_default_ascii::<false>(target, bytes, track_spaces);
             return;
         }
         #[cfg(target_arch = "x86_64")]
@@ -5722,13 +5731,11 @@ mod inline_plain {
 
     impl Text {
         #[inline]
-        pub(super) fn from_ascii(text: &[u8]) -> Option<Self> {
+        pub(super) fn from_text(text: &str) -> Option<Self> {
             let mut bytes = [0u8; INLINE_PLAIN_BYTES];
-            let prefix = bytes.get_mut(..text.len())?;
-            if !text.is_ascii() {
-                return None;
-            }
-            prefix.copy_from_slice(text);
+            bytes
+                .get_mut(..text.len())?
+                .copy_from_slice(text.as_bytes());
             Some(Self {
                 bytes,
                 length: text.len() as u8,
@@ -5787,8 +5794,8 @@ mod inline_plain {
         }
 
         pub(super) fn as_str(&self) -> &str {
-            // SAFETY: All constructors either check ASCII, write individual
-            // ASCII bytes, or encode complete UTF-8 scalars. No prefix is mutable.
+            // SAFETY: Every constructor either copies a complete str,
+            // writes ASCII bytes or encodes complete UTF-8 scalars.
             unsafe { std::str::from_utf8_unchecked(&self.bytes[..usize::from(self.length)]) }
         }
     }
