@@ -2821,7 +2821,8 @@ impl ScreenState {
     ) {
         debug_assert!(self.is_hosted && self.cursor_col == 0 && !self.pending_wrap);
         self.hosted_cir_column = None;
-        self.grid.write_certified_palette_line(self.cursor_row, input, spans, end);
+        self.grid
+            .write_certified_palette_line(self.cursor_row, input, spans, end);
     }
 
     #[inline]

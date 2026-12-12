@@ -999,11 +999,9 @@ impl<'a> HistoryReader<'a> {
         let column = usize::from(row.anchor.column);
         let line = &self.raw[index];
         if line.row_annotations().is_none() {
-            if let Some(cells) = self.direct_cells::<true>(
-                line,
-                index,
-                column..column + usize::from(row.cells),
-            ) {
+            if let Some(cells) =
+                self.direct_cells::<true>(line, index, column..column + usize::from(row.cells))
+            {
                 return HistoryCopyRow {
                     row: Row {
                         cells,

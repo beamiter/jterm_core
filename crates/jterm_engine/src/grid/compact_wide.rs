@@ -1358,7 +1358,9 @@ impl CompactWide<'_> {
         let mut text = self.text.chars();
         for (target, &index) in slots[..count].iter_mut().zip(&indices[..count]) {
             target.write(TerminalCell {
-                character: text.next().expect("validated palette text covers its selectors"),
+                character: text
+                    .next()
+                    .expect("validated palette text covers its selectors"),
                 ..self.palette[usize::from(index)]
             });
         }
@@ -1377,12 +1379,15 @@ impl CompactWide<'_> {
             self.indices.unpack(&mut scratch);
             &scratch[..self.indices.columns]
         };
-        target.extend(self.text.chars().zip(indices).map(|(character, &index)| {
-            TerminalCell {
-                character,
-                ..self.palette[usize::from(index)]
-            }
-        }));
+        target.extend(
+            self.text
+                .chars()
+                .zip(indices)
+                .map(|(character, &index)| TerminalCell {
+                    character,
+                    ..self.palette[usize::from(index)]
+                }),
+        );
         target.resize(cols, TerminalCell::default());
     }
 }
@@ -1755,10 +1760,20 @@ mod tests {
         cells[92].flags.mark_untracked_drawn_space();
         for wrapped in [false, true] {
             for preserve_blink in [false, true] {
-                let legacy =
-                    ScrollbackLine::compress_with_policy(&cells, wrapped, preserve_blink, None, false);
-                let packed =
-                    ScrollbackLine::compress_with_policy(&cells, wrapped, preserve_blink, None, true);
+                let legacy = ScrollbackLine::compress_with_policy(
+                    &cells,
+                    wrapped,
+                    preserve_blink,
+                    None,
+                    false,
+                );
+                let packed = ScrollbackLine::compress_with_policy(
+                    &cells,
+                    wrapped,
+                    preserve_blink,
+                    None,
+                    true,
+                );
                 assert!(has_tag(archive_data(&packed)));
                 assert_eq!(packed.decompress(), legacy.decompress());
                 assert_eq!(packed.search_text(), legacy.search_text());
