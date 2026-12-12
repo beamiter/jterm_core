@@ -1,0 +1,63 @@
+name: Exact master GTK reflow and fresh clipboard after two shrinks
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/diagnostic-gtk-width-roundtrip.yml'
+      - 'tools/gtk-width-roundtrip/**'
+permissions:
+  contents: read
+jobs:
+  native:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - name: Isolated display, actual GTK, and X11 clipboard dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libpcre2-dev xvfb xauth dbus fonts-dejavu-core fonts-noto-cjk xdotool xclip
+      - name: Resize the exact current terminal twice and verify new clipboard owners
+        shell: bash
+        env:
+          EXACT: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD)" = "$EXACT"
+          test "$(git rev-parse HEAD^)" = "8bdc294c5a324e22ffd23a2aa4116333537542bb"
+          diff -u <(printf '%s\n' .github/workflows/diagnostic-gtk-width-roundtrip.yml tools/gtk-width-roundtrip/drive.py tools/gtk-width-roundtrip/probe.rs) <(git diff --name-only HEAD^ HEAD | sort)
+          git merge-base --is-ancestor "5f51b6d780cd119d541a088905ae5d4e2ba12053" refs/remotes/origin/master
+          receipt="$RUNNER_TEMP/gtk-width-roundtrip"
+          product="$RUNNER_TEMP/gtk-width-product"
+          target="$RUNNER_TEMP/gtk-width-target"
+          mkdir -p "$receipt"
+          git worktree add --detach "$product" "5f51b6d780cd119d541a088905ae5d4e2ba12053"
+          test "$(git -C "$product" rev-parse HEAD)" = "5f51b6d780cd119d541a088905ae5d4e2ba12053"
+          test -z "$(git -C "$product" status --porcelain)"
+          fixture=crates/jterm_gtk_view/examples/diagnostic_native_roundtrip.rs
+          cp tools/gtk-width-roundtrip/probe.rs "$product/$fixture"
+          python3 -m py_compile tools/gtk-width-roundtrip/drive.py
+          cargo build --locked --manifest-path "$product/crates/jterm_gtk_view/Cargo.toml" --target-dir "$target" --release --example diagnostic_native_roundtrip
+          test -z "$(git -C "$product" diff --name-only)"
+          test "$(git -C "$product" status --porcelain)" = "?? $fixture"
+          { git rev-parse HEAD; git -C "$product" rev-parse HEAD 'HEAD^{tree}'; } > "$receipt/exact-product.txt"
+          sha256sum "$target/release/examples/diagnostic_native_roundtrip" tools/gtk-width-roundtrip/drive.py > "$receipt/fixture.sha256"
+          for scenario in control wide-pair-boundary; do
+            evidence="$receipt/$scenario"
+            mkdir -p "$evidence"
+            env -u DISPLAY -u WAYLAND_DISPLAY JTERM_REFLOW_CASE="$scenario" GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none \
+              timeout 55s xvfb-run -a -s '-screen 0 1280x1024x24 -nolisten tcp' dbus-run-session -- \
+              python3 tools/gtk-width-roundtrip/drive.py "$target/release/examples/diagnostic_native_roundtrip" "$evidence"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: exact-gtk-native-width-roundtrip
+          path: ${{ runner.temp }}/gtk-width-roundtrip
+          if-no-files-found: warn
